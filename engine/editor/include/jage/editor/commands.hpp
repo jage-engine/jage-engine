@@ -283,7 +283,8 @@ using ui::Shortcut;
 using ui::parse_shortcut;
 using ui::shortcut_text;
 
-// Palette search: fuzzy match on title, name and category, ranked, `limit` results; a query naming a category (a menu) ranks it first.
+// Palette search: fuzzy match on title, name and category, ranked, `limit` results: the title the query names, the category (a menu) it names,
+// the titles that begin with it, then the others.
 constexpr int kPaletteCategory = 1 << 20;
 [[nodiscard]] int palette_score(std::string_view query, std::string_view title, std::string_view name, std::string_view category);
 struct PaletteHit { const EditorCommand* command; int score; };

@@ -919,6 +919,7 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
         state->active = 0;
         popup.set_inline_property("display", "flex");
         popup.set_attribute("data-open", "true");
+        popup.child(2)->set_attribute("data-chosen", "");
         ui::Element* filter = popup.child(1);
         ui::Element* list = popup.child(2);
         const auto fill = [state, list, pick_value](std::string_view typed) {
@@ -929,6 +930,21 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 const PickerItem& item = state->items.items[i];
                 if (needle.empty() || lower(item.label).find(needle) != std::string::npos || lower(item.value).find(needle) != std::string::npos || lower(item.detail).find(needle) != std::string::npos) state->shown.push_back(i);
             }
+            // a name typed with other spaces than it has
+            for (std::size_t i = 0; i < state->items.items.size(); ++i) {
+                const auto at = std::ranges::lower_bound(state->shown, i);
+                if ((at != state->shown.end() && *at == i) || ui::name_rank(state->items.items[i].label, typed) == 0) continue;
+                if (state->active > 0 && static_cast<std::size_t>(at - state->shown.begin()) <= state->active) ++state->active;
+                state->shown.insert(at, i);
+            }
+            // a row chosen with the arrow keys ("=" and its value, which None has empty) stays lit while it is found, else the typed text decides
+            const std::string chosen = list->attribute("data-chosen");
+            const auto found = std::ranges::find_if(state->shown, [&](std::size_t i) { return chosen == "=" + state->items.items[i].value; });
+            if (found != state->shown.end()) state->active = static_cast<std::size_t>(found - state->shown.begin());
+            else list->set_attribute("data-chosen", "");
+            if (found == state->shown.end() && state->active == 0)
+                for (std::size_t at = 0, best = 0; at < state->shown.size(); ++at)
+                    if (const auto rank = static_cast<std::size_t>(ui::name_rank(state->items.items[state->shown[at]].label, typed)); rank > best) { best = rank; state->active = at; }
             if (state->active >= state->shown.size()) state->active = 0;
             if (state->shown.empty()) { add_child(*list, "Label", "", "jage-hint", state->items.items.empty() ? state->items.hint : "no match"); return; }
             ui::Element& rows = add_child(*list, "ListView", "", "jage-rows");
@@ -955,6 +971,7 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 lbl.on_click = [pick_value, value](ui::Element&) { pick_value(value); };
             };
             (void)rows.configure_list(state->shown.size(), kPickerRow);
+            rows.scroll_to_index(state->active);
         };
         filter->set_text("");
         filter->on_text_changed = [state, fill](ui::Element& e) { state->active = 0; fill(e.text()); };
@@ -964,15 +981,15 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 if (n.direction == ui::NavigationDirection::Down) {
                     n.prevented = true; n.stopped = true;
                     state->active = (state->active + 1) % state->shown.size();
+                    list->set_attribute("data-chosen", "=" + state->items.items[state->shown[state->active]].value);
                     fill(e.text());
-                    if (list->content_container().child_count() > 0 && list->content_container().child(0)->type() == "ListView") list->content_container().child(0)->scroll_to_index(state->active);
                     return;
                 }
                 if (n.direction == ui::NavigationDirection::Up) {
                     n.prevented = true; n.stopped = true;
                     state->active = state->active > 0 ? state->active - 1 : state->shown.size() - 1;
+                    list->set_attribute("data-chosen", "=" + state->items.items[state->shown[state->active]].value);
                     fill(e.text());
-                    if (list->content_container().child_count() > 0 && list->content_container().child(0)->type() == "ListView") list->content_container().child(0)->scroll_to_index(state->active);
                     return;
                 }
             }

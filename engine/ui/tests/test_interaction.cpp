@@ -1821,7 +1821,6 @@ JAGE_TEST(interaction, dropdown_popup_filters_by_typing_and_navigates_with_keybo
     const std::vector<ui::Element*> filtered = visible_items();
     JAGE_CHECK(doc.dropdown_filter() == "light" && filtered.size() == 4);
     JAGE_CHECK(filtered.size() == 4 && filtered[0]->text() == "DirectionalLight" && filtered[1]->text() == "Light");
-    (void)doc.key_down({ui::Key::Down});
     (void)doc.key_down({ui::Key::Enter});
     (void)doc.update();
     JAGE_CHECK(!doc.has_open_dropdown() && dd.selected_index() == 4 && changes == 1);
@@ -1886,6 +1885,116 @@ JAGE_TEST(interaction, a_space_in_the_filter_of_an_open_dropdown_is_a_letter_and
     (void)doc.key_down({ui::Key::Up});
     type(" ");
     JAGE_CHECK(!doc.has_open_dropdown() && dd.selected_index() == 4 && changes == before + 1);
+}
+
+// Bug: a row stayed lit for as long as it matched, so Enter chose another one than the row whose name was typed
+JAGE_TEST(interaction, a_typed_name_lights_its_row_of_an_open_dropdown_but_not_over_a_row_chosen_with_the_arrow_keys) {
+    ui::Document doc;
+    doc.set_size(320, 400);
+    ui::Element& dd = box(doc, "Dropdown", "position: absolute; left: 20px; top: 20px; width: 200px; height: 24px");
+    dd.set_attribute("choices", "ArCamera,Camera,CameraLookAt,LookAt,Mesh,World Space,Props/Crate,Crate Lid");
+    (void)doc.update();
+    const auto open = [&] {
+        const ui::Rect r = dd.box().world;
+        doc.pointer_down({r.x + 10.0f, r.y + 10.0f, ui::PointerButton::Left});
+        doc.pointer_up({r.x + 10.0f, r.y + 10.0f, ui::PointerButton::Left});
+        (void)doc.update();
+        return doc.has_open_dropdown();
+    };
+    const auto type = [&](std::string_view text) {
+        for (const char c : text) doc.text_input(std::string_view(&c, 1));
+        (void)doc.update();
+    };
+    const auto lit = [&] {
+        std::string out;
+        for (const ui::Element* row : doc.query(".jage-dropdown__item--active")) out += row->text();
+        return out;
+    };
+    const auto clear = [&] {
+        ui::KeyEvent e;
+        e.key = ui::Key::Backspace;
+        e.ctrl = true;
+        (void)doc.key_down(e);
+    };
+    // the first one leaves a row chosen that matches the second one too
+    const char* const names[] = {"ArCamera", "Camera", "CameraLookAt", "LookAt", "Mesh", "World Space", "Props/Crate", "Crate Lid"};
+    for (const auto& [typed, index] : {std::pair<const char*, std::size_t>{"am", 0}, {"camera", 1}, {"CAMERA l", 2}, {"look at", 3}, {"lookat", 3}, {"cam", 1}, {"worldspace", 5}, {"crate", 6}, {"crate l", 7}}) {
+        JAGE_CHECK(open());
+        type(typed);
+        const std::string row = lit();
+        if (row != names[index]) std::printf("    '%s' lights '%s'\n", typed, row.c_str());
+        JAGE_CHECK(row == names[index]);
+        (void)doc.key_down({ui::Key::Enter});
+        (void)doc.update();
+        JAGE_CHECK(!doc.has_open_dropdown() && dd.selected_index() == index);
+    }
+
+    // the arrow keys' row stays while it matches, and the text decides again once it does not
+    JAGE_CHECK(open());
+    type("cam");
+    (void)doc.key_down({ui::Key::Down});
+    JAGE_CHECK(lit() == "CameraLookAt");
+    type("era");
+    JAGE_CHECK(lit() == "CameraLookAt");
+    clear();
+    JAGE_CHECK(doc.dropdown_filter().empty() && lit() == "CameraLookAt");
+    type("mesh");
+    JAGE_CHECK(lit() == "Mesh");
+    clear();
+    type("camera");
+    JAGE_CHECK(lit() == "Camera");
+    clear();
+    (void)doc.key_down({ui::Key::End});
+    type("crate");
+    JAGE_CHECK(lit() == "Crate Lid");
+    // the pointer's row is only looked at
+    clear();
+    type("a");
+    for (const ui::Element* row : doc.query(".jage-dropdown__item"))
+        if (row->text() == "CameraLookAt") doc.pointer_move({row->box().world.x + 5.0f, row->box().world.y + 5.0f});
+    JAGE_CHECK(lit() == "CameraLookAt");
+    clear();
+    type("camera");
+    JAGE_CHECK(lit() == "Camera");
+}
+
+// Bug: the list scrolled by the boxes its rows had before the typed letter, so Enter chose a row nobody saw
+JAGE_TEST(interaction, the_row_a_typed_text_lights_lies_in_view_of_a_long_open_dropdown) {
+    ui::Document doc;
+    doc.set_size(320, 400);
+    ui::Element& dd = box(doc, "Dropdown", "position: absolute; left: 20px; top: 20px; width: 200px; height: 24px");
+    std::string choices;
+    for (int i = 1; i <= 60; ++i) choices += (i <= 40 ? "Door " : "Case ") + std::to_string(i) + ",";
+    choices += "Sail,Sail Loft";
+    for (int i = 1; i <= 40; ++i) choices += ",Rose " + std::to_string(i);
+    dd.set_attribute("choices", choices);
+    (void)doc.update();
+    const ui::Rect dr = dd.box().world;
+    doc.pointer_down({dr.x + 10.0f, dr.y + 10.0f, ui::PointerButton::Left});
+    doc.pointer_up({dr.x + 10.0f, dr.y + 10.0f, ui::PointerButton::Left});
+    (void)doc.update();
+    const std::vector<ui::Element*> lists = doc.query(".jage-dropdown__list");
+    JAGE_CHECK(lists.size() == 1);
+    if (lists.empty()) return;
+    const auto lit_in_view = [&](std::string_view name) {
+        const std::vector<ui::Element*> rows = doc.query(".jage-dropdown__item--active");
+        if (rows.size() != 1 || rows[0]->text() != name) return false;
+        const ui::Rect row = rows[0]->box().world, shown = lists[0]->box().world;
+        return row.height > 0.0f && row.y >= shown.y - 1.0f && row.y + row.height <= shown.y + shown.height + 1.0f;
+    };
+    doc.text_input("s");
+    (void)doc.update();
+    JAGE_CHECK(lit_in_view("Sail") && lists[0]->box().scroll_y > 0.0f);
+    // and the row of the arrow keys once the letters that left two rows are gone
+    doc.text_input("ail");
+    (void)doc.update();
+    (void)doc.key_down({ui::Key::Down});
+    ui::KeyEvent clear;
+    clear.key = ui::Key::Backspace;
+    clear.ctrl = true;
+    (void)doc.key_down(clear);
+    (void)doc.update();
+    JAGE_CHECK(doc.dropdown_filter().empty() && lit_in_view("Sail Loft"));
 }
 
 JAGE_TEST(navigation, horizontal_steps_keep_focus_and_vertical_moves_leave_the_control) {

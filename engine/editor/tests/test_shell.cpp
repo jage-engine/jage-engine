@@ -7443,7 +7443,7 @@ JAGE_TEST(shell, editor_add_component_dropdown_flips_scrolls_filters_and_navigat
     JAGE_CHECK(f.app->frame(0.016f) && !f.doc().has_open_dropdown());
     JAGE_CHECK(!f.s.active()->doc->find(f.s.primary())->components.contains("Light"));
 
-    // Reopen, filter "Light", step to exact "Light" row with Down, Enter adds it
+    // Reopen and type "Light": its own row is lit, and Enter adds it
     add = f.doc().root().find("inspector-add");
     JAGE_CHECK(add != nullptr);
     if (add == nullptr) return;
@@ -7452,16 +7452,9 @@ JAGE_TEST(shell, editor_add_component_dropdown_flips_scrolls_filters_and_navigat
     JAGE_CHECK(f.app->frame(0.016f));
     send_typed("Light");
     JAGE_CHECK(f.app->frame(0.016f));
-    std::size_t light_pos = 0;
-    bool found_light = false;
-    std::size_t idx = 0;
-    for (jage::ui::Element* item : f.doc().query(".jage-dropdown__item")) {
-        if (item->style().display == jage::ui::Display::None) continue;
-        if (item->text() == "Light") { light_pos = idx; found_light = true; break; }
-        ++idx;
-    }
-    JAGE_CHECK(found_light);
-    for (std::size_t k = 0; k < light_pos; ++k) send_key(jage::platform::Key::Down);
+    std::string lit;
+    for (const jage::ui::Element* item : f.doc().query(".jage-dropdown__item--active")) lit += item->text();
+    JAGE_CHECK(lit == "Light");
     send_key(jage::platform::Key::Enter);
     JAGE_CHECK(f.app->frame(0.016f) && f.app->frame(0.016f));
     JAGE_CHECK(f.s.active()->doc->find(f.s.primary())->components.contains("Light"));
@@ -7520,14 +7513,20 @@ struct PanelHand {
         type(text);
         return f.app->frame(0.016f) && open() && typed() == text;
     }
-    // Down to the row with exactly this text, then Enter.
+    // From the lit row to the one with exactly this text, then Enter.
     [[nodiscard]] bool choose(std::string_view text) const {
+        int at = 0, lit = 0, wanted = -1;
         for (const jage::ui::Element* row : f.doc().query(".jage-dropdown__item")) {
             if (row->style().display == jage::ui::Display::None) continue;
-            if (row->text() == text) { key(p::Key::Enter); return f.app->frame(0.016f) && f.app->frame(0.016f); }
-            key(p::Key::Down);
+            if (row->has_class("jage-dropdown__item--active")) lit = at;
+            if (row->text() == text) wanted = at;
+            ++at;
         }
-        return false;
+        if (wanted < 0) return false;
+        for (; lit < wanted; ++lit) key(p::Key::Down);
+        for (; lit > wanted; --lit) key(p::Key::Up);
+        key(p::Key::Enter);
+        return f.app->frame(0.016f) && f.app->frame(0.016f);
     }
     // A picture is saved into the project from outside, and its import ends.
     [[nodiscard]] bool import_ends(const std::string& name) const {
@@ -7646,6 +7645,103 @@ JAGE_TEST(shell, a_component_typed_as_two_words_is_the_one_that_is_added) {
     JAGE_CHECK(f.app->frame(0.016f) && f.app->frame(0.016f) && !hand.open());
     std::printf("    tool '%s', renderer %d, animator %d\n", f.s.tool.c_str(), hand.has(hero, "SpriteRenderer") ? 1 : 0, hand.has(hero, "SpriteAnimator") ? 1 : 0);
     JAGE_CHECK(hand.has(hero, "SpriteRenderer") && !hand.has(hero, "SpriteAnimator") && f.s.tool == "select" && f.s.primary() == hero);
+}
+
+// Bug: "camera" and Enter added ArCamera, the first component that holds the word
+JAGE_TEST(shell, a_component_typed_by_its_name_is_the_one_that_is_lit_and_added) {
+    ShellFixture f("typed-names");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    // SpriteRenderer as a person may write it: Sprite Renderer
+    const auto words = [](const std::string& name) {
+        std::string out;
+        for (std::size_t i = 0; i < name.size(); ++i) {
+            const bool head = i > 0 && std::isupper(static_cast<unsigned char>(name[i])) != 0 && std::isupper(static_cast<unsigned char>(name[i - 1])) == 0;
+            out += head ? " " : "";
+            out += name[i];
+        }
+        return out;
+    };
+    const auto lit = [&] {
+        std::string out;
+        for (const jage::ui::Element* row : f.doc().query(".jage-dropdown__item--active")) out += row->text();
+        return out;
+    };
+    jage::ui::KeyEvent clear;
+    clear.key = jage::ui::Key::Backspace;
+    clear.ctrl = true;
+    JAGE_CHECK(hand.open_add_component(""));
+    std::size_t names = 0;
+    std::string missed;
+    for (const sc::Type* t : sc::types()) {
+        const std::string name(t->name);
+        if (!t->is_component || t->internal || hand.has(f.s.primary(), name.c_str())) continue;
+        ++names;
+        for (const std::string& typed : {name, words(name)}) {
+            f.doc().text_input(typed);
+            if (const std::string row = lit(); row != name) missed += "\n      '" + typed + "' lights '" + row + "'";
+            (void)f.doc().key_down(clear);
+        }
+    }
+    std::printf("    %zu names%s\n", names, missed.c_str());
+    JAGE_CHECK(names > 100 && missed.empty());
+    hand.key(p::Key::Escape);
+
+    for (const auto& [typed, name] : {std::pair<const char*, const char*>{"camera", "Camera"}, {"volume", "Volume"}, {"look at", "LookAt"}}) {
+        JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value(name)}})).ok);
+        const jage::scene::LocalId id = f.s.primary();
+        JAGE_CHECK(!hand.has(id, name) && hand.open_add_component(typed));
+        hand.key(p::Key::Enter);
+        JAGE_CHECK(f.app->frame(0.016f) && !hand.open() && hand.has(id, name));
+        for (const char* longer : {"ArCamera", "AmbientVolume", "CameraLookAt"}) JAGE_CHECK(!hand.has(id, longer));
+    }
+}
+
+// Bug: a picker lit its first row whatever was typed, and a letter after the arrow keys lit it again
+JAGE_TEST(shell, a_reference_picker_lights_the_typed_name_and_keeps_a_row_chosen_with_the_arrow_keys) {
+    ShellFixture f("picker-typed");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    const jage::scene::LocalId hero = f.s.primary();
+    std::vector<std::string> made;
+    for (const char* name : {"Old Sail", "Sail", "Sail Loft", "No Entry"}) {
+        JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value(name)}})).ok);
+        made.push_back(f.s.primary().str());
+    }
+    JAGE_CHECK(f.s.run("component.add", obj({{"id", j::Value(hero.str())}, {"type", j::Value("EveryKind")}})).ok && hand.select(hero) && hand.frames(2));
+    const auto open = [&] {
+        jage::ui::Element* row = f.doc().root().find("field-EveryKind-target");
+        if (row == nullptr || row->child_count() < 3 || !row->child(2)->on_click) return false;
+        row->child(2)->on_click(*row->child(2));
+        return f.app->frame(0.016f);
+    };
+    const auto target = [&] {
+        const j::Value* v = f.s.active()->doc->find(hero)->components.at("EveryKind").find("target");
+        return v != nullptr && v->type() == j::Type::String ? v->as_string() : std::string();
+    };
+    JAGE_CHECK(open());
+    hand.type("sail");
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && target() == made[1]);
+    JAGE_CHECK(open());
+    hand.type("sai");
+    hand.key(p::Key::Down);
+    hand.type("l");
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && target() == made[2]);
+    // the name without its space
+    JAGE_CHECK(open());
+    hand.type("oldsail");
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && target() == made[0]);
+    // None, which the text "no entity" lists, is reached above the row the typed text lights
+    JAGE_CHECK(open());
+    hand.type("no ent");
+    hand.key(p::Key::Up);
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && std::ranges::find(made, target()) == made.end());
 }
 
 // Bug: an import that ended closed the list under a person's typing: the next letters chose tools, and Backspace deleted the object on a Mac

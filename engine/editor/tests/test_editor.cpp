@@ -158,6 +158,60 @@ JAGE_TEST(commands, a_menu_lists_its_whole_category_and_the_tools_menu_the_proje
     JAGE_CHECK(!rows.empty() && rows.front() == "palette-tool-Kit/Export lines" && doc->root().find("palette-tool-Game/Report") == nullptr);
 }
 
+// Bug: a typed name stood behind other rows of its score, two words found no name written as one, and a letter after the arrow keys lit the first row
+JAGE_TEST(commands, a_typed_name_is_the_first_row_of_the_palette_and_of_a_list_that_asks_for_a_parameter) {
+    ed::Session s;
+    const auto type = [](jage::ui::Document& doc, const char* field, const char* text) {
+        jage::ui::Element* const f = doc.root().find(field);
+        if (f == nullptr || !f->on_text_changed) return false;
+        f->set_text(text);
+        f->on_text_changed(*f);
+        return true;
+    };
+    const auto lit = [](jage::ui::Document& doc) {
+        std::string out;
+        for (const jage::ui::Element* row : doc.query(".jage-row--selected")) out += row->name();
+        return out;
+    };
+    const std::unique_ptr<ed::Panel> palette = ed::make_panel("palette");
+    palette->state = j::Value(j::Object{});
+    jage::ui::Document commands;
+    palette->build(s, commands.root());
+    JAGE_CHECK(type(commands, "palette-search", "play") && lit(commands) == "palette-command-play.start");  // Play in the menu Play
+
+    const std::unique_ptr<ed::Panel> asks = ed::make_panel("picker");
+    const j::Value opened = obj({{"command", j::Value("component.add")}, {"params", j::Value(j::Object{})}});
+    asks->state = opened;
+    jage::ui::Document list;
+    asks->build(s, list.root());
+    for (const auto& [typed, row] : {std::pair<const char*, const char*>{"look at", "picker-item-LookAt"}, {"volume", "picker-item-Volume"}, {"camera", "picker-item-Camera"}, {"cam", "picker-item-Camera"}})
+        JAGE_CHECK(type(list, "picker-field", typed) && lit(list) == row);
+    JAGE_CHECK(asks->key(s, p::Key::Down));
+    const std::string chosen = lit(list);
+    JAGE_CHECK(chosen.starts_with("picker-item-Camera") && chosen != "picker-item-Camera");
+    JAGE_CHECK(type(list, "picker-field", "camera") && lit(list) == chosen);
+    // it lies in view of the whole list too, whose rows have no boxes when the text goes
+    jage::ui::Element* const view = list.root().find("picker-list");
+    JAGE_CHECK(view != nullptr);
+    if (view == nullptr) return;
+    list.set_size(400, 600);
+    view->set_inline_property("height", "120px");
+    (void)list.update();
+    JAGE_CHECK(type(list, "picker-field", "") && lit(list) == chosen);
+    (void)list.update();
+    const jage::ui::Element* const stays = list.root().find(chosen);
+    JAGE_CHECK(stays != nullptr && view->box().scroll_y > 0.0f);
+    if (stays != nullptr) JAGE_CHECK(stays->box().world.y >= view->box().world.y - 1.0f && stays->box().world.y + stays->box().world.height <= view->box().world.y + view->box().world.height + 1.0f);
+    JAGE_CHECK(type(list, "picker-field", "volume") && lit(list) == "picker-item-Volume");
+    // the next opening starts with nothing chosen
+    JAGE_CHECK(asks->key(s, p::Key::Down));
+    asks->state = opened;
+    jage::ui::Document next;
+    asks->build(s, next.root());
+    JAGE_CHECK(!next.query(".jage-row").empty() && next.query(".jage-row").front()->has_class("jage-row--selected"));
+    JAGE_CHECK(type(next, "picker-field", "camera") && lit(next) == "picker-item-Camera");
+}
+
 // Bug: the palette listed Run Tool, which runs tools.run without its name and always failed from there.
 JAGE_TEST(commands, the_palette_lists_no_command_that_needs_a_parameter) {
     ed::Session s;

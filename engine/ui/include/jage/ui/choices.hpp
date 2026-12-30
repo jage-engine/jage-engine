@@ -11,4 +11,7 @@ namespace jage::ui {
 [[nodiscard]] std::size_t choice_count(std::string_view choices);
 void append_choice(std::string& choices, std::string_view text);  // an empty text adds no choice
 
+// How a typed text names an entry of a list, or the last part of its path: 2 the whole name, 1 its start, 0 neither. Spaces and ASCII case count for nothing.
+[[nodiscard]] int name_rank(std::string_view name, std::string_view typed) noexcept;
+
 }  // namespace jage::ui

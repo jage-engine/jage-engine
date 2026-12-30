@@ -6,6 +6,7 @@
 #include "jage/editor/session.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/resolved_root.hpp"
+#include "jage/ui/choices.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -205,10 +206,14 @@ std::function<bool(std::span<const std::uint8_t>, std::string&, std::string&)> p
 }
 
 int palette_score(std::string_view query, std::string_view title, std::string_view name, std::string_view category) {
+    constexpr int kBegins = kPaletteCategory / 2;  // above every fuzzy score
     const std::string q = lower(query), c = lower(category);
+    const int rank = ui::name_rank(title, query);
+    if (rank == 2) return kPaletteCategory + 1;
     if (!q.empty() && q == c) return kPaletteCategory;
     const int st = fuzzy(q, lower(title)), sn = fuzzy(q, lower(name)), sc = fuzzy(q, c);
-    return std::max({st, sn, sc >= 0 ? sc - 1 : -1});
+    const int best = std::max({st, sn, sc >= 0 ? sc - 1 : -1});
+    return rank == 1 ? kBegins + std::max(best, 0) : best;
 }
 
 std::vector<PaletteHit> palette_search(std::string_view query, std::size_t limit) {

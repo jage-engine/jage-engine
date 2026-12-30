@@ -45,4 +45,23 @@ void append_choice(std::string& choices, std::string_view text) {
     }
 }
 
+int name_rank(std::string_view name, std::string_view typed) noexcept {
+    constexpr int kEnd = -1;
+    const auto letter = [](std::string_view s, std::size_t& at) -> int {
+        while (at < s.size() && s[at] == ' ') ++at;
+        if (at == s.size()) return kEnd;
+        const int c = static_cast<unsigned char>(s[at++]);
+        return c >= 'A' && c <= 'Z' ? c + ('a' - 'A') : c;
+    };
+    const auto rank = [&](std::string_view of) {
+        std::size_t in_name = 0, in_typed = 0;
+        int want = letter(typed, in_typed);
+        if (want == kEnd) return 0;
+        for (; want != kEnd; want = letter(typed, in_typed)) if (letter(of, in_name) != want) return 0;
+        return letter(of, in_name) == kEnd ? 2 : 1;
+    };
+    const std::size_t slash = name.rfind('/');
+    return slash == std::string_view::npos ? rank(name) : std::max(rank(name), rank(name.substr(slash + 1)));
+}
+
 }  // namespace jage::ui

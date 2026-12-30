@@ -405,6 +405,7 @@ private:
         std::vector<std::size_t> visible;
         std::string filter;
         std::size_t active = 0;
+        bool chosen = false;  // the active row was chosen with the arrow keys
         bool flipped_up = false;
         bool side_locked = false;
         bool scroll_pending = false;

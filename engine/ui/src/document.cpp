@@ -1576,7 +1576,7 @@ void Document::set_hovered(Element* e) {
             if (!idx_attr.empty()) {
                 const std::size_t choice = static_cast<std::size_t>(std::strtoull(idx_attr.c_str(), nullptr, 10));
                 for (std::size_t v = 0; v < dropdown_.visible.size(); ++v)
-                    if (dropdown_.visible[v] == choice) { dropdown_.active = v; dropdown_sync_active(); break; }
+                    if (dropdown_.visible[v] == choice) { dropdown_.active = v; dropdown_.chosen = false; dropdown_sync_active(); break; }
             }
         }
         for (Element* p = e; p != shared; p = p->parent()) p->set_pseudo(Pseudo::Hover, true);
@@ -3882,7 +3882,7 @@ void Document::dropdown_apply_filter() {
     dropdown_.visible.clear();
     Element& content = dropdown_.list->content_container();
     for (std::size_t i = 0; i < dropdown_.choices.size() && i < content.child_count(); ++i) {
-        const bool match = dropdown_matches(dropdown_.choices[i], dropdown_.filter);
+        const bool match = dropdown_matches(dropdown_.choices[i], dropdown_.filter) || name_rank(dropdown_.choices[i], dropdown_.filter) > 0;
         Element* item = content.child(i);
         if (match) {
             dropdown_.visible.push_back(i);
@@ -3907,9 +3907,13 @@ void Document::dropdown_apply_filter() {
         if (dropdown_.visible.empty()) dropdown_.empty_label->remove_inline_property("display");
         else dropdown_.empty_label->set_inline_property("display", "none");
     }
+    const auto prev = std::ranges::find(dropdown_.visible, prev_choice);
+    dropdown_.chosen = dropdown_.chosen && prev != dropdown_.visible.end();
     dropdown_.active = 0;
-    for (std::size_t v = 0; v < dropdown_.visible.size(); ++v)
-        if (dropdown_.visible[v] == prev_choice) { dropdown_.active = v; break; }
+    // the typed text decides, but not over a row chosen with the arrow keys
+    if (prev != dropdown_.visible.end() && (dropdown_.chosen || dropdown_.filter.empty())) dropdown_.active = static_cast<std::size_t>(prev - dropdown_.visible.begin());
+    else for (std::size_t v = 0, best = 0; v < dropdown_.visible.size(); ++v)
+        if (const auto rank = static_cast<std::size_t>(name_rank(dropdown_.choices[dropdown_.visible[v]], dropdown_.filter)); rank > best) { best = rank; dropdown_.active = v; }
     dropdown_sync_active();
     dropdown_.list->box().scroll_y = 0;
     dropdown_.list->mark_layout_dirty();
@@ -3952,42 +3956,42 @@ void Document::dropdown_key_down(const KeyEvent& e) {
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = dropdown_.active > 0 ? dropdown_.active - 1 : dropdown_.visible.size() - 1;
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::Down:
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = (dropdown_.active + 1) % dropdown_.visible.size();
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::Home:
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = 0;
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::End:
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = dropdown_.visible.size() - 1;
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::PageUp:
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = dropdown_.active > 8 ? dropdown_.active - 8 : 0;
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::PageDown:
             if (!dropdown_.visible.empty()) {
                 dropdown_.active = std::min(dropdown_.visible.size() - 1, dropdown_.active + 8);
                 dropdown_sync_active();
-                dropdown_.scroll_pending = true;
+                dropdown_.chosen = dropdown_.scroll_pending = true;
             }
             return;
         case Key::Backspace:
@@ -4073,7 +4077,8 @@ void Document::update_dropdown_popup(bool initial) {
     set_prop(*dropdown_.popup, "width", "data-dd-w", number_text(static_cast<double>(pw)));
     set_prop(*dropdown_.popup, "max-height", "data-dd-mh", number_text(static_cast<double>(max_popup_h)));
     set_prop(*dropdown_.list, "max-height", "data-dd-lmh", number_text(static_cast<double>(max_list_h)));
-    if (dropdown_.scroll_pending && !initial && dropdown_.list->box().rect.height > 0.0f) {
+    // a list whose rows changed has their new boxes after the layout only
+    if (dropdown_.scroll_pending && !initial && !dropdown_.list->layout_dirty() && dropdown_.list->box().rect.height > 0.0f) {
         dropdown_.scroll_pending = false;
         if (dropdown_.active < dropdown_.visible.size()) {
             const std::size_t choice = dropdown_.visible[dropdown_.active];

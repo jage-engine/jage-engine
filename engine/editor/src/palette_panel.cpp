@@ -1,5 +1,6 @@
 // The command palette and the picker of a command's parameter: a field over a list, centred over the layout.
 #include <algorithm>
+#include <utility>
 
 #include "jage/editor/commands.hpp"
 #include "jage/editor/menus.hpp"
@@ -34,6 +35,8 @@ public:
         const bool down = k == platform::Key::Down || k == platform::Key::PageDown;
         if (by == 1) light(down ? (lit_ + 1) % n : (lit_ + n - 1) % n);
         else light(down ? std::min(lit_ + by, n - 1) : lit_ - std::min(lit_, by));
+        if (state.type() != core::json::Type::Object) state = Value(Object{});
+        state.set("chosen", Value(row_text(rows_[lit_])));
         return true;
     }
 
@@ -45,10 +48,11 @@ protected:
         const OverlayRow chosen = row;  // the choice may end the list that holds it
         if (choose) choose(chosen.command, chosen.params); else (void)s.run(chosen.command, person_params(chosen.command, chosen.params));
     }
-    [[nodiscard]] std::string query() const {
-        const Value* q = state.find("query");
-        return q != nullptr && q->type() == core::json::Type::String ? q->as_string() : std::string();
+    [[nodiscard]] std::string state_text(std::string_view name) const {
+        const Value* v = state.find(name);
+        return v != nullptr && v->type() == core::json::Type::String ? v->as_string() : std::string();
     }
+    [[nodiscard]] std::string query() const { return state_text("query"); }
     ui::Element& field(Session& s, ui::Element& root, std::string_view name, std::string_view hint) {
         ui::Element& f = add_child(root, "TextField", name, "jage-overlay__field");
         f.set_attribute("placeholder", hint);
@@ -58,12 +62,15 @@ protected:
             if (state.type() != core::json::Type::Object) state = Value(Object{});
             state.set("query", Value(e.text()));
             lit_ = 0;
+            if (list_ != nullptr) list_->box().scroll_y = 0;
+            reveal_ = true;
             fill(s);
         };
         return f;
     }
     void list(Session& s, ui::Element& root, std::string_view name) {
         list_ = &add_child(root, "ScrollView", name, "jage-overlay__list jage-grow");
+        lit_ = 0;  // the panel outlives an opening, its state does not
         fill(s);
     }
     void fill(Session& s) {
@@ -71,12 +78,20 @@ protected:
         if (ui::Document* doc = list_->document()) doc->release(&list_->content_container());
         list_->clear_children();
         rows_ = find(s, query());
+        // a row chosen with the arrow keys stays lit while it is found
+        if (const std::string chosen = state_text("chosen"); !chosen.empty()) {
+            const auto row = std::ranges::find_if(rows_, [&](const OverlayRow& r) { return row_text(r) == chosen; });
+            if (row != rows_.end()) lit_ = static_cast<std::size_t>(row - rows_.begin());
+            else state.set("chosen", Value(std::string()));
+        }
         lit_ = rows_.empty() ? 0 : std::min(lit_, rows_.size() - 1);
         for (std::size_t i = 0; i < rows_.size(); ++i) {
             const OverlayRow& h = rows_[i];
             ui::Element& r = add_child(*list_, "VisualElement", h.name, i == lit_ ? "jage-row jage-row--selected" : "jage-row");
             r.set_picking(true);
             r.on_click = [this, &s, i](ui::Element&) { if (i < rows_.size()) pick(s, rows_[i]); };
+            // the new rows have their boxes after the layout only
+            if (i == lit_) r.on_geometry_changed = [this](ui::Element&, const ui::Rect&, const ui::Rect&) { if (std::exchange(reveal_, false)) lit_into_view(); };
             add_child(r, "Label", "", "jage-grow", h.title);
             add_child(r, "Label", "", "jage-dim", h.detail);
             add_child(r, "Label", "", "jage-shortcut", h.shortcut);
@@ -87,8 +102,10 @@ protected:
     ui::Element* list_ = nullptr;
     std::vector<OverlayRow> rows_;
     std::size_t lit_ = 0;
+    bool reveal_ = false;  // the typed text decided on the lit row: it comes into view
 
 private:
+    static std::string row_text(const OverlayRow& r) { return r.command + "|" + r.title + "|" + core::json::write(r.params); }
     void light(std::size_t row) {
         if (list_ == nullptr) return;
         ui::Element& content = list_->content_container();
@@ -97,6 +114,11 @@ private:
         ui::Element* e = content.child(row);
         if (e == nullptr) return;
         e->add_class("jage-row--selected");
+        lit_into_view();
+    }
+    void lit_into_view() {
+        const ui::Element* const e = list_->content_container().child(lit_);
+        if (e == nullptr) return;
         const ui::Rect r = e->box().world, v = list_->box().world;
         ui::Document* doc = list_->document();
         if (doc == nullptr) return;
@@ -273,10 +295,7 @@ protected:
     }
 
 private:
-    [[nodiscard]] std::string text(std::string_view key) const {
-        const Value* v = state.find(key);
-        return v != nullptr && v->type() == core::json::Type::String ? v->as_string() : std::string();
-    }
+    [[nodiscard]] std::string text(std::string_view key) const { return state_text(key); }
     // the parameters the command was chosen with
     [[nodiscard]] Value given() const {
         const Value* v = state.find("params");
