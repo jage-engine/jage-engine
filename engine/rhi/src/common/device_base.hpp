@@ -36,6 +36,8 @@ constexpr std::uint32_t kParameterTextureSlotLimit = 128;
 void note_pipeline_failure() noexcept;
 // A backend calls this right before its driver makes or loads a pipeline: where a held make waits (pipeline_faults).
 void pipeline_make_point();
+// The same right before a flush of the pipeline cache writes.
+void pipeline_store_point();
 namespace pipeline_faults {
 // Process-wide, the first make on any thread takes it: the next pipeline make of any device waits at its driver call until release_held_make.
 void hold_next_make() noexcept;
@@ -43,6 +45,10 @@ void hold_next_make() noexcept;
 [[nodiscard]] bool make_held() noexcept;
 // Lets a held make go on and drops a hold no make took yet.
 void release_held_make();
+// The same three for the next flush of a pipeline cache that has something to write.
+void hold_next_store() noexcept;
+[[nodiscard]] bool store_held() noexcept;
+void release_held_store();
 }  // namespace pipeline_faults
 // A backend's pipeline create passes its result through this, which counts a failure.
 inline PipelineHandle counted_pipeline(PipelineHandle h) noexcept {

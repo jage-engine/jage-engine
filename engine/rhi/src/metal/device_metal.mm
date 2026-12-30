@@ -27,6 +27,7 @@
 #include <atomic>
 #include <charconv>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -931,7 +932,8 @@ public:
         flush_pipeline_cache(false);
         std::lock_guard lock(cache_mutex_);
         listed_.clear();
-        archive_ = nil;
+        own_.reset();
+        unstored_.clear();
         if (!archive_folders_.empty()) {
             const metal_cache::GpuArchiverWindow window(bundle_cache_dir_);
             if (window.locked()) metal_cache::remove_gpuarchiver_folders(window.dir(), archive_folders_);
@@ -1308,7 +1310,25 @@ private:
     std::uint64_t pending_wait_[3][3] = {};
     std::vector<std::unique_ptr<MetalCommandList>> lists_;
     // The pipeline cache: one archive per writer in the shared directory (pipeline_cache_flush).
-    id<MTLBinaryArchive> archive_ = nil;              // this device's own: only the pipelines it missed, looked up for them alone
+    // This device's own: only the pipelines it missed, looked up for them alone.
+    struct OwnArchive {
+        id<MTLBinaryArchive> archive = nil;
+        std::string name;                        // "pipelines-<pid>-<n>", the file's stem
+        std::unordered_set<std::uint64_t> keys;  // in it
+        std::uint32_t makes = 0;                 // under cache_mutex_: the creates that name it and that Metal has not answered yet
+    };
+    std::shared_ptr<OwnArchive> own_;                      // takes the misses; null: none are stored
+    std::vector<std::shared_ptr<OwnArchive>> unstored_;    // out of use, their write failed: the next flush tries again
+    std::condition_variable makes_answered_;
+    std::mutex flush_mutex_;                               // one pipeline_cache_flush at a time; it writes outside cache_mutex_
+    // A miss on its way into the own archive.
+    struct ArchiveAdd {
+        std::uint64_t key = 0;
+        MTLRenderPipelineDescriptor* render = nil;
+        MTLComputePipelineDescriptor* compute = nil;
+    };
+    bool storing_ = false;           // under cache_mutex_: a flush writes and holds Metal's archiver window, so adds wait in adds_
+    std::deque<ArchiveAdd> adds_;
     // The directory's archives whose key lists count for this device, most recently used first; each is loaded at the first pipeline its list names.
     struct ListedArchive {
         PipelineArchiveEntry file;
@@ -1318,18 +1338,53 @@ private:
         bool own = false;  // stored and rotated out by this device: its pipelines were this device's misses, never hits
     };
     std::vector<ListedArchive> listed_;
-    std::uint32_t stored_before_ = 0;  // pipelines of the archives this device stored and rotated out
-    std::string archive_name_;                        // "pipelines-<pid>-<n>", the own archive's file stem
     std::unordered_map<std::uint64_t, std::size_t> loaded_keys_;  // a key, the entry of listed_ whose stamped key list names it
     std::unordered_set<std::uint64_t> missed_keys_;   // missed once by this device
-    std::unordered_set<std::uint64_t> own_keys_;      // in archive_
     std::unordered_set<std::uint64_t> unarchived_keys_;  // created without archives after the compiler service died; looked up in none
     std::uint64_t identity_ = 0;                       // this GPU and system build: archives of another are never loaded
-    bool archive_dirty_ = false;
     bool gpu_validation_ = false;
     MetalSetLibraries engine_libraries_;  // the engine's own shaders as compiled libraries (manual 28, "Metal libraries"); shader validation needs the text
     void load_pipeline_archives();
     void flush_pipeline_cache(bool rotate);
+    [[nodiscard]] std::shared_ptr<OwnArchive> new_own_archive();
+    [[nodiscard]] bool store_archive(OwnArchive& done);
+    void add_pipeline(const ArchiveAdd& add);
+    void archive_pipeline(ArchiveAdd add) {
+        const std::lock_guard lock(cache_mutex_);
+        if (storing_) adds_.push_back(std::move(add));
+        else add_pipeline(add);
+    }
+    // What one create looks up: the own archive it names is written only once Metal has answered the create.
+    struct ArchiveLookup {
+        ArchiveLookup(MetalDevice& device, std::uint64_t key) : of(device) {
+            const std::lock_guard lock(of.cache_mutex_);
+            miss = of.take_pipeline_key(key);
+            archives = of.lookup_for(key);
+            of.count_archive_lookups(static_cast<std::uint32_t>(archives.count));
+            options = of.archive_options(key);
+            if (of.own_ != nullptr && archives.count != 0 && archives[0] == of.own_->archive) {
+                named = of.own_;
+                ++named->makes;
+            }
+        }
+        ~ArchiveLookup() { answered(); }
+        ArchiveLookup(const ArchiveLookup&) = delete;
+        ArchiveLookup& operator=(const ArchiveLookup&) = delete;
+        void answered() {
+            if (named == nullptr) return;
+            {
+                const std::lock_guard lock(of.cache_mutex_);
+                --named->makes;
+            }
+            named.reset();
+            of.makes_answered_.notify_all();
+        }
+        MetalDevice& of;
+        bool miss = false;
+        NSArray<id<MTLBinaryArchive>>* archives = nil;
+        MTLPipelineOption options = MTLPipelineOptionNone;
+        std::shared_ptr<OwnArchive> named;
+    };
     bool load_listed_archive(std::size_t index);
     void skip_archives(std::uint64_t key) { std::lock_guard lock(cache_mutex_); unarchived_keys_.insert(key); }
     // under cache_mutex_: whether the key is a miss to add (counted once), and the one archive to look it up in, the own for a miss
@@ -1341,7 +1396,7 @@ private:
                 return false;
             }
         }
-        if (archive_ == nil || !missed_keys_.insert(key).second) return false;
+        if (own_ == nullptr || !missed_keys_.insert(key).second) return false;
         count_pipeline_miss();
         return true;
     }
@@ -1349,7 +1404,7 @@ private:
     NSArray<id<MTLBinaryArchive>>* lookup_for(std::uint64_t key) {
         if (unarchived_keys_.contains(key)) return nil;
         const auto it = loaded_keys_.find(key);
-        id<MTLBinaryArchive> a = it != loaded_keys_.end() ? listed_[it->second].archive : archive_;
+        id<MTLBinaryArchive> a = it != loaded_keys_.end() ? listed_[it->second].archive : own_ != nullptr ? own_->archive : nil;
         return a != nil ? @[a] : nil;
     }
     // whether a loaded archive's key list names the key: with fail_on_archive_miss its pipeline must come from that archive
@@ -1372,7 +1427,7 @@ private:
     bool ensure_external_converter();
     NS_RETURNS_RETAINED id<MTLRenderPipelineState> external_pipeline(const ExternalPassLayout& layout, ExternalStageSlots& out_slots);
     std::string bundle_cache_dir_;  // empty outside a JAGE-owned bundle on macOS and Mac Catalyst
-    std::unordered_set<std::string> archive_folders_;  // the gpuarchiver-* folders Metal made for archive_
+    std::unordered_set<std::string> archive_folders_;  // the gpuarchiver-* folders Metal made for the own archive; the flush's while storing_
     // Metal may make the archive's gpuarchiver-* folder in an add as well as in serializeToURL
     template <class Add>
     bool add_to_archive(Add&& add) {
@@ -1962,18 +2017,12 @@ PipelineHandle MetalDevice::make_graphics_pipeline(const GraphicsPipelineDesc& d
     pd.rasterSampleCount = desc.samples;
     pd.alphaToCoverageEnabled = alpha_coverage_applies(desc);
     pd.inputPrimitiveTopology = desc.topology == PrimitiveTopology::PointList ? MTLPrimitiveTopologyClassPoint : desc.topology == PrimitiveTopology::LineList ? MTLPrimitiveTopologyClassLine : MTLPrimitiveTopologyClassTriangle;
-    bool miss = false;
-    MTLPipelineOption options = MTLPipelineOptionNone;
-    {
-        std::lock_guard lock(cache_mutex_);
-        miss = take_pipeline_key(key);
-        pd.binaryArchives = lookup_for(key);
-        count_archive_lookups(static_cast<std::uint32_t>(pd.binaryArchives.count));
-        options = archive_options(key);
-    }
+    ArchiveLookup lookup(*this, key);
+    pd.binaryArchives = lookup.archives;
     NSError* err = nil;
     pipeline_make_point();
-    p.render = [device_ newRenderPipelineStateWithDescriptor:pd options:options reflection:nil error:&err];
+    p.render = [device_ newRenderPipelineStateWithDescriptor:pd options:lookup.options reflection:nil error:&err];
+    lookup.answered();
     bool retried = false;
     if (p.render == nil) {
         const CompileRetry retry = desc_.fail_on_archive_miss ? CompileRetry::None : compile_retry(error_text(err), true, gpu_validation_);
@@ -1997,14 +2046,7 @@ PipelineHandle MetalDevice::make_graphics_pipeline(const GraphicsPipelineDesc& d
         (void)fail(msg);
         return {};
     }
-    if (!retried) {
-        std::lock_guard lock(cache_mutex_);
-        if (archive_ != nil && miss) {
-            err = nil;
-            if (add_to_archive([&] { return [archive_ addRenderPipelineFunctionsWithDescriptor:pd error:&err] == YES; })) { own_keys_.insert(key); archive_dirty_ = true; }
-            else core::emit(core::Severity::Warning, "rhi", "pipeline cache: addRenderPipelineFunctions failed: " + nserror_text(err) + "; the pipeline compiles again in the next process");
-        }
-    }
+    if (!retried && lookup.miss) archive_pipeline({key, pd, nil});
     return finish();
 }
 
@@ -2019,19 +2061,13 @@ PipelineHandle MetalDevice::make_compute_pipeline(const ComputePipelineDesc& des
     cd.computeFunction = cs->function(&refused);
     if (!refused.empty()) { (void)fail(refused); return {}; }
     if (!desc.name.empty()) @autoreleasepool { cd.label = ns(desc.name); }
-    bool miss = false;
-    MTLPipelineOption options = MTLPipelineOptionNone;
-    {
-        std::lock_guard lock(cache_mutex_);
-        miss = take_pipeline_key(key);
-        cd.binaryArchives = lookup_for(key);
-        count_archive_lookups(static_cast<std::uint32_t>(cd.binaryArchives.count));
-        options = archive_options(key);
-    }
+    ArchiveLookup lookup(*this, key);
+    cd.binaryArchives = lookup.archives;
     NSError* err = nil;
     MetalPipeline p;
     pipeline_make_point();
-    p.compute = [device_ newComputePipelineStateWithDescriptor:cd options:options reflection:nil error:&err];
+    p.compute = [device_ newComputePipelineStateWithDescriptor:cd options:lookup.options reflection:nil error:&err];
+    lookup.answered();
     bool retried = false;
     if (p.compute == nil) {
         const CompileRetry retry = desc_.fail_on_archive_miss ? CompileRetry::None : compile_retry(error_text(err), true, gpu_validation_);
@@ -2054,14 +2090,7 @@ PipelineHandle MetalDevice::make_compute_pipeline(const ComputePipelineDesc& des
         (void)fail(msg);
         return {};
     }
-    if (!retried) {
-        std::lock_guard lock(cache_mutex_);
-        if (archive_ != nil && miss) {
-            err = nil;
-            if (add_to_archive([&] { return [archive_ addComputePipelineFunctionsWithDescriptor:cd error:&err] == YES; })) { own_keys_.insert(key); archive_dirty_ = true; }
-            else core::emit(core::Severity::Warning, "rhi", "pipeline cache: addComputePipelineFunctions failed: " + nserror_text(err) + "; the pipeline compiles again in the next process");
-        }
-    }
+    if (!retried && lookup.miss) archive_pipeline({key, nil, cd});
     p.is_compute = true;
     p.threadgroup = cs->threadgroup();
     p.cs = cs->slots();
@@ -2744,10 +2773,7 @@ bool MetalDevice::set_present_time(SwapchainHandle h, std::int64_t ns) {
 
 // The device's own archive, and the key lists of the directory's: no archive is read here, so a start pays for the archives it uses.
 void MetalDevice::load_pipeline_archives() {
-    NSError* err = nil;
-    archive_ = [device_ newBinaryArchiveWithDescriptor:[MTLBinaryArchiveDescriptor new] error:&err];
-    if (archive_ == nil) core::emit(core::Severity::Warning, "rhi", "pipeline cache: newBinaryArchive failed: " + nserror_text(err) + "; this device stores no pipelines");
-    archive_name_ = new_pipeline_archive_name(cache_dir_, ".metallib");
+    own_ = new_own_archive();
     char build[64] = {};
     std::size_t length = sizeof build - 1;
     if (sysctlbyname("kern.osversion", build, &length, nullptr, 0) != 0) build[0] = '\0';
@@ -2836,18 +2862,46 @@ bool MetalDevice::load_listed_archive(std::size_t index) {
 
 void MetalDevice::pipeline_cache_flush() { flush_pipeline_cache(true); }
 
-void MetalDevice::flush_pipeline_cache(bool rotate) {
-    std::lock_guard lock(cache_mutex_);
-    touch_used_archives();
-    if (!archive_dirty_ || archive_ == nil) return;
+std::shared_ptr<MetalDevice::OwnArchive> MetalDevice::new_own_archive() {
+    NSError* err = nil;
+    id<MTLBinaryArchive> archive = [device_ newBinaryArchiveWithDescriptor:[MTLBinaryArchiveDescriptor new] error:&err];
+    if (archive == nil) {
+        core::emit(core::Severity::Warning, "rhi", "pipeline cache: newBinaryArchive failed: " + nserror_text(err) + "; this device stores no pipelines");
+        return nullptr;
+    }
+    auto own = std::make_shared<OwnArchive>();
+    own->archive = archive;
+    own->name = new_pipeline_archive_name(cache_dir_, ".metallib");
+    return own;
+}
+
+// Under cache_mutex_.
+void MetalDevice::add_pipeline(const ArchiveAdd& add) {
+    if (own_ == nullptr) return;
+    NSError* err = nil;
+    bool added = false;
+    if (add.render != nil) {
+        add.render.binaryArchives = @[own_->archive];
+        added = add_to_archive([&] { return [own_->archive addRenderPipelineFunctionsWithDescriptor:add.render error:&err] == YES; });
+    } else {
+        add.compute.binaryArchives = @[own_->archive];
+        added = add_to_archive([&] { return [own_->archive addComputePipelineFunctionsWithDescriptor:add.compute error:&err] == YES; });
+    }
+    if (added) own_->keys.insert(add.key);
+    else core::emit(core::Severity::Warning, "rhi", std::string("pipeline cache: ") + (add.render != nil ? "addRenderPipelineFunctions" : "addComputePipelineFunctions") + " failed: " + nserror_text(err) + "; the pipeline compiles again in the next process");
+}
+
+// Writes an archive nothing uses any more, then looks its pipelines up in it; false: its write failed.
+bool MetalDevice::store_archive(OwnArchive& done) {
     const platform::EngineRootAccess own_folder(platform::EngineRoot::Pipelines, cache_dir_, platform::EngineFolderOnly{});
-    const std::string path = platform::join(cache_dir_, archive_name_ + ".metallib");
+    const std::string path = platform::join(cache_dir_, done.name + ".metallib");
     const std::string tmp = platform::temp_sibling(path) + ".metallib";
     NSError* err = nil;
     bool serialized = false;
     {
         const metal_cache::GpuArchiverWindow window(bundle_cache_dir_);
-        serialized = [archive_ serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&err];
+        pipeline_store_point();
+        serialized = [done.archive serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&err];
         if (window.locked()) {
             window.take_made(archive_folders_);
             metal_cache::remove_gpuarchiver_folders(window.dir(), archive_folders_);
@@ -2857,35 +2911,60 @@ void MetalDevice::flush_pipeline_cache(bool rotate) {
     if (!serialized || !platform::read_file(tmp, bytes)) {
         (void)platform::remove_file(tmp);
         core::emit(core::Severity::Warning, "rhi", std::string("pipeline cache: the binary archive could not be written: ") + (err != nil ? nserror_text(err) : std::string("the written file does not read back")));
-        return;
+        return false;
     }
     // the archive first, then its stamped key list, so a reader never sees keys without their archive
-    if (!platform::replace_file(tmp, path) || !platform::write_text(platform::join(cache_dir_, archive_name_ + ".keys"), stamped_pipeline_keys(bytes, own_keys_, identity_))) {
-        core::emit(core::Severity::Warning, "rhi", "pipeline cache: " + archive_name_ + " could not be stored");
-        return;
+    if (!platform::replace_file(tmp, path) || !platform::write_text(platform::join(cache_dir_, done.name + ".keys"), stamped_pipeline_keys(bytes, done.keys, identity_))) {
+        core::emit(core::Severity::Warning, "rhi", "pipeline cache: " + done.name + " could not be stored");
+        return false;
     }
-    archive_dirty_ = false;
-    const auto stored = static_cast<std::uint32_t>(own_keys_.size());
-    cache_stats_.stored.store(stored_before_ + stored, std::memory_order_relaxed);
-    cache_stats_.evicted.fetch_add(prune_pipeline_archives(cache_dir_, archive_name_, ".metallib"), std::memory_order_relaxed);
-    if (!rotate) return;
-    // a stored archive takes no further adds: look up in it and start a fresh one
-    ListedArchive done;
-    done.file.name = archive_name_ + ".metallib";
-    done.file.stem = archive_name_;
-    done.file.size = bytes.size();
-    done.archive = archive_;
-    done.state = ListedArchive::Loaded;
-    done.own = true;
-    for (const std::uint64_t k : own_keys_) loaded_keys_.emplace(k, listed_.size());
-    done.file.keys = std::move(own_keys_);
-    own_keys_.clear();
-    listed_.push_back(std::move(done));
-    stored_before_ += stored;
-    archive_name_ = new_pipeline_archive_name(cache_dir_, ".metallib");
-    err = nil;
-    archive_ = [device_ newBinaryArchiveWithDescriptor:[MTLBinaryArchiveDescriptor new] error:&err];
-    if (archive_ == nil) core::emit(core::Severity::Warning, "rhi", "pipeline cache: newBinaryArchive failed: " + nserror_text(err) + "; this device stores no pipelines");
+    cache_stats_.stored.fetch_add(static_cast<std::uint32_t>(done.keys.size()), std::memory_order_relaxed);
+    cache_stats_.evicted.fetch_add(prune_pipeline_archives(cache_dir_, done.name, ".metallib"), std::memory_order_relaxed);
+    ListedArchive stored;
+    stored.file.name = done.name + ".metallib";
+    stored.file.stem = done.name;
+    stored.file.size = bytes.size();
+    stored.file.keys = std::move(done.keys);
+    stored.archive = done.archive;
+    stored.state = ListedArchive::Loaded;
+    stored.own = true;
+    const std::lock_guard lock(cache_mutex_);
+    for (const std::uint64_t k : stored.file.keys) loaded_keys_.emplace(k, listed_.size());
+    listed_.push_back(std::move(stored));
+    return true;
+}
+
+// Apple does not document an archive as usable while it is written: a flush takes it out of use first and a new one takes the misses.
+void MetalDevice::flush_pipeline_cache(bool rotate) {
+    const std::lock_guard flushing(flush_mutex_);
+    touch_used_archives();
+    std::vector<std::shared_ptr<OwnArchive>> done;
+    {
+        std::unique_lock lock(cache_mutex_);
+        done.swap(unstored_);
+        if (own_ != nullptr && !own_->keys.empty()) {
+            done.push_back(std::move(own_));
+            own_ = rotate ? new_own_archive() : nullptr;
+        }
+        if (done.empty()) return;
+        storing_ = true;
+        makes_answered_.wait(lock, [&] { return std::ranges::all_of(done, [](const std::shared_ptr<OwnArchive>& a) { return a->makes == 0; }); });
+    }
+    std::vector<std::shared_ptr<OwnArchive>> failed;
+    for (std::shared_ptr<OwnArchive>& a : done)
+        if (!store_archive(*a)) failed.push_back(std::move(a));
+    // the misses of the time it wrote, one at a time so that a create gets in between
+    for (bool more = true; more;) {
+        const std::lock_guard lock(cache_mutex_);
+        more = !adds_.empty();
+        if (more) {
+            add_pipeline(adds_.front());
+            adds_.pop_front();
+        } else {
+            storing_ = false;
+            unstored_ = std::move(failed);
+        }
+    }
 }
 
 // ---- Command list ----

@@ -1846,6 +1846,61 @@ JAGE_TEST(archive, a_frame_does_not_wait_for_a_pipeline_the_replay_makes) {
     (void)p::remove_directory(dir_tmp.path());
 }
 
+// Bug: Metal wrote the cache under the lock every create takes, so a pipeline play asked for stood until the whole archive was on the disk.
+JAGE_TEST(archive, a_pipeline_is_made_while_the_cache_is_being_stored) {
+    if (!jage::test::require_native_backend("this case's rendering", suite_desc().backend)) return;
+    if (suite_desc().backend == r::Backend::Gles) {
+        std::printf("    the GL device makes its pipelines on its context's thread: skipped\n");
+        return;
+    }
+    const jage::test::TempDir dir_tmp("pipeline-store-beside", false);
+    r::DeviceDesc dd = suite_desc();
+    dd.pipeline_cache_directory = dir_tmp.path();
+    const auto render = [](r::Device& dev, std::string_view name, std::string& error) {
+        for (const r::ReferenceCase& c : r::reference_cases()) {
+            std::vector<std::uint8_t> out;
+            if (std::string_view(c.name) == name) return r::render_reference(dev, c, out, error);
+        }
+        error = "no reference case " + std::string(name);
+        return false;
+    };
+    std::string error;
+    std::unique_ptr<r::Device> dev = r::create_device(dd);
+    JAGE_CHECK(dev != nullptr);
+    if (dev == nullptr) return;
+    JAGE_CHECK(render(*dev, "depth", error));
+    r::pipeline_faults::hold_next_store();
+    std::atomic<bool> stored{false}, drawn{false};
+    bool frame_ok = false;
+    std::string frame_error;
+    jage::test::Thread store([&] { dev->pipeline_cache_flush(); stored.store(true); });
+    for (const jage::test::HangDeadline deadline; !stored.load() && !r::pipeline_faults::store_held() && deadline.open();) p::sleep_ns(5000000);
+    const bool held = r::pipeline_faults::store_held();
+    // the frame: a pipeline the cache lacks, and the one that is being written once more
+    jage::test::Thread frame([&] {
+        frame_ok = render(*dev, "triangle", frame_error) && render(*dev, "depth", frame_error);
+        drawn.store(true);
+    });
+    for (const jage::test::HangDeadline deadline; !drawn.load() && deadline.open();) p::sleep_ns(5000000);
+    const bool drawn_while_held = drawn.load() && r::pipeline_faults::store_held();
+    r::pipeline_faults::release_held_store();
+    frame.join();
+    store.join();
+    std::printf("    store held in its write: %s; the frame %s while it was held%s%s\n", held ? "yes" : "no", drawn_while_held ? "drawn" : "not drawn", frame_error.empty() ? "" : ": ", frame_error.c_str());
+    JAGE_CHECK(error.empty() && held && drawn_while_held && frame_ok);
+    // what was made meanwhile is stored too, each pipeline once
+    dev->pipeline_cache_flush();
+    const r::PipelineCacheStats first = dev->pipeline_cache_stats();
+    dev.reset();
+    dev = r::create_device(dd);
+    JAGE_CHECK(dev != nullptr);
+    if (dev == nullptr) return;
+    JAGE_CHECK(render(*dev, "triangle", error) && render(*dev, "depth", error));
+    const r::PipelineCacheStats second = dev->pipeline_cache_stats();
+    std::printf("    first device %u misses, %u stored; second %u hits, %u misses\n", first.misses, first.stored, second.hits, second.misses);
+    JAGE_CHECK(first.misses == 2 && first.stored == 2 && second.hits == 2 && second.misses == 0);
+}
+
 // Bug: a Metal queue let 64 command buffers live and a list kept its buffer until it began again, so a frame that recorded more than
 // 64 passes of one queue before submitting them waited in begin forever; 300 lists record a copy each before one submit, two frames over.
 JAGE_TEST(lists, hundreds_record_before_one_submit) {

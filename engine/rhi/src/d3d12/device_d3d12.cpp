@@ -2853,6 +2853,7 @@ void D3DDevice::pipeline_cache_flush() {
     }
     // the library first, then its stamped key list, so a reader never sees keys without their library
     const platform::EngineRootAccess own_folder(platform::EngineRoot::Pipelines, cache_dir_, platform::EngineFolderOnly{});
+    pipeline_store_point();
     if (!platform::write_file(platform::join(cache_dir_, library_name_ + ".bin"), blob) || !platform::write_text(platform::join(cache_dir_, library_name_ + ".keys"), stamped_pipeline_keys(blob, keys, identity_))) {
         core::emit(core::Severity::Warning, "rhi", "pipeline cache: " + library_name_ + " could not be stored");
         std::lock_guard lock(cache_mutex_);

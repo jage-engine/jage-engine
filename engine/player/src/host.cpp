@@ -55,6 +55,7 @@
 #include "options.hpp"
 #include "ui_hold.hpp"
 #include "render_thread.hpp"
+#include "replay_pause.hpp"
 #include "bench_host.hpp"
 #include "ride.hpp"
 #include "client_streaming.hpp"
@@ -657,6 +658,7 @@ struct Host::Impl {
     renderer::ReplaySettings replay_settings;
     bool replay_started = false;
     std::atomic<bool> replay_cancel{false};
+    detail::ReplayPause replay_pause;
     struct MemoryNote { std::string tier; std::uint32_t width = 0, height = 0; bool dynamic_gi = false, due = false; } memory_note;  // taken at the first frame of play
     static constexpr std::int64_t kReplayStoreNs = 5'000'000'000;  // the replay beside play stores the pipeline cache this often
     bool load_ok = false;
@@ -3023,6 +3025,7 @@ struct Host::Impl {
         if (!report.replay_in_play || replay_started) return;
         if (!device) { scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true); return; }
         replay_cancel.store(false);
+        replay_pause.begin();
         replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) { static_cast<Impl*>(self)->replay_beside_play(); }, this, replay_thread);
         if (!replay_started) {
             report.issues.emplace_back("loading: the pipeline list's thread did not start");
@@ -3035,6 +3038,7 @@ struct Host::Impl {
         (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
         const r::UncountedCompiles beside_play;
         replay_lists(replay_cancel, false, r::ReplayPart::Pipelines);
+        report.replay_pauses = replay_pause.pauses();
         device->pipeline_cache_flush();
         if (!replay_cancel.load()) {
             const r::PipelineCacheStats c = device->pipeline_cache_stats();
@@ -3048,6 +3052,7 @@ struct Host::Impl {
     void join_replay() {
         if (!replay_started) return;
         replay_cancel.store(true);
+        replay_pause.end();
         platform::join_thread(replay_thread);
         replay_started = false;
     }
@@ -3081,10 +3086,10 @@ struct Host::Impl {
             jobs::parallel_for(std::move(pf));
             jobs::wait(done);
         };
-        // beside play: one after the other, the cache stored every few seconds so a short session keeps what was made
+        // beside play: one after the other and behind play's own, the cache stored every few seconds so a short session keeps what was made
         std::int64_t stored = start;
         const r::ParallelFor in_steps = [&](std::size_t count, const std::function<void(std::size_t)>& body) {
-            for (std::size_t i = 0; i < count && !cancel.load(); ++i) {
+            for (std::size_t i = 0; i < count && !cancel.load() && replay_pause.pass(); ++i) {
                 body(i);
                 if (platform::monotonic_ns() - stored < kReplayStoreNs) continue;
                 device->pipeline_cache_flush();
@@ -3260,8 +3265,8 @@ struct Host::Impl {
         start_programs = true;
     }
     // The sky tables have their own deadline under the splash. Count only shader and pipeline jobs here.
-    r::LazyWork start_work() const {
-        if (!stage) return renderer->off_frame_work();
+    r::LazyWork start_work() const { return stage ? program_work() : renderer->off_frame_work(); }
+    r::LazyWork program_work() const {
         r::LazyWork work = r::lazy_work();
         work.asked += renderer->threaded_jobs_asked();
         work.unfinished += renderer->threaded_jobs_unfinished();
@@ -4352,6 +4357,10 @@ struct Host::Impl {
 
     // After a frame drew: whether a draw was out of it, for the first step of a streamed world (ClientStreaming::picture_drawn).
     void note_picture() {
+        if (replay_started && renderer) {
+            const r::LazyWork programs = program_work();
+            replay_pause.play_asked(programs.asked, programs.unfinished);
+        }
         if (!client_stream || !renderer || !renderer->threaded_pipelines()) return;
         const r::LazyWork work = renderer->off_frame_work();
         const bool asked = work.asked != std::exchange(picture_asked, work.asked), late = std::exchange(picture_unfinished, work.unfinished != 0);

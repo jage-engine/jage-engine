@@ -797,36 +797,50 @@ std::atomic<std::uint64_t> g_pipeline_failures{0};
 void note_pipeline_failure() noexcept { g_pipeline_failures.fetch_add(1, std::memory_order_relaxed); }
 
 namespace {
-enum MakeHold : int { kNoHold = 0, kHoldArmed = 1, kHolding = 2 };
-std::atomic<int> g_make_hold{kNoHold};
-std::mutex g_make_hold_mutex;
-std::condition_variable g_make_released;
-bool g_make_release = false;  // under g_make_hold_mutex
+// Where a test holds one thread: the first that passes while it is armed takes the hold and waits for its release.
+class HoldPoint {
+public:
+    void pass() {
+        if (state_.load(std::memory_order_acquire) != Armed) return;
+        std::unique_lock lock(mutex_);
+        int armed = Armed;
+        if (!state_.compare_exchange_strong(armed, Holding, std::memory_order_acq_rel)) return;
+        released_.wait(lock, [this] { return release_; });
+        release_ = false;
+        state_.store(Free, std::memory_order_release);
+        released_.notify_all();
+    }
+    void arm() noexcept { state_.store(Armed, std::memory_order_release); }
+    [[nodiscard]] bool holds() const noexcept { return state_.load(std::memory_order_acquire) == Holding; }
+    void release() {
+        std::unique_lock lock(mutex_);
+        int armed = Armed;
+        if (state_.compare_exchange_strong(armed, Free, std::memory_order_acq_rel) || !holds()) return;
+        release_ = true;
+        released_.notify_all();
+        released_.wait(lock, [this] { return !holds(); });
+    }
+
+private:
+    enum State : int { Free = 0, Armed = 1, Holding = 2 };
+    std::atomic<int> state_{Free};
+    std::mutex mutex_;
+    std::condition_variable released_;
+    bool release_ = false;  // under mutex_
+};
+HoldPoint g_make_hold, g_store_hold;
 }  // namespace
 
-void pipeline_make_point() {
-    if (g_make_hold.load(std::memory_order_acquire) != kHoldArmed) return;
-    std::unique_lock lock(g_make_hold_mutex);
-    int armed = kHoldArmed;
-    if (!g_make_hold.compare_exchange_strong(armed, kHolding, std::memory_order_acq_rel)) return;
-    g_make_released.wait(lock, [] { return g_make_release; });
-    g_make_release = false;
-    g_make_hold.store(kNoHold, std::memory_order_release);
-    g_make_released.notify_all();
-}
+void pipeline_make_point() { g_make_hold.pass(); }
+void pipeline_store_point() { g_store_hold.pass(); }
 
 namespace pipeline_faults {
-void hold_next_make() noexcept { g_make_hold.store(kHoldArmed, std::memory_order_release); }
-bool make_held() noexcept { return g_make_hold.load(std::memory_order_acquire) == kHolding; }
-void release_held_make() {
-    std::unique_lock lock(g_make_hold_mutex);
-    int armed = kHoldArmed;
-    if (g_make_hold.compare_exchange_strong(armed, kNoHold, std::memory_order_acq_rel)) return;
-    if (g_make_hold.load(std::memory_order_acquire) != kHolding) return;
-    g_make_release = true;
-    g_make_released.notify_all();
-    g_make_released.wait(lock, [] { return g_make_hold.load(std::memory_order_acquire) != kHolding; });
-}
+void hold_next_make() noexcept { g_make_hold.arm(); }
+bool make_held() noexcept { return g_make_hold.holds(); }
+void release_held_make() { g_make_hold.release(); }
+void hold_next_store() noexcept { g_store_hold.arm(); }
+bool store_held() noexcept { return g_store_hold.holds(); }
+void release_held_store() { g_store_hold.release(); }
 }  // namespace pipeline_faults
 std::uint64_t pipeline_failures_in_process() noexcept { return g_pipeline_failures.load(std::memory_order_relaxed); }
 

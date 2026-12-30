@@ -502,6 +502,7 @@ struct Report {
     std::uint64_t glyphs_drawn = 0;  // the glyphs the UI drew this start, written to --glyph-list
     std::uint64_t glyphs_on_demand = 0;  // those of them no page set held, recorded in the per-user list
     std::uint64_t skipped_pipelines = 0;  // listed pipelines the start had already made before the replay, which it left out
+    std::uint64_t replay_pauses = 0;      // times the replay beside play stood back for pipelines play asked for
     std::uint64_t unmade_pipelines = 0;   // listed pipelines the replay tried and could not make: no shader in the pack or the cache, or refused
     std::uint64_t kept_pipelines = 0;     // pipelines the replay made that no create took, when the run ended (Device::kept_ahead)
     // Shader objects and pipelines made until the first game frame (manual 26, "Startup report"): from source or a compiled library, and the time in them.

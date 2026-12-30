@@ -486,7 +486,7 @@ set_target_properties(jage_test_steam_api PROPERTIES C_VISIBILITY_PRESET hidden
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/steam_stub")
 jage_apply_warnings(jage_test_steam_api)
 # the splash's own thread with a stand-in presenter, the frame size rule and the frame clock: no device, no C#, every platform and sanitizer
-add_executable(jage_player_unit_tests test_pipeline_identity.cpp test_splash_thread.cpp test_capture.cpp test_frame_summary.cpp test_frame_snap.cpp test_late_input.cpp test_frame_rate_policy.cpp test_issues.cpp test_steam_gate.cpp main.cpp ${JAGE_ROOT}/engine/player/src/splash_thread.cpp ${JAGE_ROOT}/engine/player/src/recorder.cpp
+add_executable(jage_player_unit_tests test_pipeline_identity.cpp test_splash_thread.cpp test_capture.cpp test_frame_summary.cpp test_frame_snap.cpp test_late_input.cpp test_replay_pause.cpp test_frame_rate_policy.cpp test_issues.cpp test_steam_gate.cpp main.cpp ${JAGE_ROOT}/engine/player/src/splash_thread.cpp ${JAGE_ROOT}/engine/player/src/recorder.cpp
     ${JAGE_ROOT}/engine/player/src/frame_summary.cpp ${JAGE_ROOT}/engine/player/src/frame_rate_policy.cpp
     ${JAGE_ROOT}/engine/player/src/issues.cpp ${JAGE_ROOT}/engine/player/src/steam_gate.cpp)
 target_include_directories(jage_player_unit_tests PRIVATE ${JAGE_ROOT}/engine/player/include ${JAGE_ROOT}/engine/player/src ${JAGE_ROOT}/engine/build/include ${JAGE_ROOT}/engine/rhi/include ${JAGE_ROOT}/engine/scripting/include)
@@ -528,6 +528,9 @@ add_test(NAME player.frame_summary COMMAND jage_player_unit_tests frame_summary)
 add_test(NAME player.frame_snap COMMAND jage_player_unit_tests frame_snap)
 # the adaptive frame-rate policy on a scripted frame clock: a rise, a fall, a load at the limit for five minutes, one late frame (manual 26, "Frame-rate policy")
 add_test(NAME player.late_input COMMAND jage_player_unit_tests late_input)
+# the pipeline list beside play stands back for play's own pipelines (manual 26, "Prewarm")
+add_test(NAME player.replay_pause COMMAND jage_player_unit_tests replay_pause)
+set_tests_properties(player.replay_pause PROPERTIES TIMEOUT 120)
 add_test(NAME player.frame_rate_policy COMMAND jage_player_unit_tests frame_rate_policy)
 # every test above hosts the .NET runtime, which no sanitizer instruments (manual 22, "Sanitizers")
 set(_jage_player_dotnet_tests)

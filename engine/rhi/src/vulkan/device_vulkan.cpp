@@ -3302,6 +3302,7 @@ void VulkanDevice::pipeline_cache_flush() {
     }
     // the archive first, then its stamped key list, so a reader never sees keys without their archive
     const platform::EngineRootAccess own_folder(platform::EngineRoot::Pipelines, cache_dir_, platform::EngineFolderOnly{});
+    pipeline_store_point();
     if (blob.empty() || !platform::write_file(platform::join(cache_dir_, archive_name_ + ".bin"), blob) ||
         !platform::write_text(platform::join(cache_dir_, archive_name_ + ".keys"), stamped_pipeline_keys(blob, keys, identity_))) {
         core::emit(core::Severity::Warning, "rhi", "pipeline cache: " + archive_name_ + " could not be stored");
