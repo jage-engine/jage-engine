@@ -11,6 +11,7 @@
 
 #include "asset_file_steps.hpp"
 #include "impostor_switch.hpp"
+#include "open_pickers.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/library.hpp"
 #include "jage/build/app.hpp"
@@ -145,6 +146,7 @@ public:
         detail_ = record;
         detail_settings_ = settings_of(*db, record.get());
         if (!new_id_.empty() && (index_->item(new_id_) == AssetIndex::kNone || index_->items()[index_->item(new_id_)].same_id.empty())) new_id_.clear();
+        PickerScope pickers(*this, s, record != nullptr ? record->path : std::string());
         if (record == nullptr && users_of_.empty() && new_id_.empty()) return;
         ui::Element& detail = add_child(body, "ScrollView", "assets-detail", "jage-browser__detail");
         if (!new_id_.empty()) build_new_id(s, detail);
@@ -1888,6 +1890,7 @@ public:
     }
     void build(Session& s, ui::Element& root) override {
         built_schema_revision_ = schema::registration_revision();
+        PickerScope pickers(*this, s, {});
         if (!s.has_project()) { add_child(root, "Label", "", "jage-hint", "No project"); return; }
         scene::Project& p = *s.project();
         add_child(root, "Label", "", "jage-title", "Project " + p.title());

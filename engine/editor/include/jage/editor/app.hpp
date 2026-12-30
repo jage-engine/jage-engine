@@ -221,6 +221,7 @@ private:
     std::map<std::string, std::unique_ptr<Panel>> panels_;
     // the content element of every shown panel as build_window left it, per window: no frame walks the tree for one
     std::map<const ui::HostWindow*, std::vector<std::pair<std::string, ui::Element*>>> contents_;
+    std::vector<std::string> stood_;  // the panels a window showed until the build that runs
     [[nodiscard]] ui::Element* content(const ui::HostWindow& w, std::string_view id) const noexcept;
     static constexpr double kStatusSeconds = 6;  // a message that is no error leaves the status bar after this long
     void show_status(ui::Element& bar);

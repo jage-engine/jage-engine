@@ -63,6 +63,7 @@
 #include "cloth_editor.hpp"
 #include "component_source.hpp"
 #include "key_editor.hpp"
+#include "open_pickers.hpp"
 #include "road_window.hpp"
 #include "graph_inspector.hpp"
 #include "inspector_lock.hpp"
@@ -311,6 +312,7 @@ std::string number_full_text(const ui::Element& e) {
 }
 // numbers: a text field, a slider when the schema gives a range, and a scrub drag on the label; a choices field a dropdown
 Session* g_picker_session = nullptr;  // the session the inspector was built for (pickers, colour picker)
+PickerScope* g_picker_scope = nullptr;  // of the panel that is being built
 std::atomic<std::size_t> g_row_fields{0};  // list-entry fields their rows hold
 // The text of a mask: Nothing, Everything, the names of up to three set bits (an unnamed bit as Layer n), else Mixed with the count.
 std::string mask_text(std::uint64_t bits, const std::array<std::string, 32>& names) {
@@ -873,26 +875,54 @@ PickerItems surface_items(Session& s) {
     return out;
 }
 
+// The state an open picker's assets and entities were read from; terms, buses and surfaces lie in files, read when a person opens it.
+std::uint64_t picker_revision(const FieldRef& f) {
+    if (g_picker_session == nullptr) return 0;
+    if (f.field->kind == schema::Kind::AssetRef) return g_picker_session->assets_revision();
+    return f.field->kind == schema::Kind::EntityRef ? g_picker_session->version_beyond_values() : 0;
+}
+
+// What a picker is opened over: the field's type and value, and with an entry of a list the list.
+std::string picker_value(const FieldRef& f, const Value* entries) {
+    return std::to_string(static_cast<int>(f.field->kind)) + "|" + std::to_string(f.field->type) + "|" + core::json::write(f.value) + (entries != nullptr ? "|" + core::json::write(*entries) : std::string());
+}
+
 // Picker popup below the field row: typed title header, search box, thumbnails/tiles, Clear button, and Up/Down/Enter/Escape navigation.
 using PickedShow = std::function<void(const std::string& value)>;
 void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const FieldRef& f, const FieldCommit& commit) {
-    struct State { ui::Element* popup = nullptr; PickerItems items; std::vector<std::size_t> shown; std::size_t active = 0; bool open = false; };
-    auto state = std::make_shared<State>();
+    auto state = std::make_shared<FieldPicker>();
     ui::Element* row_ptr = &row;
+    PickerScope* const scope = PickerScope::current();
+    const std::shared_ptr<OpenPickers> kept = scope != nullptr ? scope->pickers : nullptr;
+    if (scope != nullptr && scope->list != nullptr && scope->entries == nullptr) scope->entries = std::make_shared<const Value>(*scope->list);
+    const std::shared_ptr<const Value> entries = scope != nullptr ? scope->entries : nullptr;
+    const std::string field = (scope != nullptr ? scope->card + "|" : std::string()) + f.component + "/" + f.path;
+    const std::string id = "picker-" + (scope != nullptr ? scope->panel + "-" : std::string()) + f.component + "-" + f.path;
     button.set_enabled(!f.read_only);
-    button.on_click = [state, row_ptr, show, f, commit](ui::Element&) {
-        const auto close_popup = [state]() {
-            state->open = false;
-            if (state->popup != nullptr) {
-                state->popup->set_inline_property("display", "none");
-                state->popup->set_attribute("data-open", "false");
-                if (auto* doc = state->popup->document(); doc != nullptr && state->popup->child_count() > 1 && doc->focused() == state->popup->child(1)) doc->focus(nullptr);
-            }
-        };
-        if (state->open) { close_popup(); return; }
-        state->items = picker_items(f);
+    const auto close_popup = [state, kept]() {
+        state->open = false;
+        if (kept != nullptr) std::erase_if(kept->open, [&](const OpenPickers::One& one) { return one.picker == state; });
+        if (state->popup != nullptr) {
+            state->popup->set_inline_property("display", "none");
+            state->popup->set_attribute("data-open", "false");
+            if (auto* doc = state->popup->document(); doc != nullptr && state->popup->child_count() > 1 && doc->focused() == state->popup->child(1)) doc->focus(nullptr);
+        }
+    };
+    // `was`: the same picker in the panel's build before this one
+    const auto open_popup = [state, row_ptr, show, f, commit, kept, entries, field, id, close_popup](FieldPicker* was) {
+        if (kept != nullptr) kept->open.push_back(OpenPickers::One{field, picker_value(f, entries.get()), state});
+        const std::optional<std::string> lit = was != nullptr && was->active < was->shown.size() ? std::optional(was->items.items[was->shown[was->active]].value) : std::nullopt;
+        const std::uint64_t revision = picker_revision(f);
+        const bool same = was != nullptr && was->revision == revision;  // with the same text the same rows are found
+        state->items = same ? std::move(was->items) : picker_items(f);
+        state->shown = same ? std::exchange(was->shown, {}) : std::vector<std::size_t>();
+        state->active = same ? was->active : 0;
+        state->revision = revision;
+        state->typed = was != nullptr ? was->typed : std::string();
+        state->chosen = was != nullptr ? was->chosen : std::nullopt;
+        state->reveal = was != nullptr && was->reveal;
         const std::string title = picker_title(f);
-        const auto pick_value = [state, show, f, commit, close_popup](const std::string& value) {
+        const auto pick_value = [show, f, commit, close_popup](const std::string& value) {
             show(value);
             close_popup();
             commit(f, Value(value), false);
@@ -902,56 +932,55 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
             std::size_t at = 0;
             while (parent->child(at) != row_ptr) ++at;
             state->popup = &parent->insert(at + 1, ui::make_element("VisualElement"));
+            state->popup->set_name(id);
             state->popup->set_attribute("class", "jage-picker");
             ui::Element& head = add_child(*state->popup, "VisualElement", "", "jage-picker__head");
             add_child(head, "Label", "", "jage-picker__title jage-grow", title);
-            ui::Element& clear_btn = add_child(head, "Button", "", "jage-ghost jage-picker__clear", "None");
+            ui::Element& clear_btn = add_child(head, "Button", id + "-none", "jage-ghost jage-picker__clear", "None");
             clear_btn.set_attribute("tooltip", "Clear reference");
             clear_btn.on_click = [pick_value](ui::Element&) { pick_value(""); };
-            ui::Element& close_btn = add_icon_button(head, "", Icon::Close, "Close picker", "jage-picker__close");
+            ui::Element& close_btn = add_icon_button(head, id + "-close", Icon::Close, "Close picker", "jage-picker__close");
             close_btn.on_click = [close_popup](ui::Element&) { close_popup(); };
-            ui::Element& filter = add_child(*state->popup, "TextField", "", "jage-picker__filter");
+            ui::Element& filter = add_child(*state->popup, "TextField", id + "-filter", "jage-picker__filter");
             filter.set_attribute("placeholder", "Search " + title + "...");
-            add_child(*state->popup, "ScrollView", "", "jage-picker__list");
+            add_child(*state->popup, "ScrollView", id + "-list", "jage-picker__list");
         }
         ui::Element& popup = *state->popup;
         state->open = true;
-        state->active = 0;
         popup.set_inline_property("display", "flex");
         popup.set_attribute("data-open", "true");
-        popup.child(2)->set_attribute("data-chosen", "");
         ui::Element* filter = popup.child(1);
         ui::Element* list = popup.child(2);
-        const auto fill = [state, list, pick_value](std::string_view typed) {
-            list->clear_children();
-            const std::string needle = lower(typed);
+        // the rows the typed text finds; `light`: the value of the row that was lit in the build before
+        const auto find_rows = [state](const std::optional<std::string>& light) {
+            const std::string needle = lower(state->typed);
             state->shown.clear();
             for (std::size_t i = 0; i < state->items.items.size(); ++i) {
                 const PickerItem& item = state->items.items[i];
-                if (needle.empty() || lower(item.label).find(needle) != std::string::npos || lower(item.value).find(needle) != std::string::npos || lower(item.detail).find(needle) != std::string::npos) state->shown.push_back(i);
+                if (needle.empty() || lower(item.label).find(needle) != std::string::npos || lower(item.value).find(needle) != std::string::npos || lower(item.detail).find(needle) != std::string::npos ||
+                    ui::name_rank(item.label, state->typed) > 0) state->shown.push_back(i);
             }
-            // a name typed with other spaces than it has
-            for (std::size_t i = 0; i < state->items.items.size(); ++i) {
-                const auto at = std::ranges::lower_bound(state->shown, i);
-                if ((at != state->shown.end() && *at == i) || ui::name_rank(state->items.items[i].label, typed) == 0) continue;
-                if (state->active > 0 && static_cast<std::size_t>(at - state->shown.begin()) <= state->active) ++state->active;
-                state->shown.insert(at, i);
-            }
-            // a row chosen with the arrow keys ("=" and its value, which None has empty) stays lit while it is found, else the typed text decides
-            const std::string chosen = list->attribute("data-chosen");
-            const auto found = std::ranges::find_if(state->shown, [&](std::size_t i) { return chosen == "=" + state->items.items[i].value; });
-            if (found != state->shown.end()) state->active = static_cast<std::size_t>(found - state->shown.begin());
-            else list->set_attribute("data-chosen", "");
-            if (found == state->shown.end() && state->active == 0)
+            const auto row_of = [&](const std::optional<std::string>& value) {
+                return static_cast<std::size_t>(std::ranges::find_if(state->shown, [&](std::size_t i) { return value == state->items.items[i].value; }) - state->shown.begin());
+            };
+            // the row lit before, or one chosen with the arrow keys, stays lit while it is found, else the typed text decides
+            if (row_of(state->chosen) == state->shown.size()) state->chosen.reset();
+            state->active = row_of(light.has_value() ? light : state->chosen);
+            if (state->active == state->shown.size()) {
+                state->active = 0;
                 for (std::size_t at = 0, best = 0; at < state->shown.size(); ++at)
-                    if (const auto rank = static_cast<std::size_t>(ui::name_rank(state->items.items[state->shown[at]].label, typed)); rank > best) { best = rank; state->active = at; }
-            if (state->active >= state->shown.size()) state->active = 0;
+                    if (const auto rank = static_cast<std::size_t>(ui::name_rank(state->items.items[state->shown[at]].label, state->typed)); rank > best) { best = rank; state->active = at; }
+            }
+        };
+        const auto lay_rows = [state, list, pick_value, id] {
+            list->clear_children();
             if (state->shown.empty()) { add_child(*list, "Label", "", "jage-hint", state->items.items.empty() ? state->items.hint : "no match"); return; }
             ui::Element& rows = add_child(*list, "ListView", "", "jage-rows");
-            rows.on_bind_row = [state, pick_value](ui::Element& entry, std::size_t index) {
+            rows.on_bind_row = [state, pick_value, id](ui::Element& entry, std::size_t index) {
                 if (index >= state->shown.size()) return;
                 const PickerItem& item = state->items.items[state->shown[index]];
                 entry.clear_children();
+                entry.set_name(id + "-row-" + item.value);  // a press on a row goes on over a build of the panel
                 entry.set_text("");
                 entry.set_attribute("class", index == state->active ? "jage-picker__row jage-picker__row--active" : "jage-picker__row");
                 entry.set_picking(true);
@@ -959,10 +988,11 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 if (!item.thumbnail.empty()) {
                     ui::Element& img = add_child(entry, "Image", "", "jage-thumb-image");
                     img.set_attribute("src", item.thumbnail);
+                    img.set_picking(false);
                 } else if (item.kind == "entity") {
-                    (void)add_icon(entry, Icon::Entity, "jage-row__icon");
+                    add_icon(entry, Icon::Entity, "jage-row__icon").set_picking(false);
                 } else if (!item.kind.empty()) {
-                    (void)add_child(entry, "VisualElement", "", "jage-thumb jage-thumb--" + item.kind);
+                    add_child(entry, "VisualElement", "", "jage-thumb jage-thumb--" + item.kind).set_picking(false);
                 }
                 ui::Element& lbl = add_child(entry, "Label", "", "jage-row jage-grow jage-picker__label", item.label);
                 lbl.set_picking(false);
@@ -971,24 +1001,31 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 lbl.on_click = [pick_value, value](ui::Element&) { pick_value(value); };
             };
             (void)rows.configure_list(state->shown.size(), kPickerRow);
-            rows.scroll_to_index(state->active);
+            if (state->reveal) rows.scroll_to_index(state->active);
+            rows.on_geometry_changed = [state](ui::Element&, const ui::Rect&, const ui::Rect&) { state->reveal = false; };
         };
-        filter->set_text("");
-        filter->on_text_changed = [state, fill](ui::Element& e) { state->active = 0; fill(e.text()); };
-        filter->on_navigation = [state, list, fill, pick_value, close_popup](ui::Element& e, ui::NavigationEvent& n) {
+        const auto fill = [state, find_rows, lay_rows](const std::string& typed) {
+            state->typed = typed;
+            find_rows(std::nullopt);
+            state->reveal = true;
+            lay_rows();
+        };
+        filter->set_text(state->typed);
+        filter->on_text_changed = [fill](ui::Element& e) { fill(e.text()); };
+        filter->on_navigation = [state, fill, pick_value, close_popup](ui::Element& e, ui::NavigationEvent& n) {
             if (n.kind == ui::NavigationEvent::Kind::Cancel) { n.prevented = true; n.stopped = true; close_popup(); return; }
             if (n.kind == ui::NavigationEvent::Kind::Move && !state->shown.empty()) {
                 if (n.direction == ui::NavigationDirection::Down) {
                     n.prevented = true; n.stopped = true;
                     state->active = (state->active + 1) % state->shown.size();
-                    list->set_attribute("data-chosen", "=" + state->items.items[state->shown[state->active]].value);
+                    state->chosen = state->items.items[state->shown[state->active]].value;
                     fill(e.text());
                     return;
                 }
                 if (n.direction == ui::NavigationDirection::Up) {
                     n.prevented = true; n.stopped = true;
                     state->active = state->active > 0 ? state->active - 1 : state->shown.size() - 1;
-                    list->set_attribute("data-chosen", "=" + state->items.items[state->shown[state->active]].value);
+                    state->chosen = state->items.items[state->shown[state->active]].value;
                     fill(e.text());
                     return;
                 }
@@ -998,10 +1035,41 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
                 pick_value(state->items.items[state->shown[state->active]].value);
             }
         };
-        fill("");
-        if (popup.document() != nullptr) popup.document()->focus(filter);
+        if (was == nullptr) { fill({}); return; }
+        // the list stays as the person scrolled it
+        if (!same) {
+            find_rows(lit);
+            state->reveal = state->reveal || !lit.has_value();
+        }
+        lay_rows();
     };
+    button.on_click = [state, open_popup, close_popup](ui::Element&) {
+        if (state->open) { close_popup(); return; }
+        open_popup(nullptr);
+        if (auto* doc = state->popup->document(); doc != nullptr) doc->focus(state->popup->child(1));
+    };
+    if (scope == nullptr || f.read_only) return;
+    const auto was = std::ranges::find_if(scope->before, [&](const OpenPickers::One& one) { return one.field == field && one.value == picker_value(f, entries.get()); });
+    if (was == scope->before.end()) return;
+    scope->again.push_back([open_popup, picker = was->picker] { open_popup(picker.get()); });
+    scope->before.erase(was);
 }
+
+// The entries of a list are being built. An entry's path is only its place, so a picker in one belongs to the whole list as it was.
+struct ListEntries {
+    explicit ListEntries(const Value& list) : scope(PickerScope::current()), outermost(scope != nullptr && scope->list == nullptr) {
+        if (outermost) scope->list = &list;
+    }
+    ~ListEntries() {
+        if (!outermost) return;
+        scope->list = nullptr;
+        scope->entries.reset();
+    }
+    ListEntries(const ListEntries&) = delete;
+    ListEntries& operator=(const ListEntries&) = delete;
+    PickerScope* scope;
+    bool outermost;
+};
 
 // a payload over a reference field: lit when an item fits, else refused with the reason
 void answer_references(const FieldReferences& refs, ui::DragEvent& ev, std::string verb) {
@@ -1145,6 +1213,7 @@ void build_buffer(ui::Element& parent, const FieldRef& f, const FieldCommit& com
     }
     if (f.value.type() != core::json::Type::Array) return;
     const Array& items = f.value.as_array();
+    const ListEntries entries(f.value);
     for (std::size_t i = 0; i < items.size(); ++i) {
         FieldRef item = f;
         item.path = f.path + "." + std::to_string(i);
@@ -1236,6 +1305,20 @@ void ensure_registered() {
 std::size_t inspector_row_fields() noexcept { return g_row_fields.load(std::memory_order_relaxed); }
 void bind_pickers(Session* session) noexcept { g_picker_session = session; }
 void unbind_pickers(const Session* session) noexcept { if (g_picker_session == session) g_picker_session = nullptr; }
+PickerScope* PickerScope::current() noexcept { return g_picker_scope; }
+PickerScope::PickerScope(Panel& of, const Session& session, std::string_view subject)
+    : pickers(of.open_pickers != nullptr ? of.open_pickers : std::make_shared<OpenPickers>()), panel(of.id()), outer_(std::exchange(g_picker_scope, this)) {
+    of.open_pickers = pickers;
+    const OpenDocument* d = session.active();
+    std::string now = session.project_folder() + "|" + (d != nullptr ? d->name + "#" + std::to_string(d->opened) : std::string()) + (session.playing() ? "|play|" : "|edit|");
+    now += subject;
+    std::vector<OpenPickers::One> open = std::exchange(pickers->open, {});
+    if (std::exchange(pickers->subject, now) == now) before = std::move(open);
+}
+PickerScope::~PickerScope() {
+    for (const std::function<void()>& open : again) open();
+    g_picker_scope = outer_;
+}
 PickerItems picker_items(const FieldRef& f) {
     if (g_picker_session == nullptr) return PickerItems{{}, "no project"};
     if (f.field->kind == schema::Kind::AssetRef) return asset_items(*g_picker_session, f);
@@ -1422,9 +1505,14 @@ void build_asset_field(ui::Element& parent, const FieldRef& f, const FieldCommit
 
 bool close_open_picker(ui::Element& root) {
     ui::Element* close_btn = nullptr;
+    const ui::Element* const focused = root.document() != nullptr ? root.document()->focused() : nullptr;
     root.visit([&](ui::Element& e) {
-        if (close_btn != nullptr || !e.has_class("jage-picker") || e.attribute("data-open") != "true") return;
-        e.visit([&](ui::Element& c) { if (close_btn == nullptr && c.has_class("jage-picker__close")) close_btn = &c; });
+        if (!e.has_class("jage-picker") || e.attribute("data-open") != "true") return;
+        // of several the one a person types in
+        const ui::Element* at = focused;
+        while (at != nullptr && at != &e) at = at->parent();
+        if (close_btn != nullptr && at == nullptr) return;
+        e.visit([&](ui::Element& c) { if (c.has_class("jage-picker__close")) close_btn = &c; });
     });
     if (close_btn == nullptr || !close_btn->on_click) return false;
     close_btn->on_click(*close_btn);
@@ -3006,9 +3094,7 @@ public:
         ui::Element now("VisualElement");
         fill(s, now);
         std::vector<std::pair<ui::Element*, const ui::Element*>> numbers;
-        const ui::Element& host = root.content_container();
-        bool whole = host.child_count() == now.child_count();
-        for (std::size_t i = 0; i < std::min(host.child_count(), now.child_count()); ++i) whole = same_but_numbers(*host.child(i), *now.child(i), numbers) && whole;
+        const bool whole = same_children(root.content_container(), now, numbers);
         if (!whole && !part) return false;
         numbers_written_ = true;
         for (const auto& [field, next] : numbers) {
@@ -3023,6 +3109,18 @@ public:
             field->repaint_text(field->has_pseudo(ui::Pseudo::Focus) ? full : text);
         }
         return whole;
+    }
+    // Side by side without the pickers a person opened, which stand between the rows of the panel alone.
+    static bool same_children(const ui::Element& stands, const ui::Element& next, std::vector<std::pair<ui::Element*, const ui::Element*>>& numbers) {
+        bool same = true;
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < stands.child_count(); ++i) {
+            if (stands.child(i)->has_class("jage-picker")) continue;
+            if (at == next.child_count()) return false;
+            same = same_but_numbers(*stands.child(i), *next.child(at), numbers) && same;
+            ++at;
+        }
+        return same && at == next.child_count();
     }
     // Every difference in a number goes into `numbers`, also beside a part that differs in more.
     static bool same_but_numbers(ui::Element& stands, const ui::Element& next, std::vector<std::pair<ui::Element*, const ui::Element*>>& numbers) {
@@ -3040,9 +3138,7 @@ public:
         if (next.type() == "Slider" && stands.value() != next.value() && !stands.has_pseudo(ui::Pseudo::Active)) numbers.emplace_back(&stands, &next);
         // a control's children are its own and follow from what is compared above
         if (next.child_count() == 0 || next.type() == "Dropdown" || next.type() == "Slider" || next.type() == "Toggle") return true;
-        bool same = stands.child_count() == next.child_count();
-        for (std::size_t i = 0; i < std::min(stands.child_count(), next.child_count()); ++i) same = same_but_numbers(*stands.child(i), *next.child(i), numbers) && same;
-        return same;
+        return same_children(stands, next, numbers);
     }
     // Numbers wider than their box show shortened, the full value in the tooltip; a box grown to hold it shows it whole again.
     static void fit_numbers(ui::Element& root) {
@@ -3126,6 +3222,7 @@ public:
         built_scene_ = scene_of(s);
         built_subject_ = subject_of(s);
         built_held_ = scope.holds();
+        PickerScope pickers(*this, s, built_subject_);
         if (!built_held_) { add_child(root, "Label", "inspector-lock-hint", "jage-hint", "locked to an object of " + built_lock_->document + ": Play runs another scene"); return; }
         if (!built_lock_ && road_window::inspector(s, root)) return;
         fill(s, root);
@@ -3464,7 +3561,10 @@ private:
                 ui::Element& open_btn = add_child(title, "Button", "mesh-material-open-" + std::to_string(mi), "jage-ghost", "Inspect");
                 open_btn.set_attribute("tooltip", "Open material in full Inspector view");
                 open_btn.on_click = [&s, mp](ui::Element&) { s.unlock_inspector(); (void)s.run("material.inspect", obj({{"path", Value(mp)}})); };
-                if (expanded) build_material_inspector_body(s, card, {mp}, true, "slot-" + std::to_string(mi) + "-", &mat_cache_);
+                if (expanded) {
+                    const PickerCard of(mp);
+                    build_material_inspector_body(s, card, {mp}, true, "slot-" + std::to_string(mi) + "-", &mat_cache_);
+                }
             }
         }
         if (const auto source = e->components.find("AudioSource"); !elsewhere && source != e->components.end() && s.assets()) {
@@ -3496,7 +3596,10 @@ private:
                     ui::Element& open_btn = add_child(title, "Button", "volume-profile-open", "jage-ghost", "Inspect");
                     open_btn.set_attribute("tooltip", "Open volume profile in full Inspector view");
                     open_btn.on_click = [&s, vp](ui::Element&) { s.unlock_inspector(); (void)s.run("volume.inspect", obj({{"path", Value(vp)}})); };
-                    if (expanded) build_volume_inspector_body(s, card, vp, true, "inline-");
+                    if (expanded) {
+                        const PickerCard of(vp);
+                        build_volume_inspector_body(s, card, vp, true, "inline-");
+                    }
                 }
             }
         }
@@ -3631,6 +3734,7 @@ public:
         built_schema_revision_ = schema::registration_revision();
         built_schema_build_ = s.schema_work();
         bind_pickers(&s);
+        PickerScope pickers(*this, s, type_);
         const schema::Type* t = schema::find_type(type_);
         const InspectorLayout layout = t != nullptr ? inspector_layout(*t) : InspectorLayout{};
         if (t == nullptr || layout.window.empty()) {

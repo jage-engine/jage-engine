@@ -19,6 +19,8 @@
 // Panels build UI elements from session state and act through commands, never on documents directly.
 namespace jage::editor {
 
+struct OpenPickers;
+
 class Panel {
 public:
     virtual ~Panel() = default;
@@ -35,6 +37,7 @@ public:
     std::function<void(std::string_view command, const core::json::Value& params)> choose;
     bool dirty = true;
     std::uint64_t built_version = 0;
+    std::shared_ptr<OpenPickers> open_pickers;  // the reference pickers its next build opens again; the shell drops them with its tab and its window
     // panel-local view state the preferences persist (scroll, filters, expanded nodes)
     core::json::Value state;
 };

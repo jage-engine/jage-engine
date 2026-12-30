@@ -979,7 +979,14 @@ void EditorApp::build_tab_group(ui::HostWindow& w, ui::Element& parent, DockNode
         close.on_click = [this, active](ui::Element&) { (void)layout_.close(active); session_.layout = layout_.to_json(); rebuild_ = true; };
         ui::Element& content = add_child(group, "VisualElement", "panel-" + active, "jage-panel jage-grow");
         contents_[&w].emplace_back(active, &content);
-        if (Panel* p = panel(active)) { content.clear_children(); p->build(session_, content); p->built_version = session_.version(); p->dirty = false; }
+        if (Panel* p = panel(active)) {
+            // a panel that comes from behind another tab or from another window has no focus to go on with
+            if (std::ranges::find(stood_, active) == stood_.end()) p->open_pickers.reset();
+            content.clear_children();
+            p->build(session_, content);
+            p->built_version = session_.version();
+            p->dirty = false;
+        }
     }
 }
 
@@ -1121,6 +1128,8 @@ void EditorApp::build_window(ui::HostWindow& w) {
 
 void EditorApp::fill_window(ui::HostWindow& w) {
     ui::Element& root = w.doc->root();
+    stood_.clear();
+    for (const auto& shown : contents_[&w]) stood_.push_back(shown.first);
     contents_[&w].clear();
     root.set_attribute("class", "jage-editor");
     if (w.tag == static_cast<std::size_t>(-1)) {
@@ -1920,6 +1929,19 @@ void EditorApp::finish_pending_release() {
     if (TerrainEditing* t = scene_view(session_).terrain_editing(); t != nullptr) t->lose_release();
 }
 
+namespace {
+// Escape closes an open picker, unless what the keys go to is nearer: a carried object, an open list, another text field.
+bool escape_closes_picker(ui::Document& doc, bool repeat) {
+    const ui::Element* const field = doc.focused();
+    const ui::Element* at = field;
+    while (at != nullptr && !at->has_class("jage-picker")) at = at->parent();
+    if (doc.drag().active() || doc.has_open_dropdown() || (field != nullptr && field->text_field() && at == nullptr)) return false;
+    // a graph's canvas gives a wire, a box or its view back through the document's keys alone
+    if (field != nullptr && at == nullptr && doc.captured() == field && doc.offer_key(ui::KeyEvent{ui::Key::Escape, false, false, false, repeat})) return true;
+    return close_open_picker(doc.root());
+}
+}  // namespace
+
 // With play focus the game takes the keys and the pointer first; the right button flies: W A S D Q E move the camera, not the tools.
 bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
     if (e.type == platform::EventType::MouseDown || e.type == platform::EventType::KeyDown) ++session_.gesture;
@@ -2014,7 +2036,8 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             return true;
         case platform::EventType::KeyUp: w->dirty = true; if (platform::shortcut_key(e) == platform::Key::V) scene_view(session_).vertex_snap = false; (void)fly_key(scene_view(session_).fly, e.key, e.mods.shift, false); return true;
         case platform::EventType::KeyDown:
-            if (e.key == platform::Key::Escape && w->doc != nullptr && close_open_picker(w->doc->root())) { w->dirty = true; return true; }
+            // while a hand holds something, what takes Escape back from it comes before the picker
+            if (e.key == platform::Key::Escape && w->doc != nullptr && drag_tab_.empty() && !scene_view(session_).drag_held && w->doc->captured() == nullptr && escape_closes_picker(*w->doc, e.repeat)) { w->dirty = true; return true; }
             if (e.key == platform::Key::Escape && !drag_tab_.empty()) { clear_tab_drag_preview(); w->dirty = true; return true; }
             if (w->doc != nullptr && viewport_annotate_key(session_, *w->doc, e)) { w->dirty = true; return true; }
             if (ui::Element* canvas = e.key == platform::Key::Escape && scene_view(session_).drag_held && w->doc != nullptr ? w->doc->root().find("viewport-canvas") : nullptr; canvas != nullptr && canvas->on_pointer) {
@@ -2029,6 +2052,7 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             if (session_.tool == "spline" && !e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && spline_tool_key(session_, e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && scene_tools(session_).key(e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && !e.mods.super && !e.mods.alt && scene_keys(w) && object_brush(session_).key(e.key, e.mods.shift)) { w->dirty = true; return true; }
+            if (e.key == platform::Key::Escape && w->doc != nullptr && escape_closes_picker(*w->doc, e.repeat)) { w->dirty = true; return true; }
             if (platform::shortcut_key(e) == platform::Key::V && !e.mods.control && !e.mods.super && !e.mods.alt && !scene_view(session_).fly.active && (w->doc->focused() == nullptr || !w->doc->focused()->text_field())) {
                 scene_view(session_).vertex_snap = true;
                 w->dirty = true;

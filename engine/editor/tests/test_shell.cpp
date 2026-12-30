@@ -108,6 +108,8 @@ struct RefLists {
     std::vector<sc::AssetRef<IconTag>> layers{}; sc::AssetRef<IconTag> pair[2]{}; sc::AssetRef<ShapeTag> shape{}; std::vector<RefSlot> slots{};
 };
 JAGE_COMPONENT(RefLists, 1) { JAGE_FIELD(target); JAGE_FIELD(icon); JAGE_FIELD(textures); JAGE_FIELD(targets); JAGE_FIELD(layers).first_is("icon"); JAGE_FIELD(pair); JAGE_FIELD(shape); JAGE_FIELD(slots); }
+struct Tether { sc::EntityRef to{}; sc::Vec3 knot{}; };
+JAGE_COMPONENT(Tether, 1) { JAGE_FIELD(to); JAGE_FIELD(knot); }
 struct WideNumbers { double phase = 0; std::uint64_t id = 0; };
 JAGE_COMPONENT(WideNumbers, 1) { JAGE_FIELD(phase).range(0.0001, 100000); JAGE_FIELD(id); }
 struct WideTurn { jage::schema::Quatd turn{}; };
@@ -7534,7 +7536,7 @@ struct PanelHand {
         img.width = 8; img.height = 8;
         img.pixels.assign(8 * 8 * 4, 255);
         if (!p::create_directories(p::join(f.root, "assets")) || !p::write_file(p::join(f.root, "assets/" + name), jage::assets::encode_png(img))) return false;
-        for (int i = 0; i < 40 && f.s.assets()->find_path(name) == nullptr; ++i) if (!f.app->frame(0.3f)) return false;
+        for (const jage::test::HangDeadline wait(60); f.s.assets()->find_path(name) == nullptr && wait.open(); p::sleep_ns(1'000'000)) if (!f.app->frame(0.3f)) return false;
         return f.s.assets()->find_path(name) != nullptr && f.app->frame(0.016f) && f.app->frame(0.016f);
     }
     [[nodiscard]] bool has(jage::scene::LocalId id, const char* component) const {
@@ -7838,6 +7840,384 @@ JAGE_TEST(shell, a_list_open_to_add_a_component_stays_over_new_component_types) 
     e.button = p::MouseButton::Left; e.x = row.x + 4; e.y = row.y + row.height / 2;
     for (const p::EventType type : {p::EventType::MouseDown, p::EventType::MouseMove, p::EventType::MouseMove, p::EventType::MouseUp}) { e.type = type; f.app->handle_event(e); e.x += 20; }
     JAGE_CHECK(!hand.open() && hand.frames(1) && f.doc().root().find("field-ListRow-speed") != nullptr && f.doc().root().find("field-ListRow-angle") == nullptr);
+}
+
+namespace {
+// A field's picker in one panel, as a person sees it.
+struct PickerHand {
+    const PanelHand& hand;
+    const char* panel;
+    const char* field;
+    [[nodiscard]] jage::ui::Element* row() const {
+        jage::ui::Element* at = hand.f.doc().root().find(panel);
+        return at != nullptr ? at->find(field) : nullptr;
+    }
+    [[nodiscard]] jage::ui::Element* popup() const {
+        const jage::ui::Element* r = row();
+        jage::ui::Element* next = r != nullptr && r->parent() != nullptr ? r->parent()->child(r->index_in_parent() + 1) : nullptr;
+        return next != nullptr && next->has_class("jage-picker") && next->attribute("data-open") == "true" ? next : nullptr;
+    }
+    [[nodiscard]] bool open() const {
+        const jage::ui::Element* r = row();
+        if (r == nullptr || r->child_count() < 3) return false;
+        hand.click(r->child(2)->box().world);
+        return hand.f.app->frame(0.016f) && popup() != nullptr;
+    }
+    // its button without the pointer, because the row may lie below the panel's edge: whether the picker is open after it
+    [[nodiscard]] bool press() const {
+        const jage::ui::Element* r = row();
+        if (r == nullptr || r->child_count() < 3 || !r->child(2)->on_click) return false;
+        r->child(2)->on_click(*r->child(2));
+        return popup() != nullptr;
+    }
+    [[nodiscard]] std::string typed() const {
+        const jage::ui::Element* list = popup();
+        return list != nullptr ? list->child(1)->text() : std::string("<closed>");
+    }
+    [[nodiscard]] std::vector<jage::ui::Element*> rows() const {
+        std::vector<jage::ui::Element*> out;
+        if (jage::ui::Element* list = popup()) list->visit([&](jage::ui::Element& e) { if (e.has_class("jage-picker__row")) out.push_back(&e); });
+        return out;
+    }
+    // the rows from the top, the lit one in brackets
+    [[nodiscard]] std::string listed() const {
+        std::string out;
+        for (jage::ui::Element* r : rows()) {
+            std::string label;
+            r->visit([&](jage::ui::Element& e) { if (e.has_class("jage-picker__label")) label = e.text(); });
+            out += (out.empty() ? "" : " ") + (r->has_class("jage-picker__row--active") ? "[" + label + "]" : label);
+        }
+        return out;
+    }
+};
+std::string held_reference(const ed::Session& s, jage::scene::LocalId id, const char* component, const char* field) {
+    const jage::scene::Entity* e = s.active()->doc->find(id);
+    const j::Value* v = e != nullptr && e->components.contains(component) ? e->components.at(component).find(field) : nullptr;
+    return v != nullptr && v->type() == j::Type::String ? v->as_string() : std::string();
+}
+}  // namespace
+
+// Bug: an import that ended closed a picker under a person's hand: the next letters chose tools, and a press on a row did nothing
+JAGE_TEST(shell, an_open_picker_stays_over_an_ended_import_with_its_text_its_lit_row_and_its_press) {
+    ShellFixture f("picker-import");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    const jage::scene::LocalId hero = f.s.primary();
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Sail")}})).ok);
+    const jage::scene::LocalId sail = f.s.primary();
+    JAGE_CHECK(hand.select(hero) && hand.import_ends("hull.png") && hand.import_ends("leaf.png"));
+    JAGE_CHECK(f.s.run("component.add", obj({{"id", j::Value(hero.str())}, {"type", j::Value("EveryKind")}})).ok);
+    JAGE_CHECK(f.s.run("inspector.fold", obj({{"type", j::Value("Transform")}, {"folded", j::Value(true)}})).ok && hand.frames(2));
+
+    const PickerHand sprite{hand, "panel-inspector", "field-EveryKind-sprite"};
+    JAGE_CHECK(sprite.open());
+    hand.type("l");
+    hand.key(p::Key::Down);
+    JAGE_CHECK(f.app->frame(0.016f) && sprite.typed() == "l" && sprite.listed() == "[hull] leaf");
+    JAGE_CHECK(hand.import_ends("blossom.png"));
+    std::printf("    '%s' lists %s\n", sprite.typed().c_str(), sprite.listed().c_str());
+    JAGE_CHECK(sprite.typed() == "l" && sprite.listed() == "blossom [hull] leaf");
+    hand.type("ea");
+    JAGE_CHECK(f.app->frame(0.016f) && sprite.typed() == "lea" && sprite.listed() == "[leaf]" && f.s.tool == "select");
+    hand.key(p::Key::Enter);
+    const auto leaf = f.s.assets()->find_path("leaf.png");
+    JAGE_CHECK(leaf != nullptr && hand.frames(2) && sprite.popup() == nullptr && held_reference(f.s, hero, "EveryKind", "sprite") == leaf->id.str());
+
+    const PickerHand target{hand, "panel-inspector", "field-EveryKind-target"};
+    JAGE_CHECK(target.open());
+    hand.type("sail");
+    JAGE_CHECK(f.app->frame(0.016f) && target.listed() == "[Sail]");
+    if (target.rows().size() != 1) return;
+    const jage::ui::Rect at = target.rows()[0]->box().world;
+    p::Event e;
+    e.button = p::MouseButton::Left; e.x = at.x + at.width / 2; e.y = at.y + at.height / 2;
+    for (const p::EventType type : {p::EventType::MouseMove, p::EventType::MouseDown}) { e.type = type; f.app->handle_event(e); }
+    JAGE_CHECK(hand.import_ends("mast.png") && target.listed() == "[Sail]");
+    e.type = p::EventType::MouseUp;
+    f.app->handle_event(e);
+    JAGE_CHECK(hand.frames(2) && target.popup() == nullptr && held_reference(f.s, hero, "EveryKind", "target") == sail.str());
+
+    // None, chosen with the arrow keys above the row the text names, stays chosen too
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("No Entry")}})).ok && hand.select(hero) && hand.frames(2) && target.open());
+    hand.type("no ent");
+    hand.key(p::Key::Up);
+    JAGE_CHECK(f.app->frame(0.016f) && target.listed() == "[None] No Entry" && hand.import_ends("spar.png") && target.listed() == "[None] No Entry");
+    hand.type("r");
+    JAGE_CHECK(f.app->frame(0.016f) && target.listed() == "[No Entry]");
+    hand.key(p::Key::Enter);
+    JAGE_CHECK(hand.frames(2) && target.popup() == nullptr && target.open());
+    // a name without its space, found by nothing but the name, stays lit
+    hand.type("noentry");
+    JAGE_CHECK(f.app->frame(0.016f) && target.listed() == "[No Entry]" && hand.import_ends("boom.png") && target.listed() == "[No Entry]");
+
+    // the row the arrow keys light comes into view, also when a build of the panel follows the key before the frame
+    hand.key(p::Key::Enter);
+    for (int i = 0; i < 40; ++i) JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Buoy " + std::to_string(i))}})).ok);
+    JAGE_CHECK(hand.select(hero) && hand.frames(2) && target.open());
+    hand.type("buoy");
+    JAGE_CHECK(f.app->frame(0.016f) && target.listed().starts_with("[Buoy 0] Buoy 1 "));
+    hand.key(p::Key::Up);
+    JAGE_CHECK(f.s.run("inspector.fold", obj({{"type", j::Value("Transform")}, {"folded", j::Value(false)}})).ok && hand.frames(1));
+    std::printf("    after Up and a build: %s\n", target.listed().c_str());
+    JAGE_CHECK(target.listed().find("[Buoy 39]") != std::string::npos);
+}
+
+// A picker is for one object, one field and the value it was opened over: with another of them it closes, so its choice reaches nothing else
+JAGE_TEST(shell, a_picker_belongs_to_the_object_and_the_value_it_was_opened_for) {
+    ShellFixture f("picker-object");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    const jage::scene::LocalId hero = f.s.primary();
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Other")}})).ok);
+    const jage::scene::LocalId other = f.s.primary();
+    const j::Value lists = obj({{"textures", j::Value(j::Array{j::Value(""), j::Value(""), j::Value("")})}});
+    for (const jage::scene::LocalId id : {hero, other}) JAGE_CHECK(f.s.run("component.add", obj({{"id", j::Value(id.str())}, {"type", j::Value("RefLists")}, {"value", lists}})).ok);
+    JAGE_CHECK(hand.import_ends("hull.png") && hand.select(hero) && hand.frames(2));
+
+    const PickerHand icon{hand, "panel-inspector", "field-RefLists-icon"};
+    JAGE_CHECK(icon.open() && hand.select(other) && hand.frames(2) && hand.shown() == "Other" && icon.popup() == nullptr);
+    JAGE_CHECK(hand.select(hero) && hand.frames(2) && hand.shown() == "Hero" && icon.popup() == nullptr);
+
+    const auto hull = f.s.assets()->find_path("hull.png");
+    JAGE_CHECK(hull != nullptr);
+    if (hull == nullptr) return;
+    const auto set = [&](const char* field, j::Value value) { return f.s.run("property.set", obj({{"id", j::Value(hero.str())}, {"type", j::Value("RefLists")}, {"field", j::Value(field)}, {"value", std::move(value)}})).ok; };
+    JAGE_CHECK(icon.open() && set("icon", j::Value(hull->id.str())) && hand.frames(2) && icon.row() != nullptr && icon.popup() == nullptr);
+
+    // an entry of a list has only its place: the second one is another one once the first is gone
+    const PickerHand second{hand, "panel-inspector", "field-RefLists-textures.1"};
+    JAGE_CHECK(second.open() && hand.import_ends("mast.png") && second.popup() != nullptr);
+    JAGE_CHECK(set("textures", j::Value(j::Array{j::Value(""), j::Value("")})) && hand.frames(2) && second.row() != nullptr && second.popup() == nullptr);
+
+    // the card of a material keeps its place while the object gets another material, whose empty slot looks the same
+    const auto material = [&](const char* name) {
+        const ed::CommandResult made = f.s.run("material.new", obj({{"name", j::Value(name)}}));
+        JAGE_CHECK(made.ok);
+        return made.ok ? std::pair<std::string, std::string>(made.value.find("id")->as_string(), made.value.find("path")->as_string()) : std::pair<std::string, std::string>();
+    };
+    const auto dawn = material("Dawn"), dusk = material("Dusk");
+    f.s.expanded_mesh_materials = {dawn.second, dusk.second};
+    JAGE_CHECK(f.s.run("component.add", obj({{"id", j::Value(hero.str())}, {"type", j::Value("MeshRenderer")}, {"value", obj({{"material", j::Value(dawn.first)}})}})).ok);
+    JAGE_CHECK(hand.select(other) && hand.select(hero) && hand.frames(2));
+    const PickerHand slot{hand, "panel-inspector", "field-slot-0-material-textures._BaseMap"};
+    JAGE_CHECK(slot.press() && hand.import_ends("dew.png") && slot.popup() != nullptr);
+    JAGE_CHECK(f.s.run("property.set", obj({{"id", j::Value(hero.str())}, {"type", j::Value("MeshRenderer")}, {"field", j::Value("material")}, {"value", j::Value(dusk.first)}})).ok);
+    JAGE_CHECK(hand.frames(2) && slot.row() != nullptr && slot.popup() == nullptr);
+
+    // in another window the panel has no focus yet: a picker open there would leave the typed letters to the tools
+    JAGE_CHECK(icon.press() && f.s.run("window.undock", obj({{"panel", j::Value("inspector")}})).ok && hand.frames(2) && f.app->windows().size() == 2);
+    if (f.app->windows().size() != 2) return;
+    int open = 0;
+    f.app->windows()[1]->doc->root().visit([&](jage::ui::Element& e) { if (e.has_class("jage-picker") && e.attribute("data-open") == "true") ++open; });
+    JAGE_CHECK(f.app->windows()[1]->doc->root().find("field-RefLists-icon") != nullptr && open == 0);
+}
+
+namespace {
+// The Hero with a Tether: a reference and a vector right below it.
+struct TetherFixture : ShellFixture {
+    PanelHand hand{*this};
+    PickerHand to{hand, "panel-inspector", "field-Tether-to"};
+    jage::scene::LocalId hero;
+    explicit TetherFixture(const char* tag) : ShellFixture(tag) {
+        hero = s.primary();
+        ok = ok && s.run("component.add", obj({{"id", j::Value(hero.str())}, {"type", j::Value("Tether")}, {"value", obj({{"knot", triple(0, 0, 0)}})}})).ok;
+        for (int i = 0; i < 4 && ok; ++i) { ok = app->frame(0.016f); s.finish_background(); }
+    }
+    static j::Value triple(double x, double y, double z) { return j::Value(j::Array{j::Value(x), j::Value(y), j::Value(z)}); }
+    bool set(const char* type, const char* field, j::Value value) { return s.run("property.set", obj({{"id", j::Value(hero.str())}, {"type", j::Value(type)}, {"field", j::Value(field)}, {"value", std::move(value)}})).ok; }
+    double held(const char* type, const char* field, std::size_t axis) { return s.active()->doc->find(hero)->components.at(type).find(field)->as_array()[axis].as_double(); }
+    jage::ui::Element* part(const char* row_name, const char* what, std::size_t at) {
+        std::vector<jage::ui::Element*> found;
+        if (jage::ui::Element* const row = doc().root().find(row_name)) row->visit([&](jage::ui::Element& e) { if (e.has_class(what)) found.push_back(&e); });
+        return at < found.size() ? found[at] : nullptr;
+    }
+    double number(const char* row_name, std::size_t axis) {
+        const jage::ui::Element* const e = part(row_name, "jage-axis__value", axis);
+        return e != nullptr && !e->attribute("data-number").empty() ? std::stod(e->attribute("data-number")) : -1e9;
+    }
+    void send(p::EventType type, float x, float y) { p::Event e; e.type = type; e.button = p::MouseButton::Left; e.x = x; e.y = y; app->handle_event(e); }
+    bool frames(int n) { for (int i = 0; i < n; ++i) if (!app->frame(0.016f)) return false; return true; }
+};
+}  // namespace
+
+// Bug: beside an open picker every move of a drag built the whole Inspector
+JAGE_TEST(shell, a_drag_beside_an_open_picker_writes_its_numbers_without_a_build) {
+    TetherFixture f("picker-drag");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const jage::ui::Rect button = f.rect("toolbar-palette"), canvas = f.rect("viewport-canvas");
+    for (const bool picker : {false, true}) {
+        if (picker) JAGE_CHECK(f.to.press());
+        JAGE_CHECK(f.frames(2));
+        // a press on a button that is let go over the Scene view: held meanwhile, and no click
+        f.send(p::EventType::MouseDown, button.x + 4, button.y + 4);
+        JAGE_CHECK(f.frames(2));
+        const jage::ui::Element* const field = f.part("field-Transform-position", "jage-axis__value", 0);
+        JAGE_CHECK(field != nullptr && (f.to.popup() != nullptr) == picker);
+        if (field == nullptr) return;
+        const auto stood = field->id();
+        int kept = 0;
+        for (const double x : {2.5, 3.25, 4.75}) {
+            JAGE_CHECK(f.set("Transform", "position", TetherFixture::triple(x, 0, 0)) && f.frames(1));
+            const jage::ui::Element* const now = f.part("field-Transform-position", "jage-axis__value", 0);
+            kept += now != nullptr && now->id() == stood && std::fabs(f.number("field-Transform-position", 0) - x) < 0.01 ? 1 : 0;
+        }
+        std::printf("    %s: the field stood over %d of 3 moves\n", picker ? "with an open picker" : "without a picker", kept);
+        JAGE_CHECK(kept == 3);
+        f.send(p::EventType::MouseUp, canvas.x + 4, canvas.y + 4);
+        JAGE_CHECK(f.frames(2) && (f.to.popup() != nullptr) == picker);
+    }
+}
+
+// Bug: the numbers below an open picker stood still under a hand, and the scrub of one axis wrote the old number of another one back
+JAGE_TEST(shell, a_scrub_below_an_open_picker_takes_the_other_axes_as_they_are_now) {
+    TetherFixture f("picker-scrub");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    JAGE_CHECK(f.to.press() && f.frames(2));
+    const jage::ui::Element* const label = f.part("field-Tether-knot", "jage-axis__label", 0);
+    JAGE_CHECK(label != nullptr);
+    if (label == nullptr) return;
+    const jage::ui::Rect at = label->box().world;
+    const float x = at.x + at.width / 2, y = at.y + at.height / 2;
+    f.send(p::EventType::MouseDown, x, y);
+    f.send(p::EventType::MouseMove, x + 20, y);
+    JAGE_CHECK(f.frames(1));
+    const double first = f.held("Tether", "knot", 0);
+    JAGE_CHECK(first > 0.5 && std::fabs(f.number("field-Tether-knot", 0) - first) < 1e-3);
+    JAGE_CHECK(f.set("Tether", "knot", TetherFixture::triple(first, 5, 0)) && f.frames(1));
+    std::printf("    Y is 5 and shows %g\n", f.number("field-Tether-knot", 1));
+    JAGE_CHECK(std::fabs(f.number("field-Tether-knot", 1) - 5) < 1e-6);
+    f.send(p::EventType::MouseMove, x + 40, y);
+    JAGE_CHECK(f.frames(1) && f.held("Tether", "knot", 0) > first && f.held("Tether", "knot", 1) == 5);
+    f.send(p::EventType::MouseUp, x + 40, y);
+    JAGE_CHECK(f.frames(2) && f.held("Tether", "knot", 1) == 5 && f.to.popup() != nullptr);
+}
+
+// Bug: Escape closed an open picker and left the drag that ran, or the text typed into another field, as it was
+JAGE_TEST(shell, escape_gives_back_what_a_hand_holds_before_it_closes_an_open_picker) {
+    TetherFixture f("picker-escape");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const auto open = [&f] { return f.to.popup() != nullptr; };
+    const auto escape = [&f] { f.hand.key(p::Key::Escape); return f.frames(1); };
+    const auto closes = [&] { return escape() && !open() && f.s.primary() == f.hero; };
+
+    JAGE_CHECK(f.to.press() && f.frames(1));
+    f.hand.click(f.rect("inspector-name"));
+    f.hand.key(p::Key::A, false, true);
+    f.hand.type("Captain");
+    JAGE_CHECK(f.frames(1) && f.hand.shown() == "Captain" && open());
+    JAGE_CHECK(escape() && open() && f.hand.shown() == "Hero" && f.hand.name_of(f.hero) == "Hero");
+    JAGE_CHECK(closes());
+
+    const auto preview = [&f] { return f.doc().root().find("dock-drop-preview") != nullptr; };
+    const jage::ui::Rect tab = f.rect("tab-console"), view = f.rect("panel-viewport");
+    JAGE_CHECK(f.to.press() && f.frames(1));
+    f.send(p::EventType::MouseDown, tab.x + 4, tab.y + tab.height / 2);
+    for (const float down : {60.0f, 40.0f}) f.send(p::EventType::MouseMove, view.x + 4, view.y + view.height / 2 + down);
+    JAGE_CHECK(f.frames(1) && preview() && open());
+    JAGE_CHECK(escape() && open() && !preview());
+    JAGE_CHECK(closes());
+    f.send(p::EventType::MouseUp, view.x + 4, view.y + view.height / 2);
+
+    JAGE_CHECK(f.s.run("tool.move").ok && f.frames(1) && f.to.press() && f.frames(1));
+    const jage::ui::Rect r = f.rect("viewport-canvas");
+    const ed::Camera& cam = f.s.camera;
+    const float dy = -cam.y, forward = cam.z * std::cos(cam.yaw), cp = std::cos(cam.pitch), sp = std::sin(cam.pitch);
+    const float vy = dy * cp - forward * sp, depth = dy * sp + forward * cp, focal = (r.height / 2) / std::tan(cam.fov * 3.14159265f / 360);
+    const float ex = r.x + r.width / 2, ey = r.y + r.height / 2 - vy * focal / depth;  // the gizmo's centre over the entity at the origin
+    f.send(p::EventType::MouseDown, ex, ey);
+    for (int i = 1; i <= 5; ++i) f.send(p::EventType::MouseMove, ex + 8.0f * static_cast<float>(i), ey);
+    std::printf("    the gizmo moved the object to %g\n", f.held("Transform", "position", 0));
+    JAGE_CHECK(f.frames(1) && f.held("Transform", "position", 0) > 0.01 && open());
+    JAGE_CHECK(escape() && open() && f.held("Transform", "position", 0) == 0);
+    f.send(p::EventType::MouseUp, ex + 40, ey);
+    JAGE_CHECK(closes());
+}
+
+// Bug: Escape closed an open picker and left the box of a graph in the hand
+JAGE_TEST(shell, escape_gives_back_a_graphs_box_before_it_closes_an_open_picker) {
+    TetherFixture f("picker-graph");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    JAGE_CHECK(f.s.run("shadergraph.new", obj({{"path", j::Value("shaders/Keel.shadergraph.json")}})).ok && f.s.run("window.show", obj({{"panel", j::Value("shadergraph")}})).ok);
+    // the title of the topmost box, which no other box covers
+    const auto title = [&f] {
+        jage::ui::Rect top{0, 0, 0, 0};
+        for (const jage::ui::Element* e : f.doc().query(".jage-graph-node__title")) if (const jage::ui::Rect r = e->box().world; top.width <= 0 || r.y < top.y) top = r;
+        return top;
+    };
+    for (const jage::test::HangDeadline wait(60); title().width <= 0 && wait.open(); p::sleep_ns(1'000'000)) if (!f.frames(1)) break;
+    JAGE_CHECK(title().width > 0 && f.to.press() && f.frames(1));
+    const jage::ui::Rect stood = title();
+    const float x = stood.x + 10, y = stood.y + stood.height / 2;
+    f.send(p::EventType::MouseDown, x, y);
+    for (const float along : {30.0f, 60.0f}) f.send(p::EventType::MouseMove, x + along, y);
+    JAGE_CHECK(f.frames(1));
+    std::printf("    the box moved by %g\n", static_cast<double>(title().x - stood.x));
+    JAGE_CHECK(title().x - stood.x > 50 && f.to.popup() != nullptr);
+    f.hand.key(p::Key::Escape);
+    JAGE_CHECK(f.frames(1) && close_to(title().x, stood.x) && f.to.popup() != nullptr);
+    f.send(p::EventType::MouseUp, x + 60, y);
+    f.hand.key(p::Key::Escape);
+    JAGE_CHECK(f.frames(1) && close_to(title().x, stood.x) && f.to.popup() == nullptr);
+}
+
+// An undo is a change like another: the picker stays until it reaches the value, or the component, the picker was opened over
+JAGE_TEST(shell, an_undo_beside_an_open_picker_closes_it_only_with_its_own_value) {
+    TetherFixture f("picker-undo");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Sail")}})).ok);
+    const std::string sail = f.s.primary().str();
+    JAGE_CHECK(f.hand.select(f.hero) && f.set("Tether", "to", j::Value(sail)) && f.set("Tether", "knot", TetherFixture::triple(1, 2, 3)));
+    JAGE_CHECK(f.frames(2) && f.to.press());
+    f.hand.type("sa");
+    JAGE_CHECK(f.frames(1) && f.to.typed() == "sa" && f.to.listed() == "[Sail]");
+    JAGE_CHECK(f.s.run("edit.undo").ok && f.frames(2) && f.held("Tether", "knot", 1) == 0);
+    JAGE_CHECK(f.to.typed() == "sa" && f.to.listed() == "[Sail]" && held_reference(f.s, f.hero, "Tether", "to") == sail);
+    JAGE_CHECK(f.s.run("edit.undo").ok && f.frames(2) && held_reference(f.s, f.hero, "Tether", "to") != sail && f.to.row() != nullptr && f.to.popup() == nullptr);
+
+    JAGE_CHECK(f.to.press() && f.s.run("component.remove", obj({{"id", j::Value(f.hero.str())}, {"type", j::Value("Tether")}})).ok && f.frames(2) && f.to.row() == nullptr);
+    JAGE_CHECK(f.s.run("edit.undo").ok && f.frames(2) && f.to.row() != nullptr && f.to.popup() == nullptr);
+}
+
+// Bug: a playing effect builds the particle panel with every frame, and the first of them closed a picker opened in it
+JAGE_TEST(shell, a_picker_stays_open_beside_a_playing_effect) {
+    ShellFixture f("picker-effect");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const PanelHand hand{f};
+    const jage::scene::LocalId hero = f.s.primary();
+    for (const char* name : {"Rust", "RustOld"}) JAGE_CHECK(f.s.run("material.new", obj({{"name", j::Value(name)}})).ok);
+    JAGE_CHECK(f.s.run("asset.scan").ok);
+    for (const jage::test::HangDeadline wait(60); f.s.assets()->find_path("materials/RustOld.material.json") == nullptr && wait.open(); p::sleep_ns(1'000'000)) if (!hand.frames(1)) return;
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Other")}})).ok && hand.select(hero));
+    JAGE_CHECK(f.s.run("vfx.add", obj({{"effect", j::Value("fire")}})).ok && f.s.run("window.show", obj({{"panel", j::Value("particles")}})).ok && hand.frames(2));
+    // the Inspector beside it shows the same field, and keeps the list it had open in its tree
+    const PickerHand material{hand, "panel-particles", "field-ParticleRenderer-material"}, inspected{hand, "panel-inspector", "field-ParticleRenderer-material"};
+    JAGE_CHECK(inspected.press() && !inspected.press() && material.press());
+    if (material.popup() == nullptr) return;
+    const auto typed = [&](const char* text) { f.doc().text_input(text); return hand.frames(3) ? material.typed() : std::string("<no frame>"); };
+    JAGE_CHECK(typed("ru") == "ru" && typed("st") == "rust");
+    // what the text found and the arrow keys lit goes over from frame to frame
+    hand.key(p::Key::Down);
+    JAGE_CHECK(hand.frames(1));
+    const std::string listed = material.listed();
+    std::printf("    '%s' lists %s\n", material.typed().c_str(), listed.c_str());
+    JAGE_CHECK(listed.find("[RustOld]") != std::string::npos && hand.frames(3) && material.listed() == listed);
+    const jage::ui::Element* play = f.doc().root().find("vfx-play");
+    JAGE_CHECK(play != nullptr && play->text() == "Pause");
+    // with both open Escape closes the one a person types in, wherever it stands
+    for (const auto& [typing, beside] : {std::pair<const PickerHand*, const PickerHand*>{&inspected, &material}, {&material, &inspected}}) {
+        if (typing->popup() != nullptr) JAGE_CHECK(!typing->press());
+        JAGE_CHECK((beside->popup() != nullptr || beside->press()) && typing->press() && hand.frames(2));
+        hand.key(p::Key::Escape);
+        JAGE_CHECK(hand.frames(2) && typing->popup() == nullptr && beside->popup() != nullptr);
+    }
 }
 
 // Cmd+D via platform events duplicates a multi-selection in one undo step, preserving parents, relative transforms and remapping internal EntityRefs.

@@ -5,6 +5,7 @@
 #include <vector>
 #include "held_prefabs.hpp"
 #include "key_presets.hpp"
+#include "open_pickers.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/core/hash.hpp"
@@ -276,6 +277,7 @@ void graph_inspector(Session& s, ui::Element& parent, scene::LocalId id) {
     Instance data;
     std::string error;
     if (!data.load(s, id, true, error)) { add_child(parent, "Label", "", "jage-hint", error); return; }
+    const PickerCard of(assets::AssetId{data.graph.asset.id}.str());  // two graphs can have properties of one id
     std::map<std::string, std::vector<const vg::Property*>> groups;
     for (const auto& p : data.binding->graph.properties) if (p.exposed) groups[p.category].push_back(&p);
     for (const auto& [category, properties] : groups) {

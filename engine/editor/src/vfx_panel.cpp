@@ -1,6 +1,7 @@
 // The Particle System panel and the vfx.* editor commands (manual 31, "CLI, editor and MCP").
 #include "edit_step.hpp"
 #include "inspector_attributes.hpp"
+#include "open_pickers.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -284,6 +285,7 @@ public:
     void build(Session& s, ui::Element& root) override {
         built_schema_revision_ = schema::registration_revision();
         bind_pickers(&s);
+        PickerScope pickers(*this, s, s.primary().str());
         if (s.active() == nullptr) { add_child(root, "Label", "", "jage-hint", "No scene"); return; }
         const scene::LocalId id = s.primary();
         const scene::Entity* e = s.active()->doc->find(id);
