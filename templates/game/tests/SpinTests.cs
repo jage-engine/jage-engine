@@ -97,6 +97,43 @@ namespace __NAME__.Tests
         }
 
         [FrameTest]
+        public IEnumerator TheFigureWalksTheWayItGoesAndJumpsAndCrouches()
+        {
+            World world = TestRun.World;
+            Entity floor = world.Create<Transform, Collider>();
+            world.Get<Transform>(floor).position.y = -0.5f;
+            world.Get<Collider>(floor).size = new Vec3(20, 1, 20);
+            Entity body = world.Create<Transform, CharacterMotor, ThirdPerson, CharacterCommand, ThirdPersonInput>();
+            world.Add<CapsuleMotion>(body);
+            world.Add<FootPlacement>(body);
+            world.Get<FootPlacement>(body).foot_height = 0.12f;
+            world.Add<FootLock>(body);
+            world.Get<FootLock>(body).source = FootContactSource.Markers;
+            world.Add<Animator>(body);
+            world.Get<Animator>(body).graph = Assets.FindPath("models/figure/figure.animgraph.json");
+            world.Get<Animator>(body).avatar = Assets.FindPath("models/figure/figure.avatar.json");
+            Entity view = world.Create<CameraRig, FreeCamera>();
+            world.Get<CameraRig>(view).target = body;
+            var figure = Jage.Animation.Animators.Of(world, body);
+            Jage.Input.Input.Inject(Keyboard.Current, new KeyboardState(Key.W));
+            yield return Wait.Seconds(0.5f);
+            Expect.Near(4f, figure.GetFloat("Speed"), 0.2f, "the figure does not run at the speed it goes");
+            Expect.True(figure.TryGetBone("UpperLeg.L", out var left) & figure.TryGetBone("UpperLeg.R", out var right), "the figure has no legs");
+            // it goes along +z, so its left is +x
+            Expect.Greater(left[0, 3] - right[0, 3], 0.2f, "the figure does not look the way it goes");
+            Jage.Input.Input.Inject(Keyboard.Current, default);
+            yield return Wait.Seconds(0.4f);
+            Expect.True(figure.TryGetBone("Foot.L", out left) & figure.TryGetBone("Foot.R", out right), "the figure has no feet");
+            Expect.Near(left[2, 3], right[2, 3], 0.02f, "the figure stops in a stride");
+            Jage.Input.Input.Inject(Keyboard.Current, new KeyboardState(Key.Space));
+            yield return Wait.Seconds(0.15f);
+            Expect.True(figure.GetCurrentStateInfo(0).IsName("Jump"), "the figure does not jump");
+            Jage.Input.Input.Inject(Keyboard.Current, new KeyboardState(Key.C));
+            yield return Wait.Seconds(1.5f);
+            Expect.True(figure.GetCurrentStateInfo(0).IsName("Crouch"), "the figure does not land and crouch");
+        }
+
+        [FrameTest]
         public IEnumerator ARebindingTakesTheNextKeyInARunWithoutAWindow()
         {
             using var map = new InputActionMap("rebind-test");

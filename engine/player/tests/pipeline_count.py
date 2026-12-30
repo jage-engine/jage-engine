@@ -15,7 +15,7 @@ from test_temp import temp_dir  # noqa: E402
 
 cli, share = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
 brought = json.loads((share / "compiled-shaders/start.json").read_text(encoding="utf-8"))  # the engine's own shaders, which every start asks for
-METAL = {"high": 176, "medium": 173, "deck": 138, "low": 138}  # other backends list what their devices take
+METAL = {"high": 188, "medium": 185, "deck": 146, "low": 146}  # other backends list what their devices take
 HANG_S = 600  # a hang guard, not a measure
 
 with temp_dir("player-pipeline-count") as folder:

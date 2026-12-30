@@ -1,17 +1,17 @@
 {
   "format": "jage-material",
   "version": 3,
-  "name": "Trim",
+  "name": "Figure shoe",
   "shader": "Lit",
   "schema": "UrpSurfaceMaterial",
   "properties": {
     "_BaseColor": [
-      0.015,
-      0.036,
-      0.08,
-      1.0
+      0.93011,
+      0.93011,
+      0.90466,
+      1
     ],
-    "_Smoothness": 0.15,
+    "_Smoothness": 0.38,
     "_UserValueFade": true
   },
   "textures": {}

@@ -35,7 +35,7 @@ namespace Glimmer
         {
             game.Add(new SpinSystem());
             game.Add(new WalkerControls());
-            game.Add(new WalkerPose());
+            game.Add(new FigurePose());
             // a label needs a screen: the test runner and a dedicated server have none
             if (Screen.Width <= 0) return;
             game.Add(new HudSystem());
@@ -150,10 +150,10 @@ This line of `Bob.cs` tells the engine to run the system. Keep it, save the file
 If your project has a `Game.cs`, you can choose the order yourself with the following steps. Explicit registrations run first. The automatic registration skips a type you already added.
 
 1. Open `source/Game.cs`.
-2. Add one line to `Setup`, below the line for `WalkerPose`.
+2. Add one line to `Setup`, below the line for `FigurePose`.
 
 ```csharp
-game.Add(new WalkerPose());
+game.Add(new FigurePose());
 game.Add(new BobSystem());
 ```
 
@@ -275,7 +275,7 @@ for (int i = 0; i < chunk.Count; ++i)
 
 ## Step 9: Run the tests
 
-The template has six tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.
+The template has seven tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.
 
 ```sh
 jage script test --project .

@@ -1,0 +1,345 @@
+{
+  "format": "jage-anim-graph",
+  "version": 1,
+  "name": "Figure",
+  "parameters": [
+    {
+      "name": "Speed",
+      "type": "Float",
+      "default": 0
+    },
+    {
+      "name": "Crouched",
+      "type": "Bool",
+      "default": 0
+    },
+    {
+      "name": "AirPhase",
+      "type": "Int",
+      "default": 0
+    },
+    {
+      "name": "Armed",
+      "type": "Bool",
+      "default": 0
+    },
+    {
+      "name": "MoveZ",
+      "type": "Float",
+      "default": 0
+    }
+  ],
+  "motions": [
+    {
+      "name": "idle",
+      "clip": "f5fff26edbc75830"
+    },
+    {
+      "name": "walk",
+      "clip": "b616f82557613845"
+    },
+    {
+      "name": "run",
+      "clip": "e2fbfc36c45f822b"
+    },
+    {
+      "name": "crouch-idle",
+      "clip": "6bd6275f8ed7d9ed"
+    },
+    {
+      "name": "crouch-forward",
+      "clip": "81a9d0bc0f9a5948"
+    },
+    {
+      "name": "jump",
+      "clip": "39479893c2c315d6"
+    },
+    {
+      "name": "fall",
+      "clip": "fe55aeb43e7f7ee1"
+    },
+    {
+      "name": "By speed",
+      "blend": "Simple1D",
+      "parameter": "Speed",
+      "children": [
+        {
+          "motion": 0,
+          "threshold": 0
+        },
+        {
+          "motion": 1,
+          "threshold": 0.79
+        },
+        {
+          "motion": 1,
+          "threshold": 2,
+          "time_scale": 2
+        },
+        {
+          "motion": 2,
+          "threshold": 4,
+          "time_scale": 0.65
+        },
+        {
+          "motion": 2,
+          "threshold": 6.11
+        }
+      ]
+    },
+    {
+      "name": "Crouched by speed",
+      "blend": "Simple1D",
+      "parameter": "Speed",
+      "children": [
+        {
+          "motion": 3,
+          "threshold": 0
+        },
+        {
+          "motion": 4,
+          "threshold": 0.84
+        },
+        {
+          "motion": 4,
+          "threshold": 1.5,
+          "time_scale": 1.79
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "name": "Base Layer",
+      "weight": 1,
+      "blending": "Override",
+      "machine": {
+        "name": "Base Layer",
+        "default": "Upright",
+        "states": [
+          {
+            "name": "Upright",
+            "motion": 7,
+            "transitions": [
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.06,
+                "offset": 0.4
+              },
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Crouch",
+                "conditions": [
+                  {
+                    "parameter": "Crouched",
+                    "mode": "If"
+                  }
+                ],
+                "duration": 0.15
+              },
+              {
+                "destination": "Backwards",
+                "conditions": [
+                  {
+                    "parameter": "Armed",
+                    "mode": "If"
+                  },
+                  {
+                    "parameter": "MoveZ",
+                    "mode": "Less",
+                    "threshold": -0.3
+                  }
+                ],
+                "duration": 0.15
+              }
+            ]
+          },
+          {
+            "name": "Backwards",
+            "motion": 7,
+            "speed": -1,
+            "transitions": [
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.06,
+                "offset": 0.4
+              },
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Crouch",
+                "conditions": [
+                  {
+                    "parameter": "Crouched",
+                    "mode": "If"
+                  }
+                ],
+                "duration": 0.15
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "MoveZ",
+                    "mode": "Greater",
+                    "threshold": -0.2
+                  }
+                ],
+                "duration": 0.15
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "Armed",
+                    "mode": "IfNot"
+                  }
+                ],
+                "duration": 0.15
+              }
+            ]
+          },
+          {
+            "name": "Crouch",
+            "motion": 8,
+            "transitions": [
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.06,
+                "offset": 0.4
+              },
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "Crouched",
+                    "mode": "IfNot"
+                  }
+                ],
+                "duration": 0.15
+              }
+            ]
+          },
+          {
+            "name": "Jump",
+            "motion": 5,
+            "transitions": [
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 1
+                  },
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.12
+              }
+            ]
+          },
+          {
+            "name": "Fall",
+            "motion": 6,
+            "transitions": [
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 1
+                  },
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.12
+              },
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.1,
+                "offset": 0.4
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

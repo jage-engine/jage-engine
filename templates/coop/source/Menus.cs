@@ -1,4 +1,6 @@
+using System.Collections.Generic;
 using Jage;
+using Jage.Animation;
 using Jage.Collections;
 using Jage.Components;
 using Jage.Framework;
@@ -55,19 +57,18 @@ public sealed class BackdropSystem : ISystem
     bool done;
     AssetBind? paints;
 
-    public void Declare(Jage.SystemBuilder b) => b.Name("__NAME__.backdrop").Doc("binds the template's materials and draws the players and props of the scene behind the menus").Group(SystemGroup.Presentation);
+    public void Declare(Jage.SystemBuilder b) => b.Name("__NAME__.backdrop").Doc("binds what the game draws and shows the players and props of the scene behind the menus").Group(SystemGroup.Presentation);
 
     public void OnStart(World world)
     {
         // every material the yard, the players and the props draw: bound ahead, so a joiner's first snapshot binds none on a frame of play
-        paints = Assets.Bind(new AssetRef[]
+        var ahead = new List<AssetRef>
         {
-            Assets.FindPath("materials/ground.material.json"), Assets.FindPath("materials/yard.material.json"),
-            Assets.FindPath("materials/visor.material.json"), Assets.FindPath("materials/trim.material.json"),
+            Visuals.Figure, Assets.FindPath("materials/ground.material.json"), Assets.FindPath("materials/yard.material.json"),
             Assets.FindPath("materials/crate.material.json"), Assets.FindPath("materials/ball.material.json"),
-            Assets.FindPath("materials/player-1.material.json"), Assets.FindPath("materials/player-2.material.json"),
-            Assets.FindPath("materials/player-3.material.json"), Assets.FindPath("materials/player-4.material.json"),
-        });
+        };
+        for (int seat = 1; seat <= Coop.Seats; ++seat) ahead.AddRange(Visuals.Paint(seat));
+        paints = Assets.Bind(ahead.ToArray());
     }
 
     public void OnDestroy() => paints?.Dispose();
@@ -84,7 +85,14 @@ public sealed class BackdropSystem : ISystem
     {
         using (var spawns = world.Query<SpawnPoint, Transform>())
         using (var found = spawns.CollectEntities(Allocator.Temp))
-            foreach (var e in found.AsSpan()) Visuals.Player(world, e, world.Read<SpawnPoint>(e).seat);
+            foreach (var e in found.AsSpan())
+            {
+                int seat = world.Read<SpawnPoint>(e).seat;
+                Coop.Animate(world, e);
+                // each a quarter of the clip further, so that they do not breathe as one
+                Animators.Of(world, e).Play("Upright", 0, seat * 0.25f);
+                Visuals.Player(world, e, seat);
+            }
         using (var spots = world.Query<PropSpot, Transform>())
         using (var found = spots.CollectEntities(Allocator.Temp))
             foreach (var e in found.AsSpan()) Visuals.Prop(world, e, world.Read<PropSpot>(e).kind);

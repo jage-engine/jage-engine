@@ -1,0 +1,18 @@
+{
+  "format": "jage-material",
+  "version": 3,
+  "name": "Figure pants",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.06848,
+      0.15896,
+      0.37626,
+      1
+    ],
+    "_Smoothness": 0.38,
+    "_UserValueFade": true
+  },
+  "textures": {}
+}

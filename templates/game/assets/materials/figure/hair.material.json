@@ -1,0 +1,18 @@
+{
+  "format": "jage-material",
+  "version": 3,
+  "name": "Figure hair",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.10462,
+      0.0319,
+      0.01444,
+      1
+    ],
+    "_Smoothness": 0.5,
+    "_UserValueFade": true
+  },
+  "textures": {}
+}

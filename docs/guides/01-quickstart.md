@@ -86,7 +86,7 @@ The **Window** menu lists every panel; a check mark shows the open ones. Panels 
 
 Find these objects in the Hierarchy of the 3D game template.
 
-- `Walker` is the character. Its children are the parts of the robot.
+- `Walker` is the character. Its child `Figure` is the figure you see.
 - `Follow` is the virtual camera that tracks it.
 - `Camera` shows the game.
 - `Subtitles` displays captions from a sequence.

@@ -125,7 +125,7 @@ For ambient light, choose **Skybox** to adjust the sky intensity, **Trilight** t
 
 ## Step 5: Edit a material
 
-A material says how a surface reacts to light. The template keeps its materials in `assets/materials`: `ground`, `grass` and `cube` for the scene, `shell`, `trim` and `visor` for the robot, and `default-sky` for the sky.
+A material says how a surface reacts to light. The template keeps its materials in `assets/materials`: `ground`, `grass` and `cube` for the scene, the folder `figure` with the skin, the hair and the clothes of the figure, and `default-sky` for the sky.
 
 1. In the **Project** panel, click `ground.material.json`.
 2. The **Inspector** shows the material: its texture slots (Base Map, Bump Map and the others) and below them `Material Lit` with its properties. Change Smoothness and Base Color, or pick a texture for Base Map with the `...` button.

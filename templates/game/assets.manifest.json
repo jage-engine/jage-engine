@@ -23,6 +23,46 @@
       "licence": "Apache-2.0"
     },
     {
+      "id": "3c7514802a811532",
+      "path": "materials/figure/face.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "85bedcccc0c97b59",
+      "path": "materials/figure/hair.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "09ae5f33d6347b6f",
+      "path": "materials/figure/logo.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "8200a0da9ab16d2e",
+      "path": "materials/figure/pants.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "f478ecc032bd3b4e",
+      "path": "materials/figure/shirt.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "f91fd4b4a3d34f4f",
+      "path": "materials/figure/shoe.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4bbe2366cc0272bb",
+      "path": "materials/figure/skin.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "36a4f1cc16026a2c",
+      "path": "materials/figure/trim.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
       "id": "850278b3766502eb",
       "path": "materials/grass.material.json",
       "licence": "Apache-2.0"
@@ -33,19 +73,194 @@
       "licence": "Apache-2.0"
     },
     {
-      "id": "9942e7dba8082aca",
-      "path": "materials/shell.material.json",
+      "id": "f53db95574546846",
+      "path": "models/figure/figure.animgraph.json",
       "licence": "Apache-2.0"
     },
     {
-      "id": "2b7824b4ea689f14",
-      "path": "materials/trim.material.json",
+      "id": "ececa50f719369ca",
+      "path": "models/figure/figure.avatar.json",
       "licence": "Apache-2.0"
     },
     {
-      "id": "6736764141e1154a",
-      "path": "materials/visor.material.json",
-      "licence": "Apache-2.0"
+      "id": "20d407b568d177b2",
+      "path": "models/figure/figure.glb",
+      "licence": "Apache-2.0",
+      "settings": {
+        "clips": {
+          "walk": {
+            "markers": [
+              {
+                "time": 0.0,
+                "name": "plant.R"
+              },
+              {
+                "time": 0.08,
+                "name": "lift.L"
+              },
+              {
+                "time": 0.4,
+                "name": "plant.L"
+              },
+              {
+                "time": 0.48,
+                "name": "lift.R"
+              }
+            ]
+          },
+          "run": {
+            "markers": [
+              {
+                "time": 0.0,
+                "name": "plant.R"
+              },
+              {
+                "time": 0.09,
+                "name": "lift.R"
+              },
+              {
+                "time": 0.25,
+                "name": "plant.L"
+              },
+              {
+                "time": 0.34,
+                "name": "lift.L"
+              }
+            ]
+          },
+          "crouch-forward": {
+            "markers": [
+              {
+                "time": 0.0,
+                "name": "lift.L"
+              },
+              {
+                "time": 0.0,
+                "name": "plant.R"
+              },
+              {
+                "time": 0.25,
+                "name": "lift.R"
+              },
+              {
+                "time": 0.25,
+                "name": "plant.L"
+              }
+            ]
+          },
+          "idle": {
+            "markers": [
+              {
+                "time": 0.0,
+                "name": "lift.L"
+              },
+              {
+                "time": 0.0,
+                "name": "lift.R"
+              }
+            ]
+          },
+          "crouch-idle": {
+            "markers": [
+              {
+                "time": 0.0,
+                "name": "lift.L"
+              },
+              {
+                "time": 0.0,
+                "name": "lift.R"
+              }
+            ]
+          }
+        },
+        "rig": "none"
+      },
+      "subassets": [
+        {
+          "name": "mesh:jageFigure",
+          "id": "ea8e4e36580f539a"
+        },
+        {
+          "name": "material:skin",
+          "id": "f69b879dd54cbf22"
+        },
+        {
+          "name": "material:hair",
+          "id": "0cf2445e3cb20fcd"
+        },
+        {
+          "name": "material:shirt",
+          "id": "e871c5ae0f557fe1"
+        },
+        {
+          "name": "material:trim",
+          "id": "1e3f37b531f770e5"
+        },
+        {
+          "name": "material:pants",
+          "id": "5e4736c8f12fb91f"
+        },
+        {
+          "name": "material:shoe",
+          "id": "9cc3139ddace60f0"
+        },
+        {
+          "name": "material:sole",
+          "id": "da2fe69db9cad5a2"
+        },
+        {
+          "name": "material:face",
+          "id": "e26a55201a36868e"
+        },
+        {
+          "name": "material:logo",
+          "id": "d1dcdd7a70df8c88"
+        },
+        {
+          "name": "skeleton:jageRig",
+          "id": "bc27f3255d4fb188"
+        },
+        {
+          "name": "clip:crouch-forward",
+          "id": "81a9d0bc0f9a5948"
+        },
+        {
+          "name": "clip:crouch-idle",
+          "id": "6bd6275f8ed7d9ed"
+        },
+        {
+          "name": "clip:fall",
+          "id": "fe55aeb43e7f7ee1"
+        },
+        {
+          "name": "clip:idle",
+          "id": "f5fff26edbc75830"
+        },
+        {
+          "name": "clip:jump",
+          "id": "39479893c2c315d6"
+        },
+        {
+          "name": "clip:run",
+          "id": "e2fbfc36c45f822b"
+        },
+        {
+          "name": "clip:walk",
+          "id": "b616f82557613845"
+        },
+        {
+          "name": "clip:wave",
+          "id": "b64e1a2557bb6539"
+        },
+        {
+          "name": "texture:0",
+          "id": "63094777faf0f7b5"
+        },
+        {
+          "name": "texture:1",
+          "id": "63094677faf0f5f8"
+        }
+      ]
     },
     {
       "id": "35b6ff1741528a4a",

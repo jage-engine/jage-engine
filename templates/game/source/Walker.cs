@@ -1,4 +1,5 @@
 using Jage;
+using Jage.Collections;
 using Jage.Components;
 using Jage.Input;
 
@@ -94,39 +95,32 @@ namespace __NAME__
         public void OnDestroy() { _players.Dispose(); _views.Dispose(); }
     }
 
-    [Component("WalkerPart")]
-    public partial struct WalkerPart
+    // The clips of assets/models/figure walk on the spot, and its graph picks them by the speed. This says which way the legs go, so the figure steps sideways and backwards while it aims, both hands ahead.
+    public sealed class FigurePose : ISystem
     {
-        public EntityRef body;
-        public float height, swing, phase;
-    }
-
-    // The sample robot uses rigid parts. A skinned character uses Animator on the capsule.
-    public sealed class WalkerPose : ISystem
-    {
-        private Query _parts;
-        public void Declare(SystemBuilder b) => b.Name("__NAME__.pose").Doc("swing the robot's limbs with its stride");
-        public void OnCreate(World world) => _parts = world.Query<WalkerPart, Transform>();
+        private Query _figures;
+        public void Declare(SystemBuilder b) => b.Name("__NAME__.figure").Doc("turn the figure's steps the way it goes and raise its hands while it aims");
+        public void OnCreate(World world) => _figures = world.Query<ThirdPerson, CapsuleMotion, Animator>();
         public void OnUpdate(ref SystemContext ctx)
         {
-            foreach (var chunk in _parts.Chunks)
+            var world = ctx.World;
+            using var found = _figures.CollectEntities(Allocator.Temp);
+            foreach (var body in found.AsSpan())
             {
-                var parts = chunk.Get<WalkerPart>();
-                var poses = chunk.Get<Transform>();
-                for (int i = 0; i < chunk.Count; ++i)
+                var state = world.Read<ThirdPerson>(body);
+                var way = new Vec3(state.velocity.x, 0, state.velocity.z);
+                bool back = state.armed && Vec3.Dot(way, world.Read<Transform>(body).rotation * Vec3.Forward) < -0.3f;
+                world.Get<CapsuleMotion>(body).animation_velocity = Vec3.Forward * (back ? -way.Length : way.Length);
+                var figure = Jage.Animation.Animators.Of(world, body);
+                foreach (var hand in Hands)
                 {
-                    ref var part = ref parts[i];
-                    if (!ctx.World.TryGet<ThirdPerson>((Entity)part.body, out var body)) continue;
-                    float speed = new Vec3(body.velocity.x, 0, body.velocity.z).Length;
-                    part.phase = (part.phase + speed * 3f * ctx.DeltaTime) % 6.2831853f;
-                    float stride = body.air == AirPhase.Ground ? Maths.Sin(part.phase) * Maths.Clamp(speed / 6f, 0, 0.65f) : 0.3f;
-                    float scale = body.crouched ? 0.61f : 1;
-                    poses[i].position.y = part.height * scale;
-                    poses[i].scale.y = scale;
-                    poses[i].rotation = Quat.AxisAngle(Vec3.Right, body.armed && part.height > 1 ? -1.4f : stride * part.swing);
+                    var ahead = new Vec3(hand == IkSlot.LeftHand ? 0.3f : -0.3f, state.crouched ? 0.95f : 1.2f, 0.55f);
+                    if (state.armed) figure.SetIkGoal(hand, ahead, Quat.Identity, body, blendIn: 0.15f, blendOut: 0.2f);
+                    else figure.ClearIkGoal(hand);
                 }
             }
         }
-        public void OnDestroy() => _parts.Dispose();
+        private static readonly IkSlot[] Hands = { IkSlot.LeftHand, IkSlot.RightHand };
+        public void OnDestroy() => _figures.Dispose();
     }
 }

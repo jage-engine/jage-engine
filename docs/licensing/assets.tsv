@@ -620,8 +620,10 @@ templates/2d/assets/sprites/hero.png	1bc4c07b27d4f7d78a257a3b901846b818ef2949	Ap
 templates/2d/assets/sprites/pickup.png	e6e07b2eb301e551b7af80a252bca0505d5eca33	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/assets/sprites/platform.png	591370264e56b2e597b438cf0c2f402303333911	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/template.png	7b226f4f94e25f2d5633eb92dd847ef3ac31f7b0	Apache-2.0	JAGE gallery frame 60 from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
-templates/coop/template.png	c669f44881e0f8064e871b0c5d634437950bf418	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
-templates/game/template.png	80c05483529bc52ca4f659f7390d72dcc06c1337	Apache-2.0	JAGE game gallery render, cli/template_steps.cmake and manual 39
+templates/coop/assets/models/figure/figure.glb	4378e6c7f6485384f71ec57b19069a4f41a417a1	Apache-2.0	JAGE template figure in the green shirt, own work: model, textures and clips, manual 39
+templates/coop/template.png	d28fb77584ea4ebde7255aaf5cc62d8a9503b557	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
+templates/game/assets/models/figure/figure.glb	36dbf55e661880179c0a496d4e611f3d7ab3bbad	Apache-2.0	JAGE template figure in the dark shirt, own work: model, textures and clips, manual 39
+templates/game/template.png	1b2f11f471a4ce3cf99cdf002bc7a311ea735dd9	Apache-2.0	JAGE game gallery render, cli/template_steps.cmake and manual 39
 templates/logo-kit/jage-logo-flat-light.svg	dab87d08a40fa4c8a4dd88b249c9806291dd7076	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
 templates/logo-kit/jage-logo-mark-flat.svg	55b295f42ab331cf08bdc9b4423374075833056c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
 templates/logo-kit/jage-wordmark-flat-dark.svg	d3b14ebe0b7b6721384a0de33eb5fccb1b0cc3d2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md

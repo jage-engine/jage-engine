@@ -22,7 +22,7 @@ namespace __NAME__
         {
             game.Add(new SpinSystem());
             game.Add(new WalkerControls());
-            game.Add(new WalkerPose());
+            game.Add(new FigurePose());
             // a label needs a screen: the test runner and a dedicated server have none
             if (Screen.Width <= 0) return;
             game.Add(new HudSystem());

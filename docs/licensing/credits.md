@@ -37,6 +37,6 @@ JAGE's writer contains no code from that library.
 - [Sound recordings](../../engine/audio/content/content.manifest.json) name each creator, recording, alteration and licence. The room responses are generated from the room descriptions.
 - [The credit of the leaf sheet](third-party/leaf-sheet-CC0-1.0.txt) identifies the source photographs. [Geodesic test data](../../engine/geo/tests/fixtures/README.md) and [Unicode data](third-party/Unicode-3.0.txt) carry their own terms.
 - `LicenseRef-JAGE-Pictures` covers the pictures of the README in `.github/images`. They show games and scenes of SilentFuture, some with licensed artwork, and are outside Apache-2.0. You may show them unchanged when you write about JAGE. Do not take artwork out of them.
-- `LicenseRef-JAGE-Logo` covers the logo artwork in the [logo kit](../../templates/logo-kit/README.md), the [brand set](../../engine/platform/icon/brand/README.md) and the icons and splash images made from it. Apache-2.0 excludes that artwork. The licence for the tagline typeface travels with both sets.
+- `LicenseRef-JAGE-Logo` covers the logo artwork in the [logo kit](../../templates/logo-kit/README.md), the [brand set](../../engine/platform/icon/brand/README.md) and the icons and splash images made from it. Apache-2.0 excludes that artwork. The figure of the templates `game` and `coop` is Apache-2.0 and shows the logo on its shirt, for which the logo's own terms hold. The licence for the tagline typeface travels with both sets.
 
 See also [what the build downloads](downloads.md).

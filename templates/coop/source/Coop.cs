@@ -13,10 +13,10 @@ namespace __NAME__
         // your Steam app id; 480 is Valve's development app
         public const uint SteamApp = 480;
         public const float GrabRange = 1.8f;
-        // the crate's centre between the robot's forward arms: 0.65 m to its near face, outside the 0.28 m capsule; the shoulders are 1.19 m up
-        public const float HoldAhead = 0.9f, HoldHeight = 1.1f;
-        // the robot's share of its standing height while it crouches, and where its voice sits
-        public const float CrouchScale = 0.61f, HeadHeight = 1.57f;
+        // the crate's centre before the figure's stretched arms: 0.55 m to its near face, outside the 0.28 m capsule; the shoulders are 1.16 m up
+        public const float HoldAhead = 0.8f, HoldHeight = 1.1f;
+        // crouched it bends forwards: it holds the crate at this share of the height and 0.95 m ahead, clear of its head; and where its voice sits
+        public const float CrouchScale = 0.76f, CrouchAhead = 0.95f, HeadHeight = 1.4f;
         public const float ThrowSpeed = 8f, ThrowLift = 3f;
         public const float FallLimit = -20f;
         public const int NameLength = 24;
@@ -41,7 +41,9 @@ namespace __NAME__
             return Maths.Degrees(MathF.Atan2(f.x, f.z));
         }
 
-        public static Vec3 HoldPoint(Vec3 feet, float yawDegrees, float stance = 1f) => feet + Facing(yawDegrees) * HoldAhead + Vec3.Up * (HoldHeight * stance);
+        public static Vec3 HoldPoint(Vec3 feet, float yawDegrees, float stance = 1f) => feet + Facing(yawDegrees) * Ahead(stance) + Vec3.Up * (HoldHeight * stance);
+
+        public static float Ahead(float stance) => Maths.Lerp(CrouchAhead, HoldAhead, (stance - CrouchScale) / (1f - CrouchScale));
 
         // Where the hands pull a held prop: the hold point, or on a turn a point at most 45 degrees further round the carrier, so far out that the way there never comes nearer to him.
         public static Vec3 PullTo(Vec3 prop, Vec3 feet, float yawDegrees, float stance = 1f)
@@ -49,7 +51,7 @@ namespace __NAME__
             float x = prop.x - feet.x, z = prop.z - feet.z;
             if (x * x + z * z < 0.01f) return HoldPoint(feet, yawDegrees, stance);
             float bearing = Maths.Degrees(MathF.Atan2(x, z)), turn = Maths.Clamp(Maths.DeltaAngleDegrees(bearing, yawDegrees), -45f, 45f);
-            return feet + Facing(bearing + turn) * (HoldAhead / MathF.Cos(Maths.Radians(turn))) + Vec3.Up * (HoldHeight * stance);
+            return feet + Facing(bearing + turn) * (Ahead(stance) / MathF.Cos(Maths.Radians(turn))) + Vec3.Up * (HoldHeight * stance);
         }
 
         // 1 standing, CrouchScale while the character crouches: a held prop goes down with the arms
@@ -117,7 +119,7 @@ namespace __NAME__
                 setup.Add(new ClientControls());
                 setup.Add(new ClientHold());
                 setup.Add(new ClientView());
-                setup.Add(new WalkerPose());
+                setup.Add(new FigurePose());
             }
         }
 
@@ -128,9 +130,10 @@ namespace __NAME__
             // the character package's third-person controller on the motor: stance, air phases, traversal; the motor keeps the speeds
             w.Add<CharacterMotor>(body);
             ref var motor = ref w.Get<CharacterMotor>(body);
-            motor.height = 1.85f;  // to the top of the robot's helmet
+            motor.height = 1.8f;  // the figure's hair stands 10 cm above it
             motor.sprint_speed = 6.5f;
             w.Add<ThirdPerson>(body);
+            w.Get<ThirdPerson>(body).crouch_height = 1.5f;
             w.Add<ThirdPersonInput>(body);
             float radius = w.Read<CharacterMotor>(body).radius, height = w.Read<CharacterMotor>(body).height;
             // a kinematic capsule the size of the motor's, so props bounce off players and players meet; the motor passes through its own
@@ -147,8 +150,24 @@ namespace __NAME__
             w.Add<NetActor>(body);
             w.Add<NetAutoCommandTarget>(body);
             w.Set(body, new NetAutoCommandTarget { enabled = true });
+            Animate(w, body);
             Names.Set(w, body, "Player");
             return body;
+        }
+
+        // The figure's clips on a body: idle, walk and run by the speed, crouch, jump and fall, its feet held on the ground.
+        public static void Animate(World w, Entity body)
+        {
+            w.Add<Animator>(body);
+            ref var animator = ref w.Get<Animator>(body);
+            animator.graph = Assets.FindPath("models/figure/figure.animgraph.json");
+            animator.avatar = Assets.FindPath("models/figure/figure.avatar.json");
+            w.Add<AnimatorState>(body);
+            w.Add<CapsuleMotion>(body);
+            w.Add<FootLock>(body);
+            w.Get<FootLock>(body).source = FootContactSource.Markers;
+            w.Add<FootPlacement>(body);
+            w.Get<FootPlacement>(body).foot_height = 0.12f;
         }
 
         // A crate (kind 0) or a ball (kind 1): a dynamic body on the server, a kinematic one that follows its ghost on a client.

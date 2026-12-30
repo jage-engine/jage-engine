@@ -1956,7 +1956,7 @@ The message names the tier, the count, the setting and the six largest groups, e
 
 A group leaves the list when the project no longer asks for it: fewer shaders or keyword sets, the component removed from the content, or the quality key off for that tier (`water.wet_banks`, `lod.cross_fade`; chapter 15). Raise the ceiling when the game needs them all: each pipeline costs build time, package size and a moment of the player's first start.
 
-Tests: `player.pipeline_count` holds the co-op template's count on Metal, 176, 173, 138 and 138 for high, medium, deck and low, and that naming the template's forms compiles no shader. `build.shader_census` `a_tier_above_the_ceiling_stops_before_any_run_compiles_and_names_its_largest_groups`, `renderer.wetness` `a_census_names_its_forms_and_above_its_ceiling_compiles_none_of_them`.
+Tests: `player.pipeline_count` holds the co-op template's count on Metal, 188, 185, 146 and 146 for high, medium, deck and low, and that naming the template's forms compiles no shader. `build.shader_census` `a_tier_above_the_ceiling_stops_before_any_run_compiles_and_names_its_largest_groups`, `renderer.wetness` `a_census_names_its_forms_and_above_its_ceiling_compiles_none_of_them`.
 
 ### A census or check child that stops
 

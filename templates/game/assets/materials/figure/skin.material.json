@@ -1,17 +1,17 @@
 {
   "format": "jage-material",
-  "version": 2,
-  "name": "Visor",
+  "version": 3,
+  "name": "Figure skin",
   "shader": "Lit",
   "schema": "UrpSurfaceMaterial",
   "properties": {
     "_BaseColor": [
-      0.1,
-      0.96,
-      0.82,
-      1.0
+      0.81485,
+      0.46208,
+      0.26225,
+      1
     ],
-    "_Smoothness": 0.5,
+    "_Smoothness": 0.38,
     "_UserValueFade": true
   },
   "textures": {}

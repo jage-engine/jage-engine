@@ -1,0 +1,23 @@
+{
+  "format": "jage-material",
+  "version": 3,
+  "name": "Figure face",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_Surface": "transparent",
+    "_Blend": "alpha",
+    "_BlendModePreserveSpecular": false,
+    "_BaseColor": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "_Smoothness": 0.4,
+    "_UserValueFade": true
+  },
+  "textures": {
+    "_BaseMap": "models/figure/figure.glb#color:embedded:0"
+  }
+}

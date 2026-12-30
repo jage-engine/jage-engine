@@ -1,17 +1,17 @@
 {
   "format": "jage-material",
   "version": 3,
-  "name": "Shell",
+  "name": "Figure hair",
   "shader": "Lit",
   "schema": "UrpSurfaceMaterial",
   "properties": {
     "_BaseColor": [
-      0.025,
-      0.42,
-      0.78,
-      1.0
+      0.02315,
+      0.01033,
+      0.01161,
+      1
     ],
-    "_Smoothness": 0.15,
+    "_Smoothness": 0.5,
     "_UserValueFade": true
   },
   "textures": {}

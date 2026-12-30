@@ -1,0 +1,18 @@
+{
+  "format": "jage-material",
+  "version": 3,
+  "name": "Figure trim",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.19462,
+      0.61721,
+      0.02315,
+      1
+    ],
+    "_Smoothness": 0.38,
+    "_UserValueFade": true
+  },
+  "textures": {}
+}

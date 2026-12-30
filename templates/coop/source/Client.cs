@@ -12,14 +12,15 @@ using Jage.UI;
 
 namespace __NAME__
 {
-    // Client: a ghost the client drew once, with the seat it was drawn for.
+    // Client: a ghost the client drew once, with the seat it was drawn for and how far a player's arms are down (Coop.Stance).
     [Component("Coop.Dressed")]
     public partial struct Dressed
     {
         public int seat;
+        public float stance;
     }
 
-    // Client: the child at head height that carries another player's VoiceSpeaker, so the voice comes from the robot's head.
+    // Client: the child at head height that carries another player's VoiceSpeaker, so the voice comes from the figure's head.
     [Component("Coop.Voice")]
     public partial struct Voice
     {
@@ -85,6 +86,9 @@ namespace __NAME__
 
         public void OnUpdate(ref SystemContext ctx) => Pose(world, bodies, props);
 
+        // where the drawn arms are between standing and crouched
+        public static float Arms(World world, Entity body) => world.TryGet<Dressed>(body, out var drawn) ? drawn.stance : Coop.Stance(world, body);
+
         public static void Pose(World world, Query bodies, Query props)
         {
             using var held = props.CollectEntities(Allocator.Temp);
@@ -99,7 +103,7 @@ namespace __NAME__
                     if (world.Read<NetOwner>(body).connection != holder) continue;
                     var at = world.Read<Transform>(body);
                     ref var t = ref world.Get<Transform>(prop);
-                    t.position = Coop.HoldPoint(at.position, Coop.YawOf(at.rotation), Coop.Stance(world, body));
+                    t.position = Coop.HoldPoint(at.position, Coop.YawOf(at.rotation), Arms(world, body));
                     t.rotation = at.rotation;
                     break;
                 }
@@ -149,16 +153,16 @@ namespace __NAME__
             // an open menu or a window without focus lets go of every held control, so nothing walks on and no microphone stays open
             if (Jage.Framework.Menus.IsOpen || (focusSeen && !Application.IsFocused)) Controls.Release(ref intent);
             else if (mine) Controls.Read(ref intent, seconds);
-            Players(drawn);
+            Players(drawn, seconds);
             if (drawn) Props();
             ClientHold.Pose(world, bodies, held);
-            Follow(intent.yaw, intent.pitch);
+            Follow(ref intent);
             if (mine) Voice(seconds, intent.talk || intent.radio);
             if (mine && drawn && !hudTried) { hudTried = true; hud = Hud.Create(); }
             hud?.Refresh(world, bodies, intent.radio);
         }
 
-        void Players(bool drawn)
+        void Players(bool drawn, float seconds)
         {
             using var found = bodies.CollectEntities(Allocator.Temp);
             foreach (var e in found.AsSpan())
@@ -168,7 +172,13 @@ namespace __NAME__
                 if (drawn && !world.Has<Dressed>(e))
                 {
                     Visuals.Player(world, e, p.seat);
-                    world.Add(e, new Dressed { seat = p.seat });
+                    world.Add(e, new Dressed { seat = p.seat, stance = Coop.Stance(world, e) });
+                }
+                // a held prop goes down and up in the 0.15 s the figure takes to crouch and to stand up
+                if (world.Has<Dressed>(e))
+                {
+                    ref var arms = ref world.Get<Dressed>(e);
+                    arms.stance = Maths.MoveTowards(arms.stance, Coop.Stance(world, e), seconds * (1f - Coop.CrouchScale) / 0.15f);
                 }
                 int connection = world.Read<NetOwner>(e).connection;
                 if (world.Has<NetOwnedLocally>(e) || connection <= 0) continue;
@@ -199,7 +209,7 @@ namespace __NAME__
         }
 
         // The character package's orbit rig behind the own body, kept out of walls; gone with the body, so the scene's camera shows the yard again.
-        void Follow(float yaw, float pitch)
+        void Follow(ref Intent intent)
         {
             using var mine = own.CollectEntities(Allocator.Temp);
             if (mine.Length == 0)
@@ -219,11 +229,13 @@ namespace __NAME__
                 setup.look_height = 1.18f;
                 setup.distance = 4.7f;
                 Names.Set(world, rig, "Follow");
+                // the round begins with the view its body has
+                intent.yaw = Coop.YawOf(world.Read<Transform>(mine.AsSpan()[0]).rotation);
             }
             ref var view = ref world.Get<CameraRig>(rig);
             view.target = mine.AsSpan()[0];
-            view.yaw = yaw;
-            view.pitch = pitch;
+            view.yaw = intent.yaw;
+            view.pitch = intent.pitch;
         }
 
         // Listens from the join; the microphone opens at a talk press, or at once in the options' activity mode, and a refusal is asked again at the next press.
@@ -337,60 +349,39 @@ namespace __NAME__
     // What a body and a prop look like: drawn children of the ghost, so the ghost's pose carries them.
     public static class Visuals
     {
-        const string Trim = "materials/trim.material.json", Visor = "materials/visor.material.json";
+        // the mesh in assets/models/figure/figure.glb, by its id in the asset manifest
+        public static readonly AssetRef Figure = new() { id = 0x419c9e6c18d3f947UL };
+        // Its nine materials in the mesh's order; the shirt has the seat's colour.
+        [PerEvent("once for a body, when it is first drawn")]
+        public static AssetRef[] Paint(int seat)
+        {
+            string shirt = "player-" + Math.Clamp(seat, 1, Coop.Seats).ToString(CultureInfo.InvariantCulture);
+            string[] names = { "figure/skin", "figure/hair", shirt, "figure/trim", "figure/pants", "figure/trim", "figure/sole", "figure/face", "figure/logo" };
+            return Array.ConvertAll(names, name => Assets.FindPath("materials/" + name + ".material.json"));
+        }
 
-        // The character package's robot of the game template, its shell in the seat's colour; WalkerPose swings the parts with the stride.
+        // The figure of a seat below a body: the body's Animator moves it, and near the camera it dissolves.
         [PerEvent("once for a body, when it is first drawn")]
         public static void Player(World w, Entity parent, int seat)
         {
-            string shell = "materials/player-" + Math.Clamp(seat, 1, Coop.Seats).ToString(CultureInfo.InvariantCulture) + ".material.json";
-            var torso = Part(w, parent, "Shell", new Vec3(0f, 0.7f, 0f), 0.7f, 0f);
-            Piece(w, torso, PrimitiveShape.Cylinder, shell, new Vec3(0f, 0.31f, 0f), new Vec3(0.55f, 0.59f, 0.55f));
-            Piece(w, torso, PrimitiveShape.Cylinder, Trim, new Vec3(0f, 0.61f, 0f), new Vec3(0.39f, 0.12f, 0.39f));
-            Piece(w, torso, PrimitiveShape.Sphere, shell, new Vec3(0f, 0.87f, 0f), new Vec3(0.56f, 0.56f, 0.56f));
-            Piece(w, torso, PrimitiveShape.Cube, Trim, new Vec3(0f, 0.88f, 0.22f), new Vec3(0.44f, 0.13f, 0.13f));
-            Piece(w, torso, PrimitiveShape.Cube, Visor, new Vec3(0f, 0.88f, 0.29f), new Vec3(0.31f, 0.045f, 0.03f));
-            Piece(w, torso, PrimitiveShape.Cube, Trim, new Vec3(0f, 0.32f, -0.25f), new Vec3(0.34f, 0.39f, 0.15f));
-            Piece(w, torso, PrimitiveShape.Cube, Visor, new Vec3(0f, 0.41f, -0.33f), new Vec3(0.23f, 0.04f, 0.025f));
-            foreach (float side in new[] { 1f, -1f })
-            {
-                var boot = Part(w, parent, side > 0 ? "Left boot" : "Right boot", new Vec3(0.14f * side, 0.73f, 0f), 0.73f, side);
-                Piece(w, boot, PrimitiveShape.Cylinder, Trim, new Vec3(0f, -0.31f, 0f), new Vec3(0.2f, 0.62f, 0.2f));
-                Piece(w, boot, PrimitiveShape.Cube, shell, new Vec3(0f, -0.63f, 0.045f), new Vec3(0.24f, 0.18f, 0.36f));
-                var arm = Part(w, parent, side > 0 ? "Left arm" : "Right arm", new Vec3(0.37f * side, 1.19f, 0f), 1.19f, -side);
-                Piece(w, arm, PrimitiveShape.Sphere, shell, Vec3.Zero, new Vec3(0.23f, 0.23f, 0.23f));
-                Piece(w, arm, PrimitiveShape.Cylinder, Trim, new Vec3(0f, -0.24f, 0f), new Vec3(0.155f, 0.43f, 0.155f));
-                Piece(w, arm, PrimitiveShape.Sphere, shell, new Vec3(0f, -0.48f, 0f), new Vec3(0.205f, 0.205f, 0.205f));
-            }
+            var e = w.Create<Transform, MeshRenderer, SkinnedMesh, CameraFade>();
+            w.Set(e, new Transform { position = Vec3.Zero, rotation = Quat.Identity, scale = Vec3.One });
+            w.Set(e, new CameraFade { height = 1.9f, hidden = 0.4f, visible = 1.1f });
+            w.Get<MeshRenderer>(e).mesh = Figure;
+            var paint = Paint(seat);
+            w.Get<MeshRenderer>(e).material = paint[0];
+            paint.CopyTo(w.ResizeBuffer<AssetRef>(e, MeshRenderer.materialsField, paint.Length));
+            Names.Set(w, e, "Figure");
+            w.SetParent(e, parent);
         }
 
         public static void Prop(World w, Entity parent, int kind)
         {
-            var look = kind == 0 ? Piece(w, parent, PrimitiveShape.Cube, "materials/crate.material.json", Vec3.Zero, new Vec3(0.5f, 0.5f, 0.5f), fade: false)
-                : Piece(w, parent, PrimitiveShape.Sphere, "materials/ball.material.json", Vec3.Zero, new Vec3(0.5f, 0.5f, 0.5f), fade: false);
-            Names.Set(w, look, "Look");
-        }
-
-        static Entity Part(World w, Entity body, string name, Vec3 at, float height, float swing)
-        {
-            var e = w.Create<Transform>();
-            w.Set(e, new Transform { position = at, rotation = Quat.Identity, scale = Vec3.One });
-            w.Add(e, new WalkerPart { body = body, height = height, swing = swing });
-            Names.Set(w, e, name);
-            w.SetParent(e, body);
-            return e;
-        }
-
-        // A brush of the robot as a primitive of the size the brush has (a cylinder primitive is 2 m tall); near the camera it dissolves.
-        static Entity Piece(World w, Entity parent, PrimitiveShape shape, string material, Vec3 at, Vec3 size, bool fade = true)
-        {
-            var e = Primitives.Create(w, shape);
-            var scale = shape == PrimitiveShape.Cylinder ? new Vec3(size.x, size.y * 0.5f, size.z) : size;
-            w.Set(e, new Transform { position = at, rotation = Quat.Identity, scale = scale });
-            w.Get<MeshRenderer>(e).material = Assets.FindPath(material);
-            if (fade) w.Add(e, new CameraFade { height = 0.35f, hidden = 0.4f, visible = 1.1f });
+            var e = Primitives.Create(w, kind == 0 ? PrimitiveShape.Cube : PrimitiveShape.Sphere);
+            w.Set(e, new Transform { position = Vec3.Zero, rotation = Quat.Identity, scale = new Vec3(0.5f, 0.5f, 0.5f) });
+            w.Get<MeshRenderer>(e).material = Assets.FindPath(kind == 0 ? "materials/crate.material.json" : "materials/ball.material.json");
+            Names.Set(w, e, "Look");
             w.SetParent(e, parent);
-            return e;
         }
     }
 

@@ -36,7 +36,7 @@ namespace __NAME__.Tests
             Expect.Less(Vec3.Distance(hold, Coop.PullTo(hold, new Vec3(1f, 0f, 2f), 90f)), 1e-3f, "a prop at its hold point is pulled aside");
             Vec3 round = Coop.PullTo(hold, new Vec3(1f, 0f, 2f), -80f), way = round - hold;
             Expect.Near(0f, way.x, 1e-3f, "a turn right round pulls the prop through its carrier");
-            Expect.Greater(way.Length, 0.8f);
+            Expect.Greater(way.Length, Coop.HoldAhead * 0.9f);
             Vec3 toss = Coop.ThrowVelocity(180f);
             Expect.Near(-Coop.ThrowSpeed, toss.z, 1e-4f);
             Expect.Near(Coop.ThrowLift, toss.y, 1e-4f);
@@ -191,7 +191,7 @@ namespace __NAME__.Tests
         }
 
         [FrameTest]
-        public IEnumerator ARobotWalksUpTheRampAndTheStairs()
+        public IEnumerator AFigureWalksUpTheRampAndTheStairs()
         {
             World server = NetWorlds.CreateServer("coop climb"), client = NetWorlds.CreateClient("climber");
             Expect.True(Sessions.HostLocal(server, new ServerSettings { Name = "coopclimb", MaxClients = Coop.Seats }));
@@ -255,9 +255,13 @@ namespace __NAME__.Tests
             foreach (var client in clients)
             {
                 Entity body = Own(server, client);
+                Expect.Near(180f, IntentOf(client).yaw, 1f, "the view does not begin the way the player faces");
                 Expect.Less(Vec3.Distance(server.Read<Transform>(body).position, SpawnOf(server, server.Read<CoopPlayer>(body).seat)), 0.3f,
                     "seat {0} does not stand on its spawn point", server.Read<CoopPlayer>(body).seat);
                 Expect.True(Blocks(server, body), "the server's seat {0} has no body a prop meets", server.Read<CoopPlayer>(body).seat);
+                // the figure is 1.2 m wide with its arms
+                foreach (var other in clients)
+                    if (other != client) Expect.Greater(Vec3.Distance(server.Read<Transform>(body).position, server.Read<Transform>(Own(server, other)).position), 1.2f, "two players start inside each other");
             }
             Expect.True(Blocks(clients[0], OtherBody(clients[0])), "a client's view of another player has no body a prop meets");
             for (int i = 0; i < clients.Length; ++i)
@@ -279,6 +283,8 @@ namespace __NAME__.Tests
             IntentOf(clients[0]).y = 1f;
             IntentOf(clients[0]).yaw = 180f;
             yield return Wait.Seconds(1f);
+            var seen = FigureOf(clients[2], server.Read<CoopPlayer>(walker).seat);
+            Expect.Greater(seen.GetFloat("Speed"), 2f, "the figure another player sees does not walk");
             IntentOf(clients[0]).y = 0f;
             Vec3 to = server.Read<Transform>(walker).position;
             Expect.Greater(from.z - to.z, 1.5f, "the walker went {0} m towards -z", from.z - to.z);
@@ -295,6 +301,8 @@ namespace __NAME__.Tests
             IntentOf(clients[0]).crouch = true;
             for (int f = 0; f < 60 && !server.Read<ThirdPerson>(walker).crouched; ++f) yield return null;
             Expect.True(server.Read<ThirdPerson>(walker).crouched, "the crouch did not reach the server");
+            for (int f = 0; f < 60 && !seen.GetCurrentStateInfo(0).IsName("Crouch"); ++f) yield return null;
+            Expect.True(seen.GetCurrentStateInfo(0).IsName("Crouch"), "the figure another player sees does not crouch");
             IntentOf(clients[0]).crouch = false;
             for (int f = 0; f < 60 && server.Read<ThirdPerson>(walker).crouched; ++f) yield return null;
             Expect.False(server.Read<ThirdPerson>(walker).crouched, "the walker stayed crouched");
@@ -453,6 +461,16 @@ namespace __NAME__.Tests
             return found.AsSpan()[0];
         }
 
+        // the figure a client shows for a seat
+        static Jage.Animation.Animator FigureOf(World client, int seat)
+        {
+            using var q = client.Query<CoopPlayer, Animator>();
+            using var found = q.CollectEntities(Allocator.Temp);
+            foreach (var e in found.AsSpan()) if (client.Read<CoopPlayer>(e).seat == seat) return Jage.Animation.Animators.Of(client, e);
+            Expect.Fail("a client shows no figure of seat {0}", seat);
+            return default;
+        }
+
         static Vec3 SpawnOf(World world, int seat)
         {
             using var q = world.Query<SpawnPoint, Transform>();
@@ -567,7 +585,7 @@ namespace __NAME__.Tests
             return false;
         }
 
-        // the other players' voices, each at its robot's head
+        // the other players' voices, each at its figure's head
         static int Speakers(World client)
         {
             using var q = client.Query<Voice, CoopPlayer>();

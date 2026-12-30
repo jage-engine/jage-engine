@@ -1,0 +1,259 @@
+{
+  "format": "jage-anim-graph",
+  "version": 1,
+  "name": "Figure",
+  "parameters": [
+    {
+      "name": "Speed",
+      "type": "Float",
+      "default": 0
+    },
+    {
+      "name": "Crouched",
+      "type": "Bool",
+      "default": 0
+    },
+    {
+      "name": "AirPhase",
+      "type": "Int",
+      "default": 0
+    }
+  ],
+  "motions": [
+    {
+      "name": "idle",
+      "clip": "55720ac4970bffdd"
+    },
+    {
+      "name": "walk",
+      "clip": "9565047f03b15f80"
+    },
+    {
+      "name": "run",
+      "clip": "4876006c9483a9b6"
+    },
+    {
+      "name": "crouch-idle",
+      "clip": "c0a4c7146bf87fe8"
+    },
+    {
+      "name": "crouch-forward",
+      "clip": "6ea42cf6eb4cfe95"
+    },
+    {
+      "name": "jump",
+      "clip": "16da64d1ae173333"
+    },
+    {
+      "name": "fall",
+      "clip": "2d283eeefaa31eec"
+    },
+    {
+      "name": "By speed",
+      "blend": "Simple1D",
+      "parameter": "Speed",
+      "children": [
+        {
+          "motion": 0,
+          "threshold": 0
+        },
+        {
+          "motion": 1,
+          "threshold": 0.79
+        },
+        {
+          "motion": 1,
+          "threshold": 2,
+          "time_scale": 2
+        },
+        {
+          "motion": 2,
+          "threshold": 4,
+          "time_scale": 0.65
+        },
+        {
+          "motion": 2,
+          "threshold": 6.11
+        }
+      ]
+    },
+    {
+      "name": "Crouched by speed",
+      "blend": "Simple1D",
+      "parameter": "Speed",
+      "children": [
+        {
+          "motion": 3,
+          "threshold": 0
+        },
+        {
+          "motion": 4,
+          "threshold": 0.84
+        },
+        {
+          "motion": 4,
+          "threshold": 1.5,
+          "time_scale": 1.79
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "name": "Base Layer",
+      "weight": 1,
+      "blending": "Override",
+      "machine": {
+        "name": "Base Layer",
+        "default": "Upright",
+        "states": [
+          {
+            "name": "Upright",
+            "motion": 7,
+            "transitions": [
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.06,
+                "offset": 0.4
+              },
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Crouch",
+                "conditions": [
+                  {
+                    "parameter": "Crouched",
+                    "mode": "If"
+                  }
+                ],
+                "duration": 0.15
+              }
+            ]
+          },
+          {
+            "name": "Crouch",
+            "motion": 8,
+            "transitions": [
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.06,
+                "offset": 0.4
+              },
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "Crouched",
+                    "mode": "IfNot"
+                  }
+                ],
+                "duration": 0.15
+              }
+            ]
+          },
+          {
+            "name": "Jump",
+            "motion": 5,
+            "transitions": [
+              {
+                "destination": "Fall",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.2
+              },
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 1
+                  },
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.12
+              }
+            ]
+          },
+          {
+            "name": "Fall",
+            "motion": 6,
+            "transitions": [
+              {
+                "destination": "Upright",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 1
+                  },
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "NotEqual",
+                    "threshold": 2
+                  }
+                ],
+                "duration": 0.12
+              },
+              {
+                "destination": "Jump",
+                "conditions": [
+                  {
+                    "parameter": "AirPhase",
+                    "mode": "Equals",
+                    "threshold": 1
+                  }
+                ],
+                "duration": 0.1,
+                "offset": 0.4
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}
