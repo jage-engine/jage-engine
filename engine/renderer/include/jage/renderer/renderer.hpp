@@ -448,7 +448,9 @@ inline constexpr std::uint8_t kDebugViewGroupCount = 7;
 inline constexpr std::uint8_t kBlendedStages = 0x80;
 // The same for a forward pass of several samples a pixel, whose programs compile with JAGE_COVERED_INPUTS (manual 07, "Centroid inputs")
 inline constexpr std::uint8_t kCoveredStages = 0x40;
-// In place of a group, for a pass that does not light: whichever of the two forms' stages are there, its own are alike in both.
+// The same for a frame without a scene clipmap, whose forward fragments compile with JAGE_NO_CLIPMAP (manual 15, "The form without a clipmap")
+inline constexpr std::uint8_t kNoClipmapStages = 0x20;
+// In place of a group, for a pass that does not light: whichever of the forms' stages are there, its own are alike in all.
 inline constexpr std::uint8_t kPassStages = 0xFF;
 [[nodiscard]] constexpr std::uint8_t debug_view_group(std::uint32_t debug_view) noexcept {
     if (debug_view == 10u || debug_view == 15u || debug_view == 16u || debug_view == 45u) return 1u;
@@ -878,7 +880,7 @@ struct Bucket {
     std::uint32_t stencil_state = 0; // packed stencil pipeline state (0: disabled)
     std::uint8_t stencil_ref = 0;    // dynamic stencil reference value
     std::uint32_t variant = 0;       // the material's program variant (JAGE/Water's) or Lit's specialised variant (LitVariant)
-    std::uint8_t debug_group = 0;    // JAGE_DEBUG_GROUP when kLitDebug is set, else 0; with kBlendedStages and kCoveredStages
+    std::uint8_t debug_group = 0;    // JAGE_DEBUG_GROUP when kLitDebug is set, else 0; with kBlendedStages, kCoveredStages and kNoClipmapStages
     std::uint32_t queue = 2000;      // draw order: opaques by queue, then window and depth; transparents by queue, then back to front
     std::uint32_t record = 0xFFFFFFFFu;  // a water material's record offset in the extension buffer (the push block carries it)
     bool procedural = false;         // a vegetation draw: its instances are the stage's list from first_instance
@@ -1389,7 +1391,8 @@ struct ShaderCensus {
     std::set<std::string, std::less<>> content_components;
     bool camera_sky = true, camera_post = true;  // name-only callers keep both forms
     std::uint32_t camera_msaa = 8;  // the most samples a camera of the content takes
-    // A built player's census: what its build's pipeline list names is held (the feature groups, kSeveralSamplesFeature), whatever the scan says.
+    bool dynamic_gi = true;  // an Environment of the content can switch the scene clipmap on
+    // A built player's census: what its build's pipeline list names is held (the feature groups, kSeveralSamplesFeature, kDynamicGiFeature), whatever the scan says.
     std::optional<std::vector<std::string>> held_groups;
     const CensusReport* report = nullptr;
     bool list_only = false;  // the pipelines are listed and no driver makes them: nothing tells whether it would take them (jage build --shaders-only, jage assets derive after a Play)
@@ -1458,6 +1461,7 @@ void register_form_census(ShaderCensusFn fn, std::initializer_list<std::string_v
 [[nodiscard]] const std::string& scene_pipeline_group();  // a camera's scene: the sky's forms (Camera)
 inline constexpr std::string_view kWetnessSet = "Wetness";  // the component whose census set brings the wet forms beside the dry ones
 inline constexpr std::string_view kSeveralSamplesFeature = "cameras|several samples";  // a list's feature record: a camera of the content takes more than one
+inline constexpr std::string_view kDynamicGiFeature = "environment|dynamic gi";  // the same: a scene of the content can draw with the scene clipmap
 // What a renderer feature makes the scene's materials draw with: the forms the census asks of every material.
 struct FeatureCensus {
     bool decal_buffers = false;     // opaque Lit, Lit/GroundSplat and Terrain Lit buckets read the decal buffers (kLitDBuffer)
@@ -2893,7 +2897,10 @@ private:
     std::vector<std::uint8_t> census_samples_;
     bool census_covered_ = false;   // the form of the running census: a pack holds the one its settings draw with
     bool passes_covered_ = false;   // the form of the frame in the making (covered_inputs)
+    bool census_asked_lookup_ = false;  // the last census took the forms with the clipmap's lookup: the frames after it draw with them
+    bool census_no_clipmap_ = false, passes_no_clipmap_ = false;  // as census_covered_ and passes_covered_, for no_clipmap
     bool census_form_held_ = false;
+    bool kept_no_clipmap_ = false;  // a draw of the last frame kept the form without the lookup while the other is made
     std::uint32_t screen_msaa_ = 1;  // the samples the screen's camera asks, whose form a one-sample capture and a camera beside it draw with
     std::map<std::uint32_t, std::vector<std::uint32_t>> census_material_layouts_;
     std::map<std::uint32_t, std::string> census_material_files_;
@@ -3086,8 +3093,11 @@ private:
     void wait_made(const PipelineJob& job);
     static constexpr std::uint8_t kEqualNone = 0, kEqualCoverage = 1, kEqualShade = 2, kEqualDepth = 3;  // PipelineKey::depth_equal
     [[nodiscard]] std::uint8_t stage_group(std::uint32_t program, std::uint32_t variant, bool transparent, const RenderSettings& settings, std::uint32_t samples) const noexcept;  // Bucket::debug_group
+    [[nodiscard]] std::uint8_t start_group(std::uint32_t program) const noexcept;  // of the programs made before a scene is known: the one with the lookup
     // Whether a forward pass of these samples takes the programs with covered inputs: a game of the temporal method keeps the one form its screen draws with.
     [[nodiscard]] bool covered_inputs(const RenderSettings& settings, std::uint32_t samples) const noexcept;
+    // Whether the frame has no scene clipmap: its forward programs hold no lookup then.
+    [[nodiscard]] bool no_clipmap(const RenderSettings& settings) const noexcept;
     [[nodiscard]] std::uint32_t screen_samples(const ExtractedCamera& screen) const noexcept;  // those its last frame drew with, a camera not drawn yet those it asks
     [[nodiscard]] bool program_reads_covered(std::uint32_t program) const noexcept;
     [[nodiscard]] std::uint8_t pass_group(std::uint32_t program, std::uint32_t variant) const noexcept;  // what kPassStages stands for

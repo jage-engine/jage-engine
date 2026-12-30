@@ -73,7 +73,7 @@ struct Renderer::MaterialStages {
     bool ldr_failed = false;     // fs_ldr did not build: asked once
     bool coverage_failed = false;  // fs_coverage did not build: its draws shade as without it
     bool fallback = false;       // the shader pack lacks this variant: it draws through fallback_variant's stages
-    std::uint8_t fallback_group = 0;     // with the form of the inputs the pack holds
+    std::uint8_t fallback_group = 0;     // in the form the pack holds
     std::uint32_t fallback_variant = 0;  // Lit's every-path stages (0), a graph's opaque form its form with the clips, the world terrain's full lighting
     std::uint32_t variant = 0;   // the program variant these stages are
     std::uint8_t debug_group = 0;
@@ -84,7 +84,7 @@ struct Renderer::MaterialStagesOut {
     struct Failure {
         MaterialPass pass = MaterialPass::Forward;
         bool missing = false;
-        bool other_form = false;  // the pack holds the stages with the other form of their inputs
+        std::uint8_t other_forms = 0;  // the pack holds the stages in these turns of their form (kFormTurns)
         std::string error;
     };
     Failure base, fragment;

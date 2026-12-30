@@ -12,8 +12,8 @@ static const float4 kHemisphereSky = float4(1.9851483, 0.0, 1.3507913, 0.0);  //
 
 static const uint kClipmapNoGiHemisphere = 1u << 31u;  // header w: no dynamic GI (scene_clipmap.hpp)
 static const uint kClipmapLoading = 1u << 30u;         // header w: the coarsest level is not in the picture in full
-#if JAGE_BINDLESS_SLOTS
-// the GL classes draw without the scene clipmap: its three 3D textures would take units the large-world game's materials need as 2D
+#if JAGE_BINDLESS_SLOTS || defined(JAGE_NO_CLIPMAP)
+// the GL classes draw without the scene clipmap, whose 3D textures would take units their materials need; the define is the form of a frame without one
 // source: own, manual 15 "Scene clipmap"
 bool clipmap_on() { return false; }
 bool clipmap_loading() { return false; }  // source: own, manual 15 "Scene clipmap"
@@ -27,8 +27,14 @@ bool clipmap_loading() { return (gCamera.clipmap_header.w & kClipmapLoading) != 
 bool clipmap_answers() { return (gCamera.clipmap_header.x | (gCamera.clipmap_header.w & kClipmapLoading)) != 0u; }  // source: own, manual 15 "Scene clipmap"
 #define clipmap_load(texture, texel) bindless_3d_load(texture, int4(texel, 0))
 #endif
+#if defined(JAGE_NO_CLIPMAP)
+// a frame whose clipmap is on its way has the same hemisphere: this form draws it until the one with the lookup is made
+// source: own, manual 15 "Scene clipmap"
+bool clipmap_no_gi_hemisphere() { return (gCamera.clipmap_header.w & (kClipmapNoGiHemisphere | kClipmapLoading)) != 0u; }
+#else
 // source: own, manual 15 "Scene clipmap"
 bool clipmap_no_gi_hemisphere() { return !clipmap_on() && (gCamera.clipmap_header.w & kClipmapNoGiHemisphere) != 0u; }
+#endif
 // source: own, manual 15 "Scene clipmap"
 uint clipmap_levels() { return gCamera.clipmap_header.w & 7u; }
 // source: own, manual 15 "Scene clipmap"
@@ -290,6 +296,9 @@ float2 sample_level<let LIT : bool>(uint level, float3 p, float3 plane, float3 n
 public float4 clipmap_indirect<let LIT : bool>(float3 p, float3 plane, float3 n, bool light, out float3 bounce) {
     // source: own, manual 15 "Scene clipmap"
     bounce = 0.0;
+#if JAGE_BINDLESS_SLOTS || defined(JAGE_NO_CLIPMAP)
+    return kOpenSky;
+#else
     if (!clipmap_on()) return sky_past_levels(0.0, 0.0, kOpenSky);
     const uint levels = clipmap_levels();
     float4 sky = 0.0, sum = float4(0.0, 0.0, 0.0, LIT && light ? 0.0 : 1.0), current = 0.0;
@@ -321,6 +330,7 @@ public float4 clipmap_indirect<let LIT : bool>(float3 p, float3 plane, float3 n,
     if (LIT) bounce = sum.rgb * (1.0 + unsaid.y / max(sum.w, kLittle));
     const float4 past = sky_past_levels(band.x, band.y, kOpenSky) * outside + kOpenGround * (unsaid.x * (1.0 - saturate(covered / kLittle)));
     return sky * (1.0 + unsaid.x / max(covered, kLittle)) + past * dimmed;
+#endif
 }
 // source: own, manual 15 "Scene clipmap"
 public float4 clipmap_sky(float3 p, float3 plane) {

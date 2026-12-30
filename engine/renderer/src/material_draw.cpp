@@ -190,6 +190,7 @@ bool Renderer::draw_material_into(std::uint64_t dest, std::uint64_t source, std:
     b.layout = gm->layout;
     b.instance_count = 1;
     if (passes_covered_ && program_reads_covered(b.program)) b.debug_group |= kCoveredStages;  // the form the frames have
+    b.debug_group = static_cast<std::uint8_t>(passes_no_clipmap_ ? b.debug_group | kNoClipmapStages : b.debug_group & ~kNoClipmapStages);
     const r::PipelineHandle pipe = target_pipeline(b, full_screen, device_.texture_desc(dst_handle).format);
     if (!pipe.valid()) return refuse("the shader of material " + std::to_string(material) + " (" + b.shader + ") has no pipeline for a texture");
 

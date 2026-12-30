@@ -892,6 +892,7 @@ const std::vector<CensusFacade>& census_facades() {
 }
 
 namespace {
+constexpr std::string_view kDynamicGiField = "dynamic_gi";  // Environment's; C# names it DynamicGi
 // A folder of the scan and what the build calls its files: the part `below` of it is `as` in the game.
 struct ScannedRoot { std::shared_ptr<const platform::ResolvedRoot> root; std::string below, as; };
 struct ContentScan {
@@ -902,6 +903,7 @@ struct ContentScan {
     std::string unknown{};  // why the content is not known; empty: known
     bool camera_sky = false, camera_post = false;
     std::uint32_t camera_msaa = 0;  // 0: no camera found
+    bool dynamic_gi = false;  // an Environment has it on, or something can switch it
     std::set<std::string, std::less<>> read_folders{}, read_sources{};
     struct File { std::string path; bool source = false; };
     std::vector<File> files{};  // what the walk found, for read_components
@@ -935,7 +937,11 @@ struct ContentScan {
 // The census components a JSON file names: the keys of every "components" and "singletons" object, the component of every override key
 // and field path ("Water.kind"), and every string that is a component's name (code can add a type by a name from data), at any depth.
 void json_components_into(const core::json::Value& v, ContentScan& scan) {
-    if (v.type() == core::json::Type::String) { scan.hold(v.as_string()); return; }
+    if (v.type() == core::json::Type::String) {
+        scan.hold(v.as_string());
+        scan.dynamic_gi = scan.dynamic_gi || v.as_string().ends_with(kDynamicGiField);  // an animated or overridden field's path
+        return;
+    }
     if (v.type() == core::json::Type::Array) {
         for (const core::json::Value& e : v.as_array()) json_components_into(e, scan);
         return;
@@ -944,6 +950,7 @@ void json_components_into(const core::json::Value& v, ContentScan& scan) {
     const core::json::Value* const own = v.find("components");
     const bool entity = own != nullptr && own->type() == core::json::Type::Object;
     for (const auto& [key, value] : v.as_object()) {
+        scan.dynamic_gi = scan.dynamic_gi || (std::string_view(key).ends_with(kDynamicGiField) && (value.type() != core::json::Type::Bool || value.as_bool()));
         if (entity && key == "name" && value.type() == core::json::Type::String) continue;  // a person's name for the entity, "Camera" on most cameras
         if (key == "components" && value.type() == core::json::Type::Object)
             for (const auto& [type, body] : value.as_object()) scan.hold(type, &body);
@@ -967,6 +974,7 @@ void source_components_into(std::string_view text, ContentScan& scan) {
         while (i < text.size() && word(text[i])) ++i;
         const std::string_view id = text.substr(from, i - from);
         scan.hold(id);
+        scan.dynamic_gi = scan.dynamic_gi || id == kDynamicGiField || id == "DynamicGi";
         if (id == "CameraClearFlags" || id == "ClearFlags" || id == "ExposureMode" || id == "PostProcessing") scan.hold("Camera");
         for (const CensusFacade& f : census_facades())
             if (f.facade == id) for (const std::string_view c : f.components) scan.hold(c);
@@ -1015,6 +1023,7 @@ void read_components(ContentScan& scan) {
         std::string unknown;
         bool camera_sky = false, camera_post = false;
         std::uint32_t camera_msaa = 0;
+        bool dynamic_gi = false;
     };
     std::vector<Part> parts((scan.files.size() + kPart - 1) / kPart);
     platform::CountedSteps steps("read the files the content scan needs", scan.files.size());
@@ -1029,6 +1038,7 @@ void read_components(ContentScan& scan) {
             parts[p].camera_sky = one.camera_sky;
             parts[p].camera_post = one.camera_post;
             parts[p].camera_msaa = one.camera_msaa;
+            parts[p].dynamic_gi = one.dynamic_gi;
         }
     };
     if (!jobs::started() || parts.size() < 2) {
@@ -1046,6 +1056,7 @@ void read_components(ContentScan& scan) {
         scan.camera_sky = scan.camera_sky || p.camera_sky;
         scan.camera_post = scan.camera_post || p.camera_post;
         scan.camera_msaa = std::max(scan.camera_msaa, p.camera_msaa);
+        scan.dynamic_gi = scan.dynamic_gi || p.dynamic_gi;
     }
 }
 // Whether `path` lies below one of `roots`.
@@ -1213,6 +1224,7 @@ void scan_census_content(scene::Project& project, ShaderCensus& census, const sc
     census.camera_sky = scan.camera_sky;
     census.camera_post = scan.camera_post;
     if (census.content_known) census.camera_msaa = std::max(1u, scan.camera_msaa);  // known content without a camera draws no picture of several samples
+    census.dynamic_gi = !census.content_known || scan.dynamic_gi;
 }
 
 namespace {

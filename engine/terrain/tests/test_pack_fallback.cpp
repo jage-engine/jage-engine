@@ -75,7 +75,7 @@ bool centre_drawn(const std::vector<std::uint8_t>& px) {
 }
 
 // A flat tile with stochastic layers in a frame of the low forms, or a Lit cube in a frame with gi.bounce, from straight above; no shadow view, so only the forward pass asks a variant.
-void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uint32_t samples = 0) {
+void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uint32_t samples = 0, bool dynamic_gi = false) {
     std::string error;
     void* previous_user = nullptr;
     const jage::core::DiagnosticSink previous = jage::core::diagnostic_sink(&previous_user);
@@ -125,6 +125,7 @@ void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uin
     if (samples != 0) {
         s.msaa = samples;
         s.gi_bounce = rn::GiBounce::Off;
+        s.dynamic_gi = dynamic_gi;
         stage.world.get<rn::Camera>(stage.camera)->msaa = 4;
     }
     if (threaded) rnd.set_threaded_pipelines(true, 0, 0);
@@ -427,6 +428,63 @@ JAGE_TEST(pack_fallback, a_change_of_the_samples_draws_through_the_programs_of_t
         for (const Drawn* d : {&frame, &worker}) {
             print_drawn(d == &frame ? "frame" : "worker", *d);
             JAGE_CHECK(d->rendered && centre_drawn(d->pixels) && !d->variants.empty() && d->said.errors.empty() && d->said.warnings.empty());
+        }
+        JAGE_CHECK(frame.worker_stages == 0 && worker.worker_stages > 0);
+        check_same_picture(frame, worker);
+    }
+}
+
+// A pack holds the forward programs with the scene clipmap's lookup or those without (manual 15, "The form without a clipmap"). A scene without dynamic GI
+// draws through the ones with it, without a word and without a missing shader; one that switches it on where nothing told the build is drawn without the clipmap and says so.
+JAGE_TEST(pack_fallback, a_scene_draws_through_the_programs_with_or_without_the_clipmaps_lookup_that_the_pack_holds) {
+    JAGE_CHECK(!sh::compiler_available());
+    auto dev = jage::test::create_native_device("clipmap-pack-fallback");
+    if (!dev || !rn::feature_refusal(dev->capabilities(), "gi.scene_clipmap").empty()) return;
+    const PackScope scope(*dev);
+    JAGE_CHECK(scope.pack_made->complete);
+    if (!scope.pack_made->complete) return;
+    const auto without = [](std::string_view line) { return line.find("JAGE_NO_CLIPMAP=1") != std::string_view::npos; };
+    const auto forward = [](std::string_view line) { return line.find(kLitForward) != std::string_view::npos; };
+    const jage::test::TempDir tmp("pack-clipmap");
+    const std::string requests = tmp.child("requests.txt");
+    std::vector<std::string> missed(scope.pack_made->lit.begin(), scope.pack_made->lit.end());  // reported once, by the pack's own rounds
+    for (const bool lookup : {true, false}) {
+        const std::string dir = tmp.child(lookup ? "with" : "without"), log = dir + ".txt";
+        std::vector<p::FileInfo> files;
+        JAGE_CHECK(p::create_directories(dir) && p::list_directory(scope.pack_made->dir, files));
+        for (const p::FileInfo& file : files) JAGE_CHECK(p::copy_file(p::join(scope.pack_made->dir, file.name), p::join(dir, file.name)));
+        sh::set_precompiled_directory(dir);
+        std::set<std::string> known = scope.pack_made->packed;
+        bool complete = false;
+        for (int round = 0; round < 64 && !complete; ++round) {
+            for (const bool dynamic_gi : {false, true}) { Drawn d; draw(*dev, Shot::Lit, false, d, 1, dynamic_gi); }
+            std::string text, fresh;
+            (void)p::read_text(sh::missing_requests_file(), text);
+            for (std::string& line : lines_of(text)) missed.push_back(std::move(line));
+            for (const std::string& line : missed) if (!(forward(line) && without(line) == lookup) && known.insert(line).second) fresh += line + "\n";
+            complete = fresh.empty();
+            if (complete) break;
+            const std::string_view args[] = {"shader-precompile", requests, "--cache", dir};
+            p::ProcessResult made;
+            JAGE_CHECK(p::write_text(requests, fresh) && p::run_process(p::ProgramClass::Engine, JAGE_CLI, args, made) && made.exit_code == 0);
+        }
+        JAGE_CHECK(complete);
+        const std::uint64_t misses = sh::cache_misses();
+        sh::set_request_log(log);
+        Drawn frame, worker;
+        draw(*dev, Shot::Lit, false, frame, 1, !lookup);
+        draw(*dev, Shot::Lit, true, worker, 1, !lookup);
+        sh::set_request_log("");
+        std::string text;
+        JAGE_CHECK(p::read_text(log, text));
+        std::size_t used[2] = {};
+        for (const std::string& line : lines_of(text)) if (forward(line)) ++used[without(line) ? 1 : 0];
+        std::printf("    a pack %s the lookup: %zu forward fragments with it and %zu without, %llu missing shaders\n", lookup ? "with" : "without", used[0], used[1], static_cast<unsigned long long>(sh::cache_misses() - misses));
+        JAGE_CHECK(used[lookup ? 0 : 1] > 0 && used[lookup ? 1 : 0] == 0 && sh::cache_misses() == misses);
+        for (const Drawn* d : {&frame, &worker}) {
+            print_drawn(d == &frame ? "frame" : "worker", *d);
+            JAGE_CHECK(d->rendered && centre_drawn(d->pixels) && !d->variants.empty() && d->said.errors.empty());
+            JAGE_CHECK(lookup ? d->said.warnings.empty() : d->said.warned("without the scene clipmap").size() == 1);
         }
         JAGE_CHECK(frame.worker_stages == 0 && worker.worker_stages > 0);
         check_same_picture(frame, worker);

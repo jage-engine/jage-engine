@@ -7861,6 +7861,41 @@ decals draw the one they had until it is there. Pinned by `gigpu.a_bounce_switch
 `gigpu.the_census_asks_the_bounce_and_straight_edge_forms_only_for_a_tier_that_has_them_and_the_plain_ones_always` and
 `compile.the_bounce_read_is_only_in_the_fragments_compiled_for_it`.
 
+**The form without a clipmap.** A frame without a scene clipmap, because `gi.scene_clipmap` is off or the scene has no dynamic GI, draws
+with forward fragments that hold nothing of the clipmap's lookup. The lookup answers nothing in such a frame, but it stood in every
+forward fragment behind a test of the camera block, and a program pays for the code it holds. The form is the stage group
+`kNoClipmapStages` with the define `JAGE_NO_CLIPMAP`: `clipmap_answers()` is false at compile time, so both visibility functions keep the
+hemisphere, which is what they gave before. The picture is the same. Lit, the ground splat, the terrains, particles, the water and its
+falls, shader graphs, impostors and the far-field meshes have the form. Sprites, stand-ins, the debug views, the bounce form and Unlit
+have one form, and so has the plain water that a surface draws with until its own form is made. The vertex stages have one form too:
+those of the water at low detail keep the lookup, which they do once a vertex. GL devices and WebGPU without compute hold no clipmap in
+any shader and have one form.
+
+Measured on a Mac mini M5 Pro, 1600 x 900, a wood of 818 renderers with plain cut-out Lit leaves, `gi.scene_clipmap` off, one build with
+the lookup and with the form without it in turns, medians of two runs each, the forward pass on the GPU: High 9.33 against 8.02 ms,
+Medium 9.08 against 7.90 ms, Low 6.07 against 5.67 ms. The stills of both are equal to the bit. A frame with the clipmap draws the
+form with the lookup as before.
+
+`Renderer::no_clipmap` says what a frame asks, `form_turns` which forms a variant has, and `stage_debug_group` joins both to the group its
+stages are kept by. The draws, the keys the census lists, the pack's stages and the worker's jobs all take the group from there, so a
+draw never asks a pipeline the census did not make.
+
+A frame, a census and a pack hold one of the two, as with the form of the inputs ("One form a frame"), so the pipelines are as many as
+before. The census takes the form with the lookup when a tier's clipmap is on and the content can have dynamic GI: an `Environment` with
+`dynamic_gi` on, an override or an animated field of that name, a source that names it, or content the scan does not know. The pipeline
+list records it (`renderer::kDynamicGiFeature`), so the built player's shader check asks what the build packed. When a scene switches its
+dynamic GI, the worker makes the other form while each draw keeps the one it had. The clipmap starts when no draw is left in the form
+without the lookup. Until then both forms draw the hemisphere of a clipmap that is on its way, so its shade comes in over the same
+frames in every draw and without a step. A pack with the lookup draws every scene and says
+nothing. A pack without it draws a scene that gets dynamic GI against the scan's word without the clipmap, and one Warning names that.
+
+Checks: `compile.a_forward_program_of_a_frame_without_a_clipmap_holds_no_lookup`;
+`clipmapgpu.a_clipmap_whose_programs_come_late_takes_over_from_the_hemisphere_without_a_step`; in `renderer.memory`
+`a_frame_and_a_census_without_a_clipmap_ask_the_forward_programs_without_its_lookup`,
+`a_frame_without_a_clipmap_draws_the_same_picture_with_and_without_the_lookup` and
+`a_switch_of_dynamic_gi_keeps_every_draw_while_the_other_forms_are_made`; and in `terrain.render.pack_fallback`
+`a_scene_draws_through_the_programs_with_or_without_the_clipmaps_lookup_that_the_pack_holds`.
+
 **Direct light per cell.** `clipmap-direct` (`scene_clipmap_direct.slang` `csDirect`, RGBA16Float) holds
 the summed irradiance of the local lights in rgb and a code in alpha, bit 0 the
 sun reaching the origin and bits 1 to 10 the luminance-weighted mean direction towards those lights

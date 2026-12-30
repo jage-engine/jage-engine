@@ -96,6 +96,7 @@ inline constexpr std::string_view kJageWater = "JAGE/Water";
 // and a camera in the water: 36 the medium, 38 the surface from below (one more at low surface detail each), 40 the line across the lens
 inline constexpr std::uint32_t kWaterVariants = 53, kWaterHullVariant = 41;
 inline constexpr std::uint32_t kWaterCausticVariant = 24, kWaterMediumVariant = 36, kWaterBelowVariant = 38, kWaterLineVariant = 40;
+inline constexpr std::uint32_t kPlainWaterVariant = 4;  // what the water draws with until its own form is made
 
 // ---- the GPU record (mirrored in engine/shaders/library/renderer/water.slang) ----
 struct GpuWaterSurface {

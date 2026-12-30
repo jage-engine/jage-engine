@@ -276,7 +276,7 @@ public:
     SceneClipmap(const SceneClipmap&) = delete;
     SceneClipmap& operator=(const SceneClipmap&) = delete;
     // Once per frame on the render thread before the instances move to the render origin: the static set, the windows, the jobs.
-    void observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings);
+    void observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings, bool draws_wait = false);
     // Once per frame: the GPU passes; `reads` gets what the forward pass reads of them.
     void record(Renderer& renderer, rendergraph::Graph& graph, std::vector<rendergraph::ResourceUse>& reads);
     // The cells hold the light of the sun, the lamps and their bounce.

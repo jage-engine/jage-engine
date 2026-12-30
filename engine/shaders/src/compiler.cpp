@@ -2363,18 +2363,19 @@ CompileResult compile_one(const CompileRequest& req, const CompileOneOptions& op
     }
 
     if (!backend::present()) {
-        if (req.other_form) {
+        for (std::size_t form = 0; form < std::min<std::size_t>(req.other_forms.size(), 8); ++form) {
             CompileRequest other = req;
-            other.defines = *req.other_form;
-            other.other_form.reset();
+            other.defines = req.other_forms[form];
+            other.other_forms.clear();
             CompileOneOptions quiet = opts;
             quiet.log = false;
             quiet.stored_only = true;
-            if (compile_one(other, quiet, nullptr).ok) {
-                r.missing = r.other_form = true;
-                r.diagnostics = "the pack holds " + std::string(platform::file_name(req.source_path)) + " " + req.entry + " in its other form";
-                return r;
-            }
+            if (compile_one(other, quiet, nullptr).ok) r.other_forms = static_cast<std::uint8_t>(r.other_forms | 1u << form);
+        }
+        if (r.other_forms != 0) {
+            r.missing = true;
+            r.diagnostics = "the pack holds " + std::string(platform::file_name(req.source_path)) + " " + req.entry + " in another form";
+            return r;
         }
         if (opts.stored_only) return r;
         if (req.debug_info) {

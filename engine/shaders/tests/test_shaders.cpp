@@ -3113,6 +3113,42 @@ JAGE_TEST(compile, lit_reads_the_world_position_at_the_covered_part_and_its_deri
     }
 }
 
+// A frame without a scene clipmap draws forward programs that hold nothing of its lookup, in Lit, the ground splat, a shader graph and the terrain (manual 15, "The form without a clipmap").
+JAGE_TEST(compile, a_forward_program_of_a_frame_without_a_clipmap_holds_no_lookup) {
+    const std::string lib = sh::engine_library_path();
+    const jage::test::TempDir dir("shaders-no-clipmap", false);
+    const std::string graph = p::join(dir.path(), "graph.slang");
+    JAGE_CHECK(p::create_directories(dir.path()) && p::write_text(graph, "import shadergraph;\n[shader(\"fragment\")] float4 fsMain(SGVaryings i) : SV_Target { return float4(sg_baked_gi(i.world_position, i.world_normal, uint2(0u, 0u), float2(0.0, 0.0), float2(0.0, 0.0), false), 1.0); }\n"));
+    struct Program { const char* file; const char* entry; };
+    std::vector<sh::CompileRequest> requests;
+    constexpr sh::Target kTargets[] = {sh::Target::Metal, sh::Target::Hlsl};
+    const Program programs[] = {{"lit.slang", "fsLit<12416>"}, {"ground_splat.slang", "fsGroundSplat"}, {"terrain_cdlod.slang", "fsTerrain"}, {"water.slang", "fsMain1"}, {"", "fsMain"}};
+    for (const Program& program : programs) for (const sh::Target target : kTargets) for (const bool without : {false, true}) {
+        sh::CompileRequest& req = requests.emplace_back();
+        req.source_path = *program.file != 0 ? p::join(p::join(lib, "renderer"), program.file) : graph;
+        req.search_paths = {p::join(lib, "rhi"), p::join(lib, "renderer")};
+        req.stage = sh::Stage::Fragment;
+        req.target = target;
+        req.entry = program.entry;
+        if (without) req.defines = {"JAGE_NO_CLIPMAP=1"};
+    }
+    const std::vector<sh::CompileResult> results = compile_files(requests);
+    for (std::size_t i = 0; i < results.size(); i += 2) {
+        std::size_t bytes[2] = {};
+        bool reads[2] = {};
+        for (std::size_t form = 0; form < 2; ++form) {
+            const sh::CompileResult& r = results[i + form];
+            if (!r.ok) std::printf("    %s: %s\n", requests[i + form].entry.c_str(), r.diagnostics.c_str());
+            JAGE_CHECK(r.ok);
+            bytes[form] = r.code.size();
+            // the camera block names the levels in every program; the walk over a cell's reach is the lookup's alone
+            reads[form] = std::string_view(reinterpret_cast<const char*>(r.code.data()), r.code.size()).find("reach_cell") != std::string_view::npos;
+        }
+        std::printf("    %s %s, %s: %zu bytes with the lookup, %zu without\n", std::string(p::file_name(requests[i].source_path)).c_str(), requests[i].entry.c_str(), std::string(sh::target_name(requests[i].target)).c_str(), bytes[0], bytes[1]);
+        JAGE_CHECK(reads[0] && !reads[1] && bytes[1] < bytes[0]);
+    }
+}
+
 // Bug: the inputs of several samples a pixel stood in the programs of one sample too, which gain nothing by them: a tenth of the depth-normals pass and 2 ms of a frame at 2560 x 1440.
 JAGE_TEST(compile, programs_without_covered_inputs_hold_no_centroid_and_no_second_position) {
     const std::string lib = sh::engine_library_path();

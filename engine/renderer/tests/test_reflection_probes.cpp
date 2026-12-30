@@ -3130,7 +3130,7 @@ JAGE_TEST(probes, the_census_content_scan_reads_dependencies_overrides_facades_a
     struct Result {
         bool known;
         std::set<std::string, std::less<>> held;
-        bool sky, post;
+        bool sky, post, dynamic_gi;
     };
     std::vector<std::string> loaded, engine_roots, native;  // the assemblies and modules a run loads and the engine's own code folders, set by a case's fill
     const auto scan = [&](const char* name, const auto& fill) {
@@ -3149,7 +3149,7 @@ JAGE_TEST(probes, the_census_content_scan_reads_dependencies_overrides_facades_a
         std::string held;
         for (const std::string& c : census.content_components) held += (held.empty() ? "" : ",") + c;
         std::printf("    %-28s known %d holds [%s] %s\n", name, census.content_known ? 1 : 0, held.c_str(), census.content_unknown.c_str());
-        return Result{census.content_known, census.content_components, census.camera_sky, census.camera_post};
+        return Result{census.content_known, census.content_components, census.camera_sky, census.camera_post, census.dynamic_gi};
     };
     const auto cameras = [&](const char* name, const char* json, const char* source = "") {
         return scan(name, [&](const std::string& dir) {
@@ -3168,6 +3168,11 @@ JAGE_TEST(probes, the_census_content_scan_reads_dependencies_overrides_facades_a
     const Result scripted = cameras("scripted", solid, "static void Enable(ref Camera c) { c.PostProcessing = true; }");
     const Result field = cameras("field", solid, "view.ClearFlags = flags;");
     const Result overridden = cameras("camera-override", R"({"prefab":{"overrides":{"Camera/clear_flags":"Skybox"}}})");
+    // Dynamic GI counts where an environment has it on, an override or an animated field reaches it or a source names it (manual 15, "The form without a clipmap").
+    const auto lit = [&](const char* name, const char* json, const char* source = "") { return cameras(name, json, source).dynamic_gi; };
+    JAGE_CHECK(!ui.dynamic_gi && !lit("gi-off", R"({"singletons":{"Environment":{"dynamic_gi":false}}})") && lit("gi-on", R"({"singletons":{"Environment":{"dynamic_gi":true}}})"));
+    JAGE_CHECK(lit("gi-override", R"({"prefab":{"overrides":{"Environment/dynamic_gi":true}}})") && lit("gi-animated", R"({"tracks":[{"type":"property","path":"Environment.dynamic_gi"}]})"));
+    JAGE_CHECK(lit("gi-source", solid, "static void Night(ref Environment e) { e.DynamicGi = true; }") && !lit("gi-other-source", solid, "static void Night(ref Environment e) { e.AmbientIntensity = 0; }"));
     JAGE_CHECK(ui.known && ui.held.contains("Camera") && ui.held.contains("Volume") && !ui.sky && !ui.post);
     JAGE_CHECK(called.known && called.held.contains("Camera") && !called.sky && !called.post && puddle.known && !puddle.held.contains("Water"));
     JAGE_CHECK(defaults.known && defaults.sky && !defaults.post);

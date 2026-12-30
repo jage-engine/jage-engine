@@ -2888,7 +2888,7 @@ void Renderer::remove_clipmap_provider(ClipmapProvider* provider) {
     });
 }
 
-void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings) {
+void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings, bool draws_wait) {
     JAGE_PROFILE_ZONE("renderer.clipmap_observe", "renderer");
     const auto t0 = std::chrono::steady_clock::now();
     Impl& m = *impl_;
@@ -2907,6 +2907,7 @@ void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance
     if (want != SceneClipmapTier::Off) {
         std::string error;
         if (!m.make_pipelines(m.base_family, error)) { m.starting = !m.base_family.build.done(); m.late = m.late || m.starting; st.reason = error; want = SceneClipmapTier::Off; }
+        else if (draws_wait && m.tier == SceneClipmapTier::Off) { m.starting = m.late = true; want = SceneClipmapTier::Off; }
     }
     if (want != m.tier) {
         m.destroy_textures();
@@ -3808,6 +3809,12 @@ bool SceneClipmap::ray_results(std::vector<ClipmapRayResult>& out, std::string& 
 }
 
 bool scene_clipmap_capable(const r::Capabilities& caps) noexcept { return caps.compute && caps.storage_textures && caps.binding != r::BindingModel::TextureSlots; }
+
+bool Renderer::no_clipmap(const RenderSettings& settings) const noexcept {
+    if (census_running_) return census_no_clipmap_;
+    if (scene_clipmap_ != nullptr || (settings.scene_clipmap != SceneClipmapTier::Off && dynamic_gi_on(settings))) return false;
+    return scene_clipmap_capable(device_.capabilities()) && !census_asked_lookup_;
+}
 
 namespace {
 bool clipmap_formats_ok(const r::Device& device) {

@@ -223,22 +223,47 @@ bool clips_of_forward(const ProgramInfo& info) { return &info == &kPrograms[0] |
 // The programs that read their inputs inside the covered part at several samples a pixel (JAGE_COVERED_INPUTS)
 bool has_covered_form(const ProgramInfo& info) { return &info == &kPrograms[0] || &info == &kPrograms[Renderer::kHlodProgram] || is_mesh_graph(info); }
 constexpr const char* kCoveredDefine = "JAGE_COVERED_INPUTS=1";
+// The variants whose forward fragment looks the scene clipmap up: a frame without one draws them without the lookup (manual 15, "The form without a clipmap")
+bool has_clipmap_form(const ProgramInfo& info, std::uint32_t variant) {
+    for (const std::uint32_t p : {Renderer::kSpriteProgram, Renderer::kSpriteMaskProgram, Renderer::kStandInProgram, Renderer::kStandInTerrainProgram, Renderer::kStandInPlantsProgram}) if (&info == &kPrograms[p]) return false;
+    if ((variant & static_cast<std::uint32_t>(kLitDebug | kLitBounce)) != 0 || (&info == &kPrograms[Renderer::kWaterProgram] && variant == kPlainWaterVariant)) return false;
+    return (&info != &kPrograms[0] && &info != &kPrograms[Renderer::kGroundSplatProgram]) || (variant & kLitUnlit) == 0;
+}
+constexpr const char* kNoClipmapDefine = "JAGE_NO_CLIPMAP=1";
+// What turns a stage into another form a pack may hold in its place, in the bits of CompileResult::other_forms
+constexpr std::array<std::uint8_t, 3> kFormTurns{kNoClipmapStages, kCoveredStages, kNoClipmapStages | kCoveredStages};
+std::vector<std::string> formed_defines(std::vector<std::string> defines, std::uint8_t form) {
+    std::erase_if(defines, [](const std::string& d) { return d == kNoClipmapDefine || d == kCoveredDefine; });
+    if ((form & kNoClipmapStages) != 0) defines.emplace_back(kNoClipmapDefine);
+    if ((form & kCoveredStages) != 0) defines.emplace_back(kCoveredDefine);
+    return defines;
+}
 // The graph stages that write no light: the light functions of a graph's own code give none there (manual 21, "Passes that write no light")
 constexpr const char* kNoLightDefine = "JAGE_NO_LIGHT=1";
-// A debug view draws one form alone.
-std::uint8_t stage_debug_group(std::uint32_t variant, std::uint8_t group) noexcept { return static_cast<std::uint8_t>((variant & kLitDebug) != 0 ? group & ~kCoveredStages : group & (kBlendedStages | kCoveredStages)); }
-int debug_view_of(std::uint8_t group) noexcept { return group & ~(kBlendedStages | kCoveredStages); }
+int debug_view_of(std::uint8_t group) noexcept { return group & ~(kBlendedStages | kCoveredStages | kNoClipmapStages); }
+// The turns a variant's forward stages have a form of; a debug view draws one form alone
+std::uint8_t form_turns(const ProgramInfo& info, std::uint32_t variant) noexcept {
+    return static_cast<std::uint8_t>((has_covered_form(info) && (variant & kLitDebug) == 0 ? kCoveredStages : 0u) | (has_clipmap_form(info, variant) ? kNoClipmapStages : 0u));
+}
+// The group a variant's stages are kept by, the one rule of the draws, the census, the pack and the worker: what the frame asks, as far as the variant has a form of it.
+std::uint8_t stage_debug_group(const ProgramInfo& info, std::uint32_t variant, std::uint8_t group) noexcept {
+    return static_cast<std::uint8_t>((group & (kBlendedStages | form_turns(info, variant))) | ((variant & kLitDebug) != 0 ? debug_view_of(group) : 0));
+}
 
-// The stages of a set and what stands in for one the pack lacks: the other form of its inputs first, then the next variant.
+// The stages of a set and what stands in for one the pack lacks: another of its forms first, then the next variant.
 struct StageForm {
     std::uint32_t variant = 0;
     std::uint8_t group = 0;
     bool operator==(const StageForm&) const = default;
 };
-StageForm next_form(const ProgramInfo& info, bool graph, StageForm at, std::uint8_t asked, bool other_held) {
-    if (other_held && has_covered_form(info) && (at.variant & kLitDebug) == 0 && at.group == stage_debug_group(at.variant, asked)) return {at.variant, static_cast<std::uint8_t>(at.group ^ kCoveredStages)};
+StageForm next_form(const ProgramInfo& info, bool graph, StageForm at, std::uint8_t asked, std::uint8_t held) {
+    if (held != 0 && at.group == stage_debug_group(info, at.variant, asked)) {
+        // the lookup too many draws the same picture, the one too few does not
+        const bool bare = (at.group & kNoClipmapStages) != 0;
+        for (const std::size_t t : {bare ? 0u : 1u, bare ? 1u : 0u, 2u}) if ((held >> t & 1u) != 0) return {at.variant, static_cast<std::uint8_t>(at.group ^ (kFormTurns[t] & form_turns(info, at.variant)))};
+    }
     const std::uint32_t next = fallback_variant_of(info, graph, at.variant);
-    return next != at.variant ? StageForm{next, stage_debug_group(next, asked)} : at;
+    return next != at.variant ? StageForm{next, stage_debug_group(info, next, asked)} : at;
 }
 
 // One stage of a program variant: the member of MaterialStages it fills and the request.
@@ -247,7 +272,7 @@ struct StageAsk {
     std::string file, entry;
     r::ShaderStage stage;
     std::vector<std::string> defines, disabled_warnings;
-    bool two_forms = false;  // a pack holds it with the covered inputs or without
+    std::uint8_t forms = 0;  // the stage groups a pack holds it with or without
 };
 
 r::Format device_shadow_format(r::Device& dev) noexcept {
@@ -303,12 +328,12 @@ std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file,
         return defs;
     };
     asks.push_back({StageSlot::Vs, f, specialised ? specialised_entry(info.specialised_vs, vertex_variant(info, variant)) : std::string(info.vs), r::ShaderStage::Vertex, with_domain({}), warnings});
-    const bool two_forms = has_covered_form(info) && (variant & kLitDebug) == 0, covered = two_forms && (debug_group & kCoveredStages) != 0;
-    if (covered) {
+    const std::uint8_t forms = form_turns(info, variant), form = static_cast<std::uint8_t>(forms & debug_group), covered_form = static_cast<std::uint8_t>(forms & kCoveredStages);
+    if ((form & kCoveredStages) != 0) {
         StageAsk forward = asks.back();
         forward.slot = StageSlot::VsCovered;
-        forward.defines.emplace_back(kCoveredDefine);
-        forward.two_forms = true;
+        forward.defines = formed_defines(std::move(forward.defines), kCoveredStages);
+        forward.forms = covered_form;
         asks.push_back(std::move(forward));
     }
     auto with_forward = [&](std::vector<std::string> defs) {
@@ -320,18 +345,17 @@ std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file,
         if (has_straight_edges(variant)) defs.emplace_back("JAGE_STRAIGHT_EDGES=1");
         if (has_sun_read(variant)) defs.emplace_back("JAGE_SUN_READ=1");
         if (has_groups_form(info) && (variant & kLitTerrainGroups) == 0) defs.emplace_back("JAGE_TERRAIN_ONE_GROUP=1");
-        if (covered) defs.emplace_back(kCoveredDefine);  // last: StageWork::build names the other form by it
-        return defs;
+        return formed_defines(std::move(defs), form);
     };
     const std::string fs = specialised ? specialised_entry(info.specialised_fs, variant) : fixed_forward_entry(info, variant);
-    asks.push_back({StageSlot::Fs, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({}, true), true)), warnings, two_forms});
-    if (motion) asks.push_back({StageSlot::FsMotion, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_FORWARD_MOTION=1"}, true), true)), warnings, two_forms});
-    if (depth) asks.push_back({StageSlot::FsDepth, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_FORWARD_DEPTH=1"}, true), true)), warnings, two_forms});
-    if (ldr) asks.push_back({StageSlot::FsLdr, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_SCENE_LDR=1"}, true))), warnings, two_forms});
+    asks.push_back({StageSlot::Fs, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({}, true), true)), warnings, forms});
+    if (motion) asks.push_back({StageSlot::FsMotion, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_FORWARD_MOTION=1"}, true), true)), warnings, forms});
+    if (depth) asks.push_back({StageSlot::FsDepth, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_FORWARD_DEPTH=1"}, true), true)), warnings, forms});
+    if (ldr) asks.push_back({StageSlot::FsLdr, f, fs, r::ShaderStage::Fragment, with_forward(with_cells(with_domain({"JAGE_SCENE_LDR=1"}, true))), warnings, forms});
     if (coverage && clips_of_forward(info)) {
         // named without the bits that only shade: variants that clip alike draw one coverage stage
         const std::string clips = specialised ? specialised_entry(info.specialised_fs, depth_normals_form(info, variant) & ~static_cast<std::uint32_t>(kLitDBuffer | kLitSkinSplit)) : std::string(info.fs);
-        asks.push_back({StageSlot::FsCoverage, f, clips, r::ShaderStage::Fragment, with_domain(covered ? std::vector<std::string>{"JAGE_FORWARD_COVERAGE=1", kCoveredDefine} : std::vector<std::string>{"JAGE_FORWARD_COVERAGE=1"}), warnings, two_forms});
+        asks.push_back({StageSlot::FsCoverage, f, clips, r::ShaderStage::Fragment, formed_defines(with_domain({"JAGE_FORWARD_COVERAGE=1"}), static_cast<std::uint8_t>(form & kCoveredStages)), warnings, covered_form});
     }
     if (info.dn != nullptr) {
         const std::string dn = specialised ? specialised_entry(info.specialised_dn, depth_normals_form(info, variant)) : entry_name(info.dn, info.variants, variant);
@@ -479,10 +503,10 @@ struct Renderer::StageWork {
             const StageAsk& a = asked[i];
             lacking.push_back(i);
             requests.push_back(shader_request(device, a.file, a.entry, a.stage, a.defines, a.disabled_warnings, std::source_location::current(), guard));
-            if (a.two_forms) {
-                std::vector<std::string> other = a.defines;
-                if (std::erase(other, kCoveredDefine) == 0) other.emplace_back(kCoveredDefine);
-                requests.back().other_form = std::move(other);
+            if (a.forms != 0) {
+                const auto held = [&](const char* define) { return std::ranges::find(a.defines, define) != a.defines.end(); };
+                const std::uint8_t own = static_cast<std::uint8_t>((held(kNoClipmapDefine) ? kNoClipmapStages : 0u) | (held(kCoveredDefine) ? kCoveredStages : 0u));
+                for (const std::uint8_t turn : kFormTurns) requests.back().other_forms.push_back(formed_defines(a.defines, static_cast<std::uint8_t>(own ^ (turn & a.forms))));
             }
         }
         if (requests.empty()) return;
@@ -499,22 +523,23 @@ struct Renderer::StageWork {
 
     static bool is_extra(const StageSource& source, StageSlot slot) { return source.pass != MaterialPass::Forward && source.pass != MaterialPass::Shadow && slot == StageSource::fragment_slot(source.pass); }
 
-    // A stage the pack holds in its other form alone is a missing shader where the set as a whole cannot take that form.
+    // A stage the pack holds in another form alone is a missing shader where the set as a whole cannot take that form.
     static void ask_plainly(r::Device& device, const StageSource& source, std::span<const StageAsk> asked, std::span<StageWork> built) {
         const auto lacks = [&](std::size_t i) { return !built[i].ok && built[i].shader->result.missing; };
-        const auto in_other_form = [&](std::size_t i) { return lacks(i) && built[i].shader->result.other_form; };
-        bool any = false, base = false, whole = true;
+        const auto in_other_form = [&](std::size_t i) { return lacks(i) && built[i].shader->result.other_forms != 0; };
+        bool any = false, base = false;
+        std::uint8_t whole = 0xFF;
         for (std::size_t i = 0; i < asked.size(); ++i) {
             any = any || in_other_form(i);
             if (!lacks(i) || is_extra(source, asked[i].slot)) continue;
             base = true;
-            whole = whole && in_other_form(i);
+            whole &= built[i].shader->result.other_forms;
         }
-        if (!any || (base && whole)) return;
+        if (!any || (base && whole != 0)) return;
         for (std::size_t i = 0; i < asked.size(); ++i) {
             if (!in_other_form(i)) continue;
             StageAsk again = asked[i];
-            again.two_forms = false;
+            again.forms = 0;
             built[i] = {};
             build(device, source, {&again, 1}, built.subspan(i, 1));
         }
@@ -535,7 +560,7 @@ struct Renderer::StageWork {
             const bool extra = is_extra(source, asked[i].slot);
             MaterialStagesOut::Failure& failure = extra ? out.fragment : out.base;
             failure.pass = extra ? pass : MaterialPass::Forward;
-            if (const shaders::CompileResult& made = w.shader->result; made.missing) failure.other_form = made.other_form && (!failure.missing || failure.other_form);  // every missing stage has one
+            if (const shaders::CompileResult& made = w.shader->result; made.missing) failure.other_forms = static_cast<std::uint8_t>(made.other_forms & (failure.missing ? failure.other_forms : 0xFFu));  // every missing stage has one of these
             failure.missing = failure.missing || w.shader->result.missing;
             if (failure.error.empty()) failure.error = std::move(w.error);
             if (!extra || source.fragment_only) out.ok = false;
@@ -548,16 +573,16 @@ struct Renderer::StageWork {
     static void fall_back(r::Device& device, const StageSource& source, StageForm at, MaterialStagesOut& out, Make&& make) {
         if (source.fragment_only || source.pass == MaterialPass::Shadow) return;
         const std::uint8_t asked = at.group;
-        bool other_held = out.base.other_form;
+        std::uint8_t held = out.base.other_forms;
         for (bool missing = out.base.missing; missing;) {
-            const StageForm next = next_form(*source.info, source.graph, at, asked, other_held);
+            const StageForm next = next_form(*source.info, source.graph, at, asked, held);
             if (next == at) break;
             auto step = std::make_unique<MaterialStagesOut>();
             const std::vector<StageAsk> asks = StageSource::asks_for(device, source, next.variant, next.group);
             std::vector<StageWork> built(asks.size());
             make(asks, built);
             missing = !join(device, source, asks, built, *step) && step->base.missing;
-            other_held = step->base.other_form;
+            held = step->base.other_forms;
             if (out.fallback != nullptr) std::move(out.fallback->made_stages.begin(), out.fallback->made_stages.end(), std::back_inserter(step->made_stages));
             out.fallback = std::move(step);
             out.fallback_variant = next.variant;
@@ -636,12 +661,25 @@ bool Renderer::build_stages(r::Device& device, const StageSource& source, std::u
 
 bool Renderer::program_reads_covered(std::uint32_t program) const noexcept { return has_covered_form(program_row(programs_, program)); }
 
+std::uint8_t Renderer::stage_group(std::uint32_t program, std::uint32_t variant, bool transparent, const RenderSettings& settings, std::uint32_t samples) const noexcept {
+    std::uint8_t asked = (variant & kLitDebug) != 0 ? debug_view_group(shader_debug_view(settings)) : std::uint8_t{0};
+    if (covered_inputs(settings, samples)) asked |= kCoveredStages;
+    if (no_clipmap(settings)) asked |= kNoClipmapStages;
+    if (transparent && !low_profile_) asked |= kBlendedStages;  // the low profile's forms ask the material
+    return stage_debug_group(program_row(programs_, program), variant, asked);
+}
+
+std::uint8_t Renderer::start_group(std::uint32_t program) const noexcept { return static_cast<std::uint8_t>(stage_group(program, 0, program == kParticlesProgram, {}, 1) & ~kNoClipmapStages); }
+
 std::uint8_t Renderer::pass_group(std::uint32_t program, std::uint32_t variant) const noexcept {
-    if (!program_reads_covered(program) || (variant & kLitDebug) != 0) return 0;
+    const std::uint8_t forms = form_turns(program_row(programs_, program), variant);
+    if (forms == 0) return 0;
     const MaterialProgram& p = *programs_[program];
-    for (const std::uint8_t g : {std::uint8_t{0}, kCoveredStages}) if (p.variants.contains({variant, g})) return g;
-    for (const std::uint8_t g : {std::uint8_t{0}, kCoveredStages}) if (pending_stages_.contains({program, variant, g, MaterialPass::Forward})) return g;
-    return (census_running_ ? census_covered_ : passes_covered_) ? kCoveredStages : std::uint8_t{0};
+    const std::array<std::uint8_t, 4> all{0, kNoClipmapStages, kCoveredStages, kNoClipmapStages | kCoveredStages};
+    for (const std::uint8_t g : all) if ((g & ~forms) == 0 && p.variants.contains({variant, g})) return g;
+    for (const std::uint8_t g : all) if ((g & ~forms) == 0 && pending_stages_.contains({program, variant, g, MaterialPass::Forward})) return g;
+    const bool covered = census_running_ ? census_covered_ : passes_covered_, bare = census_running_ ? census_no_clipmap_ : passes_no_clipmap_;
+    return static_cast<std::uint8_t>(forms & ((covered ? kCoveredStages : 0u) | (bare ? kNoClipmapStages : 0u)));
 }
 
 // A program variant's stages, compiled on first use before recording; null when a stage does not compile, or while the worker makes them.
@@ -651,15 +689,15 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     const ProgramInfo& info = prog.graph ? info_of_domain(prog.domain, prog.requirements) : kPrograms[program];
     variant = program_variant(info, variant);
     if (debug_group == kPassStages) debug_group = pass_group(program, variant);
-    debug_group = stage_debug_group(variant, debug_group);
+    debug_group = stage_debug_group(info, variant, debug_group);
     const std::pair<std::uint32_t, std::uint8_t> key{variant, debug_group};
     if (prog.variants.contains(key)) return drawn_stages(program, variant, debug_group);
     const StageSource source = stage_source(program);
     const std::string label = prog.graph ? prog.graph_label : "material program " + source.file;
-    const std::string cause = label + " variant " + hex(variant) + (debug_view_of(debug_group) != 0 ? " debug " + std::to_string(debug_view_of(debug_group)) : std::string()) + ((debug_group & kBlendedStages) != 0 ? " blended" : "") + ((debug_group & kCoveredStages) != 0 ? " covered" : "");
+    const std::string cause = label + " variant " + hex(variant) + (debug_view_of(debug_group) != 0 ? " debug " + std::to_string(debug_view_of(debug_group)) : std::string()) + ((debug_group & kBlendedStages) != 0 ? " blended" : "") + ((debug_group & kCoveredStages) != 0 ? " covered" : "") + ((debug_group & kNoClipmapStages) != 0 ? " without a clipmap" : "");
     MaterialStagesOut built;
     if (!request_stages({program, variant, debug_group, MaterialPass::Forward}, cause, built, first_pass)) return nullptr;
-    StageForm drawn_as = built.fallback != nullptr ? StageForm{built.fallback_variant, built.fallback_group} : next_form(info, prog.graph, {variant, debug_group}, debug_group, false);
+    StageForm drawn_as = built.fallback != nullptr ? StageForm{built.fallback_variant, built.fallback_group} : next_form(info, prog.graph, {variant, debug_group}, debug_group, 0);
     std::uint32_t& through = drawn_as.variant;
     std::uint8_t& through_group = drawn_as.group;
     // A variant the pack lacks came with the stages it then draws through.
@@ -705,7 +743,8 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     }
     st.fallback_variant = through;
     st.fallback_group = through_group;
-    if (st.fallback && through == variant) return drawn_stages(program, variant, debug_group);  // the same picture with the inputs of the form the pack holds
+    const bool bare = st.fallback && (through_group & ~debug_group & kNoClipmapStages) != 0;
+    if (st.fallback && through == variant && !bare) return drawn_stages(program, variant, debug_group);  // the same picture with the lookup and the inputs of the form the pack holds
     // the shaders library named each missing stage: say once what the variant's draws do instead
     const std::string head = name + " is not in the game's shader pack: its draws ";
     const std::uint32_t lights = static_cast<std::uint32_t>(kLitBounce) | snow | wet, plain = without_shadow_forms(variant) & ~lights;
@@ -713,6 +752,7 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     if ((variant & ~through & kLitBounce) != 0) lost += lost.empty() ? "without gi.bounce" : " and gi.bounce";
     if ((variant & ~through & snow) != 0) lost += lost.empty() ? "without the lying snow" : " and the lying snow";
     if ((variant & ~through & wet) != 0) lost += lost.empty() ? "without the wetness" : " and the wetness";
+    if (bare) lost += lost.empty() ? "without the scene clipmap" : " and the scene clipmap";
     const std::string and_lost = lost.empty() ? "" : ", " + lost, picture = lost.empty() ? "the same picture at a higher cost" : lost;
     if (!st.fallback) {
         core::emit(core::Severity::Error, "renderer", head + "are left out");
@@ -732,7 +772,7 @@ const Renderer::MaterialStages* Renderer::drawn_stages(std::uint32_t program, st
     if (program >= programs_.size() || programs_[program] == nullptr) return nullptr;
     const MaterialProgram& p = *programs_[program];
     const std::uint32_t pv = program_variant(program_row(programs_, program), variant);
-    const std::uint8_t g = debug_group == kPassStages ? pass_group(program, pv) : stage_debug_group(pv, debug_group);
+    const std::uint8_t g = debug_group == kPassStages ? pass_group(program, pv) : stage_debug_group(program_row(programs_, program), pv, debug_group);
     auto it = p.variants.find({pv, g});
     if (it != p.variants.end() && it->second.fallback) it = p.variants.find({it->second.fallback_variant, it->second.fallback_group});
     return it != p.variants.end() && it->second.ok ? &it->second : nullptr;
@@ -744,7 +784,7 @@ Renderer::MaterialStages* Renderer::drawn_stages(std::uint32_t program, std::uin
 bool Renderer::ask_material(std::string_view shader, std::uint32_t variant, bool layers, bool motion, bool depth, bool ldr, bool coverage, bool plane, std::uint8_t group) {
     const r::Format sfmt = shadow_atlas_format();
     const bool shadow = !layers && !plane && !motion && !depth && !ldr && !coverage;
-    if (census_covered_) group |= kCoveredStages;
+    group |= static_cast<std::uint8_t>((census_covered_ ? kCoveredStages : 0u) | (census_no_clipmap_ ? kNoClipmapStages : 0u));
     std::vector<StageAsk> asks;
     if (is_graph_shader(shader)) {
         const MaterialStore::GraphShader* graph = materials_->graph_shader(shader);
@@ -851,7 +891,7 @@ void Renderer::collect_material_init_shaders(std::vector<shaders::CompileRequest
     const r::Format shadow_fmt = shadow_atlas_format();
     for (std::uint32_t p = 0; p < 3; ++p) {
         const ProgramInfo& info = kPrograms[p];
-        for (const StageAsk& a : stage_asks(info, info.file, 0, false, {}, false, false, false, shadow_fmt, stage_group(p, 0, p == kParticlesProgram, {}, 1)))
+        for (const StageAsk& a : stage_asks(info, info.file, 0, false, {}, false, false, false, shadow_fmt, start_group(p)))
             out.push_back(shader_request(device_, a.file, a.entry, a.stage, a.defines, a.disabled_warnings, where));
     }
     for (const char* entry : {"fsCopy", "fsBoxDownsample", "fsCopyPremultiply"}) {
@@ -883,7 +923,7 @@ bool Renderer::init_material_programs(std::string& error) {
     JAGE_PROFILE_ZONE("renderer.init-material-programs", "renderer");
     init_material_slots();
     // the URP programs compile now (every scene draws them), the particles' blended; the water variants on first use
-    for (std::uint32_t p = 0; p < 3; ++p) if (material_stages(p, 0, stage_group(p, 0, p == kParticlesProgram, {}, 1)) == nullptr) { error = std::string("material program ") + kPrograms[p].file + " did not compile"; return false; }
+    for (std::uint32_t p = 0; p < 3; ++p) if (material_stages(p, 0, start_group(p)) == nullptr) { error = std::string("material program ") + kPrograms[p].file + " did not compile"; return false; }
     // The opaque colour copy uses a bilinear blit or the 4 x 4 box mean.
     const r::Format copy_fmt = device_.capabilities().hdr_targets && device_.supports_format(r::Format::RGBA16Float, r::TextureUsage::RenderTarget | r::TextureUsage::Sampled) ? r::Format::RGBA16Float : r::Format::RGBA8Srgb;
     opaque_copy_program_[0] = fullscreen_program("scene_copy.slang", "fsCopy", copy_fmt, 1, Blend::None, error);
@@ -1144,7 +1184,7 @@ Renderer::PipelineKey Renderer::pipeline_key(const Bucket& b, std::uint32_t samp
     PipelineKey k;
     k.program = b.program;
     k.variant = b.variant;
-    k.debug_group = stage_debug_group(b.variant, b.debug_group);
+    k.debug_group = stage_debug_group(program_row(programs_, b.program), b.variant, b.debug_group);
     k.shader = b.shader;
     k.transparent = b.transparent;
     k.render_state = resolved_render_state(b.render_state, b.transparent);
@@ -1201,10 +1241,12 @@ bool Renderer::keeps_former_form(Bucket& b, PipelineKey& key, bool without_split
     for (int turned = 0; turned <= 6; ++turned) for (std::uint32_t set = 0; set < 64u; ++set)
         if (std::popcount(set) == turned) { for (std::uint32_t k = 0; k < 6u; ++k) if ((set >> k & 1u) != 0u) bits[n] |= frame[k]; ++n; }
     const bool own_probe = (b.variant & sun) != 0u && !has_sun_read(b.variant);
-    const auto keeps = [&](std::uint32_t turned, std::uint8_t form, bool leaves_skin) {
+    const bool looks_up = has_clipmap_form(program_row(programs_, b.program), b.variant & ~std::uint32_t{kLitBounce});
+    const auto keeps_in = [&](std::uint32_t turned, std::uint8_t form, bool leaves_skin, std::uint8_t clipmap) {
         for (std::uint32_t fade = 0u;; fade = whole) {
             if (own_probe && (turned & sun) != 0u) return false;
             Bucket former = b;
+            former.debug_group ^= clipmap;
             former.variant ^= turned | fade | (leaves_skin ? std::uint32_t{kLitSkinSplit} : 0u);
             if (leaves_skin) former.skin_split = false;
             const PipelineKey k = pipeline_key(former, key.samples, form, key.ldr, blended_motion_);
@@ -1213,17 +1255,21 @@ bool Renderer::keeps_former_form(Bucket& b, PipelineKey& key, bool without_split
                 const auto equal = equal_programs(k, pass, false);
                 if (equal != MaterialPrograms::Making) {
                     b.variant = former.variant;
+                    b.debug_group = former.debug_group;
                     b.skin_split = former.skin_split;
                     b.depth_equal = equal == MaterialPrograms::Made;
                     b.solid_depth = pass == kEqualDepth;
                     key = k;
+                    if (clipmap != 0 && (former.debug_group & kNoClipmapStages) != 0) kept_no_clipmap_ = true;
                     return true;
                 }
             }
             if (fade == whole) return false;
         }
     };
-    if (!without_split) for (const std::uint32_t turned : bits) if ((turned != 0u || whole != 0u) && keeps(turned, key.aux, false)) return true;
+    // the frame before the scene's clipmap came or went drew the other form of the lookup
+    const auto keeps = [&](std::uint32_t turned, std::uint8_t form, bool leaves_skin) { return keeps_in(turned, form, leaves_skin, 0) || (looks_up && keeps_in(turned, form, leaves_skin, kNoClipmapStages)); };
+    if (!without_split) for (const std::uint32_t turned : bits) if (keeps(turned, key.aux, false)) return true;
     for (const bool leaves_skin : {false, true}) {
         if (leaves_skin && !b.skin_split) break;
         if (!leaves_skin && without_split) continue;
@@ -2162,12 +2208,19 @@ bool Renderer::request_stages(const StageKey& key, const std::string& cause, Mat
             return true;
         }
         if (!source.fragment_only && pass == MaterialPass::Forward) {
-            for (StageForm at{variant, debug_group}, next; (next = next_form(*source.info, source.graph, at, debug_group, !shaders::compiler_available())) != at; at = next)
-                for (const StageAsk& a : StageSource::asks_for(device_, source, next.variant, next.group)) {
+            const auto take = [&](std::uint32_t v, std::uint8_t g) {
+                for (const StageAsk& a : StageSource::asks_for(device_, source, v, g)) {
                     const StageRequest rk = StageSource::key_of(a);
                     if (const auto cit = stage_cache_->map.find(rk); cit != stage_cache_->map.end() && cit->second != nullptr)
                         hits.map.try_emplace(rk, cit->second);
                 }
+            };
+            for (StageForm at{variant, debug_group}, next;; at = next) {
+                const std::uint8_t forms = form_turns(*source.info, at.variant);
+                if (at.variant != variant) take(at.variant, at.group);
+                if (!shaders::compiler_available()) for (const std::uint8_t turn : kFormTurns) if ((turn & ~forms) == 0) take(at.variant, static_cast<std::uint8_t>(at.group ^ turn));
+                if ((next = next_form(*source.info, source.graph, at, debug_group, 0)) == at) break;
+            }
         }
     }
     if (sync) {
@@ -2273,7 +2326,7 @@ const Renderer::PipelineJob* Renderer::forward_job(const PipelineKey& key) const
         return it != pending_stages_.end() ? it->second.get() : nullptr;
     };
     const std::uint32_t variant = program_variant(program_row(programs_, key.program), key.stage_variant());
-    const std::uint8_t group = stage_debug_group(variant, key.stage_group());
+    const std::uint8_t group = stage_debug_group(program_row(programs_, key.program), variant, key.stage_group());
     if (const PipelineJob* job = stages(variant, group, MaterialPass::Forward)) return job;
     const MaterialPass pass = forward_pass_of(key);
     const MaterialStages* st = pass == MaterialPass::Forward ? nullptr : drawn_stages(key.program, variant, group);
@@ -2360,7 +2413,7 @@ bool Renderer::stages_in_making(std::uint32_t program, std::uint32_t variant, st
     if (program >= programs_.size() || programs_[program] == nullptr) return false;
     const std::uint32_t pv = program_variant(program_row(programs_, program), pass == MaterialPass::Shadow ? lit_caster_variant(variant) : variant);
     if (pass == MaterialPass::Shadow) return pending_stages_.contains({program, pv, std::uint8_t{0}, MaterialPass::Shadow});
-    const std::uint8_t group = debug_group == kPassStages ? pass_group(program, pv) : stage_debug_group(pv, debug_group);
+    const std::uint8_t group = debug_group == kPassStages ? pass_group(program, pv) : stage_debug_group(program_row(programs_, program), pv, debug_group);
     if (pending_stages_.contains({program, pv, group, MaterialPass::Forward})) return true;
     if (pass == MaterialPass::Forward) return false;
     const MaterialStages* st = drawn_stages(program, pv, group);

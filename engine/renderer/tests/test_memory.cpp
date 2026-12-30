@@ -5,6 +5,7 @@
 #include <bit>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 #include <memory>
@@ -796,6 +797,27 @@ JAGE_TEST(memory, a_kept_glass_loads_no_target_the_skys_pass_dropped) {
 }
 
 namespace {
+// Counts Error diagnostics reporting a pass key outside shadow_caster_keys or material_pass_keys.
+struct ShadowKeyErrors {
+    int count = 0;
+    jage::core::DiagnosticSink previous = nullptr;
+    void* previous_user = nullptr;
+    ShadowKeyErrors() {
+        previous = jage::core::diagnostic_sink(&previous_user);
+        jage::core::set_diagnostic_sink(&ShadowKeyErrors::sink, this);
+    }
+    ~ShadowKeyErrors() { jage::core::set_diagnostic_sink(previous, previous_user); }
+    ShadowKeyErrors(const ShadowKeyErrors&) = delete;
+    ShadowKeyErrors& operator=(const ShadowKeyErrors&) = delete;
+    static void sink(const jage::core::Diagnostic& d, void* user) {
+        auto* self = static_cast<ShadowKeyErrors*>(user);
+        if (d.severity == jage::core::Severity::Error &&
+            (d.message.find("shadow pass key not in shadow_caster_keys") != std::string_view::npos ||
+             d.message.find("pass key not in material_pass_keys") != std::string_view::npos)) ++self->count;
+        if (self->previous != nullptr) self->previous(d, self->previous_user);
+    }
+};
+
 // The renderer's test scene drawn until the worker has nothing to do, one job a frame.
 struct HeldScene {
     Env env;
@@ -1029,6 +1051,128 @@ JAGE_TEST(memory, a_frame_and_a_census_ask_the_forward_programs_of_their_own_sam
             std::printf("    %s, %s: %zu forward fragments of the centre and %zu of the covered part, %zu and %zu vertex stages, %zu and %zu of the prepass\n", c.name, census ? "census" : "frames", forward[0], forward[1], vertex[0], vertex[1], prepass[0], prepass[1]);
             JAGE_CHECK(forward[c.covered ? 1 : 0] > 0 && forward[c.covered ? 0 : 1] == 0 && prepass[1] == 0 && (c.mirror || vertex[1] == (c.covered ? vertex[0] : 0)));
         }
+    }
+}
+
+// A frame without a scene clipmap and the build of a game that never has one ask Lit's forward fragments without the lookup, one with it asks the others alone (manual 15, "The form without a clipmap").
+JAGE_TEST(memory, a_frame_and_a_census_without_a_clipmap_ask_the_forward_programs_without_its_lookup) {
+    const jage::test::QuietDevices quiet;
+    namespace sh = jage::shaders;
+    struct Case { const char* name; rn::SceneClipmapTier tier; bool dynamic_gi, without; };
+    for (const Case& c : {Case{"no dynamic GI", rn::SceneClipmapTier::High, false, true}, Case{"the clipmap off", rn::SceneClipmapTier::Off, true, true}, Case{"dynamic GI", rn::SceneClipmapTier::High, true, false}}) {
+        const jage::test::TempDir tmp("memory-clipmap-forms", false);
+        JAGE_CHECK(jage::platform::create_directories(tmp.path()));
+        std::vector<std::string> features;
+        for (const char* by : {"frames", "build", "built game"}) {
+            const bool frames = std::string_view(by) == "frames", built = std::string_view(by) == "built game";
+            HeldScene held;
+            if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+            if (!rn::scene_clipmap_capable(held.env.device->capabilities())) return;
+            rn::RenderSettings s = rn::test_scene_settings();
+            s.scene_clipmap = c.tier;
+            s.dynamic_gi = frames && c.dynamic_gi;
+            std::string error, text;
+            std::vector<std::uint8_t> px;
+            JAGE_CHECK(rn::build_test_scene(*held.env.renderer, held.world, held.ts, error));
+            const std::string log = jage::platform::join(tmp.path(), std::string(by) + ".txt");
+            rn::ShaderCensus census;
+            census.list_only = true;
+            if (built) census.held_groups = features;
+            else { census.content_known = true; census.content_components = {"Camera"}; census.dynamic_gi = c.dynamic_gi; }
+            const ShadowKeyErrors unlisted;
+            sh::set_request_log(log);
+            if (!frames) JAGE_CHECK(held.env.renderer->census(s, census) > 0);
+            else for (int k = 0; k < 3; ++k) JAGE_CHECK(held.env.renderer->render_to_image(held.world, s, px, error) && error.empty());
+            sh::set_request_log("");
+            if (!frames && !built) features = held.env.renderer->census_listed_features();
+            JAGE_CHECK(jage::platform::read_text(log, text));
+            std::size_t forward[2] = {}, coverage[2] = {};
+            for (std::size_t at = 0; at < text.size();) {
+                const std::size_t end = std::min(text.find('\n', at), text.size());
+                const std::string_view line = std::string_view(text).substr(at, end - at);
+                at = end + 1;
+                const std::size_t entry = line.find("\tfsLit<");
+                if (entry == std::string_view::npos || (std::strtoul(std::string(line.substr(entry + 7, 12)).c_str(), nullptr, 10) & rn::kLitUnlit) != 0) continue;  // an unlit surface has one form
+                auto& of = line.find("JAGE_FORWARD_COVERAGE=1") != std::string_view::npos ? coverage : forward;  // the clips alone, which light nothing, have one form
+                ++of[line.find("JAGE_NO_CLIPMAP=1") != std::string_view::npos ? 1 : 0];
+            }
+            std::printf("    %s, %s: %zu forward fragments with the lookup and %zu without, %zu of the coverage, %d draws with a key the census lacks\n", c.name, by, forward[0], forward[1], coverage[0] + coverage[1], unlisted.count);
+            JAGE_CHECK(forward[c.without ? 1 : 0] > 0 && forward[c.without ? 0 : 1] == 0 && coverage[1] == 0 && unlisted.count == 0);
+        }
+    }
+}
+
+// The switch of a scene's dynamic GI asks the other form of every forward program once: the frames until it is made draw every surface in the one they have, and none waits.
+JAGE_TEST(memory, a_switch_of_dynamic_gi_keeps_every_draw_while_the_other_forms_are_made) {
+    const jage::test::QuietDevices quiet;
+    HeldScene held;
+    if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+    if (!rn::scene_clipmap_capable(held.env.device->capabilities())) return;
+    rn::Renderer& r = *held.env.renderer;
+    const ShadowKeyErrors unlisted;
+    rn::RenderSettings s = rn::test_scene_settings();
+    s.scene_clipmap = rn::SceneClipmapTier::Low;
+    JAGE_CHECK(held.start(s));
+    const auto turned = [&](bool on) {
+        return std::ranges::all_of(r.buckets(), [&](const rn::Bucket& b) { return (b.debug_group & rn::kNoClipmapStages) != 0 ? !on : on || (b.variant & rn::kLitUnlit) != 0; });
+    };
+    const std::uint32_t draws = r.stats().draws;
+    JAGE_CHECK(draws > 0 && turned(false));
+    std::string error;
+    std::vector<std::uint8_t> px;
+    for (int turn = 0; turn < 3; ++turn) {
+        const bool on = turn != 1;
+        s.dynamic_gi = on;
+        std::uint32_t least = 0xFFFFFFFFu, stand_ins = 0;
+        int frames = 0, former = 0;
+        for (bool more = true; more && error.empty(); more = r.step_threaded_pipelines(), ++frames) {
+            held.world.advance_tick();
+            if (!r.render_to_image(held.world, s, px, error)) break;
+            least = std::min(least, r.stats().draws);
+            stand_ins = std::max(stand_ins, r.stats().stand_in_draws);
+            former += turned(on) ? 0 : 1;
+        }
+        std::printf("    dynamic GI %s: %d frames, %d of them with draws in the former form, at least %u of %u draws, at most %u stand-ins\n", on ? "on" : "off", frames, former, least, draws, stand_ins);
+        JAGE_CHECK(error.empty() && least == draws && stand_ins == 0 && turned(on));
+        JAGE_CHECK(turn == 0 ? former > 0 : former == 0);  // both forms are there after the first switch
+    }
+    JAGE_CHECK(r.threaded_waits() == 0 && unlisted.count == 0);
+    r.set_threaded_pipelines(false);
+}
+
+// The form without the lookup draws the picture of the one with it: the frames after a census that asked the lookup draw with it (one that only lists leaves them no pipeline).
+JAGE_TEST(memory, a_frame_without_a_clipmap_draws_the_same_picture_with_and_without_the_lookup) {
+    const jage::test::QuietDevices quiet;
+    constexpr rn::SceneClipmapTier kTiers[] = {rn::SceneClipmapTier::High, rn::SceneClipmapTier::Off};
+    std::vector<std::uint8_t> px[2][2];
+    for (const bool lookup : {false, true}) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        if (!rn::scene_clipmap_capable(held.env.device->capabilities())) return;
+        rn::Renderer& r = *held.env.renderer;
+        rn::RenderSettings s = rn::test_scene_settings();
+        std::string error;
+        JAGE_CHECK(rn::build_test_scene(r, held.world, held.ts, error));
+        rn::ShaderCensus census;
+        census.content_known = true;
+        census.content_components = {"Camera"};
+        s.scene_clipmap = rn::SceneClipmapTier::High;  // the frames after the census draw with the lookup, also without a clipmap
+        if (lookup) JAGE_CHECK(r.census(s, census) > 0);
+        for (std::size_t t = 0; t < std::size(kTiers); ++t) {
+            s.scene_clipmap = kTiers[t];
+            for (int k = 0; k < 3; ++k) JAGE_CHECK(r.render_to_image(held.world, s, px[lookup ? 1 : 0][t], error) && error.empty());
+            const bool bare = std::ranges::any_of(r.buckets(), [](const rn::Bucket& b) { return (b.debug_group & rn::kNoClipmapStages) != 0; });
+            JAGE_CHECK(r.stats().draws > 0 && bare == !lookup);
+        }
+    }
+    for (std::size_t t = 0; t < std::size(kTiers); ++t) {
+        const std::vector<std::uint8_t>& with = px[1][t], &without = px[0][t];
+        int most = 0;
+        std::size_t apart = 0;
+        JAGE_CHECK(with.size() == without.size() && !with.empty());
+        for (std::size_t i = 0; i < std::min(with.size(), without.size()); ++i) if (const int d = std::abs(int{with[i]} - int{without[i]}); d != 0) { most = std::max(most, d); ++apart; }
+        std::printf("    the clipmap at %s: %zu of %zu values differ, by %d of 255 at most\n", std::string(rn::scene_clipmap_tier_name(kTiers[t])).c_str(), apart, with.size(), most);
+        JAGE_CHECK(most <= 1);
     }
 }
 
@@ -1668,27 +1812,6 @@ JAGE_TEST(memory, a_depth_form_the_pack_lacks_leaves_the_linear_depth_as_cleared
     sh::set_precompiled_directory("");
     JAGE_CHECK(p::remove_directory(base));
 }
-
-// Counts Error diagnostics reporting a pass key outside shadow_caster_keys or material_pass_keys.
-struct ShadowKeyErrors {
-    int count = 0;
-    jage::core::DiagnosticSink previous = nullptr;
-    void* previous_user = nullptr;
-    ShadowKeyErrors() {
-        previous = jage::core::diagnostic_sink(&previous_user);
-        jage::core::set_diagnostic_sink(&ShadowKeyErrors::sink, this);
-    }
-    ~ShadowKeyErrors() { jage::core::set_diagnostic_sink(previous, previous_user); }
-    ShadowKeyErrors(const ShadowKeyErrors&) = delete;
-    ShadowKeyErrors& operator=(const ShadowKeyErrors&) = delete;
-    static void sink(const jage::core::Diagnostic& d, void* user) {
-        auto* self = static_cast<ShadowKeyErrors*>(user);
-        if (d.severity == jage::core::Severity::Error &&
-            (d.message.find("shadow pass key not in shadow_caster_keys") != std::string_view::npos ||
-             d.message.find("pass key not in material_pass_keys") != std::string_view::npos)) ++self->count;
-        if (self->previous != nullptr) self->previous(d, self->previous_user);
-    }
-};
 
 // The census makes every forward and sky pipeline the run made in each form a frame binds: a reader that appears in play makes none.
 JAGE_TEST(memory, the_census_makes_the_forward_pipelines_in_every_form) {
