@@ -1333,6 +1333,7 @@ BatchScope::~BatchScope() noexcept { backend::leave_batch(); }
 std::string_view slang_version() noexcept { return JAGE_SLANG_VERSION_TEXT; }  // the pinned release; the Slang backend asserts it is the one it links
 std::string_view dxc_version() noexcept { return JAGE_DXC_VERSION_TEXT; }
 bool compiler_available() noexcept { return backend::present(); }
+void withhold_compiler(bool withheld) noexcept { backend::withhold(withheld); }
 
 std::string dxc_directory() {
 #if defined(_WIN32)

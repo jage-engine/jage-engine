@@ -5162,6 +5162,55 @@ JAGE_TEST(compile, the_engines_compiled_shaders_answer_after_the_cache_and_never
     JAGE_CHECK(p::write_file(p::join(first, name), cached) && jage::core::run_command(*command, fill) == 1);
 }
 
+// Bug: a program with the compiler in a built game's folder looked for the shader's text, which no game ships, and used nothing of its pack.
+JAGE_TEST(compile, a_program_that_withholds_its_compiler_answers_from_a_pack_without_the_sources) {
+    const jage::test::TempDir dir("shader-withheld");
+    struct Restore {
+        std::string library = sh::engine_library_path(), cache = sh::cache_directory(), pack = sh::precompiled_directory();
+        ~Restore() {
+            sh::withhold_compiler(false);
+            sh::set_precompiled_directory(pack);
+            sh::set_cache_directory(cache);
+            sh::set_engine_library_path(library);
+        }
+    } restore;
+    const bool compiler = sh::compiler_available();
+    const std::string library = dir.child("library"), pack = dir.child("pack"), folder = p::join(library, "renderer");
+    JAGE_CHECK(p::create_directories(folder) && p::create_directories(pack));
+    sh::set_cache_directory(dir.child("cache"));
+    sh::set_engine_library_path(library);
+    sh::CompileRequest req;
+    req.source_path = p::join(folder, "tint.slang");
+    req.search_paths = {folder};
+    req.entry = "fsMain";
+    req.stage = sh::Stage::Fragment;
+    req.target = sh::Target::Spirv;
+    JAGE_CHECK(p::write_text(req.source_path, "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 0.5; }\n"));
+    const sh::PackedRequest rows[] = {{req, 21}};
+    std::vector<std::uint8_t> index;
+    std::string error;
+    JAGE_CHECK(sh::make_request_index(rows, index, error) && p::write_file(p::join(pack, sh::kRequestIndexFile), index));
+    sh::CompileResult blob;
+    blob.ok = true;
+    blob.code = {21, 2, 3, 7};
+    JAGE_CHECK(p::write_file(p::join(pack, sh::key_hex(21) + ".bin"), sh::compiled_entry(blob)) && p::remove_file(req.source_path));
+    sh::set_precompiled_directory(pack);
+    if (compiler) {
+        const sh::CompileResult unread = sh::compile(req);
+        JAGE_CHECK(!unread.ok && unread.diagnostics.find("cannot read") != std::string::npos && !sh::has_request_index());
+    }
+    sh::withhold_compiler();
+    const sh::CompileResult hit = sh::compile(req);
+    JAGE_CHECK(!sh::compiler_available() && sh::has_request_index() && hit.ok && hit.from_cache && hit.key == 21 && hit.code == blob.code);
+    // what the pack lacks is a miss, named in the file the tests of a built game read
+    sh::CompileRequest other = req;
+    other.defines = {"MORE=1"};
+    const sh::CompileResult miss = sh::compile(other);
+    JAGE_CHECK(!miss.ok && miss.missing && p::exists(sh::missing_requests_file()));
+    sh::withhold_compiler(false);
+    JAGE_CHECK(sh::compiler_available() == compiler);
+}
+
 // Bug: a cache that takes no entry, as on a full disk, was silent: every start compiled everything again and nobody heard why.
 JAGE_TEST(compile, an_entry_the_cache_does_not_take_is_counted_once_and_said_once) {
     const jage::test::TempDir dir("shader-store-shut");

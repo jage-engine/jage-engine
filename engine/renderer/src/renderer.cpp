@@ -487,10 +487,10 @@ void add_census_set(ShaderCensusFn fn, std::initializer_list<std::string_view> c
     }
     list.push_back(std::move(set));
 }
-bool asks_forms(std::string_view components) {
+}  // namespace
+bool census_set_asks_forms(std::string_view components) {
     return std::any_of(shader_census_list().begin(), shader_census_list().end(), [&](const CensusSet& c) { return c.forms && c.joined == components; });
 }
-}  // namespace
 void register_shader_census(ShaderCensusFn fn, std::initializer_list<std::string_view> components) { add_census_set(fn, components, false); }
 void register_form_census(ShaderCensusFn fn, std::initializer_list<std::string_view> components) { add_census_set(fn, components, true); }
 namespace {
@@ -976,7 +976,7 @@ bool Renderer::census_holds(std::string_view group) const {
         const std::string feature = std::string(kFeatureGroup) + std::string(group.substr(bar));
         return std::find(census_content_.held_groups->begin(), census_content_.held_groups->end(), feature) != census_content_.held_groups->end();
     }
-    if (!census_content_.content_known && !asks_forms(group.substr(bar + 1))) return true;
+    if (!census_content_.content_known && !census_set_asks_forms(group.substr(bar + 1))) return true;
     if (group == scene_pipeline_group() && !census_content_.camera_sky) return false;
     if (group == post_pipeline_group() && !census_content_.camera_post) return false;
     // each name between the commas, or all that a + joins

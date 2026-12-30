@@ -5,6 +5,7 @@ namespace jage::shaders {
 
 namespace backend {
 bool present() noexcept { return false; }
+void withhold(bool) noexcept {}
 void release() noexcept {}
 void enter_batch() noexcept {}
 void leave_batch() noexcept {}

@@ -625,7 +625,9 @@ filled one. The warnings name each file the key read below its deepest search fo
 not the machine's path), on the miss as on the hit, so an entry's bytes do not depend on where the tree lies. The
 entry's magic changed with that field: an entry of the form before is no entry and is compiled again, never read
 without its warnings.
-`compiler_available()` tells the two builds apart.
+`compiler_available()` tells the two builds apart. A program that links Slang answers as one without it after
+`withhold_compiler()`: `jage-dev play-built` calls it before the player starts, because a built game ships no shader
+source and a compiler works out each key from the source.
 
 ### The request index
 

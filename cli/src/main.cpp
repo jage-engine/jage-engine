@@ -15,6 +15,7 @@
 
 #ifdef JAGE_DEVELOPER_CLI
 #include "jage/player/player.hpp"
+#include "jage/shaders/compiler.hpp"
 #endif
 #include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -138,7 +139,10 @@ void prepare_process_clr_env(int argc, char** argv) {
 int main(int argc, char** argv) {
     const jage::platform::EntryArguments entry_arguments(argc, argv);
 #ifdef JAGE_DEVELOPER_CLI
-    if (argc > 1 && std::string_view(argv[1]) == "play-built") return jage::player::main_entry(argc - 1, argv + 1);
+    if (argc > 1 && std::string_view(argv[1]) == "play-built") {
+        jage::shaders::withhold_compiler();  // the build ships no shader source: its pack answers, as for its own player
+        return jage::player::main_entry(argc - 1, argv + 1);
+    }
     jage::core::set_program_name("jage-dev");
 #endif
     jage::platform::quiet_system_error_boxes(jage::platform::CrashReports::Keep);

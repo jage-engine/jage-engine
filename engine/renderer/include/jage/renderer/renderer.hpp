@@ -1446,6 +1446,8 @@ void register_shader_census(ShaderCensusFn fn, std::initializer_list<std::string
 void register_form_census(ShaderCensusFn fn, std::initializer_list<std::string_view> components);
 // The feature group of every census set registered with components, the form sets too ("feature|Ocean,Water,WakeEmitter"), sorted.
 [[nodiscard]] std::vector<std::string> shader_census_set_groups();
+// Whether register_form_census brought the set of these components ("Ocean,Water").
+[[nodiscard]] bool census_set_asks_forms(std::string_view components);
 // The components of every census set and feature group that names some, sorted.
 [[nodiscard]] std::vector<std::string> shader_census_components();
 // The record group of a feature's own pipelines (a RecordGroup around LazyPipeline::describe): listed only when the content holds one of

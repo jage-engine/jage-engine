@@ -154,7 +154,7 @@ The Python surface (chapter 20) builds with `-DJAGE_PYTHON=auto|on|off` (auto: w
 
 ### Developer commands
 
-In a desktop build with tests, build the target `jage_dev` to get `cli/jage-dev`. It links the production commands and the acceptance scenes used by the tests. The arguments after the program name are the same in a test and at the command line. `jage-dev mcp` runs a `cli.*` tool with `jage-dev` itself. The server profile uses its own headless program. No install or game package takes the developer program or its scene libraries.
+In a desktop build with tests, build the target `jage_dev` to get `cli/jage-dev`. It links the production commands and the acceptance scenes used by the tests. The arguments after the program name are the same in a test and at the command line. `jage-dev mcp` runs a `cli.*` tool with `jage-dev` itself. `jage-dev play-built <player options>`, started from a copy inside a built game's folder, plays that build as its own player does, its shader pack included, with the acceptance scenes linked (chapter 28, "A build"). The server profile uses its own headless program. No install or game package takes the developer program or its scene libraries.
 
 `cli.dev_scenes` compares the command lists and the mixed commands' usage. `cli.test_scene_headless` runs the full probe list with the developer program. The generated API comes from `jage docs`, so the installed reference describes the commands a project can use.
 

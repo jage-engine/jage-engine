@@ -228,8 +228,10 @@ struct ScopedMetalQuadGuard {
 void set_platform_library(std::string_view profile, std::string_view directory);
 [[nodiscard]] std::string platform_library(std::string_view profile);
 
-// Whether this program links Slang (jage::shaders, chosen per executable by JAGE_SHADER_CACHE_ONLY); one without serves the pack and the cache and records every miss.
+// Whether this program links Slang (jage::shaders, chosen per executable by JAGE_SHADER_CACHE_ONLY) and does not withhold it; one without serves the pack and the cache and records every miss.
 [[nodiscard]] bool compiler_available() noexcept;
+// A program that links Slang answers from now on as one without it, for a built game's pack (jage-dev play-built); false gives the compiler back.
+void withhold_compiler(bool withheld = true) noexcept;
 // Whether this program compiles for `target`; false with what it lacks: Slang, or DXC for dxil.
 [[nodiscard]] bool target_compiles(Target target, std::string& why);
 

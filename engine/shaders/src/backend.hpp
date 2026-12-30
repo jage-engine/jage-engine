@@ -39,6 +39,8 @@ struct Miss {
 };
 
 [[nodiscard]] bool present() noexcept;
+// shaders::withhold_compiler: whether `present` is false in a program that has a compiler.
+void withhold(bool withheld) noexcept;
 // Compiles a miss into `r`, whose key the caller set; `r.ok` when the result may be cached. Thread-safe.
 void compile(const Miss& miss, CompileResult& r);
 // The uniformity pass a compile with `check_later` left out, for any stage but compute: its accesses go into `r`; false with the reason when nothing may be stored.

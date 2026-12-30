@@ -1,5 +1,6 @@
 // The Slang backend of a cache miss: the compile, the engine's buffer limits, the uniformity pass and the SPIRV-Cross paths (manual 07).
 #include <algorithm>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -482,9 +483,12 @@ bool check_uniformity(const Miss& m, const std::vector<std::string>& spirv_defin
     return true;
 }
 
+std::atomic<bool> g_withheld{false};
 }  // namespace
 
-bool present() noexcept { return true; }
+bool present() noexcept { return !g_withheld.load(std::memory_order_relaxed); }
+
+void withhold(bool withheld) noexcept { g_withheld.store(withheld, std::memory_order_relaxed); }
 
 void release() noexcept { slang_boundary::release(); }
 

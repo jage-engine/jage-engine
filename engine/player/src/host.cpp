@@ -3324,9 +3324,12 @@ struct Host::Impl {
         std::vector<std::uint8_t> built;
         std::vector<std::string> named;
         if (!shipped_shaders() || !platform::read_file(platform::join(project_folder, built_list()), built) || !r::pipeline_list_features(built, named)) return;
-        const auto packed = [&](std::string_view set) { return std::any_of(named.begin(), named.end(), [&](std::string_view g) { return g.substr(g.find('|') + 1) == set; }); };
-        renderer->set_lying_snow_packed(packed(renderer::kLyingSnowSet));
-        renderer->set_wet_surfaces_packed(packed(renderer::kWetnessSet) || packed("Ocean,Water"));
+        renderer->set_lying_snow_packed(packed_set(named, renderer::kLyingSnowSet));
+        renderer->set_wet_surfaces_packed(packed_set(named, renderer::kWetnessSet) || packed_set(named, kWetBanksSet));
+    }
+    static constexpr std::string_view kWetBanksSet = "Ocean,Water";  // asks for the same wet forms as the rain's set
+    static bool packed_set(std::span<const std::string> named, std::string_view set) {
+        return std::any_of(named.begin(), named.end(), [&](std::string_view g) { return g.substr(g.find('|') + 1) == set; });
     }
     static bool shipped_shaders() { return !shaders::compiler_available() && !shaders::precompiled_directory().empty(); }
     // The first of `names` (comma separated components) an entity of `w` holds, disabled ones included; empty: none.
@@ -3345,9 +3348,14 @@ struct Host::Impl {
     // The sets the build left out, from the list the loader read: never read on the frame's thread.
     void note_built_list(std::span<const std::uint8_t> built) {
         std::vector<std::string> named, out;
-        if (r::pipeline_list_features(built, named))
-            for (std::string& g : renderer::shader_census_set_groups())
-                if (std::find(named.begin(), named.end(), g) == named.end()) out.push_back(std::move(g));
+        if (r::pipeline_list_features(built, named)) {
+            const bool wet_forms = packed_set(named, renderer::kWetnessSet) || packed_set(named, kWetBanksSet);
+            for (std::string& g : renderer::shader_census_set_groups()) {
+                const std::string_view set = std::string_view(g).substr(g.find('|') + 1);
+                if (std::find(named.begin(), named.end(), g) != named.end() || (wet_forms && (set == renderer::kWetnessSet || set == kWetBanksSet))) continue;
+                out.push_back(std::move(g));
+            }
+        }
         const std::lock_guard<std::mutex> lock(left_out_mutex);
         if (std::exchange(left_out_listed, true)) return;
         left_out_pending = std::move(out);
@@ -3370,7 +3378,8 @@ struct Host::Impl {
             const std::string_view group(left_out_sets[i]);
             const std::string_view names = group.substr(group.find('|') + 1), found = held_component(*w, names);
             if (found.empty()) { ++i; continue; }
-            core::emit(core::Severity::Warning, "player", "the world holds a " + std::string(found) + " and the game's shader pack was built without its shaders, so it is not drawn: the build found none of " +
+            core::emit(core::Severity::Warning, "player", "the world holds a " + std::string(found) + " and the game's shader pack was built without " +
+                                                              (renderer::census_set_asks_forms(names) ? "the forms it gives other surfaces, so they are drawn without it (a dry shore, dry ground in the rain, no lying snow, no ground patch)" : "its shaders, so it is not drawn") + ": the build found none of " +
                                                               std::string(names) + " in the project's scenes, prefabs, chunks, sequences, sources or packages, nor in the worlds its census played; put one into a scene or a prefab of the project and build again");
             left_out_sets.erase(left_out_sets.begin() + static_cast<std::ptrdiff_t>(i));
         }
@@ -8175,8 +8184,11 @@ struct Host::Impl {
                     if (!held_component(*played, c).empty()) census.content_components.insert(c);
             std::string held;
             for (const std::string& c : census.content_components) held += (held.empty() ? "" : ", ") + c;
+            std::string form_sets;
+            for (const std::string& census_group : renderer::shader_census_set_groups())
+                if (const std::string components = census_group.substr(census_group.find('|') + 1); renderer::census_set_asks_forms(components)) form_sets += (form_sets.empty() ? "" : "; ") + components;
             core::emit(core::Severity::Info, "player", census.content_known ? "shader census: the content holds the census components " + (held.empty() ? std::string("(none)") : held)
-                                                                            : "shader census: the content is not known (" + census.content_unknown + "): every census set is asked and listed but the snow's and the wetness's, which need their component named");
+                                                                            : "shader census: the content is not known (" + census.content_unknown + "): every census set is asked and listed but those that give other surfaces more forms, which need a component of theirs named: " + form_sets);
             (void)renderer->census(rs, census);
             // a pipeline the census could not create would go unlisted and be built in play: the census fails, naming it
             for (const std::string& failed : renderer->failed_pipelines()) core::emit(core::Severity::Error, "player", "shader census: the device did not create the pipeline of " + failed);
