@@ -164,6 +164,8 @@ Value store_stats_json(const RenderStats& st) {
     o.emplace_back("cull_rebuilds", u(st.cull_rebuilds));
     o.emplace_back("casters_visited", u(st.casters_visited));
     o.emplace_back("shadow_picks_decided", u(st.shadow_picks_decided));
+    o.emplace_back("shadow_casters_decided", u(st.shadow_casters_decided));
+    o.emplace_back("sun_boxes_made", u(st.sun_boxes_made));
     o.emplace_back("visible_bytes", u(st.visible_bytes));
     o.emplace_back("visible", u(st.visible));
     o.emplace_back("draws", u(st.draws));

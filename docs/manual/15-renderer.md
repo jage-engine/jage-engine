@@ -1493,7 +1493,8 @@ presented chunks, the tail, probe picks) and `store_unreachable` are in `RenderS
 counters of section "Entering and leaving" and `culling_frozen` are in `store_stats_json`, which
 writes the `RenderStats` names `store_records`, `store_written`, `store_bytes`, `store_bytes_peak`,
 `store_frame_records`, `store_entered`, `store_left`, `store_waiting`, `store_carried`,
-`store_remade`, `store_compacted`, `store_unreachable`, `cull_compared`, `cull_placed`, `cull_rebuilds`, `casters_visited`, `shadow_picks_decided`, `visible_bytes`, `visible`, `draws`,
+`store_remade`, `store_compacted`, `store_unreachable`, `cull_compared`, `cull_placed`, `cull_rebuilds`, `casters_visited`, `shadow_picks_decided`,
+`shadow_casters_decided`, `sun_boxes_made`, `visible_bytes`, `visible`, `draws`,
 `occlusion_tested`, `occlusion_culled`, `occlusion_tested_triangles`, `occlusion_culled_triangles`,
 `culling_frozen`, `sprites` and `sprite_draws` (chapter 46, "The draw-call bound"): the report's `store` object of `jage-dev hlod scene`, `viewport.culling` and C#
 `Jage.Rendering.RendererDebug.Stats()`, which reads `Renderer::published_stats()`, the copy
@@ -2128,7 +2129,8 @@ probe capture wait for it.
 | Cull tables (`cull-tables`) | the slots whose keys, mesh or material flags changed; the shadow keys and camera buckets that came or went | `cull_placed` |
 | Casters (`caster-observe`, `Renderer::observe_local_casters`) | the marked slots and the casters in motion | `casters_visited` |
 | Shadow picks (`shadow-picks`, `Renderer::cull_update_picks`) | the marked slots; when the camera's place, field of view, a group's fade or a far-field cell changed also the casters whose pick can follow it | `shadow_picks_decided` |
-| Shadow lists (`shadow-cull`) | on the CPU stage every caster in range, for the views that draw this frame; nothing when every tile is kept | `shadow_casters_culled` |
+| Shadow lists (`shadow-cull`, `Renderer::cull_shadows`) | on the CPU stage the casters in motion where moving tiles alone draw this frame, every caster in range where a view that holds casters at rest draws; nothing when every tile is kept | `shadow_casters_decided` |
+| Boxes under the sun's casters (`sun-shadow-cache`, `Renderer::sun_reach_boxes`) | the marked slots, in a frame that asks for them | `sun_boxes_made` |
 | Local lights' digests (`local-shadow-digests`) | the changed picks; every pick for a light that is new, moved or resized | - |
 
 - **What marks a slot** for both: its renderer added, removed, shown, hidden or moved, a moved render
@@ -2151,14 +2153,23 @@ probe capture wait for it.
 - **Which picks follow the camera** is kept with each pick: a caster with more than one level, an
   impostor, Animate Cross-fading, a LOD group in range or a far-field cell. A camera that walks decides
   those and no others; one that turns decides none.
+- **What sways or moves costs itself.** `CullState::movers` marks the slots whose record says the caster
+  moves or is drawn without an entity; `cull_record` and `cull_set_moving` write it with the flag. A
+  moving tile holds those casters and no other (`cull::view_hits`), so a frame that draws moving tiles
+  alone asks those slots for its lists. The GPU stage draws in a moving tile only the keys one of them
+  has. A frame in which a static tile, a strip, a rect or the map from above draws asks every caster in
+  range once, for all its views. Test
+  `shadows.what_sways_or_moves_asks_no_caster_at_rest_on_both_cull_stages`: among crates at rest one
+  swaying plant decides one caster and makes no box again, and a crate that slides beside it adds one of each.
 - **A caster's record** lies at its store slot with its key (entity, part, primitive). When the store is
   compacted, or the instances behind the chunks move up, the records follow by that key, so no caster
   counts as new. `Cache::layer_casters` counts the casters per layer for the views' masks.
 - **What still walks every instance** in a frame that changes something: a moved render origin, a new
   world, a changed global sync signature (above), the
-  material a row resolves to (`Renderer::resolve_instance_materials`, every frame), and the receivers the
-  sun's reach is measured from when the sun turned or a moving box alone could not settle a
-  level's blend on a tier with `sun_shadow_update` above 1 (`Renderer::sun_reach_boxes`).
+  material a row resolves to (`Renderer::resolve_instance_materials`, every frame), a shadow view that
+  draws casters at rest on the CPU stage (every caster in range), and the depths of the boxes at rest
+  under the sun's casters: per level when the camera moved on a tier with `sun_shadow_update` above 1
+  while a moving box alone could not settle the level's blend, and when the sun turned.
 
 `shadows.a_streamed_renderer_keeps_the_tables_and_distant_group_picks_on_both_cull_stages`
 places 14,500 members in distant groups under one sun. It adds 100 renderers with 20 new meshes
@@ -2171,7 +2182,8 @@ group. The test also checks this count (`impostor-casters-compared`) against a f
 
 `RenderStats::casters_visited` and `shadow_picks_decided` (in the `store` block of
 `jage-dev hlod scene`; profiler counters `casters-visited` and `shadow-picks-decided`) are both 0 in a still
-frame and 1 for one moved entity. Tests
+frame and 1 for one moved entity; `shadow_casters_decided` and `sun_boxes_made` in the same block are 0 in
+a still frame too. Tests
 `shadows.a_standing_scene_visits_no_caster_and_a_changed_entity_only_itself_on_both_cull_stages` (a crate
 moved, moved back, in motion, added, removed, hidden, shown, its material and its mesh's bounds edited in
 place, its casting switched, the camera, the sun and a lamp moved: each frame, the frames at rest after it
@@ -11094,16 +11106,23 @@ switch.
   A moving box that reaches the level and meets the shell itself proves that the shadow hull meets
   it too. The planner checks this as it gathers the moving keys, including plant blocks. It still
   gathers every key. If every blend is settled this way, none asks for receiver boxes.
-  Otherwise the first such test gathers the boxes once, sharing the list with the sun turn test.
-  `sun_cells::BoxWriter` compares all six coordinates of each box in order as it replaces the list.
-  A change, addition or removal advances the list revision, including changes to receivers that
-  cast nothing. Each level keeps its own 16 by 16 depths only for that revision and those exact
-  column bounds and light axes. The column follows the eye even between texel steps. The test
-  of the moving boxes against those depths runs afresh, as do the tile and interval decisions.
+  Otherwise the first such test brings the boxes up to date once, sharing them with the sun turn test.
+  `sun_cells::ReachBoxes` holds a box per store slot, receivers that cast nothing included, and makes it
+  again only where the slot's record was made again (`CullState::reach_marks`). A slot whose box
+  changed leaves the boxes at rest: that advances their revision once, and while it moves on it lies
+  apart. So does a slot that came, and one whose caster moves as it comes counts as moved from that
+  frame on, so its second step leaves the depths alone too. Slots that kept their box for `kRestFrames` (30) to twice as many
+  frames join the boxes at rest when the revision advances anyway, or when they grew to a sixteenth of
+  all boxes. Each level keeps the 16 by 16 depths of the boxes at rest only for that revision and those
+  exact column bounds and light axes, and adds the slots apart and the frame's draws without a slot
+  (indirect and procedural draws, plants) to a copy in every frame, which gives the depths of all boxes.
+  The column follows the eye even between texel steps. The test of the moving boxes against those
+  depths runs afresh, as do the tile and interval decisions.
   `RenderStats::sun_blend_direct`, `sun_blend_grids_built` and `sun_blend_grids_kept` count the
   three paths (profiler counters `sun-blend-direct`, `sun-blend-grids-built`, `sun-blend-grids-kept`).
   In `renderer.shadows`, `unchanged_sun_receivers_keep_the_depths_under_a_moving_box` checks the
-  cells against a full rebuild and `a_still_moving_tile_does_not_rebuild_the_sun_blend_grids`
+  cells against a full rebuild over 400 frames in which boxes come, move and leave,
+  `a_box_that_comes_with_its_first_step_stays_out_of_the_depths_at_rest` the box above, and `a_still_moving_tile_does_not_rebuild_the_sun_blend_grids`
   checks both tiers, a moving crate, a camera step, a sun turn and the image with the cache off.
 - The sun turning. All levels of a light draw with one direction, the one they last drew with
   (`Cache::sun_turns`, per light, keyed as its levels are: the entity, or the light's index for a

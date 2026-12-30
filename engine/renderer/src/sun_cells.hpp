@@ -7,11 +7,12 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <span>
+#include <utility>
 #include <vector>
 
 #include "jage/core/saturate.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "slot_marks.hpp"
 
 namespace jage::renderer::sun_cells {
 
@@ -116,43 +117,72 @@ struct LevelCells {
     }
 };
 
-// Compare the actual inputs while replacing the previous list in place, including receivers that never cast.
-class BoxWriter {
-public:
-    explicit BoxWriter(std::vector<local_shadows::Box>& boxes) : boxes_(boxes) {}
-    void add(const local_shadows::Box& box) {
-        if (count_ == boxes_.size()) {
-            boxes_.push_back(box);
-            changed_ = true;
-        } else if (changed_ || std::memcmp(&boxes_[count_], &box, sizeof(box)) != 0) {
-            boxes_[count_] = box;
-            changed_ = true;
+// The boxes of what the sun's casters stand over, receivers that never cast included: one per store slot, made again where the slot changed.
+struct ReachBoxes {
+    static constexpr local_shadows::Box kAbsent{{1, 1, 1}, {-1, -1, -1}};
+    std::vector<local_shadows::Box> slots;
+    SlotMarks apart;            // the slots the resting depths leave out: they moved lately, or came since the depths were made
+    SlotMarks moved, moved_before;  // those that moved in this span of frames and in the one before
+    std::vector<local_shadows::Box> loose;  // this frame's boxes beside the resting ones: the slots apart, and what draws without a slot
+    std::uint64_t revision = 1;  // of the boxes at rest
+    std::uint64_t span = 0;      // the frame the span began in
+    std::size_t held = 0;        // the slots with a box
+    bool lost = false;           // a box at rest moved or left
+
+    [[nodiscard]] static bool absent(const local_shadows::Box& b) noexcept { return std::memcmp(&b, &kAbsent, sizeof b) == 0; }
+    // `moves`: its caster is known to move, though its box is new here
+    void put(std::uint32_t slot, const local_shadows::Box& box, bool moves = false) {
+        local_shadows::Box& was = slots[slot];
+        if (std::memcmp(&was, &box, sizeof box) == 0) return;
+        const bool came = absent(was), left = absent(box);
+        if (!apart.has(slot)) lost = lost || !came;
+        apart.put(slot, !left);
+        if ((!came || moves) && !left) moved.set(slot);
+        if (came) ++held;
+        if (left) --held;
+        was = box;
+    }
+    void resize(std::uint32_t count) {
+        for (std::uint32_t slot = count; slot < slots.size(); ++slot) put(slot, kAbsent);
+        slots.resize(count, kAbsent);
+    }
+    // The slots apart into `loose`; those at rest again join the resting depths when these are made again anyway, or when they grew to a sixteenth of them.
+    void gather(std::uint64_t frame, std::uint64_t rest_frames) {
+        if (frame - span >= rest_frames) { std::swap(moved, moved_before); moved.none(); span = frame; }
+        const auto lately = [&](std::uint32_t slot) { return moved.has(slot) || moved_before.has(slot); };
+        std::size_t quiet = 0;
+        if (!lost) apart.each([&](std::uint32_t slot) { quiet += lately(slot) ? 0u : 1u; });
+        if (lost || quiet * 16 > held) {
+            apart.each([&](std::uint32_t slot) { if (!lately(slot)) apart.clear(slot); });
+            ++revision;
+            lost = false;
         }
-        ++count_;
+        loose.clear();
+        apart.each([&](std::uint32_t slot) { loose.push_back(slots[slot]); });
     }
-    [[nodiscard]] bool finish() {
-        const bool changed = changed_ || count_ != boxes_.size();
-        boxes_.resize(count_);
-        return changed;
+    [[nodiscard]] std::uint64_t list_bytes() const noexcept {
+        return (slots.capacity() + loose.capacity()) * sizeof(local_shadows::Box) + (apart.words.capacity() + moved.words.capacity() + moved_before.words.capacity()) * sizeof(std::uint64_t);
     }
-private:
-    std::vector<local_shadows::Box>& boxes_;
-    std::size_t count_ = 0;
-    bool changed_ = false;
+    template <class Fn>
+    void at_rest(Fn&& fn) const { for (std::uint32_t slot = 0; slot < slots.size(); ++slot) if (!absent(slots[slot]) && !apart.has(slot)) fn(slots[slot]); }
 };
 
 struct BlendGrid {
-    std::unique_ptr<LevelCells> cells;
+    std::unique_ptr<LevelCells> rest, cells;  // the depths of the boxes at rest, and with this frame's other boxes
     std::uint64_t revision = 0;
 
-    bool update(const LevelColumn& column, const schema::Vec3& right, const schema::Vec3& up, const schema::Vec3& dir,
-                std::span<const local_shadows::Box> boxes, std::uint64_t current) {
-        if (cells && revision == current && cells->matches(column, right, up, dir)) return false;
-        if (!cells) cells = std::make_unique<LevelCells>(column, right, up, dir);
-        else *cells = LevelCells(column, right, up, dir);
-        for (const auto& b : boxes) cells->add(b);
-        revision = current;
-        return true;
+    // Whether the resting depths were made again.
+    bool update(const LevelColumn& column, const schema::Vec3& right, const schema::Vec3& up, const schema::Vec3& dir, const ReachBoxes& boxes) {
+        const bool kept = rest && revision == boxes.revision && rest->matches(column, right, up, dir);
+        if (!kept) {
+            rest = std::make_unique<LevelCells>(column, right, up, dir);
+            boxes.at_rest([&](const local_shadows::Box& b) { rest->add(b); });
+            revision = boxes.revision;
+        }
+        if (cells) *cells = *rest;
+        else cells = std::make_unique<LevelCells>(*rest);
+        for (const auto& b : boxes.loose) cells->add(b);
+        return !kept;
     }
 };
 

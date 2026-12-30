@@ -155,7 +155,7 @@ public:
     std::vector<Caster> casters;
     SlotMarks in_motion, parked, resting;  // the slots looked at every frame; those that changed while their range cell was out; those that move only while their group shows them
     std::vector<std::uint32_t> group_words;  // the groups' picks the resting ones were asked with
-    [[nodiscard]] std::uint64_t list_bytes() const noexcept { return casters.capacity() * sizeof(Caster) + (in_motion.words.capacity() + parked.words.capacity() + resting.words.capacity()) * sizeof(std::uint64_t) + group_words.capacity() * sizeof(std::uint32_t); }
+    [[nodiscard]] std::uint64_t list_bytes() const noexcept { return casters.capacity() * sizeof(Caster) + (in_motion.words.capacity() + parked.words.capacity() + resting.words.capacity()) * sizeof(std::uint64_t) + group_words.capacity() * sizeof(std::uint32_t) + sun_boxes.list_bytes(); }
     std::array<std::uint32_t, 32> layer_casters{};  // per layer the casters on it
     void count_layers(std::uint32_t was, std::uint32_t now) noexcept {
         for (std::uint32_t bits = was ^ now; bits != 0; bits &= bits - 1) { const int b = std::countr_zero(bits); if (((now >> b) & 1u) != 0) ++layer_casters[static_cast<std::size_t>(b)]; else --layer_casters[static_cast<std::size_t>(b)]; }
@@ -196,7 +196,7 @@ public:
     schema::Vec3 sun_procedural_origin{};  // the render origin they are relative to
     bool sun_lower_written = false;   // another render drew into the lower half since the frame camera's last render
     std::map<std::uint64_t, SunLevel> sun_levels;
-    std::uint64_t sun_box_revision = 0;
+    sun_cells::ReachBoxes sun_boxes;  // for the sun's turn threshold and blend rule
     std::uint64_t sun_signature = 0;
     std::uint64_t caster_level_key = 0;  // the frame camera's lines and level threshold, 0 before the first render
     std::uint32_t sun_side = 0;   // the atlas side of the frame camera's last render

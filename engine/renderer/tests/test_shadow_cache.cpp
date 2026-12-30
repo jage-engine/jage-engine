@@ -37,6 +37,7 @@
 #include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/rendergraph/graph.hpp"
+#include "jage/rhi/device_table.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/shadergraph/material.hpp"
@@ -1722,37 +1723,42 @@ JAGE_TEST(shadows, unchanged_sun_receivers_keep_the_depths_under_a_moving_box) {
     Vec3 eye{}, right{1, 0, 0}, up{0, 0, -1}, dir{0, -1, 0};
     Box mover{{-1, 1, -1}, {1, 2, 1}}, receiver{{-4, -9, -4}, {4, -8, 4}};
     sc::BlendGrid grid;
-    std::vector<Box> boxes;
-    std::uint64_t revision = 0;
-    const auto check = [&](bool build, bool floor) {
-        sc::BoxWriter writer(boxes);
-        writer.add(mover);
-        if (floor) writer.add(receiver);
-        if (writer.finish()) ++revision;
+    sc::ReachBoxes boxes;
+    std::uint64_t frame = 0;
+    constexpr std::uint64_t kSpan = 8;
+    const auto update = [&] {
+        boxes.gather(++frame, kSpan);
         const auto column = sc::column_of(eye, right, up, dir, 12, 1024, 2, 100);
-        const bool built = grid.update(column, right, up, dir, boxes, revision);
+        const bool built = grid.update(column, right, up, dir, boxes);
         sc::LevelCells full(column, right, up, dir);
-        full.add(mover);
-        if (floor) full.add(receiver);
-        JAGE_CHECK(built == build);
+        for (const Box& b : boxes.slots) if (!sc::ReachBoxes::absent(b)) full.add(b);
         JAGE_CHECK(grid.cells->lo == full.lo && grid.cells->hi == full.hi && grid.cells->unbounded == full.unbounded);
-        JAGE_CHECK(grid.cells->below(mover) == full.below(mover));
+        return built;
+    };
+    const auto check = [&](bool build, bool floor) {
+        boxes.resize(2);
+        boxes.put(0, mover);
+        boxes.put(1, floor ? receiver : sc::ReachBoxes::kAbsent);
+        JAGE_CHECK(update() == build);
     };
     check(true, true);
     check(false, true);
     JAGE_CHECK(grid.cells->below(mover) == 11);
+    // the first step takes the box from those at rest, the next ones leave them alone
     mover.lo.x += 0.25f;
     check(true, true);
+    mover.lo.x += 0.25f;
+    check(false, true);
     receiver.lo.y = -10;
     check(true, true);
     JAGE_CHECK(grid.cells->below(mover) == 12);
-    check(true, false);
+    check(false, false);
     JAGE_CHECK(grid.cells->below(mover) == 1);
     receiver.lo.y = -std::numeric_limits<float>::max();
-    check(true, true);
     check(false, true);
+    JAGE_CHECK(grid.cells->unbounded);
     receiver.lo.y = -9;
-    check(true, true);
+    check(false, true);
     right = {0, 0, 1};
     dir = {1, 0, 0};
     up = {0, 1, 0};
@@ -1760,6 +1766,46 @@ JAGE_TEST(shadows, unchanged_sun_receivers_keep_the_depths_under_a_moving_box) {
     eye.z = 0.001f;
     check(true, true);
     check(false, true);
+    // standing still, both join the boxes at rest in one step
+    int joined = 0;
+    for (std::uint64_t f = 0; f < 3 * kSpan; ++f) joined += update() ? 1 : 0;
+    JAGE_CHECK(joined == 1 && boxes.loose.empty());
+    // whatever comes, moves and leaves: the depths of all the boxes
+    std::uint32_t seed = 5298, builds = 0;
+    const auto roll = [&](std::uint32_t n) { seed = seed * 1664525u + 1013904223u; return (seed >> 16) % n; };
+    boxes.resize(64);
+    for (int f = 0; f < 400; ++f) {
+        for (std::uint32_t k = roll(3); k > 0; --k) {
+            const float x = static_cast<float>(roll(20)) - 10, y = static_cast<float>(roll(20)) - 10, z = static_cast<float>(roll(20)) - 10;
+            const std::uint32_t slot = roll(static_cast<std::uint32_t>(boxes.slots.size()));
+            const bool leaves = roll(4) == 0;
+            boxes.put(slot, leaves ? sc::ReachBoxes::kAbsent : Box{{x, y, z}, {x + 1, y + 2, z + 1}});
+        }
+        if (f % 100 == 99) boxes.resize(f == 199 ? 24 : 64);
+        builds += update() ? 1u : 0u;
+    }
+    std::printf("    400 frames of changes, the depths at rest made %u times\n", builds);
+    JAGE_CHECK(builds > 0 && builds < 400);
+}
+
+JAGE_TEST(shadows, a_box_that_comes_with_its_first_step_stays_out_of_the_depths_at_rest) {
+    namespace sc = rn::sun_cells;
+    using Box = rn::local_shadows::Box;
+    const jage::schema::Vec3 right{1, 0, 0}, up{0, 0, -1}, dir{0, -1, 0};
+    const auto column = sc::column_of({}, right, up, dir, 12, 1024, 2, 100);
+    Box mover{{-1, 1, -1}, {1, 2, 1}};
+    sc::BlendGrid grid;
+    sc::ReachBoxes boxes;
+    boxes.resize(2);
+    boxes.put(1, {{-4, -9, -4}, {4, -8, 4}});
+    for (std::uint64_t frame = 1; frame <= 3; ++frame) {
+        mover.lo.x += 0.25f;
+        boxes.put(0, mover, true);
+        boxes.gather(frame, 30);
+        const bool built = grid.update(column, right, up, dir, boxes);
+        JAGE_CHECK(built == (frame == 1) && boxes.loose.size() == 1);
+        JAGE_CHECK(grid.cells->below(mover) == 11);
+    }
 }
 
 JAGE_TEST(shadows, a_still_moving_tile_does_not_rebuild_the_sun_blend_grids) {
@@ -1804,7 +1850,7 @@ JAGE_TEST(shadows, a_still_moving_tile_does_not_rebuild_the_sun_blend_grids) {
         for (std::uint32_t k = 0; k < 4; ++k) JAGE_CHECK(drawn[k] == 8 / std::max(1u, s.sun_shadow_update >> (3 - k)));
         nudge(yard, crate, 1);
         frame();
-        JAGE_CHECK(renderer.stats().sun_blend_grids_built == grids);
+        JAGE_CHECK(renderer.stats().sun_blend_grids_built == 0 && renderer.stats().sun_blend_grids_kept == grids);
         yard.world.get<jage::scene::Transform>(yard.camera)->position.x += 0.001f;
         frame();
         JAGE_CHECK(renderer.stats().sun_blend_grids_built == grids);
@@ -1820,6 +1866,67 @@ JAGE_TEST(shadows, a_still_moving_tile_does_not_rebuild_the_sun_blend_grids) {
         s.sun_shadow_cache = false;
         JAGE_CHECK(renderer.render_to_image(yard.world, s, ref, error));
         JAGE_CHECK(image == ref);
+    }
+}
+
+// One plant that sways among crates at rest, then a crate that slides beside it: the shadow lists and the boxes under the sun's casters are read for those two alone.
+JAGE_TEST(shadows, what_sways_or_moves_asks_no_caster_at_rest_on_both_cull_stages) {
+    std::vector<jage::rhi::DeviceTable> tables;
+    std::string error;
+    JAGE_CHECK(jage::rhi::engine_device_tables(jage::rhi::ShaderCode::Metal, tables, error) && !tables.empty());
+    if (tables.empty()) return;
+    jage::rhi::DeviceDesc desc;
+    desc.prefer_native = false;
+    desc.table = &tables.front();
+    auto device = jage::rhi::create_device(desc);
+    JAGE_CHECK(device != nullptr);
+    if (!device) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::Renderer renderer(*device);
+    JAGE_CHECK(renderer.init(error));
+    JAGE_CHECK(rn::gpu_cull_capable(device->capabilities()));
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        const std::uint32_t keys = stage == rn::CullStage::Gpu ? 2 : 1;  // the GPU stage draws a caster's clip variant too
+        Yard yard(renderer);
+        rn::RenderSettings s = yard_settings();
+        s.cull_stage = stage;
+        s.sun_shadow_update = 4;
+        yard.world.get<jage::scene::Transform>(yard.camera)->position = {0, 2, 3};
+        yard.look(0, -30);
+        rn::GpuMaterial leaf;
+        leaf.sampler = renderer.textures().sampler();
+        leaf.wind[0] = 0.02f;
+        leaf.wind[2] = 6;
+        const jage::ecs::Entity plant = yard.box(renderer, {0, 0.3f, 1}, {0.4f, 0.6f, 0.4f}), slider = yard.box(renderer, {0.8f, 0.3f, 1}, {0.4f, 0.6f, 0.4f});
+        renderer.bind_material(yard.world.get<rn::MeshRenderer>(plant)->material.id, renderer.materials().add("test/sun-cache-leaf", leaf, "Lit", false, false));
+        std::vector<std::uint8_t> image;
+        double clock = 0;
+        const auto frame = [&]() -> const rn::RenderStats& {
+            yard.world.advance_tick();
+            s.time_seconds = clock += 1.0 / 60;
+            JAGE_CHECK(renderer.render_to_image(yard.world, s, image, error));
+            return renderer.stats();
+        };
+        const auto look = [&](const char* what, std::uint32_t moving, std::uint32_t boxes) {
+            const rn::RenderStats st = frame();
+            std::printf("    %s, %s: %u of %u instances decided for the lists, %u visited, %u boxes made, %u shadow draws in %u moving tiles, %u depth grids made and %u kept\n", stage == rn::CullStage::Gpu ? "gpu" : "cpu", what,
+                        st.shadow_casters_decided, st.instances, st.casters_visited, st.sun_boxes_made, st.shadow_draws, st.sun_shadow_views_moving, st.sun_blend_grids_built, st.sun_blend_grids_kept);
+            JAGE_CHECK(st.casters_visited == moving && st.shadow_casters_decided == (stage == rn::CullStage::Cpu ? moving : 0u));
+            JAGE_CHECK(st.sun_boxes_made == boxes && st.sun_blend_grids_built == 0 && st.sun_blend_grids_kept > 0);
+            JAGE_CHECK(st.sun_shadow_views_moving > 0 && st.shadow_draws > 0 && st.shadow_draws <= moving * keys * st.sun_shadow_views_moving);
+        };
+        for (std::uint32_t f = 0; f < rn::local_shadows::kRestFrames + 4; ++f) (void)frame();
+        for (int f = 0; f < 4; ++f) look("a plant sways", 1, 0);
+        nudge(yard, slider, 0);
+        (void)frame();
+        for (int f = 1; f < 5; ++f) {
+            nudge(yard, slider, f);
+            look("and a crate slides", 2, 1);
+        }
+        // one that leaves while it moves is asked no more
+        yard.world.destroy(slider);
+        (void)frame();
+        for (int f = 0; f < 2; ++f) look("the crate left as it slid", 1, 0);
     }
 }
 

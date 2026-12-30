@@ -169,7 +169,7 @@ std::uint64_t Renderer::CullState::list_bytes() const noexcept {
     const auto sum = [](const auto&... lists) { return (std::uint64_t{0} + ... + core::held_bytes(lists)); };
     std::uint64_t bytes = sum(records, sources, written, upload, tables, slot_kind, slot_member, part_head, part_next, part_owner, cpu_slots, camera_places, shadow_order, camera.owners, camera.word_key, camera.regions, shadow.owners,
                               shadow.word_key, shadow.regions, range_groups, range_cells, range_free_slots, decide, slot_out, group_words, group_info, group_casters, group_cell_slots, missing_key, unions, frame, bits, alone_bits, camera_fades, shadow_fades, counted, kinds, gpu_buckets, gpu_order, shadow_changes, camera_changes, free_kinds, free_camera, free_shadow, shadow_key_kinds,
-                              picks, pick_changes, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows);
+                              picks, pick_changes, movers.words, reach_marks.words, shadow_movers, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows);
     bytes += sum(decisions.chunks, decisions.previous, decisions.chunk_of, decisions.work, decisions.bits);
     for (const auto& ch : decisions.chunks) bytes += sum(ch.histogram, ch.positions);
     bytes += sum(camera.changed, shadow.changed, sort_groups, sort_users, free_sort_groups);
@@ -590,6 +590,8 @@ void Renderer::cull_record(std::uint32_t slot) {
     r.flags = kept;
     c.touch(slot);
     c.caster_marks.set(slot);
+    c.reach_marks.set(slot);
+    c.movers.put(slot, (s.kind & (kSrcLive | kSrcCasts)) == (kSrcLive | kSrcCasts) && ((kept & cull::kMoving) != 0 || (s.kind & kSrcDrawn) != 0));
     if ((s.kind & kSrcLive) == 0 || slot >= store_.size()) {
         if (tables.group != kNone) c.range_dirty = true;
         return;
@@ -1393,6 +1395,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
                     std::memcpy(world.m, store_[slot].world, 64);
                     if (!(store_box_[slot] == store_box(h))) cull_rebound(slot, h, world, (c.sources[slot].kind & kSrcBounds) != 0);
                     c.caster_marks.set(slot);
+                    c.reach_marks.set(slot);
                 }
             }
         }
@@ -2419,10 +2422,13 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
     c.frame[cull::kFViews] = c.views;
     c.frame[cull::kFViewsAt] = static_cast<std::uint32_t>(c.frame.size());
     c.frame.insert(c.frame.end(), view_words.begin(), view_words.end());
+    // moving tiles alone take the casters in motion, any other view may take every caster
+    const bool movers_alone = std::all_of(drawn.begin(), drawn.end(), [&](std::uint32_t v) { return view_words[static_cast<std::size_t>(v) * cull::kViewWords + cull::kVLayer] == 2; });
     if (triangle_frame_.chosen && !drawn.empty()) {
-        for (std::uint32_t slot = 0; slot < slots; ++slot) {
+        const auto price = [&](std::uint32_t slot) {
+            if (slot >= slots) return;
             const cull::Record& r = c.records[slot];
-            if ((r.flags & (cull::kLive | cull::kCaster)) != (cull::kLive | cull::kCaster) || (r.layers & c.frame[cull::kFLayers]) == 0) continue;
+            if ((r.flags & (cull::kLive | cull::kCaster)) != (cull::kLive | cull::kCaster) || (r.layers & c.frame[cull::kFLayers]) == 0) return;
             unsigned hits = 0;
             for (const std::uint32_t v : drawn) {
                 bool receiver = false;
@@ -2432,7 +2438,9 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
                 else ++hits;
             }
             if (hits != 0) price_mesh(slot, true, hits);
-        }
+        };
+        if (movers_alone) c.movers.each(price);
+        else for (std::uint32_t slot = 0; slot < slots; ++slot) price(slot);
         const float error = level_error(triangle_frame_.step);
         c.frame[cull::kFError2] = fbits(error * error);
     }
@@ -2446,12 +2454,17 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
         c.frame[cull::kFFlags] |= cull::kGpuShadows;
         std::vector<std::uint8_t> out(keys, 0);
         for (std::size_t k = 0; k < keys && !c.range_ortho; ++k) out[k] = c.shadow.regions[k].ungrouped == 0 && k < c.shadow_ranges.size() && range_out(c.shadow_ranges[k].box, c.shadow_ranges[k].factor, c.range_eye, c.range_tan, c.range_reach) ? 1 : 0;
+        std::vector<std::uint8_t> moves(keys, 0);
+        c.movers.each([&](std::uint32_t slot) {
+            if (slot < slots && c.slot_kind[slot] != kNone) for (const auto& m : c.kinds[c.slot_kind[slot]].shadow_mult) moves[m.first] = 1;
+        });
         for (std::size_t v = 0; v < views; ++v) {
             const std::uint32_t* vw = view_words.data() + v * cull::kViewWords;
+            const bool moving_tile = vw[cull::kVLayer] == 2;
             const float ax = cull::fw(vw, cull::kVAnchor), ay = cull::fw(vw, cull::kVAnchor + 1), az = cull::fw(vw, cull::kVAnchor + 2);
             for (std::size_t k = 0; k < keys; ++k) {
                 const CullRegion& g = c.shadow.regions[k];
-                if (g.members == 0 || g.high == 0 || out[k] != 0) continue;
+                if (g.members == 0 || g.high == 0 || out[k] != 0 || (moving_tile && moves[k] == 0)) continue;
                 if (c.shadow_keys[k].clip && !c.fades && c.shadow_clip_static[k] == 0) continue;
                 const float lo[3] = {g.box[0] - ax, g.box[1] - ay, g.box[2] - az}, hi[3] = {g.box[3] - ax, g.box[4] - ay, g.box[5] - az};
                 if (cull::box_outside(vw + cull::kVPlanes, lo, hi)) continue;
@@ -2466,7 +2479,13 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
     c.alone_bits.assign(c.shadow_threshold > 0 ? seg * views : 0, 0u);
     c.shadow_fades.resize(seg * 32);
     // the slots the camera decides: a caster past its group's range casts in no view
-    const std::size_t count = c.decide.size(), chunk_count = (count + kCullChunk - 1) / kCullChunk;
+    if (movers_alone) {
+        c.shadow_movers.clear();
+        c.movers.each([&](std::uint32_t slot) { if (slot < slots && !cull_slot_out(slot)) c.shadow_movers.push_back(slot); });
+    }
+    const std::vector<std::uint32_t>& asked = movers_alone ? c.shadow_movers : c.decide;
+    stats_.shadow_casters_decided = static_cast<std::uint32_t>(asked.size());
+    const std::size_t count = asked.size(), chunk_count = (count + kCullChunk - 1) / kCullChunk;
     std::vector<std::uint32_t> culled(chunk_count, 0);
     const std::uint32_t* frame = c.frame.data();
     const std::uint32_t* tables = c.tables.data();
@@ -2477,7 +2496,7 @@ void Renderer::cull_shadows(std::span<const std::uint32_t> view_words, std::span
         std::vector<std::uint32_t> hits;
         for (std::size_t ci = first; ci < last; ++ci) {
             for (std::size_t k = ci * kCullChunk, end = std::min(count, ci * kCullChunk + kCullChunk); k < end; ++k) {
-                const std::uint32_t slot = c.decide[k];
+                const std::uint32_t slot = asked[k];
                 if (slot >= slots) continue;
                 const cull::Record& r = records[slot];
                 if ((r.flags & (cull::kLive | cull::kCaster)) != (cull::kLive | cull::kCaster)) continue;
@@ -2561,6 +2580,7 @@ void Renderer::cull_set_moving(std::uint32_t slot, bool moving) {
     if (!cull_ || slot >= cull_->records.size()) return;
     cull::Record& r = cull_->records[slot];
     const std::uint32_t flags = moving ? (r.flags | cull::kMoving) : (r.flags & ~cull::kMoving);
+    cull_->movers.put(slot, (flags & (cull::kMoving | cull::kDrawn)) != 0);
     if (flags == r.flags) return;
     r.flags = flags;
     cull_->touch(slot);
@@ -3008,6 +3028,7 @@ void Renderer::cull_reset() {
     c.range_groups.clear();
     c.range_cells.clear();
     c.slot_out.clear();
+    c.movers.none();
     c.decide_dirty = true;
     c.range_version = ~0ull;
     c.range_dirty = c.key_ranges_dirty = c.key_ranges_all = true;

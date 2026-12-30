@@ -674,33 +674,39 @@ r::PipelineHandle Renderer::shadow_pipeline(const ShadowCasterKey& key) {
     return p;
 }
 
-const std::vector<local_shadows::Box>& Renderer::sun_reach_boxes() {
-    if (sun_boxes_ready_) return sun_boxes_;
+void Renderer::sun_reach_boxes() {
+    if (sun_boxes_ready_) return;
     sun_boxes_ready_ = true;
-    sun_cells::BoxWriter boxes(sun_boxes_);
+    CullState& c = *cull_;
+    sun_cells::ReachBoxes& boxes = local_shadow_cache_->sun_boxes;
+    const std::uint32_t slots = static_cast<std::uint32_t>(c.sources.size());
+    boxes.resize(slots);
+    const auto& casters = local_shadow_cache_->casters;
     // receivers as well as casters: every instance whatever its casting mode, and what procedural sources draw (the water surface, particles)
-    for (const ExtractedInstance& e : extracted_) {
-        const GpuMesh* mesh = meshes_->mesh(bound_mesh(e.mesh_key));
-        if (mesh == nullptr || e.group_impostor) continue;  // a group's parts are here with their own boxes
-        local_shadows::Box box = local_shadows::world_box(e.world, mesh->bounds_min, mesh->bounds_max);
-        const GpuMaterial* rec = materials_->record(e.material);
-        if (const float sway = rec != nullptr ? wind_sway_reach(*rec) : 0.0f; sway > 0.0f) {
-            box.lo = {box.lo.x - sway, box.lo.y - sway, box.lo.z - sway};
-            box.hi = {box.hi.x + sway, box.hi.y + sway, box.hi.z + sway};
-        }
-        boxes.add(box);
-    }
+    c.reach_marks.each([&](std::uint32_t slot) {
+        if (slot >= slots) return;
+        const CullSource& s = c.sources[slot];
+        const GpuMesh* mesh = (s.kind & kSrcLive) != 0 && slot < store_.size() ? meshes_->mesh(s.mesh) : nullptr;
+        // a group's parts are here with their own boxes
+        if (mesh == nullptr || (s.kind & (kSrcBounds | kSrcDrawn)) == kSrcBounds) { boxes.put(slot, sun_cells::ReachBoxes::kAbsent); return; }
+        Mat4 world;
+        std::memcpy(world.m, store_[slot].world, sizeof world.m);
+        local_shadows::Box box = local_shadows::world_box(world, mesh->bounds_min, mesh->bounds_max);
+        box.lo = {box.lo.x - s.sway, box.lo.y - s.sway, box.lo.z - s.sway};
+        box.hi = {box.hi.x + s.sway, box.hi.y + s.sway, box.hi.z + s.sway};
+        const bool moves = slot < casters.size() && casters[slot].moving && !casters[slot].always && !casters[slot].by_pick;
+        boxes.put(slot, box, moves);
+        ++stats_.sun_boxes_made;
+    });
+    c.reach_marks.none();
+    boxes.gather(local_shadow_cache_->frame, local_shadows::kRestFrames);
     constexpr float kFar = std::numeric_limits<float>::max();
-    for (const QueuedIndirect& d : frame_indirect_draws_) boxes.add(d.params.has_bounds ? local_shadows::Box{d.params.bounds_min, d.params.bounds_max} : local_shadows::Box{{-kFar, -kFar, -kFar}, {kFar, kFar, kFar}});
-    for (const auto& b : frame_procedural_boxes_) boxes.add(b);
-    for (const auto& b : vegetation_caster_boxes_) boxes.add(b);
-    if (local_shadow_cache_) {
-        // kept relative to the render origin of the frame that drew them
-        const schema::Vec3 o = local_shadow_cache_->sun_procedural_origin, step{o.x - render_origin_.x, o.y - render_origin_.y, o.z - render_origin_.z};
-        for (const local_shadows::Box& b : local_shadow_cache_->sun_procedural) boxes.add({{b.lo.x + step.x, b.lo.y + step.y, b.lo.z + step.z}, {b.hi.x + step.x, b.hi.y + step.y, b.hi.z + step.z}});
-    }
-    if (boxes.finish() && local_shadow_cache_) ++local_shadow_cache_->sun_box_revision;
-    return sun_boxes_;
+    for (const QueuedIndirect& d : frame_indirect_draws_) boxes.loose.push_back(d.params.has_bounds ? local_shadows::Box{d.params.bounds_min, d.params.bounds_max} : local_shadows::Box{{-kFar, -kFar, -kFar}, {kFar, kFar, kFar}});
+    for (const auto& b : frame_procedural_boxes_) boxes.loose.push_back(b);
+    for (const auto& b : vegetation_caster_boxes_) boxes.loose.push_back(b);
+    // kept relative to the render origin of the frame that drew them
+    const schema::Vec3 o = local_shadow_cache_->sun_procedural_origin, step{o.x - render_origin_.x, o.y - render_origin_.y, o.z - render_origin_.z};
+    for (const local_shadows::Box& b : local_shadow_cache_->sun_procedural) boxes.loose.push_back({{b.lo.x + step.x, b.lo.y + step.y, b.lo.z + step.z}, {b.hi.x + step.x, b.hi.y + step.y, b.hi.z + step.z}});
 }
 
 schema::Vec3 Renderer::sun_direction(const RenderSettings& settings, const ExtractedLight& l, std::uint32_t index, const float* radii, const std::uint32_t* res, std::uint32_t levels, std::uint32_t filter) {
@@ -723,10 +729,12 @@ schema::Vec3 Renderer::sun_direction(const RenderSettings& settings, const Extra
         const schema::Vec3 ay = vcross(ax, now);
         const schema::Vec3 at = camera_.world.transform_point({0, 0, 0});
         const float turned = len(vcross(kept, now));
-        const std::vector<local_shadows::Box>& boxes = sun_reach_boxes();
+        sun_reach_boxes();
+        const sun_cells::ReachBoxes& boxes = cache.sun_boxes;
         for (std::uint32_t li = 0; li < std::min(levels, 4u) && keep; ++li) {
             LevelCells cells(column_of(at, ax, ay, now, radii[li], res[li], filter, settings.shadow_distance), ax, ay, now);
-            for (const local_shadows::Box& b : boxes) cells.add(b);
+            boxes.at_rest([&](const local_shadows::Box& b) { cells.add(b); });
+            for (const local_shadows::Box& b : boxes.loose) cells.add(b);
             keep = turned * cells.span() <= 0.5f * (2 * radii[li] / static_cast<float>(std::max(1u, res[li])));
         }
     }
@@ -1504,9 +1512,9 @@ void Renderer::plan_sun_levels(const RenderSettings& settings, std::uint32_t sid
         // a moving caster whose shadow reaches the blend into the next level: the next level's moving tile draws with this one (finish_sun_levels)
         if (touches) ++stats_.sun_blend_direct;
         if (blend && !touches) {
-            const auto& boxes = sun_reach_boxes();
+            sun_reach_boxes();
             const auto column = column_of(eye, right, up, dir, v.sphere_radius, v.size, v.filter, settings.shadow_distance);
-            if (e.blend_grid.update(column, right, up, dir, boxes, cache.sun_box_revision)) ++stats_.sun_blend_grids_built;
+            if (e.blend_grid.update(column, right, up, dir, cache.sun_boxes)) ++stats_.sun_blend_grids_built;
             else ++stats_.sun_blend_grids_kept;
             const LevelCells& cells = *e.blend_grid.cells;
             const auto in_blend = [&](const ls::Box& mb) {

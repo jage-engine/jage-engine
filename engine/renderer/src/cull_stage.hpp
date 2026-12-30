@@ -657,6 +657,8 @@ struct Renderer::CullState {
     std::vector<CullSource> sources;
     std::vector<std::uint64_t> written;        // a bit per slot whose store record changed: its record is made again
     std::vector<std::uint64_t> upload;         // a bit per slot whose cull record the device does not hold yet
+    SlotMarks movers;                         // the casters whose record says it moves or is drawn without an entity: what a moving tile may hold
+    SlotMarks reach_marks;                    // the slots whose box changed since the depths under the sun's moving casters last read it
     SlotMarks caster_marks, pick_marks;        // the slots changed since the frame camera's observer of casters, and its pick compare, last looked
     struct Users {
         struct Link { std::uint64_t key = 0; std::uint32_t at = cull::kNone; };
@@ -761,6 +763,7 @@ struct Renderer::CullState {
     std::vector<std::uint32_t> range_free_slots;    // slots outside a ranged group, decided every frame
     std::vector<std::uint32_t> decide;              // the slots every pass decides: the free ones, then those of the cells in range; made again when a cell flips
     bool decide_dirty = true;
+    std::vector<std::uint32_t> shadow_movers;       // this frame's movers in range, for the moving tiles
     std::vector<std::uint8_t> slot_out;             // per slot 1 while its cell is out
     std::vector<KeyRange> camera_ranges, shadow_ranges;
     std::vector<std::uint32_t> group_words;         // per group its four frame words, kept between frames

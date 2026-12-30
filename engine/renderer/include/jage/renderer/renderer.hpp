@@ -610,6 +610,8 @@ struct RenderStats {
     std::uint32_t cull_compared = 0; // the instances the frame's cameras compared with their cull records so far: a still frame compares only its draws and far-field proxies
     std::uint32_t casters_visited = 0;       // the casters the frame camera's shadows looked at: the changed ones and those in motion, none in a still frame
     std::uint32_t shadow_picks_decided = 0;  // the casters whose shadow pick was made again: the changed ones, and those with levels, a group or a cell when the camera moved
+    std::uint32_t shadow_casters_decided = 0;  // the casters the CPU stage's shadow lists read: those in motion where moving tiles alone draw, none where every tile is kept
+    std::uint32_t sun_boxes_made = 0;          // the instances whose box was made again for the depths under the sun's moving casters
     std::uint32_t cull_words = 0;    // the GPU stage's bit words this frame: the camera's positions, and each shadow view's where it culls them
     std::uint32_t draw_runs = 0, run_keys = 0;  // draw-count runs of the camera and the shadow views this frame, and the keys they hold
     std::uint32_t run_draws = 0;     // the draws the GPU issued in them (the late counts' frame)
@@ -4299,11 +4301,10 @@ private:
     void collect_procedural_casters(const RenderSettings& settings, const Mat4& view, std::span<const ProceduralShadowView> views, std::vector<std::vector<ProceduralDraw>>& casters);
     // A draw's plants and their triangles, 0 where the GPU alone knows the counts.
     [[nodiscard]] std::pair<std::uint32_t, std::uint64_t> vegetation_counts(const VegetationDraw& d) const noexcept;
-    // every instance's, indirect draw's, the frame camera's procedural draws' and the sun levels' last procedural draws' boxes, for the sun's turn threshold and blend rule (built once a frame when asked)
-    std::vector<local_shadows::Box> sun_boxes_;
+    // every instance's, indirect draw's, the frame camera's procedural draws' and the sun levels' last procedural draws' boxes into the cache's, for the sun's turn threshold and blend rule (once a frame when asked; an instance's box where its slot changed)
     std::vector<local_shadows::Box> frame_procedural_boxes_;  // the bounds of the procedural draws the camera collected this frame, relative to the render origin
     bool sun_boxes_ready_ = false;
-    const std::vector<local_shadows::Box>& sun_reach_boxes();
+    void sun_reach_boxes();
     // the direction a sun's levels draw with: the one they drew with until the light turns past half a texel over the deepest caster-to-receiver distance
     schema::Vec3 sun_direction(const RenderSettings& settings, const ExtractedLight& light, std::uint32_t index, const float* radii, const std::uint32_t* res, std::uint32_t levels, std::uint32_t filter);
     void cull_update_picks();  // the changed casters' shadow picks, once in a render of the frame camera
