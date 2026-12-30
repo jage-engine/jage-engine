@@ -544,6 +544,11 @@ void append_shape_fields(Session& s, const scene::Document& doc, scene::LocalId 
     }
 }
 
+Value collider_that_fits(Session& s, const scene::Document& doc, scene::LocalId id) {
+    const scene::Entity* e = doc.find(id);
+    return e != nullptr ? fitted_collider(s, doc, *e, {}) : Value(Object{});
+}
+
 const TraversalOverlay* traversal_overlay(Session& s) {
     std::unique_ptr<CommandState>& slot = s.command_state("traversal.query");
     if (slot == nullptr) return nullptr;

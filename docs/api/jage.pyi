@@ -1136,7 +1136,7 @@ class Session:
         "Sample Colour: the colour of a pixel of the Scene or Game view; with type and field it is written there (alpha kept), one undo step (editor command color.sample)"
     def color_set(self, *, id: str | None = None, ids: list[Any] | None = None, type: str, field: str, rgb: list[Any] | None = None, hsv: list[Any] | None = None, hex: str | None = None, alpha: float | None = None, intensity: float | None = None, merge: bool | None = None) -> dict[str, Any]:
         "Set Colour: sets a colour field from rgb, hsv or hex with alpha and HDR intensity, one undo step; answers the colour in every form (editor command color.set)"
-    def component_add(self, *, id: str | None = None, ids: list[Any] | None = None, type: str, value: dict[str, Any] | None = None) -> dict[str, Any]:
+    def component_add(self, *, id: str | None = None, ids: list[Any] | None = None, type: str, value: dict[str, Any] | None = None, fit: bool | None = None) -> dict[str, Any]:
         "Add Component: adds or replaces a component with schema defaults for missing fields (editor command component.add)"
     def component_copy(self, *, type: str, id: str | None = None) -> dict[str, Any]:
         "Copy Component: copies a component's current values to the component clipboard (editor command component.copy)"

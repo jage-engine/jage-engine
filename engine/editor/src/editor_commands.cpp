@@ -47,6 +47,7 @@
 #include "jage/animation/clip.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/model.hpp"
+#include "jage/assets/model_reads.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/assets/sprite.hpp"
 #include "jage/assets/texture.hpp"
@@ -189,7 +190,8 @@ constexpr CommandParam kCopies[] = {{"id", "string", "local id ('primary' for th
                                     {"new_id", "string", "an older log's one copy: its local id", false}, {"new_stable", "string", "an older log's one copy: its stable id", false}, {"children", "array", "an older log's one copy: its subtree", false}};
 constexpr CommandParam kRename[] = {{"id", "string", "local id", false}, {"name", "string", "new name", true}};
 constexpr CommandParam kReparent[] = {{"id", "string", "local id", false}, {"parent", "string", "new parent local id ('' for root)", false}, {"index", "number", "position among the siblings", false}, {"keep_local", "bool", "keep the local Transform (the entity moves with its new parent); by default the world position, rotation and scale stay", false}};
-constexpr CommandParam kComponent[] = {{"id", "string", "local id", false}, {"ids", "array", "local ids: each gets the component, one undo step", false}, {"type", "string", "component type", true}, {"value", "object", "field values (defaults for the rest)", false}};
+constexpr CommandParam kComponent[] = {{"id", "string", "local id", false}, {"ids", "array", "local ids: each gets the component, one undo step", false}, {"type", "string", "component type", true}, {"value", "object", "field values (defaults for the rest)", false},
+                                       {"fit", "bool", "a Collider without a value gets the box physics.collider.add fits, each entity its own (default false; true for a choice in the editor)", false}};
 constexpr CommandParam kCharacter[] = {{"id", "string", "character root, default selection", false}};
 constexpr CommandParam kCharacterVolume[] = {{"id", "string", "entity local id, default selection", false},
                                              {"mode", "string", "Crouch or Climb", false},
@@ -1651,7 +1653,11 @@ CommandResult component_add(Session& s, const CommandArgs& a) {
     const core::json::Value* v = a.get("value");
     std::vector<scene::Command> batch;
     const std::vector<scene::LocalId> targets = field_targets(a, s);
-    for (const scene::LocalId id : targets) batch.push_back(scene::cmd_set_component(id, a.str("type"), v != nullptr ? *v : Value(Object{})));
+    const scene::Document* const fit = v == nullptr && a.flag("fit") && a.str("type") == "Collider" ? s.inspected_document() : nullptr;
+    {
+        const assets::KeepModels keep;  // copies of one model are one read
+        for (const scene::LocalId id : targets) batch.push_back(scene::cmd_set_component(id, a.str("type"), v != nullptr ? *v : fit != nullptr ? collider_that_fits(s, *fit, id) : Value(Object{})));
+    }
     if (batch.empty()) return CommandResult::fail("no entity named");
     CommandResult r = from_scene(apply_each(s, std::move(batch)), s);
     if (r.ok && v != nullptr && a.str("type") == "Collider" && r.value.type() == core::json::Type::Object) {

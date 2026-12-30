@@ -20,7 +20,7 @@ The template's ground is solid already. It is a flat greybox, and its collider t
 2. Look at the `Collider` block in the Inspector. Its shape is `Csg`, so it follows the shape of the greybox.
 3. Look at the `CsgCombine` block. Its `collider` is `Exact`, so the collider has the greybox's triangles.
 
-For a model or another object without a `Collider`, press `Cmd+K` or `Ctrl+K`, type `Add Collider` and press `Enter`. The command fits a box to what the object and its children draw. An object that draws nothing gets a box of 1 by 1 by 1 metre. In the Inspector, change `size` and `center` of the `Collider` for another box, or `shape` for a `Sphere`, a `Capsule` or a `Cylinder`.
+For a model or another object without a `Collider`, press `Cmd+K` or `Ctrl+K`, type `Add Collider` and press `Enter`. The command fits a box to what the object and its children draw. An object that draws nothing gets a box of 1 by 1 by 1 metre. You get the same box when you click **Add Component** in the Inspector and choose `Collider`. In the Inspector, change `size` and `center` of the `Collider` for another box, or `shape` for a `Sphere`, a `Capsule` or a `Cylinder`.
 
 A shape you make with **Entity > Create**, such as a Plane or a Cube, is solid from the start. Its `Collider` has the form of the shape. If everything should pass through it, remove its `Collider`.
 

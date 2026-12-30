@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -23,6 +24,7 @@
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/helpers.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/physics/physics.hpp"
@@ -38,6 +40,8 @@
 #include "jage/scripting/scripting.hpp"
 #include "jage/test/csharp.hpp"
 #include "jage/test/test.hpp"
+#include "jage/ui/choices.hpp"
+#include "jage/ui/document.hpp"
 
 namespace ed = jage::editor;
 namespace p = jage::platform;
@@ -150,6 +154,70 @@ JAGE_TEST(physics, a_placed_models_collider_has_the_models_size_and_middle) {
     JAGE_CHECK(add(cube, R"(, "shape": "Box")") && holds(cube, "a cube's box", {1, 1, 1}, {0, 0, 0}) && add(plane, R"(, "shape": "Box")") && holds(plane, "a plane's box", {10, 0.1, 10}, {0, -0.05, 0}));
     const std::string pane = o.run("model.place", R"({"path": "pane.obj"})").value.find("created")->as_string();
     JAGE_CHECK(add(pane, "") && holds(pane, "a flat model", {2, 0.01, 2}, {0, 0, 0}));
+}
+
+// Bug: Add Component in the Inspector gave a placed model a box of one metre around its origin, the menu's Add Collider fitted it.
+JAGE_TEST(physics, a_collider_added_in_the_inspector_is_the_one_the_menu_adds) {
+    Open o("two-ways");
+    // 2 by 3 by 4 metres with the origin between its feet, and a flat one
+    JAGE_CHECK(p::create_directories(p::join(o.root, "assets")) && p::write_text(p::join(o.root, "assets/crate.obj"),
+        "v -1 0 -2\nv 1 0 -2\nv 1 3 -2\nv -1 3 -2\nv -1 0 2\nv 1 0 2\nv 1 3 2\nv -1 3 2\nf 1 4 3 2\nf 5 6 7 8\nf 1 2 6 5\nf 4 8 7 3\nf 1 5 8 4\nf 2 3 7 6\n") &&
+        p::write_text(p::join(o.root, "assets/pane.obj"), "v -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nf 1 4 3 2\n"));
+    JAGE_CHECK(o.run("asset.scan", "{}").ok);
+    const auto place = [&](const char* file, const char* at) {
+        const ed::CommandResult r = o.run("model.place", std::string(R"({"path": ")") + file + R"(", "position": )" + at + "}");
+        if (!r.ok) std::printf("    model.place: %s\n", r.error.c_str());
+        return r.ok ? r.value.find("created")->as_string() : std::string();
+    };
+    const auto collider = [&](const std::string& id) {
+        const jage::scene::Entity* e = o.s.active()->doc->find(jage::scene::LocalId::parse(id));
+        return e != nullptr && e->components.contains("Collider") ? j::write(e->components.at("Collider")) : std::string();
+    };
+    const auto holds = [&](const std::string& id, const std::vector<double>& size, const std::vector<double>& center) {
+        const j::Value c = parse(collider(id));
+        const auto is = [&](const char* key, const std::vector<double>& wanted, double absent) {
+            const j::Value* v = c.find(key);
+            for (std::size_t i = 0; i < 3; ++i) if (std::fabs((v != nullptr ? v->as_array()[i].as_double() : absent) - wanted[i]) > 1e-4) return false;
+            return true;
+        };
+        return c.find("shape") != nullptr && is("size", size, 1) && is("center", center, 0);
+    };
+    const auto named = [](const std::string& id) { return "\"" + id + "\""; };
+    // the selected objects, and the row Collider of the Inspector's Add Component
+    const auto choose = [&](const std::string& ids) {
+        if (!o.run("selection.set", R"({"ids": [)" + ids + "]}").ok) return false;
+        const std::unique_ptr<ed::Panel> inspector = ed::make_panel("inspector");
+        jage::ui::Document doc;
+        inspector->build(o.s, doc.root());
+        jage::ui::Element* const add = doc.root().find("inspector-add");
+        if (add == nullptr || !add->on_change) return false;
+        const std::string choices = add->attribute("choices");
+        std::string_view rest = choices, text;
+        std::string scratch;
+        for (std::size_t i = 0; jage::ui::next_choice(rest, text, scratch); ++i) {
+            if (text != "Collider") continue;
+            add->set_selected_index(i);
+            add->on_change(*add);
+            return true;
+        }
+        return false;
+    };
+    const std::string first = place("crate.obj", "[0, 0, 0]"), second = place("crate.obj", "[9, 0, 0]"), pane = place("pane.obj", "[0, 0, 9]"), bare = o.create("Bare", "[0, 0, 0]");
+    JAGE_CHECK(o.run("physics.collider.add", R"({"id": )" + named(first) + "}").ok && holds(first, {2, 3, 4}, {0, 1.5, 0}));
+    const std::string menu = collider(first);
+    JAGE_CHECK(choose(named(second)));
+    std::printf("    the menu: %s\n    the Inspector: %s\n", menu.c_str(), collider(second).c_str());
+    JAGE_CHECK(collider(second) == menu);
+    JAGE_CHECK(o.run("edit.undo", "{}").ok && collider(second).empty());
+    // several objects in one step: each its own box, and one of a metre for what draws nothing
+    JAGE_CHECK(choose(named(second) + ", " + named(pane) + ", " + named(bare)) && collider(second) == menu && holds(pane, {2, 0.01, 2}, {0, 0, 0}) && holds(bare, {1, 1, 1}, {0, 0, 0}));
+    JAGE_CHECK(o.run("edit.undo", "{}").ok && collider(second).empty() && collider(pane).empty() && collider(bare).empty());
+    // the list the menu's Add Component asks with
+    const std::string add = R"({"type": "Collider", "id": )" + named(second);
+    JAGE_CHECK(o.s.run("component.add", ed::person_params("component.add", parse(add + "}"))).ok && collider(second) == menu);
+    // the command by itself keeps the defaults, and a value the caller gives stands
+    JAGE_CHECK(o.run("component.add", add + "}").ok && holds(second, {1, 1, 1}, {0, 0, 0}));
+    JAGE_CHECK(o.run("component.add", add + R"(, "fit": true, "value": {"size": [1, 1, 2]}})").ok && holds(second, {1, 1, 2}, {0, 0, 0}));
 }
 
 // Bug: a fitted box that became a Mesh kept its metres in `size`, which scales the mesh: a 3 m model had a collider 9 m high.

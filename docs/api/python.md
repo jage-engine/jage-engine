@@ -6488,7 +6488,7 @@ No fields (a tag).
 | `color_recent` | `color.recent` | `add` (array), `clear` (bool) | the colours set last, newest first (twelve at most) |
 | `color_sample` | `color.sample` | `view` (string), `x` (number, required), `y` (number, required), `id` (string), `ids` (array), `type` (string), `field` (string) | the colour of a pixel of the Scene or Game view; with type and field it is written there (alpha kept), one undo step |
 | `color_set` | `color.set` | `id` (string), `ids` (array), `type` (string, required), `field` (string, required), `rgb` (array), `hsv` (array), `hex` (string), `alpha` (number), `intensity` (number), `merge` (bool) | sets a colour field from rgb, hsv or hex with alpha and HDR intensity, one undo step; answers the colour in every form |
-| `component_add` | `component.add` | `id` (string), `ids` (array), `type` (string, required), `value` (object) | adds or replaces a component with schema defaults for missing fields |
+| `component_add` | `component.add` | `id` (string), `ids` (array), `type` (string, required), `value` (object), `fit` (bool) | adds or replaces a component with schema defaults for missing fields |
 | `component_copy` | `component.copy` | `type` (string, required), `id` (string) | copies a component's current values to the component clipboard |
 | `component_move_down` | `component.move_down` | `type` (string, required), `id` (string), `ids` (array) | moves a component down one position in the Inspector order across selected entities in one undo step |
 | `component_move_up` | `component.move_up` | `type` (string, required), `id` (string), `ids` (array) | moves a component up one position in the Inspector order across selected entities in one undo step |

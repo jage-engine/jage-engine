@@ -104,6 +104,7 @@ bool asked_state(const CommandArgs& a, std::string_view key, bool now, bool& nex
 
 core::json::Value person_params(std::string_view command, const core::json::Value& params) {
     core::json::Value out = params.type() == core::json::Type::Object ? params : core::json::Value(core::json::Object{});
+    if (command == "component.add" && out.find("fit") == nullptr) out.set("fit", core::json::Value(true));
     const EditorCommand* c = find_editor_command(command);
     if (c == nullptr || std::ranges::none_of(c->params, [](const CommandParam& p) { return p.name == "toggle"; })) return out;
     for (const char* state : {"toggle", "on", "show", "enabled", "mode", "orthographic", "light"}) if (out.find(state) != nullptr) return out;

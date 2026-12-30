@@ -160,7 +160,7 @@ extern core::Registry<EditorCommand> editor_command_registry;
 
 // The next state of a switch: `key` sets it, `toggle` true turns it, a call with neither keeps `now` and only reads (manual 14, "Calls that only read").
 [[nodiscard]] bool asked_state(const CommandArgs& a, std::string_view key, bool now, bool& next, std::string& error);
-// The params of a person's choice in a menu, the palette, a button or by shortcut: a command with a `toggle` gets it when they set no state.
+// The params of a person's choice in a menu, the palette, a button or by shortcut: a command with a `toggle` gets it when they set no state, component.add its `fit`.
 [[nodiscard]] core::json::Value person_params(std::string_view command, const core::json::Value& params);
 
 // A path a command resolves below a project folder: not absolute, no drive letter, no `~`, no segment of only dots and spaces with two dots or more.

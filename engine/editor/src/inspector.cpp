@@ -3619,7 +3619,7 @@ private:
             // the list may be older than its object: a component it got meanwhile keeps its values
             const scene::Document* now = s.inspected_document();
             if (now != nullptr && std::ranges::any_of(ids.as_array(), [&](const Value& id) { const scene::Entity* o = now->find(scene::LocalId::parse(id.as_string())); return o != nullptr && o->components.contains(types[i - 1]); })) return;
-            (void)s.run("component.add", obj({{"ids", ids}, {"type", Value(types[i - 1])}}));
+            (void)s.run("component.add", person_params("component.add", obj({{"ids", ids}, {"type", Value(types[i - 1])}})));
         };
     }
     // the buttons libraries register for a component (extensions.hpp)

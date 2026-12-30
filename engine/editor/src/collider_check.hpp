@@ -22,4 +22,6 @@ void log_collider_issues(Session& s, const scene::Document& doc, std::string_vie
 // its kin, a scale and a shift of the mesh for Convex and Mesh.
 using FieldValues = std::vector<std::pair<std::string, core::json::Value>>;
 void append_shape_fields(Session& s, const scene::Document& doc, scene::LocalId id, std::string_view type, FieldValues& fields);
+// The Collider physics.collider.add gives the entity when its caller names no value.
+[[nodiscard]] core::json::Value collider_that_fits(Session& s, const scene::Document& doc, scene::LocalId id);
 }  // namespace jage::editor
