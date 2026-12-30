@@ -1373,7 +1373,7 @@ void register_renderer_start(RendererStartWork work);  // static initialisation
 using ViewShadersFn = void (*)(Renderer& renderer);
 void register_view_shaders(ViewShadersFn fn);  // static initialisation
 [[nodiscard]] std::vector<RendererExtension>& renderer_extensions();
-// Told about each stage a census asks, its result without the code; `next` is asked while they compile, on any thread, false ends the census.
+// Told about each stage a census asks, its result without the code; `next` is asked while they compile and before each listed pipeline, on any thread, false ends the census.
 struct CensusReport {
     std::function<void(const shaders::CompileRequest& request, const shaders::CompileResult& result)> stage;
     shaders::BatchGoOn next;
@@ -1392,7 +1392,7 @@ struct ShaderCensus {
     // A built player's census: what its build's pipeline list names is held (the feature groups, kSeveralSamplesFeature), whatever the scan says.
     std::optional<std::vector<std::string>> held_groups;
     const CensusReport* report = nullptr;
-    bool list_only = false;  // the pipelines are listed and no driver makes them: nothing tells whether it would take them (jage build --shaders-only)
+    bool list_only = false;  // the pipelines are listed and no driver makes them: nothing tells whether it would take them (jage build --shaders-only, jage assets derive after a Play)
 };
 // The camera image a camera draws behind its scene (manual 15, "Camera background"): AR's frame, chapter 40.
 struct CameraBackground {
@@ -2959,7 +2959,8 @@ private:
     std::vector<std::string> failed_pipelines_;
     std::vector<std::shared_ptr<PipelineJob>> census_pipelines_;  // listed by the running census, the driver's objects not made yet
     bool census_list_only_ = false;
-    void make_listed_pipelines();  // makes them on job threads, a refusal is kept in failed_pipelines_; a list_only census drops them
+    void make_listed_pipelines();  // makes them on job threads, a refusal is kept in failed_pipelines_; a list_only census drops them, an ended one the rest
+    [[nodiscard]] bool census_goes_on(std::size_t ended = 0);  // asks the running census's report, which gets `ended`; its first no stands
     std::string refused_pipelines_;
     // What a camera bucket and the shadow buckets of its renderers share: material, vertex layout and mirroring.
     struct CasterId {

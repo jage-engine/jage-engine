@@ -11366,6 +11366,38 @@ JAGE_TEST(shaderentries, a_census_makes_its_pipelines_after_the_listing_and_name
     JAGE_CHECK(dev.made > first && failed.size() == 1 && failed.front().starts_with("material "));
 }
 
+// Bug: a census asked its report while stages compiled alone, so one that had to end still waited for the driver to make every listed pipeline.
+JAGE_TEST(shaderentries, a_census_that_has_to_end_makes_no_pipeline_after_those_at_work) {
+    std::unique_ptr<jage::rhi::Device> native = jage::test::try_create_native_device("renderer-tests", true);
+    if (!jage::test::require_graphics_device(native, "renderer")) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    const jage::rhi::Capabilities caps = native->capabilities();
+    ListingDevice dev(std::move(native), caps);
+    // the first ends while stages compile and its materials' pipelines are listed, the second while the driver makes them
+    for (const std::size_t allowed : {std::size_t{0}, std::size_t{3}}) {
+        const std::size_t most = allowed == 0 ? 0 : allowed + 7;  // eight threads make them, and each may have asked before the last one counted
+        dev.listed = 0;
+        dev.made = 0;
+        rn::Renderer renderer(dev);
+        std::string error;
+        JAGE_CHECK(init_renderer(renderer, error));
+        rn::RuntimeMaterial blended("Lit");
+        JAGE_CHECK(blended.set_keyword("_SURFACE_TYPE_TRANSPARENT", true));
+        (void)renderer.create_material("ended-opaque", rn::RuntimeMaterial("Lit"));
+        (void)renderer.create_material("ended-blended", blended);
+        const rn::CensusReport report{.stage = [](const jage::shaders::CompileRequest&, const jage::shaders::CompileResult&) {}, .next = [&](std::size_t) { return dev.listed == 0 || dev.made < allowed; }};
+        rn::ShaderCensus asked = mesh_census();
+        asked.report = &report;
+        rn::RenderSettings small;
+        small.width = 64; small.height = 36; small.scene_clipmap = rn::SceneClipmapTier::Off;
+        (void)renderer.census(small, asked);
+        const std::size_t made = dev.made;
+        std::printf("    told to end after %zu: %zu pipelines listed, %zu made, %zu named as refused\n", allowed, dev.listed, made, renderer.failed_pipelines().size());
+        JAGE_CHECK(dev.listed > most && made >= allowed && made <= most);
+        JAGE_CHECK(renderer.failed_pipelines().empty());
+    }
+}
+
 // jage build --shaders-only: the same requests and the same list as a census whose pipelines the driver makes, and the driver makes none of a material's.
 JAGE_TEST(shaderentries, a_list_only_census_gives_the_same_requests_and_the_same_list) {
     const jage::test::TempDir tmp("list-only");

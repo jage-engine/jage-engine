@@ -575,6 +575,7 @@ struct Renderer::PipelineJob {
     r::PipelineHandle made;
     std::uint64_t number = 0;  // counted from 1 in the order they were asked
     bool done = false;
+    bool refused = false;  // a listed one the driver was asked for and did not take
     bool first = false;  // stays ahead of the jobs a view orders (make_next)
     bool ahead = false;  // nothing drawn wants it: the counts leave it out (count_ahead_jobs)
     platform::CallMarks marks = platform::CallMarks::current();  // of the thread that asks
@@ -2418,7 +2419,7 @@ r::PipelineHandle Renderer::make_pipeline(const r::GraphicsPipelineDesc& desc, s
 }
 
 void Renderer::make_listed_pipelines() {
-    if (census_list_only_) census_pipelines_.clear();
+    if (census_list_only_ || census_stopped_) census_pipelines_.clear();
     if (census_pipelines_.empty()) return;
     JAGE_PROFILE_ZONE("renderer.listed-pipelines", "renderer");
     const std::vector<std::shared_ptr<PipelineJob>> listed = std::exchange(census_pipelines_, {});
@@ -2428,13 +2429,21 @@ void Renderer::make_listed_pipelines() {
     std::vector<std::span<PipelineJob* const>> groups;
     for (const auto& [stages, same] : by_stages) groups.emplace_back(same);
     std::ranges::stable_sort(groups, std::ranges::greater{}, [](std::span<PipelineJob* const> g) { return g.size(); });  // the longest first, so none is left alone at the end
+    std::mutex asks;
+    std::size_t begun = 0;
+    const auto goes_on = [&] {
+        const std::lock_guard lock(asks);
+        return census_goes_on(begun++);
+    };
     on_makers("listed-pipelines", groups.size(), [&](std::size_t i) {
         for (PipelineJob* job : groups[i]) {
+            if (!goes_on()) return;
             const r::ObjectCause asked(job->cause);
             job->done = device_.make_listed(job->made, job->desc);
+            job->refused = !job->done;
         }
     });
-    for (const std::shared_ptr<PipelineJob>& job : listed) if (!job->done) failed_pipelines_.push_back(job->cause);
+    for (const std::shared_ptr<PipelineJob>& job : listed) if (job->refused) failed_pipelines_.push_back(job->cause);
 }
 
 bool Renderer::finish_pending_job(const std::shared_ptr<PipelineJob>& job, r::PipelineHandle& out) noexcept {

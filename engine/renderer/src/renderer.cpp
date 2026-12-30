@@ -613,13 +613,18 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     FeatureCensus scene;
     census_shore_ = census_snow_ = census_wet_ = false;
     census_prepass_plane_ = sun_visibility_asked(settings);
-    for (const std::unique_ptr<RendererFeature>& f : features_) f->census(*this, settings, scene);
+    for (const std::unique_ptr<RendererFeature>& f : features_) {
+        if (!census_goes_on()) return census_stages_;
+        f->census(*this, settings, scene);
+    }
     // the sets built on first use: their stages, and their materials, which the enumeration below asks with the scene's
+    if (!census_goes_on()) return census_stages_;
     census_reflections(*this, settings);
     for (const CensusSet& set : shader_census_list()) {
         const std::string group = set.joined.empty() ? std::string() : std::string(kFeatureGroup) + "|" + set.joined;
         // a set whose components the content cannot hold is not asked: no stage of it enters the pack
         if (!group.empty() && !census_holds(group)) continue;
+        if (!census_goes_on()) return census_stages_;
         const r::RecordGroup listed(group);
         census_feature_ = set.joined;
         set.fn(*this);
@@ -846,6 +851,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     }
     const bool independent_blend = device_.capabilities().independent_blend;
     for (const std::uint8_t s : census_samples_) {
+        if (!census_goes_on()) return census_stages_;
         for (const std::uint8_t form : {kFormColor, kFormDepth, kFormMotion}) {
             if (census_ldr && form != kFormColor) continue;
             if (form == kFormMotion && !base_motion && !(s == 1 && motion)) continue;
@@ -909,13 +915,18 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         };
         shaders::precompile_batch(extra);
     }
+    if (!census_goes_on()) return census_stages_;
     ensure_skinning_pipelines();
+    if (!census_goes_on()) return census_stages_;
     if (settings.occlusion != Occlusion::Off) occlusion_ensure_built();
+    if (!census_goes_on()) return census_stages_;
     if (takes_gpu_cull(settings)) ensure_cull_pipelines();
+    if (!census_goes_on()) return census_stages_;
     if (contact_shadows_) contact_shadows_->census_pipelines(*this, settings);
     if (sun_visibility_asked(settings)) {
         for (unsigned v = 0; v <= visibility; ++v) if ((v & visibility) == v) (void)visibility_program(settings.shadow_straight_edges, v);
     }
+    if (!census_goes_on()) return census_stages_;
     if (sky_tables_ok) (void)census_sky_tables(device_);
     {
         std::string fs_err;
@@ -951,6 +962,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                 (void)fullscreen_program("present.slang", entry, fmt, 1, Blend::Premultiplied, fs_err);
         }
     }
+    if (!census_goes_on()) return census_stages_;
     (void)ensure_texture_draw_pipelines();
     std::string external_error;
     census_stages_ += 7;
@@ -1437,6 +1449,11 @@ void Renderer::queue_census_shader(shaders::CompileRequest req, bool count_stage
         return;
     }
     (void)shaders::compile(req);
+}
+
+bool Renderer::census_goes_on(std::size_t ended) {
+    if (!census_stopped_ && census_report_ != nullptr && census_report_->next && !census_report_->next(ended)) census_stopped_ = true;
+    return !census_stopped_;
 }
 
 void Renderer::flush_census_shaders() {

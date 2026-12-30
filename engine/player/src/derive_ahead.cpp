@@ -426,6 +426,9 @@ private:
         if (!renderer::bind_material_assets(view, project_, error, {}, {}, d_.shaders_only)) fail(DeriveKind::Shader, "materials", error);
         renderer::ShaderCensus census = renderer::shader_census_from_json(project_.settings());
         renderer::scan_census_content(project_, census);
+        // with a list of a Play the driver makes that list alone, below; without one it makes every pipeline of the materials
+        const std::vector<std::uint8_t> played = play_pipelines(project_.folder(), *device);
+        census.list_only = !played.empty();
         done = 0;
         const renderer::CensusReport report{.stage = stage, .next = [&](std::size_t ended) {
             if (d_.work != nullptr) d_.work->step("Shaders of the materials", done + ended);
@@ -433,17 +436,10 @@ private:
         }};
         census.report = &report;
         (void)view.census(own_settings(shaders::default_profile()), census);
-        if (stopped()) return;
-        const std::string file = play_pipeline_file(project_.folder(), *device);
-        if (file.empty()) return;
-        std::vector<std::uint8_t> list;
-        {
-            const platform::EngineRootAccess access(platform::EngineRoot::Loading, platform::parent_path(file), platform::EngineFolderOnly{});
-            if (!platform::read_file(file, list) || !rhi::is_pipeline_list(list)) return;
-        }
+        if (stopped() || played.empty()) return;
         std::atomic<bool> cancel{false};
-        const std::size_t total = rhi::pipeline_list_size(list);
-        const std::size_t replayed = rhi::replay_pipelines(*device, list, &cancel, [&](std::size_t count, const auto& make) {
+        const std::size_t total = rhi::pipeline_list_size(played);
+        const std::size_t replayed = rhi::replay_pipelines(*device, played, &cancel, [&](std::size_t count, const auto& make) {
             for (std::size_t i = 0; i < count; ++i) {
                 if (stopped()) { cancel.store(true); return; }
                 if (d_.work != nullptr) d_.work->step("Programs of Play", i, count);
@@ -572,6 +568,18 @@ void store_play_pipelines(std::string_view project, rhi::Device& device, std::sp
     const auto combined = rhi::merge_pipeline_lists(previous, list);
     if (combined != previous && (!platform::create_directories(folder) || !platform::write_file(file, combined)))
         core::emit(core::Severity::Warning, "editor", "could not store the pipelines of Play in " + file);
+}
+
+std::vector<std::uint8_t> play_pipelines(std::string_view project, const rhi::Device& device) {
+    const std::string file = play_pipeline_file(project, device);
+    if (file.empty()) return {};
+    const platform::EngineRootAccess access(platform::EngineRoot::Loading, platform::parent_path(file), platform::EngineFolderOnly{});
+    std::vector<std::uint8_t> list;
+    if (!platform::read_file(file, list) || !rhi::is_pipeline_list(list)) return {};
+    // the store writes a list in order, so one that does not read back as the same bytes is cut off or damaged
+    if (rhi::merge_pipeline_lists(list, {}) != list) return {};
+    if (rhi::pipeline_list_size(rhi::supported_pipeline_list(list, device.capabilities())) == 0) return {};
+    return list;
 }
 
 constinit core::Registry<DeriveViewShaders> derive_view_shaders{"derive view shaders", "player", [](const DeriveViewShaders& v) noexcept { return v.name; }};

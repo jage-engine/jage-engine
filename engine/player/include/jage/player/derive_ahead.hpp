@@ -31,6 +31,8 @@ extern core::Registry<DeriveViewShaders> derive_view_shaders;
 
 // From the editor's background writer. The list belongs to this project, engine and graphics backend.
 void store_play_pipelines(std::string_view project, rhi::Device& device, std::span<const std::uint8_t> list);
+// The list stored for them; empty when there is none, when it is cut off or of another format, and when `device` takes no pipeline of it.
+[[nodiscard]] std::vector<std::uint8_t> play_pipelines(std::string_view project, const rhi::Device& device);
 
 struct DeriveCount { std::uint32_t derived = 0, present = 0, failed = 0; };
 struct DeriveFailure { DeriveKind kind = DeriveKind::Document; std::string asset, reason; };

@@ -5,6 +5,7 @@
 #include <functional>
 #include <initializer_list>
 #include <map>
+#include <memory>
 #include <set>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "package_fixture.hpp"
 #include "jage/animation/tools.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/audio.hpp"
@@ -29,6 +31,7 @@
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/player/derive_ahead.hpp"
+#include "jage/rhi/rhi.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scene/synthetic.hpp"
 #include "jage/schema/schema.hpp"
@@ -463,6 +466,69 @@ JAGE_TEST(derive_ahead, the_shaders_alone_are_those_of_the_whole_run_and_leave_t
         JAGE_CHECK(over.first == (not_stored > 0 ? 1 : 3));
     }
     JAGE_CHECK(not_stored > 0);
+}
+
+// Bug: the driver made every pipeline the project's materials can draw with, for minutes in a run that had no program left to make.
+JAGE_TEST(derive_ahead, a_run_makes_the_pipelines_of_the_materials_until_a_play_saved_its_list) {
+    if (!jage::test::require_native_backend("shader compilation")) return;
+    const jage::test::TempDir tmp("derive-ahead-pipelines", false);
+    const std::string dir = tmp.child("project");
+    make_project(dir, tmp.child("sources"));
+    // the list goes into a user folder of the test's own; programs and pipelines stay in the usual stores
+    jage::shaders::set_cache_directory(jage::shaders::cache_directory());
+    const package_fixture::EnvVar archives("JAGE_PIPELINE_CACHE", jage::rhi::pipeline_cache_root()), user("JAGE_USER_CACHE_DIR", tmp.child("cache"));
+    (void)derive(dir);  // the imports, the world's index and the programs
+    struct Made { std::size_t of_materials = 0, replayed = 0; };
+    const auto run = [&](const char* what) {
+        pl::DeriveAheadResult r;
+        std::string error;
+        (void)jage::rhi::take_noted_objects();
+        jage::rhi::note_objects(true);
+        const bool ok = pl::derive_ahead({.project = dir, .world = {}, .platform = {}, .shaders_only = true}, r, error);
+        jage::rhi::note_objects(false);
+        Made made;
+        const std::vector<jage::rhi::NotedObject> noted = jage::rhi::take_noted_objects();
+        for (const jage::rhi::NotedObject& o : noted) {
+            if (o.kind == "pipeline" && o.cause.starts_with("material ")) ++made.of_materials;
+            if ((o.kind == "pipeline" || o.kind == "compute pipeline") && o.name == "listed") ++made.replayed;
+        }
+        const pl::DeriveCount& programs = r.counts[static_cast<std::size_t>(pl::DeriveKind::Shader)];
+        std::printf("    %s: %u programs derived, %u there, %zu pipelines of materials made, %zu of the list, %zu objects noted\n", what, programs.derived, programs.present, made.of_materials, made.replayed, noted.size());
+        JAGE_CHECK(ok && r.failures.empty() && programs.derived == 0 && programs.present > 0 && noted.size() < jage::rhi::kMaxNotedObjects);
+        return made;
+    };
+    jage::rhi::record_pipelines(true);
+    const Made without = run("without a list");
+    // the renderer's own pipelines of that run stand for what a Play drew
+    const std::vector<std::uint8_t> list = jage::rhi::recorded_pipelines_without(jage::rhi::recorded_pipeline_groups());
+    jage::rhi::record_pipelines(false);
+    JAGE_CHECK(without.of_materials > 0 && without.replayed == 0 && jage::rhi::pipeline_list_size(list) > 0);
+    {
+        jage::rhi::DeviceDesc dd;
+        dd.name = "derive-ahead-list";
+        const std::unique_ptr<jage::rhi::Device> device = jage::rhi::create_device(dd);
+        JAGE_CHECK(device != nullptr);
+        if (device == nullptr) return;
+        JAGE_CHECK(pl::play_pipelines(dir, *device).empty());
+        pl::store_play_pipelines(dir, *device, list);
+        JAGE_CHECK(pl::play_pipelines(dir, *device) == list);
+        std::string file;
+        for (const std::string& f : files_below(p::join(p::engine_cache_directory(), "loading"))) if (f.ends_with(".pipelines")) file = f;
+        JAGE_CHECK(!file.empty() && list.size() > 8);
+        if (file.empty() || list.size() <= 8) return;
+        // an empty file, one cut off, one of another format and one without a pipeline count as none
+        std::vector<std::uint8_t> cut = list, other = list;
+        cut.pop_back();
+        other[7] = static_cast<std::uint8_t>(other[7] - 1);
+        const std::string_view format = jage::rhi::pipeline_list_format();
+        for (const std::vector<std::uint8_t>& broken : {std::vector<std::uint8_t>{}, cut, other, std::vector<std::uint8_t>(format.begin(), format.end())}) {
+            JAGE_CHECK(p::write_file(file, broken));
+            JAGE_CHECK(pl::play_pipelines(dir, *device).empty());
+        }
+        JAGE_CHECK(p::write_file(file, list));
+    }
+    const Made with = run("with a Play's list");
+    JAGE_CHECK(with.of_materials == 0 && with.replayed > 0);
 }
 
 // Bug: sounds and clips go through caches of their own, so a run that lost nothing but one of their entries counted it as derived and said 0.
