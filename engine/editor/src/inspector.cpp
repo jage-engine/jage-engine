@@ -11,6 +11,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <tuple>
 
 #include "animation_graph.hpp"
 #include "cells_view.hpp"
@@ -2996,6 +2997,7 @@ public:
         refresh_reflection_probe_line(s, root);
         if (auto* line = root.find("inspector-lod-choice")) refresh_lod_choice(s, *line);
         refresh_weather_land_line(s, root);
+        if (root.find("inspector-weather-land") != nullptr && (root.find("weather-no-sky") != nullptr) != lacks_sky(s)) dirty = true;
         if (s.graph_choice.serial != built_graph_ && s.inspector_lock() == nullptr) dirty = true;
         if (s.schema_work() != built_schema_build_ || s.schema_error() != built_schema_error_) dirty = true;
         if (collect_method_conditions(s)) dirty = true;
@@ -3466,7 +3468,10 @@ private:
                 add_child(box, "Label", "inspector-environment-component-effective", wins ? "jage-dim" : "jage-hint",
                           wins ? eff.summary : ("Not in effect; " + eff.summary));
             }
-            if (type == "Weather" && others.empty()) add_child(box, "Label", "inspector-weather-land", "jage-dim", weather_land_line(s));
+            if (type == "Weather" && others.empty()) {
+                if (lacks_sky(s)) add_weather_sky_notice(s, box);
+                add_child(box, "Label", "inspector-weather-land", "jage-dim", weather_land_line(s));
+            }
             {
                 const InspectorTargetScope target(InspectorTarget{sid, {}, true});
                 build_component_widgets(box, *st, type, value, pv, commit, {}, others, d->doc->space());
@@ -3698,6 +3703,18 @@ private:
         if (e == nullptr || !e->components.contains("UiDocument")) return 0;
         return scripting::bindings::ui_documents_revision() | 1;
     }
+    // The documents are read again only after an edit of more than values, not at every step of a slider.
+    bool lacks_sky(Session& s) {
+        if (live_world_has_sky(s)) return false;
+        std::tuple now(s.version_beyond_values(), s.playing(), s.active() != nullptr ? s.active()->name : std::string());
+        if (sky_asked_ != now) {
+            sky_asked_ = std::move(now);
+            no_sky_ = documents_lack_sky(s);
+        }
+        return no_sky_;
+    }
+    std::optional<std::tuple<std::uint64_t, bool, std::string>> sky_asked_;
+    bool no_sky_ = false;
     std::uint64_t built_schema_revision_ = 0;
     std::uint64_t built_schema_build_ = 0;
     std::string built_schema_error_;

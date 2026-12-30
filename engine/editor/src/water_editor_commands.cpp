@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <optional>
+#include <set>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +28,7 @@
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/file_transaction.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
@@ -924,6 +926,21 @@ scene::LocalId world_wetness(const scene::Document& d) {
     return {};
 }
 
+constexpr std::string_view kNoSky = "Clouds and mist need a Sky, and this scene has none";
+
+// A Sky in the document or in a prefab it places; an environment region brings a sky of its own.
+bool holds_sky(const scene::Document& doc, const scene::PrefabLoader& load, std::set<std::string, std::less<>>& seen) {
+    if (doc.singletons().contains("Sky")) return true;
+    for (const scene::LocalId id : doc.all()) {
+        const scene::Entity* e = doc.find(id);
+        if (e == nullptr) continue;
+        if (e->components.contains("Sky") || e->components.contains("EnvironmentRegion")) return true;
+        if (e->prefab == nullptr || !seen.insert(e->prefab->path).second) continue;
+        if (const scene::Document* placed = load(e->prefab->path); placed != nullptr && holds_sky(*placed, load, seen)) return true;
+    }
+    return false;
+}
+
 CommandResult weather_set(Session& s, const CommandArgs& a) {
     std::string error;
     if (!finite_args(a, {"wind_speed", "wind_direction", "rain", "fog_density", "fog_layer_density", "fog_layer_height", "fog_layer_albedo", "cloud_coverage", "cloud_type", "cloud_light", "sun_light_scale", "gustiness", "gust_size", "gust_shelter", "cloud_altitude", "target_altitude", "cloud_thickness", "cloud_day_rise", "cloud_spread", "cloud_terrain", "cloud_peaks", "second_coverage", "second_density", "second_altitude", "second_thickness", "second_type", "mist", "mist_density", "mist_height", "mist_start", "mist_gather", "mist_patches", "mist_patch_size", "mist_softness", "transition_seconds", "transition_start"}, error)) return CommandResult::fail(error);
@@ -989,6 +1006,7 @@ CommandResult weather_set(Session& s, const CommandArgs& a) {
                                                                 {"cloud_peaks", Value(static_cast<double>(r0.cloud_peaks))}, {"fog_layer_density", Value(static_cast<double>(r0.fog_layer_density))}, {"fog_layer_height", Value(static_cast<double>(r0.fog_layer_height))},
                                                                 {"sun_light_scale", Value(static_cast<double>(r0.sun_light_scale))}, {"mist", Value(static_cast<double>(r0.mist))},
                                                                 {"rain_falls", Value(std::string(!(r0.rain > 0) ? "nowhere" : wt::rain_even(r0) >= r0.rain ? "everywhere" : "under the clouds that rain"))}});
+    if (r.ok && !live_world_has_sky(s) && documents_lack_sky(s)) r.value.set("warning", Value(std::string(kNoSky) + (s.playing() ? "" : ": Set Sky (sky.set) adds one")));
     record_ids(r, a, t);
     return r;
 }
@@ -2400,6 +2418,37 @@ void refresh_weather_land_line(Session& s, ui::Element& root) {
     ui::Element* line = root.find("inspector-weather-land");
     if (line == nullptr) return;
     if (const std::string text = weather_land_line(s); line->text() != text) line->set_text(text);
+}
+
+bool live_world_has_sky(Session& s) {
+    const OpenDocument* shown = s.active();
+    ecs::World* world = s.playing() ? s.world() : shown != nullptr && s.in_edited_world(shown->name) ? scene_view(s).shown_world() : nullptr;
+    if (world == nullptr) return false;
+    ecs::Query skies(*world, ecs::QueryDesc{{ecs::type_id<wt::Sky>()}, {}, {}, {}, true});
+    return skies.any() || wt::has_regions(*world);
+}
+
+bool documents_lack_sky(Session& s) {
+    if (s.playing()) return true;
+    const OpenDocument* shown = s.active();
+    if (shown == nullptr || shown->doc == nullptr || shown->doc->is_prefab()) return false;
+    const PrefabsNow prefabs(s);
+    std::set<std::string, std::less<>> seen;
+    const bool streamed = s.in_edited_world(shown->name);
+    return std::ranges::none_of(s.documents(), [&](const std::unique_ptr<OpenDocument>& open) {
+        return open->doc != nullptr && (open.get() == shown || (streamed && s.in_edited_world(open->name))) && holds_sky(*open->doc, prefabs.load, seen);
+    });
+}
+
+void add_weather_sky_notice(Session& s, ui::Element& card) {
+    ui::Element& row = add_child(card, "VisualElement", "weather-no-sky", "jage-row");
+    add_child(row, "Label", "", "jage-grow jage-console--warning", kNoSky);
+    ui::Element& add = add_child(row, "Button", "weather-set-sky", "jage-row__button", "Set Sky");
+    add.set_enabled(!s.playing());
+    add.set_attribute("tooltip", s.playing() ? "not available in play mode" : "Adds a Sky at 10:00. It takes over the sun, so light and shadows change");
+    add.on_click = [&s](ui::Element&) {
+        if (const CommandResult r = s.run("sky.set"); !r.ok) s.log(core::Severity::Warning, "editor", r.error);
+    };
 }
 
 void link_water_editor_commands() noexcept { wa::link_water_components(); wt::link_weather_components(); }

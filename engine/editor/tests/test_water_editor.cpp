@@ -14,6 +14,7 @@
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/mcp.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
@@ -21,7 +22,9 @@
 #include "jage/platform/time.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
+#include "jage/ui/document.hpp"
 #include "jage/water/water.hpp"
+#include "jage/weather/weather.hpp"
 
 namespace ed = jage::editor;
 namespace p = jage::platform;
@@ -812,6 +815,89 @@ JAGE_TEST(water, component_add_reads_a_value_in_todays_fields_as_todays_version)
     JAGE_CHECK(field("Weather", R"({"preset": "Custom", "rain": 1})", "rain_source") == "Clouds" && field("Weather", R"({"$v": 2, "preset": "Custom", "rain": 1})", "rain_source") == "Everywhere");
     JAGE_CHECK(field("Camera", R"({"exposure_mode": "Auto"})", "exposure_mode") == "Auto" && field("Camera", R"({"$v": 1, "exposure": 2.0})", "ev100") == std::to_string(14.0));
     JAGE_CHECK(field("Light", R"({"intensity": 5})", "intensity") == std::to_string(5.0));
+}
+
+// Clouds and mist are drawn under a Sky only: weather.set and the Weather's card say so while the scene has none, and the card's button gives it one.
+JAGE_TEST(water, a_weather_without_a_sky_says_what_is_missing_and_offers_it) {
+    Open o("no-sky");
+    const auto warned = [&](const ed::CommandResult& r) { return o.str(r, "warning").starts_with("Clouds and mist need a Sky"); };
+    const ed::CommandResult bare = o.run("weather.set", R"({"mist_setting": "Morning Fog"})");
+    JAGE_CHECK(bare.ok && warned(bare) && o.str(bare, "warning").find("sky.set") != std::string::npos);
+    const std::string select = R"({"ids": [")" + o.str(bare, "id") + R"("]})";
+    // the card of the selected Weather: whether it offers a Sky, and its button pressed
+    const auto offers = [&](bool press) {
+        JAGE_CHECK(o.run("selection.set", select).ok);
+        const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
+        jage::ui::Document doc;
+        panel->build(o.s, doc.root());
+        JAGE_CHECK(doc.root().find("component-Weather") != nullptr);
+        jage::ui::Element* line = doc.root().find("weather-no-sky");
+        jage::ui::Element* button = doc.root().find("weather-set-sky");
+        if (line == nullptr || button == nullptr || !button->enabled() || !button->on_click) return false;
+        JAGE_CHECK(line->children().front()->text() == "Clouds and mist need a Sky, and this scene has none");
+        if (press) button->on_click(*button);
+        return true;
+    };
+    JAGE_CHECK(offers(true));
+    const ed::CommandResult lit = o.run("weather.set", R"({"mist": 0.5})");
+    const ed::CommandResult info = o.run("water.info", "{}");
+    const j::Value* made = info.value.find("sky");
+    JAGE_CHECK(made != nullptr && lit.ok && !warned(lit) && !offers(false));
+    if (made == nullptr) return;
+    JAGE_CHECK(o.run("entity.delete", R"({"id": ")" + made->find("id")->as_string() + R"("})").ok && offers(false));
+    // a Sky in a prefab the scene places counts
+    const ed::CommandResult sky = o.run("sky.set", "{}");
+    JAGE_CHECK(sky.ok && o.run("prefab.create", R"({"name": "Day", "ids": [")" + o.str(sky, "id") + R"("]})").ok);
+    const auto& doc = *o.s.active()->doc;
+    for (const jage::scene::LocalId id : doc.all()) JAGE_CHECK(!doc.find(id)->components.contains("Sky"));
+    JAGE_CHECK(!warned(o.run("weather.set", R"({"mist": 0.6})")) && !offers(false));
+}
+
+// In Play the running world is asked: a Sky the game makes takes the line away, and none is offered, since the running game would not get it.
+JAGE_TEST(water, a_sky_the_running_game_makes_ends_the_line_about_a_missing_one) {
+    Open o("no-sky-play");
+    const ed::CommandResult weather = o.run("weather.set", "{}");
+    JAGE_CHECK(weather.ok && o.run("selection.set", R"({"ids": [")" + o.str(weather, "id") + R"("]})").ok);
+    JAGE_CHECK(o.run("play.start", "{}").ok && o.s.world() != nullptr);
+    if (o.s.world() == nullptr) return;
+    const ed::CommandResult told = o.run("weather.set", R"({"mist": 0.5})");
+    JAGE_CHECK(told.ok && o.str(told, "warning") == "Clouds and mist need a Sky, and this scene has none");
+    const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
+    jage::ui::Document doc;
+    panel->build(o.s, doc.root());
+    panel->dirty = false;
+    panel->tick(o.s, doc.root(), 0.016f);
+    JAGE_CHECK(doc.root().find("weather-no-sky") != nullptr && !panel->dirty);
+    const jage::ui::Element* button = doc.root().find("weather-set-sky");
+    JAGE_CHECK(button != nullptr && !button->enabled());
+    JAGE_CHECK(o.s.world()->create<jage::weather::Sky>().valid());
+    panel->tick(o.s, doc.root(), 0.016f);
+    JAGE_CHECK(panel->dirty);
+    doc.root().clear_children();
+    panel->build(o.s, doc.root());
+    JAGE_CHECK(doc.root().find("component-Weather") != nullptr && doc.root().find("weather-no-sky") == nullptr);
+    JAGE_CHECK(o.run("play.stop", "{}").ok);
+}
+
+// A chunk of an open streamed world stands under the Sky of the world's document.
+JAGE_TEST(water, a_weather_in_a_chunk_has_the_sky_of_its_world) {
+    const terrain_test::World world("editor-chunk-sky", 33);
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    JAGE_CHECK(s.open_project(world.folder, error) && s.open_scene("world", error) != nullptr);
+    (void)s.begin_world_editing("world");
+    JAGE_CHECK(s.load_scene("world/000_000", false, error) != nullptr);
+    const auto warned = [&] {
+        s.set_active("world/000_000");
+        const ed::CommandResult r = s.run("weather.set", parse("{}"));
+        JAGE_CHECK(r.ok);
+        return r.value.find("warning") != nullptr;
+    };
+    JAGE_CHECK(warned());
+    s.set_active("world");
+    JAGE_CHECK(s.run("sky.set", parse("{}")).ok && !warned());
+    s.end_world_editing();
 }
 
 // Bug: weather.set with fog_layer_density on a preset world changed nothing; as a zone's values do, it makes the weather Custom unless the preset is named.

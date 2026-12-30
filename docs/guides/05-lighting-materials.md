@@ -88,7 +88,7 @@ Shadows of a point or spot light cost time. Turn `shadows` off on a small light 
 
 ## Step 4: Give the world a sky and a time of day
 
-The template already has a sky. The `Environment` in `scenes/main/scene.json` uses the material `JAGE/PhysicalSky`, which draws a physical sky from the position of the sun. You add a `Sky` component when the sun should move through a day.
+The template already has a sky. The `Environment` in `scenes/main/scene.json` uses the material `JAGE/PhysicalSky`, which draws a physical sky from the position of the sun. You add a `Sky` component when the sun should move through a day, or when you want the clouds and the mist of a `Weather`.
 
 1. Press `Cmd+K` or `Ctrl+K` to open the Command Palette.
 2. Type `Set Sky` and press `Enter`. The command creates an object with a `Sky` component and lets it aim the first directional light of the scene, which is `Sun`.
