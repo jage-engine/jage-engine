@@ -1,5 +1,6 @@
 // The Animation Graph panel and the commands anim.graph.* (manual 32, "Editor").
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <functional>
@@ -808,8 +809,13 @@ JAGE_TEST(animation_graph, the_load_of_the_small_figure_leaves_the_animators_to_
         while (jage::jobs::outstanding() != 0 && wait.open()) p::sleep_ns(1'000'000);
         return jage::jobs::outstanding() == 0;
     };
+    // every worker is held until show is back: a load that ends sooner is taken inside it, and this thread binds there
+    std::atomic<bool> go{false};
+    for (unsigned i = 0; i < jage::jobs::worker_count(); ++i)
+        jage::jobs::run({.name = "held", .fn = [&go] { const jage::test::HangDeadline held; while (!go.load() && held.open()) p::sleep_ns(1'000'000); }, .background = true});
     ed::MotionPreview& small = ed::motion_preview(b.s);
     small.show(b.s, b.graph(), kFile, {.state = 0, .key = "Walk"}, {}, {});
+    go.store(true);
     JAGE_CHECK(settled() && an::definition_of(world, figure) == plays);
     // the thread that steps the worlds binds it, and the figure comes
     small.advance(b.s, 0);
