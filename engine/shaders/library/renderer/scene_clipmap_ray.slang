@@ -1,6 +1,6 @@
 // source: own, manual 15 "Scene clipmap"
 // A ray the screen lost, continued through the scene clipmap and the moving boxes (manual 15, "Scene clipmap"); after scene_clipmap_march.slang.
-static const uint kWorldHit = 1u, kWorldEscaped = 2u, kWorldUnresolved = 3u, kWorldCrevice = 4u;
+static const uint kWorldHit = 1u, kWorldEscaped = 2u, kWorldUnresolved = 3u;
 struct WorldRay { uint outcome; float metres; float3 radiance; };
 
 // whether the cell before a hit holds light for its side of the surface; else a free voxel beside it whose cell does takes its place
@@ -19,8 +19,8 @@ bool hit_has_light(inout ClipmapHit h, float3 dir) {
     return false;
 }
 
-// `p`, `last` relative to the clipmap's anchor: the surface and the last point known free; `metres` counts from p
-WorldRay world_ray(float3 p, float3 normal, float3 dir, float3 last, int steps) {
+// `p`, `last` relative to the clipmap's anchor: the surface and the last point known free, `eye` the way from p to the camera; `metres` counts from p
+WorldRay world_ray(float3 p, float3 normal, float3 dir, float3 eye, float3 last, int steps) {
     WorldRay r;
     r.outcome = kWorldUnresolved; r.metres = 0.0; r.radiance = float3(0.0, 0.0, 0.0);
     for (uint level = 0u; level < gFrame.dims.z; ++level) {
@@ -37,9 +37,15 @@ WorldRay world_ray(float3 p, float3 normal, float3 dir, float3 last, int steps) 
             start = int3(floor((from - place.xyz) / place.w));
             free = all(start >= lo) && all(start < hi) && sdf_at(level, start) != 0u;
         }
+        const bool crowded = !free && back <= 3.0 * place.w;  // no voxel over the surface is free: the ray starts where its line to the camera leaves them
+        for (int j = 1; j <= 6 && crowded && !free; ++j) {
+            from = p + eye * min(1.0, float(j) * place.w / length(eye));
+            start = int3(floor((from - place.xyz) / place.w));
+            free = all(start >= lo) && all(start < hi) && sdf_at(level, start) != 0u;
+        }
         if (!free) {
-            // less than a voxel of room over the surface: no sky reaches it; farther out the ray stands at the wall it grazes
-            if (back <= 3.0 * place.w) { r.outcome = kWorldCrevice; return r; }
+            if (crowded) return r;
+            // the ray stands at the wall it grazes
             ClipmapHit wall;
             wall.metres = 0.0; wall.level = level; wall.solid = int3(floor((last - place.xyz) / place.w)); wall.free = wall.solid; wall.has_free = false;
             if (hit_has_light(wall, dir)) { r.outcome = kWorldHit; r.metres = back; r.radiance = clipmap_hit_radiance(wall, dir); }
@@ -53,10 +59,10 @@ WorldRay world_ray(float3 p, float3 normal, float3 dir, float3 last, int steps) 
         const float offset = dot(from - p, dir);
         const float box = box_before(from, dir, jage_gi_box_limit(hit.metres, cleared), 0.0, nearest, face, false);
         if (box > 0.0) {
-            r.outcome = kWorldHit; r.metres = offset + box;
+            r.outcome = kWorldHit; r.metres = max(offset + box, 0.0);
             r.radiance = box_radiance(nearest, from + dir * box, face);
-        } else if (hit.metres >= 0.0 && offset + hit.metres > 2.0 * gFrame.level[hit.level].place.w && hit_has_light(hit, dir)) {  // nearer cells are the surface's own
-            r.outcome = kWorldHit; r.metres = offset + hit.metres;
+        } else if (hit.metres >= 0.0 && (crowded || offset + hit.metres > 2.0 * gFrame.level[hit.level].place.w) && hit_has_light(hit, dir)) {  // nearer cells are the surface's own
+            r.outcome = kWorldHit; r.metres = max(offset + hit.metres, 0.0);
             r.radiance = clipmap_hit_radiance(hit, dir);
         } else if (hit.metres == kMarchEscaped) {
             r.outcome = kWorldEscaped;

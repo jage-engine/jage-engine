@@ -6946,6 +6946,30 @@ at perceptual roughness 0.05, visibility 0.5 and `NdotV` 0). A rough surface see
 visibility 0.7 a share of 0.70
 (`aogpu.smooth_metal_beside_a_wall_shows_no_hard_edge_and_stays_dark_in_a_corner`).
 
+The share the occlusion takes from a reflection does not go dark, it shows what blocks the ray (`occluded_reflection` in
+`lighting.slang`). A metal has no diffuse light, so without that a polished bar a few centimetres before a light wall was
+black. Where the light of the blocker comes from depends on what a frame knows of it:
+
+| The frame has | The blocked share shows |
+|---|---|
+| traced reflections (tiers `medium` and `high`) | the surface the ray hit, and no occlusion lies over it |
+| a reflection probe over the point | the probe's own light in the mirrored direction, which holds the room's walls |
+| neither | half of the diffuse light at the point: a surface of reflectance 0.5 under the light the point itself gets |
+| no ambient occlusion (tier `low`) | nothing is taken: the probe or the sky answers for the whole lobe |
+
+The two in the middle are scaled by `0.5 + 0.5 V`, since a blocker close to the point is shaded by it, and by the
+fade of the section below, so nothing shines from under a surface. The weights were chosen against paths traced through
+eight arrangements of one reflectance under an even sky (a round bar 2, 3 and 5 cm before a wall, a ball on the ground and
+beside a wall, ground beside a wall, in a corner and beside a crate). Over the places whose ray is blocked and of which the
+formula takes more than half, before a reflectance of 0.8 the bars meet 0.69 to 0.75 of the sky's light, before 0.05 they
+meet 0.04; they showed 0.11 to 0.12 and show 0.36 to 0.37. So without a trace and without a probe a bar is a middle grey
+before a light wall and before a dark one: the frame does not know the wall's colour. A trace does, and so does a probe with box
+projection. Without the projection a probe answers by direction alone, so a ray along a wall can bring the light of another wall: in a
+project that names no tier, which has the projection off, the bar 2 cm before a wall of reflectance 0.03 shows 2.8 where that wall shows
+0.36, and showed 1.1 while the blocked share went dark
+(`reflections.a_polished_bar_close_to_a_wall_shows_the_wall`,
+`reflections.a_polished_bar_before_a_wall_under_the_sky_is_neither_black_nor_the_sky`).
+
 A normal map can turn the mirrored ray `R` under the surface it lies on, where the formula alone would keep nearly the whole
 reflection: smooth bumps that face away from the camera shone. The occlusion therefore multiplies it by
 `saturate(1 + 1.3 (R.N - min(V.N, 0)))^2`, with `N` the interpolated normal without the map. The form, a squared and clamped
@@ -7271,13 +7295,20 @@ service both this method and later screen methods read, the lit history (`lit_hi
   (`Environment::dynamic_gi`); without it the trace meets the screen alone and `RenderStats::reflections.reason` says `screen`.
 - **Coat and skin.** With a clear coat the ray belongs to the coat and the base below it takes the probes. Skin takes the probes for
   both lobes.
-- **Starts without room.** A ray the clipmap can give no free voxel is dark only where it has just left its own surface, a crevice.
-  Farther out the screen ray has stopped beside a surface it grazes, and that surface's cell gives the light.
+- **Starts without room.** A small part close to a wall can lie in the wall's own voxels: the ray finds no free one at its start, back along
+  itself or over the surface. The camera sees that surface, so the line between the two is open. The ray then starts in the first free voxel on
+  that line, at most six voxels from the surface, and takes a hit however near it is. It shows the room as seen from there, so the reflection is
+  shifted by up to that distance. Where the line holds no free voxel either, the ray fills nothing. Such a ray used to be a crevice and black at
+  its full share, which made the end of a polished bar 3 cm before a wall black at `medium` and `high`. The light of the wall's own cell instead of the ray gave twice the wall's light there, and leaving the share to the
+  occlusion left it black where no probe stands
+  (`reflections.the_end_of_a_bar_in_the_walls_own_voxels_shows_the_wall`). Where the screen ray has gone more than three voxels and stopped
+  beside a surface it grazes, that surface's cell gives the light.
 - **The open sky.** The screen can prove a ray free to a point outside the outermost level: that ray has left as one that marched there.
   Where the clipmap settles nothing, or no clipmap runs, a ray the screen follows to its full length in front of every surface takes the
   sky when the pixel it runs towards shows it, fading over the outer twentieth of the picture. Against a placed mirror over the same wet
   street the sky's strips hold 99 to 101 % of its blue light; without the two rules they held 23 to 32 %.
-- **Occlusion.** Ambient occlusion darkens the probes' and the sky's share alone: a traced ray has met what occludes it.
+- **Occlusion.** Ambient occlusion darkens the probes' and the sky's share alone: a traced ray has met what occludes it. What it takes
+  there shows the light of what blocks the ray (section "Ambient occlusion"), so a ray that found nothing leaves no black.
 - **Fog.** The history holds light without fog; the trace puts the fog between the surface and the hit back once, from the surface's own
   height, so wet ground in a foggy valley mirrors through the valley's fog when the camera stands above it.
 - **A perfect mirror.** On a mirror ball or a flat mirror the cells show as blocks, with a visible border to what the screen gives. Place a

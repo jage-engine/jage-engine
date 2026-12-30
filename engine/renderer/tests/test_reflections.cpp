@@ -10,10 +10,14 @@
 #include <string>
 #include <vector>
 
+#include "jage/assets/model.hpp"
 #include "jage/core/json.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/renderer/ambient_occlusion.hpp"
 #include "jage/renderer/components.hpp"
+#include "jage/renderer/math.hpp"
+#include "jage/renderer/project_assets.hpp"
 #include "jage/renderer/quality.hpp"
 #include "jage/renderer/reflections_scene.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -464,6 +468,202 @@ JAGE_TEST(reflections, occlusion_leaves_a_traced_mirror_alone) {
     const Colour a = mean(st.still(st.settings), st.settings.width, 130, 80, 190, 84), b = mean(st.still(ao), st.settings.width, 130, 80, 190, 84);
     std::printf("    the metal's foot: %.4f without the occlusion, %.4f with it\n", luma(a), luma(b));
     JAGE_CHECK(std::abs(luma(a) - luma(b)) < 0.03 * luma(a));
+}
+
+namespace {
+constexpr float kBarRadius = 0.0125f, kBarLength = 0.7f, kBarHeight = 1.1f, kBarFov = 30;
+constexpr jage::schema::Vec3 kBarEye{-0.9f, 1.42f, 0.14f};
+// a round bar along x with flat ends
+jage::assets::MeshPrimitive make_bar() {
+    constexpr std::uint32_t kSides = 64;
+    jage::assets::MeshPrimitive p;
+    p.name = "bar";
+    for (const float end : {-1.0f, 1.0f}) for (const bool cap : {false, true}) for (std::uint32_t k = 0; k <= kSides; ++k) {
+        const float a = static_cast<float>(k) / kSides * 6.2831853f, y = std::cos(a), z = std::sin(a);
+        p.positions.push_back({end * kBarLength / 2, y * kBarRadius, z * kBarRadius});
+        p.normals.push_back(cap ? jage::assets::Vec3{end, 0, 0} : jage::assets::Vec3{0, y, z});
+        p.tangents.push_back(cap ? jage::assets::Vec4{0, 1, 0, 1} : jage::assets::Vec4{1, 0, 0, 1});
+        p.uv0.push_back({end * 0.5f + 0.5f, static_cast<float>(k) / kSides});
+        p.colors.push_back({1, 1, 1, 1});
+    }
+    constexpr std::uint32_t kRing = kSides + 1;
+    for (std::uint32_t k = 0; k < kSides; ++k) for (const std::uint32_t i : {k, k + 1, 2 * kRing + k, k + 1, 2 * kRing + k + 1, 2 * kRing + k}) p.indices.push_back(i);
+    for (std::uint32_t k = 1; k + 1 < kSides; ++k) for (const std::uint32_t i : {kRing, kRing + k + 1, kRing + k, 3 * kRing, 3 * kRing + k, 3 * kRing + k + 1}) p.indices.push_back(i);
+    p.bounds_min = {-kBarLength / 2, -kBarRadius, -kBarRadius};
+    p.bounds_max = {kBarLength / 2, kBarRadius, kBarRadius};
+    return p;
+}
+
+// A polished steel bar `gap` metres before the wall at z = 0, seen along the wall. `room`: closed, with a lamp and, `probed`, a probe; else the wall stands alone under an even sky
+struct BarStage {
+    Gpu gpu;
+    jage::ecs::World world;
+    rn::RenderSettings settings = rn::test_scene_settings();
+    std::string error;
+    float gap = 0;
+    bool ok = false;
+    BarStage(float gap_, float wall, bool room, bool dynamic_gi, bool probed = true, float shift = 0) : gap(gap_) {
+        if (!jage::test::require_graphics_device(gpu.ok, "renderer reflections")) return;
+        settings.width = 640; settings.height = 360;
+        rn::link_renderer_components();
+        jage::scene::link_builtin_components();
+        rn::Renderer& renderer = *gpu.renderer;
+        const auto place = [&](const jage::schema::Vec3& pos, const jage::schema::Vec3& scale, jage::ecs::TypeId with) {
+            const jage::ecs::Entity e = world.create(std::vector<jage::ecs::TypeId>{jage::ecs::type_id<jage::scene::Transform>(), with});
+            auto* t = world.get<jage::scene::Transform>(e);
+            t->position = {pos.x, pos.y, pos.z + shift}; t->scale = scale;
+            return e;
+        };
+        const auto grey = [&](const char* key, float value, float smoothness, float metallic) {
+            rn::GpuMaterial m;
+            m.sampler = renderer.textures().sampler();
+            m.base_color[0] = m.base_color[1] = m.base_color[2] = value;
+            m.smoothness = smoothness; m.metallic = metallic;
+            return renderer.materials().add(key, m, "Lit", false, false);
+        };
+        std::uint64_t id = 532700;
+        const auto shape = [&](std::uint32_t mesh, const jage::schema::Vec3& pos, const jage::schema::Vec3& scale, std::uint32_t material) {
+            auto* mr = world.get<rn::MeshRenderer>(place(pos, scale, jage::ecs::type_id<rn::MeshRenderer>()));
+            mr->mesh.id = id++; mr->material.id = id++;
+            renderer.bind_mesh(mr->mesh.id, mesh);
+            renderer.bind_material(mr->material.id, material);
+        };
+        const std::uint32_t cube = renderer.meshes().add_primitive("bar/cube", rn::make_cube(1)), bar = renderer.meshes().add_primitive("bar/bar", make_bar());
+        const std::uint32_t plaster = grey("bar/plaster", 0.62f, 0.1f, 0);
+        shape(cube, {0, 1.3f, -0.125f}, {4.5f, 2.6f, 0.25f}, grey("bar/wall", wall, 0.1f, 0));
+        shape(bar, {0, kBarHeight, gap + kBarRadius}, {1, 1, 1}, grey("bar/steel", 0.75f, 0.88f, 1));
+        auto* env = world.get<rn::Environment>(place({}, {1, 1, 1}, jage::ecs::type_id<rn::Environment>()));
+        env->ambient_mode = rn::AmbientMode::Flat;
+        env->dynamic_gi = dynamic_gi;
+        if (room) {
+            shape(cube, {0, -0.125f, 2}, {4.5f, 0.25f, 4.5f}, plaster); shape(cube, {0, 2.725f, 2}, {4.5f, 0.25f, 4.5f}, plaster);
+            shape(cube, {0, 1.3f, 4.125f}, {4.5f, 2.6f, 0.25f}, plaster);
+            shape(cube, {-2.125f, 1.3f, 2}, {0.25f, 2.6f, 4}, plaster); shape(cube, {2.125f, 1.3f, 2}, {0.25f, 2.6f, 4}, plaster);
+            auto* lamp = world.get<rn::Light>(place({0, 2.2f, 2}, {1, 1, 1}, jage::ecs::type_id<rn::Light>()));
+            lamp->kind = rn::LightKind::Point; lamp->intensity = 15000; lamp->range = 8;
+            for (float* c : {&env->ambient_sky_color.r, &env->ambient_sky_color.g, &env->ambient_sky_color.b}) *c *= 0.15f;
+        }
+        if (room && probed) {
+            auto* probe = world.get<rn::ReflectionProbe>(place({0, 1.3f, 2}, {1, 1, 1}, jage::ecs::type_id<rn::ReflectionProbe>()));
+            probe->type = rn::ReflectionProbeType::Realtime;
+            probe->refresh_mode = rn::ReflectionProbeRefreshMode::OnAwake;
+            probe->time_slicing = rn::ReflectionProbeTimeSlicing::NoTimeSlicing;
+            probe->box_size = {4.2f, 2.8f, 4.2f}; probe->box_projection = true; probe->blend_distance = 0.05f;
+        }
+        const jage::ecs::Entity eye = place(kBarEye, {1, 1, 1}, jage::ecs::type_id<rn::Camera>());
+        const Ray axis = at(settings.width / 2.0, settings.height / 2.0);
+        world.get<jage::scene::Transform>(eye)->rotation = rn::quat_from_euler_degrees(static_cast<float>(std::asin(axis[1]) * 57.29577951), static_cast<float>(std::atan2(-axis[0], -axis[2]) * 57.29577951), 0);
+        auto* cam = world.get<rn::Camera>(eye);
+        cam->fov = kBarFov; cam->near_plane = 0.05f; cam->far_plane = 50; cam->msaa = 1; cam->main = true;
+        cam->post_processing = false; cam->exposure_mode = rn::ExposureMode::Fixed; cam->ev100 = 5;
+        renderer.add_feature(std::make_unique<rn::AmbientOcclusionFeature>(rn::AmbientOcclusionSettings{}));
+        ok = true;
+    }
+    using Ray = std::array<double, 3>;
+    // the ray through a point of the picture: the camera looks at the bar's middle
+    [[nodiscard]] Ray at(double x, double y) const {
+        const auto unit = [](Ray v) { const double l = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); for (double& c : v) c /= l; return v; };
+        const auto cross = [](const Ray& a, const Ray& b) { return Ray{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; };
+        const Ray f = unit({-static_cast<double>(kBarEye.x), static_cast<double>(kBarHeight - kBarEye.y), static_cast<double>(gap + kBarRadius - kBarEye.z)}), r = unit(cross(f, {0, 1, 0})), u = cross(r, f);
+        const double half = std::tan(static_cast<double>(kBarFov) * 3.14159265358979 / 360), dx = (2 * x / settings.width - 1) * half * settings.width / settings.height, dy = (1 - 2 * y / settings.height) * half;
+        return unit({f[0] + r[0] * dx + u[0] * dy, f[1] + r[1] * dx + u[1] * dy, f[2] + r[2] * dx + u[2] * dy});
+    }
+    // the bar's pixels whose mirrored ray meets the wall: their light, and that of the wall where the picture shows the place; `end`: the bar's flat end, which mirrors the wall farther back; `least`: the darkest tenth of the bar
+    struct Seen { double bar = 0, wall = 0, black = 0, end = 0, least = 0; std::size_t pixels = 0, ends = 0; };
+    [[nodiscard]] Seen measure(const Picture& px) const {
+        Seen out;
+        const double by = static_cast<double>(kBarHeight), bz = static_cast<double>(gap + kBarRadius), radius = static_cast<double>(kBarRadius);
+        const auto value = [&](std::size_t i) { return luma({static_cast<double>(px[i * 4]), static_cast<double>(px[i * 4 + 1]), static_cast<double>(px[i * 4 + 2])}); };
+        double walls = 0;
+        std::size_t wall_pixels = 0;
+        std::vector<double> lit;
+        for (std::uint32_t y = 0; y < settings.height; ++y) for (std::uint32_t x = 0; x < settings.width; ++x) {
+            const Ray d = at(x + 0.5, y + 0.5);
+            const double oy = static_cast<double>(kBarEye.y) - by, oz = static_cast<double>(kBarEye.z) - bz, a = d[1] * d[1] + d[2] * d[2], b = oy * d[1] + oz * d[2], disc = b * b - a * (oy * oy + oz * oz - radius * radius);
+            const std::size_t i = static_cast<std::size_t>(y) * settings.width + x;
+            const double te = (-0.5 * static_cast<double>(kBarLength) - static_cast<double>(kBarEye.x)) / d[0], ey = oy + d[1] * te, ez = oz + d[2] * te;
+            if (ey * ey + ez * ez < 0.8 * radius * radius) { out.end += value(i); ++out.ends; continue; }
+            if (disc <= 0) {
+                const double t = -static_cast<double>(kBarEye.z) / d[2];
+                if (d[2] < 0 && std::abs(static_cast<double>(kBarEye.x) + d[0] * t) < 0.4 && std::abs(static_cast<double>(kBarEye.y) + d[1] * t - by) < 0.15) { walls += value(i); ++wall_pixels; }
+                continue;
+            }
+            const double t = (-b - std::sqrt(disc)) / a, hx = static_cast<double>(kBarEye.x) + d[0] * t, ny = (oy + d[1] * t) / radius, nz = (oz + d[2] * t) / radius, dn = d[1] * ny + d[2] * nz;
+            const double rz = d[2] - 2 * dn * nz;
+            if (std::abs(hx) > 0.45 * static_cast<double>(kBarLength) || dn > -0.1 || rz > -0.2) continue;
+            lit.push_back(value(i));
+        }
+        out.pixels = lit.size();
+        out.end /= static_cast<double>(std::max<std::size_t>(out.ends, 1));
+        out.wall = walls / static_cast<double>(std::max<std::size_t>(wall_pixels, 1));
+        for (const double v : lit) { out.bar += v / static_cast<double>(lit.size()); out.black += v < 0.1 * out.wall ? 1.0 / static_cast<double>(lit.size()) : 0.0; }
+        std::sort(lit.begin(), lit.end());
+        const std::size_t tenth = lit.size() / 10;
+        for (std::size_t i = 0; i < tenth; ++i) out.least += lit[i] / static_cast<double>(tenth);
+        return out;
+    }
+    // the picture of a project with these settings
+    [[nodiscard]] Picture draw(const char* project) {
+        jage::core::json::Value json;
+        jage::core::json::ParseError parse_error;
+        JAGE_CHECK(jage::core::json::parse(project, json, parse_error));
+        rn::RenderSettings s;
+        std::vector<std::string> issues;
+        rn::render_settings_from_json(rn::project_renderer_json(json, nullptr, "desktop"), s, issues);
+        JAGE_CHECK(issues.empty());
+        s.width = settings.width; s.height = settings.height; s.msaa = 1; s.render_scale = 1;
+        std::uint32_t settled = 0;
+        Picture px;
+        gpu.renderer->reset_history();
+        if (!rn::settle_clipmap(*gpu.renderer, world, s, 1200, settled, error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return px; }
+        for (int k = 0; k < 48; ++k) { world.advance_tick(); JAGE_CHECK(gpu.renderer->render_to_float(world, s, px, error)); }
+        return px;
+    }
+};
+constexpr const char* kBarProjects[] = {R"({ "quality": { "default": "low" } })", R"({ "quality": { "default": "medium" } })", R"({ "quality": { "default": "high" } })", "{}"};
+constexpr const char* kBarNames[] = {"low", "medium", "high", "no tier"};
+}  // namespace
+
+// A smooth bar a few centimetres before a wall shows the wall: light before a light one, dark before a dark one.
+JAGE_TEST(reflections, a_polished_bar_close_to_a_wall_shows_the_wall) {
+    for (const float gap : {0.02f, 0.05f}) {
+        double light[4] = {};
+        for (const float wall : {0.7f, 0.03f}) {
+            BarStage st(gap, wall, true, false);
+            if (!st.ok) return;
+            for (std::size_t k = 0; k < 4; ++k) {
+                const BarStage::Seen seen = st.measure(st.draw(kBarProjects[k]));
+                std::printf("    %s, %.0f cm before a wall of %.2f: the bar %.4f, the wall %.4f, %.1f %% of %zu pixels black\n", kBarNames[k], static_cast<double>(gap) * 100, static_cast<double>(wall), seen.bar, seen.wall, 100 * seen.black, seen.pixels);
+                JAGE_CHECK(seen.pixels > 500);
+                if (wall > 0.5f) { light[k] = seen.bar; JAGE_CHECK(seen.bar > 0.5 * seen.wall && seen.black < 0.02); }
+                else if (k < 3) JAGE_CHECK(seen.bar < 0.35 * light[k]);
+            }
+        }
+    }
+}
+
+// Bug: a wall whose face lies inside a voxel left the bar's end no free one, and the traced reflection filled it with black.
+JAGE_TEST(reflections, the_end_of_a_bar_in_the_walls_own_voxels_shows_the_wall) {
+    for (const float wall : {0.7f, 0.03f}) {
+        BarStage st(0.03f, wall, true, true, false, 0.0625f);
+        if (!st.ok) return;
+        for (const std::size_t k : {1u, 2u}) {
+            const BarStage::Seen seen = st.measure(st.draw(kBarProjects[k]));
+            std::printf("    %s, before a wall of %.2f: the bar's end %.4f (%zu pixels), its side %.4f, the wall %.4f\n", kBarNames[k], static_cast<double>(wall), seen.end, seen.ends, seen.bar, seen.wall);
+            JAGE_CHECK(seen.ends > 50 && seen.pixels > 500);
+            for (const double light : {seen.end, seen.bar}) JAGE_CHECK(light > 0.3 * seen.wall && light < 2 * seen.wall);
+        }
+    }
+}
+
+// Under an open sky without a probe or a trace the bar takes the light of a middle grey: neither black nor the sky it would mirror through the wall.
+JAGE_TEST(reflections, a_polished_bar_before_a_wall_under_the_sky_is_neither_black_nor_the_sky) {
+    BarStage beside(0.03f, 0.7f, false, false), away(1.0f, 0.7f, false, false);
+    if (!beside.ok || !away.ok) return;
+    const BarStage::Seen close = beside.measure(beside.draw("{}")), open = away.measure(away.draw("{}"));
+    std::printf("    the bar 3 cm before the wall %.4f, its darkest tenth %.4f (%zu pixels in all), a metre before it %.4f\n", close.bar, close.least, close.pixels, open.bar);
+    JAGE_CHECK(close.pixels > 500 && open.pixels > 500);
+    JAGE_CHECK(close.least > 0.2 * open.bar && close.least < 0.6 * open.bar);
 }
 
 // The hall floor strips have roughness 0, 0.15, 0.3 and 0.5 from left to right.

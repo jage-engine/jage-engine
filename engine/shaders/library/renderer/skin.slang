@@ -396,7 +396,7 @@ void skin_indirect_lit<let SPLIT : bool>(Surface s, Skin sk, float3 irradiance, 
     float3 sharp_spec = sharp_reflection * (s.specular * sharp.x + s.grazing * sharp.y);
     if (s.screen_ao != 0u) {
         diffuse_term *= screen_diffuse_occlusion(s);
-        sharp_spec *= min(s.occlusion, sk.specular_ao_sharp);
+        if (sk.zero_distance == 0u) sharp_spec *= min(s.occlusion, sk.specular_ao_sharp);
     }
     float3 specular_term = sharp_spec;
     if (sk.two_lobes) {
@@ -428,7 +428,9 @@ public void skin_global_illumination<let SPLIT : bool>(Surface s, Skin sk, uint 
     float3 r = reflect(-s.view, s.normal);
     float3 ambient = glossy_environment_color() * sky_diffuse;
     float3 sharp_glossy, broad_glossy;
-    glossy_reflections<true, true>(s, r, sky, pixel, view_depth, probe, sk.two_lobes, sharp_glossy, broad_glossy);
+    const bool as_lit = s.screen_ao != 0u && sk.zero_distance != 0u;  // else each lobe takes its own share in skin_indirect_lit
+    if (as_lit) ambient = occluded_reflection(s, ambient, irradiance * kBlockerReflectance);
+    glossy_reflections<true, true>(s, irradiance, r, sky, pixel, view_depth, probe, sk.two_lobes, as_lit, sharp_glossy, broad_glossy);
     skin_indirect_lit<SPLIT>(s, sk, irradiance, reflections ? sharp_glossy : ambient, reflections ? broad_glossy : ambient, out_diffuse, out_specular);
 }
 
@@ -442,11 +444,13 @@ public void skin_global_illumination_reduced<let SPLIT : bool, let Reflections :
     jage_surface_gi(s, pixel, view_depth, baked);
     baked = with_ambient(baked, s.ambient, cell_light);
     float3 sharp_refl, broad_refl;
+    const bool as_lit = s.screen_ao != 0u && sk.zero_distance != 0u;
     if (Reflections && (flags & kFlagEnvironmentReflectionsOff) == 0u) {
         float3 r = reflect(-s.view, s.normal);
-        glossy_reflections<Blending, true>(s, r, sky, pixel, view_depth, probe, sk.two_lobes, sharp_refl, broad_refl);
+        glossy_reflections<Blending, true>(s, baked, r, sky, pixel, view_depth, probe, sk.two_lobes, as_lit, sharp_refl, broad_refl);
     } else {
         sharp_refl = glossy_environment_color() * sky_diffuse;
+        if (as_lit) sharp_refl = occluded_reflection(s, sharp_refl, baked * kBlockerReflectance);
         broad_refl = sharp_refl;
     }
     skin_indirect_lit<SPLIT>(s, sk, baked, sharp_refl, broad_refl, out_diffuse, out_specular);

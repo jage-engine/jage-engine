@@ -854,7 +854,7 @@ JAGE_TEST(gles, the_lit_fragment_holds_each_reader_once) {
     constexpr Copies kCopies[] = {
         {"fsLit<36712576>", "mix_fog", 3, 1},
         {"fsLit<36712576>", "probe_record", 1, 1},
-        {"fsLit<36712576>", "glossy_environment_reflection_selected", 7, 1},
+        {"fsLit<36712576>", "glossy_environment_reflection_selected", 8, 1},
         {"fsLit<36712576>", "shadow_record", 1, 4},
         {"fsLit<36712576>", "shadow_view", 8, 2},
         {"fsLit<36712576>", "shade_main_light", 7, 1},
@@ -870,7 +870,7 @@ JAGE_TEST(gles, the_lit_fragment_holds_each_reader_once) {
         // a skin Lit material in the low tier (lookup form, no shadow depth read)
         {"fsLit<36745344>", "mix_fog", 3, 1},
         {"fsLit<36745344>", "probe_record", 1, 1},
-        {"fsLit<36745344>", "glossy_environment_reflection_selected", 7, 1},
+        {"fsLit<36745344>", "glossy_environment_reflection_selected", 8, 1},
         {"fsLit<36745344>", "shadow_record", 1, 4},
         {"fsLit<36745344>", "shadow_view", 8, 2},
         {"fsLit<36745344>", "shadow_directional_on", 4, 1},
@@ -1057,7 +1057,7 @@ JAGE_TEST(gles, the_web_library_keeps_temporal_aa_and_leaves_out_the_native_upsc
 // The ladder form keeps its text: the three every-path entries of the shape table have their measured bytes and the 300 head
 JAGE_TEST(gles, the_ladder_form_keeps_its_text) {
     struct Row { const char* file; const char* entry; std::size_t bytes; };
-    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 145597}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 149893}};
+    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 145821}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 150112}};
     std::size_t seen = 0;
     for (const sh::CompileRequest& req : sh::library_requests(sh::Target::GlslEs, sh::kSlotsProfile)) {
         for (const Row& row : kRows) {

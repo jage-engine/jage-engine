@@ -71,6 +71,7 @@ public struct Surface {
     public float3 snow_turn;  // how far the lying snow turned the normal the prepass wrote (snow.slang)
 #endif
     public float specular_ao;
+    public float over_surface;  // of a reflection, what a normal map does not turn under the surface itself
 };
 
 static const float PI = 3.14159265;
@@ -126,6 +127,7 @@ public void init_brdf(inout Surface s, float3 albedo, float metallic, float3 spe
     s.ao = 1.0;
     s.bent_normal = float3(0.0, 1.0, 0.0);
     s.specular_ao = 1.0;
+    s.over_surface = 1.0;
 #ifdef JAGE_SNOW
     s.snow_turn = float3(0.0, 0.0, 0.0);
 #endif
@@ -234,7 +236,8 @@ public void apply_screen_occlusion(inout Surface s, float4 texel) {
     if (dot(s.snow_turn, s.snow_turn) > 0.0) bent = normalize(bent + s.snow_turn);
 #endif
     s.bent_normal = dot(bent, s.normal) > 0.0 ? bent : s.normal;  // a bent normal of another surface (an edge texel) never turns the lighting
-    s.specular_ao = reflection_occlusion(s, s.roughness) * reflection_above_surface(s);
+    s.over_surface = reflection_above_surface(s);
+    s.specular_ao = reflection_occlusion(s, s.roughness) * s.over_surface;
 }
 // Jimenez et al. 2016, eq. 10: the visibility a surface of `albedo` shows with its interreflections
 // source: jimenez2016, own, manual 15 "Ambient occlusion"
@@ -245,8 +248,14 @@ public float3 multi_bounce(float visibility, float3 albedo) {
 }
 // source: own, manual 15 "Ambient occlusion"
 public float3 screen_diffuse_occlusion(Surface s) { return s.screen_ao == 2u ? float3(s.occlusion) : min(float3(s.occlusion, s.occlusion, s.occlusion), multi_bounce(s.ao, s.albedo)); }
-// source: own, manual 15 "Ambient occlusion"
-public float screen_specular_occlusion(Surface s) { return min(s.occlusion, s.specular_ao); }
+public static const float kBlockerReflectance = 0.5;
+
+// A reflection `g` under the screen's occlusion: the open share stays, the blocked one shows `beside`, the light of what blocks it
+// source: lagarde2014, own, manual 15 "Ambient occlusion"
+public float3 occluded_reflection(Surface s, float3 g, float3 beside) {
+    const float blocked = max(s.over_surface - s.specular_ao, 0.0) * (0.5 + 0.5 * s.ao);
+    return g * min(s.occlusion, s.specular_ao) + beside * (blocked * s.occlusion);
+}
 
 // a coat of index 1.5: its own lobe, the base lobe widened through it, the base F0 against it
 // source: walter2007, guy2026, own, manual 15 "Clear coat F0"
@@ -1870,25 +1879,21 @@ public float2 environment_dfg(float nv, float alpha) {
     return float2(total - bias, bias);
 }
 
+// `reflection` and `coat_reflection` under the screen's occlusion already (occluded_reflection)
 // source: guy2026, own, manual 15 "Lighting model"
 float3 indirect_lit<let Coat : bool>(Surface s, float3 irradiance, float3 reflection, float3 coat_reflection, bool coat) {
     float nv = saturate(abs(dot(s.normal, s.view)));
     float2 dfg = environment_dfg(nv, s.roughness);
     float3 diffuse_term = irradiance * indirect_colour(s.diffuse);
     float3 specular_term = reflection * (s.specular * dfg.x + s.grazing * dfg.y);
-    float specular_occlusion = 1.0;
-    if (s.screen_ao != 0u) {
-        specular_occlusion = screen_specular_occlusion(s);
-        diffuse_term *= screen_diffuse_occlusion(s);
-        specular_term *= specular_occlusion;
-    }
+    if (s.screen_ao != 0u) diffuse_term *= screen_diffuse_occlusion(s);
     float3 sum = diffuse_term + specular_term;
     if (Coat && coat) {
         float w = s.clear_coat_mask;
         float2 coat_dfg = environment_dfg(nv, s.coat_roughness);
         float coat_weight = kDielectricF0 * coat_dfg.x + coat_dfg.y;
         float through_coat = 1.0 - (kDielectricF0 + 0.96 * grazing_edge(s.normal, s.view)) * w;
-        sum = sum * through_coat + coat_reflection * coat_weight * w * specular_occlusion;
+        sum = sum * through_coat + coat_reflection * coat_weight * w;
     }
     return s.screen_ao != 0u ? sum : sum * s.occlusion;
 }
@@ -1896,7 +1901,8 @@ float3 indirect_lit<let Coat : bool>(Surface s, float3 irradiance, float3 reflec
 // the same with the probe loop whenever the frame blends probes
 // source: unity2026-probes, own, manual 15 "Reflection probes"
 public float3 glossy_environment_reflection(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float sky_visibility) {
-    return glossy_environment_reflection_selected<true>(r, position, perceptual_roughness, pixel, view_depth, probe, sky_visibility);
+    float3 beside = float3(0.0);
+    return glossy_environment_reflection_selected<true>(r, position, perceptual_roughness, pixel, view_depth, probe, sky_visibility, beside);
 }
 
 // Debug view 31 lights a neutral dielectric, which neither the trace nor a mirror answers for
@@ -1941,27 +1947,25 @@ float4 traced_reflection(Surface s, float2 pixel, float view_depth) {
 // The traced light fills the top lobe's share and has met what the screen's occlusion darkens, so only the rest stays under it.
 
 // source: unity2026-probes, own, manual 15 "Reflection probes"
-public void glossy_reflections<let Blending : bool, let Coat : bool>(inout Surface s, float3 r, float4 sky, float2 pixel, float view_depth, uint probe, bool coat, out float3 base, out float3 over) {
+public void glossy_reflections<let Blending : bool, let Coat : bool>(Surface s, float3 irradiance, float3 r, float4 sky, float2 pixel, float view_depth, uint probe, bool coat, bool occluded, out float3 base, out float3 over) {
     base = float3(0.0, 0.0, 0.0);
     over = base;
 #if JAGE_TRACED_REFLECTIONS
     float4 traced = traced_reflection(s, pixel, view_depth);
-    float open = s.screen_ao != 0u ? lerp(s.specular_ao, 1.0, traced.a) : 1.0;
-    float under = s.screen_ao != 0u ? s.specular_ao / max(open, 1e-4) : 1.0;
+    if (occluded) traced.rgb *= s.occlusion;
 #endif
     uint lobes = Coat && coat ? 2u : 1u;
     for (uint k = 0u; k < lobes; ++k) {
         float rough = !Coat || k == 0u ? s.perceptual_roughness : s.coat_perceptual_roughness;
-        float3 g = glossy_environment_reflection_selected<Blending>(r, s.position, rough, pixel, view_depth, probe, clipmap_reflection_visibility(sky, r, s.normal, rough));
+        float3 beside = irradiance * kBlockerReflectance;
+        float3 g = glossy_environment_reflection_selected<Blending>(r, s.position, rough, pixel, view_depth, probe, clipmap_reflection_visibility(sky, r, s.normal, rough), beside);
+        if (occluded) g = occluded_reflection(s, g, beside);
 #if JAGE_TRACED_REFLECTIONS
-        if (traced.a > 0.0) g = k + 1u == lobes ? g * (under * (1.0 - traced.a)) + traced.rgb : g * under;
+        if (traced.a > 0.0 && k + 1u == lobes) g = g * (1.0 - traced.a) + traced.rgb;
 #endif
         if (k == 0u) base = g;
         over = g;
     }
-#if JAGE_TRACED_REFLECTIONS
-    if (traced.a > 0.0 && s.screen_ao != 0u) s.specular_ao = open;
-#endif
 }
 
 // the uber path's indirect light: every term evaluated, then selected (manual 15, Metal's shader validation)
@@ -1978,8 +1982,9 @@ public float3 global_illumination(Surface s, uint flags, float2 pixel, float vie
     bool coat = s.clear_coat_mask > 0.0;
     float3 r = reflect(-s.view, s.normal);
     float3 ambient = glossy_environment_color() * sky_diffuse;
+    if (s.screen_ao != 0u) ambient = occluded_reflection(s, ambient, irradiance * kBlockerReflectance);
     float3 glossy, coat_glossy;
-    glossy_reflections<true, true>(s, r, sky, pixel, view_depth, probe, coat, glossy, coat_glossy);
+    glossy_reflections<true, true>(s, irradiance, r, sky, pixel, view_depth, probe, coat, s.screen_ao != 0u, glossy, coat_glossy);
     float3 physical = indirect_lit<true>(s, irradiance, reflections ? glossy : ambient, reflections ? coat_glossy : ambient, coat);
     float3 simple = s.screen_ao != 0u ? irradiance * indirect_colour(s.albedo) * screen_diffuse_occlusion(s) : irradiance * indirect_colour(s.albedo) * s.occlusion;
     return s.model == 1u ? simple : physical;
@@ -2205,6 +2210,7 @@ public float4 debug_color(Surface s, float2 pixel, float view_depth, uint probe,
         ls.ao = s.ao;
         ls.bent_normal = s.bent_normal;
         ls.specular_ao = s.specular_ao;
+        ls.over_surface = s.over_surface;
         float3 lit = shade_clustered(ls, pixel, view_depth, layers) + global_illumination(ls, 0u, pixel, view_depth, probe);
         return float4(lit * gCamera.position.w, 1.0);
     }
@@ -2458,7 +2464,7 @@ public float3 water_probe_reflection(float3 sky, float3 r, float3 position, floa
 // else the renderer's probe (index plus one) unweighted, else the environment through the sky visibility; `Blending` false compiles the probe loop out
 
 // source: unity2026-probes, own, manual 15 "Reflection probes"
-public float3 glossy_environment_reflection_selected<let Blending : bool>(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float sky_visibility) {
+public float3 glossy_environment_reflection_selected<let Blending : bool>(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float sky_visibility, inout float3 beside) {
     float mip = roughness_to_mip(perceptual_roughness);
     float3 reflection = float3(0.0, 0.0, 0.0);
     float covered = 0.0;
@@ -2489,6 +2495,7 @@ public float3 glossy_environment_reflection_selected<let Blending : bool>(float3
         covered = probe_share(probe_of(index).position);
         reflection = sample_probe_at(index, probe_lookup_at(index, r, probe_eval_point_at(index, position)), mip) * covered;
     }
+    beside = reflection + beside * (1.0 - covered);  // the light of what stands near: the probes' where they cover the point
     if (covered < kProbeCoverage) reflection += environment_reflection(r, perceptual_roughness) * (sky_visibility * (1.0 - covered));
     return reflection;
 }
@@ -2508,9 +2515,10 @@ public float3 global_illumination_reduced<let Reflections : bool, let ClearCoat 
         float3 reflection, coat_reflection;
         if (Reflections && (flags & kFlagEnvironmentReflectionsOff) == 0u) {
             float3 r = reflect(-s.view, s.normal);
-            glossy_reflections<Blending, ClearCoat>(s, r, sky, pixel, view_depth, probe, coat, reflection, coat_reflection);
+            glossy_reflections<Blending, ClearCoat>(s, baked, r, sky, pixel, view_depth, probe, coat, s.screen_ao != 0u, reflection, coat_reflection);
         } else {
             reflection = glossy_environment_color() * sky_diffuse;
+            if (s.screen_ao != 0u) reflection = occluded_reflection(s, reflection, baked * kBlockerReflectance);
             coat_reflection = reflection;
         }
         result = indirect_lit<ClearCoat>(s, baked, reflection, coat_reflection, coat);

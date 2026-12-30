@@ -113,15 +113,13 @@ Traced trace(Reflector s, float3 dir, float cone, float2 pixel, bool screen, flo
         // a smooth surface inside a probe's box keeps the probe: the cells are coarser than what it mirrors
         WorldRay w;
         w.outcome = kWorldUnresolved; w.metres = 0.0; w.radiance = float3(0.0, 0.0, 0.0);
-        if (march != 0u) w = world_ray(s.position + gScreen.anchor.xyz, s.normal, dir, ray.last + gScreen.anchor.xyz, int(march));
+        if (march != 0u) w = world_ray(s.position + gScreen.anchor.xyz, s.normal, dir, s.view * s.z, ray.last + gScreen.anchor.xyz, int(march));
         if (w.outcome == kWorldHit) {
             t.source = float3(0.9, 0.2, 0.1);
             t.metres = w.metres;
             t.light = float4(arriving(w.radiance, s, dir, t.metres, behind), 1.0) * (1.0 - cover * (1.0 - smoothstep(0.2, 0.4, s.roughness)));
         } else if (w.outcome == kWorldEscaped && screen) {
             t.light = float4(environment_reflection(dir, 0.5 * s.roughness), 1.0) * (1.0 - cover);
-        } else if (w.outcome == kWorldCrevice) {
-            t.light = float4(0.0, 0.0, 0.0, 1.0 - cover);
         } else if (ray.sky > 0.0) {
             t.light = float4(environment_reflection(dir, 0.5 * s.roughness), 1.0) * ((1.0 - cover) * ray.sky);
         }

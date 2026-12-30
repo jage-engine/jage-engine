@@ -520,8 +520,8 @@ engine that calls them. The arguments between the brackets are compile-time cons
 | `shade_main_light<KEPT>(s, pixel, depth, layers, shadows, kernel, have, main)` | `shade_main_light<KEPT, Shadowed, Kernel>(s, pixel, depth, layers, shadows, have, main)` |
 | `shade_additional_lights(s, pixel, depth, layers, shadows, kernel, have, main)` | `shade_additional_lights<Shadowed, Kernel>(s, pixel, depth, layers, shadows, have, main)` |
 | `global_illumination_reduced(s, flags, pixel, depth, probe, baked, reflections, clear_coat, blending)` | `global_illumination_reduced<Reflections, ClearCoat, Blending>(s, flags, pixel, depth, probe, baked)` |
-| `glossy_environment_reflection_selected(r, position, roughness, pixel, depth, probe, blending, sky)` | `glossy_environment_reflection_selected<Blending>(r, position, roughness, pixel, depth, probe, sky)` |
-| `glossy_reflections(s, r, sky, pixel, depth, probe, blending, coat, base, over)` | `glossy_reflections<Blending, Coat>(s, r, sky, pixel, depth, probe, coat, base, over)` |
+| `glossy_environment_reflection_selected(r, position, roughness, pixel, depth, probe, blending, sky)` | `glossy_environment_reflection_selected<Blending>(r, position, roughness, pixel, depth, probe, sky, beside)`, `beside` in and out: the light of an unknown surface near the point, then with the probes' light on the share they cover |
+| `glossy_reflections(s, r, sky, pixel, depth, probe, blending, coat, base, over)` | `glossy_reflections<Blending, Coat>(s, irradiance, r, sky, pixel, depth, probe, coat, occluded, base, over)`, both reflections under the screen's occlusion already where `occluded` |
 | `directional_shadow(light, s, kernel)` | `directional_shadow<Kernel>(light, s)` |
 | `shadow_directional(light, position, normal, kernel)` | `shadow_directional<Kernel>(light, position, normal)` |
 | `shadow_directional_on(light, position, normal, plane, kernel)` | `shadow_directional_on<Kernel>(light, position, normal, plane)` |
