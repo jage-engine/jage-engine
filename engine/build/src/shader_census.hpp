@@ -70,8 +70,12 @@ bool census_table(std::string_view name, std::string& error);
 
 // Parses build.max_pipelines_per_tier (default kDefaultMaxPipelinesPerTier); false on invalid type or value < 1.
 bool parse_max_pipelines_per_tier(const core::json::Value* build_settings, std::uint64_t& out, std::string& error);
-// Fails when any tier's distinct pipeline count exceeds `ceiling`, naming the tier, count, bytes and setting.
-bool check_tier_pipeline_ceiling(const std::vector<TierPipelineCount>& tiers, std::uint64_t ceiling, std::string& error);
+// Fails when any tier's distinct pipeline count exceeds `ceiling`, naming the tier, count, bytes and setting, and with `lists` (run_census) its largest groups and its list.
+bool check_tier_pipeline_ceiling(const std::vector<TierPipelineCount>& tiers, std::uint64_t ceiling, std::string& error, std::string_view lists = {});
+// The groups of a census's forms (Renderer::CensusForm, a line each with tabs between), the largest first: "Lit, opaque, under decals" and how many.
+[[nodiscard]] std::vector<std::pair<std::string, std::uint64_t>> pipeline_groups(std::string_view forms);
+// Where run_census writes a tier's whole list.
+[[nodiscard]] std::string tier_list_file(std::string_view lists, std::string_view tier);
 
 // The longest step of the census's or the check's children: how long it ran until the next began (manual 28, "Precompiled shaders").
 struct ChildSteps {
@@ -96,12 +100,13 @@ inline constexpr std::size_t kMostCensusPlayers = 3;
 // The graphics pipelines the engine's package brings as proven, beside its compiled shaders, or the file JAGE_PROVEN_PIPELINES names; empty without one.
 std::string engine_made_pipelines();
 // Plays every run in a `jage play` of the project with the game's code and collects each request by key; the runs compile into `cache`, never the user's: the first alone, the others census_players() at a time. `limits` is the target's: the run's device offers no more.
-// A run without a step for child_stall_ms() is ended and fails the census naming it; a failed run's record is kept in <project>/cache/build/census-failed. A graphics pipeline of engine_made_pipelines() is not made again; `made` takes every graphics pipeline the runs' devices made or found there (rhi::made_graphics_pipelines).
+// A run without a step for child_stall_ms() is ended and fails the census naming it; a failed run's record is kept in <project>/cache/build/census-failed. A graphics pipeline of engine_made_pipelines() is not made again; `made` takes every graphics pipeline the runs' devices made or found there (rhi::made_graphics_pipelines). A run whose materials ask for more than `ceiling` pipelines (0: any) ends before it compiles a shader for them, and the error names the largest groups; each tier's list goes to tier_list_file(lists, tier).
 bool run_census(std::string_view project, std::string_view profile, const std::vector<std::string>& assemblies, const std::vector<std::string>& modules, const std::vector<CensusRun>& runs,
                 std::string_view cache, std::map<std::string, CensusRequest>& requests, std::vector<std::uint8_t>& pipelines, std::string& error,
                 rhi::TargetLimits limits = rhi::TargetLimits::None, std::string_view family = {}, std::vector<assets::GlyphUse>* glyphs = nullptr,
                 std::vector<TierPipelineCount>* tier_pipelines = nullptr, ChildSteps* steps = nullptr,
-                std::span<const std::string> left_out = {}, shaders::MadePipelines* made = nullptr, bool list_only = false, std::string_view table = {});
+                std::span<const std::string> left_out = {}, shaders::MadePipelines* made = nullptr, bool list_only = false, std::string_view table = {},
+                std::uint64_t ceiling = 0, std::string_view lists = {});
 // Compiles every request in this process through `cache` into its pack entry, sorted by path. A key other than the census's is an error; so is a shader that does not compile, except in a development build, which ships it as a failed entry and warns.
 // With `libraries`, each compiled shader's entry holds the native library the exporter's step made from it (Metal libraries, cached under `cache`).
 bool census_entries(const std::map<std::string, CensusRequest>& requests, std::string_view project, std::string_view cache, bool development, std::vector<ShaderEntry>& entries,

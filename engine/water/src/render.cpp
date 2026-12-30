@@ -3716,6 +3716,7 @@ void WaterSource::collect(rn::Renderer& rnd, const rn::ProceduralView& view, std
         wake_.collect(tracks, eye, ahead, water_y + ocean.scene_zero.y, view.cull_projection * view.view, world_origin, wake_tier(), frame_);
         wake_bound_ = frame_.wake[0] != 0;
     }
+    if (!view.settings.water_wet_banks) { frame_.banks.clear(); frame_.banks_key = 0; }
     rnd.set_water_frame(frame_);
     release_unused();
 }
@@ -4625,7 +4626,7 @@ void dry_census(renderer::Renderer& r) {
     }
 }
 
-void bank_census(renderer::Renderer& r) { r.census_wet_surfaces(); }
+void bank_census(renderer::Renderer& r) { if (const auto* s = r.census_settings(); s == nullptr || s->water_wet_banks) r.census_wet_surfaces(); }
 [[maybe_unused]] const bool g_extension = (renderer::register_renderer_extension(&extension), renderer::register_form_census(&bank_census, {"Ocean", "Water"}), renderer::register_shader_census(&census, {"Ocean", "Water", "WakeEmitter"}), renderer::register_shader_census(&dry_census, {"WaterExcluder", "SplineMouth"}), renderer::register_shader_census(&fall_census, {"SplineSweep+Water"}), spline::claim_sweeps(&claims_river), true);
 void ocean_tier_state(const renderer::QualityRequest&, const renderer::QualityResolution&, renderer::QualityState& s) {
     s.state = "auto";

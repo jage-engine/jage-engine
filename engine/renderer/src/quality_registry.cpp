@@ -671,6 +671,10 @@ JAGE_RENDER_FEATURE_KEY(.key = "water.tier", .setting = "water_weather_tier", .b
                         .off_image = "the low tier: the probe for the screen reflection, the small grid, the cloud layer",
                         .evidence = "water.tiers.setting, water.tiers.fallback, weather.render.cloud_tiers", .cost_note = "manual 37 \"Cost per tier\"",
                         .state = &water_tier_state, .off_changes_sky = true);
+JAGE_RENDER_FEATURE_KEY(.key = "water.wet_banks", .subsystem = "water", .setting = "water_wet_banks", .binding = "RenderSettings::water_wet_banks: the wet strip a lake, a river or the sea leaves on what touches it",
+                        .states = "false|true", .off = "false", .cost = CostClass::PerPixel, .status = OffStatus::Coherent,
+                        .off_image = "soil, stones and stems dry down to the waterline; the build lists no wet form of a surface for the water, so a project sets it for a tier and not in play",
+                        .evidence = "water.render.banks a_tier_without_wet_banks_draws_every_surface_dry", .cost_note = "manual 37 \"Wet banks\"");
 JAGE_RENDER_FEATURE_KEY(.key = "water.surface_detail", .subsystem = "water", .setting = "water_surface_detail",
                         .binding = "RenderSettings::water_surface_detail after the tier (resolve_water_surface_detail): auto is low at tier Low, else full",
                         .states = "low|full|auto", .off = "low", .apply = ApplyClass::Variant, .cost = CostClass::PerPixel, .status = OffStatus::Coherent,

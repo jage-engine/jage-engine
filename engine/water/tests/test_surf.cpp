@@ -1828,6 +1828,33 @@ double bank_light(const Shot& px, double x, double z = 0) {
 }
 }  // namespace
 
+JAGE_TEST(banks, a_tier_without_wet_banks_draws_every_surface_dry) {
+    Rig g;
+    if (!rig(g, false, Surf{0})) return;
+    rn::RenderSettings with = settings(BankTier::High, 10), without = with;
+    without.water_wet_banks = false;
+    Shot dry, off, on;
+    JAGE_CHECK(frame(g, without, 1, off));
+    g.r->set_wet_surfaces_packed(false);
+    JAGE_CHECK(frame(g, with, 1, dry));
+    g.r->set_wet_surfaces_packed(true);
+    JAGE_CHECK(frame(g, with, 1, on));
+    JAGE_CHECK(off == dry && bank_light(on, 0.125) + 3 < bank_light(off, 0.125));
+    // and the tier's census asks for no wet form
+    rn::ShaderCensus game;
+    game.content_known = true;
+    game.content_components.emplace("Water");
+    game.list_only = true;
+    const auto wet_forms = [&](const rn::RenderSettings& s) {
+        (void)g.r->census(s, game);
+        return std::ranges::count_if(g.r->census_forms(), [](const auto& f) { return f.reason.starts_with("wet"); });
+    };
+    const auto of_with = wet_forms(with), of_without = wet_forms(without);
+    std::printf("    wet forms in the census: %td with wet banks, %td without\n", of_with, of_without);
+    JAGE_CHECK(of_with > 0 && of_without == 0);
+    finish(g);
+}
+
 // The same sloping soil under a lake, on its bank and past its short side.
 JAGE_TEST(banks, the_lake_wets_the_soil_and_adds_to_the_rain) {
     Rig g;

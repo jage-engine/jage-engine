@@ -551,6 +551,7 @@ void render_settings_from_json(const Value& renderer, RenderSettings& s, std::ve
         else if (key == "contact_shadow_length") clamped(s.contact_shadow_length, 0.02, 2.0);
         else if (key == "contact_shadow_thickness") clamped(s.contact_shadow_thickness, 0.005, 0.5);
         else if (key == "contact_shadows_temporal") flag(s.contact_shadows_temporal);
+        else if (key == "water_wet_banks") flag(s.water_wet_banks);
         else if (key == "water_surface_detail") { if (v.type() != core::json::Type::String || !parse_water_surface_detail(v.as_string(), s.water_surface_detail)) refuse("auto, low or full"); }
         else issues.push_back(std::string(kUnknownKeyIssue) + key);
     }
@@ -699,6 +700,7 @@ Value render_settings_to_json(const RenderSettings& s) {
     o.emplace_back("cloud_march_divisor", Value(static_cast<std::int64_t>(s.cloud_march_divisor)));
     o.emplace_back("cloud_march_steps", Value(static_cast<std::int64_t>(s.cloud_march_steps)));
     o.emplace_back("cloud_history_divisor", Value(static_cast<std::int64_t>(s.cloud_history_divisor)));
+    o.emplace_back("water_wet_banks", Value(s.water_wet_banks));
     o.emplace_back("water_surface_detail", Value(std::string(water_surface_detail_name(s.water_surface_detail))));
     o.emplace_back("clouds_full_resolution", Value(s.clouds_full_resolution));
     o.emplace_back("light_shafts", Value(s.light_shafts));

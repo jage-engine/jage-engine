@@ -213,6 +213,8 @@ Water darkens the soil, stones and plant stems that touch it. Look just above th
 
 When you lower the water, the exposed ground stays wet. Sun and wind dry it at the same rate as rain on the same material. Use the world's `Wetness.drying` to change that rate. Without weather the bank dries slowly in still air. The wash of breaking waves has its own `surf_drying`.
 
+Wet banks need a second set of render pipelines for the solid materials of a project with water, so the build takes longer and the package grows. If your game does not need them, switch them off for a quality tier in `project.json`: `"quality": { "tiers": { "low": { "water.wet_banks": false } } }`. The wash of breaking waves stays.
+
 ### Shore surf
 
 Waves can break on a beach and run up the sand.
@@ -1581,6 +1583,8 @@ The look: the footprint is the plane's where the rasteriser's was each grid tria
 Test `water.tiers.reflection` (`the_waters_fragments_read_no_rasteriser_derivative`) compiles the water's fragment programs to HLSL (`fsMain0`, `fsMain3`, `fsMain7`, `fsMain8`, `fsMain15`, `fsMain16`, `fsMain23`, `fsMain31` and `fsMain35` to `fsMain40` of `water.slang`, `fsFrontDepth`, `fsFrontDepthNormal` and their `Dry` twins of `ocean.slang` and `fsReflect` of `water_reflection.slang` and the eight of `water_fall.slang`) and finds no read through the 2 x 2 quads in them: no `Sample`, `SampleBias`, `SampleCmp`, `SampleCmpBias`, `CalculateLevelOfDetail`, `ddx`, `ddy` or `fwidth`, and no quad or wave intrinsic (`QuadRead*`, `QuadAny`, `QuadAll`, `WaveActive*`, `WavePrefix*`, `WaveMultiPrefix*`, `WaveMatch`, `WaveReadLane*`, `WaveGetLaneIndex`, `WaveIsFirstLane`), which a split pass changes as much; before, `fsMain` and `fsFrontDepthNormal` each held the cascades' `Sample`.
 
 ### Wet banks
+
+The quality key `water.wet_banks` (`RenderSettings::water_wet_banks`, default true) at false gives the frame no banks, and the census of a tier that sets it so lists no wet form for `Water` and `Ocean` (chapter 28, "The pipeline ceiling"). A `Wetness` in the content still brings the wet forms for the rain. The key is a build setting: turned on in play in a build made without it, the surfaces stay dry. Test: `water.render.banks` `a_tier_without_wet_banks_draws_every_surface_dry`.
 
 All tiers use the same local waterline. The renderer takes a lake's transformed top face and a river's triangles from its sweep or baked sheet, with the breaks at falls. An ocean uses its level outside its dry volumes. The bank follows the slope by interpolation in x and z. A margin fades over the last 30 cm outside a face. Below the line the film fades between 5 and 45 cm down. Where two bodies meet the stronger film wins.
 

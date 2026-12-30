@@ -1599,7 +1599,7 @@ An impostor takes the film alone, and stays dry only when every part refuses. A 
 
 **Forms.** The wet frame is a form of the forward fragments, compiled with `JAGE_WET=1`: the variant bit `kLitWet` (26) on Lit, the impostors and the proxies, `kLitGroundWet` on the terrains and the graphs (`Renderer::wet_bit`). A frame without wetness or banks draws the dry forms, and one with banks alone draws the wet form only where a draw meets a bank (chapter 37, "Wet banks"). `jage build` packs the wet forms beside the dry ones when the content names `Wetness`, `Ocean` or `Water`. A game that names none of them and adds the first one in play has only the dry forms.
 
-**Off.** The quality key `weather.wetness` (`RenderSettings::rain_wetness`, default true) at false leaves out the rain film and puddles. The numbers keep moving and banks still get wet. `jage weather capture --off wetness` takes the pair.
+**Off.** The quality key `weather.wetness` (`RenderSettings::rain_wetness`, default true) at false leaves out the rain film and puddles. The numbers keep moving and banks still get wet; their own key is `water.wet_banks` (chapter 37, "Wet banks"). `jage weather capture --off wetness` takes the pair.
 
 **From code.** `find_wetness(world)` gives the world's. In C# `Wetness` is a component like any other, and `Material.RainWetness` is the material's key.
 

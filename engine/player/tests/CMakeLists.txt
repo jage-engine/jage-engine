@@ -329,6 +329,10 @@ if(JAGE_CSHARP AND NOT JAGE_PROFILE STREQUAL "server")
     jage_python_test(NAME player.start_set COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/start_set.py $<TARGET_FILE:jage> ${JAGE_BINARY_ROOT}/share/jage)
     set_tests_properties(player.start_set PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 900 ENVIRONMENT "CI=1;JAGE_BATCH=1")
     jage_player_test_needs_device(player.start_set)
+    # the pipelines a build of the co-op template lists, by tier (manual 28, "The pipeline ceiling")
+    jage_python_test(NAME player.pipeline_count COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/pipeline_count.py $<TARGET_FILE:jage> ${JAGE_BINARY_ROOT}/share/jage)
+    set_tests_properties(player.pipeline_count PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1;JAGE_BATCH=1")
+    jage_player_test_needs_device(player.pipeline_count)
     # the Relay cutscene in the still renderer and in the built player with the C++ and the C# game (manual 54, "Check the Relay cutscene")
     jage_python_test(NAME player.sequence COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/sequence.py
         $<TARGET_FILE:jage> ${JAGE_ROOT}/tests/testgame/cutscene ${JAGE_BINARY_ROOT}/player/testgame

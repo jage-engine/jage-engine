@@ -954,6 +954,35 @@ JAGE_TEST(shader_census, the_same_unmapped_shader_counts_once_across_sites_but_k
     JAGE_CHECK(misses.size() == 2 && misses.front().find("first") != std::string::npos && misses.back().find("30081") != std::string::npos);
 }
 
+// Every tier names its forms before a run compiles, so a small tier that plays first compiles nothing for a build that stops: the error names the largest groups first and the file that holds every form.
+JAGE_TEST(shader_census, a_tier_above_the_ceiling_stops_before_any_run_compiles_and_names_its_largest_groups) {
+    const jage::test::TempDir project_dir = scratch("ceiling");
+    const std::string& project = project_dir.path();
+    const StandIn child("over", "20");
+    std::vector<d::CensusRun> runs(2);
+    runs[0].tier = "low";
+    runs[1].tier = "high";
+    std::map<std::string, d::CensusRequest> requests;
+    std::vector<std::uint8_t> pipelines;
+    std::string error, text;
+    const auto compiled = [&](const char* tier) { return p::exists(p::join(project, std::string("cache/build/shaders-test/compiled-") + tier)); };
+    const std::string lists = p::join(project, "cache/build/pipelines-test"), file = d::tier_list_file(lists, "high");
+    const auto census = [&](std::uint64_t ceiling) {
+        return d::run_census(project, "desktop", {}, {}, runs, p::join(project, "cache/build/shaders-test"), requests, pipelines, error,
+                             jage::rhi::TargetLimits::None, {}, nullptr, nullptr, nullptr, {}, nullptr, false, {}, ceiling, lists);
+    };
+    JAGE_CHECK(!census(4) && !compiled("low") && !compiled("high"));
+    std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(error == "the materials of the quality tier high ask for 5 pipelines, above build.max_pipelines_per_tier (4): the build stopped before it compiled their shaders. "
+                        "Most of them: 3 Lit, opaque, under decals; 1 Foliage, opaque; 1 Lit, shadow. Every one is in " + file);
+    JAGE_CHECK(p::read_text(file, text) && text.find("The project's materials ask for 5:\n3  Lit, opaque, under decals\n") != std::string::npos && text.find("variant 7\n") != std::string::npos);
+    JAGE_CHECK(!p::exists(p::join(project, "cache/build/census-failed")));
+    // at the ceiling the census ends as ever; a tier the exact list puts above it later is named from the same file
+    JAGE_CHECK(p::remove_file(file) && census(5) && compiled("low") && compiled("high") && p::read_text(file, text) && text.find("variant 7\n") != std::string::npos);
+    JAGE_CHECK(!d::check_tier_pipeline_ceiling({{"high", 9, 100}}, 5, error, lists) && error.find("tier high") != std::string::npos &&
+               error.find("Most of them: 3 Lit, opaque, under decals; ") != std::string::npos && error.ends_with("Every one is in " + file));
+}
+
 // A census or check child that never answers is ended at its stall limit, and the error names the run, its last step and its record.
 JAGE_TEST(shader_census, a_child_that_never_answers_ends_at_its_stall_limit_naming_the_run_and_its_record) {
     const jage::test::TempDir project_dir = scratch("stall");

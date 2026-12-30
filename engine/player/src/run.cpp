@@ -568,6 +568,14 @@ bool validate_load_options(const Options& o, std::string& error, const ExtraOutp
         error = "--device-table draws nothing, so it needs --shader-census and --list-only";
         return false;
     }
+    if (o.census_forms_only && (!o.shader_census || o.pipeline_list.empty())) {
+        error = "--forms-only names the forms of a census in <pipeline list>.forms, so it needs --shader-census and --pipeline-list";
+        return false;
+    }
+    if (o.census_ceiling != 0 && !o.shader_census) {
+        error = "--pipeline-ceiling bounds a census, so it needs --shader-census";
+        return false;
+    }
     if (!o.async_loads) return true;
     const char* conflict = nullptr;
     if (o.shader_census) conflict = o.shader_requests.empty() ? "--shader-census" : "--shader-requests";
@@ -998,6 +1006,11 @@ bool parse_option(std::span<const std::string_view> args, std::size_t& i, Option
     if (a == "--async-loads") { out.async_loads = true; return true; }
     if (a == "--shader-census") { out.shader_census = true; return true; }
     if (a == "--list-only") { out.census_list_only = true; return true; }
+    if (a == "--forms-only") { out.census_forms_only = true; return true; }
+    if (a == "--pipeline-ceiling") {
+        if (!has_value || !number(args[++i], out.census_ceiling) || out.census_ceiling == 0) { error = "--pipeline-ceiling takes a count of 1 or more"; return false; }
+        return true;
+    }
     if (a == "--json") { out.json = true; return true; }
     if (a == "--long-frames") { out.long_frames = true; return true; }
     if (a == "--frame-summary") { out.frame_summary = true; return true; }

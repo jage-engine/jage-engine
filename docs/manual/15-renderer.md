@@ -6658,6 +6658,8 @@ per-profile overrides under `profiles[].settings.renderer`:
 
 `water_surface_detail` (`"auto"`, `"low"`, `"full"`) is the water surface's detail apart from the tier (chapter 37, "Surface detail"): low reads the flow field at the vertices and the wake as one level in the colour pass and the depth and normal pre-pass; Auto is low at tier Low and full at Medium and High. Its registry key is `water.surface_detail` (apply class variant: the low detail is the program variant's third bit).
 
+`water_wet_banks` (default true) at false leaves out the wet strip that lakes, rivers and the sea leave on what touches them, and the wet forms a build lists for it (chapter 37, "Wet banks"). Its registry key is `water.wet_banks`.
+
 Unknown keys and feature types are reported. Feature types come from a registry; a game or plugin
 registers its own with `JAGE_RENDERER_FEATURE("Outline", factory)` and receives the feature's JSON
 object (the large-world game's outline and fog components port this way). `jage render <project> <scene>

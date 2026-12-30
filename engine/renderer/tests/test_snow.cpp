@@ -594,6 +594,46 @@ JAGE_TEST(wetness, the_census_asks_the_wet_forms_beside_the_dry_ones_of_a_game_w
     JAGE_CHECK(snowed[0] == without[0] && snowed[1] == with[2] && snowed[2] == with[2] && snowed[3] == with[2]);
 }
 
+// The forms are named from the keys the list is made from, before a stage is compiled: never more of them than pipelines listed.
+JAGE_TEST(wetness, a_census_names_its_forms_and_above_its_ceiling_compiles_none_of_them) {
+    std::size_t named[2] = {0, 0}, listed[2] = {0, 0};
+    for (const bool rainy : {false, true}) {
+        Ground g;
+        if (!jage::test::require_graphics_device(g.ok, "the census's forms")) return;
+        (void)g.kinds();
+        g.world.get<rn::Light>(g.sun)->shadows = true;
+        const rn::RenderSettings s = Ground::settings(64, true);
+        rn::ShaderCensus c = rainy ? game_with({kRainy}) : game_with({});
+        c.list_only = true;
+        c.ceiling = 1;
+        const jage::test::TempDir folder("census-ceiling");
+        const std::string log = folder.child("requests.txt");
+        jage::rhi::record_pipelines(true);
+        JAGE_CHECK(jage::platform::write_text(log, ""));
+        jage::shaders::set_request_log(log);
+        JAGE_CHECK(g.renderer->census(s, c) == 0 && g.renderer->census_over_ceiling());
+        jage::shaders::set_request_log("");
+        std::string asked;
+        JAGE_CHECK(jage::platform::read_text(log, asked));
+        named[rainy ? 1 : 0] = g.renderer->census_forms().size();
+        JAGE_CHECK(asked.find("fsLit<") == std::string::npos && jage::rhi::pipeline_list_size(jage::rhi::described_pipelines()) == 0);
+        std::size_t wet = 0;
+        for (const rn::Renderer::CensusForm& f : g.renderer->census_forms()) {
+            JAGE_CHECK(!f.shader.empty() && !f.pass.empty() && !f.detail.empty());
+            wet += f.reason.starts_with("wet") ? 1u : 0u;
+        }
+        JAGE_CHECK((wet > 0) == rainy);
+        c.ceiling = 0;
+        JAGE_CHECK(g.renderer->census(s, c) > 0 && !g.renderer->census_over_ceiling());
+        const std::vector<std::string> unlisted = g.renderer->census_unlisted_groups();
+        listed[rainy ? 1 : 0] = jage::rhi::pipeline_list_size(jage::rhi::merge_pipeline_lists(jage::rhi::recorded_pipelines_without(unlisted), jage::rhi::described_pipelines_without(unlisted)));
+        jage::rhi::record_pipelines(false);
+        std::printf("    %s: %zu forms named, %zu of them wet, %zu pipelines listed\n", rainy ? "with rain" : "without rain", g.renderer->census_forms().size(), wet, listed[rainy ? 1 : 0]);
+        JAGE_CHECK(g.renderer->census_forms().size() == named[rainy ? 1 : 0] && named[rainy ? 1 : 0] <= listed[rainy ? 1 : 0]);
+    }
+    JAGE_CHECK(named[1] > named[0] && listed[1] - listed[0] == named[1] - named[0]);
+}
+
 // A cover over the ground, unseen itself: the ground under it stays bare, the ground beside it is as white as without it.
 JAGE_TEST(overhead, a_cover_keeps_the_snow_off_the_ground_under_it) {
     Ground g;

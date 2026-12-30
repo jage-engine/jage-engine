@@ -79,6 +79,27 @@ int stand_in(std::string_view mode, int argc, char** argv) {
         if (!p::get_env("JAGE_PIPELINE_CACHE", cache) || cache.empty() || !p::get_env("HOME", home) || cache.starts_with(home)) return 10;
         return held.hashes.contains(5) && held.hashes.contains(6) ? 0 : 9;
     }
+    // a player whose materials ask for five pipelines, at tier "low" for one: over a ceiling below that it names them, lists none and ends with exit 1; a run that compiles leaves a mark in its cache
+    if (mode == "over") {
+        std::string list, tier, cache;
+        std::uint64_t ceiling = 0;
+        for (int i = 1; i + 1 < argc; ++i) {
+            const std::string_view a = argv[i];
+            if (a == "--pipeline-list") list = argv[i + 1];
+            if (a == "--tier") tier = argv[i + 1];
+            if (a == "--pipeline-ceiling") ceiling = std::strtoull(argv[i + 1], nullptr, 10);
+            if ((a == "--shader-requests" || a == "--glyph-list") && !p::write_text(argv[i + 1], "")) return 4;
+        }
+        const bool names_only = std::any_of(argv + 1, argv + argc, [](const char* a) { return std::string_view(a) == "--forms-only"; });
+        std::string forms = "Foliage\topaque\t\tvariant 7\n";
+        for (int i = 0; tier != "low" && i < 3; ++i) forms += "Lit\topaque\tunder decals\tvariant " + std::to_string(i) + "\n";
+        if (tier != "low") forms += "Lit\tshadow\t\tcull back\n";
+        if (!p::write_text(list + ".forms", forms)) return 4;
+        if (ceiling != 0 && tier != "low" && ceiling < 5) return 1;
+        if (names_only) return 0;
+        if (!p::get_env("JAGE_SHADER_CACHE", cache) || !p::write_text(p::join(cache, "compiled-" + tier), "")) return 4;
+        return p::write_text(list, "") ? 0 : 4;
+    }
     // one census run by its tier: "a" plays alone, with "meet" the runs "b" and "c" wait for each other, "refused" ends with exit 7, "killed" by SIGKILL
     if (mode == "runs" || mode == "meet") {
         bool confined = false;

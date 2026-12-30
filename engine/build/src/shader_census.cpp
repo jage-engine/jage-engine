@@ -489,11 +489,62 @@ bool parse_max_pipelines_per_tier(const core::json::Value* build_settings, std::
     return true;
 }
 
-bool check_tier_pipeline_ceiling(const std::vector<TierPipelineCount>& tiers, std::uint64_t ceiling, std::string& error) {
+std::vector<std::pair<std::string, std::uint64_t>> pipeline_groups(std::string_view forms) {
+    std::map<std::string, std::uint64_t> counts;
+    for (std::size_t b = 0; b < forms.size();) {
+        const std::size_t e = std::min(forms.find('\n', b), forms.size());
+        const std::string_view line = forms.substr(b, e - b);
+        b = e + 1;
+        const std::size_t pass = line.find('\t'), reason = pass == std::string_view::npos ? pass : line.find('\t', pass + 1);
+        const std::size_t rest = reason == std::string_view::npos ? reason : line.find('\t', reason + 1);
+        if (rest == std::string_view::npos) continue;
+        std::string group = std::string(line.substr(0, pass)) + ", " + std::string(line.substr(pass + 1, reason - pass - 1));
+        if (rest != reason + 1) group.append(", ").append(line.substr(reason + 1, rest - reason - 1));
+        ++counts[group];
+    }
+    std::vector<std::pair<std::string, std::uint64_t>> out(counts.begin(), counts.end());
+    std::ranges::stable_sort(out, std::ranges::greater{}, &std::pair<std::string, std::uint64_t>::second);
+    return out;
+}
+
+std::string tier_list_file(std::string_view lists, std::string_view tier) { return std::string(lists) + "-" + std::string(tier) + ".txt"; }
+
+namespace {
+// ". Most of them: 640 Lit, opaque, under decals; 80 Lit, shadow. Every one is in <file>"
+std::string most_of(std::string_view forms, const std::string& file) {
+    std::string s;
+    std::size_t shown = 0;
+    for (const auto& [group, count] : pipeline_groups(forms)) {
+        if (++shown > 6) break;
+        s += (s.empty() ? ". Most of them: " : "; ") + std::to_string(count) + " " + group;
+    }
+    return s + ". Every one is in " + file;
+}
+
+std::string tier_list_text(const std::string& tier, std::string_view forms, std::span<const std::uint8_t> list) {
+    const auto groups = pipeline_groups(forms);
+    std::uint64_t asked = 0;
+    for (const auto& [group, count] : groups) asked += count;
+    std::string s = "Pipelines of the quality tier " + tier + ": " + (list.empty() ? "not listed, the build stopped before" : std::to_string(rhi::pipeline_list_size(list))) + "\n\nThe project's materials ask for " + std::to_string(asked) + ":\n";
+    for (const auto& [group, count] : groups) s += std::to_string(count) + "  " + group + "\n";
+    s += "\nEach of those (shader, pass, reason, form):\n" + std::string(forms);
+    if (list.empty()) return s;
+    s += "\nThe whole list, the engine's own among them:\n";
+    std::vector<std::string> lines;
+    for (const rhi::ListedPipeline& p : rhi::describe_pipeline_list(list)) lines.push_back(rhi::listed_pipeline_line(p));
+    std::ranges::sort(lines);
+    for (const std::string& l : lines) s += l + "\n";
+    return s;
+}
+}  // namespace
+
+bool check_tier_pipeline_ceiling(const std::vector<TierPipelineCount>& tiers, std::uint64_t ceiling, std::string& error, std::string_view lists) {
     for (const TierPipelineCount& t : tiers) {
         if (t.pipelines > ceiling) {
             error = "shader census tier " + t.tier + " listed " + std::to_string(t.pipelines) + " pipelines (" +
                     std::to_string(t.bytes) + " bytes), above build.max_pipelines_per_tier (" + std::to_string(ceiling) + ")";
+            const std::string file = tier_list_file(lists, t.tier);
+            if (std::string listed; !lists.empty() && platform::read_text(file, listed)) error += most_of(listed, file);
             return false;
         }
     }
@@ -535,7 +586,7 @@ void CensusRequest::add(const std::string& answer, const std::string& request) {
 bool run_census(std::string_view project, std::string_view profile, const std::vector<std::string>& assemblies, const std::vector<std::string>& modules, const std::vector<CensusRun>& runs,
                 std::string_view cache, std::map<std::string, CensusRequest>& requests, std::vector<std::uint8_t>& pipelines, std::string& error, rhi::TargetLimits limits,
                 std::string_view family, std::vector<assets::GlyphUse>* glyphs, std::vector<TierPipelineCount>* tier_pipelines, ChildSteps* steps, std::span<const std::string> left_out,
-                shaders::MadePipelines* made, bool list_only, std::string_view table) {
+                shaders::MadePipelines* made, bool list_only, std::string_view table, std::uint64_t ceiling, std::string_view lists) {
     const std::string proven = engine_made_pipelines();
     const std::string jage = platform::executable_path();
     const std::string dir = census_directory(project);
@@ -549,6 +600,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
     const std::int64_t stall_ms = child_stall_ms();
     bool ok = true;
     std::map<std::string, std::vector<std::uint8_t>> per_tier;
+    std::map<std::string, std::string> tier_forms;
     core::Work work("Compile the shaders");
     work.step({}, 0, runs.size());
     std::atomic<std::uint64_t> finished{0};
@@ -559,9 +611,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
         bool started = false;
     };
     std::vector<Played> played(runs.size());
-    const auto play = [&](std::size_t i) {
-        Played& p = played[i];
-        const std::string n = std::to_string(i);
+    const auto child = [&](Played& p, const CensusRun& r, const std::string& n, bool forms_only) {
         p.log = platform::join(dir, "requests-" + n + ".txt");
         // every pipeline the run makes beside every shader it asks: the player's start or its loader makes each before its first frame (manual 26)
         p.list = platform::join(dir, "pipelines-" + n + ".list");
@@ -570,20 +620,57 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
         p.steps_file = platform::join(dir, "steps-" + n + ".txt");
         p.args = {"play", std::string(project), "--profile", std::string(profile), "--shader-requests", p.log, "--pipeline-list", p.list, "--glyph-list", p.glyph_file};
         if (!left_out_file.empty()) p.args.insert(p.args.end(), {"--left-out", left_out_file});
-        run_arguments(runs[i], p.args);
+        run_arguments(r, p.args);
+        if (forms_only) p.args.emplace_back("--forms-only");
         if (list_only) p.args.emplace_back("--list-only");
+        if (ceiling != 0) p.args.insert(p.args.end(), {"--pipeline-ceiling", std::to_string(ceiling)});
         if (!table.empty()) p.args.insert(p.args.end(), {"--device-table", std::string(table)});
         if (limits != rhi::TargetLimits::None) p.args.insert(p.args.end(), {"--target-limits", std::string(rhi::target_limits_name(limits))});
         if (!family.empty()) p.args.insert(p.args.end(), {"--platform-family", std::string(family)});
         for (const std::string& a : assemblies) p.args.insert(p.args.end(), {"--assembly", a});
         for (const std::string& m : modules) p.args.insert(p.args.end(), {"--module", m});
-        if (!runs[i].arguments.empty()) {
+        if (!r.arguments.empty()) {
             p.args.emplace_back("--");
-            p.args.insert(p.args.end(), runs[i].arguments.begin(), runs[i].arguments.end());
+            p.args.insert(p.args.end(), r.arguments.begin(), r.arguments.end());
         }
         p.started = run(jage, p.args, cache, platform::join(dir, "game-data-" + n), proven, platform::ProcessWatch{p.steps_file, stall_ms, platform::join(dir, "stacks-" + n + ".txt")}, p.pr);
-        work.advance(++finished);
         return p.started && !watch_ended(p.pr) && p.pr.exit_code == 0;
+    };
+    const auto over_ceiling = [&](const std::string& tier, std::uint64_t asked, const std::string& forms) {
+        error = "the materials of the quality tier " + tier + " ask for " + std::to_string(asked) + " pipelines, above build.max_pipelines_per_tier (" + std::to_string(ceiling) + "): the build stopped before it compiled their shaders";
+        const std::string file = tier_list_file(lists, tier);
+        if (!lists.empty() && platform::write_text(file, tier_list_text(tier, forms, {}))) error += most_of(forms, file);
+        ok = false;
+    };
+    // every tier names what its materials ask for before any run compiles a shader; a run that fails here says so in its own turn below
+    if (ceiling != 0) {
+        std::vector<CensusRun> tiers;
+        for (const CensusRun& r : runs)
+            if (std::ranges::none_of(tiers, [&](const CensusRun& t) { return t.tier == r.tier; })) tiers.push_back(CensusRun{{}, r.tier, {}, 1, {}});
+        std::vector<Played> named(tiers.size());
+        const auto name = [&](std::size_t i) { (void)child(named[i], tiers[i], "forms-" + std::to_string(i), true); return true; };
+        if (!tiers.empty() && name(0) && tiers.size() > 1) play_runs(1, tiers.size(), census_players(tiers.size() - 1, named[0].pr.peak_resident_bytes), name);
+        std::uint64_t most = 0;
+        std::string most_tier, most_forms;
+        for (std::size_t i = 0; i < tiers.size(); ++i) {
+            std::string forms;
+            if (!platform::read_text(named[i].list + ".forms", forms)) continue;
+            if (const auto asked = static_cast<std::uint64_t>(std::ranges::count(forms, '\n')); asked > ceiling && asked > most) {
+                most = asked;
+                most_tier = tiers[i].tier.empty() ? std::string("default") : tiers[i].tier;
+                most_forms = std::move(forms);
+            }
+        }
+        if (most != 0) {
+            over_ceiling(most_tier, most, most_forms);
+            (void)platform::remove_directory(dir);
+            return false;
+        }
+    }
+    const auto play = [&](std::size_t i) {
+        const bool played_well = child(played[i], runs[i], std::to_string(i), false);
+        work.advance(++finished);
+        return played_well;
     };
     // the first run alone compiles what the others ask as well
     if (!runs.empty() && play(0) && runs.size() > 1) {
@@ -605,6 +692,23 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
             ok = false;
             break;
         }
+        const std::string tier_name = runs[i].tier.empty() ? std::string("default") : runs[i].tier;
+        std::string forms;
+        if (platform::read_text(list + ".forms", forms)) {
+            std::string& of_tier = tier_forms[tier_name];
+            if (of_tier.empty()) of_tier = forms;
+            else if (of_tier != forms) {
+                std::set<std::string_view> known;
+                const auto lines = [](std::string_view text, auto&& each) { for (std::size_t b = 0, e = 0; b < text.size(); b = e + 1) { e = std::min(text.find('\n', b), text.size()); each(text.substr(b, e - b)); } };
+                const std::string held = of_tier;
+                lines(held, [&](std::string_view l) { known.insert(l); });
+                lines(forms, [&](std::string_view l) { if (!known.contains(l)) of_tier.append(l).append("\n"); });
+            }
+        }
+        if (const auto asked = static_cast<std::uint64_t>(std::ranges::count(forms, '\n')); ceiling != 0 && asked > ceiling && pr.exit_code != 0) {
+            over_ceiling(tier_name, asked, forms);
+            break;
+        }
         if (pr.exit_code != 0) {
             keep_run(record, "-" + std::to_string(i + 1), jage, args, pr, steps_file);
             error = "the shader census run of " + describe(runs[i]) + " " + failed_text(pr) + kept + ":\n" + failure_output(pr);
@@ -619,7 +723,6 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
         // without it the check makes them again
         if (made != nullptr) (void)shaders::read_made_pipelines(list + ".made", *made);
         if (std::string note; i == 0 && steps != nullptr && platform::read_text(list + ".sets", note)) steps->sets = note.substr(0, note.find('\n'));
-        const std::string tier_name = runs[i].tier.empty() ? std::string("default") : runs[i].tier;
         per_tier[tier_name] = rhi::merge_pipeline_lists(per_tier[tier_name], listed);
         if (glyphs != nullptr) {
             std::vector<std::uint8_t> bytes;
@@ -646,6 +749,9 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
             tier_pipelines->push_back(TierPipelineCount{tier, rhi::pipeline_list_size(list_bytes), list_bytes.size()});
         }
     }
+    if (ok && !lists.empty())
+        for (const auto& [tier, list_bytes] : per_tier)
+            if (const std::string file = tier_list_file(lists, tier); !platform::write_text(file, tier_list_text(tier, tier_forms[tier], list_bytes))) core::emit(core::Severity::Warning, "build", "cannot write " + file);
     (void)platform::remove_directory(dir);
     return ok;
 }

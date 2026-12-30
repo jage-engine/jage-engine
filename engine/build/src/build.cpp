@@ -5320,9 +5320,14 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             const std::string memo_file = platform::join(shader_cache, "census-" + key + ".json");
             const auto lists = [&] { return core::sha256(pipelines).hex() + core::sha256(tiers_text).hex() + core::sha256(glyph_bytes).hex(); };
             std::string source_build;
-            const bool reused = !o.clean && detail::read_census_pipeline_list(list_file, pipelines) && read_tiers(tier_pipelines) &&
+            const std::string tier_lists = platform::join(root, "cache/build/pipelines-" + o.platform + (pass.name.empty() ? std::string() : "-" + pass.name));
+            const auto within_ceiling = [&] { return detail::check_tier_pipeline_ceiling(tier_pipelines, result.max_pipelines_per_tier, error, tier_lists); };
+            const bool kept = !o.clean && detail::read_census_pipeline_list(list_file, pipelines) && read_tiers(tier_pipelines) &&
                                 platform::read_file(glyph_file, glyph_bytes) && assets::read_glyph_list(glyph_bytes, pass_glyphs, glyph_why) &&
-                                BuildState::census(memo_file, key, lists(), requests, source_build) && entries_of(requests, reuse_warnings, reuse_error);
+                                BuildState::census(memo_file, key, lists(), requests, source_build);
+            // before a shader is compiled for the pack
+            if (kept && !within_ceiling()) return false;
+            const bool reused = kept && entries_of(requests, reuse_warnings, reuse_error);
             if (reused) {
                 result.census_reused += census_runs.size();
                 if (std::ranges::find(result.census_builds, source_build) == result.census_builds.end()) result.census_builds.push_back(source_build);
@@ -5338,7 +5343,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 // asked before the players start: each finds every file's answer kept, however many files the scenes are
                 if (const jobs::ScopedStart pool; !o.server) (void)renderer::project_uses_stencil(root, &project.settings(), c.left_out);
                 const bool census_ok = detail::run_census(root, o.profile, asm_files, census_mods, census_runs, census_cache, requests, pipelines, error, census_limits, result.family, &pass_glyphs,
-                                                          &tier_pipelines, &census_steps, c.left_out.paths, &pipelines_made, o.shaders_only, o.device_table);
+                                                          &tier_pipelines, &census_steps, c.left_out.paths, &pipelines_made, o.shaders_only, o.device_table, result.max_pipelines_per_tier, tier_lists);
                 result.census_players = census_steps.players;
                 if (census_steps.longest_ms >= result.census_longest_step_ms) {
                     result.census_longest_step_ms = census_steps.longest_ms;
@@ -5353,6 +5358,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                 if (!platform::write_file(glyph_file, glyph_bytes)) { error = "cannot write " + glyph_file; return false; }
                 census_ran = true;
                 result.census_runs += census_runs.size();
+                if (!within_ceiling()) return false;
             }
             clock.end(pass.main ? "census" : pass.census_stage.c_str());
             if (!reused && !entries_of(requests, result.warnings, error)) return false;
@@ -5366,7 +5372,6 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
                     return false;
                 }
             }
-            if (!detail::check_tier_pipeline_ceiling(tier_pipelines, result.max_pipelines_per_tier, error)) return false;
             // the exporter's step reports and its cache keeps what the last builds used
             if (pass.main && !job->finish_shaders(shader_cache, result, error)) return false;
             state.census_ran(pass.name, key, std::move(requests), reused ? std::string() : memo_file, reused ? std::string() : lists());

@@ -581,7 +581,8 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     census_report_ = census.report;
     census_settings_ = &settings;
     census_list_only_ = census.list_only;
-    census_stopped_ = false;
+    census_stopped_ = census_over_ = false;
+    census_forms_.clear();
     census_stages_ = 0;
     census_groups_.clear();
     census_only_materials_.clear();
@@ -681,6 +682,29 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     const bool census_hdr = !census_ldr || env_half_format_ == r::Format::RGBA16Float;
     const bool census_equal = settings.depth_equal && !low_forms(settings) && device_.capabilities().binding != r::BindingModel::TextureSlots && prepass_depth_proven(device_.capabilities().backend);
     const bool float_rt = device_.capabilities().hdr_targets && device_.supports_format(r::Format::RGBA16Float, r::TextureUsage::RenderTarget | r::TextureUsage::Sampled);
+    // the pipelines are listed for the settings without the temporal method, then for its frames
+    RenderSettings base_settings = settings, temporal_settings = settings;
+    temporal_settings.aa_method = AaMethod::Temporal;
+    temporal_settings.msaa = 1;
+    const bool temporal_selected = temporal_asked(settings);
+    if (temporal_selected) {
+        base_settings.aa_method = AaMethod::None;
+        base_settings.upscaler = UpscalerBackend::None;
+    }
+    const bool base_motion = census_reads_velocity(base_settings);
+    const bool skip_temporal = temporal_selected && r::supported_samples(device_.capabilities(), base_settings.msaa) != 1;
+    {
+        std::vector<CensusPass> passes{census_pass(base_settings, lit_frame, low_profile, scene, base_motion, false)};
+        if (temporal_selected || temporal_reachable) passes.push_back(census_pass(temporal_settings, lit_frame, low_profile, scene, true, true));
+        name_census_forms(passes, base_motion && census_hdr, skip_temporal);
+        census_over_ = census.ceiling != 0 && census_forms_.size() > census.ceiling;
+        if (census_over_ || census.forms_only) {
+            census_stopped_ = true;
+            census_queue_.clear();
+            census_pipelines_.clear();
+            return 0;
+        }
+    }
     bool graphs_lie = false;
     for (std::uint32_t slot = 0; (scene.lying_snow || scene.wet_surfaces) && !graphs_lie && slot < materials_->count(); ++slot) {
         const std::uint32_t m = materials_->handle_at(slot);
@@ -804,22 +828,9 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     }
     flush_census_shaders();
     if (census_stopped_) return census_stages_;
-    // the programs the game's own materials draw with; one only a census set's materials take is listed with that set
-    for (const auto& [id, index] : material_binding_) {
-        const std::string_view shader = materials_->shader_of(index);
-        if (shader.empty()) continue;
-        const std::uint32_t program = material_program(shader);
-        if (const auto only = census_only_materials_.find(id); only != census_only_materials_.end()) census_feature_programs_.try_emplace(program, only->second);
-        else census_content_programs_.insert(program);
-    }
+    settle_named_graphs();
+    note_census_programs();
     census_groups_.clear();
-    RenderSettings base_settings = settings;
-    const bool temporal_selected = temporal_asked(settings);
-    if (temporal_selected) {
-        base_settings.aa_method = AaMethod::None;
-        base_settings.upscaler = UpscalerBackend::None;
-    }
-    const bool base_motion = census_reads_velocity(base_settings);
     (void)make_material_pipelines(base_settings, lit_frame, low_profile, scene, base_motion);
     // the every-path stages a variant the pack lacks draws through, with their layers form and the clips of a cutout shaded once
     for (const std::string_view shader : {std::string_view("Lit"), std::string_view(kGroundSplatShader)}) {
@@ -864,14 +875,9 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         }
         if (census_skin_scatter) (void)ensure_skin_scatter_gpu(s, false);
     }
-    (void)make_form_pipelines(base_motion && census_hdr, temporal_selected && r::supported_samples(device_.capabilities(), base_settings.msaa) != 1);
+    (void)make_form_pipelines(base_motion && census_hdr, skip_temporal);
     // after the base's forms, which would multiply it: a temporal frame draws the one-sample motion form alone
-    if (temporal_selected || temporal_reachable) {
-        RenderSettings temporal = settings;
-        temporal.aa_method = AaMethod::Temporal;
-        temporal.msaa = 1;
-        (void)make_material_pipelines(temporal, lit_frame, low_profile, scene, true, true);
-    }
+    if (temporal_selected || temporal_reachable) (void)make_material_pipelines(temporal_settings, lit_frame, low_profile, scene, true, true);
     (void)make_switched_pipelines();
     // the sets built on first use: queue stages before building finite global pipelines so replay_pipelines makes them ahead
     ask_skinning();
@@ -1351,69 +1357,94 @@ void Renderer::check_occlusion_key_in_census(const Bucket& b, const RenderSettin
 // A material no census frame drew has its pipelines in the list too, so a player's loader makes them before play (manual 28, "Pipelines of every material").
 std::size_t Renderer::make_material_pipelines(const RenderSettings& settings, std::uint32_t lit_frame, bool low_profile, const FeatureCensus& scene, bool motion, bool one_sample) {
     if (settings.occlusion != Occlusion::Off) occlusion_ensure_built();
-    std::set<std::uint8_t> sample_set;
-    sample_set.insert(one_sample ? 1u : static_cast<std::uint8_t>(r::supported_samples(device_.capabilities(), settings.msaa)));
-    std::set<std::uint32_t> caster_culls{0u};
-    if (!one_sample) for (const auto& [key, handle] : pipelines_) if (handle.valid() && !key.outline) sample_set.insert(key.samples);
-    for (const auto& [key, handle] : stage_shadow_pipelines_) if (handle.valid()) caster_culls.insert(std::get<2>(key));
-    for (const auto& [key, handle] : shadow_pipelines_) if (handle.valid()) caster_culls.insert(key.cull);
-    const std::vector<std::uint8_t> samples(sample_set.begin(), sample_set.end());
+    const CensusPass pass = census_pass(settings, lit_frame, low_profile, scene, motion, one_sample);
     const std::size_t before = pipelines_.size() + depth_normals_pipelines_.size() + stage_shadow_pipelines_.size() + shadow_pipelines_.size();
     const bool warming = warming_;
     warming_ = true;
-    const bool ldr = !scene_hdr_active(settings);
-    const bool hdr_capture = ldr && env_half_format_ == r::Format::RGBA16Float;
-    auto enumerate_material = [&](std::uint32_t m, const std::string& shader) {
-        const GpuMaterial* rec = materials_->record(m);
-        if (rec == nullptr || shader.empty()) return;
+    each_census_material([&](std::uint32_t m, const std::string& shader) {
         const auto file = census_material_files_.find(m);
         if (file != census_material_files_.end()) census_material_file_ = file->second;
-        const std::uint32_t program = material_program(shader);
-        // Graph selections and world proxies need no asset binding of their own.
-        if (is_graph_shader(shader) || program == kHlodProgram || program == kTerrainProgram || program == kTerrainHolesProgram)
-            census_content_programs_.insert(program);
-        const bool transparent = materials_->transparent(m);
-        const bool dn_flag = materials_->depth_normals(m);
-        const std::vector<std::uint32_t> mat_layouts = material_census_layouts(m);
-        const bool flipped_mat = material_is_flipped_in_census(m);
-        const MaterialPassKeys keys = material_pass_keys(program, shader, *rec, transparent, dn_flag, materials_->stencil_state(m), settings, lit_frame, low_profile, scene, ldr, motion, samples, mat_layouts, flipped_mat);
-        for (const PipelineKey& k : keys.forward) if (!one_sample || k.aux == kFormMotion) (void)pipeline(k);  // a temporal frame draws the motion form alone
-        if (hdr_capture) {
-            constexpr std::array<std::uint8_t, 1> capture_samples{1};
-            const auto capture = material_pass_keys(program, shader, *rec, transparent, dn_flag, materials_->stencil_state(m), settings, lit_frame, low_profile,
-                                                    scene, false, settings.forward_targets == ForwardTargets::Motion, capture_samples, mat_layouts, flipped_mat);
-            for (const PipelineKey& k : capture.forward) if (k.depth_equal == kEqualNone && !has_sun_read(k.variant)) (void)pipeline(k);  // a capture shades in draw order
-        }
-        for (const DepthNormalsKey& dk : keys.depth_normals) (void)depth_normals_pipeline(dk.program, dk.variant, dk.cull, dk.layers, dk.layout, dk.flipped, dk.plane);
-        for (const OcclusionKey& ok : keys.occlusion) (void)occlusion_pipeline(ok);
-        const bool casts = settings.shadows && material_casts_shadows(program, *rec);
-        if (casts && program_has_shadow_stages(program)) {
-            const bool lit = program == kLitProgram || program == kGroundSplatProgram;
-            const bool fades = settings.lod_cross_fade && (lit || program == kHlodProgram || program == kImpostorProgram);
-            for (const bool fading : {false, true}) {
-                if (fading && !fades) continue;
-                const std::uint32_t sv = shadow_program_variant(program, *rec, settings, fading, low_profile);
-                const std::uint32_t scull = shadow_caster_cull(program, *rec);
-                for (const std::uint32_t layout : mat_layouts) {
-                    for (const bool flipped : {false, true}) {
-                        if (flipped && !flipped_mat) continue;
-                        (void)stage_shadow_pipeline(program, sv, scull, layout, flipped);
-                        for (const std::uint32_t cull : caster_culls) if (cull != scull) (void)stage_shadow_pipeline(program, sv, cull, layout, flipped);
-                    }
-                }
-            }
-        }
-        if (casts && !program_has_shadow_stages(program))
-            for (const ShadowCasterKey& sk : shadow_caster_keys(program, *rec, mat_layouts, true, flipped_mat)) (void)shadow_pipeline(sk);
+        const CensusKeys keys = census_keys(m, shader, pass);
+        for (const PipelineKey& k : keys.passes.forward) (void)pipeline(k);
+        for (const DepthNormalsKey& k : keys.passes.depth_normals) (void)depth_normals_pipeline(k.program, k.variant, k.cull, k.layers, k.layout, k.flipped, k.plane);
+        for (const OcclusionKey& k : keys.passes.occlusion) (void)occlusion_pipeline(k);
+        for (const StageShadowKey& k : keys.stage_shadows) (void)stage_shadow_pipeline(k.program, k.variant, k.cull, k.layout, k.flipped);
+        for (const ShadowCasterKey& k : keys.shadows) (void)shadow_pipeline(k);
         census_material_file_ = {};
-    };
-    for (std::uint32_t slot = 0; slot < materials_->count(); ++slot)
-        if (const std::uint32_t m = materials_->handle_at(slot); materials_->live(m)) enumerate_material(m, std::string(materials_->shader_of(m)));
-    for (const auto& [m, variant_shader] : materials_->graph_variant_material_shaders()) {
-        if (variant_shader != materials_->shader_of(m)) enumerate_material(m, variant_shader);
-    }
+    });
     warming_ = warming;
     return pipelines_.size() + depth_normals_pipelines_.size() + stage_shadow_pipelines_.size() + shadow_pipelines_.size() - before;
+}
+
+Renderer::CensusPass Renderer::census_pass(const RenderSettings& settings, std::uint32_t lit_frame, bool low_profile, const FeatureCensus& scene, bool motion, bool one_sample) const {
+    CensusPass pass{.settings = settings, .scene = scene, .lit_frame = lit_frame, .low_profile = low_profile, .motion = motion, .one_sample = one_sample};
+    std::set<std::uint8_t> samples{one_sample ? std::uint8_t{1} : static_cast<std::uint8_t>(r::supported_samples(device_.capabilities(), settings.msaa))};
+    if (!one_sample) for (const auto& [key, handle] : pipelines_) if (handle.valid() && !key.outline) samples.insert(key.samples);
+    pass.samples.assign(samples.begin(), samples.end());
+    pass.caster_culls.insert(0u);
+    for (const auto& [key, handle] : stage_shadow_pipelines_) if (handle.valid()) pass.caster_culls.insert(std::get<2>(key));
+    for (const auto& [key, handle] : shadow_pipelines_) if (handle.valid()) pass.caster_culls.insert(key.cull);
+    return pass;
+}
+
+void Renderer::each_census_material(const std::function<void(std::uint32_t material, const std::string& shader)>& each) const {
+    const auto visit = [&](std::uint32_t m, const std::string& shader) { if (materials_->record(m) != nullptr && !shader.empty()) each(m, shader); };
+    for (std::uint32_t slot = 0; slot < materials_->count(); ++slot)
+        if (const std::uint32_t m = materials_->handle_at(slot); materials_->live(m)) visit(m, std::string(materials_->shader_of(m)));
+    for (const auto& [m, variant_shader] : materials_->graph_variant_material_shaders())
+        if (variant_shader != materials_->shader_of(m)) visit(m, variant_shader);
+}
+
+Renderer::CensusKeys Renderer::census_keys(std::uint32_t m, const std::string& shader, const CensusPass& pass) {
+    CensusKeys out;
+    const GpuMaterial& rec = *materials_->record(m);
+    const RenderSettings& settings = pass.settings;
+    const bool ldr = !scene_hdr_active(settings);
+    const std::uint32_t program = material_program(shader);
+    // Graph selections and world proxies need no asset binding of their own.
+    if (is_graph_shader(shader) || program == kHlodProgram || program == kTerrainProgram || program == kTerrainHolesProgram)
+        census_content_programs_.insert(program);
+    const bool transparent = materials_->transparent(m), dn_flag = materials_->depth_normals(m), flipped_mat = material_is_flipped_in_census(m);
+    const std::vector<std::uint32_t> layouts = material_census_layouts(m);
+    out.passes = material_pass_keys(program, shader, rec, transparent, dn_flag, materials_->stencil_state(m), settings, pass.lit_frame, pass.low_profile, pass.scene, ldr, pass.motion, pass.samples, layouts, flipped_mat);
+    if (pass.one_sample) std::erase_if(out.passes.forward, [](const PipelineKey& k) { return k.aux != kFormMotion; });  // a temporal frame draws the motion form alone
+    if (ldr && env_half_format_ == r::Format::RGBA16Float) {
+        constexpr std::array<std::uint8_t, 1> capture_samples{1};
+        auto capture = material_pass_keys(program, shader, rec, transparent, dn_flag, materials_->stencil_state(m), settings, pass.lit_frame, pass.low_profile,
+                                          pass.scene, false, settings.forward_targets == ForwardTargets::Motion, capture_samples, layouts, flipped_mat);
+        for (PipelineKey& k : capture.forward) if (k.depth_equal == kEqualNone && !has_sun_read(k.variant)) out.passes.forward.push_back(std::move(k));  // a capture shades in draw order
+    }
+    if (!settings.shadows || !material_casts_shadows(program, rec)) return out;
+    if (!program_has_shadow_stages(program)) {
+        out.shadows = shadow_caster_keys(program, rec, layouts, true, flipped_mat);
+        return out;
+    }
+    const bool lit = program == kLitProgram || program == kGroundSplatProgram;
+    const bool fades = settings.lod_cross_fade && (lit || program == kHlodProgram || program == kImpostorProgram);
+    const std::uint32_t scull = shadow_caster_cull(program, rec);
+    for (const bool fading : {false, true}) {
+        if (fading && !fades) continue;
+        const std::uint32_t sv = shadow_program_variant(program, rec, settings, fading, pass.low_profile);
+        for (const std::uint32_t layout : layouts) {
+            for (const bool flipped : {false, true}) {
+                if (flipped && !flipped_mat) continue;
+                out.stage_shadows.push_back({program, sv, scull, layout, flipped});
+                for (const std::uint32_t cull : pass.caster_culls) if (cull != scull) out.stage_shadows.push_back({program, sv, cull, layout, flipped});
+            }
+        }
+    }
+    return out;
+}
+
+// The programs the game's own materials draw with; one only a census set's materials take is listed with that set.
+void Renderer::note_census_programs() {
+    for (const auto& [id, index] : material_binding_) {
+        const std::string_view shader = materials_->shader_of(index);
+        if (shader.empty()) continue;
+        const std::uint32_t program = material_program(shader);
+        if (const auto only = census_only_materials_.find(id); only != census_only_materials_.end()) census_feature_programs_.try_emplace(program, only->second);
+        else census_content_programs_.insert(program);
+    }
 }
 
 void Renderer::census_material(const RuntimeMaterial& material) { census_only_materials_.emplace(create_material("census", material), census_feature_); }

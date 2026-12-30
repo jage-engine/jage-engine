@@ -384,6 +384,7 @@ struct RenderSettings {
     std::uint32_t cloud_march_divisor = 0;  // the volumetric clouds' march: pixels per march texel along each axis, 2, 4 or 8; 0 the tier's (manual 38)
     std::uint32_t cloud_march_steps = 0;    // the most steps a cloud march ray takes, 8 to 128; 0 the tier's 128, 96 or 64 (manual 38, "The march")
     std::uint32_t cloud_history_divisor = 0;  // the clouds' history: pixels per history texel along each axis, 1 or 2; 0 the default 1 (manual 38)
+    bool water_wet_banks = true;  // lakes, rivers and the sea wet what touches them (manual 37, "Wet banks"); false: a tier's census lists no wet form for them
     WaterSurfaceDetail water_surface_detail = WaterSurfaceDetail::Auto;  // the water surface's detail (manual 37, "Surface detail"); Auto: Low at tier Low, else Full
     bool clouds_full_resolution = false;  // the volumetric clouds march every pixel (captures; manual 38, "Quality tiers")
     bool light_shafts = true;  // the Weather's fog takes cloud and scene shadows from a froxel volume at Medium and High (manual 38, "Light shafts")
@@ -1396,6 +1397,8 @@ struct ShaderCensus {
     std::optional<std::vector<std::string>> held_groups;
     const CensusReport* report = nullptr;
     bool list_only = false;  // the pipelines are listed and no driver makes them: nothing tells whether it would take them (jage build --shaders-only, jage assets derive after a Play)
+    std::uint64_t ceiling = 0;  // materials that ask for more pipelines end the census before it compiles a shader (manual 28, "The pipeline ceiling"); 0: any
+    bool forms_only = false;    // the census ends there in any case: census_forms alone
 };
 // The camera image a camera draws behind its scene (manual 15, "Camera background"): AR's frame, chapter 40.
 struct CameraBackground {
@@ -1812,6 +1815,7 @@ public:
         const bool ground = program == kTerrainLitProgram || program == kTerrainProgram || program == kTerrainHolesProgram || program >= kMaterialPrograms;
         return ground ? kLitGroundWet : kLitWet;
     }
+    [[nodiscard]] const RenderSettings* census_settings() const noexcept { return census_settings_; }  // the running census's, for a ShaderCensusFn
     void census_wet_surfaces() noexcept { census_wet_ = true; }  // from a ShaderCensusFn: the content can show wet surfaces
     // the bits of a program's forms that only the forward fragments read: what lies on the surface
     [[nodiscard]] static constexpr std::uint32_t lying_bits(std::uint32_t program) noexcept { return snow_bit(program) | wet_bit(program); }
@@ -2506,6 +2510,10 @@ public:
     [[nodiscard]] bool failed_post_programs() const;
     // The record groups of the last census's pipelines that its pipeline list leaves out: forms play makes off the frame (manual 26, "Prewarm").
     [[nodiscard]] std::vector<std::string> census_unlisted_groups() const;
+    // A pipeline the materials of the last census ask for: what it draws, in which pass, for which reason beside the material itself, and the rest of its key.
+    struct CensusForm { std::string shader, pass, reason, detail; };
+    [[nodiscard]] const std::vector<CensusForm>& census_forms() const noexcept JAGE_LIFETIMEBOUND { return census_forms_; }
+    [[nodiscard]] bool census_over_ceiling() const noexcept { return census_over_; }  // they are more than ShaderCensus::ceiling: nothing was compiled or listed
     // The feature groups the last census's content holds: the list names them, so a start replays only their own pipelines.
     [[nodiscard]] std::vector<std::string> census_listed_features() const;
     // Tests: a material pipeline whose cause (shader, variant, layout, stencil) holds `text` is refused on the frame, as JAGE_RENDERER_FAIL_PIPELINE does.
@@ -3140,6 +3148,9 @@ private:
     shaders::AskedOnce census_asked_;  // the running census's: most of its materials share their stages
     const CensusReport* census_report_ = nullptr;  // the running census's
     bool census_stopped_ = false;
+    bool census_over_ = false, census_naming_ = false;  // name_census_forms runs: a graph's program is known and not compiled
+    std::vector<CensusForm> census_forms_;
+    std::vector<std::string> census_named_graphs_;  // whose programs the naming made without a compile
     void collect_post_init_shaders(std::vector<shaders::CompileRequest>& out) const;
     void collect_material_init_shaders(std::vector<shaders::CompileRequest>& out) const;
     void collect_decal_init_shaders(std::vector<shaders::CompileRequest>& out) const;
@@ -3481,6 +3492,25 @@ private:
         bool operator<(const ShadowCasterKey& o) const noexcept { return std::tie(clip, cull, packed, layout, flipped) < std::tie(o.clip, o.cull, o.packed, o.layout, o.flipped); }
         bool operator==(const ShadowCasterKey& o) const noexcept = default;
     };
+    // What a census's make_material_pipelines asks of every material.
+    struct CensusPass {
+        const RenderSettings& settings;
+        const FeatureCensus& scene;
+        std::uint32_t lit_frame = 0;
+        bool low_profile = false, motion = false, one_sample = false;
+        std::vector<std::uint8_t> samples{};
+        std::set<std::uint32_t> caster_culls{};
+    };
+    struct StageShadowKey { std::uint32_t program = 0, variant = 0, cull = 0, layout = 0; bool flipped = false; auto operator<=>(const StageShadowKey&) const noexcept = default; };
+    struct CensusKeys { MaterialPassKeys passes; std::vector<StageShadowKey> stage_shadows; std::vector<ShadowCasterKey> shadows; };
+    [[nodiscard]] CensusPass census_pass(const RenderSettings& settings, std::uint32_t lit_frame, bool low_profile, const FeatureCensus& scene, bool motion, bool one_sample) const;
+    void each_census_material(const std::function<void(std::uint32_t material, const std::string& shader)>& each) const;
+    [[nodiscard]] CensusKeys census_keys(std::uint32_t material, const std::string& shader, const CensusPass& pass);
+    void note_census_programs();
+    // The forms census() lists for the materials, by key alone: no stage is compiled for them.
+    void name_census_forms(std::span<const CensusPass> passes, bool form_motion, bool skip_temporal);
+    void settle_named_graphs();  // compiles the programs a naming made without; a graph that does not compile draws with lit.slang
+    [[nodiscard]] PipelineKey listed_key(PipelineKey key) const;  // without what its pipeline does not read
     [[nodiscard]] static bool material_casts_shadows(std::uint32_t program, const GpuMaterial& rec) noexcept;
     [[nodiscard]] static bool material_static_shadow_clip(const GpuMaterial& rec) noexcept;
     [[nodiscard]] static bool material_takes_packed_shadow(const GpuMaterial& rec, std::uint32_t layout = 0) noexcept;

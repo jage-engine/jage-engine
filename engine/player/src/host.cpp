@@ -7446,6 +7446,7 @@ struct Host::Impl {
         frame_away_ns = 0;
         park_while_suspended();
         if (startup_state != State::Game) return startup_frame();
+        if (options.census_forms_only) return false;  // what the materials ask for needs no frame
         if (native_fault_frame != 0 && report.frames + 1 == native_fault_frame) platform::deliberate_native_fault();
         write_pending_shot();
         std::int64_t frame_start = platform::monotonic_ns();
@@ -8150,6 +8151,7 @@ struct Host::Impl {
         account_start(platform::monotonic_ns() - last_frame_ns);
         account_play(platform::monotonic_ns() - last_frame_ns);
         std::vector<std::string> unlisted, features;
+        bool census_named = false;  // the census ended at the names of its forms
         if (options.shader_census && renderer) {
             // the census: every material asset of the project and everything the renderer can draw them with, shown in the run or not
             gate();
@@ -8175,6 +8177,8 @@ struct Host::Impl {
             note_census_memory("the project's materials");
             renderer::ShaderCensus census = renderer::shader_census_from_json(project.settings());
             census.list_only = options.census_list_only;
+            census.ceiling = options.census_ceiling;
+            census.forms_only = options.census_forms_only;
             // a set of a feature the content does not hold is neither asked nor listed; a built player asks what its build's list names
             std::vector<std::string> engine_code;
             if (scripting::Toolchain tc; !options.assemblies.empty()) {
@@ -8199,6 +8203,18 @@ struct Host::Impl {
             core::emit(core::Severity::Info, "player", census.content_known ? "shader census: the content holds the census components " + (held.empty() ? std::string("(none)") : held)
                                                                             : "shader census: the content is not known (" + census.content_unknown + "): every census set is asked and listed but those that give other surfaces more forms, which need a component of theirs named: " + form_sets);
             (void)renderer->census(rs, census);
+            census_named = renderer->census_over_ceiling() || options.census_forms_only;
+            // what the build's list and its message name the pipelines by
+            if (!options.pipeline_list.empty()) {
+                std::string forms;
+                for (const auto& f : renderer->census_forms()) forms += f.shader + "\t" + f.pass + "\t" + f.reason + "\t" + f.detail + "\n";
+                if (!platform::write_text(options.pipeline_list + ".forms", forms)) core::emit(core::Severity::Error, "player", "the census's forms did not write to " + options.pipeline_list + ".forms");
+            }
+            if (renderer->census_over_ceiling()) {
+                core::emit(core::Severity::Error, "player", "shader census: the project's materials ask for " + std::to_string(renderer->census_forms().size()) + " pipelines, above --pipeline-ceiling " +
+                                                                std::to_string(options.census_ceiling) + ": no shader is compiled for them and no pipeline listed");
+                if (report.exit_code == 0) report.exit_code = 1;
+            }
             // a pipeline the census could not create would go unlisted and be built in play: the census fails, naming it
             for (const std::string& failed : renderer->failed_pipelines()) core::emit(core::Severity::Error, "player", "shader census: the device did not create the pipeline of " + failed);
             unlisted = renderer->census_unlisted_groups();
@@ -8213,16 +8229,16 @@ struct Host::Impl {
                                                         : "left out, the content holds none of their components: " + left;
                 (void)platform::write_text(options.pipeline_list + ".sets", note + "\n");
             }
-            splash::census_stages(*device);
+            if (!census_named) splash::census_stages(*device);
             note_census_memory("the census");
             // a recording draws into the encoder's RGBA8 image (BGRA8 on a frame sink): the build's shader pack holds that pass too
             for (const r::Format f : {r::Format::RGBA8Unorm, r::Format::BGRA8Unorm})
-                if ((f == r::Format::RGBA8Unorm || device->capabilities().backend == r::Backend::Metal) &&
+                if (!census_named && (f == r::Format::RGBA8Unorm || device->capabilities().backend == r::Backend::Metal) &&
                     renderer->fullscreen_program("present.slang", "fsFit", f, 1, renderer::Renderer::Blend::None, error) == nullptr)
                     report.issues.push_back("shader census: " + error);
             if ((!renderer->failed_pipelines().empty() || renderer->failed_post_programs()) && report.exit_code == 0) report.exit_code = 1;
         }
-        if (!options.pipeline_list.empty()) {
+        if (!options.pipeline_list.empty() && !census_named) {
             const std::string parent(platform::parent_path(options.pipeline_list));
             // a census lists what its frames drew and every pipeline the renderer described, not the forms play makes off the frame
             const std::vector<std::uint8_t> list = options.shader_census ? r::pipeline_list_with_features(r::merge_pipeline_lists(r::recorded_pipelines_without(unlisted), r::described_pipelines_without(unlisted)), features)

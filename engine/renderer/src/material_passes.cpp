@@ -846,7 +846,8 @@ std::uint32_t Renderer::material_program(std::string_view shader) {
         index = static_cast<std::uint32_t>(programs_.size());
         programs_.push_back(std::move(prog));
         // Play needs only the metadata here. Its warm-up requests the exact variant on the worker.
-        if ((pipeline_maker_ == nullptr || capture_waits() || census_running_) && material_stages(index, 0) == nullptr && !left_out)
+        if (census_naming_) census_named_graphs_.emplace_back(shader);
+        else if ((pipeline_maker_ == nullptr || capture_waits() || census_running_) && material_stages(index, 0) == nullptr && !left_out)
             index = kLitProgram;
     } else {
         if (left_out) {
@@ -1445,6 +1446,114 @@ std::size_t Renderer::make_form_pipelines(bool motion, bool skip_temporal) {
     }
     warming_ = warming;
     return pipelines_.size() + skybox_pipelines_.size() - before;
+}
+
+Renderer::PipelineKey Renderer::listed_key(PipelineKey k) const {
+    const ProgramInfo& info = program_row(programs_, k.program);
+    k.variant = program_variant(info, k.variant);
+    if (k.program < kMaterialPrograms) k.shader.clear();
+    if (k.aux != kFormColor) return k;
+    RenderState rs = unpack_render_state(k.render_state);
+    rs.response = TemporalResponse::Auto;
+    k.render_state = make_render_state(rs);
+    return k;
+}
+
+void Renderer::name_census_forms(std::span<const CensusPass> passes, bool form_motion, bool skip_temporal) {
+    struct Asked { PipelineKey key; std::uint32_t material; };
+    std::vector<Asked> forward;  // in the order the census makes them
+    std::set<PipelineKey> named;
+    std::set<DepthNormalsForm> normals;
+    std::set<OcclusionKey> occluders;
+    std::set<StageShadowKey> stage_shadows;
+    std::set<ShadowCasterKey> shadows;
+    census_naming_ = true;
+    census_groups_.clear();
+    note_census_programs();
+    const FeatureCensus& scene = passes.front().scene;
+    const auto listed = [&](std::uint32_t program) { return census_content_programs_.contains(program) || census_holds(census_material_group(program)); };
+    const auto subject = [&](std::uint32_t program, std::uint32_t material) {
+        if (program >= kMaterialPrograms && program < programs_.size() && programs_[program] != nullptr) return programs_[program]->graph_label;
+        return std::string(materials_->shader_of(material));
+    };
+    const bool water_alone = census_content_.content_known && !census_content_.content_components.contains("Wetness");
+    const auto reason = [&](std::uint32_t program, std::uint32_t variant) -> std::string_view {
+        const bool lit = program == kLitProgram || program == kGroundSplatProgram;
+        if (scene.wet_surfaces && (variant & wet_bit(program)) != 0) return water_alone ? "wet at the water (quality key water.wet_banks)" : "wet, the content holds Wetness";
+        if (scene.lying_snow && (variant & snow_bit(program)) != 0) return "under lying snow, the content holds Snow";
+        if (scene.shore_surf && lit && (variant & kLitShore) != 0) return "in the shore's surf";
+        if (scene.decal_buffers && (variant & kLitDBuffer) != 0) return "under decals";
+        if (lit && (variant & kLitSkinSplit) != 0) return "scattering skin";
+        if (program < kMaterialPrograms && (variant & kLitLodFade) != 0 && (lit || program == kHlodProgram || program == kImpostorProgram)) return "fading between levels of detail";
+        return "";
+    };
+    constexpr const char* kCulls[] = {"cull none", "cull front", "cull back"};
+    const auto detail = [&](std::string text, std::uint32_t variant, std::uint32_t cull, std::uint32_t layout, bool flipped, std::uint32_t material) {
+        text.append(cull < 3u ? kCulls[cull] : "").append(", variant ").append(hex(variant)).append(", layout ").append(std::to_string(layout)).append(flipped ? ", flipped" : "");
+        if (const auto file = census_material_files_.find(material); file != census_material_files_.end()) text.append(", first for assets/").append(file->second);
+        return text;
+    };
+    const auto add = [&](const PipelineKey& asked, std::uint32_t material) {
+        const ProgramInfo& info = program_row(programs_, asked.program);
+        if (asked.depth_equal == kEqualCoverage && !clips_of_forward(info)) return;  // no such form: its draws shade in draw order
+        PipelineKey k = listed_key(asked);
+        if (!named.insert(k).second) return;
+        const char* pass = k.depth_equal == kEqualCoverage || k.depth_equal == kEqualDepth ? "depth before the opaque pass" : k.outline ? "outline" : k.transparent ? "transparent" : "opaque";
+        const char* targets = k.ldr ? ", display colour, " : k.aux == kFormMotion ? ", colour, velocity and depth, " : k.aux == kFormDepth ? ", colour and depth, " : ", colour, ";
+        census_forms_.push_back({subject(k.program, material), pass, std::string(reason(k.program, asked.stage_variant())),
+                                 detail(std::to_string(k.samples) + (k.samples == 1 ? " sample" : " samples") + targets, k.variant, unpack_render_state(k.render_state).cull, k.layout, k.flipped, material)});
+        forward.push_back({asked, material});
+    };
+    const auto name = [&](const CensusPass& pass) {
+        each_census_material([&](std::uint32_t m, const std::string& shader) {
+            const CensusKeys keys = census_keys(m, shader, pass);
+            const std::uint32_t program = material_program(shader);
+            if (!listed(program)) return;
+            for (const PipelineKey& k : keys.passes.forward) add(k, m);
+            const auto note = [&](const char* where, std::uint32_t variant, std::uint32_t cull, std::uint32_t layout, bool flipped) {
+                census_forms_.push_back({subject(program, m), where, {}, detail({}, variant, cull, layout, flipped, m)});
+            };
+            if (program_has_depth_normals(program))
+                for (const DepthNormalsKey& k : keys.passes.depth_normals) if (normals.insert(depth_normals_form_of(k)).second) note("depth and normals", k.variant, k.cull, k.layout, k.flipped);
+            for (OcclusionKey k : keys.passes.occlusion) {
+                k.variant = vertex_variant(program_row(programs_, program), program_variant(program_row(programs_, program), k.variant));
+                if (occluders.insert(k).second) note("occluders", k.variant, k.cull, k.layout, k.flipped);
+            }
+            for (StageShadowKey k : keys.stage_shadows) {
+                k.variant = program_variant(program_row(programs_, k.program), lit_caster_variant(k.variant));
+                if (stage_shadows.insert(k).second) note("shadow", k.variant, k.cull, k.layout, k.flipped);
+            }
+            for (const ShadowCasterKey& k : keys.shadows) if (shadows.insert(k).second) census_forms_.push_back({"shadow casters", "shadow", {}, detail({}, 0, k.cull, k.layout, k.flipped, m)});
+        });
+    };
+    name(passes.front());
+    // make_form_pipelines: each of them for every target of the forward pass
+    for (std::size_t i = 0, base = forward.size(); i < base; ++i) {
+        const Asked asked = forward[i];
+        if (asked.key.ldr || (skip_temporal && asked.key.samples == 1 && asked.key.aux == kFormMotion)) continue;
+        for (const std::uint8_t form : {kFormColor, kFormDepth, kFormMotion}) {
+            PipelineKey k = asked.key;
+            k.aux = form;
+            if (form != kFormMotion || form_motion) add(k, asked.material);
+        }
+    }
+    for (const CensusPass& pass : passes.subspan(1)) name(pass);
+    // make_switched_pipelines: a script that turns a material's emission
+    for (std::size_t i = 0, all = forward.size(); i < all; ++i) {
+        const Asked asked = forward[i];
+        if (asked.key.depth_equal == kEqualDepth || forward_only_bits(info_of(asked.key.program)) == 0) continue;
+        PipelineKey k = asked.key;
+        k.variant ^= static_cast<std::uint32_t>(kLitEmission);
+        add(k, asked.material);
+    }
+    census_groups_.clear();
+    census_naming_ = false;
+}
+
+void Renderer::settle_named_graphs() {
+    for (const std::string& shader : std::exchange(census_named_graphs_, {}))
+        if (const auto it = graph_programs_.find(shader); it != graph_programs_.end() && it->second >= kMaterialPrograms)
+            if (const std::uint32_t index = it->second; material_stages(index, 0) == nullptr && lit_stands_for(programs_[index]->domain)) graph_programs_[shader] = kLitProgram;
 }
 
 // Without the bits its stages are named without: two such variants draw the same pipeline.
