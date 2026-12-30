@@ -337,6 +337,60 @@ JAGE_TEST(project_transition, the_start_view_makes_opens_and_lists_projects_whil
     JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
 }
 
+// Bug: the editor's title and Recent projects showed the code's name, a space at the end was refused in a sentence that did not show it, and the refusal stayed while the name was put right.
+JAGE_TEST(project_transition, the_editor_shows_a_new_project_under_the_name_that_was_typed) {
+    const jage::test::TempDir dir("start-view-title", false);
+    const std::string place = p::join(dir.path(), "Meine Spiele");
+    std::string before, error;
+    const bool had = p::get_env("JAGE_EDITOR_STATE", before);
+    JAGE_CHECK(p::set_env("JAGE_EDITOR_STATE", p::join(dir.path(), "editor-state.json")));
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.persons_run = s.start_view = true;
+        ed::EditorApp app(s, true);
+        const bool started = app.init(error) && app.frame(0.016f);
+        JAGE_CHECK(started);
+        const auto click = [&](std::string_view name) {
+            jage::ui::Element* e = shown(app, name);
+            JAGE_CHECK(e != nullptr && e->on_click);
+            if (e != nullptr && e->on_click) e->on_click(*e);
+            JAGE_CHECK(app.frame(0.016f));
+        };
+        const auto type = [&](std::string_view name, std::string_view text) {
+            jage::ui::Element* e = shown(app, name);
+            JAGE_CHECK(e != nullptr && e->on_text_changed);
+            if (e == nullptr || !e->on_text_changed) return;
+            e->set_text(text);
+            e->on_text_changed(*e);
+        };
+        const auto text = [&](std::string_view name) { const jage::ui::Element* e = started ? shown(app, name) : nullptr; return e != nullptr ? std::string(e->text()) : std::string("<none>"); };
+        if (started) {
+            type("start-folder", place);
+            type("start-name", "what/if");
+            click("start-create");
+            JAGE_CHECK(!s.has_project() && text("start-error") != "<none>");
+            type("start-name", "what if");
+            JAGE_CHECK(text("start-error") == "<none>" && text("start-name") == "what if");
+        }
+        for (const auto& [typed, title] : {std::pair<const char*, const char*>{"K\xc3\xa4" "fer", "K\xc3\xa4" "fer"}, {"2D Test", "2D Test"}, {"My Game!", "My Game!"}, {"Pferde & Ponys", "Pferde & Ponys"}, {" Reiten ", "Reiten"}}) {
+            if (!started) break;
+            type("start-name", typed);
+            JAGE_CHECK(text("start-place") == "Creates " + p::join(place, title));
+            click("start-template-empty");
+            click("start-create");
+            JAGE_CHECK(app.frame(0.016f) && s.has_project());
+            if (!s.has_project()) { std::printf("    '%s': %s\n", typed, text("start-error").c_str()); break; }
+            std::printf("    '%s': %s\n", typed, app.window_title().c_str());
+            JAGE_CHECK(p::exists(p::join(place, std::string(title) + "/project.json")) && app.window_title().find(std::string(title) + " - ") != std::string::npos);
+            JAGE_CHECK(s.run("project.close").ok && app.frame(0.016f));
+            const jage::ui::Element* recent = shown(app, "start-recent-0");
+            JAGE_CHECK(recent != nullptr && recent->child_count() > 0 && recent->child(0)->text() == title);
+        }
+    }
+    JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
+}
+
 // Bug: in a window the made project was not there yet when its title was set, so it kept the code's name for the player to see.
 JAGE_TEST(project_transition, a_windows_start_view_gives_the_project_its_title) {
     const jage::test::TempDir dir("start-view-window", false);
@@ -1137,7 +1191,7 @@ JAGE_TEST(project_transition, the_start_view_makes_every_template_and_says_why_i
         click("start-create");
         JAGE_CHECK(!s.has_project() && said() == made.front() + " already exists in " + place + ". Choose another name.");
         // Bug: Windows makes no folder of these names, or one of another name
-        for (const std::string_view name : {"CON", "com1.game", "Mein Spiel.", "Mein Spiel ", ".."}) {
+        for (const std::string_view name : {"CON", "com1.game", "Mein Spiel.", ".."}) {
             type("start-name", name);
             click("start-create");
             JAGE_CHECK(!s.has_project() && said() == "No folder can be called " + std::string(name) + " on every system. Choose another name.");

@@ -1,6 +1,6 @@
-# __NAME__ - agent guide
+# __TITLE__ - agent guide
 
-__NAME__ is a game on the JAGE engine. This file names the commands; the how is the engine's manual.
+__TITLE__ is a game on the JAGE engine. This file names the commands; the how is the engine's manual.
 
 ## The engine
 
@@ -29,7 +29,7 @@ __NAME__ is a game on the JAGE engine. This file names the commands; the how is 
 - Run the tests: `jage script test --project .`
 - Play in a window: `jage play .`
 - Play without a window, for a check: `JAGE_BATCH=1 jage play . --offscreen --frames 120 --fixed-hz 60 --json`
-- Ship: `jage build . --platform macos --out builds/macos` writes `builds/macos/__NAME__.app`; `--platform windows` and `--platform linux` on those hosts write a folder with `jage-player` in it.
+- Ship: `jage build . --platform macos --out builds/macos` writes `builds/macos/__TITLE__.app`; `--platform windows` and `--platform linux` on those hosts write a folder with `jage-player` in it.
 - Edit the scene from the command line: `jage edit <command> --project . --scene main key=value`, for example `jage edit scene.tree --project . --scene main`.
 
 ## Rules

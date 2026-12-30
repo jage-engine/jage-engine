@@ -1890,7 +1890,7 @@ public:
         built_schema_revision_ = schema::registration_revision();
         if (!s.has_project()) { add_child(root, "Label", "", "jage-hint", "No project"); return; }
         scene::Project& p = *s.project();
-        add_child(root, "Label", "", "jage-title", "Project " + std::string(p.name()));
+        add_child(root, "Label", "", "jage-title", "Project " + p.title());
         for (const scene::Profile& prof : p.profiles()) { ui::Element& row = add_child(root, "VisualElement", "", "jage-row"); add_child(row, "Label", "", "jage-grow", "profile " + prof.name); add_child(row, "Label", "", "jage-dim", core::json::write(prof.settings)); }
         ui::Element& ide = add_child(root, "Dropdown", "settings-ide", "");
         std::string ide_choices;

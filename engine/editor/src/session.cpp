@@ -1213,7 +1213,7 @@ bool Session::Opening::wait_for_step() {
         if (dropped->load(std::memory_order_acquire)) return false;
         const scene::FileStepNow step = scene::file_step_now(project->folder());
         if (!step.elsewhere()) return true;
-        if (!says) says.emplace(std::string(project->name()) + " opens when another program has ended its step");
+        if (!says) says.emplace(project->title() + " opens when another program has ended its step");
         says->step("Waiting for " + step.text());
         platform::sleep_ns(20'000'000);
     }
@@ -1348,7 +1348,7 @@ bool Session::update_then_open(const std::shared_ptr<Opening>& o, bool by_comman
             to.touch("project");
         });
     };
-    if (start_background("project-update-" + std::to_string(++openings().jobs), "Updating " + std::string(o->project->name()) + " to this engine", work, then, error)) { touch("project"); return true; }
+    if (start_background("project-update-" + std::to_string(++openings().jobs), "Updating " + o->project->title() + " to this engine", work, then, error)) { touch("project"); return true; }
     openings().now.reset();
     return false;
 }
@@ -1371,7 +1371,7 @@ bool Session::open_project_beside(std::string_view folder, std::string& error, c
         if (!s.take_opening(*o, why)) s.log(core::Severity::Error, "editor", why);
     };
     const std::string key = "project-open-" + std::to_string(++openings().jobs);
-    if (!start_background(key, "Opening " + std::string(o->project->name()), [o] { o->read_beside(); }, take, error)) {
+    if (!start_background(key, "Opening " + o->project->title(), [o] { o->read_beside(); }, take, error)) {
         openings().now.reset();
         o->read(false, false);
         return take_opening(*o, error);
@@ -1493,7 +1493,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
     step.next("editor.open.settle-issues");
     settle_issues();
     ++project_revision_;
-    log(core::Severity::Info, "editor", "opened project " + std::string(project_->name()));
+    log(core::Severity::Info, "editor", "opened project " + project_->title());
     step.next("editor.open.views");
     view_event(ViewEvent::ProjectOpened);  // the views read their choices of this project's preferences
     for (const SessionHook& h : session_hook_registry.all()) if (h.project_opened != nullptr) h.project_opened(*this);
@@ -4429,7 +4429,7 @@ CommandResult Session::run(std::string_view name, const core::json::Value& param
     if (c == nullptr) return CommandResult::fail("unknown command " + std::string(name));
     if (c->needs_project && project_ == nullptr) {
         const scene::Project* const opening = project_opening();
-        return CommandResult::fail(std::string(name) + (opening != nullptr ? ": " + std::string(opening->name()) + " is still opening; ask again when it is there" : std::string(": no project open")));
+        return CommandResult::fail(std::string(name) + (opening != nullptr ? ": " + opening->title() + " is still opening; ask again when it is there" : std::string(": no project open")));
     }
     if (c->needs_scene && active() == nullptr) return CommandResult::fail(std::string(name) + ": no active scene");
     if (c->records)

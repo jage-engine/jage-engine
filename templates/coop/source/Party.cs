@@ -173,7 +173,7 @@ namespace __NAME__
         }
 
         // What the others see in their list.
-        public static string GameName() => "__NAME__ - " + PlayerName();
+        public static string GameName() => "__TITLE__ - " + PlayerName();
 
         public static string PlayerName() => Coop.CleanName(SessionBootstrap.Arg("--name") ?? System.Environment.UserName, 0);
 

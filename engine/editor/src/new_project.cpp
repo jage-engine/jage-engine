@@ -34,11 +34,13 @@
 #include "jage/platform/termination.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scripting/host.hpp"
+#include "jage/ui/markup.hpp"
 
 namespace jage::editor {
 namespace {
 
-constexpr std::string_view kPlaceholder = "__NAME__";
+constexpr std::string_view kPlaceholder = "__NAME__";        // the code's name
+constexpr std::string_view kTitlePlaceholder = "__TITLE__";  // what a person reads
 constexpr std::string_view kCredits = "ui/credits.json";  // below assets; a template's own one stays before the framework starter's
 constexpr std::string_view kDescriptor = "template.json";
 constexpr std::string_view kThumbnail = "template.png";
@@ -138,6 +140,15 @@ bool is_text(std::string_view path) {
     for (const std::string_view e : {".json", ".cs", ".md", ".xml", ".uss", ".txt", ".csproj", ".props", ".targets", ".slang", ".yml"})
         if (ext == e) return true;
     return platform::file_name(path) == ".gitignore";
+}
+
+// the title as it stands in a file's language: inside the quotes of JSON and C#, or in markup
+std::string title_in(std::string_view path, const std::string& title) {
+    const std::string_view ext = platform::extension(path);
+    if (ext == ".xml" || ext == ".csproj" || ext == ".props" || ext == ".targets") return ui::escape_markup(title);
+    if (ext != ".json" && ext != ".cs") return title;
+    const std::string quoted = core::json::write_line(core::json::Value(title));
+    return quoted.substr(1, quoted.rfind('"') - 1);
 }
 
 // a string member of a descriptor, with `non_empty` one that holds a character
@@ -420,7 +431,7 @@ bool write_empty_scene(const std::string& stage, std::string& error) {
     return false;
 }
 
-bool write_project(const std::string& stage, const std::string& name, const ProjectFiles& plan, std::string& error,
+bool write_project(const std::string& stage, const std::string& name, const std::string& title, const ProjectFiles& plan, std::string& error,
                    const NewProjectStep& on_step) {
     const auto emit_step = [&](std::string_view step, std::uint64_t done, std::uint64_t total) {
         if (!on_step || on_step(step, done, total)) return true;
@@ -437,7 +448,7 @@ bool write_project(const std::string& stage, const std::string& name, const Proj
             std::vector<std::uint8_t> bytes;
             if (!platform::read_file(from, bytes)) { error = "cannot read the template's " + rel; return false; }
             if (is_text(from)) {
-                const std::string text = replace_all(std::string(bytes.begin(), bytes.end()), kPlaceholder, name);
+                const std::string text = replace_all(replace_all(std::string(bytes.begin(), bytes.end()), kPlaceholder, name), kTitlePlaceholder, title_in(from, title));
                 bytes.assign(text.begin(), text.end());
             }
             if (!platform::create_directories(platform::parent_path(to)) || !platform::write_file(to, bytes)) { error = "cannot write " + to; return false; }
@@ -536,6 +547,11 @@ int fail(const std::string& message, int code) {
 
 }  // namespace
 
+std::string_view typed_name(std::string_view text JAGE_LIFETIMEBOUND) noexcept {
+    const std::size_t from = text.find_first_not_of(" \t");
+    return from == std::string_view::npos ? std::string_view() : text.substr(from, text.find_last_not_of(" \t") - from + 1);
+}
+
 bool valid_template_id(std::string_view id) {
     if (id.empty() || id.size() > 64 || id.front() == '-' || id.front() == '_') return false;
     return std::all_of(id.begin(), id.end(), [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'; });
@@ -618,15 +634,15 @@ bool new_project(std::string_view folder, std::string_view name, std::string_vie
     Before before;
     // what a failed call takes away again is all that is not in this list, nor in a folder nobody could read
     if (existed && !list_tree(root, "", before.paths, before.unread)) { error = "cannot read " + root + " to its end, so nothing was written into it"; return false; }
-    const std::string title(name.empty() ? platform::file_name(root) : std::string_view(project_name));
+    std::string title(name.empty() ? typed_name(platform::file_name(root)) : std::string_view(project_name));
+    if (title.find_first_not_of('.') == std::string::npos) title = project_name;
     const Stage stage(root);
     if (!platform::is_directory(stage.path())) {
         error = "cannot create staging folder " + stage.path();
         if (stage.in_target()) remove_written(root, existed, before);
         return false;
     }
-    if (!write_project(stage.path(), project_name, plan, error, on_step) ||
-        !(title == project_name || title.find_first_not_of('.') == std::string::npos || give_title(stage.path(), title, error))) {
+    if (!write_project(stage.path(), project_name, title, plan, error, on_step) || !(title == project_name || give_title(stage.path(), title, error))) {
         error = replace_all(std::move(error), stage.path(), root);
         if (stage.in_target()) remove_written(root, existed, before);
         return false;

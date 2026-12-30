@@ -122,6 +122,8 @@ public:
     [[nodiscard]] std::string_view folder() const noexcept JAGE_LIFETIMEBOUND { return folder_; }
     [[nodiscard]] std::string_view name() const noexcept JAGE_LIFETIMEBOUND { return name_; }
     void set_name(std::string_view name) { name_ = std::string(name); }
+    // What a person reads for the project: settings.player.product_name, else the name, which is the code's.
+    [[nodiscard]] std::string title() const;
     // project.json "id": the project's identity a build folder's marker names, the same after a move or a copy; empty before one is given.
     [[nodiscard]] std::string_view id() const noexcept JAGE_LIFETIMEBOUND;
     // Writes an id into project.json under the project lock when it has none, or a new one with `fresh` (a project made from a template).

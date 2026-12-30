@@ -5,6 +5,7 @@
 #include <string_view>
 #include <vector>
 
+#include "jage/core/lifetime.hpp"
 #include "jage/editor/session.hpp"
 
 namespace jage::editor {
@@ -36,6 +37,9 @@ struct ProjectTemplate {
 [[nodiscard]] std::vector<ProjectTemplate> project_templates();
 // The same for the templates below one folder.
 [[nodiscard]] std::vector<ProjectTemplate> project_templates(std::string_view root);
+
+// A project's name as it was typed, without the spaces at its ends, which nobody sees.
+[[nodiscard]] std::string_view typed_name(std::string_view text JAGE_LIFETIMEBOUND) noexcept;
 
 // Use a listed id or a path with a separator to a template folder.
 // What `jage new --check` answers: whether new_project would start, why not, and which of the template's files exist in the folder.

@@ -36,7 +36,7 @@
     </VisualElement>
     <VisualElement class="starter__panel">
       <VisualElement class="starter__mark" picking="ignore"/>
-      <Label class="starter__title" text="__NAME__"/>
+      <Label class="starter__title" text="__TITLE__"/>
       <Button name="play" class="jage-menu__button starter__primary" loc="menu.play"/>
       <VisualElement class="starter__actions">
         <Button name="options" class="jage-menu__button" loc="menu.options"/>

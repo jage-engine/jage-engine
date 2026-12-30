@@ -1,7 +1,7 @@
 {
   "format": "jage-credits",
   "version": 1,
-  "title": "__NAME__",
+  "title": "__TITLE__",
   "sections": [
     { "roles": [
       { "role": "Design", "names": ["Your name"] },

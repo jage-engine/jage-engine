@@ -9044,9 +9044,7 @@ void set_named_code(const NamedCode& code) {
 void set_named_code(std::string_view project) { set_named_code(read_named_code(project)); }
 
 std::string game_name(const scene::Project& project) {
-    const Value* pl = project.settings().find("player");
-    const Value* v = pl != nullptr ? pl->find("product_name") : nullptr;
-    return v != nullptr && !v->as_string().empty() ? v->as_string() : std::string(project.name());
+    return project.title();
 }
 
 // Of project.json alone, which every writer replaces whole: it waits for no step of the project's files and lists no folder.

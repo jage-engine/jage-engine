@@ -440,6 +440,12 @@ bool Project::write_project(std::string& error) const {
     return true;
 }
 
+std::string Project::title() const {
+    const core::json::Value* player = settings_.find("player");
+    const core::json::Value* product = player != nullptr ? player->find("product_name") : nullptr;
+    return product != nullptr && product->type() == core::json::Type::String && !product->as_string().empty() ? product->as_string() : name_;
+}
+
 std::string Project::text() const {
     core::json::Object root;
     root.emplace_back("format", core::json::Value("jage-project"));

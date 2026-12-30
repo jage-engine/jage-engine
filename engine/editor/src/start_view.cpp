@@ -82,7 +82,7 @@ std::vector<UserState::Recent> recent_projects(Session& s) {
 void remember_project(Session& s) {
     if (!s.has_project()) return;
     UserState user = stored(s);
-    user.add_recent(platform::normalize(platform::resolved_path(s.project_folder())), s.project()->name());
+    user.add_recent(platform::normalize(platform::resolved_path(s.project_folder())), s.project()->title());
     if (std::string error; !user.save(error)) s.log(core::Severity::Warning, "editor", error);
 }
 
@@ -118,7 +118,8 @@ void StartView::take_made() {
 }
 
 void StartView::show_place(ui::Element& root) {
-    if (ui::Element* place = root.find("start-place")) place->set_text(name_.empty() || folder_.empty() ? std::string() : "Creates " + platform::join(folder_, name_));
+    const std::string_view name = typed_name(name_);
+    if (ui::Element* place = root.find("start-place")) place->set_text(name.empty() || folder_.empty() ? std::string() : "Creates " + platform::join(folder_, name));
 }
 
 void StartView::build(Session& s, ui::Element& root) {
@@ -150,7 +151,13 @@ void StartView::build(Session& s, ui::Element& root) {
     const auto field = [&](ui::Element& in, std::string_view name, std::string& value) {
         ui::Element& f = add_child(in, "TextField", name, "jage-grow");
         f.set_text(value);
-        f.on_text_changed = [this, &root, &value](ui::Element& e) { value = e.text(); show_place(root); };
+        f.on_text_changed = [this, &root, &value](ui::Element& e) {
+            value = e.text();
+            show_place(root);
+            // a refusal was about what stood there before
+            error_.clear();
+            if (ui::Element* line = root.find("start-error"); line != nullptr && line->parent() != nullptr) (void)line->parent()->remove(line);
+        };
         f.on_confirm = [this](ui::Element&) { request_ = Request::Create; };
     };
     field(row("Name"), "start-name", name_);
@@ -219,6 +226,7 @@ void StartView::run_request(Session& s, std::uint64_t parent_window) {
             break;
         case Request::OpenRecent: (void)run("project.open", {{"folder", Value(recent_)}}); break;
         case Request::Create: {
+            name_ = std::string(typed_name(name_));
             const std::string in = platform::normalize(folder_);
             if (name_.empty() || in.empty()) { error_ = name_.empty() ? "A project needs a name." : "A project needs a folder."; rebuild_ = true; break; }
             if (name_.find_first_of(kNoFileName) != std::string::npos) { error_ = "A name cannot hold any of / \\ : * ? \" < > |, because the project's folder is called like it."; rebuild_ = true; break; }

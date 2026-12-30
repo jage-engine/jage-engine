@@ -1127,7 +1127,7 @@ void EditorApp::fill_window(ui::HostWindow& w) {
         if (!system_menus_) build_menu_row(root);
         if (crash_notice_.shown()) build_crash_notice(root);
         if (const scene::Project* const opening = session_.project_opening(); opening != nullptr) {
-            add_child(add_child(root, "VisualElement", "opening", "jage-start jage-grow"), "Label", "opening-project", "jage-start__title", "Opening " + std::string(opening->name()) + "...");
+            add_child(add_child(root, "VisualElement", "opening", "jage-start jage-grow"), "Label", "opening-project", "jage-start__title", "Opening " + opening->title() + "...");
             build_overlay(root);
             return;
         }
@@ -1481,12 +1481,12 @@ void EditorApp::place_tour(ui::HostWindow& w) {
 std::string EditorApp::window_title() {
     if (!session_.has_project()) return std::string(core::kProductName);
     const OpenDocument* d = session_.active();
-    return (d != nullptr ? d->name + (session_.has_unsaved_changes(d->name) ? "* - " : " - ") : std::string()) + std::string(session_.project()->name()) + " - " + std::string(core::kProductName) + (session_.playing() ? " (Play mode)" : "");
+    return (d != nullptr ? d->name + (session_.has_unsaved_changes(d->name) ? "* - " : " - ") : std::string()) + session_.project()->title() + " - " + std::string(core::kProductName) + (session_.playing() ? " (Play mode)" : "");
 }
 
 std::string EditorApp::title_text() {
     if (!session_.has_project()) return std::string(core::kProductName);
-    std::string t(session_.project()->name());
+    std::string t = session_.project()->title();
     if (const OpenDocument* d = session_.active()) t += " / " + d->name + (session_.has_unsaved_changes(d->name) ? " *" : "");
     return t;
 }

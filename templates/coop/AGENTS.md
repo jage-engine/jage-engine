@@ -1,6 +1,6 @@
-# __NAME__ - agent guide
+# __TITLE__ - agent guide
 
-__NAME__ is an online co-op game for up to four players on the JAGE engine. This file names the commands; the how is the engine's manual.
+__TITLE__ is an online co-op game for up to four players on the JAGE engine. This file names the commands; the how is the engine's manual.
 
 ## The engine
 

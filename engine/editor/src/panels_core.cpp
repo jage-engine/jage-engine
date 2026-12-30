@@ -625,7 +625,7 @@ class SessionPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "session"; }
     void build(Session& s, ui::Element& root) override {
-        add_child(root, "Label", "", "jage-title", s.has_project() ? "Project " + std::string(s.project()->name()) : "No project");
+        add_child(root, "Label", "", "jage-title", s.has_project() ? "Project " + s.project()->title() : "No project");
         if (s.has_project()) add_child(root, "Label", "", "jage-dim", s.project_folder());
         ui::Element& row = add_child(root, "VisualElement", "", "jage-toolbar");
         ui::Element& play = add_child(row, "Button", "session-play", "", s.playing() ? "Stop" : "Play");

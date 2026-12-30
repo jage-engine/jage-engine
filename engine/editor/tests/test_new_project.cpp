@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <initializer_list>
 #include <set>
 #include <string>
 #include <string_view>
@@ -30,6 +31,7 @@
 #include "jage/scripting/host.hpp"
 #include "jage/test/project.hpp"
 #include "jage/test/test.hpp"
+#include "jage/ui/markup.hpp"
 
 namespace {
 namespace ed = jage::editor;
@@ -202,6 +204,45 @@ JAGE_TEST(new_project, a_folder_of_any_name_names_its_project) {
     JAGE_CHECK(s.run("project.new", j::Value(std::move(bare))).ok && s.project()->name() == "Game" && !p::exists(p::join(root, "42/AGENTS.md")));
     s.shutdown();
     (void)p::remove_directory(root);
+}
+
+// Bug: the headline and the credits of a new game showed the code's name, so a person who typed "Käfer" read "Kfer"
+JAGE_TEST(new_project, a_title_stands_as_typed_where_a_person_reads_it_and_the_code_keeps_its_own_name) {
+    const jage::test::TempDir root = scratch("title");
+    const auto member = [](const std::string& file, std::initializer_list<const char*> path) {
+        j::Value document;
+        j::ParseError wrong;
+        JAGE_CHECK(j::parse(text_of(file), document, wrong));
+        const j::Value* at = &document;
+        for (const char* key : path) at = at != nullptr ? at->find(key) : nullptr;
+        return at != nullptr && at->type() == j::Type::String ? at->as_string() : std::string("<none>");
+    };
+    const auto label = [](const std::string& title) { return "text=\"" + jage::ui::escape_markup(title) + "\""; };
+    for (const auto& [typed, code] : {std::pair<const char*, const char*>{"K\xc3\xa4" "fer", "Kfer"}, {"2D Test", "DTest"}, {"My Game!", "MyGame"}, {"Pferde & Ponys", "PferdePonys"}}) {
+        const std::string title = typed, app = p::join(root.path(), title);
+        std::string error;
+        const bool made = ed::new_project(app, "", "2d", error);
+        if (!made) std::printf("    %s: %s\n", typed, error.c_str());
+        JAGE_CHECK(made);
+        if (!made) continue;
+        JAGE_CHECK(member(p::join(app, "project.json"), {"name"}) == code && member(p::join(app, "project.json"), {"settings", "player", "product_name"}) == title);
+        JAGE_CHECK(has(text_of(p::join(app, "assets/ui/hud.xml")), label(title)) && member(p::join(app, "assets/ui/credits.json"), {"title"}) == title);
+        JAGE_CHECK(has(text_of(p::join(app, "AGENTS.md")), "# " + title + " - agent guide") && has(text_of(p::join(app, "source/Game.cs")), "namespace " + std::string(code)));
+    }
+    // a quote, which only Windows refuses in a folder's name, ends no text of the project's files
+#ifdef _WIN32
+    const std::string title = "Pferde & Ponys", quoted = title;
+#else
+    const std::string title = "Pferde & \"Ponys\"", quoted = "Pferde & \\\"Ponys\\\"";
+#endif
+    const std::string party = p::join(root.path(), "coop/" + title), menus = p::join(root.path(), "menus/" + title);
+    std::string error;
+    JAGE_CHECK(ed::new_project(party, "", "coop", error) && ed::new_project(menus, "", "empty", error, true));
+    if (!error.empty()) { std::printf("    %s\n", error.c_str()); return; }
+    JAGE_CHECK(member(p::join(party, "project.json"), {"settings", "player", "usage", "microphone"}).starts_with(title + " sends your voice"));
+    JAGE_CHECK(has(text_of(p::join(party, "source/Party.cs")), "\"" + quoted + " - \"") && has(text_of(p::join(party, "assets/ui/menus/main.xml")), label(title)));
+    for (const char* file : {"assets/ui/menus/main.xml", "assets/ui/menus/loading.xml"}) JAGE_CHECK(has(text_of(p::join(menus, file)), label(title)));
+    JAGE_CHECK(member(p::join(menus, "assets/ui/credits.json"), {"title"}) == title && has(text_of(p::join(menus, "source/Menus.cs")), "namespace PferdePonys"));
 }
 
 // a call that fails partway takes back what it wrote: the folder is as it was, and the next try is not refused

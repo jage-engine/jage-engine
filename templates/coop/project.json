@@ -26,8 +26,8 @@
       "default_width": 1280,
       "default_height": 720,
       "usage": {
-        "microphone": "__NAME__ sends your voice to the other players while you hold the talk key.",
-        "local_network": "__NAME__ finds and hosts games of players in your network."
+        "microphone": "__TITLE__ sends your voice to the other players while you hold the talk key.",
+        "local_network": "__TITLE__ finds and hosts games of players in your network."
       }
     },
     "renderer": {

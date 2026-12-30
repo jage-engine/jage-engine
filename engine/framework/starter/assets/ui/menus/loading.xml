@@ -34,7 +34,7 @@
       <VisualElement class="art-30" picking="ignore"/>
       <VisualElement class="art-31" picking="ignore"/>
     </VisualElement>
-    <Label class="loading-title" text="__NAME__"/>
+    <Label class="loading-title" text="__TITLE__"/>
     <VisualElement class="loading-track">
       <VisualElement name="loading-fill" class="loading-fill"/>
     </VisualElement>

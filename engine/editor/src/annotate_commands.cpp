@@ -893,7 +893,7 @@ void viewport_annotate_save(Session& s, bool share, std::function<void(Session&,
         error.clear();
         if (share && ann::write_latest(root, made->a, now_utc(), made->late)) made->late.clear();
     };
-    const auto end = [made, share, key = ann::desk_key(st.desk), project = " the project " + std::string(s.project()->name()), then = std::move(then)](Session& to) {
+    const auto end = [made, share, key = ann::desk_key(st.desk), project = " the project " + s.project()->title(), then = std::move(then)](Session& to) {
         ViewportAnnotateState& now = viewport_annotate_state(to);
         now.saving = false;
         to.touch("annotate");
