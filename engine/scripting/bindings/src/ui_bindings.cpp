@@ -2841,8 +2841,7 @@ void el_repaint(std::uint64_t h) { if (ui::Element* e = live_element("ui_element
 void el_bring_to_front(std::uint64_t h) {
     ui::Element* e = live_element("ui_element_bring_to_front", h);
     if (e == nullptr || e->parent() == nullptr || e->index_in_parent() + 1 == e->parent()->child_count()) return;
-    ui::Element* parent = e->parent();
-    parent->add(parent->remove(e));
+    (void)e->parent()->move(e->parent()->child_count(), *e);  // keeps the focus, a held press and the capture
 }
 void el_send(std::uint64_t h, std::uint32_t kind) {
     ui::Element* e = live_element("ui_element_send", h);

@@ -8418,6 +8418,34 @@ JAGE_TEST(ui, a_revealed_password_field_on_a_texture_panel_is_masked_when_the_wi
     sc::bindings::reset();
 }
 
+// A layer lifted above its siblings keeps what the player does in it
+JAGE_TEST(ui, an_element_brought_to_the_front_keeps_its_focus_and_its_pointer) {
+    p::reset_injected_input();
+    host_frame();
+    const JageApi& a = sc::api();
+    sc::bindings::bind_window(0, 400, 200, 1);
+    const std::uint64_t doc = a.ui_document_create(400, 200);
+    const std::string_view markup = R"(<UI><VisualElement name="form"><TextField name="field" style="width: 100px; height: 20px"/></VisualElement><VisualElement name="other"/></UI>)";
+    JAGE_CHECK(a.ui_document_load(doc, markup.data(), static_cast<std::uint32_t>(markup.size())) != 0);
+    const auto find = [&](std::string_view sel) { std::uint64_t e = 0; (void)a.ui_element_query(a.ui_document_root(doc), sel.data(), static_cast<std::uint32_t>(sel.size()), &e, 1); return e; };
+    const std::uint64_t form = find("#form"), field = find("#field"), other = find("#other");
+    const std::uint64_t parent = a.ui_element_parent(form);
+    const std::uint32_t count = a.ui_element_child_count(parent);
+    JAGE_CHECK(form != 0 && field != 0 && other != 0 && count >= 2 && a.ui_element_child(parent, count - 1) == other);
+    host_frame();
+    a.ui_element_focus(field);
+    JAGE_CHECK(a.ui_document_focused(doc) == field && a.ui_element_capture_pointer(field, 0, 1) != 0);
+    a.ui_element_bring_to_front(form);
+    JAGE_CHECK(a.ui_element_child_count(parent) == count && a.ui_element_child(parent, count - 1) == form);
+    JAGE_CHECK(a.ui_document_focused(doc) == field && a.ui_element_has_pointer_capture(field, 0) != 0);
+    host_frame();
+    JAGE_CHECK(a.ui_document_focused(doc) == field && a.ui_element_has_pointer_capture(field, 0) != 0);
+    a.ui_element_bring_to_front(form);
+    JAGE_CHECK(a.ui_element_child(parent, count - 1) == form && a.ui_document_focused(doc) == field);
+    a.ui_document_destroy(doc);
+    sc::bindings::reset();
+}
+
 JAGE_TEST(ui, screen_insets_follow_the_target_scale_until_overridden) {
     sc::bindings::reset();
     sc::bindings::bind_window(0, 800, 600, 2);
