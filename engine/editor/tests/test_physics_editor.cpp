@@ -99,6 +99,111 @@ JAGE_TEST(physics, bodies_drop_to_rest_as_one_edit_and_rays_find_them) {
     JAGE_CHECK(o.run("edit.undo", "{}").ok && std::fabs(o.y(crate) - 3) < 1e-6f);
 }
 
+// Bug: an object with a RigidBody and no Collider stood still in Play and nothing said why.
+JAGE_TEST(physics, a_body_without_a_collider_says_so_and_offers_the_one_of_the_menu) {
+    Open o("no-shape");
+    const auto add = [&](const std::string& id, const char* type, const char* value) {
+        JAGE_CHECK(o.run("component.add", R"({"id": ")" + id + R"(", "type": ")" + type + R"(", "value": )" + value + "}").ok);
+    };
+    const auto collider = [&](const std::string& id) {
+        const auto& held = o.s.active()->doc->find(jage::scene::LocalId::parse(id))->components;
+        const auto it = held.find("Collider");
+        return it != held.end() ? j::write(it->second) : std::string();
+    };
+    // the RigidBody card of the selected objects, always in the same panel: whether it offers a Collider, and its button pressed
+    const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
+    jage::ui::Document doc;
+    const auto offers = [&](const std::string& ids, bool press = false) {
+        JAGE_CHECK(o.run("selection.set", R"({"ids": [")" + ids + R"("]})").ok);
+        doc.root().clear_children();
+        panel->build(o.s, doc.root());
+        JAGE_CHECK(doc.root().find("component-RigidBody") != nullptr);
+        jage::ui::Element* line = doc.root().find("rigidbody-no-shape");
+        jage::ui::Element* button = doc.root().find("rigidbody-add-collider");
+        JAGE_CHECK((line != nullptr) == (button != nullptr));
+        if (line == nullptr || button == nullptr) return false;
+        JAGE_CHECK(line->children().front()->text().starts_with("This body has no shape, so it neither moves nor collides"));
+        JAGE_CHECK(button->enabled() && button->on_click);
+        if (press) button->on_click(*button);
+        return true;
+    };
+    const std::string crate = o.create("Crate", "[0, 3, 0]");
+    add(crate, "CsgBrush", R"({"size": [2, 3, 4]})");
+    add(crate, "RigidBody", "{}");
+    JAGE_CHECK(offers(crate, true));
+    const std::string offered = collider(crate);
+    // one undo step takes the Collider alone, and the menu's command on the selection gives the same one
+    JAGE_CHECK(!offered.empty() && o.run("edit.undo", "{}").ok && collider(crate).empty() && offers(crate));
+    JAGE_CHECK(o.run("physics.collider.add", "{}").ok && collider(crate) == offered && !offers(crate));
+    // an object that is switched off is not blamed for a Collider it has
+    add(crate, "Enabled", R"({"value": false})");
+    JAGE_CHECK(!offers(crate));
+    // a child's Collider is part of the body while the child is switched on and no body itself
+    const std::string cart = o.create("Cart", "[9, 3, 0]");
+    const ed::CommandResult made = o.run("entity.create", R"({"name": "Box", "parent": ")" + cart + R"(", "transform": true})");
+    JAGE_CHECK(made.ok && made.value.find("created") != nullptr);
+    if (!made.ok || made.value.find("created") == nullptr) return;
+    const std::string box = made.value.find("created")->as_string();
+    add(cart, "RigidBody", "{}");
+    JAGE_CHECK(offers(cart) && o.run("physics.collider.add", R"({"id": ")" + box + R"("})").ok && !offers(cart));
+    add(box, "Enabled", R"({"value": false})");
+    JAGE_CHECK(offers(cart));
+    add(box, "Enabled", R"({"value": true})");
+    JAGE_CHECK(!offers(cart));
+    add(box, "RigidBody", "{}");
+    JAGE_CHECK(offers(cart) && !offers(box));
+    // the command takes one object, so the card of several offers nothing
+    JAGE_CHECK(!offers(cart + R"(", ")" + crate));
+    // a placed prefab is asked with its parts: the one with a Collider on a child is in order, the one without any is not
+    const auto placed = [&](const char* name, const std::string& id) {
+        const ed::CommandResult r = o.run("prefab.create", std::string(R"({"name": ")") + name + R"(", "ids": [")" + id + R"("]})");
+        const std::string instance = r.ok && r.value.find("created") != nullptr ? r.value.find("created")->as_string() : std::string();
+        const jage::scene::Entity* e = o.s.active()->doc->find(jage::scene::LocalId::parse(instance));
+        JAGE_CHECK(e != nullptr && e->prefab != nullptr && !e->components.contains("RigidBody"));
+        return instance;
+    };
+    JAGE_CHECK(o.run("component.remove", R"({"id": ")" + box + R"(", "type": "RigidBody"})").ok);
+    const std::string barrow = o.create("Barrow", "[18, 3, 0]");
+    add(barrow, "RigidBody", "{}");
+    JAGE_CHECK(!offers(placed("Cart", cart)) && offers(placed("Barrow", barrow)));
+}
+
+// The line follows the running game, and its button reaches that game and leaves the scene as it is.
+JAGE_TEST(physics, a_collider_in_the_running_game_ends_the_line_about_a_missing_one) {
+    Open o("no-shape-play");
+    const std::string crate = o.create("Crate", "[0, 3, 0]");
+    const jage::scene::LocalId id = jage::scene::LocalId::parse(crate);
+    JAGE_CHECK(o.run("component.add", R"({"id": ")" + crate + R"(", "type": "RigidBody"})").ok && o.run("selection.set", R"({"ids": [")" + crate + R"("]})").ok);
+    JAGE_CHECK(o.run("play.start", "{}").ok && o.s.world() != nullptr);
+    if (o.s.world() == nullptr) return;
+    jage::ecs::World& game = *o.s.world();
+    const jage::ecs::Entity live = o.s.play_entity(id);
+    const jage::ecs::TypeId type = jage::ecs::type_id<jage::physics::Collider>();
+    const std::unique_ptr<ed::Panel> panel = ed::make_panel("inspector");
+    jage::ui::Document doc;
+    const auto line = [&] {
+        doc.root().clear_children();
+        panel->build(o.s, doc.root());
+        panel->dirty = false;
+        JAGE_CHECK(doc.root().find("component-RigidBody") != nullptr);
+        return doc.root().find("rigidbody-no-shape") != nullptr;
+    };
+    const auto moved = [&] {
+        panel->tick(o.s, doc.root(), 0.016f);
+        return panel->dirty;
+    };
+    JAGE_CHECK(line() && !moved());
+    JAGE_CHECK(game.add(live, type) && moved() && !line() && !moved());
+    game.remove(live, type);
+    JAGE_CHECK(moved() && line());
+    jage::ui::Element* button = doc.root().find("rigidbody-add-collider");
+    JAGE_CHECK(button != nullptr && button->enabled());
+    if (button != nullptr && button->on_click) button->on_click(*button);
+    JAGE_CHECK(game.has<jage::physics::Collider>(live) && !line());
+    JAGE_CHECK(o.run("play.step", "{}").ok && jage::physics::body_state(game, live).exists);
+    JAGE_CHECK(o.run("play.stop", "{}").ok && !o.s.active()->doc->find(id)->components.contains("Collider") && line());
+}
+
 // Acceptance: a placed model's collider has the model's size and middle, on its own and on what holds several, and the model drops onto its feet.
 JAGE_TEST(physics, a_placed_models_collider_has_the_models_size_and_middle) {
     Open o("fitted");

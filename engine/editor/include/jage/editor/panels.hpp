@@ -166,6 +166,13 @@ struct DoubleClick {
 // Helpers shared by panels
 inline constexpr float kSplitterMargin = 2;  // points beside a drawn splitter that grab it too: with its 4 drawn ones 8 (editor.uss, --splitter)
 ui::Element& add_child(ui::Element& parent JAGE_LIFETIMEBOUND, std::string_view type, std::string_view name = {}, std::string_view classes = {}, std::string_view text = {});
+// A card's line about what is missing, with the button that runs `command`.
+struct NoticeButton {
+    std::string_view id, text, tooltip, command;
+    core::json::Value params = core::json::Value(core::json::Object{});
+    bool on = true;
+};
+void add_card_notice(Session& s, ui::Element& card, std::string_view id, std::string_view sentence, const NoticeButton& button);
 [[nodiscard]] std::string severity_name(core::Severity s);
 
 }  // namespace jage::editor

@@ -207,6 +207,8 @@ struct BodyStateWorld {
 [[nodiscard]] Vec3 velocity_at_world(ecs::World& world, ecs::Entity body, Vec3d point);
 // The entity whose body holds `entity`'s collider: the entity itself, its nearest ancestor with a RigidBody, or none.
 [[nodiscard]] ecs::Entity body_of(ecs::World& world, ecs::Entity entity);
+// Whether a step finds a Collider for `body`: an enabled one of its own or of a child that is no body; below a disabled body each one counts.
+[[nodiscard]] bool has_collider(ecs::World& world, ecs::Entity body);
 // What a character's own queries ignore: its body, or the entity itself without one; its physical bones pass with either.
 [[nodiscard]] inline ecs::Entity caster_of(ecs::World& world, ecs::Entity character) {
     const ecs::Entity body = body_of(world, character);

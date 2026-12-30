@@ -716,6 +716,14 @@ ui::Element& add_child(ui::Element& parent JAGE_LIFETIMEBOUND, std::string_view 
     if (!text.empty()) e.set_text(text);
     return e;
 }
+void add_card_notice(Session& s, ui::Element& card, std::string_view id, std::string_view sentence, const NoticeButton& button) {
+    ui::Element& row = add_child(card, "VisualElement", id, "jage-row");
+    add_child(row, "Label", "", "jage-grow jage-console--warning", sentence);
+    ui::Element& cure = add_child(row, "Button", button.id, "jage-row__button", button.text);
+    cure.set_enabled(button.on);
+    cure.set_attribute("tooltip", button.tooltip);
+    cure.on_click = [&s, command = std::string(button.command), params = button.params](ui::Element&) { (void)s.run(command, params); };
+}
 std::string severity_name(core::Severity s) { switch (s) { case core::Severity::Trace: return "trace"; case core::Severity::Info: return "info"; case core::Severity::Warning: return "warning"; case core::Severity::Error: return "error"; default: return "fatal"; } }
 
 std::unique_ptr<Panel> make_core_panel(std::string_view id) {

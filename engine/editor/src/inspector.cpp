@@ -2998,6 +2998,8 @@ public:
         if (auto* line = root.find("inspector-lod-choice")) refresh_lod_choice(s, *line);
         refresh_weather_land_line(s, root);
         if (root.find("inspector-weather-land") != nullptr && (root.find("weather-no-sky") != nullptr) != lacks_sky(s)) dirty = true;
+        // the running game gives and takes colliders without an edit
+        if (s.playing() && body_card_.valid() && (root.find("rigidbody-no-shape") != nullptr) != lacks_shape(s, body_card_)) dirty = true;
         if (s.graph_choice.serial != built_graph_ && s.inspector_lock() == nullptr) dirty = true;
         if (s.schema_work() != built_schema_build_ || s.schema_error() != built_schema_error_) dirty = true;
         if (collect_method_conditions(s)) dirty = true;
@@ -3233,6 +3235,7 @@ public:
 private:
     void fill(Session& s, ui::Element& root) {
         ui_key_ = 0;
+        body_card_ = {};
         bind_pickers(&s);
         if (graph_shown(s) && graph_settings_.build(s, root)) return;
         OpenDocument* d = s.active();
@@ -3467,6 +3470,10 @@ private:
                     : (eff.valid && eff.scene == d->name && eff.local_id == id);
                 add_child(box, "Label", "inspector-environment-component-effective", wins ? "jage-dim" : "jage-hint",
                           wins ? eff.summary : ("Not in effect; " + eff.summary));
+            }
+            if (type == "RigidBody" && others.empty()) {
+                body_card_ = id;
+                if (lacks_shape(s, id)) add_body_shape_notice(s, box, id);
             }
             if (type == "Weather" && others.empty()) {
                 if (lacks_sky(s)) add_weather_sky_notice(s, box);
@@ -3715,12 +3722,25 @@ private:
     }
     std::optional<std::tuple<std::uint64_t, bool, std::string>> sky_asked_;
     bool no_sky_ = false;
+    // The running game is asked each time, the scene after an edit of more than values.
+    bool lacks_shape(Session& s, scene::LocalId id) {
+        if (s.playing()) return body_lacks_collider(s, id);
+        std::tuple now(s.version_beyond_values(), id, s.active()->name);
+        if (shape_asked_ != now) {
+            shape_asked_ = std::move(now);
+            no_shape_ = body_lacks_collider(s, id);
+        }
+        return no_shape_;
+    }
+    std::optional<std::tuple<std::uint64_t, scene::LocalId, std::string>> shape_asked_;
+    bool no_shape_ = false;
     std::uint64_t built_schema_revision_ = 0;
     std::uint64_t built_schema_build_ = 0;
     std::string built_schema_error_;
     std::uint64_t builds_ = 0, fitted_build_ = 0;
     float fitted_panel_ = 0;
     std::uint64_t ui_key_ = 0;
+    scene::LocalId body_card_;  // the one object whose RigidBody card stands open
     std::shared_ptr<const InspectorSubject> built_lock_;
     bool built_held_ = true;
     bool numbers_written_ = false;  // by write_numbers: the fields' handlers still hold the values they were built with

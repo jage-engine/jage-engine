@@ -1,4 +1,5 @@
 #include "collider_check.hpp"
+#include "held_prefabs.hpp"
 
 #include <map>
 #include <memory>
@@ -8,10 +9,13 @@
 
 #include "jage/assets/assets.hpp"
 #include "jage/core/frame_thread.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/physics/document_meshes.hpp"
 #include "jage/physics/physics.hpp"
 #include "jage/scene/document.hpp"
+#include "jage/scene/ecs_bridge.hpp"
+#include "jage/scene/prefab.hpp"
 
 namespace jage::editor {
 namespace {
@@ -166,5 +170,39 @@ void log_collider_issues(Session& s, const scene::Document& doc, std::string_vie
         c.asked.push_back({std::string(document), e->name, key_of(it->second), e->stable, it->second});
     }
     settle(s);
+}
+
+bool body_lacks_collider(Session& s, scene::LocalId id) {
+    const auto lacks = [](ecs::World& world, ecs::Entity body) { return world.alive(body) && world.has<physics::RigidBody>(body) && !physics::has_collider(world, body); };
+    if (s.playing()) return s.world() != nullptr && lacks(*s.world(), s.play_entity(id));
+    if (s.active() == nullptr || s.active()->doc->find(id) == nullptr) return false;
+    // the object alone with what is below it: neither the scene nor a streamed world is made for the question
+    const scene::Document& doc = *s.active()->doc;
+    scene::Document part, whole;
+    for (const scene::LocalId at : doc.subtree(id)) {
+        const scene::Entity& from = *doc.find(at);
+        scene::Entity& to = part.create(from.name, at == id ? scene::LocalId{} : from.parent, at, from.stable);
+        for (const char* type : {"RigidBody", "Collider", "Enabled"})
+            if (const auto held = from.components.find(type); held != from.components.end()) to.components.insert(*held);
+        if (from.prefab != nullptr) to.prefab = std::make_unique<scene::PrefabInstance>(*from.prefab);
+    }
+    const PrefabsNow prefabs(s);
+    std::vector<scene::Issue> issues;
+    (void)scene::expand_prefabs(part, prefabs.load, whole, issues, prefabs.cache);
+    scene::Entity* top = whole.find(id);
+    if (top == nullptr) return false;
+    top->components.erase("Enabled");
+    ecs::World world;
+    scene::Instantiation making(whole, world, 0, [](const schema::Type& t) { return t.hash == ecs::type_id<physics::RigidBody>() || t.hash == ecs::type_id<physics::Collider>(); });
+    while (!making.step()) {}
+    const scene::Instantiated made = making.take();
+    const auto body = made.entities.find(id);
+    return body != made.entities.end() && lacks(world, body->second);
+}
+
+void add_body_shape_notice(Session& s, ui::Element& card, scene::LocalId id) {
+    add_card_notice(s, card, "rigidbody-no-shape", "This body has no shape, so it neither moves nor collides: it needs an enabled Collider, its own or a child's",
+                    {.id = "rigidbody-add-collider", .text = "Add Collider", .tooltip = "Adds a Collider fitted to what the object and its children draw",
+                     .command = "physics.collider.add", .params = Value(core::json::Object{{"id", Value(id.str())}})});
 }
 }  // namespace jage::editor

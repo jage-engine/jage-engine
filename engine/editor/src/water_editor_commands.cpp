@@ -2441,14 +2441,10 @@ bool documents_lack_sky(Session& s) {
 }
 
 void add_weather_sky_notice(Session& s, ui::Element& card) {
-    ui::Element& row = add_child(card, "VisualElement", "weather-no-sky", "jage-row");
-    add_child(row, "Label", "", "jage-grow jage-console--warning", kNoSky);
-    ui::Element& add = add_child(row, "Button", "weather-set-sky", "jage-row__button", "Set Sky");
-    add.set_enabled(!s.playing());
-    add.set_attribute("tooltip", s.playing() ? "not available in play mode" : "Adds a Sky at 10:00. It takes over the sun, so light and shadows change");
-    add.on_click = [&s](ui::Element&) {
-        if (const CommandResult r = s.run("sky.set"); !r.ok) s.log(core::Severity::Warning, "editor", r.error);
-    };
+    const bool on = !s.playing();
+    add_card_notice(s, card, "weather-no-sky", kNoSky,
+                    {.id = "weather-set-sky", .text = "Set Sky", .tooltip = on ? "Adds a Sky at 10:00. It takes over the sun, so light and shadows change" : "not available in play mode",
+                     .command = "sky.set", .on = on});
 }
 
 void link_water_editor_commands() noexcept { wa::link_water_components(); wt::link_weather_components(); }

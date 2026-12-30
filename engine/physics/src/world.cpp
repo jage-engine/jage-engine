@@ -2341,6 +2341,20 @@ ecs::Entity body_of(ecs::World& world, ecs::Entity entity) {
     return world.has<Collider>(entity) ? entity : ecs::Entity{};
 }
 
+bool has_collider(ecs::World& world, ecs::Entity body) {
+    if (!world.alive(body)) return false;
+    const bool off = !world.enabled(body);  // a hidden object's colliders are hidden with it
+    std::vector<ecs::Entity> walk{body};
+    while (!walk.empty()) {
+        const ecs::Entity e = walk.back();
+        walk.pop_back();
+        if (!world.alive(e) || owner_of(world, e) != body) continue;
+        if (world.component_enabled(e, ecs::type_id<Collider>()) && (off || world.enabled(e))) return true;
+        for (const schema::EntityRef child : ecs::children_of(world, e)) walk.push_back(ecs::Entity::from_id(child.id));
+    }
+    return false;
+}
+
 std::vector<ContactEventWorld> take_events_world(ecs::World& world) {
     Table* t = find_table(world);
     if (t == nullptr) return {};

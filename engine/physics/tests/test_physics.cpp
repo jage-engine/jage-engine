@@ -215,6 +215,32 @@ JAGE_TEST(bodies, a_disabled_entity_takes_part_in_no_body_contact_or_query) {
     p::release(w);
 }
 
+// `has_collider` says yes for exactly the enabled bodies a step makes a shape of; a disabled one keeps its Collider.
+JAGE_TEST(bodies, a_body_has_a_collider_where_a_step_gives_it_a_shape) {
+    e::World w;
+    p::link_physics_components();
+    no_gravity(w);
+    const auto make = [&] { return w.create<Transform, p::RigidBody>(); };
+    const e::Entity bare = make(), own = box(w, {0, 0, 0}, {1, 1, 1}, true), parent = make(), holder = make(), hider = make();
+    const e::Entity between = w.create<Transform>(), part = box(w, {10, 0, 0}, {1, 1, 1}, false);
+    const e::Entity rider = box(w, {20, 0, 0}, {1, 1, 1}, true), hidden = box(w, {30, 0, 0}, {1, 1, 1}, false);
+    JAGE_CHECK(e::set_parent(w, between, parent) && e::set_parent(w, part, between) && e::set_parent(w, rider, holder) && e::set_parent(w, hidden, hider));
+    w.set_enabled(hidden, false);
+    steps(w, 1);
+    struct Case { const char* name; e::Entity body; bool shape; };
+    for (const Case& c : {Case{"no collider", bare, false}, Case{"its own", own, true}, Case{"a grandchild's", parent, true}, Case{"one of a child that is a body", holder, false},
+                          Case{"that child", rider, true}, Case{"a disabled child's", hider, false}}) {
+        if (p::has_collider(w, c.body) != c.shape || p::body_state(w, c.body).exists != c.shape) std::printf("    %s\n", c.name);
+        JAGE_CHECK(p::has_collider(w, c.body) == c.shape && p::body_state(w, c.body).exists == c.shape);
+    }
+    for (const e::Entity x : {own, bare}) w.set_enabled(x, false);
+    steps(w, 1);
+    JAGE_CHECK(p::has_collider(w, own) && !p::body_state(w, own).exists && !p::has_collider(w, bare));
+    w.destroy(own);
+    JAGE_CHECK(!p::has_collider(w, own));
+    p::release(w);
+}
+
 // Bug: Jolt wakes nothing when a body leaves the world, so a crate asleep on a floor that was then disabled, or on a leaf that left a static compound, hung in the air.
 JAGE_TEST(bodies, a_crate_asleep_on_a_body_that_is_disabled_or_loses_a_leaf_falls) {
     e::World w;

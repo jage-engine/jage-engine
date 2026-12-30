@@ -7,8 +7,9 @@
 
 #include "jage/core/json.hpp"
 
-// Mesh and Convex colliders whose mesh gives physics no shape, said while editing instead of at the next bake (manual 14).
+// Colliders whose mesh gives physics no shape (manual 14) and bodies without a Collider (manual 35), said in the Inspector.
 namespace jage::scene { class Document; struct LocalId; }
+namespace jage::ui { class Element; }
 namespace jage::editor {
 class Session;
 
@@ -16,6 +17,9 @@ class Session;
 [[nodiscard]] std::string collider_issue(Session& s, const core::json::Value& collider);
 // The same for a picture of the frame loop: a mesh that is not cooked yet is cooked beside the frame, and the answer before stays until then.
 [[nodiscard]] std::string shown_collider_issue(Session& s, const core::json::Value& collider, bool* pending = nullptr);
+// Whether the RigidBody of `id` has no Collider a step would find, in the running world of Play or as the active document has the object.
+[[nodiscard]] bool body_lacks_collider(Session& s, scene::LocalId id);
+void add_body_shape_notice(Session& s, ui::Element& card, scene::LocalId id);  // the RigidBody card's line about it with the button Add Collider
 // One Error per reason that objects of the document share, once their meshes are cooked: beside the frame with a frame loop, else at once.
 void log_collider_issues(Session& s, const scene::Document& doc, std::string_view document);
 // `fields` holds one field a caller sets; a Collider's new `shape` adds the `size` and `center` that go with it: metres for the box and
