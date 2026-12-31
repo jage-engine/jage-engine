@@ -2887,6 +2887,38 @@ JAGE_TEST(prefabs, another_programs_change_shows_while_the_window_keeps_the_focu
     JAGE_CHECK(deadline.open() && std::ranges::none_of(shot.zones, [](const auto& z) { return z.name == "scene.load"; }));
 }
 
+// Bug: the look at the held prefabs, every two seconds in a window at rest, built every panel twice though no file had changed
+JAGE_TEST(prefabs, a_look_at_prefabs_whose_files_stand_builds_no_panel) {
+    PrefabProject f("pf-quiet");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const Street street = make_street(f.s, 3);
+    std::string error;
+    JAGE_CHECK(f.s.save_all(error));
+    f.s.shutdown();
+    PrefabWindow w(f.dir.path());
+    ed::Session& s = w.s;
+    JAGE_CHECK(w.ok && s.open_scene("main", error) != nullptr);
+    if (s.active() == nullptr) return;
+    (void)w.frames();
+    s.finish_background();
+    s.tick(1.0f / 60.0f);
+    s.finish_background();
+    const auto look = [&] {
+        s.check_prefab_files();
+        s.tick(1.0f / 60.0f);
+        const bool began = s.background_running("prefabs.read");
+        s.finish_background_job("prefabs.read");
+        return began;
+    };
+    const std::uint64_t shown = s.version_beyond_values();
+    JAGE_CHECK(look() && s.version_beyond_values() == shown);
+    write_lamp(f.dir.path(), 90.0);
+    JAGE_CHECK(look() && s.version_beyond_values() != shown);
+    (void)w.frames();
+    JAGE_CHECK(near(w.light(street.lamp), 90.0));
+}
+
 // The first placing of a prefab: a job reads it, the command goes on at its end.
 JAGE_TEST(prefabs, a_prefab_nobody_read_yet_is_read_beside_the_frames_before_it_is_placed) {
     PrefabProject f("pf-first");

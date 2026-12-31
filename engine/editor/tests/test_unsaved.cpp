@@ -1420,6 +1420,23 @@ JAGE_TEST(unsaved, a_save_during_a_copy_leaves_no_older_copy_to_offer) {
     }
 }
 
+// Bug: each recovery copy built every panel of the editor as its job began and as it ended
+JAGE_TEST(unsaved, a_recovery_copy_builds_no_panel) {
+    const Opened project;
+    ed::Session s;
+    JAGE_CHECK(project.open(s));
+    as_window(s);
+    JAGE_CHECK(create(s, "Kept"));
+    s.tick(0);
+    s.finish_background();
+    const std::uint64_t shown = s.version_beyond_values();
+    s.tick(1.1f);
+    JAGE_CHECK(s.background_running("recovery-copy"));
+    settle(s);
+    JAGE_CHECK(said(s, "autosaved a recovery copy") == 1 && !s.autosave_due() && s.version_beyond_values() == shown);
+    s.shutdown();
+}
+
 // Bug: each try of a copy a drive refuses warned anew, since the message held the copy's number
 JAGE_TEST(unsaved, a_drive_that_refuses_a_copy_is_named_once) {
     const Opened project;

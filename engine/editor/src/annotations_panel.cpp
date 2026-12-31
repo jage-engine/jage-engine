@@ -63,6 +63,9 @@ class AnnotationsPanel final : public Panel {
 public:
     std::string_view id() const noexcept override { return "annotations"; }
 
+    void tick(Session& s, ui::Element&, float) override {
+        if (s.has_project() && looks_.due(s) && turn_of(s) != listed_turn_) dirty = true;
+    }
     void build(Session& s, ui::Element& root) override {
         if (!s.has_project()) {
             add_child(root, "Label", "ann-empty", "jage-hint", "Open a project to inspect development annotations.");
@@ -76,7 +79,9 @@ public:
             search_.clear();
             selected_id_ = std::move(id);
         }
-        const Listed* const listed = listed_.now(s, category_filter_, turn_of(s), [folder = s.project_folder(), category = category_filter_] {
+        listed_folders_ = folders_of(s);
+        listed_turn_ = turn_of(s);
+        const Listed* const listed = listed_.now(s, category_filter_, listed_turn_, [folder = s.project_folder(), category = category_filter_] {
             Listed l;
             l.inbox = ann::list_inbox(folder, "all", category, &l.packaged_refused);
             l.items = ann::list_items(folder, "all", category);
@@ -406,16 +411,24 @@ private:
     }
 
     struct Listed { std::vector<ann::InboxEntry> inbox; std::vector<ann::Item> items; std::string packaged_refused; };
-    // Changes with a command's work and with a package or an item that came or went by another program.
-    std::string turn_of(Session& s) const {
+    static std::vector<std::string> folders_of(const Session& s) {
         const std::string root = ann::project_root(s.project_folder()), packaged = ann::packaged_root_for_project(s.project_folder());
+        std::vector<std::string> out{platform::join(root, "inbox"), platform::join(root, "items")};
+        if (!packaged.empty()) out.push_back(platform::join(packaged, "inbox"));
+        return out;
+    }
+    // Changes with a command's work and with a package or an item that came or went by another program.
+    std::string turn_of(const Session& s) const {
         std::string out = std::to_string(s.annotations_revision()) + " " + std::to_string(asked_);
-        for (const std::string& folder : {platform::join(root, "inbox"), platform::join(root, "items"), packaged.empty() ? packaged : platform::join(packaged, "inbox")})
-            if (platform::FileInfo info; !folder.empty() && platform::stat(folder, info)) out += " " + std::to_string(info.modified_ns);
+        for (const std::string& folder : listed_folders_)
+            if (platform::FileInfo info; platform::stat(folder, info)) out += " " + std::to_string(info.modified_ns);
         return out;
     }
 
     HeldRead<Listed> listed_;
+    std::vector<std::string> listed_folders_;  // as the last build found them
+    std::string listed_turn_;
+    FileLooks looks_;
     std::uint64_t asked_ = 0;
     bool view_items_ = false;
     std::string category_filter_;

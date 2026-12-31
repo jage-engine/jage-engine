@@ -777,7 +777,7 @@ void GameView::store_pipelines() {
     std::string error;
     if (!s_.start_background(kPlayPipelines, "", [recording = pipelines_, folder = s_.project_folder(), device = device_] {
             player::store_play_pipelines(folder, *device, recording->list());
-        }, {}, error)) {
+        }, {}, error, Session::JobPanels::Leave)) {
         s_.log(core::Severity::Warning, "game", error);
         return;
     }

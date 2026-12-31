@@ -8,12 +8,14 @@
 #include <utility>
 
 #include "jage/editor/session.hpp"
+#include "jage/platform/time.hpp"
 
 namespace jage::editor {
 
 template <typename T> class HeldRead {
 public:
-    // What was read of `of` last, null while a window makes the first read. It is read again when `turn` changes; `changed` runs with a read that came later.
+    // What was read of `of` last, null while a window makes the first read. It is read again when `turn` changes.
+    // `changed` runs with a read that came later and marks the panel that shows it: no other one is built again.
     const T* now(Session& s, const std::string& of, const std::string& turn, std::function<T()> read, std::function<void()> changed) JAGE_LIFETIMEBOUND {
         State& h = *state_;
         std::string wanted = std::to_string(s.project_revision()) + " " + of;
@@ -30,7 +32,7 @@ public:
                                            to->reading = false;
                                            if (to->of == from) to->value = std::move(*made);
                                            changed();
-                                       }, error);
+                                       }, error, Session::JobPanels::Leave);
         if (!h.reading) h.value = read();
         return shown();
     }
@@ -45,6 +47,20 @@ private:
         bool reading = false;
     };
     std::shared_ptr<State> state_ = std::make_shared<State>();
+};
+
+// Every two seconds of a window at most: a panel that lists files looks then whether another program changed them.
+class FileLooks {
+public:
+    [[nodiscard]] bool due(const Session& s) noexcept {
+        const std::int64_t now = platform::monotonic_ns();
+        if (!s.saves_beside() || now - last_ns_ < 2'000'000'000) return false;
+        last_ns_ = now;
+        return true;
+    }
+
+private:
+    std::int64_t last_ns_ = 0;
 };
 
 }  // namespace jage::editor

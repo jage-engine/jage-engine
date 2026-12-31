@@ -230,7 +230,7 @@ const AssetIndex& asset_index_shown(Session& s JAGE_LIFETIMEBOUND) {
         jobs::run(jobs::JobDesc{"free-asset-index", "editor", [old = next]() mutable { old.reset(); }});
     };
     std::string error;
-    if (!s.start_background("asset-index-view-" + std::to_string(++st.builds), {}, build, take, error)) return asset_index(s);
+    if (!s.start_background("asset-index-view-" + std::to_string(++st.builds), {}, build, take, error, Session::JobPanels::Leave)) return asset_index(s);
     st.building = st.project;
     return st.index;
 }

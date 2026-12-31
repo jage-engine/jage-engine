@@ -64,7 +64,7 @@ void drop_states(const std::string& folder, std::string_view before = {}) {
 void remove_copies(Session& s, const std::function<void()>& remove) {
     static std::uint64_t removals = 0;
     std::string error;
-    if (s.frame_loop && s.watch_in_background && s.start_background("recovery-gone-" + std::to_string(++removals), "Old recovery copies", remove, {}, error)) return;
+    if (s.frame_loop && s.watch_in_background && s.start_background("recovery-gone-" + std::to_string(++removals), "Old recovery copies", remove, {}, error, Session::JobPanels::Leave)) return;
     remove();
 }
 
@@ -420,7 +420,7 @@ void Session::write_copy_beside() {
     };
     if (!take_copy(*c, true, error)) { tell_copy(false, error); return; }
     since_edit_ = since_due_ = 0;
-    if (start_background("recovery-copy", "Recovery copy", [c] { const jobs::BackgroundScope off_frame; c->write(); }, end, error)) { copy_written_ = c; return; }
+    if (start_background("recovery-copy", "Recovery copy", [c] { const jobs::BackgroundScope off_frame; c->write(); }, end, error, JobPanels::Leave)) { copy_written_ = c; return; }
     c->write();
     end(*this);
 }
@@ -701,10 +701,12 @@ void Session::offer_recovery() {
     const auto end = [looked, quiet, project = project_revision_](Session& s) {
         if (s.project_ == nullptr || s.project_revision_ != project) return;
         s.add_other_work(looked->found);
+        if (looked->found.empty()) return;
+        s.build_panels();
         s.ask_for_recovery(looked->found, quiet);
     };
     std::string error;
-    if (!beside_frame() || !start_background("recovery-offer", {}, look, end, error)) { look(); end(*this); }
+    if (!beside_frame() || !start_background("recovery-offer", {}, look, end, error, JobPanels::Leave)) { look(); end(*this); }
 }
 
 void Session::ask_for_recovery(const std::vector<FoundWork>& found, bool quiet) {
@@ -1545,7 +1547,7 @@ void Session::drop_copies(const std::string& folder, bool after_own) {
     const auto drop = [folder](Session& s) {
         static std::uint64_t removals = 0;
         const auto remove = [folder] { (void)platform::remove_directory(folder); };
-        if (std::string error; !s.start_background("recovery-found-" + std::to_string(++removals), "Old recovery copies", remove, {}, error)) remove();
+        if (std::string error; !s.start_background("recovery-found-" + std::to_string(++removals), "Old recovery copies", remove, {}, error, JobPanels::Leave)) remove();
     };
     if (!after_own) { drop(*this); return; }
     copy_due_ = true;

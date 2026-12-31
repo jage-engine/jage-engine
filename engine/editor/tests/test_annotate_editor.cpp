@@ -790,6 +790,32 @@ JAGE_TEST(annotate, attached_play_mode_host_handles_f9_and_abi_with_play_ui_pick
     jage::scripting::api().ui_document_destroy(doc);
 }
 
+// An annotation another program writes comes into the open panel while nobody touches the editor.
+JAGE_TEST(annotate, an_annotation_another_program_writes_comes_into_the_open_panel) {
+    const jage::test::TempDir tmp("editor-ann-foreign", false);
+    std::string err;
+    JAGE_CHECK(create_simple_project(tmp.path(), "ForeignProj", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(err) && app.open_project(tmp.path(), err) && app.show_panel("annotations"));
+    s.watch_in_background = true;
+    JAGE_CHECK(app.frame(1.0f / 60.0f) && app.frame(1.0f / 60.0f));
+    ann::Annotation a;
+    a.project_id = ann::project_id_slug("ForeignProj");
+    a.category = "look";
+    a.summary = "Written beside the editor";
+    a.image.width = 32;
+    a.image.height = 18;
+    const auto png = make_test_png(32, 18, 220, 80, 60);
+    std::string folder;
+    JAGE_CHECK(ann::write_annotation(ann::project_root(tmp.path()), a, png, png, folder, err) && !a.id.empty());
+    const auto row = [&] { return app.main_window().doc->root().find("ann-row-" + a.id); };
+    const jage::test::HangDeadline wait(60);
+    while (row() == nullptr && wait.open()) { JAGE_CHECK(app.frame(1.0f / 60.0f)); p::sleep_ns(1'000'000); }
+    JAGE_CHECK(row() != nullptr);
+}
+
 JAGE_TEST(annotate, annotations_panel_dual_inbox_thumbnails_and_jump_camera) {
     const jage::test::TempDir tmp("editor-ann-panel", false);
     std::string err;

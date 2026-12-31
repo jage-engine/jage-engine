@@ -2862,7 +2862,7 @@ JAGE_TEST(shell, an_idle_editor_paints_nothing_and_a_change_paints_once) {
     JAGE_CHECK(f.ok);
     if (!f.ok) return;
     JAGE_CHECK(f.s.run("window.show", obj({{"panel", j::Value("console")}})).ok);
-    f.s.finish_background();  // the open project's look for unfinished files paints once when it ends
+    f.s.finish_background();  // the open project's look for unfinished files is over
     for (int i = 0; i < 4; ++i) JAGE_CHECK(f.app->frame(0.016f));
     const auto idle_for = [&](int frames) { const std::uint64_t before = f.app->repaints(); for (int i = 0; i < frames; ++i) (void)f.app->frame(0.016f); return f.app->repaints() == before && f.app->idle_wait() > 0; };
     const auto paints_once = [&] { const std::uint64_t before = f.app->repaints(); (void)f.app->frame(0.016f); const bool once = f.app->repaints() == before + 1; return once && idle_for(3); };
@@ -3857,6 +3857,43 @@ JAGE_TEST(shell, an_edit_of_values_leaves_the_panels_that_show_none_as_they_are)
     JAGE_CHECK(f.s.run("entity.rename", obj({{"id", j::Value(hero)}, {"name", j::Value("Heroine")}})).ok && f.app->frame(0.016f) && kept() == 0 && shown("Heroine"));
     mark();
     JAGE_CHECK(f.s.run("component.add", obj({{"type", j::Value("Light")}})).ok && f.app->frame(0.016f) && kept() == 0);
+}
+
+// Bug: a job that changed nothing the panels show built every one of them as it began and as it ended, as the look for unfinished files after each opening
+JAGE_TEST(shell, a_job_the_panels_show_nothing_of_builds_none_of_them) {
+    ShellFixture f("quiet-job");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const char* const panels[] = {"viewport-canvas", "scene-tools", "inspector-add"};  // of panels that are built whole
+    const auto mark = [&] { for (const char* name : panels) if (jage::ui::Element* e = f.doc().root().find(name)) e->set_attribute("data-kept", "yes"); };
+    const auto kept = [&] { int n = 0; for (const char* name : panels) { const jage::ui::Element* e = f.doc().root().find(name); n += e != nullptr && e->attribute("data-kept") == "yes" ? 1 : 0; } return n; };
+    for (int i = 0; i < 20 && (i < 2 || !f.s.background().empty()); ++i) {  // what the opening began is over
+        f.s.finish_background();
+        JAGE_CHECK(f.app->frame(0.016f));
+    }
+    mark();
+    f.s.clear_leftovers();
+    JAGE_CHECK(f.s.background_running("leftover-files") && f.app->frame(0.016f));
+    f.s.finish_background();
+    JAGE_CHECK(f.app->frame(0.016f) && kept() == 3);
+    // how many of the three stand after the job began, and after it ended
+    const auto job = [&](std::function<void(ed::Session&)> finish, ed::Session::JobPanels shown) {
+        std::atomic<bool> go{false};
+        std::string error;
+        mark();
+        JAGE_CHECK(f.s.start_background("test.job", "", [&go] { while (!go.load()) p::sleep_ns(100'000); }, std::move(finish), error, shown));
+        JAGE_CHECK(f.app->frame(0.016f));
+        const int begun = kept();
+        mark();
+        go = true;
+        f.s.finish_background_job("test.job");
+        JAGE_CHECK(f.app->frame(0.016f));
+        return std::pair(begun, kept());
+    };
+    const auto nothing = [](ed::Session&) {};
+    JAGE_CHECK(job(nothing, ed::Session::JobPanels::Leave) == std::pair(3, 3));
+    JAGE_CHECK(job([](ed::Session& to) { to.build_panels(); }, ed::Session::JobPanels::Leave) == std::pair(3, 0));
+    JAGE_CHECK(job(nothing, ed::Session::JobPanels::Build) == std::pair(0, 0));  // one that says nothing of the panels
 }
 
 // Bug: every move of a drag built the Inspector and laid the whole window out again

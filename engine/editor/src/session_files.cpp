@@ -175,7 +175,7 @@ void Session::release_beside(std::shared_ptr<FileTransaction> files) {
     if (files == nullptr || !frame_loop || !watch_in_background) return;  // without a window it goes with this call
     const auto held = std::make_shared<std::shared_ptr<FileTransaction>>(std::move(files));
     std::string error;
-    (void)start_background("files-released-" + std::to_string(++released), {}, [held] { held->reset(); }, {}, error);
+    (void)start_background("files-released-" + std::to_string(++released), {}, [held] { held->reset(); }, {}, error, JobPanels::Leave);
 }
 
 std::string Session::drive_away() const {
@@ -507,7 +507,7 @@ void Session::clear_leftovers() {
         if (refused != 0) text += "; " + std::to_string(refused) + " could not be removed, the next opening tries again";
         s.log(refused == 0 ? core::Severity::Info : core::Severity::Warning, "files", text);
     };
-    if (!start_background(kLeftoversJob, {}, work, told, error)) log(core::Severity::Warning, "files", "unfinished files of a killed save were not looked for: no thread started");
+    if (!start_background(kLeftoversJob, {}, work, told, error, JobPanels::Leave)) log(core::Severity::Warning, "files", "unfinished files of a killed save were not looked for: no thread started");
 }
 
 // Before documents are read or saved: a step cut short, in this session too, goes back first. Only a document whose content made the step

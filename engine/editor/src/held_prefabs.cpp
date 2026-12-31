@@ -325,7 +325,8 @@ void Session::step_held_prefabs() {
         if (std::exchange(h->follow, false)) s.touch_prefabs();
     };
     std::string error;
-    if (start_background("prefabs.read", {}, [look] { look->run(); }, take, error)) return;
+    // a prefab read for the first time can end a wait a panel shows; of the held ones the differing alone are touched
+    if (start_background("prefabs.read", {}, [look] { look->run(); }, take, error, look->ahead.empty() ? JobPanels::Leave : JobPanels::Build)) return;
     look->run();
     take(*this);
 }

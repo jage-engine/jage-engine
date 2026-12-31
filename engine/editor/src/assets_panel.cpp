@@ -87,6 +87,8 @@ public:
     void tick(Session& s, ui::Element& root, float dt) override {
         if (schema::registration_revision() != built_schema_revision_) dirty = true;
         fit_pictures(root);
+        // the folders Scripts and Prefabs are read from disk alone: another program's file moves nothing else a panel watches
+        if (special() && filter_.empty() && s.assets() != nullptr && looks_.due(s) && moved(view_.folder == kScripts ? script_read_ : prefab_read_)) dirty = true;
         // the size the wheel chose goes to the preferences once the wheel rests
         if (zoom_rests_ > 0 && (zoom_rests_ -= dt) <= 0) store_asset_view(s, view_);
     }
@@ -228,9 +230,10 @@ private:
             return std::ranges::any_of(folders, [](const auto& f) { platform::FileInfo now; return (platform::stat(f.first, now) ? now.modified_ns : 0) != f.second; });
         }
     };
+    static bool moved(const HeldRead<Listing>& held) { return held.shown() != nullptr && !held.reading() && held.shown()->moved(); }
     // What a listing says now; null while a window reads the first one.
     const Listing* listing(Session& s, HeldRead<Listing>& held, int& turn, const std::string& of, std::function<Listing()> read) {
-        if (!s.saves_beside() || (held.shown() != nullptr && !held.reading() && held.shown()->moved())) ++turn;
+        if (!s.saves_beside() || moved(held)) ++turn;
         return held.now(s, of, std::to_string(turn), std::move(read), [this] { dirty = true; });
     }
     static Listing prefab_folders(const std::string& project) {
@@ -1753,6 +1756,7 @@ private:
     std::vector<TreeRow> tree_;
     std::vector<std::string> scripts_, prefabs_;
     HeldRead<Listing> script_read_, prefab_read_;
+    FileLooks looks_;
     int script_turn_ = 0, prefab_turn_ = 0;
     std::string script_made_;  // the script a row just made
     HeldAnswer settings_read_, report_read_;

@@ -777,7 +777,9 @@ public:
     void trace_stream_wait();
     bool frame_loop = false;  // an EditorApp ticks this session every frame, so a command may leave its long work to the background
     [[nodiscard]] bool in_window() const noexcept { return frame_loop && open_world_in_background; }  // someone looks at its frames: none waits for loading
-    [[nodiscard]] bool start_background(std::string_view key, std::string title, std::function<void()> work, std::function<void(Session&)> finish, std::string& error);
+    // Build: every panel is brought up to date as the job starts and as it ends. Leave: they show nothing of it, and what its `finish` changes that says itself, with touch() or build_panels().
+    enum class JobPanels : std::uint8_t { Build, Leave };
+    [[nodiscard]] bool start_background(std::string_view key, std::string title, std::function<void()> work, std::function<void(Session&)> finish, std::string& error, JobPanels panels = JobPanels::Build);
     [[nodiscard]] bool background_running(std::string_view key) const;
     struct BackgroundProgress { std::string key, title; double seconds = 0; };
     [[nodiscard]] std::vector<BackgroundProgress> background() const;  // the running jobs, oldest first
@@ -1215,6 +1217,7 @@ public:
     void clear_prefab_returns() noexcept { prefab_returns_.clear(); }
     void touch(std::string_view event = "change");
     void touch_values();  // an edit that only gave entities other values: panels that show none stay as they are
+    void build_panels() noexcept { beyond_values_ = ++version_; }  // each is brought up to date in the next frame, and no client hears of a change
     // The state a command keeps under its own key; empty until the command sets it.
     [[nodiscard]] const CommandState* find_command_state(std::string_view key) const noexcept JAGE_LIFETIMEBOUND {
         const auto it = command_states_.find(key);

@@ -139,6 +139,7 @@ struct Session::BackgroundJob {
     std::function<void()> work;
     std::function<void(Session&)> finish;
     CallerMarks caller;  // work and finish run for the one who started the job
+    JobPanels panels = JobPanels::Build;
     std::int64_t started_ns = 0;
     std::atomic<bool> done{false};
     platform::ThreadHandle thread;
@@ -315,7 +316,7 @@ void Session::mirror(core::Severity s, std::string_view subsystem, std::string_v
 
 Session& global_session() { static Session s; return s; }
 
-bool Session::start_background(std::string_view key, std::string title, std::function<void()> work, std::function<void(Session&)> finish, std::string& error) {
+bool Session::start_background(std::string_view key, std::string title, std::function<void()> work, std::function<void(Session&)> finish, std::string& error, JobPanels panels) {
     if (background_running(key)) { error = std::string(key) + " already runs in the background"; return false; }
     auto job = std::make_unique<BackgroundJob>();
     job->key = std::string(key);
@@ -323,10 +324,11 @@ bool Session::start_background(std::string_view key, std::string title, std::fun
     job->work = std::move(work);
     job->finish = std::move(finish);
     job->caller = CallerMarks::current();
+    job->panels = panels;
     job->started_ns = platform::monotonic_ns();
     if (!platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, &BackgroundJob::run, job.get(), job->thread)) { error = "the background thread for " + job->title + " did not start"; return false; }
     background_.push_back(std::move(job));
-    beyond_values_ = ++version_;
+    if (panels == JobPanels::Build) build_panels();
     return true;
 }
 
@@ -347,7 +349,7 @@ void Session::end_background(std::size_t at) {
     background_.erase(background_.begin() + static_cast<std::ptrdiff_t>(at));
     if (ended->key.starts_with(kAssetCloseJob) && !ended->done.load(std::memory_order_acquire)) finish_closed_streams();  // it waits for them, and no frame comes here
     platform::join_thread(ended->thread);
-    beyond_values_ = ++version_;
+    if (ended->panels == JobPanels::Build) build_panels();
     if (!ended->finish) return;
     const CallerMarksScope as_starter(ended->caller);
     ended->finish(*this);
@@ -2263,7 +2265,7 @@ void Session::check_material_migration() {
             std::string why;
             *needs = own.open(folder, why) && physics::project_needs_material_migration(own, stop.get());
         };
-        if (start_background("material-migration-" + std::to_string(++openings().jobs), {}, look, [needs, stop, offer](Session& s) { if (*needs && !stop->load(std::memory_order_acquire)) offer(s); }, error)) {
+        if (start_background("material-migration-" + std::to_string(++openings().jobs), {}, look, [needs, stop, offer](Session& s) { if (*needs && !stop->load(std::memory_order_acquire)) offer(s); }, error, JobPanels::Leave)) {
             openings().stop_check = stop;
             return;
         }
@@ -6347,7 +6349,7 @@ void Session::take_game_name() {
     const auto line = std::make_shared<std::string>();
     std::string ignored;
     (void)start_background("old-play-saves", {}, [line, now = platform::persistent_data_path()] { *line = old_play_saves(now); },
-                           [line](Session& s) { if (!line->empty()) s.log(core::Severity::Info, "play", *line); }, ignored);
+                           [line](Session& s) { if (!line->empty()) s.log(core::Severity::Info, "play", *line); }, ignored, JobPanels::Leave);
 }
 
 void Session::leave_game_name() {

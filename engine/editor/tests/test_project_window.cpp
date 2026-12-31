@@ -242,6 +242,24 @@ JAGE_TEST(project_window, tree_and_list_are_in_natural_order_and_the_sort_is_kep
     JAGE_CHECK(ed::asset_index(e.s).rebuilds() == built);
 }
 
+// A script another program puts below source/ comes into the open Scripts folder while nobody touches the editor.
+JAGE_TEST(project_window, a_script_another_program_adds_comes_into_the_open_folder) {
+    Editor e("foreign-script");
+    JAGE_CHECK(e.ok);
+    if (!e.ok) return;
+    const std::string source = p::join(p::resolved_path(e.dir.path()), "source");
+    const auto comes = [&](const char* name) {
+        const std::string row = std::string("assets-script-") + name;
+        const jage::test::HangDeadline wait(60);
+        while (e.find(row) == nullptr && wait.open()) { e.frames(1); p::sleep_ns(1'000'000); }
+        return e.find(row) != nullptr;
+    };
+    JAGE_CHECK(p::create_directories(source) && p::write_text(p::join(source, "First.cs"), "// one"));
+    e.s.watch_in_background = true;
+    JAGE_CHECK(e.s.run("asset.view", obj({{"folder", j::Value("#scripts")}, {"thumbnails", j::Value(false)}})).ok && comes("First.cs"));
+    JAGE_CHECK(p::write_text(p::join(source, "Second.cs"), "// two") && comes("Second.cs"));
+}
+
 // Bug: the folder tree was always unfolded. The arrow, a double click and the arrow keys fold it, empty folders show, the state is kept.
 JAGE_TEST(project_window, folders_fold_by_arrow_double_click_and_keys) {
     Editor e("pw-fold", {"art/rocks/big/a.json", "art/trees/b.json", "ui/c.json"});
