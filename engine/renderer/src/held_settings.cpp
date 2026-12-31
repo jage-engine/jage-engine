@@ -125,7 +125,7 @@ void Renderer::turn_to_next_settings(const KeyedSettings& want, const RenderSett
 // The pass a change's hidden frame scales a smaller picture with, into half floats whatever the scene's form: no frame before drew it.
 bool Renderer::next_scale_ready(const RenderSettings& next) {
     if (pipeline_maker_ == nullptr || next.render_scale >= 1 || next.upscaler != UpscalerBackend::None ||
-        scale_pipeline_ready(next.render_scale_filter, rhi::Format::RGBA16Float)) {
+        scale_pipeline_ready(next.render_scale_filter, rhi::Format::RGBA16Float) || !programs_off_frame()) {  // made on this thread: there or refused
         scale_since_ = 0;
         return true;
     }

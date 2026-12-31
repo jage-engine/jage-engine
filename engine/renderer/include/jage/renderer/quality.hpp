@@ -272,7 +272,7 @@ public:
     // is open and the hidden frame ends it (`frame_ended()`); `graph`: the caller's idle frame graph, whose heap keeps the targets.
     bool after_frame(Renderer& renderer, ecs::World& world, const RenderSettings& current, bool loading, std::string& error, bool frame_open = false,
                      rendergraph::Graph* graph = nullptr, const FrameOf& frame_of = {});
-    void set_blocking(bool wait) noexcept { blocking_ = wait; }  // fixed-step runs: the replay ends in the frame that starts it
+    void set_blocking(bool wait) noexcept { blocking_ = wait; }  // fixed-step runs: the frame that starts the replay ends it, the one that needs the upscale pass makes it
     [[nodiscard]] bool frame_ended() const noexcept { return frame_ended_; }  // the last after_frame ended the device frame
     [[nodiscard]] const std::vector<std::string>& issues() const noexcept { return issues_; }  // the target's keys start-up would report
     [[nodiscard]] bool pending() const noexcept { return state_ != State::Idle; }

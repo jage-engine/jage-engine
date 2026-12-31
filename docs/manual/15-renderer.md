@@ -15058,7 +15058,7 @@ change of one of them waits (`held_settings.cpp`):
 another count waits too. `QualityChange` waits through `Renderer::settings_ready` before it touches
 textures, features or its hidden frame ("Changing the tier without a restart"), so `Quality.Set` and
 `Quality.SetTier` report "pending live change" for as long as it takes. Without the worker (the editor, a
-fixed-step run, an unshipped build) every change is drawn in the frame it is asked.
+player at a fixed step, an unshipped build) every change is drawn in the frame it is asked.
 
 A full-screen feature whose program depends on the sample count or on HDR makes it lazily: set straight
 into `RenderSettings`, such a change shows a few frames without that effect; `QualityChange` makes it in
@@ -17924,15 +17924,19 @@ their replays are cancelled and parked, so the main thread never waits for a com
    holds the hidden frame back; the job replays the list, pipelines wait ahead, and
    `compiled_objects` and both counts of `compile_stats` stand where they stood. The replay
    runs while the game loads as well. With `set_blocking(true)` (the player under `--fixed-hz` without `--async-loads`)
-   the frame that starts the replay waits for it, so the commit frame depends only on the frame
-   the change was asked at.
+   the frame that starts the replay waits for it, so without a worker the commit frame depends only
+   on the frame the change was asked at.
 2. Wait for the worker. In a shipped player the frames go on under the running tier until the
    worker made what they show under the target (`Renderer::settings_ready`, counted in
    `stats().pipeline_waits`; section "Settings that wait for their pipelines"). A target with a
    `render_scale` below 1 also waits for the pass the hidden frame scales its picture with, which
    no frame before drew; one the driver refuses holds the change no longer than the wait of that
-   section. Tests `renderer.memory`
-   `a_change_of_the_size_alone_has_its_upscale_pass_before_the_hidden_frame` and
+   section. With `set_blocking(true)` that pass is made at once, on the frame that would wait for it:
+   the renderer of an embedded host has its worker at a fixed step too, and a wait of some frames
+   there let a change asked for meanwhile take the place of the first. What its frames show under the
+   target comes from the worker there as well and is waited for. Tests `renderer.memory`
+   `a_change_of_the_size_alone_has_its_upscale_pass_before_the_hidden_frame`,
+   `a_blocking_change_of_the_size_commits_in_the_frame_after_its_request` and
    `a_change_with_a_short_list_asks_for_what_is_on_screen_while_the_list_is_made`. The mip limit, the
    features and the target's textures are untouched until then, so no frame mixes two tiers and
    the change stays `pending()`.

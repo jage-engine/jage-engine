@@ -1,5 +1,6 @@
 // source: own, manual 15 "When a new value is drawn"
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -147,6 +148,9 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
             asked_ = asked_settings(current, ignored);
             asked_->low_forms = renderer.low_forms(*asked_);
         }
+        // a fixed-step run waits for no worker to make the pass of a smaller picture: it is made here
+        std::optional<rhi::InlineLazyPipelines> build_here;
+        if (blocking_) build_here.emplace(renderer.device());
         return renderer.settings_ready(world, frame_of ? frame_of(*asked_) : *asked_);
     };
     if (state_ == State::Replaying) {

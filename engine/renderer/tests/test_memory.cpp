@@ -1628,6 +1628,28 @@ JAGE_TEST(memory, a_change_of_the_size_alone_has_its_upscale_pass_before_the_hid
     JAGE_CHECK(made[0] == made[1] && waits[0] > 0 && waits[1] == 0);
 }
 
+// Bug: a fixed-step host whose renderer has a worker waited some frames for that pass, so another change could take the place of the first.
+JAGE_TEST(memory, a_blocking_change_of_the_size_commits_in_the_frame_after_its_request) {
+    for (const bool refused : {false, true}) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        rn::RenderSettings s = rn::test_scene_settings();
+        JAGE_CHECK(held.start(s));
+        rn::Renderer& r = *held.env.renderer;
+        std::string error;
+        rn::QualityChange change;
+        change.set_blocking(true);
+        change.request(jage::core::json::Value(jage::core::json::Object{{"render_scale", jage::core::json::Value(0.6)}}));
+        if (refused) jage::rhi::refuse_lazy_pipelines("fsUpscale");
+        const bool drawn = change.after_frame(r, held.world, s, false, error);
+        jage::rhi::refuse_lazy_pipelines({});
+        s = change.frame_settings(s);
+        std::printf("    %s: committed %d after %u waits\n", refused ? "a refused pass" : "the pass", change.committed() ? 1 : 0, change.stats().pipeline_waits);
+        JAGE_CHECK(drawn && error.empty() && change.committed() && change.stats().warms == 1 && change.stats().pipeline_waits == 0 && s.render_scale < 1);
+        change.release();
+    }
+}
+
 // Bug: a change asked for the programs on screen only after its whole list was made, so the frames under the tier before took the time of both.
 JAGE_TEST(memory, a_change_with_a_short_list_asks_for_what_is_on_screen_while_the_list_is_made) {
     for (const bool beside : {false, true}) {
