@@ -4578,7 +4578,8 @@ struct SlowChipStarts {
         path = p::join(p::persistent_data_path(), "graphics.json");
         JAGE_CHECK(!p::exists(path) || p::remove_file(path));
         options.project = dir.path();
-        options.window = options.prewarm = false;
+        options.window = false;
+        options.prewarm = false;
         options.width = options.height = 64;
         options.splash = pl::SplashMode::Off;
         options.audio_device = "none";
