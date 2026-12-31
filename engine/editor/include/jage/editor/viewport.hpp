@@ -259,6 +259,9 @@ public:
     void step_pictures();
     // A frame for the pictures that wait. EditorApp::frame asks for it when no window drew the view it shows.
     void draw_pictures();
+    void take_pictures();  // ends those the GPU has finished: every frame of the loop does, also for a client that is gone
+    // A picture or pick is on its way and no event says when it is there: the loop looks again soon (EditorApp::idle_wait).
+    [[nodiscard]] bool pictures_come() const noexcept;
     // The same at a part (0 to 1) of a picture of this camera whose shape is `aspect`, whatever size the view has now.
     bool pick_part(float u, float v, float aspect, player::annotate::Pick3D& out, std::string& error);
     // The displayed frame as RGBA8 rows top-down; render false: the frame as it was drawn last, stale or not.
@@ -668,6 +671,7 @@ private:
     bool draw_in_frame(std::string& error);
     void fail_pictures(const std::string& why);
     std::string picture_error_;  // of the last failed frame of a view nobody sees, said once
+    bool picture_awaited_ = false;  // a client looked for its picture since the loop's last frame
     std::vector<Camera> brings_;
     std::size_t brings_from_ = 0;  // of the streamed world's looks
     bool brings_new_ = false;      // no frame has them yet

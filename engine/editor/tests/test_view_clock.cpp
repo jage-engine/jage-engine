@@ -484,6 +484,85 @@ JAGE_TEST(view_clock, a_client_gets_the_picture_of_a_view_at_rest_and_the_editor
     }
 }
 
+// Bug: the loop knew nothing of a client's picture that was drawn and not read back yet: each answer waited for the next idle beat, half a second
+JAGE_TEST(view_clock, a_clients_picture_of_a_view_at_rest_waits_for_no_idle_beat) {
+    if (!jage::test::require_native_backend("the offscreen editor's scene view")) return;
+    jage::test::TempDir dir("editor-view-rest-beat", false);
+    JAGE_CHECK(copy_fire(dir.path()));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    std::string error;
+    const bool opened = app.init(error) && app.open_project(dir.path(), error);
+    JAGE_CHECK(opened);
+    if (!opened) return;
+    app.set_size(1280, 800);
+    JAGE_CHECK(s.run("view.animate", obj({{"on", j::Value(false)}})).ok);
+    ed::SceneView& view = ed::scene_view(s);
+    const auto sleeps = [&] {  // the loop has nothing to look for
+        const jage::test::HangDeadline deadline(60);
+        while (app.idle_wait() < ed::kIdleHeartbeat / 2 && deadline.open()) JAGE_CHECK(app.frame(0.016f));
+        return app.idle_wait() >= ed::kIdleHeartbeat / 2;
+    };
+    const auto request = [](const char* tool, const char* arguments) {
+        return std::string(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":")") + tool + R"(","arguments":)" + arguments + "}}";
+    };
+    const char* const tiny = R"({"width":64,"height":36})";
+    const char* const middle = R"({"x":32,"y":18,"width":64,"height":36,"mode":"none"})";
+    ed::McpServer mcp(s);
+    mcp.take_seat(1);
+    // the loop of an open editor: it sleeps, draws a frame and looks at its clients' calls. A long sleep goes on here until something wakes it.
+    const auto ask = [&](const char* what, const char* tool, const char* arguments, bool measured) {
+        const std::uint64_t before = view.stats().renders;
+        JAGE_CHECK(mcp.handle(request(tool, arguments)).empty());
+        std::vector<std::string> answers = mcp.poll();
+        int looks = 0, beats = 0;
+        double asleep = 0;
+        const jage::test::HangDeadline deadline(60);
+        while (answers.empty() && deadline.open()) {
+            const double wait = app.idle_wait();
+            const bool beat = wait > 0.1;
+            const std::int64_t from = p::monotonic_ns();
+            if (wait > 0) p::wait_events(beat ? 5.0 : wait);
+            const double slept = static_cast<double>(p::monotonic_ns() - from) / 1e9;
+            asleep += std::min(wait, slept);
+            if (beat && slept > 4.5) ++beats;
+            ++looks;
+            JAGE_CHECK(app.frame(0.016f));
+            for (std::string& a : mcp.poll()) answers.push_back(std::move(a));
+        }
+        const std::uint64_t drawn = view.stats().renders - before;
+        std::printf("    %s: %.1f ms asleep in %d looks, %d idle beats, %llu frames of the view\n", what, asleep * 1e3, looks, beats, static_cast<unsigned long long>(drawn));
+        JAGE_CHECK(answers.size() == 1 && answers[0].find("\"isError\":false") != std::string::npos);
+        if (measured) JAGE_CHECK(beats == 0 && drawn >= 1 && drawn <= 10);  // a look that only waits draws nothing
+        JAGE_CHECK(sleeps());
+    };
+    // no window ever drew the view: its client's looks draw the picture
+    JAGE_CHECK(view.render_now(error) && !view.wanted() && sleeps());
+    ask("the first picture", "viewport.render", tiny, false);  // it waits for its pipelines
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Later")}})).ok && sleeps());  // the edit itself keeps the loop awake no longer
+    ask("a picture after an edit, in no window", "viewport.render", tiny, true);
+    // the picture of the window draws the panel, so the view counts as shown
+    std::vector<std::uint8_t> pixels;
+    const auto rests = [&] {
+        const jage::test::HangDeadline deadline(60);
+        do JAGE_CHECK(app.frame(0.016f) && app.screenshot(pixels, error)); while (view.needs_frames() && deadline.open());
+        return view.wanted() && !view.needs_frames() && sleeps();
+    };
+    JAGE_CHECK(rests());
+    ask("the first pick", "viewport.pick", middle, false);
+    ask("a picture", "viewport.render", tiny, true);
+    ask("two pictures", "viewport.render", R"({"width":64,"height":36,"frames":2})", true);
+    ask("a picture in a file", "viewport.render", R"({"width":64,"height":36,"out":"client.png"})", true);
+    ask("a pick", "viewport.pick", middle, true);
+    {
+        ed::McpServer gone(s);
+        gone.take_seat(2);
+        JAGE_CHECK(gone.handle(request("viewport.render", tiny)).empty() && gone.poll().empty() && app.frame(0.016f));
+    }
+    JAGE_CHECK(rests());  // the picture of a client that left keeps nothing awake
+}
+
 // An open editor window: the clock runs with real time, rests while its window is off the screen, and goes on.
 JAGE_TEST(view_clock_gui, the_clock_runs_in_an_open_window_and_rests_while_it_is_hidden) {
     if (!jage::test::windows_allowed()) { std::printf("    runs without a window: nothing to watch\n"); return; }

@@ -2182,6 +2182,8 @@ public:
     bool render_camera(ecs::World& world, ecs::Entity camera, const RenderSettings& settings);
     void queue_picture(std::shared_ptr<ViewPicture> picture);
     [[nodiscard]] std::size_t pictures_waiting() const noexcept;  // that the next render would draw
+    // One is on the GPU, or the workers still make its pipelines: until that ends a render does nothing for it, and no event says when.
+    [[nodiscard]] bool pictures_come() const noexcept { return !picture_reads_.empty() || pictures_waiting() != pictures_.size(); }
     void take_pictures();  // ends those the GPU has finished
     void fail_pictures(const std::string& why);  // ends those not drawn yet
     [[nodiscard]] ViewPicture* drawing_picture() noexcept { return drawing_picture_; }  // while its camera records

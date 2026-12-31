@@ -60,6 +60,7 @@
 #include "jage/player/world_start.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/renderer/components.hpp"
 #include "jage/renderer/impostors_beside.hpp"
 #include "jage/renderer/light_functions.hpp"
@@ -2889,9 +2890,18 @@ void SceneView::draw_pictures() {
     }
 }
 
-void SceneView::step_pictures() {
-    if (!wanted()) draw_pictures();
+void SceneView::take_pictures() {
+    picture_awaited_ = false;
     if (renderer_ != nullptr) renderer_->take_pictures();
+}
+
+// Only its client's looks draw the picture of a view the window does not show: with the client gone it keeps no loop awake.
+bool SceneView::pictures_come() const noexcept { return renderer_ != nullptr && (renderer_->pictures_come() || ((wanted() || picture_awaited_) && pictures_waiting())); }
+
+void SceneView::step_pictures() {
+    take_pictures();
+    if (!wanted()) draw_pictures();
+    picture_awaited_ = true;
 }
 
 bool SceneView::render_now(std::string& error, bool settle, bool wait) {
@@ -4587,8 +4597,7 @@ bool step_client_render(const std::shared_ptr<ClientRender>& c, Session& s, Comm
     }
     SceneView& v = scene_view(s);
     std::string error;
-    if (c->picture == nullptr) {
-        if (s.script_types_loading()) return false;  // the picture has the project's components and systems
+    const auto ask = [&] {
         c->picture = std::make_shared<renderer::ViewPicture>();
         c->picture->width = c->width;
         c->picture->height = c->height;
@@ -4596,15 +4605,23 @@ bool step_client_render(const std::shared_ptr<ClientRender>& c, Session& s, Comm
         Camera camera = c->camera;
         camera.yaw += 0.0015f * static_cast<float>(c->drawn);
         c->impostors_left = v.impostors_left();
-        if (!v.queue_picture(camera, c->picture, error)) { out = CommandResult::fail(error); return true; }
-        return false;
-    }
-    v.step_pictures();
+        if (!v.queue_picture(camera, c->picture, error)) return false;
+        v.step_pictures();  // a view the window does not show begins with it at once
+        return true;
+    };
+    if (c->picture != nullptr) v.step_pictures();
+    else if (s.script_types_loading()) return false;  // the picture has the project's components and systems
+    else if (!ask()) { out = CommandResult::fail(error); return true; }
     if (!c->picture->ended) return false;
     if (!c->picture->error.empty()) { out = CommandResult::fail(c->picture->error); return true; }
     c->impostors_left = std::max(c->impostors_left, v.impostors_left());
     c->times.push_back(c->picture->cpu_ms);
-    if (++c->drawn < c->frames) { c->picture = nullptr; return false; }
+    if (++c->drawn < c->frames) {
+        c->picture = nullptr;
+        if (s.script_types_loading() || ask()) return false;
+        out = CommandResult::fail(error);
+        return true;
+    }
     double total = 0;
     for (const double ms : c->times) total += ms;
     std::sort(c->times.begin(), c->times.end());
@@ -4637,6 +4654,7 @@ bool step_client_render(const std::shared_ptr<ClientRender>& c, Session& s, Comm
         img.width = c->width; img.height = c->height; img.pixels = std::move(c->picture->rgba);
         if (!c->write(assets::encode_png(img), c->file, c->error) && c->error.empty()) c->error = "cannot write the picture";
         c->written.store(true, std::memory_order_release);
+        platform::wake_events();  // a waiting editor loop answers in the next tick
     };
     jobs::run(std::move(job));
     return false;

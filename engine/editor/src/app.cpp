@@ -2275,6 +2275,7 @@ bool EditorApp::frame(float dt) {
     scene.set_visible(shown);
     if ((!shown || playing) && session_.find_command_state("roads")) road_window::cancel(road_window::state(session_));
     scene.rest_unseen();
+    scene.take_pictures();  // of the frames before
     scene.set_in_front(headless_ || !session_.view_animate || scene_in_front());
     fly_camera(dt);
     graph_preview(session_).advance(session_, std::min(dt, 0.1f), scene.wanted());
@@ -2426,7 +2427,8 @@ double EditorApp::idle_wait() const {
     double status = status_entry() != nullptr && session_.unread_error() == nullptr ? kStatusSeconds - status_age_ : 1e9;
     if (!session_.running_work().empty() || !session_.files_running().empty()) status = std::min(status, 0.5);  // its seconds count, and an operation's records wait to be read
     const double look = game_view(session_).look_wait();  // the Game View's look at its documents' files (hot reload)
-    return std::min({host_.idle_wait(kIdleHeartbeat), static_cast<double>(session_.timer_due()), look, status, session_.asset_pass_wait()});
+    const double picture = scene_view(session_).pictures_come() ? 1.0 / 60 : kIdleHeartbeat;  // no event says that the GPU has a client's picture
+    return std::min({host_.idle_wait(kIdleHeartbeat), static_cast<double>(session_.timer_due()), look, status, picture, session_.asset_pass_wait()});
 }
 
 bool EditorApp::screenshot(std::vector<std::uint8_t>& out, std::string& error) {

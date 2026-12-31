@@ -685,7 +685,7 @@ void ViewPicture::encode() {
     half = {};
 }
 std::size_t Renderer::pictures_waiting() const noexcept {
-    if (pictures_.empty()) return 0;
+    if (pictures_.empty() || !picture_reads_.empty()) return 0;  // the one on the GPU comes first
     const std::int64_t since = pictures_.front()->waits_since_ns;
     // held only for what the workers end by themselves: the rest takes a frame, and a view nobody sees draws none but for its pictures
     const bool held = since != 0 && pipeline_maker_ != nullptr && rhi::lazy_work().unfinished + threaded_jobs_unfinished() != 0;
