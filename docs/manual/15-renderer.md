@@ -3079,8 +3079,8 @@ none of them has gets no bucket for it on either stage. Such a camera leaves out
 Its clear, the sky, the clouds, the fog, rain, the post stack and every renderer feature that draws on its own stay, and so does an interface that
 is drawn into its texture (chapter 13). A feature that shades with the scene's lights (section "A feature lit by the scene") says so in
 `takes_scene_light`: `Lists` for the lights in their clusters, as the rain does for the glint of the lamps in its drops, `Shadows` for the shadow
-maps too. The decision is made anew each frame and nothing of a further camera's shadows is kept between frames, so the first frame that shows a
-surface has its shadows, its prepass and its lights.
+maps too. The decision is made anew each frame. The first frame that shows a surface checks the
+lamp tiles it can reuse and draws the shadows, prepass and lights it needs.
 
 Tests: `runtime.a_further_camera_without_anything_to_draw_records_no_shadows_prepass_or_light_lists`,
 `runtime.a_layer_a_further_camera_takes_up_has_its_shadows_in_that_frame`, `runtime.a_feature_draws_over_a_further_camera_without_anything_to_draw`,
@@ -12052,18 +12052,28 @@ camera).
   Test `renderer.shadows` `a_spot_alone_leaves_the_sun_atlas_untouched` counts both passes over
   three frames with a spot, two with a sun and one with a point light.
 - Resolution by screen size. A light's face is the power of two nearest to the diameter in pixels
-  of its range sphere seen from the frame's camera (its range over the distance and the field of
+  of its range sphere seen from the camera (its range over the distance and the field of
   view, the target's height), from 64 up to `local_shadow_resolution` (1024 on high, 512 on
   medium, 256 on low); a camera inside the range takes the cap. The face holds while the diameter
   stays within 0.75 octaves of it (fixed float thresholds), so a walking
-  camera does not redraw a light at every step. Only the frame camera's render changes a face and
-  tracks casters. A second camera, a render texture and a reflection probe capture keep the faces
-  unless their own budget shrinks them, look at no digest and draw only tiles without content; the
-  frame camera's tiles stand for them, so a realtime probe capturing every frame draws no local view in
-  a standing scene (`a_static_hall_with_an_every_frame_probe_draws_no_local_view_after_the_first_frame`).
-  A tile such a render drew holds its LOD picks and no procedural casters (captures collect none), so
-  the next frame camera render draws it again
-  (`terrain.render.leaks` `a_returning_lamp_over_terrain_redraws_the_tiles_a_probe_capture_drew`).
+  camera does not redraw a light at every step. Of several cameras on the screen the
+  one that sees a lamp largest sets its face for all of them, each subject to its own budget. So a
+  second player who walks up to a lamp gets its fine shadows while the first stands far off
+  (`a_second_player_who_walks_up_to_a_lamp_gets_its_fine_shadows`). When that camera is gone its size
+  stands for 60 frames, then the others set it. A camera that draws to a texture and a mirror take the
+  screen's size; they set one only for a lamp no camera of the screen lists. A probe's capture sets
+  none but a first one (`a_lamp_gets_the_face_of_the_screen_camera_that_sees_it_largest`).
+- Cameras on one screen and cameras that draw to a texture use one local atlas. Each camera
+  tracks changes to the casters it sees and the levels and fades it would draw at the granted
+  face size. Two cameras that pick the same casters and levels in a lamp's range can read the
+  same depths, even when the first camera to draw them is the lower screen camera. A layer
+  hidden in one room need not cost another tile in the next. Where the picks differ, each set
+  takes space in the atlas. A camera still pays for its cull and for sampling shadows in its
+  picture. It pays for drawing a face when the face is new, has changed or lost its place.
+  A reflection probe can borrow a matching screen tile. A tile the probe draws itself needs
+  a fresh screen draw because a capture can miss terrain or choose other levels
+  (`a_static_hall_with_an_every_frame_probe_draws_no_local_view_after_the_first_frame` and
+  `terrain.render.leaks` `a_returning_lamp_over_terrain_redraws_the_tiles_a_probe_capture_drew`).
 - Budget. The tiles' area is capped by `local_shadow_atlas` (2048 on high and medium, 16 MiB; 1024 on
   low). When the faces asked for do not fit, the lights smallest on screen halve first, a step at a
   time down to 16 texels, and only then does a light lose its tile and fold into its clusters'
@@ -12074,11 +12084,27 @@ camera).
   `kShadowAtlasShrinkFrames` (60) frames; a new side draws every tile again.
 - Stable tiles. Power-of-two tiles are cut from the atlas by halving (`local_shadows::TileAllocator`):
   a tile keeps its corner until its light changes size or leaves, and a freed tile merges with its
-  three free neighbours back into the larger square. A light unlisted for 60 frames frees its tiles; a
-  light unlisted for any frame (its shadows off, folded, its entity disabled) missed the caster changes
-  in its range meanwhile, so its tiles draw again when it returns.
-  When a new tile finds no square although the area fits, the lights unlisted this frame give theirs
-  back and every listed light is placed again, largest first, and draws again.
+  three free neighbours back into the larger square. Each tile keeps the lamp's last range and spot view.
+  A changed caster or a switch between layers marks every tile it reaches, including those
+  left out of this camera's list. A lamp can therefore use its depths on return. After 60
+  frames out of use the tiles expire. The atlas grows to hold the cameras' combined requests
+  up to the cap. When two sets of point faces would exceed the cap, two screen cameras
+  can share just the matching faces. Each face counts the picks inside its widened frustum,
+  including the guard band. Both cameras read the same tile until a change separates them.
+  Moving layers and scenes with procedural sources keep whole sets, since their draws are
+  known only after placement. A tile stays with the camera that asked for it first, and the others
+  read it. When the casters of a lamp change in every frame, as around a torch that is carried, two
+  cameras go on with its one tile instead of a new one a frame
+  (`a_lamp_whose_casters_change_costs_two_cameras_one_tile_and_no_other_lamp_a_redraw`).
+  If space still runs out, the camera evicts tiles it does not use.
+  If the remaining space is fragmented, it places its lights again, largest first, and redraws
+  them. Two cameras that need different face sizes can therefore pay for redraws even at rest.
+- A camera that is not drawn in every frame, such as a mirror with an `update_interval` above 1 or one
+  a script renders now and then, keeps its record of the casters for 60 frames. What changes while it
+  rests is marked for it, and its next picture looks at those casters alone. Its return redraws no lamp
+  where nothing changed. Each mirror is a camera of its own here, with its own mask
+  (`a_mirror_drawn_every_third_frame_and_two_in_one_frame_cost_the_lamps_no_redraw`,
+  `a_box_moved_while_a_mirror_rests_casts_from_its_new_place_in_the_next_picture`).
 - What changes a tile. The light's own values (kind, position, direction, range, angle, filter), its face,
   and the casters at rest in its range. The renderer keeps per renderer part (entity, part, primitive)
   a digest of its pose (world matrix, bound mesh, its geometry and what a pose made its vertices from
@@ -12117,7 +12143,7 @@ camera).
   one layered point light gives 12 views and two layered point lights give 24, past the 16 the GPU stage takes), and its procedural draws by what they draw (mesh,
   material, counts, bounds and `ProceduralDraw::content`, a digest the source fills;
   `local_shadows::procedural_digest`), not by the frame buffer and offset terrain reads them from,
-  which change every frame, and with the frame camera's position where a light has procedural casters,
+  which change every frame, and with the drawing camera's position where a light has procedural casters,
   since terrain nodes morph with it. A procedural source keeps these the same while what it draws stands
   still and changes `content` when it does not: the terrain hashes its frame header (the morph ranges
   among it) without the camera position, which counts through the eye, and each draw's node words
@@ -12162,8 +12188,17 @@ camera).
   punctual lookup takes the nearer depth of both tiles per texel read: two blocks per filter step
   for a layered light, one otherwise. When no moving caster is in range the moving tiles go and the
   static ones stay. A moving layer's tiles draw in the frame they are placed whatever the interval, and
-  again in the frame camera's next frame when a second camera or a capture drew them. Procedural
-  sources collect no casters for the moving layers' views. The moving tiles count against the atlas
+  again after a probe drew them. Moving tiles compare the layers of moving casters in range
+  separately from the picks at rest. A camera that hides all those movers needs no moving tile.
+  When the interval lets a camera skip a draw, it keeps its own moving layer because moving
+  casters can draw different mesh levels in each camera. If both layers do not fit, a camera
+  gives up its moving tiles before its static tiles and draws the movers again on its turn
+  (`a_camera_skips_a_moving_draw_only_with_its_own_depths`). A lamp that moves or turns draws the
+  moving layer of every camera in that frame, whatever the interval
+  (`a_turning_lamp_on_a_split_screen_at_interval_two_shows_every_frame_as_an_uncached_one`), and a
+  camera that was not drawn in the frame before draws its own again
+  (`a_camera_drawn_every_second_frame_draws_its_moving_depths_each_time`).
+  Procedural sources collect no casters for the moving layers' views. The moving tiles count against the atlas
   budget like the static ones, so a light with a moving caster in range takes twice its area and the
   budget may shrink the smallest lights for as long as it moves.
 - The edge at every face size. A face filters with the tier's tent in texels of the face it got (3.5
@@ -12250,6 +12285,18 @@ layers' views drawn. A tier's local shadows take its
 atlas (16 MiB at 2048), the square of ones (4 MiB at faces of 1024) and, in a frame that draws a tile, a
 transient depth buffer of the atlas's side (16 MiB at 2048, 64 MiB at 4096), which the render graph's
 transient pool keeps for 120 frames after its last use.
+
+In `renderer.shadows`, `alternating_lamp_lists_keep_both_sets_of_depths` checks a change
+while the lamp is absent. `two_rooms_keep_their_lamp_faces_with_equal_and_different_masks`
+counts views and passes on both halves of a split screen.
+`two_rooms_share_the_matching_cube_faces_at_the_low_atlas_limit` uses two point lights
+with faces of 256 in an atlas of 1024. The same rooms compare the first
+picture after a move, arrival, removal or cutout change with a draw with the cache off, both
+in view and after looking away. To measure a split frame, read `local-shadows` and
+`camera-1/local-shadows` together in `--pass-times` (chapter 26). The scene clipmap updates
+once per frame. Each camera that shades from it pays for the lookups in its own forward pass.
+At scale 0.75 on a 1280 x 800 screen split down the middle, the frame camera shades
+480 x 600 and the lower camera shades 640 x 800 (section "Render scale").
 
 Tests (`shadows` suite, `test_local_shadows.cpp`): `local_tiles_keep_their_place_and_released_buddies_merge`,
 `the_screen_size_picks_a_power_of_two_face_and_a_small_move_keeps_it`,

@@ -2,10 +2,12 @@
 
 // The local lights' shadow cache: an atlas of its own whose tiles keep their place and content until something in range changes.
 #pragma once
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <span>
 #include <unordered_map>
@@ -23,7 +25,7 @@ namespace jage::renderer::local_shadows {
 inline constexpr std::uint32_t kMinFace = 64;
 inline constexpr std::uint32_t kFloorFace = 16;
 inline constexpr std::uint32_t kMinSide = 256;
-// Frames a light may go unlisted before its tile is freed; frames a caster that moved stands still before it rests again.
+// Frames a light may go unlisted before its tile is freed, and a camera undrawn before its casters are forgotten; frames a caster that moved stands still before it rests again.
 inline constexpr std::uint32_t kUnseenFrames = 60;
 inline constexpr std::uint32_t kRestFrames = 30;
 
@@ -58,6 +60,7 @@ struct Request {
     schema::Vec3 position{};
     float range = 0;
     Frustum frustum{};          // a spot's view relative to the light's position; unused for a point light
+    std::uint32_t layers = ~0u, moving_layers = ~0u;  // layer bits in range beyond those already tested by the picks
     bool moving = false;        // a moving caster in range: the light keeps a moving layer beside its static tiles
 };
 
@@ -66,6 +69,7 @@ struct Grant {
     std::uint32_t size = 0;     // face texels; 0: no tile (the light folds or casts nothing)
     std::uint32_t x[6]{}, y[6]{};
     bool render = false;        // its views draw this frame
+    std::uint32_t shared = 0;   // cube faces already drawn by the other camera
     bool shrunk = false;        // the budget gave it less than its screen size asked for
     bool layered = false;       // its moving layer's tiles: mx, my
     std::uint32_t mx[6]{}, my[6]{};
@@ -86,9 +90,12 @@ struct Settings {
     bool by_screen = true;               // false: every light at face_cap
     std::uint32_t atlas_cap = 4096;      // the atlas side's cap
     std::uint64_t update_texels = 8u << 20;  // texels redrawn a frame beyond tiles without content (the first light always draws)
-    bool track = true;                   // the frame camera's render: screen sizes and caster changes count
+    bool track = true;                   // the frame camera, whose pass counts the frames
+    bool screen = true;                  // a camera of the screen: it sets the face sizes before a target texture's or a mirror's
+    bool capture = false;                // a probe can borrow a screen tile but has no screen picks
+    std::uint64_t camera = 0, eye = 0;
     bool cache = true;                   // false: every tile draws every frame
-    std::uint32_t layers = 0xFFFFFFFFu;  // the render's camera mask: a tile drawn under another mask draws again
+    std::uint32_t layers = 0xFFFFFFFFu;  // the render's camera mask
     std::uint32_t moving_interval = 1;   // the moving layers draw every n-th frame
     std::uint64_t signature = 0;         // settings and world the tiles depend on; a change empties the cache
 };
@@ -98,6 +105,12 @@ struct Counts {
     std::uint64_t texels_rendered = 0;
 };
 
+struct PickDigest {
+    std::uint64_t all = 0;
+    std::array<std::uint64_t, 6> faces{};
+    float cube_texel = 0;  // nonzero when the picks are also counted by guarded cube face
+};
+
 class Cache {
 public:
     // The frame's caster boxes that changed the casters at rest: the lights whose range they touch draw their static tiles again.
@@ -105,7 +118,8 @@ public:
     // Boxes of casters that moved between the layers: the static tiles they touch draw this frame, outside the update budget.
     void switch_layers(std::span<const Box> boxes) { switched_.insert(switched_.end(), boxes.begin(), boxes.end()); }
     // Tiles for the requests (most on screen first); `grants` parallels them.
-    void plan(std::span<const Request> requests, const Settings& settings, std::vector<Grant>& grants);
+    using Picks = std::function<void(std::span<const std::uint32_t>, std::vector<PickDigest>&)>;
+    void plan(std::span<const Request> requests, const Settings& settings, std::vector<Grant>& grants, const Picks& picks = {});
     // A granted light's casters as the cull saw them (keys and counts): a change draws it this frame.
     [[nodiscard]] bool casters_changed(std::uint64_t key, std::uint64_t digest);
     // Draws the light this frame although plan held it (casters_changed said so) when the update budget has room; else it waits a frame.
@@ -128,7 +142,11 @@ public:
     }
     void invalidate_tiles() noexcept {
         sun_levels.clear();
-        for (auto& [k, e] : entries_) e.content = e.moving_content = false;
+        for (auto& [k, e] : entries_) e.content = false;
+    }
+    // A lamp the last plan did not list still has its depths in the atlas: another camera's tile, which a clear would lose.
+    [[nodiscard]] bool keeps_unlisted() const noexcept {
+        return std::any_of(entries_.begin(), entries_.end(), [](const auto& pair) { return !pair.second.listed && pair.second.allocated && pair.second.content; });
     }
     void clear();
 
@@ -142,7 +160,7 @@ public:
         }
     };
     struct CasterHash { std::size_t operator()(const CasterKey& key) const noexcept { return static_cast<std::size_t>(key.digest()); } };
-    // Per cull slot its caster as the frame camera last saw it: known with its key and layers, placed once its range cell was in.
+    // Per cull slot its caster as this camera last saw it: known with its key and layers, placed once its range cell was in.
     struct Caster {
         CasterKey key{};
         std::uint64_t hash = 0, state = 0;
@@ -151,15 +169,12 @@ public:
         bool known = false, placed = false, drawn = false, moving = false, always = false, by_pick = false, grouped = false, shades = true, covers = false;  // grouped: its LOD group has a bound impostor
     };
     std::vector<Box> moving_boxes;  // this frame's moving casters: a light whose range they touch keeps a moving layer
+    std::vector<std::uint32_t> moving_masks;
     std::vector<std::uint64_t> moving_keys;  // beside each moving box its caster (a sun level's moving tile draws again when one leaves it)
     std::vector<Caster> casters;
     SlotMarks in_motion, parked, resting;  // the slots looked at every frame; those that changed while their range cell was out; those that move only while their group shows them
     std::vector<std::uint32_t> group_words;  // the groups' picks the resting ones were asked with
     [[nodiscard]] std::uint64_t list_bytes() const noexcept { return casters.capacity() * sizeof(Caster) + (in_motion.words.capacity() + parked.words.capacity() + resting.words.capacity()) * sizeof(std::uint64_t) + group_words.capacity() * sizeof(std::uint32_t) + sun_boxes.list_bytes(); }
-    std::array<std::uint32_t, 32> layer_casters{};  // per layer the casters on it
-    void count_layers(std::uint32_t was, std::uint32_t now) noexcept {
-        for (std::uint32_t bits = was ^ now; bits != 0; bits &= bits - 1) { const int b = std::countr_zero(bits); if (((now >> b) & 1u) != 0) ++layer_casters[static_cast<std::size_t>(b)]; else --layer_casters[static_cast<std::size_t>(b)]; }
-    }
     std::uint64_t frame = 0, world = 0, range_builds = 0, impostor_groups = 0;  // the frame counter; the world the casters were observed in, the range cells' build and the set of groups with an impostor
     std::uint32_t mask = 0;  // the frame camera's layers then
     bool above = false;      // and whether the map from above was asked for
@@ -204,21 +219,24 @@ public:
 
 private:
     struct Entry {
-        std::uint64_t params = 0, casters = 0;
-        std::uint32_t faces = 0, size = 0, wanted = 0;
+        Request request;
+        PickDigest picks;
+        Entry* peer = nullptr;
+        std::uint32_t shared = 0;
+        std::uint64_t casters = 0, camera = 0, eye = 0, seen = 0;
+        std::uint32_t layers = 0, mask = 0, size = 0, wanted = 0, waited = 0;
         std::uint32_t x[6]{}, y[6]{};
-        bool content_tiles = false, content = false, dirty = true;  // tiles allocated, tiles hold this light's depths, something in range changed
-        bool moving_tiles = false, moving_content = false;           // the moving layer's tiles are allocated, the frame camera drew them
-        std::uint32_t mx[6]{}, my[6]{};
-        std::uint32_t waited = 0;
-        bool shrunk = false;
-        bool foreign = false;  // drawn by a second camera or a capture (other LOD picks, no procedural casters): the frame camera draws it again
-        std::uint32_t layers = 0xFFFFFFFFu, moving_layers = 0xFFFFFFFFu;  // the camera masks the static and the moving tiles were drawn under
-        std::uint64_t seen = 0;
+        bool moving = false, listed = false, allocated = false, content = false;
+        bool dirty = true, shrunk = false, captured = false;
+        [[nodiscard]] std::uint64_t area() const noexcept { return static_cast<std::uint64_t>(request.faces) * size * size; }
     };
+    // The face a lamp's size on screen asks for, and the camera that set it (0: the frame camera).
+    struct Ask { std::uint32_t face = 0; float diameter = 0; std::uint64_t camera = 0, frame = 0; bool screen = false; };
+    [[nodiscard]] Entry* active(std::uint64_t key) noexcept;
     TileAllocator tiles_;
     std::atomic<bool> dropped_{false};
-    std::map<std::uint64_t, Entry> entries_;
+    std::multimap<std::uint64_t, Entry> entries_;
+    std::unordered_map<std::uint64_t, Ask> asks_;
     std::vector<Box> changed_, switched_;
     std::uint64_t signature_ = 0;
     std::uint32_t shrink_ = 0;
@@ -228,6 +246,7 @@ private:
     Counts counts_;
     std::uint64_t drawn_total_ = 0;
     Settings last_;
+    void share_faces(Entry& e);
     void release(Entry& e);
 };
 

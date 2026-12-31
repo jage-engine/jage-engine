@@ -628,6 +628,7 @@ bool Renderer::render_camera_into(ecs::World& world, const ExtractedCamera& came
         lower_temporal_cut_ = false;
     }
     secondary_ = false;
+    restore_lamp_movers();
     present_x_ = present_y_ = 0;
     present_region_ = false;
     camera_ = frame_camera;

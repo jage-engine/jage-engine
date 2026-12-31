@@ -13,6 +13,7 @@
 #include <string>
 #include <utility>
 
+#include "jage/core/detmath.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/profiler.hpp"
@@ -141,19 +142,44 @@ void Cache::clear() {
     entries_.clear();
     changed_.clear();
     switched_.clear();
+    asks_.clear();
     shrink_ = 0;
 }
 
-void Cache::release(Entry& e) {
-    if (e.faces != 0 && e.size != 0 && e.content_tiles) for (std::uint32_t f = 0; f < e.faces; ++f) tiles_.release(e.x[f], e.y[f], e.size);
-    if (e.faces != 0 && e.size != 0 && e.moving_tiles) for (std::uint32_t f = 0; f < e.faces; ++f) tiles_.release(e.mx[f], e.my[f], e.size);
-    e.content_tiles = false;
-    e.moving_tiles = false;
-    e.moving_content = false;
-    e.content = false;
+void Cache::share_faces(Entry& e) {
+    if (e.picks.cube_texel == 0) return;
+    auto [first, last] = entries_.equal_range(e.request.key);
+    for (auto it = first; it != last; ++it) {
+        Entry& a = it->second;
+        if (!a.content || a.dirty || a.captured || a.peer || a.listed || a.casters) continue;
+        if (a.size != e.size || a.request.params != e.request.params || a.picks.cube_texel != e.picks.cube_texel) continue;
+        for (std::uint32_t f = 0; f < e.request.faces; ++f) {
+            if (a.picks.faces[f] != e.picks.faces[f]) continue;
+            e.shared |= 1u << f;
+            e.x[f] = a.x[f];
+            e.y[f] = a.y[f];
+        }
+        if (!e.shared) continue;
+        a.shared = e.shared;
+        a.peer = &e;
+        e.peer = &a;
+        return;
+    }
 }
 
-void Cache::plan(std::span<const Request> requests, const Settings& settings, std::vector<Grant>& grants) {
+void Cache::release(Entry& e) {
+    if (e.allocated) for (std::uint32_t f = 0; f < e.request.faces; ++f)
+        if ((e.shared & (1u << f)) == 0) tiles_.release(e.x[f], e.y[f], e.size);
+    if (e.peer) {
+        e.peer->peer = nullptr;
+        e.peer->shared = 0;
+        e.peer = nullptr;
+        e.shared = 0;
+    }
+    e.allocated = e.content = false;
+}
+
+void Cache::plan(std::span<const Request> requests, const Settings& settings, std::vector<Grant>& grants, const Picks& resolve) {
     counts_ = {};
     resized_ = false;
     last_ = settings;
@@ -164,11 +190,19 @@ void Cache::plan(std::span<const Request> requests, const Settings& settings, st
     grants.assign(n, Grant{});
     std::vector<std::uint32_t> size(n), wanted(n);
     std::uint64_t area = 0;
+    const std::uint64_t camera = settings.track ? 0 : std::max<std::uint64_t>(1, settings.camera);
+    std::erase_if(asks_, [&](const auto& row) { return !entries_.contains(row.first); });
     for (std::size_t i = 0; i < n; ++i) {
-        const auto it = entries_.find(requests[i].key);
-        const std::uint32_t prev = it != entries_.end() ? it->second.wanted : 0u;
         std::uint32_t w = cap;
-        if (settings.by_screen) w = settings.track || prev == 0 ? face_for_screen(requests[i].diameter, prev, cap) : std::min(prev, cap);
+        if (settings.by_screen) {
+            // the camera that sees a lamp largest sets its face, one of the screen before any other
+            Ask& ask = asks_[requests[i].key];
+            const float diameter = settings.capture ? 0.0f : requests[i].diameter;
+            const bool screen = settings.screen && !settings.capture, stale = frame - ask.frame > kUnseenFrames;
+            const bool leads = screen != ask.screen ? screen : ask.camera == camera || diameter > ask.diameter;
+            if (ask.face == 0 || (!settings.capture && (stale || leads))) ask = {face_for_screen(requests[i].diameter, ask.face, cap), diameter, camera, frame, screen};
+            w = std::min(ask.face, cap);
+        }
         wanted[i] = size[i] = w;
         area += static_cast<std::uint64_t>(requests[i].faces) * (requests[i].moving ? 2u : 1u) * w * w;
     }
@@ -187,144 +221,193 @@ void Cache::plan(std::span<const Request> requests, const Settings& settings, st
     std::size_t kept = n;
     while (kept > 0 && area > budget) { --kept; area -= static_cast<std::uint64_t>(requests[kept].faces) * (requests[kept].moving ? 2u : 1u) * size[kept] * size[kept]; }
     counts_.lights_dropped = static_cast<std::uint32_t>(n - kept);
-    // the atlas: the smallest power of two the tiles fit in by area, a larger one at once, a smaller one after kShadowAtlasShrinkFrames
-    std::uint32_t need = kMinSide;
-    while (need < side_cap && static_cast<std::uint64_t>(need) * need < area) need *= 2;
-    std::uint32_t side = tiles_.side();
-    if (side == 0 || need > side || side > side_cap) { side = need; shrink_ = 0; }
-    else if (need < side) { if (++shrink_ >= kShadowAtlasShrinkFrames) { side = need; shrink_ = 0; } }
-    else shrink_ = 0;
-    if (side != tiles_.side()) {
-        tiles_.reset(side);
-        for (auto& [k, e] : entries_) { e.content_tiles = false; e.moving_tiles = false; e.moving_content = false; e.content = false; }
-        resized_ = true;
-    }
-    // lights listed this frame, lights gone a while, lights the budget dropped
-    std::vector<Entry*> listed(n, nullptr);
-    for (std::size_t i = 0; i < kept; ++i) {
-        Entry& e = entries_[requests[i].key];
-        e.seen = frame;
-        if (e.faces != requests[i].faces || e.size != size[i]) { release(e); e.faces = requests[i].faces; e.size = size[i]; }
-        if (e.params != requests[i].params) { e.params = requests[i].params; e.dirty = true; }
-        // no moving caster in range: the moving layer's tiles go, the static tiles stay
-        if (!requests[i].moving && e.moving_tiles) { for (std::uint32_t f = 0; f < e.faces; ++f) tiles_.release(e.mx[f], e.my[f], e.size); e.moving_tiles = e.moving_content = false; }
-        e.wanted = wanted[i];
-        listed[i] = &e;
-    }
-    for (std::size_t i = kept; i < n; ++i) if (const auto it = entries_.find(requests[i].key); it != entries_.end()) { release(it->second); entries_.erase(it); }
-    // a light not listed this frame misses the caster changes in its range: when it returns its tiles draw again
-    for (auto& [k, e] : entries_) if (e.seen != frame) e.content = false;
+    // Every resident tile sees the changes, even when this camera asks for another set of lights.
     for (auto it = entries_.begin(); it != entries_.end();) {
-        if (it->second.seen != frame && frame - it->second.seen > kUnseenFrames) { release(it->second); it = entries_.erase(it); } else ++it;
-    }
-    // tiles for the lights without one, the largest first
-    std::vector<std::size_t> order;
-    for (std::size_t i = 0; i < kept; ++i) if (!listed[i]->content_tiles || (requests[i].moving && !listed[i]->moving_tiles)) order.push_back(i);
-    std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return size[a] > size[b]; });
-    // a light's static tiles, then its moving layer's where a moving caster is in range
-    const auto take = [&](const Entry& e, std::uint32_t* xs, std::uint32_t* ys) {
-        for (std::uint32_t f = 0; f < e.faces; ++f) {
-            if (tiles_.allocate(e.size, xs[f], ys[f])) continue;
-            for (std::uint32_t g = 0; g < f; ++g) tiles_.release(xs[g], ys[g], e.size);
-            return false;
-        }
-        return true;
-    };
-    const auto place = [&](std::size_t i) {
-        Entry& e = *listed[i];
-        if (!e.content_tiles) {
-            if (!take(e, e.x, e.y)) return false;
-            e.content_tiles = true;
-            e.content = false;
-        }
-        if (requests[i].moving && !e.moving_tiles) {
-            if (!take(e, e.mx, e.my)) return false;
-            e.moving_tiles = true;
-            e.moving_content = false;
-        }
-        return true;
-    };
-    bool packed = true;
-    for (const std::size_t i : order) if (!place(i)) { packed = false; break; }
-    if (!packed) {
-        // free tiles of lights not listed this frame, then pack every listed light afresh, the largest first: power-of-two tiles fit when their area does
-        for (auto it = entries_.begin(); it != entries_.end();) { if (it->second.seen != frame) { release(it->second); it = entries_.erase(it); } else ++it; }
-        tiles_.reset(side);
-        for (std::size_t i = 0; i < kept; ++i) { listed[i]->content_tiles = false; listed[i]->moving_tiles = false; listed[i]->moving_content = false; listed[i]->content = false; }
-        order.clear();
-        for (std::size_t i = 0; i < kept; ++i) order.push_back(i);
-        std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) { return size[a] > size[b]; });
-        for (const std::size_t i : order) if (!place(i)) core::emit(core::Severity::Error, "renderer", "local shadow atlas: the tiles fit a side of " + std::to_string(side) + " by area but did not pack into it");
-        ++counts_.repacks;
-    }
-    // changed casters mark the lights whose range they touch
-    for (std::size_t i = 0; i < kept; ++i) {
-        Entry& e = *listed[i];
-        if (e.dirty || !e.content) continue;
-        for (const Box& b : changed_) if (touches(requests[i], b)) { e.dirty = true; break; }
+        Entry& e = it->second;
+        if (frame - e.seen > kUnseenFrames) { release(e); it = entries_.erase(it); continue; }
+        ++it;
+        e.listed = false;
+        if (e.moving || !e.content) continue;
+        for (const Box& b : switched_) if (touches(e.request, b)) { e.content = false; break; }
+        if (!e.dirty) for (const Box& b : changed_) if (touches(e.request, b)) { e.dirty = true; break; }
     }
     changed_.clear();
-    if (!settings.cache) for (std::size_t i = 0; i < kept; ++i) listed[i]->content = false;
-    // what draws: every tile without content, then the waiting ones by age and screen size within the update budget (at least one light a frame)
-    std::uint64_t texels = 0;
-    bool any = false;
-    // tiles a second camera or a capture drew hold the LOD picks of their own view: the frame camera draws them again
-    if (settings.track) for (std::size_t i = 0; i < kept; ++i) if (listed[i]->foreign) { listed[i]->content = false; listed[i]->foreign = false; }
-    // a caster that left or joined the casters at rest: the static tiles in range draw now, or its shadow would show twice or not at all
-    for (std::size_t i = 0; i < kept; ++i) {
-        Entry& e = *listed[i];
-        if (!e.content) continue;
-        for (const Box& b : switched_) if (touches(requests[i], b)) { e.content = false; break; }
-    }
     switched_.clear();
-    // a tile holds the casters of the mask it was drawn under: a camera of another mask draws its own
-    for (std::size_t i = 0; i < kept; ++i) if (listed[i]->content && listed[i]->layers != settings.layers) listed[i]->content = false;
+    std::vector<PickDigest> picks(kept);
+    if (resolve && kept != 0) resolve({size.data(), kept}, picks);
+    std::vector<Entry*> listed(kept), moving(kept), order;
+    const auto select = [&](std::size_t i, bool moves) {
+        const Request& r = requests[i];
+        const std::uint32_t layers = settings.layers & (moves ? r.moving_layers : r.layers);
+        const PickDigest pick = moves ? PickDigest{} : picks[i];
+        Entry* match = nullptr;
+        Entry* own = nullptr;
+        auto [begin, end] = entries_.equal_range(r.key);
+        for (auto it = begin; it != end; ++it) {
+            Entry& e = it->second;
+            if (e.moving != moves || e.listed) continue;
+            if (e.camera == camera || (!own && e.captured)) own = &e;
+            if (e.size != size[i] || e.request.faces != r.faces) continue;
+            // Moving picks have no digest. Only their own camera can keep them across an interval.
+            if (moves && !settings.capture && settings.moving_interval > 1 && e.camera != camera) continue;
+            if (settings.capture) {
+                if (e.mask != settings.layers) continue;
+                if (match && match->seen >= e.seen && match->content) continue;
+            } else if (e.layers != layers || e.picks.all != pick.all || (e.casters && e.camera != camera && e.eye != settings.eye)) continue;
+            match = &e;
+            if (e.content && !e.dirty && (!settings.capture || e.seen == frame)) break;
+        }
+        Entry& e = match ? *match : own ? *own : entries_.emplace(r.key, Entry{})->second;
+        if (e.size != size[i] || e.request.faces != r.faces) release(e);
+        if (!match && (e.layers != layers || e.mask != settings.layers || e.camera != camera || e.seen + 1 < frame)) e.content = false;
+        // Kept moving depths stand from one frame to the next alone.
+        if (moves && !settings.capture && e.seen + 1 != frame) e.content = false;
+        if (settings.capture && e.casters && e.seen != frame && !moves) e.content = false;
+        if (e.captured && !settings.capture) e.content = false;
+        if (!moves && !settings.capture && e.picks.all != pick.all) e.dirty = true;
+        if (e.request.params != r.params) e.dirty = true;
+        // A shared face stays read-only until one of its two entries gives it up.
+        if (e.peer && (!e.content || e.dirty || !settings.cache || (!settings.capture && pick.cube_texel == 0))) release(e);
+        e.listed = true;
+        e.seen = frame;
+        e.moving = moves;
+        e.request = r;
+        e.size = size[i];
+        e.wanted = wanted[i];
+        // A camera that reads another's depths leaves them to it: the next change draws them in place.
+        if (!match || !e.content) e.camera = camera;
+        if (!settings.capture || !e.content) {
+            e.layers = layers;
+            e.mask = settings.layers;
+            e.picks = pick;
+            e.eye = settings.eye;
+        }
+        if (settings.track && !moves) {
+            auto [first, last] = entries_.equal_range(r.key);
+            for (auto it = first; it != last; ++it) {
+                it->second.wanted = wanted[i];
+                it->second.shrunk = size[i] < wanted[i];
+            }
+        }
+        order.push_back(&e);
+        return &e;
+    };
+    for (std::size_t i = 0; i < kept; ++i) {
+        listed[i] = select(i, false);
+        if (requests[i].moving) moving[i] = select(i, true);
+    }
+    // Size for the union that fits, without taking texels from the camera being drawn.
+    std::uint64_t resident = area;
+    for (auto& [k, e] : entries_) {
+        if (e.listed) continue;
+        if (e.moving && e.camera == camera) release(e);
+        if (e.allocated && frame - e.seen <= 1) resident += e.area();
+    }
+    std::uint32_t need = kMinSide;
+    while (need < side_cap && static_cast<std::uint64_t>(need) * need < resident) need *= 2;
+    std::uint32_t side = tiles_.side();
+    if (side == 0 || need > side || side > side_cap) { side = need; shrink_ = 0; }
+    else if (need < side) { if (settings.track && ++shrink_ >= kShadowAtlasShrinkFrames) { side = need; shrink_ = 0; } }
+    else shrink_ = 0;
+    const auto reset = [&] {
+        tiles_.reset(side);
+        for (auto& [k, e] : entries_) {
+            e.allocated = e.content = false;
+            e.peer = nullptr;
+            e.shared = 0;
+        }
+    };
+    if (side != tiles_.side()) { reset(); resized_ = true; }
+    std::erase_if(order, [](const Entry* e) { return e->allocated; });
+    const auto pack = [&] {
+        std::stable_sort(order.begin(), order.end(), [](const Entry* a, const Entry* b) { return a->size > b->size; });
+        for (Entry* e : order) {
+            if (resident > budget && !settings.capture) share_faces(*e);
+            for (std::uint32_t f = 0; f < e->request.faces; ++f) {
+                if (e->shared & (1u << f)) continue;
+                if (tiles_.allocate(e->size, e->x[f], e->y[f])) continue;
+                for (std::uint32_t g = 0; g < f; ++g)
+                    if ((e->shared & (1u << g)) == 0) tiles_.release(e->x[g], e->y[g], e->size);
+                release(*e);
+                return false;
+            }
+            e->allocated = true;
+        }
+        return true;
+    };
+    const auto reclaim = [&](bool moving_only) {
+        bool freed = false;
+        for (auto& [k, e] : entries_) if (!e.listed && e.allocated && (!moving_only || e.moving)) {
+            release(e);
+            freed = true;
+        }
+        if (!freed) return false;
+        std::erase_if(order, [](const Entry* e) { return e->allocated; });
+        return pack();
+    };
+    // Let the other cameras replace their moving layers before evicting any static faces.
+    if (!pack() && !reclaim(true) && !reclaim(false)) {
+        reset();
+        order.clear();
+        for (std::size_t i = 0; i < kept; ++i) { order.push_back(listed[i]); if (moving[i]) order.push_back(moving[i]); }
+        if (!pack()) core::emit(core::Severity::Error, "renderer", "local shadow atlas: the tiles fit by area but did not pack");
+        ++counts_.repacks;
+    }
+    std::uint64_t texels = 0;
     const auto draw = [&](std::size_t i) {
         Entry& e = *listed[i];
-        e.layers = settings.layers;
-        e.foreign = !settings.track;
+        e.captured = settings.capture;
         grants[i].render = true;
+        grants[i].shared = e.shared;
         e.content = true;
         e.dirty = false;
         e.waited = 0;
-        texels += static_cast<std::uint64_t>(e.faces) * e.size * e.size;
-        any = true;
+        texels += static_cast<std::uint64_t>(e.request.faces - static_cast<std::uint32_t>(std::popcount(e.shared))) * e.size * e.size;
     };
-    for (std::size_t i = 0; i < kept; ++i) if (listed[i]->content_tiles && !listed[i]->content) draw(i);
     std::vector<std::size_t> waiting;
-    for (std::size_t i = 0; i < kept; ++i) if (listed[i]->content_tiles && listed[i]->dirty && !grants[i].render) waiting.push_back(i);
+    for (std::size_t i = 0; i < kept; ++i) {
+        const Entry& e = *listed[i];
+        if (!e.allocated) continue;
+        if (!e.content || !settings.cache) draw(i);
+        else if (e.dirty && !settings.capture) waiting.push_back(i);
+    }
     std::stable_sort(waiting.begin(), waiting.end(), [&](std::size_t a, std::size_t b) { return listed[a]->waited > listed[b]->waited; });
-    // the longest waiting light draws every frame whatever the new tiles took, so new and resized tiles never starve the others
     bool turn = false;
-    // second cameras and captures draw only tiles without content: the frame camera's turns stay its own
-    if (!settings.track) waiting.clear();
     for (const std::size_t i : waiting) {
-        const std::uint64_t a = static_cast<std::uint64_t>(listed[i]->faces) * listed[i]->size * listed[i]->size;
-        if (!turn || texels + a <= settings.update_texels) { draw(i); turn = true; }
-        else { ++listed[i]->waited; counts_.views_deferred += listed[i]->faces; }
+        Entry& e = *listed[i];
+        if (!turn || texels + e.area() <= settings.update_texels) { draw(i); turn = true; }
+        else { ++e.waited; counts_.views_deferred += e.request.faces; }
     }
     budget_left_ = settings.update_texels > texels ? settings.update_texels - texels : 0;
-    drew_ = any;
+    drew_ = texels != 0;
     for (std::size_t i = 0; i < kept; ++i) {
         const Entry& e = *listed[i];
         Grant& g = grants[i];
-        if (!e.content_tiles) continue;
+        if (!e.allocated) continue;
+        const auto faces = e.request.faces;
         g.size = e.size;
-        for (std::uint32_t f = 0; f < e.faces; ++f) { g.x[f] = e.x[f]; g.y[f] = e.y[f]; }
+        for (std::uint32_t f = 0; f < faces; ++f) { g.x[f] = e.x[f]; g.y[f] = e.y[f]; }
         g.shrunk = e.size < wanted[i];
-        if (settings.track) listed[i]->shrunk = g.shrunk;  // a capture's own budget never reorders the frame camera's lights
-        if (e.moving_tiles) {
+        if (Entry* m = moving[i]; m && m->allocated) {
             g.layered = true;
-            for (std::uint32_t f = 0; f < e.faces; ++f) { g.mx[f] = e.mx[f]; g.my[f] = e.my[f]; }
-            // the moving layer draws every moving_interval-th frame, in any frame its static tiles drew, and while the frame camera has not drawn it
-            g.moving_render = g.render || !e.moving_content || e.moving_layers != settings.layers || settings.moving_interval <= 1 || frame % settings.moving_interval == 0;
-            if (g.moving_render) { counts_.views_moving += e.faces; listed[i]->moving_content = settings.track; listed[i]->moving_layers = settings.layers; }
+            for (std::uint32_t f = 0; f < faces; ++f) { g.mx[f] = m->x[f]; g.my[f] = m->y[f]; }
+            g.moving_render = g.render || !m->content || m->captured || m->dirty || settings.moving_interval <= 1 || frame % settings.moving_interval == 0;
+            if (g.moving_render) { counts_.views_moving += faces; m->content = true; m->dirty = false; m->captured = settings.capture; }
         }
         ++counts_.lights;
         if (g.shrunk) ++counts_.lights_shrunk;
-        if (g.render) { counts_.views_rendered += e.faces; counts_.texels_rendered += static_cast<std::uint64_t>(e.faces) * e.size * e.size; drawn_total_ += e.faces; }
-        else counts_.views_cached += e.faces;
+        const std::uint32_t drawn = g.render ? faces - static_cast<std::uint32_t>(std::popcount(g.shared)) : 0u;
+        counts_.views_rendered += drawn;
+        counts_.views_cached += faces - drawn;
+        counts_.texels_rendered += static_cast<std::uint64_t>(drawn) * e.size * e.size;
+        drawn_total_ += drawn;
     }
+}
+
+Cache::Entry* Cache::active(std::uint64_t key) noexcept {
+    auto [begin, end] = entries_.equal_range(key);
+    for (auto it = begin; it != end; ++it) if (it->second.listed && !it->second.moving) return &it->second;
+    return nullptr;
 }
 
 bool Cache::was_shrunk(std::uint64_t key) const noexcept {
@@ -338,21 +421,18 @@ std::uint32_t Cache::wanted(std::uint64_t key) const noexcept {
 }
 
 bool Cache::casters_changed(std::uint64_t key, std::uint64_t digest) {
-    const auto it = entries_.find(key);
-    if (it == entries_.end()) return false;
-    const bool changed = it->second.casters != digest;
-    it->second.casters = digest;
-    return changed;
+    Entry* e = active(key);
+    return e && std::exchange(e->casters, digest) != digest;
 }
 
 bool Cache::force(std::uint64_t key) noexcept {
-    const auto it = entries_.find(key);
-    if (it == entries_.end()) return false;
-    Entry& e = it->second;
-    const std::uint64_t area = static_cast<std::uint64_t>(e.faces) * e.size * e.size;
+    Entry* tile = active(key);
+    if (!tile) return false;
+    Entry& e = *tile;
+    const std::uint64_t area = e.area();
     if (drew_ && area > budget_left_) {
         // a light plan already left waiting this frame is counted once
-        if (!e.dirty) { ++e.waited; counts_.views_deferred += e.faces; }
+        if (!e.dirty) { ++e.waited; counts_.views_deferred += e.request.faces; }
         e.dirty = true;
         return false;
     }
@@ -360,10 +440,10 @@ bool Cache::force(std::uint64_t key) noexcept {
     drew_ = true;
     e.dirty = false;
     e.waited = 0;
-    counts_.views_cached -= std::min(counts_.views_cached, e.faces);
-    counts_.views_rendered += e.faces;
+    counts_.views_cached -= std::min(counts_.views_cached, e.request.faces);
+    counts_.views_rendered += e.request.faces;
     counts_.texels_rendered += area;
-    drawn_total_ += e.faces;
+    drawn_total_ += e.request.faces;
     return true;
 }
 
@@ -426,21 +506,35 @@ std::uint64_t fbits(float v) noexcept { return std::bit_cast<std::uint32_t>(v); 
 
 bool Renderer::caster_reads_frame(std::uint32_t material) const { return shadow_reads_frame(*materials_, *textures_, material, materials_->record(material)); }
 
-// The frame camera's casters: the slots marked since its last look, and the casters in motion from the record it keeps of them.
-void Renderer::observe_local_casters() {
+namespace {
+void merge_marks(SlotMarks& to, const SlotMarks& from) {
+    if (to.words.size() < from.words.size()) to.words.resize(from.words.size());
+    for (std::size_t i = 0; i < from.words.size(); ++i) to.words[i] |= from.words[i];
+}
+void merge_marks(ShadowObserver& to, const ShadowObserver& from) {
+    merge_marks(to.caster_marks, from.caster_marks);
+    merge_marks(to.pick_marks, from.pick_marks);
+    to.compare_all_groups |= from.compare_all_groups;
+}
+}  // namespace
+
+// This camera's casters: the slots marked since its last look, and the casters in motion from the record it keeps of them.
+void Renderer::observe_local_casters(ls::Cache& cache) {
     const core::ScopedZone zone("caster-observe", "renderer");
-    ls::Cache& cache = *local_shadow_cache_;
     CullState& c = *cull_;
+    // the frame camera takes the frame's marks: every other camera keeps them for its next look
+    if (history()) for (auto& [id, lamps] : c.camera_lamps) merge_marks(lamps.observer, c);
     std::vector<ls::Box> rest, switched;  // boxes where the casters at rest changed, and of casters that left or joined them
     cache.moving_boxes.clear();
     cache.moving_keys.clear();
+    cache.moving_masks.clear();
     overhead_boxes_.clear();
     overhead_sets_ = 0;
     const std::uint32_t slots = static_cast<std::uint32_t>(c.records.size()), mask = camera_.camera.layers;
-    const bool above = overhead_request_.active, samplers_moved = std::exchange(samplers_moved_, false);
+    const bool above = history() && overhead_request_.active, samplers_moved = history() ? std::exchange(samplers_moved_, false) : samplers_moved_;
     // another world's parts share entity ids with this one's: its caster records start afresh
     const std::uint64_t world = frame_world_ != nullptr ? frame_world_->id() : 0u;
-    if (world != cache.world) { cache.casters.clear(); cache.in_motion.none(); cache.parked.none(); cache.resting.none(); cache.layer_casters = {}; }
+    if (world != cache.world) { cache.casters.clear(); cache.in_motion.none(); cache.parked.none(); cache.resting.none(); }
     if (world != cache.world || mask != cache.mask || above != cache.above) c.caster_marks.fill(slots);
     cache.world = world; cache.mask = mask; cache.above = above;
     // what changed while its range cell was out waits for the cell
@@ -450,6 +544,7 @@ void Renderer::observe_local_casters() {
         cache.parked.none();
     }
     for (CullState::RangeCell& cell : c.range_cells) {
+        if (!history()) break;
         if (cell.out == cell.casters_out) continue;
         cell.casters_out = cell.out;
         if (!cell.out) for (const std::uint32_t slot : cell.slots) if (cache.parked.has(slot)) { cache.parked.clear(slot); c.caster_marks.set(slot); }
@@ -516,7 +611,6 @@ void Renderer::observe_local_casters() {
     const auto drop = [&](std::uint32_t slot) {
         ls::Cache::Caster& k = cache.casters[slot];
         if (k.placed && !k.drawn) left.push_back(k);
-        cache.count_layers(k.layers, 0);
         k = {};
         cache.in_motion.clear(slot);
         cache.parked.clear(slot);
@@ -542,7 +636,7 @@ void Renderer::observe_local_casters() {
             k.known = true;
             k.key = key_of(s);
             k.drawn = (s.kind & kSrcDrawn) != 0;
-            cache.count_layers(std::exchange(k.layers, s.layers), s.layers);
+            k.layers = s.layers;
         }
         // past its group's range it casts in no view (manual 15, "Range cells")
         if (cull_slot_out(slot)) { if (marked) cache.parked.set(slot); return; }
@@ -593,7 +687,7 @@ void Renderer::observe_local_casters() {
         }
         if (k.drawn) {
             if (covers) overhead_sets_ += bits_hash(store_[slot].world, sizeof store_[slot].world, core::hash_combine(k.key.digest(), (static_cast<std::uint64_t>(s.mesh) << 32) | s.material));
-            if (shades && !hidden) { cache.moving_boxes.push_back(k.box); cache.moving_keys.push_back(core::hash_combine(k.key.digest(), slot)); }
+            if (shades && !hidden) { cache.moving_boxes.push_back(k.box); cache.moving_masks.push_back(k.layers); cache.moving_keys.push_back(core::hash_combine(k.key.digest(), slot)); }
             cache.in_motion.set(slot);
             return;
         }
@@ -619,7 +713,7 @@ void Renderer::observe_local_casters() {
         } else if (!k.moving && stated && shaded) {
             rest.push_back(k.box);
         }
-        if (k.moving && !hidden && shades) { cache.moving_boxes.push_back(k.box); cache.moving_keys.push_back(k.key.digest()); }
+        if (k.moving && !hidden && shades) { cache.moving_boxes.push_back(k.box); cache.moving_masks.push_back(k.layers); cache.moving_keys.push_back(k.key.digest()); }
         cull_set_moving(slot, k.moving);
         cache.in_motion.put(slot, k.moving || (k.by_pick && !waits));
         cache.resting.put(slot, waits);
@@ -646,6 +740,7 @@ void Renderer::observe_local_casters() {
     constexpr float kFar = std::numeric_limits<float>::max();
     for (const QueuedIndirect& d : frame_indirect_draws_) {
         if (d.params.shadow_casting_mode == ShadowCastingMode::Off) continue;
+        cache.moving_masks.push_back(d.params.layers);
         cache.moving_boxes.push_back(d.params.has_bounds ? ls::Box{d.params.bounds_min, d.params.bounds_max} : ls::Box{{-kFar, -kFar, -kFar}, {kFar, kFar, kFar}});
         const DrawParams& p = d.params;
         std::uint64_t key = core::hash_combine(core::hash_combine(0x4000000000000000ull, p.mesh), (static_cast<std::uint64_t>(p.submesh) << 32) | p.layers);
@@ -661,13 +756,8 @@ void Renderer::observe_local_casters() {
         if (d.bounds && d.first + d.count <= frame_indirect_bounds_.size()) key = bits_hash(frame_indirect_bounds_.data() + d.first, sizeof(DrawBounds) * d.count, key);
         cache.moving_keys.push_back(key);
     }
-    std::uint32_t layers = 0;
-    for (std::uint32_t bit = 0; bit < 32; ++bit) if (cache.layer_casters[bit] != 0) layers |= 1u << bit;
-    for (const QueuedIndirect& d : frame_indirect_draws_) layers |= d.params.layers;
-    layers |= procedural_layers_;
-    caster_layers_ = layers;
-    cache.invalidate(rest);
-    cache.switch_layers(switched);
+    local_shadow_cache_->invalidate(rest);
+    local_shadow_cache_->switch_layers(switched);
     caster_rest_boxes_ = std::move(rest);
     caster_switched_boxes_ = std::move(switched);
 }
@@ -679,10 +769,51 @@ std::uint64_t Renderer::caster_level_key(const RenderSettings& settings) const n
     return cache.caster_level_key;
 }
 
+void Renderer::restore_lamp_movers() {
+    if (!cull_) return;
+    for (const auto slot : cull_->flipped_movers) {
+        auto& flags = cull_->records[slot].flags;
+        flags ^= cull::kMoving;
+        cull_->movers.put(slot, (flags & (cull::kMoving | cull::kDrawn)) != 0);
+        cull_->touch(slot);
+    }
+    cull_->flipped_movers.clear();
+}
+
 void Renderer::grant_local_shadows(const RenderSettings& settings, std::vector<LocalShadowLight>& lights) {
     const core::ScopedZone zone("local-shadows", "renderer");
     ls::Cache& cache = *local_shadow_cache_;
     const bool track = history();
+    // Screen cameras run before the frame camera consumes the marks. Each keeps its own picks and rest ages.
+    CameraLamps* other = nullptr;
+    const std::uint64_t camera = planar_clip_ ? planar_camera_ : secondary_camera_.entity;
+    if (secondary_ && !capturing_ && settings.local_shadow_cache && !lights.empty() && cull_) {
+        auto& c = *cull_;
+        other = &c.camera_lamps[camera];
+        auto& o = other->observer;
+        merge_marks(o, c);
+        if (!other->casters.world || other->casters.range_builds != c.range_builds) {
+            o.caster_marks.fill(static_cast<std::uint32_t>(c.records.size()));
+            o.pick_marks.fill(static_cast<std::uint32_t>(c.records.size()));
+            other->outside.none();
+        }
+        other->seen = frame_;
+        for (std::uint32_t i = 0; i < c.range_cells.size(); ++i) {
+            const auto& cell = c.range_cells[i];
+            if (other->outside.has(i) == cell.out) continue;
+            other->outside.put(i, cell.out);
+            for (const auto slot : cell.slots) { o.caster_marks.set(slot); o.pick_marks.set(slot); }
+        }
+        std::swap(static_cast<ShadowObserver&>(c), o);
+        cache.in_motion.each([&](std::uint32_t slot) {
+            if (!other->casters.in_motion.has(slot)) cull_set_moving(slot, false);
+        });
+        observe_local_casters(other->casters);
+        if (owed_whole_) cache.mark_all_dirty();
+        else cache.invalidate(owed_boxes_);
+        cull_update_picks();
+    }
+    const auto& casters = other ? other->casters : cache;
     // the screen size of each light's range sphere, from the frame's camera
     const float height = static_cast<float>(std::max(1u, unscaled_height(settings)));
     const float tan_half = static_cast<float>(core::detmath::tan(static_cast<double>(camera_.camera.fov * 3.14159265f / 360)));
@@ -707,8 +838,15 @@ void Renderer::grant_local_shadows(const RenderSettings& settings, std::vector<L
         const std::uint64_t guard_bits = lights[i].views.empty() ? 0u : (static_cast<std::uint64_t>(lights[i].views.front().filter) | (static_cast<std::uint64_t>(lights[i].views.front().penumbra_guard) << 8));
         r.params = core::hash_combine(p, guard_bits);  // the filter and penumbra guard set a cube face's guard band
         if (r.faces == 1) r.frustum = Frustum::from(lights[i].views.front().view_projection);
-        if (settings.local_shadow_cache)
-            for (const ls::Box& b : cache.moving_boxes) if (ls::touches(r, b)) { r.moving = true; break; }
+        r.layers = 0;
+        r.moving_layers = 0;
+        if (settings.local_shadow_cache) {
+            for (const auto& source : procedural_casters_)
+                if (ls::touches(r, source.box)) r.layers |= source.layers;
+            for (std::size_t j = 0; j < casters.moving_boxes.size(); ++j)
+                if (ls::touches(r, casters.moving_boxes[j])) r.moving_layers |= casters.moving_masks[j];
+            r.moving = (camera_.camera.layers & r.moving_layers) != 0;
+        }
         requests.push_back(r);
     }
     // most on screen first: the budget shrinks from the other end
@@ -726,7 +864,11 @@ void Renderer::grant_local_shadows(const RenderSettings& settings, std::vector<L
     ps.atlas_cap = settings.local_shadow_atlas;
     ps.update_texels = settings.local_shadow_update_texels;
     ps.track = track;
-    ps.layers = camera_.camera.layers & caster_layers_;  // cameras whose masks differ only where no caster lies share the tiles
+    ps.screen = track || (!planar_clip_ && camera_.camera.target_texture.id == 0);
+    ps.layers = camera_.camera.layers;
+    ps.camera = secondary_ ? camera : 0;
+    ps.eye = bits_hash(&eye, sizeof eye, 0);
+    ps.capture = capturing_;
     ps.cache = settings.local_shadow_cache;
     ps.moving_interval = std::max(1u, settings.local_shadow_moving_interval);
     std::uint64_t sig = core::hash_combine(frame_world_ != nullptr ? frame_world_->id() : 0u, fbits(settings.lod_bias));
@@ -736,7 +878,30 @@ void Renderer::grant_local_shadows(const RenderSettings& settings, std::vector<L
     ps.signature = core::hash_combine(sig, (static_cast<std::uint64_t>(fbits(render_origin_.x)) << 32) ^ (static_cast<std::uint64_t>(fbits(render_origin_.y)) << 16) ^ fbits(render_origin_.z));
     ps.signature = core::hash_combine(ps.signature, census_flipped_serial_);
     std::vector<ls::Grant> grants;
-    cache.plan(sorted, ps, grants);
+    // A pick already includes the camera mask. Compare the levels drawn at the granted texel size.
+    cache.plan(sorted, ps, grants, [&](std::span<const std::uint32_t> sizes, std::vector<ls::PickDigest>& picks) {
+        std::vector<LocalReach> reach;
+        reach.reserve(sizes.size());
+        for (std::size_t i = 0; i < sizes.size(); ++i) {
+            auto& light = lights[order[i]];
+            const auto& r = sorted[i];
+            const auto& l = lights_[r.light];
+            for (ShadowView& v : light.views) {
+                v.size = sizes[i];
+                if (v.kind == 1) {
+                    const float widen = static_cast<float>(v.size) / static_cast<float>(v.size - ls::guard_texels(v.filter, v.size, v.penumbra_guard) * 2);
+                    v.view_projection = Mat4::scale(1 / widen, 1 / widen, 1) * v.view_projection;
+                    v.texel_world = 2.0f * widen / static_cast<float>(v.size);
+                } else {
+                    v.texel_world = 2 * static_cast<float>(core::detmath::tan(static_cast<double>(std::clamp(l.light.spot_angle, 1.0f, 170.0f) * 3.14159265f / 360))) / static_cast<float>(v.size);
+                }
+                v.depth_bias = kShadowReceiverBiasTexels * v.texel_world;
+            }
+            reach.push_back({r.key, r.position, r.range, light.views});
+        }
+        if (ps.cache && !ps.capture) cull_local_digests(reach, picks);
+    });
+    if (other) std::swap(static_cast<ShadowObserver&>(*cull_), other->observer);
     local_shadow_keys_.assign(lights_.size(), 0);
     for (std::size_t k = 0; k < order.size(); ++k) {
         LocalShadowLight& light = lights[order[k]];
@@ -751,7 +916,7 @@ void Renderer::grant_local_shadows(const RenderSettings& settings, std::vector<L
             v.size = g.size;
             v.x = g.x[f];
             v.y = g.y[f];
-            v.render = g.render;
+            v.render = g.render && (g.shared & (1u << f)) == 0;
             v.layer = settings.local_shadow_cache ? 1u : 0u;  // uncached, a light draws every caster in one layer
             v.layered = g.layered;
             v.moving_x = g.mx[f];
@@ -777,25 +942,14 @@ void Renderer::finish_local_shadows(std::span<const std::vector<ProceduralDraw>>
     ls::Cache* cache = local_shadow_cache_.get();
     if (cache == nullptr) return;
     const core::ScopedZone zone("local-shadow-digests", "renderer");
-    // per light what its views draw of its casters at rest (both cull stages alike) and its procedural draws by what they draw:
-    // a change draws the static tiles; only the frame camera's render looks
-    std::vector<LocalReach> reach;
-    std::vector<std::size_t> first;
-    for (std::size_t vi = 0; vi < shadow_views_.size() && history(); ++vi) {
-        const ShadowView& v = shadow_views_[vi];
-        if (v.kind == 0 || v.layer != 1 || (vi > 0 && shadow_views_[vi - 1].kind != 0 && shadow_views_[vi - 1].layer == 1 && shadow_views_[vi - 1].light == v.light)) continue;
-        const ExtractedLight& l = lights_[v.light];
-        reach.push_back({local_shadow_keys_[v.light], l.position, std::max(l.light.range, 0.1f)});
-        first.push_back(vi);
-    }
-    std::vector<std::uint64_t> picks;
-    cull_local_digests(reach, first, picks);
+    // Procedural sources deliver the contents of the granted views after placement.
     const schema::Vec3 eye = camera_.world.transform_point({0, 0, 0});
-    for (std::size_t n = 0; n < first.size(); ++n) {
-        const std::size_t vi = first[n];
-        const std::uint32_t light = shadow_views_[vi].light;
+    for (std::size_t vi = 0; vi < shadow_views_.size() && !capturing_; ++vi) {
+        const auto& v = shadow_views_[vi];
+        if (!v.local() || v.layer != 1) continue;
+        const std::uint32_t light = v.light;
         std::size_t end = vi;
-        std::uint64_t digest = picks[n];
+        std::uint64_t digest = 0;
         bool procedural_casters = false;
         while (end < shadow_views_.size() && shadow_views_[end].kind != 0 && shadow_views_[end].layer == 1 && shadow_views_[end].light == light) {
             // terrain nodes come from a new frame buffer each frame and morph with the camera: their content and its position count
@@ -808,6 +962,7 @@ void Renderer::finish_local_shadows(std::span<const std::vector<ProceduralDraw>>
         const bool render = shadow_views_[vi].render;
         if (cache->casters_changed(key, digest) && !render && cache->force(key))
             for (std::size_t f = vi; f < end; ++f) shadow_views_[f].render = true;
+        vi = end - 1;
     }
     const ls::Counts& c = cache->counts();
     stats_.local_shadow_lights = c.lights;

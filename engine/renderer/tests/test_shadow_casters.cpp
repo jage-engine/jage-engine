@@ -758,10 +758,12 @@ JAGE_TEST(shadows, two_cameras_whose_masks_differ_only_on_the_terrains_layer_dra
     JAGE_CHECK(redrawn(shared));
     LayerFourGround ground;
     r.add_procedural_source(&ground);
+    const auto before = r.local_shadow_views_drawn();
     JAGE_CHECK(redrawn(own));
+    const auto placed = r.local_shadow_views_drawn() - before;
     r.remove_procedural_source(&ground);
-    std::printf("    masks 1 and 5, casters on layer 1: %u local views drawn in 3 settled frames; with a layer 4 ground: %u\n", shared, own);
-    JAGE_CHECK(shared == 0 && own > 0);
+    std::printf("    masks 1 and 5, casters on layer 1: %u local views drawn in 3 settled frames; with a layer 4 ground: %u, %llu on placement\n", shared, own, static_cast<unsigned long long>(placed));
+    JAGE_CHECK(shared == 0 && placed >= 6 && own == 0);
 }
 
 namespace {

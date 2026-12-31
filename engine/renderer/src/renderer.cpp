@@ -2787,7 +2787,7 @@ void Renderer::build_frame(const RenderSettings& settings) {
     procedural_drawn_ = 0;
     ahead_buckets_.clear();
     frame_procedural_boxes_.clear();
-    procedural_layers_ = 0;
+    procedural_casters_.clear();
     if (procedural) {
         std::vector<ProceduralDraw> draws;
         const ProceduralView pv{*frame_world_, settings, live_camera, view, raster_projection_, settings.width, settings.height, frame_, history(), nullptr, cull_projection_, false, capturing_};
@@ -2824,7 +2824,10 @@ void Renderer::build_frame(const RenderSettings& settings) {
             make_graph_programs(std::move(drawn));
         }
         for (const ProceduralDraw& d : draws) {
-            if (!d.ahead) procedural_layers_ |= d.layers;
+            if (!d.ahead) {
+                const auto bounds = box(d);
+                procedural_casters_.push_back({{bounds.min, bounds.max}, d.layers});
+            }
             if (!drawable(d)) continue;
             const GpuMesh* mesh = meshes_->mesh(d.mesh);
             const GpuMaterial* rec = materials_->record(d.material);
@@ -5529,7 +5532,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     if (local_shadow_atlas_.valid() && local.present) {
         local_atlas_id = graph.import_texture(local_shadow_atlas_, local_shadow_atlas_state_, "local-shadow-atlas");
         if (local.draw || (!local_shadow_atlas_cleared_ && !reference_frame_))
-            add_shadows(local_atlas_id, true, local_shadow_atlas_cleared_ && (local.keep || preserve));
+            add_shadows(local_atlas_id, true, local_shadow_atlas_cleared_ && (local.keep || preserve || (settings.local_shadow_cache && local_shadow_cache_ && local_shadow_cache_->keeps_unlisted())));
         graph.export_resource(local_atlas_id, r::ResourceState::ShaderRead, local_shadow_atlas_state_);
     }
     // 0c. the map from above into its own texture, when its place or a cover changed

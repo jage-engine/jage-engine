@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "jage/core/json.hpp"
@@ -142,6 +143,23 @@ private:
         double least_margin = 1;
     };
     std::vector<Entry> entries_;
+};
+
+// A graph slot can serve a different camera by the time its timestamps arrive.
+class TimedPasses {
+public:
+    template<class Frame, class Write>
+    void collect(const Frame& data, std::uint32_t flight, std::string prefix, Write write) {
+        slots_.resize(flight ? flight : 1u);
+        Slot& slot = slots_[data.frame % slots_.size()];
+        if (slot.frame == data.timed_frame && data.timed_frame < data.frame)
+            for (const auto& p : data.timed) write(slot.prefix + p.name, p.gpu_ns, p.beside_ns);
+        slot.frame = data.frame;
+        slot.prefix = std::move(prefix);
+    }
+private:
+    struct Slot { std::uint64_t frame = ~std::uint64_t{0}; std::string prefix; };
+    std::vector<Slot> slots_;
 };
 
 // --pass-times - (manual 26, "Pass times"): the frame's GPU time, each timed pass's and the frame's CPU side over the frames after the warm-up.

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <limits>
 #include <memory>
 #include <set>
 #include <string>
@@ -109,6 +110,547 @@ rn::RenderSettings hall_settings() {
 }
 std::uint32_t local_views(const rn::Renderer& r) { std::uint32_t n = 0; for (const rn::ShadowView& v : r.shadow_views()) n += v.kind != 0 ? 1u : 0u; return n; }
 }  // namespace
+
+namespace {
+struct LampPlans {
+    ls::Cache cache;
+    ls::Settings settings;
+    std::vector<ls::Grant> grants;
+    ls::Request a, b;
+    LampPlans() {
+        a.key = 1; a.faces = 6; a.range = 4; a.diameter = 128;
+        b = a; b.key = 2; b.position.x = 12;
+    }
+    bool ask(const ls::Request& lamp, std::uint32_t mask = 1, bool main = true) {
+        settings.track = main;
+        settings.layers = mask;
+        if (main) ++cache.frame;
+        cache.plan({&lamp, 1}, settings, grants);
+        JAGE_CHECK(grants.size() == 1 && grants[0].size == 128);
+        return grants[0].render;
+    }
+};
+}  // namespace
+
+JAGE_TEST(shadows, alternating_lamp_lists_keep_both_sets_of_depths) {
+    LampPlans p;
+    for (int i = 0; i < 4; ++i) { p.ask(p.a); p.ask(p.b); }
+    const auto warm = p.cache.drawn_total();
+    for (std::uint32_t i = 0; i < ls::kUnseenFrames; ++i) { p.ask(p.a); p.ask(p.b); }
+    std::printf("    alternating lists: %llu extra views, side %u\n", static_cast<unsigned long long>(p.cache.drawn_total() - warm), p.cache.side());
+    JAGE_CHECK(p.cache.drawn_total() == warm);
+    const ls::Box at_a{{-1, -1, -1}, {1, 1, 1}};
+    p.cache.invalidate({&at_a, 1});
+    JAGE_CHECK(!p.ask(p.b) && p.ask(p.a) && !p.ask(p.a));
+    p.cache.switch_layers({&at_a, 1});
+    JAGE_CHECK(!p.ask(p.b) && p.ask(p.a) && !p.ask(p.a));
+}
+
+JAGE_TEST(shadows, alternating_caster_masks_keep_distinct_faces_within_the_atlas_cap) {
+    LampPlans p;
+    for (int i = 0; i < 3; ++i) { p.ask(p.a, 3, false); p.ask(p.a); }
+    const bool left = p.ask(p.a, 3, false);
+    const ls::Grant first = p.grants.front();
+    const bool right = p.ask(p.a);
+    const bool apart = first.x[0] != p.grants.front().x[0] || first.y[0] != p.grants.front().y[0];
+    std::printf("    alternating masks: left %d right %d apart %d\n", left, right, apart);
+    JAGE_CHECK(!left && !right && apart);
+    const ls::Box here{{0, 0, 0}, {1, 1, 1}};
+    p.cache.switch_layers({&here, 1});
+    JAGE_CHECK(p.ask(p.a, 3, false) && p.ask(p.a) && !p.ask(p.a, 3, false));
+}
+
+JAGE_TEST(shadows, alternating_lists_grow_the_atlas_before_evicting_a_camera) {
+    LampPlans p;
+    p.a.faces = p.b.faces = 1;
+    p.settings.atlas_cap = 512;
+    ls::Request lamps[] = {p.a, p.b, p.a, p.b};
+    lamps[2].key = 3; lamps[3].key = 4;
+    for (int i = 0; i < 3; ++i) {
+        ++p.cache.frame;
+        p.cache.plan(lamps, p.settings, p.grants);
+        if (i > 1) JAGE_CHECK(!p.grants[0].render);
+        auto extra = p.a;
+        extra.key = 5;
+        if (i == 0) p.ask(extra);
+        else JAGE_CHECK(!p.ask(extra));
+    }
+    JAGE_CHECK(p.cache.side() == 512 && p.cache.counts().repacks == 0);
+}
+
+JAGE_TEST(shadows, a_lamp_drawn_by_the_first_screen_camera_already_has_depths) {
+    LampPlans p;
+    const bool left = p.ask(p.a, 1, false);
+    const bool right = p.ask(p.a);
+    std::printf("    equal picks: left %d right %d\n", left, right);
+    JAGE_CHECK(left && !right);
+}
+
+JAGE_TEST(shadows, a_camera_skips_a_moving_draw_only_with_its_own_depths) {
+    for (const unsigned cap : {1024u, 512u}) {
+        LampPlans p;
+        p.a.moving = true;
+        p.b.faces = 1;
+        p.settings.moving_interval = 2;
+        p.settings.atlas_cap = cap;
+        const ls::Request both[] = {p.a, p.b};
+        unsigned draws = 0, borrowed = 0;
+        std::uint64_t warm = 0;
+        for (int i = 0; i < 8; ++i) {
+            if (i == 4) warm = p.cache.drawn_total();
+            p.settings.track = false;
+            p.cache.plan(both, p.settings, p.grants);
+            const auto left = p.grants.front();
+            p.settings.track = true;
+            ++p.cache.frame;
+            p.cache.plan({both, 1}, p.settings, p.grants);
+            const auto& right = p.grants.front();
+            JAGE_CHECK(left.layered && right.layered && left.size == 128 && right.size == 128);
+            if (i < 4) continue;
+            draws += (left.moving_render ? 1u : 0u) + (right.moving_render ? 1u : 0u);
+            if (left.mx[0] == right.mx[0] && left.my[0] == right.my[0] && (!left.moving_render || !right.moving_render)) ++borrowed;
+        }
+        const auto extra = p.cache.drawn_total() - warm;
+        std::printf("    interval 2, cap %u: %u moving draws, %u borrowed, %llu extra static views\n",
+                    cap, draws, borrowed, static_cast<unsigned long long>(extra));
+        JAGE_CHECK(borrowed == 0 && draws == (cap == 1024 ? 4u : 8u) && extra == 0);
+    }
+}
+
+// The first camera looks at the lamp while its casters change every frame, the frame camera lists eight more lamps.
+JAGE_TEST(shadows, a_lamp_whose_casters_change_costs_two_cameras_one_tile_and_no_other_lamp_a_redraw) {
+    LampPlans p;
+    p.settings.atlas_cap = 512;
+    std::vector<ls::Request> lamps(9, p.a);
+    for (std::size_t i = 0; i < lamps.size(); ++i) {
+        lamps[i].key = i + 1;
+        lamps[i].faces = 1;
+        lamps[i].position.x = 12.0f * static_cast<float>(i);
+    }
+    std::uint64_t casters = 0, torch = 0, others = 0;
+    const ls::Cache::Picks picks = [&](std::span<const std::uint32_t>, std::vector<ls::PickDigest>& out) { out.front().all = casters; };
+    for (int i = 0; i < 44; ++i) {
+        ++casters;
+        for (const bool main : {false, true}) {
+            p.settings.track = main;
+            if (main) ++p.cache.frame;
+            p.cache.plan({lamps.data(), main ? lamps.size() : std::size_t{1}}, p.settings, p.grants, picks);
+            if (i < 4) continue;
+            for (std::size_t k = 0; k < p.grants.size(); ++k)
+                if (p.grants[k].render) ++(k == 0 ? torch : others);
+        }
+    }
+    std::printf("    40 frames of a carried lamp: %llu draws of it, %llu of the eight others, side %u\n",
+                static_cast<unsigned long long>(torch), static_cast<unsigned long long>(others), p.cache.side());
+    JAGE_CHECK(torch == 40 && others == 0 && p.cache.side() == 512);
+}
+
+// Every camera lists every lamp. One player walks up to it, the frame camera, the other player's, stays far off.
+JAGE_TEST(shadows, a_lamp_gets_the_face_of_the_screen_camera_that_sees_it_largest) {
+    LampPlans p;
+    const auto look = [&](std::uint64_t camera, float diameter, bool screen = true) {
+        p.a.diameter = diameter;
+        p.settings.track = camera == 0;
+        p.settings.screen = screen;
+        p.settings.camera = camera;
+        if (camera == 0) ++p.cache.frame;
+        p.cache.plan({&p.a, 1}, p.settings, p.grants);
+        return p.grants.front().size;
+    };
+    std::uint32_t near = 0, far = 0;
+    for (const float diameter : {40.0f, 90.0f, 200.0f, 420.0f, 800.0f}) { near = look(7, diameter); far = look(0, 40); }
+    const auto drawn = p.cache.drawn_total();
+    for (int i = 0; i < 3; ++i) { near = look(7, 800); far = look(0, 40); }
+    const auto extra = p.cache.drawn_total() - drawn;
+    std::printf("    a lamp one player walks up to: face %u, %u for the other far off, %llu views drawn at rest\n", near, far, static_cast<unsigned long long>(extra));
+    JAGE_CHECK(near == 1024 && far == 1024 && extra == 0);
+    // he is gone: his size stands for a while, then the one who is left sets it
+    std::uint32_t kept = 0;
+    for (std::uint32_t i = 1; i < ls::kUnseenFrames; ++i) kept = look(0, 40);
+    const auto alone = look(0, 40);
+    // a target texture's camera beside the lamp changes nothing for the screen, and sets the size where no screen camera is left
+    const auto beside = look(9, std::numeric_limits<float>::infinity(), false);
+    const auto after = look(0, 40);
+    p.cache.frame += ls::kUnseenFrames + 1;
+    const auto own = look(9, 300, false);
+    std::printf("    he leaves: %u for %u frames, then %u; a target texture's camera beside it %u, then %u, alone %u\n", kept, ls::kUnseenFrames, alone, beside, after, own);
+    JAGE_CHECK(kept == 1024 && alone == 64 && beside == 64 && after == 64 && own == 256);
+}
+
+JAGE_TEST(shadows, a_camera_drawn_every_second_frame_draws_its_moving_depths_each_time) {
+    LampPlans p;
+    p.a.moving = true;
+    p.settings.moving_interval = 2;
+    unsigned asked = 0, moving = 0, at_rest = 0;
+    for (int i = 0; i < 12; ++i) {
+        if (i % 2 == 1) {
+            p.settings.track = false;
+            p.cache.plan({&p.a, 1}, p.settings, p.grants);
+            if (i > 4) {
+                ++asked;
+                moving += p.grants.front().moving_render ? 1u : 0u;
+                at_rest += p.grants.front().render ? 1u : 0u;
+            }
+        }
+        p.settings.track = true;
+        ++p.cache.frame;
+        p.cache.plan({&p.a, 1}, p.settings, p.grants);
+    }
+    std::printf("    %u draws of the moving layer in %u pictures, %u of the casters at rest\n", moving, asked, at_rest);
+    JAGE_CHECK(asked == 4 && moving == asked && at_rest == 0);
+}
+
+namespace {
+struct Rooms : Hall {
+    using Transform = jage::scene::Transform;
+    static constexpr std::uint32_t left_layer = 1u << 28, right_layer = 1u << 29;
+    jage::ecs::Entity left, post;
+    explicit Rooms(rn::Renderer& renderer, bool masks, bool pair = false) : Hall(renderer, 2, 1, 0, 8) {
+        left = world.create<Transform, rn::Camera>();
+        for (const auto eye : {left, camera}) {
+            const bool right = eye == camera;
+            auto& t = *world.get<Transform>(eye);
+            t.position = {right ? 4.0f : -4.0f, 8, -4};
+            t.rotation = rn::quat_from_euler_degrees(-90, 0, 0);
+            auto& c = *world.get<rn::Camera>(eye);
+            c.viewport = {right ? 0.5f : 0.0f, 0, 0.5f, 1};
+            c.orthographic = true;
+            c.ortho_size = 4;
+            c.priority = right ? 1 : 0;
+            c.layers = masks ? ~(right ? right_layer : left_layer) : ~0u;
+        }
+        for (const auto lamp : lamps) {
+            auto& light = *world.get<rn::Light>(lamp);
+            light.range = 4.5f;
+            rn::set_reference_intensity(light, 2.0f);
+        }
+        for (const float x : {-8.0f, 0.0f, 8.0f}) (void)box(renderer, {x, 1.5f, -4}, {0.2f, 3, 8});
+        for (const float z : {-8.0f, 0.0f}) (void)box(renderer, {0, 1.5f, z}, {16, 3, 0.2f});
+        post = box(renderer, {-4.8f, 0.6f, -4.6f}, {0.6f, 1.2f, 0.6f});
+        auto& mr = *world.get<rn::MeshRenderer>(post);
+        mr.layers = pair ? left_layer : right_layer;
+        mr.shadow_casting_mode = rn::ShadowCastingMode::ShadowsOnly;
+        if (pair) {
+            const auto body = box(renderer, {3.2f, 0.6f, -4.6f}, {0.6f, 1.2f, 0.6f});
+            world.get<rn::MeshRenderer>(body)->layers = right_layer;
+        }
+        world.advance_tick();
+    }
+};
+
+enum class Change { None, Move, Appear, Leave, Material };
+void check_rooms(bool masks, Change change, bool away = false, bool pair = false, unsigned face = 128) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    Rooms rooms(renderer, masks, pair);
+    auto& world = rooms.world;
+    if (change == Change::Appear) world.set_enabled(rooms.post, false);
+    auto s = hall_settings();
+    s.width = 384; s.height = 192;
+    s.local_shadow_resolution = face;
+    s.local_shadow_atlas = 1024;
+    s.local_shadow_moving_interval = 1;
+    std::string error;
+    std::vector<std::uint8_t> image;
+    const auto frame = [&] {
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_image(world, s, image, error));
+        JAGE_CHECK(renderer.stats().cameras == 2);
+    };
+    for (int i = 0; i < 5; ++i) frame();
+    const auto original = image;
+    const auto start = renderer.local_shadow_views_drawn();
+    unsigned moving = 0, passes = 0;
+    for (int i = 0; i < 3; ++i) {
+        frame();
+        moving += renderer.stats().local_shadow_views_moving;
+        for (const auto& g : renderer.camera_graphs())
+            for (const auto& p : g->frame_data().passes) if (!p.culled && p.name == "local-shadows") ++passes;
+    }
+    const auto views = renderer.local_shadow_views_drawn() - start;
+    const auto lamps = renderer.local_shadow_state();
+    JAGE_CHECK(lamps.lights.size() == 2 && lamps.atlas <= s.local_shadow_atlas);
+    for (const auto& lamp : lamps.lights) JAGE_CHECK(lamp.face == face && lamp.faces == 6);
+    if (away) {
+        world.get<Rooms::Transform>(rooms.left)->rotation = {};
+        world.get<rn::Camera>(rooms.left)->layers = ~Rooms::right_layer;
+        frame();
+    }
+    switch (change) {
+    case Change::Move: world.get<Rooms::Transform>(rooms.post)->position.z += 1.2f; break;
+    case Change::Appear: world.set_enabled(rooms.post, true); break;
+    case Change::Leave: world.destroy(rooms.post); break;
+    case Change::Material: {
+        rn::GpuMaterial m;
+        m.flags = rn::kAlphaClip;
+        m.base_color[3] = 0;
+        m.sampler = renderer.textures().sampler();
+        renderer.bind_material(world.get_read<rn::MeshRenderer>(rooms.post)->material.id, renderer.materials().add("test/rooms-cutout", m, "Lit", false, false));
+        break;
+    }
+    case Change::None: break;
+    }
+    if (away) {
+        frame();
+        world.get<Rooms::Transform>(rooms.left)->rotation = rn::quat_from_euler_degrees(-90, 0, 0);
+        world.get<rn::Camera>(rooms.left)->layers = ~Rooms::left_layer;
+    }
+    frame();
+    const auto cached = image;
+    s.local_shadow_cache = false;
+    frame();
+    std::printf("    rooms masks=%d pair=%d away=%d change=%d settled static=%llu moving=%u left passes=%u changed=%d identical=%d\n",
+                masks, pair, away, static_cast<int>(change), static_cast<unsigned long long>(views), moving, passes, original != cached, image == cached);
+    JAGE_CHECK(views == 0 && moving == 0 && passes == 0);
+    JAGE_CHECK(!image.empty() && image == cached && (original != cached) == (change != Change::None));
+}
+}  // namespace
+
+// The right camera is the frame's. Everything it lists is drawn anew, and the left room's faces stay as they were.
+JAGE_TEST(shadows, a_full_redraw_of_one_room_keeps_the_lamp_faces_of_the_other) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    Rooms rooms(renderer, false);
+    const auto body = rooms.box(renderer, {3.2f, 0.6f, -4.6f}, {0.6f, 1.2f, 0.6f});
+    auto s = hall_settings();
+    s.width = 384; s.height = 192;
+    s.local_shadow_resolution = 128;
+    s.local_shadow_atlas = 1024;
+    s.local_shadow_moving_interval = 1;
+    std::string error;
+    std::vector<std::uint8_t> image;
+    const auto frame = [&] { rooms.world.advance_tick(); JAGE_CHECK(renderer.render_to_image(rooms.world, s, image, error)); };
+    for (int i = 0; i < 5; ++i) frame();
+    rooms.world.get<Rooms::Transform>(body)->position.z += 1.2f;
+    frame();
+    frame();  // the left camera draws before the frame's: it reads its faces after that redraw here
+    const auto cached = image;
+    s.local_shadow_cache = false;
+    frame();
+    JAGE_CHECK(!image.empty() && image == cached);
+}
+JAGE_TEST(shadows, two_rooms_keep_their_lamp_faces_with_equal_and_different_masks) {
+    check_rooms(false, Change::None);
+    check_rooms(true, Change::None);
+    check_rooms(true, Change::None, false, true);
+}
+JAGE_TEST(shadows, two_rooms_share_the_matching_cube_faces_at_the_low_atlas_limit) {
+    check_rooms(true, Change::None, false, true, 256);
+    check_rooms(true, Change::Move, false, false, 256);
+    check_rooms(true, Change::Material, true, false, 256);
+}
+JAGE_TEST(shadows, the_first_room_sees_a_moved_shadow_immediately_and_on_return) {
+    for (bool away : {false, true}) check_rooms(true, Change::Move, away);
+}
+JAGE_TEST(shadows, the_first_room_sees_a_new_shadow_immediately_and_on_return) {
+    for (bool away : {false, true}) check_rooms(true, Change::Appear, away);
+}
+JAGE_TEST(shadows, the_first_room_loses_a_removed_shadow_immediately_and_on_return) {
+    for (bool away : {false, true}) check_rooms(true, Change::Leave, away);
+}
+JAGE_TEST(shadows, the_first_room_sees_a_cutout_immediately_and_on_return) {
+    for (bool away : {false, true}) check_rooms(true, Change::Material, away);
+}
+
+// Both halves of the screen see one spot light turn; a box set down before still counts as moving. The second camera to draw found the static tile
+// drawn and kept its own moving depths of the light's last direction.
+JAGE_TEST(shadows, a_turning_lamp_on_a_split_screen_at_interval_two_shows_every_frame_as_an_uncached_one) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    using Transform = jage::scene::Transform;
+    Hall hall(renderer, 1, 1, 0);
+    auto& world = hall.world;
+    const auto second = world.create<Transform, rn::Camera>();
+    for (const auto eye : {second, hall.camera}) {
+        const bool right = eye == hall.camera;
+        auto& t = *world.get<Transform>(eye);
+        t.position = {right ? 1.0f : -1.0f, 5, 2};
+        t.rotation = rn::quat_from_euler_degrees(-45, 0, 0);
+        auto& c = *world.get<rn::Camera>(eye);
+        c.viewport = {right ? 0.5f : 0.0f, 0, 0.5f, 1};
+        c.priority = right ? 1 : 0;
+    }
+    const auto lamp = hall.lamps.front();
+    world.get<Transform>(lamp)->position = {0, 4, -3};
+    auto& light = *world.get<rn::Light>(lamp);
+    light.kind = rn::LightKind::Spot;
+    light.range = 8;
+    light.spot_angle = 80;
+    light.intensity = 4000;
+    const auto turn = [&](int step) { world.get<Transform>(lamp)->rotation = rn::quat_from_euler_degrees(-90.0f + 5.0f * static_cast<float>(step), 0, 0); };
+    turn(0);
+    const auto crate = hall.box(renderer, {-0.8f, 0.4f, -3.4f}, {0.5f, 0.8f, 0.5f});
+    auto s = hall_settings();
+    s.width = 384; s.height = 192;
+    s.local_shadow_moving_interval = 2;
+    std::string error;
+    std::vector<std::uint8_t> image;
+    const auto frame = [&] {
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_image(world, s, image, error));
+        JAGE_CHECK(renderer.stats().cameras == 2);
+    };
+    for (int i = 0; i < 6; ++i) frame();
+    world.get<Transform>(crate)->position.x += 0.3f;
+    for (int i = 0; i < 2; ++i) frame();
+    constexpr int kSteps = 6;
+    std::vector<std::vector<std::uint8_t>> cached;
+    int layered = 0, equal = 0;
+    for (int i = 1; i <= kSteps; ++i) {
+        turn(i);
+        frame();
+        cached.push_back(image);
+        const auto state = renderer.local_shadow_state();
+        layered += state.lights.size() == 1 && state.lights.front().moving_faces == 1 ? 1 : 0;
+    }
+    s.local_shadow_cache = false;
+    for (int i = 1; i <= kSteps; ++i) {
+        turn(i);
+        frame();
+        equal += !image.empty() && image == cached[static_cast<std::size_t>(i - 1)] ? 1 : 0;
+    }
+    std::printf("    %d of %d frames of the turning lamp equal the uncached ones, %d with a moving layer\n", equal, kSteps, layered);
+    JAGE_CHECK(layered == kSteps && equal == kSteps && cached.front() != cached.back());
+}
+
+// The upper player stands far off and looks away, the other walks up to the lamp: his shadows are those of two players who both stand near it.
+JAGE_TEST(shadows, a_second_player_who_walks_up_to_a_lamp_gets_its_fine_shadows) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    using Transform = jage::scene::Transform;
+    Hall hall(renderer, 1, 1, 0);
+    auto& world = hall.world;
+    const auto second = world.create<Transform, rn::Camera>();
+    world.get<Transform>(hall.camera)->rotation = rn::quat_from_euler_degrees(0, 180, 0);
+    world.get<rn::Camera>(hall.camera)->viewport = {0, 0.5f, 1, 0.5f};
+    world.get<rn::Camera>(hall.camera)->priority = 1;
+    world.get<rn::Camera>(second)->viewport = {0, 0, 1, 0.5f};
+    world.get<Transform>(second)->rotation = rn::quat_from_euler_degrees(-15, 0, 0);
+    (void)hall.box(renderer, {-0.6f, 0.4f, -4.5f}, {0.3f, 0.8f, 0.3f});
+    auto s = hall_settings();
+    s.width = 192; s.height = 384;
+    s.local_shadow_resolution = 512;
+    std::string error;
+    std::vector<std::uint8_t> walked, both;
+    const auto frames = [&](int n, float upper, float distance, std::vector<std::uint8_t>& image) {
+        world.get<Transform>(hall.camera)->position = {0, 6, upper};
+        world.get<Transform>(second)->position = {0, 2.2f, -3 + distance};
+        std::uint32_t face = 0;
+        for (int i = 0; i < n; ++i) {
+            world.advance_tick();
+            JAGE_CHECK(renderer.render_to_image(world, s, image, error));
+            const auto state = renderer.local_shadow_state();
+            JAGE_CHECK(renderer.stats().cameras == 2 && state.lights.size() == 1);
+            face = state.lights.empty() ? 0u : state.lights.front().face;
+        }
+        return face;
+    };
+    const auto far = frames(3, 60, 40, walked);
+    for (const float distance : {30.0f, 20.0f, 12.0f, 6.0f}) frames(1, 60, distance, walked);
+    const auto near = frames(3, 60, 3, walked), beside = frames(3, 1.6f, 3, both);
+    std::size_t apart = 0;
+    for (std::size_t i = 0; i < std::min(walked.size(), both.size()); ++i) apart += walked[i] != both[i] ? 1u : 0u;
+    std::printf("    face %u with both players far off, %u when one stands at the lamp, %u when both do, %zu bytes between those pictures\n", far, near, beside, apart);
+    JAGE_CHECK(far == 64 && near == 512 && beside == 512 && !both.empty() && walked == both);
+}
+
+namespace {
+jage::ecs::Entity add_mirror(Hall& hall, const jage::schema::Vec3& at, const jage::schema::Vec3& size, std::uint32_t every, std::uint32_t mask) {
+    const auto mirror = hall.world.create<jage::scene::Transform, rn::PlanarReflectionProbe>();
+    hall.world.get<jage::scene::Transform>(mirror)->position = at;
+    auto& probe = *hall.world.get<rn::PlanarReflectionProbe>(mirror);
+    probe.size = size;
+    probe.resolution = 128;
+    probe.update_interval = every;
+    probe.culling_mask = mask;
+    return mirror;
+}
+rn::RenderSettings mirror_settings() {
+    auto s = hall_settings();
+    s.reflection_probe_blending = s.reflection_probe_box_projection = true;
+    s.local_shadow_resolution = 128;
+    s.local_shadow_atlas = 2048;
+    s.local_shadow_moving_interval = 1;
+    return s;
+}
+}  // namespace
+
+// A camera that rests for frames forgot its casters and took all of them for new when it came back; two mirrors of a frame did so to each other.
+JAGE_TEST(shadows, a_mirror_drawn_every_third_frame_and_two_in_one_frame_cost_the_lamps_no_redraw) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    constexpr std::uint32_t kHidden = 1u << 28;
+    Hall hall(renderer, 2, 1, 0);
+    hall.world.get<rn::MeshRenderer>(hall.boxes.back())->layers = kHidden;
+    const auto s = mirror_settings();
+    std::string error;
+    std::vector<std::uint8_t> image;
+    struct Count { std::uint32_t pictures = 0; std::uint64_t views = 0; };
+    const auto settled = [&] {
+        const auto frames = [&](int n) { for (int i = 0; i < n; ++i) { hall.world.advance_tick(); JAGE_CHECK(renderer.render_to_image(hall.world, s, image, error)); } };
+        frames(12);
+        const auto pictures = renderer.planar_pictures();
+        const auto views = renderer.local_shadow_views_drawn();
+        frames(9);
+        return Count{renderer.planar_pictures() - pictures, renderer.local_shadow_views_drawn() - views};
+    };
+    const auto left = add_mirror(hall, {-2, 0, -3}, {4, 0.5f, 6}, 3, ~0u);
+    const Count third = settled();
+    (void)add_mirror(hall, {2, 0, -3}, {4, 0.5f, 6}, 1, ~kHidden);
+    hall.world.get<rn::PlanarReflectionProbe>(left)->update_interval = 1;
+    const Count both = settled();
+    std::printf("    9 frames at rest: %u pictures and %llu lamp views at an interval of 3, %u and %llu with two mirrors of other masks\n",
+                third.pictures, static_cast<unsigned long long>(third.views), both.pictures, static_cast<unsigned long long>(both.views));
+    JAGE_CHECK(third.pictures == 3 && third.views == 0);
+    JAGE_CHECK(both.pictures == 18 && both.views == 0);
+}
+
+// The wall's shadow is seen in the mirrored picture: what moved while the mirror rested must be in its next one.
+JAGE_TEST(shadows, a_box_moved_while_a_mirror_rests_casts_from_its_new_place_in_the_next_picture) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& renderer = *d.renderer;
+    Hall hall(renderer, 1, 1, 0);
+    auto& world = hall.world;
+    (void)hall.box(renderer, {0, 2.5f, -5.9f}, {6, 5, 0.2f});
+    const auto crate = hall.box(renderer, {-0.3f, 1.6f, -4.4f}, {0.5f, 0.5f, 0.5f});
+    const auto plate = hall.box(renderer, {0, 0.01f, -4}, {6, 0.02f, 4});
+    rn::GpuMaterial metal;
+    metal.sampler = renderer.textures().sampler();
+    metal.metallic = 1;
+    metal.smoothness = 0.95f;
+    renderer.bind_material(world.get_read<rn::MeshRenderer>(plate)->material.id, renderer.materials().add("test/mirror-plate", metal, "Lit", false, false));
+    const auto mirror = add_mirror(hall, {0, 0.02f, -4}, {6, 0.5f, 4}, 3, ~0u);
+    auto s = mirror_settings();
+    std::string error;
+    std::vector<std::uint8_t> image;
+    // whether the frame drew the mirror
+    const auto frame = [&] {
+        const auto before = renderer.planar_pictures();
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_image(world, s, image, error));
+        return renderer.planar_pictures() != before;
+    };
+    for (int i = 0; i < 9; ++i) (void)frame();
+    bool drawn = false;
+    for (int i = 0; i < 3 && !drawn; ++i) drawn = frame();
+    const auto before = image;
+    world.get<jage::scene::Transform>(crate)->position.x += 0.6f;
+    const bool rested = !frame() && !frame();
+    const bool returned = frame();
+    const auto cached = image;
+    s.local_shadow_cache = false;
+    world.get<rn::PlanarReflectionProbe>(mirror)->update_interval = 1;
+    const bool again = frame();
+    std::printf("    drawn %d, rested %d, returned %d, identical %d\n", drawn, rested, returned, image == cached);
+    JAGE_CHECK(drawn && rested && returned && again);
+    JAGE_CHECK(!image.empty() && image == cached && before != cached);
+}
 
 JAGE_TEST(shadows, local_tiles_keep_their_place_and_released_buddies_merge) {
     ls::TileAllocator a;

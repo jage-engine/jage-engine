@@ -1128,6 +1128,7 @@ class JageBorrowedProvider;
 class GpuSkyTables;
 namespace local_shadows {
 class Cache;
+struct PickDigest;
 struct Box { schema::Vec3 lo{}, hi{}; };  // a caster's world box
 inline constexpr std::uint32_t kPickViews = 16;  // the sun levels that pick mesh levels of their own
 struct PickChange { Box box{}; std::uint32_t views = ~0u; };  // a bit per sun level that draws the box again, every bit past kPickViews for the levels past them
@@ -3659,6 +3660,7 @@ private:
     std::map<std::uint32_t, PlanarImage> planar_images_;  // the pictures' target for each side in use, drawn one probe after the other
     std::optional<schema::Vec4> planar_clip_;  // set while a mirrored camera records: its near plane in view space
     schema::Vec4 planar_fog_{};                // the same mirror in world space, where the picture's fog starts
+    std::uint64_t planar_camera_ = 0;          // the mirror's id: its camera carries the frame camera's
     std::unique_ptr<rendergraph::Graph> probe_graph_;
     bool fold_resolves_ = true;
     std::map<std::uint64_t, std::unique_ptr<ProbeGpu>> probe_gpu_;
@@ -4261,7 +4263,8 @@ private:
     struct LocalShadowLight { std::uint32_t light = 0; std::vector<ShadowView> views, moving_views; std::uint64_t key = 0; std::uint32_t size = 0; bool render = false; };
     [[nodiscard]] std::uint64_t caster_level_key(const RenderSettings& settings) const noexcept;
     void grant_local_shadows(const RenderSettings& settings, std::vector<LocalShadowLight>& lights);
-    void observe_local_casters();
+    void observe_local_casters(local_shadows::Cache& cache);
+    void restore_lamp_movers();
     // the map from above (overhead_map.cpp)
     void plan_overhead(bool emptied);
     void finish_overhead(std::span<const std::vector<ProceduralDraw>> procedural);
@@ -4286,8 +4289,8 @@ private:
     bool overhead_copying_ = false;
     // the casters at rest that changed this frame and those that moved between the layers (observe_local_casters), for the sun's levels too
     std::vector<local_shadows::Box> caster_rest_boxes_, caster_switched_boxes_;
-    std::uint32_t caster_layers_ = 0xFFFFFFFFu;  // the layers the frame camera's casters lie on
-    std::uint32_t procedural_layers_ = 0;  // the layers of this render's procedural draws (the terrain), which cast as well
+    struct ProceduralCaster { local_shadows::Box box; std::uint32_t layers; };
+    std::vector<ProceduralCaster> procedural_casters_;
     std::uint64_t sun_shadow_drawn_total_ = 0;
     std::uint32_t shadow_atlas_generation_ = 0;  // textures the suns' atlas has had: a new one holds no level
     std::unique_ptr<Shader> shadow_reset_vs_, shadow_reset_fs_;
@@ -4312,15 +4315,15 @@ private:
     void sun_reach_boxes();
     // the direction a sun's levels draw with: the one they drew with until the light turns past half a texel over the deepest caster-to-receiver distance
     schema::Vec3 sun_direction(const RenderSettings& settings, const ExtractedLight& light, std::uint32_t index, const float* radii, const std::uint32_t* res, std::uint32_t levels, std::uint32_t filter);
-    void cull_update_picks();  // the changed casters' shadow picks, once in a render of the frame camera
+    void cull_update_picks();  // the changed casters' shadow picks for this camera
     // what that changed: the boxes a change reaches, how far an impostor's quad reaches past its box, the casters at rest
     void cull_pick_changes(std::vector<local_shadows::PickChange>& changed, float& impostor_reach, std::uint32_t& resting) const;
     float sun_impostor_reach_ = 0;  // this frame: how far across the light an impostor at rest draws past its box, added to an impostor's cull margin in the strips and rects
     // the cull stage's side of the local shadow cache (cull_stage.cpp): a slot's moving flag, the pick digests of lights' casters at rest
-    struct LocalReach { std::uint64_t key = 0; schema::Vec3 centre{}; float radius = 0; };
+    struct LocalReach { std::uint64_t key = 0; schema::Vec3 centre{}; float radius = 0; std::span<const ShadowView> views; };
     void cull_set_moving(std::uint32_t slot, bool moving);
     [[nodiscard]] bool cull_slot_out(std::uint32_t slot) const noexcept;  // its LOD group's range cell is out this frame
-    void cull_local_digests(std::span<const LocalReach> lights, std::span<const std::size_t> first, std::vector<std::uint64_t>& out);
+    void cull_local_digests(std::span<const LocalReach> lights, std::vector<local_shadows::PickDigest>& out);
     void finish_local_shadows(std::span<const std::vector<ProceduralDraw>> procedural);
     void draw_shadow_view(rendergraph::PassContext& ctx, std::size_t vi, std::uint32_t x, std::uint32_t y, const RenderSettings& settings, rhi::BufferHandle materials);
     static void texture_rows_r32f(const std::uint8_t* rows, rhi::Format format, std::uint32_t side, std::vector<float>& out);

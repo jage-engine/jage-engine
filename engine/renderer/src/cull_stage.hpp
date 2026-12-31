@@ -16,6 +16,7 @@
 
 #include "jage/renderer/renderer.hpp"
 #include "slot_marks.hpp"
+#include "local_shadows.hpp"
 
 namespace jage::renderer::cull {
 
@@ -651,15 +652,47 @@ struct CameraDecisions {
     }
 };
 
+struct ShadowObserver {
+    // this camera's shadow picks (cull_update_picks), what its last pass changed, and the slots whose pick reads the camera, a group or a cell
+    std::vector<ShadowPick> picks;
+    std::vector<ShadowPickChange> pick_changes;
+    SlotMarks pick_framed;
+    std::array<std::vector<std::uint32_t>, 4> pick_words;  // the frame words the picks were made with: the camera's, the cells', the groups', the CPU picks'
+    std::uint64_t pick_pass = 0, pick_range_builds = 0;
+    std::uint32_t pick_layers = 0, picks_resting = 0;  // picks_resting: valid picks in range
+    float pick_reach = 0;                           // the farthest an impostor at rest reaches past its box
+    struct LightDigest {
+        schema::Vec3 centre{};
+        float radius = 0;
+        local_shadows::PickDigest sum;
+        std::uint64_t pass = 0;
+        std::uint32_t span = 0;
+        std::unordered_map<std::uint32_t, std::uint64_t> own;  // only slots whose hash differs from the camera's
+    };
+    std::unordered_map<std::uint64_t, LightDigest> light_digests;  // per spot or point light the sum of the picks in its range
+    SlotMarks caster_marks, pick_marks;
+    std::unordered_set<std::uint64_t> observed_impostors;
+    bool compare_all_groups = true;
+    std::array<std::uint32_t, local_shadows::kPickViews> pick_spans{};
+};
+
+struct CameraLamps {
+    local_shadows::Cache casters;
+    ShadowObserver observer;
+    SlotMarks outside;
+    std::uint32_t seen = 0;
+};
+
 // The cull stage of a renderer (manual 15, "Cull stage"): records by slot, the slot tables, the frame and the GPU stage's buffers.
-struct Renderer::CullState {
+struct Renderer::CullState : ShadowObserver {
+    std::map<std::uint64_t, CameraLamps> camera_lamps;
+    std::vector<std::uint32_t> flipped_movers;
     std::vector<cull::Record> records;
     std::vector<CullSource> sources;
     std::vector<std::uint64_t> written;        // a bit per slot whose store record changed: its record is made again
     std::vector<std::uint64_t> upload;         // a bit per slot whose cull record the device does not hold yet
     SlotMarks movers;                         // the casters whose record says it moves or is drawn without an entity: what a moving tile may hold
     SlotMarks reach_marks;                    // the slots whose box changed since the depths under the sun's moving casters last read it
-    SlotMarks caster_marks, pick_marks;        // the slots changed since the frame camera's observer of casters, and its pick compare, last looked
     struct Users {
         struct Link { std::uint64_t key = 0; std::uint32_t at = cull::kNone; };
         std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> lists;
@@ -676,8 +709,6 @@ struct Renderer::CullState {
     std::vector<Address> addresses;
     std::vector<MaterialInputs> material_seen;
     std::uint32_t material_reads = 0, group_compares = 0;
-    std::unordered_set<std::uint64_t> observed_impostors;
-    bool compare_all_groups = true;
     void forget_users(std::uint32_t slot);
     std::vector<std::uint32_t> cloth_rows;     // the frame's rows whose cloth says in each frame whether it stepped
     bool rebuild = true, all_records = true;
@@ -772,27 +803,10 @@ struct Renderer::CullState {
     std::vector<std::uint32_t> group_casters;       // per group and level the layers of its casters, made where the shadow views pick among a group's levels
     std::vector<std::uint32_t> group_cell_slots;    // grouped members that can give way to a far-field proxy
     float shadow_threshold = 0;                     // this frame's RenderSettings::shadow_lod_threshold
-    std::array<std::uint32_t, local_shadows::kPickViews> pick_spans{};
     bool casters_dirty = false;                     // a grouped caster was taken out: they are made again
     std::uint32_t uncertain_rooms = 0;
     std::uint64_t portal_serial = 0;                // the cells the slots' cell words were found in (manual 15, "Cells and portals")
     std::uint64_t range_builds = 0;                 // how often the cells were made
-    // the frame camera's shadow picks (cull_update_picks), what its last pass changed, and the slots whose pick reads the camera, a group or a cell
-    std::vector<ShadowPick> picks;
-    std::vector<ShadowPickChange> pick_changes;
-    SlotMarks pick_framed;
-    std::array<std::vector<std::uint32_t>, 4> pick_words;  // the frame words the picks were made with: the camera's, the cells', the groups', the CPU picks'
-    std::uint64_t pick_pass = 0, pick_range_builds = 0;
-    std::uint32_t pick_layers = 0, picks_resting = 0;  // picks_resting: valid picks in range
-    float pick_reach = 0;                           // the farthest an impostor at rest reaches past its box
-    struct LightDigest {
-        schema::Vec3 centre{};
-        float radius = 0;
-        std::uint64_t sum = 0, pass = 0;
-        std::uint32_t span = 0;
-        std::unordered_map<std::uint32_t, std::uint64_t> own;  // only slots whose hash differs from the camera's
-    };
-    std::unordered_map<std::uint64_t, LightDigest> light_digests;  // per spot or point light the sum of the picks in its range
     std::uint64_t range_version = ~0ull;            // the extractor's LOD group version the groups were made from
     std::array<float, 3> range_origin{};
     bool range_dirty = true, key_ranges_dirty = true, key_ranges_all = true, group_fades = false;  // key_ranges_dirty: of the regrouped keys, key_ranges_all: of every key

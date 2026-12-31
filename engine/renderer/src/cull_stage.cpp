@@ -180,6 +180,11 @@ std::uint64_t Renderer::CullState::list_bytes() const noexcept {
     }
     bytes += mesh_users.bytes() + material_users.bytes() + record_users.bytes() + impostor_users.bytes() + group_users.bytes() + shader_materials.bytes() + kind_materials.bytes() + kind_impostors.bytes();
     for (const CullKind& k : kinds) bytes += sum(k.camera, k.shadow, k.impostor, k.camera_mult, k.shadow_mult, k.camera_outline, k.members);
+    for (const auto& [key, camera_lights] : camera_lamps) {
+        const auto& o = camera_lights.observer;
+        bytes += camera_lights.casters.list_bytes() + sum(o.picks, o.pick_changes, o.caster_marks.words, o.pick_marks.words, o.pick_framed.words, camera_lights.outside.words);
+        for (const auto& block : o.pick_words) bytes += sum(block);
+    }
     for (const SyncChunk& s : sync) bytes += sum(s.missed, s.rebound, s.rematerial, s.changed, s.foreign_local, s.sources);
     return bytes;
 }
@@ -2582,6 +2587,7 @@ void Renderer::cull_set_moving(std::uint32_t slot, bool moving) {
     const std::uint32_t flags = moving ? (r.flags | cull::kMoving) : (r.flags & ~cull::kMoving);
     cull_->movers.put(slot, (flags & (cull::kMoving | cull::kDrawn)) != 0);
     if (flags == r.flags) return;
+    if (secondary_) cull_->flipped_movers.push_back(slot);
     r.flags = flags;
     cull_->touch(slot);
 }
@@ -2651,6 +2657,7 @@ void Renderer::cull_update_picks() {
         for (std::uint32_t slot = 0; slot < slots; ++slot) if (c.picks[slot].out) c.pick_marks.set(slot);
     }
     for (CullState::RangeCell& cell : c.range_cells) {
+        if (!history()) break;
         if (cell.out == cell.picks_out) continue;
         cell.picks_out = cell.out;
         for (const std::uint32_t slot : cell.slots) c.pick_marks.set(slot);
@@ -2721,8 +2728,8 @@ void Renderer::cull_update_picks() {
     core::counter("shadow-picks-decided", "renderer", decided);
 }
 
-void Renderer::cull_local_digests(std::span<const LocalReach> lights, std::span<const std::size_t> first, std::vector<std::uint64_t>& out) {
-    out.assign(lights.size(), 0);
+void Renderer::cull_local_digests(std::span<const LocalReach> lights, std::vector<local_shadows::PickDigest>& out) {
+    out.assign(lights.size(), {});
     if (!cull_ || lights.empty()) return;
     CullState& c = *cull_;
     // per light the shadow picks of the casters at rest in its range, summed: a level switch, a cross-fade or a caster crossing its range changes it
@@ -2730,7 +2737,23 @@ void Renderer::cull_local_digests(std::span<const LocalReach> lights, std::span<
         const LocalReach& l = lights[i];
         CullState::LightDigest& d = c.light_digests[l.key];
         std::array<std::uint32_t, cull::kViewWords> view{};
-        shadow_level_words(shadow_views_[first[i]], c.shadow_threshold, view.data());
+        shadow_level_words(l.views.front(), c.shadow_threshold, view.data());
+        const float cube = l.views.size() == 6 && !lower_.empty() && procedural_sources_.empty() ? l.views.front().texel_world : 0.0f;
+        std::array<Frustum, 6> sides;
+        bool ready = false;
+        const auto count = [&](const ShadowPick& pick, std::uint64_t hash) {
+            d.sum.all += hash;
+            if (cube == 0) return;
+            if (!ready) {
+                for (std::size_t f = 0; f < sides.size(); ++f) sides[f] = Frustum::from(l.views[f].view_projection);
+                ready = true;
+            }
+            const auto& b = pick.box;
+            const schema::Vec3 lo{b.lo.x - l.centre.x, b.lo.y - l.centre.y, b.lo.z - l.centre.z};
+            const schema::Vec3 hi{b.hi.x - l.centre.x, b.hi.y - l.centre.y, b.hi.z - l.centre.z};
+            for (std::size_t f = 0; f < sides.size(); ++f)
+                if (sides[f].intersects_box(lo, hi)) d.sum.faces[f] += hash;
+        };
         const auto add = [&](std::uint32_t slot, const ShadowPick& pick) {
             if (!pick_in_reach(pick, l.centre, l.radius)) return;
             std::uint64_t hash = pick.hash;
@@ -2747,17 +2770,18 @@ void Renderer::cull_local_digests(std::span<const LocalReach> lights, std::span<
                     if (hash != pick.hash) d.own[slot] = hash;
                 }
             }
-            d.sum += hash;
+            count(pick, hash);
         };
-        if (d.pass + 1 != c.pick_pass || d.radius != l.radius || d.span != view[cull::kVLines2] || std::memcmp(&d.centre, &l.centre, sizeof d.centre) != 0) {
-            d = {l.centre, l.radius, 0, c.pick_pass, view[cull::kVLines2], {}};
+        if (d.pass + 1 != c.pick_pass || d.radius != l.radius || d.span != view[cull::kVLines2] || d.sum.cube_texel != cube || std::memcmp(&d.centre, &l.centre, sizeof d.centre) != 0) {
+            d = {l.centre, l.radius, {}, c.pick_pass, view[cull::kVLines2], {}};
+            d.sum.cube_texel = cube;
             for (std::uint32_t slot = 0; slot < c.picks.size(); ++slot) add(slot, c.picks[slot]);
         } else {
             d.pass = c.pick_pass;
             for (const auto& [was, now, slot] : c.pick_changes) {
                 if (pick_in_reach(was, l.centre, l.radius)) {
                     const auto it = d.own.find(slot);
-                    d.sum -= it != d.own.end() ? it->second : was.hash;
+                    count(was, 0ull - (it != d.own.end() ? it->second : was.hash));
                     if (it != d.own.end()) d.own.erase(it);
                 }
                 add(slot, now);

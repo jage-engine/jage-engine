@@ -218,3 +218,22 @@ JAGE_TEST(frame_summary, a_client_clock_counts_after_its_first_synchronised_seco
     JAGE_CHECK(c.find("clock_locked")->as_bool() && c.find("name")->as_string() == "client anne");
     JAGE_CHECK(d::ClientClockSummary{}.lines().empty());
 }
+
+JAGE_TEST(frame_summary, a_shadow_pass_keeps_its_camera_and_name_when_the_next_frame_skips_it) {
+    struct Pass { std::string name; std::uint64_t gpu_ns, beside_ns; bool culled = false; };
+    struct Frame { std::uint64_t frame, timed_frame; std::vector<Pass> timed, passes; };
+    d::TimedPasses main, other;
+    std::vector<std::string> rows;
+    const auto write = [&](const std::string& name, std::uint64_t ns, std::uint64_t beside) {
+        rows.push_back(name + " " + std::to_string(ns) + " " + std::to_string(beside));
+    };
+    const Frame first{0, 0, {}, {{"local-shadows", 0, 0}}};
+    main.collect(first, 1, {}, write);
+    other.collect(first, 1, "camera-1/", write);
+    JAGE_CHECK(rows.empty());
+    main.collect(Frame{1, 0, {{"local-shadows", 17, 3}}, {{"forward", 0, 0}}}, 1, {}, write);
+    other.collect(Frame{1, 0, {{"local-shadows", 21, 4}, {"reset", 0, 0}}, {{"sky", 9, 0}}}, 1, "beside/", write);
+    other.collect(Frame{2, 1, {{"sky", 9, 0}}, {}}, 1, "camera-2/", write);
+    const std::vector<std::string> expected{"local-shadows 17 3", "camera-1/local-shadows 21 4", "camera-1/reset 0 0", "beside/sky 9 0"};
+    JAGE_CHECK(rows == expected);
+}

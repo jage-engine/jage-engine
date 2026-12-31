@@ -609,6 +609,8 @@ struct Host::Impl {
     std::array<std::uint32_t, 4> input_size{};
     std::int64_t frame_input_ns = 0;                     // when the frame being presented read its input
     std::uint64_t pass_frame = 0;
+    detail::TimedPasses frame_passes;
+    std::vector<detail::TimedPasses> camera_passes;
     std::uint64_t background_native_frames = 0;  // frames whose camera image the present pass drew at the window's size under a scaled scene
     // the frame GPU time's histogram in 0.05 ms steps up to 250 ms, written by the render thread, read after it stopped
     std::array<std::uint32_t, 5000> gpu_frame_hist{};
@@ -6198,26 +6200,23 @@ struct Host::Impl {
                 else if (!options.pass_times.empty()) pass_csv += std::to_string(pass_frame) + ",frame-gpu," + std::to_string(static_cast<double>(span) / 1e3) + ",0\n";
             }
             if (!options.pass_times.empty()) {
-                // the times are those of the frame frames_in_flight back, resolved by this execute: every pass of a timed frame
-                const bool timed = std::any_of(graph->frame_data().passes.begin(), graph->frame_data().passes.end(), [](const rg::PassStats& p) { return p.gpu_ns != 0; });
-                for (const rg::PassStats& p : graph->frame_data().passes)
-                    if (timed && !p.culled) {
-                        if (pass_summary) pass_summary->add_pass(p.name, p.gpu_ns, p.beside_ns);
-                        else pass_csv += std::to_string(pass_frame) + "," + std::string(p.name) + "," + std::to_string(static_cast<double>(p.gpu_ns) / 1e3) + "," + std::to_string(static_cast<double>(p.beside_ns) / 1e3) + "\n";
-                        const int k = p.name == "camera-background-upload" ? 0 : std::string_view(p.name).starts_with("forward") ? 1 : -1;
-                        if (k >= 0) background_pass_us[k] += static_cast<double>(p.gpu_ns) / 1e3;
-                        if (k == 0) ++background_pass_count[0];
-                    }
-                if (renderer)
-                    for (std::size_t g = 0; g < renderer->camera_graphs().size(); ++g) {
+                const std::uint32_t flight = device->frames_in_flight();
+                const auto write = [&](const std::string& name, std::uint64_t ns, std::uint64_t beside) {
+                    if (pass_summary) pass_summary->add_pass(name, ns, beside);
+                    else pass_csv += std::to_string(pass_frame) + "," + name + "," + std::to_string(static_cast<double>(ns) / 1e3) + "," + std::to_string(static_cast<double>(beside) / 1e3) + "\n";
+                    const int k = name == "camera-background-upload" ? 0 : name.starts_with("forward") ? 1 : -1;
+                    if (k >= 0) background_pass_us[k] += static_cast<double>(ns) / 1e3;
+                    if (k == 0) ++background_pass_count[0];
+                };
+                frame_passes.collect(graph->frame_data(), flight, {}, write);
+                if (renderer) {
+                    const auto graphs = renderer->camera_graphs();
+                    if (camera_passes.size() < graphs.size()) camera_passes.resize(graphs.size());
+                    for (std::size_t g = 0; g < graphs.size(); ++g) {
                         const std::uint32_t place = renderer->camera_graph_place(g);
-                        const std::string prefix = place != 0 ? "camera-" + std::to_string(place) + "/" : "beside/";
-                        for (const rg::PassStats& p : renderer->camera_graphs()[g]->frame_data().passes) {
-                            if (p.culled || p.gpu_ns == 0) continue;
-                            if (pass_summary) pass_summary->add_pass(prefix + p.name, p.gpu_ns, p.beside_ns);
-                            else pass_csv += std::to_string(pass_frame) + "," + prefix + p.name + "," + std::to_string(static_cast<double>(p.gpu_ns) / 1e3) + "," + std::to_string(static_cast<double>(p.beside_ns) / 1e3) + "\n";
-                        }
+                        camera_passes[g].collect(graphs[g]->frame_data(), flight, place ? "camera-" + std::to_string(place) + "/" : "beside/", write);
                     }
+                }
                 ++pass_frame;
                 ++background_pass_count[1];
             }

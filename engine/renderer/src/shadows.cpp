@@ -774,6 +774,7 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
     for (std::uint32_t i = 0; i < 4; ++i) shadow_level_ends_[i] = i + 1 < levels ? std::min(radii[i], far) : far;
     sun_cache_on_ = settings.shadows && settings.sun_shadow_cache && !stats_.portal_sun_skipped;
     sun_update_ = floor_pow2(std::clamp(settings.sun_shadow_update, 1u, 8u));
+    if (history() && cull_) std::erase_if(cull_->camera_lamps, [&](const auto& pair) { return frame_ - pair.second.seen > local_shadows::kUnseenFrames; });
     if (!settings.shadows) { if (history()) drop_overhead(); return; }
     // the frame camera's atlas, levels and tiles stay as they are
     if (!history() && (!settings.effects.shadows || (camera_bare_ && !bare_shadows_))) return;
@@ -802,7 +803,7 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
     const bool track = history();
     caster_rest_boxes_.clear();
     caster_switched_boxes_.clear();
-    // every frame camera render is a frame of the cache, with or without a local light: a light unlisted in it misses its changes
+    // The frame camera advances the shared atlas clock once.
     if (track) ++cache.frame;
     const bool any_local = std::any_of(order.begin(), order.end(), [&](const Candidate& c) { return lights_[c.light].light.kind != LightKind::Directional; });
     const bool any_sun = std::any_of(order.begin(), order.end(), [&](const Candidate& c) { return lights_[c.light].light.kind == LightKind::Directional; });
@@ -812,7 +813,7 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
         cache.sun_top_half = false;
     }
     const bool observe = track && (any_local || (any_sun && settings.sun_shadow_cache) || overhead_request_.active);
-    if (observe) observe_local_casters();
+    if (observe) observe_local_casters(cache);
     // skipped casters whose forward pipeline arrived: their boxes draw again, or everything when one had no box
     if (track && (owed_whole_ || !owed_boxes_.empty())) {
         if (owed_whole_) { sun_cache_emptied_ = true; cache.mark_all_dirty(); }
@@ -1016,29 +1017,9 @@ void Renderer::build_shadows(const RenderSettings& settings, const Mat4& view) {
     // spot and point lights: sized by their screen size and placed in their own atlas by the cache, drawn only when something in range changed
     grant_local_shadows(settings, locals);
     for (LocalShadowLight& p : locals) {
-        const ExtractedLight& l = lights_[p.light];
         if (p.size == 0) {
             if (settings.light_fold && p.light + 1u != main_light_) { light_records_[static_cast<std::size_t>(p.light) * 16 + 15] = -1.0f; ++stats_.lights_folded; }
             continue;
-        }
-        for (ShadowView& v : p.views) {
-            // a cube face draws a guard band past its edge: its 90 degrees fill the inner texels, the band holds the scene beyond the seam
-            float widen = 1;
-            if (v.kind == 1) {
-                widen = static_cast<float>(v.size) / static_cast<float>(v.size - 2 * local_shadows::guard_texels(v.filter, v.size, v.penumbra_guard));
-                v.view_projection = Mat4::scale(1 / widen, 1 / widen, 1) * v.view_projection;
-            }
-            if (v.kind == 2) v.texel_world = 2 * static_cast<float>(core::detmath::tan(static_cast<double>(std::clamp(l.light.spot_angle, 1.0f, 170.0f) * 3.14159265f / 360))) / static_cast<float>(v.size);
-            if (v.kind == 1) v.texel_world = 2.0f * widen / static_cast<float>(v.size);
-            v.depth_bias = kShadowReceiverBiasTexels * v.texel_world;
-        }
-        // the moving layer's views take the granted face's projection, texel and biases
-        for (std::size_t f = 0; f < p.moving_views.size() && f < p.views.size(); ++f) {
-            ShadowView& m = p.moving_views[f];
-            const ShadowView& v = p.views[f];
-            m.view_projection = v.view_projection;
-            m.texel_world = v.texel_world;
-            m.depth_bias = v.depth_bias;
         }
         light_records_[static_cast<std::size_t>(p.light) * 16 + 15] = static_cast<float>(shadow_views_.size() + 1);
         for (ShadowView& v : p.views) shadow_views_.push_back(v);

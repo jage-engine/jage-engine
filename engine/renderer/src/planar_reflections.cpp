@@ -200,6 +200,7 @@ void Renderer::render_planar_probes(ecs::World& world, const RenderSettings& set
         const schema::Vec3 n{tip.x - at.x, tip.y - at.y, tip.z - at.z};
         planar_clip_ = schema::Vec4{n.x, n.y, n.z, -dot3(n, at) - 0.001f};
         planar_fog_ = schema::Vec4{f.plane.normal.x, f.plane.normal.y, f.plane.normal.z, -dot3(f.plane.normal, f.plane.point)};
+        planar_camera_ = f.box.entity;
         g.drawn = false;  // a picture that fails is drawn in the next frame
         const bool ok = render_camera_into(world, cam, image.handle, image.state, PixelRect{0, 0, f.side, f.side}, f.side, f.side, cs);
         planar_clip_.reset();
