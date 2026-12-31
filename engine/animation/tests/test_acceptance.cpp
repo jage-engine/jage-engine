@@ -552,6 +552,80 @@ JAGE_TEST(acceptance, dungeon_idle_and_walk_retarget_onto_the_ue5_mannequin_rigs
     }
 }
 
+// Bug: the comparison of two bodies stood every neck and spine upright, so a body whose neck leans by nature looked up in every take.
+JAGE_TEST(acceptance, a_neck_and_a_spine_that_lean_by_nature_keep_the_look_of_the_take) {
+    const an::Avatar from = an::auto_map(ue5_rig("ue5-mannequin/ue5-mannequin-tpose.gltf"), *an::builtin_profile("humanoid"));
+    const auto slot = [](const an::Avatar& a, const char* name) { return static_cast<std::size_t>(std::max(0, a.bone_of(name))); };
+    // the same body with every trunk joint moved so that the bone to it leans by `degrees`, or the whole of it lying on its back
+    const auto body = [&](float degrees, bool lying) {
+        an::Avatar b = from;
+        an::Pose model;
+        b.skeleton.to_model(b.skeleton.rest, model);
+        for (const char* name : {"Chest", "Head"}) {
+            const std::size_t k = slot(b, name), above = static_cast<std::size_t>(b.skeleton.parents[k]);
+            const an::Vec3 line = an::sub(model[k].t, model[above].t);
+            b.skeleton.rest[k].t = an::qrotate(an::qconj(model[above].r), an::qrotate(an::qaxis_angle({1, 0, 0}, degrees / 57.29578f), an::Vec3{0, an::length(line), 0}));
+        }
+        if (lying) { an::Bone& top = b.skeleton.rest[0]; const an::Quat back = an::qaxis_angle({1, 0, 0}, -1.5707964f); top.r = an::qmul(back, top.r); top.t = an::qrotate(back, top.t); }
+        return b;
+    };
+    JAGE_CHECK(from.bone_of("Hips") > 0 && from.bone_of("Chest") > 0 && from.bone_of("Head") > 0);
+    for (const auto& [degrees, lying] : {std::pair{0.0f, false}, std::pair{25.0f, false}, std::pair{-10.0f, false}, std::pair{0.0f, true}}) {
+        const an::Avatar to = body(degrees, lying);
+        const an::Retarget r = an::make_retarget(from, to);
+        an::Pose was = from.skeleton.rest, out, rest_from, rest_to, is_from, is_to;
+        was[slot(from, "Chest")].r = an::qmul(was[slot(from, "Chest")].r, an::qaxis_angle({0, 1, 0}, 0.2f));
+        was[slot(from, "Head")].r = an::qmul(was[slot(from, "Head")].r, an::qaxis_angle({0, 0, 1}, 0.3f));
+        an::retarget(r, from.skeleton, to.skeleton, was, out);
+        from.skeleton.to_model(from.skeleton.rest, rest_from);
+        from.skeleton.to_model(was, is_from);
+        to.skeleton.to_model(body(degrees, false).skeleton.rest, rest_to);  // how the body stands, also of the lying one
+        to.skeleton.to_model(out, is_to);
+        float worst = 0;
+        for (const char* name : {"Hips", "Spine", "Chest", "Neck", "Head"}) {
+            const std::size_t f = slot(from, name), k = slot(to, name);
+            const an::Quat want = an::qmul(is_from[f].r, an::qconj(rest_from[f].r)), got = an::qmul(is_to[k].r, an::qconj(rest_to[k].r));
+            worst = std::max(worst, an::qangle(an::qmul(an::qconj(want), got)) * 57.29578f);
+        }
+        std::printf("    neck and spine lean %.0f degrees%s: a joint of the trunk turns at most %.2f degrees otherwise than in the source\n", static_cast<double>(degrees), lying ? ", stored lying" : "", static_cast<double>(worst));
+        JAGE_CHECK(worst < 0.1f);
+    }
+}
+
+// Bug: the comparison hung spread legs straight and left the hips where they were, so every carried foot sank into the floor.
+JAGE_TEST(acceptance, a_body_that_rests_with_spread_legs_stands_on_the_ground_the_source_stands_on) {
+    const an::Avatar straight = an::auto_map(ue5_rig("ue5-mannequin/ue5-mannequin-tpose.gltf"), *an::builtin_profile("humanoid"));
+    const auto bone = [](const an::Avatar& a, const char* name) { return static_cast<std::size_t>(std::max(0, a.bone_of(name))); };
+    const auto spread = [&](float degrees) {
+        an::Avatar b = straight;
+        an::Pose model;
+        b.skeleton.to_model(b.skeleton.rest, model);
+        for (const auto& [name, side] : {std::pair{"LeftUpperLeg", 1.0f}, std::pair{"RightUpperLeg", -1.0f}}) {
+            const std::size_t k = bone(b, name), above = static_cast<std::size_t>(b.skeleton.parents[k]);
+            b.skeleton.rest[k].r = an::qmul(an::qconj(model[above].r), an::qmul(an::qaxis_angle({0, 0, 1}, side * degrees / 57.29578f), model[k].r));
+        }
+        return b;
+    };
+    for (const auto& [source_degrees, target_degrees] : {std::pair{0.0f, 0.0f}, std::pair{0.0f, 12.0f}, std::pair{12.0f, 0.0f}, std::pair{6.0f, 15.0f}}) {
+        const an::Avatar from = spread(source_degrees), to = spread(target_degrees);
+        const an::Retarget r = an::make_retarget(from, to);
+        for (const float lifted : {0.0f, 0.1f}) {
+            an::Pose was = from.skeleton.rest, out, rest, is;
+            an::Pose source_model;
+            from.skeleton.to_model(was, source_model);
+            const std::size_t hips = bone(from, "Hips"), above = static_cast<std::size_t>(from.skeleton.parents[hips]);
+            was[hips].t = an::add(was[hips].t, an::qrotate(an::qconj(source_model[above].r), an::Vec3{0, lifted, 0}));
+            an::retarget(r, from.skeleton, to.skeleton, was, out);
+            to.skeleton.to_model(to.skeleton.rest, rest);
+            to.skeleton.to_model(out, is);
+            float worst = 0;
+            for (const char* name : {"LeftFoot", "RightFoot"}) worst = std::max(worst, std::abs(is[bone(to, name)].t.y - rest[bone(to, name)].t.y - lifted * r.scale));
+            std::printf("    legs spread by %.0f in the source and %.0f in the target, lifted by %.1f m: the feet are off by %.2f mm\n", static_cast<double>(source_degrees), static_cast<double>(target_degrees), static_cast<double>(lifted), static_cast<double>(worst) * 1000);
+            JAGE_CHECK(worst < 0.0005f);
+        }
+    }
+}
+
 // Twist bones follow the retargeted limb: each takes its share of the next slot's roll and undoes its share of its slot bone's
 // own roll, on both arms of an A-pose glTF and a T-pose FBX rig, staying on the segment.
 JAGE_TEST(acceptance, twist_bones_take_their_share_of_the_retargeted_limb_roll) {

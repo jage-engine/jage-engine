@@ -907,34 +907,75 @@ void import_rig_check(const assets::Model& model, std::string_view profile, asse
 }
 [[maybe_unused]] const bool kRigCheckRegistered = (assets::register_model_rig_check(&import_rig_check, kRigCheckVersion), true);
 
-// Each mapped bone's model rotation turned to its slot's T-pose direction, so an A-pose rig retargets like a T-pose one.
+// Each limb bone's model rotation turned to its slot's T-pose direction, so an A-pose rig retargets like a T-pose one.
 std::map<int, Quat> canonical_rest(const Avatar& a, const Pose& model) {
     std::map<int, Quat> out;
     const Profile* p = builtin_profile(a.profile);
     if (p == nullptr) return out;
     const Quat face = qfrom_to(Vec3{0, 0, 1}, facing(a));
     std::map<std::string, Quat> turn;  // slot -> correction
+    // how a neck and a spine lean is the body's build: only a trunk that lies or hangs far off its direction is turned, as one piece
+    const auto of_trunk = [](std::string_view kind) { return kind == "hips" || kind == "spine" || kind == "chest" || kind == "upper_chest" || kind == "neck" || kind == "head"; };
+    int low = -1, high = -1;
+    Vec3 along{0, 1, 0};
+    for (const ProfileSlot& ps : p->slots) {
+        const int b = a.bone_of(ps.name);
+        if (b < 0 || !of_trunk(ps.kind)) continue;
+        if (ps.kind == "hips") { low = b; along = qrotate(face, ps.direction); }
+        else if (ps.kind != "head" || high < 0) high = b;
+    }
+    Quat stood{};
+    if (low >= 0 && high >= 0) {
+        const Vec3 line = sub(model[static_cast<std::size_t>(high)].t, model[static_cast<std::size_t>(low)].t);
+        if (length(line) > 1e-5f && dot(normalize(line), normalize(along)) < 0.7f) stood = qfrom_to(line, along);
+    }
     for (const ProfileSlot& ps : p->slots) {
         const int b = a.bone_of(ps.name);
         if (b < 0) continue;
         Vec3 d{};
         if (ps.kind == "hand") {
             if (const int lower_arm = a.bone_of(ps.parent); lower_arm >= 0) d = sub(model[static_cast<std::size_t>(b)].t, model[static_cast<std::size_t>(lower_arm)].t);
-        } else if (ps.kind != "root" && ps.kind != "control" && ps.kind != "socket" && ps.kind != "finger" && ps.kind != "eye" && ps.kind != "jaw") {
+        } else if (!of_trunk(ps.kind) && ps.kind != "root" && ps.kind != "control" && ps.kind != "socket" && ps.kind != "finger" && ps.kind != "eye" && ps.kind != "jaw") {
             for (const ProfileSlot& c : p->slots) {
                 if (c.parent != ps.name || c.kind == "socket" || c.kind == "control" || c.kind == "eye" || c.kind == "jaw" || c.kind == "finger") continue;
-                // the hips point up the spine, a chest up the neck: a limb's own child first
-                if ((ps.kind == "hips" && c.kind != "spine") || ((ps.kind == "chest" || ps.kind == "upper_chest" || ps.kind == "spine") && c.kind != "spine" && c.kind != "chest" && c.kind != "upper_chest" && c.kind != "neck")) continue;
                 if (const int cb = a.bone_of(c.name); cb >= 0) { d = sub(model[static_cast<std::size_t>(cb)].t, model[static_cast<std::size_t>(b)].t); break; }
             }
         }
         Quat corr{};
-        if (length(d) > 1e-5f) corr = qfrom_to(d, qrotate(face, ps.direction));
+        if (of_trunk(ps.kind)) corr = stood;
+        else if (length(d) > 1e-5f) corr = qfrom_to(d, qrotate(face, ps.direction));
         else if (const auto it = turn.find(ps.parent); it != turn.end()) corr = it->second;
         turn[ps.name] = corr;
         out[b] = qnormalize(qmul(corr, model[static_cast<std::size_t>(b)].r));
     }
     return out;
+}
+
+// Metres the feet sink when every bone turns to its canonical rest and the hips stay where they are, the mean of the legs at the hips.
+bool feet_sink(const Avatar& a, const Pose& model, const std::map<int, Quat>& canon, float& sink) {
+    const Profile* p = builtin_profile(a.profile);
+    float sum = 0;
+    int legs = 0;
+    if (p != nullptr) for (const ProfileSlot& foot : p->slots) {
+        if (foot.kind != "foot") continue;
+        float sinks = 0;
+        int below = a.bone_of(foot.name);
+        const ProfileSlot* ps = &foot;
+        while (below >= 0 && ps->kind != "hips") {
+            const int up = p->slot(ps->parent), bone = up >= 0 ? a.bone_of(ps->parent) : -1;
+            const auto it = canon.find(bone);
+            if (it == canon.end()) { below = -1; break; }
+            ps = &p->slots[static_cast<std::size_t>(up)];
+            if (ps->kind != "hips" && ps->kind != "upper_leg" && ps->kind != "lower_leg") { below = -1; break; }
+            const Bone& from = model[static_cast<std::size_t>(bone)];
+            const Vec3 line = sub(model[static_cast<std::size_t>(below)].t, from.t);
+            sinks += line.y - qrotate(qmul(it->second, qconj(from.r)), line).y;
+            below = bone;
+        }
+        if (below >= 0) sum += sinks, ++legs;
+    }
+    sink = legs > 0 ? sum / static_cast<float>(legs) : 0;
+    return legs > 0;
 }
 }  // namespace
 
@@ -984,6 +1025,8 @@ Retarget make_retarget(const Avatar& source, const Avatar& target) {
     if (r.source_hips >= 0) r.source_hips_rest = src_model[static_cast<std::size_t>(r.source_hips)].t;
     if (r.target_hips >= 0) r.target_hips_rest = dst_model[static_cast<std::size_t>(r.target_hips)].t;
     r.scale = source.height > 1e-4f && target.height > 1e-4f ? target.height / source.height : 1.0f;
+    // the legs hang straight where the rest spreads them: the hips stand higher by it, so a foot on the source's ground is on the target's
+    if (float from = 0, to = 0; feet_sink(source, src_model, src_canon, from) && feet_sink(target, dst_model, dst_canon, to)) r.target_hips_rest.y += to - from * r.scale;
     const std::vector<int>& parents = target.skeleton.parents;
     auto inside = [&](int bone, int above) {
         for (int p = parents[static_cast<std::size_t>(bone)]; p >= 0; p = parents[static_cast<std::size_t>(p)]) if (p == above) return true;

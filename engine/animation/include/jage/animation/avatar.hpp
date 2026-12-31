@@ -99,7 +99,7 @@ struct Retarget {
     std::vector<std::pair<int, int>> pairs;  // (source bone, target bone), parent first in the target
     std::vector<Quat> source_rest, target_rest;  // model-space rest rotations per pair
     int source_hips = -1, target_hips = -1;
-    Vec3 source_hips_rest{}, target_hips_rest{};
+    Vec3 source_hips_rest{}, target_hips_rest{};  // the target's at the height that puts its feet where the source's stand
     float scale = 1;
     Quat align{};                              // turns the source's facing onto the target's (rigs stored facing +z, -z or turned)
     std::vector<std::string> issues;           // target slots the source does not have: they follow their parent
