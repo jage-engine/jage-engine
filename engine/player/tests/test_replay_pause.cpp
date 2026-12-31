@@ -33,6 +33,22 @@ JAGE_TEST(replay_pause, the_list_waits_for_what_play_had_asked_for_and_not_for_w
     JAGE_CHECK(pause.pauses() == 2 && made.load() == 3);
 }
 
+// Bug: a world that no camera drew any more kept its last number, so the list stood still and a scene that waits for the pipelines never went on.
+JAGE_TEST(replay_pause, what_the_world_holds_out_of_view_holds_the_list_only_after_a_frame_that_drew_the_world) {
+    d::ReplayPause pause;
+    const jage::rhi::LazyWork drawn{4, 0}, unseen{6, 5};
+    pause.play_asked(drawn, unseen, true);
+    std::atomic<bool> passed{false};
+    jage::test::Thread list([&] { passed.store(pause.pass()); });
+    until([&] { return pause.pauses() == 1 || passed.load(); });
+    JAGE_CHECK(pause.pauses() == 1 && !passed.load());
+    pause.play_asked(drawn, unseen, false);
+    until([&] { return passed.load(); });
+    JAGE_CHECK(passed.load());
+    pause.end();
+    list.join();
+}
+
 JAGE_TEST(replay_pause, a_worker_that_is_replaced_and_counts_anew_frees_a_list_that_waits) {
     d::ReplayPause pause;
     pause.play_asked(9, 2);

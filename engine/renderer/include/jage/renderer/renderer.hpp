@@ -2499,6 +2499,14 @@ public:
     void start_is_over() noexcept;
     // Whether that surface is still to come in the last frame's samples and format. No count of the work in the making holds it.
     [[nodiscard]] bool plain_water_comes() const noexcept { return plain_water_comes_ && pipeline_maker_ != nullptr; }
+    // While on, once the start is over and with threaded pipelines, the programs of what the world holds out of view are made too: one after the
+    // other, behind all that is drawn, and no count of the work in the making holds them (manual 15, "What the world holds").
+    void set_world_programs_ahead(bool on) noexcept { world_ahead_ = on; }
+    [[nodiscard]] bool world_programs_ahead() const noexcept { return world_ahead_; }  // else no source has to name what it leaves out
+    // The draws named for that so far, and those of them the last frame found not made yet: what is made for later stands back for them.
+    [[nodiscard]] rhi::LazyWork world_programs() const noexcept;
+    // A source's word that the world holds a draw of `material` it does not hand over, being out of view; `layout`: its mesh's (GpuMesh::layout).
+    void world_holds(std::uint32_t material, std::uint32_t layout);
     // The start thread builds their shared stages before play, also while the view shaders compile before init; a draw asks for its pipeline.
     bool make_stand_in_surfaces();
     [[nodiscard]] std::vector<shaders::CompileRequest> stand_in_requests() const;  // those stages, for an owner that compiles ahead
@@ -5041,9 +5049,29 @@ private:
     bool plain_water_comes_ = false;
     std::uint64_t asked_before_ = ~std::uint64_t{0};  // the jobs asked for up to the frame before
     std::optional<Bucket> plain_water_;  // that surface, once a frame asked for it
-    void ask_plain_water(std::uint32_t samples, bool ldr);  // ahead of any water, of the stand-ins' own thread, once nothing else is to be made
+    void ask_plain_water(std::uint32_t samples, bool ldr);  // ahead of any water, of the stand-ins' own thread: at once with water in the world, else at rest
     [[nodiscard]] bool ask_drawn_water(const PipelineKey& key);  // for water in the frame: counted with the other programs
-    void count_ahead_jobs();
+    // A draw that wants a job asked for ahead of it: the job counts from here on, and goes to the lanes if nothing began it.
+    void want(const std::shared_ptr<PipelineJob>& job);
+    struct WorldDraw { std::uint64_t form = 0; bool first = false; };  // the material's variant and state it was named with; first: a source's
+    struct WorldForms {
+        std::uint32_t samples = 0;
+        bool ldr = false, blended_motion = false;
+        KeyedSettings keyed;
+        bool operator==(const WorldForms&) const = default;
+    };
+    bool world_ahead_ = false, world_water_ = false, world_looked_ = false;  // looked: this frame asked for what is left
+    std::map<CasterId, WorldDraw> world_named_;  // all the world held so far, while their materials live
+    std::vector<CasterId> world_left_;           // of them, in this order, those with a program to come
+    std::size_t world_names_kept_ = 0;
+    WorldForms world_forms_;
+    std::atomic<std::uint64_t> world_asked_{0}, world_unfinished_{0};
+    [[nodiscard]] bool asks_world() const noexcept { return world_ahead_ && start_over_ && pipeline_maker_ != nullptr; }
+    [[nodiscard]] bool world_job_waits() const;  // one asked for ahead of the view is not begun
+    void name_in_world(const CasterId& id, bool first);
+    [[nodiscard]] bool world_draw_made(const CasterId& id, const RenderSettings& settings, std::uint32_t samples, bool ldr, bool shade_once);
+    void ask_world(const RenderSettings& settings, std::uint32_t samples, bool ldr, bool shade_once);
+    void publish_world() noexcept;
     ImageRun* image_run_ = nullptr;  // start_render_to_image's run: the frame hands its read-back to it
     struct EnvironmentFade {
         PostProgram* program = nullptr;

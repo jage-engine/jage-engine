@@ -795,6 +795,20 @@ private:
         if ((own ? rd.soft_distance : ParticleRenderer{}.soft_distance) > 0) soft_wanted_ = true;
         return it->second;
     }
+    // An emitter or a graph's output this frame does not draw, once each: its programs are made ahead (manual 15, "What the world holds").
+    void name_undrawn(std::uint64_t key, const auto& material) {
+        if (!renderer_.world_programs_ahead() || named_.contains(key)) return;
+        const bool soft = soft_wanted_;
+        const std::uint32_t held = material();
+        soft_wanted_ = soft;
+        if (held == 0xFFFFFFFFu) return;
+        renderer_.world_holds(held, 0);
+        if (named_.size() >= kMostNamed) named_.clear();
+        named_.insert(key);
+    }
+    std::uint32_t graph_base_material(const GraphOutputDraw& look, std::uint64_t output) {
+        return look.material != 0 ? renderer_.bound_material(look.material) : graph_material(look, output);
+    }
     void ensure_sprite(const ParticleRenderer& rd);
     void strip_job(std::vector<renderer::ProceduralDraw>& out, std::uint64_t key, std::uint64_t camera, std::uint32_t material, std::uint32_t layers, const schema::Vec3& lo, const schema::Vec3& hi, std::uint64_t entity, std::uint32_t sorting_layer = 0, std::int16_t order_in_layer = 0, const GraphOutputDraw* look = nullptr);
     void queue_decals(renderer::Renderer& rn, const System* sys);
@@ -823,6 +837,8 @@ private:
     struct SampleBuffer { r::BufferHandle buffer; std::vector<std::uint32_t> handles; std::uint32_t used = 0; };
     std::map<std::vector<std::pair<std::uint64_t, std::uint64_t>>, SampleBuffer> sample_buffers_;
     std::unordered_map<std::uint64_t, std::uint32_t> sprites_;  // sprite_material_key -> MaterialStore index
+    static constexpr std::size_t kMostNamed = 8192;  // then all are named once more
+    std::unordered_set<std::uint64_t> named_;        // name_undrawn's keys
     struct GraphMaterial { std::uint32_t index = 0, base = 0, normal = 0, positive = 0, negative = 0; };  // store index and texture indices
     std::unordered_map<std::uint64_t, GraphMaterial> graph_materials_;   // a graph output's own material by its look's key
     std::unordered_set<std::uint64_t> material_warned_;                  // named output materials not bound, warned once
@@ -1842,6 +1858,11 @@ void ParticleSource::collect_graph(System& sys, const GraphGpuUpdate& u, const r
     }
     const std::uint32_t quads = std::min(sim.live, cap);
     const bool visible = frustum.intersects_box(u.bounds_min, u.bounds_max);
+    if (u.draw && (!visible || quads == 0))
+        for (std::uint32_t o = 0; o < gp.outputs && o < u.outputs.size(); ++o) {
+            const std::uint64_t output = graph_output_key(sys.world().id(), u.entity.id(), u.system, o);
+            if (u.outputs[o].enabled) name_undrawn(output, [&] { return graph_base_material(u.outputs[o], output); });
+        }
     if (!u.draw || !visible || quads == 0 || !sim.windowed) return;
     for (std::uint32_t o = 0; o < gp.outputs; ++o) {
         static const GraphOutputDraw none{};
@@ -1970,6 +1991,12 @@ void ParticleSource::collect(renderer::Renderer& rn, const renderer::ProceduralV
             }
             const bool visible = frustum.intersects_box(st->bounds_min, st->bounds_max) || (st->bounds_min.x == st->bounds_max.x && data->particles.empty() && !st->on_gpu);
             if (view.primary) st->visible = visible;
+            if (!visible || (!st->on_gpu && data->particles.empty())) {
+                const std::uint64_t key = core::hash_combine(w.id(), e.id());
+                if (rd.render_mode != ParticleRenderMode::None) name_undrawn(core::hash_combine(key, rd.material.id), [&] { return material_of(rd.material, rd); });
+                const auto& strip = rd.trail_material.id != 0 ? rd.trail_material : rd.material;
+                if (Modules::on(m.trails)) name_undrawn(core::hash_combine(key + 1, strip.id), [&] { return material_of(strip, rd); });
+            }
             // trails and ribbons (CPU strips)
             if (Modules::on(m.trails) && visible && (data->particles.size() > 1 || m.trails->mode == ParticleTrailMode::PerParticle)) {
                 Frame f = sys != nullptr ? sys->frame_of(e, 0) : Frame{};
@@ -2182,7 +2209,10 @@ void ParticleSource::collect(renderer::Renderer& rn, const renderer::ProceduralV
             // the records' bounds hold a unit quad or cube about each particle; a mesh that reaches further grows them
             const float grow = mesh != nullptr ? std::max(0.0f, radius - 0.866f) * rec.size : 0.0f;
             const schema::Vec3 lo{rec.lo[0] - grow, rec.lo[1] - grow, rec.lo[2] - grow}, hi{rec.hi[0] + grow, rec.hi[1] + grow, rec.hi[2] + grow};
-            if (!frustum.intersects_box(lo, hi)) continue;
+            if (!frustum.intersects_box(lo, hi)) {
+                name_undrawn(output, [&] { return graph_base_material(d.look, output); });
+                continue;
+            }
             const std::uint32_t material = graph_material(d.look, output);
             if (material == 0xFFFFFFFFu) continue;
             if (rec.strips) {

@@ -1459,6 +1459,178 @@ JAGE_TEST(batching, opaque_buckets_keep_materials_together_across_meshes) {
     JAGE_CHECK(buckets[2].material == 2 && buckets[3].material == 2);
 }
 
+// Three spheres behind the camera, each with a program or a winding of its own, and one before it.
+struct BehindTheCamera {
+    static constexpr std::array<const char*, 3> kShaders{"Lit", "SimpleLit", "Unlit"};
+    static constexpr std::uint64_t kMesh = 0x9e40, kFront = 0x9e41, kBehind = 0x9e50;
+    jage::ecs::World world;
+    jage::ecs::Entity cam;
+    rn::RenderSettings settings = rn::test_scene_settings();
+    std::vector<std::uint8_t> px;
+    std::string error;
+
+    explicit BehindTheCamera(rn::Renderer& renderer) {
+        renderer.bind_mesh(kMesh, renderer.meshes().add_primitive("test/behind", rn::make_sphere(0.4f, 24, 16)));
+        sphere(renderer, kFront, "Unlit", {0, 0, -4});
+        const auto sun = world.create<jage::scene::Transform, rn::Light>();
+        world.get<jage::scene::Transform>(sun)->rotation = rn::quat_from_euler_degrees(-20.0f, 150.0f, 0.0f);
+        world.get<rn::Light>(sun)->kind = rn::LightKind::Directional;
+        cam = world.create<jage::scene::Transform, rn::Camera>();
+        world.get<rn::Camera>(cam)->fov = 45.0f;
+        settings.width = 128; settings.height = 96; settings.msaa = 1; settings.post = false; settings.shadows = false;
+    }
+    void sphere(rn::Renderer& renderer, std::uint64_t id, const char* shader, const jage::schema::Vec3& at, bool seen_through = false, bool mirrored = false) {
+        rn::MaterialAsset m;
+        m.name = "behind-" + std::to_string(id);
+        m.shader = shader;
+        if (seen_through) m.surface.surface = rn::SurfaceType::Transparent;
+        std::vector<std::string> issues;
+        renderer.bind_material(id, rn::add_material_asset(renderer.materials(), renderer.textures(), m.name, m, {}, issues));
+        JAGE_CHECK(issues.empty());
+        const auto e = world.create<jage::scene::Transform, rn::MeshRenderer>();
+        world.get<jage::scene::Transform>(e)->position = at;
+        if (mirrored) world.get<jage::scene::Transform>(e)->scale = {-1, 1, 1};
+        world.get<rn::MeshRenderer>(e)->mesh.id = kMesh;
+        world.get<rn::MeshRenderer>(e)->material.id = id;
+    }
+    void sphere_behind(rn::Renderer& renderer, std::uint32_t i) {
+        sphere(renderer, kBehind + i, kShaders[i], {static_cast<float>(i) - 1.0f, 0, 4}, i == 1, i == 2);
+    }
+    bool draw(rn::Renderer& renderer) {
+        world.advance_tick();
+        return renderer.render_to_image(world, settings, px, error);
+    }
+    // until three frames in a row found nothing to make
+    void settle(rn::Renderer& renderer) {
+        int still = 0;
+        for (const jage::test::HangDeadline limit(120.0); limit.open() && still < 3;) {
+            JAGE_CHECK(draw(renderer));
+            still = renderer.off_frame_work().unfinished == 0 && renderer.world_programs().unfinished == 0 ? still + 1 : 0;
+        }
+        JAGE_CHECK(still == 3);
+    }
+    void turn(float degrees = 180.0f) { world.get<jage::scene::Transform>(cam)->rotation = rn::quat_from_euler_degrees(0.0f, degrees, 0.0f); }
+};
+
+// Bug: what stood behind the camera when play began had no program until the turn that showed it.
+JAGE_TEST(batching, what_the_world_holds_out_of_view_shows_in_the_first_frame_after_a_turn) {
+    std::string error;
+    if (!jage::jobs::started()) jage::jobs::start();
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) for (const bool ahead : {false, true}) {
+        std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("renderer-tests", true);
+        if (!jage::test::require_graphics_device(dev, "renderer")) return;
+        if (stage == rn::CullStage::Gpu && !rn::gpu_cull_capable(dev->capabilities())) continue;
+        rn::Renderer renderer(*dev);
+        const bool inited = init_renderer(renderer, error);
+        JAGE_CHECK(inited);
+        if (!inited) return;
+        BehindTheCamera scene(renderer);
+        scene.settings.cull_stage = stage;
+        scene.sphere_behind(renderer, 0);
+        scene.sphere_behind(renderer, 1);
+        renderer.set_world_programs_ahead(ahead);
+        renderer.set_threaded_pipelines(true, 0, 0);
+        renderer.start_is_over();
+        scene.settle(renderer);
+        const std::uint64_t named = renderer.world_programs().asked;
+        scene.sphere_behind(renderer, 2);  // comes with a scene or a chunk loaded later
+        scene.settle(renderer);
+        const std::uint64_t later = renderer.world_programs().asked, counted = renderer.threaded_jobs_asked();
+        std::array<rn::MaterialPrograms, 3> before{}, after{};
+        for (std::uint32_t i = 0; i < 3; ++i) before[i] = renderer.material_programs(BehindTheCamera::kBehind + i);
+        scene.turn();
+        JAGE_CHECK(scene.draw(renderer));
+        for (std::uint32_t i = 0; i < 3; ++i) after[i] = renderer.material_programs(BehindTheCamera::kBehind + i);
+        const std::uint64_t asked = renderer.threaded_jobs_asked() - counted;
+        std::printf("    %s, %s: %llu draws named, %llu with the later one; the turn asked for %llu jobs\n", stage == rn::CullStage::Gpu ? "gpu" : "cpu", ahead ? "with what the world holds" : "with what is in view alone",
+                    static_cast<unsigned long long>(named), static_cast<unsigned long long>(later), static_cast<unsigned long long>(asked));
+        JAGE_CHECK(std::ranges::all_of(before, [](rn::MaterialPrograms p) { return p == rn::MaterialPrograms::NotDrawn; }));
+        JAGE_CHECK(std::ranges::all_of(after, [&](rn::MaterialPrograms p) { return p == (ahead ? rn::MaterialPrograms::Made : rn::MaterialPrograms::Making); }));
+        JAGE_CHECK((asked == 0) == ahead && (named != 0) == ahead && (later > named) == ahead);
+        if (ahead) {
+            // a tier with other forms: they are made out of view as well, once the frames draw with it
+            scene.turn(0.0f);
+            scene.settings.sh_evaluation = rn::ShEvaluation::PerVertex;
+            scene.settle(renderer);
+            const std::uint64_t at_tier = renderer.threaded_jobs_asked();
+            scene.turn();
+            JAGE_CHECK(scene.draw(renderer) && renderer.threaded_jobs_asked() == at_tier);
+        }
+        renderer.set_threaded_pipelines(false);
+    }
+    jage::jobs::stop();
+}
+
+// Bug: a frame with traced reflections draws what is seen through into the colour alone. Out of view it was made with the motion beside it, for no frame.
+JAGE_TEST(batching, what_is_seen_through_is_made_out_of_view_for_the_targets_it_is_drawn_into) {
+    std::string error;
+    if (!jage::jobs::started()) jage::jobs::start();
+    {
+        std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("renderer-tests", true);
+        if (!jage::test::require_graphics_device(dev, "renderer")) return;
+        rn::Renderer renderer(*dev);
+        const bool inited = init_renderer(renderer, error);
+        JAGE_CHECK(inited);
+        if (!inited) return;
+        BehindTheCamera scene(renderer);
+        scene.settings.reflections = rn::ReflectionsTier::Full;
+        scene.settings.reflections_transparent = false;
+        scene.settings.forward_targets = rn::ForwardTargets::Motion;
+        scene.sphere_behind(renderer, 1);
+        renderer.set_world_programs_ahead(true);
+        renderer.set_threaded_pipelines(true, 0, 0);
+        renderer.start_is_over();
+        scene.settle(renderer);
+        const bool traced = renderer.stats().reflections.tier != rn::ReflectionsTier::Off, split = renderer.stats().forward_split;
+        scene.turn();
+        JAGE_CHECK(scene.draw(renderer));
+        std::printf("    reflections: %s; the pass split %d before the turn, %d after it\n", std::string(renderer.stats().reflections.reason).c_str(), split ? 1 : 0, renderer.stats().forward_split ? 1 : 0);
+        JAGE_CHECK(renderer.material_programs(BehindTheCamera::kBehind + 1) == rn::MaterialPrograms::Made);
+        JAGE_CHECK(!traced || (!split && renderer.stats().forward_split));
+        renderer.set_threaded_pipelines(false);
+    }
+    jage::jobs::stop();
+}
+
+// What is drawn comes first: the world's programs wait while a lane holds a job, no count holds them, and one that comes into view goes to the lanes.
+JAGE_TEST(batching, what_comes_into_view_leaves_the_queue_of_what_the_world_holds) {
+    std::string error;
+    if (!jage::jobs::started()) jage::jobs::start();
+    std::array<std::uint64_t, 2> held{};
+    for (const bool ahead : {false, true}) {
+        std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("renderer-tests", true);
+        if (!jage::test::require_graphics_device(dev, "renderer")) return;
+        rn::Renderer renderer(*dev);
+        const bool inited = init_renderer(renderer, error);
+        JAGE_CHECK(inited);
+        if (!inited) return;
+        BehindTheCamera scene(renderer);
+        scene.sphere_behind(renderer, 0);
+        renderer.set_world_programs_ahead(ahead);
+        renderer.set_threaded_pipelines(true, 0, rn::Renderer::kWorkerSteps);
+        renderer.start_is_over();
+        for (int f = 0; f < 4; ++f) JAGE_CHECK(scene.draw(renderer));
+        held[ahead ? 1 : 0] = renderer.threaded_jobs_asked();
+        const jage::rhi::LazyWork world = renderer.world_programs();
+        JAGE_CHECK(renderer.threaded_jobs_unfinished() != 0 && (world.unfinished != 0) == ahead && world.unfinished == world.asked);
+        scene.turn();
+        JAGE_CHECK(scene.draw(renderer));
+        const std::uint64_t seen = renderer.threaded_jobs_asked() - held[ahead ? 1 : 0];
+        JAGE_CHECK(seen != 0 && renderer.material_programs(BehindTheCamera::kBehind) == rn::MaterialPrograms::Making);
+        int frames = 0;
+        for (; frames < 200 && renderer.material_programs(BehindTheCamera::kBehind) != rn::MaterialPrograms::Made; ++frames) {
+            (void)renderer.step_threaded_pipelines();
+            JAGE_CHECK(scene.draw(renderer));
+        }
+        std::printf("    %s: %llu jobs counted before the turn, %llu with it, the sphere shows after %d frames\n", ahead ? "with what the world holds" : "with what is in view alone",
+                    static_cast<unsigned long long>(held[ahead ? 1 : 0]), static_cast<unsigned long long>(seen), frames);
+        JAGE_CHECK(renderer.material_programs(BehindTheCamera::kBehind) == rn::MaterialPrograms::Made);
+        renderer.set_threaded_pipelines(false);
+    }
+    JAGE_CHECK(held[0] == held[1]);
+    jage::jobs::stop();
+}
+
 // Bug: a view that opened made its programs in the order of their names, every stage before the first pipeline, so nothing showed until the end;
 // and a surface that is seen through, the sea of a coast, came after every opaque however large it stood in the view.
 JAGE_TEST(batching, what_stands_largest_in_the_view_is_made_first) {

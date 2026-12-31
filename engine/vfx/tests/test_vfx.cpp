@@ -1631,6 +1631,68 @@ JAGE_TEST(gpu, the_cpu_and_the_gpu_path_draw_particles_through_the_render_graph)
     jage::jobs::stop();
 }
 
+// Bug: an emitter behind the camera hands no draw over, so its programs were asked for with the turn that showed it.
+JAGE_TEST(gpu, an_emitter_behind_the_camera_shows_in_the_first_frame_after_a_turn) {
+    std::unique_ptr<jage::rhi::Device> dev = jage::test::create_native_device("vfx-tests", true, "an emitter out of view");
+    if (!dev) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    constexpr std::uint64_t kSmoke = 0x9e71;
+    for (const bool ahead : {false, true}) {
+        jage::renderer::Renderer rn(*dev);
+        std::string error;
+        JAGE_CHECK(rn.init(error));
+        v::attach_renderer(rn);
+        jage::renderer::MaterialAsset smoke;
+        smoke.name = "behind/smoke";
+        smoke.shader = "ParticlesUnlit";
+        smoke.surface.surface = jage::renderer::SurfaceType::Transparent;
+        std::vector<std::string> issues;
+        rn.bind_material(kSmoke, jage::renderer::add_material_asset(rn.materials(), rn.textures(), smoke.name, smoke, {}, issues));
+        jage::ecs::World w;
+        jage::renderer::link_renderer_components();
+        const Entity cam = w.create<jage::scene::Transform, jage::renderer::Camera>();
+        w.get<jage::renderer::Camera>(cam)->main = true;
+        const Entity e = emitter(w, {0, 0, 6});
+        (void)w.add(e, jage::ecs::type_id<v::ParticleRenderer>());
+        w.get<v::ParticleRenderer>(e)->material.id = kSmoke;
+        v::ParticleEmitter& m = *w.get<v::ParticleEmitter>(e);
+        m.playing = true;
+        m.path = v::ParticlePath::Cpu;
+        m.start_lifetime = v::constant(3);
+        m.emission_rate = v::constant(100);
+        v::System& sys = v::system_for(w);
+        jage::scene::TransformSystem t;
+        jage::renderer::RenderSettings s = jage::renderer::test_scene_settings();
+        s.width = 96; s.height = 64; s.msaa = 1; s.post = false;
+        std::vector<std::uint8_t> img;
+        const auto draw = [&] {
+            (void)t.update(w);
+            sys.update(1.0f / 60.0f, 1);
+            w.advance_tick();
+            JAGE_CHECK(rn.render_to_image(w, s, img, error));
+        };
+        rn.set_world_programs_ahead(ahead);
+        rn.set_threaded_pipelines(true, 0, 0);
+        rn.start_is_over();
+        int still = 0;
+        for (const jage::test::HangDeadline limit(120.0); limit.open() && still < 30;) {
+            draw();
+            still = rn.off_frame_work().unfinished == 0 && rn.world_programs().unfinished == 0 ? still + 1 : 0;
+        }
+        const std::uint64_t named = rn.world_programs().asked;
+        JAGE_CHECK(still == 30 && rn.material_programs(kSmoke) == jage::renderer::MaterialPrograms::NotDrawn);
+        w.get<jage::scene::Transform>(cam)->rotation = {0, 1, 0, 0};
+        draw();
+        std::printf("    %s: %llu draws named, programs after the turn %u\n", ahead ? "with what the world holds" : "with what is in view alone", static_cast<unsigned long long>(named), static_cast<unsigned>(rn.material_programs(kSmoke)));
+        JAGE_CHECK((named != 0) == ahead);
+        JAGE_CHECK(rn.material_programs(kSmoke) == (ahead ? jage::renderer::MaterialPrograms::Made : jage::renderer::MaterialPrograms::Making));
+        rn.set_threaded_pipelines(false);
+        v::release_system(w);
+        v::detach_renderer(rn);
+    }
+    jage::jobs::stop();
+}
+
 // Two particle systems draw through meshes of their own names, so at a depth tie the opaque order does not follow which one came first.
 JAGE_TEST(gpu, two_particle_systems_draw_through_meshes_of_their_own_names) {
     std::unique_ptr<jage::rhi::Device> dev = jage::test::create_native_device("vfx-tests", true, "particle mesh names");

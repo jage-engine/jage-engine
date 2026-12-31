@@ -602,7 +602,7 @@ struct Renderer::PipelineJob {
     bool done = false;
     bool refused = false;  // a listed one the driver was asked for and did not take
     bool first = false;  // stays ahead of the jobs a view orders (make_next)
-    bool ahead = false;  // nothing drawn wants it: the counts leave it out (count_ahead_jobs)
+    bool ahead = false;  // nothing drawn wants it: the counts leave it out (Renderer::want)
     platform::CallMarks marks = platform::CallMarks::current();  // of the thread that asks
     // The description with copies of what it views; its shaders stay the asker's.
     static std::shared_ptr<PipelineJob> of(const r::GraphicsPipelineDesc& desc, std::string_view cause) {
@@ -1289,7 +1289,10 @@ r::PipelineHandle Renderer::pipeline(const PipelineKey& key) {
     const auto it = pipelines_.find(key);
     if (it != pipelines_.end()) {
         // one the worker makes is taken by the warm-up of a later frame, never by a pass
-        if (!it->second.valid() && warming_) if (const auto p = pending_pipelines_.find(key); p != pending_pipelines_.end() && take_made(p->second, it->second)) pending_pipelines_.erase(p);
+        if (!it->second.valid() && warming_) if (const auto p = pending_pipelines_.find(key); p != pending_pipelines_.end()) {
+            want(p->second);
+            if (take_made(p->second, it->second)) pending_pipelines_.erase(p);
+        }
         return it->second;
     }
     if (pipeline_maker_ != nullptr && !warming_ && !capture_waits()) return {};
@@ -1579,7 +1582,10 @@ r::PipelineHandle Renderer::depth_normals_pipeline(std::uint32_t program, std::u
     const DepthNormalsForm key = depth_normals_form_of({program, variant, cull, layers, layout, flipped, plane});
     const auto it = depth_normals_pipelines_.find(key);
     if (it != depth_normals_pipelines_.end()) {
-        if (!it->second.valid() && warming_) if (const auto p = pending_depth_normals_.find(key); p != pending_depth_normals_.end() && take_made(p->second, it->second)) pending_depth_normals_.erase(p);
+        if (!it->second.valid() && warming_) if (const auto p = pending_depth_normals_.find(key); p != pending_depth_normals_.end()) {
+            want(p->second);
+            if (take_made(p->second, it->second)) pending_depth_normals_.erase(p);
+        }
         return it->second;
     }
     if (pipeline_maker_ != nullptr && !warming_ && !capture_waits()) return {};
@@ -1701,7 +1707,10 @@ r::PipelineHandle Renderer::stage_shadow_pipeline(std::uint32_t program, std::ui
     const std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t, bool> key{program, variant, cull, layout, flipped};
     const auto it = stage_shadow_pipelines_.find(key);
     if (it != stage_shadow_pipelines_.end()) {
-        if (!it->second.valid() && warming_) if (const auto p = pending_stage_shadow_.find(key); p != pending_stage_shadow_.end() && take_made(p->second, it->second)) pending_stage_shadow_.erase(p);
+        if (!it->second.valid() && warming_) if (const auto p = pending_stage_shadow_.find(key); p != pending_stage_shadow_.end()) {
+            want(p->second);
+            if (take_made(p->second, it->second)) pending_stage_shadow_.erase(p);
+        }
         return it->second;
     }
     if (pipeline_maker_ != nullptr && !warming_ && !capture_waits()) return {};
@@ -1908,7 +1917,7 @@ struct Renderer::PipelineMaker {
 
     // Under the mutex; true: the worker is idle and begins it now.
     [[nodiscard]] bool queue_job(const std::shared_ptr<PipelineJob>& job, bool stand_in = false) {
-        if (stand_in && queue_stand_in(job)) return false;
+        if (stand_in ? queue_stand_in(job) : job->ahead && queue_world(job)) return false;
         job->ahead = false;
         for (const StageAsk& a : job->asks) job->keys.push_back(StageSource::key_of(a));
         job->built.resize(job->asks.size());
@@ -1971,6 +1980,7 @@ struct Renderer::PipelineMaker {
             std::erase(queue, part.job);
             if (part.job.use_count() == 1) unclaimed.push_back(part.job);
             if (checks_follow && queue.empty()) wake.notify_all();
+            if (queue.empty()) world_wake.notify_one();
         }
         finished.notify_all();
     }
@@ -2068,20 +2078,72 @@ struct Renderer::PipelineMaker {
             if (m.stop) return;
             const std::shared_ptr<PipelineJob> job = std::move(m.stand_ins.front());
             m.stand_ins.pop_front();
-            lock.unlock();
-            r::PipelineHandle p;
-            {
-                const r::ObjectCause cause(job->cause);
-                const platform::CallMarksScope as_asked(job->marks);
-                if (job->stages) (void)build_stages(*m.device, job->source, job->variant, *job->stages, job->debug_group, &job->hits);
-                else p = m.device->create_graphics_pipeline(job->desc);
+            if (m.stand_ins.empty()) m.world_wake.notify_one();
+            m.make_alone(job, lock);
+        }
+    }
+
+    // A whole job on a thread beside the lanes; `lock` holds the mutex before and after.
+    void make_alone(const std::shared_ptr<PipelineJob>& job, std::unique_lock<std::mutex>& lock) {
+        lock.unlock();
+        r::PipelineHandle p;
+        {
+            const r::ObjectCause cause(job->cause);
+            const platform::CallMarksScope as_asked(job->marks);
+            if (job->stages) (void)build_stages(*device, job->source, job->variant, *job->stages, job->debug_group, &job->hits);
+            else p = device->create_graphics_pipeline(job->desc);
+        }
+        lock.lock();
+        job->made = p;
+        job->done = true;
+        if (!job->ahead) count_made(*job);
+        if (job.use_count() == 1) unclaimed.push_back(job);
+        finished.notify_all();
+    }
+
+    // What the world holds out of view has a thread of its own as well. It begins nothing while a lane has work or a stand-in waits.
+    std::deque<std::shared_ptr<PipelineJob>> world;
+    std::shared_ptr<PipelineJob> world_now;  // the one in the making there
+    std::condition_variable world_wake;
+    platform::ThreadHandle world_thread;
+
+    // Under the mutex; false: no thread, the job is the lanes'.
+    [[nodiscard]] bool queue_world(const std::shared_ptr<PipelineJob>& job) {
+        if (!world_thread.joinable && !platform::start_thread_with_stack(platform::ThreadKind::Service, platform::kJobWorkerStackBytes, &PipelineMaker::run_world, this, world_thread)) return false;
+        job->number = asked.load(std::memory_order_relaxed);  // the stages it reads stay as for the jobs asked before it
+        world.push_back(job);
+        world_wake.notify_one();
+        return true;
+    }
+
+    // Under the mutex: something drawn wants the job. True: the idle worker begins it now.
+    [[nodiscard]] bool want(const std::shared_ptr<PipelineJob>& job) {
+        if (!job->ahead) return false;
+        const auto at = std::ranges::find(world, job);
+        if (at == world.end()) { count_ahead(*job); return false; }
+        world.erase(at);
+        job->ahead = false;
+        return queue_job(job);
+    }
+
+    static void run_world(void* self) {
+        PipelineMaker& m = *static_cast<PipelineMaker*>(self);
+        platform::set_current_thread_name("jage-world-programs");
+        (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
+        const r::UncountedCompiles beside_play;  // made before play asks for it, like the pipeline list
+        std::unique_lock lock(m.mutex);
+        for (;;) {
+            m.world_wake.wait(lock, [&] { return m.stop || (!m.world.empty() && m.queue.empty() && m.stand_ins.empty()); });
+            if (m.stop) return;
+            m.world_now = std::move(m.world.front());
+            m.world.pop_front();
+            if (m.delay_ns > 0) {
+                lock.unlock();
+                platform::sleep_ns(m.delay_ns);
+                lock.lock();
             }
-            lock.lock();
-            job->made = p;
-            job->done = true;
-            if (!job->ahead) m.count_made(*job);
-            if (job.use_count() == 1) m.unclaimed.push_back(job);
-            m.finished.notify_all();
+            m.make_alone(m.world_now, lock);
+            m.world_now.reset();
         }
     }
 };
@@ -2092,10 +2154,12 @@ void Renderer::PipelineMakerStop::operator()(PipelineMaker* maker) const noexcep
         maker->stop = true;
         maker->queue.clear();  // what is not begun is dropped; a part in the making finishes
         maker->stand_ins.clear();
+        maker->world.clear();
     }
     maker->wake.notify_all();
     maker->stand_in_wake.notify_all();
-    if (maker->stand_in_thread.joinable) platform::join_thread(maker->stand_in_thread);
+    maker->world_wake.notify_all();
+    for (platform::ThreadHandle* beside : {&maker->stand_in_thread, &maker->world_thread}) if (beside->joinable) platform::join_thread(*beside);
     for (PipelineMaker::Lane& lane : maker->lanes) if (lane.thread.joinable) platform::join_thread(lane.thread);
     for (const std::shared_ptr<PipelineJob>& j : maker->unclaimed) if (j->made.valid()) maker->device->destroy(j->made);
     delete maker;
@@ -2354,7 +2418,7 @@ bool Renderer::request_stages(const StageKey& key, const std::string& cause, Mat
         PipelineMaker& m = *pipeline_maker_;
         const std::lock_guard lock(m.mutex);
         next = m.queue_job(job, asks_stand_in_);
-    }
+    } else want(job);
     if (capture_waits() || census_running_) wait_made(*job);
     else if (!warming_ || !made_in_frame(*job, next)) { note_lack(job); return false; }
     const std::shared_ptr<PipelineJob> made = std::move(job);
@@ -2388,12 +2452,18 @@ void Renderer::wait_made(const PipelineJob& job) {
     --pipeline_maker_->waited_for;
 }
 
-// Something drawn wants what was asked for ahead: from here on it counts like the rest.
-void Renderer::count_ahead_jobs() {
-    if (pipeline_maker_ == nullptr) return;
+void Renderer::want(const std::shared_ptr<PipelineJob>& job) {
+    if (asks_ahead_ || job == nullptr || pipeline_maker_ == nullptr) return;
+    const bool next = [&] {
+        const std::lock_guard lock(pipeline_maker_->mutex);
+        return pipeline_maker_->want(job);
+    }();
+    if (next && warming_) (void)made_in_frame(*job, true);
+}
+
+bool Renderer::world_job_waits() const {
     const std::lock_guard lock(pipeline_maker_->mutex);
-    for (const auto& [key, job] : pending_stages_) if (job != nullptr && job->ahead) pipeline_maker_->count_ahead(*job);
-    for (const auto& [key, job] : pending_pipelines_) if (job != nullptr && job->ahead) pipeline_maker_->count_ahead(*job);
+    return !pipeline_maker_->world.empty();
 }
 
 void Renderer::make_next(PipelineJob& job) {
@@ -2743,6 +2813,8 @@ void Renderer::settle_retired_programs() {
     if (pipeline_maker_ != nullptr) {
         const std::lock_guard lock(pipeline_maker_->mutex);
         for (const std::shared_ptr<PipelineJob>& job : pipeline_maker_->queue) unmade = std::min(unmade, job->number);
+        for (const std::shared_ptr<PipelineJob>& job : pipeline_maker_->world) unmade = std::min(unmade, job->number);
+        if (pipeline_maker_->world_now != nullptr) unmade = std::min(unmade, pipeline_maker_->world_now->number);
     }
     std::erase_if(retired_stages_, [&](const RetiredStages& r) { return pipeline_maker_.get() != r.maker || unmade > r.asked; });
 }
@@ -2771,7 +2843,7 @@ bool Renderer::take_made(std::shared_ptr<PipelineJob>& pending, r::PipelineHandl
         --pipeline_maker_->waited_for;
     }
     if (!pending->done) { note_lack(pending); return false; }
-    pipeline_maker_->late.fetch_add(1, std::memory_order_relaxed);
+    if (!pending->ahead) pipeline_maker_->late.fetch_add(1, std::memory_order_relaxed);
     out = pending->made;
     pending.reset();
     return true;

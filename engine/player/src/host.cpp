@@ -816,6 +816,7 @@ struct Host::Impl {
     bool stencil_scans = false;    // this player's start began it
     std::shared_ptr<renderer::FlippedScan> flipped_scan;  // the project's, not taken yet
     bool world_drawn = false;      // the last frame drew a world through a camera
+    bool world_drew = false;       // the same since the list's thread was last told what it stands back for (tell_replay)
     std::vector<std::pair<platform::MouseButton, std::uint64_t>> mouse_ups;
     float script_x = 0, script_y = 0;  // where the script's pointer stands, in window points
     std::vector<std::string> pending_shots;
@@ -3026,11 +3027,16 @@ struct Host::Impl {
         if (!device) { scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true); return; }
         replay_cancel.store(false);
         replay_pause.begin();
+        tell_replay(true);
         replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) { static_cast<Impl*>(self)->replay_beside_play(); }, this, replay_thread);
         if (!replay_started) {
             report.issues.emplace_back("loading: the pipeline list's thread did not start");
             scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true);
         }
+    }
+    // What the replay thread stands back for: the programs of what is drawn, and of what the world holds out of view.
+    void tell_replay(bool drew_world) {
+        if (renderer) replay_pause.play_asked(program_work(), renderer->world_programs(), drew_world);
     }
     // The replay thread: one pipeline after the other at low priority, none of it counted as play's; then the cache is stored.
     void replay_beside_play() {
@@ -3254,6 +3260,7 @@ struct Host::Impl {
     void thread_pipelines() {
         if (renderer && !waits_for_loads() && !embed_waits && (shipped_shaders() || !pictures_by_frame()))
             renderer->set_threaded_pipelines(true, embedded ? 0 : renderer::Renderer::kThreadedPipelineWaitNs, program_delay_ns);
+        if (renderer) renderer->set_world_programs_ahead(replay_in_play());
     }
     // The frames under a cover wait for no program: what they miss is made beside them on every lane, plain surfaces in its place.
     void thread_start() {
@@ -3425,12 +3432,12 @@ struct Host::Impl {
         count_derived();
         memory_note = MemoryNote{!report.quality_tier_base.empty() ? report.quality_tier_base : report.quality_tier, width, height,
                                  renderer && renderer->stats().scene_clipmap != renderer::SceneClipmapTier::Off, stage && device && width != 0 && height != 0};
-        start_replay_in_play();
-        if (!replay_started) note_memory_in_play();
         if (renderer) {
             renderer->set_rebind_warnings(true);
             renderer->start_is_over();
         }
+        start_replay_in_play();
+        if (!replay_started) note_memory_in_play();
         play_objects_seen = objects;
         play_ui_images_base = scripting::bindings::ui_image_stats().images_uploaded;
         play_glyph_base = scripting::bindings::ui_glyph_stats();
@@ -4357,10 +4364,8 @@ struct Host::Impl {
 
     // After a frame drew: whether a draw was out of it, for the first step of a streamed world (ClientStreaming::picture_drawn).
     void note_picture() {
-        if (replay_started && renderer) {
-            const r::LazyWork programs = program_work();
-            replay_pause.play_asked(programs.asked, programs.unfinished);
-        }
+        const bool drew = std::exchange(world_drew, false);
+        if (replay_started) tell_replay(drew);
         if (!client_stream || !renderer || !renderer->threaded_pipelines()) return;
         const r::LazyWork work = renderer->off_frame_work();
         const bool asked = work.asked != std::exchange(picture_asked, work.asked), late = std::exchange(picture_unfinished, work.unfinished != 0);
@@ -4662,6 +4667,7 @@ struct Host::Impl {
             repeat_draws();
         const bool clearing = cameras && renderer->clear_only_frame(*drawn, frame_settings, clear_only);
         world_drawn = cameras && !clearing;
+        world_drew = world_drew || world_drawn;
         const bool repeatable = cameras && !clearing && sim && cover != Cover::Warm;
         if (renderer) renderer::PresentationDraws::begin(*renderer, repeatable);
         const rg::TextureId frame = cameras && !clearing ? renderer->render_frame(*drawn, g, frame_settings) : rg::TextureId{};

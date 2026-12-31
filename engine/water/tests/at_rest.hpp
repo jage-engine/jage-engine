@@ -19,4 +19,12 @@ namespace jage::water::tests {
     }
     return false;
 }
+// The same, and until the programs of what the world holds out of view are made as well.
+[[nodiscard]] bool draws_until_world_is_made(renderer::Renderer& renderer, const auto& draw) {
+    for (const test::HangDeadline limit(120.0); limit.open();) {
+        if (!draws_until_rest(renderer, draw)) return false;
+        if (renderer.world_programs().unfinished == 0 && renderer.off_frame_work().unfinished == 0) return true;
+    }
+    return false;
+}
 }  // namespace jage::water::tests

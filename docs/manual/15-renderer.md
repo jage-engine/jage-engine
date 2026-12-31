@@ -14577,6 +14577,51 @@ Before, the queue kept the order of the frame's draws, which is by program and m
 before the first pipeline: a world that opened with a cold shader store stayed empty until the end and then showed
 everything at once (test `renderer.batching` `what_stands_largest_in_the_view_is_made_first`).
 
+#### What the world holds
+
+A view asks for the programs of what it shows. What stands behind the camera had none until a turn showed it, and on a first
+start with an empty driver cache it then came late: a lake behind the player of the 3D template was missing for 1.0 to 1.5 s
+after the turn, stood plain until 3 s and had its own colour by 5 s (D3D12, a built-in graphics chip, 1280 x 720). The build's
+pipeline list named those pipelines, but the player makes that list one after the other and in the order of its hashes, so a
+lake's place in it is chance.
+
+A shipped start therefore makes what the world holds out of view ahead of the list (`Renderer::set_world_programs_ahead`, set
+by the player where it makes the list beside play, chapter 26, "Prewarm"). The order is:
+
+1. what a frame draws, by its size in the view, on the lanes of the worker
+2. what the world holds out of view, one draw after the other on a thread of low priority (`jage-world-programs`), which begins
+   nothing while a lane has work or a plain surface waits
+3. the pipeline list, whose thread waits for both
+
+A thing that comes into view while its job waits in the second place moves to the lanes and counts like the rest
+(`Renderer::want`). Before that no count of the work in the making holds it, so no start, cover or picture waits for it, and a
+frame spends no time on it but the look at what is left: at most 64 draws a frame, and one job at a time beside the one being
+made. Nothing is added to the build's list, and a pipeline made here is the one the list would have made.
+
+A draw is named when it enters the world and not in every frame. A mesh is named with the first instance of its key in the
+culling tables, so a scene or a chunk that arrives later is followed as it arrives. Water, waterfalls, terrain with and
+without relief, plants, particles, trails and graph effects are drawn by sources of their own: a source names the material
+it leaves out because it is out of view (`Renderer::world_holds`), and those come first. The plain surface of water is
+asked for at once when the world holds water, not only once a frame finds nothing else in the making. A draw is made for
+the targets it gets once it is in view: what is seen through is drawn into the colour alone where a pass stands between it
+and the opaque draws.
+
+The names are gone through again when the frames draw with another tier, sample count or target format. The forms of one
+place in a picture (wet banks, decals, a fading level) are left to the frame that shows them, which draws the former form
+meanwhile. A world without a camera asks for nothing and holds back no list: the list waits for these programs only after a
+frame that drew the world. A run without a worker, a census and the editor work as before.
+
+Tests: `renderer.batching` `what_the_world_holds_out_of_view_shows_in_the_first_frame_after_a_turn`,
+`what_comes_into_view_leaves_the_queue_of_what_the_world_holds` and
+`what_is_seen_through_is_made_out_of_view_for_the_targets_it_is_drawn_into`, `water.render.material`
+`a_lake_out_of_view_has_its_own_surface_in_the_first_frame_that_shows_it` and
+`a_lake_out_of_view_has_its_plain_surface_while_a_drawn_program_is_still_in_the_making`, `water.render.river_views`
+`a_river_behind_the_camera_has_its_programs_before_a_half_turn`, `water.render.fall`
+`a_fall_out_of_view_has_its_programs_before_the_turn_that_shows_it`, `terrain.render.streamed`
+`ground_out_of_view_has_its_programs_before_the_turn_that_shows_it`, `vfx.gpu`
+`an_emitter_behind_the_camera_shows_in_the_first_frame_after_a_turn` and `player.replay_pause`
+`what_the_world_holds_out_of_view_holds_the_list_only_after_a_frame_that_drew_the_world`.
+
 #### Asking for a material's programs
 
 A game that covers its view until a surface is there, a menu over the sea for example, asks for that surface and needs no guess in

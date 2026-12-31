@@ -1110,6 +1110,8 @@ void VegetationRenderer::Impl::collect(rn::Renderer& r, const rn::ProceduralView
     if (!v.capture) {
         select_window(v);
         collect_camera(r, v, out);
+        // the lists of the CPU stage leave out a class that is wholly out of view
+        for (const auto& plants : bake.classes) r.world_holds(plants.material, plants.layout);
         return;
     }
     // the statistics are the cameras'

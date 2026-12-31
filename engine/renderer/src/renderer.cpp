@@ -1715,6 +1715,8 @@ static Bucket plain_water(bool low_profile) {
 void Renderer::start_is_over() noexcept {
     if (std::exchange(start_over_, true)) return;
     plain_water_comes_ = asks_plain_water_;
+    world_looked_ = true;  // the first frame of play asks for what is left
+    world_unfinished_.store(world_left_.size(), std::memory_order_relaxed);
 }
 void Renderer::ask_plain_water(std::uint32_t samples, bool ldr) {
     if (!asks_plain_water_ || !start_over_ || pipeline_maker_ == nullptr || capturing_ || secondary_ || census_running_) return;
@@ -1723,7 +1725,7 @@ void Renderer::ask_plain_water(std::uint32_t samples, bool ldr) {
     if (!plain_water_) plain_water_ = plain_water(low_profile_);
     const PipelineKey surface = pipeline_key(*plain_water_, samples, kFormColor, ldr);
     const auto comes = [&] { return !pipelines_.contains(surface) || pending_pipelines_.contains(surface); };
-    if (rests && comes()) {
+    if ((rests || (world_ahead_ && world_water_)) && comes()) {
         asks_stand_in_ = asks_ahead_ = true;
         (void)pipeline(surface);
         asks_stand_in_ = asks_ahead_ = false;
@@ -1734,7 +1736,6 @@ bool Renderer::ask_drawn_water(const PipelineKey& key) {
     asks_stand_in_ = true;
     const bool made = pipeline(key).valid();
     asks_stand_in_ = false;
-    if (!made) count_ahead_jobs();
     return made;
 }
 void Renderer::run_start_work() {
@@ -2819,7 +2820,7 @@ void Renderer::build_frame(const RenderSettings& settings) {
             const GpuMaterial* rec = materials_->record(d.material);
             const auto [lo, hi] = box(d);
             if (!d.ahead) frame_procedural_boxes_.push_back({lo, hi});
-            if (outside(d)) continue;
+            if (outside(d)) { world_holds(d.material, mesh->layout); continue; }
             Bucket b = procedural_bucket(d.material, *rec, settings, lit_frame);
             b.mesh = d.mesh;
             if (d.ahead) { b.layout = mesh->layout; ahead_buckets_.push_back(std::move(b)); continue; }
@@ -4273,6 +4274,7 @@ void Renderer::settle_assets() {
 }
 
 void Renderer::publish_frame() {
+    publish_world();
     // A worker can finish after the warm-up. The picture still uses the former program until the next frame.
     const std::uint64_t in_making = std::max<std::uint64_t>(off_frame_work().unfinished, materials_->water_pending_ ? 1u : 0u);
     {
@@ -4997,6 +4999,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     }
     if (!capturing_ && !ahead_materials_.empty()) warm_ahead_materials(settings, warm_lit_frame, samples);
     settle_bound_groups(settings, samples, stand_ins);
+    ask_world(settings, samples, frame_ldr, shade_once);
     asks_together_ = false;
     make_largest_first(waits);
     asked->next("forward-casters");

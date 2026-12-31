@@ -1073,6 +1073,7 @@ public:
         for (auto& [k, m] : materials_) (void)renderer_.destroy_material(m.id);
         for (auto& [k, f] : falls_) release_falls(f);
         for (auto& [k, l] : fall_looks_) (void)renderer_.materials().remove(l.key);
+        for (const FallLook& l : falls_ahead_) if (!l.key.empty()) (void)renderer_.materials().remove(l.key);
         release(fall_box_.mesh, fall_box_.vb, fall_box_.ib);
         for (auto& g : fall_pieces_) release(g.mesh, g.vb, g.ib);
         for (auto& [k, f] : flows_) if (f.texture.texture.valid()) dev.destroy(f.texture.texture);
@@ -1210,6 +1211,8 @@ private:
     struct FallLook { std::string key; std::uint64_t look = 0; std::uint32_t material = 0xFFFFFFFFu, used = 0; };
     std::unordered_map<std::uint64_t, Falls> falls_;
     std::unordered_map<std::uint64_t, FallLook> fall_looks_;
+    std::array<FallLook, 2 * rn::kWaterFallParts> falls_ahead_;  // a part's programs hang on it and the detail alone: these name them for every fall
+    void falls_out_of_view(std::uint32_t layout);
     Grid fall_box_, fall_pieces_[9];  // three sizes per tier
     // the spray's pictures, made once on a background job
     struct SprayPages { std::vector<assets::Image> lit, shaded; jobs::Counter done; };
@@ -2186,6 +2189,19 @@ float fall_pixels(const Fall& f, const rn::ProceduralView& view, const rn::Frust
 }
 
 // The draws of a river's falls: per fall the sheet, the foam on its pool, the spray with the mist, the wet rock
+void WaterSource::falls_out_of_view(std::uint32_t layout) {
+    if (!renderer_.world_programs_ahead()) return;
+    const bool low = detail_ == rn::WaterSurfaceDetail::Low;
+    for (std::uint32_t part = 0; part < rn::kWaterFallParts; ++part) {
+        FallLook& l = falls_ahead_[2 * part + (low ? 1u : 0u)];
+        if (l.key.empty()) {
+            l.key = "water/fall-ahead/" + std::to_string(part) + (low ? "/low" : "");
+            l.material = rn::add_water_fall(renderer_.materials(), l.key, static_cast<rn::WaterFallPart>(part), low, {}, renderer_.textures().clamp_sampler(), 0, 0);
+        }
+        if (l.material != 0xFFFFFFFFu) renderer_.world_holds(l.material, layout);
+    }
+}
+
 void WaterSource::draw_falls(const ecs::World& world, std::uint64_t id, const RiverFalls& all, const rn::WaterSurfaceProperties& look, const schema::Vec3& camera, const rn::ProceduralView& view, std::vector<rn::ProceduralDraw>& out) {
     using Part = rn::WaterFallPart;
     const std::uint32_t now = renderer_.frame_index();
@@ -3659,7 +3675,10 @@ void WaterSource::collect(rn::Renderer& rnd, const rn::ProceduralView& view, std
         under_look(wa, inside_capable(), look);
         const std::uint32_t mat = surface_material(e.id(), look);
         if (mat != 0xFFFFFFFFu) b.prepared = index;
+        const rn::GpuMesh* reach = rnd.meshes().mesh(b.mesh);
+        if (falls != nullptr && !falls->falls.empty() && reach != nullptr) falls_out_of_view(reach->layout);
         if (!here.draw) {
+            if (reach != nullptr) rnd.world_holds(mat, reach->layout);
             if (fielded) --flow_fields_;
             continue;
         }

@@ -729,6 +729,8 @@ std::uint32_t Renderer::cull_kind(std::uint32_t slot, const RenderSettings& sett
             c.camera_flags[at] = (p == kImpostorProgram ? cull::kKeyImpostor : 0u) | (p == kHlodProgram ? cull::kKeyHlod : 0u);
             c.camera_changes.push_back(at);
             c.lists_dirty = true;
+            if (const GpuMesh* drawn = meshes_->mesh(k.mesh); drawn != nullptr && k.outline == 0 && k.fading == 0)
+                name_in_world({k.material, drawn->layout, effective_bucket_flipped(k.material, k.flipped != 0, false)}, false);
         }
         return it->second;
     };

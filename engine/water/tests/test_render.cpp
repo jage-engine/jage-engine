@@ -3047,6 +3047,107 @@ JAGE_TEST(material, a_lake_in_the_first_frame_of_a_start_asks_for_its_plain_surf
     wa::detach_renderer(rnd);
 }
 
+// Bug: a lake that was not in view when play began asked for its surface with the turn that showed it, and stood plain until the driver had made it.
+JAGE_TEST(material, a_lake_out_of_view_has_its_own_surface_in_the_first_frame_that_shows_it) {
+    const jage::jobs::ScopedStart own_jobs;
+    const auto dev = jage::test::create_native_device("water-out-of-view");
+    if (!dev) return;
+    for (const bool ahead : {false, true}) {
+        rn::Renderer rnd(*dev);
+        std::string error;
+        JAGE_CHECK(rnd.init(error));
+        rnd.run_start_work();
+        rnd.set_world_programs_ahead(ahead);
+        wa::attach_renderer(rnd);
+        wa::link_water_components();
+        rn::link_renderer_components();
+        const jage::schema::Quat down{-0.70710678f, 0, 0, 0.70710678f}, up{0.70710678f, 0, 0, 0.70710678f};
+        e::World w;
+        const auto cam = w.create<Transform, rn::Camera>();
+        w.get<Transform>(cam)->position = {0, 6, 0};
+        w.get<Transform>(cam)->rotation = down;
+        w.get<rn::Camera>(cam)->main = true;
+        w.advance_tick();
+        rn::RenderSettings s;
+        s.width = 48; s.height = 48; s.msaa = 1; s.post = false;
+        s.water_surface_detail = rn::WaterSurfaceDetail::Full;
+        s.scene_clipmap = rn::SceneClipmapTier::Off;
+        std::vector<std::uint8_t> dry, px;
+        const auto draw = [&] { return rnd.render_to_image(w, s, px, error); };
+        rnd.set_threaded_pipelines(true, 0, 0);
+        JAGE_CHECK(wa::tests::draws_until_world_is_made(rnd, draw));
+        dry = px;
+        w.get<Transform>(cam)->rotation = up;
+        const auto lake = w.create<Transform, wa::Water>();
+        w.get<Transform>(lake)->position = {0, -1, 0};
+        w.get<wa::Water>(lake)->size = {100, 2, 100};
+        w.advance_tick();
+        rnd.start_is_over();
+        JAGE_CHECK(wa::tests::draws_until_world_is_made(rnd, draw));
+        JAGE_CHECK(rnd.stats().water_draws == 0);
+        const std::uint64_t named = rnd.world_programs().asked, counted = rnd.threaded_jobs_asked();
+        w.get<Transform>(cam)->rotation = down;
+        w.advance_tick();
+        JAGE_CHECK(draw() && px != dry && rnd.stats().water_draws == 1);
+        std::printf("    %s: %llu draws named, the first frame of the lake shows %u plain surfaces, %llu jobs counted before it\n", ahead ? "with what the world holds" : "with what is in view alone",
+                    static_cast<unsigned long long>(named), rnd.stats().stand_in_draws, static_cast<unsigned long long>(counted));
+        JAGE_CHECK((named != 0) == ahead && rnd.stats().stand_in_draws == (ahead ? 0u : 1u));
+        rnd.set_threaded_pipelines(false);
+        wa::detach_renderer(rnd);
+    }
+}
+
+// Bug: the plain surface of water waited until a frame found nothing else in the making, so a lake shown early in play was missing instead of plain.
+JAGE_TEST(material, a_lake_out_of_view_has_its_plain_surface_while_a_drawn_program_is_still_in_the_making) {
+    namespace r = jage::rhi;
+    const jage::jobs::ScopedStart own_jobs;
+    const auto dev = jage::test::create_native_device("water-plain-early");
+    if (!dev) return;
+    rn::Renderer rnd(*dev);
+    std::string error;
+    JAGE_CHECK(rnd.init(error));
+    rnd.run_start_work();
+    rnd.set_world_programs_ahead(true);
+    wa::attach_renderer(rnd);
+    wa::link_water_components();
+    rn::link_renderer_components();
+    rnd.bind_mesh(0x9f01, rnd.meshes().add_primitive("water/held", rn::make_cube(1)));
+    e::World w;
+    const auto cam = w.create<Transform, rn::Camera>();
+    w.get<Transform>(cam)->position = {0, 6, 0};
+    w.get<Transform>(cam)->rotation = {0.70710678f, 0, 0, 0.70710678f};
+    w.get<rn::Camera>(cam)->main = true;
+    const auto box = w.create<Transform, rn::MeshRenderer>();
+    w.get<Transform>(box)->position = {0, 10, 0};
+    w.get<rn::MeshRenderer>(box)->mesh.id = 0x9f01;
+    const auto lake = w.create<Transform, wa::Water>();
+    w.get<Transform>(lake)->position = {0, -1, 0};
+    w.get<wa::Water>(lake)->size = {100, 2, 100};
+    w.advance_tick();
+    rn::RenderSettings s;
+    s.width = 48; s.height = 48; s.msaa = 1; s.post = false;
+    s.water_surface_detail = rn::WaterSurfaceDetail::Full;
+    s.scene_clipmap = rn::SceneClipmapTier::Off;
+    std::vector<std::uint8_t> px;
+    r::note_objects(true);
+    (void)r::take_noted_objects();
+    rnd.set_threaded_pipelines(true, 0, rn::Renderer::kWorkerSteps);  // the box's program is held for the whole test
+    rnd.start_is_over();
+    std::size_t plain = 0;
+    int frames = 0;
+    for (const jage::test::HangDeadline limit(120.0); limit.open() && plain == 0; ++frames) {
+        JAGE_CHECK(rnd.render_to_image(w, s, px, error));
+        for (const r::NotedObject& o : r::take_noted_objects()) plain += o.kind == "pipeline" && o.name == "renderer-" + std::string(rn::kJageWater) ? 1u : 0u;
+    }
+    r::note_objects(false);
+    std::printf("    %zu plain water pipelines after %d frames, %llu drawn jobs held, %llu draws of the world to come\n", plain, frames,
+                static_cast<unsigned long long>(rnd.threaded_jobs_unfinished()), static_cast<unsigned long long>(rnd.world_programs().unfinished));
+    JAGE_CHECK(plain == 1 && rnd.threaded_jobs_unfinished() != 0);
+    JAGE_CHECK(rnd.world_programs().unfinished != 0);  // what is drawn comes first: the lake's own surface waits for the box
+    rnd.set_threaded_pipelines(false);
+    wa::detach_renderer(rnd);
+}
+
 // A sea first seen in play draws over the dry picture while the worker makes its waves.
 JAGE_TEST(material, water_first_seen_in_play_is_built_off_the_frame) {
     namespace r = jage::rhi;

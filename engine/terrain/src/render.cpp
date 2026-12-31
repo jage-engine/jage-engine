@@ -288,17 +288,22 @@ void TerrainRenderer::Impl::collect_camera(const rn::ProceduralView& v, std::vec
     NodeRange parts[2];
     for (int pass = 0; pass < 2; ++pass) {
         NodeRange& p = parts[pass];
+        bool outside = false;
         p.first = static_cast<std::uint32_t>((words.size() - kHeaderWords) / kNodeWords);
         for (const std::uint32_t i : order) {
             const TerrainNode& n = drawn_nodes[i];
             if (n.cut != (pass == 1)) continue;
-            if (v.settings.frustum_culling && !frustum.intersects_box(n.lo, n.hi)) continue;
+            if (v.settings.frustum_culling && !frustum.intersects_box(n.lo, n.hi)) { outside = true; continue; }
             append(words, n);
             draw_order.push_back(i);
             ++stats.per_level[n.level];
             p.grow(n, rnd.view_work());
         }
         p.count = static_cast<std::uint32_t>((words.size() - kHeaderWords) / kNodeWords) - p.first;
+        if (p.count == 0 && outside) {
+            const rn::ProceduralDraw ground = draw({}, 0, 0, {}, {}, pass == 1, true);
+            if (const rn::GpuMesh* patch = rnd.meshes().mesh(ground.mesh)) rnd.world_holds(ground.material, patch->layout);
+        }
     }
     stats.selected = static_cast<std::uint32_t>(nodes.size());
     stats.camera_nodes = static_cast<std::uint32_t>((words.size() - kHeaderWords) / kNodeWords);

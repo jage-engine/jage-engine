@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <mutex>
 
+#include "jage/rhi/rhi.hpp"
+
 namespace jage::player::detail {
 
 // The pipeline list made beside play stands back for the pipelines play itself asks for (manual 26, "Prewarm").
@@ -30,6 +32,10 @@ public:
             finished_ = finished;
         }
         changed_.notify_all();
+    }
+    // With what the world holds out of view: it holds the list only after a frame that drew the world, as no other asks for more of it.
+    void play_asked(const rhi::LazyWork& drawn, const rhi::LazyWork& unseen, bool drew_world) {
+        play_asked(drawn.asked + unseen.asked, drawn.unfinished + (drew_world ? unseen.unfinished : 0));
     }
     // A thread of the list, before each pipeline: waits for what play had asked for by now, not for what it asks meanwhile. False: the run ends.
     [[nodiscard]] bool pass() {

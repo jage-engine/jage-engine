@@ -9,9 +9,11 @@
 #include <utility>
 #include <vector>
 
+#include "at_rest.hpp"
 #include "fall_capture.hpp"
 #include "neighbours.hpp"
 #include "ripple_map.hpp"
+#include "jage/jobs/jobs.hpp"
 #include "jage/renderer/components.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/test_scene.hpp"
@@ -496,6 +498,45 @@ JAGE_TEST(fall, a_camera_looking_away_submits_no_fall) {
     JAGE_CHECK((drawn({"away", {0, 14, 120}, {0, 14, 160}, 55}) == std::pair{0u, 0u}));
     JAGE_CHECK((drawn({"towards", {0, 14, 120}, {0, 14, 0}, 55}) == std::pair{7u, 28u}));
     wd::release_fall_scene(*g.r, sc);
+}
+
+// Bug: a fall's parts asked for their programs with the turn that showed them, so on a first start the river ended at the edge.
+JAGE_TEST(fall, a_fall_out_of_view_has_its_programs_before_the_turn_that_shows_it) {
+    namespace r = jage::rhi;
+    const jage::jobs::ScopedStart own_jobs;
+    for (const bool ahead : {false, true}) {
+        Rig g;
+        if (!rig(g)) return;
+        e::World w;
+        const auto sc = wd::build_fall_scene(w, *g.r, {wd::FallSite::Lake, wa::OceanTier::High, 20, 0.5f, false, false});
+        const auto s = wd::fall_settings(96, 54, wa::OceanTier::High);
+        std::vector<std::uint8_t> px;
+        std::string error;
+        const auto draw = [&] {
+            jage::scene::TransformSystem transforms;
+            (void)transforms.update(w);
+            w.advance_tick();
+            return g.r->render_to_image(w, s, px, error);
+        };
+        wd::look_from(w, sc, {"away", {0, 14, 120}, {0, 14, 160}, 55});
+        g.r->set_world_programs_ahead(ahead);
+        g.r->set_threaded_pipelines(true, 0, 0);
+        g.r->start_is_over();
+        JAGE_CHECK(wa::tests::draws_until_world_is_made(*g.r, draw) && wa::render_stats(*g.r).fall_draws == 0);
+        r::note_objects(true);
+        (void)r::take_noted_objects();
+        wd::look_from(w, sc, {"towards", {0, 14, 120}, {0, 14, 0}, 55});
+        JAGE_CHECK(draw());
+        const std::uint32_t parts = wa::render_stats(*g.r).fall_draws;
+        JAGE_CHECK(wa::tests::draws_until_world_is_made(*g.r, draw));
+        std::size_t late = 0;
+        for (const r::NotedObject& o : r::take_noted_objects()) late += o.kind == "pipeline" && o.name == "renderer-" + std::string(rn::kWaterFallShader) ? 1u : 0u;
+        r::note_objects(false);
+        std::printf("    %s: %u draws of the fall after the turn, which made %zu pipelines for them\n", ahead ? "with what the world holds" : "with what is in view alone", parts, late);
+        JAGE_CHECK(parts != 0 && (late == 0) == ahead);
+        g.r->set_threaded_pipelines(false);
+        wd::release_fall_scene(*g.r, sc);
+    }
 }
 
 namespace {

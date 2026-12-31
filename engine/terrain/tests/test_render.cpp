@@ -355,6 +355,52 @@ JAGE_TEST(stream, the_far_terrain_meets_the_near_tiles_without_a_crack_and_skips
     JAGE_CHECK(control > 0u);
 }
 
+// Bug: ground wholly out of view asked for its programs with the turn that showed it.
+JAGE_TEST(streamed, ground_out_of_view_has_its_programs_before_the_turn_that_shows_it) {
+    const jage::jobs::ScopedStart own_jobs;
+    auto dev = jage::test::create_native_device("terrain-out-of-view");
+    if (!dev) return;
+    std::string error;
+    tr::WorldTiles tiles;
+    JAGE_CHECK(tiles.open_synthetic(1, 1, 512, 513, 1, error));
+    for (const bool ahead : {false, true}) {
+        rn::Renderer rnd(*dev);
+        JAGE_CHECK(rnd.init(error));
+        auto t = tr::TerrainRenderer::create(rnd, tiles.terrain(), tiles.grid(), 1, tr::TerrainMaterial{}, error);
+        JAGE_CHECK(t != nullptr);
+        if (t == nullptr) return;
+        tr::RenderTile tile;
+        JAGE_CHECK(tiles.bake(0, 0, tile, error) && t->add(std::move(tile), error));
+        tr::detail::Stage stage;
+        tr::detail::stage_view(stage, tr::detail::kClearColor, 40.0f, 6000.0f);
+        tr::detail::aim(stage, {256, 400, 256}, {256, 2000, 300});
+        rn::RenderSettings s = tr::detail::check_settings(96, 64);
+        s.shadows = false;
+        std::vector<std::uint8_t> px;
+        const auto draw = [&] {
+            stage.world.advance_tick();
+            JAGE_CHECK(rnd.render_to_image(stage.world, s, px, error));
+        };
+        rnd.set_world_programs_ahead(ahead);
+        rnd.set_threaded_pipelines(true, 0, 0);
+        rnd.start_is_over();
+        int still = 0;
+        for (const jage::test::HangDeadline limit(120.0); limit.open() && still < 3;) {
+            draw();
+            still = rnd.off_frame_work().unfinished == 0 && rnd.world_programs().unfinished == 0 ? still + 1 : 0;
+        }
+        JAGE_CHECK(still == 3 && t->stats().camera_nodes == 0);
+        const std::uint64_t named = rnd.world_programs().asked, counted = rnd.threaded_jobs_asked();
+        tr::detail::aim(stage, {256, 400, 256}, {256, 0, 300});
+        draw();
+        const std::uint64_t asked = rnd.threaded_jobs_asked() - counted;
+        std::printf("    %s: %llu draws named, %u nodes in view after the turn, which asked for %llu jobs\n", ahead ? "with what the world holds" : "with what is in view alone", static_cast<unsigned long long>(named),
+                    t->stats().camera_nodes, static_cast<unsigned long long>(asked));
+        JAGE_CHECK(t->stats().camera_nodes != 0 && (named != 0) == ahead && (asked == 0) == ahead);
+        rnd.set_threaded_pipelines(false);
+    }
+}
+
 // One tile per upload step without time, a tile without a free slot waits for one, a released cell leaves at the next step;
 // tiles under 129 samples get no far terrain
 JAGE_TEST(streamed, tiles_upload_one_a_late_frame_wait_for_a_free_slot_and_leave_when_released) {

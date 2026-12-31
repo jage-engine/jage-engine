@@ -592,17 +592,25 @@ void TerrainRenderer::Impl::relief_draws(const std::vector<TerrainNode>& from, c
     const std::size_t head = words.size(), patches_at = kHeaderWords + 4;
     struct Part { std::uint32_t first = 0, count = 0; schema::Vec3 lo{3e38f, 3e38f, 3e38f}, hi{-3e38f, -3e38f, -3e38f}; } parts[2];
     std::uint32_t node_ranges[2]{0xFFFFFFFFu, 0xFFFFFFFFu};
+    const ReliefState::Form& form = relief->forms[f.plan.rings == 0 && f.fine.levels == 0 ? 1 : 0];
+    const auto shown = [&](int pass) { return pass == 1 ? (stochastic_on ? form.holes : form.plain_holes) : (stochastic_on ? form.solid : form.plain_solid); };
     for (int pass = 0; pass < 2; ++pass) {
         Part& p = parts[pass];
+        bool outside = false;
         p.first = static_cast<std::uint32_t>((words.size() - head) / kNodeWords);
         for (const TerrainNode& n : from) {
-            if ((n.cut && cuts) != (pass == 1) || !sees(n)) continue;
+            if ((n.cut && cuts) != (pass == 1)) continue;
+            if (!sees(n)) { outside = true; continue; }
             append(words, n);
             if (auto* work = rnd.view_work()) work->node(node_ranges[pass], n.level, n.lo, n.hi);
             p.lo = {std::min(p.lo.x, n.lo.x), std::min(p.lo.y, n.lo.y), std::min(p.lo.z, n.lo.z)};
             p.hi = {std::max(p.hi.x, n.hi.x), std::max(p.hi.y, n.hi.y), std::max(p.hi.z, n.hi.z)};
         }
         p.count = static_cast<std::uint32_t>((words.size() - head) / kNodeWords) - p.first;
+        if (p.count == 0 && outside && !content) {
+            const rn::GpuMesh* patch = rnd.meshes().mesh(rings ? relief->mesh : draw({}, 0, 0, {}, {}, pass == 1, false).mesh);
+            if (patch != nullptr) rnd.world_holds(shown(pass), patch->layout);
+        }
     }
     if (words.size() == head) return;
     const r::BufferHandle buffer = rnd.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(words.data()), words.size() * 4), r::BufferUsage::Storage, "terrain-relief-nodes");
@@ -619,8 +627,7 @@ void TerrainRenderer::Impl::relief_draws(const std::vector<TerrainNode>& from, c
         }
         rn::ProceduralDraw d = draw(buffer, p.first, p.count, p.lo, p.hi, pass == 1, false, digest);
         if (rings) d.mesh = relief->mesh;
-        const ReliefState::Form& form = relief->forms[f.plan.rings == 0 && f.fine.levels == 0 ? 1 : 0];
-        d.material = pass == 1 ? (stochastic_on ? form.holes : form.plain_holes) : (stochastic_on ? form.solid : form.plain_solid);
+        d.material = shown(pass);
         d.draw_base = kReliefHead / kNodeWords + p.first;
         d.terrain_range = node_ranges[pass];
         out.push_back(d);

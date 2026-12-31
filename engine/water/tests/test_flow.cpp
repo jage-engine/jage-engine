@@ -2781,6 +2781,40 @@ JAGE_TEST(river_views, a_half_turn_sees_the_prepared_current_in_the_first_frame)
     wa::detach_renderer(*g.r);
 }
 
+// Bug: a reach behind the camera prepared its material but nobody asked for its programs before the turn that showed it.
+JAGE_TEST(river_views, a_river_behind_the_camera_has_its_programs_before_a_half_turn) {
+    const jage::jobs::ScopedStart own_jobs;
+    for (const bool ahead : {false, true}) {
+        Rig g;
+        if (!rig(g, false, 6)) return;
+        g.w.destroy(g.lake);
+        const auto body = river_to_x0(g, 1, 1, 0, 6);
+        g.w.get<Transform>(body)->position = {20, 0, 22};
+        g.w.get<Transform>(g.cam)->rotation = {-0.1391731f, 0, 0, 0.9902681f};
+        auto setup = settings(5);
+        setup.water_weather_tier = rn::WaterWeatherTier::Medium;
+        std::string error;
+        std::vector<std::uint8_t> image;
+        const auto draw = [&] {
+            g.w.advance_tick();
+            return g.r->render_to_image(g.w, setup, image, error);
+        };
+        g.r->set_world_programs_ahead(ahead);
+        g.r->set_threaded_pipelines(true, 0, 0);
+        g.r->start_is_over();
+        JAGE_CHECK(wa::tests::draws_until_world_is_made(*g.r, draw));
+        const std::uint64_t named = g.r->world_programs().asked;
+        JAGE_CHECK((named != 0) == ahead && g.r->stats().water_draws == 0);
+        g.w.get<Transform>(g.cam)->rotation = {0, 0.9902681f, 0.1391731f, 0};
+        JAGE_CHECK(draw());
+        std::printf("    %s: %llu draws named, %u water draws after the turn, %u of them plain\n", ahead ? "with what the world holds" : "with what is in view alone",
+                    static_cast<unsigned long long>(named), g.r->stats().water_draws, g.r->stats().stand_in_draws);
+        JAGE_CHECK(g.r->stats().water_draws != 0 && (g.r->stats().stand_in_draws == 0) == ahead);
+        g.r->set_threaded_pipelines(false);
+        wa::detach_renderer(*g.r);
+    }
+}
+
 JAGE_TEST(river_cost, distant_reaches_leave_the_view_alone_at_each_tier) {
     Rig g;
     if (!rig(g, false)) return;

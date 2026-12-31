@@ -679,7 +679,9 @@ corners of the view if greater. This includes a half turn in one frame. A reach
 in that range can prepare its ribbon, current texture and material even behind
 the camera. Only a view that can see the reach submits its surface and depth
 draw. A reach outside both needs no mesh, material or upload for that
-view. Its simulation still uses the same frames, field and bed.
+view. Its simulation still uses the same frames, field and bed. A prepared reach
+out of view names its material to the renderer, so its programs are made before
+the turn (chapter 15, "What the world holds").
 
 The first water drawn by a camera shares its targets with every water surface
 in that view. At 1280 by 800, Medium uses 4,096,000 bytes each for front depth
@@ -913,7 +915,8 @@ the editor's views, and the thread of the stand-in surfaces makes it either way:
   menu adds is drawn from its first frame. The owner says when its start is over
   (`Renderer::start_is_over`): a game when play begins, the Scene view in a window
   after its first picture. The request goes out in a frame that finds nothing else in
-  the making. No frame waits for it and no count of the work in the making holds it
+  the making, and at once where a shipped game's world holds water out of view (chapter
+  15, "What the world holds"), whose own surface is made ahead as well. No frame waits for it and no count of the work in the making holds it
   until water in a frame wants it. A Scene view at rest draws nothing for it: the
   request goes on with the next frame that is drawn anyway. A frame with another sample
   count or format asks for its own in the same way. On a slow driver one such pipeline
