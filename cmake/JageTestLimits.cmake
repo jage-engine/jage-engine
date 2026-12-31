@@ -4,7 +4,7 @@ set(JAGE_TEST_LIMIT_FLOOR 1800)
 set(JAGE_TEST_LONGEST_PASSES
     "build.engine_parts 1294 0" "build.feed 1012 0" "build.player 1805 0" "cli.test_scene_headless 1796 0" "physics.seams 1771 0"
     "renderer.cli 0 1105" "renderer.clipmapgpu 1607 0" "renderer.decalsgpu 1337 0" "renderer.derivedtextures 1136 0" "renderer.environment 0 1023"
-    "renderer.exposuregpu 0 1059" "renderer.floor 2681 0" "renderer.gigpu 1588 0" "renderer.impostorgpu 1185 0" "renderer.legacymaterials 1092 0"
+    "renderer.exposuregpu 0 1059" "renderer.floor 2681 0" "renderer.gigpu 1588 0" "renderer.gistart 1529 0" "renderer.impostorgpu 1185 0" "renderer.legacymaterials 1092 0"
     "renderer.legacymaterialsgpu 0 993" "renderer.lit 1180 0" "renderer.memory 5688 0" "renderer.runtime 907 0" "renderer.scene 1597 0"
     "renderer.shadergraphgpu 1193 0" "renderer.shadergraphrender 2443 2710" "renderer.shadows 4150 1853" "renderer.snow 1044 0" "renderer.streamedassets 1021 0"
     "renderer.urpshadersgpu 0 2717" "replication.ground 1480 0" "rhi.external_platform 3256 0" "services.ui 1611 0" "shadergraph.shadergraph 4949 0"

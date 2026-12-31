@@ -14,12 +14,12 @@ struct ClipmapFrame {
     int4 sun;      // xyz the integer direction towards the main light, w the box count for sky traces
     float4 sun_color;
     float4 sun_dir;
-    float4 fog_layer;
+    float4 fog_layer;  // w: the hemisphere's share where no level holds a point yet (sky_past_levels)
     float4 snow;       // the lying snow (snow_law.slang) with its height in the world's metres; x 0 none
     float4 snow_wind;
     float4 sky_sh[7];
     float4 sky_radiance_sh[7];  // the sky's radiance along a direction, in the form of sky_sh
-    int4 valid_lo[4];  // per level the cell box the lookup shows, window-relative
+    int4 valid_lo[4];  // per level the cell box the lookup shows, window-relative, w one while cells in the open may wait for their trace
     int4 valid_hi[4];
     int4 lit_lo[4];    // per level the cell box whose light a reader takes: every brick in it was lit before this frame
     int4 lit_hi[4];

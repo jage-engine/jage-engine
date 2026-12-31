@@ -5,9 +5,12 @@ import bindless_volume;
 #include "scene_clipmap_common.slang"
 #define JAGE_CLIPMAP_BOXES 1
 #define JAGE_CLIPMAP_HIT 1
+static bool sHeldBounce = true;  // false while the bounce textures hold another place's light
+#define JAGE_CLIPMAP_BOUNCE sHeldBounce
 #include "scene_clipmap_march.slang"
 
-StructuredBuffer<uint> gLightBricks;  // per brick: level, ray set turn and sets in the mean (a byte each), then its first cell (window-relative)
+StructuredBuffer<uint> gLightBricks;  // per brick: level, ray set turn and sets in the mean (a byte each) and two flags, then its first cell (window-relative)
+static const uint kLightPart = 1u << 24u, kLightDirectOnly = 1u << 25u;  // scene_clipmap.cpp
 Texture3D<float4> gBounceRaw;        // the raw pair the cell stored last
 Texture3D<float4> gBounceDirRaw;
 RWStructuredBuffer<uint> gGathered;   // three words a cell of the frame's bricks: the raw pair, which csKeep stores once every gather has read the old one
@@ -36,7 +39,10 @@ void csGather(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     const int3 texel = march_cell_texel(level, cell);
     const uint reach = march_reach(level, cell);
     const int3 o = origin_voxel(cell, int((reach >> 26u) & 7u));
-    const uint own = reach_works(reach) ? sdf_at(level, o) : 5u;
+    sHeldBounce = (word & kLightDirectOnly) == 0u;
+    const bool part = (word & kLightPart) != 0u;
+    const bool outside = part && !cell_traced(level, cell);  // its reach is another place's
+    const uint own = reach_works(reach) && !outside ? sdf_at(level, o) : 5u;
     if (own > 4u) {
         if (lane == 0u) {
             store_pair(at, float4(0.0, 0.0, 0.0, 0.0), float4(0.5, 0.5, 0.5, 0.0));
@@ -87,7 +93,7 @@ void csGather(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
     const float code = float(fc.x + 11 * fc.y + 121 * fc.z);
     // the mean of the cell's ray sets goes on while its front is the same; a later set weighs more, so light that still settled in the first ones fades
     const uint sets = (word >> 16u) & 255u;
-    if (sets > 1u) {
+    if (sets > 1u && (!part || cell_lit(level, cell))) {
         const float4 kept = gBounceRaw.Load(int4(texel, 0)), kept_dir = gBounceDirRaw.Load(int4(texel, 0));
         if (kept_dir.a > 0.5 && kept.a == code) {
             const float share = 2.0 / float(sets + 1u);

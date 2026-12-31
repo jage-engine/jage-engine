@@ -542,6 +542,7 @@ JAGE_TEST(clipmapgpu, a_closed_room_shows_no_flash_in_any_frame_after_a_teleport
         }
         JAGE_CHECK(on.settle(3600) && off.settle(3600) && mean(on, with) && mean(off, without));
         std::printf("    %s: at most %.3f times the frames without bounce, in frame %zu; settled %.5f with bounce, %.5f without\n", what, worst, at, with, without);
+        if (worst > 2) std::printf("    at peak %.9g with bounce, %.9g without, first frame %.9g and %.9g\n", a[at], b[at], a.front(), b.front());
         JAGE_CHECK(with <= 0.001 && without <= 0.001 && worst <= 2);  // no window, no lamp: settled, no light comes in along its edges
     };
     on.settings.gi_bounce = rn::GiBounce::Pixel;
@@ -1030,7 +1031,7 @@ JAGE_TEST(clipmapgpu, a_level_stepping_on_two_axes_during_its_first_build_turns_
                 }
             }
             if (!valid) continue;
-            if (level == 0 && level0_valid == 0) level0_valid = frame;
+            if (level == 0 && st.built[level] && level0_valid == 0) level0_valid = frame;
             const std::int32_t o[3] = {rb.origin.x / 2, rb.origin.y / 2, rb.origin.z / 2};
             const auto wrap = [cc](std::int32_t x) { return static_cast<std::size_t>((x % cc + cc) % cc); };
             ++reads;
@@ -1045,7 +1046,7 @@ JAGE_TEST(clipmapgpu, a_level_stepping_on_two_axes_during_its_first_build_turns_
             h.world.get<jage::scene::Transform>(h.scene.camera)->position.z += 4.0f;
         }
     }
-    std::printf("    steps at frames %u and %u, %u level reads, level 0 valid from frame %u, %u untraced cells in valid boxes (the first at frame %u)\n", x_step, z_step, reads, level0_valid,
+    std::printf("    steps at frames %u and %u, %u level reads, level 0 built in frame %u, %u untraced cells in valid boxes (the first at frame %u)\n", x_step, z_step, reads, level0_valid,
                 untraced, first_bad);
     JAGE_CHECK(x_step != 0 && z_step != 0 && reads > 0 && level0_valid > z_step && untraced == 0);
 }
@@ -3563,10 +3564,10 @@ JAGE_TEST(clipmapgpu, dynamic_gi_draws_its_first_frame_in_the_coarsest_levels_li
     JAGE_CHECK(look(false, false, rn::SceneClipmapTier::High, 1, false, no_gi));
     JAGE_CHECK(look(true, false, rn::SceneClipmapTier::High, 1, false, env_gi, &settled) && look(false, true, rn::SceneClipmapTier::High, 1, false, setting_gi));
     JAGE_CHECK(look(true, false, rn::SceneClipmapTier::High, 4, true, gather, &gathered));
-    const std::array<double, 3> o = ratio(gi_off, off), n = ratio(no_gi, off), e = ratio(env_gi, off), st = ratio(setting_gi, off), g = ratio(gather, off), done = ratio(settled, off);
-    std::printf("    over Off: with dynamic GI %.4f %.4f %.4f, without %.4f %.4f %.4f; frame 0: Environment %.4f %.4f %.4f, RenderSettings %.4f %.4f %.4f; gather, frame 3: %.4f %.4f %.4f; settled %.4f %.4f %.4f\n", o[0], o[1], o[2],
+    const std::array<double, 3> o = ratio(gi_off, off), n = ratio(no_gi, off), e = ratio(env_gi, off), st = ratio(setting_gi, off), g = ratio(gather, gathered), done = ratio(settled, off);
+    std::printf("    over Off: with dynamic GI %.4f %.4f %.4f, without %.4f %.4f %.4f; frame 0: Environment %.4f %.4f %.4f, RenderSettings %.4f %.4f %.4f; gather, frame 3 over settled: %.4f %.4f %.4f; settled %.4f %.4f %.4f\n", o[0], o[1], o[2],
                 n[0], n[1], n[2], e[0], e[1], e[2], st[0], st[1], st[2], g[0], g[1], g[2], done[0], done[1], done[2]);
-    for (std::size_t k = 0; k < 3; ++k) JAGE_CHECK(std::fabs(o[k] - 1.0) < 0.002 && std::fabs(st[k] - e[k]) < 0.002 && std::fabs(g[k] - e[k]) < 0.002 && std::fabs(e[k] - done[k]) < 0.2);
+    for (std::size_t k = 0; k < 3; ++k) JAGE_CHECK(std::fabs(o[k] - 1.0) < 0.002 && std::fabs(st[k] - e[k]) < 0.002 && g[k] > 0.65 && g[k] < 1.05 && std::fabs(e[k] - done[k]) < 0.2);
     for (std::size_t k = 0; k < 2; ++k) JAGE_CHECK(e[k] < 0.5 * n[k]);  // the floor and the wall start darker than the normal alone makes them
     constexpr std::array<double, 3> kSettled{0.1540, 0.1478, 0.1539};
     const double near = dev->capabilities().backend == jage::rhi::Backend::Metal ? 0.002 : 0.01;  // the values are Metal's
@@ -3676,7 +3677,7 @@ JAGE_TEST(clipmap, a_fade_of_light_out_of_the_dark_or_into_it_has_no_large_step)
 }
 
 // Bug: a closed room fell from the start's light to none with a jump in the last frame. Its pictures come before the clipmap's programs here, so it starts
-// from the normal's hemisphere; a room lit by a glowing panel alone comes out of the dark.
+// from the normal's hemisphere; a room lit by a glowing panel alone has the light it settles on from its first frame.
 JAGE_TEST(clipmapgpu, a_room_gets_dark_and_another_gets_light_without_a_large_step_in_any_frame) {
     Jobs jobs;
     std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("clipmap-dark", true);
@@ -3718,8 +3719,19 @@ JAGE_TEST(clipmapgpu, a_room_gets_dark_and_another_gets_light_without_a_large_st
             if (covered == 0 && !r.scene_clipmap()->loading()) covered = light.size();
         }
         JAGE_CHECK(covered > 0);
-        // the panel itself is in the picture from the first frame on: what the levels bring is the rest
-        const double own = dark ? 0 : light.front(), white = *std::max_element(light.begin(), light.end()) - own;
+        // the panel itself stands in the picture without dynamic GI too: what the levels bring is the rest
+        double own = 0, settled = 0;
+        if (!dark) {
+            std::uint32_t taken = 0;
+            JAGE_CHECK(rn::settle_clipmap(r, world, s, 3600, taken, error) && r.render_to_float(world, s, px, error));
+            for (std::size_t i = 0; i + 3 < px.size(); i += 4) settled += static_cast<double>(px[i + 1]);
+            s.scene_clipmap = rn::SceneClipmapTier::Off; s.gi_bounce = rn::GiBounce::Off;
+            JAGE_CHECK(r.render_to_float(world, s, px, error));
+            for (std::size_t i = 0; i + 3 < px.size(); i += 4) own += static_cast<double>(px[i + 1]);
+        }
+        const auto [least, most] = std::minmax_element(light.begin(), light.end());
+        const double white = *most - own;
+        settled -= own;
         double step = 0;
         std::size_t at = 0;
         for (std::size_t f = 1; f < light.size(); ++f) {
@@ -3728,7 +3740,8 @@ JAGE_TEST(clipmapgpu, a_room_gets_dark_and_another_gets_light_without_a_large_st
         }
         std::printf("    %s: %.4f at the start, %.4f at most, %.4f in frame %zu, the first level in full in frame %zu; the largest step %.1f grey levels in frame %zu\n", dark ? "gets dark" : "gets light", light.front(), white + own, light.back(),
                     light.size() - 1, covered, step, at);
-        JAGE_CHECK(white > 0 && (dark ? light.back() < 0.02 * light.front() : light.back() > 1.5 * light.front()));
+        if (!dark) std::printf("    thrown back over the settled light: %.1f%% in the first frame, %.1f%% in the last, %.1f%% at least, %.1f%% at most\n", 100 * (light.front() - own) / settled, 100 * (light.back() - own) / settled, 100 * (*least - own) / settled, 100 * white / settled);
+        JAGE_CHECK(white > 0 && (dark ? light.back() < 0.02 * light.front() : settled > 0 && *least - own > 0.65 * settled && white < 1.05 * settled));
         JAGE_CHECK(step <= 20);
     }
 }
@@ -4289,7 +4302,7 @@ JAGE_TEST(clipmapgpu, a_door_that_stops_marks_its_set_once_and_the_room_reaches_
 
 namespace {
 struct BuildRun { bool ran = false; std::uint32_t frames = 0, levels = 0, built_mask = 0, pending_tasks = 0; };
-// Frames at the tier's rate until every level's valid box is non-empty, at most `limit`; the queue at that frame.
+// Frames at the tier's rate until every level is built, at most `limit`, and the queue at that frame.
 BuildRun frames_to_built(GiHarness& h, std::uint32_t limit) {
     BuildRun r;
     for (r.frames = 1; r.frames <= limit; ++r.frames) {
@@ -4299,7 +4312,7 @@ BuildRun frames_to_built(GiHarness& h, std::uint32_t limit) {
         r.built_mask = 0;
         for (std::uint32_t l = 0; l < st.levels; ++l) {
             const std::array<std::int32_t, 6>& v = st.valid[l];
-            if (v[3] > v[0] && v[4] > v[1] && v[5] > v[2]) r.built_mask |= 1u << l;
+            if (st.built[l] && v[3] > v[0] && v[4] > v[1] && v[5] > v[2]) r.built_mask |= 1u << l;
         }
         r.pending_tasks = st.pending_tasks;
         if (st.levels > 0 && r.built_mask == (1u << st.levels) - 1u) break;
@@ -4553,7 +4566,7 @@ JAGE_TEST(clipmapgpu, every_moving_box_and_the_refresh_walk_finish_within_bounds
             const rn::SceneClipmapStats& st = c->stats();
             bool ready = st.levels == tp.levels && st.bricks_pending == 0 && st.voxels_distanced == 0 && st.cells_reached == 0 && st.boxes == tp.boxes;
             for (std::uint32_t l = 0; l < st.levels && ready; ++l)
-                ready = st.valid[l][3] > st.valid[l][0] && st.valid[l][4] > st.valid[l][1] && st.valid[l][5] > st.valid[l][2];
+                ready = st.built[l] && st.valid[l][3] > st.valid[l][0] && st.valid[l][4] > st.valid[l][1] && st.valid[l][5] > st.valid[l][2];
             built = ready;
         }
         JAGE_CHECK(built);

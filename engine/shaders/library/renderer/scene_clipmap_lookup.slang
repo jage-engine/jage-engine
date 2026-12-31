@@ -12,6 +12,7 @@ static const float4 kHemisphereSky = float4(1.9851483, 0.0, 1.3507913, 0.0);  //
 
 static const uint kClipmapNoGiHemisphere = 1u << 31u;  // header w: no dynamic GI (scene_clipmap.hpp)
 static const uint kClipmapLoading = 1u << 30u;         // header w: the coarsest level is not in the picture in full
+static const uint kPartLit = 1u << 21u;                // above a lit box's packed high corner: the level's first part gives bounce
 #if JAGE_BINDLESS_SLOTS || defined(JAGE_NO_CLIPMAP)
 // the GL classes draw without the scene clipmap, whose 3D textures would take units their materials need; the define is the form of a frame without one
 // source: own, manual 15 "Scene clipmap"
@@ -38,7 +39,7 @@ bool clipmap_no_gi_hemisphere() { return !clipmap_on() && (gCamera.clipmap_heade
 // source: own, manual 15 "Scene clipmap"
 uint clipmap_levels() { return gCamera.clipmap_header.w & 7u; }
 // source: own, manual 15 "Scene clipmap"
-int clipmap_cells() { return int((gCamera.clipmap_header.w >> 3u) & 127u); }
+int clipmap_cells() { return int((gCamera.clipmap_header.w >> 3u) & 124u); }
 // a level's share of the picture: it rises to 1 over the frames after the level turned valid
 float level_share(uint level) { return gCamera.clipmap_level[level * 4u + 2u].w; }  // source: own, manual 15 "Scene clipmap"
 
@@ -93,7 +94,9 @@ float first_part_share(float3 c) {
     const float t = float((w >> 25u) & 31u) / kFadeFrames;
     if (t <= 0.0) return 0.0;
     const float3 lo = float3(float((w >> 10u) & 31u), float((w >> 15u) & 31u), float((w >> 20u) & 31u)) * 2.0;
-    const float3 d = min(c - lo, lo + min(kFirstPartCells, float(clipmap_cells() - 8)) - c);
+    const uint stretch = (w >> 3u) & 3u;
+    const float3 extra = stretch == 1u ? float3(8, -8, 0) : stretch == 2u ? float3(0, -8, 8) : float3(0, 0, 0);
+    const float3 d = min(c - lo, lo + min(kFirstPartCells, float(clipmap_cells() - 8)) + extra - c);
     return saturate((min(d.x, min(d.y, d.z)) - 2.0) / 4.0) * (t * t * (3.0 - 2.0 * t));
 }
 
@@ -117,7 +120,7 @@ float2 level_band(uint level, float3 c) {  // source: own, manual 15 "Scene clip
 // source: own, manual 15 "Scene clipmap"
 int3 lit_corner(float packed) {
     const uint v = uint(packed);
-    return int3(int(v & 127u), int((v >> 7u) & 127u), int(v >> 14u));
+    return int3(int(v & 127u), int((v >> 7u) & 127u), int((v >> 14u) & 127u));
 }
 
 static const uint3 kOriginBits = uint3(1u << 13u, 1u << 14u, 1u << 15u);  // of a cell's word: its trace origin's place along x, y and z
@@ -408,8 +411,9 @@ public float4 clipmap_indirect<let LIT : bool>(float3 p, float3 plane, float3 n,
         unsaid.x = left * band.x * (1.0 - answer);
         covered += share;
         if (LIT) {
-            const float lit = band.y * answer * (1.0 - sum.w);
-            unsaid.y = band.y * (1.0 - sum.w) - lit * current.w;
+            const float reach = gCamera.clipmap_level[level * 4u + 3u].w >= float(kPartLit) ? band.x : band.y;
+            const float lit = reach * answer * (1.0 - sum.w);
+            unsaid.y = reach * (1.0 - sum.w) - lit * current.w;
             sum += current * lit;
         }
     }

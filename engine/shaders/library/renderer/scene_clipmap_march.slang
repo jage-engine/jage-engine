@@ -147,6 +147,18 @@ float box_entry(float3 o, float3 dir, uint b) {
     float3 normal;
     return box_entry_normal(o, dir, b, normal);
 }
+// Whether a ray from inside a moving box is out of it within half its shortest side: a cell in a box's corner stands in front of the round body in it.
+// source: own, manual 15 "Scene clipmap"
+bool leaves_box(float3 o, float3 dir, uint b) {
+    float way = 1e30, least = 1e30;
+    for (uint k = 0u; k < 3u; ++k) {
+        const float4 axis = gBoxes[b * kBoxStride + 1u + k];
+        const float along = dot(dir, axis.xyz), at = dot(o - gBoxes[b * kBoxStride].xyz, axis.xyz);
+        least = min(least, axis.w);
+        if (abs(along) >= 1e-8) way = min(way, (axis.w - (along > 0.0 ? at : -at)) / abs(along));
+    }
+    return way < least;
+}
 #endif
 
 // source: ramamoorthi2001, own, manual 15 "Scene clipmap"
@@ -324,9 +336,30 @@ int3 entered_voxel(ClipmapHit h, float3 dir) {
     return best;
 }
 
+// source: own, manual 15 "Scene clipmap"
+bool cell_answers(uint level, int3 cell) { return cell_traced(level, cell) && (gFrame.tex.z == 0u || cell_lit(level, cell)); }
+// The cell whose light a hit takes: its own, and while its level has not traced and lit it the next coarser one's on the same side.
+// source: own, manual 15 "Scene clipmap"
+void answering_cell(inout uint level, inout int3 cell, int3 free, float3 dir, float metres) {
+    if (cell_answers(level, cell)) return;
+    const float3 back = -dir / max(abs(dir.x), max(abs(dir.y), abs(dir.z)));
+    const float pace = length(back);
+    for (uint l = level + 1u; l < gFrame.dims.z; ++l) {
+        free = floor_div2(gFrame.level[l - 1u].origin.xyz + free) - gFrame.level[l].origin.xyz;
+        // the coarse voxel beside a surface is solid more often than not: back along the ray, up to its start, lies the open it came through
+        for (int s = 0; s < 3 && float(s) * pace * gFrame.level[l].place.w <= metres; ++s) {
+            const int3 v = free + int3(round(back * float(s))), at = floor_div2(v);
+            if (!cell_answers(l, at) || sdf_at(l, v) == 0u || !same_side(l, v, march_reach(l, at))) continue;
+            level = l;
+            cell = at;
+            return;
+        }
+    }
+}
+
 // The radiance a ray of unit direction `dir` reads at a hit: material from the solid voxel's cell, light from the free voxel's.
 // source: own, manual 15 "Scene clipmap"
-float3 clipmap_hit_radiance(ClipmapHit h, float3 dir) {
+float3 clipmap_hit_radiance(ClipmapHit h, float3 dir, bool held = false) {
     h.solid = entered_voxel(h, dir);
     const uint4 attr = gAttr.Load(int4(march_cell_texel(h.level, floor_div2(h.solid)), 0));
     if ((attr.w & 1u) == 0u) return float3(0.0, 0.0, 0.0);
@@ -349,6 +382,9 @@ float3 clipmap_hit_radiance(ClipmapHit h, float3 dir) {
         albedo = lerp(albedo, kSnowColour, cover);
         emitted *= 1.0 - cover;
     }
-    return surface_radiance(h.level, cf, n, albedo, emitted);
+    uint level = h.level;
+    int3 cell = cf;
+    if (!held) answering_cell(level, cell, h.free, dir, h.metres);
+    return surface_radiance(level, cell, n, albedo, emitted);
 }
 #endif

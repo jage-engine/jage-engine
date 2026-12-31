@@ -75,7 +75,8 @@ void csTrace(uint3 group : SV_GroupID, uint lane : SV_GroupIndex) {
                 const float4 cr = gBoxes[b * kBoxStride];
                 if (length(cr.xyz - from) >= cr.w * 3.0 + l.place.w * 2.0) continue;
                 const float t = box_entry(from, dir, b);
-                if (t >= 0.0 && (hit < 0.0 || t < hit)) { hit = t; back = false; moves = true; }
+                if (t < 0.0 || (t == 0.0 && leaves_box(from, dir, b))) continue;
+                if (hit < 0.0 || t < hit) { hit = t; back = false; moves = true; }
             }
             open = hit < 0.0 ? 1u : back ? 2u : moves || hit > kHollow ? 3u : 0u;
         }

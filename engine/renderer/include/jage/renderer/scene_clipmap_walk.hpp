@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -19,13 +20,16 @@ struct ClipmapWalkBrick {
 // The walk's order: level, then distance, then coordinate.
 [[nodiscard]] bool clipmap_walk_before(const ClipmapWalkBrick& a, const ClipmapWalkBrick& b) noexcept;
 
-// The queue a set is lit from, served in this order.
-enum class ClipmapWalkQueue : std::uint8_t { Moving = 0, Events = 1, Scrolled = 2 };
+// The queue a set is lit from.
+// Arrived: the bricks round geometry at rest that came, went or changed; what it shadows is a set of Events.
+enum class ClipmapWalkQueue : std::uint8_t { Moving = 0, Arrived = 1, Events = 2, Scrolled = 3 };
 // A brick this frame: lit now, passed in this round, or not ready, which holds its set.
 enum class ClipmapWalkState : std::uint8_t { Take = 0, Skip = 1, Wait = 2 };
 
 inline constexpr std::uint32_t kClipmapEventWalks = 2;  // full background walks an event owes until set_refine_walks names the tier's
-inline constexpr std::uint32_t kClipmapEventSets = 16;  // sets of the event and of the scrolled queue at most
+inline constexpr std::uint32_t kClipmapNearWalks = 3;   // walks of the bricks round the camera between two full ones while a window moves
+inline constexpr std::uint32_t kClipmapNearRest = 4;    // bricks a frame that what scrolled in leaves the background while near walks are owed
+inline constexpr std::uint32_t kClipmapEventSets = 16;  // sets of a queue at most, the moving boxes' apart
 
 // Rounds of a set: 1 + ceil(ln 0.03 / ln albedo), the albedo capped at 0.9, between 4 and 16.
 [[nodiscard]] std::uint32_t clipmap_event_rounds(double albedo) noexcept;
@@ -38,7 +42,9 @@ inline constexpr std::uint32_t kClipmapMeanSets = 31;  // ray sets a cell's mean
 inline constexpr std::uint32_t kClipmapTurns = 16;     // turns of a cell's ray set, one after the other
 // The mean of ray sets a brick's cells keep: sets in it, the turn of the one taken last, and sets that still replace it while light passes from cell to cell.
 struct ClipmapRaySets {
-    std::uint8_t sets = 0, turn = 0, renew = 0;
+    std::uint8_t sets = 0, turn = 0, renew = 0, blend = 0;
+    // Let the first full walk take over the preview gradually.
+    void restart() noexcept { renew = kClipmapLightWalks; blend = std::min<std::uint8_t>(sets, kClipmapLightWalks / 2); }
     // The brick's next set, into a mean of at most `most`.
     void take(std::uint32_t most) noexcept;
     // the mean counts `most` sets at most from here on and its turns begin anew, as after light that jumped
@@ -63,11 +69,13 @@ public:
     void clear();
     // Full background walks an event owes and the last of a change of all light, each one more ray set of the cells' mean.
     void set_refine_walks(std::uint32_t walks) noexcept { refine_ = walks; }
-    // Marks set `id` of a queue with its bricks: it owes its full rounds again, and a round that runs goes on from the brick it reached.
-    void mark(ClipmapWalkQueue queue, std::uint64_t id, std::vector<ClipmapWalkBrick> bricks, double albedo, const ClipmapEventBound& bound);
+    // Marks set `id` of a queue with its bricks: it owes its full rounds again, `most` at most, and a round that runs goes on from the brick it reached.
+    void mark(ClipmapWalkQueue queue, std::uint64_t id, std::vector<ClipmapWalkBrick> bricks, double albedo, const ClipmapEventBound& bound, std::uint32_t most = 16);
     // The background owes at least `walks` full walks behind the one that runs.
     void owe_walks(std::uint32_t walks);
-    // One frame of `bricks` bricks into `out`: the three queues by their shares; `order` gives a new background walk its bricks.
+    // Out of the background's share `walks` more over the camera's brick and its neighbours on the two finest levels, kClipmapNearWalks between two full ones.
+    void owe_near_walks(std::uint32_t walks) noexcept { near_owed_ = std::max(near_owed_, walks); }
+    // One frame of `bricks` bricks into `out`: the queues by their shares; `order` gives a new background walk its bricks.
     ClipmapWalkShares take(std::uint32_t bricks, const State& state, const Order& order, std::vector<ClipmapWalkBrick>& out);
 
     [[nodiscard]] std::uint32_t walks_owed() const noexcept { return owed_; }
@@ -101,7 +109,8 @@ private:
     std::size_t cursor_ = 0;
     std::uint32_t owed_ = 0, all_owed_ = 0;  // walks owed with the one that runs; those of them a change of all light owes
     std::uint32_t refine_ = kClipmapEventWalks;
-    bool running_ = false, walk_ended_ = false;
+    std::uint32_t near_owed_ = 0, near_row_ = 0;  // near walks owed; those behind the last full one
+    bool running_ = false, near_ = false, walk_ended_ = false;
     std::size_t next_set_ = 0;
 };
 

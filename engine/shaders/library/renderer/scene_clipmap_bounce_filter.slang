@@ -41,7 +41,8 @@ bool same_front(int3 own, int3 other) {
 void csBounceFilter(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
     const uint brick = group.x / 2u;
     if (brick >= gPush.count) return;
-    const uint level = gLightBricks[brick * 4u] & 255u;
+    const uint word = gLightBricks[brick * 4u], level = word & 255u;
+    const bool part = (word & (1u << 24u)) != 0u;  // kLightPart (scene_clipmap_gather.slang): every traced cell of it was gathered
     const int3 cell = int3(int(gLightBricks[brick * 4u + 1u]), int(gLightBricks[brick * 4u + 2u]), int(gLightBricks[brick * 4u + 3u])) + int3(int(group.x % 2u), int(group.y), int(group.z)) * 4 + int3(thread);
     const ClipmapLevelGpu l = gFrame.level[level];
     const int c = n_cells();
@@ -63,7 +64,7 @@ void csBounceFilter(uint3 group : SV_GroupID, uint3 thread : SV_GroupThreadID) {
         const int3 d = int3(k % 3, (k / 3) % 3, k / 9) - 1;
         if (all(d == 0) || !reaches(reach, d)) continue;
         const int3 nc = cell + d;
-        if (any(nc < 0) || any(nc >= c) || !cell_lit(level, nc)) continue;
+        if (any(nc < 0) || any(nc >= c) || !(part ? cell_traced(level, nc) : cell_lit(level, nc))) continue;
         const int3 nt = cell_texel(l, nc, c);
         const float4 nd = gBounceDirRaw.Load(int4(nt, 0));
         if (nd.a < 0.5) continue;

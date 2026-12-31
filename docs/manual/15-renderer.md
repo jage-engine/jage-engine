@@ -7546,7 +7546,7 @@ With no worker beside the frame thread, a separate reader thread runs the jobs.
 
 The cap of 512 jobs in flight includes earlier frames and jobs still running across a reset.
 A frame submits at most 256 jobs and uploads the tier's share (16 low, 32 medium, 64 high),
-with the first part described below. An empty brick with no sources resolves inline outside the job cap.
+except for the first parts described below. An empty brick with no sources resolves inline outside the job cap.
 The order of the offsets around a window is the same at every position. The clipmap sorts it once
 and keeps the ordered brick entries of each level until the window moves or the first part loses
 priority. The source grid points to the static entries, so only sources touching the brick enter
@@ -7737,8 +7737,8 @@ the light of an open plane by its normal. The outer
 four cells of a level blend into the next level, and those of the coarsest level into the open sky.
 A level is read within its valid box and within a fixed reach of the camera, half the window less
 half a brick (12, 20 and 28 cells in the low, medium and high tier), so its edge and blend band move
-with the camera and never jump when a window moves; a slab that turns valid slides in at half a cell
-a frame plus twice the camera's travel in that level's cells. Diffuse visibility is the L1's irradiance along the
+with the camera and never jump when a window moves. A slab that turns valid slides in at a quarter cell
+per frame with sky alone and half a cell with bounce, plus twice the camera's travel in that level's cells. Diffuse visibility is the L1's irradiance along the
 normal; the glossy environment reflection uses the visibility along the reflected ray, widened to
 the diffuse one with roughness. A point outside every valid level sees the open sky (while the first level loads the hemisphere of its normal,
 "The first frames"). What the coarsest level reaches and cannot say, since
@@ -7762,17 +7762,29 @@ game. The arithmetic is the same, so is the picture.
 
 **Moving camera and streaming.** A level follows the camera one brick at a time, and only once every
 brick of its next window is voxelised; the bricks of a ring one brick wide around each window are
-voxelised ahead. A jump of more than two bricks rebuilds the level while the coarser ones cover it; the coarsest has none above it, so a part of
-it takes priority from the frame of the jump ("The first frames").
+voxelised ahead. A jump of more than two bricks rebuilds the level while the coarser ones cover it; the cells around the camera are made in the
+first frames of the jump ("The first frames"), so what lies near takes its fine cells' light at once and the rest of the window follows.
+A walk moves the window without a new start: its cells keep their light, and only the slab that enters is new, 7 m or farther from the camera.
 On a move the entering slab traces first (the lookup's valid box excludes the whole slab until its
-last part has traced), the
+last part has traced), and of it the cells within two cells of a surface (`Impl::trace_near_first`). The third ring follows at once behind it without holding
+the slab back: a surface reads cells one away, and each of those is a mean over the cells up to two away. A mean that lacks a ring's cells is a little too dark or
+too bright beside a wall. Its cells are kept as bits, a word a row (`CellRows`), and come out as boxes that hold each of them once, so the work follows the bricks and not the
+pairs of their boxes: ordering a level's traces takes 0.18 ms of the frame thread in a wood of loose blocks, where it took 0.95, and 0.3 ms with a small block in nearly every brick,
+where it took 5.5 (High, processor time on a Mac mini M5 Pro). With sky visibility alone the third ring belongs to the first trace, because no walk of light corrects the mean there. The cells farther away are marked
+as holding no sky, wait for the level's refresh walk and leave a reader in the open to the coarser level. A ray of the final gather that ends in such a cell takes the
+coarser level's light too for as long as the level owes a refresh walk (`ClipmapFrame::valid_lo` w, `SceneClipmapStats::open_waits`): the air of a window that is built
+already is still untraced for up to a thousand frames, and as a dark cell it took a fifth of the light from a shaded street.
+No ray meets the slab's voxels before their distances are made, because its texels hold the place that left the window on the other side
+(`ClipmapFrame::derived_lo`, `derived_hi`; the level's old and new window share the rest, which stays). The
 trailing edge recomputes its distances and reach, and every level at or below one whose distance
 field changed owes a full refresh walk, traced slice by slice at the tier's rate. A level moves again
 only once its last move is distanced, reached and traced. The new slab's distance, reach and trace
 run over several frames, each within the tier's budget a frame (voxels distanced, cells reached,
 cells traced; a box is taken in whole z layers, else in whole x rows of its first layer; distances,
 reach and entering slabs coarse levels first, the other traces fine levels first, so a moving object
-near the camera shades within frames). Meanwhile the picture shows the level as it was: the entering slab lies beyond the
+near the camera shades within frames). Of a brick that changed in place, a body that came or went, the cells beside its surfaces trace before
+all of that, then those within four cells of it, then the rest of its 26 neighbours, which is mostly air (`Impl::trace_came_first`, on every level; not
+for more bricks than four frames can trace): the ground under a body darkens in the frames after it came. Meanwhile the picture shows the level as it was: the entering slab lies beyond the
 camera's reach of that level, where the next coarser level already answered before the move, and
 once the slab is traced the blend band slides over it; the coarsest level fades into the open sky
 over its outer four cells, as it did before the move. A new instance
@@ -7806,6 +7818,11 @@ the boxes' emission, as described under "Dynamic boxes". This saves up to 32 box
 tracks motion and rest. A change between those modes and `off` retraces the affected cells even
 when the boxes stand still. This rule for moving boxes applies to the cell bake alone.
 Direct shadow maps, reflection rays and the surface lookup keep their own tests.
+
+With `gi_bounce` at `off` the sky trace meets the boxes. A box stands for a body that is mostly round, so a cell in its corner lies in the open in front of the
+body. A ray that starts inside the box and is out of it within half of its shortest side passes it (`leaves_box` in `scene_clipmap_march.slang`); a longer way
+goes through the body and is blocked. Without that rule the cells in the corners held no sky, and the light beside a ball that bounces changed by up to
+0.057 of full white from one frame to the next.
 
 Skinned bounds stay out of the cached sky in every mode. `observe_sources` runs before skinning.
 It sees the mesh bounds in the bind pose under the instance transform. The joints can move
@@ -7998,7 +8015,8 @@ Thread 0 sums in thread order after the barrier. The list is the point and spot 
 whose range meets the coarsest window, sorted by intensity times range and then by entity
 (`clipmap_sort_lights`) and cut at the tier's size (16, 32, 64); a cell takes the first 2, 4 or 8 of
 them that reach it. Falloff and cone are `punctual_attenuation`'s. The sun's colour is not stored: a
-reader multiplies the bit by the frame's sun.
+reader multiplies the bit by the frame's sun. On a cut the list uses the destination window in the
+frame of the cut, so the first cells include the lamps there and drop the ones left behind.
 
 The march starts in the free voxel farthest from a solid. In a free cell beside a wall its
 centre can lie one and a half voxels from the wall. With 25 cm voxels that puts the origin
@@ -8058,6 +8076,8 @@ set runs, so a lamp that flickers does not hold them there. Every other set join
 
 - the background's walks once the light is in (`SceneClipmapTierParams::refine_walks`, 16 at low, 8 at
   medium and high), the moving boxes' set and the bricks around a scrolled slab;
+- a lamp whose colour times intensity changed by at most 10 percent of the larger value without a move, a turn or a change of range or cone.
+  Its set still runs, but a flicker no longer keeps tracing the same rays at every visit.
 - the walks after sun, sky or fog layer moved by at most 1 degree and 5 percent, or the lying snow's amount
   by 0.05; another snow line, slope or wind counts as a jump, whose sets replace
   (`clipmapgpu.snow_on_a_settled_scene_ends_on_a_fresh_renderers_bounce`). Such steps are summed up
@@ -8148,29 +8168,41 @@ hash with both methods in every tier.
 (`clipmap-direct`, `clipmap-gather`, `clipmap-keep`, `clipmap-bounce-filter`, in that order), 6, 16 or 32 bricks a
 frame (four times that until the coarsest level is built, eight times while `settle_clipmap` catches
 up). Only active bricks are walked, those with a resident surface or beside one, in the order level,
-Chebyshev distance from the camera's brick, coordinate. Which bricks a frame takes is decided on the
-CPU in integers by `ClipmapLightWalk` (`scene_clipmap_walk.hpp`), three queues that share the frame:
+Chebyshev distance from the camera's brick, coordinate; a set of geometry at rest counts the distance from its own middle. Which bricks a frame takes is decided on the
+CPU in integers by `ClipmapLightWalk` (`scene_clipmap_walk.hpp`), four queues and a background that share the frame:
 
 | Queue | Its sets | Its share of `b` bricks |
 |---|---|---|
 | moving | one set of the boxes that moved this frame, where each is and where it was | all but the background's brick; `floor(b / 4)` while an event set owes rounds or a change of all light owes its walks |
-| events | a set a light, a set a frame of geometry at rest; the bricks a window scrolled in come last | what the moving boxes left, less the background's brick |
-| background | a cursor over every active brick, its order frozen when a walk starts | the rest, one brick at least while it owes a walk |
+| arrived | a set a frame of geometry at rest that came, went or changed: its bricks and their neighbours | first of the events' share `e`, what the moving boxes left less the background's brick; it leaves `floor(e / 4)` to each of the next two that owes rounds |
+| events | a set a light; a set a frame of what such geometry shadows | what the other two of `e` leave |
+| scrolled | the bricks a window scrolled in | half of what the arrived ones left while an event set owes rounds, else all of it |
+| background | a cursor over every active brick, its order frozen when a walk starts; after a scroll also over those round the camera | the rest, one brick at least while it owes a walk |
 
-A share a queue does not use goes to the next and at the end back to the moving boxes. A local change
+A share a queue does not use goes to the others of `e`, to the background and at the end back to the moving boxes. A lamp that flickers
+marks its set in every frame and so always owes rounds: without its own half what a walk brings in would wait for the lamp to stand still. Of the scrolled sets the one with the fewest rounds behind it goes first. A local change
 marks an event set, the active bricks whose light it can change, on every level:
 
 - **A light** of the list that came, went, moved, changed its cone or its colour times intensity by
   more than 2 percent of the larger value since its set was last marked: the bricks its range meets,
   at its old place as well.
-- **Geometry at rest**, which is a brick uploaded again in its place or a box in the frame after it
-  stopped: its bricks and their 26 neighbours, what it shadows (the sun's prism behind it across
+- **Geometry at rest**, when a brick arrives again in its place: its bricks and their 26 neighbours in one set, lit round after round before the other, which is what it shadows (the sun's prism behind it across
   the window and, for each light whose range it meets, the bricks of that range inside the cone
-  from the light through it, both one brick wider), and the 26 neighbours of those.
+  from the light through it, both one brick wider) and the 26 neighbours of those. The finest level that holds the change gives its place: a brick of
+  the coarsest level is 16 m wide, so its own box would mark the whole of the finer windows for a body of half a metre; it marks itself and its
+  neighbours on its own level alone.
+- **A box that stopped**: in the frame after it stops its bricks and shadow travel in a single event set when no brick arrived again.
 - **A box that moved**: the same set for where it is and where it was, all boxes of the frame in the
   one set of the moving queue.
 - **A scroll**: the bricks that entered and their 26 neighbours, marked in the frame each brick is
-  uploaded, since a slab can be more bricks than a frame uploads
+  uploaded, since a slab can be more bricks than a frame uploads; below the coarsest level it owes 3 rounds at most (`kSlabRounds`), because its
+  first light already is the next level's, which has settled there, and a walk of 4 m/s brings in more than full rounds could light.
+  Their next 16 ray sets replace their mean (`kClipmapLightWalks`): what a cell gathers while a room's light is still on its way in would hold the mean too dark,
+  by 3 % at low even once it has settled. The background then owes its walks as after a change of all light. Between two full walks it goes three times over the
+  camera's brick and its neighbours on the two finest levels (`kClipmapNearWalks`, `ClipmapLightWalk::owe_near_walks`, 16 at most behind the last scroll; no owed walk counts them).
+  A full walk is 240 bricks in a dwelling, 40 frames at low, a near one 54. While near walks are owed the scrolled sets leave the background 4 bricks a frame (`kClipmapNearRest`):
+  they lie at the window's far side, and at low they took five of six bricks from the ones round the camera.
+  The walk waits for the slab's own sky before taking another ray set there
   (`clipmapgpu.a_scroll_marks_every_brick_that_enters_in_the_frame_it_is_uploaded`).
 
 A set owes `clipmap_event_rounds` rounds, each a pass over all of its bricks:
@@ -8178,7 +8210,7 @@ A set owes `clipmap_event_rounds` rounds, each a pass over all of its bricks:
 cells of its bricks capped at 0.9 (7 rounds at 0.5, 16 at 0.8). A set marked again owes its full
 rounds again; the round that runs goes on behind the brick it reached and still lights the bricks the
 set held there before the mark, so the place a travelling box left is lit within that round. A set
-whose next brick lies in a level that still derives distance or reach waits there. The event queue and
+whose next brick lies in a level that still derives distance or reach waits there. The arrived, the event and
 the scrolled queue hold `kClipmapEventSets` (16) sets each; a further one joins the newest, which
 then holds the bricks of both once, owes the most rounds of the two again and has a bound around both. At most one round of a set and one
 walk of the background end in a frame, and a brick another queue took in the frame is passed, so no
@@ -8192,9 +8224,9 @@ scene opens no compute encoder, and `SceneClipmapStats::settled` waits for every
 (`clipmapgpu.an_event_lights_its_set_for_its_rounds_then_nothing_and_off_and_on_again_equals_a_fresh_renderer`: a lamp switched
 on in the still `lamp` scene lights its set's bricks times its rounds, then the refining walks of the
 background and at most one more, then no dispatch of the clipmap). `SceneClipmapStats::event_bounds` holds up to four
-spheres around the sets of the event queue that owe rounds, nearest the camera first, and one sphere
+spheres around the sets that owe rounds, nearest the camera first, and one sphere
 around all when there are more: a light's place and range, a geometry set's box plus a brick. The
-CPU cases are in `renderer.gi`: the rounds and shares, the three queues, a set marked again, what is
+CPU cases are in `renderer.gi`: the rounds and shares, the queues, a set marked again, what is
 owed, the response model and the bounds.
 
 **The response.** `clipmap_response_frames(set, b, albedo)` is the model: a cell of a set of `set`
@@ -8260,7 +8292,12 @@ steps of a brick, each before the slab of the step before is lit, end one slab s
 budgets a built level's next step waits for the entering slab's trace, which takes longer than its
 light (the high tier lights the slab by frame 36 after a step and steps again at frame 93), so the
 rule holds the box where a brick voxelised again keeps the window from being lit throughout. `clipmap_hit_radiance` reads direct light and bounce only from a cell inside the box of the
-frame before, and the filter takes only such neighbours, so no reader takes a texel no pass wrote
+frame before, and the filter takes only such neighbours, so no reader takes a texel no pass wrote. A cell without light does not read as black:
+a ray that hits a surface whose cell its level has not traced and lit takes the light of the next coarser level's cell on the same side
+(`answering_cell` in `scene_clipmap_march.slang`; the coarse voxel beside a surface is solid more often than not, so it looks up to two coarse voxels
+back along the ray, never past the ray's start), a surface takes the coarser cells wherever its own are outside the box, and a ray that ends in the open
+in a cell no trace came to reads the coarser one's sky (`field` in `jage_gi_trace.slang`). So a brick that enters while the camera walks shows its
+surfaces the coarse cells' light first and its own afterwards, and the first ray sets of its cells already hold the light that comes back from there
 (`clipmapgpu.a_levels_light_is_read_only_once_its_bricks_were_lit`: view 17 keeps the unlit frame's
 bytes for the 10 frames in which the first 546 bricks are lit, and after a step of one brick the
 light box of level 0 is one brick short for 29 frames at the tier's rate). A brick voxelised again in
@@ -8270,10 +8307,10 @@ near it any more and no walk would return to it, so a source that goes leaves no
 then and the box is not narrowed by it.
 
 Stats: `light_bricks`, `light_first` (of them, bricks lit for the first time), `light_lights`,
-`light_active`, `light_walks_owed`, `light_events` and `light_event_bricks` (sets of the event queue
+`light_active`, `light_walks_owed`, `light_events` and `light_event_bricks` (sets of the arrived, the event and the scrolled queue
 that owe rounds and their bricks), `light_moving_bricks`, `light_marked`, `light_marked_moving` and `light_marked_scrolled` (bricks of
-the sets marked this frame in the three queues), `light_entered` (bricks that entered a window this
-frame), `light_rounds`, `light_shares` (the frame's bricks of the three queues),
+the sets marked this frame: arrived and events, moving, scrolled), `light_entered` (bricks that entered a window this
+frame), `light_rounds`, `light_shares` (the frame's bricks: moving, the three of the events' share, background),
 `event_bounds`, `lit`; counters `clipmap-light-bricks`, `clipmap-light-lights`, `clipmap-light-events`
 and `clipmap-light-walks-owed`;
 zone `renderer.clipmap_light`; the GPU times of `clipmap-direct`, `clipmap-gather`,
@@ -8416,10 +8453,16 @@ The per-frame values are `SceneClipmapTierParams` (`bricks_per_frame`, `distance
 paths stays under 1.5 ms on the Mac mini (below). The cell budget covers the dynamic boxes, the queued
 regions and then the refresh walk, which takes at most a level's cells over the refresh frames each
 frame. A dark cell traces up to eight rounds, so the trace budget counts cells at their dearest.
+The trace and its filter take one box after another, and each waits for the slowest cell of the one before, so a box costs time whatever it
+holds: at Low 0.14 ms in the trace and 0.06 ms in the filter, where 7,704 cells in two boxes take less than 1,044 in ten (M5 Pro, 1600 x 900). A
+queued box therefore counts as at least 64 cells of `cells_per_frame` (`kClipmapTraceBoxCells`): sixteen small boxes fill a frame at Low and Medium, twenty at High,
+and the rest wait for the next one. The cells beside loose surfaces come in many thin boxes, so before that a frame after a run took up to 24 of
+them at Low, 36 at Medium and 34 at High, and now takes 18, 14 and 14. A higher count makes a frame lighter and a level late: with 96 the finest level at Low
+is unbuilt for 529 frames of a walk and the time after it, where 64 keeps it built. `clipmapwalk.no_frame_of_a_walk_or_after_it_traces_more_boxes_than_the_budget_counts` holds every frame of a walk,
+a run and a ride against it without a card.
 Until the coarsest level is built (its first trace finished: the first frames, a cut of more than 32 m)
-the budgets are four times as large, a load-time cost. That level's first part ("The first frames") counts into them
-in its frame, so other work gets what it leaves; by count its traces are 7 % more than the budget at high and 34 % more at
-medium. A finer level that starts
+the budgets are four times as large, a load-time cost. The levels' first parts ("The first frames") count into them
+in their frames, so other work gets what they leave. A finer level that starts
 over after falling behind more than two bricks builds at the tier's
 rate (high: 64^3 cells over 1280 a frame, 205 frames) while the coarser levels cover it, and an
 unbuilt level follows the camera brick by brick meanwhile. `SceneClipmap::set_catch_up`
@@ -8503,35 +8546,80 @@ devices in gpuinfo.org's Vulkan reports (fetched 2026-11-18) lack `shaderStorage
 the Vulkan device needs for storage textures, and run off; the four formats are storage formats every
 Vulkan device supports.
 
-**The first frames.** With dynamic GI the coarsest level takes about 70 frames to build at high, and longer while something moves in it. An open
-sky until then would light every covered place too brightly and darken it afterwards. So a start or a cut gives priority to the first
-part of that level, a cube of cells around the camera: 56 m a side at high and medium, 48 m at low, where the lookup shows no more of the window.
+**The first frames.** With dynamic GI the coarsest level takes about 70 frames to build at high and the finest one 500. Without help the picture
+would be the open sky's or the coarsest cells' until then. So each level has a first part around the camera. It holds 28 cells
+a side, 24 at low. On medium and high, looking less than 30 degrees up or down, it holds 36 cells along the horizontal axis
+closest to the view, 20 vertically and 28 across. This puts more of the ground ahead in the picture. Where something at rest stands
+at most 4 m above the camera, a roof or the next floor, the two finest levels keep 28 cells a side: a storey's floor and ceiling then both lie
+inside the part's blend band. A cell of the coarsest level spans 2 m. Neighbouring points on a body can then pick light
+from opposite sides of a wall. Waiting for each entire window before using its finer cells keeps these edges on the body for hundreds of frames.
+After a start or a cut, sky visibility alone and a scene with sun can use all four parts in one frame. The finer cells keep the sun outside a
+closed room even on that first frame. With lamps alone the finer parts follow the coarsest one a frame at a time so that each can read the
+previous one's light. With bounce and neither sun nor lamps all four parts stand in one frame too, lit by the sky, its bounce and glowing surfaces. `SceneClipmapStats::valid` covers the cells in use and `built` says which levels have finished their blocking traces.
 
-- Its bricks, 4 a side around the camera and half a brick towards what it looks at, are submitted before the rest of the window.
-  Its distances, reach and traces are recorded once those bricks are resident, with two rounds of rays for a cell that sees little
-  sky instead of up to eight; the level's own trace writes these cells again.
+- The part takes 4 bricks a side, centred half a brick towards the view. A longer part takes 5 by 3 by 4 (`first_bricks`; not under a roof, `roofed`), centred
+  1.25 bricks forward on its long axis. Its bricks are voxelised and uploaded before the rest of the windows, within
+  the job and triangle budgets. Its distances, reach and traces are recorded in one frame. The coarsest part traces every cell, a finer one the
+  cells within three cells of a surface (`kNearCells`, `BrickEntry::skin`) and those around moving boxes: the ones a surface reads and the two rings their mean takes in.
+  When the level's own trace writes them again, it takes every fourth slab first, then the ones between (0, 2, 1, 3). Each mean over five slabs then takes the new values in
+  shares, where slab after slab in a row let the whole picture's light change within a few frames. A dark cell in a finer part with sky visibility
+  alone uses the tier's usual ray sets. Other parts use up to two sets. In the finer levels
+  the first fill of the air away from surfaces uses spare rows after the other traces, within the tier's frame budget. It keeps its place when the window steps or
+  geometry changes meanwhile, which asks for a refresh of the whole level (`Level::fill_left`).
+  This fill alone owes no further light walks. A change to the distance field starts an ordinary refresh again.
+- With a sun or a lamp, the part holds bounce in the frame that makes it. Its bricks are lit in one dispatch each of the light passes. In the coarsest one's first frame no level
+  holds an earlier bounce. A first gather across the parts takes only direct light, sky and emission. With sun a second one adds the first
+  gather's light and a third on the two finest levels adds the second's. Under lamps alone the coarsest part gets three gathers (`kFirstPartGathers`). A finer part that comes in a different frame
+  takes the coarser cells' light at a hit in a new cell (`answering_cell`, "Lit before read"), so one gather is enough. Further ray sets follow, out of at most half of the bricks the frame has left, up to eight sets (`kFirstPartSets`).
+  Where a part starts without light of its own, its first sets replace each other on the same rays and only the later ones join a mean: as many as the light needs to pass
+  from cell to cell at the part's mean albedo (`clipmap_event_rounds`, 4 to 16) less the gathers its first frame did. A mean from the first set on would keep the dark of the first passes.
+  The last of them counts for four sets in the mean that follows (`kFirstPartKept`), so the next set's other rays change the light in shares and not at once.
+  Once all levels are built, `ClipmapRaySets::restart` shortens the mean with each visit and then replaces it on turn zero, as on a full relight.
+  This clears the contributions from rays that saw only the first few bounces in a closed room.
 - The part ends 4 voxels inside its bricks where the window goes on, because a brick outside could still change a distance there. A ray meets nothing
-  of the level past it (`ClipmapFrame::derived_lo`, `derived_hi`) and counts as sky. So a place whose only cover is farther away is a little too
-  bright until the level is built. The cells at the part's rim take the voxels past it as free; their reach is made again with the whole window's.
-- Its cells are of 2 m. Under a slab of 5 x 4 m, 2.6 m above the ground, it takes about two thirds of the light that the settled levels take from
-  the open sky, as the whole coarsest level does; the finer levels take the rest.
-- What draws before the clipmap's passes in the frame that makes the part would read the lookup over cells of the place before: a reflection probe
+  of the level past it (`ClipmapFrame::derived_lo`, `derived_hi`) and goes on in the coarser one, past the coarsest it counts as sky. So a place whose only
+  cover is farther away than that is a little too bright until the coarsest level is built. The cells at the part's rim take the voxels past it as free;
+  their reach is made again with the whole window's.
+- What draws before the clipmap's passes in the frame that makes a part would read the lookup over cells of the place before: a reflection probe
   starts its capture a frame later (`SceneClipmap::first_part_comes`).
-- Around the part the surfaces take the hemisphere rule above, over the same outer four cells as at a level's edge. The pass `clipmap-forget` marks the
-  window's other cells as holding no sky, so the filter takes nothing of the place before the cut into the part.
-- Header word 3 carries the part's corner and its share (`ClipmapFirstPart`), the lookup reads it as a share of its own beside the level's. The
-  cells' light and the bounce wait for the level.
-- A frame checks the part without waiting. Bricks submitted together can still upload together when ready.
-  Where any are still running, or where more triangles than a frame voxelises
-  (`kClipmapTrianglesPerFrame`) meet them, that frame is drawn with the hemisphere, the bricks come over the next frames, and the part fades in.
+- Around the coarsest part the surfaces take the hemisphere rule above, over four cells after a margin of two cells for the lookup. The pass `clipmap-forget` marks
+  the window's other cells as holding no sky, in every level, so no reader and no filter takes anything of the place before the cut.
+- Header word 3 carries the coarsest part's long axis (bits 3 and 4, 1 for X, 2 for Z, 0 for a cube),
+  its corner and its share (`ClipmapFirstPart`), the lookup reads it as a share of its own beside the level's. A finer
+  level shows its part through its shown box, which slides out to the window when the level is built. Bit 21 above the lit box's packed high corner
+  lets the coarsest part contribute bounce.
+- A frame thread takes only bricks that their workers have published. Where the coarsest part is still pending, or where more triangles than a frame
+  voxelises (`kClipmapTrianglesPerFrame`) meet it, that frame uses the hemisphere. The bricks come over the next frames and the part fades in.
   It also fades in where pictures were drawn while the clipmap's pipelines were being made. Otherwise it stands in full at once: no picture of the
   place came before it. A fixed-clock comparison and a command wait for the bricks, so their frames are the same on every run.
 - Geometry that comes into the part's bricks later, as when a scene streams in, has the part made again: 8 frames after it was made last at the
   earliest, then 16, 32 and so on, six times at most. A fixed-clock comparison and a command have it made again in the frame the geometry comes,
   32 times at most, so the first picture of a scene that has just been opened shows the shade that a later one shows.
-- A window that is not built moves with the camera at once and takes the part along, every 8 frames at most.
+- When geometry changes in a settled window, its bricks can join the upload in the frame their jobs start.
+  A command waits for those jobs. A frame thread takes only published results. In built windows the finest
+  changed level gets the first distance and reach work so the nearby surfaces get their own cells first.
+- Light that jumps, or that comes after the parts, lights all parts that stand anew in that frame when there is a sun, as at a start. The sky is such a
+  light: its harmonics arrive in the frame after a start. The cells, their distances and their traces stay. Under lamps alone it lights the coarsest
+  part and has the finer ones made again, one a frame. A lamp that changes
+  leaves their cells a mean worth two ray sets (`kEventSets`), so the next sets bring it. Bounce that a player
+  switches on after a jump gives every level that is not built its part too: each holds light 20 to 23 frames after the switch, where it took 75 to 254,
+  and 3 after a jump with bounce on. `clipmapwalk.light_switched_on_after_a_jump_is_in_every_level_within_half_a_second` allows 30.
+- A window that is not built moves with the camera at once and takes the part along, one level a frame. The part then makes the cells that come into it and
+  three cells beside them (`kFirstPartRim`), whose rays ended at its old edge, and keeps the others with their light.
+- What comes into a part that is in the picture arrives over some frames (`Level::part_grows`). The first frame makes the distances and the reach of all of it. The traces follow, at most 5,120
+  cells of 64 rays a frame for all levels together, so 10,240 at Low (`kFirstPartCells`, less an eighth of the cells reached in that frame), the finest level first. Then its bricks take their light, those round the camera first,
+  at most the tier's bricks a frame and never fewer than 16, 32 at Low (`kFirstPartLit`). A reader takes the cells that held light before until the last brick has its own. The bounce filter
+  waits for that frame too and then takes all bricks that came in (`Level::part_unfiltered`): it reads the cells beside a brick, and those of a brick without light still hold another place's. That is at most
+  88 bricks in a frame on the ways of the tests below (High, whose light walk takes 32 a frame); a start takes those of its four parts, up to 256, at once. The coarser
+  level answers beside them meanwhile, and the level's window waits with its next step. The coarsest level's part, a part that is made whole and a caught-up frame do it all at once, so a start and a cut have their picture in the first frame.
+- A built level that the camera leaves behind while its last step is not traced (`walked_past`) does not start over: the cells it shows become its first part, and the window steps on with that. The camera is then more than a
+  quarter of the window's bricks away, at Low, whose windows are four bricks a side, more than two bricks, where the level would start over. Kept from one brick on, the finest level
+  at Low was unbuilt for 214 instead of 171 frames of a run into a closed room, which then ended in 60 % of the room's light instead of 72 % (M5 Pro).
+  The slabs that had come into the window and were not begun forget the sky of the place before (`clipmap-forget`). A brick that lies partly in a part
+  loses the light of its other cells, so it counts as unlit once the level is built.
+  A camera that crosses more than a brick of the level in one frame is a cut for it, and the level starts over with a whole part.
 - A cut is a jump of more than two bricks of the coarsest level, 32 m, as is a start, a change of the tier and a world that is swapped. A shorter jump
-  keeps that level and starts the finer ones again; the coarser ones cover them.
+  keeps that level and starts the finer ones again, each with its part; the coarser ones cover them meanwhile.
 
 Each level that turns valid comes into the picture over `kClipmapFadeFrames` (24) frames, 0.4 s at 60 a second, the first part too where it fades:
 
@@ -8548,8 +8636,10 @@ Each level that turns valid comes into the picture over `kClipmapFadeFrames` (24
   pipelines are being made beside the frames, so those frames start from the hemisphere too. A device that refuses the clipmap keeps the open sky.
   The two visibility functions ask for "on or loading" with one comparison (`clipmap_answers`), never with a branch over the two flags
   (manual 08, "Metal: a stage the back end cannot encode").
-- The cells' bounce rises with the level that carries it. The final gather waits until the coarsest level is in, because its rays would find
-  an open sky (`final_gather_reason` `the first level loads`). Traced reflections find nothing in cells that are not there and take the probes
+- The final gather starts once every level has light and its part has had a frame to reach the textures (`SceneClipmap::answers`,
+  `final_gather_reason` `the first level loads`). Its mean over the frames would keep the coarse cells' first frame for
+  dozens of frames. A camera that leaves the windows of all levels in one frame starts it over (`SceneClipmap::starts_over`), also where nobody told the renderer
+  of a cut. The surfaces take the cells' light until then. Traced reflections find nothing in cells that are not there and take the probes
   and the sky, weighed with the same visibility.
 - The share counts frames and no clock, so two runs with a fixed step draw the same frames, a recorded film too.
 - `SceneClipmapStats::fades` and `comes`, and `Renderer::sky_light_fades` and `sky_light_comes`, say that a level is on its way into the picture;
@@ -8558,7 +8648,79 @@ Each level that turns valid comes into the picture over `kClipmapFadeFrames` (24
 - The hemisphere knows no walls: a closed room whose pictures came before the clipmap's pipelines starts at its brightness and darkens over the
   24 frames. A reflection probe that is captured in the first frames holds the first part's light until it is refreshed.
 
-Tests: `clipmapgpu.a_covered_place_has_its_shade_in_the_first_frame_after_a_start_and_a_cut` (in every tier),
+In `gistart.the_street_with_sky_visibility_alone_has_its_shade_from_the_first_frame` the street has a box and a ball in shade.
+It compares frame 1 and frames 30, 75, 90, 150, 300, 600, 1200 and 2400 with the same view after the clipmap settles.
+Each back end draws its own reference in that run. The test measures each face's mean and the largest change in the
+step between adjacent pixels of a face. It checks the step in the mean between every pair of consecutive frames too.
+
+Three tests walk through a dwelling of three storeys whose rooms have one window each. `clipmapwalk.a_walk_and_a_run_spread_what_comes_into_a_first_part` needs no card
+and holds the frame that traces most to a quarter of a part's cells, 5,488, at Low with half the rays a cell to the half: it is 5,147 on both ways at Medium and High and 8,739 on the run at Low, where a part whose cells came in one frame
+traced 21,574 and 13,824. `clipmapwalk.a_walk_and_a_run_keep_every_level_round_the_camera`
+needs no card either: at 2.4 and at 4.2 m a second every level must hold cells round the camera in every frame, in every tier. Without the parts a window that steps faster than its
+cells are traced starts over, and the finest level then stays out for 161 (Low) to 1,142 frames (High) after the camera stands still,
+the second one for 640 after the run. `gistart.a_walk_and_a_run_into_a_closed_room_end_in_its_light` compares the
+picture 1, 3 and 45 frames after the camera stands still with the settled one. After the walk it must hold its light within 8 %. For the run the room's
+window is 90 cm wide, and the half-metre voxels of the third level close it: without the parts the room is black for as long as the two finest levels are
+out. With them it must hold over half of its light, in High over 78 %, never more than all of it, and nothing black. The two finest parts are four bricks high under a roof. With three
+of them a floor or a ceiling lay in the part's blend band and took the next coarser level's light: 74 % of the light, and 0.6 % of the picture under a
+tenth of its own. After a jump to the same place the room must hold
+73 to 118 % of its light with under 1 % of it black, and neither picture may have a step between two pixels that the settled one has not and that is
+over 60 % of the light (the largest is 53 %, after a jump at Low).
+
+What comes into a window lies in the texels of what left it on the other side. `clipmapwalk.a_walk_and_a_run_give_no_cell_the_sky_or_the_light_of_another_place`
+follows without a card what every cell holds, by the traces, the gathers and the filters that the planner orders (`SceneClipmap::last_forgets`,
+`last_light`), on both ways and on a ride of 30 m a second: no filter reads and no reader takes a cell of another place. Before the filter waited
+it took up to 19,503 such cells, and up to 221,624 cells were shown with another place's sky.
+`gistart.a_walk_from_a_bright_hall_into_a_dim_one_leaves_no_seam_along_the_bricks` reads the cells of a hall that is lit a hundredth as strongly as the one
+the camera comes from: two neighbours must not differ by over ten times the hall's mean more than they do once settled. It was 240 times at Medium and is
+3 to 7 times.
+
+What a walk and a jump do to the light of that room, as the share of its settled light that the picture holds and, in brackets, the share of the picture
+under a tenth of its own light (640 x 360, a software Vulkan device, so the same frames on every run):
+
+| | frame 1 | 45 | 250 | 600 | 800 |
+|---|---|---|---|---|---|
+| High, after the run | 82 % (0) | 83 % (0) | 86 % (0) | | |
+| the same without the parts | 1 % (99.6 %) | 1 % (99.6 %) | 1 % (99.6 %) | 1 % (99.6 %) | 77 % (2.1 %) |
+| Low, after the run (M5 Pro) | 72 % (0.1 %) | 92 % (0) | | | |
+| the same without the parts | 3 % (97.3 %) | 38 % (4.5 %) | 95 % (0) | | |
+| Low, after a jump | 88 % (0) | 91 % (0) | | | |
+| High, after a jump | 79 % | 92 % | | | |
+| High, started in the room without the parts | 2 % (96.8 %) | 2 % (96.8 %) | 7 % (94 %) | 76 % | 98 % |
+
+What that costs, the whole frame on the card of a Mac mini M5 Pro at 1600 x 900 with bounce per pixel, without the parts and with them, medians of two
+or three rounds in turn, in ms (`gistart.probe`):
+
+| | the walk, median | its heaviest frame | the 120 frames after it | settled |
+|---|---|---|---|---|
+| High | 4.25, 4.91 | 5.65, 7.31 | 4.66, 5.64 | 4.98, 4.83 |
+| Medium | 4.16, 4.68 | 5.72, 6.42 | 4.40, 5.52 | 4.54, 4.41 |
+| Low | 3.97, 4.50 | 6.03, 6.22 | 4.50, 5.12 | 4.62, 4.49 |
+
+The rule that a queued box counts as at least 64 cells came after this table. With it, against the form just before it, in rounds in turn: Medium walks at a
+median of 4.71 to 4.75 (4.69 to 4.72 before), Low's heaviest frame is 6.11 to 6.28 (6.22 to 6.94), and High is as it was. Medium's heaviest frame is 6.4
+to 6.9 in four of seven rounds (6.47 to 6.68). The other three each hold single frames of 7.1 to 10.7; four rounds were listed frame by frame, and there no
+other round has such a frame at the same step of the same walk.
+
+So a camera that walks or runs takes its light along, and a room it enters is a sixth (High) to a third (Low) too dark until the finest level is built,
+never black. A start is a jump whose sky comes a frame later: `gistart.a_start_in_a_closed_room_keeps_its_light_while_the_levels_are_built` holds each
+of its first 45 frames over half of the settled light, and `clipmapwalk.light_that_comes_or_turns_after_a_start_leaves_every_level_in_the_picture`
+counts, without a card, that no level leaves the picture when light comes or turns. Three more need no card:
+`clipmapwalk.a_start_under_the_sky_alone_has_every_level_in_the_picture_in_its_first_frame`,
+`clipmapwalk.the_air_of_a_built_level_fills_on_when_its_window_steps_and_says_that_it_waits` and `clipmapwalk.near_walks_run_between_the_full_ones_and_end`. When the sky made the finer parts again one after the other, the
+second frame after a start held 1 % of the light, and Low was at 57 % after 45 frames.
+
+After a walk up one storey in 4 s (M5 Pro, a house with windows and a bed, all three tiers) a face that only thrown-back light reaches is up to 27 % off its
+settled light in the first frame, and from frame 60 on every face is within 9 %. In a closed room with one lamp, faces that its
+light does not reach straight hold 7 to 39 % of their settled light five frames after a start (the steps' backs at Low 78 %), since that light needs several bounces, and in frame 300 90 % or more (the light passes run on the processor). In frame 45 they hold
+92 to 114 % at Medium and High and 45 to 60 % at Low (M5 Pro); averaged with the dark of the first passes they held 65 to 85 % and 27 to 48 %. `gistart.a_room_with_one_lamp_has_most_of_its_light_45_frames_after_a_start` asks for 85 %, at Low for 40 %.
+
+Other tests: `gistart.a_street_has_its_settled_light_from_the_first_frame_after_a_start_and_a_cut`,
+`gistart.a_ride_along_walls_at_15_metres_a_second_keeps_their_settled_light`,
+`gistart.a_body_that_appears_stands_in_its_settled_light_from_the_first_frame`,
+`gistart.the_final_gather_starts_in_the_settled_light_and_keeps_it_while_the_levels_are_built`,
+`gistart.a_cut_uses_the_lamps_of_the_new_window_on_its_first_frame`,
+`clipmapgpu.a_covered_place_has_its_shade_in_the_first_frame_after_a_start_and_a_cut` (in every tier),
 `clipmapgpu.a_clipmap_whose_programs_come_late_takes_over_from_the_hemisphere_without_a_step`,
 `clipmapgpu.a_place_with_too_many_triangles_for_one_frame_gets_its_shade_over_the_next_ones`,
 `clipmapgpu.a_slab_that_comes_after_a_cut_shades_the_ground_before_the_coarsest_level_is_built`,
@@ -8567,7 +8729,8 @@ Tests: `clipmapgpu.a_covered_place_has_its_shade_in_the_first_frame_after_a_star
 `clipmapgpu.dynamic_gi_draws_its_first_frame_in_the_coarsest_levels_light_and_settles_on_what_the_levels_say` and
 `clipmapgpu.the_levels_come_into_the_picture_in_even_steps_and_two_runs_draw_the_same_frames`; the steps:
 `clipmap.a_fade_of_light_out_of_the_dark_or_into_it_has_no_large_step` and
-`clipmapgpu.a_room_gets_dark_and_another_gets_light_without_a_large_step_in_any_frame`.
+`clipmapgpu.a_room_gets_dark_and_another_gets_light_without_a_large_step_in_any_frame`. The second room of that test is lit by a glowing panel alone. What its surfaces throw back must lie
+between 65 and 105 % of the settled light in every frame; it is 87 % in the first one and 102 % in frame 157 at High (M5 Pro). The picture before the parts was the coarsest level alone and held 3.7 times that light.
 
 The slab test draws the cut as a command so the first part is fully visible before the slab arrives. It measures the ground
 in the frame that traces the part again (`SceneClipmap::first_part_comes`). A command must do this in the frame that adds
@@ -8918,7 +9081,7 @@ with other work) the passes take 4.1 ms in the box and 4.3 ms in the doorway at 
 trace is 3.1 to 3.3 ms of high and 1.1 to 1.2 ms of medium: the walk through the clipmap is what a cheaper gather has to shorten.
 
 The MCP tools are `cli.gi` and `viewport.gi`. The latter accepts `tier=project` to restore
-the project choice. The gather starts once the clipmap's coarsest level is in the picture in full ("The first frames"), so without a
+the project choice. The gather starts once every level of the clipmap has its first part ("The first frames"), so without a
 window the command draws until then, 30 s at most, before it counts `frames`; in one, `gather_reason` says `the first level loads` until then. Set `width` and `height` in pixels for a fixed viewport size.
 The sheet shows the frame with the bounce off, the lit result, irradiance and ray outcome.
 The command uses one forward sample. `--no-temporal` keeps the spatial filter and lit

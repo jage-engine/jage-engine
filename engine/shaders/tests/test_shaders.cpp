@@ -4922,15 +4922,15 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
     const std::string lib = sh::engine_library_path();
     struct Budget { std::uint32_t variant; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {36974720u, "Lit", 9923, 158918, 133452},
-        {36976769u, "Lit, normal and mask maps", 10182, 160397, 134454},
-        {36976801u, "Lit, maps and alpha clip", 10293, 162339, 136168},
-        {36976785u, "Lit, maps and emission", 10250, 160645, 134638},
-        {36974848u, "Simple Lit", 8286, 158695, 133228},
+        {36974720u, "Lit", 9941, 159267, 133801},
+        {36976769u, "Lit, normal and mask maps", 10200, 160746, 134803},
+        {36976801u, "Lit, maps and alpha clip", 10311, 162688, 136517},
+        {36976785u, "Lit, maps and emission", 10268, 160994, 134987},
+        {36974848u, "Simple Lit", 8304, 159044, 133577},
         {36701184u, "Unlit", 2336, 39528, 34247},
-        {37007488u, "skin Lit", 12270, 177172, 149803},
-        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12374, 196245, 166293},
-        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10577, 166195, 139561},
+        {37007488u, "skin Lit", 12288, 177521, 150152},
+        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12392, 196594, 166642},
+        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10602, 166758, 140105},
     };
     constexpr sh::Target kTargets[] = {sh::Target::Spirv, sh::Target::Metal, sh::Target::Hlsl};
     std::vector<sh::CompileRequest> requests;
@@ -5007,11 +5007,11 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     const std::string lib = sh::engine_library_path();
     struct Budget { const char* entry; const char* define; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", "", "plain", 13138, 210589, 168419},
-        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13095, 210080, 167894},
-        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14341, 231674, 189016},
-        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14737, 226739, 181291},
-        {"fsMainDBuffer", "", "decal buffers", 13234, 213202, 170775},
+        {"fsMain", "", "plain", 13156, 210938, 168768},
+        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13113, 210429, 168243},
+        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14359, 232023, 189365},
+        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14756, 227089, 181641},
+        {"fsMainDBuffer", "", "decal buffers", 13252, 213551, 171124},
         {"fsDepthNormals", "", "depth and normals", 1944, 32683, 23231},
     };
     std::vector<sh::CompileRequest> requests;

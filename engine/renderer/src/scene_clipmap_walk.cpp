@@ -51,7 +51,9 @@ std::uint32_t clipmap_response_frames(std::uint32_t set_bricks, std::uint32_t br
 
 void ClipmapRaySets::take(std::uint32_t most) noexcept {
     if (sets == 0 || renew > 0 || most <= 1) {
-        sets = 1;
+        if (sets == 0 || most <= 1 || renew == 0) blend = 0;
+        if (blend > most) blend = static_cast<std::uint8_t>(most);
+        sets = blend > 0 ? blend-- : std::uint8_t{1};
         turn = 0;
         if (renew > 0) --renew;
         return;
@@ -66,9 +68,9 @@ void ClipmapLightWalk::clear() {
     refine_ = refine;
 }
 
-void ClipmapLightWalk::mark(ClipmapWalkQueue queue, std::uint64_t id, std::vector<ClipmapWalkBrick> bricks, double albedo, const ClipmapEventBound& bound) {
+void ClipmapLightWalk::mark(ClipmapWalkQueue queue, std::uint64_t id, std::vector<ClipmapWalkBrick> bricks, double albedo, const ClipmapEventBound& bound, std::uint32_t most) {
     if (bricks.empty()) return;
-    std::uint32_t rounds = clipmap_event_rounds(albedo);
+    std::uint32_t rounds = std::min(clipmap_event_rounds(albedo), most);
     ClipmapEventBound around = bound;
     auto it = std::find_if(sets_.begin(), sets_.end(), [&](const Set& s) { return s.queue == queue && s.id == id; });
     if (it == sets_.end() && queue != ClipmapWalkQueue::Moving) {
@@ -139,6 +141,8 @@ std::vector<ClipmapEventBound> ClipmapLightWalk::bounds(const std::array<double,
     for (std::size_t i = 0; i < sets_.size(); ++i) {
         const Set& s = sets_[i];
         if (s.rounds == 0 || !(s.bound.radius > 0)) continue;
+        // what came and what it shadows are two sets of one place
+        if (std::any_of(near.begin(), near.end(), [&](const Near& n) { return n.b.centre == s.bound.centre && n.b.radius == s.bound.radius; })) continue;
         double d2 = 0;
         for (std::size_t k = 0; k < 3; ++k) d2 += (s.bound.centre[k] - camera[k]) * (s.bound.centre[k] - camera[k]);
         near.push_back({d2, s.bound, i});
@@ -166,11 +170,26 @@ std::vector<ClipmapEventBound> ClipmapLightWalk::bounds(const std::array<double,
 bool ClipmapLightWalk::taken(const ClipmapWalkBrick& b) const { return std::binary_search(frame_.begin(), frame_.end(), b, brick_key_before); }
 
 std::uint32_t ClipmapLightWalk::take_sets(ClipmapWalkQueue queue, std::uint32_t limit, const State& state, std::vector<ClipmapWalkBrick>& out) {
+    if (limit == 0 || sets_.empty()) return 0;
     std::uint32_t got = 0;
-    const std::size_t count = sets_.size();
     std::vector<ClipmapWalkBrick> round;
+    const auto index = [&](std::size_t step) { return (next_set_ + step) % sets_.size(); };
+    std::size_t count = sets_.size();
+    std::array<std::size_t, kClipmapEventSets> turns;
+    if (queue == ClipmapWalkQueue::Scrolled) {
+        // Fewest rounds first, in queue order on ties.
+        count = 0;
+        const auto done = [&](std::size_t i) { return sets_[i].full - sets_[i].rounds; };
+        for (std::size_t step = 0; step < sets_.size(); ++step) {
+            const std::size_t i = index(step);
+            if (sets_[i].queue != queue || sets_[i].rounds == 0 || sets_[i].ended) continue;
+            std::size_t at = count++;
+            while (at > 0 && done(turns[at - 1]) > done(i)) { turns[at] = turns[at - 1]; --at; }
+            turns[at] = i;
+        }
+    }
     for (std::size_t step = 0; step < count && got < limit; ++step) {
-        Set& s = sets_[(next_set_ + step) % count];
+        Set& s = sets_[queue == ClipmapWalkQueue::Scrolled ? turns[step] : index(step)];
         if (s.queue != queue || s.rounds == 0 || s.ended) continue;
         // the running round goes on behind the brick it reached, over the set as it is now and the bricks it kept
         const std::vector<ClipmapWalkBrick>* list = &s.bricks;
@@ -210,6 +229,9 @@ std::uint32_t ClipmapLightWalk::take_background(std::uint32_t limit, const State
     if (!running_) {
         background_.clear();
         order(background_);
+        near_ = near_owed_ > 0 && near_row_ < kClipmapNearWalks;
+        near_row_ = near_ ? near_row_ + 1 : 0;
+        if (near_) { --near_owed_; std::erase_if(background_, [](const ClipmapWalkBrick& b) { return b.level > 1 || b.distance > 1; }); }
         std::sort(background_.begin(), background_.end(), clipmap_walk_before);
         cursor_ = 0;
         running_ = true;
@@ -223,8 +245,9 @@ std::uint32_t ClipmapLightWalk::take_background(std::uint32_t limit, const State
     }
     if (cursor_ < background_.size()) return got;
     running_ = false;
-    if (owed_ > 0) --owed_;
-    if (all_owed_ > 0) --all_owed_;
+    if (owed_ > 0 && !near_) --owed_;
+    if (all_owed_ > 0 && !near_) --all_owed_;
+    if (owed_ == 0) near_owed_ = near_row_ = 0;
     walk_ended_ = true;
     return got;
 }
@@ -237,12 +260,25 @@ ClipmapWalkShares ClipmapLightWalk::take(std::uint32_t bricks, const State& stat
     if (bricks == 0) return shares;
     const bool background = running_ || owed_ > 0;
     // the moving boxes give way to an event that waits and to the walks a change of all light owes
-    const bool events = sets_owing(ClipmapWalkQueue::Events) > 0 || sets_owing(ClipmapWalkQueue::Scrolled) > 0 || all_owed_ > 0;
+    const bool arrived = sets_owing(ClipmapWalkQueue::Arrived) > 0, lights = sets_owing(ClipmapWalkQueue::Events) > 0, scrolled = sets_owing(ClipmapWalkQueue::Scrolled) > 0;
+    const bool events = arrived || lights || scrolled || all_owed_ > 0;
     const std::uint32_t reserve = background ? 1u : 0u;
     // the moving boxes take a quarter then; the events all but one brick of the rest; the background the rest
     shares.moving = take_sets(ClipmapWalkQueue::Moving, events ? std::min(bricks / 4, bricks - reserve) : bricks - reserve, state, out);
-    shares.events = take_sets(ClipmapWalkQueue::Events, bricks - reserve - shares.moving, state, out);
-    shares.events += take_sets(ClipmapWalkQueue::Scrolled, bricks - reserve - shares.moving - shares.events, state, out);
+    // of the events' share what came goes first and leaves a quarter each to the other two that wait; those two halve the rest, since a lamp that flickers never stops waiting
+    const std::uint32_t share = bricks - reserve - shares.moving, quarter = share / 4;
+    std::uint32_t slabs = background && near_owed_ > 0 ? std::max(1u, share - std::min(share, kClipmapNearRest - 1)) : share;
+    const auto serve = [&](ClipmapWalkQueue queue, std::uint32_t most) {
+        const bool scroll = queue == ClipmapWalkQueue::Scrolled;
+        const std::uint32_t got = take_sets(queue, std::min({most, share - shares.events, scroll ? slabs : share}), state, out);
+        shares.events += got;
+        slabs -= scroll ? got : 0u;
+    };
+    serve(ClipmapWalkQueue::Arrived, share - quarter * ((lights ? 1u : 0u) + (scrolled ? 1u : 0u)));
+    serve(ClipmapWalkQueue::Scrolled, lights ? (share - shares.events) / 2 : share);
+    serve(ClipmapWalkQueue::Events, share);
+    serve(ClipmapWalkQueue::Scrolled, share);
+    serve(ClipmapWalkQueue::Arrived, share);
     shares.background = take_background(bricks - shares.moving - shares.events, state, order, out);
     // a share nobody used goes back to the first queue
     const std::uint32_t used = shares.moving + shares.events + shares.background;

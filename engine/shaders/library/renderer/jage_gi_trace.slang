@@ -60,9 +60,28 @@ float4 light_guide(float3 p, float3 n, float3 jitter) {
     return float4(n, 0);
 }
 static const float kGuidePower = 15.0;
+// the hemisphere's share of the sky where no level holds a point
+// source: own, manual 15 "Scene clipmap"
+float past_levels(float3 dir) { return saturate(0.56 + 0.66 * dir.y); }
+
+static uint tLevels;  // gFrame.dims.z, read by every lane first: Mesa's lavapipe keeps the frame's address from its first read, null in a lane that was off then
+
+// The light that comes along `dir` through a voxel in the open. A cell no trace came to yet leaves it to the coarser level's.
 // source: rohat2012, own, manual 15 "Scene clipmap"
-float3 field(uint level, int3 cell, float3 dir) {
+float3 field(uint level, int3 voxel, float3 dir) {
+    int3 cell = floor_div2(voxel);
     float4 v = march_float(gFrame.tex.y, level, cell);
+    if (v.x < -0.5 && gFrame.valid_lo[level].w != 0) {
+        uint reach = march_reach(level, cell);
+        if ((reach & (1u << 31u)) == 0u || (reach & (1u << 29u)) != 0u) return 0.0;
+        for (uint l = level + 1u; l < gFrame.dims.z && v.x < -0.5; ++l) {
+            voxel = floor_div2(gFrame.level[l - 1u].origin.xyz + voxel) - gFrame.level[l].origin.xyz;
+            level = l;
+            cell = floor_div2(voxel);
+            if (cell_traced(level, cell) && sdf_at(level, voxel) != 0u && same_side(level, voxel, march_reach(level, cell))) v = march_float(gFrame.tex.y, level, cell);
+        }
+        if (v.x < -0.5) return sky_radiance(dir) * past_levels(dir);
+    }
     float3 sky = sky_radiance(dir) * saturate(0.282095 * v.x + 0.488603 * dot(v.yzw, dir));
     if (!cell_lit(level, cell)) return sky;
     float4 d = march_float(gFrame.light.z, level, cell);
@@ -76,6 +95,11 @@ float3 world_ray(float3 p, float3 normal, float3 dir, float3 last, out float out
     at = p + dir * 1000.0;
     p += gParams.anchor.xyz;
     last += gParams.anchor.xyz;
+    float3 past = sky_radiance(dir);
+    // a receiver no level holds yet takes the hemisphere the surfaces take there
+    if (gFrame.fog_layer.w > 0.0) past *= lerp(1.0, past_levels(dir), gFrame.fog_layer.w);
+    uint unresolved = tLevels;
+    int3 voxel = 0;
     for (uint level = 0; level < gFrame.dims.z; ++level) {
         float4 place = gFrame.level[level].place;
         int3 lo = gFrame.valid_lo[level].xyz * 2;
@@ -90,8 +114,9 @@ float3 world_ray(float3 p, float3 normal, float3 dir, float3 last, out float out
             if (all(start >= lo) && all(start < hi) && sdf_at(level, start) != 0u) { free = true; break; }
         }
         if (!free) {
-            outcome = 3.0;
-            return field(level, floor_div2(clamp(start, lo, hi - 1)), dir);
+            unresolved = level;
+            voxel = clamp(start, lo, hi - 1);
+            break;
         }
         float cleared;
         int3 step = int3(round(dir * (1024.0 / max(max(abs(dir.x), abs(dir.y)), abs(dir.z)))));
@@ -108,16 +133,22 @@ float3 world_ray(float3 p, float3 normal, float3 dir, float3 last, out float out
         if (hit.metres >= 0.0) {
             outcome = 1.0;
             at = from + dir * hit.metres - gParams.anchor.xyz;
-            return clipmap_hit_radiance(hit, dir);
+            return clipmap_hit_radiance(hit, dir, true);
         }
         if (hit.metres == kMarchUnresolved) {
-            outcome = 3.0;
-            return field(hit.level, floor_div2(hit.free), dir);
+            unresolved = hit.level;
+            voxel = hit.free;
+            break;
         }
+        past = sky_radiance(dir);
         break;
     }
+    if (unresolved < gFrame.dims.z) {
+        outcome = 3.0;
+        return field(unresolved, voxel, dir);
+    }
     outcome = 2.0;
-    return sky_radiance(dir);
+    return past;
 }
 
 // source: own, manual 15 "Reading a frame"
@@ -244,6 +275,7 @@ float4 point_guide(float3 p, float3 n, float2 jitter, out float power) {
 [shader("compute")]
 [numthreads(8, 8, 1)]
 void csGather(uint3 id : SV_DispatchThreadID, uint lane : SV_GroupIndex, uint3 group : SV_GroupID) {
+    tLevels = gFrame.dims.z;
     gFound[lane] = 0;
     if (all(id.xy < gParams.size.zw)) {
         int2 px = source_pixel(int2(id.xy));

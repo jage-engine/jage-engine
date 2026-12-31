@@ -228,8 +228,9 @@ JAGE_TEST(gi, an_event_set_owes_rounds_by_its_albedo_and_the_events_share_is_the
     JAGE_CHECK(rn::clipmap_event_share(32) == 23 && rn::clipmap_event_share(16) == 11 && rn::clipmap_event_share(6) == 4 && rn::clipmap_event_share(1) == 1);
 }
 
-// Moving boxes take a quarter while an event waits, the events the rest less one brick, the background that brick.
-JAGE_TEST(gi, the_walks_three_queues_share_a_frames_bricks) {
+// Moving boxes take a quarter while an event waits, the events the rest less one brick, the background that brick. Of the events' share what came goes first,
+// and leaves a quarter each to the other two, which halve what is left.
+JAGE_TEST(gi, the_walks_queues_share_a_frames_bricks) {
     rn::ClipmapLightWalk walk;
     std::vector<rn::ClipmapWalkBrick> out;
     walk.mark(rn::ClipmapWalkQueue::Moving, 0, row(1000, 200), 0.5, {});
@@ -250,13 +251,33 @@ JAGE_TEST(gi, the_walks_three_queues_share_a_frames_bricks) {
     s = small.take(32, kTakeAll, background_of(3), out);
     std::printf("    a small event and a small background: %u moving, %u events, %u background\n", s.moving, s.events, s.background);
     JAGE_CHECK((s == rn::ClipmapWalkShares{24, 5, 3}) && out.size() == 32);
-    // a scrolled set waits behind the event sets
+    // a lamp that flickers leaves a scrolled set half of the events' share, and what came goes before both
     rn::ClipmapLightWalk order;
-    order.mark(rn::ClipmapWalkQueue::Scrolled, 1, row(3000, 40), 0.5, {});
-    order.mark(rn::ClipmapWalkQueue::Events, 7, row(2000, 40), 0.5, {});
+    const auto from = [&](std::int32_t first) { return std::count_if(out.begin(), out.end(), [&](const rn::ClipmapWalkBrick& b) { return b.brick.x >= first && b.brick.x < first + 500; }); };
+    order.mark(rn::ClipmapWalkQueue::Scrolled, 1, row(3000, 400), 0.5, {});
+    order.mark(rn::ClipmapWalkQueue::Events, 7, row(2000, 400), 0.5, {});
     out.clear();
-    s = order.take(11, kTakeAll, background_of(50), out);
-    JAGE_CHECK(s.events == 10 && out.size() == 11 && out.front().brick.x == 2000 && out[9].brick.x == 2009);
+    s = order.take(24, kTakeAll, background_of(50), out);
+    std::printf("    a lamp %td, what scrolled in %td of %u\n", from(2000), from(3000), s.events);
+    JAGE_CHECK(s.events == 23 && out.size() == 24 && from(3000) == 11 && from(2000) == 12);
+    order.mark(rn::ClipmapWalkQueue::Arrived, 9, row(4000, 400), 0.5, {});
+    out.clear();
+    s = order.take(24, kTakeAll, background_of(50), out);
+    std::printf("    what came %td, a lamp %td, what scrolled in %td of %u\n", from(4000), from(2000), from(3000), s.events);
+    JAGE_CHECK(s.events == 23 && out.size() == 24 && from(4000) == 13 && from(3000) == 5 && from(2000) == 5);
+    // of two slabs the one with fewer rounds behind it goes first
+    rn::ClipmapLightWalk slabs;
+    slabs.mark(rn::ClipmapWalkQueue::Scrolled, 1, row(3000, 10), 0.5, {});
+    for (int i = 0; i < 2; ++i) { out.clear(); (void)slabs.take(11, kTakeAll, background_of(50), out); }
+    slabs.mark(rn::ClipmapWalkQueue::Scrolled, 2, row(4000, 10), 0.5, {});
+    for (int i = 0; i < 2; ++i) { out.clear(); (void)slabs.take(11, kTakeAll, background_of(50), out); JAGE_CHECK(from(4000) == 10 && from(3000) == 0); }
+    // what one of them does not use goes to the others
+    rn::ClipmapLightWalk few;
+    few.mark(rn::ClipmapWalkQueue::Arrived, 9, row(4000, 3), 0.5, {});
+    few.mark(rn::ClipmapWalkQueue::Scrolled, 1, row(3000, 400), 0.5, {});
+    out.clear();
+    s = few.take(24, kTakeAll, background_of(50), out);
+    JAGE_CHECK(s.events == 23 && from(4000) == 3 && from(3000) == 20);
     // the event queue holds sixteen sets: a further one joins the newest, which owes the most rounds of the two again
     rn::ClipmapLightWalk many;
     for (std::uint32_t i = 0; i < 16; ++i) many.mark(rn::ClipmapWalkQueue::Events, i, row(static_cast<std::int32_t>(i) * 10, 3), i == 15 ? 0.8 : 0.5, {});
@@ -386,6 +407,11 @@ JAGE_TEST(gi, a_bricks_ray_sets_replace_while_light_travels_then_join_its_mean) 
     JAGE_CHECK(rays.sets == 2 && next(31) == P(3, 1));
     // a mean may span only as much as the sun moves: fewer sets, down to one
     JAGE_CHECK(next(4).first == 4 && next(1) == P(1, 0) && next(0) == P(1, 0) && next(31) == P(2, 1));
+    // The full walk starts on turn zero, progressively replacing the partial window's light.
+    rays.restart();
+    JAGE_CHECK(next(31) == P(2, 0));
+    for (std::uint32_t i = 1; i < rn::kClipmapLightWalks; ++i) JAGE_CHECK(next(31) == P(1, 0));
+    JAGE_CHECK(next(31) == P(2, 1));
 }
 
 // The response model on counted bricks: five rounds of ceil(set / share) frames at albedo 0.5 with every box moving.

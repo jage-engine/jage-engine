@@ -223,18 +223,19 @@ void Renderer::prepare_gather(const RenderSettings& s) {
     if (s.debug_view != 0 && (s.debug_view < 42 || s.debug_view > 44)) { reason = "diagnostic view"; return; }
     if (!gather_gate_.empty()) { reason = gather_gate_; return; }
     if (!gather_ || !scene_clipmap_->has_light_field()) { reason = "no cell lighting"; return; }
-    if (scene_clipmap_->loading()) { reason = "the first level loads"; return; }  // its rays would find an open sky
     auto& g = *gather_;
     const auto it = g.cameras.find(camera_.entity);
     if (it == g.cameras.end() || it->second.width != s.width || it->second.height != s.height) { reason = "camera size"; return; }
     auto& c = it->second;
     const bool high = s.final_gather == FinalGather::High;
     g.active = &c;
-    if (!reference_frame_ && (c.world != frame_world_->id() || frame_cut_ || c.frame + 1u != g.screen_frame || c.epoch != camera_.camera.history_epoch)) {
+    if (!reference_frame_ && (c.world != frame_world_->id() || frame_cut_ || c.frame + 1u != g.screen_frame || c.epoch != camera_.camera.history_epoch || scene_clipmap_->starts_over())) {
         c.phase = 0;
         c.expires = {};
     }
     c.epoch = camera_.camera.history_epoch;
+    // its mean keeps its first frame for long, so it starts once the cells around the camera answer in full
+    if (c.phase == 0 && !scene_clipmap_->answers()) { reason = "the first level loads"; return; }
     c.world = frame_world_->id();
     c.frame = g.screen_frame;
     gather_result_ = device_.bindless_index(c.result.handle);

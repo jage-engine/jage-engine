@@ -50,6 +50,7 @@ inline constexpr std::uint32_t kClipmapProbeRays = 4096;   // rays one call of S
 inline constexpr std::uint32_t kClipmapLightWalks = 16;   // full walks of the active bricks a change owes: a room of albedo 0.8 is then within 3 percent
 inline constexpr std::uint32_t kClipmapRayScale = 1024;   // a ray's integer direction: its major component is +-1024
 inline constexpr double kClipmapVoxel0 = 0.125;           // metres per voxel of level 0 in every tier
+inline constexpr std::uint32_t kClipmapTraceBoxCells = 64;  // what a queued box counts for in cells_per_frame at least: the passes take one box after another
 
 // What a tier builds (manual 15, "Scene clipmap", tier table).
 struct SceneClipmapTierParams {
@@ -202,7 +203,7 @@ struct SceneClipmapStats {
     std::uint32_t boost = 1;  // the budgets' factor this frame: 4 while the coarsest level is unbuilt, 8 in catch-up
     std::uint32_t light_bricks = 0, light_lights = 0, light_active = 0, light_walks_owed = 0;  // bricks lit this frame, lights in the list, active bricks of the walk, full walks owed
     std::uint32_t light_first = 0;  // of the bricks lit this frame, those no walk had lit since they entered their window
-    std::uint32_t light_events = 0, light_event_bricks = 0, light_moving_bricks = 0;  // sets of the event queue that owe rounds, their bricks, the moving set's
+    std::uint32_t light_events = 0, light_event_bricks = 0, light_moving_bricks = 0;  // sets that owe rounds and their bricks, the moving set's apart; its bricks
     std::uint32_t light_marked = 0, light_rounds = 0;    // bricks of the event sets marked this frame; the most rounds a set of the event queue owes
     std::uint32_t light_marked_moving = 0, light_marked_scrolled = 0, light_entered = 0;  // bricks marked for moved boxes and for entered bricks; bricks that entered
     std::array<std::uint32_t, 3> light_shares{};         // the walk's bricks this frame: moving boxes, events, background
@@ -212,6 +213,8 @@ struct SceneClipmapStats {
     std::uint32_t pending_tasks = 0, refresh_rows = 0, windows_moving = 0;  // trace regions queued, refresh rows owed, levels short of the camera's window
     std::uint32_t box_waves = 0;  // completed moving-box trace waves across the built levels
     std::array<std::uint32_t, kClipmapMaxLevels> refresh_turns{};  // full refresh walks completed per level
+    std::array<bool, kClipmapMaxLevels> built{};  // the entire window has finished its initial trace
+    std::array<bool, kClipmapMaxLevels> open_waits{};  // cells in the open may lack their first trace: a ray that ends in one takes the next level's light
     bool settled = false;           // nothing pending, no refresh or light walk owed, every window where the camera wants it, lit throughout and in the picture in full
     bool fades = false;             // a level that turned valid is on its way into the picture
     bool comes = false;             // the first level is not in the picture in full, or a level fades: a picture to keep waits
@@ -226,16 +229,17 @@ struct ClipmapLookupBlock {
     std::uint32_t header[4] = {0, 0, 0, 0};  // bindless sky, reach and bounce textures (0: off), then clipmap_header_word | kClipmapLoading | kClipmapNoGiHemisphere
     float level[kClipmapMaxLevels][4][4] = {};
 };
-// The coarsest level's first part: a cube of cells round the camera that is in the picture from the frame of a start or a cut until the level is built.
+// The coarsest level's first part: a box of cells round the camera that is in the picture from the frame of a start or a cut until the level is built.
 struct ClipmapFirstPart {
     std::array<std::uint32_t, 3> at{};  // its low corner in pairs of the window's cells
     std::uint32_t steps = 0;            // of kClipmapFadeFrames it has come in, 0 none
+    std::uint32_t stretch = 0;          // 1 along X, 2 along Z, 0 a cube
 };
 // Its cells a side: the bricks made for it less the reach of the distance field, or what the lookup shows of a small window.
 [[nodiscard]] constexpr std::int32_t clipmap_first_part_cells(std::int32_t cells) noexcept { return cells < 36 ? cells - 8 : 28; }
-// header[3]: levels, the window's cells a side in 7 bits from 3, the first part's corner in 5 bits an axis from 10 and its steps in 5 from 25
+// header[3]: levels, stretch from bit 3, window cells in fours from 5, the first part's corner in 5 bits an axis from 10 and its steps in 5 from 25
 [[nodiscard]] constexpr std::uint32_t clipmap_header_word(std::uint32_t levels, std::uint32_t cells, const ClipmapFirstPart& part) noexcept {
-    return levels | (cells << 3) | (part.at[0] << 10) | (part.at[1] << 15) | (part.at[2] << 20) | (part.steps << 25);
+    return levels | (part.stretch << 3) | (cells << 3) | (part.at[0] << 10) | (part.at[1] << 15) | (part.at[2] << 20) | (part.steps << 25);
 }
 // Frames over which a level that turned valid comes into the picture.
 inline constexpr std::uint32_t kClipmapFadeFrames = 24;
@@ -252,6 +256,16 @@ struct ClipmapTraceBox {
     std::uint32_t level = 0;
     ClipmapInt3 lo, hi;
     bool refresh = false;
+    bool part = false;  // of a first part, whose cells the budget does not cut
+};
+// What the light passes did in the last frame (absolute brick coordinates on `level`): the bricks whose cells gathered, then those whose means were filtered.
+struct ClipmapLightWork {
+    struct Brick {
+        std::uint32_t level = 0;
+        ClipmapInt3 at;
+        bool part = false;  // of a first part: its cells that were not traced hold no light afterwards
+    };
+    std::vector<Brick> gathered, filtered;
 };
 
 // A ray of SceneClipmap::trace_rays: its origin in the world and its direction (any length but zero).
@@ -285,6 +299,10 @@ public:
     [[nodiscard]] bool loading() const noexcept;
     // The lookup shows the coarsest level's first part, and only this frame's record makes its cells: what draws before it reads another place's.
     [[nodiscard]] bool first_part_comes() const noexcept;
+    // Every level holds sky and bounce around the camera: a few frames after a start or a cut.
+    [[nodiscard]] bool answers() const noexcept;
+    // The camera stands past every level's window, as after a cut nobody told of: this frame's record makes all of them anew.
+    [[nodiscard]] bool starts_over() const noexcept;
     // What a pass marching rays through the levels binds (scene_clipmap_ray.slang); `reads` gets its textures. Once record ran.
     struct TraceInput {
         rendergraph::BufferId frame;
@@ -312,6 +330,9 @@ public:
     [[nodiscard]] ClipmapInt3 window_origin(std::uint32_t level) const noexcept;
     // The absolute cell regions dispatched to csTrace in the last frame.
     [[nodiscard]] std::span<const ClipmapTraceBox> last_traces() const noexcept JAGE_LIFETIMEBOUND;
+    // The absolute cell regions whose traced sky the last frame cleared before its traces, as another place's.
+    [[nodiscard]] std::vector<ClipmapTraceBox> last_forgets() const;
+    [[nodiscard]] ClipmapLightWork last_light() const;
     // GPU readback after the frames in flight finished (tests, `jage clipmap`): one level's occupancy rows, distance texels, reach texels,
     // visibility masks, sky and light texels, in texture order (toroidal); the light vectors are empty with gi.bounce off.
     struct Readback {

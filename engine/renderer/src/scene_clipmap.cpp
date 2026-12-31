@@ -42,14 +42,27 @@ constexpr std::uint32_t kBrickWords = 4 + 256 + 2048;
 constexpr std::uint32_t kMaxJobsInFlight = 512;
 constexpr std::uint32_t kMaxJobsPerFrame = 256;
 constexpr std::uint32_t kEventSets = 2;            // ray sets the mean of a cell outside an event's set counts at most when it is marked
+constexpr std::uint32_t kSlabRounds = 3;           // rounds of what scrolled in below the coarsest level: its first light is the next level's, which has settled
 constexpr double kCreepSpan = 8;                   // degrees, or 5 percent each, of a creeping light one mean spans at most
 constexpr std::uint64_t kGatheredBytes = 512 * 12;  // a brick's cells at three words, before they are the raw pair
 constexpr double kCreep = 0.05, kCreepTurn = 0.0174532925199433;  // a step of sun or sky up to these, 5 percent or 1 degree, joins the cells' mean
 constexpr std::uint64_t kProviderTriangles = 1024;        // what a provider's brick counts as
-constexpr std::int32_t kFirstPart = 4;                    // bricks a side that are made first for the coarsest level
+constexpr std::int32_t kNearCells = 3;                    // cells beside a surface that a reader of the surface takes, with the two rings its cells are averaged over
+constexpr std::int32_t kFirstPart = 4;                    // bricks a side before stretching the box towards the view
+constexpr double kRoof = 4;                               // metres above the camera in which something at rest counts as a roof
 constexpr std::uint32_t kFirstPartRounds = 2;             // ray sets a cell of them that sees little sky traces
 constexpr std::uint32_t kFirstPartAgain = 8, kFirstPartTimes = 6;  // frames before geometry that came later has it made again, twice as many each time
 constexpr std::uint32_t kFirstPartFollows = 32;           // times at most a thread that runs no frames has it made again at once: each holds the level back
+constexpr std::uint32_t kFirstPartOpens = 8;              // frames after a start or a cut in which a first part comes in whole: no picture before it has settled
+constexpr std::uint32_t kFirstPartGathers = 3;            // times its light passes from cell to cell in the frame that makes it
+constexpr std::uint32_t kFirstPartSets = 8;               // ray sets its cells' bounce holds before it rests
+constexpr std::int64_t kFirstPartCells = 5120;           // cells of 64 rays a frame that come into a part in the picture and trace; it grows when the last one holds light
+constexpr std::uint32_t kFirstPartLit = 16;              // bricks of 64 rays a cell a frame of them that take their first light, more where the tier's own share is larger
+constexpr std::uint8_t kFirstPartKept = 4;               // ray sets the last of the rounds that replace each other counts for in the mean that follows: another set's rays change it in shares
+constexpr std::int32_t kFirstPartRim = 3;                 // cells beside the ones that come into it whose reach and rays ended at its old edge
+constexpr std::uint32_t kLightPart = 1u << 24;            // a brick's word: cells outside the lit box store that they hold no light
+constexpr std::uint32_t kLightDirectOnly = 1u << 25;      // a brick's word: what the cells' bounce textures hold is another place's
+constexpr std::uint32_t kLightUnfiltered = 1u << 26;      // a brick's word: its filter waits (Level::part_unfiltered)
 constexpr std::uint32_t kRestFrames = 60;          // a dynamic source still this long is voxelised again
 constexpr const char* kShaders[] = {"scene_clipmap_scatter.slang", "scene_clipmap_distance.slang", "scene_clipmap_reach.slang", "scene_clipmap_trace.slang", "scene_clipmap_filter.slang", "scene_clipmap_direct.slang",
                                     "scene_clipmap_gather.slang", "scene_clipmap_keep.slang", "scene_clipmap_bounce_filter.slang", "scene_clipmap_probe.slang"};
@@ -677,6 +690,7 @@ struct BrickEntry {
     std::uint32_t touched = 0;
     std::uint32_t result_frame = 0;  // the frame its job was submitted in
     bool lit = false;                // the light passes wrote its cells since it entered its window
+    bool part_lit = false;           // of the first part: its cells there hold light, the others hold none
     std::uint32_t lit_frame = 0;     // the frame that lit it last
     ClipmapRaySets rays;             // the mean its cells keep
     double light_moved = 0;          // Impl::light_moved as it was lit last
@@ -685,6 +699,7 @@ struct BrickEntry {
     bool rested = false;             // only a box that left or came to rest waits: its set is the moving boxes' or was marked when it stopped
     std::uint32_t surface_cells = 0; // cells that hold a surface, and the sum of their albedo bytes
     std::uint64_t albedo_sum = 0;
+    std::array<std::uint8_t, 6> skin{}; // the box of those cells in the brick, hi exclusive
 };
 struct Box3 {
     ClipmapInt3 lo, hi;  // absolute level units, hi exclusive
@@ -697,6 +712,9 @@ struct Box3 {
     }
     [[nodiscard]] Box3 grown(std::int32_t g) const noexcept { return {{lo.x - g, lo.y - g, lo.z - g}, {hi.x + g, hi.y + g, hi.z + g}}; }
     [[nodiscard]] Box3 clipped(const Box3& o) const noexcept { return {{std::max(lo.x, o.lo.x), std::max(lo.y, o.lo.y), std::max(lo.z, o.lo.z)}, {std::min(hi.x, o.hi.x), std::min(hi.y, o.hi.y), std::min(hi.z, o.hi.z)}}; }
+    [[nodiscard]] bool holds(const Box3& o) const noexcept { return lo.x <= o.lo.x && lo.y <= o.lo.y && lo.z <= o.lo.z && hi.x >= o.hi.x && hi.y >= o.hi.y && hi.z >= o.hi.z; }
+    // whether two boxes share a cell or touch
+    [[nodiscard]] bool meets(const Box3& o) const noexcept { return lo.x <= o.hi.x && lo.y <= o.hi.y && lo.z <= o.hi.z && hi.x >= o.lo.x && hi.y >= o.lo.y && hi.z >= o.lo.z; }
     [[nodiscard]] std::int64_t volume() const noexcept { return empty() ? 0 : static_cast<std::int64_t>(hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z); }
 };
 // the first part of `box` within `budget` units: whole z layers, else whole x rows of its first layer; `rest` gets what is left
@@ -720,30 +738,57 @@ Box3 split_off(const Box3& box, std::int64_t budget, std::vector<Box3>& rest) {
     if (!left.empty()) rest.push_back(left);
     return part;
 }
-struct TraceRegion { Box3 cells; bool blocking = false; Box3 face{}; };  // face: the whole slab, invalid until every part is traced
+// face: the whole slab, invalid until every part is traced; near: narrowed to the cells beside surfaces, 1 of what came and 2 around it where nothing blocks
+struct TraceRegion { Box3 cells; bool blocking = false; Box3 face{}; std::uint8_t near = 0; };
 // boxes of work, merged only where their union wastes nothing (a slab and the far edge of a window stay two boxes)
 struct Regions {
     std::vector<Box3> boxes;
     void add(const Box3& b) {
         if (b.empty()) return;
         Box3 cur = b;
-        for (const Box3& q : boxes)
-            if (q.clipped(cur).volume() == cur.volume()) return;
-        for (;;) {
-            bool merged = false;
-            for (std::size_t i = 0; i < boxes.size(); ++i) {
-                Box3 u = boxes[i];
-                u.add(cur);
-                if (u.volume() <= boxes[i].volume() + cur.volume()) {
-                    cur = u;
-                    boxes.erase(boxes.begin() + static_cast<std::ptrdiff_t>(i));
-                    merged = true;
-                    break;
-                }
-            }
-            if (!merged) break;
+        for (const Box3& q : boxes) if (q.holds(cur)) return;
+        for (std::size_t i = 0; i < boxes.size();) {
+            Box3 u = boxes[i];
+            if (u.meets(cur)) u.add(cur);
+            else { ++i; continue; }
+            if (u.volume() > boxes[i].volume() + cur.volume()) { ++i; continue; }
+            cur = u;
+            boxes.erase(boxes.begin() + static_cast<std::ptrdiff_t>(i));
+            i = 0;
         }
         boxes.push_back(cur);
+    }
+};
+// The cells of a box of at most 64 a side as bits, a word a row of x.
+struct CellRows {
+    Box3 box;
+    std::int32_t wide, high;
+    std::vector<std::uint64_t> rows;
+    explicit CellRows(const Box3& b) : box(b), wide(b.hi.y - b.lo.y), high(b.hi.z - b.lo.z), rows(static_cast<std::size_t>(wide) * static_cast<std::size_t>(high)) {}
+    [[nodiscard]] std::uint64_t& row(std::int32_t y, std::int32_t z) { return rows[static_cast<std::size_t>(z) * static_cast<std::size_t>(wide) + static_cast<std::size_t>(y)]; }
+    static std::uint64_t bits(std::int32_t from, std::int32_t to) noexcept { return (~std::uint64_t{0} >> (64 - (to - from))) << from; }
+    void set(const Box3& cells, bool on) {
+        const Box3 b = cells.clipped(box);
+        if (b.empty()) return;
+        const std::uint64_t m = bits(b.lo.x - box.lo.x, b.hi.x - box.lo.x);
+        for (std::int32_t z = b.lo.z - box.lo.z; z < b.hi.z - box.lo.z; ++z) for (std::int32_t y = b.lo.y - box.lo.y; y < b.hi.y - box.lo.y; ++y) {
+            std::uint64_t& r = row(y, z);
+            r = on ? r | m : r & ~m;
+        }
+    }
+    // boxes that hold each of its cells once; it is empty afterwards
+    template <class Visit> void take(const Visit& visit) {
+        for (std::int32_t z = 0; z < high; ++z) for (std::int32_t y = 0; y < wide; ++y) while (row(y, z) != 0) {
+            const std::int32_t x = std::countr_zero(row(y, z)), end = x + std::countr_one(row(y, z) >> x);
+            const std::uint64_t m = bits(x, end);
+            std::int32_t y1 = y + 1, z1 = z + 1;
+            while (y1 < wide && (row(y1, z) & m) == m) ++y1;
+            const auto whole = [&](std::int32_t at) { for (std::int32_t k = y; k < y1; ++k) if ((row(k, at) & m) != m) return false; return true; };
+            while (z1 < high && whole(z1)) ++z1;
+            const Box3 b{{box.lo.x + x, box.lo.y + y, box.lo.z + z}, {box.lo.x + end, box.lo.y + y1, box.lo.z + z1}};
+            set(b, false);
+            visit(b);
+        }
     }
 };
 struct Level {
@@ -751,17 +796,30 @@ struct Level {
     ClipmapInt3 origin;          // window origin in level voxels, brick aligned
     Regions distance, reach;     // this frame's work in voxels and cells (absolute)
     std::vector<TraceRegion> traces;  // queued, absolute cells
+    std::vector<Box3> came;           // cells of the bricks that came in place since the level was whole last (absolute)
     Regions pending_boxes;            // coalesced moving-box cells waiting for the next wave (absolute cells)
     std::int32_t refresh_row = 0;     // the next row of x of the refresh walk, y + C z (window-relative cells)
     std::int32_t refresh_left = 0;    // rows left to finish the refresh turn after the last change
     std::int32_t refresh_walked = 0;  // rows walked since the last completed refresh turn
+    std::int32_t fill_left = 0;       // rows until the cells beyond the reach of a surface have their first trace
     std::uint32_t refresh_turns = 0;  // full refresh turns completed on this level
     bool built = false;               // every brick was resident once since the window was placed
-    bool derived = false;             // the distances stood in the whole window once since it was placed or moved unbuilt
-    // the coarsest level's first part, in the picture until the level is built and has come in: the bricks made for it and its cells' voxels (absolute)
+    [[nodiscard]] bool open_waits() const noexcept { return !built || refresh_left > 0; }  // cells in the open may lack their first trace
+    bool derived = false;             // the distances stood in the whole window once since it was placed or moved
+    Box3 stand;                       // of a built level that moved: the voxels whose distances stand until then (absolute)
+    // the level's first part, in the picture until the level is built and, for the coarsest, has come in: the bricks made for it and its cells' voxels (absolute)
     Box3 made, part;
+    Regions part_boxes;          // its cells near moving boxes that wait for a trace (absolute cells)
+    Box3 part_done, part_held;   // its cells that were traced, and that held light before this frame (absolute cells)
+    std::vector<Box3> part_owes;          // while it grows: the cells that come in and wait for their traces (absolute cells)
+    std::vector<ClipmapInt3> part_unlit;  // and, once they are traced, the bricks that wait for their light
+    std::vector<ClipmapInt3> part_unfiltered;  // those that have it and wait for the last one: the filter reads the bricks beside its own
+    bool part_grows = false;              // a reader takes part_held of it, or without light part_done, until both lists are empty
     bool part_in = false, part_stale = false;  // it is read; a brick of it was voxelised again since
     bool part_batch = false;  // the first part fit in one submission and can upload together when ready
+    std::uint32_t placed_frame = 0;  // when the level started over; `whole`: no picture of the place was drawn before
+    bool whole = false;
+    bool preview = false;        // show nearby cells before the whole window is ready
     std::uint32_t part_frame = 0, part_times = 0, part_steps = 0;  // when it was made last, how often again, and its steps of kClipmapFadeFrames
     Box3 lit;                    // the cells whose light a reader takes (absolute): every brick in it was lit
 };
@@ -874,6 +932,7 @@ struct BrickMask {
                 for (std::int32_t dx = std::max(x - 1, 0); dx <= std::min(x + 1, nb - 1); ++dx) bits[at(l, dx, dy, dz)] = 1;
         }
     }
+    void less(const BrickMask& o) { for (std::size_t i = 0; i < bits.size() && i < o.bits.size(); ++i) bits[i] = o.bits[i] != 0 ? std::uint8_t{0} : bits[i]; }
     void merge(const BrickMask& o) { for (std::size_t i = 0; i < bits.size() && i < o.bits.size(); ++i) bits[i] = bits[i] | o.bits[i]; }
 };
 
@@ -953,7 +1012,7 @@ struct SceneClipmap::Impl {
     std::vector<ClipmapInt3> offsets;
     std::vector<Want> wants;
     std::vector<const Want*> builds, remakes, arrivals, colour_uploads;
-    bool first_priority = false;
+    std::array<std::size_t, kClipmapMaxLevels> first_count{};
     std::array<ClipmapInt3, kClipmapMaxLevels> cached_origins{};
     std::vector<ClipmapInt3> grid_scratch;
     std::vector<ListedSource> source_scratch;
@@ -1000,6 +1059,7 @@ struct SceneClipmap::Impl {
     // the walk's queues, the lights as their sets were last marked, and what this frame changed
     ClipmapLightWalk walk;
     std::map<std::uint64_t, ClipmapLight> marked_lights;
+    bool geometry_changed = false;
     std::vector<BrickKey> changed_bricks;
     std::vector<BrickKey> entered_bricks;  // uploaded into a built level's window for the first time since they entered it
     std::vector<DynamicBox> departed;
@@ -1010,7 +1070,9 @@ struct SceneClipmap::Impl {
     ClipmapWalkShares light_shares;
     std::uint32_t light_marked = 0;
     std::vector<std::uint32_t> light_bricks;  // this frame's bricks for the light passes: level and first cell, window-relative
-    std::array<std::array<std::int32_t, 6>, kClipmapMaxLevels> lit{};  // this frame's light boxes, window-relative
+    std::vector<std::uint32_t> filter_bricks;  // and those of the first gather's filter
+    std::vector<std::vector<std::uint32_t>> light_again;  // the same bricks' words for the gathers that follow the first in this frame
+    std::array<std::array<std::int32_t, 6>, kClipmapMaxLevels> lit{}, held{};  // this frame's light boxes, window-relative: what a reader takes, and what this frame's passes take
     // the frame's imports into the graph, shared by record and record_view
     const rg::Graph* imported = nullptr;  // each camera of a frame has its own
     rg::BufferId g_frame;
@@ -1033,6 +1095,8 @@ struct SceneClipmap::Impl {
     void import_frame(Renderer& renderer, rg::Graph& graph) {
         if (imported == &graph) return;
         imported = &graph;
+        // The first sky bake can finish between observation and recording.
+        if (light_on && levels[params.levels - 1].placed_frame == frame) fill_frame(renderer.ambient_probe());
         g_frame = renderer.frame_constants(graph, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&frame_gpu), sizeof frame_gpu), "clipmap-frame");
         std::vector<float> box_words(std::max<std::size_t>(boxes.size(), 1) * 24, 0.0f);
         for (std::size_t i = 0; i < boxes.size(); ++i) {
@@ -1061,9 +1125,9 @@ struct SceneClipmap::Impl {
     }
     // no brick is lit and no walk runs: the light textures went or their content did
     void forget_light() {
-        for (auto& [key, e] : bricks) e.lit = false;
-        for (Level& l : levels) l.lit = Box3{};
-        lit = {};
+        for (auto& [key, e] : bricks) e.lit = e.part_lit = false;
+        for (Level& l : levels) l.lit = l.part_held = Box3{};
+        lit = held = {};
         walk.clear();
         marked_lights.clear();
         arrived.clear();
@@ -1187,6 +1251,92 @@ struct SceneClipmap::Impl {
         return true;  // make_pipelines runs one-shot compute/storage/format checks and emits one Warning when unsupported
     }
 
+    // the surfaces' boxes of the bricks within kNearCells of a box of cells
+    [[nodiscard]] std::vector<Box3> skins(std::uint32_t l, const Box3& cells) const {
+        constexpr std::int32_t cb = static_cast<std::int32_t>(kClipmapCellsPerBrick);
+        const Box3 all = cells.grown(kNearCells);
+        std::vector<Box3> out;
+        for (std::int32_t z = clipmap_floor_div(all.lo.z, cb); z * cb < all.hi.z; ++z) for (std::int32_t y = clipmap_floor_div(all.lo.y, cb); y * cb < all.hi.y; ++y)
+            for (std::int32_t x = clipmap_floor_div(all.lo.x, cb); x * cb < all.hi.x; ++x) {
+                const auto it = bricks.find(BrickKey{l, {x, y, z}});
+                if (it == bricks.end() || !it->second.resident || it->second.surface_cells == 0) continue;
+                const std::array<std::uint8_t, 6>& s = it->second.skin;
+                out.push_back(Box3{{x * cb + s[0], y * cb + s[1], z * cb + s[2]}, {x * cb + s[3], y * cb + s[4], z * cb + s[5]}});
+            }
+        return out;
+    }
+    // the cells of a box within some rings of a surface; the box itself where that leaves nothing out
+    [[nodiscard]] std::vector<Box3> near_surfaces(std::uint32_t l, const Box3& cells, bool moving = false) const { return near_surfaces(l, skins(l, cells), cells, moving, kNearCells); }
+    [[nodiscard]] std::vector<Box3> near_surfaces(std::uint32_t l, const std::vector<Box3>& surfaces, const Box3& cells, bool moving, std::int32_t rings) const {
+        Regions near;
+        if (moving) {
+            const double size = scene_clipmap_voxel_size(l) * 2;
+            const auto corner = [size](const double* p) {
+                const auto at = [size](double v) { return core::saturate_cast<std::int32_t>(std::floor(v / size)); };
+                return ClipmapInt3{at(p[0]), at(p[1]), at(p[2])};
+            };
+            for (const DynamicBox& b : boxes) {
+                const Box3 body{corner(b.world_lo), corner(b.world_hi)};
+                near.add(body.grown(rings + 1).clipped(cells));
+            }
+        }
+        for (const Box3& b : surfaces) near.add(b.grown(rings).clipped(cells));
+        std::int64_t count = 0;
+        for (const Box3& b : near.boxes) count += b.volume();
+        if (count >= cells.volume()) return {cells};
+        return std::move(near.boxes);
+    }
+    // What blocks a level waits for the cells beside its surfaces only: the others hold no sky until the level's refresh comes to them.
+    void trace_near_first(std::uint32_t l, bool moving) {
+        Level& lv = levels[l];
+        // the coarsest one's cells in the open answer for the finer ones': it comes in whole
+        if (l + 1 == params.levels && !lv.built) return;
+        if (std::none_of(lv.traces.begin(), lv.traces.end(), [](const TraceRegion& t) { return t.blocking && t.near == 0; })) return;
+        const Box3 win = window_cells(l);
+        std::vector<TraceRegion> regions, after;
+        for (const TraceRegion& t : lv.traces) {
+            if (!t.blocking || t.near != 0) { regions.push_back(t); continue; }
+            const Box3 cells = t.cells.clipped(win);
+            const std::vector<Box3> surfaces = skins(l, cells), near = near_surfaces(l, surfaces, cells, moving, moving ? kNearCells : kNearCells - 1);
+            // of a level in the picture by its first part every fourth slab goes first: a surface's light is a mean over five and takes the new values in shares
+            const Box3 shown_part = lv.part_in && !lv.built ? cells_of(lv.part) : Box3{};
+            for (const Box3& b : near) if (b.clipped(shown_part).empty()) regions.push_back({b, true, t.face, 1});
+            for (const std::int32_t turn : {0, 2, 1, 3})
+                for (const Box3& b : near) if (!b.clipped(shown_part).empty())
+                    for (std::int32_t z = b.lo.z + imod(turn - b.lo.z, 4); z < b.hi.z; z += 4) regions.push_back({{{b.lo.x, b.lo.y, z}, {b.hi.x, b.hi.y, z + 1}}, true, t.face, 1});
+            // an unbuilt level forgot its window when it was placed or moved
+            if (lv.built && !cells.empty()) d_forget.push_back({l, less(cells, win.lo)});
+            if (near.size() == 1 && near[0].volume() == cells.volume()) continue;
+            // lit cells come in with two rings, the third one follows before the air
+            if (!moving && !cells.empty()) {
+                CellRows third(cells);
+                for (const Box3& b : surfaces) third.set(b.grown(kNearCells), true);
+                for (const Box3& b : near) third.set(b, false);
+                third.take([&](const Box3& b) { after.push_back({b, false, {}, 1}); });
+            }
+            lv.refresh_left = c() * c();
+            if (!lv.built) lv.fill_left = c() * c();
+        }
+        regions.insert(regions.end(), after.begin(), after.end());
+        lv.traces = std::move(regions);
+    }
+    // Of a built level's bricks that came in place the cells beside surfaces trace first, then those a metre around level 0's; the air between follows.
+    void trace_came_first(std::uint32_t l) {
+        Level& lv = levels[l];
+        const std::vector<Box3> came = std::exchange(lv.came, {});
+        // more than four frames' cells: a place that streams in takes its turns
+        if (!lv.built || came.empty() || came.size() * kClipmapCellsPerBrick * kClipmapCellsPerBrick * kClipmapCellsPerBrick > 4ull * params.cells_per_frame) return;
+        const Box3 win = window_cells(l);
+        std::vector<TraceRegion> first;
+        for (const std::uint8_t ring : {std::uint8_t{1}, std::uint8_t{2}}) {
+            Regions now;
+            for (const Box3& b : came)
+                if (const Box3 cells = b.grown(ring == 1 ? 0 : 2 * kNearCells).clipped(win); !cells.empty())
+                    for (const Box3& q : near_surfaces(l, cells)) now.add(q);
+            for (const Box3& q : now.boxes) first.push_back({q, false, {}, ring});
+        }
+        lv.traces.insert(lv.traces.begin(), first.begin(), first.end());
+    }
     // a change of the distance field in `level` reaches every ray that starts there or finer: each walks a full turn again
     void owe_refresh(std::uint32_t level) {
         const std::int32_t full = c() * c();
@@ -1204,7 +1354,7 @@ struct SceneClipmap::Impl {
         TraceRegion n = t;
         if (n.face.empty()) n.face = n.cells;
         for (const TraceRegion& q : lv.traces)
-            if (q.cells.clipped(n.cells).volume() == n.cells.volume() && (q.blocking || !n.blocking)) return;
+            if (q.cells.clipped(n.cells).volume() == n.cells.volume() && (q.blocking || (!n.blocking && q.near == 0))) return;
         if (n.blocking) {
             for (TraceRegion& q : lv.traces) {
                 if (!q.blocking) continue;
@@ -1219,7 +1369,7 @@ struct SceneClipmap::Impl {
             bool merged = false;
             for (std::size_t i = 0; i < lv.traces.size(); ++i) {
                 const TraceRegion& q = lv.traces[i];
-                if (q.blocking) continue;
+                if (q.blocking || q.near != 0) continue;
                 Box3 u = q.cells;
                 u.add(n.cells);
                 if (u.volume() <= q.cells.volume() + n.cells.volume()) {
@@ -1306,6 +1456,7 @@ struct SceneClipmap::Impl {
                 ++it->second.generation;
                 if (change == Change::Rest) { it->second.rested = !it->second.changed; continue; }
                 it->second.changed = true;
+                geometry_changed = true;
                 it->second.rested = false;
             }
         }
@@ -1488,7 +1639,7 @@ struct SceneClipmap::Impl {
 
     static void leave_window(BrickEntry& e) noexcept {
         e.resident = false;
-        e.lit = false;
+        e.lit = e.part_lit = false;
         e.shown = false;
         if (e.ready && !e.empty && !e.result) {
             e.ready = false;
@@ -1536,28 +1687,48 @@ struct SceneClipmap::Impl {
         for (const auto& box : changes) invalidate(box.lo, box.hi);
     }
 
-    // The bricks made first for the coarsest level: around the camera, half a brick towards what it looks at.
+    // whether something at rest stands over the camera
+    bool roofed() const {
+        const double lo[3]{camera[0], camera[1], camera[2]}, hi[3]{camera[0], camera[1] + kRoof, camera[2]};
+        std::vector<ClipmapInt3> cells;
+        grid_cells(lo, hi, cells);
+        cells.push_back({std::numeric_limits<std::int32_t>::min(), 0, 0});
+        return std::any_of(cells.begin(), cells.end(), [&](const ClipmapInt3& g) {
+            const auto it = grid.find(g);
+            return it != grid.end() && std::any_of(it->second.begin(), it->second.end(), [&](ListedSource e) { return !e->second.dynamic && box_overlap(e->second.src.lo, e->second.src.hi, lo, hi); });
+        });
+    }
+    // In a view along the ground, trade one row above or below for a row ahead. Under a roof the two finest levels keep it, so floor and ceiling lie in the part.
     Box3 first_bricks(std::uint32_t l) const {
-        const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick), nb = n() / b, side = std::min(nb, kFirstPart);
+        const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick), nb = n() / b;
         const double brick = scene_clipmap_voxel_size(l) * b;
+        std::array<std::int32_t, 3> side{kFirstPart, kFirstPart, kFirstPart};
+        if (nb > kFirstPart && std::fabs(ahead[1]) < 0.5 && (l > 1 || !roofed())) {
+            --side[1];
+            ++side[std::fabs(ahead[0]) > std::fabs(ahead[2]) ? 0 : 2];
+        }
         const auto along = [&](std::size_t k, std::int32_t origin) {
-            const std::int32_t first = clipmap_floor_div(origin, b), at = jage::core::saturate_cast<std::int32_t>(std::floor(camera[k] / brick + 0.5 * ahead[k] - 0.5 * side + 0.5));
-            return std::clamp(at, first, first + nb - side) * b;
+            const double lead = side[k] > kFirstPart ? std::copysign(1.25, ahead[k]) : 0.5 * ahead[k];
+            const std::int32_t first = clipmap_floor_div(origin, b), at = core::saturate_cast<std::int32_t>(std::floor(camera[k] / brick + lead - 0.5 * side[k] + 0.5));
+            return std::clamp(at, first, first + nb - side[k]) * b;
         };
         const ClipmapInt3 o = levels[l].origin, lo{along(0, o.x), along(1, o.y), along(2, o.z)};
-        return {lo, {lo.x + side * b, lo.y + side * b, lo.z + side * b}};
+        return {lo, {lo.x + side[0] * b, lo.y + side[1] * b, lo.z + side[2] * b}};
     }
     // The first part: the voxels whose distances those bricks alone decide, nearest round the camera where that leaves a choice.
-    Box3 first_part(std::uint32_t l) const {
-        const std::int32_t side = clipmap_first_part_cells(c()) * 2, reach = static_cast<std::int32_t>(kClipmapDistanceReach);
+    Box3 first_part(std::uint32_t l, const Box3& m) const {
+        const std::int32_t reach = static_cast<std::int32_t>(kClipmapDistanceReach);
+        const Level& lv = levels[l];
+        if (n() > kFirstPart * static_cast<std::int32_t>(kClipmapBrick)) {
+            return {{m.lo.x + reach, m.lo.y + reach, m.lo.z + reach}, {m.hi.x - reach, m.hi.y - reach, m.hi.z - reach}};
+        }
+        const std::int32_t side = clipmap_first_part_cells(c()) * 2;
         const double voxel = scene_clipmap_voxel_size(l);
         const auto along = [&](std::size_t k, std::int32_t origin, std::int32_t lo, std::int32_t hi) {
             const std::int32_t least = lo > origin ? lo + reach : lo, most = (hi < origin + n() ? hi - reach : hi) - side;
             const std::int32_t at = clipmap_floor_div(jage::core::saturate_cast<std::int32_t>(std::floor(camera[k] / voxel)) - side / 2 + 2, 4) * 4;  // whole pairs of cells
             return std::clamp(at, least, most);
         };
-        const Level& lv = levels[l];
-        const Box3& m = lv.made;
         const ClipmapInt3 lo{along(0, lv.origin.x, m.lo.x, m.hi.x), along(1, lv.origin.y, m.lo.y, m.hi.y), along(2, lv.origin.z, m.lo.z, m.hi.z)};
         return {lo, {lo.x + side, lo.y + side, lo.z + side}};
     }
@@ -1701,10 +1872,12 @@ struct SceneClipmap::Impl {
         }
     }
 
-    // A thread that runs no frames (a command, a fixed clock) takes what comes into the first part up in the same frame.
-    [[nodiscard]] bool first_part_follows() const noexcept {
-        const Level& top = levels[params.levels - 1];
-        return top.part_in && !top.built && top.part_times < kFirstPartFollows && !core::on_frame_thread();
+    // whether a level that has just started over still waits for its first part
+    [[nodiscard]] bool opens(const Level& lv) const noexcept { return lv.preview && !lv.part_in && !lv.built && frame - lv.placed_frame < kFirstPartOpens; }
+    // A thread that runs no frames (a command, a fixed clock) takes what comes into a level's first part up in the same frame.
+    [[nodiscard]] bool first_part_follows(std::uint32_t l) const noexcept {
+        const Level& lv = levels[l];
+        return lv.part_in && !lv.built && lv.part_times < kFirstPartFollows && !core::on_frame_thread();
     }
 
     void put_empty_brick(const BrickKey& key) {
@@ -1747,7 +1920,30 @@ struct SceneClipmap::Impl {
     Box3 window_voxels(std::uint32_t l) const noexcept { const Level& lv = levels[l]; return {lv.origin, {lv.origin.x + n(), lv.origin.y + n(), lv.origin.z + n()}}; }
     Box3 window_cells(std::uint32_t l) const noexcept { const Level& lv = levels[l]; const ClipmapInt3 o{lv.origin.x / 2, lv.origin.y / 2, lv.origin.z / 2}; return {o, {o.x + c(), o.y + c(), o.z + c()}}; }
 
-    void plan(SceneClipmapStats& st, GiBounce bounce) {
+    // the camera stands more than two bricks past the level's window: it starts over
+    [[nodiscard]] bool jumps(std::uint32_t l) const {
+        const ClipmapInt3 want = wanted_origin(l), at = levels[l].origin;
+        const std::int32_t far = 2 * static_cast<std::int32_t>(kClipmapBrick);
+        return std::abs(want.x - at.x) > far || std::abs(want.y - at.y) > far || std::abs(want.z - at.z) > far;
+    }
+
+    // a built level whose last move is not done while the camera walks on: the cells round it become the first part, which moves at once
+    [[nodiscard]] bool walked_past(std::uint32_t l) const {
+        if (!levels[l].built || levels[l].lit.empty()) return false;
+        const ClipmapInt3 want = wanted_origin(l), at = levels[l].origin;
+        const std::int32_t brick = static_cast<std::int32_t>(kClipmapBrick), side = n() / brick;
+        const std::int32_t far = (side > 4 ? std::max(side / 4, 1) : 2) * brick;  // four bricks: kept only where the level would start over
+        for (std::size_t k = 0; k < 3; ++k) if (std::fabs(camera[k] - last_camera[k]) > scene_clipmap_voxel_size(l) * brick) return false;
+        return std::abs(want.x - at.x) > far || std::abs(want.y - at.y) > far || std::abs(want.z - at.z) > far;
+    }
+    // the cells of a level that the last frame's readers took (absolute)
+    [[nodiscard]] Box3 read_cells(std::uint32_t l) const {
+        const std::array<std::int32_t, 6>& v = valid[l];
+        const ClipmapInt3 o = window_cells(l).lo;
+        return Box3{{v[0] + o.x, v[1] + o.y, v[2] + o.z}, {v[3] + o.x, v[4] + o.y, v[5] + o.z}}.clipped(levels[l].lit);
+    }
+
+    void plan(SceneClipmapStats& st, GiBounce bounce, bool was_settled) {
         upload.clear();
         upload_count = 0;
         d_distance.clear(); d_reach.clear(); d_trace.clear(); d_forget.clear(); last_trace_boxes.clear();
@@ -1757,16 +1953,28 @@ struct SceneClipmap::Impl {
         const std::int32_t nb = n() / static_cast<std::int32_t>(kClipmapBrick);
         std::uint32_t submitted = 0;
         const std::uint32_t top = params.levels - 1;
-        bool placed = false, stepped = false;  // the coarsest level started over, or moved before it was built
+        std::array<bool, kClipmapMaxLevels> placed{}, stepped{};  // the level started over, or moved before it was built
+        const bool drawn_before = std::exchange(late, false);
+        const bool start = !levels[top].placed || jumps(top);
+        const bool first_light = bounce != GiBounce::Off;
+        const bool sky_only = !first_light;
+        const bool together = has_sun || lights.empty() || sky_only;
+        bool part_moved = false;
         const auto place = [&](std::uint32_t l, const ClipmapInt3& origin) {
             levels[l] = Level{};
             levels[l].placed = true;
+            levels[l].placed_frame = frame;
+            levels[l].whole = !drawn_before;
+            levels[l].preview = l == top || first_light || (sky_only && start && !drawn_before);
+            shown_on[l] = false;
+            fade[l] = 0;
             levels[l].origin = origin;
             levels[l].traces.push_back({window_cells(l), true, window_cells(l)});
-            if (l != top) return;
-            placed = true;
+            placed[l] = true;
             d_forget.push_back({l, less(window_cells(l), window_cells(l).lo)});
         };
+        // light that came on after a jump finds levels placed without a first part
+        if (first_light) for (std::uint32_t l = 0; l < params.levels; ++l) levels[l].preview = levels[l].preview || (levels[l].placed && !levels[l].built);
         // windows: follow the camera one brick at a time once the next window's bricks are voxelised
         for (std::uint32_t l = 0; l < params.levels; ++l) {
             Level& lv = levels[l];
@@ -1775,32 +1983,48 @@ struct SceneClipmap::Impl {
             if (want == lv.origin) continue;
             const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick);
             const ClipmapInt3 d{want.x - lv.origin.x, want.y - lv.origin.y, want.z - lv.origin.z};
-            if (std::abs(d.x) > 2 * b || std::abs(d.y) > 2 * b || std::abs(d.z) > 2 * b) {
-                // a jump: the level starts over and the coarser levels cover the camera until it is built
+            const auto start_over = [&] {
                 place(l, want);
                 for (auto& [k, e] : bricks) if (k.level == l) leave_window(e);
                 ++st.recentred;
-                continue;
-            }
+            };
             // a level moves again only once its last move is distanced, reached and traced; until then the coarser level answers
             bool owed = !lv.distance.boxes.empty() || !lv.reach.boxes.empty();
             for (const TraceRegion& t : lv.traces) owed = owed || t.blocking;
-            if (lv.built && owed) continue;
-            // the first part moves with an unbuilt window at once, so it does not every frame, and it stays inside while the level comes in
-            if (lv.part_in && (lv.built || frame - lv.part_frame < kFirstPartAgain)) continue;
+            const bool behind = first_light && !start && l != top && (owed || jumps(l)) && walked_past(l);
+            // a jump: the level starts over and the coarser levels cover the camera until it is built
+            if (jumps(l) && !behind) { start_over(); continue; }
+            if (lv.built && owed && !behind) continue;
+            // the first part moves with an unbuilt window at once, one a frame and none while it grows, and it stays inside while the level comes in
+            if ((lv.part_in || behind) && ((lv.built && !behind) || part_moved || lv.part_grows)) continue;
             const ClipmapInt3 step{d.x > 0 ? b : d.x < 0 ? -b : 0, d.y > 0 ? b : d.y < 0 ? -b : 0, d.z > 0 ? b : d.z < 0 ? -b : 0};
             const ClipmapInt3 next{lv.origin.x + step.x, lv.origin.y + step.y, lv.origin.z + step.z};
-            // every brick of the next window must be voxelised before it moves (no hole, no wait on the GPU)
+            // every brick of the next window must be voxelised before it moves (no hole, no wait on the GPU), of an unbuilt one those of its first part
             bool ready = true;
             const ClipmapInt3 nb0{clipmap_floor_div(next.x, b), clipmap_floor_div(next.y, b), clipmap_floor_div(next.z, b)};
+            const Box3 reads = behind ? read_cells(l) : Box3{};
+            const ClipmapInt3 was = std::exchange(lv.origin, next);
+            const Box3 needs = lv.part_in || behind ? first_bricks(l) : window_voxels(l);
+            const bool keeps = behind && !cells_of(first_part(l, needs)).clipped(reads).empty();
+            lv.origin = was;
+            if (behind && !keeps) { if (jumps(l)) start_over(); continue; }
             for (std::int32_t z = 0; z < nb && ready; ++z) for (std::int32_t y = 0; y < nb && ready; ++y) for (std::int32_t x = 0; x < nb && ready; ++x) {
+                if (brick_voxels({nb0.x + x, nb0.y + y, nb0.z + z}).clipped(needs).empty()) continue;
                 const auto it = bricks.find(BrickKey{l, {nb0.x + x, nb0.y + y, nb0.z + z}});
-                const bool brick_ready = it != bricks.end() && (!lv.part_in || fresh(it->second)) &&
+                const bool brick_ready = it != bricks.end() && (!(lv.part_in || behind) || fresh(it->second)) &&
                                          (it->second.ready || it->second.resident || (it->second.result && it->second.result->ready.load(std::memory_order_acquire)));
                 if (!brick_ready) ready = false;
             }
-            if (!ready) continue;
-            const Box3 old_cells = window_cells(l);
+            if (!ready) { if (behind && jumps(l)) start_over(); continue; }
+            if (behind) {
+                lv.built = lv.part_stale = lv.whole = false;
+                lv.part_in = lv.preview = true;
+                lv.part_done = reads;
+                lv.part_held = lv.lit.clipped(reads);
+                lv.part_steps = kClipmapFadeFrames;
+                lv.part_times = 0;
+            }
+            const Box3 old_cells = window_cells(l), old_voxels = window_voxels(l);
             // bricks that leave the window lose their slot
             for (std::int32_t z = 0; z < nb; ++z) for (std::int32_t y = 0; y < nb; ++y) for (std::int32_t x = 0; x < nb; ++x) {
                 const ClipmapInt3 ob{clipmap_floor_div(lv.origin.x, b) + x, clipmap_floor_div(lv.origin.y, b) + y, clipmap_floor_div(lv.origin.z, b) + z};
@@ -1808,6 +2032,13 @@ struct SceneClipmap::Impl {
                     if (const auto it = bricks.find(BrickKey{l, ob}); it != bricks.end()) leave_window(it->second);
             }
             lv.origin = next;
+            // the texels of what enters hold the place that left on the other side: no ray meets that
+            lv.derived = false;
+            lv.stand = old_voxels.clipped(window_voxels(l));
+            // what a built level had not begun to trace still holds another place's sky, and an unbuilt one forgets only what comes in from here on
+            if (behind) for (const TraceRegion& t : lv.traces)
+                if (const Box3 owed_cells = t.cells.clipped(window_cells(l)); t.blocking && t.near == 0 && !owed_cells.empty()) d_forget.push_back({l, less(owed_cells, window_cells(l).lo)});
+            part_moved = part_moved || lv.part_in;
             ++st.recentred;
             owe_refresh(l);
             // the trailing edge lost its neighbours beyond the window: its distances and reach count them no more
@@ -1835,13 +2066,16 @@ struct SceneClipmap::Impl {
                 std::int32_t* hi = axis == 0 ? &slab.hi.x : axis == 1 ? &slab.hi.y : &slab.hi.z;
                 if (s > 0) *lo = *hi - cb; else *hi = *lo + cb;
                 queue_trace(lv, {slab, true});
-                if (l == top && !lv.built) { stepped = true; lv.derived = false; d_forget.push_back({l, less(slab, cells.lo)}); }
+                if (!lv.built) { stepped[l] = true; d_forget.push_back({l, less(slab, cells.lo)}); }
                 queue_trace(lv, {slab.grown(cb).clipped(old_cells.clipped(cells)), false});
             }
         }
-        if (placed || stepped) { levels[top].made = first_bricks(top); levels[top].part = first_part(top); }
+        for (std::uint32_t l = 0; l < params.levels; ++l) if (placed[l] || stepped[l]) { levels[l].made = first_bricks(l); levels[l].part = first_part(l, levels[l].made); }
         // bricks: the windows plus a ring one brick wide are voxelised ahead of the camera; results upload within the budget
-        const auto of_first_part = [&](const BrickKey& key) { return key.level == top && !levels[top].built && !brick_voxels(key.b).clipped(levels[top].made).empty(); };
+        const auto of_first_part = [&](const BrickKey& key) {
+            const Level& lv = levels[key.level];
+            return lv.preview && !lv.built && !brick_voxels(key.b).clipped(lv.made).empty();
+        };
         if (offsets.empty()) {
             for (std::int32_t z = -1; z <= nb; ++z) for (std::int32_t y = -1; y <= nb; ++y) for (std::int32_t x = -1; x <= nb; ++x)
                 offsets.push_back({x, y, z});
@@ -1856,10 +2090,9 @@ struct SceneClipmap::Impl {
         if (rebuild) wants.resize(params.levels * offsets.size());
         for (std::uint32_t l = params.levels; l-- > 0;) {
             const auto& o = levels[l].origin;
-            const bool first = l == top && !levels[l].built;
-            if (!rebuild && cached_origins[l] == o && (l != top || (first == first_priority && !stepped && !placed))) continue;
+            const bool first = levels[l].preview && !levels[l].built;
+            if (!rebuild && cached_origins[l] == o && first == (first_count[l] != 0) && !stepped[l] && !placed[l]) continue;
             cached_origins[l] = o;
-            if (l == top) first_priority = first;
             const auto b = static_cast<std::int32_t>(kClipmapBrick);
             const ClipmapInt3 origin{clipmap_floor_div(o.x, b), clipmap_floor_div(o.y, b), clipmap_floor_div(o.z, b)};
             std::size_t at = (top - l) * offsets.size();
@@ -1870,7 +2103,15 @@ struct SceneClipmap::Impl {
                 }
             };
             if (first) append(true);
+            first_count[l] = at - (top - l) * offsets.size();
             append(false);
+        }
+        // Visit all first parts in coarse to fine order before the remaining bricks of any window.
+        std::array<std::span<const Want>, kClipmapMaxLevels * 2> order{};
+        for (std::uint32_t l = 0; l < params.levels; ++l) {
+            const auto group = std::span<const Want>(wants).subspan((top - l) * offsets.size(), offsets.size());
+            order[top - l] = group.first(first_count[l]);
+            order[params.levels + top - l] = group.subspan(first_count[l]);
         }
         std::uint32_t pending = 0;
         std::array<Box3, kClipmapMaxLevels> level_win{}, level_next_win{}, level_want_win{};
@@ -1886,41 +2127,61 @@ struct SceneClipmap::Impl {
         }
         std::uint64_t triangles = 0;
         std::set<const MeshGeometry*> met;
-        // A cut can submit the first part as one batch. Only a command waits for it.
-        bool at_once = placed || first_part_follows();
-        if (at_once) {
+        // A cut can submit each first part in one batch. Only a command waits for it.
+        std::array<bool, kClipmapMaxLevels> at_once{}, submitted_parts{};
+        bool started = false;
+        for (std::uint32_t l = params.levels; l-- > 0;) {
+            if (!levels[l].preview || (placed[l] ? (!together && std::exchange(started, true)) : !first_part_follows(l))) continue;
+            const auto before = triangles;
+            auto seen = met;
             std::vector<std::pair<BrickKey, BrickSources>> first;
-            for (const Want& w : wants) {
-                const BrickKey& key = w.key;
-                if (!at_once || !of_first_part(key)) break;
+            bool fits = true;
+            for (const Want& w : order[top - l]) {
                 if (fresh(*w.entry)) continue;
-                if (w.entry->result && !w.entry->result->ready.load(std::memory_order_acquire)) { at_once = false; break; }
-                BrickSources got = brick_sources(key, met);
+                if (w.entry->result && !w.entry->result->ready.load(std::memory_order_acquire)) { fits = false; break; }
+                BrickSources got = brick_sources(w.key, met);
                 triangles += got.triangles;
-                at_once = catch_up || triangles <= kClipmapTrianglesPerFrame;
-                if (got.triangles != 0) first.emplace_back(key, std::move(got));
-                if (jobs_in_flight + first.size() > kMaxJobsInFlight) at_once = false;
+                if (got.triangles != 0) first.emplace_back(w.key, std::move(got));
+                if ((!catch_up && triangles > kClipmapTrianglesPerFrame) || jobs_in_flight + first.size() > kMaxJobsInFlight ||
+                    submitted + first.size() > kMaxJobsPerFrame) { fits = false; break; }
             }
-            if (at_once) {
-                for (auto& [key, got] : first) submit(key, bricks[key], std::move(got));
-                submitted += static_cast<std::uint32_t>(first.size());
-                st.bricks_voxelised += static_cast<std::uint32_t>(first.size());
-                if (core::on_frame_thread()) levels[top].part_batch = true;
-                else groups.back().finish();
-            } else {
-                triangles = 0;
-                met.clear();
+            if (!fits) {
+                triangles = before;
+                met = std::move(seen);
+                break;
+            }
+            for (auto& [key, got] : first) submit(key, bricks[key], std::move(got));
+            submitted += static_cast<std::uint32_t>(first.size());
+            st.bricks_voxelised += static_cast<std::uint32_t>(first.size());
+            submitted_parts[l] = true;
+            levels[l].part_batch = true;
+        }
+        // An arrival in an idle window can join this frame's uploads if the jobs finish in time.
+        if (was_settled && !start && geometry_changed) {
+            for (const auto& range : order) for (const Want& w : range) {
+                BrickEntry& e = *w.entry;
+                if (!e.changed || !e.shown || fresh(e) || e.result || !levels[w.key.level].built) continue;
+                if (jobs_in_flight >= kMaxJobsInFlight || submitted >= std::min(kMaxJobsPerFrame, params.bricks_per_frame) || triangles >= kClipmapTrianglesPerFrame) continue;
+                BrickSources got = brick_sources(w.key, met);
+                triangles += got.triangles;
+                submit(w.key, e, std::move(got));
+                ++submitted;
+                ++st.bricks_voxelised;
             }
         }
-        if (levels[top].part_batch) {
-            at_once = true;
-            for (const Want& w : wants) {
-                if (!of_first_part(w.key)) break;
+        if (submitted && !core::on_frame_thread()) groups.back().finish();
+        for (std::uint32_t l = 0; l < params.levels; ++l) if (levels[l].part_batch) {
+            at_once[l] = true;
+            for (const Want& w : order[top - l]) {
                 const auto& e = *w.entry;
-                if (!e.resident && e.result && !e.result->ready.load(std::memory_order_acquire)) { at_once = false; break; }
+                if (!e.resident && e.result && !e.result->ready.load(std::memory_order_acquire)) { at_once[l] = false; break; }
             }
-            if (at_once || stepped) levels[top].part_batch = false;
+            if (at_once[l] || stepped[l]) levels[l].part_batch = false;
         }
+        const auto upload_limit = [&](bool part) {
+            constexpr auto count = static_cast<std::uint32_t>(kFirstPart * kFirstPart * kFirstPart);
+            return part && first_light ? std::max(params.bricks_per_frame, count) : params.bricks_per_frame;
+        };
         builds.clear();
         remakes.clear();
         arrivals.clear();
@@ -1930,7 +2191,7 @@ struct SceneClipmap::Impl {
             const auto x = frame - a->entry->result_frame, y = frame - b->entry->result_frame;
             return x != y ? x > y : a->key < b->key;
         };
-        for (const Want& w : wants) {
+        for (const auto& range : order) for (const Want& w : range) {
             const BrickKey& key = w.key;
             BrickEntry& e = *w.entry;
             e.touched = frame;
@@ -1973,7 +2234,8 @@ struct SceneClipmap::Impl {
             }
             if (!in_win) continue;
             if (!e.resident) {
-                if (arrivals.size() < params.bricks_per_frame || ((at_once || stepped) && of_first_part(key))) arrivals.push_back(&w);
+                const bool part = of_first_part(key);
+                if (arrivals.size() < upload_limit(part) || (part && (at_once[key.level] || stepped[key.level]))) arrivals.push_back(&w);
                 else ++pending;
             } else if (e.result) colour_uploads.push_back(&w);
             else if (e.repaint) remakes.push_back(&w);
@@ -1986,8 +2248,8 @@ struct SceneClipmap::Impl {
             const BrickKey& key = work->key;
             BrickEntry& e = *work->entry;
             const bool of_part = of_first_part(key);
-            const bool immediate = !e.resident && of_part && (at_once || stepped);
-            if (upload_count >= params.bricks_per_frame && !immediate) { ++pending; return; }
+            const bool immediate = !e.resident && of_part && (at_once[key.level] || stepped[key.level]);
+            if (upload_count >= upload_limit(of_part && !e.resident) && !immediate) { ++pending; return; }
             if (e.empty) {
                 put_empty_brick(key);
                 e.surface_cells = 0;
@@ -1998,8 +2260,17 @@ struct SceneClipmap::Impl {
                 put_brick(key, *e.result);
                 e.surface_cells = 0;
                 e.albedo_sum = 0;
-                for (const ClipmapCellAttr& a : e.result->cells) {
+                e.skin = {8, 8, 8, 0, 0, 0};
+                static_assert(kClipmapCellsPerBrick == 8);
+                for (std::size_t i = 0; i < e.result->cells.size(); ++i) {
+                    const ClipmapCellAttr& a = e.result->cells[i];
                     if ((a.flags & 1u) == 0) continue;
+                    const std::size_t at = e.result->indices.empty() ? i : e.result->indices[i];
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const std::uint8_t c = static_cast<std::uint8_t>((at >> (3 * k)) & 7u);
+                        e.skin[k] = std::min(e.skin[k], c);
+                        e.skin[k + 3] = std::max<std::uint8_t>(e.skin[k + 3], static_cast<std::uint8_t>(c + 1));
+                    }
                     ++e.surface_cells;
                     e.albedo_sum += (a.albedo & 255u) + ((a.albedo >> 8) & 255u) + ((a.albedo >> 16) & 255u);
                 }
@@ -2016,8 +2287,9 @@ struct SceneClipmap::Impl {
                 return;  // the occupancy and face directions that the sky trace reads did not change
             }
             e.resident = true;
-            e.lit = false;
-            if (e.shown && !e.rested) changed_bricks.push_back(key);
+            e.lit = e.part_lit = false;
+            const bool in_place = e.shown && !e.rested;
+            if (in_place) changed_bricks.push_back(key);
             if (!e.shown && levels[key.level].built) entered_bricks.push_back(key);
             e.shown = true;
             e.changed = false;
@@ -2026,12 +2298,13 @@ struct SceneClipmap::Impl {
             const Box3& win = level_win[key.level];
             owe_refresh(key.level);
             Level& lv = levels[key.level];
-            if (of_part && !stepped) lv.part_stale = true;
+            if (of_part && !stepped[key.level]) lv.part_stale = true;
             lv.distance.add(vox.grown(static_cast<std::int32_t>(kClipmapDistanceReach)).clipped(win));
             const Box3 cells{{vox.lo.x / 2, vox.lo.y / 2, vox.lo.z / 2}, {vox.hi.x / 2, vox.hi.y / 2, vox.hi.z / 2}};
             lv.reach.add(cells.grown(3).clipped(window_cells(key.level)));
             // a brick voxelised anew while its level is unbuilt holds the level back until its cells are traced again
             queue_trace(lv, {cells.grown(static_cast<std::int32_t>(kClipmapCellsPerBrick)).clipped(window_cells(key.level)), !lv.built});
+            if (first_light && lv.built && in_place) lv.came.push_back(cells);
         };
         for (std::size_t i = 0; i < reserved; ++i) upload_one(colour_uploads[i]);
         for (const Want* work : arrivals) upload_one(work);
@@ -2082,9 +2355,44 @@ struct SceneClipmap::Impl {
         const std::int64_t boost = catch_up ? 8 : loading ? 4 : 1;
         std::int64_t distance_budget = static_cast<std::int64_t>(params.distance_per_frame) * boost, reach_budget = static_cast<std::int64_t>(params.reach_per_frame) * boost;
         std::array<bool, kClipmapMaxLevels> settling{};
-        const std::int64_t part_cells = first_part_work(placed, stepped, st);
-        distance_budget -= part_cells * 8;
-        reach_budget -= part_cells;
+        // light that jumped or came after the parts: under a sun the parts that stand take it in this frame, else the coarsest one does and the finer ones come in anew, one a frame
+        const bool light_new = first_light && (light_jumped || light_forced || light_on != light_was_on), relit = light_new && light_on && together;
+        if (light_new) for (std::uint32_t l = 0; l < params.levels; ++l) {
+            if (relit) levels[l].part_held = Box3{};
+            else if (l < top && !levels[l].built) levels[l].part_in = false;
+        }
+        // A late sky starts from the hemisphere and fades through the coarsest level.
+        if (sky_only && placed[top]) for (std::uint32_t l = 0; l < top; ++l) {
+            levels[l].preview = submitted_parts[l];
+            levels[l].whole = at_once[l] && at_once[top];
+        }
+        std::array<PartWork, kClipmapMaxLevels> parts_made{};
+        PartWork part_work;
+        for (const bool moved_first : {true, false})
+            for (std::uint32_t l = params.levels; l-- > 0;)
+                if (levels[l].preview && (stepped[l] && levels[l].part_in) == moved_first && parts_made[l].reached == 0 && (part_work.reached == 0 || catch_up || (!part_moved && (sky_only || (start && together))))) {
+                    const std::uint32_t rounds = sky_only && l < top ? params.rounds : kFirstPartRounds;
+                    parts_made[l] = first_part_work(l, stepped[l], rounds, st);
+                    part_work.traced += parts_made[l].traced * rounds;
+                    part_work.reached += parts_made[l].reached;
+                }
+        std::array<bool, kClipmapMaxLevels> growing{};
+        const std::uint32_t part_rounds = sky_only ? params.rounds : kFirstPartRounds;
+        std::int64_t part_cells = part_work.traced > 0 ? 0 : std::max<std::int64_t>(kFirstPartCells * 64 / params.rays - part_work.reached / 8, 0);
+        for (std::uint32_t l = 0; l < top; ++l) {
+            Level& lv = levels[l];
+            if (!lv.part_grows) continue;
+            growing[l] = true;
+            const std::int64_t took = trace_part(l, part_rounds, part_cells);
+            part_cells -= took;
+            part_work.traced += took * part_rounds;
+            if ((first_light && light_on) || !lv.part_owes.empty()) continue;
+            lv.part_grows = false;
+            lv.part_unlit.clear();
+            lv.part_unfiltered.clear();
+        }
+        distance_budget -= part_work.reached * 8;
+        reach_budget -= part_work.reached;
         const auto take = [](Regions& regions, const Box3& win, std::int64_t& budget, std::int32_t align, std::vector<Box3>& out) {
             for (std::size_t i = 0; i < regions.boxes.size() && budget > 0;) {
                 Box3 v = regions.boxes[i];
@@ -2103,8 +2411,10 @@ struct SceneClipmap::Impl {
                 i += rest.size();
             }
         };
-        // coarse levels first: they answer where a finer level falls behind
-        for (std::uint32_t l = params.levels; l-- > 0;) {
+        // Changes in place reach the surfaces that read them first. A window being built starts at the coarsest level.
+        const bool fine_first = !changed_bricks.empty() && std::all_of(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(params.levels), [](const Level& lv) { return lv.built; });
+        for (std::uint32_t i = 0; i < params.levels; ++i) {
+            const std::uint32_t l = fine_first ? i : top - i;
             Level& lv = levels[l];
             std::vector<Box3> parts;
             const bool had_distances = !lv.distance.boxes.empty();
@@ -2117,7 +2427,7 @@ struct SceneClipmap::Impl {
             }
             const ClipmapInt3 co{lv.origin.x / 2, lv.origin.y / 2, lv.origin.z / 2};
             parts.clear();
-            if (lv.distance.boxes.empty() && !lv.derived) lv.derived = l != top || resident(l, window_voxels(l));
+            if (lv.distance.boxes.empty() && !lv.derived) lv.derived = resident(l, window_voxels(l));
             if (lv.distance.boxes.empty() && lv.derived) take(lv.reach, window_cells(l), reach_budget, 1, parts);
             for (const Box3& r : parts) {
                 d_reach.push_back({l, {{r.lo.x - co.x, r.lo.y - co.y, r.lo.z - co.z}, {r.hi.x - co.x, r.hi.y - co.y, r.hi.z - co.z}}});
@@ -2139,13 +2449,18 @@ struct SceneClipmap::Impl {
             }
             complete[l] = all && !settling[l];
         }
-        // the first part's rounds and the level's never write a cell in one pass
-        if (part_cells > 0) complete[top] = false;
+        // a first part's rounds and its level's never write a cell in one pass
+        for (std::uint32_t l = 0; l < params.levels; ++l) if (parts_made[l].reached > 0 || growing[l]) complete[l] = false;
         // a level being built waits for every coarser level, so its first trace already sees what its rays leave into
         for (std::uint32_t l = params.levels - 1; l-- > 0;) if (!levels[l].built && !complete[l + 1]) complete[l] = false;
+        for (std::uint32_t l = 0; l < params.levels; ++l) {
+            if (complete[l] && (first_light || (sky_only && !levels[l].built))) trace_near_first(l, sky_only);
+            if (!first_light) levels[l].came.clear();
+            else if (complete[l]) trace_came_first(l);
+        }
         // while the coarsest level was never whole (the first frames, a teleport) every budget is four times as large: a load-time cost
         const std::int64_t total_budget = static_cast<std::int64_t>(params.cells_per_frame) * boost;
-        std::int64_t budget = std::max<std::int64_t>(total_budget - part_cells * kFirstPartRounds / std::max<std::uint32_t>(params.rounds, 1), 0);
+        std::int64_t budget = std::max<std::int64_t>(total_budget - part_work.traced / std::max<std::uint32_t>(params.rounds, 1), 0);
         // Retrace the old and new shadows, including a change of bounce with the boxes still.
         const bool cast_before = cell_boxes == CellBoxes::Solid;
         const bool cast_now = bounce == GiBounce::Off;
@@ -2167,6 +2482,7 @@ struct SceneClipmap::Impl {
                 }
                 cells = cells.clipped(window_cells(l));
                 if (cells.empty()) continue;
+                if (Level& lv = levels[l]; !lv.built && lv.part_in && parts_made[l].reached == 0) lv.part_boxes.add(cells.clipped(cells_of(lv.part)));
                 // unbuilt or incomplete levels queue behind blocking traces; built levels coalesce into the next wave
                 if (!complete[l] || !levels[l].built) queue_trace(levels[l], {cells, false});
                 else levels[l].pending_boxes.add(cells);
@@ -2218,7 +2534,7 @@ struct SceneClipmap::Impl {
         bool blocking_owed = false;
         for (std::uint32_t l = 0; l < params.levels; ++l)
             if (complete[l] && has_blocking(levels[l])) blocking_owed = true;
-        const auto drain_traces = [&](bool blocking, std::int64_t max_cells) {
+        const auto drain_part = [&](bool blocking, std::int64_t max_cells, std::uint8_t near) {
             std::int64_t lim = std::min(budget, max_cells);
             for (std::uint32_t i_level = 0; i_level < params.levels && lim > 0; ++i_level) {
                 const std::uint32_t l = blocking ? params.levels - 1 - i_level : i_level;
@@ -2228,7 +2544,7 @@ struct SceneClipmap::Impl {
                 const ClipmapInt3 co{lv.origin.x / 2, lv.origin.y / 2, lv.origin.z / 2};
                 for (std::size_t i = 0; i < lv.traces.size() && lim > 0;) {
                     TraceRegion& t = lv.traces[i];
-                    if (t.blocking != blocking) { ++i; continue; }
+                    if (t.blocking != blocking || (!blocking && t.near != near)) { ++i; continue; }
                     const Box3 box = t.cells.clipped(win);
                     if (box.empty()) { lv.traces.erase(lv.traces.begin() + static_cast<std::ptrdiff_t>(i)); continue; }
                     std::vector<Box3> rest;
@@ -2236,27 +2552,35 @@ struct SceneClipmap::Impl {
                     d_trace.push_back({l, {{part.lo.x - co.x, part.lo.y - co.y, part.lo.z - co.z}, {part.hi.x - co.x, part.hi.y - co.y, part.hi.z - co.z}}});
                     last_trace_boxes.push_back({l, part.lo, part.hi, false});
                     const std::int64_t vol = part.volume();
-                    lim -= vol;
-                    budget -= vol;
+                    const std::int64_t counts = std::max<std::int64_t>(vol, kClipmapTraceBoxCells);
+                    lim -= counts;
+                    budget -= counts;
                     cells_traced += static_cast<std::uint32_t>(vol);
                     const TraceRegion was = t;
                     lv.traces.erase(lv.traces.begin() + static_cast<std::ptrdiff_t>(i));
                     const std::size_t at = i;
-                    for (const Box3& r : rest) lv.traces.insert(lv.traces.begin() + static_cast<std::ptrdiff_t>(i++), TraceRegion{r, was.blocking, was.face});
+                    for (const Box3& r : rest) lv.traces.insert(lv.traces.begin() + static_cast<std::ptrdiff_t>(i++), TraceRegion{r, was.blocking, was.face, was.near});
                     i = at;
                 }
             }
         };
+        const auto drain_traces = [&](bool blocking, std::int64_t max_cells) {
+            if (blocking) drain_part(true, max_cells, 0);
+            else for (const std::uint8_t near : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{0}}) drain_part(false, max_cells, near);
+        };
         const std::int64_t refresh_cells = catch_up ? total_budget : static_cast<std::int64_t>(cc) * cc * cc / std::max<std::uint32_t>(params.refresh_frames, 1);
         const std::int32_t per_level_rows = static_cast<std::int32_t>(std::max<std::int64_t>(1, refresh_cells / cc));
         std::array<std::int32_t, kClipmapMaxLevels> refresh_taken{};
+        std::size_t air_traces = 0;
         const auto run_refresh = [&](std::int64_t max_cells, bool round_robin) {
             std::int64_t lim = std::min(budget, max_cells);
             for (std::uint32_t step = 0; step < params.levels && lim >= cc; ++step) {
                 const std::uint32_t l = round_robin ? (next_refresh_level + step) % params.levels : step;
                 Level& lv = levels[l];
                 if (!complete[l] || !lv.built || has_blocking(lv) || lv.refresh_left <= 0) continue;
-                const std::int32_t room = per_level_rows - refresh_taken[l];
+                // Only the first fill of the open air can take spare trace rows after the surfaces.
+                const bool filling = !round_robin && lv.fill_left > 0;
+                const std::int32_t room = filling ? lv.fill_left : per_level_rows - refresh_taken[l];
                 if (room <= 0) continue;
                 const std::int32_t cap = static_cast<std::int32_t>(std::min<std::int64_t>(room, lim / cc));
                 std::int32_t rows = std::min(cap, lv.refresh_left);
@@ -2271,7 +2595,9 @@ struct SceneClipmap::Impl {
                     lim -= vol;
                     budget -= vol;
                     cells_traced += static_cast<std::uint32_t>(vol);
+                    if (lv.fill_left > 0) ++air_traces;
                     lv.refresh_left -= k;
+                    lv.fill_left = std::max(lv.fill_left - k, 0);
                     rows -= k;
                     lv.refresh_row = (lv.refresh_row + k) % full_refresh;
                     lv.refresh_walked += k;
@@ -2282,6 +2608,23 @@ struct SceneClipmap::Impl {
                 }
             }
         };
+        // the first parts follow the moving boxes too
+        for (std::uint32_t l = 0; l < params.levels; ++l) {
+            Level& lv = levels[l];
+            if (lv.built || !lv.part_in || parts_made[l].reached > 0) { lv.part_boxes.boxes.clear(); continue; }
+            if (lv.part_boxes.boxes.empty() || growing[l] || (complete[l] && (frame & 1u) != 0)) continue;  // in turns with the level's own traces
+            std::int64_t half = budget - total_budget / 2;
+            const std::int64_t was = half;
+            std::vector<Box3> now;
+            take(lv.part_boxes, cells_of(lv.part), half, 1, now);
+            for (const Box3& box : now) {
+                d_trace.push_back({l, less(box, window_cells(l).lo), kFirstPartRounds});
+                last_trace_boxes.push_back({l, box.lo, box.hi, false, true});
+            }
+            complete[l] = false;
+            budget -= was - half;
+            cells_traced += static_cast<std::uint32_t>(was - half);
+        }
         if (blocking_owed) {
             // blocking traces keep at least half the frame's cells so a build or step finishes within twice its still frames
             drain_traces(true, has_active_nonblocking() ? total_budget - total_budget / 2 : total_budget);
@@ -2329,16 +2672,20 @@ struct SceneClipmap::Impl {
             const bool blocking_left = std::any_of(lv.traces.begin(), lv.traces.end(), [](const TraceRegion& t) { return t.blocking; });
             if (complete[l] && !blocked_all && (lv.built || !blocking_left)) lv.built = true;
             if (blocked_all || !lv.built) v = Box3{};
-            const Box3 traced = less(!lv.built && lv.part_in ? cells_of(lv.part) : v, win.lo);
+            const bool in_part = !lv.built && lv.part_in;
+            const Box3 done = lv.part_done.clipped(cells_of(lv.part)), traced = less(in_part ? done : v, win.lo);
+            // a finer level shows its first part through its shown box, which then slides out; the coarsest one's has a share of its own
+            if (l != top && in_part) v = lv.part_grows && light_on && first_light ? lv.part_held.clipped(done) : done;
+            if (l != top && lv.built) lv.part_in = false;
             valid[l] = traced.empty() ? std::array<std::int32_t, 6>{0, 0, 0, 0, 0, 0} : std::array<std::int32_t, 6>{traced.lo.x, traced.lo.y, traced.lo.z, traced.hi.x, traced.hi.y, traced.hi.z};
             if (lv.part_in && lv.part_steps < kClipmapFadeFrames && ++lv.part_steps < kClipmapFadeFrames) st.fades = true;
             // the lookup reads the valid box within a fixed reach of the camera, so its edge and blend band move with the camera and
-            // never jump when the window moves; a slab that turns valid slides in at half a cell a frame plus twice the camera's travel
+            // never jump when the window moves; a slab that turns valid slides in at a quarter or half a cell a frame plus twice the camera's travel
             std::array<double, 6>& sh = shown[l];
             const double cell = scene_clipmap_voxel_size(l) * 2;
             const double reach = static_cast<double>(n() / 2 - static_cast<std::int32_t>(kClipmapBrick) / 2) / 2.0;
             const double travel = std::max({std::fabs(camera[0] - last_camera[0]), std::fabs(camera[1] - last_camera[1]), std::fabs(camera[2] - last_camera[2])}) / cell;
-            const double step = 0.5 + 2.0 * travel;
+            const double step = (sky_only ? 0.25 : 0.5) + 2.0 * travel;
             std::array<double, 6> target{};
             bool any = !v.empty();
             for (std::size_t k = 0; k < 3 && any; ++k) {
@@ -2358,13 +2705,16 @@ struct SceneClipmap::Impl {
                 if (a != lo || b != hi) ++fading;
             }
             shown_on[l] = true;
+            if (l != top && in_part) fade[l] = std::max(fade[l], lv.part_steps);
             if (fade[l] < kClipmapFadeFrames && ++fade[l] < kClipmapFadeFrames) st.fades = true;
-            if (fade[l] == kClipmapFadeFrames) lv.part_in = false;
+            if (l == top && fade[l] == kClipmapFadeFrames) lv.part_in = false;
         }
-        st.comes = st.fades || fade[params.levels - 1] < kClipmapFadeFrames;
+        st.comes = st.fades || fade[params.levels - 1] < kClipmapFadeFrames || std::any_of(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(params.levels), [&](const Level& lv) { return opens(lv); });
         // the light walk: every frame something is owed lights the tier's bricks, direct light first, then the gather and its filter
         light_bricks.clear();
-        lit = {};
+        filter_bricks.clear();
+        light_again.clear();
+        lit = held = {};
         bool lit_whole = true;
         light_shares = {};
         light_marked = light_marked_moving = light_marked_scrolled = 0;
@@ -2373,6 +2723,9 @@ struct SceneClipmap::Impl {
             marked_lights.clear();
         } else {
             const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick);
+            const bool dark = relit || (levels[top].part_in && !complete[top] && (levels[top].part_held.empty() || light_jumped || light_forced || parts_made[top].whole));
+            std::array<std::size_t, kClipmapMaxLevels> part_takes{};
+            std::size_t part_bricks = std::max(params.light_bricks, kFirstPartLit * 64 / params.rays);
             // a level's light box: what was lit before this frame, the whole window once every brick of it was
             for (std::uint32_t l = 0; l < params.levels; ++l) {
                 Level& lv = levels[l];
@@ -2392,28 +2745,51 @@ struct SceneClipmap::Impl {
                 }
                 lit_whole = lit_whole && all;
                 const ClipmapInt3 co{lv.origin.x / 2, lv.origin.y / 2, lv.origin.z / 2};
-                if (!lv.lit.empty()) lit[l] = {lv.lit.lo.x - co.x, lv.lit.lo.y - co.y, lv.lit.lo.z - co.z, lv.lit.hi.x - co.x, lv.lit.hi.y - co.y, lv.lit.hi.z - co.z};
+                const auto relative = [&](const Box3& box) { return box.empty() ? std::array<std::int32_t, 6>{} : std::array<std::int32_t, 6>{box.lo.x - co.x, box.lo.y - co.y, box.lo.z - co.z, box.hi.x - co.x, box.hi.y - co.y, box.hi.z - co.z}; };
+                if (!first_light || !lv.part_in || (complete[l] && !relit)) { lit[l] = held[l] = relative(lv.lit); lv.part_held = lv.part_in ? lv.lit : Box3{}; continue; }
+                // of a first part a reader takes every cell; this frame's rays take the coarser level's light in those that come in
+                lv.lit = lv.part_done.clipped(cells_of(lv.part));
+                if (light_jumped || light_forced || parts_made[l].whole) lv.part_held = Box3{};
+                lv.part_held = lv.part_held.clipped(lv.lit);
+                // of one that grows it takes what held light before, until the last brick that comes in has its own
+                if (lv.part_grows && !dark && !lv.part_held.empty()) {
+                    if (lv.part_owes.empty() && lv.part_unlit.empty()) lv.part_unlit = unlit_bricks(l);
+                    part_takes[l] = lv.part_owes.empty() ? std::min(part_bricks, lv.part_unlit.size()) : 0;
+                    part_bricks -= part_takes[l];
+                    if (!lv.part_owes.empty() || part_takes[l] < lv.part_unlit.size()) lv.lit = lv.part_held;
+                }
+                lit[l] = relative(lv.lit);
+                held[l] = dark ? lit[l] : relative(lv.part_held);
             }
             walk.set_refine_walks(params.refine_walks);
             // a change of all light owes the full walks: the cells' first light, the sun, the sky, a level that starts over
             const bool built = std::all_of(levels.begin(), levels.begin() + static_cast<std::ptrdiff_t>(params.levels), [](const Level& lv) { return lv.built; });
             if (!light_was_on || light_changed || light_forced || !built) {
                 if (!light_was_on || light_jumped || light_forced || !built)
-                    for (auto& [key, e] : bricks) e.rays.renew = static_cast<std::uint8_t>(kClipmapLightWalks);
+                    for (auto& [key, e] : bricks)
+                        if (!light_was_on || light_jumped || light_forced || !e.part_lit) {
+                            e.rays.renew = static_cast<std::uint8_t>(kClipmapLightWalks);
+                            e.rays.blend = 0;
+                        }
                 walk.owe_walks(kClipmapLightWalks + params.refine_walks);
             }
             // a local change marks its set; derived work without one owes the background's walks alone
             const BrickMask active = active_bricks();
             if (built && light_was_on) mark_events(active, moved, rested);
-            else remember_lights();
-            if (!d_distance.empty() || !d_reach.empty() || !d_trace.empty()) walk.owe_walks(params.refine_walks);
+            else if (remember_lights()) for (auto& [key, e] : bricks) if (e.part_lit) e.rays.cut(kEventSets);
+            if (!d_distance.empty() || !d_reach.empty() || d_trace.size() != air_traces) walk.owe_walks(params.refine_walks);
             // the frame's share in eighths of a brick: a brick without a surface near it costs one, its cells only store that they hold nothing
             std::int64_t left = static_cast<std::int64_t>(params.light_bricks) * boost * 8;
+            if (first_light) for (std::uint32_t l = 0; l < params.levels; ++l) if (levels[l].part_in && (!complete[l] || relit)) light_first_part(l, dark, part_takes[l], active);
+            left -= static_cast<std::int64_t>(light_bricks.size() / 4) * 8;
+            for (const std::vector<std::uint32_t>& again : light_again) left -= static_cast<std::int64_t>(again.size() / 4) * 8;
             const auto take_brick = [&](const BrickKey& key, BrickEntry& e) {
                 const ClipmapInt3 rel{key.b.x * b - levels[key.level].origin.x, key.b.y * b - levels[key.level].origin.y, key.b.z * b - levels[key.level].origin.z};
                 if (rel.x < 0 || rel.y < 0 || rel.z < 0 || rel.x >= n() || rel.y >= n() || rel.z >= n()) return false;
                 // the gather's word: the level, the ray set's turn and the count of sets the cells' mean then holds
-                if (!e.lit) e.rays.sets = 0;
+                if (!e.lit && !e.part_lit) e.rays.sets = 0;
+                // Once the whole scene answers, converge on the same ray sets as a full relight.
+                if (built && std::exchange(e.part_lit, false)) e.rays.restart();
                 const double moved = light_moved - e.light_moved;
                 e.rays.take(moved * kClipmapMeanSets > kCreepSpan ? static_cast<std::uint32_t>(kCreepSpan / moved) : kClipmapMeanSets);
                 e.light_moved = light_moved;
@@ -2425,19 +2801,23 @@ struct SceneClipmap::Impl {
             // bricks no pass has lit come first: their texels hold what the window left there
             for (auto& [key, e] : bricks) {
                 if (left <= 0) break;
-                if (e.lit || !e.resident || key.level >= params.levels || !complete[key.level]) continue;
+                if (e.lit || !e.resident || key.level >= params.levels || !complete[key.level] || (e.part_lit && e.lit_frame == frame)) continue;
                 if (!take_brick(key, e)) continue;
                 left -= active.get(key.level, key.b) ? 8 : 1;
                 ++st.light_first;
             }
-            // then the walk's three queues; a set whose next brick waits for its level stays where it is
+            // then the first parts' further ray sets, at most half of what is left
+            if (first_light) left -= refine_first_parts(std::max<std::int64_t>(left, 0) / 16, complete, active) * 8;
+            // then the walk's queues; a set whose next brick waits for its level stays where it is
             const auto brick_state = [&](const ClipmapWalkBrick& wb) {
                 const auto it = bricks.find(BrickKey{wb.level, wb.brick});
                 if (wb.level >= params.levels || it == bricks.end() || !it->second.resident || !active.get(wb.level, wb.brick)) return ClipmapWalkState::Skip;
                 if (!complete[wb.level]) return ClipmapWalkState::Wait;
-                return it->second.lit && it->second.lit_frame == frame ? ClipmapWalkState::Skip : ClipmapWalkState::Take;
+                // A new slab can take its first light from above, but further visits need its own sky.
+                if (levels[wb.level].built && !traced_whole(wb.level, wb.brick)) return ClipmapWalkState::Wait;
+                return (it->second.lit || it->second.part_lit) && it->second.lit_frame == frame ? ClipmapWalkState::Skip : ClipmapWalkState::Take;
             };
-            const auto walk_order = [&](std::vector<ClipmapWalkBrick>& out) { double albedo = 0; out = listed(active, active, albedo); };
+            const auto walk_order = [&](std::vector<ClipmapWalkBrick>& out) { double albedo = 0; out = listed(active, active, camera, albedo); };
             std::vector<ClipmapWalkBrick> taken;
             light_shares = walk.take(static_cast<std::uint32_t>(std::max<std::int64_t>(left, 0) / 8), brick_state, walk_order, taken);
             for (const ClipmapWalkBrick& wb : taken) {
@@ -2445,6 +2825,8 @@ struct SceneClipmap::Impl {
                 if (it != bricks.end()) (void)take_brick(it->first, it->second);
             }
             st.light_active = walk.background_bricks();
+            for (std::size_t i = 0; i < light_bricks.size(); i += 4)
+                if ((light_bricks[i] & kLightUnfiltered) == 0u) filter_bricks.insert(filter_bricks.end(), light_bricks.begin() + static_cast<std::ptrdiff_t>(i), light_bricks.begin() + static_cast<std::ptrdiff_t>(i) + 4);
         }
         light_was_on = light_on;
         light_changed = light_jumped = false;
@@ -2452,14 +2834,14 @@ struct SceneClipmap::Impl {
         st.light_bricks = static_cast<std::uint32_t>(light_bricks.size() / 4);
         st.light_lights = static_cast<std::uint32_t>(lights.size());
         st.light_walks_owed = walk.walks_owed();
-        st.light_events = walk.sets_owing(ClipmapWalkQueue::Events) + walk.sets_owing(ClipmapWalkQueue::Scrolled);
-        st.light_event_bricks = walk.bricks_owing(ClipmapWalkQueue::Events) + walk.bricks_owing(ClipmapWalkQueue::Scrolled);
+        st.light_events = walk.sets_owing(ClipmapWalkQueue::Arrived) + walk.sets_owing(ClipmapWalkQueue::Events) + walk.sets_owing(ClipmapWalkQueue::Scrolled);
+        st.light_event_bricks = walk.bricks_owing(ClipmapWalkQueue::Arrived) + walk.bricks_owing(ClipmapWalkQueue::Events) + walk.bricks_owing(ClipmapWalkQueue::Scrolled);
         st.light_moving_bricks = walk.bricks_owing(ClipmapWalkQueue::Moving);
         st.light_marked = light_marked;
         st.light_marked_moving = light_marked_moving;
         st.light_marked_scrolled = light_marked_scrolled;
         st.light_entered = static_cast<std::uint32_t>(entered_bricks.size());
-        st.light_rounds = std::max(walk.most_rounds(ClipmapWalkQueue::Events), walk.most_rounds(ClipmapWalkQueue::Scrolled));
+        st.light_rounds = std::max({walk.most_rounds(ClipmapWalkQueue::Arrived), walk.most_rounds(ClipmapWalkQueue::Events), walk.most_rounds(ClipmapWalkQueue::Scrolled)});
         st.light_shares = {light_shares.moving, light_shares.events, light_shares.background};
         st.event_bounds = {};
         st.event_bound_count = 0;
@@ -2472,6 +2854,8 @@ struct SceneClipmap::Impl {
             const Level& lv = levels[l];
             st.refresh_rows += static_cast<std::uint32_t>(std::max(lv.refresh_left, 0));
             st.refresh_turns[l] = lv.refresh_turns;
+            st.built[l] = lv.built;
+            st.open_waits[l] = lv.open_waits();
             if (!(lv.origin == wanted_origin(l))) ++st.windows_moving;
         }
         st.box_waves = box_waves;
@@ -2480,40 +2864,188 @@ struct SceneClipmap::Impl {
         st.valid = valid;
     }
 
-    // The first part's distances, its cells' reach and their traces, all in this frame and out of its budgets; the cells traced, 0 where nothing was made.
-    std::int64_t first_part_work(bool placed, bool stepped, SceneClipmapStats& st) {
-        const std::uint32_t top = params.levels - 1;
-        Level& lv = levels[top];
-        const bool seen = std::exchange(late, false);
-        if (lv.built) return 0;
-        const bool changed = lv.part_stale && (first_part_follows() || (lv.part_times < kFirstPartTimes && frame - lv.part_frame >= (kFirstPartAgain << lv.part_times)));
-        if (lv.part_in && !stepped && !changed) return 0;
-        if (!resident(top, lv.made)) {
+    // what a first part took in a frame: cells traced and cells reached; whole: every cell of it
+    struct PartWork {
+        std::int64_t traced = 0, reached = 0;
+        bool whole = false;
+    };
+    // A level's first part: its distances, its cells' reach and their traces, all in this frame and out of its budgets. One that moved makes the cells that come in and the rim beside them.
+    PartWork first_part_work(std::uint32_t l, bool stepped, std::uint32_t rounds, SceneClipmapStats& st) {
+        Level& lv = levels[l];
+        if (lv.built) return {};
+        const bool changed = lv.part_stale && !lv.part_grows && (first_part_follows(l) || (lv.part_times < kFirstPartTimes && frame - lv.part_frame >= (kFirstPartAgain << lv.part_times)));
+        if (lv.part_in && !stepped && !changed) return {};
+        // its rays go on in the level above it
+        if (!resident(l, lv.made) || (l + 1 < params.levels && !levels[l + 1].part_in && !levels[l + 1].built)) {
             if (stepped) lv.part_in = false;
-            return 0;
+            return {};
         }
         // a cut has no picture of the place before it: the part is in the picture whole; so it is at a start, unless pictures were drawn meanwhile
-        if (placed && !seen) lv.part_steps = kClipmapFadeFrames;
-        if (lv.part_in && !stepped) ++lv.part_times;
+        if (lv.whole && frame - lv.placed_frame < (l + 1 == params.levels ? 1u : kFirstPartOpens)) lv.part_steps = kClipmapFadeFrames;
+        if (lv.part_in && changed) ++lv.part_times;
+        const Box3 cells = cells_of(lv.part), win = window_cells(l), stays = lv.part_in && !changed ? lv.part_done.clipped(cells) : Box3{};
+        PartWork work;
+        work.whole = stays.empty();
         lv.part_in = true;
         lv.part_stale = false;
         lv.part_frame = frame;
-        const Box3 cells = cells_of(lv.part), rel = less(cells, window_cells(top).lo);
-        d_distance.push_back({top, less(lv.part, lv.origin)});
-        Box3& words = d_distance.back().box;  // of 8 voxels along x
-        words.lo.x = words.lo.x / 8 * 8;
-        words.hi.x = (words.hi.x + 7) / 8 * 8;
-        d_reach.push_back({top, rel});
-        d_trace.push_back({top, rel, kFirstPartRounds});
-        last_trace_boxes.push_back({top, cells.lo, cells.hi, false});
-        queue_trace(lv, {cells, true});
-        // the cells at its rim took the voxels outside it as free: the whole window's distances reach them again
-        if (!lv.derived) lv.reach.add(cells);
-        const std::int64_t count = cells.volume();
-        st.voxels_distanced += static_cast<std::uint32_t>(count * 8);
-        st.cells_reached += static_cast<std::uint32_t>(count);
-        cells_traced += static_cast<std::uint32_t>(count);
-        return count;
+        // what comes into one in the picture arrives over some frames; the coarser level answers there meanwhile
+        lv.part_grows = stepped && !work.whole && l + 1 < params.levels && !catch_up;
+        lv.part_done = lv.part_grows ? stays : cells;
+        lv.part_owes.clear();
+        lv.part_unlit.clear();
+        lv.part_unfiltered.clear();
+        std::vector<Box3> slabs;
+        Box3 rest = cells;
+        if (work.whole) slabs.push_back(cells);
+        else for (std::int32_t ClipmapInt3::*k : {&ClipmapInt3::x, &ClipmapInt3::y, &ClipmapInt3::z}) {
+            if (cells.lo.*k < stays.lo.*k) { slabs.push_back(rest); slabs.back().hi.*k = rest.lo.*k = std::min(stays.lo.*k + kFirstPartRim, rest.hi.*k); }
+            if (cells.hi.*k > stays.hi.*k) { slabs.push_back(rest); slabs.back().lo.*k = rest.hi.*k = std::max(stays.hi.*k - kFirstPartRim, rest.lo.*k); }
+        }
+        for (const Box3& slab : slabs) {
+            if (slab.empty()) continue;
+            const Box3 rel = less(slab, win.lo);
+            d_distance.push_back({l, {{rel.lo.x * 2 / 8 * 8, rel.lo.y * 2, rel.lo.z * 2}, {(rel.hi.x * 2 + 7) / 8 * 8, rel.hi.y * 2, rel.hi.z * 2}}});  // words of 8 voxels along x
+            d_reach.push_back({l, rel});
+            work.reached += slab.volume();
+            // the coarsest level answers in the open air too
+            for (const Box3& box : l + 1 == params.levels ? std::vector<Box3>{slab} : near_surfaces(l, slab, true)) {
+                if (lv.part_grows) { lv.part_owes.push_back(box); continue; }
+                d_trace.push_back({l, less(box, win.lo), rounds});
+                last_trace_boxes.push_back({l, box.lo, box.hi, false, true});
+                work.traced += box.volume();
+            }
+            queue_trace(lv, {slab, true});
+            // the cells at its rim took the voxels outside it as free: the whole window's distances reach them again
+            if (!lv.derived) lv.reach.add(slab);
+        }
+        st.voxels_distanced += static_cast<std::uint32_t>(work.reached * 8);
+        st.cells_reached += static_cast<std::uint32_t>(work.reached);
+        cells_traced += static_cast<std::uint32_t>(work.traced);
+        return work;
+    }
+
+    // The traces of the cells that come into a growing part, `most` of them at most; the cells taken.
+    std::int64_t trace_part(std::uint32_t l, std::uint32_t rounds, std::int64_t most) {
+        Level& lv = levels[l];
+        std::int64_t took = 0;
+        while (!lv.part_owes.empty() && took < most) {
+            std::vector<Box3> rest;
+            const Box3 box = split_off(lv.part_owes.front(), most - took, rest);
+            d_trace.push_back({l, less(box, window_cells(l).lo), rounds});
+            last_trace_boxes.push_back({l, box.lo, box.hi, false, true});
+            took += box.volume();
+            lv.part_owes.erase(lv.part_owes.begin());
+            lv.part_owes.insert(lv.part_owes.begin(), rest.begin(), rest.end());
+        }
+        if (lv.part_owes.empty()) lv.part_done = cells_of(lv.part);
+        cells_traced += static_cast<std::uint32_t>(took);
+        return took;
+    }
+
+    template <class Visit> void each_brick_of(std::uint32_t l, const Box3& cells, const Visit& visit) {
+        const std::int32_t cb = static_cast<std::int32_t>(kClipmapCellsPerBrick);
+        for (std::int32_t z = clipmap_floor_div(cells.lo.z, cb); z * cb < cells.hi.z; ++z) for (std::int32_t y = clipmap_floor_div(cells.lo.y, cb); y * cb < cells.hi.y; ++y)
+            for (std::int32_t x = clipmap_floor_div(cells.lo.x, cb); x * cb < cells.hi.x; ++x) visit(ClipmapInt3{x, y, z}, bricks[BrickKey{l, {x, y, z}}]);
+    }
+    // whether every cell of a brick lies in what the level's readers and passes take as traced
+    [[nodiscard]] bool traced_whole(std::uint32_t l, const ClipmapInt3& at) const {
+        const std::array<std::int32_t, 6>& v = valid[l];
+        return Box3{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}}.holds(less(cells_of(brick_voxels(at)), window_cells(l).lo));
+    }
+    // Its cells that were not traced lose their light, so such a brick counts as unlit once the level is built.
+    void part_word(std::uint32_t l, const ClipmapInt3& at, BrickEntry& e, std::uint32_t sets, std::uint32_t flags, std::vector<std::uint32_t>& out) const {
+        const ClipmapInt3 lo = window_cells(l).lo;
+        e.lit = e.lit && traced_whole(l, at);
+        const std::int32_t cb = static_cast<std::int32_t>(kClipmapCellsPerBrick);
+        out.insert(out.end(), {l | (static_cast<std::uint32_t>(e.rays.turn) << 8) | (sets << 16) | kLightPart | flags, static_cast<std::uint32_t>(at.x * cb - lo.x), static_cast<std::uint32_t>(at.y * cb - lo.y), static_cast<std::uint32_t>(at.z * cb - lo.z)});
+    }
+    // A first part's light in the frame that makes cells of it: the bricks that hold them. In the dark, where no level answers a hit, as many gathers as the light passes from cell to cell.
+    void light_first_part(std::uint32_t l, bool dark, std::size_t takes, const BrickMask& active) {
+        Level& lv = levels[l];
+        const Box3 cells = lv.part_done.clipped(cells_of(lv.part));
+        if (dark) light_again.resize(kFirstPartGathers - 1);
+        // light that starts from none goes from cell to cell in further rounds before its mean begins
+        const std::uint32_t passes = dark ? kFirstPartGathers : 1u, rounds = lv.part_held.empty() ? std::max(clipmap_event_rounds(albedo_of(l, cells)), passes) - passes : 0u;
+        const auto light = [&](const ClipmapInt3& at, BrickEntry& e, std::uint32_t flags = 0) {
+            e.rays.renew = e.rays.blend = 0;
+            // its cells that stay keep a share of their mean, the others' first set counts alone
+            e.rays.sets = (e.part_lit || e.lit) && !lv.part_held.empty() ? std::min<std::uint8_t>(e.rays.sets, 1) : std::uint8_t{0};
+            e.rays.take(kClipmapMeanSets);
+            part_word(l, at, e, e.rays.sets, flags | (dark ? kLightDirectOnly : 0u), light_bricks);
+            // a gather that saw less of the light than the next one leaves no share in the mean
+            if (dark && active.get(l, at)) {
+                for (std::vector<std::uint32_t>& again : light_again) {
+                    e.rays.turn = static_cast<std::uint8_t>((e.rays.turn + 1u) % kClipmapTurns);
+                    part_word(l, at, e, 1, 0, again);
+                    if (has_sun && l >= params.levels / 2) break;
+                }
+            }
+            e.rays.renew = static_cast<std::uint8_t>(rounds);
+            e.light_moved = light_moved;
+            e.lit_frame = frame;
+            e.part_lit = true;
+        };
+        if (lv.part_grows && !dark && !lv.part_held.empty()) {
+            const bool last = lv.part_owes.empty() && takes == lv.part_unlit.size();
+            for (std::size_t i = 0; i < takes; ++i) light(lv.part_unlit[i], bricks[BrickKey{l, lv.part_unlit[i]}], last ? 0u : kLightUnfiltered);
+            const auto taken = lv.part_unlit.begin() + static_cast<std::ptrdiff_t>(takes);
+            if (!last) lv.part_unfiltered.insert(lv.part_unfiltered.end(), lv.part_unlit.begin(), taken);
+            lv.part_unlit.erase(lv.part_unlit.begin(), taken);
+            if (!last) return;
+        } else {
+            for (const ClipmapInt3& at : unlit_bricks(l)) light(at, bricks[BrickKey{l, at}]);
+            lv.part_unlit.clear();
+        }
+        for (const ClipmapInt3& at : lv.part_unfiltered)
+            if (BrickEntry& e = bricks[BrickKey{l, at}]; e.lit_frame != frame) part_word(l, at, e, 0, 0, filter_bricks);
+        lv.part_unfiltered.clear();
+        lv.part_held = cells;
+        lv.part_grows = !lv.part_owes.empty();
+    }
+    // the mean albedo of the surface cells in the bricks that meet a box of cells
+    [[nodiscard]] double albedo_of(std::uint32_t l, const Box3& cells) {
+        std::uint64_t sum = 0, count = 0;
+        each_brick_of(l, cells, [&](const ClipmapInt3&, const BrickEntry& e) { sum += e.albedo_sum; count += e.surface_cells; });
+        return count > 0 ? static_cast<double>(sum) / (static_cast<double>(count) * 765.0) : 0.0;
+    }
+    // the bricks of a first part's traced cells that hold light in none or not in all of them, those round the camera first where it grows
+    [[nodiscard]] std::vector<ClipmapInt3> unlit_bricks(std::uint32_t l) {
+        const Level& lv = levels[l];
+        const Box3 cells = lv.part_done.clipped(cells_of(lv.part));
+        std::vector<ClipmapInt3> out;
+        each_brick_of(l, cells, [&](const ClipmapInt3& at, const BrickEntry& e) {
+            const Box3 mine = cells_of(brick_voxels(at)).clipped(cells);
+            if (!(e.part_lit || e.lit) || mine.clipped(lv.part_held).volume() != mine.volume()) out.push_back(at);
+        });
+        if (!lv.part_grows) return out;
+        const double brick = scene_clipmap_voxel_size(l) * kClipmapBrick;
+        const auto far = [&](const ClipmapInt3& at) { return std::max({std::fabs((at.x + 0.5) * brick - camera[0]), std::fabs((at.y + 0.5) * brick - camera[1]), std::fabs((at.z + 0.5) * brick - camera[2])}); };
+        std::stable_sort(out.begin(), out.end(), [&](const ClipmapInt3& a, const ClipmapInt3& b) { return far(a) < far(b); });
+        return out;
+    }
+    // Further ray sets for the first parts, the bricks that waited longest first; the bricks taken, `most` of them at most.
+    std::int64_t refine_first_parts(std::int64_t most, const std::array<bool, kClipmapMaxLevels>& complete, const BrickMask& active) {
+        struct Waits { std::uint32_t lit_frame, level; ClipmapInt3 at; BrickEntry* e; };
+        std::vector<Waits> waits;
+        for (std::uint32_t l = params.levels; l-- > 0;)
+            if (levels[l].part_in && !levels[l].part_grows && !complete[l])
+                each_brick_of(l, cells_of(levels[l].part), [&](const ClipmapInt3& at, BrickEntry& e) {
+                    if (e.lit_frame != frame && active.get(l, at) && (e.rays.sets < kFirstPartSets || e.light_moved != light_moved)) waits.push_back({e.lit_frame, l, at, &e});
+                });
+        std::stable_sort(waits.begin(), waits.end(), [](const Waits& a, const Waits& b) { return a.lit_frame < b.lit_frame; });
+        if (static_cast<std::int64_t>(waits.size()) > most) waits.resize(static_cast<std::size_t>(most));
+        for (const Waits& w : waits) {
+            BrickEntry& e = *w.e;
+            const double moved = light_moved - e.light_moved;
+            const bool last = e.rays.renew == 1;
+            e.rays.take(moved * kClipmapMeanSets > kCreepSpan ? static_cast<std::uint32_t>(kCreepSpan / moved) : kClipmapMeanSets);
+            part_word(w.level, w.at, e, e.rays.sets, 0, light_bricks);
+            if (last) e.rays.sets = kFirstPartKept;
+            e.light_moved = light_moved;
+            e.lit_frame = frame;
+        }
+        return static_cast<std::int64_t>(waits.size());
     }
 
     [[nodiscard]] BrickMask window_mask() const {
@@ -2531,14 +3063,14 @@ struct SceneClipmap::Impl {
         m.widen();
         return m;
     }
-    // the resident active bricks of a set in the walk's order, and the mean albedo of their surface cells
-    [[nodiscard]] std::vector<ClipmapWalkBrick> listed(const BrickMask& set, const BrickMask& active, double& albedo) const {
+    // the resident active bricks of a set in the walk's order from a place on, and the mean albedo of their surface cells
+    template <class Place> [[nodiscard]] std::vector<ClipmapWalkBrick> listed(const BrickMask& set, const BrickMask& active, const Place& place, double& albedo) const {
         std::vector<ClipmapWalkBrick> out;
         std::uint64_t sum = 0, cells = 0;
         for (std::uint32_t l = 0; l < set.levels; ++l) {
             const double size = scene_clipmap_voxel_size(l) * kClipmapBrick;
-            const ClipmapInt3 eye{jage::core::saturate_cast<std::int32_t>(std::floor(camera[0] / size)), jage::core::saturate_cast<std::int32_t>(std::floor(camera[1] / size)),
-                                  jage::core::saturate_cast<std::int32_t>(std::floor(camera[2] / size))};
+            const ClipmapInt3 eye{jage::core::saturate_cast<std::int32_t>(std::floor(place[0] / size)), jage::core::saturate_cast<std::int32_t>(std::floor(place[1] / size)),
+                                  jage::core::saturate_cast<std::int32_t>(std::floor(place[2] / size))};
             for (std::int32_t z = 0; z < set.nb; ++z) for (std::int32_t y = 0; y < set.nb; ++y) for (std::int32_t x = 0; x < set.nb; ++x) {
                 const ClipmapInt3 at{set.b0[l].x + x, set.b0[l].y + y, set.b0[l].z + z};
                 if (!set.get(l, at) || !active.get(l, at)) continue;
@@ -2622,6 +3154,12 @@ struct SceneClipmap::Impl {
     // one set of geometry that changed: its bricks and their neighbours, what it shadows a brick wider, and the neighbours of that
     [[nodiscard]] BrickMask geometry_set(const std::vector<std::array<double, 6>>& world_boxes) const {
         BrickMask own = window_mask(), shadow = window_mask();
+        geometry_sets(world_boxes, own, shadow);
+        own.merge(shadow);
+        return own;
+    }
+    // the same as two sets, the bricks round the boxes (`own` may hold some already) and what they shadow
+    void geometry_sets(const std::vector<std::array<double, 6>>& world_boxes, BrickMask& own, BrickMask& shadow) const {
         for (const std::array<double, 6>& wb : world_boxes) {
             add_world_box(own, wb.data(), wb.data() + 3);
             add_shadow(shadow, wb.data(), wb.data() + 3);
@@ -2629,8 +3167,13 @@ struct SceneClipmap::Impl {
         own.widen();
         shadow.widen();
         shadow.widen();
-        own.merge(shadow);
-        return own;
+    }
+    // whether the next finer level holds all of a brick
+    [[nodiscard]] bool finer_holds(const BrickKey& key) const {
+        if (key.level == 0 || !levels[key.level - 1].built) return false;
+        const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick) * 2;
+        const Box3 mine{{key.b.x * b, key.b.y * b, key.b.z * b}, {(key.b.x + 1) * b, (key.b.y + 1) * b, (key.b.z + 1) * b}};
+        return mine.clipped(window_voxels(key.level - 1)).volume() == mine.volume();
     }
     [[nodiscard]] static ClipmapEventBound bound_of(const std::vector<std::array<double, 6>>& world_boxes, double margin) {
         ClipmapEventBound out;
@@ -2642,17 +3185,18 @@ struct SceneClipmap::Impl {
         out.radius = 0.5 * std::sqrt(d2) + margin;
         return out;
     }
-    void mark_set(ClipmapWalkQueue queue, std::uint64_t id, const BrickMask& set, const BrickMask& active, const ClipmapEventBound& bound, std::uint32_t replacing = 0) {
+    void mark_set(ClipmapWalkQueue queue, std::uint64_t id, const BrickMask& set, const BrickMask& active, const ClipmapEventBound& bound, std::uint32_t replacing = 0, bool from_middle = false, std::uint32_t most = 16, bool keep_mean = false) {
         double albedo = 0;
-        std::vector<ClipmapWalkBrick> list = listed(set, active, albedo);
-        (queue == ClipmapWalkQueue::Events ? light_marked : queue == ClipmapWalkQueue::Moving ? light_marked_moving : light_marked_scrolled) += static_cast<std::uint32_t>(list.size());
-        if (queue == ClipmapWalkQueue::Events && !list.empty()) {
+        std::vector<ClipmapWalkBrick> list = from_middle ? listed(set, active, bound.centre, albedo) : listed(set, active, camera, albedo);
+        const bool event = queue == ClipmapWalkQueue::Events || queue == ClipmapWalkQueue::Arrived;
+        (event ? light_marked : queue == ClipmapWalkQueue::Moving ? light_marked_moving : light_marked_scrolled) += static_cast<std::uint32_t>(list.size());
+        if (event && !keep_mean && !list.empty()) {
             // a set marked again while it runs, a lamp that flickers, leaves the bricks outside it their mean
             if (walk.rounds_owing(queue, id) == 0) for (auto& [key, e] : bricks) e.rays.cut(kEventSets);
             replacing = clipmap_event_rounds(albedo);
         }
         if (replacing > 0) renew(list, replacing);
-        walk.mark(queue, id, std::move(list), albedo, bound);
+        walk.mark(queue, id, std::move(list), albedo, bound, most);
     }
     // the next `sets` ray sets of these bricks replace the mean of their cells
     void renew(const std::vector<ClipmapWalkBrick>& list, std::uint32_t sets) {
@@ -2701,15 +3245,19 @@ struct SceneClipmap::Impl {
         }
         return most > 0 ? off / (kCreep * most) : 0.0;
     }
-    void remember_lights() {
+    // whether a light came, went or changed since the last call
+    bool remember_lights() {
+        bool changed = marked_lights.size() != lights.size();
+        for (const ClipmapLight& c : lights) if (const auto it = marked_lights.find(c.entity); it == marked_lights.end() || light_differs(it->second, c)) changed = true;
         marked_lights.clear();
         for (const ClipmapLight& c : lights) marked_lights[c.entity] = c;
+        return changed;
     }
     // whether a light differs from the state its set was last marked with: where it is and shines, or its colour by more than 2 percent
-    [[nodiscard]] static bool light_differs(const ClipmapLight& a, const ClipmapLight& b) noexcept {
+    [[nodiscard]] static bool light_differs(const ClipmapLight& a, const ClipmapLight& b, float fraction = 0.02f) noexcept {
         if (a.position != b.position || a.range != b.range || a.axis != b.axis || a.cos_outer != b.cos_outer || a.cos_inner != b.cos_inner) return true;
         const float most = std::max({a.colour[0], a.colour[1], a.colour[2], b.colour[0], b.colour[1], b.colour[2]});
-        for (std::size_t k = 0; k < 3; ++k) if (std::fabs(a.colour[k] - b.colour[k]) > 0.02f * most) return true;
+        for (std::size_t k = 0; k < 3; ++k) if (std::fabs(a.colour[k] - b.colour[k]) > fraction * most) return true;
         return false;
     }
     // this frame's local changes as sets of the walk
@@ -2722,7 +3270,9 @@ struct SceneClipmap::Impl {
             BrickMask set = window_mask();
             add_sphere(set, c.position, static_cast<double>(c.range));
             if (it != marked_lights.end()) add_sphere(set, it->second.position, static_cast<double>(it->second.range));
-            mark_set(ClipmapWalkQueue::Events, c.entity, set, active, {c.position, static_cast<double>(c.range)});
+            // A small flicker keeps the mean instead of tracing the same directions on every visit.
+            const bool flicker = it != marked_lights.end() && !light_differs(it->second, c, static_cast<float>(2 * kCreep));
+            mark_set(ClipmapWalkQueue::Events, c.entity, set, active, {c.position, static_cast<double>(c.range)}, 0, false, 16, flicker);
             marked_lights[c.entity] = c;
         }
         for (auto it = marked_lights.begin(); it != marked_lights.end();) {
@@ -2735,12 +3285,25 @@ struct SceneClipmap::Impl {
         const auto world_of = [](const DynamicBox& db) { return std::array<double, 6>{db.world_lo[0], db.world_lo[1], db.world_lo[2], db.world_hi[0], db.world_hi[1], db.world_hi[2]}; };
         // geometry at rest: the bricks uploaded with changed content, and the boxes that came to rest
         std::vector<std::array<double, 6>> changed;
+        BrickMask own = window_mask(), shadow = window_mask();
         for (const BrickKey& key : changed_bricks) {
+            // the finest level that holds the change says how far it reaches: a coarse brick is 16 m wide
+            if (finer_holds(key)) { (void)own.add(key.level, key.b, key.b); continue; }
             const double size = scene_clipmap_voxel_size(key.level) * kClipmapBrick;
             changed.push_back({key.b.x * size, key.b.y * size, key.b.z * size, (key.b.x + 1) * size, (key.b.y + 1) * size, (key.b.z + 1) * size});
         }
         for (const DynamicBox& db : rested) changed.push_back(world_of(db));
-        if (!changed.empty()) mark_set(ClipmapWalkQueue::Events, (std::uint64_t{1} << 62) | ++event_serial, geometry_set(changed), active, bound_of(changed, brick0));
+        // what came is lit first, round after round, before what it shadows: it does not stand in the light of the place without it
+        if (changed_bricks.empty() && !rested.empty()) {
+            mark_set(ClipmapWalkQueue::Events, (std::uint64_t{1} << 62) | ++event_serial, geometry_set(changed), active, bound_of(changed, brick0));
+        } else if (!changed_bricks.empty()) {
+            geometry_sets(changed, own, shadow);
+            shadow.less(own);
+            const std::uint64_t id = (std::uint64_t{1} << 62) | ++event_serial;
+            const ClipmapEventBound bound = bound_of(changed, brick0);
+            mark_set(ClipmapWalkQueue::Arrived, id, own, active, bound, 0, !changed.empty());
+            mark_set(ClipmapWalkQueue::Events, id, shadow, active, bound, 0, !changed.empty());
+        }
         // the boxes that moved this frame, where each is and where it was: one set, marked again while they move
         if (!moved.empty()) {
             std::vector<std::array<double, 6>> moving;
@@ -2758,17 +3321,21 @@ struct SceneClipmap::Impl {
             }
             mark_set(ClipmapWalkQueue::Moving, 0, set, active, bound_of(moving, margin), emits ? 1 : 0);
         }
-        // the bricks that entered a window, in the frame each is uploaded, and their neighbours
+        // the bricks that entered a window, in the frame each is uploaded, and their neighbours: what they gathered while light was on its way in does not join their mean
         if (!entered_bricks.empty()) {
-            BrickMask set = window_mask();
+            BrickMask set = window_mask(), last = window_mask();
             std::vector<std::array<double, 6>> world;
             for (const BrickKey& key : entered_bricks) {
-                (void)set.add(key.level, key.b, key.b);
+                (void)(key.level + 1 < params.levels ? set : last).add(key.level, key.b, key.b);
                 const double size = scene_clipmap_voxel_size(key.level) * kClipmapBrick;
                 world.push_back({key.b.x * size, key.b.y * size, key.b.z * size, (key.b.x + 1) * size, (key.b.y + 1) * size, (key.b.z + 1) * size});
             }
             set.widen();
-            mark_set(ClipmapWalkQueue::Scrolled, ++event_serial, set, active, bound_of(world, 0));
+            last.widen();
+            mark_set(ClipmapWalkQueue::Scrolled, ++event_serial, set, active, bound_of(world, 0), kClipmapLightWalks, false, kSlabRounds);
+            mark_set(ClipmapWalkQueue::Scrolled, ++event_serial, last, active, bound_of(world, 0), kClipmapLightWalks);
+            walk.owe_walks(kClipmapLightWalks + params.refine_walks);
+            walk.owe_near_walks(kClipmapLightWalks);
         }
     }
 
@@ -2782,11 +3349,12 @@ struct SceneClipmap::Impl {
         if (light_textures) { f.tex[2] = device.bindless_index(tex[Direct]); f.tex[3] = device.bindless_index(tex[Bounce]); f.light[2] = device.bindless_index(tex[BounceDir]); }
         for (std::uint32_t l = 0; l < params.levels; ++l) for (std::size_t k = 0; k < 3; ++k) {
             f.valid_lo[l][k] = valid[l][k]; f.valid_hi[l][k] = valid[l][k + 3];
-            f.lit_lo[l][k] = lit[l][k]; f.lit_hi[l][k] = lit[l][k + 3];
+            f.lit_lo[l][k] = held[l][k]; f.lit_hi[l][k] = held[l][k + 3];
         }
         for (std::uint32_t l = 0; l < params.levels; ++l) {
             const Level& lv = levels[l];
-            const Box3 d = lv.derived ? window_voxels(l) : lv.part_in ? lv.part : Box3{lv.origin, lv.origin}, rel = less(d, lv.origin);
+            f.valid_lo[l][3] = lv.open_waits() ? 1 : 0;
+            const Box3 d = lv.derived ? window_voxels(l) : lv.built ? lv.stand : lv.part_in ? lv.part : Box3{lv.origin, lv.origin}, rel = less(d, lv.origin);
             f.derived_lo[l][0] = rel.lo.x; f.derived_lo[l][1] = rel.lo.y; f.derived_lo[l][2] = rel.lo.z;
             f.derived_hi[l][0] = rel.hi.x; f.derived_hi[l][1] = rel.hi.y; f.derived_hi[l][2] = rel.hi.z;
         }
@@ -2799,6 +3367,7 @@ struct SceneClipmap::Impl {
         f.sun_color[0] = sun_color[0]; f.sun_color[1] = sun_color[1]; f.sun_color[2] = sun_color[2];
         f.sun_dir[0] = sun_dir[0]; f.sun_dir[1] = sun_dir[1]; f.sun_dir[2] = sun_dir[2];
         f.fog_layer[0] = fog_layer[0]; f.fog_layer[1] = fog_layer[1]; f.fog_layer[2] = fog_layer[2];
+        f.fog_layer[3] = 1.0f - light_fade_share(static_cast<float>(fade[params.levels - 1]) / static_cast<float>(kClipmapFadeFrames));
         f.snow[0] = snow.amount; f.snow[1] = snow.height; f.snow[2] = 1.0f / std::max(snow.band, 0.01f); f.snow[3] = snow.steepest;
         f.snow_wind[0] = snow.towards[0]; f.snow_wind[1] = snow.towards[1]; f.snow_wind[2] = snow.whole;
         std::memcpy(f.sky_sh, sky_sh.data(), sizeof f.sky_sh);
@@ -2841,6 +3410,27 @@ void SceneClipmap::reset() {
 
 ClipmapInt3 SceneClipmap::window_origin(std::uint32_t level) const noexcept { return level < kClipmapMaxLevels ? impl_->levels[level].origin : ClipmapInt3{}; }
 std::span<const ClipmapTraceBox> SceneClipmap::last_traces() const noexcept { return impl_->last_trace_boxes; }
+std::vector<ClipmapTraceBox> SceneClipmap::last_forgets() const {
+    std::vector<ClipmapTraceBox> out;
+    for (const Impl::Dispatch& d : impl_->d_forget) {
+        const ClipmapInt3 o = impl_->window_cells(d.level).lo;
+        out.push_back({d.level, {d.box.lo.x + o.x, d.box.lo.y + o.y, d.box.lo.z + o.z}, {d.box.hi.x + o.x, d.box.hi.y + o.y, d.box.hi.z + o.z}, false});
+    }
+    return out;
+}
+ClipmapLightWork SceneClipmap::last_light() const {
+    const auto bricks = [this](const std::vector<std::uint32_t>& words) {
+        std::vector<ClipmapLightWork::Brick> out;
+        const std::int32_t cb = static_cast<std::int32_t>(kClipmapCellsPerBrick);
+        for (std::size_t i = 0; i + 3 < words.size(); i += 4) {
+            const ClipmapInt3 o = impl_->window_cells(words[i] & 255u).lo;
+            const auto at = [&](std::size_t k, std::int32_t from) { return clipmap_floor_div(static_cast<std::int32_t>(words[i + k]) + from, cb); };
+            out.push_back({words[i] & 255u, {at(1, o.x), at(2, o.y), at(3, o.z)}, (words[i] & kLightPart) != 0u});
+        }
+        return out;
+    };
+    return {bricks(impl_->light_bricks), bricks(impl_->filter_bricks)};
+}
 
 class JageBorrowedProvider final : public ClipmapProvider {
 public:
@@ -2993,7 +3583,7 @@ void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance
     if (m.light_on) {
         const std::uint32_t top = m.params.levels - 1;
         const double v = scene_clipmap_voxel_size(top);
-        const ClipmapInt3 o = m.levels[top].placed ? m.levels[top].origin : m.wanted_origin(top);
+        const ClipmapInt3 o = !m.levels[top].placed || m.jumps(top) ? m.wanted_origin(top) : m.levels[top].origin;
         const double lo[3] = {o.x * v, o.y * v, o.z * v}, span = m.n() * v;
         for (const ExtractedLight& l : lights) {
             if (l.light.kind == LightKind::Directional || !(l.light.range > 0)) continue;
@@ -3027,11 +3617,12 @@ void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance
     }
     m.view_ready = true;
     m.imported = nullptr;
+    m.geometry_changed = false;
     m.observe_sources(renderer, instances, st);
     std::erase_if(renderer.clipmap_providers_, [](const auto& p) { return p.reader.expired(); });
     m.observe_providers(renderer.clipmap_providers_);
     st.sources += static_cast<std::uint32_t>(m.providers.size());
-    m.plan(st, settings.gi_bounce);
+    m.plan(st, settings.gi_bounce, stats_.settled);
     m.fill_frame(renderer.ambient_probe());
     m.frame_ready = true;
     st.gpu_bytes = scene_clipmap_gpu_bytes(m.tier, m.light_textures);
@@ -3153,22 +3744,23 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
         (void)graph.add_pass(std::move(pd));
         dispatches += static_cast<std::uint32_t>(list.size());
     }
-    if (!m.d_forget.empty()) {
+    // the traced values and the published ones: a level reads cells no trace has written since they entered its window
+    for (std::size_t target = 0; target < 2 && !m.d_forget.empty(); ++target) {
         used[Impl::SkyRaw] = true;
+        const rg::TextureId reach = t[Impl::Reach], from = t[target == 0 ? Impl::Sky : Impl::SkyRaw], to = t[target == 0 ? Impl::SkyRaw : Impl::Sky];
         rg::PassDesc pd;
         pd.name = "clipmap-forget";
-        pd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Reach], rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Sky], rg::Access::ShaderRead}};
-        pd.writes = {rg::ResourceUse{t[Impl::SkyRaw], rg::Access::ShaderWrite}};
+        pd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{reach, rg::Access::ShaderRead}, rg::ResourceUse{from, rg::Access::ShaderRead}};
+        pd.writes = {rg::ResourceUse{to, rg::Access::ShaderWrite}};
         pd.side_effects = true;
         const std::vector<Impl::Dispatch> list = m.d_forget;
-        const rg::TextureId reach = t[Impl::Reach], sky = t[Impl::Sky], raw = t[Impl::SkyRaw];
-        pd.execute = [im, frame, reach, sky, raw, list, push](rg::PassContext& ctx) {
+        pd.execute = [im, frame, reach, from, to, list, push](rg::PassContext& ctx) {
             const Renderer::Shader& s = im->stage[4];
             ctx.list.set_pipeline(im->pipeline[4]);
             ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
             ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gReach"), ctx.texture(reach), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSkyRaw"), ctx.texture(sky), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gSkyOut"), ctx.texture(raw), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSkyRaw"), ctx.texture(from), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gSkyOut"), ctx.texture(to), r::TextureRange{});
             for (const Impl::Dispatch& d : list) {
                 push(ctx.list, d.level, d.box, 1);
                 ctx.list.dispatch((static_cast<std::uint32_t>(d.box.hi.x - d.box.lo.x) + 3) / 4, (static_cast<std::uint32_t>(d.box.hi.y - d.box.lo.y) + 3) / 4, (static_cast<std::uint32_t>(d.box.hi.z - d.box.lo.z) + 3) / 4);
@@ -3231,7 +3823,7 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
     if (!m.light_bricks.empty()) {
         JAGE_PROFILE_ZONE("renderer.clipmap_light", "renderer");
         used[Impl::Sdf] = true;
-        const std::uint32_t count = static_cast<std::uint32_t>(m.light_bricks.size() / 4);
+        const std::uint32_t lit_now = static_cast<std::uint32_t>(m.light_bricks.size() / 4);
         const r::BufferHandle lit = renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(m.light_bricks.data()), m.light_bricks.size() * 4), r::BufferUsage::Storage, "clipmap-light-bricks");
         std::vector<float> light_words(std::max<std::size_t>(m.lights.size(), 1) * 16, 0.0f);
         for (std::size_t i = 0; i < m.lights.size(); ++i) {
@@ -3247,7 +3839,7 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
         pd.writes = {rg::ResourceUse{t[Impl::Direct], rg::Access::ShaderWrite}};
         pd.side_effects = true;
         const rg::TextureId sdf = t[Impl::Sdf], reach = t[Impl::Reach], direct = t[Impl::Direct];
-        pd.execute = [im, frame, lit, lights, boxes, sdf, reach, direct, count, push](rg::PassContext& ctx) {
+        pd.execute = [im, frame, lit, lights, boxes, sdf, reach, direct, lit_now, push](rg::PassContext& ctx) {
             const Renderer::Shader& s = im->stage[kDirectPass];
             ctx.list.set_pipeline(im->pipeline[kDirectPass]);
             ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
@@ -3257,76 +3849,88 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
             ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSdf"), ctx.texture(sdf), r::TextureRange{});
             ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gReach"), ctx.texture(reach), r::TextureRange{});
             ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gDirectOut"), ctx.texture(direct), r::TextureRange{});
-            push(ctx.list, 0, Box3{}, count);
-            ctx.list.dispatch(count * kClipmapCellsPerBrick, kClipmapCellsPerBrick, kClipmapCellsPerBrick);  // a group a cell
+            push(ctx.list, 0, Box3{}, lit_now);
+            ctx.list.dispatch(lit_now * kClipmapCellsPerBrick, kClipmapCellsPerBrick, kClipmapCellsPerBrick);  // a group a cell
         };
         (void)graph.add_pass(std::move(pd));
         // the gather reads both pairs and writes a buffer, the keep pass stores it as the raw pair, the filter publishes: no pass reads a texture it writes
-        r::BufferDesc wd;
-        wd.size = static_cast<std::uint64_t>((count + m.params.light_bricks - 1) / m.params.light_bricks) * m.params.light_bricks * kGatheredBytes;
-        wd.usage = r::BufferUsage::Storage;
-        wd.name = "clipmap-gathered";
-        const rg::BufferId gathered = graph.create_buffer(wd);
-        used[Impl::Attr] = used[Impl::Direct] = used[Impl::BounceRaw] = used[Impl::BounceDirRaw] = used[Impl::Bounce] = used[Impl::BounceDir] = true;
-        rg::PassDesc gd;
-        gd.name = "clipmap-gather";
-        gd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}};
-        for (const Impl::Tex read : {Impl::Sdf, Impl::Attr, Impl::Reach, Impl::Sky, Impl::Direct, Impl::BounceRaw, Impl::BounceDirRaw, Impl::Bounce, Impl::BounceDir}) gd.reads.push_back(rg::ResourceUse{t[read], rg::Access::ShaderRead});
-        gd.writes = {rg::ResourceUse{gathered, rg::Access::ShaderWrite}};
-        gd.side_effects = true;
-        const rg::TextureId attr = t[Impl::Attr], raw = t[Impl::BounceRaw], raw_dir = t[Impl::BounceDirRaw], bounce = t[Impl::Bounce], bounce_dir = t[Impl::BounceDir];
-        gd.execute = [im, frame, lit, boxes, sdf, attr, raw, raw_dir, gathered, count, push](rg::PassContext& ctx) {
-            const Renderer::Shader& s = im->stage[kGatherPass];
-            ctx.list.set_pipeline(im->pipeline[kGatherPass]);
-            ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), lit, 0);
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gBoxes"), boxes, 0);
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSdf"), ctx.texture(sdf), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gAttr"), ctx.texture(attr), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceDirRaw"), ctx.texture(raw_dir), r::TextureRange{});
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
-            push(ctx.list, 0, Box3{}, count);
-            ctx.list.dispatch(count * kClipmapCellsPerBrick, kClipmapCellsPerBrick, kClipmapCellsPerBrick);  // a group a cell
+        const auto gather = [&](const r::BufferHandle words, const std::uint32_t count, const r::BufferHandle filtered, const std::uint32_t filter_count) {
+            r::BufferDesc wd;
+            wd.size = static_cast<std::uint64_t>((count + m.params.light_bricks - 1) / m.params.light_bricks) * m.params.light_bricks * kGatheredBytes;
+            wd.usage = r::BufferUsage::Storage;
+            wd.name = "clipmap-gathered";
+            const rg::BufferId gathered = graph.create_buffer(wd);
+            used[Impl::Attr] = used[Impl::Direct] = used[Impl::BounceRaw] = used[Impl::BounceDirRaw] = used[Impl::Bounce] = used[Impl::BounceDir] = true;
+            rg::PassDesc gd;
+            gd.name = "clipmap-gather";
+            gd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}};
+            for (const Impl::Tex read : {Impl::Sdf, Impl::Attr, Impl::Reach, Impl::Sky, Impl::Direct, Impl::BounceRaw, Impl::BounceDirRaw, Impl::Bounce, Impl::BounceDir}) gd.reads.push_back(rg::ResourceUse{t[read], rg::Access::ShaderRead});
+            gd.writes = {rg::ResourceUse{gathered, rg::Access::ShaderWrite}};
+            gd.side_effects = true;
+            const rg::TextureId attr = t[Impl::Attr], raw = t[Impl::BounceRaw], raw_dir = t[Impl::BounceDirRaw], bounce = t[Impl::Bounce], bounce_dir = t[Impl::BounceDir];
+            gd.execute = [im, frame, words, boxes, sdf, attr, raw, raw_dir, gathered, count, push](rg::PassContext& ctx) {
+                const Renderer::Shader& s = im->stage[kGatherPass];
+                ctx.list.set_pipeline(im->pipeline[kGatherPass]);
+                ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), words, 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gBoxes"), boxes, 0);
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSdf"), ctx.texture(sdf), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gAttr"), ctx.texture(attr), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceDirRaw"), ctx.texture(raw_dir), r::TextureRange{});
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
+                push(ctx.list, 0, Box3{}, count);
+                ctx.list.dispatch(count * kClipmapCellsPerBrick, kClipmapCellsPerBrick, kClipmapCellsPerBrick);  // a group a cell
+            };
+            (void)graph.add_pass(std::move(gd));
+            rg::PassDesc kd;
+            kd.name = "clipmap-keep";
+            kd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{gathered, rg::Access::ShaderRead}};
+            kd.writes = {rg::ResourceUse{raw, rg::Access::ShaderWrite}, rg::ResourceUse{raw_dir, rg::Access::ShaderWrite}};
+            kd.side_effects = true;
+            kd.execute = [im, frame, words, gathered, raw, raw_dir, count, push](rg::PassContext& ctx) {
+                const Renderer::Shader& s = im->stage[kKeepPass];
+                ctx.list.set_pipeline(im->pipeline[kKeepPass]);
+                ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), words, 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
+                ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(raw), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceDirOut"), ctx.texture(raw_dir), r::TextureRange{});
+                push(ctx.list, 0, Box3{}, count);
+                ctx.list.dispatch(count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
+            };
+            (void)graph.add_pass(std::move(kd));
+            dispatches += 2;
+            if (filter_count == 0) return;
+            rg::PassDesc bd;
+            bd.name = "clipmap-bounce-filter";
+            bd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Reach], rg::Access::ShaderRead}, rg::ResourceUse{raw, rg::Access::ShaderRead}, rg::ResourceUse{raw_dir, rg::Access::ShaderRead}};
+            bd.writes = {rg::ResourceUse{bounce, rg::Access::ShaderWrite}, rg::ResourceUse{bounce_dir, rg::Access::ShaderWrite}};
+            bd.side_effects = true;
+            bd.execute = [im, frame, filtered, reach, raw, raw_dir, bounce, bounce_dir, filter_count, push](rg::PassContext& ctx) {
+                const Renderer::Shader& s = im->stage[kBounceFilterPass];
+                ctx.list.set_pipeline(im->pipeline[kBounceFilterPass]);
+                ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), filtered, 0);
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gReach"), ctx.texture(reach), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceDirRaw"), ctx.texture(raw_dir), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(bounce), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceDirOut"), ctx.texture(bounce_dir), r::TextureRange{});
+                push(ctx.list, 0, Box3{}, filter_count);
+                ctx.list.dispatch(filter_count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
+            };
+            (void)graph.add_pass(std::move(bd));
+            ++dispatches;
         };
-        (void)graph.add_pass(std::move(gd));
-        rg::PassDesc kd;
-        kd.name = "clipmap-keep";
-        kd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{gathered, rg::Access::ShaderRead}};
-        kd.writes = {rg::ResourceUse{raw, rg::Access::ShaderWrite}, rg::ResourceUse{raw_dir, rg::Access::ShaderWrite}};
-        kd.side_effects = true;
-        kd.execute = [im, frame, lit, gathered, raw, raw_dir, count, push](rg::PassContext& ctx) {
-            const Renderer::Shader& s = im->stage[kKeepPass];
-            ctx.list.set_pipeline(im->pipeline[kKeepPass]);
-            ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), lit, 0);
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
-            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(raw), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceDirOut"), ctx.texture(raw_dir), r::TextureRange{});
-            push(ctx.list, 0, Box3{}, count);
-            ctx.list.dispatch(count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
-        };
-        (void)graph.add_pass(std::move(kd));
-        rg::PassDesc bd;
-        bd.name = "clipmap-bounce-filter";
-        bd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Reach], rg::Access::ShaderRead}, rg::ResourceUse{raw, rg::Access::ShaderRead}, rg::ResourceUse{raw_dir, rg::Access::ShaderRead}};
-        bd.writes = {rg::ResourceUse{bounce, rg::Access::ShaderWrite}, rg::ResourceUse{bounce_dir, rg::Access::ShaderWrite}};
-        bd.side_effects = true;
-        bd.execute = [im, frame, lit, reach, raw, raw_dir, bounce, bounce_dir, count, push](rg::PassContext& ctx) {
-            const Renderer::Shader& s = im->stage[kBounceFilterPass];
-            ctx.list.set_pipeline(im->pipeline[kBounceFilterPass]);
-            ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
-            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLightBricks"), lit, 0);
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gReach"), ctx.texture(reach), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceDirRaw"), ctx.texture(raw_dir), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(bounce), r::TextureRange{});
-            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceDirOut"), ctx.texture(bounce_dir), r::TextureRange{});
-            push(ctx.list, 0, Box3{}, count);
-            ctx.list.dispatch(count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
-        };
-        (void)graph.add_pass(std::move(bd));
-        dispatches += 4;
+        const auto upload = [&renderer](const std::vector<std::uint32_t>& w) { return renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(w.data()), w.size() * 4), r::BufferUsage::Storage, "clipmap-light-bricks"); };
+        gather(lit, lit_now, m.filter_bricks.empty() || m.filter_bricks == m.light_bricks ? lit : upload(m.filter_bricks), static_cast<std::uint32_t>(m.filter_bricks.size() / 4));
+        for (const std::vector<std::uint32_t>& again : m.light_again) {
+            if (again.empty()) continue;
+            const r::BufferHandle words = upload(again);
+            gather(words, static_cast<std::uint32_t>(again.size() / 4), words, static_cast<std::uint32_t>(again.size() / 4));
+        }
+        ++dispatches;
     }
     if (probe_ready && !m.probe_queue.empty()) {
         // after the frame's light passes, so the rays read the cells as this frame leaves them
@@ -3409,11 +4013,23 @@ bool SceneClipmap::loading() const noexcept {
     return m.tier == SceneClipmapTier::Off ? m.starting : m.fade[m.params.levels - 1] < kClipmapFadeFrames;
 }
 
+bool SceneClipmap::answers() const noexcept {
+    const Impl& m = *impl_;
+    if (m.tier == SceneClipmapTier::Off) return false;
+    return std::all_of(m.levels.begin(), m.levels.begin() + static_cast<std::ptrdiff_t>(m.params.levels), [&](const Level& l) {
+        return (l.built || (l.part_in && l.part_frame != m.frame)) && !l.lit.empty();
+    });
+}
+
+bool SceneClipmap::starts_over() const noexcept {
+    const Impl& m = *impl_;
+    return m.tier != SceneClipmapTier::Off && m.levels[m.params.levels - 1].placed_frame == m.frame;
+}
+
 bool SceneClipmap::first_part_comes() const noexcept {
     const Impl& m = *impl_;
     if (m.tier == SceneClipmapTier::Off) return false;
-    const auto& top = m.levels[m.params.levels - 1];
-    return top.part_in && top.part_frame == m.frame;
+    return std::any_of(m.levels.begin(), m.levels.begin() + static_cast<std::ptrdiff_t>(m.params.levels), [&](const Level& l) { return (l.part_in && l.part_frame == m.frame) || m.opens(l); });
 }
 
 bool Renderer::sky_light_comes() const noexcept { return scene_clipmap_ != nullptr && scene_clipmap_->stats().comes; }
@@ -3562,6 +4178,8 @@ std::uint32_t SceneClipmap::lookup(const schema::Vec3& render_origin, ClipmapLoo
         const ClipmapInt3 at{top.part.lo.x - top.origin.x, top.part.lo.y - top.origin.y, top.part.lo.z - top.origin.z};
         part.at = {static_cast<std::uint32_t>(at.x) / 4, static_cast<std::uint32_t>(at.y) / 4, static_cast<std::uint32_t>(at.z) / 4};
         part.steps = top.part_steps;
+        constexpr auto width = static_cast<std::int32_t>(kClipmapBrick) * kFirstPart;
+        part.stretch = top.made.hi.x - top.made.lo.x > width ? 1u : top.made.hi.z - top.made.lo.z > width ? 2u : 0u;
     }
     for (std::uint32_t l = 0; l < m.params.levels; ++l) {
         const std::array<std::int32_t, 6>& v = m.valid[l];
@@ -3584,6 +4202,8 @@ std::uint32_t SceneClipmap::lookup(const schema::Vec3& render_origin, ClipmapLoo
             };
             lv[1][3] = corner(0);
             lv[3][3] = corner(3);
+            // Bit 21 above the three seven-bit coordinates marks a part with its own bounce.
+            if (l + 1 == m.params.levels && top.part_in) lv[3][3] += static_cast<float>(1u << 21);
         }
         if (v[3] > v[0] && sh[3] > sh[0]) any = true;
     }
@@ -3754,13 +4374,13 @@ std::array<std::int32_t, 6> clipmap_light_box(const std::array<std::int32_t, 6>&
                 std::array<std::int32_t, 6> s = box;
                 s[k + 3] = box[k];
                 s[k] = box[k] - cb;
-                if (slab_lit(s)) { box[k] -= cb; grew = true; }
+                if (slab_lit(s)) { box[k] = std::max(box[k] - cb, window[k]); grew = true; }
             }
             if (box[k + 3] < window[k + 3]) {
                 std::array<std::int32_t, 6> s = box;
                 s[k] = box[k + 3];
                 s[k + 3] = box[k + 3] + cb;
-                if (slab_lit(s)) { box[k + 3] += cb; grew = true; }
+                if (slab_lit(s)) { box[k + 3] = std::min(box[k + 3] + cb, window[k + 3]); grew = true; }
             }
         }
     }
