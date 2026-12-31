@@ -3812,7 +3812,7 @@ bool scene_clipmap_capable(const r::Capabilities& caps) noexcept { return caps.c
 
 bool Renderer::no_clipmap(const RenderSettings& settings) const noexcept {
     if (census_running_) return census_no_clipmap_;
-    if (scene_clipmap_ != nullptr || (settings.scene_clipmap != SceneClipmapTier::Off && dynamic_gi_on(settings))) return false;
+    if (scene_clipmap_ != nullptr || (settings.scene_clipmap != SceneClipmapTier::Off && (lookup_listed_ || dynamic_gi_on(settings)))) return false;
     return scene_clipmap_capable(device_.capabilities()) && !census_asked_lookup_;
 }
 

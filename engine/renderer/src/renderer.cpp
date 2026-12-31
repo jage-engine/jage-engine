@@ -1031,6 +1031,16 @@ std::vector<std::string> Renderer::census_listed_features() const {
     return {out.begin(), out.end()};
 }
 
+bool lists_census_set(std::span<const std::string> features, std::string_view components) noexcept {
+    return std::ranges::any_of(features, [&](std::string_view g) { return g.substr(g.find('|') + 1) == components; });
+}
+
+void Renderer::set_listed_forms(std::span<const std::string> features) noexcept {
+    snow_packed_ = lists_census_set(features, kLyingSnowSet);
+    wet_packed_ = lists_census_set(features, kWetnessSet) || lists_census_set(features, kWetBanksSet);
+    lookup_listed_ = std::ranges::find(features, kDynamicGiFeature) != features.end();
+}
+
 std::vector<std::string> Renderer::census_unlisted_groups() const {
     std::vector<std::string> out;
     for (std::string& g : r::recorded_pipeline_groups()) {

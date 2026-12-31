@@ -114,6 +114,8 @@ private:
 // `left_out`: what the build leaves out and the scan passes over. `assemblies`, `modules`: the code the run loads; a native module is unknown always.
 void scan_census_content(scene::Project& project, ShaderCensus& census, const scene::LeftOutFiles& left_out = {}, std::span<const std::string> assemblies = {},
                          std::span<const std::string> engine_code_roots = {}, std::span<const std::string> modules = {});
+// The census of a machine that compiles as it plays: where a tier has the clipmap and the content can have dynamic GI, the forms of its scenes without it too.
+std::size_t census_every_scene(Renderer& renderer, const RenderSettings& settings, ShaderCensus census);
 // An engine C# facade that adds census components a game's source need not name.
 struct CensusFacade {
     std::string_view facade;

@@ -37,6 +37,7 @@
 #include "jage/shadergraph/material.hpp"
 #include "jage/shadergraph/tools.hpp"
 #include "jage/renderer/post.hpp"
+#include "jage/renderer/project_assets.hpp"
 #include "jage/assets/texture.hpp"
 #include "jage/renderer/quality.hpp"
 #include "jage/renderer/reflection_probes.hpp"
@@ -1055,6 +1056,7 @@ JAGE_TEST(memory, a_frame_and_a_census_ask_the_forward_programs_of_their_own_sam
 }
 
 // A frame without a scene clipmap and the build of a game that never has one ask Lit's forward fragments without the lookup, one with it asks the others alone (manual 15, "The form without a clipmap").
+// Bug: a scene without dynamic GI in a game that has it elsewhere asked the form its build does not list, and its programs were not among those derived ahead.
 JAGE_TEST(memory, a_frame_and_a_census_without_a_clipmap_ask_the_forward_programs_without_its_lookup) {
     const jage::test::QuietDevices quiet;
     namespace sh = jage::shaders;
@@ -1063,14 +1065,15 @@ JAGE_TEST(memory, a_frame_and_a_census_without_a_clipmap_ask_the_forward_program
         const jage::test::TempDir tmp("memory-clipmap-forms", false);
         JAGE_CHECK(jage::platform::create_directories(tmp.path()));
         std::vector<std::string> features;
-        for (const char* by : {"frames", "build", "built game"}) {
-            const bool frames = std::string_view(by) == "frames", built = std::string_view(by) == "built game";
+        for (const char* by : {"frames", "build", "built game", "its scene without dynamic GI", "derived ahead"}) {
+            const bool in_list = std::string_view(by) == "its scene without dynamic GI", ahead = std::string_view(by) == "derived ahead";
+            const bool frames = std::string_view(by) == "frames" || in_list, built = std::string_view(by) == "built game";
             HeldScene held;
             if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
             if (!rn::scene_clipmap_capable(held.env.device->capabilities())) return;
             rn::RenderSettings s = rn::test_scene_settings();
             s.scene_clipmap = c.tier;
-            s.dynamic_gi = frames && c.dynamic_gi;
+            s.dynamic_gi = frames && !in_list && c.dynamic_gi;
             std::string error, text;
             std::vector<std::uint8_t> px;
             JAGE_CHECK(rn::build_test_scene(*held.env.renderer, held.world, held.ts, error));
@@ -1079,12 +1082,14 @@ JAGE_TEST(memory, a_frame_and_a_census_without_a_clipmap_ask_the_forward_program
             census.list_only = true;
             if (built) census.held_groups = features;
             else { census.content_known = true; census.content_components = {"Camera"}; census.dynamic_gi = c.dynamic_gi; }
+            if (in_list) held.env.renderer->set_listed_forms(features);
             const ShadowKeyErrors unlisted;
             sh::set_request_log(log);
-            if (!frames) JAGE_CHECK(held.env.renderer->census(s, census) > 0);
+            if (ahead) JAGE_CHECK(rn::census_every_scene(*held.env.renderer, s, census) > 0);
+            else if (!frames) JAGE_CHECK(held.env.renderer->census(s, census) > 0);
             else for (int k = 0; k < 3; ++k) JAGE_CHECK(held.env.renderer->render_to_image(held.world, s, px, error) && error.empty());
             sh::set_request_log("");
-            if (!frames && !built) features = held.env.renderer->census_listed_features();
+            if (std::string_view(by) == "build") features = held.env.renderer->census_listed_features();
             JAGE_CHECK(jage::platform::read_text(log, text));
             std::size_t forward[2] = {}, coverage[2] = {};
             for (std::size_t at = 0; at < text.size();) {
@@ -1097,7 +1102,8 @@ JAGE_TEST(memory, a_frame_and_a_census_without_a_clipmap_ask_the_forward_program
                 ++of[line.find("JAGE_NO_CLIPMAP=1") != std::string_view::npos ? 1 : 0];
             }
             std::printf("    %s, %s: %zu forward fragments with the lookup and %zu without, %zu of the coverage, %d draws with a key the census lacks\n", c.name, by, forward[0], forward[1], coverage[0] + coverage[1], unlisted.count);
-            JAGE_CHECK(forward[c.without ? 1 : 0] > 0 && forward[c.without ? 0 : 1] == 0 && coverage[1] == 0 && unlisted.count == 0);
+            const bool both = ahead && !c.without;
+            JAGE_CHECK(forward[c.without ? 1 : 0] > 0 && (both ? forward[1] == forward[0] : forward[c.without ? 0 : 1] == 0) && coverage[1] == 0 && unlisted.count == 0);
         }
     }
 }

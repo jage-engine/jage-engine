@@ -1134,6 +1134,14 @@ void compiled_code_into(const std::string& project, std::span<const std::string>
 }
 }  // namespace
 
+std::size_t census_every_scene(Renderer& renderer, const RenderSettings& settings, ShaderCensus census) {
+    std::size_t stages = renderer.census(settings, census);
+    if (!census.dynamic_gi || settings.dynamic_gi || settings.scene_clipmap == SceneClipmapTier::Off) return stages;
+    if (census.report != nullptr && census.report->next && !census.report->next(0)) return stages;
+    census.dynamic_gi = false;
+    return stages + renderer.census(settings, census);
+}
+
 void scan_census_content(scene::Project& project, ShaderCensus& census, const scene::LeftOutFiles& left_out, std::span<const std::string> assemblies,
                          std::span<const std::string> engine_code_roots, std::span<const std::string> modules) {
     census.content_known = false;

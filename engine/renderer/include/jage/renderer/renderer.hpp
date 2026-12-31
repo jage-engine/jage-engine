@@ -1465,8 +1465,10 @@ void register_form_census(ShaderCensusFn fn, std::initializer_list<std::string_v
 [[nodiscard]] const std::string& particle_pipeline_group();  // the particle kernels: ParticleEmitter, ParticleEffect, ParticleRenderer, TrailRenderer
 [[nodiscard]] const std::string& scene_pipeline_group();  // a camera's scene: the sky's forms (Camera)
 inline constexpr std::string_view kWetnessSet = "Wetness";  // the component whose census set brings the wet forms beside the dry ones
+inline constexpr std::string_view kWetBanksSet = "Ocean,Water";  // asks for the same wet forms as the rain's set
 inline constexpr std::string_view kSeveralSamplesFeature = "cameras|several samples";  // a list's feature record: a camera of the content takes more than one
 inline constexpr std::string_view kDynamicGiFeature = "environment|dynamic gi";  // the same: a scene of the content can draw with the scene clipmap
+[[nodiscard]] bool lists_census_set(std::span<const std::string> features, std::string_view components) noexcept;  // whether a list's features (rhi::pipeline_list_features) name the set of these
 // What a renderer feature makes the scene's materials draw with: the forms the census asks of every material.
 struct FeatureCensus {
     bool decal_buffers = false;     // opaque Lit, Lit/GroundSplat and Terrain Lit buckets read the decal buffers (kLitDBuffer)
@@ -1813,6 +1815,8 @@ public:
     // Rain and wet banks share the wet forms of the surfaces takes_snow names (manual 38, "Wetness").
     [[nodiscard]] bool wet_frame() const noexcept { return wet_packed_ && (frame_override_.wet.any() || !water_frame_.banks.empty()); }
     void set_wet_surfaces_packed(bool packed) noexcept { wet_packed_ = packed; }  // as set_lying_snow_packed
+    // The forms the pipelines of a list were made in, by its features: from now on a frame asks for those (manual 15, "The form without a clipmap").
+    void set_listed_forms(std::span<const std::string> features) noexcept;
     [[nodiscard]] static constexpr std::uint32_t wet_bit(std::uint32_t program) noexcept {
         const bool ground = program == kTerrainLitProgram || program == kTerrainProgram || program == kTerrainHolesProgram || program >= kMaterialPrograms;
         return ground ? kLitGroundWet : kLitWet;
@@ -2933,6 +2937,7 @@ private:
     bool census_wet_ = false;    // census_wet_surfaces since then
     bool snow_packed_ = true;    // set_lying_snow_packed
     bool wet_packed_ = true;     // set_wet_surfaces_packed
+    bool lookup_listed_ = false;  // set_listed_forms: a frame of a tier with the clipmap keeps its lookup without dynamic GI
     bool census_flipped_read_only_ = false;
     std::uint64_t census_flipped_serial_ = 0;
     std::set<std::string, std::less<>> census_flipped_keys_;

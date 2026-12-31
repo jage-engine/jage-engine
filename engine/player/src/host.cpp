@@ -3349,17 +3349,12 @@ struct Host::Impl {
         report.programs_late_ms = static_cast<double>(platform::monotonic_ns() - start_programs_ns) / 1e6;
         core::emit(core::Severity::Info, "player", "the programs of the first picture were all made " + std::to_string(static_cast<std::int64_t>(report.programs_late_ms)) + " ms after it");
     }
-    // Only ask for the snow and wet forms the game packed (manual 38, "Lying snow").
+    // Only ask for the forms the game packed (manual 38, "Lying snow"; manual 15, "The form without a clipmap").
     void find_packed_forms() {
         std::vector<std::uint8_t> built;
         std::vector<std::string> named;
         if (!shipped_shaders() || !platform::read_file(platform::join(project_folder, built_list()), built) || !r::pipeline_list_features(built, named)) return;
-        renderer->set_lying_snow_packed(packed_set(named, renderer::kLyingSnowSet));
-        renderer->set_wet_surfaces_packed(packed_set(named, renderer::kWetnessSet) || packed_set(named, kWetBanksSet));
-    }
-    static constexpr std::string_view kWetBanksSet = "Ocean,Water";  // asks for the same wet forms as the rain's set
-    static bool packed_set(std::span<const std::string> named, std::string_view set) {
-        return std::any_of(named.begin(), named.end(), [&](std::string_view g) { return g.substr(g.find('|') + 1) == set; });
+        renderer->set_listed_forms(named);
     }
     static bool shipped_shaders() { return !shaders::compiler_available() && !shaders::precompiled_directory().empty(); }
     // The first of `names` (comma separated components) an entity of `w` holds, disabled ones included; empty: none.
@@ -3379,10 +3374,10 @@ struct Host::Impl {
     void note_built_list(std::span<const std::uint8_t> built) {
         std::vector<std::string> named, out;
         if (r::pipeline_list_features(built, named)) {
-            const bool wet_forms = packed_set(named, renderer::kWetnessSet) || packed_set(named, kWetBanksSet);
+            const bool wet_forms = renderer::lists_census_set(named, renderer::kWetnessSet) || renderer::lists_census_set(named, renderer::kWetBanksSet);
             for (std::string& g : renderer::shader_census_set_groups()) {
                 const std::string_view set = std::string_view(g).substr(g.find('|') + 1);
-                if (std::find(named.begin(), named.end(), g) != named.end() || (wet_forms && (set == renderer::kWetnessSet || set == kWetBanksSet))) continue;
+                if (std::find(named.begin(), named.end(), g) != named.end() || (wet_forms && (set == renderer::kWetnessSet || set == renderer::kWetBanksSet))) continue;
                 out.push_back(std::move(g));
             }
         }

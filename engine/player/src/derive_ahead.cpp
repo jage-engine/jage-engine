@@ -435,7 +435,7 @@ private:
             return !stopped();
         }};
         census.report = &report;
-        (void)view.census(own_settings(shaders::default_profile()), census);
+        (void)renderer::census_every_scene(view, own_settings(shaders::default_profile()), census);
         if (stopped() || played.empty()) return;
         std::atomic<bool> cancel{false};
         const std::size_t total = rhi::pipeline_list_size(played);

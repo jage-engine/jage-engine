@@ -177,6 +177,14 @@ struct Env {
     }
 };
 
+
+// As a built game does with the list of its build (Renderer::set_listed_forms).
+void take_forms(rn::Renderer& renderer, std::span<const std::uint8_t> list) {
+    std::vector<std::string> features;
+    JAGE_CHECK(jage::rhi::pipeline_list_features(list, features));
+    renderer.set_listed_forms(features);
+}
+
 }  // namespace
 
 JAGE_TEST(streamedassets, a_chunk_is_ready_once_every_asset_has_arrived_however_little_time_a_step_has) {
@@ -4196,7 +4204,7 @@ JAGE_TEST(streamedassets, a_new_cell_draws_its_graph_keyword_and_missing_materia
             const auto program = std::strtoul(group.c_str() + 9, nullptr, 10);
             JAGE_CHECK(program < rn::Renderer::kMaterialPrograms);
         }
-        list = r::merge_pipeline_lists(r::recorded_pipelines_without(dropped), r::described_pipelines_without(dropped));
+        list = r::pipeline_list_with_features(r::merge_pipeline_lists(r::recorded_pipelines_without(dropped), r::described_pipelines_without(dropped)), census.census_listed_features());
         r::record_pipelines(false);
     }
     auto dev = jage::test::try_create_native_device("jage-cell-play", true);
@@ -4205,6 +4213,7 @@ JAGE_TEST(streamedassets, a_new_cell_draws_its_graph_keyword_and_missing_materia
     rn::Renderer renderer(*dev);
     JAGE_CHECK(renderer.init(error));
     JAGE_CHECK(r::replay_pipelines(*dev, list) > 0);
+    take_forms(renderer, list);
     const auto flipped = rn::collect_project_flipped_materials(env.project, db);
     JAGE_CHECK(std::find(flipped.begin(), flipped.end(), "$default") != flipped.end());
     renderer.set_census_flipped_materials(flipped, true);
@@ -4354,7 +4363,7 @@ JAGE_TEST(streamedassets, the_world_index_v5_layout_hashes_drive_census_replay_a
         JAGE_CHECK(renderer.init(error) && error.empty());
         JAGE_CHECK(rn::bind_material_assets(renderer, env.project, error));
         JAGE_CHECK(renderer.census(settings, mesh_census()) > 0);
-        recorded = r::recorded_pipelines();
+        recorded = r::pipeline_list_with_features(r::recorded_pipelines(), renderer.census_listed_features());
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
@@ -4366,6 +4375,7 @@ JAGE_TEST(streamedassets, the_world_index_v5_layout_hashes_drive_census_replay_a
         JAGE_CHECK(renderer.init(error) && error.empty());
         const std::size_t replayed = r::replay_pipelines(*dev, recorded);
         JAGE_CHECK(replayed > 0);
+        take_forms(renderer, recorded);
         rn::StreamedAssets sa(renderer, env.project);
         JAGE_CHECK(sa.start(error));
         const std::vector<std::uint64_t> want_ids{mesh_id, mat_id};

@@ -7943,7 +7943,11 @@ draw never asks a pipeline the census did not make.
 A frame, a census and a pack hold one of the two, as with the form of the inputs ("One form a frame"), so the pipelines are as many as
 before. The census takes the form with the lookup when a tier's clipmap is on and the content can have dynamic GI: an `Environment` with
 `dynamic_gi` on, an override or an animated field of that name, a source that names it, or content the scan does not know. The pipeline
-list records it (`renderer::kDynamicGiFeature`), so the built player's shader check asks what the build packed. When a scene switches its
+list records it (`renderer::kDynamicGiFeature`), so the built player's shader check asks what the build packed. Its frames do too: the
+player gives the features of its build's list to `Renderer::set_listed_forms`, and where the tier has the clipmap on, a scene without
+dynamic GI draws the form with the lookup when the content has such GI elsewhere, whose pipelines the list made ahead. A machine that
+compiles has no pack, and there each scene draws its own form, so `jage assets derive` makes the forms of the scenes without dynamic GI
+too (`renderer::census_every_scene`). When a scene switches its
 dynamic GI, the worker makes the other form while each draw keeps the one it had. The clipmap starts when no draw is left in the form
 without the lookup. Until then both forms draw the hemisphere of a clipmap that is on its way, so its shade comes in over the same
 frames in every draw and without a step. A pack with the lookup draws every scene and says
@@ -7951,8 +7955,8 @@ nothing. A pack without it draws a scene that gets dynamic GI against the scan's
 
 Checks: `compile.a_forward_program_of_a_frame_without_a_clipmap_holds_no_lookup`;
 `clipmapgpu.a_clipmap_whose_programs_come_late_takes_over_from_the_hemisphere_without_a_step`; in `renderer.memory`
-`a_frame_and_a_census_without_a_clipmap_ask_the_forward_programs_without_its_lookup`,
-`a_frame_without_a_clipmap_draws_the_same_picture_with_and_without_the_lookup` and
+`a_frame_and_a_census_without_a_clipmap_ask_the_forward_programs_without_its_lookup` (the frames of a build's list and the programs
+derived ahead too), `a_frame_without_a_clipmap_draws_the_same_picture_with_and_without_the_lookup` and
 `a_switch_of_dynamic_gi_keeps_every_draw_while_the_other_forms_are_made`; and in `terrain.render.pack_fallback`
 `a_scene_draws_through_the_programs_with_or_without_the_clipmaps_lookup_that_the_pack_holds`.
 
