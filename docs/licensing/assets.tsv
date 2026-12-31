@@ -348,8 +348,8 @@ engine/renderer/tests/ref/camera-rig-confiner.rgba	87e86abd31619de6560be0aa2acbf
 engine/renderer/tests/ref/camera-rig-group.rgba	dd6aa31761785f3e08bfcc7b58367c670f79c9d6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/camera-rig-wall.rgba	5e589225e5102fb1e8fa5a95ca44f40c358bfd6d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/clipmap-closed-room.rgba	523385dc1101257ac8007c865908bee6b03fdf74	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/clipmap-overhang.rgba	6112e077ec1af15c327200d5338a928dfbee7c53	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/clipmap-window.rgba	9368847c6f222414796b09d0b2d3180e91467972	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/clipmap-overhang.rgba	57518b77f3a32602b446327764f59aa35b317e58	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/clipmap-window.rgba	6dc1cc8b904430d86a5652821d015cde2c195869	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/animate.u32	27f23e0daea7e005c4e167205d22d33731492a53	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/city-off.u32	d5c69921dae716e7c9c7549cdae2d58d34c1c8ff	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/cull/hlod-600.u32	23cd149e5693d778ebe851e5c4a4b390c46e5d9e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py

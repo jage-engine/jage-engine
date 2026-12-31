@@ -247,9 +247,9 @@ void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane
         // No voxel near the point, as among leaves: every way is open and every cell reaches every other, so the answer is the mean of the cells in front.
         [unroll] for (int k = 0; k < 8; ++k) {
             const float sky = sky_of(v[k]).x;
-            w[k] = sky > -0.5 ? tw[k] * max(front[k], kBehindShare) : 0.0;
+            w[k] = select(sky > -0.5, tw[k] * max(front[k], kBehindShare), 0.0);
             free += w[k];
-            some += sky >= 0.0 ? tw[k] : 0.0;
+            some += select(sky >= 0.0, tw[k], 0.0);
         }
         const float each = 1.0 / max(free, 1e-9);
         [unroll] for (int k = 0; k < 8; ++k) of_sky[k] = of_lit[k] = w[k] * each;
@@ -269,7 +269,7 @@ void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane
         // a surface that looks down has the ground ahead, so a way there is shut by a sixth of solid already
         const float down = saturate(-2.0 * plane.y), closing = 4.0 + 2.0 * down;
         float hollow = 0.0;
-        [unroll] for (int k = 0; k < 8; ++k) hollow = abs(sky_of(v[k]).x + 0.25) < 0.25 ? 1.0 : hollow;
+        [unroll] for (int k = 0; k < 8; ++k) hollow = select(abs(sky_of(v[k]).x + 0.25) < 0.25, 1.0, hollow);
         if (hollow > 0.0) hollow = eye_in_hollow();
         // from a quarter cell off the surface to an origin, which stands a quarter cell to one side or the other of its cell's middle
         const float3 low0 = -f - 0.25, high0 = max(0.25 - f, -1.0), low1 = max(e - 0.25, -1.0), high1 = e + 0.25;  // the bounds keep a choice between ready values
@@ -285,14 +285,14 @@ void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane
             const bool traced = sky >= 0.0, open_cell = sky > -0.5;
             const float ahead_of = tw[k] * max(front[k], least);
             // an origin behind the surface, or beside it under a tilted normal, may lie in what the surface closes off
-            const float beside = open_cell ? tw[k] * max(saturate(along * 5.0 + 0.75), least) / (to.x * to.x + 0.3 + to.y * to.y + to.z * to.z) : 0.0;
+            const float beside = select(open_cell, tw[k] * max(saturate(along * 5.0 + 0.75), least) / (to.x * to.x + 0.3 + to.y * to.y + to.z * to.z), 0.0);
             float2 shut = 0.0;
             if (beside > met) shut = way_shut(slices, to + twice * saturate(lifted - along * half_held) + middle, ahead, held);
-            const float way = beside > asked ? saturate(1.0 - closing * shut.x) : 0.0;
+            const float way = select(beside > asked, saturate(1.0 - closing * shut.x), 0.0);
             a[k] = beside * way;
             by[k] = a[k];
-            w[k] = traced ? ahead_of : open_cell ? ahead_of * max(way, hollow) : 0.0;  // from outside, the dark hollow of a small closed thing counts only where the way into it is open
-            any[k] = traced ? tw[k] * saturate(1.0 - 2.0 * shut.y) : 0.0;
+            w[k] = select(traced, ahead_of, select(open_cell, ahead_of * max(way, hollow), 0.0));  // from outside, the dark hollow of a small closed thing counts only where the way into it is open
+            any[k] = select(traced, tw[k] * saturate(1.0 - 2.0 * shut.y), 0.0);
             before_all += ahead_of;
             free += w[k];
             near += beside;
@@ -301,7 +301,7 @@ void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane
         }
         // two origins reach each other or neither does, so the earlier cell's word answers for both
         [unroll] for (int r = 0; r < 7; ++r) [unroll] for (int k = 1; k < 8; ++k) if (r < k) {
-            const float reach = (reaches[r] & (1u << reach_bit(corner_of(k) - corner_of(r)))) != 0u ? 1.0 : 0.0;
+            const float reach = select((reaches[r] & (1u << reach_bit(corner_of(k) - corner_of(r)))) != 0u, 1.0, 0.0);
             by[k] += reach * a[r];
             by[r] += reach * a[k];
         }
@@ -317,27 +317,40 @@ void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane
         const float clear = smoothstep(0.0, 1.0, ways), clear_lit = smoothstep(0.0, 0.1, ways);
         float dark = 1.0, below = 1.0;
         if (clear * held < held) {
-            float mean = 0.0, logs = 0.0, shown = 0.0, seen_front = 0.0;  // of the sky all round, and on the plane by the cells that are reached and by those in front
+            float2 mean = 0.0;  // of the sky all round, a hollow's mark as nothing, and of what of it lies under the horizon
+            float2 seen = 0.0;  // on the plane, by the cells that are reached and by those in front
+            float logs = 0.0;
             const float3 on_plane = plane * 1.1547005;  // the sums keep the L1's own scale, 0.2820948 of it is the share seen
             [unroll] for (int k = 0; k < 8; ++k) {
                 const float4 sky = sky_of(v[k]);
-                const float on = sky.x + dot(sky.yzw, on_plane);
-                shown += by[k] * on;
-                seen_front += w[k] * on;
-                mean += w[k] * sky.x;
+                seen += float2(by[k], w[k]) * (sky.x + dot(sky.yzw, on_plane));
+                mean += w[k] * max(float2(sky.x, -sky.z), 0.0);
                 logs += w[k] * log2(max(sky.x, kLeastSky));
             }
-            shown = saturate(shown * (0.2820948 * each));
-            seen_front = saturate(seen_front * (0.2820948 * in_front));
-            dark = leaning(exp2(logs * in_front), mean * in_front);
-            dark *= lerp(1.0, min(1.0, (shown + 1e-4) / (seen_front * dark + 1e-4)), saturate(lerp(50.0, 2.0, down) * reached * in_front * one));  // at once in a room's edges, softly under a ball
-            // with a solid a voxel ahead the cells in front of an underside lie past it, so it sees no more than the sky over the horizon
-            const float underside = saturate((level < 2u ? 5.0 : 10.0) * (-0.4 - plane.y));
+            seen = saturate(seen * (0.2820948 * float2(each, in_front)));
+            dark = leaning(exp2(logs * in_front), mean.x * in_front);
+            dark *= lerp(1.0, min(1.0, (seen.x + 1e-4) / (seen.y * dark + 1e-4)), saturate(lerp(50.0, 2.0, down) * reached * in_front * one));  // at once in a room's edges, softly under a ball
+            // where the cells in front of an underside lie past the ground it sees no more than the sky over the horizon
+            const float underside = saturate(select(level < 2u, 5.0, 10.0) * (-0.4 - plane.y));
             if (underside > 0.0) {
-                const float ground = underside * saturate(10.0 * way_shut(slices, here + plane * 1.25, ahead, 1.0).x);
-                const float over_horizon = 0.5 + 0.5 * plane.y + (level == 0u ? 0.32 : 0.12) * (1.0 - plane.y * plane.y);
-                dark *= lerp(1.0, min(1.0, over_horizon / max(seen_front * dark, 1e-4)), ground);
-                below = lerp(1.0, min(1.0, over_horizon / max(shown, 1e-4)), ground * saturate(10.0 - 10.0 * clear));
+                // they do where they see much of the sky and part of it from under the horizon
+                float ground = saturate(4.0 * mean.y / max(mean.x, 1e-6)) * saturate(2.25 * mean.x * in_front - 2.4);
+                // and past a floor, a layer of voxels that is solid all through: what hangs on a ceiling or stands beside it fills none
+                const uint rows = (layers.x & layers.y) | ((layers.z & layers.w) << 16u);
+                uint solid = rows & (rows >> 1u);
+                const float4 part = float4(e.x, f.x, e.x, f.x) * float4(e.zz, f.zz);  // of the four columns of cells
+                float deep = here.y;  // the ceiling's own layer lies half a voxel deep at most
+                [unroll] for (int y = 0; y < 4; ++y) {
+                    const float gaps = dot(select((solid & uint4(1u, 4u, 1u << 16u, 1u << 18u)) != 0u, float4(0.0), part), 1.0);
+                    ground = max(ground, saturate(1.0 - 8.0 * gaps) * saturate(min(10.0 * deep - 5.0, 10.0 - 10.0 * abs(deep + 1.25 * plane.y))));
+                    solid >>= 4u;
+                    deep -= 1.0;
+                }
+                ground *= underside;
+                const float over_horizon = 0.5 + 0.5 * plane.y + select(level == 0u, 0.32, 0.12) * (1.0 - plane.y * plane.y);
+                const float2 limit = lerp(1.0, min(1.0, over_horizon / max(float2(seen.x, seen.y * dark), 1e-4)), ground * float2(saturate(10.0 - 10.0 * clear), 1.0));
+                below = limit.x;
+                dark *= limit.y;
             }
         }
         // where most cells in front lie wholly inside a body, as at the foot of a thing, it takes up to 0.4 of the light, and the next level answers once none is left

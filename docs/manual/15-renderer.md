@@ -7678,13 +7678,19 @@ contact and grows lighter outwards, and no point of the underside is brighter th
   of the open ways, and softly over the last half on a surface that looks down. One dark cell among them is enough for dark, so
   no light comes in along a room's edges (`clipmapgpu.a_closed_room_is_dark_up_to_its_edges_in_the_picture`, `gigpu.gi_box_low_still`). The bounce opens at a
   tenth of the open share, since no open sky stands behind it, and leans by its own brightness.
-- **A solid one voxel ahead.** The cells in front of a ball's underside lie past the ground it stands on, and below a thin floor they see the open sky: a bright rim
-  round the contact that no light makes. Where an underside has a solid 1.25 voxels ahead, it reads no more than the sky over the horizon, 0.5 + 0.5 n.y, and what
+- **The ground ahead of an underside.** The cells in front of a ball's underside lie past the ground it stands on, and below a thin floor they see the open sky: a bright rim
+  round the contact that no light makes. An underside with the ground ahead of it reads no more than the sky over the horizon, 0.5 + 0.5 n.y, and what
   the eight directions of a cell's rays add at the side, 0.12 (1 - n.y²), and 0.32 on the finest level, whose cells follow a flank closely enough that a tighter limit would draw dark patches on it.
-  The limit starts at a normal of n.y = -0.4 and holds in full from -0.6, in the levels of 0.5 m and coarser from -0.5: the bevels of rough masonry look down as well, and the solid ahead of them is the next stone, not the ground. The voxel the surface itself lies in hardly reaches that far, so the underside of a slab in the air keeps its open sky; that of a table, with the ground 1.25 voxels ahead in a coarse level, does not.
+  The limit starts at a normal of n.y = -0.4 and holds in full from -0.6, in the levels of 0.5 m and coarser from -0.5: the bevels of rough masonry look down as well, and the solid ahead of them is the next stone, not the ground.
+  Either of two signs says that the ground is ahead. The first is a layer of the 4 x 4 x 4 voxels, 1.25 voxels ahead, that is solid all through under the four columns of cells round the point: a floor fills it, and a disc or a tube on a ceiling, a wall
+  and the ceiling's own layer fill none. It counts less with every column that has a gap, by eight times the column's share, so nothing jumps at the edge of a floor. The second is for a thin floor, whose one layer can lie as near to the point as a ceiling's own, half a voxel at most, and says nothing then:
+  the cells in front see more than 0.3 of the sky all round, in full from 0.43, and their light leans to below, the sum of the L1's negative y over that of its mean, times four. That y is a net value, more from below than from above; a cell in a room high over the
+  ground leans to below as well, since a ray that leaves the coarsest level under the horizon counts as sky, so the lean alone says nothing and the share of the sky must be there too. A ceiling looks straight down, where the limit is nothing: with one solid voxel
+  1.25 ahead as the sign, a disc of 12 cm took the whole share of the sky round it, up to 0.57 m wide with a hard edge, and a wall did so in a band along the ceiling
+  (`clipmapgpu.a_small_thing_on_a_ceiling_has_no_dark_ring_round_it`, `clipmapgpu.a_small_thing_on_a_ceiling_high_over_the_ground_has_no_dark_ring_round_it`).
 - **A hollow.** The inside of a closed thing that draws both sides is free and dark, and it lies in front of the ground the thing stands on: a black block as wide
   as the thing. The trace marks a cell from which at most one ray in 32 gets farther than 2.2 m, out or to a moving thing (`kHollow`; a ray in 32, since a thin shell has pinholes in the
-  voxels; a moving thing passes, and the filter must go on mixing the cells it stands in), and to a surface outside it counts only where the way into it is open. From inside it is a small dark room like any other: a surface in a closed hollow is seen
+  voxels; a moving thing passes, and the filter must go on mixing the cells it stands in), and to a surface outside it counts only where the way into it is open. The mark is a sky just below nothing, which the mean of the sky takes as nothing, since the root of a negative mean has no value and drew single black points beside a ball at a wall (`clipmapgpu.a_sphere_at_rest_beside_a_wall_has_no_black_points`). From inside it is a small dark room like any other: a surface in a closed hollow is seen
   only from in there, so where the camera's own cell is marked, a marked cell counts as a traced one and a closet stays black up to its edges
   (`clipmapgpu.a_closed_closet_is_dark_up_to_its_edges_from_inside`).
 - **The foot of a thing.** Where most of the cells in front lie wholly inside a body, that body takes up to 0.4 of the light of this level and the
@@ -7733,12 +7739,13 @@ A level of the lookup in Lit of the low tier, cycles counted in the native code 
 | all branches added up | - | 2,796 |
 
 With the ways written once for each kind of surface the sum was 3,950, and none of these paths was shorter.
+The underside's row and the sum were counted with one way test 1.25 voxels ahead as the sign of the ground; the native code of the whole lookup is 1.4 % longer with the layers in its place.
 On an M1 Max at 1600 x 900 with `gi.bounce` `pixel` one text takes the forward pass from 3.83 to 3.34 ms in a furnished house at Low, from 6.17 to 5.89 at High, and in a dense wood from 27.79 to 25.54 and
 from 28.73 to 27.66 ms (medians of four rounds in turn).
 
 The template's scene with a ball and a crate at
 2560 x 1440 in High (Apple M5 Pro, medians of nine runs in turn) takes 11.0 ms a frame against 10.2 with the one nearest origin as the reference.
-The solid ahead of an underside, the hollow and the measure of the sky all round add 0.2 ms to a small outdoor game at the same size (13.95 to 14.12 ms, medians of twelve runs in turn).
+The limit of an underside, the hollow and the measure of the sky all round add 0.2 ms to a small outdoor game at the same size (13.95 to 14.12 ms, medians of twelve runs in turn), measured while one way test 1.25 voxels ahead was the sign of the ground.
 
 On a dense meadow at 2560 x 1440 in High (Apple M5 Pro, forward pass, two runs) the lookup costs 8 ms instead of 13: 51.5
 and 51.2 ms against 56.7 and 56.4, with the same picture to the byte. Leaving out helper pixels took

@@ -1450,6 +1450,86 @@ JAGE_TEST(clipmapgpu, a_closed_room_is_dark_up_to_its_edges_in_the_picture) {
     }
 }
 
+namespace {
+// Boxes on the sphere scene's floor, `up` metres over it, and a camera that looks up by `pitch`.
+struct BoxScene : SphereScene {
+    BoxScene(float up, std::initializer_list<std::array<float, 6>> boxes, std::array<float, 3> eye, float pitch) : SphereScene(0.2f, 200) {
+        if (!ok) return;
+        world.get<jage::scene::Transform>(sphere)->position = {60, 0.75f, 0};
+        for (const std::array<float, 6>& b : boxes) {
+            const jage::ecs::Entity e = world.create<jage::scene::Transform, rn::MeshRenderer>();
+            jage::scene::Transform* t = world.get<jage::scene::Transform>(e);
+            t->position = {(b[0] + b[3]) / 2, up + (b[1] + b[4]) / 2, (b[2] + b[5]) / 2};
+            t->scale = {b[3] - b[0], b[4] - b[1], b[5] - b[2]};
+            rn::MeshRenderer* drawn = world.get<rn::MeshRenderer>(e);
+            drawn->mesh.id = 72002;
+            drawn->material.id = 72003;
+        }
+        jage::scene::Transform* view = world.get<jage::scene::Transform>(camera);
+        view->position = {eye[0], up + eye[1], eye[2]};
+        view->rotation = {std::sin(pitch / 2), 0, 0, std::cos(pitch / 2)};
+        world.get<rn::Camera>(camera)->fov = 60;
+    }
+    bool settle_and_draw(rn::SceneClipmapTier tier) {
+        settings.scene_clipmap = tier;
+        std::uint32_t frames = 0;
+        JAGE_CHECK(rn::settle_clipmap(*renderer, world, settings, 1800, frames, error));
+        JAGE_CHECK(draw_until_faded_in(*renderer, world, settings, error));
+        return draw();
+    }
+    float value(std::size_t i) const { return (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) / 3; }
+};
+
+// The ceiling beside a disc of 12 cm on it keeps the share of the sky it has farther away, whatever that is.
+void check_ceiling_beside_disc(BoxScene& s, const char* where) {
+    if (s.tiers().size() == 1) std::printf("    the low tier alone, the high one runs on Metal\n");
+    for (const rn::SceneClipmapTier tier : s.tiers()) {
+        if (!s.settle_and_draw(tier)) return;
+        float beside = 1, farther = 1;
+        for (std::size_t x = 0; x < 256; ++x) {
+            const float away = std::fabs((static_cast<float>(x) - 127.5f) / 221.7f * 1.3f), v = s.value(std::size_t{128} * 256 + x);
+            if (away > 0.08f && away < 0.35f) beside = std::min(beside, v);
+            if (away > 0.5f && away < 0.7f) farther = std::min(farther, v);
+        }
+        const std::string name(rn::scene_clipmap_tier_name(tier));
+        std::printf("    %s, %s tier: the ceiling sees %.4f of the sky beside the disc, %.4f farther away\n", where, name.c_str(), static_cast<double>(beside), static_cast<double>(farther));
+        const bool good = beside > 0.8f * farther - 0.002f;
+        if (!good) s.keep("ceiling-disc-" + name + ".rgba");
+        JAGE_CHECK(good);
+    }
+}
+}  // namespace
+
+// Bug: a disc on a ceiling counted as the ground under a ball, so the ceiling round it saw none of the sky, half a metre wide with a hard edge.
+JAGE_TEST(clipmapgpu, a_small_thing_on_a_ceiling_has_no_dark_ring_round_it) {
+    Jobs jobs;
+    BoxScene s(0, {{-0.24f, 2.5f, 0, 4.24f, 2.75f, 3.24f}, {-0.24f, 0, 0, 0, 2.5f, 3.24f}, {4, 0, 0, 4.24f, 2.5f, 3.24f}, {0, 0, 3, 4, 2.5f, 3.24f}, {1.94f, 2.47f, 1.44f, 2.06f, 2.5f, 1.56f}, {0.85f, 2.35f, 1.45f, 0.95f, 2.5f, 1.55f}}, {2, 1.2f, 1.5f}, 1.5707963f);
+    if (s.ok) check_ceiling_beside_disc(s, "at the ground");
+}
+
+// Bug: on an upper floor the cells at a window see the sky under the horizon, which alone was taken for a view past the ground.
+JAGE_TEST(clipmapgpu, a_small_thing_on_a_ceiling_high_over_the_ground_has_no_dark_ring_round_it) {
+    Jobs jobs;
+    BoxScene s(24, {{-0.24f, -24, -0.24f, 4.24f, 0, 3.24f}, {-0.24f, 2.5f, -0.24f, 4.24f, 2.75f, 3.24f}, {-0.24f, 0, 0, 0, 2.5f, 3.24f}, {4, 0, 0, 4.24f, 2.5f, 3.24f}, {0, 0, 3, 4, 2.5f, 3.24f}, {-0.24f, 0, -0.24f, 0.5f, 2.5f, 0}, {3.5f, 0, -0.24f, 4.24f, 2.5f, 0},
+        {0.5f, 0, -0.24f, 3.5f, 0.1f, 0}, {0.5f, 2.2f, -0.24f, 3.5f, 2.5f, 0}, {1.94f, 2.47f, 1.44f, 2.06f, 2.5f, 1.56f}, {0.85f, 2.35f, 1.45f, 0.95f, 2.5f, 1.55f}}, {2, 1.2f, 1.5f}, 1.5707963f);
+    if (s.ok) check_ceiling_beside_disc(s, "24 m up");
+}
+
+// Bug: beside a ball at a wall the only cells in front were marked as a hollow, a sky below nothing, and the root of their mean had no value: single black points.
+JAGE_TEST(clipmapgpu, a_sphere_at_rest_beside_a_wall_has_no_black_points) {
+    Jobs jobs;
+    constexpr float kX = 1.73f, kZ = 1.17f;
+    BoxScene s(0, {{kX + 0.77f, 0, kZ - 4, kX + 1.02f, 3, kZ + 4}}, {kX + 0.45f, 0.5f, kZ + 2.6f}, 0);
+    if (!s.ok) return;
+    s.world.get<jage::scene::Transform>(s.sphere)->position = {kX, 0.75f, kZ};
+    if (!s.settle_and_draw(rn::SceneClipmapTier::Low)) return;
+    std::uint32_t black = 0;
+    for (std::size_t i = std::size_t{256} * 130; i < std::size_t{256} * 256; ++i) black += s.value(i) > 0.003f ? 0 : 1;
+    std::printf("    %u points under the horizon without light\n", black);
+    if (black > 0) s.keep("ball-at-a-wall.rgba");
+    JAGE_CHECK(black == 0);
+}
+
 // Bug: at the foot of a thin wall the ground had black ovals with hard edges, where one dark cell behind the wall decided for all.
 JAGE_TEST(clipmapgpu, the_ground_at_the_foot_of_a_thin_wall_has_no_hard_edge_along_it) {
     Jobs jobs;
