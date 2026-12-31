@@ -2999,8 +2999,9 @@ struct ClientReplication::Impl final : EntityMap {
                     const NetProtocolVersion& sent = version_sent ? sent_version : *world.get_read<NetProtocolVersion>(singleton);
                     const NetProtocolVersion* theirs = server_version_known ? &server_version : nullptr;
                     version_status = detail::refusal_status(sent, theirs);
-                    refusal_text = replication::version_refusal_text(sent, theirs);
-                    core::emit(core::Severity::Warning, "replication", detail::client_refusal_line(sent, theirs, scripting::running_code()));
+                    const scripting::RunningCode own = scripting::running_code();
+                    refusal_text = detail::client_refusal_text(sent, theirs, own);
+                    core::emit(core::Severity::Warning, "replication", detail::client_refusal_line(sent, theirs, own));
                 } else {
                     refusal_text.clear();
                 }

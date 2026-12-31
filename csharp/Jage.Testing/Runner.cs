@@ -187,7 +187,9 @@ namespace Jage.Testing
                 };
             }
             _directory = Path.GetDirectoryName(path) ?? ".";
-            return Code.LoadFromAssemblyPath(path);
+            Assembly tests = Code.LoadFromAssemblyPath(path);
+            Hosting.GameAsserts.ListenFor(tests);
+            return tests;
         }
 
         // every assembly's schema types register after the assemblies it references, once per process

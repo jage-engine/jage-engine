@@ -199,6 +199,16 @@ The editor watches the compiled game while it plays and reloads the code when th
 
 To reload compiled files on demand during Play, choose **Tools > Reload Scripts** or press **Cmd+Shift+R** on macOS or **Ctrl+Shift+R** elsewhere. You can also open **Window > Script Editor** and click **Reload Scripts**. It reloads all loaded C# assemblies and dynamic C++ modules loaded by file path. Build the scripts first if you changed the source.
 
+### Stop at a line with a debugger
+
+1. Choose **Play > Debug Code** in the editor and press **Play**. The game runs slower with Debug code.
+2. Attach your code editor's .NET debugger to the process `jage`.
+3. Set a breakpoint in a script. The game stops when it reaches the line.
+4. Detach before you stop the game or build the scripts. Attach again when the game runs.
+5. Choose **Play > Debug Code** again when you are done.
+
+From a terminal, `jage play . --code debug` does the same. After a change, `jage script build . --code debug` compiles the scripts for a game that runs with Debug code. [Debug code](../manual/22-scripting.md#debug-code) has the steps for Rider and says what `Debug.Assert` does.
+
 ### Check that walls save work
 
 You can skip this in a small scene. In **Game > Stats** or `RendererDebug.Stats()`, divide `occlusion_culled_triangles` by `occlusion_tested_triangles` when the latter is above zero. A healthy share rises behind walls and can fall to zero in an open view. Check that frame time falls too.

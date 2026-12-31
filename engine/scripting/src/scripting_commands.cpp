@@ -128,9 +128,12 @@ int cmd_test(std::span<const std::string_view> args) {
     // the project the tests' code loads its scenes, assets and fonts from (a project's content)
     const std::string project = platform::absolute_path(option(args, "--project"));
     const std::string_view package = option(args, "--package");
-    if (assembly.empty() && project.empty()) return stop("(--assembly <file> [--project <dir>] | --project <dir> [--package <name>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N]");
+    if (assembly.empty() && project.empty()) return stop("(--assembly <file> [--project <dir>] | --project <dir> [--package <name>] [--code <release|debug>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N]");
     if (flag(args, "--package") && (package.empty() || package.starts_with("--"))) return stop("--package needs the name of a package of the project's");
     if (!package.empty() && (!assembly.empty() || project.empty())) return stop("--package names a package of the project's: give it with --project and without --assembly");
+    bool debug = false;
+    if (std::string why; flag(args, "--code") && !read_code_choice(option(args, "--code"), debug, why)) return stop(why);
+    if (flag(args, "--code") && !assembly.empty()) return stop("--code chooses how the project's tests compile: --assembly names compiled ones, which run as they are");
     if (!project.empty() && !platform::is_directory(project)) return stop("--project: no folder " + project);
     if (!project.empty()) {
         core::EnginePinCheck pin_check;
@@ -144,6 +147,7 @@ int cmd_test(std::span<const std::string_view> args) {
         build.project = project;
         build.tests = package.empty();
         build.package = std::string(package);
+        build.debug = debug;
         CodeResult built;
         if (!build_project_code(build, built, error)) return stop(error);
         assembly = built.test_assembly;
@@ -225,6 +229,10 @@ int cmd_build(std::span<const std::string_view> args) {
             if (trace_token.empty() || trace_token.size() > 19 || trace_token.find_first_not_of("0123456789") != std::string_view::npos)
                 return usage_error("script build: invalid profiler token");
         }
+        else if (a == "--code") {
+            if (std::string why; !read_code_choice(i + 1 < args.size() ? args[i + 1] : std::string_view(), build.debug, why)) return usage_error("script build: " + why);
+            ++i;
+        }
         else if (a == "--force") build.force = true;
         else if (a == "--server") build.server = true;
         else if (a == "--platform") {
@@ -238,7 +246,7 @@ int cmd_build(std::span<const std::string_view> args) {
         else return usage_error("script build: unknown argument " + std::string(a));
     }
     if (build.project.empty() == build.csproj.empty() || (!build.package.empty() && (build.project.empty() || build.tests)))
-        return usage_error("script build: (<project> | --project <dir>) [--tests | --package <name>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | --csproj <file> [--server] [--platform <macos|windows|linux>] [--progress]");
+        return usage_error("script build: (<project> | --project <dir>) [--tests | --package <name>] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress]");
     if (!build.project.empty()) {
         core::EnginePinCheck pin_check;
         std::string pin_error;
@@ -263,6 +271,7 @@ int cmd_build(std::span<const std::string_view> args) {
     core::json::Object o;
     if (build.package.empty()) o.emplace_back("assembly", core::json::Value(r.assembly));
     if (build.tests || !build.package.empty()) o.emplace_back("tests", core::json::Value(r.test_assembly));
+    o.emplace_back("code", core::json::Value(build.debug ? "debug" : "release"));
     o.emplace_back("built", core::json::Value(r.built));
     if (!r.notes.empty()) o.emplace_back("notes", core::json::Value(core::json::Array(r.notes.begin(), r.notes.end())));
     if (build.csproj.empty()) {
@@ -409,8 +418,8 @@ RunResult run_game(const RunOptions& o) {
 }  // namespace jage::scripting
 
 JAGE_COMMAND("script", "scripting", "run C++ modules and C# games headless, compile a project's C#, run C# tests, GC profiles, the ABI",
-             "run (--module <file> | --assembly <file> | --game cpp|cs) [--steps N] [--hz N] [--workers N] [--warmup N] [--realtime] [--reload-at K [--reload-from <file>]] [--gc <profile>] [--json] | build (<project> | --project <dir>) [--tests | --package <name>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | build --csproj <file> [--server] [--platform <macos|windows|linux>] [--progress] | test (--assembly <file> [--project <dir>] | --project <dir> [--package <name>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N] | gc [--profile <name>] [--all] [--msbuild <file>] | abi",
+             "run (--module <file> | --assembly <file> | --game cpp|cs) [--steps N] [--hz N] [--workers N] [--warmup N] [--realtime] [--reload-at K [--reload-from <file>]] [--gc <profile>] [--json] | build (<project> | --project <dir>) [--tests | --package <name>] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | build --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress] | test (--assembly <file> [--project <dir>] | --project <dir> [--package <name>] [--code <release|debug>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N] | gc [--profile <name>] [--all] [--msbuild <file>] | abi",
              &jage::scripting::cmd_script, Runs,
-             {.values = "game steps hz workers warmup reload-at gc package platform filter max-frames profile",
+             {.values = "game steps hz workers warmup reload-at gc package platform filter max-frames profile code",
               .paths = "module assembly reload-from project csproj msbuild",
               .flags = "realtime json tests force server progress list all"});

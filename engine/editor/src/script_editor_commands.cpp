@@ -184,6 +184,7 @@ CommandResult build_beside(Session& s, const scripting::CodeBuild& build, bool l
     if (build.force) args.emplace_back("--force");
     if (build.server) args.emplace_back("--server");
     if (!build.target_os.empty()) { args.emplace_back("--platform"); args.push_back(build.target_os); }
+    if (build.debug) { args.emplace_back("--code"); args.emplace_back("debug"); }
     const bool project = build.csproj.empty();
     const std::string title = "Compile " + std::string(platform::file_name(project ? build.project : build.csproj)) + (project ? "'s C#" : "");
     const auto here = [loads, folder = s.project_folder()](const Session& to) { return loads && !to.playing() && to.project_folder() == folder; };
@@ -231,6 +232,7 @@ CommandResult script_build(Session& s, const CommandArgs& a) {
     if (!build.target_os.empty() && !scripting::check_target_os(build.target_os, error)) return CommandResult::fail("platform: " + error);
     // Edit Mode's types are this host's client's: another role's or OS's assembly is compiled and not loaded
     const bool host_client = !build.server && (build.target_os.empty() || build.target_os == scripting::host_target_os());
+    build.debug = s.debug_code && build.csproj.empty() && host_client;  // what Play runs
     if (s.frame_loop) return build_beside(s, build, build.csproj.empty() && host_client, a.flag("background"));
     if (!scripting::build_project_code(build, r, error)) return CommandResult::fail(error);
     bool schemas_loaded = false;
@@ -244,6 +246,7 @@ CommandResult script_build(Session& s, const CommandArgs& a) {
     Object o;
     o.emplace_back("assembly", Value(r.assembly));
     if (build.tests) o.emplace_back("tests", Value(r.test_assembly));
+    o.emplace_back("code", Value(build.debug ? "debug" : "release"));
     o.emplace_back("built", Value(r.built));
     if (!r.notes.empty()) o.emplace_back("notes", Value(Array(r.notes.begin(), r.notes.end())));
     if (build.csproj.empty()) {
@@ -321,6 +324,7 @@ CommandResult script_schemas(Session& s, const CommandArgs& a) {
     scripting::CodeBuild build;
     build.project = s.project_folder();
     build.force = force;
+    build.debug = s.debug_code;
     scripting::CodeResult r;
     if (!scripting::build_project_code(build, r, error)) return CommandResult::fail(error);
     const std::vector<std::string> one{r.assembly};

@@ -725,11 +725,12 @@ bool walk_build(const std::string& project, const std::string& game_csproj, cons
     return true;
 }
 
-// what the loader names beside an assembly: the inputs hash of the build that wrote it, the game's sources hash and a split server's own
-bool write_inputs_beside(const std::string& assembly, const std::string& inputs, const std::string& sources, const std::string& why, std::string& error, const std::string& server = {}) {
+// what the loader names beside an assembly: the inputs hash of the build that wrote it, the game's sources hash, a split server's own, and Debug code
+bool write_inputs_beside(bool debug, const std::string& assembly, const std::string& inputs, const std::string& sources, const std::string& why, std::string& error, const std::string& server = {}) {
     std::string text = "inputs " + (inputs.empty() ? std::string("untrusted") : inputs) + "\nsources " + (sources.empty() ? std::string("untrusted") : sources) + "\n";
     if (sources.empty()) text += "why " + why + "\n";
     if (!server.empty()) text += "server " + server + "\n";
+    if (debug) text += "code debug\n";
     if (platform::write_text(assembly + ".inputs", text)) return true;
     error = "cannot write " + assembly + ".inputs";
     return false;
@@ -859,12 +860,17 @@ std::string host_os() {
 #endif
 }
 
-// the role and the target OS of a compile: a client of this host keeps the plain output folder, every other one its own suffix
+constexpr std::string_view kDebugSuffix = "-debug";
+// MSBuild's configuration, which also names a folder of the output
+constexpr std::string_view configuration(bool debug) { return debug ? "Debug" : "Release"; }
+
+// the role, the target OS and the configuration of a compile: a client of this host keeps the plain output folder, every other one its own suffix
 std::string variant_suffix(const CodeBuild& build) {
     const std::string os = build.target_os.empty() ? host_os() : build.target_os;
     std::string suffix;
     if (build.server || os != host_os()) suffix = "-" + std::string(build.server ? "server" : "client") + "-" + os;
     if (!build.development) suffix += "-shipping";
+    if (build.debug) suffix += kDebugSuffix;
     return suffix;
 }
 
@@ -874,6 +880,9 @@ void add_role(const CodeBuild& build, std::vector<std::string>& args) {
     args.push_back(std::string("-p:JageTargetRole=") + (build.server ? "server" : "client"));
     args.push_back("-p:JageTargetOs=" + (build.target_os.empty() ? host_os() : build.target_os));
     args.push_back("-p:JageObjSuffix=" + variant_suffix(build));
+    if (!build.debug) return;
+    // the assembly loads as a stream, so its symbols lie inside it; without a path map they name files a debugger opens
+    for (const char* property : {"-p:Optimize=false", "-p:DebugSymbols=true", "-p:DebugType=embedded", "-p:PathMap="}) args.emplace_back(property);
 }
 
 // The sources hash compares the same tree across roles and development settings.
@@ -1363,7 +1372,7 @@ std::string engine_key_of(const Toolchain& tc, const std::vector<Input>& files, 
     for (const Input& f : files) (f.name == "engine/Jage.Testing.dll" ? testing : key) += f.name + " " + digests.at(f.path).raw + "\n";
     return key;
 }
-std::string role_of(const CodeBuild& build) { return std::string(build.server ? "server" : "client") + " " + (build.target_os.empty() ? host_os() : build.target_os) + (build.development ? " development" : " shipping"); }
+std::string role_of(const CodeBuild& build) { return std::string(build.server ? "server" : "client") + " " + (build.target_os.empty() ? host_os() : build.target_os) + (build.development ? " development" : " shipping") + (build.debug ? " debug" : ""); }
 // Each project's key: the role, the engine, every shared input and the inputs of its own folder by content; the tests' projects add Jage.Testing.dll.
 std::vector<std::pair<std::string, std::string>> project_keys(const Inputs& in, std::size_t game_projects, const std::string& head, const std::string& testing, const std::map<std::string, Digest>& digests) {
     std::vector<Input> shared;
@@ -1434,7 +1443,7 @@ bool build_project_file(const CodeBuild& build, CodeResult& result, std::string&
     // one process: the build, then the TargetPath it built, written into a file of the call's own temp folder
     const DotnetCallTemp temp;
     const std::string target_file = platform::join(temp.path(), "target-path.txt");
-    std::vector<std::string> args = {"build", csproj, "-t:Build", "-c", "Release", "-v:minimal", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-getProperty:TargetPath",
+    std::vector<std::string> args = {"build", csproj, "-t:Build", "-c", std::string(configuration(build.debug)), "-v:minimal", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-getProperty:TargetPath",
                                      "-getResultOutputFile:" + target_file, "-p:JageCompileKeysDir=" + keys_dir};
     add_role(build, args);
     if (!run_dotnet(tc, cache, args, directory, temp, pr)) { error = "cannot start " + tc.dotnet; return false; }
@@ -1896,7 +1905,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     const std::string given_cache = platform::join(given, "cache/code");
     const std::string suffix = variant_suffix(build);
     const auto output = [&](const std::string& root_cache, const std::string& dir, const std::string& csproj) {
-        return platform::join(root_cache, "csharp/out" + suffix + "/" + stem(csproj) + "/Release/net10.0/" + project_assembly(platform::join(dir, csproj)) + ".dll");
+        return platform::join(root_cache, "csharp/out" + suffix + "/" + stem(csproj) + "/" + std::string(configuration(build.debug)) + "/net10.0/" + project_assembly(platform::join(dir, csproj)) + ".dll");
     };
     if (!package_tests) result.assembly = output(given_cache, code_dir, game_csproj);
     if (tests) result.test_assembly = output(given_cache, tests_dir, tests_csproj);
@@ -2000,7 +2009,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         error = remap_path(std::move(error), project, given);
         return false;
     }
-    std::vector<std::string> args = {"build", csproj, "-c", "Release", "-v:minimal", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-p:JageBuildRoot=" + cache, "-p:JageCompileInputsDir=" + lists_dir,
+    std::vector<std::string> args = {"build", csproj, "-c", std::string(configuration(build.debug)), "-v:minimal", "-nodeReuse:false", "-p:UseSharedCompilation=false", "-p:JageBuildRoot=" + cache, "-p:JageCompileInputsDir=" + lists_dir,
                                      "-p:JageCompileKeysDir=" + keys_dir, "-p:JageProjectRoot=" + platform::normalize(project)};
     if (framework_enabled(project)) args.emplace_back("-p:JageFramework=true");
     add_role(build, args);
@@ -2032,6 +2041,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         CodeBuild client;
         client.project = build.project;
         client.development = build.development;
+        client.debug = build.debug;
         CodeResult c;
         if (!build_role(client, c, error, true)) {
             error = "the server needs its tree's client code, and the client build of " + given + " failed: " + error;
@@ -2046,8 +2056,8 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         const bool split_stamped = stamped && split_why.empty();
         result.server_sources = sources.empty() ? "untrusted" : sources;
         // the final .inputs before the stamps: a stamp never vouches for another file
-        if (!write_inputs_beside(result.assembly, split_stamped ? game_stamp : std::string(), code, split_why, error, result.server_sources)) return false;
-        if (tests && !write_inputs_beside(result.test_assembly, split_stamped ? tests_stamp : std::string(), code, split_why, error, result.server_sources)) return false;
+        if (!write_inputs_beside(build.debug, result.assembly, split_stamped ? game_stamp : std::string(), code, split_why, error, result.server_sources)) return false;
+        if (tests && !write_inputs_beside(build.debug, result.test_assembly, split_stamped ? tests_stamp : std::string(), code, split_why, error, result.server_sources)) return false;
         if (split_stamped && (!platform::write_text(game_stamp_file, bound(game_stamp, result.assembly)) || (tests && !platform::write_text(tests_stamp_file, bound(tests_stamp, result.test_assembly))))) {
             error = "cannot write the stamp into " + given_cache;
             return false;
@@ -2062,8 +2072,8 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     result.inputs = stamped ? game_stamp : std::string();
     result.sources_why = remap_path(std::move(sources_why), project, given);
     // the .inputs before the stamps: a reuse that finds a stamp finds the hashes of the same build
-    if (!package_tests && !write_inputs_beside(result.assembly, result.inputs, sources, result.sources_why, error)) return false;
-    if (tests && !write_inputs_beside(result.test_assembly, stamped ? tests_stamp : std::string(), sources, result.sources_why, error)) return false;
+    if (!package_tests && !write_inputs_beside(build.debug, result.assembly, result.inputs, sources, result.sources_why, error)) return false;
+    if (tests && !write_inputs_beside(build.debug, result.test_assembly, stamped ? tests_stamp : std::string(), sources, result.sources_why, error)) return false;
     if (stamped && ((!package_tests && !platform::write_text(game_stamp_file, bound(game_stamp, result.assembly))) ||
                     (tests && !platform::write_text(tests_stamp_file, bound(tests_stamp, result.test_assembly))))) {
         error = "cannot write the stamp into " + given_cache;
@@ -2099,6 +2109,7 @@ std::string beside_value(std::string_view path, std::string_view word) {
 
 std::string assembly_inputs(std::string_view path) { return beside_value(path, "inputs"); }
 std::string assembly_sources(std::string_view path) { return beside_value(path, "sources"); }
+bool assembly_is_debug(std::string_view path) { return beside_value(path, "code") == "debug"; }
 std::string assembly_sources_why(std::string_view path) { return assembly_sources(path) == "untrusted" ? beside_value(path, "why") : std::string(); }
 
 bool sources_hash(std::string_view project, std::string& hash, std::string& why) {
@@ -2197,12 +2208,26 @@ std::uint64_t code_of_sources(std::string_view sources) noexcept {
 }
 
 namespace {
+// the client's and the server's build of the other configuration, by the output folder `assembly` lies in
+std::array<std::uint64_t, 2> other_builds(std::string_view assembly, bool debug) {
+    constexpr std::string_view kOut = "/csharp/out";
+    const std::string path = platform::normalize(assembly), own = "/" + std::string(configuration(debug)) + "/net10.0/";
+    const std::size_t out = path.rfind(kOut), project = out == std::string::npos ? out : path.find('/', out + kOut.size()), folder = project == std::string::npos ? project : path.find(own, project);
+    if (folder == std::string::npos) return {};
+    const auto value = [&](const std::string& role) {
+        return code_of_sources(assembly_sources(path.substr(0, out + kOut.size()) + role + std::string(debug ? std::string_view() : kDebugSuffix) + path.substr(project, folder - project) + "/" +
+                                                std::string(configuration(!debug)) + "/net10.0/" + path.substr(folder + own.size())));
+    };
+    return {value({}), value("-server-" + host_os())};
+}
 void take_code(CodeState& s, std::string_view sources, std::string_view detail, std::string_view origin) {
     s.set = true;
     s.code.value = code_of_sources(sources);
     s.code.kind = sources.empty() ? CodeKind::None : s.code.value != 0 ? CodeKind::Hash : sources == "untrusted" ? CodeKind::Untrusted : CodeKind::Unknown;
     s.code.detail = std::string(detail);
     s.code.origin = std::string(origin);
+    s.code.debug = !origin.empty() && assembly_is_debug(origin);
+    s.code.other = origin.empty() ? std::array<std::uint64_t, 2>{} : other_builds(origin, s.code.debug);
     g_running_code.store(s.code.value, std::memory_order_release);
 }
 }  // namespace
@@ -2239,7 +2264,7 @@ void clear_running_code() noexcept {
     g_running_code.store(0, std::memory_order_release);
 }
 
-std::string find_built_project_assembly(std::string_view project) {
+std::string find_built_project_assembly(std::string_view project, bool debug) {
     const std::string given = absolute_as_used(project);
     const std::string root = resolved(project);
     if (!platform::exists(platform::join(root, "project.json"))) return {};
@@ -2249,19 +2274,31 @@ std::string find_built_project_assembly(std::string_view project) {
     if (!find_project_file(code_dir, csproj, err)) return {};
     if (csproj.empty()) csproj = assembly_name(root) + ".csproj";
     const std::string out = platform::join(platform::join(given, "cache/code"),
-        "csharp/out/" + stem(csproj) + "/Release/net10.0/" + project_assembly(platform::join(code_dir, csproj)) + ".dll");
+        "csharp/out" + std::string(debug ? kDebugSuffix : std::string_view()) + "/" + stem(csproj) + "/" + std::string(configuration(debug)) + "/net10.0/" + project_assembly(platform::join(code_dir, csproj)) + ".dll");
     return platform::exists(out) ? out : std::string();
 }
 
-bool project_code_assembly(std::string_view project, std::string& assembly, std::string& error, bool server, std::string_view target_os, bool development) {
+bool project_names_assemblies(std::string_view project) { return names_assemblies(std::string(project)); }
+
+bool read_code_choice(std::string_view word, bool& debug, std::string& error) {
+    if (word != "release" && word != "debug") {
+        error = "--code takes release or debug" + (word.empty() ? std::string() : ", not " + std::string(word));
+        return false;
+    }
+    debug = word == "debug";
+    return true;
+}
+
+bool project_code_assembly(std::string_view project, std::string& assembly, std::string& error, bool server, std::string_view target_os, bool development, bool debug) {
     assembly.clear();
     if (!project_has_code(project)) return true;
     // a project that names its assemblies itself (project.json, player.assemblies) is run as it says
-    if (names_assemblies(std::string(project))) return true;
+    if (project_names_assemblies(project)) return true;
     CodeBuild build;
     build.project = std::string(project);
     build.server = server;
     build.development = development;
+    build.debug = debug;
     build.target_os = std::string(target_os);
     CodeResult result;
     if (!build_project_code(build, result, error)) return false;

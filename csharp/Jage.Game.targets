@@ -78,8 +78,12 @@
   </PropertyGroup>
   <!-- Compile the same input in both modes, even with GenerateAssemblyInfo disabled. -->
   <Target Name="_JageAssemblyMark" BeforeTargets="CoreCompile">
-    <WriteLinesToFile File="$(IntermediateOutputPath)Jage.Mark.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="#if JAGE_DEVELOPMENT;[assembly: global::System.Reflection.AssemblyMetadataAttribute(&quot;JAGE-DEVELOPMENT-ASSEMBLY&quot;, &quot;true&quot;)];#endif" />
+    <PropertyGroup>
+      <_JageMark>#if JAGE_DEVELOPMENT;[assembly: global::System.Reflection.AssemblyMetadataAttribute(&quot;JAGE-DEVELOPMENT-ASSEMBLY&quot;, &quot;true&quot;)];#endif</_JageMark>
+      <!-- jage build knows Debug code by this one and packs none of it (manual 28, "player.code") -->
+      <_JageMark Condition="'$(Configuration)' == 'Debug'">$(_JageMark);[assembly: global::System.Reflection.AssemblyMetadataAttribute(&quot;JAGE-DEBUG-ASSEMBLY&quot;, &quot;true&quot;)]</_JageMark>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)Jage.Mark.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true" Lines="$(_JageMark)" />
     <ItemGroup>
       <Compile Include="$(IntermediateOutputPath)Jage.Mark.g.cs" />
       <FileWrites Include="$(IntermediateOutputPath)Jage.Mark.g.cs" />

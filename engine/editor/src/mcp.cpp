@@ -444,6 +444,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"physics.material.remove", ChannelClass::Checked, "", ""},
     {"physics.raycast", ChannelClass::Open, "", ""},
     {"play.changes", ChannelClass::Open, "", ""},
+    {"play.debug_code", ChannelClass::Open, "", ""},
     {"play.from_view", ChannelClass::Open, "", ""},
     {"play.keep", ChannelClass::Open, "", ""},
     {"play.pause", ChannelClass::Open, "", ""},

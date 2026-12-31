@@ -200,8 +200,12 @@ private:
 enum class VersionRead : std::uint8_t { Ok, OtherEngine, Malformed };
 void write_version(BitWriter& w, const NetProtocolVersion& v);
 [[nodiscard]] VersionRead read_version(BitReader& r, NetProtocolVersion& v);
+// Which of two different game codes is Debug and which Release, as far as this process knows (manual 27, "Protocol version"); empty when it does not.
+[[nodiscard]] std::string debug_release_note(const scripting::RunningCode& own, std::uint64_t own_code, std::uint64_t other_code, std::string_view own_side, std::string_view other_side);
 // The server's Warning for a refusal: every part in `mask` with both values and the parts that are equal.
-[[nodiscard]] std::string refusal_line(std::int32_t id, std::uint32_t mask, const NetProtocolVersion& client, const NetProtocolVersion& server, bool other_engine);
+[[nodiscard]] std::string refusal_line(std::int32_t id, std::uint32_t mask, const NetProtocolVersion& client, const NetProtocolVersion& server, bool other_engine, const scripting::RunningCode& own);
+// What a refused client's game reads: version_refusal_text, and that note.
+[[nodiscard]] std::string client_refusal_text(const NetProtocolVersion& client, const NetProtocolVersion* server, const scripting::RunningCode& own);
 // The client's Warning when the server refused its version: the parts that differ with both values, or that the server's did not arrive.
 [[nodiscard]] std::string client_refusal_line(const NetProtocolVersion& client, const NetProtocolVersion* server, const scripting::RunningCode& own);
 // A transport reason in replication's terms: a plain close the other end asked for is ClosedByPeer.

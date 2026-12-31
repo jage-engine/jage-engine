@@ -4985,6 +4985,20 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
     if (const Value* pl = project.settings().find("player"))
         if (const Value* list = pl->find("libraries"); list != nullptr && list->type() == Type::Array) for (const Value& x : list->as_array()) lib_files.push_back(platform::join(root, x.as_string()));
     lib_files.insert(lib_files.end(), o.libraries.begin(), o.libraries.end());
+    // no build carries Debug code, whoever compiled it: its symbols lie inside the assembly, so leaving out *.pdb would not take them away
+    std::vector<std::string> code_files = lib_files;
+    for (const std::string& f : asm_files) {
+        code_files.push_back(platform::normalize(f));
+        game_dependencies(platform::normalize(f), code_files);
+    }
+    for (const std::string& f : code_files) {
+        platform::MappedFile assembly;
+        if (!assembly.open(f) || assembly.bytes().empty()) continue;
+        if (std::string_view(reinterpret_cast<const char*>(assembly.bytes().data()), assembly.bytes().size()).contains("\x13JAGE-DEBUG-ASSEMBLY\x04true")) {
+            error = f + " is Debug code, and a build packs Release code alone: compile it in Release (jage script build --code release)";
+            return false;
+        }
+    }
     std::string game;
     bool has_start_gate = false;
     for (const std::string& m : mod_files) {

@@ -22,6 +22,7 @@
 #include "jage/editor/edit_systems.hpp"
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/mcp.hpp"
+#include "jage/editor/menus.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/application.hpp"
@@ -340,6 +341,94 @@ JAGE_TEST(play_code, a_windows_play_waits_for_the_types_of_its_scene_in_a_step_t
     until([&] { return s.playing() && s.play_frames() > 0; });
     JAGE_CHECK(holders(s, "WaitsSpin") == 1 && holders(s, "WaitsTurn") == 1 && console_count(s, "not a component type") == 0);
     JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Debug Code of the Play menu: Play, script.build and the types of Edit Mode take the project's Debug code, the choice stays with the project, and a
+// running game keeps the code it started with.
+JAGE_TEST(play_code, a_project_with_debug_code_chosen_plays_it_until_the_choice_is_taken_back) {
+    const jage::test::TempDir root_dir("play-code-debug", false), bare_dir("play-code-bare", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Asserting.cs"),
+                             "using System.Diagnostics;\nusing Jage;\n[assembly: GameSystem(typeof(PlayCode.Asserting))]\nnamespace PlayCode { public sealed class Asserting : ISystem {\n"
+                             "    public void Declare(SystemBuilder b) => b.Name(\"asserting\");\n"
+                             "    public void OnUpdate(ref SystemContext ctx) => Debug.Assert(ctx.DeltaTime < 0, \"time goes back\");\n} }\n"));
+    const auto member = [](const ed::CommandResult& r, std::string_view key) {
+        const j::Value* v = r.ok ? r.value.find(key) : nullptr;
+        return v != nullptr && v->type() == j::Type::String ? v->as_string() : std::string();
+    };
+    const auto open = [&](ed::Session& s, const std::string& folder) {
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        s.install_console_sink();
+        JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(folder)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    };
+    const auto shown = [](ed::Session& s) {
+        for (const jage::ui::MenuItem& m : ed::menu_items(s, ed::DockLayout{}, "Play", {})) if (m.name == "play.debug_code") return m;
+        JAGE_CHECK(false);
+        return jage::ui::MenuItem{};
+    };
+    {
+        ed::Session s;
+        open(s, root);
+        JAGE_CHECK(!s.debug_code && member(s.run("play.status"), "code") == "release" && shown(s).enabled && !shown(s).checked && shown(s).text == "Debug Code");
+        JAGE_CHECK(member(s.run("play.debug_code"), "code") == "debug" && s.debug_code && shown(s).checked);
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(r.ok && s.playing() && jage::scripting::running_code().debug && console_line(s, "compiled ").find("/csharp/out-debug/PlayCode/Debug/net10.0/PlayCode.dll") != std::string::npos);
+        JAGE_CHECK(member(s.run("play.status"), "code") == "debug" && console_count(s, "this Play runs Debug code") == 1);
+        // a failed assertion of the game stops its system: the editor and its Play go on
+        for (int i = 0; i < 10; ++i) s.tick(1.0f / 60.0f);
+        JAGE_CHECK(s.playing() && console_count(s, "asserting threw and is stopped: Jage.Hosting.AssertionFailed: Assertion failed: time goes back") == 1);
+        const ed::CommandResult back = s.run("play.debug_code", obj({{"enabled", j::Value(false)}}));
+        JAGE_CHECK(!back.ok && back.error.find("stop play mode first") != std::string::npos && s.debug_code && !shown(s).enabled);
+        JAGE_CHECK(s.run("play.debug_code", obj({{"enabled", j::Value(true)}})).ok && s.run("play.stop").ok);
+        const ed::CommandResult built = s.run("script.build");
+        JAGE_CHECK(member(built, "code") == "debug" && member(built, "assembly").find("/csharp/out-debug/") != std::string::npos);
+        JAGE_CHECK(!p::exists(p::join(root, "cache/code/csharp/out")));
+        s.shutdown();
+    }
+    {
+        ed::Session s;
+        open(s, root);
+        JAGE_CHECK(s.debug_code && s.edit_schema_assemblies().size() == 1 && s.edit_schema_assemblies()[0].find("/csharp/out-debug/") != std::string::npos);
+        JAGE_CHECK(member(s.run("play.debug_code", obj({{"enabled", j::Value(false)}})), "code") == "release");
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(r.ok && s.playing() && !jage::scripting::running_code().debug && console_line(s, "compiled ").find("/csharp/out/PlayCode/Release/net10.0/PlayCode.dll") != std::string::npos);
+        for (int i = 0; i < 10; ++i) s.tick(1.0f / 60.0f);
+        JAGE_CHECK(console_count(s, "Assertion failed") == 0 && s.run("play.stop").ok);
+        s.shutdown();
+    }
+    {
+        // a session that compiles nothing reads the newest output, whoever wrote it, and the other kind when its own is missing
+        jage::scripting::CodeBuild build;
+        jage::scripting::CodeResult built;
+        build.project = root;
+        build.debug = build.force = true;
+        JAGE_CHECK(jage::scripting::build_project_code(build, built, error));
+        ed::Session s;
+        open(s, root);
+        JAGE_CHECK(!s.debug_code && s.edit_schema_assemblies().size() == 1 && s.edit_schema_assemblies()[0].find("/csharp/out-debug/") != std::string::npos);
+        s.shutdown();
+        build.debug = false;
+        JAGE_CHECK(jage::scripting::build_project_code(build, built, error));
+        ed::Session after;
+        open(after, root);
+        JAGE_CHECK(after.edit_schema_assemblies().size() == 1 && after.edit_schema_assemblies()[0].find("/csharp/out/") != std::string::npos);
+        after.shutdown();
+    }
+    // the choice is the project's: another one starts with Release code, and one without C# has nothing to choose
+    JAGE_CHECK(jage::scene::Project::create(bare_dir.path(), "Bare", error));
+    ed::Session s;
+    open(s, bare_dir.path());
+    const ed::CommandResult none = s.run("play.debug_code");
+    JAGE_CHECK(!s.debug_code && !none.ok && none.error == "the project has no C#");
+    // a choice from before its C# went can be taken back
+    s.debug_code = true;
+    JAGE_CHECK(member(s.run("play.status"), "code") == "release" && s.run("play.debug_code", obj({{"enabled", j::Value(false)}})).ok && !s.debug_code);
     s.shutdown();
 }
 

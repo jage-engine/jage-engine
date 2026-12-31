@@ -1318,7 +1318,7 @@ struct ServerReplication::Impl final : EntityMap {
         const std::int64_t now = now_or(clock);
         RefusalLog& log = refusal_log[mask & 63u];
         if (!log.told || now - log.last >= kRefusalLineNs) {
-            std::string line = detail::refusal_line(c.id, mask, theirs, ours, other_engine);
+            std::string line = detail::refusal_line(c.id, mask, theirs, ours, other_engine, scripting::running_code());
             if (log.more != 0) line += " (" + std::to_string(log.more) + " more of this kind since the last line)";
             core::emit(core::Severity::Warning, "replication", line);
             log.told = true;

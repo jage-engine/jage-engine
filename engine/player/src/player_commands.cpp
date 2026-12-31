@@ -194,22 +194,37 @@ int compare(const std::string& shot, const std::string& reference, double tolera
 }
 
 // A project with C# and no game named: its code folder compiled and loaded (manual 39); unchanged code starts no compiler.
-bool add_project_code(Options& o, bool server = false) {
+bool add_project_code(Options& o, bool debug, bool server = false) {
     if (!o.assemblies.empty()) return true;
     std::string own, error;
-    if (!scripting::project_code_assembly(o.project, own, error, server)) { std::printf("%s\n", error.c_str()); return false; }
+    if (!scripting::project_code_assembly(o.project, own, error, server, {}, true, debug)) { std::printf("%s\n", error.c_str()); return false; }
     if (!own.empty()) o.assemblies.push_back(own);
     return true;
 }
 // A window or a start picture is there before the code compiles: the host compiles it beside the splash, the device and the renderer (manual 26, "Startup").
-void compile_project_code_beside(Options& o) {
+void compile_project_code_beside(Options& o, bool debug) {
     if (!o.assemblies.empty()) return;
-    o.code_beside = [project = o.project](std::vector<std::string>& assemblies, std::string& error) {
+    o.code_beside = [project = o.project, debug](std::vector<std::string>& assemblies, std::string& error) {
         std::string own;
-        if (!scripting::project_code_assembly(project, own, error, false)) return false;
+        if (!scripting::project_code_assembly(project, own, error, false, {}, true, debug)) return false;
         if (!own.empty()) assemblies.push_back(own);
         return true;
     };
+}
+
+// `--code <release|debug>` of play and serve: how the project's own C# compiles for this run (manual 22, "Debug code").
+bool read_code(std::span<const std::string_view> args, std::size_t& i, std::optional<bool>& debug, std::string& error) {
+    bool chosen = false;
+    if (!scripting::read_code_choice(i + 1 < args.size() ? args[i + 1] : std::string_view(), chosen, error)) return false;
+    ++i;
+    debug = chosen;
+    return true;
+}
+bool check_code(const Options& o, const std::optional<bool>& debug, std::string& error) {
+    if (!debug) return true;
+    if (!o.assemblies.empty()) error = "--code chooses how the project's own C# compiles: --assembly names a compiled one, which runs as it is";
+    else if (scripting::project_names_assemblies(o.project)) error = "--code chooses how the project's own C# compiles: project.json names compiled assemblies (player.assemblies), which run as they are";
+    return error.empty();
 }
 
 // The window, graphics and audio options of `jage play`: a server has none of the three and refuses them (manual 33, "jage serve").
@@ -223,6 +238,7 @@ int cmd_serve(std::span<const std::string_view> args) {
     o.headless = true;
     o.server = true;
     o.window = false;
+    std::optional<bool> debug_code;
     std::string error;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--") break;
@@ -231,6 +247,10 @@ int cmd_serve(std::span<const std::string_view> args) {
             return 2;
         }
         if (args[i] == "--debug") { o.debug = true; continue; }
+        if (args[i] == "--code") {
+            if (!read_code(args, i, debug_code, error)) { std::printf("%s\n", error.c_str()); return 2; }
+            continue;
+        }
         bool consumed = false;
         if (!detail::parse_option(args, i, o, consumed, error)) { std::printf("%s\n", error.c_str()); return 2; }
         if (consumed) continue;
@@ -251,10 +271,11 @@ int cmd_serve(std::span<const std::string_view> args) {
             return 1;
         }
     }
+    if (!check_code(o, debug_code, error)) { std::printf("%s\n", error.c_str()); return 2; }
     scripting::set_clr_diagnostics(o.debug);
     if (!detail::validate_bench_options(o, error)) { std::printf("%s\n", error.c_str()); return 2; }
     if (!detail::validate_output_options(o, error, false)) { std::printf("%s\n", error.c_str()); return 2; }
-    if (!add_project_code(o, true)) return 2;
+    if (!add_project_code(o, debug_code.value_or(false), true)) return 2;
     const persist::TerminationDrain drain;
     Report r;
     const int code = run(o, &r);
@@ -290,6 +311,7 @@ int cmd_play(std::span<const std::string_view> args) {
     o.development = true;  // jage play is a development run
     std::string compare_to, compare_given, write_reference, write_reference_given;
     double tolerance = 1.0;
+    std::optional<bool> debug_code;
     std::string error;
     for (std::size_t i = 0; i < args.size(); ++i) {
         // what follows -- is the game's own command line (Environment.GetCommandLineArgs, SessionBootstrap.Arg)
@@ -303,6 +325,9 @@ int cmd_play(std::span<const std::string_view> args) {
         if (consumed) continue;
         const std::string_view a = args[i];
         if (a == "--prepare-jit") o.prepare_jit = true;
+        else if (a == "--code") {
+            if (!read_code(args, i, debug_code, error)) { std::printf("%s\n", error.c_str()); return 2; }
+        }
         else if (a == "--compare") {
             if (i + 1 >= args.size() || args[i + 1].empty()) { std::printf("--compare takes a PNG file path\n"); return 2; }
             compare_given = std::string(args[++i]);
@@ -358,6 +383,7 @@ int cmd_play(std::span<const std::string_view> args) {
         std::fputs(core::usage_text(*core::find_command("play")).c_str(), stdout);
         return 2;
     }
+    if (!check_code(o, debug_code, error)) { std::printf("%s\n", error.c_str()); return 2; }
     const detail::ExtraOutputPaths extra_outputs{compare_given, compare_to, write_reference_given, write_reference};
     if (!detail::validate_load_options(o, error, &extra_outputs)) { std::printf("%s\n", error.c_str()); return 2; }
     if ((!o.screenshot.empty() || !compare_to.empty() || !write_reference.empty()) && o.frames == 0) { std::printf("a screenshot needs --frames N: it is the last frame\n"); return 2; }
@@ -378,8 +404,8 @@ int cmd_play(std::span<const std::string_view> args) {
         o.window = false;
         std::printf("no display (or batch mode): playing offscreen\n");
     }
-    if ((o.window || o.splash == SplashMode::On) && !o.headless) compile_project_code_beside(o);
-    else if (!add_project_code(o)) return 2;
+    if ((o.window || o.splash == SplashMode::On) && !o.headless) compile_project_code_beside(o, debug_code.value_or(false));
+    else if (!add_project_code(o, debug_code.value_or(false))) return 2;
     std::optional<platform::ScopedTempDir> temporary;  // the capture a comparison needs when no --screenshot keeps it
     if ((!compare_to.empty() || !write_reference.empty()) && o.screenshot.empty()) {
         temporary.emplace("play-shot");
@@ -623,12 +649,12 @@ bool probe_player_logos() {
 }  // namespace jage::player
 
 JAGE_COMMAND("play", "player", "run a project in the player window: renderer, UI, input and its C# or C++ game, captures and reference checks. See [input names](input-names.md) for --input",
-             "(<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--prepare-jit] [--module <lib>]... [--frames N] [--fixed-hz N] [--async-loads] [--screenshot <png>] [--compare "
+             "(<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--code <release|debug>] [--prepare-jit] [--module <lib>]... [--frames N] [--fixed-hz N] [--async-loads] [--screenshot <png>] [--compare "
              "<png> [--tolerance <mean>]] [--write-reference <png>] [--size WxH] [--fullscreen | --windowed] [--vsync <off|on|0..4>] [--low-dpi] [--dpi-scale N] [--drawable-scale <x>] [--safe-insets <top,right,bottom,left>] [--safe-area <top,right,bottom,left>] [--offscreen] [--host-window <handle>] [--cover-displays] [--headless] [--serial] [--max-speed] [--splash | --no-splash] [--full-splash] [--no-prewarm] [--late-input <on|off>] [--frame-rate-policy <display|adaptive|half>] [--profile <name>] [--platform-family <desktop|mobile|console>] [--tier "
              "<name>] [--change-tier <tier@frame,..>] [--change-key <key=value@frame,..>] [--cut-camera <frame,..>] [--loading-screen <first:last>] [--cover <first:last>] [--render-setting <key>=<value>]... [--set key=value]... [--gc <profile>] [--title <text>] [--role <client|host>] [--input <script.json>] [--native-input] [--audio-device <backend>] [--audio-capture <wav>] [--tts <system|null>] [--record <mp4> [--record-size WxH] [--record-fps N[/D]] [--record-seconds S] [--record-audio] [--record-hud]] [--frame-times <csv>] [--frame-summary] [--long-frames] [--gpu-frame-times] [--net-correction-log] [--present <auto|host|client|<name>>] [--pacing <display|queue-aware>] [--pacing-trace <frames>] [--present-times <csv>] [--stream <world> [--stream-read-delay-ms D] [--spawn-hold <s>]] [--frame-budget-ms <ms>] [--content-origin <url>] [--run-protocol <csv>] [--protocol-interval <seconds>] [--pass-times <csv|->] [--opaque-overdraw] [--zones <json>] [--shader-requests <file>] [--pipeline-list <file>] [--glyph-list <file>] [--record-loads <file>] [--load-detail <coarse|whole>] [--left-out <json>] [--shader-census] [--list-only [--device-table <name>]] [--forms-only] [--pipeline-ceiling <n>] "
              "[--ar-background <on|off>] [--ar-capture <file> [--ar-capture-images <none|half|full|k|mapping>]] [--ar-focus <auto|fixed>] [--ar-max-exposure-ms <ms>] [--ar-camera-image <WxH>] [--ar-replay <recording>] [--ar-markers <oracle|recorded|library> [--ar-marker-list <json>] [--ar-marker-budget <share>] [--ar-marker-cost <ns>] [--ar-marker-legacy <ms>] [--ar-route <map.json>]] [--target-limits <none|vulkan-core|gles30>] [--device-class <class>] [--capability-off <astc|etc2>]... [--validation] [--development] [-simulate-fatal=<kind>[:<detail>]] [-simulate-fatal-after=<seconds>] [--watch] [--annotate-hotkey <shortcut|none>] [--annotate-dir <dir>] [--startup-report <json>] [--hardware-test [--hardware-test-consent]] [--auto-tier] [--bench-record <json> [--bench-case <name>] [--bench-warmup N]] [--memory <json>] [--log <file>] [--log-level <trace|info|warning|error>] [--fail-on <none|error|warning>] [--json] [-- <game arguments>]",
              &jage::player::cmd_play, Runs,
-             {.values = "scene frames fixed-hz pipeline-ceiling tolerance size vsync late-input dpi-scale drawable-scale safe-insets safe-area host-window frame-rate-policy profile platform-family "
+             {.values = "scene code frames fixed-hz pipeline-ceiling tolerance size vsync late-input dpi-scale drawable-scale safe-insets safe-area host-window frame-rate-policy profile platform-family "
                           "tier change-tier change-key cut-camera loading-screen cover render-setting set gc title role audio-device tts record-size record-fps "
                           "record-seconds present pacing pacing-trace stream stream-read-delay-ms spawn-hold frame-budget-ms protocol-interval load-detail "
                           "ar-background ar-capture-images ar-focus ar-max-exposure-ms ar-camera-image ar-marker-budget ar-marker-cost ar-marker-legacy target-limits "
@@ -641,9 +667,9 @@ JAGE_COMMAND("play", "player", "run a project in the player window: renderer, UI
                          "validation development watch hardware-test hardware-test-consent auto-tier json"});
 JAGE_COMMAND("serve", "player", "run a project's game headless as a dedicated server: no window, no graphics device, no audio; its zones drain on a termination signal; "
              "--accept-code and --accept-build admit clients of one more game code or engine build beside the server's own (manual 27, \"Protocol version\")",
-             "(<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--module <lib>]... [--frames N] [--fixed-hz N] [--max-speed] [--profile <name>] [--gc "
+             "(<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--code <release|debug>] [--module <lib>]... [--frames N] [--fixed-hz N] [--max-speed] [--profile <name>] [--gc "
              "<profile>] [--input <script.json>] [--frame-times <csv>] [--frame-summary] [--json] [--zones <json>] [--run-protocol <csv>] [--protocol-interval <seconds>] [--startup-report <json>] [--bench-record <json> [--bench-case <name>] [--bench-warmup N]] [--memory <json>] [--log <file>] [--log-level <trace|info|warning|error>] [--fail-on <none|error|warning>] [--accept-code <16 hex>]... [--accept-build <12 hex>]... [--debug] [-- <game arguments>]", &jage::player::cmd_serve, Runs,
-             {.values = "scene frames fixed-hz profile gc protocol-interval bench-case bench-warmup log-level fail-on accept-code accept-build",
+             {.values = "scene code frames fixed-hz profile gc protocol-interval bench-case bench-warmup log-level fail-on accept-code accept-build",
               .paths = "project assembly module input frame-times zones run-protocol startup-report bench-record memory log",
               .flags = "max-speed frame-summary json debug"});
 JAGE_TEST_SCENE_PROBE("player", "player", &jage::player::probe_player);

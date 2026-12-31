@@ -900,6 +900,7 @@ struct Session::Opening {
     bool reloading = false;
     std::string file_text;                          // of the project.json it was read from
     bool types = false;                             // the caller may load the project's C#
+    bool debug_code = false;                        // the build whose types it reads: Session::debug_code of its preferences
     std::vector<FileTransaction::Recovered> recovered;
     bool adopts = false;                            // a project whose folder moved takes its preferences along
     std::vector<std::shared_ptr<std::atomic<bool>>> former;  // the same folder's closes and openings that still end
@@ -1197,14 +1198,33 @@ constexpr std::int64_t kBetweenTurns = 250'000'000;      // between two looks at
 const assets::Database::WalkShare kPassShare{.stop = nullptr, .bytes = kPassBytes, .sources = kPassSources};
 
 // The assemblies whose types the Inspector shows: those project.json names, else the built one.
-std::vector<std::string> type_assemblies(const std::string& folder) {
+std::vector<std::string> type_assemblies(const std::string& folder, bool debug) {
     std::vector<std::string> paths;
     if (const player::GameCode code = player::project_game_code(folder); !code.assemblies.empty()) {
         for (const std::string& a : code.assemblies) if (platform::exists(a)) paths.push_back(a);
     } else if (scripting::project_has_code(folder)) {
-        if (const std::string built = scripting::find_built_project_assembly(folder); !built.empty()) paths.push_back(built);
+        std::string built = scripting::find_built_project_assembly(folder, debug);
+        // the other kind when it is newer: a terminal or an agent compiled it since, and a session without a window compiles nothing by itself
+        const std::string other = scripting::find_built_project_assembly(folder, !debug);
+        platform::FileInfo own, its;
+        if (!other.empty() && platform::stat(other, its) && (built.empty() || !platform::stat(built, own) || its.modified_ns > own.modified_ns)) built = other;
+        if (!built.empty()) paths.push_back(std::move(built));
     }
     return paths;
+}
+
+core::json::Value read_project_preferences(const std::string& file) {
+    const platform::EngineRootAccess own_folder(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
+    std::string text;
+    core::json::Value preferences;
+    core::json::ParseError perr;
+    return platform::read_text(file, text) && core::json::parse(text, preferences, perr) ? preferences : core::json::Value();
+}
+
+bool debug_code_of(const core::json::Value& preferences) {
+    const core::json::Value* const tools = preferences.find("scene_tools");
+    const core::json::Value* const chosen = tools != nullptr ? tools->find("debug_code") : nullptr;
+    return chosen != nullptr && chosen->type() == core::json::Type::Bool && chosen->as_bool();
 }
 }  // namespace
 
@@ -1249,6 +1269,8 @@ void Session::Opening::read(bool batch, bool beside) {
     step.next("editor.open.find-preferences");
     const std::string file = preferences_file(*project);
     if (adopts) adopt_moved_preferences(file, project->name(), folder_identity(std::string(project->folder())));
+    const core::json::Value preferences = read_project_preferences(file);
+    debug_code = debug_code_of(preferences);
     if (!beside) return;
     step.next("editor.open.first-pass");
     if (assets != nullptr) {
@@ -1260,22 +1282,14 @@ void Session::Opening::read(bool batch, bool beside) {
         index->rebuild(*assets);
     }
     step.next("editor.open.read-types");
-    if (types && !gone()) for (const std::string& a : type_assemblies(std::string(project->folder()))) (void)scripting::prepare_assembly(a, scripting::AssemblyStep::Types);
+    if (types && !gone()) for (const std::string& a : type_assemblies(std::string(project->folder()), debug_code)) (void)scripting::prepare_assembly(a, scripting::AssemblyStep::Types);
     step.next("editor.open.read-scenes");
     if (gone()) return;
     physics::read_materials_ahead(*project);
     // the scenes this user's preferences open, else the boot scene, which project_changed asks for; a world reads its own documents
     std::vector<std::string> scenes;
-    std::string text;
-    core::json::Value preferences;
-    core::json::ParseError perr;
-    {
-        const platform::EngineRootAccess own_folder(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
-        (void)platform::read_text(file, text);
-    }
-    if (!text.empty() && core::json::parse(text, preferences, perr))
-        if (const core::json::Value* open = preferences.find("open"); open != nullptr && open->type() == core::json::Type::Array)
-            for (const core::json::Value& n : open->as_array()) if (n.type() == core::json::Type::String && project->document(n.as_string()) != nullptr) scenes.push_back(n.as_string());
+    if (const core::json::Value* open = preferences.find("open"); open != nullptr && open->type() == core::json::Type::Array)
+        for (const core::json::Value& n : open->as_array()) if (n.type() == core::json::Type::String && project->document(n.as_string()) != nullptr) scenes.push_back(n.as_string());
     const core::json::Value* const world = preferences.find("world");
     if (scenes.empty() && (world == nullptr || world->type() != core::json::Type::String || world->as_string().empty()))
         for (const scene::DocumentEntry& d : project->documents()) if (d.boot) { scenes.push_back(d.name); break; }
@@ -1479,6 +1493,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
     project_plays_ = 0;
     opening_project_ = true;
     step.next("editor.open.script-types");  // before the scenes: they hold components of the project
+    debug_code = o.debug_code;
     schema_error_.clear();
     if (project_code && !project_code_open()) {
         unload_edit_schemas();
@@ -4876,6 +4891,7 @@ void Session::build_package_code() {
     auto outcome = std::make_shared<Outcome>();
     scripting::CodeBuild build;
     build.project = project_folder();
+    build.debug = debug_code;
     std::string error;
     const bool started = start_background(
         "package-code", "Building the project's C# with its packages",
@@ -5366,6 +5382,7 @@ std::string Session::preferences_text() {
     tools.emplace_back("camera_preview", core::json::Value(camera_preview));
     tools.emplace_back("scale", core::json::Value(static_cast<std::int64_t>(view_scale)));
     tools.emplace_back("record_play_starts", core::json::Value(record_play_starts));
+    tools.emplace_back("debug_code", core::json::Value(debug_code));
     tools.emplace_back("frame_time", core::json::Value(view_frame_time));
     tools.emplace_back("animate", core::json::Value(view_animate));
     tools.emplace_back("light", core::json::Value(view_neutral ? "neutral" : "game"));
@@ -5414,6 +5431,7 @@ std::string Session::preferences_text() {
 bool Session::load_preferences() {
     const platform::EngineRootAccess own_folder(platform::EngineRoot::Preferences, platform::join(platform::engine_data_directory(), "projects"), platform::EngineFolderOnly{});
     record_play_starts = true;
+    debug_code = false;
     stored_world_.clear();
     world_camera_.reset();
     known_exposures_.clear();
@@ -5440,6 +5458,7 @@ bool Session::load_preferences() {
     core::json::Value v;
     core::json::ParseError perr;
     if (!core::json::parse(text, v, perr)) return false;
+    debug_code = debug_code_of(v);
     if (const auto* l = v.find("layout")) layout = *l;
     if (const auto* c = v.find("console"); c != nullptr && c->type() == core::json::Type::Object)
         for (const auto& [key, to] : {std::pair<const char*, bool*>{"info", &console_view.info}, {"warning", &console_view.warning}, {"error", &console_view.error}, {"collapse", &console_view.collapse}, {"clear_on_play", &console_view.clear_on_play}})
@@ -5757,7 +5776,7 @@ bool Session::schemas_current(const std::vector<std::string>& assemblies) const 
 // What the project builds or names. The session's own project_code decides whether it loads: a caller without it that ends a play leaves the
 // person's types loaded.
 std::vector<std::string> Session::built_assemblies() const {
-    return type_assemblies(project_folder());
+    return type_assemblies(project_folder(), debug_code);
 }
 
 bool Session::refresh_edit_schemas_from_disk(std::string* error) {
@@ -5850,6 +5869,7 @@ std::uint64_t Session::start_schema_build(bool force, std::string* error) {
     const std::string folder = project_folder();
     std::vector<std::string> args = {"script", "build", folder};
     if (force) args.push_back("--force");
+    if (debug_code) { args.emplace_back("--code"); args.emplace_back("debug"); }
     const platform::OperationDesc desc{"Compile " + std::string(platform::file_name(folder)) + "'s C# for Inspector", platform::ProgramClass::Engine, std::move(program), std::move(args), "schema-build"};
     const std::uint64_t id = operations().start(desc, local);
     if (id == 0) {
@@ -5868,6 +5888,22 @@ void Session::compile_new_scripts() {
     if (schema_build_ != 0 || play_build_ != 0 || playing() || play_starting()) return;
     new_script_ = false;
     (void)start_schema_build();
+}
+
+std::string Session::debug_code_refusal() const {
+    if (playing() || play_starting() || play_waits() || play_ready() || play_build() != 0) return "stop play mode first: the game goes on with the code it started with";
+    if (debug_code || play_compiles()) return {};  // what no longer has a use can be taken back
+    return project_has_csharp() ? "project.json names the game's assemblies (player.assemblies), which Play loads as they are" : "the project has no C#";
+}
+
+void Session::choose_debug_code(bool on) {
+    if (debug_code == on) return;
+    debug_code = on;
+    const bool compiles = schema_build_ != 0 || (auto_compile_schemas && frame_loop);
+    cancel_schema_build();
+    if (compiles) (void)start_schema_build();
+    save_preferences_beside();
+    touch("play");
 }
 
 void Session::cancel_schema_build() {
@@ -6004,6 +6040,7 @@ void Session::end_play_build(const platform::OperationState& o) {
     play_built_ = built != nullptr && built->type() == core::json::Type::Bool && built->as_bool();
     if (trace_begin_ >= 0) core::profile_point(core::TraceKind::Step, play_built_ ? "Build C#" : "Check C#, nothing to build", "Scripting", 0, trace_begin_);
     log(core::Severity::Info, "play", std::string(play_built_ ? "compiled " : "reused ") + assembly->as_string());
+    if (debug_code) log(core::Severity::Info, "play", "this Play runs Debug code, which is slower than Release (Play > Debug Code)");
     play_code_ = assembly->as_string();
     play_ready_ = true;
     if (!frame_loop) (void)start_ready_play();

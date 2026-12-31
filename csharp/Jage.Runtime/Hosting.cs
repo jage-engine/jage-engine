@@ -15,6 +15,36 @@ using Jage.Native;
 
 namespace Jage.Hosting
 {
+    internal sealed class AssertionFailed : Exception
+    {
+        public AssertionFailed(string message) : base(message) { }
+    }
+
+    /// <summary>A failed Debug.Assert of a game's Debug code is a fault of the game, as its exceptions are: .NET's own listener would end the process, the editor with it.</summary>
+    internal sealed class GameAsserts : DefaultTraceListener
+    {
+        private static readonly object Gate = new();
+
+        public static void ListenFor(Assembly code)
+        {
+            if (code.GetCustomAttribute<DebuggableAttribute>() is not { IsJITOptimizerDisabled: true }) return;
+            lock (Gate)
+            {
+                if (Trace.Listeners["Default"] is GameAsserts) return;
+                Trace.Listeners.Remove("Default");
+                Trace.Listeners.Insert(0, new GameAsserts());
+            }
+        }
+
+        public override void Fail(string? message) => Fail(message, null);
+
+        public override void Fail(string? message, string? detailMessage)
+        {
+            if (Debugger.IsAttached) { Debugger.Break(); return; }
+            throw new AssertionFailed("Assertion failed: " + message + (string.IsNullOrEmpty(detailMessage) ? "" : ", " + detailMessage));
+        }
+    }
+
     /// <summary>CoreCLR hosting: the editor's entry points; every game assembly loads into a collectible context.</summary>
     public static unsafe class Host
     {
@@ -53,9 +83,10 @@ namespace Jage.Hosting
                 lock (_written) _written[path] = File.GetLastWriteTimeUtc(path);
                 using var asm = new MemoryStream(File.ReadAllBytes(path));
                 string pdb = Path.ChangeExtension(path, ".pdb");
-                if (!File.Exists(pdb)) return LoadFromStream(asm);
-                using var sym = new MemoryStream(File.ReadAllBytes(pdb));
-                return LoadFromStream(asm, sym);
+                using MemoryStream? sym = File.Exists(pdb) ? new MemoryStream(File.ReadAllBytes(pdb)) : null;
+                Assembly code = LoadFromStream(asm, sym);
+                GameAsserts.ListenFor(code);
+                return code;
             }
         }
 

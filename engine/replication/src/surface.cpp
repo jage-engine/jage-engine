@@ -280,7 +280,23 @@ VersionRead read_version(BitReader& r, NetProtocolVersion& v) {
     return r.ok() && r.remaining() < 8 ? VersionRead::Ok : VersionRead::Malformed;
 }
 
-std::string refusal_line(std::int32_t id, std::uint32_t mask, const NetProtocolVersion& c, const NetProtocolVersion& s, bool other_engine) {
+std::string debug_release_note(const scripting::RunningCode& own, std::uint64_t own_code, std::uint64_t other_code, std::string_view own_side, std::string_view other_side) {
+    if (own_code == 0 || other_code == 0 || own_code == other_code || own.value != own_code) return {};
+    const bool known = std::find(own.other.begin(), own.other.end(), other_code) != own.other.end();
+    if (!known && !own.debug) return {};
+    const std::string where = " (--code, in the editor Play > Debug Code)", other(other_side);
+    // two Debug builds of changed sources differ as well
+    if (!known) return std::string(own_side) + " runs Debug code: when " + other + " runs Release code, start both the same way" + where + ", else both from the same scripts";
+    return std::string(own_side) + " runs " + (own.debug ? "Debug" : "Release") + " code and " + other + " the " + (own.debug ? "Release" : "Debug") + " code of the same game: start both as Debug or both as Release" + where;
+}
+
+std::string client_refusal_text(const NetProtocolVersion& c, const NetProtocolVersion* s, const scripting::RunningCode& own) {
+    const std::string text = version_refusal_text(c, s);
+    const std::string note = s == nullptr || c.engine != s->engine ? std::string() : debug_release_note(own, c.code, s->code, "This game", "the server");
+    return note.empty() ? text : text + " " + note + ".";
+}
+
+std::string refusal_line(std::int32_t id, std::uint32_t mask, const NetProtocolVersion& c, const NetProtocolVersion& s, bool other_engine, const scripting::RunningCode& own) {
     std::vector<std::string_view> runs, equal;
     std::string values;
     for (const PartWords& p : kParts) {
@@ -295,7 +311,9 @@ std::string refusal_line(std::int32_t id, std::uint32_t mask, const NetProtocolV
     std::string line = "connection " + std::to_string(id) + " runs " + listed(runs, " and ") + " (" + values;
     if (other_engine) line += "; the other parts unread";
     else if (!equal.empty()) line += "; " + listed(equal, " and ") + " equal";
-    return line + "): disconnected (VersionMismatch)";
+    line += "): disconnected (VersionMismatch)";
+    const std::string note = other_engine || (mask & kVersionCode) == 0 ? std::string() : debug_release_note(own, s.code, c.code, "this server", "the client");
+    return note.empty() ? line : line + "; " + note;
 }
 
 std::string client_refusal_line(const NetProtocolVersion& c, const NetProtocolVersion* s, const scripting::RunningCode& own) {
@@ -320,7 +338,8 @@ std::string client_refusal_line(const NetProtocolVersion& c, const NetProtocolVe
         line += "; this client's game code is " + std::string(kind);
     }
     if ((m & kVersionBuild) && c.build == 0) line += "; this client's engine build is unknown";
-    return line;
+    const std::string note = debug_release_note(own, c.code, s->code, "this client", "the server");
+    return note.empty() ? line : line + "; " + note;
 }
 
 NetDisconnectReason reason_of(net::DisconnectReason r, bool closed_here) noexcept {

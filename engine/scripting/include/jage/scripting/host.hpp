@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <functional>
@@ -125,6 +126,7 @@ struct CodeBuild {
     bool tests = false;   // the tests folder's assembly as well
     std::string package;  // instead of the tests folder's: this package's tests project (jage script test --package, manual 45)
     bool development = true;
+    bool debug = false;   // Debug code beside the Release output: not optimised, its symbols inside, the sources by their own paths (manual 22, "Debug code")
     bool force = false;   // compile even when no input changed
     bool server = false;  // the dedicated server's role: JageTargetRole server, which defines JAGE_SERVER (manual 22)
     std::string target_os;  // macos, windows or linux: JageTargetOs; empty: this host's
@@ -137,6 +139,8 @@ struct CodeCheck {
 };
 // The OS a compile names as JageTargetOs: macos, windows or linux; any other value is refused with an error naming the three.
 bool check_target_os(std::string_view os, std::string& error);
+// The value of --code: release or debug; any other word is refused with an error naming the two.
+bool read_code_choice(std::string_view word, bool& debug, std::string& error);
 // This host's target OS: macos, windows or linux.
 [[nodiscard]] std::string host_target_os();
 struct CodeResult {
@@ -162,6 +166,8 @@ struct CodeResult {
 [[nodiscard]] std::string assembly_sources(std::string_view path);
 // Why the sources hash beside an assembly is untrusted, as its build said; empty for any other value.
 [[nodiscard]] std::string assembly_sources_why(std::string_view path);
+// Whether an assembly is Debug code, as the build that wrote it says beside it.
+[[nodiscard]] bool assembly_is_debug(std::string_view path);
 // The game's code as 64 hex digits: what the compiler of its client build was given, which it builds when not current (manual 39, "The
 // sources hash"); a project that names its assemblies: its closure and those assemblies. False with `why` when untrusted.
 [[nodiscard]] bool sources_hash(std::string_view project, std::string& hash, std::string& why);
@@ -184,6 +190,8 @@ struct RunningCode {
     CodeKind kind = CodeKind::None;
     std::string detail;  // the assembly an unknown value came from, the reason of an untrusted one
     std::string origin;  // the assembly file that set it; empty when a manifest or the host did
+    bool debug = false;  // Debug code, as the build of `origin` says
+    std::array<std::uint64_t, 2> other{};  // the values of the project's builds of the other of Debug and Release beside `origin`: a client's and a server's, 0 for none
 };
 // Sets it from a sources value (64 hex digits, "untrusted", "unknown"; empty: no C#); false when one was set before, which stays.
 bool set_running_code(std::string_view sources, std::string_view detail, std::string_view origin = {});
@@ -220,12 +228,14 @@ bool link_engine_folders(std::string_view project, std::span<const IdeSupport> k
 // VS Code's and Cursor's workspace files for the project, with those links: what `kinds` ask for and, for a project with C# or when `csharp_opened`, the C#
 // extensions and this engine's .NET SDK for them. What a person wrote is kept; a file with comments stays as it is, and `error` holds the settings it needs.
 bool write_ide_settings(std::string_view project, std::string& error, std::span<const IdeSupport> kinds = {}, bool csharp_opened = false);
-// Writes those files where they lack and compiles Release with the engine's SDK.
+// Writes those files where they lack and compiles Release, or Debug with CodeBuild::debug, with the engine's SDK.
 bool build_project_code(const CodeBuild& build, CodeResult& result, std::string& error);
 // The assembly a run of the project loads when it names none: empty and true without code, false when the code does not compile.
-bool project_code_assembly(std::string_view project, std::string& assembly, std::string& error, bool server = false, std::string_view target_os = {}, bool development = true);
-// The already-built client assembly of `project` in cache/code/csharp/out if it exists on disk; empty without writing or compiling.
-[[nodiscard]] std::string find_built_project_assembly(std::string_view project);
+bool project_code_assembly(std::string_view project, std::string& assembly, std::string& error, bool server = false, std::string_view target_os = {}, bool development = true, bool debug = false);
+// Whether project.json names the game's assemblies itself (player.assemblies): a run loads them as they are and compiles none.
+[[nodiscard]] bool project_names_assemblies(std::string_view project);
+// The already-built client assembly of `project` in cache/code/csharp/out, or of its Debug code in out-debug, if it exists on disk; empty without writing or compiling.
+[[nodiscard]] std::string find_built_project_assembly(std::string_view project, bool debug = false);
 
 // A game's or package's [Tool] method (manual 22, "Tools").
 struct ToolInfo {

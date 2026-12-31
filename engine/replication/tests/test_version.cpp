@@ -10,6 +10,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/net/simulator.hpp"
 #include "jage/net/transport.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/replication/sea.hpp"
 #include "jage/replication/session.hpp"
@@ -280,6 +281,72 @@ JAGE_TEST(authority, a_refused_client_learns_the_servers_version_and_both_hashes
           "the client's line names both");
     check(log.lines.count(core::Severity::Warning, "connection 1 runs other game code (code 1a2b3c4d5e6f7081 against this server's 90a1b2c3d4e5f607; engine, game, events, components and build equal): disconnected (VersionMismatch)") == 1,
           "the server's line names both");
+}
+
+// The Debug and the Release build of one game are two codes. The side that knows it says it in words beside the hashes; neither what is refused nor
+// what is sent changes.
+JAGE_TEST(authority, a_debug_and_a_release_build_that_meet_are_named_in_words) {
+    const jage::test::TempDir dir("replication-debug-code");
+    const auto built = [&](std::string_view folder, std::string_view sources, bool debug) {
+        const std::string file = dir.path() + "/cache/code/csharp/" + std::string(folder) + "/Game/" + (debug ? "Debug" : "Release") + "/net10.0/Game.dll";
+        check(platform::create_directories(std::string(platform::parent_path(file))) &&
+                  platform::write_text(file + ".inputs", "inputs untrusted\nsources " + std::string(sources) + "\n" + (debug ? "code debug\n" : "")), "the hashes beside an assembly are written");
+        return file;
+    };
+    const auto runs = [](const std::string& file) {
+        scripting::clear_running_code();
+        (void)scripting::set_running_code(scripting::assembly_sources(file), "Game", file);
+    };
+    const std::string release = built("out", kCodeA, false), debug = built("out-debug", kCodeB, true);
+    const std::string both = ": start both as Debug or both as Release (--code, in the editor Play > Debug Code)";
+    struct Meeting { const std::string &client, &server; std::string text, client_line, server_line; };
+    const Meeting meetings[] = {
+        {debug, release, " This game runs Debug code and the server the Release code of the same game" + both + ".", "; this client runs Debug code and the server the Release code of the same game" + both,
+         "; this server runs Release code and the client the Debug code of the same game" + both},
+        {release, debug, " This game runs Release code and the server the Debug code of the same game" + both + ".", "; this client runs Release code and the server the Debug code of the same game" + both,
+         "; this server runs Debug code and the client the Release code of the same game" + both},
+    };
+    for (const Meeting& m : meetings) {
+        Capture log;
+        std::int64_t now = 0;
+        runs(m.server);
+        LocalHostOptions o = sea_host(1, now);
+        const auto plain = o.setup;
+        o.setup = [&](Session& s) {
+            if (s.client() != nullptr) runs(m.client);
+            plain(s);
+        };
+        LocalHost host(o);
+        for (std::uint32_t f = 0; f < 600 && connection_of(host.client(0))->state != NetLinkState::Disconnected; ++f) {
+            now += kFrame;
+            runs(m.client);
+            host.client(0).update(now);
+            runs(m.server);
+            host.server().update(now);
+        }
+        check(connection_of(host.client(0))->reason == NetDisconnectReason::VersionMismatch && host.server().server()->stats().versions_refused == 1, "the server refuses the other build");
+        check(host.client(0).client()->version_refusal_text().ends_with(")." + m.text), "the player's text says which is Debug and which Release");
+        check(log.lines.first("the server closed the connection: version-mismatch").ends_with(m.client_line), "the client's line says it");
+        check(log.lines.first("connection 1 runs other game code").ends_with("): disconnected (VersionMismatch)" + m.server_line), "the server's line says it");
+    }
+    // without the other build beside it a Debug side still knows its own kind, and a Release side says nothing it does not know
+    const NetProtocolVersion ours = protocol_version(0);
+    NetProtocolVersion here = ours, there = ours;
+    here.code = kA;
+    there.code = 0x1122334455667788ull;
+    scripting::RunningCode own;
+    own.value = here.code;
+    own.kind = scripting::CodeKind::Hash;
+    check(detail::client_refusal_text(here, &there, own) == version_refusal_text(here, &there), "a Release client that knows no Debug build adds nothing");
+    own.debug = true;
+    // the other side may as well run Debug code of other sources, so the words claim nothing about it
+    const std::string way = " runs Release code, start both the same way (--code, in the editor Play > Debug Code), else both from the same scripts";
+    check(detail::client_refusal_text(here, &there, own) == version_refusal_text(here, &there) + " This game runs Debug code: when the server" + way + ".", "a Debug client names its own kind");
+    check(detail::refusal_line(1, kVersionCode, there, here, false, own).ends_with("; this server runs Debug code: when the client" + way), "and so does a Debug server");
+    check(detail::client_refusal_text(here, nullptr, own) == version_refusal_text(here, nullptr), "without the server's version nothing is known of its code");
+    there.code = 0;
+    check(!detail::client_refusal_line(here, &there, own).contains("Debug"), "a server without a known code is no Release build");
+    use_code("");
 }
 
 // Another engine build is refused while the server's own is known, and both lines and the player's text name the two builds; built

@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include "listed_build.hpp"
 #include "package_fixture.hpp"
@@ -172,4 +173,87 @@ JAGE_TEST(package_code, a_package_compiles_against_its_own_dependency) {
     JAGE_CHECK(ran(nameless, 2) && pf::has(nameless.stdout_text + nameless.stderr_text, "--package needs the name of a package"));
     const p::ProcessResult both = pf::cli({"script", "build", "--project", game, "--tests", "--package", "kit"}, {});
     JAGE_CHECK(ran(both, 1));
+}
+
+// `--code debug` runs the project's Debug code in play, serve and script test and opens no way in for a debugger by itself. A build takes Release code
+// although newer Debug code lies in the cache, and refuses Debug code it is named: symbols inside an assembly are no .pdb file it could leave out.
+JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {
+    const jage::test::TempDir temp("package-debug", false);
+    const std::string dir = temp.path(), game = p::join(dir, "game"), runtime = p::join(dir, "runtime");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(game, "Coded", error));
+    JAGE_CHECK(pf::write(p::join(game, "source/Game.cs"),
+                         "using System;\nusing System.Diagnostics;\nusing System.IO;\nusing System.Reflection;\n[assembly: Jage.Game(typeof(Coded.Game))]\nnamespace Coded {\n"
+                         "public sealed class Game : Jage.IGame {\n"
+                         "    public static string Kind => typeof(Game).Assembly.GetCustomAttribute<DebuggableAttribute>() is { IsJITOptimizerDisabled: true } ? \"debug\" : \"release\";\n"
+                         "    static readonly string Temp = Environment.GetEnvironmentVariable(\"TMPDIR\") is { Length: > 0 } set ? set : \"/tmp\";\n"
+                         "    static int Ways() => Directory.GetFiles(Temp, $\"clr-debug-pipe-{Environment.ProcessId}-*\").Length + Directory.GetFiles(Temp, $\"dotnet-diagnostic-{Environment.ProcessId}-*\").Length;\n"
+                         "    public void Setup(Jage.GameSetup game)\n    {\n        Console.Write($\"coded {Kind} ways {(OperatingSystem.IsWindows() ? 0 : Ways())}\\n\");\n"
+                         "        if (Array.IndexOf(Jage.Application.CommandLineArgs, \"asserts\") >= 0) game.Add(new Asserting());\n    }\n}\n"
+                         "public sealed class Asserting : Jage.ISystem {\n    public void Declare(Jage.SystemBuilder b) => b.Name(\"asserting\");\n"
+                         "    public void OnUpdate(ref Jage.SystemContext ctx) => Debug.Assert(ctx.DeltaTime < 0, \"time goes back\");\n} }\n"));
+    JAGE_CHECK(pf::write(p::join(game, "tests/KindTests.cs"), "using Jage.Testing;\nnamespace Coded.Tests;\npublic class KindTests\n{\n    [Test] public void TheGameIsDebugCode() => Expect.Equal(\"debug\", Coded.Game.Kind);\n}\n"));
+    const p::ProcessResult release = pf::cli({"script", "build", "--project", game}, {});
+    JAGE_CHECK(ran(release, 0) && member(release, "code") == "release");
+
+    JAGE_CHECK(pf::write(p::join(runtime, "runtime.json"), "{\"platform\": \"" + b::host_platform() + "\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\"}\n"));
+    JAGE_CHECK(pf::write(p::join(runtime, "jage-player"), "player") && pf::write(p::join(runtime, "csharp/Jage.Runtime.dll"), "runtime assembly"));
+    b::BuildOptions o;
+    o.project = game;
+    o.platform = b::host_platform();
+    o.runtime = runtime;
+    o.server = true;
+    const auto packed = [&](const std::string& out) {
+        o.out = p::join(dir, out);
+        b::BuildResult result;
+        const bool built = jage::build::testing::listed_build(o, result, error);
+        if (!built) std::printf("    %s\n", error.c_str());
+        JAGE_CHECK(built);
+        std::vector<std::pair<std::string, std::string>> code;
+        for (const b::BuildFile& f : result.files) {
+            JAGE_CHECK(!f.path.ends_with(".pdb"));
+            if (f.path.starts_with("csharp/") && f.path.ends_with(".dll")) code.emplace_back(f.path, f.hash.hex());
+        }
+        return code;
+    };
+    const auto before = packed("before");
+    JAGE_CHECK(std::ranges::count_if(before, [](const auto& f) { return f.first == "csharp/Coded.dll" && !f.second.empty(); }) == 1);
+
+    const p::ProcessResult play = pf::cli({"play", game, "--headless", "--frames", "1", "--code", "debug"}, {}), plain = pf::cli({"play", game, "--headless", "--frames", "1"}, {});
+    JAGE_CHECK(ran(play, 0) && pf::has(play.stdout_text, "coded debug ways ") && ran(plain, 0) && pf::has(plain.stdout_text, "coded release ways "));
+    const p::ProcessResult serve = pf::cli({"serve", game, "--frames", "1", "--code", "debug"}, {}), open = pf::cli({"serve", game, "--frames", "1", "--code", "debug", "--debug"}, {});
+    JAGE_CHECK(ran(serve, 0) && pf::has(serve.stdout_text, "coded debug ways 0\n") && ran(open, 0));
+#if !defined(_WIN32)
+    JAGE_CHECK(pf::has(open.stdout_text, "coded debug ways ") && !pf::has(open.stdout_text, "coded debug ways 0\n"));
+#endif
+    JAGE_CHECK(ran(pf::cli({"script", "test", "--project", game, "--code", "debug"}, {}), 0) && ran(pf::cli({"script", "test", "--project", game}, {}), 1));
+
+    // an assertion that fails stops its system, as an exception does, and Release code has none
+    const p::ProcessResult asserts = pf::cli({"play", game, "--headless", "--frames", "3", "--fixed-hz", "60", "--fail-on", "error", "--code", "debug", "--", "asserts"}, {});
+    JAGE_CHECK(ran(asserts, 5) && pf::has(asserts.stdout_text + asserts.stderr_text, "asserting threw and is stopped: AssertionFailed: Assertion failed: time goes back"));
+    const p::ProcessResult silent = pf::cli({"play", game, "--headless", "--frames", "3", "--fixed-hz", "60", "--fail-on", "error", "--", "asserts"}, {});
+    JAGE_CHECK(ran(silent, 0) && pf::has(silent.stdout_text, "played 3 frames (") && !pf::has(silent.stdout_text, "(0 steps"));
+
+    // the newest code of the cache is Debug code of the client and of the server: the build's own stays Release, byte for byte
+    const p::ProcessResult debug = pf::cli({"script", "build", "--project", game, "--code", "debug", "--force"}, {});
+    JAGE_CHECK(ran(debug, 0) && member(debug, "code") == "debug");
+    JAGE_CHECK(packed("after") == before);
+    const auto refused = [&](std::vector<std::string> assemblies, std::vector<std::string> libraries) {
+        o.development = true;
+        o.assemblies = std::move(assemblies);
+        o.libraries = std::move(libraries);
+        o.out = p::join(dir, "refused");
+        b::BuildResult result;
+        error.clear();
+        const bool built = jage::build::testing::listed_build(o, result, error);
+        std::printf("    %s\n", error.c_str());
+        return !built && pf::has(error, member(debug, "assembly") + " is Debug code, and a build packs Release code alone") && !p::exists(o.out);
+    };
+    JAGE_CHECK(refused({member(debug, "assembly")}, {}) && refused({member(release, "assembly")}, {member(debug, "assembly")}));
+
+    // a run that names a compiled assembly compiles nothing the option could change
+    const p::ProcessResult named = pf::cli({"play", game, "--headless", "--frames", "1", "--assembly", member(release, "assembly"), "--code", "debug"}, {});
+    JAGE_CHECK(ran(named, 2) && pf::has(named.stdout_text, "--assembly names a compiled one"));
+    const p::ProcessResult word = pf::cli({"serve", game, "--code", "fast"}, {});
+    JAGE_CHECK(ran(word, 2) && pf::has(word.stdout_text, "--code takes release or debug, not fast"));
 }

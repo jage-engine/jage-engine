@@ -805,6 +805,82 @@ CODE_BUILD_CASE(the_command_refuses_a_platform_option_without_a_value, Kind::Par
 }
 
 namespace {
+// `text` as an assembly holds a string of the code
+std::string string_of_code(std::string_view text) {
+    std::string wide;
+    for (const char c : text) wide += {c, '\0'};
+    return wide;
+}
+}  // namespace
+
+// Debug code has an output, a stamp and an intermediate folder of its own. It holds its symbols and the sources' own paths, whatever the project file
+// says, and Release keeps every byte.
+CODE_BUILD_CASE(debug_code_lies_beside_release_code_and_moves_no_byte_of_it, Kind::Parallel) {
+    const jage::test::TempDir dir_dir = code_project("debug", "{\"format\": \"jage-project\", \"version\": 1, \"name\": \"Debug Game\"}\n");
+    const std::string& dir = dir_dir.path();
+    CB_CHECK(p::write_text(p::join(dir, "source/DebugGame.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup><Optimize>true</Optimize><DebugType>portable</DebugType></PropertyGroup>\n"
+                                                                    "  <Import Project=\"$(JageCSharpDir)Jage.Game.targets\" />\n</Project>\n"));
+    CB_CHECK(p::write_text(p::join(dir, "source/Thing.cs"),
+                           "using System.Runtime.CompilerServices;\nnamespace DebugGame { public static class Thing {\n#if DEBUG\n    public static string Kind() => \"kind-debug\";\n#else\n"
+                           "    public static string Kind() => \"kind-release\";\n#endif\n    public static string Here() => File();\n    static string File([CallerFilePath] string file = \"\") => file;\n} }\n"));
+    CodeBuild release, debug;
+    release.project = debug.project = dir;
+    debug.debug = true;
+    CodeResult r, d, again;
+    std::string error;
+    const auto built = [&](const CodeBuild& build, CodeResult& result) {
+        const bool ok = timed_build(build, result, error);
+        if (!ok) job_print("%s\n", error.c_str());
+        return ok;
+    };
+    const auto file_text = [](const std::string& file) {
+        std::string text;
+        CB_CHECK(p::read_text(file, text) && !text.empty());
+        return text;
+    };
+    CB_CHECK(built(release, r) && r.built && r.assembly == p::join(dir, "cache/code/csharp/out/DebugGame/Release/net10.0/DebugGame.dll"));
+    const std::string pdb = r.assembly.substr(0, r.assembly.size() - 4) + ".pdb", stamp = p::join(dir, "cache/code/game.stamp");
+    const std::vector<std::string> files = {r.assembly, pdb, r.assembly + ".inputs", stamp};
+    std::vector<std::string> before;
+    for (const std::string& f : files) before.push_back(file_text(f));
+    CB_CHECK(built(debug, d) && d.built && d.assembly == p::join(dir, "cache/code/csharp/out-debug/DebugGame/Debug/net10.0/DebugGame.dll"));
+    CB_CHECK(!p::exists(d.assembly.substr(0, d.assembly.size() - 4) + ".pdb") && p::exists(p::join(dir, "cache/code/game-debug.stamp")));
+    for (std::size_t i = 0; i < files.size(); ++i) CB_CHECK(file_text(files[i]) == before[i]);
+    const std::string debug_image = file_text(d.assembly);
+    const std::string_view release_image = before[0];
+    // MPDB begins the symbols a compiler puts into the assembly
+    CB_CHECK(debug_image.contains("MPDB") && debug_image.contains("JAGE-DEBUG-ASSEMBLY") && debug_image.contains(string_of_code("kind-debug")));
+    CB_CHECK((debug_image.contains(string_of_code("source/Thing.cs")) || debug_image.contains(string_of_code("source\\Thing.cs"))) && !debug_image.contains(string_of_code("/_/")));
+    // DebuggableAttribute's value for code that is not optimised, although the project asks for it
+    constexpr std::string_view kUnoptimised("\x01\0\x07\x01\0\0\0\0", 8);
+    CB_CHECK(debug_image.contains(kUnoptimised) && !release_image.contains(kUnoptimised));
+    CB_CHECK(!release_image.contains("MPDB") && !release_image.contains("JAGE-DEBUG-ASSEMBLY") && release_image.contains(string_of_code("kind-release")) && release_image.contains(string_of_code("/_/")));
+    CB_CHECK(assembly_is_debug(d.assembly) && !assembly_is_debug(r.assembly) && before[2].find("\ncode ") == std::string::npos);
+    CB_CHECK(r.sources.size() == 64 && d.sources.size() == 64 && r.sources != d.sources);
+    CB_CHECK(find_built_project_assembly(dir) == r.assembly && find_built_project_assembly(dir, true) == d.assembly);
+    // each stays warm beside the other, and a compile made anew writes the same Release bytes
+    CB_CHECK(built(release, again) && !again.built && again.sources == r.sources);
+    CB_CHECK(built(debug, again) && !again.built && again.sources == d.sources && again.assembly == d.assembly);
+    release.force = true;
+    CB_CHECK(built(release, again) && again.built && file_text(r.assembly) == before[0] && file_text(pdb) == before[1]);
+    (void)p::remove_directory(dir);
+}
+
+// `--code` takes release or debug and refuses any other word before a compiler starts
+CODE_BUILD_CASE(the_command_refuses_a_code_that_is_neither_release_nor_debug, Kind::Parallel) {
+    const jage::test::TempDir dir_dir = code_project("debug-unknown", "{\"format\": \"jage-project\", \"version\": 1, \"name\": \"Debug Game\"}\n");
+    const std::string& dir = dir_dir.path();
+    CB_CHECK(p::write_text(p::join(dir, "source/Thing.cs"), "namespace DebugGame { public static class Thing { public static int Two() => 2; } }\n"));
+    std::vector<std::string> errors;
+    CB_CHECK(script_command({"build", dir, "--code", "Debug"}, errors) == 1 && errors.size() == 1 && any_names(errors, "--code takes release or debug, not Debug"));
+    CB_CHECK(script_command({"build", dir, "--code"}, errors) == 1 && errors.size() == 1 && any_names(errors, "--code takes release or debug"));
+    CB_CHECK(script_command({"test", "--project", dir, "--code", "fast"}, errors) == 2 && any_names(errors, "--code takes release or debug, not fast"));
+    CB_CHECK(script_command({"test", "--assembly", p::join(dir, "Tests.dll"), "--code", "debug"}, errors) == 2 && any_names(errors, "--assembly names compiled ones"));
+    CB_CHECK(!p::exists(p::join(dir, "cache/code")));
+    (void)p::remove_directory(dir);
+}
+
+namespace {
 ProjectInputs read_inputs(const std::string& dir);
 }  // namespace
 

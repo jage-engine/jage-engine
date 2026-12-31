@@ -238,6 +238,7 @@ constexpr MenuRow kRows[] = {
     {"Play/Simulation Speed", "sim.speed", MenuList::None, R"({"scale": "10", "pace": "realtime"})", "10x"},
     {"Play/Simulation Speed", "sim.speed", MenuList::None, R"({"scale": "1", "pace": "unbounded"})", "As Fast as Possible"},
     {"Play", ""},
+    {"Play", "play.debug_code"},
     {"Play", "net.play"},
     {"Play", "run.record"},
 
@@ -353,6 +354,7 @@ bool command_checked(Session& s, std::string_view command) {
     if (command == "gizmo.icons") return scene_gizmo_icons_visible(s);
     if (command == "camera.preview") return camera_preview_visible(s);
     if (command == "play.pause") return s.playing() && s.paused();
+    if (command == "play.debug_code") return s.debug_code;
     return false;
 }
 
@@ -620,6 +622,7 @@ std::string command_refusal(Session& s, const EditorCommand& command) {
         if (s.schema_build() != 0) return "the project's C# is compiling for the Inspector";
         if (!s.project_has_csharp()) return "the project has no C#";
     }
+    if (name == "play.debug_code") return s.debug_code_refusal();
     if (name == "play.start" || name == "play.scene" || name == "play.from_view") {
         if (s.playing()) return "play mode runs";
         if (s.play_build() == 0 && s.play_starting()) return "a Play is starting";

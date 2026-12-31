@@ -383,6 +383,7 @@ CommandResult profile_recording(Session& s,const CommandArgs& args) {
 
 constexpr CommandParam kPlayStart[] = {{"compile", "bool", "false: play without compiling the project's C#, for the assemblies script.load adds; true by default", false},
                                        {"wait", "bool", "with a frame loop: answer once play mode started or with the refusal, while the frames go on (play.status names as starting what the first step still waits for); else at once", false}};
+constexpr CommandParam kDebugCode[] = {{"enabled", "bool", "true: Play compiles and loads Debug code; false: Release code; toggles when absent", false}};
 constexpr CommandParam kPlayScene[] = {{"name", "string", "a scene of the project, or the open streamed world", true}, kPlayStart[0], kPlayStart[1]};
 constexpr CommandParam kPlayFrom[] = {kPlayStart[0], kPlayStart[1],
                                       {"position", "array", "[x, y, z] in metres in the world: a point on the ground to start at, looking the view's way (default: the Scene view's camera)", false}};
@@ -2045,6 +2046,7 @@ CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<P
     if (!s.tool_program(program, error)) return refused(error);
     const std::string folder = s.project_folder();
     platform::OperationDesc desc{"Compile " + std::string(platform::file_name(folder)) + "'s C# for Play", platform::ProgramClass::Engine, std::move(program), {"script", "build", folder}, "play"};
+    if (s.debug_code) { desc.args.emplace_back("--code"); desc.args.emplace_back("debug"); }
     if (const auto& recorder = platform::play_recorder(); recorder.recording_play()) {
         desc.args.emplace_back("--profile-child");
         desc.args.emplace_back(recorder.token());
@@ -2136,6 +2138,7 @@ CommandResult play_status(Session& s, const CommandArgs&) {
     o.emplace_back("playing", Value(s.playing()));
     o.emplace_back("paused", Value(s.paused()));
     o.emplace_back("frames", Value(static_cast<std::int64_t>(s.play_frames())));
+    o.emplace_back("code", Value(s.debug_code && s.play_compiles() ? "debug" : "release"));
     if (const sim::Simulation* sim = s.simulation()) { o.emplace_back("step", Value(static_cast<std::int64_t>(sim->step()))); o.emplace_back("utc", Value(sim::format_utc(sim->now_ns()))); }
     if (s.play_starting()) o.emplace_back("starting", Value(s.play_note()));
     else if (s.play_waits()) o.emplace_back("starting", Value("Play waits for the scene that opens"));
@@ -2145,6 +2148,14 @@ CommandResult play_status(Session& s, const CommandArgs&) {
     if (s.play_writing()) o.emplace_back("saving", Value(true));
     if (!s.playing() && !s.play_refusal().empty()) o.emplace_back("refusal", Value(s.play_refusal()));
     return CommandResult::success(Value(std::move(o)));
+}
+CommandResult play_debug_code(Session& s, const CommandArgs& a) {
+    const bool on = a.flag("enabled", !s.debug_code);
+    if (on != s.debug_code) {
+        if (std::string why = s.debug_code_refusal(); !why.empty()) return CommandResult::fail(std::move(why));
+        s.choose_debug_code(on);
+    }
+    return CommandResult::success(Value(Object{{"code", Value(on ? "debug" : "release")}}));
 }
 CommandResult script_new(Session& s, const CommandArgs& a) {
     std::string folder, error;
@@ -3660,7 +3671,8 @@ JAGE_EDITOR_COMMAND("play.stop", "Stop", "Play", "Cmd+Shift+P", "stops play mode
 JAGE_EDITOR_COMMAND("play.start_anyway", "Start Anyway", "Play", "", "a Play or a world shown by net.view whose ground does not load goes on without it: a character may fall", kNone, &play_start_anyway, true, false, true, Runs);
 JAGE_EDITOR_COMMAND("play.pause", "Pause", "Play", "Cmd+Shift+Space", "pauses or resumes play mode (the clock stops stepping, presentation goes on)", kPlayPause, &play_pause, true, false, true, None);
 JAGE_EDITOR_COMMAND("play.step", "Step", "Play", "Cmd+Alt+P", "pauses and advances the play-mode clock by one base step; while Play starts or ground still loads, waits_for says what the step waits for, and it is taken after that", kNone, &play_step, true, false, true, Runs);
-JAGE_EDITOR_COMMAND("play.status", "Play Status", "Play", "", "play mode state; while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, and after a refused Play its refusal", kNone, &play_status, false, false, false, None);
+JAGE_EDITOR_COMMAND("play.debug_code", "Debug Code", "Play", "", "toggles or sets whether Play, and the compiles for the Inspector, make Debug code of the project's C#: a debugger's breakpoints and local variables then work, and the game runs slower; off starts Release code; kept per project for this user, and a built game never holds Debug code", kDebugCode, &play_debug_code, true, false, false, Runs);
+JAGE_EDITOR_COMMAND("play.status", "Play Status", "Play", "", "play mode state with the code Play starts (debug or release); while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, and after a refused Play its refusal", kNone, &play_status, false, false, false, None);
 JAGE_EDITOR_COMMAND("script.new", "New Script", "Script", "", "creates a C++ module, C# script or graph from a template", kScript, &script_new, true, false, true, None);
 JAGE_EDITOR_COMMAND("script.open", "Open in Code Editor", "Script", "", "opens a file at a line, or a component's source, with the project in the user's code editor, detached", kOpen, &script_open, false, false, false, None);
 JAGE_EDITOR_COMMAND("script.ide", "Code Editor", "Script", "", "the user's code editor, what it opens and the code editors installed; `ide` stores the choice", kIde, &script_ide, false, false, false, None);

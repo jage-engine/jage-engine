@@ -772,6 +772,7 @@ public:
     std::vector<std::string> profiler_files;
     std::string profiler_error;
     bool record_play_starts = true;
+    bool debug_code = false;  // the compiles of Play and of the script types make Debug code (play.debug_code; manual 22, "Debug code"), kept per project
     void finish_play_trace(bool cancelled);
     [[nodiscard]] bool awaiting_profile_picture() const noexcept { return trace_picture_ >= 0; }
     void finish_picture_wait(bool drawn);
@@ -1054,6 +1055,8 @@ public:
     bool refresh_edit_schemas_from_disk(std::string* error = nullptr);
     void refresh_edit_schemas_beside_frame();  // in a window: the runtime starts and the assembly loads on a thread, a later frame takes the types
     std::uint64_t start_schema_build(bool force = false, std::string* error = nullptr);
+    void choose_debug_code(bool on);  // and compiles the script types again where the editor compiles them by itself
+    [[nodiscard]] std::string debug_code_refusal() const;  // why the choice cannot change now; empty: it can
     // A new C# script's component comes to Add Component by itself: a tick compiles it once nothing else compiles or plays.
     void await_new_script() noexcept { new_script_ = new_script_ || (auto_compile_schemas && frame_loop); }
     void compile_new_scripts();
