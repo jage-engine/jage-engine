@@ -1499,6 +1499,7 @@ JAGE_TEST(gameview, play_without_a_camera_says_so_and_leads_to_a_camera_that_sta
     while (!e.s.playing() && wait.open()) JAGE_CHECK(e.app->frame(0.001f));
     for (int i = 0; i < 3; ++i) JAGE_CHECK(e.app->frame(0.001f));
     JAGE_CHECK(e.s.playing() && e.s.simulation()->step() == 0 && find("game-no-camera") == nullptr);
+    if (!e.s.playing()) { std::printf("    the wait is over and no play runs: %s\n", e.s.play_refusal().c_str()); return; }
     JAGE_CHECK(e.frames(4) && e.s.simulation()->step() > 0 && find("game-no-camera") != nullptr);
     // the game makes a camera: the line goes, and comes back without it
     const jage::ecs::Entity own = e.s.world()->create<jage::scene::Transform, jage::renderer::Camera>();
@@ -2214,7 +2215,8 @@ JAGE_TEST(gameview, a_sky_that_comes_late_lights_the_game_view_as_the_scene_view
         scene.use_device(e.app->device());
         scene.set_size(320, 200);
         while ((scene.renderer() == nullptr || scene.stats().renders == 0 || scene.stale()) && deadline.open()) if (!e.painted(1)) { JAGE_CHECK(false); return; }
-        JAGE_CHECK(deadline.open());
+        JAGE_CHECK(deadline.open() && scene.renderer() != nullptr);
+        if (scene.renderer() == nullptr) { std::printf("    the wait is over and the Scene view has no renderer: wanted %d\n", scene.wanted() ? 1 : 0); return; }
         const std::array<float, 28> shown = light(*scene.renderer());
         std::printf("    %s: the sky's light off the Scene view's by %.4f, without the sky by %.4f\n", window ? "window" : "headless", static_cast<double>(apart(game, shown)), static_cast<double>(apart(before, shown)));
         JAGE_CHECK(apart(game, shown) < 0.02f && apart(before, shown) > 0.1f);
@@ -3313,6 +3315,7 @@ JAGE_TEST(gameview, pause_step_and_speed_from_the_tab_drive_the_play_clock) {
     Editor e(pr.dir.path());
     JAGE_CHECK(e.ok && e.s.run("play.start").ok && e.frames(3));
     auto* sim = e.s.simulation();
+    JAGE_CHECK(sim != nullptr);
     if (!sim) return;
     JAGE_CHECK(click_game(e, "game-pause") && e.s.paused());
     const auto before = sim->step();
