@@ -1,0 +1,9 @@
+// Written by CMake from engine/rhi/data/android_drivers.json: the engine's driver list (manual 08, "Driver list").
+#include "jage/rhi/device_class.hpp"
+
+namespace jage::rhi {
+std::string_view engine_driver_list_text() noexcept {
+    static constexpr char kText[] = R"jagejson(@JAGE_ANDROID_DRIVERS@)jagejson";
+    return {kText, sizeof kText - 1};
+}
+}  // namespace jage::rhi

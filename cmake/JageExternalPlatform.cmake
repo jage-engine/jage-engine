@@ -1,0 +1,108 @@
+# External platforms (manual chapter 01, "External platforms").
+# A console port lives in its own repository (NDA code never enters this one) and plugs into the
+# engine at two interfaces: the platform layer (an adapter plus files, threads, time, windows and
+# input) and the RHI (a backend behind jage::rhi::Device). JAGE_PLATFORM_DIR names that directory:
+#
+#   <dir>/jage_platform.cmake   included before the engine; calls jage_external_platform(...) and
+#                               jage_platform_descriptor(...) (cmake/JagePlatform.cmake) once each
+#   <dir>/CMakeLists.txt        optional; added after the engine (packaging, device test runners)
+#   <dir>/CMakePresets.json     optional; presets with the platform's toolchain file, included from
+#                               the engine's CMakeUserPresets.json (tools/platform/platform_presets.py writes it)
+#
+# jage_external_platform(
+#     NAME <name>                          the platform's name in the configure log
+#     [REPLACES_OS_SOURCES]                the platform sources replace the desktop OS backends of
+#                                          jage::platform (POSIX or Win32 files, threads, time,
+#                                          processes, sockets, windows); without it they are added
+#     [PLATFORM_SOURCES <files>...]        compiled into jage::platform
+#     [PLATFORM_REGISTER <function>]       void <function>(): registers the platform adapter
+#                                          (jage::platform::register_adapter); called once on first use
+#     [RHI_SOURCES <files>...]             compiled into jage::rhi; they include "common/device_base.hpp"
+#     [RHI_REGISTER <function>]            void <function>(): calls jage::rhi::register_external_backend
+#     [EXPORTER_SOURCES <files>...]        compiled into jage::build: the platform's exporter of `jage build`,
+#                                          registered with JAGE_EXPORTER (jage/build/exporter.hpp, manual 28)
+#     [INCLUDE_DIRECTORIES <dirs>...]      private include directories of both
+#     [LIBRARIES <libs>...]                linked publicly into jage::platform (SDK libraries)
+#     [COMPILE_DEFINITIONS <defs>...]      private definitions of both
+#     [JOLT_PLATFORM_HEADER <file>]        Jolt's own platform hook: built as Jolt/Core/PlatformBlue.h with JPH_PLATFORM_BLUE
+#     [CPU_FLOOR]                          an x86-64 platform whose processors have x86-64-v3: the desktop's floor and start check
+#     [LACKS <facility>...])               what the C library does not have: SIGNALS, LOAD_AVERAGE, FIFOS; each defines
+#                                          JAGE_PLATFORM_LACKS_<facility> in jage/core/platform_lacks.hpp and reads back as not available
+include(JagePlatform)
+set(JAGE_PLATFORM_DIR "" CACHE PATH "External platform directory (console port repository), see cmake/JageExternalPlatform.cmake")
+
+function(jage_external_platform)
+    cmake_parse_arguments(P "REPLACES_OS_SOURCES;CPU_FLOOR" "NAME;PLATFORM_REGISTER;RHI_REGISTER;JOLT_PLATFORM_HEADER" "PLATFORM_SOURCES;RHI_SOURCES;EXPORTER_SOURCES;INCLUDE_DIRECTORIES;LIBRARIES;COMPILE_DEFINITIONS;LACKS" ${ARGN})
+    if(P_UNPARSED_ARGUMENTS)
+        message(FATAL_ERROR "jage_external_platform: unknown arguments ${P_UNPARSED_ARGUMENTS}")
+    endif()
+    if(NOT P_NAME)
+        message(FATAL_ERROR "jage_external_platform: NAME is required")
+    endif()
+    if(DEFINED JAGE_EXTERNAL_PLATFORM_NAME)
+        message(FATAL_ERROR "jage_external_platform: one external platform per build (already ${JAGE_EXTERNAL_PLATFORM_NAME})")
+    endif()
+    foreach(f ${P_LACKS})
+        if(NOT f MATCHES "^(SIGNALS|LOAD_AVERAGE|FIFOS)$")
+            message(FATAL_ERROR "jage_external_platform: LACKS ${f} is none of SIGNALS, LOAD_AVERAGE, FIFOS")
+        endif()
+    endforeach()
+    if(P_JOLT_PLATFORM_HEADER AND NOT EXISTS "${P_JOLT_PLATFORM_HEADER}")
+        message(FATAL_ERROR "jage_external_platform: JOLT_PLATFORM_HEADER ${P_JOLT_PLATFORM_HEADER} does not exist")
+    endif()
+    foreach(v NAME PLATFORM_REGISTER RHI_REGISTER JOLT_PLATFORM_HEADER PLATFORM_SOURCES RHI_SOURCES EXPORTER_SOURCES INCLUDE_DIRECTORIES LIBRARIES COMPILE_DEFINITIONS LACKS)
+        set(JAGE_EXTERNAL_PLATFORM_${v} "${P_${v}}" PARENT_SCOPE)
+    endforeach()
+    set(JAGE_EXTERNAL_PLATFORM_REPLACES_OS_SOURCES ${P_REPLACES_OS_SOURCES} PARENT_SCOPE)
+    set(JAGE_EXTERNAL_PLATFORM_CPU_FLOOR ${P_CPU_FLOOR} PARENT_SCOPE)
+    message(STATUS "JAGE external platform: ${P_NAME} (${JAGE_PLATFORM_DIR})")
+endfunction()
+
+# Writes the registration call of the external platform into `out`: one function in namespace
+# `ns` named `fn` that calls `register` (empty without an external platform).
+function(jage_external_registration out ns fn register)
+    if(register)
+        set(_decl "void ${register}();\n")
+        set(_call "    ::${register}();\n")
+    else()
+        set(_decl "")
+        set(_call "")
+    endif()
+    file(CONFIGURE OUTPUT "${out}" CONTENT "// Generated by cmake/JageExternalPlatform.cmake: the external platform's registration call.\n${_decl}namespace ${ns} {\nvoid ${fn}() {\n${_call}}\n}  // namespace ${ns}\n")
+endfunction()
+
+if(JAGE_PLATFORM_DIR)
+    if(NOT EXISTS "${JAGE_PLATFORM_DIR}/jage_platform.cmake")
+        message(FATAL_ERROR "JAGE_PLATFORM_DIR=${JAGE_PLATFORM_DIR} has no jage_platform.cmake")
+    endif()
+    include("${JAGE_PLATFORM_DIR}/jage_platform.cmake")
+    if(NOT DEFINED JAGE_EXTERNAL_PLATFORM_NAME)
+        message(FATAL_ERROR "${JAGE_PLATFORM_DIR}/jage_platform.cmake did not call jage_external_platform()")
+    endif()
+    if(NOT DEFINED JAGE_PLATFORM_NAME)
+        message(FATAL_ERROR "${JAGE_PLATFORM_DIR}/jage_platform.cmake did not call jage_platform_descriptor() (cmake/JagePlatform.cmake)")
+    endif()
+else()
+    jage_platform_descriptor_in_tree()
+endif()
+jage_platform_descriptor_write()
+
+# A header and not a definition on every target, so only the sources that ask compile differently (and take no other unit from the cache)
+set(_jage_lacks "")
+foreach(f ${JAGE_EXTERNAL_PLATFORM_LACKS})
+    string(APPEND _jage_lacks "#define JAGE_PLATFORM_LACKS_${f} 1\n")
+endforeach()
+file(CONFIGURE OUTPUT "${JAGE_BINARY_ROOT}/generated/platform/jage/core/platform_lacks.hpp" CONTENT "#pragma once
+
+// Generated by cmake/JageExternalPlatform.cmake (manual 01, \"External platforms\").
+${_jage_lacks}" @ONLY)
+
+# Applies the platform's include directories and definitions to an engine target that compiles its sources.
+function(jage_external_platform_apply target)
+    if(JAGE_EXTERNAL_PLATFORM_INCLUDE_DIRECTORIES)
+        target_include_directories(${target} SYSTEM PRIVATE ${JAGE_EXTERNAL_PLATFORM_INCLUDE_DIRECTORIES})  # SDK headers: their warnings are not ours
+    endif()
+    if(JAGE_EXTERNAL_PLATFORM_COMPILE_DEFINITIONS)
+        target_compile_definitions(${target} PRIVATE ${JAGE_EXTERNAL_PLATFORM_COMPILE_DEFINITIONS})
+    endif()
+endfunction()

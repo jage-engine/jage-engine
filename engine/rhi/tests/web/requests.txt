@@ -1,0 +1,5 @@
+jage-shader-request:1	lib:rhi/compute.slang	csMain	compute	wgsl	slots	0	1		lib:rhi	reference.cpp:367	
+jage-shader-request:1	lib:rhi/flat.slang	vsMain	vertex	wgsl	slots	0	1		lib:rhi	reference.cpp:186	
+jage-shader-request:1	lib:rhi/flat.slang	fsMain	fragment	wgsl	slots	0	1		lib:rhi	reference.cpp:187	
+jage-shader-request:1	lib:rhi/textured.slang	vsMain	vertex	wgsl	slots	0	1		lib:rhi	reference.cpp:268	
+jage-shader-request:1	lib:rhi/textured.slang	fsMain	fragment	wgsl	slots	0	1		lib:rhi	reference.cpp:269	

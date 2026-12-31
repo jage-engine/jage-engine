@@ -1,0 +1,488 @@
+{
+ "format": "jage-shadergraph",
+ "version": 1,
+ "name": "flash",
+ "kind": "shader",
+ "path": "Samples",
+ "precision": "single",
+ "target": {
+  "material": "unlit",
+  "allow_material_override": false,
+  "surface": "transparent",
+  "alpha_mode": "additive",
+  "render_face": "both",
+  "alpha_clip": false,
+  "cast_shadows": true,
+  "receive_shadows": true,
+  "ztest": "less_equal",
+  "zwrite": "auto",
+  "workflow": "metallic",
+  "normal_space": "tangent",
+  "clear_coat": false,
+  "preserve_specular": true,
+  "alpha_to_mask": false
+ },
+ "keywords": [],
+ "dropdowns": [],
+ "properties": [
+  {
+   "id": "p_main",
+   "name": "Main Texture",
+   "reference": "_MainTex",
+   "type": "texture2d",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_color",
+   "name": "Color",
+   "reference": "_Color",
+   "type": "color",
+   "value": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hdr": true,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_fade",
+   "name": "Depth Fade",
+   "reference": "_DepthFade",
+   "type": "float",
+   "value": [
+    0.5
+   ],
+   "float_mode": "default",
+   "exposed": true,
+   "declaration": "per_material"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "behind",
+   "kind": "SceneDepth",
+   "position": [
+    -400.0,
+    500.0
+   ],
+   "settings": {
+    "mode": "eye"
+   }
+  },
+  {
+   "id": "cover",
+   "kind": "Swizzle",
+   "position": [
+    300.0,
+    250.0
+   ],
+   "settings": {
+    "mask": "w"
+   }
+  },
+  {
+   "id": "fAlpha",
+   "kind": "Block",
+   "position": [
+    900.0,
+    80.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Alpha"
+   }
+  },
+  {
+   "id": "fBaseColor",
+   "kind": "Block",
+   "position": [
+    900.0,
+    0.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.BaseColor"
+   }
+  },
+  {
+   "id": "faded",
+   "kind": "Multiply",
+   "position": [
+    500.0,
+    400.0
+   ]
+  },
+  {
+   "id": "flash",
+   "kind": "Multiply",
+   "position": [
+    100.0,
+    100.0
+   ]
+  },
+  {
+   "id": "gap",
+   "kind": "Subtract",
+   "position": [
+    -150.0,
+    550.0
+   ]
+  },
+  {
+   "id": "here",
+   "kind": "Swizzle",
+   "position": [
+    -400.0,
+    600.0
+   ],
+   "settings": {
+    "mask": "w"
+   }
+  },
+  {
+   "id": "n_p_color",
+   "kind": "Property",
+   "position": [
+    -400.0,
+    200.0
+   ],
+   "settings": {
+    "property": "p_color"
+   }
+  },
+  {
+   "id": "n_p_fade",
+   "kind": "Property",
+   "position": [
+    -400.0,
+    720.0
+   ],
+   "settings": {
+    "property": "p_fade"
+   }
+  },
+  {
+   "id": "n_p_main",
+   "kind": "Property",
+   "position": [
+    -700.0,
+    -100.0
+   ],
+   "settings": {
+    "property": "p_main"
+   }
+  },
+  {
+   "id": "near",
+   "kind": "Saturate",
+   "position": [
+    300.0,
+    550.0
+   ]
+  },
+  {
+   "id": "ratio",
+   "kind": "Divide",
+   "position": [
+    100.0,
+    550.0
+   ]
+  },
+  {
+   "id": "s_main",
+   "kind": "SampleTexture2D",
+   "position": [
+    -400.0,
+    0.0
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent",
+    "global_mip_bias": true
+   }
+  },
+  {
+   "id": "screen",
+   "kind": "ScreenPosition",
+   "position": [
+    -700.0,
+    600.0
+   ],
+   "settings": {
+    "mode": "raw"
+   }
+  },
+  {
+   "id": "span",
+   "kind": "Add",
+   "position": [
+    -150.0,
+    680.0
+   ],
+   "inputs": {
+    "1": {
+     "value": [
+      0.001
+     ]
+    }
+   }
+  },
+  {
+   "id": "tint",
+   "kind": "Multiply",
+   "position": [
+    -150.0,
+    200.0
+   ]
+  },
+  {
+   "id": "uv",
+   "kind": "UV",
+   "position": [
+    -700.0,
+    0.0
+   ],
+   "settings": {
+    "channel": 0
+   }
+  },
+  {
+   "id": "vNormal",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -240.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Normal"
+   }
+  },
+  {
+   "id": "vPosition",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -300.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Position"
+   }
+  },
+  {
+   "id": "vTangent",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -180.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Tangent"
+   }
+  },
+  {
+   "id": "vertex",
+   "kind": "VertexColor",
+   "position": [
+    -400.0,
+    300.0
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": [
+    "n_p_main",
+    0
+   ],
+   "to": [
+    "s_main",
+    1
+   ]
+  },
+  {
+   "from": [
+    "uv",
+    0
+   ],
+   "to": [
+    "s_main",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n_p_color",
+    0
+   ],
+   "to": [
+    "tint",
+    0
+   ]
+  },
+  {
+   "from": [
+    "vertex",
+    0
+   ],
+   "to": [
+    "tint",
+    1
+   ]
+  },
+  {
+   "from": [
+    "s_main",
+    0
+   ],
+   "to": [
+    "flash",
+    0
+   ]
+  },
+  {
+   "from": [
+    "tint",
+    2
+   ],
+   "to": [
+    "flash",
+    1
+   ]
+  },
+  {
+   "from": [
+    "flash",
+    2
+   ],
+   "to": [
+    "fBaseColor",
+    0
+   ]
+  },
+  {
+   "from": [
+    "screen",
+    0
+   ],
+   "to": [
+    "here",
+    0
+   ]
+  },
+  {
+   "from": [
+    "behind",
+    1
+   ],
+   "to": [
+    "gap",
+    0
+   ]
+  },
+  {
+   "from": [
+    "here",
+    1
+   ],
+   "to": [
+    "gap",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n_p_fade",
+    0
+   ],
+   "to": [
+    "span",
+    0
+   ]
+  },
+  {
+   "from": [
+    "gap",
+    2
+   ],
+   "to": [
+    "ratio",
+    0
+   ]
+  },
+  {
+   "from": [
+    "span",
+    2
+   ],
+   "to": [
+    "ratio",
+    1
+   ]
+  },
+  {
+   "from": [
+    "ratio",
+    2
+   ],
+   "to": [
+    "near",
+    0
+   ]
+  },
+  {
+   "from": [
+    "flash",
+    2
+   ],
+   "to": [
+    "cover",
+    0
+   ]
+  },
+  {
+   "from": [
+    "cover",
+    1
+   ],
+   "to": [
+    "faded",
+    0
+   ]
+  },
+  {
+   "from": [
+    "near",
+    1
+   ],
+   "to": [
+    "faded",
+    1
+   ]
+  },
+  {
+   "from": [
+    "faded",
+    2
+   ],
+   "to": [
+    "fAlpha",
+    0
+   ]
+  }
+ ],
+ "vertex_blocks": [
+  "vPosition",
+  "vNormal",
+  "vTangent"
+ ],
+ "fragment_blocks": [
+  "fBaseColor",
+  "fAlpha"
+ ],
+ "next_id": 1
+}

@@ -1,0 +1,9 @@
+{
+  "format": "jage-audio-mixer",
+  "version": 1,
+  "buses": [
+    { "id": "music", "parent": "master" },
+    { "id": "effects", "parent": "master" },
+    { "id": "interface", "parent": "master" }
+  ]
+}

@@ -1,0 +1,27 @@
+.coop { flex-grow: 1; align-items: flex-start; justify-content: center; padding-left: 72px; }
+.coop--main { background-color: #0b122030; }
+.coop--pause { background-color: #080b12ad; align-items: center; padding-left: 0; }
+.jage-dialog__panel { width: 440px; }
+.coop__panel { width: 400px; padding: 18px; border-radius: 12px; background-color: var(--jage-surface); }
+.coop__title { font-size: 30px; text-align: center; color: var(--jage-ink); margin: 4px 4px 4px 4px; white-space: normal; }
+.coop__subtitle { font-size: 16px; text-align: center; color: var(--jage-ink); margin: 0 4px 16px 4px; white-space: normal; }
+.coop .jage-menu__button { min-height: 52px; text-align: center; }
+.coop__primary { background-color: #24587b; border-color: #24587b; }
+.coop__actions { flex-direction: row; }
+.coop__actions > Button { flex-grow: 1; flex-basis: 0; }
+@media (max-height: 480px) {
+    .coop { padding-left: 40px; }
+    .coop__panel { width: 300px; padding: 10px; }
+    .coop__title { font-size: 22px; margin: 0 4px 0 4px; }
+    .coop__subtitle { font-size: 13px; margin: 0 4px 8px 4px; }
+    .coop .jage-menu__button { min-height: 38px; }
+}
+@media (max-height: 340px) {
+    .coop__panel { padding: 6px; }
+    .coop__subtitle { margin: 0 4px 2px 4px; }
+    .coop .jage-menu__button { min-height: 32px; margin: 2px; padding: 2px 8px; }
+}
+@media (max-width: 520px) {
+    .coop { padding-left: 0; align-items: center; }
+    .coop__panel, .jage-dialog__panel { width: 90%; }
+}

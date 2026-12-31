@@ -1,0 +1,193 @@
+{
+  "format": "jage-localization",
+  "version": 1,
+  "name": "menus",
+  "case_insensitive": false,
+  "missing_policy": "fallback",
+  "base_language": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "native_name": "English",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "native_name": "Deutsch",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    }
+  ],
+  "terms": {
+    "menu.play": {
+      "type": "text"
+    },
+    "menu.subtitle": {
+      "type": "text"
+    },
+    "menu.options": {
+      "type": "text"
+    },
+    "menu.credits": {
+      "type": "text"
+    },
+    "menu.quit": {
+      "type": "text"
+    },
+    "menu.quit.ask": {
+      "type": "text"
+    },
+    "menu.paused": {
+      "type": "text"
+    },
+    "menu.paused.running": {
+      "type": "text"
+    },
+    "menu.resume": {
+      "type": "text"
+    },
+    "menu.leave": {
+      "type": "text"
+    },
+    "hud.players": {
+      "type": "text"
+    },
+    "hud.seat": {
+      "type": "text"
+    },
+    "hud.talking": {
+      "type": "text"
+    },
+    "hud.radio": {
+      "type": "text"
+    },
+    "hud.hint": {
+      "type": "text"
+    },
+    "jage.lobby.invite.lan": {
+      "type": "text"
+    },
+    "jage.lobby.invite.guest": {
+      "type": "text"
+    },
+    "jage.lobby.lost.lan": {
+      "type": "text"
+    },
+    "jage.lobby.searching": {
+      "type": "text"
+    },
+    "jage.lobby.empty.lan": {
+      "type": "text"
+    },
+    "jage.lobby.listed": {
+      "type": "text"
+    },
+    "jage.lobby.code.missing": {
+      "type": "text"
+    },
+    "jage.lobby.address.wrong": {
+      "type": "text"
+    },
+    "jage.lobby.code.wrong": {
+      "type": "text"
+    },
+    "jage.lobby.waits": {
+      "type": "text"
+    },
+    "jage.lobby.silent": {
+      "type": "text"
+    },
+    "jage.lobby.version": {
+      "type": "text"
+    },
+    "jage.lobby.full": {
+      "type": "text"
+    },
+    "jage.lobby.unlisted": {
+      "type": "text"
+    },
+    "jage.lobby.address.own": {
+      "type": "text"
+    },
+    "hud.hint.pad": {
+      "type": "text"
+    },
+    "menu.lobby": {
+      "type": "text"
+    },
+    "jage.lobby.steam": {
+      "type": "text"
+    },
+    "input.controls": {
+      "type": "text"
+    },
+    "input.controls.MoveX": {
+      "type": "text"
+    },
+    "input.controls.MoveX.negative": {
+      "type": "text"
+    },
+    "input.controls.MoveX.positive": {
+      "type": "text"
+    },
+    "input.controls.MoveY": {
+      "type": "text"
+    },
+    "input.controls.MoveY.negative": {
+      "type": "text"
+    },
+    "input.controls.MoveY.positive": {
+      "type": "text"
+    },
+    "input.controls.Look": {
+      "type": "text"
+    },
+    "input.controls.Turn": {
+      "type": "text"
+    },
+    "input.controls.Turn.negative": {
+      "type": "text"
+    },
+    "input.controls.Turn.positive": {
+      "type": "text"
+    },
+    "input.controls.Pitch": {
+      "type": "text"
+    },
+    "input.controls.Tilt": {
+      "type": "text"
+    },
+    "input.controls.Tilt.negative": {
+      "type": "text"
+    },
+    "input.controls.Tilt.positive": {
+      "type": "text"
+    },
+    "input.controls.Jump": {
+      "type": "text"
+    },
+    "input.controls.Crouch": {
+      "type": "text"
+    },
+    "input.controls.Sprint": {
+      "type": "text"
+    },
+    "input.controls.Grab": {
+      "type": "text"
+    },
+    "input.controls.Throw": {
+      "type": "text"
+    },
+    "input.controls.Talk": {
+      "type": "text"
+    },
+    "input.controls.Radio": {
+      "type": "text"
+    }
+  }
+}

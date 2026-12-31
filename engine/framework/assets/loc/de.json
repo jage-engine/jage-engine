@@ -1,0 +1,973 @@
+{
+  "format": "jage-language",
+  "version": 1,
+  "code": "de",
+  "terms": {
+    "jage.confirm": {
+      "value": "Bestätigen"
+    },
+    "jage.cancel": {
+      "value": "Abbrechen"
+    },
+    "jage.ok": {
+      "value": "OK"
+    },
+    "jage.back": {
+      "value": "Zurück"
+    },
+    "jage.countdown": {
+      "value": "Verbleibende Sekunden"
+    },
+    "jage.settings.title": {
+      "value": "Einstellungen"
+    },
+    "jage.settings.reset": {
+      "value": "Tab zurücksetzen"
+    },
+    "jage.settings.reset_all": {
+      "value": "Alles zurücksetzen"
+    },
+    "jage.settings.ask": {
+      "value": "Diesen Tab auf die Standardwerte zurücksetzen?"
+    },
+    "jage.settings.ask_all": {
+      "value": "Alle Einstellungen auf die Standardwerte zurücksetzen?"
+    },
+    "jage.settings.apply": {
+      "value": "Anwenden"
+    },
+    "jage.settings.restart": {
+      "value": "Nach Neustart"
+    },
+    "jage.settings.empty": {
+      "value": "Keine Einstellungen verfügbar"
+    },
+    "jage.settings.save_failed": {
+      "value": "Einstellungen konnten nicht gespeichert werden."
+    },
+    "jage.settings.invalid": {
+      "value": "Eingabe überprüfen."
+    },
+    "jage.settings.on": {
+      "value": "Ein"
+    },
+    "jage.settings.off": {
+      "value": "Aus"
+    },
+    "jage.group.audio": {
+      "value": "Ton"
+    },
+    "jage.group.display": {
+      "value": "Anzeige"
+    },
+    "jage.group.graphics": {
+      "value": "Grafik"
+    },
+    "jage.group.controls": {
+      "value": "Steuerung"
+    },
+    "jage.group.language": {
+      "value": "Sprache"
+    },
+    "jage.group.accessibility": {
+      "value": "Barrierefreiheit"
+    },
+    "jage.group.game": {
+      "value": "Spiel"
+    },
+    "jage.group.general": {
+      "value": "Allgemein"
+    },
+    "jage.group.subtitles": {
+      "value": "Untertitel"
+    },
+    "jage.framework.display.prompt": {
+      "value": "Diese Anzeigeeinstellungen beibehalten?"
+    },
+    "jage.framework.display.keep": {
+      "value": "Beibehalten"
+    },
+    "jage.framework.display.revert": {
+      "value": "Zurücksetzen"
+    },
+    "display.mode": {
+      "value": "Fenstermodus"
+    },
+    "display.mode.hint": {
+      "value": "Wähle die Darstellung des Spielfensters."
+    },
+    "display.mode.windowed": {
+      "value": "Fenster"
+    },
+    "display.mode.borderless": {
+      "value": "Randlos"
+    },
+    "display.mode.exclusive": {
+      "value": "Exklusives Vollbild"
+    },
+    "display.resolution": {
+      "value": "Auflösung"
+    },
+    "display.resolution.hint": {
+      "value": "Lege die Größe in Pixeln fest."
+    },
+    "display.vsync": {
+      "value": "Vertikale Synchronisation"
+    },
+    "display.vsync.hint": {
+      "value": "Passe die Bildrate an den Bildschirm an."
+    },
+    "display.vsync.off": {
+      "value": "Aus"
+    },
+    "display.vsync.on": {
+      "value": "Ein"
+    },
+    "display.vsync.half": {
+      "value": "Halbe Bildrate"
+    },
+    "display.frame_rate": {
+      "value": "Bildratenlimit"
+    },
+    "display.frame_rate.hint": {
+      "value": "Begrenze die Bilder pro Sekunde bei ausgeschalteter Synchronisation."
+    },
+    "display.frame_rate.inactive": {
+      "value": "Deaktiviere VSync, um die Bildrate zu begrenzen."
+    },
+    "display.frame_rate.unlimited": {
+      "value": "Unbegrenzt"
+    },
+    "display.render_scale": {
+      "value": "Renderauflösung"
+    },
+    "display.render_scale.hint": {
+      "value": "Passe die Auflösung der Spielwelt an."
+    },
+    "graphics.tier": {
+      "value": "Qualität"
+    },
+    "graphics.tier.hint": {
+      "value": "Wähle eine Grafikvoreinstellung."
+    },
+    "graphics.tier.low": {
+      "value": "Niedrig"
+    },
+    "graphics.tier.deck": {
+      "value": "Handheld"
+    },
+    "graphics.tier.medium": {
+      "value": "Mittel"
+    },
+    "graphics.tier.high": {
+      "value": "Hoch"
+    },
+    "language.code": {
+      "value": "Sprache"
+    },
+    "language.code.hint": {
+      "value": "Wähle die Menüsprache."
+    },
+    "controls.invert_y": {
+      "value": "Y-Achse umkehren"
+    },
+    "controls.invert_y.hint": {
+      "value": "Kehre die vertikale Kamerabewegung um."
+    },
+    "controls.sensitivity": {
+      "value": "Empfindlichkeit"
+    },
+    "controls.sensitivity.hint": {
+      "value": "Passe die Kamerageschwindigkeit an."
+    },
+    "controls.vibration": {
+      "value": "Vibration"
+    },
+    "controls.vibration.hint": {
+      "value": "Aktiviere Vibration am aktiven Controller."
+    },
+    "accessibility.reduced_motion": {
+      "value": "Bewegung reduzieren"
+    },
+    "accessibility.reduced_motion.hint": {
+      "value": "Überspringe Menüübergänge."
+    },
+    "audio.volume.master": {
+      "value": "Gesamtlautstärke"
+    },
+    "audio.volume.master.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.master": {
+      "value": "Gesamt stummschalten"
+    },
+    "audio.mute.master.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "audio.volume.music": {
+      "value": "Musiklautstärke"
+    },
+    "audio.volume.music.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.music": {
+      "value": "Musik stummschalten"
+    },
+    "audio.mute.music.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "audio.volume.effects": {
+      "value": "Effektelautstärke"
+    },
+    "audio.volume.effects.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.effects": {
+      "value": "Effekte stummschalten"
+    },
+    "audio.mute.effects.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "audio.volume.voice": {
+      "value": "Sprachausgabelautstärke"
+    },
+    "audio.volume.voice.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.voice": {
+      "value": "Sprachausgabe stummschalten"
+    },
+    "audio.mute.voice.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "audio.volume.interface": {
+      "value": "Menülautstärke"
+    },
+    "audio.volume.interface.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.interface": {
+      "value": "Menü stummschalten"
+    },
+    "audio.mute.interface.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "display.mode.fullscreen": {
+      "value": "Vollbild"
+    },
+    "display.mode.maximized": {
+      "value": "Maximiert"
+    },
+    "display.frame_rate.display": {
+      "value": "Bildschirmfrequenz"
+    },
+    "jage.boot.legal": {
+      "value": "Rechtliche Hinweise"
+    },
+    "jage.boot.warning": {
+      "value": "Warnung vor Lichtreizen"
+    },
+    "jage.boot.sensitivity": {
+      "value": "Blinkende Lichter und Muster können bei manchen Menschen Anfälle auslösen. Höre auf zu spielen, wenn dir schwindelig wird, sich dein Sehvermögen verändert oder du dich unwohl fühlst."
+    },
+    "jage.boot.autosave": {
+      "value": "Dieses Spiel speichert automatisch. Beende das Spiel nicht und schalte dein Gerät nicht aus, solange dieses Symbol zu sehen ist."
+    },
+    "jage.boot.language": {
+      "value": "Sprache"
+    },
+    "jage.boot.continue": {
+      "value": "Weiter"
+    },
+    "jage.boot.skip": {
+      "value": "Überspringen"
+    },
+    "jage.boot.closed": {
+      "value": "Letzte Sitzung"
+    },
+    "jage.boot.unexpected": {
+      "value": "wurde beim letzten Mal unerwartet beendet. Füge deiner Supportanfrage das Protokoll der letzten Sitzung bei."
+    },
+    "jage.pad.title": {
+      "value": "Controller getrennt"
+    },
+    "jage.pad.body": {
+      "value": "Verbinde einen Controller oder spiele mit einem anderen Gerät weiter."
+    },
+    "jage.save.title": {
+      "value": "Spiel speichern"
+    },
+    "jage.save.load": {
+      "value": "Spiel laden"
+    },
+    "jage.save.auto": {
+      "value": "Automatischer Spielstand"
+    },
+    "jage.save.quick": {
+      "value": "Schnellspeicherung"
+    },
+    "jage.save.slot": {
+      "value": "Speicherplatz"
+    },
+    "jage.save.empty": {
+      "value": "Leer"
+    },
+    "jage.save.none": {
+      "value": "Keine Spielstände vorhanden"
+    },
+    "jage.save.overwrite": {
+      "value": "Diesen Spielstand überschreiben?"
+    },
+    "jage.save.discard": {
+      "value": "Diesen Spielstand laden und ungespeicherten Fortschritt verwerfen?"
+    },
+    "jage.save.delete": {
+      "value": "Löschen"
+    },
+    "jage.save.delete_ask": {
+      "value": "Diesen Spielstand löschen?"
+    },
+    "jage.save.conflict": {
+      "value": "Speicherkonflikt"
+    },
+    "jage.save.mine": {
+      "value": "Meinen Fortschritt behalten"
+    },
+    "jage.save.stored": {
+      "value": "Gespeicherten Spielstand behalten"
+    },
+    "jage.save.merge": {
+      "value": "Beide zusammenführen"
+    },
+    "jage.save.failed": {
+      "value": "Fortschritt konnte nicht gespeichert werden"
+    },
+    "jage.save.changed": {
+      "value": "Dieser Speicherplatz hat sich geändert. Prüfe den Inhalt und wähle erneut."
+    },
+    "jage.save.refused": {
+      "value": "Speichern ist gerade nicht möglich"
+    },
+    "jage.save.budget": {
+      "value": "Der Speicher ist ausgelastet. Speichere gleich noch einmal."
+    },
+    "jage.save.loading": {
+      "value": "Spiel wird geladen"
+    },
+    "jage.save.load_failed": {
+      "value": "Spielstand konnte nicht geladen werden"
+    },
+    "jage.save.delete_failed": {
+      "value": "Spielstand konnte nicht gelöscht werden"
+    },
+    "jage.save.recovered": {
+      "value": "Die letzte intakte Sicherung wurde geladen"
+    },
+    "jage.save.incompatible": {
+      "value": "Inkompatibler Spielstand"
+    },
+    "jage.save.saved": {
+      "value": "Spiel gespeichert"
+    },
+    "jage.global": {
+      "value": "Globale Einstellung"
+    },
+    "jage.subtitle.speaker": {
+      "value": "Kapitän"
+    },
+    "jage.subtitle.sample": {
+      "value": "Land in Sicht!"
+    },
+    "jage.subtitle.sound": {
+      "value": "[Glocke]"
+    },
+    "jage.reader.button": {
+      "value": "Schaltfläche"
+    },
+    "jage.reader.slider": {
+      "value": "Regler"
+    },
+    "jage.reader.tab": {
+      "value": "Registerkarte"
+    },
+    "jage.reader.toggle": {
+      "value": "Schalter"
+    },
+    "jage.reader.field": {
+      "value": "Textfeld"
+    },
+    "jage.reader.choice": {
+      "value": "Liste"
+    },
+    "jage.reader.binding": {
+      "value": "Belegung"
+    },
+    "jage.reader.disabled": {
+      "value": "nicht verfügbar"
+    },
+    "jage.reader.muted": {
+      "value": "stumm"
+    },
+    "jage.signal.hint": {
+      "value": "Wähle die Signalfarbe."
+    },
+    "jage.signal.default": {
+      "value": "Standard"
+    },
+    "jage.signal.orange": {
+      "value": "Orange"
+    },
+    "jage.signal.sky": {
+      "value": "Himmelblau"
+    },
+    "jage.signal.green": {
+      "value": "Blaugrün"
+    },
+    "jage.signal.yellow": {
+      "value": "Gelb"
+    },
+    "jage.signal.blue": {
+      "value": "Blau"
+    },
+    "jage.signal.red": {
+      "value": "Zinnoberrot"
+    },
+    "jage.signal.purple": {
+      "value": "Purpur"
+    },
+    "jage.signal.black": {
+      "value": "Schwarz"
+    },
+    "audio.volume.ambience": {
+      "value": "Umgebungslautstärke"
+    },
+    "audio.volume.narration": {
+      "value": "Erzählerlautstärke"
+    },
+    "audio.mute.ambience": {
+      "value": "Umgebung stummschalten"
+    },
+    "audio.mute.narration": {
+      "value": "Erzähler stummschalten"
+    },
+    "audio.chat.device": {
+      "value": "Mikrofon"
+    },
+    "audio.chat.device.hint": {
+      "value": "Wähle das Mikrofon für den Sprachchat."
+    },
+    "audio.chat.device.default": {
+      "value": "Systemstandard"
+    },
+    "audio.chat.input": {
+      "value": "Sprechmodus"
+    },
+    "audio.chat.input.hint": {
+      "value": "Halte die Sprechtaste gedrückt oder sprich einfach los."
+    },
+    "audio.chat.input.push": {
+      "value": "Sprechtaste"
+    },
+    "audio.chat.input.activity": {
+      "value": "Sprachaktivierung"
+    },
+    "audio.chat.threshold": {
+      "value": "Aktivierungsschwelle (%)"
+    },
+    "audio.chat.threshold.hint": {
+      "value": "Erhöhe die Schwelle, um leise Geräusche zu ignorieren."
+    },
+    "audio.chat.mute": {
+      "value": "Mein Mikrofon stumm"
+    },
+    "audio.chat.mute.hint": {
+      "value": "Sende keine Sprache mehr."
+    },
+    "audio.chat.player1": {
+      "value": "Lautstärke Spieler 1"
+    },
+    "audio.chat.player1.hint": {
+      "value": "Passe die Lautstärke dieser Stimme an."
+    },
+    "audio.chat.mute1": {
+      "value": "Spieler 1 stumm"
+    },
+    "audio.chat.mute1.hint": {
+      "value": "Schalte diese Stimme auf deinem Gerät stumm."
+    },
+    "audio.chat.player2": {
+      "value": "Lautstärke Spieler 2"
+    },
+    "audio.chat.player2.hint": {
+      "value": "Passe die Lautstärke dieser Stimme an."
+    },
+    "audio.chat.mute2": {
+      "value": "Spieler 2 stumm"
+    },
+    "audio.chat.mute2.hint": {
+      "value": "Schalte diese Stimme auf deinem Gerät stumm."
+    },
+    "audio.chat.player3": {
+      "value": "Lautstärke Spieler 3"
+    },
+    "audio.chat.player3.hint": {
+      "value": "Passe die Lautstärke dieser Stimme an."
+    },
+    "audio.chat.mute3": {
+      "value": "Spieler 3 stumm"
+    },
+    "audio.chat.mute3.hint": {
+      "value": "Schalte diese Stimme auf deinem Gerät stumm."
+    },
+    "audio.chat.player4": {
+      "value": "Lautstärke Spieler 4"
+    },
+    "audio.chat.player4.hint": {
+      "value": "Passe die Lautstärke dieser Stimme an."
+    },
+    "audio.chat.mute4": {
+      "value": "Spieler 4 stumm"
+    },
+    "audio.chat.mute4.hint": {
+      "value": "Schalte diese Stimme auf deinem Gerät stumm."
+    },
+    "audio.mono": {
+      "value": "Mono-Ton"
+    },
+    "audio.mono.hint": {
+      "value": "Gleiche Mischung auf beiden Seiten."
+    },
+    "audio.speakers": {
+      "value": "Lautsprechermodus"
+    },
+    "audio.speakers.hint": {
+      "value": "Wähle die Kanalanordnung."
+    },
+    "audio.speakers.inactive": {
+      "value": "Schalte für diese Auswahl Mono aus."
+    },
+    "audio.speakers.stereo": {
+      "value": "Stereo"
+    },
+    "audio.speakers.5.1": {
+      "value": "Surround 5.1"
+    },
+    "audio.speakers.7.1": {
+      "value": "Surround 7.1"
+    },
+    "accessibility.text_size": {
+      "value": "Textgröße"
+    },
+    "accessibility.text_size.hint": {
+      "value": "Vergrößere den Menütext."
+    },
+    "accessibility.contrast": {
+      "value": "Kontrast"
+    },
+    "accessibility.contrast.hint": {
+      "value": "Verstärke den Kontrast zwischen Text und Hintergrund."
+    },
+    "accessibility.contrast.standard": {
+      "value": "Standard"
+    },
+    "accessibility.contrast.high": {
+      "value": "Hoch"
+    },
+    "accessibility.contrast.maximum": {
+      "value": "Maximal"
+    },
+    "accessibility.focus": {
+      "value": "Fokusmarkierung"
+    },
+    "accessibility.focus.hint": {
+      "value": "Markiere das aktive Element mit einer Form."
+    },
+    "accessibility.focus.marker": {
+      "value": "Pfeil"
+    },
+    "accessibility.focus.underline": {
+      "value": "Unterstreichung"
+    },
+    "accessibility.focus.off": {
+      "value": "Aus"
+    },
+    "accessibility.opaque": {
+      "value": "Deckende Hintergründe"
+    },
+    "accessibility.opaque.hint": {
+      "value": "Blende die Szene hinter dem Menü aus."
+    },
+    "display.shake": {
+      "value": "Bildschirmwackeln"
+    },
+    "display.shake.hint": {
+      "value": "Bei null wackelt das Bild nicht."
+    },
+    "display.bob": {
+      "value": "Kamerawippen"
+    },
+    "display.bob.hint": {
+      "value": "Bei null wippt die Kamera nicht."
+    },
+    "display.blur": {
+      "value": "Bewegungsunschärfe"
+    },
+    "display.blur.hint": {
+      "value": "Erlaube Unschärfe bei Bewegung."
+    },
+    "display.camera_speed": {
+      "value": "Kamerageschwindigkeit"
+    },
+    "display.camera_speed.hint": {
+      "value": "Passe die Drehgeschwindigkeit der Kamera an."
+    },
+    "display.auto_camera": {
+      "value": "Automatische Kamera"
+    },
+    "display.auto_camera.hint": {
+      "value": "Erlaube dem Spiel, die Kamera zu bewegen."
+    },
+    "subtitles.enabled": {
+      "value": "Untertitel"
+    },
+    "subtitles.enabled.hint": {
+      "value": "Zeige gesprochene Dialoge."
+    },
+    "subtitles.speaker": {
+      "value": "Sprechernamen"
+    },
+    "subtitles.speaker.hint": {
+      "value": "Zeige an, wer spricht."
+    },
+    "subtitles.size": {
+      "value": "Untertitelgröße"
+    },
+    "subtitles.size.hint": {
+      "value": "Unabhängig von der Menüschrift."
+    },
+    "subtitles.opacity": {
+      "value": "Deckkraft"
+    },
+    "subtitles.opacity.hint": {
+      "value": "Passe die Deckkraft des schwarzen Hintergrunds an."
+    },
+    "subtitles.color": {
+      "value": "Textfarbe"
+    },
+    "subtitles.color.hint": {
+      "value": "Hoher Kontrast verwendet einen deckenden schwarzen Hintergrund."
+    },
+    "subtitles.color.white": {
+      "value": "Weiß"
+    },
+    "subtitles.color.yellow": {
+      "value": "Gelb"
+    },
+    "subtitles.color.cyan": {
+      "value": "Cyan"
+    },
+    "subtitles.color.green": {
+      "value": "Grün"
+    },
+    "subtitles.color.contrast": {
+      "value": "Hoher Kontrast"
+    },
+    "subtitles.captions": {
+      "value": "Geräuschuntertitel"
+    },
+    "subtitles.captions.hint": {
+      "value": "Beschreibe wichtige Geräusche auch ohne Untertitel."
+    },
+    "controls.hold_mash": {
+      "value": "Halten statt wiederholt drücken"
+    },
+    "controls.hold_mash.hint": {
+      "value": "Halte für zehn Eingaben pro Sekunde."
+    },
+    "controls.toggle_hold": {
+      "value": "Umschalten statt halten"
+    },
+    "controls.toggle_hold.hint": {
+      "value": "Einmal drücken zum Halten, erneut zum Loslassen."
+    },
+    "game.difficulty": {
+      "value": "Schwierigkeit"
+    },
+    "audio.volume.ambience.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.ambience.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "audio.volume.narration.hint": {
+      "value": "Aktivieren schaltet stumm. Anpassen schaltet den Ton ein."
+    },
+    "audio.mute.narration.hint": {
+      "value": "Schalte den Ton ein oder aus."
+    },
+    "controls.listen_time": {
+      "value": "Zeit für eine neue Eingabe"
+    },
+    "controls.listen_time.hint": {
+      "value": "Lege die Zeit für die neue Belegung fest."
+    },
+    "controls.listen_time.unlimited": {
+      "value": "Kein Zeitlimit"
+    },
+    "controls.listen_time.5": {
+      "value": "5 Sekunden"
+    },
+    "controls.listen_time.10": {
+      "value": "10 Sekunden"
+    },
+    "controls.listen_time.30": {
+      "value": "30 Sekunden"
+    },
+    "controls.reduce_vibration": {
+      "value": "Vibration reduzieren"
+    },
+    "controls.reduce_vibration.hint": {
+      "value": "Halbiere die Stärke beider Motoren."
+    },
+    "jage.lobby.title": {
+      "value": "Mit Freunden spielen"
+    },
+    "jage.lobby.host": {
+      "value": "Spiel erstellen"
+    },
+    "jage.lobby.find": {
+      "value": "Spiele suchen"
+    },
+    "jage.lobby.join": {
+      "value": "Beitreten"
+    },
+    "jage.lobby.previous": {
+      "value": "Vorheriges Spiel"
+    },
+    "jage.lobby.next": {
+      "value": "Nächstes Spiel"
+    },
+    "jage.lobby.back": {
+      "value": "Zurück"
+    },
+    "jage.lobby.room": {
+      "value": "Lobby"
+    },
+    "jage.lobby.owner": {
+      "value": "Gastgeber"
+    },
+    "jage.lobby.invite": {
+      "value": "Freunde einladen"
+    },
+    "jage.lobby.ready": {
+      "value": "Bereit"
+    },
+    "jage.lobby.unready": {
+      "value": "Bereitschaft zurücknehmen"
+    },
+    "jage.lobby.waiting": {
+      "value": "Wartet"
+    },
+    "jage.lobby.start": {
+      "value": "Spiel starten"
+    },
+    "jage.lobby.leave": {
+      "value": "Lobby verlassen"
+    },
+    "jage.lobby.empty": {
+      "value": "Keine Spiele gefunden"
+    },
+    "jage.lobby.pending": {
+      "value": "Verbindung wird hergestellt..."
+    },
+    "jage.lobby.error": {
+      "value": "Spiel konnte nicht gestartet werden."
+    },
+    "jage.lobby.lost": {
+      "value": "Verbindung verloren. Wähle Bereit, um dich wieder zu verbinden."
+    },
+    "jage.lobby.kicked": {
+      "value": "Du wurdest aus der Lobby entfernt."
+    },
+    "jage.lobby.code": {
+      "value": "Beitrittscode"
+    },
+    "jage.lobby.address": {
+      "value": "Adresse"
+    },
+    "jage.controls.title": {
+      "value": "Steuerung"
+    },
+    "jage.controls.defaults": {
+      "value": "Standard wiederherstellen"
+    },
+    "jage.controls.action": {
+      "value": "Aktion"
+    },
+    "jage.controls.keys": {
+      "value": "Tastatur / Maus"
+    },
+    "jage.controls.pad": {
+      "value": "Controller"
+    },
+    "jage.controls.select": {
+      "value": "Wähle eine Belegung aus, um sie zu ändern."
+    },
+    "jage.controls.swap": {
+      "value": "Tauschen"
+    },
+    "jage.controls.replace": {
+      "value": "Ersetzen"
+    },
+    "jage.controls.reset": {
+      "value": "Zurücksetzen"
+    },
+    "jage.controls.unbound": {
+      "value": "Nicht belegt"
+    },
+    "jage.controls.empty": {
+      "value": "Keine änderbaren Belegungen."
+    },
+    "jage.controls.listen.keys": {
+      "value": "Drücke eine Taste oder Maustaste."
+    },
+    "jage.controls.listen.key": {
+      "value": "Drücke eine Taste."
+    },
+    "jage.controls.listen.mouse": {
+      "value": "Drücke eine Maustaste."
+    },
+    "jage.controls.listen.pad": {
+      "value": "Drücke eine Taste oder bewege einen Stick am Controller."
+    },
+    "jage.controls.used": {
+      "value": "Bereits belegt:"
+    },
+    "jage.controls.saved": {
+      "value": "Belegung gespeichert."
+    },
+    "jage.controls.save_failed": {
+      "value": "Belegung konnte nicht gespeichert werden. Prüfe den Ordner für Spielerdaten."
+    },
+    "jage.controls.unchanged": {
+      "value": "Keine Änderung."
+    },
+    "jage.controls.no_swap": {
+      "value": "Diese Belegungen lassen sich nicht tauschen."
+    },
+    "jage.controls.reserved": {
+      "value": "Diese Taste ist reserviert."
+    },
+    "jage.controls.timeout": {
+      "value": "Keine Eingabe. Nichts wurde geändert."
+    },
+    "jage.controls.no_action": {
+      "value": "Diese Belegung kann hier nicht geändert werden."
+    },
+    "annotate.tool-pin": {
+      "value": "Pin"
+    },
+    "annotate.tool-arrow": {
+      "value": "Pfeil"
+    },
+    "annotate.tool-rect": {
+      "value": "Rechteck"
+    },
+    "annotate.tool-freehand": {
+      "value": "Freihand"
+    },
+    "annotate.act-undo": {
+      "value": "Zurück"
+    },
+    "annotate.act-redo": {
+      "value": "Wiederholen"
+    },
+    "annotate.summary-label": {
+      "value": "Kurztext"
+    },
+    "annotate.clip-toggle": {
+      "value": "Aufnahme beifügen"
+    },
+    "annotate.act-save": {
+      "value": "Speichern"
+    },
+    "annotate.act-share": {
+      "value": "Mit Agent teilen"
+    },
+    "annotate.act-discard": {
+      "value": "Verwerfen"
+    },
+    "annotate.act-cancel": {
+      "value": "Schließen"
+    },
+    "annotate.tip.act-undo": {
+      "value": "Letzten Schritt zurücknehmen"
+    },
+    "annotate.tip.act-redo": {
+      "value": "Schritt wiederholen"
+    },
+    "annotate.tip.act-discard": {
+      "value": "Markierungen verwerfen. Zurück holt sie wieder."
+    },
+    "annotate.tip.act-cancel": {
+      "value": "Markierungen als Entwurf behalten"
+    },
+    "annotate.hint.pin": {
+      "value": "Ins Bild klicken, um einen Pin zu setzen"
+    },
+    "annotate.hint.arrow": {
+      "value": "Im Bild ziehen, um einen Pfeil zu zeichnen"
+    },
+    "annotate.hint.rect": {
+      "value": "Im Bild ziehen, um ein Rechteck zu zeichnen"
+    },
+    "annotate.hint.freehand": {
+      "value": "Mit gedrückter Taste im Bild zeichnen"
+    },
+    "annotate.category.look": {
+      "value": "Bild"
+    },
+    "annotate.category.ui": {
+      "value": "Menüs"
+    },
+    "annotate.category.physics": {
+      "value": "Physik"
+    },
+    "annotate.category.audio": {
+      "value": "Ton"
+    },
+    "annotate.category.performance": {
+      "value": "Leistung"
+    },
+    "annotate.category.gameplay": {
+      "value": "Spielablauf"
+    },
+    "annotate.draft": {
+      "value": "Der letzte Entwurf ist wieder da"
+    },
+    "annotate.lost": {
+      "value": "Entwurf wieder da. Der Clip ging beim Beenden verloren."
+    },
+    "annotate.failed": {
+      "value": "Nicht gespeichert: {}"
+    },
+    "annotate.saved": {
+      "value": "{} im Eingang gespeichert"
+    },
+    "annotate.shared": {
+      "value": "{} gespeichert, Pfad in der Zwischenablage"
+    },
+    "annotate.pin-note": {
+      "value": "Notiz zu Pin {}"
+    },
+    "annotate.stroke-note": {
+      "value": "Notiz zu Linie {}"
+    },
+    "annotate.pick-3d": {
+      "value": "3D: {}"
+    },
+    "annotate.pick-ui": {
+      "value": "Menü: {}"
+    }
+  }
+}

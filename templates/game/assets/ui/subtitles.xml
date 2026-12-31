@@ -1,0 +1,6 @@
+<UI>
+  <VisualElement name="captions" picking="ignore">
+    <Label name="subtitle-speaker" picking="ignore"/>
+    <Label name="subtitle" picking="ignore"/>
+  </VisualElement>
+</UI>

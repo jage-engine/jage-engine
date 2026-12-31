@@ -1,0 +1,8 @@
+#pragma once
+
+#include <string_view>
+
+namespace jage::framework::assets {
+inline constexpr std::string_view controls = R"JAGE(@JAGE_CONTROLS@)JAGE";
+inline constexpr std::string_view menu_style = R"JAGE(@JAGE_MENU_STYLE@)JAGE";
+}  // namespace jage::framework::assets

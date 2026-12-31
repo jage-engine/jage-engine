@@ -1,0 +1,144 @@
+:root {
+    --jage-canvas: #101723;
+    --jage-surface: #1b2636;
+    --jage-row: #29384c;
+    --jage-hover: #354b66;
+    --jage-ink: #f5f5ef;
+    --jage-muted: #b2c2d4;
+    --jage-accent: #ffc86e;
+    --jage-on-accent: #241c11;
+    --jage-line: #465871;
+    --jage-focus: #ffffff;
+    --jage-solar: #f68355;
+    --jage-sky: #6e5161;
+    --jage-dusk: #303749;
+    --jage-radius: 10px;
+    --jage-body: 18px;
+    --jage-title: 46px;
+    --jage-gap: 12px;
+    --jage-control: 54px;
+    --jage-stroke: 2px;
+    --jage-panel: 24px;
+    --jage-small: 14px;
+}
+.jage-menu__button, .starter-pause {
+    background-color: var(--jage-row);
+    border-color: var(--jage-row);
+    border-width: var(--jage-stroke);
+    border-radius: var(--jage-radius);
+    color: var(--jage-ink);
+    font-size: var(--jage-body);
+    min-height: 48px;
+    transition: background-color 0.1s, border-color 0.1s, color 0.1s;
+}
+.jage-settings__tab--active {
+    background-color: var(--jage-hover);
+    border-color: var(--jage-hover);
+}
+.starter__primary { color: var(--jage-accent); }
+.jage-menu__button:hover, .jage-menu__button:focus, .starter-pause:hover, .starter-pause:focus {
+    background-color: var(--jage-accent);
+    border-color: var(--jage-accent);
+    color: var(--jage-on-accent);
+}
+.jage-settings__control:focus {
+    border-color: var(--jage-focus);
+    border-width: var(--jage-stroke);
+}
+.jage-menu__button:active, .starter-pause:active {
+    background-color: var(--jage-ink);
+    border-color: var(--jage-ink);
+    color: var(--jage-surface);
+}
+.jage-menu__button:disabled, .starter-pause:disabled {
+    color: var(--jage-muted);
+    background-color: var(--jage-surface);
+    border-color: var(--jage-line);
+}
+.jage-high .jage-menu__button:focus, .jage-high .starter-pause:focus { border-color: var(--jage-focus); }
+.jage-dialog__panel, .jage-settings { font-size: var(--jage-body); }
+.jage-dialog__panel { width: 440px; padding: var(--jage-panel); }
+.jage-dialog__panel .jage-menu__heading, .jage-dialog__body { text-align: center; }
+@media (max-width: 488px) {
+    .jage-dialog__panel { width: 90%; }
+}
+.jage-settings__note { font-size: var(--jage-small); }
+.jage-settings__control {
+    min-height: 44px;
+    color: var(--jage-ink);
+    border-radius: var(--jage-radius);
+    border-width: var(--jage-stroke);
+}
+Dropdown.jage-settings__control { background-color: var(--jage-surface); }
+.jage-settings__control > .jage-slider__track, .jage-settings__control > .jage-slider__fill {
+    top: 50%;
+    margin-top: -3px;
+    height: 6px;
+    border-radius: var(--jage-radius);
+}
+.jage-settings__control > .jage-slider__track { background-color: var(--jage-line); }
+.jage-settings__control > .jage-slider__thumb {
+    top: 50%;
+    margin-top: -7px;
+    background-color: var(--jage-ink);
+    border-color: var(--jage-surface);
+    border-radius: var(--jage-radius);
+}
+.jage-settings__control > .jage-toggle__checkmark {
+    width: 48px;
+    height: 26px;
+    background-color: var(--jage-surface);
+    border-color: var(--jage-muted);
+    border-left-width: 22px;
+    border-radius: var(--jage-radius);
+}
+.jage-settings__control:checked > .jage-toggle__checkmark {
+    border-left-width: 2px;
+    border-right-width: 22px;
+    border-color: var(--jage-on-accent);
+}
+.jage-settings__control:focus > .jage-slider__thumb { border-color: var(--jage-focus); }
+.jage-settings__value { text-align: center; }
+.jage-boot { background-color: var(--jage-canvas); }
+.starter-pause { text-align: center; }
+.hud-panel, .hud-prompt Label, .hud-title, .hud-outline { font-size: var(--jage-body); }
+.hud-notices { top: 26%; }
+.hud-outline { text-outline-color: var(--jage-canvas); }
+.hud-number { font-size: 22px; }
+.hud-caption { border-radius: var(--jage-radius); }
+@media (max-width: 640px) {
+    .jage-settings .jage-menu__button { font-size: 15px; padding: 4px 7px; }
+}
+.starter-loading { flex-grow: 1; background-color: var(--jage-canvas); align-items: center; justify-content: center; }
+.starter-loading .starter__art { width: 300px; height: 300px; overflow: hidden; }
+.starter-loading .starter__art > VisualElement { position: absolute; }
+.loading-title { font-size: 32px; -unity-font-style: bold; color: var(--jage-ink); margin-top: 20px; }
+.loading-track { width: 80%; max-width: 350px; height: 8px; background-color: var(--jage-row); margin-top: 24px; }
+.loading-fill { height: 100%; width: 0; background-color: var(--jage-accent); }
+.loading-label { color: var(--jage-muted); font-size: var(--jage-small); margin-top: 12px; }
+@media (max-height: 480px) {
+    .starter-loading .starter__art { width: 144px; height: 144px; }
+}
+.starter__art > .art-0 { left: 1.04167%; top: 0.52083%; width: 97.91667%; height: 97.91667%; border-radius: 188px; background-color: var(--jage-dusk); }
+.starter__art > .art-1 { left: 1.30208%; top: 0.78125%; width: 97.39583%; height: 97.39583%; border-radius: 187px; background-color: var(--jage-canvas); }
+.starter__art > .art-2 { left: 8.07292%; top: 7.55208%; width: 83.85417%; height: 83.85417%; border-radius: 161px; background-color: var(--jage-dusk); }
+.starter__art > .art-3 { left: 8.33333%; top: 7.81250%; width: 83.33333%; height: 83.33333%; border-radius: 160px; background-color: var(--jage-canvas); }
+.starter__art > .art-4 { left: 15.36458%; top: 14.84375%; width: 69.27083%; height: 69.27083%; border-radius: 133px; background-color: var(--jage-sky); }
+.starter__art > .art-5 { left: 15.88542%; top: 15.36458%; width: 68.22917%; height: 68.22917%; border-radius: 131px; background-color: var(--jage-canvas); }
+.starter__art > .art-6 { left: 20.57292%; top: 20.05208%; width: 58.85417%; height: 58.85417%; border-radius: 113px; background-color: var(--jage-accent); }
+.starter__art > .art-7 { left: 20.57292%; top: 46.87500%; width: 58.85417%; height: 2.34375%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-8 { left: 20.57292%; top: 50.78125%; width: 58.85417%; height: 2.86458%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-9 { left: 20.83333%; top: 54.94792%; width: 58.33333%; height: 3.38542%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-10 { left: 21.87500%; top: 59.37500%; width: 56.25000%; height: 3.90625%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-11 { left: 23.95833%; top: 64.32292%; width: 52.08333%; height: 4.42708%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-12 { left: 27.60417%; top: 69.53125%; width: 44.79167%; height: 4.94792%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-13 { left: 32.29167%; top: 75.00000%; width: 35.41667%; height: 5.46875%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-14 { left: 38.02083%; top: 79.94792%; width: 23.95833%; height: 5.98958%; border-radius: 0px; background-color: var(--jage-solar); }
+.starter__art > .art-15 { left: 13.54167%; top: 53.38542%; width: 72.91667%; height: 1.30208%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-16 { left: 3.90625%; top: 58.33333%; width: 92.18750%; height: 1.82292%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-17 { left: 18.75000%; top: 63.28125%; width: 62.50000%; height: 2.34375%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-18 { left: 9.63542%; top: 68.22917%; width: 80.72917%; height: 2.86458%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-19 { left: 19.01042%; top: 73.17708%; width: 61.97917%; height: 3.38542%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-20 { left: 29.68750%; top: 78.12500%; width: 40.62500%; height: 3.90625%; border-radius: 0px; background-color: var(--jage-canvas); }
+.starter__art > .art-21 { left: 16.66667%; top: 11.19792%; width: 3.12500%; height: 3.12500%; border-radius: 6px; background-color: var(--jage-accent); }
+.starter__art > .art-22 { left: 89.84375%; top: 39.84375%; width: 2.08333%; height: 2.08333%; border-radius: 4px; background-color: var(--jage-ink); }

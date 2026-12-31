@@ -1,0 +1,18 @@
+{
+  "feature": "package.cache",
+  "command": "jage package cache (list | remove <name>[@<version>]) --json",
+  "members": {
+    "store": "string",
+    "mirrors": "string",
+    "packages": [
+      {
+        "name": "string",
+        "version": "string",
+        "tree": "string",
+        "commit": "string",
+        "source": "string, open set",
+        "bytes": "integer"
+      }
+    ]
+  }
+}

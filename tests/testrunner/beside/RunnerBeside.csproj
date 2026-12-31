@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>RunnerBeside</AssemblyName>
+    <RootNamespace>RunnerBeside</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

@@ -1,0 +1,258 @@
+{
+  "format": "jage-sequence",
+  "version": 1,
+  "duration_ns": 4000000000,
+  "frame_rate": 60,
+  "camera": {
+    "blend_out_ns": 1000000000,
+    "ease": "InOutSine",
+    "listener": "camera"
+  },
+  "letterbox": {
+    "aspect": 2.1,
+    "fade_out_ns": 500000000
+  },
+  "bindings": [
+    {
+      "name": "sun",
+      "kind": "scene"
+    },
+    {
+      "name": "beacon",
+      "kind": "scene"
+    },
+    {
+      "name": "wide",
+      "kind": "scene"
+    },
+    {
+      "name": "close",
+      "kind": "scene"
+    },
+    {
+      "name": "hud",
+      "kind": "scene"
+    }
+  ],
+  "tracks": [
+    {
+      "id": 1,
+      "type": "camera",
+      "clips": [
+        {
+          "camera": "wide",
+          "start_ns": 0,
+          "end_ns": 2000000000
+        },
+        {
+          "camera": "close",
+          "start_ns": 2000000000,
+          "end_ns": 4000000000
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "property",
+      "target": "wide",
+      "path": "CameraDolly.distance",
+      "keys": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 2000000000,
+          "v": 3.8
+        }
+      ],
+      "after": "restore"
+    },
+    {
+      "id": 3,
+      "type": "property",
+      "target": "close",
+      "path": "CameraDolly.distance",
+      "keys": [
+        {
+          "t": 2000000000,
+          "v": 6
+        },
+        {
+          "t": 4000000000,
+          "v": 9
+        }
+      ],
+      "after": "restore"
+    },
+    {
+      "id": 4,
+      "type": "animation",
+      "target": "beacon",
+      "clips": [
+        {
+          "start_ns": 0,
+          "end_ns": 4000000000,
+          "clip": "4a534551a00a0003",
+          "root_motion": "off"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "transform",
+      "target": "beacon",
+      "position": [
+        {
+          "t": 0,
+          "v": [
+            -1,
+            0.72,
+            0
+          ]
+        },
+        {
+          "t": 2000000000,
+          "v": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "t": 4000000000,
+          "v": [
+            1,
+            0.72,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "property",
+      "target": "sun",
+      "path": "Light.intensity",
+      "keys": [
+        {
+          "t": 0,
+          "v": 40000
+        },
+        {
+          "t": 2000000000,
+          "v": 115000
+        },
+        {
+          "t": 4000000000,
+          "v": 52000
+        }
+      ],
+      "after": "restore"
+    },
+    {
+      "id": 7,
+      "type": "ui",
+      "target": "hud",
+      "element": "station",
+      "property": "translate",
+      "keys": [
+        {
+          "t": 0,
+          "v": [
+            -380,
+            0
+          ]
+        },
+        {
+          "t": 750000000,
+          "v": [
+            0,
+            0
+          ]
+        },
+        {
+          "t": 3000000000,
+          "v": [
+            0,
+            0
+          ]
+        },
+        {
+          "t": 3450000000,
+          "v": [
+            -380,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "ui",
+      "target": "hud",
+      "element": "station",
+      "property": "opacity",
+      "keys": [
+        {
+          "t": 0,
+          "v": 0
+        },
+        {
+          "t": 750000000,
+          "v": 1
+        },
+        {
+          "t": 3000000000,
+          "v": 1
+        },
+        {
+          "t": 3450000000,
+          "v": 0
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "subtitle",
+      "cues": [
+        {
+          "start_ns": 250000000,
+          "end_ns": 1750000000,
+          "term": "North quay, do you copy?"
+        },
+        {
+          "start_ns": 2000000000,
+          "end_ns": 3750000000,
+          "term": "Signal received."
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "audio",
+      "clips": [
+        {
+          "start_ns": 2000000000,
+          "sound": "4a534551a00a0005",
+          "volume": 0.5
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "action",
+      "clips": [
+        {
+          "start_ns": 3500000000,
+          "action": "signal",
+          "args": {
+            "name": "relay.received",
+            "payload": "07"
+          },
+          "on_skip": "always"
+        }
+      ]
+    }
+  ]
+}

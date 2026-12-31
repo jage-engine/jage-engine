@@ -1,0 +1,4 @@
+<UI>
+  <Button name="open-pause" class="starter-pause" loc="menu.pause"
+          style="position: absolute; top: 12px; right: 12px; width: 108px; height: 48px;"/>
+</UI>

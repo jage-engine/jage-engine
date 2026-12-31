@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {
+      "vendor": "0x1010",
+      "vulkan_api": {"below": "1.1.170"},
+      "deny": "vulkan",
+      "reason": "Imagination drivers below Vulkan 1.1.170 fall below Unity 6.3's vendor minimum for Vulkan; the device runs OpenGL ES",
+      "source": "https://docs.unity.com/en-us/engine/6000.3/manual/platform-specific/android/developing/graphics/vulkanapi-graphics-jobs-configuration/introduction-vulkan-device-filtering-asset"
+    },
+    {
+      "vendor": "0x1010",
+      "driver_version": {"below": "1.473.1397"},
+      "deny": "vulkan",
+      "reason": "Imagination drivers below 1.473.1397 fall below Unity 6.3's vendor minimum for Vulkan; the device runs OpenGL ES",
+      "source": "https://docs.unity.com/en-us/engine/6000.3/manual/platform-specific/android/developing/graphics/vulkanapi-graphics-jobs-configuration/introduction-vulkan-device-filtering-asset"
+    },
+    {
+      "device": "llvmpipe*",
+      "gl_version": {"min": "3.0"},
+      "class": "gl31",
+      "reason": "llvmpipe compiles a sampler-array read at a variable unit as a switch whose per-unit function is cached without the texture type, so reads of different sampler types in one program fault or read the wrong texture (Mesa 25.2.8, LLVM 20.1.2)",
+      "source": "https://gitlab.freedesktop.org/mesa/mesa/-/blob/mesa-25.2.8/src/gallium/auxiliary/gallivm/lp_bld_sample_soa.c#L4059"
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "id": "aaaaad",
+  "stable": "1e06611695b75d00",
+  "name": "Ground",
+  "components": {
+    "Collider": {
+      "shape": "Box",
+      "size": [
+        1000.0,
+        0.2,
+        1000.0
+      ]
+    },
+    "CsgCombine": {
+      "$v": 2,
+      "operation": "Add",
+      "smoothing_angle": -1.0,
+      "collider": "None",
+      "materials": [
+        "5d2a8e0c71f4b936"
+      ],
+      "uv": {
+        "material": 0,
+        "projection": "Shape",
+        "space": "Object",
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "uv_layout": "Upright",
+      "bake_path": ""
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        -0.1,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "aaaaae",
+      "stable": "a9dae1afcf1941d4",
+      "name": "Slab",
+      "components": {
+        "CsgBrush": {
+          "shape": "Box",
+          "operation": "Add",
+          "size": [
+            1000.0,
+            0.2,
+            1000.0
+          ],
+          "segments": 16,
+          "steps": 4,
+          "points": [],
+          "faces": []
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "children": []
+    }
+  ]
+}

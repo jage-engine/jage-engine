@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A system that formats with string.Create: the string it makes is a JAGE0001 (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>SystemCreate</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

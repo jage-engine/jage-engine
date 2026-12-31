@@ -1,0 +1,17 @@
+# jage::ui - the UI runtime (manual 13): visual tree, markup, stylesheets, flexbox, text layout,
+# canvas renderer, data binding.
+include(JageFonts)
+add_library(jage_ui STATIC src/timeline.cpp src/style.cpp src/drag.cpp src/stylesheet.cpp src/element.cpp src/choices.cpp src/markup.cpp src/ui_text_issues.cpp src/layout.cpp src/binding.cpp src/document.cpp src/menu.cpp src/number_field.cpp src/password.cpp src/text_layout.cpp src/canvas.cpp src/painter.cpp src/renderer.cpp src/device_textures.cpp src/glyph_sets.cpp src/input_glyph_sets.cpp src/input_glyphs.cpp src/loc_tools.cpp src/loc_voices.cpp src/localized_assets.cpp src/ui_commands.cpp src/window_host.cpp src/components.cpp src/panel_settings.cpp src/credits.cpp src/evidence.cpp src/sounds.cpp)
+add_library(jage::ui ALIAS jage_ui)
+target_include_directories(jage_ui PUBLIC include)
+target_link_libraries(jage_ui PUBLIC jage::core jage::schema jage::text jage::platform jage::assets jage::rhi jage::shaders jage::audio)
+# the chrome faces of the editor and of the ui commands are placed into the font library by this target (cmake/JageFonts.cmake)
+add_dependencies(jage_ui jage_chrome_fonts)
+jage_apply_warnings(jage_ui)
+# the canvas's shader requests on their own, so the build tool jage-shaderc compiles the same table without the rest of the UI (manual 13, "Canvas shaders")
+add_library(jage_ui_canvas_requests STATIC src/canvas_requests.cpp)
+add_library(jage::ui_canvas_requests ALIAS jage_ui_canvas_requests)
+target_include_directories(jage_ui_canvas_requests PUBLIC include)
+target_link_libraries(jage_ui_canvas_requests PUBLIC jage::shaders jage::platform)
+jage_apply_warnings(jage_ui_canvas_requests)
+target_link_libraries(jage_ui PUBLIC jage::ui_canvas_requests)

@@ -1,0 +1,15 @@
+{
+  "feature": "module.needs",
+  "command": "jage engine module needs --json",
+  "members": {
+    "commit": "string",
+    "parts": [
+      {
+        "platform": "string",
+        "id": "string",
+        "version": "string",
+        "folder": "string"
+      }
+    ]
+  }
+}

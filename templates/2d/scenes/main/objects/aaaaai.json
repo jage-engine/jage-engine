@@ -1,0 +1,52 @@
+{
+  "id": "aaaaai",
+  "stable": "2d01a8c4e5b79018",
+  "name": "StepRight",
+  "components": {
+    "Transform": {
+      "position": [
+        4.3,
+        -0.9,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "SpriteRenderer": {
+      "sprite": "3eb9c9340fa30e97",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "flip_x": false,
+      "flip_y": false,
+      "draw_mode": "Sliced",
+      "size": [
+        2.4,
+        0.5
+      ],
+      "sorting_layer": 0,
+      "order_in_layer": 0,
+      "sort_point": "Center",
+      "mask_interaction": "None",
+      "material": "b24a7c2e903d5f19",
+      "layers": 1
+    },
+    "Platform": {
+      "half_width": 1.2,
+      "half_height": 0.25
+    }
+  },
+  "children": []
+}

@@ -1,0 +1,88 @@
+{
+  "format": "jage-room-description",
+  "version": 1,
+  "name": "church",
+  "description": "A stone nave: brickwork walls, a decorated plaster ceiling, pews on the floor, a glass west wall",
+  "size": [
+    40,
+    18,
+    14
+  ],
+  "faces": {
+    "floor": [
+      0.07,
+      0.07,
+      0.12,
+      0.26,
+      0.42,
+      0.5,
+      0.55,
+      0.55
+    ],
+    "ceiling": [
+      0.2,
+      0.2,
+      0.22,
+      0.18,
+      0.15,
+      0.15,
+      0.16,
+      0.16
+    ],
+    "left": [
+      0.05,
+      0.05,
+      0.04,
+      0.02,
+      0.04,
+      0.05,
+      0.05,
+      0.05
+    ],
+    "right": [
+      0.05,
+      0.05,
+      0.04,
+      0.02,
+      0.04,
+      0.05,
+      0.05,
+      0.05
+    ],
+    "front": [
+      0.05,
+      0.05,
+      0.04,
+      0.02,
+      0.04,
+      0.05,
+      0.05,
+      0.05
+    ],
+    "back": [
+      0.1,
+      0.1,
+      0.06,
+      0.04,
+      0.03,
+      0.02,
+      0.02,
+      0.02
+    ]
+  },
+  "source": [
+    20.0,
+    2.0,
+    2.5
+  ],
+  "receiver": [
+    20.4,
+    1.7,
+    10.5
+  ],
+  "receiver_spacing": 0.2,
+  "seed": 23,
+  "length_seconds": 6.0,
+  "rate": 48000,
+  "materials_source": "\"Absorption coefficients\" table of akustik.ua, https://www.acoustic.ua/st/web_absorption_data_eng.pdf (read 2026-12-18), octave bands 125 Hz to 4 kHz; the 63 Hz band repeats the 125 Hz value and the 8 kHz band the 4 kHz value. Rows: Seating, slightly upholstered, unoccupied; Plaster decorative panels, ceilings; Standard brickwork; 6mm glass."
+}

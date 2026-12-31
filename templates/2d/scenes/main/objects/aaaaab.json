@@ -1,0 +1,70 @@
+{
+  "id": "aaaaab",
+  "stable": "2d01a8c4e5b79011",
+  "name": "Camera",
+  "components": {
+    "Camera": {
+      "$v": 2,
+      "fov": 50.0,
+      "near_plane": 0.1,
+      "far_plane": 100.0,
+      "orthographic": true,
+      "ortho_size": 4.0,
+      "layers": 4294967295,
+      "priority": 0,
+      "clear_flags": "SolidColor",
+      "clear_color": [
+        0.015,
+        0.026,
+        0.055,
+        1.0
+      ],
+      "msaa": 1,
+      "exposure_mode": "Fixed",
+      "ev100": 15.0,
+      "aperture": 16.0,
+      "shutter": 0.00800000037997961,
+      "iso": 100.0,
+      "exposure_compensation": 0.0,
+      "post_processing": false,
+      "dithering": true,
+      "target_texture": "",
+      "viewport": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "main": true,
+      "aspect": 0.0,
+      "lens_offset": [
+        0.0,
+        0.0
+      ],
+      "occlusion_culling": false
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        5.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "AudioListener": {
+      "volume": 1.0,
+      "priority": 0
+    }
+  },
+  "children": []
+}

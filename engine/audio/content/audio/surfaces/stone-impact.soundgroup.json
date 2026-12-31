@@ -1,0 +1,41 @@
+{
+  "format": "jage-sound-group",
+  "version": 1,
+  "id": "surfaces/stone-impact",
+  "bus": "",
+  "loop": false,
+  "spatial": "ThreeD",
+  "min_distance": 1,
+  "max_distance": 30,
+  "rolloff": "Logarithmic",
+  "voice_limit": 8,
+  "stealing": "Oldest",
+  "min_retrigger": 0.03,
+  "occludable": true,
+  "variations": [
+    {
+      "clip": "audio/clips/stone-impact-1.ogg",
+      "weight": 1,
+      "pitch": [
+        0.92,
+        1.08
+      ],
+      "volume": [
+        0.85,
+        1.0
+      ]
+    },
+    {
+      "clip": "audio/clips/stone-impact-2.ogg",
+      "weight": 1,
+      "pitch": [
+        0.92,
+        1.08
+      ],
+      "volume": [
+        0.85,
+        1.0
+      ]
+    }
+  ]
+}

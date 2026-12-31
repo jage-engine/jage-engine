@@ -1,0 +1,75 @@
+# The smallest module: a project of its own that adds the engine as a subproject.
+cmake_minimum_required(VERSION 4.0)
+# the policy set the tree is built and tested with; 4.0 is the oldest CMake that generates it
+cmake_policy(VERSION 3.28)
+project(JageModuleFixture LANGUAGES C CXX)
+
+set(JAGE_ENGINE_DIR "" CACHE PATH "JAGE engine checkout")
+option(FIXTURE_MODULE_DIRS "Register the fixture through JAGE_MODULE_DIRS" OFF)
+set(FIXTURE_PROJECT "${CMAKE_CURRENT_SOURCE_DIR}/package_project" CACHE PATH "The project whose lock names the fixture package")
+file(REAL_PATH "${JAGE_ENGINE_DIR}" JAGE_ENGINE_DIR_REAL)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# path-map flags per driver as in cmake/JageOptions.cmake (-fno-record-command-line: GNU-style only)
+if(MSVC)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        add_compile_options(/clang:-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.)
+    else()
+        file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}" _fixture_root_native)
+        file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}" _fixture_binary_native)
+        add_compile_options(/experimental:deterministic /pathmap:${_fixture_root_native}=. /pathmap:${_fixture_binary_native}=build)
+    endif()
+else()
+    # the fixture's own sources only: the engine's compile lines stay those of its own build, whose objects the compiler cache then serves
+    set(_fixture_map -ffile-prefix-map=${CMAKE_SOURCE_DIR}=. -fno-record-command-line)
+    # the linker names each archive by its absolute path beside debug information, so the fixture links as the engine does
+    add_link_options(-Wl,-S)
+endif()
+if(APPLE)
+    foreach(lang C CXX)
+        set(CMAKE_${lang}_ARCHIVE_CREATE "ZERO_AR_DATE=1 <CMAKE_AR> qc <TARGET> <LINK_FLAGS> <OBJECTS>")
+        set(CMAKE_${lang}_ARCHIVE_APPEND "ZERO_AR_DATE=1 <CMAKE_AR> q <TARGET> <LINK_FLAGS> <OBJECTS>")
+        set(CMAKE_${lang}_ARCHIVE_FINISH "ZERO_AR_DATE=1 <CMAKE_RANLIB> <TARGET>")
+    endforeach()
+endif()
+enable_testing()
+
+# the module reaches JAGE_MODULE_DIRS as the CMake module of a package the fixture's project locks (manual 45, "CMake modules")
+if(FIXTURE_MODULE_DIRS)
+    include("${JAGE_ENGINE_DIR_REAL}/cmake/JagePackages.cmake")
+    jage_packages(PROJECT "${FIXTURE_PROJECT}")
+endif()
+add_subdirectory("${JAGE_ENGINE_DIR_REAL}" jage EXCLUDE_FROM_ALL)
+# and they are Release objects whatever the engine's type is, so none names a file in debug information
+string(TOUPPER "${CMAKE_BUILD_TYPE}" _type)
+if(_type)
+    set(CMAKE_CXX_FLAGS_${_type} "${CMAKE_CXX_FLAGS_RELEASE}")
+endif()
+add_compile_options(${_fixture_map})
+add_compile_definitions(JAGE_PROFILE_${JAGE_PROFILE}=1 JAGE_PROFILE_NAME="${JAGE_PROFILE}")
+
+# what `jage` links whole in this profile, for run_fixture.cmake
+get_directory_property(_whole DIRECTORY "${JAGE_ENGINE_DIR_REAL}" DEFINITION JAGE_WHOLE_ARCHIVE_TARGETS)
+file(WRITE "${CMAKE_BINARY_DIR}/fixture-whole-archives.txt" "${_whole}")
+# without JAGE_MODULE_DIRS the engine did not include the module file
+if(NOT TARGET jage_fixture_module)
+    include(package/cmake/jage_module.cmake)
+endif()
+
+add_executable(jage_module_fixture_tests tests/test_fixture.cpp tests/main.cpp)
+target_link_libraries(jage_module_fixture_tests PRIVATE jage::test jage_fixture_module)
+jage_apply_warnings(jage_module_fixture_tests)
+add_test(NAME fixture.module COMMAND jage_module_fixture_tests)
+
+# the module is reached only through a library that links it privately
+add_library(jage_fixture_consumer STATIC package/src/fixture_consumer.cpp)
+target_link_libraries(jage_fixture_consumer PRIVATE jage_fixture_module)
+jage_apply_warnings(jage_fixture_consumer)
+add_executable(jage_module_fixture_transitive tests/test_transitive.cpp tests/main.cpp)
+target_link_libraries(jage_module_fixture_transitive PRIVATE jage::test jage_fixture_consumer)
+jage_apply_warnings(jage_module_fixture_transitive)
+add_test(NAME fixture.transitive COMMAND jage_module_fixture_transitive)

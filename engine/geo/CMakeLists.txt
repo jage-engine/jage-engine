@@ -1,0 +1,5 @@
+add_library(jage_geo STATIC src/origin.cpp src/ships_scenario.cpp src/probe.cpp src/testset.cpp src/geo_commands.cpp src/abi_geo.cpp)
+add_library(jage::geo ALIAS jage_geo)
+target_include_directories(jage_geo PUBLIC include)
+target_link_libraries(jage_geo PUBLIC jage::core jage::schema jage::ecs jage::sim jage::scene jage::platform PRIVATE jage::assets jage::scripting)
+jage_apply_warnings(jage_geo)

@@ -1,0 +1,21 @@
+// Written by CMake from engine/build/android: the shell template, the kiosk receivers, the device-admin policy resource, the callback, speech, share and haptics classes.
+namespace jage::build::detail {
+extern const char kAndroidShellSource[];
+const char kAndroidShellSource[] = R"jagejava(@JAGE_ANDROID_SHELL_SOURCE@)jagejava";
+extern const char kAndroidAdminSource[];
+const char kAndroidAdminSource[] = R"jagejava(@JAGE_ANDROID_ADMIN_SOURCE@)jagejava";
+extern const char kAndroidBootSource[];
+const char kAndroidBootSource[] = R"jagejava(@JAGE_ANDROID_BOOT_SOURCE@)jagejava";
+extern const char kAndroidAdminXml[];
+const char kAndroidAdminXml[] = R"jagexml(@JAGE_ANDROID_ADMIN_XML@)jagexml";
+extern const char kAndroidSpeechSource[];
+const char kAndroidSpeechSource[] = R"jagejava(@JAGE_ANDROID_SPEECH_SOURCE@)jagejava";
+extern const char kAndroidShareSource[];
+const char kAndroidShareSource[] = R"jagejava(@JAGE_ANDROID_SHARE_SOURCE@)jagejava";
+extern const char kAndroidShareProviderSource[];
+const char kAndroidShareProviderSource[] = R"jagejava(@JAGE_ANDROID_SHARE_PROVIDER_SOURCE@)jagejava";
+extern const char kAndroidHapticsSource[];
+const char kAndroidHapticsSource[] = R"jagejava(@JAGE_ANDROID_HAPTICS_SOURCE@)jagejava";
+extern const char kAndroidCallbackSource[];
+const char kAndroidCallbackSource[] = R"jagejava(@JAGE_ANDROID_CALLBACK_SOURCE@)jagejava";
+}  // namespace jage::build::detail

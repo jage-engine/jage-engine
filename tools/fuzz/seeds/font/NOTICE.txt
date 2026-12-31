@@ -1,0 +1,12 @@
+The layout subsets are modified fonts, cut with pyftsubset for layout tests. They keep the layout tables for a short run of text.
+
+layout-roboto-latin.ttf and the mutated layout-feature-named-again-and-again.ttf
+  Roboto Regular 2.001047, Copyright 2015 Google Inc. All Rights Reserved.
+  engine/assets/tests/fixtures/font/Roboto-Regular.ttf, Apache License 2.0 (LICENSE-Roboto.txt).
+
+layout-noto-hebrew.ttf and layout-noto-naskh-arabic.ttf
+  Noto Sans Hebrew 3.001 and Noto Naskh Arabic 2.021, from engine/ui/tests/fixtures/fonts.
+  Copyright 2024 and 2022 The Noto Project Authors, respectively. SIL Open Font License 1.1 (OFL-Noto.txt).
+
+cff-marker.otf
+  Original CFF outlines and tables made by tools/fuzz/make_cff.py, Apache-2.0.

@@ -1,0 +1,672 @@
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include "jage/core/json.hpp"
+#include "jage/editor/app.hpp"
+#include "jage/editor/commands.hpp"
+#include "jage/editor/mcp.hpp"
+#include "jage/editor/menus.hpp"
+#include "jage/editor/scene_gizmos.hpp"
+#include "jage/editor/session.hpp"
+#include "jage/editor/viewport.hpp"
+#include "jage/platform/file.hpp"
+#include "jage/platform/process.hpp"
+#include "jage/scene/project.hpp"
+#include "jage/scene/transform.hpp"
+#include "jage/test/rhi.hpp"
+#include "jage/test/test.hpp"
+
+namespace ed = jage::editor;
+namespace j = jage::core::json;
+namespace p = jage::platform;
+namespace sc = jage::scene;
+
+namespace {
+
+constexpr float kW = 960.0f, kH = 600.0f;
+
+j::Value obj(std::initializer_list<std::pair<const char*, j::Value>> fields) {
+    j::Object o;
+    for (const auto& [k, v] : fields) o.emplace_back(k, v);
+    return j::Value(std::move(o));
+}
+
+j::Value num(float v) { return j::Value(static_cast<double>(v)); }
+
+j::Value vec(std::initializer_list<double> values) {
+    j::Array a;
+    for (const double v : values) a.emplace_back(v);
+    return j::Value(std::move(a));
+}
+
+template <class A, class B> bool near(A a, B b, double tol = 1e-2) { return std::fabs(static_cast<double>(a) - static_cast<double>(b)) <= tol; }
+
+struct GizmoFixture {
+    jage::test::TempDir dir_owner;
+    std::string dir;
+    ed::Session s;
+
+    explicit GizmoFixture(const char* tag) : dir_owner(std::string("scene-gizmos-") + tag, false), dir(dir_owner.path()) {
+        std::string error;
+        JAGE_CHECK(sc::Project::create(dir, "Gizmos", error) && s.open_project(dir, error) && s.open_scene("main", error) != nullptr);
+        s.autosave_enabled = false;
+        JAGE_CHECK(s.run("view.camera", obj({
+            {"x", j::Value(0.0)}, {"y", j::Value(3.0)}, {"z", j::Value(9.0)},
+            {"yaw", j::Value(0.0)}, {"pitch", j::Value(-0.22)}, {"fov", j::Value(55.0)},
+        })).ok);
+    }
+
+    ~GizmoFixture() { s.close_project(); }
+
+    sc::LocalId add_entity(const char* name, std::initializer_list<double> pos, sc::LocalId parent = {}) {
+        j::Object args{{"name", j::Value(name)}};
+        if (parent.valid()) args.emplace_back("parent", j::Value(parent.str()));
+        JAGE_CHECK(s.run("entity.create", j::Value(std::move(args))).ok);
+        const sc::LocalId id = s.primary();
+        JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(id.str())}, {"type", j::Value("Transform")}})).ok);
+        JAGE_CHECK(s.run("property.set", obj({
+            {"id", j::Value(id.str())}, {"type", j::Value("Transform")}, {"field", j::Value("position")}, {"value", vec(pos)},
+        })).ok);
+        return id;
+    }
+
+    void set_prop(sc::LocalId id, const char* comp, const char* field, j::Value val) {
+        JAGE_CHECK(s.run("property.set", obj({
+            {"id", j::Value(id.str())}, {"type", j::Value(comp)}, {"field", j::Value(field)}, {"value", std::move(val)},
+        })).ok);
+    }
+
+    void add_comp(sc::LocalId id, const char* comp) {
+        JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(id.str())}, {"type", j::Value(comp)}})).ok);
+    }
+
+    void select(sc::LocalId id) {
+        JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(id.str())})}})).ok);
+    }
+
+    double light_num(sc::LocalId id, const char* field) {
+        const sc::Entity* e = s.active()->doc->find(id);
+        return e->components.at("Light").find(field)->as_double();
+    }
+
+    bool screen(float x, float y, float z, float& sx, float& sy) const {
+        const float w[3] = {x, y, z};
+        float d = 0.0f;
+        return ed::world_to_view(s.camera, kW, kH, w, sx, sy, d);
+    }
+
+    std::size_t undo_count() { return s.active()->undo->undo_count(); }
+};
+
+
+// Builds a lit CSG courtyard with lights, camera, audio source, reflection probe, and decal projector.
+struct DemoScene {
+    sc::LocalId stage, sun, point, spot, cam, audio, probe, decal;
+};
+
+DemoScene build_demo_scene(ed::Session& s) {
+    DemoScene ids;
+    auto run_json = [&](const char* cmd, const char* txt) {
+        j::Value v;
+        j::ParseError err;
+        JAGE_CHECK(j::parse(txt, v, err));
+        JAGE_CHECK(s.run(cmd, v).ok);
+    };
+    run_json("csg.combine.create", R"({"name": "Stage"})");
+    ids.stage = s.primary();
+    const std::string stage_id = ids.stage.str();
+    auto brush = [&](const char* shape, const char* size, const char* pos) {
+        const std::string body = std::string(R"({"parent": ")") + stage_id + R"(", "shape": ")" + shape + R"(", "size": )" + size + R"(, "position": )" + pos + "}";
+        run_json("csg.brush.create", body.c_str());
+    };
+    brush("Box", "[14, 0.4, 14]", "[0, -0.2, 0]");
+    brush("Box", "[2.8, 0.8, 2.8]", "[0, 0.4, 0]");
+    brush("Cylinder", "[1.1, 1.8, 1.1]", "[0, 1.3, 0]");
+    brush("Box", "[0.9, 3.2, 0.9]", "[-3.2, 1.6, -2.6]");
+    brush("Box", "[0.9, 3.2, 0.9]", "[3.2, 1.6, -2.6]");
+    brush("Box", "[7.4, 0.6, 0.9]", "[0, 3.4, -2.6]");
+    brush("Wedge", "[1.8, 0.9, 1.6]", "[2.5, 0.45, 1.6]");
+
+    auto make_ent = [&](const char* name, std::initializer_list<double> pos) {
+        JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value(name)}})).ok);
+        const sc::LocalId id = s.primary();
+        JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(id.str())}, {"type", j::Value("Transform")}})).ok);
+        JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(id.str())}, {"type", j::Value("Transform")}, {"field", j::Value("position")}, {"value", vec(pos)}})).ok);
+        return id;
+    };
+    auto set = [&](sc::LocalId id, const char* comp, const char* field, j::Value val) {
+        JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(id.str())}, {"type", j::Value(comp)}, {"field", j::Value(field)}, {"value", std::move(val)}})).ok);
+    };
+    auto comp = [&](sc::LocalId id, const char* type) {
+        JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(id.str())}, {"type", j::Value(type)}})).ok);
+    };
+
+    ids.sun = make_ent("Key Sun", {-3.8, 4.6, 2.6});
+    comp(ids.sun, "Light");
+    set(ids.sun, "Light", "kind", j::Value("Directional"));
+    set(ids.sun, "Light", "intensity", j::Value(80000.0));
+    set(ids.sun, "Light", "color", vec({1.0, 0.95, 0.86, 1.0}));
+    set(ids.sun, "Transform", "rotation", vec({-0.38, -0.22, -0.09, 0.89}));
+
+    ids.point = make_ent("Warm Lantern", {-2.1, 2.0, 1.4});
+    comp(ids.point, "Light");
+    set(ids.point, "Light", "kind", j::Value("Point"));
+    set(ids.point, "Light", "range", j::Value(3.0));
+    set(ids.point, "Light", "intensity", j::Value(4500.0));
+    set(ids.point, "Light", "color", vec({1.0, 0.72, 0.34, 1.0}));
+
+    ids.spot = make_ent("Hero Spot", {2.3, 3.2, 2.2});
+    comp(ids.spot, "Light");
+    set(ids.spot, "Light", "kind", j::Value("Spot"));
+    set(ids.spot, "Light", "range", j::Value(5.6));
+    set(ids.spot, "Light", "spot_angle", j::Value(48.0));
+    set(ids.spot, "Light", "spot_blend", j::Value(0.35));
+    set(ids.spot, "Light", "intensity", j::Value(6500.0));
+    set(ids.spot, "Light", "color", vec({0.55, 0.86, 1.0, 1.0}));
+    // Aim the spot light from (2.3, 3.2, 2.2) down and left toward the central pedestal.
+    set(ids.spot, "Transform", "rotation", vec({-0.30, 0.36, 0.12, 0.87}));
+
+    ids.cam = make_ent("Main Camera", {0.2, 2.0, 5.8});
+    comp(ids.cam, "Camera");
+    set(ids.cam, "Camera", "fov", j::Value(52.0));
+    set(ids.cam, "Camera", "near_plane", j::Value(0.25));
+    set(ids.cam, "Camera", "far_plane", j::Value(40.0));
+    set(ids.cam, "Transform", "rotation", vec({-0.08, 0.0, 0.0, 0.9968}));
+
+    ids.audio = make_ent("Courtyard Audio", {-4.6, 1.6, 1.1});
+    comp(ids.audio, "AudioSource");
+
+    ids.probe = make_ent("Court Probe", {0.0, 2.8, -0.8});
+    comp(ids.probe, "ReflectionProbe");
+
+    ids.decal = make_ent("Floor Emblem", {1.9, 1.1, -1.5});
+    comp(ids.decal, "DecalProjector");
+
+    return ids;
+}
+
+}  // namespace
+
+// Component icons classify all meshless components, pick at screen-pixel size, and switch off cleanly from one gate.
+JAGE_TEST(scene_gizmos, component_icons_classify_pick_and_toggle_cleanly) {
+    GizmoFixture f("icons");
+    const sc::LocalId sun = f.add_entity("Sun", {-3.0, 2.0, 0.0});
+    f.add_comp(sun, "Light");
+    f.set_prop(sun, "Light", "kind", j::Value("Directional"));
+
+    const sc::LocalId bulb = f.add_entity("Bulb", {-1.0, 2.0, 0.0});
+    f.add_comp(bulb, "Light");
+    f.set_prop(bulb, "Light", "kind", j::Value("Point"));
+
+    const sc::LocalId spot = f.add_entity("Spot", {1.0, 2.0, 0.0});
+    f.add_comp(spot, "Light");
+    f.set_prop(spot, "Light", "kind", j::Value("Spot"));
+
+    const sc::LocalId cam = f.add_entity("MainCam", {3.0, 2.0, 0.0});
+    f.add_comp(cam, "Camera");
+
+    const sc::LocalId audio = f.add_entity("Audio", {-2.0, 0.5, 0.0});
+    f.add_comp(audio, "AudioSource");
+
+    const sc::LocalId probe = f.add_entity("Probe", {0.0, 0.5, 0.0});
+    f.add_comp(probe, "ReflectionProbe");
+
+    const sc::LocalId decal = f.add_entity("Decal", {2.0, 0.5, 0.0});
+    f.add_comp(decal, "DecalProjector");
+
+    const sc::Document& doc = *f.s.active()->doc;
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(sun)) == ed::ComponentIconKind::LightDirectional);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(bulb)) == ed::ComponentIconKind::LightPoint);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(spot)) == ed::ComponentIconKind::LightSpot);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(cam)) == ed::ComponentIconKind::Camera);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(audio)) == ed::ComponentIconKind::Audio);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(probe)) == ed::ComponentIconKind::ReflectionProbe);
+    JAGE_CHECK(ed::scene_gizmo_icon_kind(*doc.find(decal)) == ed::ComponentIconKind::DecalProjector);
+
+    // Picking a component icon selects the entity.
+    float sx = 0, sy = 0;
+    JAGE_CHECK(f.screen(-1.0f, 2.0f, 0.0f, sx, sy));
+    const std::vector<sc::LocalId> hit_bulb = ed::pick_markers(f.s, kW, kH, sx + 5.0f, sy - 4.0f, 0, 0, 10.0f);
+    JAGE_CHECK(!hit_bulb.empty() && hit_bulb.front() == bulb);
+
+    JAGE_CHECK(f.screen(-2.0f, 0.5f, 0.0f, sx, sy));
+    const std::vector<sc::LocalId> hit_audio = ed::pick_markers(f.s, kW, kH, sx, sy, 0, 0, 10.0f);
+    JAGE_CHECK(!hit_audio.empty() && hit_audio.front() == audio);
+
+    // Painting with icons enabled produces geometry; toggling gizmo.icons off hides icons and disables marker picking.
+    jage::ui::DrawList dl_on;
+    ed::paint_scene_gizmos(f.s, dl_on, jage::ui::Rect{0, 0, kW, kH});
+    JAGE_CHECK(dl_on.triangle_count() > 100);
+
+    const ed::CommandResult off = f.s.run("gizmo.icons", obj({{"enabled", j::Value(false)}}));
+    JAGE_CHECK(off.ok && !off.value.find("enabled")->as_bool() && !ed::scene_gizmo_icons_visible(f.s));
+    JAGE_CHECK(ed::pick_markers(f.s, kW, kH, sx, sy, 0, 0, 10.0f).empty());
+
+    // Deselected with icons off paints zero gizmo geometry.
+    JAGE_CHECK(f.s.run("selection.clear").ok);
+    jage::ui::DrawList dl_off;
+    ed::paint_scene_gizmos(f.s, dl_off, jage::ui::Rect{0, 0, kW, kH});
+    JAGE_CHECK(dl_off.triangle_count() == 0);
+
+    const ed::CommandResult on = f.s.run("gizmo.icons", obj({{"enabled", j::Value(true)}}));
+    JAGE_CHECK(on.ok && on.value.find("enabled")->as_bool() && ed::scene_gizmo_icons_visible(f.s));
+}
+
+// Point and Spot light handles pick accurately, drag range/angle/blend smoothly, and collapse into one undo step per drag.
+JAGE_TEST(scene_gizmos, light_gizmo_handles_drag_range_and_spot_cone_in_one_undo_step) {
+    GizmoFixture f("light-handles");
+    JAGE_CHECK(f.s.run("view.camera", obj({
+        {"x", j::Value(0.0)}, {"y", j::Value(0.0)}, {"z", j::Value(10.0)},
+        {"yaw", j::Value(0.0)}, {"pitch", j::Value(0.0)}, {"fov", j::Value(50.0)},
+    })).ok);
+
+    // 1. Point light range handle drag via pointer helpers -> single undo step.
+    const sc::LocalId point = f.add_entity("PointLamp", {0.0, 0.0, 0.0});
+    f.add_comp(point, "Light");
+    f.set_prop(point, "Light", "kind", j::Value("Point"));
+    f.set_prop(point, "Light", "range", j::Value(2.5));
+    f.select(point);
+
+    float hx = 0, hy = 0, tx1 = 0, ty1 = 0, tx2 = 0, ty2 = 0;
+    JAGE_CHECK(f.screen(2.5f, 0.0f, 0.0f, hx, hy));
+    const jage::ui::Rect vr{0, 0, kW, kH};
+    JAGE_CHECK(ed::pick_light_gizmo_handle(f.s, vr, hx, hy) == ed::LightGizmoHandle::PointRangePosX);
+
+    const std::size_t before_point = f.undo_count();
+    JAGE_CHECK(ed::scene_gizmo_pointer_down(f.s, vr, hx, hy) && ed::scene_gizmo_dragging(f.s));
+    JAGE_CHECK(f.screen(3.5f, 0.0f, 0.0f, tx1, ty1));
+    JAGE_CHECK(f.screen(4.8f, 0.0f, 0.0f, tx2, ty2));
+    JAGE_CHECK(ed::scene_gizmo_pointer_drag(f.s, vr, tx1, ty1));
+    JAGE_CHECK(ed::scene_gizmo_pointer_drag(f.s, vr, tx2, ty2));
+    JAGE_CHECK(ed::scene_gizmo_pointer_up(f.s) && !ed::scene_gizmo_dragging(f.s));
+    JAGE_CHECK(near(f.light_num(point, "range"), 4.8, 0.15));
+    JAGE_CHECK(f.undo_count() == before_point + 1);
+    JAGE_CHECK(f.s.run("edit.undo").ok && near(f.light_num(point, "range"), 2.5, 1e-3));
+
+    // 2. Spot light rotated +90 deg about Y so its -Z forward axis points along +X (clear side-profile view).
+    const sc::LocalId spot = f.add_entity("SpotLamp", {-2.0, 0.0, 0.0});
+    f.add_comp(spot, "Light");
+    f.set_prop(spot, "Light", "kind", j::Value("Spot"));
+    f.set_prop(spot, "Light", "range", j::Value(4.0));
+    f.set_prop(spot, "Light", "spot_angle", j::Value(50.0));
+    f.set_prop(spot, "Light", "spot_blend", j::Value(0.3));
+    // Rotation -90 deg about Y maps local -Z (0,0,-1) to world +X (1,0,0).
+    const double s45 = std::sin(-3.14159265358979323846 / 4.0);
+    const double c45 = std::cos(-3.14159265358979323846 / 4.0);
+    f.set_prop(spot, "Transform", "rotation", vec({0.0, s45, 0.0, c45}));
+    f.select(spot);
+
+    // Pick & drag SpotRange tip at (-2 + 4, 0, 0) = (2, 0, 0).
+    JAGE_CHECK(f.screen(2.0f, 0.0f, 0.0f, hx, hy));
+    const ed::CommandResult pick_r = f.s.run("gizmo.light.pick", obj({
+        {"x", num(hx)}, {"y", num(hy)}, {"width", num(kW)}, {"height", num(kH)},
+    }));
+    JAGE_CHECK(pick_r.ok && pick_r.value.find("handle")->as_string() == "spot-range");
+
+    // Pick & drag SpotAngle+Y outer rim handle: along +X by range*cos(25deg), along +Y by range*sin(25deg).
+    const float half_rad = 25.0f * 3.14159265f / 180.0f;
+    const float rim_x = -2.0f + 4.0f * std::cos(half_rad);
+    const float rim_y = 4.0f * std::sin(half_rad);
+    JAGE_CHECK(f.screen(rim_x, rim_y, 0.0f, hx, hy));
+    JAGE_CHECK(ed::pick_light_gizmo_handle(f.s, vr, hx, hy) == ed::LightGizmoHandle::SpotAnglePosY);
+
+    // Drag outer angle wider to ~70 deg (half = 35 deg) in two merged command updates -> one undo step!
+    const std::size_t before_angle = f.undo_count();
+    float ax1 = 0, ay1 = 0, ax2 = 0, ay2 = 0;
+    JAGE_CHECK(f.screen(rim_x, 4.0f * std::sin(30.0f * 3.14159265f / 180.0f), 0.0f, ax1, ay1));
+    JAGE_CHECK(f.screen(-2.0f + 4.0f * std::cos(35.0f * 3.14159265f / 180.0f), 4.0f * std::sin(35.0f * 3.14159265f / 180.0f), 0.0f, ax2, ay2));
+    JAGE_CHECK(f.s.run("gizmo.light.drag", obj({
+        {"x0", num(hx)}, {"y0", num(hy)}, {"x", num(ax1)}, {"y", num(ay1)},
+        {"width", num(kW)}, {"height", num(kH)}, {"merge", j::Value(false)},
+    })).ok);
+    JAGE_CHECK(f.s.run("gizmo.light.drag", obj({
+        {"handle", j::Value("spot-angle+y")}, {"x", num(ax2)}, {"y", num(ay2)},
+        {"width", num(kW)}, {"height", num(kH)}, {"merge", j::Value(true)},
+    })).ok);
+    JAGE_CHECK(near(f.light_num(spot, "spot_angle"), 70.0, 2.0));
+    JAGE_CHECK(f.undo_count() == before_angle + 1);
+    JAGE_CHECK(f.s.run("edit.undo").ok && near(f.light_num(spot, "spot_angle"), 50.0, 1e-2));
+
+    // Drag SpotInner+Y handle to change spot_blend cleanly.
+    const float half_inner = half_rad * (1.0f - 0.3f);
+    JAGE_CHECK(f.screen(-2.0f + 4.0f * std::cos(half_inner), 4.0f * std::sin(half_inner), 0.0f, hx, hy));
+    JAGE_CHECK(ed::pick_light_gizmo_handle(f.s, vr, hx, hy) == ed::LightGizmoHandle::SpotInnerPosY);
+    float bx = 0, by = 0;
+    const float target_inner = half_rad * 0.4f;  // spot_blend = 0.6
+    JAGE_CHECK(f.screen(-2.0f + 4.0f * std::cos(target_inner), 4.0f * std::sin(target_inner), 0.0f, bx, by));
+    JAGE_CHECK(f.s.run("gizmo.light.drag", obj({
+        {"handle", j::Value("spot-inner+y")}, {"x", num(bx)}, {"y", num(by)},
+        {"width", num(kW)}, {"height", num(kH)},
+    })).ok);
+    JAGE_CHECK(near(f.light_num(spot, "spot_blend"), 0.6, 0.05));
+
+    // Wrong-kind handle and removed Area light handle must be refused (MUST 3 + SHOULD 4).
+    f.select(point);
+    JAGE_CHECK(!f.s.run("gizmo.light.drag", obj({
+        {"handle", j::Value("spot-angle+x")}, {"x", num(hx)}, {"y", num(hy)}, {"width", num(kW)}, {"height", num(kH)},
+    })).ok);
+    JAGE_CHECK(!f.s.run("gizmo.light.drag", obj({
+        {"handle", j::Value("area-width+x")}, {"x", num(hx)}, {"y", num(hy)}, {"width", num(kW)}, {"height", num(kH)},
+    })).ok);
+
+    // Orthographic Scene view: world_to_view projection picks and drags handles accurately (MUST 2).
+    JAGE_CHECK(f.s.run("view.front").ok);
+    JAGE_CHECK(f.s.camera.orthographic);
+    f.s.camera.ortho_size = 6.0f;
+    float ohx = 0, ohy = 0, otx = 0, oty = 0;
+    JAGE_CHECK(f.screen(2.5f, 0.0f, 0.0f, ohx, ohy));
+    JAGE_CHECK(ed::pick_light_gizmo_handle(f.s, vr, ohx, ohy) == ed::LightGizmoHandle::PointRangePosX);
+    JAGE_CHECK(f.screen(4.2f, 0.0f, 0.0f, otx, oty));
+    JAGE_CHECK(f.s.run("gizmo.light.drag", obj({
+        {"x0", num(ohx)}, {"y0", num(ohy)}, {"x", num(otx)}, {"y", num(oty)},
+        {"width", num(kW)}, {"height", num(kH)},
+    })).ok);
+    JAGE_CHECK(near(f.light_num(point, "range"), 4.2, 0.15));
+}
+
+// The canvas: a drag starts past a click's jitter, the transform gizmo goes first, and a window that loses the focus ends the drag.
+JAGE_TEST(scene_gizmos, a_light_drag_on_the_canvas_ends_with_its_press_and_leaves_the_gizmo_first) {
+    const jage::test::TempDir dir("scene-gizmos-canvas", false);
+    std::string error;
+    JAGE_CHECK(sc::Project::create(dir.path(), "GizmoCanvas", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    if (!app.init(error) || !app.open_project(dir.path(), error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+    app.set_size(1280, 800);
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(0.0)}, {"z", j::Value(10.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(0.0)}, {"fov", j::Value(50.0)}})).ok);
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Lamp")}})).ok);
+    const sc::LocalId lamp = s.primary();
+    const j::Value id(lamp.str());
+    if (!s.active()->doc->find(lamp)->components.contains("Transform")) JAGE_CHECK(s.run("component.add", obj({{"id", id}, {"type", j::Value("Transform")}})).ok);
+    JAGE_CHECK(s.run("component.add", obj({{"id", id}, {"type", j::Value("Light")}})).ok);
+    JAGE_CHECK(s.run("property.set", obj({{"id", id}, {"type", j::Value("Light")}, {"field", j::Value("kind")}, {"value", j::Value("Point")}})).ok);
+    const auto set_range = [&](double v) { JAGE_CHECK(s.run("property.set", obj({{"id", id}, {"type", j::Value("Light")}, {"field", j::Value("range")}, {"value", j::Value(v)}})).ok); };
+    const auto range = [&] { return s.active()->doc->find(lamp)->components.at("Light").find("range")->as_double(); };
+    set_range(2.5);
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{id})}})).ok);
+    s.tool = "select";
+    JAGE_CHECK(app.frame(0.016f) && app.frame(0.016f));
+    const auto canvas = [&] { return app.main_window().doc->root().find("viewport-canvas"); };
+    JAGE_CHECK(canvas() != nullptr);
+    if (canvas() == nullptr) return;
+    const auto at = [&](float x, float& px, float& py) {
+        const jage::ui::Rect r = canvas()->box().world;
+        const float w[3] = {x, 0, 0};
+        float d = 0;
+        JAGE_CHECK(ed::world_to_view(s.camera, r.width, r.height, w, px, py, d));
+        px += r.x; py += r.y;
+    };
+    const auto send = [&](const char* kind, float x, float y, int button = 1) { jage::ui::Element* c = canvas(); c->on_pointer(*c, jage::ui::PointerEventRef{kind, x, y, button, 0, 0, false, false, false}); };
+    float hx = 0, hy = 0, fx = 0, fy = 0;
+    at(2.5f, hx, hy);
+    at(4.0f, fx, fy);
+
+    // a click with a pixel of jitter changes nothing and adds no undo step
+    const std::size_t steps = s.active()->undo->undo_count();
+    send("down", hx, hy);
+    JAGE_CHECK(ed::scene_gizmo_dragging(s));
+    send("move", hx + 1, hy);
+    send("up", hx + 1, hy);
+    JAGE_CHECK(range() == 2.5 && s.active()->undo->undo_count() == steps && !ed::scene_gizmo_dragging(s));
+
+    // the right button during the drag neither looks around nor ends it
+    send("down", hx, hy);
+    send("move", fx, fy);
+    JAGE_CHECK(near(range(), 4.0, 0.1));
+    send("down", fx, fy, 2);
+    JAGE_CHECK(!ed::scene_view(s).fly.active && ed::scene_gizmo_dragging(s));
+    send("up", fx, fy, 2);
+    JAGE_CHECK(ed::scene_gizmo_dragging(s));
+
+    // Escape takes the drag back whole and keeps the selection
+    JAGE_CHECK(ed::scene_view(s).drag_held);
+    send("escape", 0, 0, 0);
+    JAGE_CHECK(!ed::scene_gizmo_dragging(s) && !ed::scene_view(s).drag_held && range() == 2.5 && s.primary() == lamp);
+    send("down", hx, hy);
+    send("move", fx, fy);
+    JAGE_CHECK(near(range(), 4.0, 0.1));
+
+    // the focus goes: the drag is over, and the next one is a marquee
+    send("cancel", fx, fy);
+    JAGE_CHECK(!ed::scene_gizmo_dragging(s));
+    const double kept = range();
+    const std::size_t after = s.active()->undo->undo_count();
+    const jage::ui::Rect r = canvas()->box().world;
+    send("down", r.x + 30, r.y + r.height - 60);
+    send("move", r.x + 90, r.y + r.height - 100);
+    JAGE_CHECK(range() == kept && s.active()->undo->undo_count() == after && !ed::scene_gizmo_dragging(s));
+    send("cancel", r.x + 90, r.y + r.height - 100);
+
+    // a light whose handle stands on the move gizmo's arrow leaves the press to the gizmo; the hand tool drags no light
+    s.tool = "move";
+    float ox = 0, oy = 0;
+    at(0.0f, ox, oy);
+    set_range(1.0);
+    float gx = 0, gy = 0;
+    at(1.0f, gx, gy);
+    const auto handle_at = [&](float x, float y) {
+        const ed::CommandResult h = s.run("gizmo.pick", obj({{"x", num(x - r.x)}, {"y", num(y - r.y)}, {"width", num(r.width)}, {"height", num(r.height)}}));
+        return h.ok && h.value.find("handle") != nullptr ? h.value.find("handle")->as_string() : std::string();
+    };
+    JAGE_CHECK(handle_at(gx, gy) == "move-x" && ed::pick_light_gizmo_handle(s, r, gx, gy) == ed::LightGizmoHandle::PointRangePosX);
+    send("down", gx, gy);
+    JAGE_CHECK(!ed::scene_gizmo_dragging(s));
+    send("cancel", gx, gy);
+    s.tool = "hand";
+    send("down", gx, gy);
+    JAGE_CHECK(!ed::scene_gizmo_dragging(s));
+    send("cancel", gx, gy);
+}
+
+// The switches are the person's: they come back with the editor's state, and overlays off take the preview along.
+JAGE_TEST(scene_gizmos, icon_and_preview_switches_are_stored_and_follow_the_overlays) {
+    GizmoFixture f("switches");
+    const sc::LocalId cam = f.add_entity("Cam", {0.0, 1.0, 0.0});
+    f.add_comp(cam, "Camera");
+    f.select(cam);
+    JAGE_CHECK(ed::camera_preview_active(f.s));
+    JAGE_CHECK(f.s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok && !ed::camera_preview_active(f.s));
+    JAGE_CHECK(f.s.run("view.overlays", obj({{"enabled", j::Value(true)}})).ok && ed::camera_preview_active(f.s));
+    JAGE_CHECK(f.s.run("gizmo.icons", obj({{"enabled", j::Value(false)}})).ok && f.s.run("camera.preview", obj({{"enabled", j::Value(false)}})).ok);
+    std::string error;
+    JAGE_CHECK(f.s.save_preferences(error));
+    ed::set_scene_gizmo_icons_visible(f.s, true);
+    ed::set_camera_preview_visible(f.s, true);
+    JAGE_CHECK(f.s.load_preferences() && !ed::scene_gizmo_icons_visible(f.s) && !ed::camera_preview_visible(f.s));
+}
+
+// MCP, View menu, schema camera extraction (layers/msaa), and absence of duplicate camera.align_* commands.
+JAGE_TEST(scene_gizmos, camera_preview_controls_menus_and_mcp) {
+    GizmoFixture f("camera-preview-meta");
+    const sc::LocalId cam = f.add_entity("CineCam", {2.0, 1.0, -1.0});
+    f.add_comp(cam, "Camera");
+    f.set_prop(cam, "Camera", "fov", j::Value(38.0));
+    f.set_prop(cam, "Camera", "layers", j::Value(static_cast<std::int64_t>(0x5)));
+    f.select(cam);
+
+    // Extracted camera preserves schema fields such as layers (SHOULD 2).
+    jage::renderer::ExtractedCamera extracted{};
+    std::uint64_t key = 0;
+    JAGE_CHECK(ed::extract_selected_camera(f.s, extracted, key));
+    JAGE_CHECK(extracted.valid && near(extracted.camera.fov, 38.0, 1e-3) && extracted.camera.layers == 0x5u);
+
+    // Duplicate camera.align_* commands are dropped in favour of transform.align_to_view and view.to_selection (MUST 1).
+    JAGE_CHECK(ed::find_editor_command("camera.align_with_view") == nullptr);
+    JAGE_CHECK(ed::find_editor_command("camera.align_view_to_selected") == nullptr);
+    JAGE_CHECK(ed::find_editor_command("transform.align_to_view") != nullptr);
+    JAGE_CHECK(ed::find_editor_command("view.to_selection") != nullptr);
+
+    // MCP channel classes and tools/list cover the 4 gizmo/preview commands.
+    ed::McpServer mcp(f.s);
+    const std::string list = mcp.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/list"})");
+    for (const char* name : {"gizmo.icons", "gizmo.light.pick", "gizmo.light.drag", "camera.preview"}) {
+        JAGE_CHECK(ed::channel_class(name) == ed::ChannelClass::Open);
+        JAGE_CHECK(list.find(std::string("\"name\":\"") + name + "\"") != std::string::npos);
+    }
+
+    // View menu exposes the toggles and reflects checked state.
+    ed::DockLayout layout;
+    const std::vector<jage::ui::MenuItem> view_rows = ed::menu_items(f.s, layout, "View", {});
+    auto has_row = [](const std::vector<jage::ui::MenuItem>& rows, const char* label) {
+        return std::ranges::any_of(rows, [&](const jage::ui::MenuItem& r) { return r.text == label; });
+    };
+    auto checked_row = [](const std::vector<jage::ui::MenuItem>& rows, const char* label) {
+        const auto it = std::ranges::find_if(rows, [&](const jage::ui::MenuItem& r) { return r.text == label; });
+        return it != rows.end() && it->checked;
+    };
+    JAGE_CHECK(has_row(view_rows, "Scene Component Icons") && has_row(view_rows, "Camera Preview"));
+    JAGE_CHECK(checked_row(view_rows, "Scene Component Icons") && checked_row(view_rows, "Camera Preview"));
+}
+
+// Selected camera draws its frustum and renders a live non-blank PiP preview in the Scene view.
+JAGE_TEST(scene_gizmos, selected_camera_renders_live_pip_preview) {
+    const jage::test::TempDir root_dir("scene-gizmos-pip", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    JAGE_CHECK(sc::Project::create(root, "GizmosPreview", error));
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    if (!app.init(error)) {
+        std::printf("    init: %s\n", error.c_str());
+        JAGE_CHECK(false);
+        return;
+    }
+
+    app.set_size(960, 600);
+    app.set_dpi(1.0f);
+    JAGE_CHECK(app.open_project(root, error));
+
+    const DemoScene demo = build_demo_scene(s);
+    JAGE_CHECK(s.run("view.camera", obj({
+        {"x", j::Value(5.6)}, {"y", j::Value(4.4)}, {"z", j::Value(9.6)},
+        {"yaw", j::Value(-0.46)}, {"pitch", j::Value(-0.30)}, {"fov", j::Value(52.0)},
+    })).ok);
+
+    // 1. Unselected overview: no camera preview card shown.
+    JAGE_CHECK(s.run("selection.clear").ok);
+    JAGE_CHECK(app.frame(0.016f) && app.frame(0.016f));
+    jage::ui::Document& doc = *app.main_window().doc;
+    JAGE_CHECK(doc.root().find("viewport-camera-preview") == nullptr);
+
+    // 4. Select Main Camera -> frustum draws, PiP preview card mounts with Align buttons.
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(demo.cam.str())})}})).ok);
+    JAGE_CHECK(app.frame(0.016f) && app.frame(0.016f));
+    JAGE_CHECK(doc.root().find("viewport-camera-preview") != nullptr);
+    JAGE_CHECK(doc.root().find("camera-align-with-view") != nullptr);
+    JAGE_CHECK(doc.root().find("camera-align-view-to-selected") != nullptr);
+
+    // Camera frustum wireframe paints non-empty geometry.
+    jage::ui::DrawList cam_dl;
+    ed::paint_scene_gizmos(s, cam_dl, jage::ui::Rect{0, 0, kW, kH});
+    JAGE_CHECK(cam_dl.triangle_count() > 50);
+
+    // On a native GPU backend, verify live rendered PiP preview pixels are non-blank and react to camera rotation.
+    if (jage::test::require_native_backend("live camera preview render")) {
+        std::vector<std::uint8_t> preview_a;
+        std::uint32_t pw = 0, ph = 0;
+        JAGE_CHECK(ed::scene_view(s).read_camera_preview(preview_a, pw, ph, error));
+        if (!error.empty()) std::printf("    read_camera_preview: %s\n", error.c_str());
+        JAGE_CHECK(pw == ed::kCameraPreviewWidth && ph == ed::kCameraPreviewHeight);
+        JAGE_CHECK(preview_a.size() == static_cast<std::size_t>(pw) * ph * 4);
+
+        // Verify non-blank pixel diversity (sky + lit greybox geometry).
+        std::uint8_t min_l = 255, max_l = 0;
+        for (std::size_t i = 0; i < preview_a.size(); i += 16) {
+            const std::uint8_t l = static_cast<std::uint8_t>((preview_a[i] + preview_a[i + 1] + preview_a[i + 2]) / 3);
+            min_l = std::min(min_l, l);
+            max_l = std::max(max_l, l);
+        }
+        std::printf("    camera preview luminance range: %u..%u\n", static_cast<unsigned>(min_l), static_cast<unsigned>(max_l));
+        JAGE_CHECK(max_l - min_l >= 24);
+
+        // The view's own camera leaves the preview alone; hiding an object the camera sees draws it again.
+        ed::SceneView& view = ed::scene_view(s);
+        for (int i = 0; i < 600 && view.stale(); ++i) JAGE_CHECK(view.render_now(error));
+        const std::uint64_t drawn = view.camera_preview_renders();
+        JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(6.6)}, {"y", j::Value(4.4)}, {"z", j::Value(9.6)}})).ok && view.render_now(error));
+        JAGE_CHECK(view.camera_preview_renders() == drawn);
+        JAGE_CHECK(s.run("view.hide", obj({{"ids", j::Value(j::Array{j::Value(demo.stage.str())})}, {"on", j::Value(true)}})).ok);
+        std::vector<std::uint8_t> hidden;
+        JAGE_CHECK(view.read_camera_preview(hidden, pw, ph, error) && view.camera_preview_renders() > drawn && hidden != preview_a);
+        JAGE_CHECK(s.run("view.hide", obj({{"ids", j::Value(j::Array{j::Value(demo.stage.str())})}, {"on", j::Value(false)}})).ok);
+
+        // Rotate the camera away from the stage -> rendered PiP preview pixels must change visibly.
+        JAGE_CHECK(s.run("property.set", obj({
+            {"id", j::Value(demo.cam.str())}, {"type", j::Value("Transform")},
+            {"field", j::Value("rotation")}, {"value", vec({0.0, 0.7071, 0.0, 0.7071})},
+        })).ok);
+        JAGE_CHECK(app.frame(0.016f));
+        std::vector<std::uint8_t> preview_b;
+        JAGE_CHECK(ed::scene_view(s).read_camera_preview(preview_b, pw, ph, error));
+        std::size_t diff_px = 0;
+        for (std::size_t i = 0; i < preview_a.size(); i += 4) {
+            const int dr = std::abs(static_cast<int>(preview_a[i]) - static_cast<int>(preview_b[i]));
+            const int dg = std::abs(static_cast<int>(preview_a[i + 1]) - static_cast<int>(preview_b[i + 1]));
+            const int db = std::abs(static_cast<int>(preview_a[i + 2]) - static_cast<int>(preview_b[i + 2]));
+            if (dr + dg + db > 15) ++diff_px;
+        }
+        std::printf("    camera rotation changed %zu / %u preview pixels\n", diff_px, pw * ph);
+        JAGE_CHECK(diff_px > static_cast<std::size_t>(pw) * ph / 20);
+    }
+
+    // Toggling camera.preview off removes the PiP card cleanly.
+    JAGE_CHECK(s.run("camera.preview", obj({{"enabled", j::Value(false)}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(doc.root().find("viewport-camera-preview") == nullptr);
+}
+
+// Bug: a press on the card reached the canvas first, picked the empty ground and took the selection from the button
+JAGE_TEST(scene_gizmos, the_buttons_of_the_camera_preview_act_on_the_selected_camera) {
+    const jage::test::TempDir root_dir("scene-gizmos-pip-press", false);
+    std::string error;
+    JAGE_CHECK(sc::Project::create(root_dir.path(), "GizmosPress", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    if (!app.init(error)) { std::printf("    init: %s\n", error.c_str()); JAGE_CHECK(false); return; }
+    app.set_size(960, 600);
+    app.set_dpi(1.0f);
+    JAGE_CHECK(app.open_project(root_dir.path(), error));
+    const ed::CommandResult made = s.run("object.create", obj({{"kind", j::Value("camera")}, {"position", vec({4.0, 1.0, 2.0})}}));
+    JAGE_CHECK(made.ok);
+    const sc::LocalId cam = s.primary();
+    const auto x = [&] {
+        const sc::Entity* e = s.active()->doc->find(cam);
+        return e != nullptr && e->components.contains("Transform") ? e->components.find("Transform")->second.find("position")->as_array()[0].as_double() : -99.0;
+    };
+    const auto view_at = [&](double to) { return s.run("view.camera", obj({{"x", j::Value(to)}, {"y", j::Value(3.0)}, {"z", j::Value(9.0)}, {"yaw", j::Value(0.3)}, {"pitch", j::Value(0.4)}})).ok; };
+    // the view looks up into the empty sky: what lies behind the card is nothing
+    const auto press = [&](const char* name) {
+        JAGE_CHECK(app.frame(0.016f) && app.frame(0.016f));
+        jage::ui::Document& doc = *app.main_window().doc;
+        const jage::ui::Element* e = doc.root().find(name);
+        JAGE_CHECK(e != nullptr);
+        if (e == nullptr) return;
+        const jage::ui::Rect r = e->box().world;
+        jage::ui::PointerEvent ev;
+        ev.x = r.x + r.width * 0.5f;
+        ev.y = r.y + r.height * 0.5f;
+        ev.button = jage::ui::PointerButton::Left;
+        doc.pointer_move(ev);
+        doc.pointer_down(ev);
+        doc.pointer_up(ev);
+        JAGE_CHECK(app.frame(0.016f));
+    };
+    JAGE_CHECK(near(x(), 4.0) && view_at(-7.0));
+    press("viewport-camera-preview-title");
+    JAGE_CHECK(s.primary() == cam && near(x(), 4.0));
+    press("camera-align-with-view");
+    JAGE_CHECK(s.primary() == cam && near(x(), -7.0));
+    JAGE_CHECK(s.run("edit.undo").ok && near(x(), 4.0));
+    press("camera-align-view-to-selected");
+    JAGE_CHECK(s.primary() == cam && near(s.camera.x, 4.0));
+    press("viewport-camera-preview-close");
+    JAGE_CHECK(s.primary() == cam && !ed::camera_preview_visible(s) && app.frame(0.016f) && app.main_window().doc->root().find("viewport-camera-preview") == nullptr);
+}

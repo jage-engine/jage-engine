@@ -1,0 +1,9 @@
+{
+  "feature": "export.verify",
+  "command": "jage export verify <platform> --json",
+  "members": {
+    "mismatches": [
+      "string"
+    ]
+  }
+}

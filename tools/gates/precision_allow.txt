@@ -1,0 +1,3 @@
+# Lines that keep a pattern of precision_policy.py: <path> <rule> <text of the line> -- <reason> (manual 02, "Floating point").
+engine/shaders/library/water/ocean.slang shader_seconds float ph = w * gPush.time; -- gPush.time is the seconds since the 64 s epoch the CPU turns the spectrum to (water/src/render.cpp evolve_time_), never above 64 s
+engine/vfx/src/system.cpp float_clock d.age += dt; -- the age of one decal: it starts at 0 when the decal is placed and ends at its lifetime of seconds

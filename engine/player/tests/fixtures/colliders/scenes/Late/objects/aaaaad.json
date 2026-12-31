@@ -1,0 +1,17 @@
+{
+  "id": "aaaaad",
+  "stable": "c011de2c0ffee0ad",
+  "name": "Late floor",
+  "components": {
+    "Collider": {
+      "shape": "Mesh",
+      "mesh": "c011de2c0ffee002"
+    },
+    "Transform": {
+      "position": [0.0, 0.0, 50.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

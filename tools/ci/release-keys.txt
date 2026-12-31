@@ -1,0 +1,6 @@
+# The public halves of the keys an engine of ours trusts for export packages and project packages (manual 01, "How a release is made").
+# They check signatures and make none. This is the one place that holds them. A line without a key ends the release with a sentence.
+JAGE_EXPORT_PUBLIC_KEY=6289fd6dce582a26bca69922890e335a3cc82433963904ea07df073bfe9dd986
+JAGE_EXPORT_LICENSED_KEY=98b056e3320f68f162cfc906aa11760419f595313d66c682d5c95133945f6b13
+JAGE_PACKAGE_PUBLIC_KEY=e4a1d1195f792352ac6695cdf442fb214eab3577797351124e5f87aca04f0019
+JAGE_PACKAGE_LICENSED_KEY=d57e36d6af90b881c6d5c7b4c01d96d36c5614132119ffee687ceb9468f36c0b

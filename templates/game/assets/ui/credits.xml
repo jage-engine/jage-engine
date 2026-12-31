@@ -1,0 +1,10 @@
+<UI>
+  <Style src="credits.uss"/>
+  <VisualElement name="page" class="page">
+    <Credits/>
+    <Button name="credits-back" class="back" navigation="back" focusable="false">
+      <InputGlyph class="back__glyph" glyph-keyboard="key/escape" glyph-gamepad="pad/east" picking="ignore"/>
+      <Label class="back__text" text="Back" picking="ignore"/>
+    </Button>
+  </VisualElement>
+</UI>

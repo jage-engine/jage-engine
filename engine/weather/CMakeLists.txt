@@ -1,0 +1,15 @@
+# jage::weather - the weather state, time of day and the physically based atmosphere on the CPU (manual chapter 38); deterministic,
+# in every profile. jage::weather_render draws the sky, the clouds, the rain and the fog through every renderer.
+add_library(jage_weather STATIC src/rain.cpp src/regions.cpp src/weather.cpp src/gusts.cpp src/wetness.cpp src/way.cpp src/atmosphere.cpp src/clouds.cpp src/cloud_ground.cpp src/weather_commands.cpp)
+add_library(jage::weather ALIAS jage_weather)
+target_include_directories(jage_weather PUBLIC include PRIVATE "${JAGE_ROOT}/engine/spline/include")
+target_link_libraries(jage_weather PUBLIC jage::core jage::schema jage::ecs jage::jobs PRIVATE jage::platform jage::scene jage::sim jage::assets)
+jage_apply_warnings(jage_weather)
+# the renderer glue: the physical sky, the sun's light and its shadow, the fog, both cloud tiers, the rain, the captures (not in the server profile)
+if(NOT JAGE_PROFILE STREQUAL "server")
+    add_library(jage_weather_render STATIC src/render.cpp src/mist.cpp src/rain_cells.cpp src/rain_impacts.cpp src/render_commands.cpp src/sky_assets.cpp src/sun_disc.cpp)
+    add_library(jage::weather_render ALIAS jage_weather_render)
+    target_link_libraries(jage_weather_render PUBLIC jage::weather PRIVATE jage::sim jage::renderer jage::rhi jage::rendergraph jage::shaders jage::platform jage::assets jage::scene jage::vfx)
+    jage_apply_warnings(jage_weather_render)
+    jage_fp_class(jage_weather_render RELAXED)
+endif()

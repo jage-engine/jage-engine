@@ -1,0 +1,65 @@
+name: Bug report
+description: Something in JAGE does not work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thank you for the report. Please send security vulnerabilities to security@jage.io and not here.
+  - type: input
+    id: version
+    attributes:
+      label: Engine version
+      description: What `jage version` prints, or the commit you built.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [macOS, Windows, Linux, Android, iOS or iPadOS, Web]
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Computer or device
+      description: Processor and graphics card, or the name of the phone.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. jage new Test --template game
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: project
+    attributes:
+      label: Smallest project that reproduces it
+      description: Start from a template, take out everything that is not needed and attach it as a zip. If a new project from a template reproduces it, name the template.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: What the console or the terminal said. Please take out names and folders you do not want to share.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: seen
+    attributes:
+      label: Before you send it
+      options:
+        - label: I saw this bug myself, with the version above.
+          required: true
+        - label: If I attach a patch, I can explain every line of it, whatever tool wrote it.
+          required: true

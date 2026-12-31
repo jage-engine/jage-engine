@@ -1,0 +1,1824 @@
+// Play compiles the project's C# as an operation, loads it, refuses on a compile error, and writes Play's timed steps (manual 14).
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <functional>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "jage/core/json.hpp"
+#include "jage/core/profiler.hpp"
+#include "jage/ecs/ecs.hpp"
+#include "jage/editor/app.hpp"
+#include "jage/editor/commands.hpp"
+#include "jage/editor/edit_mirror.hpp"
+#include "jage/editor/edit_systems.hpp"
+#include "jage/editor/game_view.hpp"
+#include "jage/editor/mcp.hpp"
+#include "jage/editor/session.hpp"
+#include "jage/editor/viewport.hpp"
+#include "jage/platform/application.hpp"
+#include "jage/platform/file.hpp"
+#include "jage/platform/process.hpp"
+#include "jage/platform/time.hpp"
+#include "jage/scene/document.hpp"
+#include "jage/scene/project.hpp"
+#include "jage/schema/schema.hpp"
+#include "jage/scripting/bindings.hpp"
+#include "jage/scripting/host.hpp"
+#include "jage/scripting/scripting.hpp"
+#include "jage/sim/sim.hpp"
+#include "jage/test/csharp.hpp"
+#include "jage/test/project.hpp"
+#include "jage/test/rhi.hpp"
+#include "jage/test/test.hpp"
+#include "jage/test/timing.hpp"
+#include "jage/ui/text_layout.hpp"
+
+namespace {
+namespace ed = jage::editor;
+namespace p = jage::platform;
+namespace j = jage::core::json;
+
+j::Value obj(std::initializer_list<std::pair<const char*, j::Value>> members) {
+    j::Object o;
+    for (const auto& [k, v] : members) o.emplace_back(k, v);
+    return j::Value(std::move(o));
+}
+// a game whose Setup and first step log what Screen answers, so a test sees what the game saw
+std::string game_source(std::string_view body) {
+    return "[assembly: Jage.Game(typeof(PlayCode.Game))]\nnamespace PlayCode {\n"
+           "public sealed class Game : Jage.IGame { " + std::string(body) +
+           " public void Setup(Jage.GameSetup game) { Jage.Log.Info(\"playcode\", $\"setup screen {Jage.Screen.Width}x{Jage.Screen.Height}\"); game.Add(new First()); } }\n"
+           "public sealed class First : Jage.ISystem { private bool _seen;\n"
+           " public void Declare(Jage.SystemBuilder b) => b.Name(\"PlayCode.first\").Doc(\"logs the first step\");\n"
+           " public void OnUpdate(ref Jage.SystemContext ctx) { if (_seen) return; _seen = true; Jage.Log.Info(\"playcode\", $\"first step screen {Jage.Screen.Width}x{Jage.Screen.Height}\"); } }\n}\n";
+}
+std::size_t console_count(const ed::Session& s, std::string_view text) {
+    std::size_t n = 0;
+    for (const ed::ConsoleEntry& e : s.console()) n += e.message.find(text) != std::string::npos ? e.count : 0;
+    return n;
+}
+std::string console_line(const ed::Session& s, std::string_view text) {
+    for (auto it = s.console().rbegin(); it != s.console().rend(); ++it)
+        if (it->message.find(text) != std::string::npos) return it->message;
+    return {};
+}
+// How many entities of the played world have the component `name`.
+std::size_t holders(ed::Session& s, std::string_view name) {
+    const jage::schema::Type* type = jage::schema::find_type(name);
+    if (type == nullptr || s.world() == nullptr) return 0;
+    jage::ecs::Query q(*s.world(), jage::ecs::QueryDesc{{type->hash}, {}, {}, {}, true});
+    return q.entity_count();
+}
+// Shows frames until an answer that comes later is there; how many it showed.
+int frames_until_answered(ed::EditorApp& app, ed::Session& s, ed::CommandResult& r) {
+    int frames = 0;
+    const jage::test::HangDeadline wait(300);
+    while (r.later && wait.open()) {
+        if (ed::CommandResult out; r.later(s, out)) { r = std::move(out); break; }
+        JAGE_CHECK(app.frame(0.016f));
+        ++frames;
+        p::sleep_ns(5'000'000);
+    }
+    if (r.later) r = ed::CommandResult::fail("the compile or the load of its types did not end");
+    return frames;
+}
+// a project whose source/ holds one small game; false without a C# toolchain, which the suite then skips
+bool code_project(const std::string& root, std::string& error) {
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return false;
+    const bool made = jage::scene::Project::create(root, "PlayCode", error) && p::create_directories(p::join(root, "source")) &&
+                      p::write_text(p::join(root, "source/Game.cs"), game_source("public const int Value = 1;"));
+    if (!made) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(made);
+    return made;
+}
+}  // namespace
+
+// Bug: a test program that found no C# toolchain said so and ended green; such a test is skipped, and it fails where the run has to have C#.
+JAGE_TEST(play_code, a_run_without_the_csharp_toolchain_is_skipped_or_fails_and_never_passes) {
+    if (!jage::test::require_csharp()) return;
+    const jage::test::TempDir none("play-code-no-sdk");
+    const std::string_view args[] = {"play_code.play_compiles_the_projects_code_reuses_it_unchanged_and_refuses_on_a_compile_error"};
+    for (const bool required : {false, true}) {
+        p::ProcessResult r;
+        const std::vector<std::pair<std::string, std::string>> env = {{"JAGE_DOTNET_ROOT", none.path()}, {"JAGE_REQUIRE_CSHARP", required ? "1" : "0"}};
+        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, p::executable_path(), args, r, {}, env) && r.exit_code == (required ? 1 : 77));
+        JAGE_CHECK(r.stdout_text.find("no C#: no .NET SDK") != std::string::npos);
+        JAGE_CHECK(r.stdout_text.find(required ? "1 tests, 1 failures, 0 skipped" : "1 tests, 0 failures, 1 skipped") != std::string::npos);
+    }
+}
+
+// A template folder somebody opened and played gives a new project the same files as an untouched one, and each project a life of its own.
+JAGE_TEST(play_code, two_projects_from_a_template_folder_that_was_played_share_nothing_of_it_and_play) {
+    if (!jage::test::require_csharp()) return;
+    const jage::test::TempDir root("play-code-template", false);
+    const std::string used = p::join(root.path(), "used/portrait"), untouched = p::join(root.path(), "untouched/portrait");
+    std::string error;
+    for (const std::string& to : {used, untouched})
+        JAGE_CHECK(jage::test::copy_project(p::join(JAGE_REPO_ROOT, "engine/player/tests/fixtures/portrait"), to, error));
+    const auto play = [](const std::string& folder) {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        s.install_console_sink();
+        JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(folder)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(r.ok && s.playing() && s.run("play.stop").ok);
+        std::string why, id;
+        JAGE_CHECK(s.save_preferences(why));
+        s.shutdown();
+        JAGE_CHECK(p::read_text(p::join(folder, "cache/project-id.txt"), id) && id.size() == 33);
+        return id;
+    };
+    const std::string id = play(used);
+    const std::function<void(const std::string&, const std::string&, std::vector<std::string>&)> list = [&list](const std::string& folder, const std::string& rel, std::vector<std::string>& out) {
+        std::vector<p::FileInfo> entries;
+        JAGE_CHECK(p::list_directory(rel.empty() ? folder : p::join(folder, rel), entries));
+        for (const p::FileInfo& e : entries) {
+            const std::string path = rel.empty() ? e.name : rel + "/" + e.name;
+            if (e.directory) list(folder, path, out);
+            else out.push_back(path);
+        }
+    };
+    const auto make = [&](const char* place, const std::string& from) {
+        const std::string folder = p::join(root.path(), std::string(place) + "/Harbour");
+        const bool made = ed::new_project(folder, "Harbour", from, error);
+        if (!made) std::printf("    %s\n", error.c_str());
+        JAGE_CHECK(made);
+        std::vector<std::string> files;
+        list(folder, "", files);
+        std::sort(files.begin(), files.end());
+        return files;
+    };
+    const std::vector<std::string> plain = make("plain", untouched), one = make("one", used), two = make("two", used);
+    for (const std::string& f : one) if (!std::binary_search(plain.begin(), plain.end(), f)) std::printf("    only from the played folder: %s\n", f.c_str());
+    JAGE_CHECK(!plain.empty() && one == plain && two == plain && !std::binary_search(plain.begin(), plain.end(), std::string("cache/project-id.txt")));
+    const std::string first = play(p::join(root.path(), "one/Harbour")), second = play(p::join(root.path(), "two/Harbour"));
+    JAGE_CHECK(first != id && second != id && first != second);
+}
+
+// Bug: Play loaded only the assemblies project.json names, so a game made from a template played in the editor without its code.
+JAGE_TEST(play_code, play_compiles_the_projects_code_reuses_it_unchanged_and_refuses_on_a_compile_error) {
+    const jage::test::TempDir root_dir("play-code", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(s.play_compiles());
+    // without a frame loop Play waits for the compile, then plays with the game's code loaded
+    ed::CommandResult r = s.run("play.start");
+    if (!r.ok) std::printf("    %s\n", r.error.c_str());
+    JAGE_CHECK(r.ok && s.playing() && console_count(s, "compiled ") == 1);
+    const jage::scripting::RunningCode first = jage::scripting::running_code();
+    JAGE_CHECK(first.kind == jage::scripting::CodeKind::Hash);
+    JAGE_CHECK(s.run("play.stop").ok);
+    // unchanged code starts no compiler
+    r = s.run("play.start");
+    JAGE_CHECK(r.ok && s.playing() && console_count(s, "reused ") == 1 && console_count(s, "compiled ") == 1);
+    JAGE_CHECK(s.run("play.stop").ok);
+    // other code compiles again and its assembly replaces the one played before
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), game_source("public const int Value = 2;")));
+    r = s.run("play.start");
+    JAGE_CHECK(r.ok && s.playing() && console_count(s, "compiled ") == 2);
+    JAGE_CHECK(jage::scripting::running_code().kind == jage::scripting::CodeKind::Hash && jage::scripting::running_code().value != first.value);
+    JAGE_CHECK(s.run("play.stop").ok);
+    // a compile error refuses Play and names the compiler's error, each line printable: no escape, the direction override shown by name
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "#error \x1b[31mred\xE2\x80\xAE" "evil\n" + game_source("public const int Value = ;")));
+    r = s.run("play.start");
+    std::printf("    %s\n", r.error.substr(0, 300).c_str());
+    JAGE_CHECK(!r.ok && !s.playing() && r.error.starts_with("Play is refused: ") && r.error.find("did not compile") != std::string::npos && r.error.find("CS1525") != std::string::npos);
+    if (const std::size_t at = r.error.find("CS1029"); at != std::string::npos) std::printf("    %s\n", r.error.substr(at, r.error.find('\n', at) - at).c_str());
+    JAGE_CHECK(r.error.find('\x1b') == std::string::npos && r.error.find("\xE2\x80\xAE") == std::string::npos && r.error.find("<U+202E>") != std::string::npos);
+    JAGE_CHECK(s.play_build() == 0 && s.play_refusal() == r.error);
+    // the console holds the sentence and each compiler line as an entry of its own
+    std::size_t compiler_lines = 0, multi_line = 0, sentences = 0;
+    for (const ed::ConsoleEntry& e : s.console()) {
+        compiler_lines += e.subsystem == "play" && e.message.find("CS1525") != std::string::npos ? 1 : 0;
+        sentences += e.subsystem == "play" && e.message.starts_with("Play is refused: script build: the project's C# did not compile") ? 1 : 0;
+        multi_line += e.message.find('\n') != std::string::npos ? 1 : 0;
+    }
+    std::printf("    console: %zu compiler lines with CS1525, %zu refusal sentences, %zu entries of several lines\n", compiler_lines, sentences, multi_line);
+    JAGE_CHECK(compiler_lines == 1 && sentences == 1 && multi_line == 0);
+    // named assemblies are played as they are: compile false is Play without the project's code
+    r = s.run("play.start", obj({{"compile", j::Value(false)}}));
+    JAGE_CHECK(r.ok && s.playing() && jage::scripting::running_code().kind == jage::scripting::CodeKind::None);
+    JAGE_CHECK(s.run("play.stop").ok);
+    // without the .NET SDK the compile refuses with the sentence that names the version, the folder and JAGE_DOTNET_ROOT
+    const jage::test::TempDir no_sdk("play-code-no-sdk", false);
+    std::string dotnet_root;
+    const bool had_root = p::get_env("JAGE_DOTNET_ROOT", dotnet_root);
+    JAGE_CHECK(p::set_env("JAGE_DOTNET_ROOT", no_sdk.path()));
+    r = s.run("play.start");
+    JAGE_CHECK(had_root ? p::set_env("JAGE_DOTNET_ROOT", dotnet_root) : p::unset_env("JAGE_DOTNET_ROOT"));
+    std::printf("    %s\n", r.error.substr(0, 300).c_str());
+    JAGE_CHECK(!r.ok && !s.playing() && r.error.find("no .NET SDK") != std::string::npos && r.error.find("JAGE_DOTNET_ROOT") != std::string::npos);
+    // a Cancel taken after the compiler's success record still cancels Play
+    jage::platform::OperationState late;
+    late.id = 4242;
+    late.stage = jage::platform::OperationState::Stage::Succeeded;
+    late.cancel_asked = true;
+    late.result = obj({{"assembly", j::Value(p::join(root, "cache/code/none.dll"))}, {"built", j::Value(false)}});
+    s.begin_play_build(late.id);
+    s.end_play_build(late);
+    JAGE_CHECK(!s.play_ready() && !s.playing() && s.play_build_outcome(late.id) < 0 && s.play_refusal().find("cancelled") != std::string::npos);
+    s.shutdown();
+}
+
+// Bug: Play filled its world before the types of a project that was never compiled were known, so the first Play left the game's components out
+// and nothing moved.
+JAGE_TEST(play_code, the_first_play_of_a_new_project_holds_the_games_components_and_moves) {
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return;
+    const jage::test::TempDir root_dir("play-code-first", false);
+    const std::string root = p::join(root_dir.path(), "Fresh");
+    std::string error;
+    JAGE_CHECK(p::exists(p::join(JAGE_REPO_ROOT, "templates/2d/source/Game.cs")) && ed::new_project(root, "Fresh", "2d", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(jage::schema::find_type("Mover") == nullptr && s.play_compiles());
+    std::vector<std::string> held[2];
+    for (std::vector<std::string>& names : held) {
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(r.ok && s.playing());
+        if (!s.playing()) return;
+        const auto part = [&](std::string_view name) {
+            std::uint64_t hash = 0;
+            for (const auto world = jage::ecs::hash_world(*s.world()); const jage::ecs::WorldHashPart& of : world.parts) if (of.name == name) hash = of.hash;
+            return hash;
+        };
+        for (const auto world = jage::ecs::hash_world(*s.world()); const jage::ecs::WorldHashPart& of : world.parts) names.emplace_back(of.name);
+        names.push_back(std::to_string(part("layout")));
+        const std::size_t movers = holders(s, "Mover"), platforms = holders(s, "Platform"), pickups = holders(s, "Pickup");
+        const std::uint64_t before = part("Transform");
+        for (int i = 0; i < 60; ++i) s.tick(1.0f / 60.0f);
+        const bool moved = part("Transform") != before;
+        std::printf("    %zu movers, %zu platforms, %zu pickups, %s\n", movers, platforms, pickups, moved ? "moved" : "nothing moved");
+        JAGE_CHECK(movers == 1 && platforms == 6 && pickups == 5 && moved);
+        JAGE_CHECK(s.run("play.stop").ok);
+    }
+    for (std::size_t i = 0; i < held[0].size() && i < held[1].size(); ++i) if (held[0][i] != held[1][i]) std::printf("    first Play %s, second %s\n", held[0][i].c_str(), held[1][i].c_str());
+    JAGE_CHECK(held[0] == held[1] && console_count(s, "not a component type") == 0);
+    // a component that came to the scripts and the scene after the last compile
+    std::string code;
+    JAGE_CHECK(p::read_text(p::join(root, "source/Game.cs"), code) && p::write_text(p::join(root, "source/Late.cs"), "using Jage;\nnamespace Fresh { [Component(\"FreshLate\")] public partial struct FreshLate { public float rate = 3f; public FreshLate() {} } }\n"));
+    JAGE_CHECK(s.active() != nullptr && s.run("entity.create", obj({{"name", j::Value("Late")}})).ok);
+    if (s.active() == nullptr || s.active()->doc->find(s.primary()) == nullptr) return;
+    s.active()->doc->find(s.primary())->components["FreshLate"] = obj({{"rate", j::Value(5.0)}});
+    JAGE_CHECK(s.run("play.start").ok && holders(s, "FreshLate") == 1 && holders(s, "Mover") == 1);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// A window waits for those types in a step of the start: at the first Play, and at one that brings a new type while the last game's code is still unloaded.
+JAGE_TEST(play_code, a_windows_play_waits_for_the_types_of_its_scene_in_a_step_that_cancel_ends) {
+    const jage::test::TempDir root_dir("play-code-types", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    const auto write_game = [&](std::string_view more) {
+        return p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Waits.Game))]\nnamespace Waits {\n"
+            "[Component(\"WaitsSpin\")] public partial struct WaitsSpin { public float rate = 3f; public WaitsSpin() {} }\n" + std::string(more) +
+            "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n");
+    };
+    JAGE_CHECK(write_game(""));
+    {
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        JAGE_CHECK(doc.load(p::join(root, "scenes/main"), issues));
+        doc.create("Spinner", {}).components["WaitsSpin"] = obj({{"rate", j::Value(5.0)}});
+        JAGE_CHECK(doc.save(p::join(root, "scenes/main"), issues));
+    }
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(jage::schema::find_type("WaitsSpin") == nullptr && s.run("play.start").ok);
+    until([&] { return s.play_frames() > 0; });
+    JAGE_CHECK(holders(s, "WaitsSpin") == 1 && console_count(s, "start of Play: loading the types of the game's components") == 1);
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves());
+        // the types of the first Play stay known: only a new one is lacking
+        JAGE_CHECK(jage::schema::find_type("WaitsSpin") != nullptr && write_game("[Component(\"WaitsTurn\")] public partial struct WaitsTurn { public float speed = 2f; public WaitsTurn() {} }\n"));
+        JAGE_CHECK(s.active() != nullptr && s.run("entity.create", obj({{"name", j::Value("Turner")}})).ok);
+        if (s.active() == nullptr || s.active()->doc->find(s.primary()) == nullptr) return;
+        s.active()->doc->find(s.primary())->components["WaitsTurn"] = obj({{"speed", j::Value(7.0)}});
+        const auto waits_for_code = [&] {
+            JAGE_CHECK(s.run("play.start").ok);
+            until([&] { return s.playing() || s.play_start_step() == "unloading the last game's code"; });
+            for (int i = 0; i < 10; ++i) JAGE_CHECK(app.frame(0.016f));
+            return !s.playing() && s.play_starting() && jage::schema::find_type("WaitsTurn") == nullptr;
+        };
+        JAGE_CHECK(waits_for_code());
+        JAGE_CHECK(s.run("play.stop").ok && !s.play_starting() && s.play_refusal().find("cancelled: unloading the last game's code") != std::string::npos);
+        JAGE_CHECK(waits_for_code());
+    }
+    until([&] { return s.playing() && s.play_frames() > 0; });
+    JAGE_CHECK(holders(s, "WaitsSpin") == 1 && holders(s, "WaitsTurn") == 1 && console_count(s, "not a component type") == 0);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Play in a running editor compiles off the frame thread behind a toolbar row with Cancel; it starts at a frame boundary as a pressed Play.
+JAGE_TEST(play_code, play_in_a_running_editor_compiles_behind_a_cancel_and_starts_at_the_next_frame) {
+    const jage::test::TempDir root_dir("play-code-app", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    const bool started = app.init(error) && app.open_project(root, error) && app.frame(0.016f);
+    if (!started) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(started);
+    if (!started) return;
+    const auto frames_until = [&](auto done) {
+        const jage::test::HangDeadline wait(300);
+        while (!done() && wait.open()) { if (!app.frame(0.016f)) return false; p::sleep_ns(10'000'000); }
+        return done();
+    };
+    const auto find = [&](std::string_view name) { return app.main_window().doc->root().find(name); };
+    // the press returns at once with the compile's operation; the toolbar shows it with Cancel, Play is disabled and a second press refused
+    ed::CommandResult r = s.run("play.start");
+    JAGE_CHECK(r.ok && r.value.find("building") != nullptr && r.value.find("operation") != nullptr && s.play_build() != 0 && !s.playing());
+    JAGE_CHECK(app.frame(0.016f));
+    jage::ui::Element* cancel = find("play-compiling-cancel");
+    JAGE_CHECK(cancel != nullptr && cancel->on_click && find("play-compiling") != nullptr && find("play-toggle") != nullptr && !find("play-toggle")->enabled());
+    JAGE_CHECK(!s.run("play.start").ok);
+    const ed::CommandResult status = s.run("play.status");
+    const j::Value* compiling = status.value.find("compiling");
+    JAGE_CHECK(compiling != nullptr && compiling->as_uint() == s.play_build());
+    if (cancel != nullptr && cancel->on_click) cancel->on_click(*cancel);
+    JAGE_CHECK(frames_until([&] { return s.play_build() == 0; }));
+    JAGE_CHECK(!s.playing() && s.play_refusal().find("cancelled") != std::string::npos && find("play-compiling") == nullptr);
+    // closing the project ends the compile, and Play does not start when the project is open again
+    JAGE_CHECK(s.run("play.start").ok);
+    const std::uint64_t closed = s.play_build();
+    JAGE_CHECK(closed != 0 && s.run("project.close").ok && s.play_build() == 0);
+    jage::platform::OperationState o;
+    JAGE_CHECK(s.operations().wait(closed, 60'000, o) && o.stage == jage::platform::OperationState::Stage::Cancelled);
+    JAGE_CHECK(app.frame(0.016f) && app.open_project(root, error) && frames_until([&] { return s.has_project(); }));
+    for (int i = 0; i < 5; ++i) JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(!s.playing() && s.play_refusal().find("the project was closed") != std::string::npos);
+    // Play with wait over MCP answers once play mode started; the frame thread runs on, and the compile's end waits behind an idle frame of 0.5 s
+    ed::McpServer mcp(s);
+    const std::string call = R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"play.start","arguments":{"wait":true}}})";
+    JAGE_CHECK(mcp.handle(call).empty() && s.play_build() != 0);
+    JAGE_CHECK(s.operations().wait(s.play_build(), 300'000, o) && o.stage == jage::platform::OperationState::Stage::Succeeded);
+    std::vector<std::string> answers;
+    {
+        const jage::test::HangDeadline wait(60);
+        while (!(s.playing() && s.play_frames() > 0) && wait.open()) {
+            JAGE_CHECK(app.frame(0.5f));
+            for (std::string& a : mcp.poll()) answers.push_back(std::move(a));
+        }
+    }
+    // the first stepped frame was capped at 0.1 s, and the game's Setup and first step saw the Game View's size (its tab unshown: the project's)
+    const std::uint64_t first_steps = s.simulation() != nullptr ? s.simulation()->step() : 0;
+    std::printf("    first stepped frame: %llu steps at %u Hz\n", static_cast<unsigned long long>(first_steps), s.sim_base_hz);
+    JAGE_CHECK(s.playing() && first_steps > 0 && first_steps <= static_cast<std::uint64_t>(std::ceil(0.1 * s.sim_base_hz)) + 1);
+    JAGE_CHECK(answers.size() == 1 && answers[0].find("\"id\":7") != std::string::npos && answers[0].find("entities") != std::string::npos && answers[0].find("\"isError\":false") != std::string::npos);
+    const bool picture = jage::test::require_native_backend("Play's time to the first Game View picture in the console");
+    const auto stepped = [&](bool first, std::size_t count) {
+        const char* const line = first ? "start: play-first " : "start: play-again ";
+        const bool ran = frames_until([&] { return s.playing() && s.play_frames() > 0 && (!picture || console_count(s, line) == count); });
+        if (picture) std::printf("    %s\n", console_line(s, line).c_str());
+        return ran && s.play_first() == first;
+    };
+    JAGE_CHECK(stepped(true, 1));
+    std::uint32_t game_width = 0, game_height = 0;
+    float game_scale = 1;
+    ed::game_view(s).target_size(game_width, game_height, game_scale);
+    const std::string size = std::to_string(game_width) + "x" + std::to_string(game_height);
+    std::printf("    %s; %s; the Game View %s\n", console_line(s, "setup screen ").c_str(), console_line(s, "first step screen ").c_str(), size.c_str());
+    JAGE_CHECK(game_width > 0 && console_count(s, "setup screen " + size) == 1 && console_count(s, "first step screen " + size) == 1);
+    JAGE_CHECK(console_count(s, "compiled ") == 1 && jage::scripting::running_code().kind == jage::scripting::CodeKind::Hash);
+    JAGE_CHECK(s.run("play.stop").ok && app.frame(0.016f));
+    // nothing changed: the code is reused and the line is play-again
+    JAGE_CHECK(s.run("play.start").ok);
+    JAGE_CHECK(stepped(false, 1));
+    JAGE_CHECK(console_count(s, "reused ") == 1);
+    if (picture) JAGE_CHECK(console_count(s, "start: play-first ") == 1);
+    JAGE_CHECK(s.run("play.stop").ok && app.frame(0.016f));
+    // an edit compiles again: play-first, not the session's count
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), game_source("public const int Value = 2;")));
+    JAGE_CHECK(s.run("play.start").ok);
+    JAGE_CHECK(stepped(true, 2));
+    JAGE_CHECK(console_count(s, "compiled ") == 2);
+    if (picture) JAGE_CHECK(console_count(s, "start: play-again ") == 1);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: the runtime's start and the read and the compile of the game's assembly stood on the window's thread, method by method inside Setup.
+JAGE_TEST(play_code, a_window_prepares_the_games_code_beside_the_frame_and_its_setup_compiles_nothing) {
+    const jage::test::TempDir root_dir("play-code-prepared", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "#pragma warning disable CA2255\nusing Jage;\nusing System.Runtime;\n[assembly: Jage.Game(typeof(Ready.Game))]\nnamespace Ready {\n"
+        "public static class Once { public static int Module; [System.Runtime.CompilerServices.ModuleInitializer] internal static void Enter() => Module = System.Environment.CurrentManagedThreadId; }\n"
+        "public static class Lazy { public static readonly int Thread = System.Environment.CurrentManagedThreadId; }\n"
+        "public static class Work {\n"
+        " [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] public static int One(int x) => x * 3 + Two(x);\n"
+        " [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)] private static int Two(int x) => x ^ 5; }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {\n"
+        " int here = System.Environment.CurrentManagedThreadId; Log.Info(\"ready\", $\"initialised on this thread: {Once.Module == here} {Lazy.Thread == here}\");\n"
+        " JitInfo.GetCompiledMethodCount(true); long before = JitInfo.GetCompiledMethodCount(true); int got = Work.One(7); long after = JitInfo.GetCompiledMethodCount(true);\n"
+        " Log.Info(\"ready\", $\"setup compiled {after - before} methods, got {got}\"); } }\n}\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    const auto prepares = [&] { return s.play_start_step() == "preparing the game's code" || s.play_frames() > 0; };
+    struct Held { Held() { jage::scripting::hold_assembly_preparation(true); } ~Held() { jage::scripting::hold_assembly_preparation(false); } };
+    for (int play = 0; play < 2; ++play) {
+        {
+            const Held held;
+            JAGE_CHECK(s.run("play.start").ok);
+            until(prepares);
+            for (int i = 0; i < 30; ++i) JAGE_CHECK(app.frame(0.016f));
+            JAGE_CHECK(s.playing() && s.code_preparing() && s.play_frames() == 0 && console_count(s, "setup compiled") == 0);
+            // the first start ends here: nothing of it is left for the next
+            if (play == 0) JAGE_CHECK(s.run("play.stop").ok);
+        }
+        if (play == 1) until([&] { return s.play_frames() > 0; });
+    }
+    std::printf("    %s\n", console_line(s, "setup compiled").c_str());
+    JAGE_CHECK(s.playing() && console_count(s, "setup compiled 0 methods, got 23") == 1);
+    JAGE_CHECK(console_count(s, "initialised on this thread: True True") == 1);  // the game's code runs on the thread that plays only
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: the thread that started .NET counted as the script thread. An editor starts it on a job, so its first Play refused every render object and
+// Stop ended the process.
+JAGE_TEST(play_code, a_play_owns_its_render_objects_when_another_thread_started_the_runtime) {
+    const jage::test::TempDir root_dir("play-code-owner", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\nusing Jage.Rendering;\n[assembly: Jage.Game(typeof(Owner.Game))]\nnamespace Owner {\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) { _ = new Mesh(); _ = new Material(); Log.Info(\"owner\", \"the setup made a mesh and a material\"); game.Add(new First()); } }\n"
+        "public sealed class First : ISystem { private int _steps;\n public void Declare(SystemBuilder b) => b.Name(\"Owner.first\").Doc(\"asks for a capture\");\n"
+        " public void OnUpdate(ref SystemContext ctx) { if (++_steps != 1) return; Screen.Capture(_ => Log.Info(\"owner\", \"captured\")); Log.Info(\"owner\", \"a step asked for a capture\"); } }\n}\n"));
+    // the thread that started the runtime lives on, so no other thread takes its managed id
+    struct Starter {
+        std::atomic<int> state{0};
+        std::thread thread{[this] {
+            std::string why;
+            const bool ok = jage::scripting::clr_start(jage::scripting::default_gc_profile(), why) && jage::scripting::managed_control(JAGE_CONTROL_RENDER_ADOPT) == 0;
+            state.store(ok ? 1 : 2);
+            while (state.load() != 3) p::sleep_ns(1'000'000);
+        }};
+        ~Starter() { while (state.load() == 0) p::sleep_ns(1'000'000); state.store(3); thread.join(); }
+    } starter;
+    const jage::test::HangDeadline wait(300);
+    while (starter.state.load() == 0 && wait.open()) p::sleep_ns(1'000'000);
+    JAGE_CHECK(starter.state.load() == 1);
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    JAGE_CHECK(s.run("play.start").ok);
+    while (s.play_frames() < 4 && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+    std::printf("    %s\n", console_line(s, "script thread").c_str());
+    JAGE_CHECK(console_count(s, "the setup made a mesh and a material") == 1 && console_count(s, "a step asked for a capture") == 1);
+    JAGE_CHECK(s.run("play.stop").ok && !s.playing() && app.frame(0.016f));
+    JAGE_CHECK(console_count(s, "script thread") == 0 && console_count(s, "threw") == 0);
+    s.shutdown();
+}
+
+// Bug: the first text of the game's Setup read every term file and every font of the project on the window's thread, 0.66 s in one frame of a real game.
+JAGE_TEST(play_code, a_windows_play_reads_the_games_terms_and_fonts_beside_its_frames_and_the_setup_finds_them) {
+    const jage::test::TempDir root_dir("play-code-texts", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Texts.Game))]\nnamespace Texts { public sealed class Game : IGame { public void Setup(GameSetup game) {\n"
+        " var d = new Jage.UI.Document(400, 200); d.Load(\"<UI><Label name=\\\"a\\\" text=\\\"x\\\" style=\\\"font-family: 'PlayTexts'; font-size: 32px\\\"/><Label name=\\\"b\\\" text=\\\"x\\\" style=\\\"font-family: 'NoSuch'; font-size: 32px\\\"/></UI>\");\n"
+        " d.Update(0); float Wide(string label) => d.Root.Find<Jage.UI.TextElement>(label)!.MeasureText(\"Hamburgefonstiv\").x; bool own = Wide(\"a\") != Wide(\"b\");\n"
+        " LocalizationManager.Current.TryLocalize(\"Title\", out string title); Log.Info(\"texts\", $\"setup has its own font {own}, title {title}\"); d.Destroy();\n"
+        " System.Threading.Thread.Sleep(20); game.Add(new First()); } }\npublic sealed class First : ISystem { public void Declare(SystemBuilder b) => b.Name(\"Texts.first\").Doc(\"the part of the setup\"); public void OnUpdate(ref SystemContext ctx) { } } }\n"));
+    std::vector<std::uint8_t> ttf;
+    JAGE_CHECK(p::read_file(p::join(jage::ui::engine_font_directory(), std::string(jage::ui::kChromeLatinFont)), ttf));
+    for (const char* folder : {"assets/fonts", "localization"}) JAGE_CHECK(p::create_directories(p::join(root, folder)));
+    JAGE_CHECK(p::write_file(p::join(root, "assets/fonts/PlayTexts.ttf"), ttf));
+    JAGE_CHECK(p::write_text(p::join(root, "localization/source.json"), R"({"format": "jage-localization", "name": "main", "base_language": "en", "languages": [{"code": "en", "name": "English", "native_name": "English"}], "terms": {"Title": {"type": "text"}}})"));
+    JAGE_CHECK(p::write_text(p::join(root, "localization/en.json"), R"({"format": "jage-language", "code": "en", "terms": {"Title": {"value": "Beside"}}})"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    std::size_t read_here = 0;
+    std::int64_t part = 0;  // the setup's part that ends with its system
+    const auto frame = [&] {
+        jage::core::reset();
+        { JAGE_PROFILE_ZONE("test.frame", "test"); JAGE_CHECK(app.frame(0.016f)); }
+        const auto shot = jage::core::capture();
+        for (const auto& t : shot.zones) if (t.name == "test.frame")
+            for (const auto& z : shot.zones) read_here += (z.name == "ui.font_read" || z.name == "localization.read") && z.thread == t.thread && z.start >= t.start && z.end <= t.end ? 1u : 0u;
+        for (const auto& z : shot.zones) if (z.name == "Texts.first") part = std::max<std::int64_t>(part, z.end - z.start);
+        p::sleep_ns(5'000'000);
+    };
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) frame(); };
+    const auto ran = [&] { return console_count(s, "setup has its own font") != 0; };
+    struct Held { Held() { jage::scripting::bindings::hold_project_text_reads(true); } ~Held() { jage::scripting::bindings::hold_project_text_reads(false); } };
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "reading the texts and fonts" || ran(); });
+        for (int i = 0; i < 30; ++i) frame();
+        JAGE_CHECK(s.playing() && s.texts_loading() && s.play_frames() == 0 && !ran());
+        // a Play stopped meanwhile leaves none of it behind
+        JAGE_CHECK(s.run("play.stop").ok && s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "reading the texts and fonts" || ran(); });
+    }
+    until([&] { return ran() && s.play_frames() > 2; });
+    JAGE_CHECK(s.run("play.stop").ok);
+    // the second Play has its fonts and the Game View its canvases: its frames wait for the terms no more than the first's
+    bool stood = false;
+    {
+        const Held held;
+        std::atomic<int> drawn{0};
+        std::atomic<bool> over{false};
+        std::thread watchdog([&] {
+            for (int seen = -1; !over.load(); p::sleep_ns(5'000'000'000)) if (const int now = drawn.load(); std::exchange(seen, now) == now) { jage::scripting::bindings::hold_project_text_reads(false); break; }
+        });
+        JAGE_CHECK(s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "reading the texts and fonts" || console_count(s, "setup has its own font") > 1; });
+        for (int i = 0; i < 30; ++i) { frame(); ++drawn; }
+        stood = !s.texts_loading();
+        over = true;
+        watchdog.join();
+    }
+    until([&] { return console_count(s, "setup has its own font") > 1; });
+    JAGE_CHECK(!stood);
+    std::printf("    %s; %zu reads of terms or fonts on the window's thread\n", console_line(s, "setup has its own font").c_str(), read_here);
+    JAGE_CHECK(console_count(s, "setup has its own font True, title Beside") == 2 && read_here == 0);
+    std::printf("    the setup's part that ends with Texts.first: %.1f ms\n", static_cast<double>(part) * 1e-6);
+    JAGE_CHECK(part >= 20'000'000);  // the setup sleeps that long before it adds the system
+    JAGE_CHECK(s.run("play.stop").ok);
+    // the view of the scene binds them again once the play is over, and a font the project gets then is one more read beside the frames
+    if (jage::test::require_native_backend("the Scene view binding the terms and fonts again after Stop")) {
+        const std::uint64_t came = s.texts_revision();
+        until([&] { return s.texts_revision() != came && !s.view_texts_loading(); });
+        JAGE_CHECK(s.texts_revision() != came && !s.view_texts_loading() && read_here == 0);
+    }
+    s.shutdown();
+}
+
+// Bug: Stop collected the game's code on the window's thread, up to 2 s while a task of the game still ran. A job does it, and the next Play waits
+// for it in a step of its start.
+JAGE_TEST(play_code, a_stop_leaves_the_games_code_to_a_job_and_the_next_play_waits_for_it_in_a_step) {
+    const jage::test::TempDir root_dir("play-code-leaves", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Leaves.Game))]\nnamespace Leaves {\n"
+        "public static class Slow { public static void Run() { for (long end = System.Environment.TickCount64 + 600; System.Environment.TickCount64 < end;) System.Threading.Thread.Sleep(10); } }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) { System.Threading.ThreadPool.QueueUserWorkItem(_ => Slow.Run()); Log.Info(\"leaves\", \"the game enters\"); } }\n}\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.play_frames() > 0; });
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok);
+        JAGE_CHECK(!s.playing() && s.background_running("play-code-leaves"));
+        std::printf("    %s\n", console_line(s, "play mode stopped").c_str());
+        JAGE_CHECK(s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "unloading the last game's code" || (s.playing() && s.play_frames() > 0); });
+        for (int i = 0; i < 10; ++i) JAGE_CHECK(app.frame(0.016f));
+        JAGE_CHECK(s.playing() && s.play_frames() == 0 && console_count(s, "the game enters") == 1);
+    }
+    until([&] { return s.play_frames() > 0; });
+    JAGE_CHECK(console_count(s, "the game enters") == 2 && !s.background_running("play-code-leaves"));
+    // Cancel while that step waits, and the end of the session with the job running
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "unloading the last game's code" || (s.playing() && s.play_frames() > 0); });
+        JAGE_CHECK(s.run("play.stop").ok && !s.playing() && s.background_running("play-code-leaves"));
+    }
+    s.shutdown();
+    JAGE_CHECK(!s.background_running("play-code-leaves") && console_count(s, "was not collected") == 0);
+}
+
+// Bug: Edit Mode systems ran again before the memory of the stopped game was freed, so an array of theirs read and wrote a freed slot.
+JAGE_TEST(play_code, no_edit_mode_system_starts_before_the_stopped_games_memory_is_freed) {
+    if (!jage::test::require_native_backend("the scene view's edit systems")) return;
+    const jage::test::TempDir root_dir("play-code-keeps", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    // every update fills new blocks of the size the arrays' versions lie in, so a freed one is soon written over
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using System.Collections.Generic;\nusing Jage;\nusing Jage.Collections;\n"
+        "[assembly: Jage.Game(typeof(Keeps.Game))]\n[assembly: Jage.EditModeSetup(typeof(Keeps.Look))]\nnamespace Keeps {\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n"
+        "public sealed class Look : IEditModeSetup { public void Setup(EditModeSystems systems) => systems.Add(new Keep()); }\n"
+        "public sealed class Keep : ISystem {\n    private NativeArray<int> _kept;\n    private readonly List<NativeArray<byte>> _more = new List<NativeArray<byte>>();\n"
+        "    public void Declare(SystemBuilder b) => b.Name(\"keeps\").Group(SystemGroup.LateSimulation);\n"
+        "    public void OnCreate(World world) { _kept = new NativeArray<int>(4, Allocator.Persistent); for (int i = 0; i < 4; ++i) _kept[i] = 40 + i; }\n"
+        "    public void OnDestroy() { _kept.Dispose(); for (int i = 0; i < _more.Count; ++i) { var a = _more[i]; a.Dispose(); } }\n"
+        "    public void OnUpdate(ref SystemContext ctx) {\n"
+        "        for (int i = 0; i < 256; ++i) { var a = new NativeArray<byte>(4096, Allocator.Persistent, false); a.AsSpan().Fill(255); _more.Add(a); }\n"
+        "        for (int i = 0; i < 4; ++i) if (_kept[i] != 40 + i) throw new System.InvalidOperationException(\"the array was freed\");\n    }\n}\n}\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    const auto picture = [&] {
+        const ed::CommandResult r = s.run("viewport.render", obj({{"width", j::Value(64.0)}, {"height", j::Value(64.0)}, {"frames", j::Value(8.0)}}));
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(r.ok);
+        const j::Value* systems = r.ok ? r.value.find("edit_systems") : nullptr;
+        return systems != nullptr ? systems->as_string() : ed::edit_systems(s).state();
+    };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.play_frames() > 0; });
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves());
+        const std::string state = picture();
+        std::printf("    while the last game's code leaves: %s\n", state.c_str());
+        JAGE_CHECK(state == "waiting until the last game's code is unloaded" && s.game_code_leaves() && !ed::edit_systems(s).due());
+    }
+    until([&] { return !s.game_code_leaves(); });
+    JAGE_CHECK(picture() == "running" && picture() == "running" && console_count(s, "is off in the Scene view") == 0);
+    s.shutdown();
+}
+
+namespace {
+// A game whose module initialiser makes an array, and a sum over it after every freed slot and block got another value.
+constexpr const char* kEarlySource = "#pragma warning disable CA2255\nusing Jage;\nusing Jage.Collections;\n[assembly: Jage.Game(typeof(Early.Game))]\nnamespace Early {\n"
+    "public static class Once {\n    private static NativeArray<int> s_kept;\n    private static readonly NativeArray<byte>[] s_more = new NativeArray<byte>[600];\n"
+    "    [System.Runtime.CompilerServices.ModuleInitializer] internal static void Enter() {\n"
+    "        s_kept = new NativeArray<int>(4, Allocator.Persistent); for (int i = 0; i < 4; ++i) s_kept[i] = 40 + i;\n        Log.Info(\"early\", \"modules entered\"); }\n"
+    "    public static int Sum() {\n"
+    "        for (int i = 0; i < s_more.Length; ++i) { s_more[i] = new NativeArray<byte>(4096, Allocator.Persistent, false); s_more[i].AsSpan().Fill(255); }\n"
+    "        for (int i = 0; i < s_more.Length; ++i) s_more[i].Dispose();\n"
+    "        int sum = 0; for (int i = 0; i < 4; ++i) sum += s_kept[i]; return sum; }\n}\n"
+    "[SchemaStruct(\"EarlySum\"), InspectorWindow(\"Tools/Early\")]\npublic partial struct EarlySum { public int sum = 0; public EarlySum() {} [Button(\"Read\")] public void Read() { sum = Once.Sum(); } }\n"
+    "public sealed class Game : IGame { public void Setup(GameSetup game) => game.Add(new Reads()); }\n"
+    "public sealed class Reads : ISystem { private int _steps; public void Declare(SystemBuilder b) => b.Name(\"early.reads\");\n"
+    " public void OnUpdate(ref SystemContext ctx) { if (++_steps == 2) Log.Info(\"early\", $\"the game reads {Once.Sum()}\"); } }\n}\n";
+}  // namespace
+
+// Bug: a second Play ran the game's module initialisers while the last game's code was unloaded, whose end freed the version of an array made there.
+JAGE_TEST(play_code, a_second_play_enters_the_games_modules_once_the_last_games_code_is_unloaded) {
+    const jage::test::TempDir root_dir("play-code-early", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), kEarlySource));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.play_frames() > 8; });
+    JAGE_CHECK(console_count(s, "modules entered") == 1 && console_count(s, "the game reads 166") == 1);
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves() && s.run("play.start").ok);
+        until([&] { return s.play_start_step() == "unloading the last game's code" || (s.playing() && s.play_frames() > 0); });
+        for (int i = 0; i < 10; ++i) JAGE_CHECK(app.frame(0.016f));
+        std::printf("    modules entered while the last game's code leaves: %zu\n", console_count(s, "modules entered") - 1);
+        JAGE_CHECK(s.playing() && s.play_frames() == 0 && console_count(s, "modules entered") == 1);
+    }
+    until([&] { return s.play_frames() > 8; });
+    JAGE_CHECK(console_count(s, "modules entered") == 2 && console_count(s, "the game reads 166") == 2);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: the script types loaded while the last game's code was unloaded, so an array of their module initialiser lost its version and a button read it.
+JAGE_TEST(play_code, the_script_types_load_once_the_last_games_code_is_unloaded) {
+    const jage::test::TempDir root_dir("play-code-early-types", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), kEarlySource));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    const auto read = [&] { return s.run("inspector.invoke", obj({{"window", j::Value("EarlySum")}, {"method", j::Value("Read")}})); };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.play_frames() > 0; });
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves() && s.script_types_loading());
+        for (int i = 0; i < 200; ++i) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+        // a load asked for meanwhile waits too and says so
+        ed::CommandResult asked = s.run("script.schemas");
+        (void)frames_until_answered(app, s, asked);
+        const j::Value* why = asked.ok ? asked.value.find("reason") : nullptr;
+        std::printf("    %s\n", why != nullptr ? why->as_string().c_str() : asked.error.c_str());
+        JAGE_CHECK(why != nullptr && why->as_string().find("still being unloaded") != std::string::npos && !asked.value.find("loaded")->as_bool());
+        JAGE_CHECK(s.game_code_leaves() && s.edit_schemas().empty() && console_count(s, "modules entered") == 1 && !read().ok);
+    }
+    until([&] { return !s.script_types_loading(); });
+    const ed::CommandResult sum = read();
+    if (!sum.ok) std::printf("    %s\n", sum.error.c_str());
+    JAGE_CHECK(s.edit_schemas().size() == 1 && !s.game_code_leaves() && sum.ok && sum.value.find("value")->find("sum")->as_double() == 166);
+    // Bug: with the built code gone in that wait nobody ended it, and the check of a world that waited for the types never ran.
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.playing() && s.play_frames() > 0; });
+    {
+        const Held held;
+        JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves() && s.script_types_loading());
+        JAGE_CHECK(s.prepare_world_open("absent", {}, error) && s.world_checking() && console_count(s, "world absent is not open") == 0);
+        JAGE_CHECK(p::remove_file(jage::scripting::find_built_project_assembly(root)));
+        JAGE_CHECK(s.run("script.schemas", obj({{"compile", j::Value(false)}})).ok && s.game_code_leaves() && !s.script_types_loading());
+        until([&] { return !s.world_checking(); });
+        JAGE_CHECK(console_count(s, "world absent is not open") == 1);
+    }
+    s.shutdown();
+}
+
+// Bug: a window loads named assemblies in a later tick, so a replay into play mode attached before the game's systems and was refused.
+JAGE_TEST(play_code, a_replay_into_a_window_plays_the_projects_named_assemblies) {
+    const jage::test::TempDir root_dir("play-code-replay", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    const std::string dll = p::join(root, "code/PlayCode.dll"), run_dir = p::join(root, "run");
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error) != nullptr && s.run("play.start").ok);
+        JAGE_CHECK(s.scripts() != nullptr && s.scripts()->units().size() == 1);
+        std::vector<std::uint8_t> bytes;
+        if (s.scripts() != nullptr && !s.scripts()->units().empty())
+            JAGE_CHECK(p::read_file(s.scripts()->units()[0].path, bytes) && p::create_directories(p::join(root, "code")) && p::write_file(dll, bytes));
+        JAGE_CHECK(s.run("play.stop").ok);
+    }
+    // the project names what it compiled and has no source of its own
+    std::string text, named;
+    j::Value doc;
+    j::ParseError pe;
+    JAGE_CHECK(p::read_text(p::join(root, "project.json"), text) && j::parse(text, doc, pe) && doc.type() == j::Type::Object);
+    const auto section = [](const j::Value& of, const char* name) { return of.find(name) != nullptr ? *of.find(name) : obj({}); };
+    j::Value settings = section(doc, "settings"), player = section(settings, "player");
+    player.set("assemblies", j::Value(j::Array{j::Value("code/PlayCode.dll")}));
+    settings.set("player", player);
+    doc.set("settings", settings);
+    JAGE_CHECK(p::write_text(p::join(root, "project.json"), j::write(doc)) && p::remove_directory(p::join(root, "source")));
+    const auto systems = [](ed::Session& s) { return s.simulation() != nullptr ? s.simulation()->systems().size() : std::size_t{0}; };
+    std::size_t recorded = 0;
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error) != nullptr && s.run("play.start").ok && s.run("run.record").ok);
+        JAGE_CHECK(s.run("sim.step", obj({{"count", j::Value(5.0)}})).ok);
+        recorded = systems(s);
+        JAGE_CHECK(s.run("run.finish", obj({{"out", j::Value(run_dir)}})).ok && s.run("play.stop").ok);
+    }
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    ed::CommandResult r = s.run("run.replay", obj({{"dir", j::Value(run_dir)}, {"play", j::Value(true)}}));
+    JAGE_CHECK(r.ok && r.later && s.play_starting() && s.replay_waits());
+    (void)frames_until_answered(app, s, r);
+    if (!r.ok) std::printf("    %s\n", r.error.c_str());
+    JAGE_CHECK(r.ok && s.playing() && s.replay() != nullptr && s.paused() && !s.code_preparing() && recorded != 0 && systems(s) == recorded);
+    JAGE_CHECK(s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: a script made in an empty project never ran: its code named no game class, so its assembly had no entry and did not start.
+JAGE_TEST(play_code, a_new_script_runs_on_play_in_a_project_without_a_game_class) {
+    if (!jage::test::require_csharp()) return;
+    const jage::test::TempDir root_dir("play-code-no-game", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "NoGame", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(s.run("script.new", obj({{"kind", j::Value("cs")}, {"name", j::Value("Turner")}})).ok);
+    JAGE_CHECK(s.run("script.schemas").ok && s.run("entity.create", obj({{"name", j::Value("Top")}})).ok);
+    const jage::scene::LocalId top = s.primary();
+    JAGE_CHECK(s.run("component.add", obj({{"type", j::Value("Turner")}})).ok);
+    // Play starts, and the script's system has moved the value of its component
+    const auto moves = [&] {
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        if (!r.ok || !s.playing() || s.scripts() == nullptr || s.scripts()->units().size() != 1) return false;
+        for (int i = 0; i < 30; ++i) s.tick(1.0f / 60.0f);
+        const jage::schema::Type* const type = jage::schema::find_type("Turner");
+        const auto* const value = type != nullptr ? static_cast<const float*>(s.world()->get_read(s.play_entity(top), type->hash)) : nullptr;
+        const bool moved = value != nullptr && *value > 0.0f;
+        std::printf("    Turner.value %.3f after 30 frames\n", value != nullptr ? static_cast<double>(*value) : -1.0);
+        return s.run("play.stop").ok && moved;
+    };
+    JAGE_CHECK(moves());
+    // a system without the line that has it run is told once, by name, and the script beside it still runs
+    JAGE_CHECK(p::write_text(p::join(root, "source/Idle.cs"), "using Jage;\npublic sealed class Idle : ISystem { public void Declare(SystemBuilder b) => b.Name(\"Idle\"); public void OnUpdate(ref SystemContext ctx) { } }\n"));
+    // a behaviour goes onto an object and the Scene view's system is made by its setup: neither is told to add the line
+    JAGE_CHECK(p::write_text(p::join(root, "source/Others.cs"), "using Jage;\n[assembly: EditModeSetup(typeof(Look))]\n"
+        "public sealed class Look : IEditModeSetup { public void Setup(EditModeSystems systems) => systems.Add(new Drawn()); }\n"
+        "public sealed class Drawn : ISystem { public void Declare(SystemBuilder b) => b.Name(\"Drawn\").Group(SystemGroup.Presentation); public void OnUpdate(ref SystemContext ctx) { } }\n"
+        "public sealed class Door : IBehaviour {\n    public Entity HostEntity { get; private set; }\n    public void Attach(World world, Entity host) => HostEntity = host;\n"
+        "    public void Declare(SystemBuilder b) => b.Name(\"Door\"); public void OnUpdate(ref SystemContext ctx) { }\n}\n"));
+    JAGE_CHECK(moves() && console_count(s, "JAGE0023") == 1 && console_count(s, "add [assembly: Jage.GameSystem(typeof(Idle))]") == 1);
+    // a game class no line names is refused with the line to add; with it the project's own class is the one that starts
+    const std::string file = p::join(root, "source/Own.cs"), own = "public sealed class Own : IGame { public void Setup(GameSetup game) => Log.Info(\"playcode\", \"own setup ran\"); }\n";
+    JAGE_CHECK(p::write_text(file, "using Jage;\n" + own));
+    const ed::CommandResult refused = s.run("play.start");
+    std::printf("    %s\n", refused.error.substr(0, 400).c_str());
+    JAGE_CHECK(!refused.ok && !s.playing() && refused.error.find("JAGE0022") != std::string::npos && refused.error.find("add [assembly: Jage.Game(typeof(Own))]") != std::string::npos);
+    JAGE_CHECK(p::write_text(file, "using Jage;\n[assembly: Jage.Game(typeof(Own))]\n" + own));
+    JAGE_CHECK(moves() && console_count(s, "own setup ran") == 1 && console_count(s, "JAGE0023") == 1);
+    s.shutdown();
+}
+
+// Bug: the component of a new C# script was no choice of Add Component until Build Scripts or the first Play.
+JAGE_TEST(play_code, a_new_csharp_script_compiles_beside_the_frame_and_add_component_offers_it) {
+    if (!jage::test::require_csharp()) return;
+    const jage::test::TempDir root_dir("play-code-new-script", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "NewScripts", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr) && s.schema_build() == 0);
+    std::vector<std::uint64_t> compiles;  // each compile for the Inspector once, in its order
+    const jage::test::HangDeadline wait(300);
+    const auto frame = [&] {
+        JAGE_CHECK(app.frame(0.016f));
+        if (const std::uint64_t id = s.schema_build(); id != 0 && (compiles.empty() || compiles.back() != id)) compiles.push_back(id);
+        p::sleep_ns(5'000'000);
+    };
+    const auto settle = [&] {
+        for (int quiet = 0; quiet < 3 && wait.open(); quiet = s.schema_work() == 0 ? quiet + 1 : 0) frame();
+        return s.schema_work() == 0;
+    };
+    const auto add = [&](const char* name) { return s.run("script.new", obj({{"kind", j::Value("cs")}, {"name", j::Value(name)}})).ok; };
+    const auto known = [](const char* name) { return jage::schema::find_type(name) != nullptr; };
+    // an editor nobody looks at compiles nothing by itself
+    JAGE_CHECK(add("NewAlone") && settle() && compiles.empty() && !known("NewAlone"));
+    s.auto_compile_schemas = true;
+    // three in one go are one compile; two more while it runs are one more
+    JAGE_CHECK(add("NewOne") && add("NewTwo") && add("NewThree"));
+    frame();
+    const bool runs = s.schema_build() != 0;
+    JAGE_CHECK(runs);
+    if (!runs) return;
+    JAGE_CHECK(add("NewFour") && add("NewFive") && settle() && compiles.size() == 2);
+    for (const char* name : {"NewAlone", "NewOne", "NewTwo", "NewThree", "NewFour", "NewFive"}) JAGE_CHECK(known(name));
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Top")}})).ok && s.run("component.add", obj({{"type", j::Value("NewFour")}})).ok);
+    // code that does not compile: the compiler's words in one entry for two scripts, and the types of before stay
+    const std::string broken = p::join(root, "source/Broken.cs");
+    JAGE_CHECK(p::write_text(broken, "#error broken by hand\n") && add("NewSix"));
+    frame();
+    JAGE_CHECK(s.schema_build() != 0 && add("NewSeven") && settle() && compiles.size() == 4);
+    std::printf("    %s\n", console_line(s, "broken by hand").substr(0, 300).c_str());
+    JAGE_CHECK(console_count(s, "broken by hand") == 1 && console_line(s, "broken by hand").starts_with("the project's C# does not compile, the Inspector keeps the types"));
+    JAGE_CHECK(known("NewOne") && !known("NewSix"));
+    // Play pressed while it compiles, a script made during Play: both are offered after Stop
+    JAGE_CHECK(p::remove_file(broken) && add("NewEight"));
+    frame();
+    JAGE_CHECK(s.schema_build() != 0 && s.run("play.start").ok && s.schema_build() == 0);
+    while (s.play_frames() == 0 && wait.open()) frame();
+    JAGE_CHECK(s.playing());
+    const bool made_in_play = add("NewNine");
+    JAGE_CHECK(s.run("play.stop").ok && settle() && known("NewSix") && known("NewSeven") && known("NewEight") && known("NewNine") == made_in_play);
+    // Bug: a Play cancelled while it compiled had ended the compile of the new script, and its component never came
+    JAGE_CHECK(add("NewTen"));
+    frame();
+    JAGE_CHECK(s.schema_build() != 0 && s.run("play.start").ok && s.schema_build() == 0 && s.play_build() != 0 && s.run("play.stop").ok);
+    while (s.play_build() != 0 && wait.open()) frame();
+    JAGE_CHECK(!s.playing() && s.play_refusal().starts_with("Play was cancelled") && !known("NewTen") && settle() && known("NewTen"));
+    s.shutdown();
+}
+
+// Bug: run.record between the press of Play and the tick that loads the game's code kept the systems of a play without the game: nothing could play it back.
+JAGE_TEST(play_code, a_recording_asked_for_as_a_play_starts_holds_the_games_systems_and_plays_back) {
+    const jage::test::TempDir root_dir("play-code-record", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    const auto mode = [&] { const ed::CommandResult now = s.run("run.status"); return now.value.find("mode")->as_string() + (now.value.find("starting") != nullptr ? " starts" : ""); };
+    const j::Value out = obj({{"out", j::Value(p::join(root, "run"))}}), playback = obj({{"dir", j::Value(p::join(root, "run"))}, {"play", j::Value(true)}});
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.playing(); });
+    ed::CommandResult r = s.run("run.record");
+    JAGE_CHECK(r.ok && r.later && mode() == "recording starts" && !s.run("run.finish", out).ok && !s.run("run.record").ok);
+    (void)frames_until_answered(app, s, r);
+    JAGE_CHECK(r.ok && r.value.find("first_step")->as_int() == 0 && mode() == "recording");
+    until([&] { return s.simulation()->step() >= 5; });
+    const std::size_t played = s.simulation()->systems().size();
+    JAGE_CHECK(s.run("run.finish", out).ok && s.run("play.stop").ok);
+    r = s.run("run.replay", playback);
+    JAGE_CHECK(r.ok && r.later && mode() == "playback starts" && !s.run("run.seek", obj({{"step", j::Value(1.0)}})).ok);
+    (void)frames_until_answered(app, s, r);
+    if (!r.ok) std::printf("    %s\n", r.error.c_str());
+    JAGE_CHECK(r.ok && s.replay() != nullptr && mode() == "playback" && s.paused() && s.simulation()->step() == 0 && s.simulation()->systems().size() == played);
+    JAGE_CHECK(s.run("play.stop").ok);
+    // Stop ends a playback that has not begun, and the next Play is the game's own
+    r = s.run("run.replay", playback);
+    JAGE_CHECK(r.ok && s.run("play.stop").ok);
+    (void)frames_until_answered(app, s, r);
+    JAGE_CHECK(!r.ok && r.error.find("cancelled") != std::string::npos && mode() == "none");
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.playing() && s.play_frames() > 0; });
+    JAGE_CHECK(s.replay() == nullptr && !s.paused() && s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: Cancel on Play's row in the status bar while the C# compiled stopped the editor's tick: it compiled for ever, no autosave ran.
+JAGE_TEST(play_code, cancel_of_the_play_row_during_the_compile_ends_the_start_while_the_editor_ticks_and_autosaves) {
+    const jage::test::TempDir root_dir("play-code-row", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.frame_loop = s.open_world_in_background = true;
+    s.autosave_quiet_seconds = 0.05f;
+    JAGE_CHECK(s.open_project(root, error) && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    const jage::test::HangDeadline wait(120);
+    while (s.commands_wait() && wait.open()) { s.tick(0.016f); p::sleep_ns(1'000'000); }  // with a job pool the scene is read beside the frames
+    JAGE_CHECK(s.run("play.start").ok && s.play_build() != 0 && s.play_starting());
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Edited")}})).ok);
+    const std::vector<ed::Session::RunningWork> rows = s.running_work();
+    const auto play = std::find_if(rows.begin(), rows.end(), [](const ed::Session::RunningWork& w) { return w.title == "Play"; });
+    JAGE_CHECK(play != rows.end() && s.cancel_work(play->id, error));
+    while ((s.play_build() != 0 || console_count(s, "autosaved a recovery copy") == 0) && wait.open()) { s.tick(0.016f); p::sleep_ns(5'000'000); }
+    JAGE_CHECK(s.play_build() == 0 && !s.play_starting() && !s.playing() && s.play_refusal().find("cancelled") != std::string::npos);
+    JAGE_CHECK(console_count(s, "autosaved a recovery copy") == 1);
+    s.shutdown();
+}
+
+// Bug: a compile that could not start left "Play starts" standing, which refused every later Play and which nothing but closing the project ended.
+JAGE_TEST(play_code, a_play_whose_compile_cannot_start_says_why_and_the_next_press_starts) {
+    const jage::test::TempDir root_dir("play-code-refused", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.frame_loop = s.open_world_in_background = true;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto refused = [&](std::string_view why) {
+        const ed::CommandResult r = s.run("play.start");
+        std::printf("    %s\n", s.play_note().c_str());
+        JAGE_CHECK(!r.ok && r.error.find(why) != std::string::npos && !s.play_starting() && s.play_build() == 0 && s.play_note().find(why) != std::string::npos);
+    };
+    JAGE_CHECK(!s.run("play.start").ok && !s.play_starting());  // no active scene: refused before the press counts
+    JAGE_CHECK(s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    const jage::test::HangDeadline wait(120);
+    while (s.commands_wait() && wait.open()) { s.tick(0.016f); p::sleep_ns(1'000'000); }
+    s.jage_program.clear();
+    refused("is no jage");
+    // the compile of an earlier Play still runs after the press waited for it
+    s.jage_program = JAGE_CLI_BINARY;
+    const std::uint64_t held = s.operations().start({"Held compile", p::ProgramClass::Engine, p::executable_path(), {"operation-hold"}, "play"}, error);
+    JAGE_CHECK(held != 0);
+    refused("\"Held compile\" is running");
+    JAGE_CHECK(s.operations().cancel(held));
+    JAGE_CHECK(s.run("play.start").ok && s.play_build() != 0 && s.run("play.stop").ok);
+    while (s.play_build() != 0 && wait.open()) { s.tick(0.016f); p::sleep_ns(5'000'000); }
+    JAGE_CHECK(s.play_build() == 0 && !s.play_starting());
+    // the start's line names the parts of the code check
+    JAGE_CHECK(s.run("play.start").ok);
+    while (!s.playing() && s.play_starting() && wait.open()) { s.tick(0.016f); (void)s.start_ready_play(); p::sleep_ns(5'000'000); }
+    std::printf("    %s\n", console_line(s, "code check: ").c_str());
+    JAGE_CHECK(s.playing() && console_line(s, "code check: ").find(" files)") != std::string::npos && s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Play starts once its compile's process has ended, so the next press meets none; a compile that the close of its project left ending goes first
+JAGE_TEST(play_code, play_pressed_while_the_compile_before_still_ends_starts_after_it) {
+    const jage::test::TempDir root_dir("play-code-ending", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = p::executable_path();
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    const bool started = app.init(error) && app.open_project(root, error) && app.frame(0.016f);
+    if (!started) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(started);
+    if (!started) return;
+    const auto frames_until = [&](auto done) {
+        const jage::test::HangDeadline wait(300);
+        while (!done() && wait.open()) { if (!app.frame(0.016f)) return false; p::sleep_ns(10'000'000); }
+        return done();
+    };
+    const auto press = [&] {
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        return r.ok;
+    };
+    // the stand-in holds its process 1 s after its result: Play waits for the process too
+    JAGE_CHECK(press() && s.play_build() != 0);
+    const std::uint64_t first = s.play_build();
+    JAGE_CHECK(frames_until([&] { return s.playing(); }));
+    jage::platform::OperationState o;
+    JAGE_CHECK(s.operations().find(first, o) && o.stage == jage::platform::OperationState::Stage::Succeeded && !s.operations().running("play"));
+    JAGE_CHECK(s.run("play.stop").ok && press() && frames_until([&] { return s.playing(); }));
+    JAGE_CHECK(console_count(s, "reused ") == 1 && s.run("play.stop").ok);
+    // closed during its compile, whose process still ends at the next press
+    JAGE_CHECK(press());
+    s.close_project();
+    JAGE_CHECK(s.operations().running("play"));
+    JAGE_CHECK(app.open_project(root, error) && press() && frames_until([&] { return s.playing(); }) && s.run("play.stop").ok);
+    s.shutdown();
+}
+
+// Bug: the line above the Game view ended in a colon with nothing behind it
+JAGE_TEST(play_code, a_play_refused_by_a_compile_error_names_the_first_one_above_the_game_view) {
+    const jage::test::TempDir root_dir("play-code-note", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), game_source("public const int Value = ;")));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && s.run("window.show", obj({{"panel", j::Value("game")}})).ok && app.frame(0.016f));
+    const auto above = [&] {
+        const jage::ui::Element* label = app.main_window().doc->root().find("game-play-note");
+        return label != nullptr ? label->text() : std::string("no line");
+    };
+    JAGE_CHECK(above().empty() && s.run("play.start").ok);
+    const jage::test::HangDeadline wait(300);
+    while (s.play_build() != 0 && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+    JAGE_CHECK(!s.playing() && app.frame(0.016f));
+    std::printf("    %s\n", above().c_str());
+    JAGE_CHECK(above().starts_with("Play is refused: Game.cs(") && above().find("): error CS1525: ") != std::string::npos && !above().ends_with("]"));
+    // a refusal without a compiler's line ends in a full stop
+    jage::platform::OperationState bare;
+    bare.id = 4243;
+    bare.stage = jage::platform::OperationState::Stage::Failed;
+    bare.error = "script build: the project's C# did not compile (Game.csproj):";
+    s.begin_play_build(bare.id);
+    s.end_play_build(bare);
+    JAGE_CHECK(s.play_note() == "Play is refused: script build: the project's C# did not compile (Game.csproj).");
+    s.shutdown();
+}
+
+// Bug: the mistake was mended and the game ran, and the status bar kept the old error in red
+JAGE_TEST(play_code, a_good_compile_takes_the_compilers_errors_out_of_the_status_bar) {
+    const jage::test::TempDir root_dir("play-code-mended", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && app.frame(0.016f));
+    const auto compile = [&](const char* how, bool good) {
+        JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), game_source(good ? "public const int Value = 1;" : "public const int Value = ;")));
+        ed::CommandResult r = s.run(how);
+        JAGE_CHECK(r.ok);
+        if (r.later) (void)frames_until_answered(app, s, r);
+        const jage::test::HangDeadline wait(300);
+        while ((s.play_build() != 0 || s.play_starting() || s.play_ready() || s.schema_work() != 0) && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+        JAGE_CHECK(s.playing() == (good && std::string_view(how) == "play.start"));
+        if (s.playing()) JAGE_CHECK(s.run("play.stop").ok);
+        JAGE_CHECK(app.frame(0.016f));
+    };
+    const auto red = [&] {
+        const jage::ui::Element* line = app.main_window().doc->root().find("status-text");
+        return line != nullptr && line->has_class("jage-console--error") ? line->text() : std::string();
+    };
+    // an error of another kind that nobody read stands below the compiler's and is there again after them
+    const std::string other = "import failed: pier.glb";
+    s.log(jage::core::Severity::Error, "assets", other);
+    const char* const ways[][2] = {{"play.start", "script.build"}, {"script.build", "script.schemas"}, {"script.schemas", "play.start"}};
+    for (const auto& [breaks, mends] : ways) {
+        compile(breaks, false);
+        const std::string broken = red();
+        const std::size_t kept = console_count(s, "CS1525");
+        compile(mends, true);
+        std::printf("    %s: %s; %s: %s\n", breaks, broken.substr(0, 120).c_str(), mends, red().substr(0, 120).c_str());
+        JAGE_CHECK(!broken.empty() && broken != other && red() == other && kept > 0 && console_count(s, "CS1525") == kept);
+    }
+    // a newer one of another kind stays
+    compile("play.start", false);
+    s.log(jage::core::Severity::Error, "assets", "import failed: gate.glb");
+    compile("play.start", true);
+    JAGE_CHECK(red() == "import failed: gate.glb");
+    s.shutdown();
+}
+
+// Edit Mode exposes a project's own C# components, attributes and methods before the first Play and across Play stop.
+// script.build takes the role and the OS as `jage script build` does: a Linux server compile loads no Edit Mode types, an unknown OS is refused
+JAGE_TEST(play_code, script_build_compiles_the_role_and_platform_it_names) {
+    const jage::test::TempDir root_dir("play-code-platform", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/PlayCode.csproj"),
+                             "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <AssemblyName>PlayCode</AssemblyName>\n  </PropertyGroup>\n"
+                             "  <Import Project=\"$(JageCSharpDir)Jage.Game.targets\" />\n"
+                             "  <PropertyGroup Condition=\"'$(JageTargetOs)' == 'linux'\"><DefineConstants>$(DefineConstants);PLAY_CODE_LINUX</DefineConstants></PropertyGroup>\n</Project>\n"));
+    JAGE_CHECK(p::write_text(p::join(root, "source/Os.cs"), "namespace PlayCode { public static class Os {\n#if PLAY_CODE_LINUX && JAGE_SERVER\n    public static int Value() => 3;\n#else\n    public static int Value() => missing;\n#endif\n} }\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok);
+    const ed::CommandResult refused = s.run("script.build", obj({{"server", j::Value(true)}, {"platform", j::Value("beos")}}));
+    JAGE_CHECK(!refused.ok && refused.error.find("macos, windows or linux") != std::string::npos && refused.error.find("beos") != std::string::npos);
+    const ed::CommandResult built = s.run("script.build", obj({{"server", j::Value(true)}, {"platform", j::Value("linux")}}));
+    if (!built.ok) std::printf("    script.build error: %s\n", built.error.c_str());
+    const j::Value* assembly = built.ok ? built.value.find("assembly") : nullptr;
+    JAGE_CHECK(assembly != nullptr && assembly->as_string().find("/csharp/out-server-linux/") != std::string::npos && p::exists(assembly->as_string()));
+    const j::Value* loaded = built.ok ? built.value.find("schemas_loaded") : nullptr;
+    JAGE_CHECK(loaded != nullptr && !loaded->as_bool() && s.edit_schema_assemblies().empty());
+    s.shutdown();
+}
+
+// The game's types leave the registry at Stop, before the scene can take a step: a kept value of a script component is made ready before that.
+JAGE_TEST(play_code, a_kept_value_of_a_script_component_reaches_the_scene_after_its_type_left) {
+    const jage::test::TempDir root_dir("play-code-keep", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(KeepGame.Game))]\nnamespace KeepGame {\n"
+        "[Component(\"KeepSpin\")] public partial struct KeepSpin { public float speed = 5f; public int level = 2; public KeepSpin() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(s.run("script.schemas").ok && s.run("entity.create", obj({{"name", j::Value("Spinner")}})).ok);
+    const jage::scene::LocalId spinner = s.primary();
+    JAGE_CHECK(s.run("component.add", obj({{"type", j::Value("KeepSpin")}})).ok);
+    const auto field = [&](const char* name) { return s.active()->doc->find(spinner)->components.at("KeepSpin").find(name)->as_double(); };
+    const auto before = s.active()->doc->content_hash();
+    JAGE_CHECK(s.run("play.start").ok && s.playing());
+    s.tick(1.0f / 60.0f);
+    const auto set = [&](const char* name, double v) { return s.run("property.set", obj({{"id", j::Value(spinner.str())}, {"type", j::Value("KeepSpin")}, {"field", j::Value(name)}, {"value", j::Value(v)}})).ok; };
+    JAGE_CHECK(set("speed", 9) && set("level", 7));
+    JAGE_CHECK(s.run("play.keep", obj({{"id", j::Value(spinner.str())}, {"type", j::Value("KeepSpin")}, {"field", j::Value("speed")}})).ok);
+    const ed::CommandResult stopped = s.run("play.stop");
+    for (const std::string& lost : s.kept_values().lost) std::printf("    %s\n", lost.c_str());
+    JAGE_CHECK(stopped.ok && s.kept_values().values == 1 && s.kept_values().lost.empty() && field("speed") == 9 && field("level") == 2);
+    JAGE_CHECK(s.run("edit.undo").ok && field("speed") == 5 && s.active()->doc->content_hash() == before);
+}
+
+JAGE_TEST(play_code, csharp_components_are_editable_in_edit_mode_before_first_play) {
+    const jage::test::TempDir root_dir("play-code-edit-schemas", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return;
+    const auto make_source = [](std::string_view extra_field) {
+        return "using Jage;\n"
+               "[assembly: Jage.Game(typeof(EditSchemaGame.Game))]\n"
+               "namespace EditSchemaGame {\n"
+               "[SchemaEnum(\"EditSpinMode\")]\n"
+               "public enum EditSpinMode { Idle = 0, Fast = 1 }\n"
+               "[Component(\"EditSpin\")]\n"
+               "public partial struct EditSpin {\n"
+               "    public float speed = 5f;\n"
+               "    [Range(0, 100)] public int level = 2;\n"
+               "    public EditSpinMode mode = EditSpinMode.Idle;\n"
+               "    [ShowIf(nameof(IsFast))] public float boost = 1.5f;\n" +
+               std::string(extra_field) +
+               "    public EditSpin() {}\n"
+               "    public readonly bool IsFast() => mode == EditSpinMode.Fast;\n"
+               "    [Button(\"Boost\")] public void Boost() { speed += 10f; level += 1; }\n"
+               "}\n"
+               "[SchemaStruct(\"EditSpinTool\"), InspectorWindow(\"Tools/EditSpin\")]\n"
+               "public partial struct EditSpinTool {\n"
+               "    public int count = 1;\n"
+               "    public EditSpinTool() {}\n"
+               "    [Button(\"Double\")] public void Double() { count *= 2; }\n"
+               "}\n"
+               "public sealed class Game : IGame {\n"
+               "    public void Setup(GameSetup game) { Log.Info(\"editschema\", \"editschema setup ran\"); }\n"
+               "}\n"
+               "}\n";
+    };
+    JAGE_CHECK(jage::scene::Project::create(root, "EditSchemaGame", error));
+    JAGE_CHECK(p::create_directories(p::join(root, "source")));
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), make_source("")));
+
+    // Seed a pre-existing scene entity carrying the C# component before the assembly has ever been compiled or played.
+    const auto seed_entity = [&](const std::string& proj, std::string_view name, std::string_view comp_json) {
+        JAGE_CHECK(p::create_directories(p::join(proj, "scenes/main/objects")));
+        JAGE_CHECK(p::write_text(p::join(proj, "scenes/main/scene.json"),
+            R"({"format":"jage-scene","version":2,"name":"main","kind":"scene","objects":["aaaaab"],"next_id":2})"));
+        JAGE_CHECK(p::write_text(p::join(proj, "scenes/main/objects/aaaaab.json"),
+            std::string(R"({"id":"aaaaab","stable":"0000000000000001","name":")") + std::string(name) +
+            R"(","components":{)" + std::string(comp_json) + R"(},"children":[]})"));
+    };
+    seed_entity(root, "Spinner", R"("EditSpin":{"speed":5.0,"level":2,"mode":"Idle","boost":1.5})");
+    const std::string id = "aaaaab";
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && app.frame(0.016f));
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(id)})}, {"primary", j::Value(id)}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+
+    // Uncompiled project with a C# component shows the Load Script Types action beside the unknown-type hint.
+    JAGE_CHECK(app.main_window().doc->root().find("inspector-load-scripts-EditSpin") != nullptr);
+
+    // MCP classification: script.schemas is Full.
+    JAGE_CHECK(ed::channel_class("script.schemas") == ed::ChannelClass::Full);
+
+    // Sync script components without starting Play: compiles and loads C# schemas into Edit Mode.
+    ed::CommandResult synced = s.run("script.schemas");
+    (void)frames_until_answered(app, s, synced);
+    if (!synced.ok) std::printf("    script.schemas error: %s\n", synced.error.c_str());
+    JAGE_CHECK(synced.ok && synced.value.find("loaded") != nullptr && synced.value.find("loaded")->as_bool());
+    JAGE_CHECK(!s.playing() && console_count(s, "editschema setup ran") == 0);
+    JAGE_CHECK(jage::schema::find_type("EditSpin") != nullptr);
+    JAGE_CHECK(jage::schema::find_type("EditSpinTool") != nullptr);
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(app.main_window().doc->root().find("inspector-load-scripts-EditSpin") == nullptr);
+    JAGE_CHECK(app.main_window().doc->root().find("field-EditSpin-speed") != nullptr);
+    JAGE_CHECK(app.main_window().doc->root().find("field-EditSpin-level") != nullptr);
+    JAGE_CHECK(app.main_window().doc->root().find("field-EditSpin-mode") != nullptr);
+    JAGE_CHECK(app.main_window().doc->root().find("button-EditSpin-Boost") != nullptr);
+
+    // ShowIf evaluates live in Edit Mode, property.set edits fields, and inspector.invoke runs Boost as one undo step.
+    const auto row_visible = [&](std::string_view field) {
+        const ed::CommandResult l = s.run("inspector.layout", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}}));
+        if (!l.ok) return false;
+        const j::Value* comps = l.value.find("components");
+        const j::Value* rows = comps != nullptr ? comps->find("EditSpin") : nullptr;
+        if (rows == nullptr || rows->type() != j::Type::Array) return false;
+        for (const j::Value& row : rows->as_array())
+            if (const j::Value* f = row.find("name"); f != nullptr && f->as_string() == field)
+                return row.find("visible") != nullptr && row.find("visible")->as_bool();
+        return false;
+    };
+    JAGE_CHECK(!row_visible("boost"));
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}, {"field", j::Value("mode")}, {"value", j::Value("Fast")}})).ok);
+    JAGE_CHECK(row_visible("boost"));
+    const ed::CommandResult invoked = s.run("inspector.invoke", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}, {"method", j::Value("Boost")}}));
+    JAGE_CHECK(invoked.ok);
+    const auto spin_speed = [&]() {
+        const jage::scene::Entity* ent = s.active() != nullptr ? s.active()->doc->find(jage::scene::LocalId::parse(id)) : nullptr;
+        if (ent == nullptr) return -1.0;
+        const auto it = ent->components.find("EditSpin");
+        return it != ent->components.end() && it->second.find("speed") != nullptr ? it->second.find("speed")->as_double() : -1.0;
+    };
+    JAGE_CHECK(spin_speed() == 15.0);
+    JAGE_CHECK(s.run("edit.undo").ok && spin_speed() == 5.0);
+
+    // Adding the C# component to a fresh entity with schema defaults and using an [InspectorWindow] work before Play.
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Second")}})).ok);
+    const std::string second_id = s.primary().str();
+    JAGE_CHECK(!second_id.empty() && s.run("component.add", obj({{"id", j::Value(second_id)}, {"type", j::Value("EditSpin")}})).ok);
+    JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(id)})}, {"primary", j::Value(id)}})).ok);
+    const ed::CommandResult wins = s.run("inspector.windows");
+    JAGE_CHECK(wins.ok && j::write_line(*wins.value.find("windows")).find("window:EditSpinTool") != std::string::npos);
+    JAGE_CHECK(s.run("inspector.window", obj({{"type", j::Value("EditSpinTool")}, {"field", j::Value("count")}, {"value", j::Value(std::int64_t{4})}})).ok);
+    const ed::CommandResult doubled = s.run("inspector.invoke", obj({{"window", j::Value("EditSpinTool")}, {"method", j::Value("Double")}}));
+    JAGE_CHECK(doubled.ok && doubled.value.find("value")->find("count")->as_double() == 8.0);
+
+    // Editing C# and running script.build refreshes Edit Mode schemas with the new field without Play.
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), make_source("    public float drag = 0.25f;\n")));
+    ed::CommandResult built = s.run("script.build");
+    (void)frames_until_answered(app, s, built);
+    if (!built.ok) std::printf("    script.build error: %s\n", built.error.c_str());
+    JAGE_CHECK(built.ok && built.value.find("schemas_loaded") != nullptr && built.value.find("schemas_loaded")->as_bool());
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(app.main_window().doc->root().find("field-EditSpin-drag") != nullptr);
+    JAGE_CHECK(s.run("scene.save").ok);
+    s.shutdown();
+
+    // Reopening the project loads schemas immediately from the cached assembly without compiling,
+    // and starting + stopping Play keeps Edit Mode inspector methods usable afterwards.
+    ed::Session s2;
+    s2.autosave_enabled = false;
+    s2.jage_program = JAGE_CLI_BINARY;
+    s2.install_console_sink();
+    JAGE_CHECK(s2.run("project.open", obj({{"folder", j::Value(root)}})).ok && s2.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(s2.edit_schema_assemblies().size() == 1);
+    JAGE_CHECK(jage::scripting::has_inspector_method("EditSpin", "Boost"));
+    // an MCP client of a server with --no-code: its layout calls no C# condition, and the play it ends leaves the person's types loaded
+    ed::McpAllowance no_code;
+    no_code.no_code = true;
+    ed::McpServer client(s2, ed::ToolSurface::Full, no_code);
+    const auto ask = [&client](const char* tool, j::Value args) {
+        const j::Value params = obj({{"name", j::Value(tool)}, {"arguments", std::move(args)}});
+        return client.handle(j::write(obj({{"jsonrpc", j::Value("2.0")}, {"id", j::Value(1)}, {"method", j::Value("tools/call")}, {"params", params}})));
+    };
+    const std::string rows = ask("inspector.layout", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}}));
+    if (rows.find("IsFast() is not evaluated") == std::string::npos) std::printf("    %s\n", rows.c_str());
+    JAGE_CHECK(rows.find("IsFast() is not evaluated for a caller without project code") != std::string::npos);
+    JAGE_CHECK(s2.run("play.start").ok && s2.playing() && console_count(s2, "editschema setup ran") == 1);
+    JAGE_CHECK(ask("play.stop", obj({})).find("\"isError\":false") != std::string::npos && !s2.playing() && s2.edit_schema_assemblies().size() == 1);
+    JAGE_CHECK(jage::scripting::has_inspector_method("EditSpin", "Boost"));
+    // a project it opens keeps its code unloaded, also what an earlier build left, until the person loads it
+    JAGE_CHECK(ask("project.open", obj({{"folder", j::Value(root)}})).find("\"isError\":false") != std::string::npos && s2.edit_schema_assemblies().empty());
+    JAGE_CHECK(console_count(s2, "the project's C# stays unloaded") == 1 && !jage::scripting::has_inspector_method("EditSpin", "Boost"));
+    JAGE_CHECK(s2.run("project.open", obj({{"folder", j::Value(root)}})).ok && s2.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    const ed::CommandResult after_stop = s2.run("inspector.invoke", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}, {"method", j::Value("Boost")}}));
+    JAGE_CHECK(after_stop.ok);
+    s2.shutdown();
+
+    // Interactive auto_compile_schemas compiles an uncompiled project off-thread on open and transitions the Inspector live.
+    const jage::test::TempDir auto_dir("play-code-auto-schemas", false);
+    const std::string& auto_root = auto_dir.path();
+    JAGE_CHECK(jage::scene::Project::create(auto_root, "AutoSchemaGame", error));
+    JAGE_CHECK(p::create_directories(p::join(auto_root, "source")));
+    JAGE_CHECK(p::write_text(p::join(auto_root, "source/Game.cs"),
+        "using Jage;\n"
+        "[assembly: Jage.Game(typeof(AutoSchemaGame.Game))]\n"
+        "namespace AutoSchemaGame {\n"
+        "[Component(\"AutoSpin\")]\n"
+        "public partial struct AutoSpin { public float rate = 3f; public AutoSpin() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n"
+        "}\n"));
+    seed_entity(auto_root, "AutoSpinner", R"("AutoSpin":{"rate":3.0})");
+    ed::Session s3;
+    s3.autosave_enabled = false;
+    s3.auto_compile_schemas = true;
+    s3.jage_program = JAGE_CLI_BINARY;
+    s3.install_console_sink();
+    ed::EditorApp app3(s3, true);
+    // Bug: a new project of a template opened with a warning for every component its own code brings
+    const auto unknown = [&] { return std::count_if(s3.console().begin(), s3.console().end(), [](const ed::ConsoleEntry& e) { return e.message.find("unknown component") != std::string::npos; }); };
+    JAGE_CHECK(app3.init(error) && app3.open_project(auto_root, error) && s3.schema_build() != 0 && unknown() == 0);
+    JAGE_CHECK(s3.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value("aaaaab")})}, {"primary", j::Value("aaaaab")}})).ok);
+    JAGE_CHECK(app3.frame(0.016f));
+    const jage::test::HangDeadline wait(180);
+    while (s3.schema_work() != 0 && wait.open()) {
+        JAGE_CHECK(app3.frame(0.016f));
+        p::sleep_ns(10'000'000);
+    }
+    JAGE_CHECK(s3.schema_work() == 0 && app3.frame(0.016f));
+    JAGE_CHECK(jage::schema::find_type("AutoSpin") != nullptr && unknown() == 0);
+    JAGE_CHECK(app3.main_window().doc->root().find("field-AutoSpin-rate") != nullptr);
+    s3.shutdown();
+
+    // Bug: a compile that failed was followed by a warning per component of its types, and its reason scrolled away
+    const jage::test::TempDir broken_dir("play-code-broken-schemas", false);
+    const std::string& broken_root = broken_dir.path();
+    JAGE_CHECK(jage::scene::Project::create(broken_root, "BrokenGame", error) && p::create_directories(p::join(broken_root, "source")));
+    JAGE_CHECK(p::write_text(p::join(broken_root, "source/Game.cs"), "#error broken\n"));
+    seed_entity(broken_root, "Broken", R"("BrokenOne":{"rate":3.0},"BrokenTwo":{"rate":3.0},"BrokenThree":{"rate":3.0})");
+    ed::Session s4;
+    s4.autosave_enabled = false;
+    s4.auto_compile_schemas = true;
+    s4.jage_program = JAGE_CLI_BINARY;
+    s4.install_console_sink();
+    ed::EditorApp app4(s4, true);
+    JAGE_CHECK(app4.init(error) && app4.open_project(broken_root, error) && s4.schema_build() != 0);
+    const jage::test::HangDeadline broken_wait(180);
+    while (s4.schema_build() != 0 && broken_wait.open()) {
+        JAGE_CHECK(app4.frame(0.016f));
+        p::sleep_ns(10'000'000);
+    }
+    std::vector<std::string> said;
+    for (const ed::ConsoleEntry& e : s4.console())
+        if (e.message.find("unknown component") != std::string::npos || e.message.starts_with("the project's script types are not loaded")) said.push_back(e.message);
+    for (const std::string& line : said) std::printf("    %s\n", line.substr(0, 160).c_str());
+    JAGE_CHECK(said.size() == 2 && said[0].starts_with("the project's script types are not loaded") && said[1].starts_with("3 components of types this project's C# brings"));
+    s4.shutdown();
+}
+
+// Bug: Build Scripts and Sync Script Components compiled on the window's thread, which stood from the click to the compiler's end.
+JAGE_TEST(play_code, a_compile_asked_for_in_a_window_leaves_the_frames_going_and_cancel_ends_it) {
+    const jage::test::TempDir root_dir("play-code-asked", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    const auto source = [&](const char* rate) {
+        return p::write_text(p::join(root, "source/Game.cs"), std::string("using Jage;\n[assembly: Jage.Game(typeof(Asked.Game))]\nnamespace Asked {\n"
+            "[Component(\"AskedSpin\")] public partial struct AskedSpin { public float rate = ") + rate + "; public AskedSpin() {} }\n"
+            "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n");
+    };
+    JAGE_CHECK(source("3f"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && app.frame(0.016f) && s.schema_work() == 0);
+    ed::CommandResult ended = s.run("script.build");
+    const j::Value* id = ended.ok ? ended.value.find("operation") : nullptr;
+    const bool beside = ended.later != nullptr && id != nullptr && s.operations().running("script-build");
+    JAGE_CHECK(beside);
+    if (!beside) return;  // the rows below are a running compile's
+    JAGE_CHECK(app.frame(0.016f) && s.run("operation.cancel", obj({{"id", *id}})).ok);
+    (void)frames_until_answered(app, s, ended);
+    JAGE_CHECK(!ended.ok && ended.error.find("was cancelled") != std::string::npos && console_count(s, "was cancelled") == 1);
+    JAGE_CHECK(!s.operations().running("script-build") && s.edit_schemas().empty() && jage::schema::find_type("AskedSpin") == nullptr);
+    ed::CommandResult built = s.run("script.build");
+    const int frames = frames_until_answered(app, s, built);
+    if (!built.ok) std::printf("    script.build error: %s\n", built.error.c_str());
+    std::printf("    %d frames between the command and its answer\n", frames);
+    JAGE_CHECK(frames > 1 && built.ok && built.value.find("schemas_loaded") != nullptr && built.value.find("schemas_loaded")->as_bool());
+    JAGE_CHECK(s.edit_schema_assemblies().size() == 1 && jage::schema::find_type("AskedSpin") != nullptr);
+    JAGE_CHECK(source("three"));
+    for (const char* command : {"script.build", "script.schemas"}) {
+        ed::CommandResult broken = s.run(command);
+        JAGE_CHECK(broken.ok && broken.later != nullptr);
+        (void)frames_until_answered(app, s, broken);
+        JAGE_CHECK(!broken.ok && broken.error.find("Game.cs") != std::string::npos);
+    }
+    JAGE_CHECK(console_count(s, "Game.cs") > 0);
+    s.shutdown();
+}
+
+// Bug: the first frames drew a scene before the project's script types came, and its components stayed out of the Scene view's world.
+JAGE_TEST(play_code, a_scene_drawn_before_the_script_types_holds_the_projects_components_once_they_come) {
+    const jage::test::TempDir root_dir("play-code-late", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Late.Game))]\nnamespace Late {\n"
+        "[Component(\"LateSpin\")] public partial struct LateSpin { public float rate = 3f; public LateSpin() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n"));
+    // the build is another process, so this one meets the type for the first time
+    const std::vector<std::string_view> args{"script", "build", root};
+    p::ProcessResult built;
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, built));
+    jage::scene::LocalId spinner;
+    {
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        JAGE_CHECK(doc.load(p::join(root, "scenes/main"), issues));
+        jage::scene::Entity& e = doc.create("Spinner", {});
+        e.components["LateSpin"] = obj({{"rate", j::Value(5.0)}});
+        spinner = e.id;
+        JAGE_CHECK(doc.save(p::join(root, "scenes/main"), issues));
+    }
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    s.open_world_in_background = true;  // a window
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && s.schema_work() != 0 && s.active() != nullptr);
+    ed::EditMirror& mirror = ed::edit_mirror(s);
+    JAGE_CHECK(mirror.sync(error) && mirror.entity(spinner).valid() && jage::schema::find_type("LateSpin") == nullptr);
+    const jage::test::HangDeadline wait(180);
+    while (s.schema_work() != 0 && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+    const jage::schema::Type* type = jage::schema::find_type("LateSpin");
+    JAGE_CHECK(s.schema_work() == 0 && type != nullptr && mirror.sync(error));
+    const void* held = type != nullptr ? mirror.world()->get_read(mirror.entity(spinner), type->hash) : nullptr;
+    float rate = 0;
+    if (held != nullptr) std::memcpy(&rate, held, sizeof rate);
+    JAGE_CHECK(held != nullptr && rate == 5.0f);
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(spinner.str())}, {"type", j::Value("LateSpin")}, {"field", j::Value("rate")}, {"value", j::Value(7.0)}})).ok && mirror.sync(error));
+    if (held != nullptr) std::memcpy(&rate, mirror.world()->get_read(mirror.entity(spinner), type->hash), sizeof rate);
+    JAGE_CHECK(rate == 7.0f && console_count(s, "LateSpin") == 0);  // no warning of an unknown component either
+    s.shutdown();
+}
+
+// A save while the script types still load, and one after they came: a component of the project stays byte for byte, a field its type lacks too.
+JAGE_TEST(play_code, a_save_before_and_after_the_script_types_come_keeps_every_field_of_a_component) {
+    const jage::test::TempDir root_dir("play-code-keeps", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Keeps.Game))]\nnamespace Keeps {\n"
+        "[Component(\"KeepsMark\")] public partial struct KeepsMark { public float rate = 3f; public KeepsMark() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n"));
+    const std::vector<std::string_view> args{"script", "build", root};
+    p::ProcessResult built;
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, built));
+    const std::string scene = p::join(root, "scenes/main");
+    jage::scene::LocalId id;
+    {
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        JAGE_CHECK(doc.load(scene, issues));
+        j::Value mark;
+        j::ParseError why;
+        JAGE_CHECK(j::parse(R"({"rate": 0.10000000149011612, "seed": 18446744073709551615, "older": {"tags": [], "owner": null, "note": "K\u00f6nig"}})", mark, why));
+        jage::scene::Entity& e = doc.create("Holder 0", {});
+        e.components["KeepsMark"] = mark;
+        id = e.id;
+        JAGE_CHECK(doc.save(scene, issues));
+    }
+    // the file that holds the object
+    const auto held = [&] {
+        std::string text;
+        std::vector<p::FileInfo> files;
+        JAGE_CHECK(p::list_directory(p::join(scene, "objects"), files));
+        for (const p::FileInfo& f : files) if (std::string t; p::read_text(p::join(p::join(scene, "objects"), f.name), t) && t.find("KeepsMark") != std::string::npos) text = t;
+        return text;
+    };
+    std::string expected = held();
+    JAGE_CHECK(expected.find("18446744073709551615") != std::string::npos);
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    s.open_world_in_background = true;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && s.schema_work() != 0 && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const auto saved = [&](const char* from, const char* to) {
+        const bool ok = s.run("entity.rename", obj({{"id", j::Value(id.str())}, {"name", j::Value(to)}})).ok && s.run("scene.save").ok;
+        expected.replace(expected.find(from), std::string_view(from).size(), to);
+        const std::string now = held();
+        if (now != expected) std::printf("%s\n---\n%s\n", expected.c_str(), now.c_str());
+        return ok && now == expected;
+    };
+    JAGE_CHECK(saved("Holder 0", "Holder 1") && jage::schema::find_type("KeepsMark") == nullptr);
+    const jage::test::HangDeadline wait(180);
+    while (s.schema_work() != 0 && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+    JAGE_CHECK(jage::schema::find_type("KeepsMark") != nullptr && saved("Holder 1", "Holder 2"));
+    s.shutdown();
+}
+
+// A window opens a project before its scripts load: beside the frame, and code that does not load costs one Console error and nothing else.
+JAGE_TEST(play_code, a_window_loads_the_script_types_beside_the_frame_and_broken_code_is_one_error) {
+    const jage::test::TempDir root_dir("play-code-beside", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Beside.Game))]\n[assembly: Jage.EditModeSetup(typeof(Beside.Look))]\nnamespace Beside {\n"
+        "[Component(\"BesideSpin\")] public partial struct BesideSpin { public float rate = 3f; public BesideSpin() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n"
+        "public sealed class Look : IEditModeSetup { public void Setup(EditModeSystems systems) => systems.Add(new Turn()); }\n"
+        "public sealed class Turn : ISystem {\n    private Query _all;\n"
+        "    public void Declare(SystemBuilder b) => b.Name(\"beside-turn\").Group(SystemGroup.LateSimulation).Read<BesideSpin>();\n"
+        "    public void OnCreate(World world) => _all = world.Query<BesideSpin>();\n    public void OnDestroy() => _all.Dispose();\n"
+        "    public void OnUpdate(ref SystemContext ctx) { foreach (var chunk in _all.Chunks) _ = chunk.Count; }\n}\n}\n"));
+    const auto settled = [&](ed::Session& s, ed::EditorApp& app) {
+        const jage::test::HangDeadline wait(180);
+        while (s.schema_work() != 0 && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); }
+        return s.schema_work() == 0 && app.frame(0.016f);
+    };
+    const auto build = [](const std::string& folder) {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(folder)}})).ok);
+        const ed::CommandResult built = s.run("script.build");
+        s.shutdown();
+        return built.ok ? built.value.find("assembly")->as_string() : std::string();
+    };
+    // another process builds it, so the runtime starts in this one with the first open that has types
+    std::string assembly;
+    {
+        const std::vector<std::string_view> args{"script", "build", root};
+        p::ProcessResult built;
+        JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, built));
+        assembly = p::join(root, "cache/code/csharp/out/PlayCode/Release/net10.0/PlayCode.dll");
+        JAGE_CHECK(p::exists(assembly));
+        if (!p::exists(assembly)) return;
+    }
+    // what an open costs the window's thread: the call, its longest frame until the types are there, the first picture with the systems, the next
+    const auto opened = [&](bool types) {
+        if (!types) JAGE_CHECK(p::rename(assembly, assembly + ".off"));
+        const auto timed = [](const auto& work) { const std::int64_t start = p::monotonic_ns(); work(); return static_cast<double>(p::monotonic_ns() - start) / 1e6; };
+        const bool before = jage::scripting::clr_status().started;
+        {
+            ed::Session s;
+            s.autosave_enabled = false;
+            s.open_world_in_background = true;  // a window
+            ed::EditorApp app(s, true);
+            JAGE_CHECK(app.init(error));
+            const double open = timed([&] { JAGE_CHECK(app.open_project(root, error)); });
+            double longest = 0;
+            const auto frame = [&] { longest = std::max(longest, timed([&] { JAGE_CHECK(app.frame(0.016f)); })); };
+            for (const jage::test::HangDeadline wait(180); s.schema_work() != 0 && wait.open(); p::sleep_ns(5'000'000)) frame();
+            frame();
+            const auto picture = [&] { return timed([&] { if (std::string why; !ed::scene_view(s).render_now(why)) std::printf("    no picture: %s\n", why.c_str()); }); };
+            const double first = picture(), next = picture();
+            std::printf("    %s script types, .NET %s: open %.1f ms, longest frame %.1f ms, first picture %.1f ms, the next %.1f ms\n", types ? "with" : "without",
+                        before ? "up before" : jage::scripting::clr_status().started ? "started meanwhile" : "not started", open, longest, first, next);
+            s.shutdown();
+        }
+        if (!types) JAGE_CHECK(p::rename(assembly + ".off", assembly));
+    };
+    for (const bool types : {false, false, true, false, true}) opened(types);
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        s.install_console_sink();
+        s.open_world_in_background = true;  // a window
+        ed::EditorApp app(s, true);
+        JAGE_CHECK(app.init(error) && app.open_project(root, error));
+        JAGE_CHECK(s.schema_work() != 0 && s.edit_schemas().empty());
+        JAGE_CHECK(settled(s, app) && s.edit_schema_assemblies().size() == 1 && jage::schema::find_type("BesideSpin") != nullptr);
+        std::printf("    %s\n", console_line(s, "loaded script types").c_str());
+        // the switch holds for the next session, saved at once
+        JAGE_CHECK(s.run("view.systems", obj({{"on", j::Value(false)}})).ok);
+        std::string kept;
+        JAGE_CHECK(p::read_text(s.preferences_file(), kept) && kept.find("\"edit_systems\": false") != std::string::npos);
+        s.shutdown();
+    }
+    JAGE_CHECK(p::write_text(assembly, "no assembly at all"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    s.open_world_in_background = true;  // a window
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && settled(s, app));
+    std::printf("    %s\n", console_line(s, "script types are not loaded").c_str());
+    std::size_t errors = 0;
+    for (const ed::ConsoleEntry& e : s.console()) errors += e.severity == jage::core::Severity::Error ? e.count : 0;
+    JAGE_CHECK(errors == 1 && console_count(s, "script types are not loaded") == 1 && s.edit_schemas().empty() && !s.edit_systems_on);
+    s.refresh_edit_schemas_beside_frame();
+    JAGE_CHECK(settled(s, app) && console_count(s, "script types are not loaded") == 1);
+    // another project opened while these still load gets its own types
+    const jage::test::TempDir other_dir("play-code-beside-next", false);
+    const std::string& other = other_dir.path();
+    JAGE_CHECK(code_project(other, error) && p::write_text(p::join(other, "source/Game.cs"), "using Jage;\n[assembly: Jage.Game(typeof(Next.Game))]\nnamespace Next {\n"
+        "[Component(\"NextSpin\")] public partial struct NextSpin { public float rate = 3f; public NextSpin() {} }\n"
+        "public sealed class Game : IGame { public void Setup(GameSetup game) {} }\n}\n"));
+    JAGE_CHECK(!build(other).empty());
+    JAGE_CHECK(app.open_project(root, error) && s.schema_work() != 0 && app.open_project(other, error));
+    JAGE_CHECK(settled(s, app) && s.edit_schema_assemblies().size() == 1 && jage::schema::find_type("NextSpin") != nullptr);
+    JAGE_CHECK(app.open_project(root, error) && settled(s, app));
+    JAGE_CHECK(s.open_scene("main", error) != nullptr && s.run("entity.create", obj({{"name", j::Value("Still works")}})).ok && s.run("scene.save").ok && app.frame(0.016f));
+    s.shutdown();
+}
+
+namespace {
+// The user's data folder below a test's own for the test's life.
+struct UserData {
+    jage::test::TempDir dir;
+    std::string before;
+    bool had = false;
+    explicit UserData(const char* tag) : dir(tag, false) { had = p::get_env("JAGE_USER_DATA_DIR", before); JAGE_CHECK(p::set_env("JAGE_USER_DATA_DIR", dir.path())); }
+    ~UserData() { JAGE_CHECK(had ? p::set_env("JAGE_USER_DATA_DIR", before) : p::unset_env("JAGE_USER_DATA_DIR")); }
+    UserData(const UserData&) = delete;
+    UserData& operator=(const UserData&) = delete;
+    [[nodiscard]] std::string file(std::string_view name) const { return p::join(p::normalize(dir.path()), name); }
+};
+// a game that says what its Setup finds of an earlier run, then writes a preference and a file of its own when it found none
+bool saving_project(const std::string& root, std::string_view name, std::string& error) {
+    return jage::scene::Project::create(root, name, error) && p::create_directories(p::join(root, "source")) &&
+           p::write_text(p::join(root, "source/Game.cs"), "using System.IO;\nusing Jage;\n[assembly: Jage.Game(typeof(Saves.Game))]\nnamespace Saves {\n"
+               "public sealed class Game : IGame { public void Setup(GameSetup game) {\n"
+               " string file = Path.Combine(Application.PersistentDataPath, \"slot.txt\"), owner = Preferences.GetString(\"owner\", \"nobody\");\n"
+               " Log.Info(\"saves\", $\"{Application.Name} finds {owner} and {(File.Exists(file) ? File.ReadAllText(file) : \"no slot\")}\");\n"
+               " if (owner != \"nobody\") return;\n"
+               " Preferences.Set(\"owner\", Application.Name); Preferences.Save(); File.WriteAllText(file, \"a slot of \" + Application.Name); } }\n}\n");
+}
+}  // namespace
+
+// Bug: the editor's Play kept the engine's name, so the games of every project shared one folder and one preferences file, and the built game found neither.
+JAGE_TEST(play_code, each_projects_play_saves_where_its_built_game_looks_and_no_other_game_reads_it) {
+    const UserData user("play-saves-user");
+    const jage::test::TempDir one_dir("play-saves-one", false), two_dir("play-saves-two", false);
+    const std::string &one = one_dir.path(), &two = two_dir.path(), engine = p::application_name(), shared = p::persistent_data_path();
+    std::string error;
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return;
+    JAGE_CHECK(saving_project(one, "SavesOne", error) && saving_project(two, "SavesTwo", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    const auto opens = [&](const std::string& root) { return s.run("project.open", obj({{"folder", j::Value(root)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok; };
+    const auto plays = [&](std::string_view says) {
+        const std::size_t before = console_count(s, says);
+        const ed::CommandResult r = s.run("play.start");
+        if (!r.ok) std::printf("    %s\n", r.error.c_str());
+        std::printf("    %s\n", console_line(s, " finds ").c_str());
+        const bool said = r.ok && console_count(s, says) == before + 1;
+        JAGE_CHECK(s.run("play.stop").ok && p::application_name() == engine);
+        return said;
+    };
+    JAGE_CHECK(opens(one) && plays("SavesOne finds nobody and no slot"));
+    // the name of the built game counts, not the project's
+    jage::scene::Project named;
+    JAGE_CHECK(named.open(two, error));
+    named.settings().set("player", obj({{"product_name", j::Value("Saves Two, the Game")}}));
+    JAGE_CHECK(named.save(error) && opens(two) && plays("Saves Two, the Game finds nobody and no slot"));
+    JAGE_CHECK(opens(one) && plays("SavesOne finds SavesOne and a slot of SavesOne"));
+    JAGE_CHECK(p::exists(user.file("SavesOne/preferences.json")) && p::exists(user.file("Saves Two, the Game/slot.txt")));
+    JAGE_CHECK(!p::exists(p::join(shared, "preferences.json")) && !p::exists(p::join(shared, "slot.txt")));
+    // jage play is the same game to its saves, and its first start moves them into its role folder
+    p::ProcessResult played;
+    const std::string_view args[] = {"play", one, "--headless", "--frames", "2"};
+    JAGE_CHECK(p::run_process(p::ProgramClass::Engine, JAGE_CLI_BINARY, args, played) && played.exit_code == 0);
+    std::string log;
+    JAGE_CHECK(p::read_text(user.file("SavesOne/client/player.log"), log) && log.find("SavesOne finds SavesOne and a slot of SavesOne") != std::string::npos);
+    JAGE_CHECK(p::exists(user.file("SavesOne/client/slot.txt")) && !p::exists(user.file("SavesOne/slot.txt")) && plays("SavesOne finds SavesOne and a slot of SavesOne"));
+    // a networked play has the game's name as well
+    const ed::CommandResult net = s.run("net.play", obj({{"clients", j::Value(1.0)}, {"content", j::Value("sea")}}));
+    if (!net.ok) std::printf("    %s\n", net.error.c_str());
+    JAGE_CHECK(net.ok && p::application_name() == "SavesOne" && s.run("play.stop").ok && p::application_name() == engine);
+    s.shutdown();
+}
+
+// What earlier plays left in the engine's folder stays there; the first play of a person says where it lies, once for this user.
+JAGE_TEST(play_code, the_folder_every_play_shared_is_named_once_and_left_as_it_is) {
+    const UserData user("play-saves-old");
+    const jage::test::TempDir root_dir("play-saves-named", false);
+    const std::string& root = root_dir.path();
+    const std::string shared = p::engine_data_directory(), slot = p::join(shared, "slot.txt");
+    std::string error, kept;
+    JAGE_CHECK(jage::scene::Project::create(root, "SavesNamed", error) && p::create_directories(shared) && p::write_text(slot, "old"));
+    const auto lines_of = [&](int plays) {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.jage_program = JAGE_CLI_BINARY;
+        s.install_console_sink();
+        s.frame_loop = s.open_world_in_background = true;
+        JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error) != nullptr);
+        for (int i = 0; i < plays; ++i) {
+            JAGE_CHECK(s.play(error));
+            s.finish_background();
+            JAGE_CHECK(s.run("play.stop").ok);
+        }
+        const std::string line = console_line(s, "Earlier plays in the editor");
+        if (!line.empty()) std::printf("    %s\n", line.c_str());
+        JAGE_CHECK(line.empty() || (line.find("copy preferences.json") != std::string::npos && line.find(shared + ". ") != std::string::npos && line.find(user.file("SavesNamed") + ", ") != std::string::npos));
+        const std::size_t count = console_count(s, "Earlier plays in the editor");
+        s.shutdown();
+        return count;
+    };
+    JAGE_CHECK(lines_of(2) == 1 && lines_of(1) == 0);
+    JAGE_CHECK(p::read_text(slot, kept) && kept == "old");
+}

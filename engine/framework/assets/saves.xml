@@ -1,0 +1,11 @@
+<UI>
+  <VisualElement class="jage-settings">
+    <Label name="title" class="jage-menu__heading"/>
+    <ScrollView name="rows" class="jage-settings__rows"/>
+    <VisualElement class="jage-settings__footer">
+      <Button name="back" class="jage-menu__button" loc="jage.back" navigation="back"/>
+      <VisualElement name="icon" class="jage-saving"/>
+      <Label name="status" class="jage-settings__hint"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

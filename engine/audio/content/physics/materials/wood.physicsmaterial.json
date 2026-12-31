@@ -1,0 +1,7 @@
+{
+  "format": "jage-physics-material",
+  "version": 1,
+  "surface": "wood",
+  "friction": 0.5,
+  "restitution": 0.2
+}

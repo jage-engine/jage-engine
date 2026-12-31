@@ -1,0 +1,32 @@
+{
+  "format": "jage-localization",
+  "version": 1,
+  "name": "default",
+  "case_insensitive": false,
+  "missing_policy": "fallback",
+  "base_language": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "native_name": "English",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "native_name": "Deutsch",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    }
+  ],
+  "terms": {
+    "overlay.caption": {
+      "type": "text",
+      "description": "the overlay card's caption"
+    }
+  }
+}

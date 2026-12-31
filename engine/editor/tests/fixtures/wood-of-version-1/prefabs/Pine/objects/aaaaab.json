@@ -1,0 +1,65 @@
+{
+  "id": "aaaaab",
+  "stable": "acda610ab98466e4",
+  "name": "Pine",
+  "components": {
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "aaaaac",
+      "stable": "bd058a1fcf1dee61",
+      "name": "Trunk",
+      "components": {
+        "Collider": {
+          "size": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "MeshRenderer": {
+          "mesh": "560e93e6e134bd8f",
+          "material": "2a7944e9e75e7415"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            2.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.5,
+            4.0,
+            0.5
+          ]
+        }
+      },
+      "children": []
+    }
+  ]
+}
+

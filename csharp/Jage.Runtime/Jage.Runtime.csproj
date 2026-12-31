@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jage.Runtime</AssemblyName>
+    <RootNamespace>Jage</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <!-- JAGE's own surface: the analyser refuses a visible name with Unity in it (JAGE0005) -->
+    <JageSurface>true</JageSurface>
+    <!-- the XML documentation beside the assembly, which IDEs show on hover (manual 22, "IDE help"); the members without a summary stay allowed -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <!-- the server profile's surface has no renderer components or UI: those parts stay out (manual chapter 22, "Engine services") -->
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <PropertyGroup Condition="'$(JageEngineServices)' != 'false'">
+    <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JageEngineServices)' == 'false'">
+    <Compile Remove="UI.cs;Rendering.cs;Frustums.cs;Particles.cs;ParticleGraph.cs;Audio.cs;VoiceOver.cs;Voxels.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="$(JageGeneratedDir)/Jage.Components.g.cs" />
+    <Compile Include="$(JageGeneratedDir)/Jage.Api.g.cs" />
+    <ProjectReference Include="../Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="JageSurface" />
+  </ItemGroup>
+</Project>

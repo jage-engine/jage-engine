@@ -1,0 +1,21 @@
+<UI>
+  <Style src="theme.uss"/>
+  <VisualElement class="panel">
+    <Label class="title" text="Controls"/>
+    <VisualElement class="row">
+      <Button name="ok" text="OK"/>
+      <Button name="cancel" text="Cancel" enabled="false"/>
+      <Toggle name="t" text="Sound" checked="true"/>
+    </VisualElement>
+    <VisualElement class="row">
+      <Toggle name="t-off" text="Off"/>
+      <Toggle name="t-mixed" class="jage-toggle--mixed" text="Mixed"/>
+      <Toggle name="t-focus" text="Focus" checked="true"/>
+      <Toggle name="t-no" text="No" checked="true" enabled="false"/>
+    </VisualElement>
+    <Slider name="s" low="0" high="100" value="35" style="width: 200px"/>
+    <ProgressBar name="pb" value="60" style="width: 200px"/>
+    <TextField name="tf" text="Type here"/>
+    <Dropdown name="dd" choices="Easy,Normal,Hard" style="width: 120px"/>
+  </VisualElement>
+</UI>

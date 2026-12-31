@@ -1,0 +1,6 @@
+<UI>
+  <VisualElement class="portrait">
+    <Button name="credits-back" text="Back"/>
+    <Credits/>
+  </VisualElement>
+</UI>

@@ -1,0 +1,14 @@
+<Project>
+  <!-- a module's own assembly: its generated types (FixtureTypes) and code on the public part of Jage.Runtime -->
+  <Import Project="$(JageEngineCSharp)/Directory.Build.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <AssemblyName>Fixture</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="FixtureOptions.cs;$(FixtureTypes)" />
+    <ProjectReference Include="$(JageEngineCSharp)/Jage.Runtime/Jage.Runtime.csproj" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

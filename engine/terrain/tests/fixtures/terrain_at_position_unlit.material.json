@@ -1,0 +1,10 @@
+{
+  "shader": "ShaderGraph",
+  "graph": "terrain_at_position_unlit.shadergraph.json",
+  "properties": {
+    "_OwnColor": [0.15, 0.25, 0.85, 1.0],
+    "_MarkerColor": [0.0, 1.0, 0.5, 1.0],
+    "_Marker": 0.0,
+    "_Reach": 0.75
+  }
+}

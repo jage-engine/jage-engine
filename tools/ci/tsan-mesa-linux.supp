@@ -1,0 +1,8 @@
+# Mesa's llvmpipe and lavapipe and their LLVM are not instrumented: TSan sees their pthread calls but not the order their own atomics give (manual 08, "OpenGL ES device")
+race:libgallium
+race:libvulkan_lvp
+race:libLLVM
+# Vulkan's validation layer orders its own queue, command buffer and object map locks in a cycle; every lock and its queue thread are the layer's (manual 08, "OpenGL ES device")
+deadlock:libVkLayer_khronos_validation.so
+# the layer is not instrumented: TSan does not see the reference counts by which its queue thread hands an object to the thread that frees it (manual 08, "OpenGL ES device")
+race:libVkLayer_khronos_validation.so

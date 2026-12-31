@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- World.IsVisualReady in a simulation system or job: JAGE0009 must refuse each, and allow Presentation (ctest scripting.presentation_state). -->
+  <PropertyGroup>
+    <AssemblyName>PresentationState</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

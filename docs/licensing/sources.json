@@ -1,0 +1,1669 @@
+{
+  "abramowitz1964": {
+    "kind": "paper",
+    "title": "Handbook of Mathematical Functions",
+    "author": "Milton Abramowitz, Irene A. Stegun; chapter 7 by Walter Gautschi",
+    "year": 1964,
+    "where": "equation 7.1.27, page 299",
+    "url": "https://personal.math.ubc.ca/~cbm/aands/abramowitz_and_stegun.pdf"
+  },
+  "aces-dev": {
+    "kind": "code",
+    "title": "Academy Color Encoding System reference transforms, version 1.3.1",
+    "author": "Academy of Motion Picture Arts and Sciences",
+    "url": "https://github.com/ampas/aces-dev",
+    "licence": "A.M.P.A.S. ACES licence",
+    "notice": "docs/licensing/third-party/aces-dev-v1.3.1-LICENSE.txt"
+  },
+  "aces2014": {
+    "kind": "standard",
+    "title": "ACEScc Specification",
+    "author": "Academy of Motion Picture Arts and Sciences",
+    "where": "Equations 1 and 3 for the log curve and its inverse, equations 2 and 4 for the AP0 and AP1 matrices",
+    "url": "https://docs.acescentral.com/encodings/acescc/"
+  },
+  "ahrs-shepperd": {
+    "kind": "documentation",
+    "title": "Shepperd's Method, AHRS 0.4.0 documentation",
+    "where": "The four quaternion solutions from a direction cosine matrix, by the trace or a diagonal element",
+    "url": "https://ahrs.readthedocs.io/en/latest/special/Shepperd.html",
+    "read": "2026-12-29"
+  },
+  "akeninemoller2001": {
+    "kind": "paper",
+    "title": "Fast 3D Triangle-Box Overlap Testing",
+    "author": "Tomas Akenine-Moller",
+    "year": 2001,
+    "where": "The 13 separating axes, the box axes, the triangle normal and the nine edge cross products",
+    "url": "https://fileadmin.cs.lth.se/cs/Personal/Tomas_Akenine-Moller/pubs/tribox.pdf"
+  },
+  "amd2024": {
+    "kind": "documentation",
+    "title": "Evaluate the MurmurHash2 Function, Vitis Tutorials 2024.1",
+    "author": "AMD",
+    "where": "Final mix of the accumulator with shifts 13 and 15 and multiplier 5bd1e995",
+    "url": "https://docs.amd.com/r/2024.1-English/Vitis-Tutorials-Hardware-Acceleration/Evaluate-the-MurmurHash2-Function",
+    "read": "2026-12-29"
+  },
+  "amd2026": {
+    "kind": "code",
+    "title": "AMD FidelityFX SDK 2.4.0, FSR 3.1.6 shading change pyramid",
+    "author": "Advanced Micro Devices, Inc.",
+    "year": 2026,
+    "where": "The MIT header and functions in fsr3_shading_change_pyramid_body.slang, adapted from ffx_fsr3upscaler_shading_change_pyramid.h at SDK revision 7539ae8. The upscaler manual describes the stage under Compute Shading Change Pyramid.",
+    "url": "https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-upscaler/",
+    "licence": "MIT",
+    "notice": "docs/licensing/third-party/AMD-FidelityFX-FSR3-LICENSE.txt"
+  },
+  "asirvatham2005": {
+    "kind": "paper",
+    "title": "Terrain Rendering Using GPU-Based Geometry Clipmaps, GPU Gems 2",
+    "author": "Arul Asirvatham, Hugues Hoppe",
+    "year": 2005,
+    "where": "chapter 2: 2.3.5 for the blend with the next coarser grid, 2.4 and figure 2-8 for the wraparound window that moves with the viewer",
+    "url": "https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-2-terrain-rendering-using-gpu-based-geometry"
+  },
+  "bablet2018": {
+    "kind": "paper",
+    "title": "MARMIT: a multilayer radiative transfer model of soil reflectance to estimate surface soil moisture content in the solar domain (400-2500 nm), Remote Sensing of Environment 217",
+    "author": "A. Bablet, P. V. H. Vu, S. Jacquemoud, F. Viallefont-Robinet, S. Fabre, X. Briottet, M. Sadeghi, M. L. Whiting, F. Baret, J. Tian",
+    "year": 2018,
+    "where": "equation 1, the light a wet ground takes in, there after Angstrom (1925) and Lekner and Dorf (1988); DOI 10.1016/j.rse.2018.07.031",
+    "url": "https://hal.science/hal-02118848"
+  },
+  "barrebrisebois2011": {
+    "kind": "paper",
+    "title": "Approximating Translucency for a Fast, Cheap and Convincing Subsurface Scattering Look, GDC 2011",
+    "author": "Colin Barré-Brisebois, Marc Bouchard",
+    "year": 2011,
+    "where": "Subsurface distortion, raising the clamped view cosine against the distorted backlight to a power",
+    "url": "https://media.gdcvault.com/gdc2011/slides/Colin_BarreBrisebois_Programming_ApproximatingTranslucency.pdf"
+  },
+  "barrebrisebois2012": {
+    "kind": "paper",
+    "title": "Blending in Detail",
+    "author": "Colin Barré-Brisebois, Stephen Hill",
+    "year": 2012,
+    "where": "Whiteout blending and Reoriented Normal Mapping, the projection onto the lifted base normal and the dot product divided by its z component",
+    "url": "https://blog.selfshadow.com/publications/blending-in-detail/"
+  },
+  "baskerville2024": {
+    "kind": "paper",
+    "title": "On the Use of Fibonacci Lattices for Spherical Point Sets",
+    "author": "Adam Luke Baskerville",
+    "year": 2024,
+    "where": "The Fibonacci Lattice, the half-step in the polar cosine and the golden angle about the axis",
+    "url": "https://adambaskerville.github.io/posts/SphereSampling/"
+  },
+  "bitterli2020": {
+    "kind": "paper",
+    "title": "Spatiotemporal Reservoir Resampling for Real-Time Ray Tracing with Dynamic Direct Lighting",
+    "author": "Benedikt Bitterli, Chris Wyman, Matt Pharr, Peter Shirley, Aaron Lefohn, Wojciech Jarosz",
+    "year": 2020,
+    "where": "Equation 9, replacing the selected point with probability equal to its share of total weight",
+    "url": "https://cs.dartmouth.edu/~wjarosz/publications/bitterli20spatiotemporal-small.pdf"
+  },
+  "bjorge2015": {
+    "kind": "paper",
+    "title": "Bandwidth-efficient graphics, SIGGRAPH 2015",
+    "author": "Marius Bjørge",
+    "year": 2015,
+    "where": "Dual filtering, the five-sample reduction with a centre weight of four and the eight-sample reconstruction",
+    "url": "https://developer.arm.com/cfs-file/__key/communityserver-blogs-components-weblogfiles/00-00-00-20-66/siggraph2015_2D00_mmg_2D00_marius_2D00_notes.pdf"
+  },
+  "blythe1999": {
+    "kind": "paper",
+    "title": "Advanced Graphics Programming Techniques Using OpenGL, SIGGRAPH 1999 course notes",
+    "author": "David Blythe",
+    "year": 1999,
+    "where": "11.2.1.1, The Mathematics of Sphere Mapping",
+    "url": "https://www.opengl.org/archives/resources/code/samples/sig99/advanced99/notes/node177.html"
+  },
+  "bolduc2023": {
+    "kind": "paper",
+    "title": "Beyond the Pixel: a Photometrically Calibrated HDR Dataset for Luminance and Color Prediction",
+    "author": "Christophe Bolduc, Justine Giroux, Marc Hébert, Claude Demers, Jean-François Lalonde",
+    "year": 2023,
+    "where": "ICCV supplementary materials, RGB to CIE XYZ, the Y row of the linear sRGB to XYZ matrix for D65",
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/supplemental/Bolduc_Beyond_the_Pixel_ICCV_2023_supplemental.pdf"
+  },
+  "boost2013": {
+    "kind": "documentation",
+    "title": "Boost.Functional/Hash 1.53.0 Reference",
+    "where": "hash_combine, xor with a sum containing the seed shifted left by six and right by two. The engine widens the additive constant to 64 bits.",
+    "url": "https://www.boost.org/doc/libs/1_53_0/doc/html/hash/reference.html",
+    "read": "2026-12-29"
+  },
+  "brendel2017": {
+    "kind": "paper",
+    "title": "ALEXA Log C Curve Usage in VFX",
+    "author": "Harald Brendel",
+    "year": 2017,
+    "where": "Conversion formulae and the EI 1000 row for relative scene exposure, log segment only",
+    "url": "https://www.arri.com/resource/blob/31918/66f56e6abb6e5b6553929edf9aa7483e/2017-03-alexa-logc-curve-in-vfx-data.pdf"
+  },
+  "bridson2007": {
+    "kind": "paper",
+    "title": "Curl-Noise for Procedural Fluid Flow",
+    "author": "Robert Bridson, Jim Hourihan, Marcus Nordenstam",
+    "year": 2007,
+    "where": "sections 2.1 and 2.2, curl of a scalar noise potential in two dimensions or of three offset fields in three dimensions",
+    "url": "https://www.cs.ubc.ca/~rbridson/docs/bridson-siggraph2007-curlnoise.pdf"
+  },
+  "brucks2018": {
+    "kind": "documentation",
+    "title": "Octahedral Impostors",
+    "author": "Ryan Brucks",
+    "year": 2018,
+    "where": "the frames on an octahedral grid and the blend of the three frames of the grid triangle that holds the view",
+    "url": "https://shaderbits.com/blog/octahedral-impostors",
+    "read": "2026-12-29"
+  },
+  "burley2015": {
+    "kind": "paper",
+    "title": "Approximate Reflectance Profiles for Efficient Subsurface Scattering, SIGGRAPH shading course",
+    "author": "Brent Burley, Per H. Christensen",
+    "year": 2015,
+    "where": "Normalized Diffusion, the two exponentials with lengths d and 3d and the radial normalization",
+    "url": "https://blog.selfshadow.com/publications/s2015-shading-course/burley/s2015_pbs_disney_bsdf_slides.pdf"
+  },
+  "burley2015-notes": {
+    "kind": "paper",
+    "title": "Extending the Disney BRDF to a BSDF with Integrated Subsurface Scattering",
+    "author": "Brent Burley",
+    "year": 2015,
+    "where": "section 2.4, equation 5, the radial diffusion profile with decay lengths d and 3d",
+    "url": "https://blog.selfshadow.com/publications/s2015-shading-course/burley/s2015_pbs_disney_bsdf_notes.pdf"
+  },
+  "chuang2006": {
+    "kind": "paper",
+    "title": "Monte Carlo Integration",
+    "author": "Yung-Yu Chuang",
+    "year": 2006,
+    "where": "Cosine power sampling on the hemisphere, density proportional to cos(theta)^n and cumulative probability 1 - cos(theta)^(n+1)",
+    "url": "https://www.csie.ntu.edu.tw/~cyy/courses/rendering/06fall/lectures/handouts/lec09_mc_4up.pdf"
+  },
+  "cie2019": {
+    "kind": "standard",
+    "title": "Colour-matching functions of CIE 1931 standard colorimetric observer",
+    "author": "International Commission on Illumination (CIE)",
+    "year": 2019,
+    "where": "CIE 018:2019, Table 6, 2 degree observer at 1 nm intervals, DOI 10.25039/CIE.DS.xvudnb9b",
+    "url": "https://cie.co.at/datatable/cie-1931-colour-matching-functions-2-degree-observer"
+  },
+  "cie2020": {
+    "kind": "standard",
+    "title": "CIE S 017:2020 International Lighting Vocabulary",
+    "where": "17-24-005, Planck's law for spectral radiance in vacuum",
+    "url": "https://cie.co.at/eilvterm/17-24-005"
+  },
+  "cigolle2014": {
+    "kind": "paper",
+    "title": "A Survey of Efficient Representations for Independent Unit Vectors, JCGT 3(2)",
+    "author": "Z. H. Cigolle, S. Donow, D. Evangelakos, M. Mara, M. McGuire, Q. Meyer",
+    "year": 2014,
+    "where": "Figure 3 and the oct encoding and decoding equations for the folded hemisphere, listings 1 and 2 for the octahedron and listing 6 for the rotated hemisphere",
+    "url": "https://jcgt.org/published/0003/02/01/paper-lowres.pdf"
+  },
+  "cmu2024": {
+    "kind": "paper",
+    "title": "Non-Photorealistic Rendering, 15-462",
+    "author": "Carnegie Mellon University",
+    "year": 2024,
+    "where": "Inverted Hull Outline, a second surface for the silhouette",
+    "url": "https://15462.courses.cs.cmu.edu/spring2024content/lectures/17_npr/17_npr_slides.pdf"
+  },
+  "colbert2007": {
+    "kind": "paper",
+    "title": "GPU-Based Importance Sampling, GPU Gems 3",
+    "author": "Mark Colbert, Jaroslav Křivánek",
+    "year": 2007,
+    "where": "chapter 20, section 20.4, equation 13 and the one-level bias after it. The bake uses the mean texel solid angle.",
+    "url": "https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-20-gpu-based-importance-sampling"
+  },
+  "dammertz2012": {
+    "kind": "paper",
+    "title": "Hammersley Points on the Hemisphere",
+    "author": "Holger Dammertz",
+    "year": 2012,
+    "where": "sections 2 and 4, the index over the count paired with its base-two radical inverse by 32-bit reversal. The article is under CC BY 3.0.",
+    "url": "https://holger.dammertz.org/stuff/notes_HammersleyOnHemisphere.html"
+  },
+  "darktable2026": {
+    "kind": "documentation",
+    "title": "AgX",
+    "author": "darktable",
+    "where": "Processing order for the transform after Troy Sobotka, attenuation of the primaries, log exposure, per-channel curve and restoration of purity",
+    "url": "https://darktable-org.github.io/dtdocs/en/module-reference/processing-modules/agx/",
+    "read": "2026-12-29"
+  },
+  "demers2004": {
+    "kind": "paper",
+    "title": "Depth of Field: A Survey of Techniques, GPU Gems",
+    "author": "Joe Demers",
+    "year": 2004,
+    "where": "chapter 23: 23.1.1 for the circle of confusion, 23.6 for the reverse-mapped z-buffer",
+    "url": "https://developer.nvidia.com/gpugems/gpugems/part-iv-image-processing/chapter-23-depth-field-survey-techniques"
+  },
+  "demofox2022": {
+    "kind": "paper",
+    "title": "Interleaved Gradient Noise: A Different Kind of Low Discrepancy Sequence",
+    "author": "demofox2",
+    "year": 2022,
+    "where": "Animating the noise by scrolling both coordinates 5.588238 pixels per frame over 64 frames",
+    "url": "https://blog.demofox.org/2022/01/01/interleaved-gradient-noise-a-different-kind-of-low-discrepancy-sequence/"
+  },
+  "devernay2001": {
+    "kind": "paper",
+    "title": "Straight Lines Have to Be Straight: Automatic Calibration and Removal of Distortion from Scenes of Structured Environments",
+    "author": "Frédéric Devernay, Olivier Faugeras",
+    "year": 2001,
+    "where": "Equations 13 and 14, the field of view model and its inverse",
+    "url": "https://www.researchgate.net/publication/29638148_Straight_Lines_Have_to_Be_Straight_Automatic_Calibration_and_Removal_of_Distortion_from_Scenes_of_Structured_Environments"
+  },
+  "devries2026": {
+    "kind": "documentation",
+    "title": "LearnOpenGL, PBR Theory",
+    "author": "Joey de Vries",
+    "where": "The Fresnel-Schlick approximation, fifth power of one minus the view cosine",
+    "url": "https://learnopengl.com/PBR/Theory",
+    "read": "2026-12-29"
+  },
+  "djonov2012": {
+    "kind": "paper",
+    "title": "Bicubic Filtering in Fewer Taps",
+    "author": "Philip Djonov",
+    "year": 2012,
+    "where": "The Catmull-Rom Weighting Function, cubic weights and the combined central pair",
+    "url": "https://vec3.ca/posts/bicubic-filtering-in-fewer-taps"
+  },
+  "dlmf": {
+    "kind": "documentation",
+    "title": "NIST Digital Library of Mathematical Functions",
+    "author": "National Institute of Standards and Technology",
+    "where": "inequality 7.8.2: the two bounds of the ratio of the complementary error function to its own exponential. Equation 4.19.3 for the tangent series (https://dlmf.nist.gov/4.19) and 4.21.27 and 4.21.28 for the double angle (https://dlmf.nist.gov/4.21)",
+    "url": "https://dlmf.nist.gov/7.8",
+    "read": "2026-12-29"
+  },
+  "dlmf-erfc": {
+    "kind": "documentation",
+    "title": "NIST Digital Library of Mathematical Functions, Error Functions",
+    "where": "7.2.2 and 7.2.3 define erfc and its scaled form on the imaginary axis of w. Equation 7.12.1 gives the large argument series.",
+    "url": "https://dlmf.nist.gov/7.12#E1",
+    "read": "2026-12-29"
+  },
+  "dlmf-kelvin": {
+    "kind": "documentation",
+    "title": "NIST Digital Library of Mathematical Functions, Kelvin's Ship-Wave Pattern",
+    "where": "equations 36.13.3 and 36.13.4, the phase and its two stationary directions inside the wedge",
+    "url": "https://dlmf.nist.gov/36.13",
+    "read": "2026-12-29"
+  },
+  "dlmf-trig": {
+    "kind": "documentation",
+    "title": "NIST Digital Library of Mathematical Functions, Trigonometric Functions",
+    "where": "4.21.4 for tangent subtraction, 4.21.28 for the double angle of cosine and 4.23.16 for complementary angles",
+    "url": "https://dlmf.nist.gov/4.21",
+    "read": "2026-12-29"
+  },
+  "duff2017": {
+    "kind": "paper",
+    "title": "Building an Orthonormal Basis, Revisited, JCGT 6(1)",
+    "author": "Tom Duff, James Burgess, Per Christensen, Christophe Hery, Andrew Kensler, Max Liani, Ryusuke Villemin",
+    "year": 2017,
+    "where": "Listing 3, the basis with the sign of the normal's z component",
+    "url": "https://www.jcgt.org/published/0006/01/01/paper-lowres.pdf"
+  },
+  "dupuy2023": {
+    "kind": "paper",
+    "title": "Sampling Visible GGX Normals with Spherical Caps",
+    "author": "Jonathan Dupuy, Anis Benyoub",
+    "year": 2023,
+    "where": "Listings 1 and 3, stretch the view, sample a cap, add the view and transform the half vector back",
+    "url": "https://arxiv.org/pdf/2306.05044"
+  },
+  "eastlake2026": {
+    "kind": "standard",
+    "title": "RFC 9923, The FNV Non-Cryptographic Hash Algorithm",
+    "where": "FNV-1a, xor before multiplication, and the 32-bit and 64-bit primes and offset bases",
+    "url": "https://www.rfc-editor.org/rfc/rfc9923.html"
+  },
+  "eberly2007": {
+    "kind": "paper",
+    "title": "The Laplace Expansion Theorem: Computing the Determinants and Inverses of Matrices",
+    "author": "David Eberly",
+    "year": 2007,
+    "where": "section 4 of the June 2024 revision, equations 30 and 31 for the determinant and adjugate from twelve minors, equation 9 for the inverse",
+    "url": "https://www.geometrictools.com/Documentation/LaplaceExpansionTheorem.pdf"
+  },
+  "ecmwf-ifs": {
+    "kind": "documentation",
+    "title": "IFS Documentation Cy48r1, Part IV: Physical Processes",
+    "author": "European Centre for Medium-Range Weather Forecasts",
+    "year": 2023,
+    "where": "section 2.5.3, equations 2.68 to 2.70: delta scaling, the share of light scattered on forwards counts as not scattered; named there as from Joseph et al. 1976",
+    "url": "https://www.ecmwf.int/sites/default/files/2023-06/Part-IV-Physical-Processes.pdf",
+    "read": "2026-12-26"
+  },
+  "eisele2021": {
+    "kind": "paper",
+    "title": "Fast Vector Rotation Using Quaternions",
+    "author": "Robert Eisele",
+    "year": 2021,
+    "where": "The unit quaternion rotation in two cross products",
+    "url": "https://raw.org/math/algebra/vector-rotation-using-quaternions/"
+  },
+  "eitz2007": {
+    "kind": "paper",
+    "title": "Hierarchical Spatial Hashing",
+    "author": "Mathias Eitz, Gu Lixu",
+    "year": 2007,
+    "where": "Algorithm 1, the three prime multipliers and XOR of the cell coordinates",
+    "url": "https://cybertron.cg.tu-berlin.de/eitz/pdf/2007_hsh.pdf"
+  },
+  "engelhardt2008": {
+    "kind": "paper",
+    "title": "Octahedron Environment Maps",
+    "author": "Thomas Engelhardt, Carsten Dachsbacher",
+    "year": 2008,
+    "where": "Figure 4 and the discussion of the border texels needed for filtering across an unfolded edge",
+    "url": "https://citeseerx.ist.psu.edu/document?doi=fcb9a6dbdf7b4c31f94e481cf101c83b73ea6410&repid=rep1&type=pdf"
+  },
+  "epic2026": {
+    "kind": "documentation",
+    "title": "Subsurface Profile Shading Model",
+    "author": "Epic Games",
+    "where": "Dual Specular, independent roughness for the tight and soft lobes and the lobe mix",
+    "url": "https://dev.epicgames.com/documentation/en-us/unreal-engine/subsurface-profile-shading-model-in-unreal-engine",
+    "read": "2026-12-29"
+  },
+  "fernando2005": {
+    "kind": "paper",
+    "title": "Percentage-Closer Soft Shadows",
+    "author": "Randima Fernando",
+    "year": 2005,
+    "where": "Steps 1 to 3, search for blockers, estimate a penumbra from their distance and filter the comparisons",
+    "url": "https://download.nvidia.com/developer/presentations/2005/SIGGRAPH/PCSS.pdf"
+  },
+  "flick2026": {
+    "kind": "documentation",
+    "title": "Flat and Wireframe Shading",
+    "author": "Jasper Flick",
+    "where": "Rendering the Wireframe, barycentric derivatives for a line of constant width in pixels",
+    "url": "https://catlikecoding.com/unity/tutorials/advanced-rendering/flat-and-wireframe-shading/",
+    "read": "2026-12-29"
+  },
+  "forde2026": {
+    "kind": "documentation",
+    "title": "How Many Stars Can I See at Night?",
+    "author": "Tanya C. Forde",
+    "where": "Apparent Magnitude table, cumulative counts to magnitude 6",
+    "url": "https://lovethenightsky.com/how-many-stars-can-i-see/",
+    "read": "2026-12-29"
+  },
+  "frisch2025": {
+    "kind": "paper",
+    "title": "Transformable Deterministic Sampling",
+    "author": "D. Frisch",
+    "year": 2025,
+    "where": "Section 3.3.2.B, two-dimensional Kronecker sequence with the inverse plastic ratio and its square",
+    "url": "https://publikationen.bibliothek.kit.edu/1000179985/157854396"
+  },
+  "funkhouser2000": {
+    "kind": "paper",
+    "title": "Image Quantization, Halftoning, and Dithering",
+    "author": "Thomas Funkhouser",
+    "year": 2000,
+    "where": "Recursive construction of Bayer's ordered dither matrices, with the two rows of the base pattern reversed here",
+    "url": "https://www.cs.princeton.edu/courses/archive/fall2000/cs426/lectures/dither/dither.pdf"
+  },
+  "garg2007": {
+    "kind": "paper",
+    "title": "Vision and Rain",
+    "author": "Kshitiz Garg, Shree K. Nayar",
+    "year": 2007,
+    "where": "International Journal of Computer Vision 75(1): the size of a raindrop with the Marshall-Palmer distribution (section 3), a drop's share of an exposure (section 4), the rain's variance over the distance (section 6.2, equation 25)",
+    "url": "https://www.cs.columbia.edu/CAVE/publications/pdfs/Garg_IJCV07.pdf"
+  },
+  "geiss2007": {
+    "kind": "paper",
+    "title": "Generating Complex Procedural Terrains Using the GPU, GPU Gems 3",
+    "author": "Ryan Geiss",
+    "year": 2007,
+    "where": "chapter 1, section 1.5, figures 1-22 and 1-23, three projections blended by normalized weights from the absolute normal components",
+    "url": "https://developer.nvidia.com/gpugems/gpugems3/part-i-geometry/chapter-1-generating-complex-procedural-terrains-using-gpu"
+  },
+  "giesen2009": {
+    "kind": "documentation",
+    "title": "Decoding Morton Codes",
+    "where": "Part1By1 and Compact1By1, spreading and gathering the even bits with four shifts and masks",
+    "url": "https://fgiesen.wordpress.com/2009/12/13/decoding-morton-codes/",
+    "read": "2026-12-29",
+    "author": "Fabian Giesen"
+  },
+  "gonzalez2015": {
+    "kind": "paper",
+    "title": "The Book of Shaders, Noise",
+    "author": "Patricio Gonzalez Vivo, Jen Lowe",
+    "year": 2015,
+    "where": "Chapter 11, cubic interpolation and the four corners in 2D Noise",
+    "url": "https://thebookofshaders.com/11/"
+  },
+  "gonzalez2015-fbm": {
+    "kind": "paper",
+    "title": "The Book of Shaders, Fractal Brownian Motion",
+    "author": "Patricio Gonzalez Vivo, Jen Lowe",
+    "year": 2015,
+    "where": "Chapter 13, increasing frequency and decreasing amplitude over octaves",
+    "url": "https://thebookofshaders.com/13/"
+  },
+  "govindaraju2007": {
+    "kind": "paper",
+    "title": "Cache-Efficient Numerical Algorithms using Graphics Hardware",
+    "author": "Naga K. Govindaraju, Dinesh Manocha",
+    "year": 2007,
+    "where": "section 4.2, algorithm 4.1, Stockham FFT stages with a butterfly per input pair",
+    "url": "https://gamma-web.iacs.umd.edu/papers/documents/articles/2007/govindaraju07.pdf"
+  },
+  "green2012": {
+    "kind": "paper",
+    "title": "GPU Merge Path: A GPU Merging Algorithm",
+    "author": "Oded Green, Robert McColl, David A. Bader",
+    "year": 2012,
+    "where": "algorithm 1, partitioning two sorted runs by binary search on an output diagonal",
+    "url": "https://www.cs.ucdavis.edu/~amenta/f15/GPUmp.pdf"
+  },
+  "gribb2001": {
+    "kind": "paper",
+    "title": "Fast Extraction of Viewing Frustum Planes from the World-View-Projection Matrix",
+    "author": "Gil Gribb, Klaus Hartmann",
+    "year": 2001,
+    "where": "Sections 2 and 3, the six clip inequalities for depths from zero to w and from minus w to w",
+    "url": "https://scottfielder.com/Literature/fast-extraction-viewing-frustum-planes-from-world-view-projection-matrix.pdf"
+  },
+  "grimshaw2013": {
+    "kind": "paper",
+    "title": "Shoaling of nonlinear water waves",
+    "author": "Roger Grimshaw, Gennady El, Wei King Tiong",
+    "year": 2013,
+    "where": "Classical Green law for linear shallow water waves, amplitude proportional to depth to the power -1/4",
+    "url": "https://www.fieldsinstitute.ca/programs/scientific/12-13/mathofoceans/wavedynamics/grimshaw.pdf"
+  },
+  "guy2026": {
+    "kind": "documentation",
+    "title": "Filament: Physically Based Rendering",
+    "author": "Romain Guy, Mathias Agopian",
+    "where": "Parameterization, height-correlated Smith visibility, base layer modification under clear coat and section 5.2.2 on distance and spot attenuation",
+    "url": "https://google.github.io/filament/main/filament.html",
+    "read": "2026-12-29"
+  },
+  "hable2010": {
+    "kind": "paper",
+    "title": "Filmic Tonemapping Operators",
+    "author": "John Hable",
+    "year": 2010,
+    "where": "the final filmic operator, coefficients A to F, white point 11.2 and exposure bias 2",
+    "url": "https://filmicworlds.com/blog/filmic-tonemapping-operators/"
+  },
+  "harris2007": {
+    "kind": "paper",
+    "title": "Parallel Prefix Sum (Scan) with CUDA, GPU Gems 3",
+    "author": "Mark Harris, Shubhabrata Sengupta, John D. Owens",
+    "year": 2007,
+    "where": "chapter 39, section 39.2.1, figure 39-2 and algorithm 1, the Hillis and Steele scan at doubling offsets",
+    "url": "https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-39-parallel-prefix-sum-scan-cuda"
+  },
+  "hayes2023": {
+    "kind": "paper",
+    "title": "Non-Cryptographic Hash Functions: Focus on FNV",
+    "author": "Catherine Hayes",
+    "year": 2023,
+    "where": "Algorithm 3, the Murmur2 finalisation steps with shifts 13 and 15 and multiplier 0x5bd1e995",
+    "url": "https://mural.maynoothuniversity.ie/id/eprint/18141/1/Final%20thesis%20submission%20to%20examination%20office%20Jan%202024.pdf"
+  },
+  "heitz2018": {
+    "kind": "paper",
+    "title": "High-Performance By-Example Noise using a Histogram-Preserving Blending Operator",
+    "author": "Eric Heitz, Fabrice Neyret",
+    "year": 2018,
+    "where": "HPG slides on variance-preserving blending, centring the samples and dividing by the length of the weight vector",
+    "url": "https://www.highperformancegraphics.org/wp-content/uploads/2018/Papers-Session3/HPG2018_ByExampleNoise.pdf"
+  },
+  "henyey1941": {
+    "kind": "paper",
+    "title": "Diffuse Radiation in the Galaxy",
+    "author": "Louis G. Henyey, Jesse L. Greenstein",
+    "year": 1941,
+    "where": "Astrophysical Journal 93, page 70, equation 2",
+    "url": "https://adsabs.harvard.edu/full/1941ApJ....93...70H"
+  },
+  "hill-aces-fit": {
+    "kind": "code",
+    "title": "The fitted ACES curve of BakingLab",
+    "author": "Stephen Hill, in Matt Pettineo's BakingLab",
+    "url": "https://github.com/TheRealMJP/BakingLab",
+    "licence": "MIT",
+    "notice": "docs/licensing/third-party/BakingLab-LICENSE.txt"
+  },
+  "hillaire2020": {
+    "kind": "paper",
+    "title": "A Scalable and Production Ready Sky and Atmosphere Rendering Technique",
+    "author": "Sébastien Hillaire",
+    "year": 2020,
+    "where": "equation 2 for transmittance and section 5.3, figures 4 and 5 for the sky-view table and the square root of the angular distance from the horizon",
+    "url": "https://sebh.github.io/publications/egsr2020.pdf"
+  },
+  "hoskins2014": {
+    "kind": "code",
+    "title": "Hash without Sine",
+    "author": "David Hoskins",
+    "year": 2014,
+    "where": "Shadertoy 4djSRW, hash12. The linked copy gives the MIT notice on lines 19 to 39 and the function on lines 52 to 57.",
+    "url": "https://gist.githubusercontent.com/Forenard/eb96f682c46aeb3b10cacd6812f29ba0/raw/5651102187ea13d378ae1d53ccbc8406a946f575/TruchetTiling.glsl",
+    "licence": "MIT",
+    "notice": "docs/licensing/third-party/hash-without-sine-LICENSE.txt"
+  },
+  "houston2023": {
+    "kind": "documentation",
+    "title": "Colors in Visualization",
+    "where": "HSV to RGB, the six hue sectors and the three values p, q and t",
+    "url": "https://www2.cs.uh.edu/~chengu/Teaching/Fall2023/Lectures/Lec4_Colors.pdf",
+    "read": "2026-12-29"
+  },
+  "howarth2011": {
+    "kind": "paper",
+    "title": "On stellar limb darkening and exoplanetary transits",
+    "author": "Ian D. Howarth",
+    "year": 2011,
+    "where": "Flux normalization of the linear law, intensity proportional to 1 - u(1 - mu) divided by 3 - u",
+    "url": "https://arxiv.org/pdf/1106.4659"
+  },
+  "intel2014": {
+    "kind": "paper",
+    "title": "An investigation of fast real-time GPU-based image blur algorithms",
+    "author": "Intel",
+    "year": 2014,
+    "where": "Kawase blur filter, four bilinear samples in a rectangle with growing offsets",
+    "url": "https://www.intel.com/content/www/us/en/developer/articles/technical/an-investigation-of-fast-real-time-gpu-based-image-blur-algorithms.html"
+  },
+  "intel2026": {
+    "kind": "documentation",
+    "title": "XeSS API Developer Guide",
+    "author": "Intel",
+    "where": "Responsive Pixel Mask, red channel and rejection of history",
+    "url": "https://www.intel.com/content/www/us/en/developer/articles/guide/xe-super-sampling-developer-guide.html",
+    "read": "2026-12-29"
+  },
+  "itu2015": {
+    "kind": "standard",
+    "title": "Recommendation BT.2087-0: Colour conversion from Recommendation ITU-R BT.709 to Recommendation ITU-R BT.2020",
+    "author": "ITU-R",
+    "where": "Linear RGB conversion matrix from BT.709 to BT.2020",
+    "url": "https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.2087-0-201510-I%21%21PDF-E.pdf"
+  },
+  "jarzynski2020": {
+    "kind": "paper",
+    "title": "Hash Functions for GPU Rendering",
+    "author": "Mark Jarzynski, Marc Olano",
+    "year": 2020,
+    "where": "JCGT 9(3), sections 4.1 and 5, pages 26 to 30. Combining coordinates with XOR and expanding an output with different multipliers",
+    "url": "https://jcgt.org/published/0009/03/02/paper.pdf"
+  },
+  "jensen2001": {
+    "kind": "paper",
+    "title": "A Physically-Based Night Sky Model",
+    "author": "Henrik Wann Jensen, Fredo Durand, Michael M. Stark, Simon Premoze, Julie Dorsey, Peter Shirley",
+    "year": 2001,
+    "where": "Equation 2, the Lommel-Seeliger cosine ratio, and equation 7, irradiance relative to magnitude zero",
+    "url": "https://graphics.cs.yale.edu/sites/default/files/nightsky.pdf"
+  },
+  "jimenez2010": {
+    "kind": "paper",
+    "title": "Real-Time Realistic Skin Translucency",
+    "author": "Jorge Jimenez, David Whelan, Veronica Sundstedt, Diego Gutierrez",
+    "year": 2010,
+    "where": "Figure 4, thickness from entry and exit depths, and equation 4, the back-facing cosine",
+    "url": "https://graphics.unizar.es/papers/Real-Time-Realistic-Skin-Translucency.pdf"
+  },
+  "jimenez2012": {
+    "kind": "paper",
+    "title": "SMAA: Enhanced Subpixel Morphological Antialiasing, Computer Graphics Forum 31(2)",
+    "author": "Jorge Jimenez, Jose I. Echevarria, Tiago Sousa, Diego Gutierrez",
+    "year": 2012,
+    "where": "section 3: an edge followed to both ends, the line through its crossing edges, a neighbour's colour by the area beyond it; section 4.3 and figure 11: the area offset by the sample's place in the pixel",
+    "url": "https://www.iryoku.com/smaa/downloads/SMAA-Enhanced-Subpixel-Morphological-Antialiasing.pdf"
+  },
+  "jimenez2014": {
+    "kind": "paper",
+    "title": "Next Generation Post Processing in Call of Duty: Advanced Warfare",
+    "author": "Jorge Jimenez",
+    "year": 2014,
+    "where": "SIGGRAPH 2014, Advances in Real-Time Rendering, slide 121, Interleaved Gradient Noise and sample rotation, the two fractional parts of the pixel dot product and its scaled fraction",
+    "url": "https://www.scribd.com/presentation/363243286/Next-Generation-Post-Processing-in-Call-of-Duty-Advanced-Warfare-v18-pptx"
+  },
+  "jimenez2016": {
+    "kind": "paper",
+    "title": "Practical Real-Time Strategies for Accurate Indirect Occlusion",
+    "author": "Jorge Jimenez, Xian-Chun Wu, Angelo Pesce, Adrian Jarabo",
+    "year": 2016,
+    "where": "Technical Memo ATVI-TR-19-01, equation 7, algorithms 1 and 2, equation 10 for multi-bounce visibility, section 5 for specular occlusion, figure 8 and equation 19 on cone overlap"
+  },
+  "kaneko2001": {
+    "kind": "paper",
+    "title": "Detailed Shape Representation with Parallax Mapping",
+    "author": "Tomomichi Kaneko et al.",
+    "year": 2001,
+    "where": "ICAT 2001, section 3.1, figure 2 and the u and v shifts by height times the tangent of the view angle",
+    "url": "https://www.gamedevs.org/uploads/detailed-shape-representation-with-parallax-mapping.pdf"
+  },
+  "karis2013": {
+    "kind": "paper",
+    "title": "Real Shading in Unreal Engine 4",
+    "author": "Brian Karis",
+    "year": 2013,
+    "where": "SIGGRAPH course notes, Pre-Filtered Environment Map, pages 5 and 6, the normal as view and the cosine-weighted mean of the samples",
+    "url": "https://blog.hawkhai.com/source/2013SiggraphPresentationsNotes-26915738.pdf"
+  },
+  "kavan2014": {
+    "kind": "paper",
+    "title": "Skinning: Real-time Shape Deformation, Part I: Direct Skinning Methods and Deformation Primitives",
+    "author": "Ladislav Kavan",
+    "year": 2014,
+    "where": "Section 2, the weighted sum of bone matrices",
+    "url": "https://skinning.org/direct-methods.pdf"
+  },
+  "khronos-data-format": {
+    "kind": "standard",
+    "title": "Khronos Data Format Specification 1.4",
+    "author": "The Khronos Group",
+    "where": "Sections 5.20.4 (table 102, three nine-bit mantissas sharing one exponent), 10.1 (binary16), 13.3 (sRGB), 13.6 (PQ), 14.7 and 14.8 (AP0 and AP1), 15.1.1 and 15.1.2 (BT.709 and BT.601 weights and conversion)",
+    "url": "https://registry.khronos.org/DataFormat/specs/1.4/dataformat.1.4.html"
+  },
+  "khronos-pbr-neutral": {
+    "kind": "code",
+    "title": "Khronos PBR Neutral Tone Mapper",
+    "author": "The Khronos Group",
+    "url": "https://github.com/KhronosGroup/ToneMapping/tree/main/PBR_Neutral",
+    "licence": "Apache-2.0",
+    "notice": "docs/licensing/third-party/KhronosGroup-ToneMapping-LICENSE.txt"
+  },
+  "khronos2017": {
+    "kind": "standard",
+    "title": "glTF 2.0 Specification",
+    "author": "The Khronos Group",
+    "where": "Morph Targets for weighted position, normal and tangent displacements, and appendix B.3.4, Schlick Fresnel, with the fifth power of one minus the view cosine",
+    "url": "https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html"
+  },
+  "khronos2026": {
+    "kind": "standard",
+    "title": "SPIR-V Extended Instructions for GLSL",
+    "author": "The Khronos Group",
+    "where": "Refract, discriminant and transmitted direction",
+    "url": "https://registry.khronos.org/SPIR-V/specs/unified1/GLSL.std.450.pdf"
+  },
+  "kiriansky2018": {
+    "kind": "paper",
+    "title": "Cimple: Instruction and Memory Level Parallelism",
+    "author": "Vladimir Kiriansky, Haoran Xu, Martin Rinard, Saman Amarasinghe",
+    "year": 2018,
+    "where": "page 7 of the paper, the 32-bit MurmurHash3 finalizer of Austin Appleby, shifts 16, 13 and 16",
+    "url": "https://people.csail.mit.edu/rinard/paper/pact18.pdf"
+  },
+  "krivanek2005": {
+    "kind": "paper",
+    "title": "Radiance Caching for Efficient Global Illumination Computation",
+    "author": "Jaroslav Křivánek, Pascal Gautron, Sumanta Pattanaik, Kadi Bouatouch",
+    "year": 2005,
+    "where": "Irradiance caching after Ward et al., the harmonic mean of hit distances as a scale for reuse",
+    "url": "https://dcgi.fel.cvut.cz/wp-content/wpallimport-dist/publications/pdf/publications-2005-krivanek-tvcg-rceg-paper.pdf"
+  },
+  "lagarde2012": {
+    "kind": "paper",
+    "title": "Image-based lighting approaches and parallax-corrected cubemap",
+    "author": "Sébastien Lagarde",
+    "year": 2012,
+    "where": "Intersection with an axis-aligned or oriented box and lookup from the probe to the exit point",
+    "url": "https://seblagarde.wordpress.com/2012/09/29/image-based-lighting-approaches-and-parallax-corrected-cubemap/"
+  },
+  "lagarde2014": {
+    "kind": "paper",
+    "title": "Moving Frostbite to Physically Based Rendering",
+    "author": "Sébastien Lagarde, Charles de Rousiers",
+    "year": 2014,
+    "where": "SIGGRAPH course notes, section 4.4, equation 26 and listing 4, the windowed inverse square and squared cone for point and spot lights, section 4.10.2 and listing 26 for specular occlusion, equations 67 and 68 for EV100 and exposure compensation, 72 to 75 for saturation luminance",
+    "url": "https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/course-notes-moving-frostbite-to-pbr-v32.pdf"
+  },
+  "learnopengl2022": {
+    "kind": "paper",
+    "title": "Physically Based Bloom",
+    "author": "LearnOpenGL",
+    "year": 2022,
+    "where": "Downsampling, the 13 samples of Jimenez in five overlapping squares and their relative weights",
+    "url": "https://learnopengl.com/Guest-Articles/2022/Phys.-Based-Bloom"
+  },
+  "lee2021": {
+    "kind": "paper",
+    "title": "Screen Space Reflections: Implementation and optimization, part 2",
+    "author": "Sugu Lee",
+    "year": 2021,
+    "where": "Hi-Z tracing after Uludag, walking the screen ray through a hierarchy of minimum depths, crossing a cell boundary and changing the level",
+    "url": "https://sugulee.wordpress.com/2021/01/19/screen-space-reflections-implementation-and-optimization-part-2-hi-z-tracing-method/"
+  },
+  "lemire2019": {
+    "kind": "paper",
+    "title": "Fast Random Integer Generation in an Interval",
+    "author": "D. Lemire",
+    "year": 2019,
+    "where": "algorithm 5, multiply and reject by the low half of the product",
+    "url": "https://arxiv.org/pdf/1805.10941"
+  },
+  "li2023": {
+    "kind": "paper",
+    "title": "Low-discrepancy sequences, UCSD CSE 272",
+    "author": "Tzu-Mao Li",
+    "year": 2023,
+    "where": "Van der Corput sequence and its high-dimensional generalization, the Halton sequence in successive prime bases",
+    "url": "https://cseweb.ucsd.edu/~tzli/cse272/wi2023/lectures/17_low_discrepancy_sequences.pdf"
+  },
+  "lottes2016": {
+    "kind": "paper",
+    "title": "Optimized Reversible Tonemapper for Resolve",
+    "author": "Timothy Lottes",
+    "year": 2016,
+    "where": "Karis mapping and inverse using the largest colour component, and the equivalent reciprocal weight",
+    "url": "https://gpuopen.com/learn/optimized-reversible-tonemapper-for-resolve/"
+  },
+  "macedo2016": {
+    "kind": "paper",
+    "title": "Revectorization-Based Shadow Mapping",
+    "author": "Márcio C. F. Macedo, Antônio L. Apolinário Jr.",
+    "year": 2016,
+    "where": "Shadow map silhouette revectorization, tracing the steps of an edge in the discontinuity map",
+    "url": "https://marciocerqueira.github.io/docs/publications/2016-GI.pdf"
+  },
+  "makeev2026": {
+    "kind": "paper",
+    "title": "SLIM: Scaling User-Generated 3D Worlds on Roblox, Advances in Real-Time Rendering in Games, SIGGRAPH 2026",
+    "author": "Sergey Makeev",
+    "year": 2026,
+    "where": "the fixed triangle target per device that pulls the ideal level of detail down",
+    "url": "https://advances.realtimerendering.com/s2026/content/SMAK_SIG26_SLIM-Scaling_User-Generated_3D_Worlds_on_Roblox_8_Aug_2026.pdf"
+  },
+  "malvar2008": {
+    "kind": "paper",
+    "title": "Lifting-based reversible color transformations for image compression",
+    "author": "Henrique S. Malvar, Gary J. Sullivan, Sridhar Srinivasan",
+    "year": 2008,
+    "where": "Proc. SPIE 7073, equation 4",
+    "url": "https://www.microsoft.com/en-us/research/wp-content/uploads/2016/02/2008_ColorTransforms_MalvarSullivanSrinivasan.pdf"
+  },
+  "marsaglia2003": {
+    "kind": "paper",
+    "title": "Xorshift RNGs",
+    "author": "George Marsaglia",
+    "year": 2003,
+    "where": "page 4, the 32-bit example with shifts 13, 17 and 5",
+    "url": "https://www.dkl9.net/archive/marsaglia_xorshift_rng.pdf"
+  },
+  "marschner2014": {
+    "kind": "paper",
+    "title": "Ray Tracing, Cornell CS 4620 lecture 5",
+    "author": "Steve Marschner",
+    "year": 2014,
+    "where": "Specular shading (Blinn-Phong), the clamped normal and half-vector cosine raised to the shininess exponent",
+    "url": "https://www.cs.cornell.edu/courses/cs4620/2014fa/lectures/05rt-shading.pdf"
+  },
+  "marschner2022": {
+    "kind": "paper",
+    "title": "3D rotations and quaternions, CS5625",
+    "author": "Steve Marschner",
+    "year": 2022,
+    "where": "Rodrigues rotation formula for a vector around a unit axis",
+    "url": "https://www.cs.cornell.edu/courses/cs5625/2022sp/slides/11rotations.pdf"
+  },
+  "mathworks-hann": {
+    "kind": "documentation",
+    "title": "Hann window",
+    "where": "The symmetric window, half of one minus the cosine of a full turn, equivalently the squared sine of half a turn",
+    "url": "https://www.mathworks.com/help/signal/ref/hann.html",
+    "read": "2026-12-29"
+  },
+  "mcewan2012": {
+    "kind": "paper",
+    "title": "Efficient computational noise in GLSL",
+    "author": "Ian McEwan, David Sheets, Stefan Gustavson, Mark Richardson",
+    "year": 2012,
+    "where": "sections 3 to 5",
+    "url": "https://arxiv.org/abs/1204.1461"
+  },
+  "mcintosh2012": {
+    "kind": "paper",
+    "title": "Efficiently Simulating the Bokeh of Polygonal Apertures in a Post-Process Depth of Field Shader, Computer Graphics Forum 31(6)",
+    "author": "L. McIntosh, B. E. Riecke, S. DiPaola",
+    "year": 2012,
+    "where": "DOI 10.1111/j.1467-8659.2012.02097.x, section 3: a gather whose taps lie in the shape of the aperture",
+    "url": "http://ivizlab.sfu.ca/papers/cgf2012.pdf"
+  },
+  "mesa-glu": {
+    "kind": "code",
+    "title": "Mesa GLU 9.0.3, __gluInvertMatrixd in src/libutil/project.c",
+    "author": "Silicon Graphics, Inc.; the function contributed by David Moore",
+    "year": 2007,
+    "url": "https://gitlab.freedesktop.org/mesa/glu/-/blob/glu-9.0.3/src/libutil/project.c",
+    "licence": "SGI-B-2.0",
+    "notice": "docs/licensing/third-party/mesa-glu-LICENSE.txt"
+  },
+  "microsoft2021": {
+    "kind": "standard",
+    "title": "HLSL Shader Model 6.6",
+    "author": "Microsoft",
+    "where": "IsHelperLane, identifying helper lanes in a pixel shader",
+    "url": "https://microsoft.github.io/DirectX-Specs/d3d/HLSL_ShaderModel6_6.html"
+  },
+  "mikkelsen2010": {
+    "kind": "paper",
+    "title": "Bump Mapping Unparametrized Surfaces on the GPU",
+    "author": "Morten S. Mikkelsen",
+    "year": 2010,
+    "where": "equation 3, surface gradient from position and height derivatives",
+    "url": "https://docs.unrealengine.com/4.27/Attachments/RenderingAndGraphics/Materials/BumpMappingWithoutTangentSpace/mm_sfgrad_bump.pdf"
+  },
+  "mikkelsen2022": {
+    "kind": "paper",
+    "title": "Practical Real-Time Hex-Tiling",
+    "author": "Morten S. Mikkelsen",
+    "year": 2022,
+    "where": "Listing 2, first component of the sine hash for a planar lattice",
+    "url": "https://jcgt.org/published/0011/03/05/paper.pdf"
+  },
+  "mint-atmosphere": {
+    "kind": "documentation",
+    "title": "Atmospheric Scattering: Rayleigh, Mie, Sky LUT, and Aerial Perspective",
+    "where": "Transmittance coordinates, normalizing the distance to the top between the vertical and grazing distances and the horizon distance by its maximum",
+    "url": "https://docs.mint.gg/guides/atmospheric-scattering-rayleigh-mie-sky-lut-and-aerial-perspective-guide",
+    "read": "2026-12-29"
+  },
+  "moroney2002": {
+    "kind": "paper",
+    "title": "The CIECAM02 Color Appearance Model",
+    "author": "Nathan Moroney, Mark D. Fairchild, Robert W. G. Hunt, Changjun Li, M. Ronnier Luo, Todd Newman",
+    "year": 2002,
+    "where": "Equation 7, XYZ to CAT02 cone responses",
+    "url": "https://scarse.sourceforge.net/docs/papers/CIECAM02.pdf"
+  },
+  "muller2023": {
+    "kind": "paper",
+    "title": "Realistic smoke lighting with 6-way lighting in VFX Graph",
+    "author": "Mathieu Muller",
+    "year": 2023,
+    "where": "The six directions in two RGB triples and combining them by light direction in the particle frame",
+    "url": "https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph"
+  },
+  "nvidia-fxaa": {
+    "kind": "code",
+    "title": "NVIDIA FXAA 3.11",
+    "author": "Timothy Lottes, NVIDIA",
+    "year": 2011,
+    "url": "https://archive.docs.nvidia.com/gameworks/content/gameworkslibrary/graphicssamples/opengl_samples/fxaa.htm",
+    "licence": "BSD-3-Clause",
+    "notice": "docs/licensing/third-party/NVIDIA-FXAA-LICENSE.txt"
+  },
+  "oat2007": {
+    "kind": "paper",
+    "title": "Ambient Aperture Lighting",
+    "author": "Christopher Oat, Pedro V. Sander",
+    "year": 2007,
+    "where": "Figure 3 and the smoothstep approximation between complete containment and disjoint spherical caps",
+    "url": "https://www.cse.ust.hk/~psander/docs/aperture.pdf"
+  },
+  "olsson2012": {
+    "kind": "paper",
+    "title": "Clustered Deferred and Forward Shading",
+    "author": "Ola Olsson, Markus Billeter, Ulf Assarsson",
+    "year": 2012,
+    "where": "High Performance Graphics, figure 2(c), screen tiles with exponential depth spacing in view space",
+    "url": "https://www.cse.chalmers.se/~uffe/clustered_shading_preprint.pdf"
+  },
+  "osada2002": {
+    "kind": "paper",
+    "title": "Shape Distributions",
+    "author": "Robert Osada, Thomas Funkhouser, Bernard Chazelle, David Dobkin",
+    "year": 2002,
+    "where": "Figure 4 and equation 1, binary search on cumulative triangle areas and square-root barycentric sampling",
+    "url": "https://gfx.cs.princeton.edu/pubs/Osada_2002_SD/tog02.pdf"
+  },
+  "osborn2015": {
+    "kind": "paper",
+    "title": "Atmospheric Scintillation in Astronomical Photometry",
+    "author": "J. Osborn, D. Fohring, V. S. Dhillon, R. W. Wilson",
+    "year": 2015,
+    "where": "Section 3.1, equation 2, the cube of the airmass in the variance",
+    "url": "https://arxiv.org/pdf/1506.06921"
+  },
+  "ottosson2020": {
+    "kind": "paper",
+    "title": "A perceptual color space for image processing",
+    "author": "Björn Ottosson",
+    "year": 2020,
+    "where": "Converting from linear sRGB to Oklab, the forward and inverse matrices with cube roots and cubes",
+    "url": "https://bottosson.github.io/posts/oklab/"
+  },
+  "perlin2002": {
+    "kind": "paper",
+    "title": "Improving Noise",
+    "author": "Ken Perlin",
+    "year": 2002,
+    "where": "the interpolant 6t^5 - 15t^4 + 10t^3",
+    "url": "https://mrl.cs.nyu.edu/~perlin/paper445.pdf"
+  },
+  "pharr2023": {
+    "kind": "paper",
+    "title": "Physically Based Rendering: From Theory to Implementation, fourth edition",
+    "author": "Matt Pharr, Wenzel Jakob, Greg Humphreys",
+    "year": 2023,
+    "where": "Section 2.2, multiple importance sampling with a single sample drawn from a mixture, and Basic Shape Interface, ray and bounding box intersection by the intervals of three slabs",
+    "url": "https://www.pbr-book.org/4ed/contents"
+  },
+  "pharr2023-transmittance": {
+    "kind": "paper",
+    "title": "Physically Based Rendering, fourth edition, Transmittance",
+    "author": "Matt Pharr, Wenzel Jakob, Greg Humphreys",
+    "year": 2023,
+    "where": "Chapter 11, exponential attenuation and Beer's law for a homogeneous medium",
+    "url": "https://www.pbr-book.org/4ed/Volume_Scattering/Transmittance"
+  },
+  "policarpo2005": {
+    "kind": "paper",
+    "title": "Real-Time Relief Mapping on Arbitrary Polygonal Surfaces, I3D 2005",
+    "author": "Fabio Policarpo, Manuel M. Oliveira, João L. D. Comba",
+    "year": 2005,
+    "where": "section 3: a linear search for the first point under the height field, then a search between it and the last one over it; section 3.1: the same towards the light",
+    "url": "https://www.cs.purdue.edu/cgvlab/courses/434/434_Spring_2013/lectures/References/DepthImagesForRenderingSurfaceDetail.pdf"
+  },
+  "potts2016": {
+    "kind": "documentation",
+    "title": "Game Programming: Math Libraries",
+    "where": "SmoothDamp, the critically damped spring with frequency 2 over the smoothing time and reciprocal cubic decay with coefficients 0.48 and 0.235",
+    "url": "https://graemepottsfolio.wordpress.com/2016/01/11/game-programming-math-libraries/",
+    "read": "2026-12-29",
+    "author": "Graeme Potts"
+  },
+  "rakos2010": {
+    "kind": "paper",
+    "title": "Efficient Gaussian blur with linear sampling",
+    "author": "D. Rákos",
+    "year": 2010,
+    "where": "Gaussian kernel weights from Pascal's triangle and combining adjacent weights into a linear sample",
+    "url": "https://www.rastergrid.com/blog/2010/09/efficient-gaussian-blur-with-linear-sampling/"
+  },
+  "rakos2010-hiz": {
+    "kind": "paper",
+    "title": "Hierarchical-Z map based occlusion culling",
+    "author": "D. Rákos",
+    "year": 2010,
+    "where": "The maximum-depth pyramid and comparison of a projected bound against its covering texels",
+    "url": "https://www.rastergrid.com/blog/2010/10/hierarchical-z-map-based-occlusion-culling/"
+  },
+  "ramamoorthi2001": {
+    "kind": "paper",
+    "title": "An Efficient Representation for Irradiance Environment Maps",
+    "author": "Ravi Ramamoorthi, Pat Hanrahan",
+    "year": 2001,
+    "where": "equations 3 and 9, the first nine real spherical harmonics and the clamped cosine factors of the three bands, pi and 2 pi / 3 for the first two",
+    "url": "https://graphics.stanford.edu/papers/envmap/envmap.pdf"
+  },
+  "reed2013": {
+    "kind": "paper",
+    "title": "Quick And Easy GPU Random Numbers In D3D11",
+    "author": "Nathan Reed",
+    "year": 2013,
+    "where": "Wang hash, xor with 61 and shifts by 16, 4 and 15, and the linear congruential generator with multiplier 1664525 and increment 1013904223",
+    "url": "https://www.reedbeta.com/blog/quick-and-easy-gpu-random-numbers-in-d3d11/"
+  },
+  "reed2021": {
+    "kind": "paper",
+    "title": "Hash Functions for GPU Rendering",
+    "author": "Nathan Reed",
+    "year": 2021,
+    "where": "The 32-bit PCG RXS-M-XS permutation of Jarzynski and Olano, its multiplier and increment, the data-dependent shift and the output permutation",
+    "url": "https://www.reedbeta.com/blog/hash-functions-for-gpu-rendering/"
+  },
+  "reinhard2002": {
+    "kind": "paper",
+    "title": "Photographic Tone Reproduction for Digital Images",
+    "author": "Erik Reinhard, Michael Stark, Peter Shirley, James Ferwerda",
+    "year": 2002,
+    "where": "Equation 3, global luminance mapping L / (1 + L)",
+    "url": "https://www-old.cs.utah.edu/docs/techreports/2002/pdf/UUCS-02-001.pdf"
+  },
+  "rohat2012": {
+    "kind": "paper",
+    "title": "Real-time Rendering of Translucent Materials",
+    "author": "Mircea-Costin Rohat",
+    "year": 2012,
+    "where": "The real spherical harmonics after figure 4.8, the constant and three linear basis functions",
+    "url": "https://www2.compute.dtu.dk/pubdb/edoc/imm6393.pdf"
+  },
+  "rong2006": {
+    "kind": "paper",
+    "title": "Jump Flooding in GPU with Applications to Voronoi Diagram and Distance Transform",
+    "author": "Guodong Rong, Tiow-Seng Tan",
+    "year": 2006,
+    "where": "Jump flooding with step length k, figure 2 and the nearest seed over the nine offsets",
+    "url": "https://www.comp.nus.edu.sg/~tants/jfa/i3d06.pdf"
+  },
+  "rosado2007": {
+    "kind": "paper",
+    "title": "Motion Blur as a Post-Processing Effect, GPU Gems 3",
+    "author": "Gilberto Rosado",
+    "year": 2007,
+    "where": "chapter 27",
+    "url": "https://developer.nvidia.com/gpugems/gpugems3/part-iv-image-effects/chapter-27-motion-blur-post-processing-effect"
+  },
+  "russell2014": {
+    "kind": "paper",
+    "title": "Horizon Occlusion for Normal Mapped Reflections",
+    "author": "Jeff Russell",
+    "year": 2014,
+    "where": "Article of 31 March 2014. The form only: the squared and clamped 1 + k * dot(reflected direction, interpolated vertex normal). It names no value for k; k = 1.3 is an own fit against the traced share of the lobe, its cases and errors stand in manual 15, Ambient occlusion",
+    "url": "https://marmosetco.tumblr.com/post/81245981087"
+  },
+  "rutgers-gershgorin": {
+    "kind": "documentation",
+    "title": "MATH 574 Lecture Notes",
+    "where": "section 5.3, theorem 18 and the maximum absolute row sum bound on spectral radius",
+    "url": "https://sites.math.rutgers.edu/~falk/math574/lecture7.pdf",
+    "read": "2026-12-29"
+  },
+  "salvi2016": {
+    "kind": "paper",
+    "title": "An Excursion in Temporal Supersampling",
+    "author": "Marco Salvi",
+    "year": 2016,
+    "where": "Variance clipping, first and second colour moments and the box at gamma standard deviations",
+    "url": "https://developer.download.nvidia.com/gameworks/events/GDC2016/msalvi_temporal_supersampling.pdf"
+  },
+  "schaefer1993": {
+    "kind": "paper",
+    "title": "Astronomy and the Limits of Vision",
+    "author": "Bradley E. Schaefer",
+    "year": 1993,
+    "where": "Equation 2b, relative airmass as a function of zenith angle",
+    "url": "https://www.uai.it/pianeti/wp-content/uploads/2021/03/ppr_Sch93-1.pdf"
+  },
+  "schneider2015": {
+    "kind": "paper",
+    "title": "The Real-time Volumetric Cloudscapes of Horizon: Zero Dawn, SIGGRAPH 2015, Advances in Real-Time Rendering",
+    "author": "Andrew Schneider, Nathan Vos",
+    "year": 2015,
+    "where": "slides 34 to 37 (shape), 61 and 62 (powder), 76 to 84 (steps and the cone of light samples), 91 and 92 (one of 16 pixels a frame)",
+    "url": "https://advances.realtimerendering.com/s2015/"
+  },
+  "schneider2017": {
+    "kind": "paper",
+    "title": "Nubis: Authoring Real-Time Volumetric Cloudscapes with the Decima Engine, SIGGRAPH 2017, Advances in Real-Time Rendering",
+    "author": "Andrew Schneider",
+    "year": 2017,
+    "where": "slide 46, the anvil",
+    "url": "https://advances.realtimerendering.com/s2017/"
+  },
+  "selan2005": {
+    "kind": "paper",
+    "title": "Using Lookup Tables to Accelerate Color Transformations, GPU Gems 2",
+    "author": "Jeremy Selan",
+    "year": 2005,
+    "where": "Chapter 24, sections 24.1.3 and 24.2, trilinear interpolation and mapping the domain ends to texel centres",
+    "url": "https://developer.nvidia.com/gpugems/gpugems2/part-iii-high-quality-rendering/chapter-24-using-lookup-tables-accelerate-color"
+  },
+  "selan2012": {
+    "kind": "paper",
+    "title": "Cinematic Color",
+    "author": "Jeremy Selan",
+    "year": 2012,
+    "where": "Page 14, linear RGB to XYZ at D65, including the luminance row",
+    "url": "https://www.cgw.com/documents/WHITEPAPERS/VESCinematicColor.pdf"
+  },
+  "sgi2006": {
+    "kind": "documentation",
+    "title": "OpenGL 2.1 Reference Pages, glFog",
+    "author": "Silicon Graphics, Inc.",
+    "where": "Description, the three blend factors for linear, exponential and squared exponential fog",
+    "url": "https://docs.gl/gl2/glFog",
+    "read": "2026-12-29"
+  },
+  "sharma2005": {
+    "kind": "paper",
+    "title": "The CIEDE2000 Color-Difference Formula: Implementation Notes, Supplementary Test Data, and Mathematical Observations",
+    "author": "Gaurav Sharma, Wencheng Wu, Edul N. Dalal",
+    "year": 2005,
+    "where": "equations 1 to 22, including the hue branches and the rotation term",
+    "url": "https://hajim.rochester.edu/ece/sites/gsharma/ciede2000/ciede2000noteCRNA.pdf"
+  },
+  "sharpless2010": {
+    "kind": "paper",
+    "title": "Pannini: A New Projection for Rendering Wide Angle Perspective Images",
+    "author": "T. K. Sharpless, B. Postle, D. M. German",
+    "year": 2010,
+    "where": "Equations 1 to 6, the inverse horizontal quadratic and the scale shared by both axes",
+    "url": "https://www.researchgate.net/publication/220795340_Pannini_A_New_Projection_for_RenderingWide_Angle_Perspective_Images"
+  },
+  "shoemake1985": {
+    "kind": "paper",
+    "title": "Animating rotation with quaternion curves, SIGGRAPH 1985",
+    "author": "Ken Shoemake",
+    "year": 1985,
+    "where": "appendix I.1, the matrix of a unit quaternion",
+    "url": "https://dl.acm.org/doi/10.1145/325165.325242"
+  },
+  "sigg2005": {
+    "kind": "paper",
+    "title": "Fast Third-Order Texture Filtering, GPU Gems 2",
+    "author": "Christian Sigg, Markus Hadwiger",
+    "year": 2005,
+    "where": "Chapter 20, sections 20.1 and 20.2, cubic B-spline weights, weighted pairs combined in a linear lookup and four bilinear samples in two dimensions",
+    "url": "https://developer.nvidia.com/gpugems/gpugems2/part-iii-high-quality-rendering/chapter-20-fast-third-order-texture-filtering"
+  },
+  "simon2015": {
+    "kind": "paper",
+    "title": "Pre-Integrated Skin Shading",
+    "author": "Simon",
+    "year": 2015,
+    "where": "The ring lookup by curvature and the cosine between light and normal",
+    "url": "https://simonstechblog.blogspot.com/2015/02/pre-integrated-skin-shading.html"
+  },
+  "sloan2008": {
+    "kind": "paper",
+    "title": "Stupid Spherical Harmonics (SH) Tricks",
+    "author": "Peter-Pike Sloan",
+    "year": 2008,
+    "where": "appendix A10, seven vectors for the constant, linear and quadratic terms of irradiance",
+    "url": "https://www.ppsloan.org/publications/StupidSH36.pdf"
+  },
+  "stachowiak2015": {
+    "kind": "paper",
+    "title": "Stochastic Screen-Space Reflections, SIGGRAPH 2015",
+    "author": "Tomasz Stachowiak",
+    "year": 2015,
+    "where": "Course abstract, sharing ray hits across a local neighbourhood at reduced resolution",
+    "url": "https://advances.realtimerendering.com/s2015/index.html"
+  },
+  "sterna2018": {
+    "kind": "paper",
+    "title": "Contact-hardening Soft Shadows Made Fast",
+    "author": "Wojciech Sterna",
+    "year": 2018,
+    "where": "Section 1.1, listing 1, square root of the normalized sample rank and a golden angle per sample",
+    "url": "https://wojtsterna.com/wp-content/uploads/2023/02/contact_hardening_soft_shadows.pdf"
+  },
+  "strugar2010": {
+    "kind": "paper",
+    "title": "Continuous Distance-Dependent Level of Detail for Rendering Heightmaps (CDLOD)",
+    "author": "Filip Strugar",
+    "year": 2010,
+    "where": "section Rendering, figures 5 to 7: a grid point moves to the coarser grid over the last part of its level's distance",
+    "url": "https://aggrobird.com/files/cdlod_latest.pdf"
+  },
+  "sucan2023": {
+    "kind": "paper",
+    "title": "Blending modes math formulas",
+    "author": "Marius Șucan",
+    "year": 2023,
+    "where": "Soft light row, quadratic and square root branches at half intensity",
+    "url": "https://marius.sucan.ro/blog/2023/blending-modes-maths/"
+  },
+  "suzuki2023": {
+    "kind": "paper",
+    "title": "Realistic Real-time Sky Dome Rendering in Gran Turismo 7, GDC 2023",
+    "author": "Kentaro Suzuki",
+    "year": 2023,
+    "where": "Slide 64, Rayleigh, Henyey-Greenstein and Cornette-Shanks phase functions",
+    "url": "https://media.gdcvault.com/gdc2023/Slides/RealisticReal-TimeSky_Suzuki_Kentaro.pdf"
+  },
+  "tatarchuk2005": {
+    "kind": "paper",
+    "title": "Practical Dynamic Parallax Occlusion Mapping",
+    "author": "Natalya Tatarchuk",
+    "year": 2005,
+    "where": "Ray and height profile intersection, linear segments between consecutive height samples",
+    "url": "https://cgg.mff.cuni.cz/~pepca/lectures/pdf/Tatarchuk-ParallaxOcclusionMapping-Sketch-print.pdf"
+  },
+  "taylor2014": {
+    "kind": "paper",
+    "title": "RGB to HSV/HSL/HCY/HCL in HLSL",
+    "author": "Ian Taylor",
+    "year": 2014,
+    "where": "Converting pure hue to RGB, RGB to hue/chroma/value after Hocevar and Persson, and the HSV conversions",
+    "url": "https://www.chilliant.com/rgb2hsv.html"
+  },
+  "teschner2003": {
+    "kind": "paper",
+    "title": "Optimized Spatial Hashing for Collision Detection of Deformable Objects",
+    "author": "Matthias Teschner, Bruno Heidelberger, Matthias Mueller, Danat Pomeranets, Markus Gross",
+    "year": 2003,
+    "where": "Section 4.1, XOR of coordinates multiplied by the three primes",
+    "url": "https://cgl.ethz.ch/Downloads/Publications/Papers/2003/Tes03/Tes03.pdf"
+  },
+  "tessendorf2001": {
+    "kind": "paper",
+    "title": "Simulating Ocean Water",
+    "author": "Jerry Tessendorf",
+    "year": 2001,
+    "where": "Fourier sum of the height field, equation 26 for the two travelling waves and the horizontal displacement of choppy waves",
+    "url": "https://jtessen.people.clemson.edu/reports/papers_files/coursenotes2002.pdf"
+  },
+  "thiemann2022": {
+    "kind": "documentation",
+    "title": "Functional Programming, exercise sheet 8",
+    "where": "The linear congruential recurrence modulo 2 to the power 64 with multiplier 6364136223846793005 and increment 1442695040888963407",
+    "url": "https://proglang.informatik.uni-freiburg.de/teaching/functional-programming/2022/ex/ex08.pdf",
+    "read": "2026-12-29",
+    "author": "Peter Thiemann, Janek Spaderna"
+  },
+  "thurmond2003": {
+    "kind": "paper",
+    "title": "A History of Star Catalogues",
+    "author": "Rick Thurmond",
+    "year": 2003,
+    "where": "Section 17, Yale Bright Star Catalog, original count of 9110 objects",
+    "url": "https://taas.org/wp-content/uploads/2023/02/HistoryOfStarCatalogs.pdf"
+  },
+  "tokuyoshi2019": {
+    "kind": "paper",
+    "title": "Improved Geometric Specular Antialiasing",
+    "author": "Yusuke Tokuyoshi, Anton S. Kaplanyan",
+    "year": 2019,
+    "where": "Equation 4, the clamped sum of squared normal derivatives added to squared roughness",
+    "url": "https://yusuketokuyoshi.com/papers/2019/ImprovedGeometricSpecularAA.pdf"
+  },
+  "tokuyoshi2021": {
+    "kind": "paper",
+    "title": "Stable Geometric Specular Antialiasing with Projected-Space NDF Filtering",
+    "author": "Yusuke Tokuyoshi, Anton S. Kaplanyan",
+    "year": 2021,
+    "where": "Equation 2, adding twice the slope covariance to squared roughness",
+    "url": "https://www.jcgt.org/published/0010/02/02/paper-lowres.pdf"
+  },
+  "turanszki2019": {
+    "kind": "paper",
+    "title": "Improved normal reconstruction from depth",
+    "author": "János Turánszki",
+    "year": 2019,
+    "where": "the five-sample cross, choosing the closer depth on each axis before taking the cross product",
+    "url": "https://turanszkij.wordpress.com/2019/09/22/improved-normal-reconstruction-from-depth/"
+  },
+  "twigg2003": {
+    "kind": "paper",
+    "title": "Catmull-Rom splines",
+    "author": "Christopher Twigg",
+    "year": 2003,
+    "where": "Section 1, geometry matrix with the tangent factor set to one half",
+    "url": "https://graphics.cs.cmu.edu/nsp/course/15-462/Fall04/assts/catmullRom.pdf"
+  },
+  "ucsb2011": {
+    "kind": "paper",
+    "title": "Graphics and Image Data Representations",
+    "author": "University of California, Santa Barbara",
+    "year": 2011,
+    "where": "ECE 160 Multimedia, spring lecture 3, Dithering, the four by four ordered dither matrix on slide 8",
+    "url": "https://courses.ece.ucsb.edu/ECE160/160_S11PMMS/ECE160Lecture3.pdf"
+  },
+  "ucsd2022": {
+    "kind": "documentation",
+    "title": "Disney Principled BSDF, UCSD CSE 272",
+    "where": "Schlick approximation, fifth power of one minus the cosine and normal-incidence reflectance from index of refraction",
+    "url": "https://cseweb.ucsd.edu/~tzli/cse272/wi2022/homework1.pdf",
+    "read": "2026-12-29"
+  },
+  "ulichney1993": {
+    "kind": "paper",
+    "title": "The Void-and-Cluster Method for Dither Array Generation",
+    "author": "Robert Ulichney",
+    "year": 1993,
+    "where": "sections 2 and 3, ranking by removing tight clusters and filling large voids in a filtered binary pattern",
+    "url": "https://cv.ulichney.com/papers/1993-void-cluster.pdf"
+  },
+  "unity2022": {
+    "kind": "documentation",
+    "title": "Unity 2022.3 Manual, Built-in shader variables",
+    "author": "Unity Technologies",
+    "where": "Camera and screen, the screen and projection vectors and the four depth coefficients for a non-reversed depth buffer",
+    "url": "https://docs.unity3d.com/2022.3/Documentation/Manual/SL-UnityShaderVariables.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-adjustments": {
+    "kind": "documentation",
+    "title": "Color Adjustments Volume Override reference for URP",
+    "author": "Unity Technologies",
+    "where": "Contrast, hue shift and saturation",
+    "url": "https://docs.unity.com/en-us/engine/6000.0/manual/post-processing-and-full-screen-effects/urp/effect-list/color-adjustments",
+    "read": "2026-12-29"
+  },
+  "unity2026-bloom": {
+    "kind": "documentation",
+    "title": "Bloom Volume Override reference for URP",
+    "author": "Unity Technologies",
+    "where": "Threshold, scatter and high quality bicubic filtering",
+    "url": "https://docs.unity.com/en-us/engine/6000.6/manual/post-processing-and-full-screen-effects/urp/effect-list/bloom",
+    "read": "2026-12-29"
+  },
+  "unity2026-curves": {
+    "kind": "documentation",
+    "title": "Color Curves Volume Override reference for URP",
+    "author": "Unity Technologies",
+    "where": "Master, Red, Green and Blue curves, hue remapping and the three saturation curves",
+    "url": "https://docs.unity.com/en-us/engine/6000.6/manual/post-processing-and-full-screen-effects/urp/effect-list/color-curves",
+    "read": "2026-12-29"
+  },
+  "unity2026-decals": {
+    "kind": "documentation",
+    "title": "Unity 6.0 Manual, Decal Renderer Feature reference for URP",
+    "author": "Unity Technologies",
+    "where": "DBuffer, Screen Space and Use Rendering Layers, the three sets of surface channels and the one, three and five sample choices",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/urp/renderer-feature-decal-reference.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-flare": {
+    "kind": "documentation",
+    "title": "Screen Space Lens Flare reference",
+    "author": "Unity Technologies",
+    "where": "Flares and Streaks, repeated samples, warped flare scale and directional streaks",
+    "url": "https://docs.unity.com/en-us/engine/6000.0/manual/visual-effects/lens-flares/lens-flare/reference-screen-space",
+    "read": "2026-12-29"
+  },
+  "unity2026-layers": {
+    "kind": "documentation",
+    "title": "Terrain Layers",
+    "author": "Unity Technologies",
+    "where": "Diffuse alpha, opacity as density, mask channels and normal scale",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/class-TerrainLayer.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-lit": {
+    "kind": "documentation",
+    "title": "Unity 6.0 Manual, Lit shader graph reference for URP",
+    "author": "Unity Technologies",
+    "where": "the vertex and fragment blocks, object-space vertex inputs and the defaults for base colour, metallic, smoothness and alpha",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/urp/prebuilt-shader-graphs-urp-lit.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-lit-inspector": {
+    "kind": "documentation",
+    "title": "Lit shader material Inspector window reference for URP",
+    "author": "Unity Technologies",
+    "where": "Workflow Mode, Surface Inputs and Detail Inputs, metallic and specular workflows, map intensity, detail mask and albedo and normal overlays, Alpha Clipping and Threshold",
+    "url": "https://docs.unity.com/en-us/engine/6000.0/manual/materials-and-shaders/built-in/shaders-in-universalrp/reference/lit-shader",
+    "read": "2026-12-29"
+  },
+  "unity2026-particles": {
+    "kind": "documentation",
+    "title": "Particles Lit shader material Inspector window reference for URP",
+    "author": "Unity Technologies",
+    "where": "Colour modes, flip-book blending, soft particles, camera fading and distortion",
+    "url": "https://docs.unity.com/en-us/engine/6000.7/manual/materials-and-shaders/built-in/shaders-in-universalrp/reference/particles-lit-shader",
+    "read": "2026-12-29"
+  },
+  "unity2026-probes": {
+    "kind": "documentation",
+    "title": "Reflection Probes in URP",
+    "author": "Unity Technologies",
+    "where": "Blend Distance, weighting by distance from the faces of the box and using the sky for unused weight",
+    "url": "https://docs.unity.com/en-us/engine/6000.5/manual/lighting-overview/lighting/reflection-probes/introduction",
+    "read": "2026-12-29"
+  },
+  "unity2026-projector": {
+    "kind": "documentation",
+    "title": "Unity 6.0 Manual, Decal Projector component reference for URP",
+    "author": "Unity Technologies",
+    "where": "the projection box, tiling and offset, and the endpoints of Angle Fade relative to the backward axis",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/urp/renderer-feature-decal-projector-reference.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-queues": {
+    "kind": "documentation",
+    "title": "Render queues and sorting behaviours",
+    "author": "Unity Technologies",
+    "where": "Geometry 2000, Transparent 3000 and the opaque queue boundary at 2500",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/built-in-rendering-order.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-shadows": {
+    "kind": "documentation",
+    "title": "Universal Render Pipeline Asset reference",
+    "author": "Unity Technologies",
+    "where": "Soft Shadows quality settings, four comparison taps and the five- and seven-texel tent filters",
+    "url": "https://docs.unity.com/en-us/engine/6000.7/manual/render-pipelines/universal-render-pipeline/urp-reference/universalrp-asset",
+    "read": "2026-12-29"
+  },
+  "unity2026-split": {
+    "kind": "documentation",
+    "title": "Split Toning Volume Override reference for URP",
+    "author": "Unity Technologies",
+    "where": "Shadow and highlight tints and their balance by luminance",
+    "url": "https://docs.unity.com/en-us/engine/6000.5/manual/post-processing-and-full-screen-effects/urp/effect-list/split-toning",
+    "read": "2026-12-29"
+  },
+  "unity2026-terrain": {
+    "kind": "documentation",
+    "title": "Terrain Lit shader material Inspector window reference for URP",
+    "author": "Unity Technologies",
+    "where": "Height-based blend, blue mask channel and transition control, splat weights and opacity as density",
+    "url": "https://docs.unity3d.com/6000.0/Documentation/Manual/urp/shader-terrain-lit.html",
+    "read": "2026-12-29"
+  },
+  "unity2026-tonal-ranges": {
+    "kind": "documentation",
+    "title": "Shadows Midtones Highlights Volume Override reference for URP",
+    "author": "Unity Technologies",
+    "where": "Shadow Limits and Highlight Limits, start and end of both transitions",
+    "url": "https://docs.unity.com/en-us/engine/6000.6/manual/post-processing-and-full-screen-effects/urp/effect-list/shadows-midtones-highlights",
+    "read": "2026-12-29"
+  },
+  "vlachos2010": {
+    "kind": "paper",
+    "title": "Water Flow in Portal 2",
+    "author": "Alex Vlachos",
+    "year": 2010,
+    "where": "SIGGRAPH presentation on flowing normal maps, blending two layers half a phase apart",
+    "url": "https://cdn.cloudflare.steamstatic.com/apps/valve/2010/siggraph2010_vlachos_waterflow.pdf"
+  },
+  "vulkan-spec": {
+    "kind": "standard",
+    "title": "Vulkan specification",
+    "author": "The Khronos Group",
+    "where": "Image Operations, Cube Map Face and Coordinate Selection, Scale Factor Operation and LOD Operation. Shader Interfaces, HelperInvocation (https://docs.vulkan.org/spec/latest/chapters/interfaces.html)",
+    "url": "https://docs.vulkan.org/spec/latest/chapters/textures.html"
+  },
+  "w3c-flexbox": {
+    "kind": "standard",
+    "title": "CSS Flexible Box Layout Module Level 1",
+    "where": "section 9, in particular 9.7, distributing free space among unfrozen items",
+    "url": "https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths"
+  },
+  "w3c-sizing": {
+    "kind": "standard",
+    "title": "CSS Box Sizing Module Level 3",
+    "where": "section 5.2.1, cyclic percentages in intrinsic sizes",
+    "url": "https://www.w3.org/TR/css-sizing-3/#cyclic-percentage-contribution"
+  },
+  "w3c2018": {
+    "kind": "standard",
+    "title": "Web Content Accessibility Guidelines 2.1",
+    "author": "World Wide Web Consortium",
+    "where": "Relative luminance of linear sRGB components",
+    "url": "https://www.w3.org/TR/WCAG21/relative-luminance.html"
+  },
+  "w3c2024": {
+    "kind": "standard",
+    "title": "Compositing and Blending Level 1",
+    "author": "W3C",
+    "where": "Source-over compositing and the definitions of overlay, hard light, multiply and screen",
+    "url": "https://www.w3.org/TR/2024/CRD-compositing-1-20240321/"
+  },
+  "w3c2026": {
+    "kind": "standard",
+    "title": "CSS Color Module Level 4",
+    "author": "W3C",
+    "where": "Named colors, and Sample code for color conversions, lin_sRGB and gam_sRGB on the unit interval, the sRGB transfer functions in both directions, the sRGB primaries and matrices, linear Bradford adaptation and the D65 matrix from XYZ to linear sRGB",
+    "url": "https://www.w3.org/TR/css-color-4/"
+  },
+  "walker2022": {
+    "kind": "paper",
+    "title": "Pseudo Random Number Generators in Python, R and C++",
+    "author": "Thomas Walker",
+    "year": 2022,
+    "where": "page 6, conversion of two 32-bit draws to one fraction from their upper 27 and 26 bits",
+    "url": "https://thomaswalker1.github.io/projects/pseudo_random_number_generators.pdf"
+  },
+  "wallace-shadows": {
+    "kind": "code",
+    "title": "Fast Rounded Rectangle Shadows",
+    "author": "Evan Wallace",
+    "url": "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/",
+    "licence": "CC0-1.0",
+    "notice": "docs/licensing/third-party/fast-rounded-rectangle-shadows-CC0-1.0.txt"
+  },
+  "walter2007": {
+    "kind": "paper",
+    "title": "Microfacet Models for Refraction through Rough Surfaces",
+    "author": "Bruce Walter, Stephen R. Marschner, Hongsong Li, Kenneth E. Torrance",
+    "year": 2007,
+    "where": "equation 22 and its normal-incidence limit for dielectric Fresnel, the exponent conversion after equation 30, equations 33, 35 and 36 for the GGX distribution and its sampling",
+    "url": "https://www.cs.cornell.edu/~srm/publications/EGSR07-btdf.pdf"
+  },
+  "wang2004": {
+    "kind": "paper",
+    "title": "Image Quality Assessment: From Error Visibility to Structural Similarity",
+    "author": "Zhou Wang, Alan C. Bovik, Hamid R. Sheikh, Eero P. Simoncelli",
+    "year": 2004,
+    "where": "section III, SSIM with the 11 by 11 Gaussian window and the mean of the local indices",
+    "url": "https://ece.uwaterloo.ca/~z70wang/publications/ssim.pdf"
+  },
+  "webgl-noise": {
+    "kind": "code",
+    "title": "webgl-noise",
+    "author": "Ian McEwan, Ashima Arts, and Stefan Gustavson",
+    "year": 2011,
+    "url": "https://github.com/ashima/webgl-noise",
+    "licence": "MIT",
+    "notice": "docs/licensing/third-party/webgl-noise-LICENSE.txt"
+  },
+  "weisstein-rotation": {
+    "kind": "documentation",
+    "title": "Rodrigues' Rotation Formula, MathWorld",
+    "where": "The rotation about a unit axis in terms of the sine and cosine of the angle",
+    "url": "https://mathworld.wolfram.com/RodriguesRotationFormula.html",
+    "read": "2026-12-29"
+  },
+  "weisstein-sphere": {
+    "kind": "documentation",
+    "title": "Sphere Point Picking, MathWorld",
+    "where": "equations 1 to 3, uniform azimuth and uniform cosine of the polar angle",
+    "url": "https://mathworld.wolfram.com/SpherePointPicking.html",
+    "read": "2026-12-29",
+    "author": "Eric W. Weisstein"
+  },
+  "weisstein2026": {
+    "kind": "documentation",
+    "title": "Legendre-Gauss Quadrature",
+    "author": "Eric W. Weisstein, MathWorld",
+    "where": "table of exact abscissas and weights for three nodes, mapped from [-1,1] to [0,1] for a mean",
+    "url": "https://mathworld.wolfram.com/Legendre-GaussQuadrature.html",
+    "read": "2026-12-29"
+  },
+  "wellons2018": {
+    "kind": "paper",
+    "title": "Prospecting for Hash Functions",
+    "author": "Chris Wellons",
+    "year": 2018,
+    "where": "The prospector32 mix and the lowbias32 permutation in the update, shifts 16, 15, 16 and multipliers 7feb352d and 846ca68b, as in the table of two-round constants of https://github.com/skeeto/hash-prospector",
+    "url": "https://nullprogram.com/blog/2018/07/31/"
+  },
+  "welsh2004": {
+    "kind": "paper",
+    "title": "Parallax Mapping with Offset Limiting: A Per-Pixel Approximation of Uneven Surfaces",
+    "author": "Terry Welsh",
+    "year": 2004,
+    "where": "Height scale and bias, and the one-step texture offset from the tangent-space eye vector",
+    "url": "https://faculty.digipen.edu/~gherron/references/References/SurfaceDetail/parallax_mapping.pdf"
+  },
+  "wolfe2022": {
+    "kind": "paper",
+    "title": "Interleaved Gradient Noise: A Different Kind of Low Discrepancy Sequence",
+    "author": "Alan Wolfe",
+    "year": 2022,
+    "where": "Jimenez's nested fractional parts and the animation step of 5.588238 pixels on both axes with a 64-frame period",
+    "url": "https://blog.demofox.org/2022/01/01/interleaved-gradient-noise-a-different-kind-of-low-discrepancy-sequence/"
+  },
+  "worley1996": {
+    "kind": "paper",
+    "title": "A Cellular Texture Basis Function, SIGGRAPH 1996",
+    "author": "Steven Worley",
+    "year": 1996,
+    "where": "pages 291 and 292: F1, the distance to the closest feature point, and its computation over a grid of cells",
+    "url": "https://cedric.cnam.fr/~cubaud/PROCEDURAL/worley.pdf"
+  },
+  "wrenninge2013": {
+    "kind": "paper",
+    "title": "Oz: The Great and Volumetric, SIGGRAPH 2013 Talks",
+    "author": "Magnus Wrenninge, Chris Kulla, Viktor Lundqvist",
+    "year": 2013,
+    "where": "equations 1 and 2",
+    "url": "https://fpsunflower.github.io/ckulla/data/oz_volumes.pdf"
+  },
+  "wronski2016": {
+    "kind": "paper",
+    "title": "Dithering part three: real world 2D quantization dithering",
+    "author": "Bart Wronski",
+    "year": 2016,
+    "where": "Triangular noise for reducing quantization bands",
+    "url": "https://bartwronski.com/2016/10/30/dithering-part-three-real-world-2d-quantization-dithering/"
+  },
+  "xia2016": {
+    "kind": "paper",
+    "title": "FastCDC: A Fast and Efficient Content-Defined Chunking Approach for Data Deduplication, USENIX ATC 2016",
+    "author": "Wen Xia, Yukun Zhou, Hong Jiang, Dan Feng, Yu Hua, Yuchong Hu, Yucheng Zhang, Qing Liu",
+    "year": 2016,
+    "where": "section 3 and figure 2: the gear hash, one shift, one table word and one addition a byte",
+    "url": "https://www.usenix.org/conference/atc16/technical-sessions/presentation/xia"
+  },
+  "xxhash-spec": {
+    "kind": "documentation",
+    "title": "xxHash fast digest algorithm specification",
+    "author": "Yann Collet",
+    "where": "XXH32: the primes PRIME32_1 to PRIME32_5 and the shifts and multiplications of the final mix",
+    "url": "https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md",
+    "read": "2026-12-26"
+  },
+  "yang2020": {
+    "kind": "paper",
+    "title": "A Survey of Temporal Antialiasing Techniques",
+    "author": "Lei Yang, Shiqiu Liu, Marco Salvi",
+    "year": 2020,
+    "where": "Equation 4, Karis's reciprocal luminance weight for accumulation",
+    "url": "https://www.leiy.cc/publications/TAA/TemporalAA.pdf"
+  },
+  "yin2014": {
+    "kind": "paper",
+    "title": "Automatic Stereoscopic 3D Chroma-Key Matting Using Perceptual Analysis and Prediction",
+    "author": "Ling Yin",
+    "year": 2014,
+    "where": "appendix B, CIECAM02 chromatic adaptation, the CAT02 matrix for cone responses",
+    "url": "https://citeseerx.ist.psu.edu/document?doi=cb0f720fa0ac9c4aafc5cd6860bc534430548b62&repid=rep1&type=pdf"
+  },
+  "zhang2015": {
+    "kind": "paper",
+    "title": "Real-time Realistic Rendering of Sunrise and Sunset on the Ocean",
+    "author": "Yuping Zhang",
+    "year": 2015,
+    "where": "equations 2.3 and 2.4, Cornette-Shanks and Rayleigh phase functions, divided by 4 pi for unit integral",
+    "url": "https://userpages.cs.umbc.edu/olano/papers/theses/Zhang2015.pdf"
+  },
+  "zioma2015": {
+    "kind": "paper",
+    "title": "Optimizing PBR, SIGGRAPH 2015",
+    "author": "Renaldas Zioma",
+    "year": 2015,
+    "where": "The GGX distribution and the Approximate V*F slide, with denominator (L dot H)^2 (roughness + 0.5)",
+    "url": "https://developer.arm.com/cfs-file/__key/communityserver-blogs-components-weblogfiles/00-00-00-20-66/siggraph2015_2D00_mmg_2D00_renaldas_2D00_notes.pdf"
+  }
+}

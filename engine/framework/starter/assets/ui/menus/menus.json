@@ -1,0 +1,31 @@
+{
+  "format": "jage-menus",
+  "version": 1,
+  "start": "main",
+  "pause": "pause",
+  "theme": "ui/themes/base.uss",
+  "screens": [
+    {
+      "id": "main",
+      "markup": "ui/menus/main.xml",
+      "default_focus": "play",
+      "back": "ignore",
+      "modal": true,
+      "pauses": true,
+      "styles": [
+        "ui/menus/starter.uss"
+      ]
+    },
+    {
+      "id": "pause",
+      "markup": "ui/menus/pause.xml",
+      "default_focus": "resume",
+      "overlay": true,
+      "modal": true,
+      "pauses": true,
+      "styles": [
+        "ui/menus/starter.uss"
+      ]
+    }
+  ]
+}

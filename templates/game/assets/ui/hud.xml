@@ -1,0 +1,9 @@
+<UI>
+  <VisualElement name="root" class="root" picking="ignore">
+    <Label name="title" class="title" text="__NAME__"/>
+    <Label name="angle" class="value" text="0 DEGREES"/>
+    <Label name="hint" class="hint plate" text="WASD MOVE · SPACE JUMP · B BOOST · V FLY · F1 CREDITS"/>
+    <Button name="credits" class="credits" text="CREDITS" focusable="false"/>
+    <Label name="version" class="version" text=""/>
+  </VisualElement>
+</UI>

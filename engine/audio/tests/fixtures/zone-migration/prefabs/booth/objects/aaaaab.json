@@ -1,0 +1,18 @@
+{
+  "id": "aaaaab",
+  "stable": "a0d10000000000b1",
+  "name": "Booth",
+  "components": {
+    "ReverbZone": {
+      "min_distance": 3.0,
+      "max_distance": 5.0,
+      "preset": "Room"
+    },
+    "Transform": {
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

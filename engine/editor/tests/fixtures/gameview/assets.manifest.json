@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "c4b1e6a3f09d2857",
+      "path": "materials/cube.material.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "4b8c2f91e6a307d5",
+      "path": "materials/default-sky.skybox.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "5d2a8e0c71f4b936",
+      "path": "materials/ground.material.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "3fa6b2c8d1e05974",
+      "path": "ui/badge.png",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2dc333408e3a48e5",
+      "path": "ui/hud.uss",
+      "licence": "proprietary"
+    },
+    {
+      "id": "533d3ccf82394561",
+      "path": "ui/hud.xml",
+      "licence": "proprietary"
+    },
+    {
+      "id": "e2958d1a4b07c6f3",
+      "path": "ui/overlay.uss",
+      "licence": "proprietary"
+    },
+    {
+      "id": "7c41e0b92a6d3f58",
+      "path": "ui/overlay.xml",
+      "licence": "proprietary"
+    },
+    {
+      "id": "9a1e4c7b2d805f31",
+      "path": "volumes/default.volume.json",
+      "licence": "proprietary"
+    }
+  ]
+}

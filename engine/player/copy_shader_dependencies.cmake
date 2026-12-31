@@ -1,0 +1,18 @@
+# The shader dependencies a player ships (cmake -DSRC=<folder> -DDST=<dir> -P): regular copies of the build tree's share/jage/shader-dependencies.
+# The folder mirrors it: a file an earlier layout took along that is no longer in it is removed.
+file(GLOB_RECURSE _wanted RELATIVE "${SRC}" "${SRC}/*")
+file(MAKE_DIRECTORY "${DST}")
+file(GLOB_RECURSE _shipped RELATIVE "${DST}" "${DST}/*")
+foreach(_file IN LISTS _shipped)
+    if(NOT _file IN_LIST _wanted)
+        file(REMOVE "${DST}/${_file}")
+    endif()
+endforeach()
+foreach(_file IN LISTS _wanted)
+    get_filename_component(_folder "${DST}/${_file}" DIRECTORY)
+    file(MAKE_DIRECTORY "${_folder}")
+    if(IS_SYMLINK "${DST}/${_file}")
+        file(REMOVE "${DST}/${_file}")
+    endif()
+    file(COPY_FILE "${SRC}/${_file}" "${DST}/${_file}" ONLY_IF_DIFFERENT)
+endforeach()

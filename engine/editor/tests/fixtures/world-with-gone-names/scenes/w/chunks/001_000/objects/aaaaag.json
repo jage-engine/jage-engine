@@ -1,0 +1,31 @@
+{
+  "id": "aaaaag",
+  "stable": "1111222233330006",
+  "name": "Near",
+  "components": {
+    "LodMember": {
+      "group": "1111222233330007",
+      "level": 0
+    },
+    "Transform": {
+      "position": [
+        90.0,
+        0.0,
+        32.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}
+

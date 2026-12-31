@@ -1,0 +1,4 @@
+// Windows resource script of the jage executable. Icon id 1 is the lowest id, so Explorer, the
+// taskbar and Alt+Tab use it for the executable; window_win32.cpp loads the same id for the window class.
+// jage.ico is written by `jage app-icon` (PNG frames of 16 to 256 pixels, Windows Vista or newer).
+1 ICON "jage.ico"

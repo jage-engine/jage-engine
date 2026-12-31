@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- a game whose gameplay lives in a dependency assembly, as a stub Game.dll beside a Gameplay.dll does -->
+  <PropertyGroup>
+    <AssemblyName>DepGame</AssemblyName>
+    <RootNamespace>DepGame</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <ItemGroup>
+    <ProjectReference Include="../lib/DepLib.csproj" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

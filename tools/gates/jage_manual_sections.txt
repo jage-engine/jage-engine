@@ -1,0 +1,2 @@
+# Sections of the engine reference that a message, an API page or a C# comment names and no public chapter holds: a user cannot read them.
+# jage_manual.py fails on one that is not listed. A line goes when the section stands in the chapter's game guide or no text names it.

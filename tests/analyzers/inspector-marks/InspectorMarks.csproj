@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Inspector attribute misuse: JAGE0013 must refuse each mark below, and leave GoodMarks alone (ctest scripting.inspector_marks). -->
+  <PropertyGroup>
+    <AssemblyName>InspectorMarks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

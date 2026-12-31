@@ -1,0 +1,54 @@
+== fsA
+warning[E41201]: argument might not be dynamic uniform
+  --> prototype.slang:11:83
+   |
+11 | float4 fsA(VSOut i) : SV_Target { Mat m = gMats[gPush.tex]; return sample_bindless(m.tex, m.smp, i.uv); }
+   |                                                                                   ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+---'
+exit 0
+== fsB
+warning[E41201]: argument might not be dynamic uniform
+  --> prototype.slang:13:57
+   |
+13 | float4 fsB(VSOut i) : SV_Target { return sample_bindless(gPush.tex, gPush.smp, i.uv); }
+   |                                                         ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+---'
+exit 0
+== fsC
+warning[E41201]: argument might not be dynamic uniform
+ --> prototype.slang:8:58
+  |
+8 | float4 helper(uint t, float2 uv) { return sample_bindless(t, gPush.smp, uv); }
+  |                                                          ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+--'
+exit 0
+== fsD
+warning[E41201]: argument might not be dynamic uniform
+ --> prototype.slang:9:60
+  |
+9 | float4 helperUv(float2 uv, uint t) { return sample_bindless(t, gPush.smp, uv); }
+  |                                                            ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+--'
+warning[E41201]: argument might not be dynamic uniform
+ --> prototype.slang:9:60
+  |
+9 | float4 helperUv(float2 uv, uint t) { return sample_bindless(t, gPush.smp, uv); }
+  |                                                            ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+--'
+exit 0
+== fsE
+exit 0
+== fsF
+warning[E41201]: argument might not be dynamic uniform
+  --> prototype.slang:21:57
+   |
+21 | float4 fsF(VSOut i) : SV_Target { return sample_bindless(gPush.tex, gPush.smp, i.uv) + sample_bindless(gPush.a, gPush.smp, i.uv); }
+   |                                                         ^ argument for 'texture' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+---'
+warning[E41201]: argument might not be dynamic uniform
+  --> prototype.slang:21:103
+   |
+21 | float4 fsF(VSOut i) : SV_Target { return sample_bindless(gPush.tex, gPush.smp, i.uv) + sample_bindless(gPush.a, gPush.smp, i.uv); }
+   |                                                                                                       ^ argument for 'sampler' might not be a dynamic uniform, use `asDynamicUniform()` to silence this warning.
+---'
+exit 0

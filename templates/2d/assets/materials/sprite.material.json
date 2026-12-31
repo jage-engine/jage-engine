@@ -1,0 +1,19 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Sprite",
+  "shader": "JAGE/Sprite-Unlit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_Surface": "transparent",
+    "_Blend": "alpha",
+    "_Cull": "both",
+    "_BaseColor": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ]
+  },
+  "textures": {}
+}

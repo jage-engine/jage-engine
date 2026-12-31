@@ -1,0 +1,585 @@
+{
+  "version": 8,
+  "cmakeMinimumRequired": {
+    "major": 4,
+    "minor": 0,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "JAGE_WERROR": "ON"
+      }
+    },
+    {
+      "name": "macos-clang",
+      "inherits": "base",
+      "displayName": "macOS, Apple Clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "15.0"
+      }
+    },
+    {
+      "name": "linux-clang",
+      "inherits": "base",
+      "displayName": "Linux, Clang",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++"
+      }
+    },
+    {
+      "name": "windows-clangcl",
+      "inherits": "base",
+      "displayName": "Windows, clang-cl (MSVC ABI)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang-cl",
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded"
+      }
+    },
+    {
+      "name": "windows-msvc",
+      "inherits": "base",
+      "displayName": "Windows, MSVC (second CI compiler)",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded"
+      }
+    },
+    {
+      "name": "macos-noexcept",
+      "inherits": "macos-clang",
+      "displayName": "macOS, Apple Clang, -fno-exceptions -fno-rtti",
+      "cacheVariables": {
+        "JAGE_EXCEPTIONS": "OFF"
+      }
+    },
+    {
+      "name": "linux-noexcept",
+      "inherits": "linux-clang",
+      "displayName": "Linux, Clang, -fno-exceptions -fno-rtti",
+      "cacheVariables": {
+        "JAGE_EXCEPTIONS": "OFF"
+      }
+    },
+    {
+      "name": "macos-asan",
+      "inherits": "macos-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "address",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "macos-ubsan",
+      "inherits": "macos-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "undefined",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "macos-asan-ubsan",
+      "inherits": "macos-clang",
+      "displayName": "macOS, Apple Clang, the address and undefined behaviour sanitizers in one build (the nightly's)",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "address,undefined",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "macos-tsan",
+      "inherits": "macos-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "thread",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "inherits": "linux-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "address",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-ubsan",
+      "inherits": "linux-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "undefined",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-tsan",
+      "inherits": "linux-clang",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "thread",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-fuzz",
+      "inherits": "linux-clang",
+      "displayName": "Linux, Clang, the libFuzzer harnesses of tools/fuzz under the address and undefined sanitizers",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "address,undefined",
+        "JAGE_FUZZ": "ON",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "windows-clangcl-asan",
+      "inherits": "windows-clangcl",
+      "cacheVariables": {
+        "JAGE_SANITIZER": "address",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreadedDLL"
+      }
+    },
+    {
+      "name": "wheel",
+      "hidden": true,
+      "displayName": "The Python wheel: server profile, cache-only shaders, no test suites",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "JAGE_PYTHON": "on",
+        "JAGE_PROFILE": "server",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "macos-wheel",
+      "inherits": ["wheel", "macos-clang"]
+    },
+    {
+      "name": "linux-wheel",
+      "inherits": ["wheel", "linux-clang"],
+      "cacheVariables": {
+        "JAGE_PYTHON_STATIC_RUNTIME": "ON"
+      }
+    },
+    {
+      "name": "windows-wheel",
+      "inherits": ["wheel", "windows-clangcl"]
+    }
+,
+    {
+      "name": "android-arm64",
+      "inherits": "base",
+      "displayName": "Android ARM64 (Bionic, minSdk 25), the pinned NDK's Clang through its own toolchain file",
+      "toolchainFile": "${sourceDir}/cmake/JageAndroidToolchain.cmake",
+      "cacheVariables": {
+        "JAGE_ANDROID_ABI": "arm64-v8a",
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "android-arm32",
+      "inherits": "base",
+      "displayName": "Android ARMv7 NEON (Bionic, minSdk 25), the pinned NDK's Clang through its own toolchain file",
+      "toolchainFile": "${sourceDir}/cmake/JageAndroidToolchain.cmake",
+      "cacheVariables": {
+        "JAGE_ANDROID_ABI": "armeabi-v7a",
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_ASTC_ENCODER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "ios-arm64",
+      "inherits": "base",
+      "displayName": "iOS ARM64 device (SDK iphoneos, iOS 18.0), Apple Clang through CMake's own iOS support",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_SYSROOT": "iphoneos",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_ASTC_ENCODER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "ios-catalyst-arm64",
+      "inherits": "base",
+      "displayName": "Mac Catalyst ARM64 (the iOS code on the macOS SDK's iOSSupport, iOS 18.0), Apple Clang through CMake's own iOS support",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_SYSROOT": "macosx",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "JAGE_IOS_CATALYST": "ON",
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_ASTC_ENCODER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "ios-sim-arm64",
+      "inherits": "base",
+      "displayName": "iOS Simulator ARM64 (SDK iphonesimulator, iOS 18.0), Apple Clang through CMake's own iOS support",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_SYSTEM_NAME": "iOS",
+        "CMAKE_OSX_SYSROOT": "iphonesimulator",
+        "CMAKE_OSX_ARCHITECTURES": "arm64",
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "18.0",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_ASTC_ENCODER": "OFF",
+        "JAGE_BUILD_TESTS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "web-wasm",
+      "inherits": "base",
+      "displayName": "Web, wasm32 (Emscripten, pthreads, no exceptions), the pinned SDK's toolchain file; suites under Node",
+      "toolchainFile": "${sourceDir}/cmake/JageWebToolchain.cmake",
+      "cacheVariables": {
+        "JAGE_PROFILE": "server",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_EXCEPTIONS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    },
+    {
+      "name": "web-game",
+      "inherits": "base",
+      "displayName": "Web page module, wasm32 (Emscripten, profile game): the canvas, input, Web Audio; page tests in headless Chrome",
+      "toolchainFile": "${sourceDir}/cmake/JageWebToolchain.cmake",
+      "cacheVariables": {
+        "JAGE_PROFILE": "game",
+        "JAGE_SHADER_COMPILER": "OFF",
+        "JAGE_EXCEPTIONS": "OFF",
+        "JAGE_PYTHON": "off",
+        "JAGE_CSHARP": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "macos-clang",
+      "configurePreset": "macos-clang"
+    },
+    {
+      "name": "linux-clang",
+      "configurePreset": "linux-clang"
+    },
+    {
+      "name": "windows-clangcl",
+      "configurePreset": "windows-clangcl"
+    },
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc"
+    },
+    {
+      "name": "macos-noexcept",
+      "configurePreset": "macos-noexcept"
+    },
+    {
+      "name": "linux-noexcept",
+      "configurePreset": "linux-noexcept"
+    },
+    {
+      "name": "macos-asan",
+      "configurePreset": "macos-asan"
+    },
+    {
+      "name": "macos-ubsan",
+      "configurePreset": "macos-ubsan"
+    },
+    {
+      "name": "macos-asan-ubsan",
+      "configurePreset": "macos-asan-ubsan"
+    },
+    {
+      "name": "macos-tsan",
+      "configurePreset": "macos-tsan"
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
+    },
+    {
+      "name": "linux-ubsan",
+      "configurePreset": "linux-ubsan"
+    },
+    {
+      "name": "linux-tsan",
+      "configurePreset": "linux-tsan"
+    },
+    {
+      "name": "linux-fuzz",
+      "configurePreset": "linux-fuzz",
+      "targets": ["jage_fuzz"]
+    },
+    {
+      "name": "windows-clangcl-asan",
+      "configurePreset": "windows-clangcl-asan"
+    },
+    {
+      "name": "macos-wheel",
+      "configurePreset": "macos-wheel"
+    },
+    {
+      "name": "linux-wheel",
+      "configurePreset": "linux-wheel"
+    },
+    {
+      "name": "windows-wheel",
+      "configurePreset": "windows-wheel"
+    }
+,
+    {
+      "name": "android-arm64",
+      "configurePreset": "android-arm64"
+    },
+    {
+      "name": "android-arm32",
+      "configurePreset": "android-arm32"
+    },
+    {
+      "name": "ios-arm64",
+      "configurePreset": "ios-arm64"
+    },
+    {
+      "name": "ios-sim-arm64",
+      "configurePreset": "ios-sim-arm64"
+    },
+    {
+      "name": "ios-catalyst-arm64",
+      "configurePreset": "ios-catalyst-arm64"
+    },
+    {
+      "name": "web-wasm",
+      "configurePreset": "web-wasm"
+    },
+    {
+      "name": "web-game",
+      "configurePreset": "web-game"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "macos-clang",
+      "configurePreset": "macos-clang",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-clang",
+      "configurePreset": "linux-clang",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows-clangcl",
+      "configurePreset": "windows-clangcl",
+      "environment": { "JAGE_REQUIRE_D3D12_LAYER": "1" },
+      "output": {
+        "outputOnFailure": true
+      },
+      "filter": {
+        "exclude": {
+          "label": "managed"
+        }
+      }
+    },
+    {
+      "name": "windows-msvc",
+      "configurePreset": "windows-msvc",
+      "environment": { "JAGE_REQUIRE_D3D12_LAYER": "1" },
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "macos-noexcept",
+      "configurePreset": "macos-noexcept",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-noexcept",
+      "configurePreset": "linux-noexcept",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "sanitized",
+      "hidden": true,
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "JAGE_TIMING_ASSERT": "0"
+      },
+      "filter": {
+        "exclude": {
+          "label": "no-sanitizer"
+        }
+      }
+    },
+    {
+      "name": "macos-asan",
+      "configurePreset": "macos-asan",
+      "inherits": "sanitized"
+    },
+    {
+      "name": "macos-ubsan",
+      "configurePreset": "macos-ubsan",
+      "inherits": "sanitized"
+    },
+    {
+      "name": "macos-asan-ubsan",
+      "configurePreset": "macos-asan-ubsan",
+      "inherits": "sanitized",
+      "filter": {
+        "exclude": {
+          "label": "no-sanitizer|no-asan-ubsan"
+        }
+      }
+    },
+    {
+      "name": "macos-tsan",
+      "configurePreset": "macos-tsan",
+      "inherits": "sanitized",
+      "filter": {
+        "exclude": {
+          "label": "no-sanitizer|notsan"
+        }
+      }
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan",
+      "inherits": "sanitized"
+    },
+    {
+      "name": "linux-ubsan",
+      "configurePreset": "linux-ubsan",
+      "inherits": "sanitized"
+    },
+    {
+      "name": "linux-tsan",
+      "configurePreset": "linux-tsan",
+      "inherits": "sanitized",
+      "filter": {
+        "exclude": {
+          "label": "no-sanitizer|notsan"
+        }
+      }
+    },
+    {
+      "name": "windows-clangcl-asan",
+      "configurePreset": "windows-clangcl-asan",
+      "environment": { "JAGE_REQUIRE_D3D12_LAYER": "1" },
+      "inherits": "sanitized"
+    },
+    {
+      "name": "android-arm64",
+      "configurePreset": "android-arm64",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "android-arm32",
+      "configurePreset": "android-arm32",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "web-wasm",
+      "configurePreset": "web-wasm",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "web-game",
+      "configurePreset": "web-game",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

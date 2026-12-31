@@ -1,0 +1,17 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Yard",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.62,
+      0.66,
+      0.72,
+      1.0
+    ],
+    "_Smoothness": 0.2
+  },
+  "textures": {}
+}

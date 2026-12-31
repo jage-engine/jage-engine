@@ -1,0 +1,22 @@
+add_executable(jage_tween_tests test_tween.cpp test_track.cpp test_stage.cpp test_origin.cpp main.cpp)
+# the whole archive: the components, the systems, the scenario, the command and the probes are static registrations
+target_link_libraries(jage_tween_tests PRIVATE jage::test jage::test_alloc jage::sim jage::jobs jage::scripting)
+# whole archives through the helper: the scene's Transform and transform system and the origin's systems register statically too
+jage_link_whole_archives(jage_tween_tests jage_tween jage_scene jage_geo)
+target_include_directories(jage_tween_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+jage_apply_warnings(jage_tween_tests)
+foreach(t track clock layout events eases lanes channels fields control errors lifetime determinism allocations stage origin)
+    add_test(NAME tween.${t} COMMAND jage_tween_tests ${t})
+endforeach()
+# the scenario's runs against a second process in Auto (manual 06, "Determinism")
+add_test(NAME tween.world_determinism COMMAND jage world determinism --scenario tween-mix --entities 500 --steps 400)
+
+if(NOT JAGE_PROFILE STREQUAL "server")
+    add_executable(jage_tween_present_tests test_present.cpp main.cpp)
+    target_link_libraries(jage_tween_present_tests PRIVATE jage::test jage::test_alloc jage::sim jage::jobs jage::renderer jage::audio)
+    jage_link_whole_archives(jage_tween_present_tests jage_tween_present jage_tween jage_scene jage_script_bindings)
+    target_include_directories(jage_tween_present_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+    jage_apply_warnings(jage_tween_present_tests)
+    jage_fp_class(jage_tween_present_tests RELAXED)
+    add_test(NAME tween.present COMMAND jage_tween_present_tests present)
+endif()

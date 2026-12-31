@@ -1,0 +1,31 @@
+{
+  "id": "aaaaad",
+  "stable": "1111222233330003",
+  "name": "Rock LOD1",
+  "components": {
+    "LodMember": {
+      "group": "aaaaab",
+      "level": 1
+    },
+    "Transform": {
+      "position": [
+        24.0,
+        0.0,
+        32.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}
+

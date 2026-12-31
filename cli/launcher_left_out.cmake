@@ -1,0 +1,6 @@
+# android.launcher_left_out: an Android build tree defines no launcher target (manual 01, "Engine packages")
+file(STRINGS "${BUILD}/build.ninja" _jage_launcher_lines REGEX "^build jage_launcher: ")
+if(_jage_launcher_lines)
+    message(FATAL_ERROR "the Android build defines the launcher, which needs fexecve (Bionic: API 28) and an engine home: ${_jage_launcher_lines}")
+endif()
+message(STATUS "no launcher in ${BUILD}")

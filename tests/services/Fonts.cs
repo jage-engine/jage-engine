@@ -1,0 +1,100 @@
+// Fonts loaded at run time and a language's fallback order through the C# surface (manual 13, "Fonts from C#").
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
+using Jage;
+using Jage.UI;
+
+namespace ServicesFixture
+{
+    public static unsafe partial class Calls
+    {
+        [UnmanagedCallersOnly]
+        public static int UiFonts(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            byte[] bytes = File.ReadAllBytes(r.Out + ".ttf");
+            var font = Font.FromBytes("FixtureCyrillic", bytes);
+            r.Put("loaded", font != null && font.Name == "FixtureCyrillic");
+            r.Put("refused", Font.FromBytes("NoFont", new byte[] { 1, 2, 3, 4 }) == null && Font.Load(default) == null);
+            if (font == null) return;
+            var doc = new Document(400, 100);
+            doc.Load("<UI><Label name=\"ru\" lang=\"ru\" text=\"Привет\"/><Label name=\"en\" lang=\"en\" text=\"Привет\"/></UI>");
+            doc.Update();
+            var ru = doc.Root.Find<Label>(name: "ru")!;
+            var en = doc.Root.Find<Label>(name: "en")!;
+            float before = ru.MeasureText("Привет").x;
+            var list = Font.Fallbacks("ru");
+            list.Add(font);
+            r.Put("same", ReferenceEquals(list, Font.Fallbacks("RU")) && Font.Fallbacks("ru").Count == 1);
+            r.Put("installed", Font.InstallFallbacks());
+            float after = ru.MeasureText("Привет").x, other = en.MeasureText("Привет").x;
+            r.Put("measure", string.Create(CultureInfo.InvariantCulture, $"{before != after} {other == before}"));
+            r.Put("cleared", Font.SetLanguageFallbacks("ru", Array.Empty<Font>()) && ru.MeasureText("Привет").x == before);
+            list.Clear();
+            doc.Destroy();
+        });
+
+        [UnmanagedCallersOnly]
+        public static int UiPackagedAssets(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            var settings = PanelSettings.FromAsset(Jage.Assets.FindPath("ui/panel.json"));
+            r.Put("settings", settings != null);
+            if (settings == null) return;
+            r.Put("sort", settings.SortingOrder);
+            var doc = new Document(64, 64);
+            doc.Panel = settings;
+            r.Put("doc_sort", doc.SortingOrder);
+            r.Put("scale", string.Create(CultureInfo.InvariantCulture, $"{doc.Scale:F2}"));
+            doc.Load("<UI><VisualElement name=\"bg\" class=\"panel-bg\"/><Label name=\"base\" class=\"base-font\" text=\"Привет\"/><Label name=\"panel_font\" class=\"panel-font\" text=\"Привет\"/><Label name=\"proj_font\" class=\"proj-font\" text=\"Привет\"/></UI>");
+            doc.Update();
+            var baseLbl = doc.Root.Find<Label>(name: "base")!;
+            var panelLbl = doc.Root.Find<Label>(name: "panel_font")!;
+            var projLbl = doc.Root.Find<Label>(name: "proj_font")!;
+            float baseW = baseLbl.MeasureText("Привет").x;
+            float panelW = panelLbl.MeasureText("Привет").x;
+            float projW = projLbl.MeasureText("Привет").x;
+            r.Put("fonts", string.Create(CultureInfo.InvariantCulture, $"{panelW != baseW} {projW != baseW} {MathF.Abs(panelW - projW) < 0.01f}"));
+            var pixels = new byte[64 * 64 * 4];
+            bool waiting = !doc.AllTextDrawn;
+            bool rendered = doc.Render(pixels, 64, 64);
+            r.Put("whole", waiting && doc.AllTextDrawn);
+            int green = 0, dark = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+            {
+                if (pixels[i + 1] > 180 && pixels[i] < 40 && pixels[i + 2] < 40) ++green;
+                if (pixels[i] < 40 && pixels[i + 1] < 40 && pixels[i + 2] < 40 && pixels[i + 3] > 200) ++dark;
+            }
+            r.Put("render", string.Create(CultureInfo.InvariantCulture, $"{rendered} {green} {dark}"));
+            doc.Destroy();
+        });
+
+        // the panel's settings loaded a hundred times, as a game does that loads them with each panel it opens
+        [UnmanagedCallersOnly]
+        public static int UiPanelSettingsAgain(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            int fonts = 0;
+            for (int i = 0; i < 100; ++i) fonts += PanelSettings.FromAsset(Jage.Assets.FindPath("ui/panel.json"))?.Fonts.Count ?? 0;
+            r.Put("fonts", fonts);
+        });
+
+        [UnmanagedCallersOnly]
+        public static int UiRefusedAssetPaths(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            var settings = PanelSettings.FromAsset(Jage.Assets.FindPath("ui/bad_panel.json"));
+            r.Put("bad_settings", settings != null && settings.Fonts.Count == 0);
+            var doc = new Document(32, 32);
+            string absPng = r.Out + ".png";
+            doc.Load($"<UI><VisualElement style=\"position: absolute; left: 0px; top: 0px; width: 16px; height: 16px; background-image: url('asset:../outside.png');\"/><VisualElement style=\"position: absolute; left: 16px; top: 0px; width: 16px; height: 16px; background-image: url('asset:{absPng}');\"/></UI>");
+            doc.Update();
+            var pixels = new byte[32 * 32 * 4];
+            bool rendered = doc.Render(pixels, 32, 32);
+            int green = 0;
+            for (int i = 0; i < pixels.Length; i += 4)
+                if (pixels[i + 1] > 180 && pixels[i] < 40 && pixels[i + 2] < 40) ++green;
+            r.Put("refused_render", string.Create(CultureInfo.InvariantCulture, $"{rendered} {green}"));
+            doc.Destroy();
+        });
+    }
+}

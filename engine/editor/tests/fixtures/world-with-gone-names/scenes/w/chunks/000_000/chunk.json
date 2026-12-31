@@ -1,0 +1,14 @@
+{
+  "format": "jage-scene",
+  "version": 4,
+  "name": "w/000_000",
+  "kind": "chunk",
+  "singletons": {},
+  "objects": [
+    "aaaaac",
+    "aaaaad",
+    "aaaaae"
+  ],
+  "next_id": 5
+}
+

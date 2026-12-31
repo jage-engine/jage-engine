@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game's C#: every .cs file below this folder. `jage script build` compiles it (JAGE manual, chapter 39). -->
+  <PropertyGroup>
+    <AssemblyName>__NAME__</AssemblyName>
+    <RootNamespace>__NAME__</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+  <!-- With the jage-steam package in the project (`jage package add`), JAGE_STEAM compiles the Steam party (source/Party.cs). A condition, no build target: with one of its own the project compiles at every start. -->
+  <PropertyGroup Condition="$(JagePackageAssemblies.Contains(';Jage.Steam;'))">
+    <DefineConstants>$(DefineConstants);JAGE_STEAM</DefineConstants>
+  </PropertyGroup>
+</Project>

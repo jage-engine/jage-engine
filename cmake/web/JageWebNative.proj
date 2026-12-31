@@ -1,0 +1,17 @@
+<Project>
+  <!-- The call tables of a web build's C# (cmake/JageWebCSharp.cmake, manual 22 "C# in the browser"): the WebAssembly SDK's own task. -->
+  <UsingTask TaskName="Microsoft.WebAssembly.Build.Tasks.ManagedToNativeGenerator" AssemblyFile="$(JageWasmAppBuilder)" />
+  <Target Name="Build">
+    <ItemGroup>
+      <JageAssembly Include="$(JageAssemblyDir)/*.dll" />
+      <JagePInvokeModule Include="libSystem.Native;libSystem.IO.Compression.Native" />
+    </ItemGroup>
+    <ManagedToNativeGenerator
+      Assemblies="@(JageAssembly)"
+      PInvokeModules="@(JagePInvokeModule)"
+      PInvokeOutputPath="$(JageOut)/pinvoke-table.h"
+      InterpToNativeOutputPath="$(JageOut)/wasm_m2n_invoke.g.h"
+      CacheFilePath="$(JageOut)/m2n.cache"
+      IsLibraryMode="false" />
+  </Target>
+</Project>

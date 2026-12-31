@@ -1,0 +1,673 @@
+{
+  "format": "jage-adb-transcript",
+  "version": 1,
+  "about": "What a stand-in adb answers, per scenario: the first answer whose serial (when given) and arguments match the call after -s <serial>; an argument ending in * matches by its start, more takes any arguments after; a scenario's own answers come before its base's. tools/android/device_smoke.py --self-test and jage_standin_adb replay it (manual 28, \"Devices and Build & Run\").",
+  "scenarios": {
+    "smoke": {
+      "answers": [
+        {
+          "args": [
+            "exec-out",
+            "screencap"
+          ],
+          "bytes": [
+            {
+              "hex": "40000000200000000100000000000000"
+            },
+            {
+              "hex": "00000000",
+              "repeat": 1024
+            },
+            {
+              "hex": "ffb450ff",
+              "repeat": 1024
+            }
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "'am' 'start'*"
+          ],
+          "stdout": [
+            "Status: ok",
+            "LaunchState: COLD",
+            "TotalTime: 640",
+            "WaitTime: 650",
+            "Complete"
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "dumpsys",
+            "meminfo"
+          ],
+          "more": true,
+          "stdout": [
+            "           TOTAL PSS:   204800            TOTAL RSS:   300000"
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "dumpsys",
+            "window"
+          ],
+          "stdout": [
+            "  mCurrentFocus=Window{1 u0 a.b/io.jage.shell.JageActivity}"
+          ]
+        },
+        {
+          "args": [
+            "get-state"
+          ],
+          "stdout": [
+            "device"
+          ]
+        },
+        {
+          "args": [
+            "logcat",
+            "-c"
+          ]
+        },
+        {
+          "args": [
+            "logcat"
+          ],
+          "more": true,
+          "stdout": [
+            "E/jage: build: an error line",
+            "I/jage: platform: platform android (Android) adapter android-ndk",
+            "I/jage: platform: capability touch available android-input",
+            "I/jage: platform: platform report end",
+            "I/jage: startup: first_frame_presented at 700.0 ms",
+            "I/jage: startup: game_code_loaded at 2500.0 ms",
+            "I/jage: startup: first_game_frame at 1500.0 ms",
+            "I/jage: startup: play_started at 4000.0 ms",
+            "I/jage: player: memory in play: engine-owned 90.00 MiB of budget 125.52 MiB (heap 62.00, committed 0.00, device 28.00), footprint budget 253.52 MiB, tier low at 1920x1200",
+            "I/jage: platform report, exit 0",
+            "W/jage: rhi: vulkan validation: VUID-x: a warning",
+            "I/jage: played 600 frames, exit 0",
+            "I/jage: player: determinism: physics hash 0x1234567890abcdef",
+            "I/jage: validation: the layer on 2 devices, 1 messages",
+            "I/jage: platform: jage_android_main returned 0",
+            "I/jage: after the marker"
+          ]
+        },
+        {
+          "args": [
+            "install"
+          ],
+          "more": true,
+          "stdout": [
+            "Performing Streamed Install",
+            "Success"
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "input",
+            "keyevent"
+          ],
+          "more": true
+        },
+        {
+          "args": [
+            "shell",
+            "wm",
+            "dismiss-keyguard"
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "am",
+            "force-stop"
+          ],
+          "more": true
+        }
+      ]
+    },
+    "offline": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "get-state"
+          ],
+          "stdout": [
+            "offline"
+          ]
+        }
+      ]
+    },
+    "incompatible": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "install"
+          ],
+          "more": true,
+          "stdout": [
+            "Performing Streamed Install"
+          ],
+          "stderr": [
+            "adb: failed to install /data/local/tmp/Game.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.jage.test signatures do not match newer version; ignoring!]"
+          ],
+          "exit": 1
+        }
+      ]
+    },
+    "silent": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "logcat",
+            "-v"
+          ],
+          "more": true,
+          "hang": 30
+        }
+      ]
+    },
+    "picture-black": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "exec-out",
+            "screencap"
+          ],
+          "bytes": [
+            {
+              "hex": "40000000200000000100000000000000"
+            },
+            {
+              "hex": "00000000",
+              "repeat": 2048
+            }
+          ]
+        }
+      ]
+    },
+    "focus-shade": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "shell",
+            "dumpsys",
+            "window"
+          ],
+          "stdout": [
+            "  mCurrentFocus=Window{1 u0 NotificationShade}"
+          ]
+        }
+      ]
+    },
+    "pss-high": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "shell",
+            "dumpsys",
+            "meminfo"
+          ],
+          "more": true,
+          "stdout": [
+            "           TOTAL PSS:   307200            TOTAL RSS:   300000"
+          ]
+        }
+      ]
+    },
+    "displayed-slow": {
+      "base": "smoke",
+      "answers": [
+        {
+          "args": [
+            "shell",
+            "'am' 'start'*"
+          ],
+          "stdout": [
+            "Status: ok",
+            "LaunchState: COLD",
+            "TotalTime: 900",
+            "WaitTime: 650",
+            "Complete"
+          ]
+        }
+      ]
+    },
+    "devices": {
+      "answers": [
+        {
+          "args": [
+            "start-server"
+          ]
+        },
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            "R5CX                   device usb:1-1 product:akita model:Pixel_8a device:akita transport_id:1",
+            "TB311                  device usb:1-2 product:TB311FU model:Lenovo_TB311FU device:TB311FU transport_id:2",
+            "OLD24                  device usb:1-3 product:old model:Old_Phone device:old transport_id:3",
+            "LOCKED                 unauthorized usb:1-4 transport_id:4",
+            "GONE                   offline transport_id:5",
+            "PERM                   no permissions (user in plugdev group; are your udev rules wrong?); see [http://developer.android.com/tools/device.html] usb:1-5 transport_id:6",
+            "(no serial number)     unauthorized usb:1-6 transport_id:7",
+            ""
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.model"
+          ],
+          "stdout": [
+            "Pixel 8a"
+          ],
+          "stderr": [
+            "adb server version (41) doesn't match this client (39); killing...",
+            "* daemon started successfully"
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.build.version.sdk"
+          ],
+          "stdout": [
+            "35"
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.cpu.abilist"
+          ],
+          "stdout": [
+            "arm64-v8a,armeabi-v7a,armeabi"
+          ]
+        },
+        {
+          "serial": "TB311",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.model"
+          ],
+          "stdout": [
+            "Lenovo TB311FU"
+          ]
+        },
+        {
+          "serial": "TB311",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.build.version.sdk"
+          ],
+          "stdout": [
+            "25"
+          ]
+        },
+        {
+          "serial": "TB311",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.cpu.abilist"
+          ],
+          "stdout": [
+            "armeabi-v7a,armeabi"
+          ]
+        },
+        {
+          "serial": "OLD24",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.model"
+          ],
+          "stdout": [
+            "Old\tPhone\r"
+          ]
+        },
+        {
+          "serial": "OLD24",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.build.version.sdk"
+          ],
+          "stdout": [
+            "24"
+          ]
+        },
+        {
+          "serial": "OLD24",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.cpu.abilist"
+          ],
+          "stdout": [
+            "arm64-v8a,armeabi-v7a"
+          ]
+        }
+      ]
+    },
+    "empty": {
+      "answers": [
+        {
+          "args": [
+            "start-server"
+          ]
+        },
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            ""
+          ]
+        }
+      ]
+    },
+    "slow": {
+      "answers": [
+        {
+          "args": [
+            "start-server"
+          ]
+        },
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "hang": 30,
+          "stdout": [
+            "List of devices attached",
+            ""
+          ]
+        }
+      ]
+    },
+    "deploy": {
+      "answers": [
+        {
+          "args": [
+            "start-server"
+          ]
+        },
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            "R5CX                   device usb:1-1 product:akita model:Pixel_8a device:akita transport_id:1",
+            ""
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.model"
+          ],
+          "stdout": [
+            "Pixel 8a"
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.build.version.sdk"
+          ],
+          "stdout": [
+            "35"
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.cpu.abilist"
+          ],
+          "stdout": [
+            "arm64-v8a,armeabi-v7a,armeabi"
+          ]
+        },
+        {
+          "args": [
+            "get-state"
+          ],
+          "stdout": [
+            "device"
+          ],
+          "stderr": [
+            "adb server version (41) doesn't match this client (39); killing...",
+            "* daemon started successfully"
+          ]
+        },
+        {
+          "args": [
+            "install"
+          ],
+          "more": true,
+          "stdout": [
+            "Performing Streamed Install",
+            "Success"
+          ]
+        },
+        {
+          "args": [
+            "logcat",
+            "-c"
+          ]
+        },
+        {
+          "args": [
+            "shell",
+            "'am' 'start'*"
+          ],
+          "stdout": [
+            "Status: ok",
+            "LaunchState: COLD",
+            "TotalTime: 640",
+            "WaitTime: 650",
+            "Complete"
+          ]
+        },
+        {
+          "args": [
+            "logcat"
+          ],
+          "more": true,
+          "stdout": [
+            "--------- beginning of main",
+            "I/jage    : platform: platform android (Android) adapter android-ndk",
+            "I/jage    : startup: first_game_frame at 1500.0 ms",
+            "I/jage    : played 60 frames, exit 3",
+            "I/jage    : platform: jage_android_main returned 3",
+            "I/jage    : after the marker"
+          ]
+        }
+      ]
+    },
+    "deploy-two": {
+      "base": "deploy",
+      "answers": [
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            "R5CX                   device usb:1-1 product:akita model:Pixel_8a device:akita transport_id:1",
+            "P4E                    device usb:1-2 product:pico model:A8150 device:PICOA8150 transport_id:2",
+            ""
+          ]
+        },
+        {
+          "serial": "P4E",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.model"
+          ],
+          "stdout": [
+            "A8150"
+          ]
+        },
+        {
+          "serial": "P4E",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.build.version.sdk"
+          ],
+          "stdout": [
+            "32"
+          ]
+        },
+        {
+          "serial": "P4E",
+          "args": [
+            "shell",
+            "getprop",
+            "ro.product.cpu.abilist"
+          ],
+          "stdout": [
+            "arm64-v8a"
+          ]
+        }
+      ]
+    },
+    "deploy-other": {
+      "base": "deploy-two",
+      "answers": [
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            "P4E                    device usb:1-2 product:pico model:A8150 device:PICOA8150 transport_id:2",
+            ""
+          ]
+        },
+        {
+          "serial": "R5CX",
+          "args": [
+            "get-state"
+          ],
+          "stderr": [
+            "error: device 'R5CX' not found"
+          ],
+          "exit": 1
+        }
+      ]
+    },
+    "deploy-locked": {
+      "base": "deploy",
+      "answers": [
+        {
+          "args": [
+            "devices",
+            "-l"
+          ],
+          "stdout": [
+            "List of devices attached",
+            "R5CX                   device usb:1-1 product:akita model:Pixel_8a device:akita transport_id:1",
+            "LOCKED                 unauthorized usb:1-2 transport_id:2",
+            ""
+          ]
+        }
+      ]
+    },
+    "deploy-incompatible": {
+      "base": "deploy",
+      "answers": [
+        {
+          "args": [
+            "install"
+          ],
+          "more": true,
+          "stdout": [
+            "Performing Streamed Install"
+          ],
+          "stderr": [
+            "adb: failed to install /data/local/tmp/Game.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package com.jage.test signatures do not match newer version; ignoring!]"
+          ],
+          "exit": 1
+        }
+      ]
+    },
+    "deploy-clear-fails": {
+      "base": "deploy",
+      "answers": [
+        {
+          "args": [
+            "logcat",
+            "-c"
+          ],
+          "stderr": [
+            "failed to clear the 'main' log"
+          ],
+          "exit": 1
+        },
+        {
+          "args": [
+            "logcat"
+          ],
+          "more": true,
+          "stdout": [
+            "--------- beginning of main",
+            "I/jage    : platform: jage_android_main returned 0"
+          ]
+        }
+      ]
+    },
+    "deploy-silent": {
+      "base": "deploy",
+      "answers": [
+        {
+          "args": [
+            "logcat",
+            "-v"
+          ],
+          "more": true,
+          "hang": 30
+        }
+      ]
+    }
+  }
+}

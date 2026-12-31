@@ -1,0 +1,18 @@
+{
+  "feature": "templates",
+  "command": "jage project templates --json",
+  "members": {
+    "templates": [
+      {
+        "id": "string",
+        "title": "string",
+        "description": "string",
+        "order": "integer",
+        "tags": ["string"],
+        "platforms": ["string"],
+        "thumbnail": "string",
+        "builtin": "boolean"
+      }
+    ]
+  }
+}

@@ -1,0 +1,116 @@
+{
+  "format": "jage-shadergraph",
+  "version": 1,
+  "name": "TerrainHookUnlit",
+  "kind": "shader",
+  "target": {
+    "material": "unlit",
+    "surface": "opaque",
+    "alpha_clip": false,
+    "cast_shadows": true,
+    "receive_shadows": true
+  },
+  "properties": [
+    {
+      "id": "p_tint_map",
+      "name": "TintMap",
+      "reference": "_TintMap",
+      "type": "texture2d",
+      "texture": "",
+      "default": "white",
+      "use_tiling_offset": false,
+      "exposed": true,
+      "declaration": "per_material"
+    },
+    {
+      "id": "p_terrain_tint",
+      "name": "TerrainTint",
+      "reference": "_TerrainTint",
+      "type": "color",
+      "value": [1.0, 1.0, 1.0, 1.0],
+      "hdr": false,
+      "exposed": true,
+      "declaration": "global"
+    }
+  ],
+  "fragment_blocks": ["b_base"],
+  "nodes": [
+    {
+      "id": "b_base",
+      "kind": "Block",
+      "position": [600.0, 0.0],
+      "settings": { "descriptor": "SurfaceDescription.BaseColor" }
+    },
+    {
+      "id": "n_surf",
+      "kind": "TerrainSurface",
+      "position": [-400.0, 0.0]
+    },
+    {
+      "id": "n_pos",
+      "kind": "Position",
+      "position": [-400.0, 200.0],
+      "settings": { "space": "world" }
+    },
+    {
+      "id": "n_view",
+      "kind": "ViewDirection",
+      "position": [-400.0, 320.0],
+      "settings": { "space": "world" }
+    },
+    {
+      "id": "n_tex_prop",
+      "kind": "Property",
+      "position": [-400.0, -240.0],
+      "settings": { "property": "p_tint_map" }
+    },
+    {
+      "id": "n_tex_sample",
+      "kind": "SampleTexture2D",
+      "position": [-120.0, -240.0],
+      "settings": { "type": "default", "mip_mode": "standard" }
+    },
+    {
+      "id": "n_global_tint",
+      "kind": "Property",
+      "position": [-120.0, -80.0],
+      "settings": { "property": "p_terrain_tint" }
+    },
+    {
+      "id": "n_shade",
+      "kind": "CustomFunction",
+      "position": [220.0, 0.0],
+      "settings": {
+        "source_type": "string",
+        "function": "TerrainHookShade",
+        "body": "float3 T = normalize(float3(1.0, 0.0, 0.0) - HeightNormal * HeightNormal.x); float3 B = cross(T, HeightNormal); float3 N = normalize(T * NormalTS.x + B * NormalTS.y + HeightNormal * max(NormalTS.z, 1e-4)); float3 lightColor; float shadow; float3 L = sg_main_light(PositionWS, N, lightColor, shadow); float3 V = normalize(ViewDirWS); float ndl = saturate(dot(N, L)); float3 H = normalize(L + V); float spec = pow(saturate(dot(N, H)), 24.0) * Specular * 0.25; float3 tint = TintSample.rgb * GlobalTint.rgb; float3 direct = (Albedo * ndl + float3(spec, spec, spec)) * lightColor * shadow; float3 ambient = Albedo * float3(0.18, 0.22, 0.28); OutColor = (direct + ambient) * tint;",
+        "inputs": [
+          { "id": 0, "name": "Albedo", "type": "vector3" },
+          { "id": 1, "name": "NormalTS", "type": "vector3" },
+          { "id": 2, "name": "HeightNormal", "type": "vector3" },
+          { "id": 3, "name": "Specular", "type": "float" },
+          { "id": 4, "name": "PositionWS", "type": "vector3" },
+          { "id": 5, "name": "ViewDirWS", "type": "vector3" },
+          { "id": 6, "name": "TintSample", "type": "vector4" },
+          { "id": 7, "name": "GlobalTint", "type": "vector4" }
+        ],
+        "outputs": [
+          { "id": 8, "name": "OutColor", "type": "vector3" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": ["n_tex_prop", 0], "to": ["n_tex_sample", 1] },
+    { "from": ["n_surf", 0], "to": ["n_shade", 0] },
+    { "from": ["n_surf", 2], "to": ["n_shade", 1] },
+    { "from": ["n_surf", 3], "to": ["n_shade", 2] },
+    { "from": ["n_surf", 4], "to": ["n_shade", 3] },
+    { "from": ["n_pos", 0], "to": ["n_shade", 4] },
+    { "from": ["n_view", 0], "to": ["n_shade", 5] },
+    { "from": ["n_tex_sample", 0], "to": ["n_shade", 6] },
+    { "from": ["n_global_tint", 0], "to": ["n_shade", 7] },
+    { "from": ["n_shade", 8], "to": ["b_base", 0] }
+  ],
+  "next_id": 1
+}

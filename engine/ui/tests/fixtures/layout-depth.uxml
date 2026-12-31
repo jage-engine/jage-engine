@@ -1,0 +1,29 @@
+<UI>
+  <Style src="layout-depth.uss"/>
+  <VisualElement name="page" class="page">
+    <VisualElement name="grid" class="grid">
+      <VisualElement name="header" class="header"/>
+      <VisualElement name="radial-card" class="radial-card"/>
+      <VisualElement name="ratio-box" class="ratio-box"/>
+      <VisualElement name="shadow-cutout" class="shadow-cutout"/>
+    </VisualElement>
+    <VisualElement name="bottom-row" class="bottom-row">
+      <VisualElement name="flex-gap-panel" class="flex-gap-panel">
+        <VisualElement name="fg0" class="chip chip-a"/>
+        <VisualElement name="fg1" class="chip chip-a"/>
+        <VisualElement name="fg2" class="chip chip-b"/>
+        <VisualElement name="fg3" class="chip chip-b"/>
+        <VisualElement name="fg4" class="chip chip-c"/>
+        <VisualElement name="fg5" class="chip chip-c"/>
+      </VisualElement>
+      <VisualElement name="z-stack-panel" class="z-stack-panel">
+        <VisualElement name="z-top" class="z-card z-top"/>
+        <VisualElement name="z-mid" class="z-card z-mid"/>
+        <VisualElement name="z-neg" class="z-card z-neg"/>
+        <VisualElement name="z-iso-parent" class="z-iso-parent">
+          <VisualElement name="z-iso-child" class="z-iso-child"/>
+        </VisualElement>
+      </VisualElement>
+    </VisualElement>
+  </VisualElement>
+</UI>

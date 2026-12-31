@@ -1,0 +1,5 @@
+{
+  "gc_profiles": {
+    "test-port": {"gen0_bytes": 16777216, "heap_hard_limit": 536870912, "region_bytes": 1048576, "no_gc_region_bytes": 67108864}
+  }
+}

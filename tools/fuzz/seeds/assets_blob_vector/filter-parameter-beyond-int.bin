@@ -1,0 +1,103 @@
+JAGEVEC5{
+  "width": 8.0,
+  "height": 8.0,
+  "gradients": [],
+  "clips": [],
+  "patterns": [],
+  "clip_paths": [],
+  "filters": [
+    {
+      "matrix": [
+        1.0,
+        0.0,
+        0.0,
+        1.0,
+        -0.0,
+        -0.0
+      ],
+      "x": -0.800000011920929,
+      "y": -0.800000011920929,
+      "width": 9.600000381469727,
+      "height": 9.600000381469727,
+      "primitives": [
+        {
+          "op": 8,
+          "inputs": [
+            -1
+          ],
+          "x": 0.0,
+          "y": 0.0,
+          "width": 0.0,
+          "height": 0.0,
+          "set": 0,
+          "linear_rgb": true,
+          "mode": 0,
+          "rgba": 0,
+          "v": [
+            3000000000.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "content": -1,
+          "data": ""
+        }
+      ]
+    }
+  ],
+  "masks": [],
+  "paths": [
+    {
+      "fill": 4278190335,
+      "stroke": 0,
+      "stroke_width": 1.0,
+      "even_odd": false,
+      "opacity": 1.0,
+      "fill_gradient": -1,
+      "stroke_gradient": -1,
+      "fill_gradient_opacity": 1.0,
+      "stroke_gradient_opacity": 1.0,
+      "fill_pattern": -1,
+      "stroke_pattern": -1,
+      "clip": -1,
+      "cap": 0,
+      "join": 0,
+      "miter_limit": 4.0,
+      "dashes": [],
+      "dash_offset": 0.0,
+      "clip_paths": [],
+      "contours": [
+        {
+          "closed": true,
+          "start": [
+            0.0,
+            0.0
+          ],
+          "kinds": "LLL",
+          "points": [
+            8.0,
+            0.0,
+            8.0,
+            8.0,
+            0.0,
+            8.0
+          ]
+        }
+      ]
+    }
+  ],
+  "layers": [
+    {
+      "first": 0,
+      "count": 1,
+      "filter": 0,
+      "mask": -1,
+      "clip_paths": [],
+      "opacity": 1.0
+    }
+  ]
+}

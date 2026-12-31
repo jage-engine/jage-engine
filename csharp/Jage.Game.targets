@@ -1,0 +1,129 @@
+<Project>
+  <!-- A C# game on the JAGE surface: the runtime, the schema generator and the allocation analyser (manual chapter 22). -->
+  <!-- Beside the built assemblies (an engine's csharp/bin, where `jage script build` points JageCSharpDir) a game compiles against them; in the source tree against the projects. -->
+  <PropertyGroup>
+    <JagePrebuilt Condition="'$(JagePrebuilt)' == '' and Exists('$(JageCSharpDir)Jage.Runtime.dll')">true</JagePrebuilt>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JagePrebuilt)' != 'true'">
+    <ProjectReference Include="$(JageCSharpDir)Jage.Runtime/Jage.Runtime.csproj" />
+    <ProjectReference Condition="'$(JageFramework)' == 'true'" Include="$(JageCSharpDir)Jage.Framework/Jage.Framework.csproj" />
+    <ProjectReference Include="$(JageCSharpDir)Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" Condition="'$(JageTesting)' == 'true'" />
+  </ItemGroup>
+  <!-- A project that names Jage.Testing as a project (a test assembly built from its own project file) gets the built assembly as well. -->
+  <ItemGroup Condition="'$(JagePrebuilt)' == 'true'">
+    <JageOtherProject Include="@(ProjectReference)" Exclude="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" />
+    <Reference Include="Jage.Runtime"><HintPath>$(JageCSharpDir)Jage.Runtime.dll</HintPath></Reference>
+    <Reference Condition="'$(JageFramework)' == 'true'" Include="Jage.Framework"><HintPath>$(JageCSharpDir)Jage.Framework.dll</HintPath></Reference>
+    <Reference Include="Jage.Testing" Condition="'$(JageTesting)' == 'true' or '@(JageOtherProject)' != '@(ProjectReference)'"><HintPath>$(JageCSharpDir)Jage.Testing.dll</HintPath></Reference>
+    <ProjectReference Remove="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" />
+    <Analyzer Include="$(JageCSharpDir)Jage.Analyzers.dll" />
+  </ItemGroup>
+  <!-- A project with dependencies: the game's packages from the file jage writes from its lock (manual 45, "C# of a package"). -->
+  <Import Project="$(JageBuildRoot)/Jage.Packages.props" Condition="'$(JageBuildRoot)' != '' and Exists('$(JageBuildRoot)/Jage.Packages.props')" />
+  <!-- A suggestion is reported only where something shows it: Visual Studio, or a build that writes an error log (manual 22). -->
+  <PropertyGroup>
+    <JageListReached Condition="'$(JageListReached)' == '' and ('$(BuildingInsideVisualStudio)' == 'true' or '$(ErrorLog)' != '')">true</JageListReached>
+  </PropertyGroup>
+  <!-- The project's own code folder, whose assembly Play and a build start: without an [assembly: Jage.Game] the generator writes its entry (manual 22). -->
+  <PropertyGroup Condition="'$(JageProjectRoot)' != ''">
+    <JageGameFolder>$([MSBuild]::NormalizeDirectory('$(JageProjectRoot)', 'source'))</JageGameFolder>
+    <JageGameProject Condition="'$(JageGameFolder)' == '$(JageProjectFull)'">true</JageGameProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="JageAot" />
+    <CompilerVisibleProperty Include="JageGameProject" />
+    <!-- the web build: IL for Mono's browser runtime in the module, with the same native entries as NativeAOT (manual 22, "C# in the browser") -->
+    <CompilerVisibleProperty Include="JageWeb" />
+    <CompilerVisibleProperty Include="JageListReached" />
+  </ItemGroup>
+  <!-- Games can list reached allocations or fail the build on them. -->
+  <PropertyGroup>
+    <JageReachedAllocations Condition="'$(JageReachedAllocations)' == ''">suggestion</JageReachedAllocations>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);JAGE0016;JAGE0017;JAGE0023</WarningsNotAsErrors>
+    <WarningsNotAsErrors Condition="'$(JageReachedAllocations)' == 'warning'">$(WarningsNotAsErrors);JAGE0018</WarningsNotAsErrors>
+  </PropertyGroup>
+  <Target Name="JageReachedAllocationsConfig" BeforeTargets="CoreCompile" Condition="'$(JageReachedAllocations)' != 'suggestion'">
+    <Error Condition="'$(JageReachedAllocations)' != 'warning' and '$(JageReachedAllocations)' != 'error'"
+           Text="JageReachedAllocations is suggestion, warning or error, not '$(JageReachedAllocations)'" />
+    <!-- set here: the project's body reads these targets before the SDK names the intermediate folder -->
+    <PropertyGroup>
+      <_JageReachedConfig>$(IntermediateOutputPath)Jage.ReachedAllocations.globalconfig</_JageReachedConfig>
+    </PropertyGroup>
+    <!-- below every config a game writes (global_level -1), so its own lines and category raises win -->
+    <WriteLinesToFile File="$(_JageReachedConfig)" Lines="is_global = true;global_level = -1;dotnet_diagnostic.JAGE0018.severity = $(JageReachedAllocations)"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EditorConfigFiles Include="$(_JageReachedConfig)" />
+    </ItemGroup>
+  </Target>
+  <!-- What `new T()` of an engine type starts elsewhere than before, for this one release: a suggestion, or listed by every build (manual 22, "New values"). -->
+  <PropertyGroup>
+    <JageNewDefaults Condition="'$(JageNewDefaults)' == ''">suggestion</JageNewDefaults>
+    <WarningsNotAsErrors Condition="'$(JageNewDefaults)' == 'warning'">$(WarningsNotAsErrors);JAGE0021</WarningsNotAsErrors>
+  </PropertyGroup>
+  <Target Name="JageNewDefaultsConfig" BeforeTargets="CoreCompile" Condition="'$(JageNewDefaults)' != 'suggestion'">
+    <Error Condition="'$(JageNewDefaults)' != 'warning'" Text="JageNewDefaults is suggestion or warning, not '$(JageNewDefaults)'" />
+    <PropertyGroup>
+      <_JageNewDefaultsConfig>$(IntermediateOutputPath)Jage.NewDefaults.globalconfig</_JageNewDefaultsConfig>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_JageNewDefaultsConfig)" Lines="is_global = true;global_level = -1;dotnet_diagnostic.JAGE0021.severity = warning"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <EditorConfigFiles Include="$(_JageNewDefaultsConfig)" />
+    </ItemGroup>
+  </Target>
+  <PropertyGroup Condition="'$(JageDevelopment)' == 'true'">
+    <DefineConstants>$(DefineConstants);JAGE_DEVELOPMENT</DefineConstants>
+  </PropertyGroup>
+  <!-- Compile the same input in both modes, even with GenerateAssemblyInfo disabled. -->
+  <Target Name="_JageAssemblyMark" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Jage.Mark.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="#if JAGE_DEVELOPMENT;[assembly: global::System.Reflection.AssemblyMetadataAttribute(&quot;JAGE-DEVELOPMENT-ASSEMBLY&quot;, &quot;true&quot;)];#endif" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)Jage.Mark.g.cs" />
+      <FileWrites Include="$(IntermediateOutputPath)Jage.Mark.g.cs" />
+    </ItemGroup>
+  </Target>
+  <!-- The dedicated server's role, which jage serve and a server build pass: JAGE_SERVER (manual 22, "Roles"). -->
+  <PropertyGroup Condition="'$(JageTargetRole)' == 'server'">
+    <DefineConstants>$(DefineConstants);JAGE_SERVER</DefineConstants>
+  </PropertyGroup>
+  <!-- Save the evaluated references before the other role leaves restore and compile. -->
+  <PropertyGroup>
+    <_JageOtherRole Condition="'$(JageTargetRole)' == 'server'">client</_JageOtherRole>
+    <_JageOtherRole Condition="'$(JageTargetRole)' != 'server'">server</_JageOtherRole>
+  </PropertyGroup>
+  <ItemGroup>
+    <JageRoleReference Include="@(ProjectReference->HasMetadata('JageRole'))" />
+    <ProjectReference Remove="@(JageRoleReference->WithMetadataValue('JageRole', '$(_JageOtherRole)'))" />
+  </ItemGroup>
+
+  <!-- The shipped form: NativeAOT, a static library the player links (a DLL on Windows), the build's GC profile compiled in. -->
+  <Import Project="$(JageGcProps)" Condition="'$(JageAot)' == 'true' and '$(JageGcProps)' != '' and Exists('$(JageGcProps)')" />
+  <PropertyGroup Condition="'$(JageAot)' == 'true'">
+    <PublishAot>true</PublishAot>
+    <NativeLib Condition="'$(OS)' != 'Windows_NT'">Static</NativeLib>
+    <NativeLib Condition="'$(OS)' == 'Windows_NT'">Shared</NativeLib>
+    <IlcGenerateMapFile>false</IlcGenerateMapFile>
+    <UseSystemResourceKeys>true</UseSystemResourceKeys>
+    <!-- no EventPipe and no diagnostic port in the shipped client (manual 22, "Diagnostics") -->
+    <EventSourceSupport>false</EventSourceSupport>
+  </PropertyGroup>
+  <Target Name="JageWriteLinkInputs" AfterTargets="SetupOSSpecificProps" Condition="'$(JageAot)' == 'true' and '$(NativeLib)' == 'Static'">
+    <ItemGroup>
+      <!-- libstdc++compat only supplies operator new and delete for programs without a C++ runtime; the engine has one, and the halves would not pair -->
+      <_JageNative Include="@(NativeLibrary)" Condition="'%(NativeLibrary.Filename)' != 'libstdc++compat'" />
+      <_JageLinkArg Include="@(_JageNative->'&quot;%(FullPath)&quot;')" />
+      <_JageLinkArg Include="@(NativeSystemLibrary->'-l%(Identity)')" Condition="'%(NativeSystemLibrary.Identity)' != 'stdc++'" />
+      <_JageLinkArg Include="-L/usr/lib/swift" Condition="$([MSBuild]::IsOSPlatform('OSX'))" />
+      <_JageLinkArg Include="@(NativeFramework->'-framework %(Identity)')" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(PublishDir)link.rsp" Lines="@(_JageLinkArg)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+  <!-- publish copies the DLL only; the player links against the import library the linker wrote beside it -->
+  <Target Name="JagePublishImportLibrary" AfterTargets="Publish" Condition="'$(JageAot)' == 'true' and '$(NativeLib)' == 'Shared' and '$(OS)' == 'Windows_NT'">
+    <Copy SourceFiles="$(NativeOutputPath)$(TargetName).lib" DestinationFolder="$(PublishDir)" Condition="Exists('$(NativeOutputPath)$(TargetName).lib')" />
+    <Error Condition="!Exists('$(PublishDir)$(TargetName).lib')" Text="NativeAOT wrote no import library at $(NativeOutputPath)$(TargetName).lib" />
+  </Target>
+</Project>

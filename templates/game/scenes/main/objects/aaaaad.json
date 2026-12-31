@@ -1,0 +1,99 @@
+{
+  "id": "aaaaad",
+  "stable": "946575d191e405c1",
+  "name": "Cube",
+  "components": {
+    "CsgCombine": {
+      "$v": 2,
+      "operation": "Add",
+      "smoothing_angle": -1.0,
+      "collider": "None",
+      "materials": [
+        "c4b1e6a3f09d2857"
+      ],
+      "uv": {
+        "material": 0,
+        "projection": "Shape",
+        "space": "Object",
+        "scale": 1.0,
+        "offset": [
+          0.0,
+          0.0
+        ]
+      },
+      "uv_layout": "Upright",
+      "bake_path": ""
+    },
+    "Spinner": {
+      "degrees_per_second": 45.0,
+      "angle": 0.0
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        0.75,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "Collider": {
+      "size": [
+        1.5,
+        1.5,
+        1.5
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "aaaaae",
+      "stable": "07c96f525c1d21d2",
+      "name": "Box",
+      "components": {
+        "CsgBrush": {
+          "shape": "Box",
+          "operation": "Add",
+          "size": [
+            1.5,
+            1.5,
+            1.5
+          ],
+          "segments": 16,
+          "steps": 4,
+          "points": [],
+          "faces": []
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "children": []
+    }
+  ]
+}
+

@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A project that claims JAGE's surface (JageSurface) with Unity in visible names: JAGE0005 must refuse each, nothing else (ctest scripting.surface_names). -->
+  <PropertyGroup>
+    <AssemblyName>SurfaceNames</AssemblyName>
+    <JageSurface>true</JageSurface>
+  </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="JageSurface" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

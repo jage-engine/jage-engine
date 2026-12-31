@@ -1,0 +1,25 @@
+{
+  "format": "jage-scene",
+  "version": 4,
+  "name": "w",
+  "kind": "world",
+  "grid": {
+    "origin": [
+      0.0,
+      0.0
+    ],
+    "cell": 64.0,
+    "count": [
+      6,
+      1
+    ],
+    "key": "{x:03}_{z:03}"
+  },
+  "layers": [
+    "base"
+  ],
+  "singletons": {},
+  "objects": [],
+  "next_id": 8
+}
+

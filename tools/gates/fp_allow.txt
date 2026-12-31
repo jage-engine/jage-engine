@@ -1,0 +1,28 @@
+# Platform math that stays in a class A source, a standard-library random facility anywhere below engine, cli and tools, and a key of a strict producer that a RELAXED source passes to the derivation cache (manual 02, "Floating point" and "Random numbers"): "<path> <text of the line> -- <reason>".
+engine/assets/src/textures/texture.cpp std::log10(255.0 * 255.0 / mse) -- PSNR in dB, a metric tests compare with a tolerance
+engine/ar/src/inspect.cpp using Complex = std::complex<double>; -- the IMU spectrum of a ride inspection, a report tests check with tolerances
+engine/assets/src/cache_server.cpp #include <random> -- the header of the cache server's token source below
+engine/assets/src/cache_server.cpp std::random_device rd; -- a secret: the access token that jage cache-server --generate-token prints for a token file must not be predictable, so it comes from the system's entropy; it enters no artefact and no result
+engine/assets/src/manifest.cpp #include <random> -- the header of AssetId::random below
+engine/assets/src/manifest.cpp std::random_device{}() -- AssetId::random, the id an authoring step gives a source new to the manifest (the editor, jage assets scan); a build, a pack validation or a bake refuses unlisted sources and draws none (build.determinism)
+engine/scene/src/document.cpp #include <random> -- the header of random_stable_id below
+engine/scene/src/document.cpp std::random_device{}() -- the stable id of an entity created while editing, written once into its document: unique across machines and sessions on purpose; a loaded entity without one derives it from the document and its order, so a build never draws one
+engine/platform/src/posix/process_posix.cpp ::arc4random_buf(out.data(), out.size()); -- platform::secure_random on Apple and Android: the system's cryptographic generator for secrets (the debug channel's token, its nonces), seeded by the kernel; it enters no artefact and no result
+engine/scripting/src/abi.cpp #include <random> -- the header of the script entropy source below
+engine/scripting/src/abi.cpp std::random_device device; -- the bytes of Jage.Entropy (secrets and salts of game code) in a real-time run, unpredictable on purpose; a fixed-rate run, the one that replays, draws a SplitMix64 stream from its seed instead
+engine/build/src/build.cpp db.derivations().path_of(assets::mesh_derivation_key(hash -- the key of the strict mesh producer assets::derive_mesh: STRICT bytes, no configuration salt (manual 10)
+engine/build/src/glyph_stage.cpp if (!cache.read(key, bytes)) bytes = assets::write_glyph_pages(set); -- assets::glyph_pages_key, the key of the strict producer assets::write_glyph_pages: no configuration salt
+engine/build/src/build.cpp db.derivations().path_of(clip_key) -- out-parameter of audio::derive_clip_file, which salts the key with relaxed_key (audio/src/clip.cpp)
+engine/build/src/build.cpp derived_path = relative_to(root, db.derivations().path_of(ir_key)); -- out-parameter of the strict producer assets::derive_impulse_response_file: STRICT bytes keyed over the source, its settings and the blob version, no configuration salt (manual 10)
+engine/build/src/build.cpp db.derivations().path_of(stripped_key) -- out-parameter of the strict producer assets::strip_model_embedded_images: no configuration salt
+engine/build/src/build.cpp if (!cache.touch(keys[k])) -- streaming::unit_package_key, the key of the strict chunk bake (jage_streaming): no configuration salt
+engine/build/src/build.cpp cache.path_of(keys[k]) -- streaming::unit_package_key, the key of the strict chunk bake (jage_streaming): no configuration salt
+engine/renderer/src/streamed_assets.cpp source.derivations().has(plan.key) -- out-parameter of plan_derived_texture, which salts the plan's key with relaxed_key (renderer/src/derived_textures.cpp)
+engine/renderer/src/streamed_assets.cpp source.derivations().path_of(assets::mesh_derivation_key(e.model_hash -- the key of the strict mesh producer assets::derive_mesh: STRICT bytes, no configuration salt (manual 10)
+engine/terrain/src/render_material.cpp cache.read(akey, bytes) -- a stored key of terrain.layers.json, salted with relaxed_key where make_layer_key wrote it
+engine/terrain/src/render_material.cpp cache.read(nkey, bytes) -- a stored key of terrain.layers.json, salted with relaxed_key where make_layer_key wrote it
+engine/terrain/src/render_material.cpp cache.read(mkey, bytes) -- a stored key of terrain.layers.json, salted with relaxed_key where make_layer_key wrote it
+engine/build/src/build.cpp db.derivations().path_of(map.key) -- assets::derive_model_textures, the keys of the strict model texture producer: no configuration salt
+engine/build/src/build.cpp db.derivations().path_of(pi.packed_derivation) -- the packed impostor key of renderer::ProjectImpostor, salted with relaxed_key in renderer/src/impostor.cpp
+engine/build/src/build.cpp cache.path_of(bk) -- out-parameter of terrain::derive_streamed_terrain_layers, whose keys make_layer_key salts with relaxed_key (terrain/src/render_material.cpp)
+engine/shaders/library/rhi/bindless.slang return log2(max(max(length(ddx(t)), length(ddy(t))), 1e-8)); -- the slots profile's bindless_lod, the level of detail CalculateLevelOfDetail gives in the table profiles and of the same open precision; no precise shader of the library reads it

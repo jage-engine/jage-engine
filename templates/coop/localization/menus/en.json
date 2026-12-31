@@ -1,0 +1,172 @@
+{
+  "format": "jage-language",
+  "version": 1,
+  "code": "en",
+  "terms": {
+    "menu.play": {
+      "value": "Play together"
+    },
+    "menu.subtitle": {
+      "value": "Up to four players. Host a game or join a friend's."
+    },
+    "menu.options": {
+      "value": "Options"
+    },
+    "menu.credits": {
+      "value": "Credits"
+    },
+    "menu.quit": {
+      "value": "Quit"
+    },
+    "menu.quit.ask": {
+      "value": "Quit the game?"
+    },
+    "menu.paused": {
+      "value": "Paused"
+    },
+    "menu.paused.running": {
+      "value": "The game goes on for the others."
+    },
+    "menu.resume": {
+      "value": "Resume"
+    },
+    "menu.leave": {
+      "value": "Leave the game"
+    },
+    "hud.players": {
+      "value": "players"
+    },
+    "hud.seat": {
+      "value": "Seat"
+    },
+    "hud.talking": {
+      "value": "You are talking"
+    },
+    "hud.radio": {
+      "value": "You are on the radio"
+    },
+    "hud.hint": {
+      "value": "{move} move, mouse, {turn} or {tilt} look, {jump} jump, {crouch} crouch, {sprint} sprint, {grab} pick up or drop, {throw} throw, hold {talk} to talk, hold {radio} for the radio, Esc pause"
+    },
+    "jage.lobby.invite.lan": {
+      "value": "Your friends start the game in the same network, choose Find games and type the join code above."
+    },
+    "jage.lobby.invite.guest": {
+      "value": "The host sees the join code that lets more friends in."
+    },
+    "jage.lobby.lost.lan": {
+      "value": "Connection lost. Host a game or find one to play again."
+    },
+    "jage.lobby.searching": {
+      "value": "Looking for games in this network..."
+    },
+    "jage.lobby.empty.lan": {
+      "value": "No game answered. Is the host in the same network and still in the lobby? You can also type the address the host sees."
+    },
+    "jage.lobby.listed": {
+      "value": "Type the join code the host sees, then select Join."
+    },
+    "jage.lobby.code.missing": {
+      "value": "Type the six digits the host sees in the lobby."
+    },
+    "jage.lobby.address.wrong": {
+      "value": "That is not an address. It looks like 10.0.0.5."
+    },
+    "jage.lobby.code.wrong": {
+      "value": "The join code is wrong. Ask the host for the six digits in the lobby."
+    },
+    "jage.lobby.waits": {
+      "value": "The host takes no join code right now. Wait a few seconds and try again."
+    },
+    "jage.lobby.silent": {
+      "value": "The host does not answer. Is the game still open, and are both computers in the same network?"
+    },
+    "jage.lobby.version": {
+      "value": "The host plays another version, or another game. Both of you need the same one."
+    },
+    "jage.lobby.full": {
+      "value": "The game is full. All places are taken."
+    },
+    "jage.lobby.unlisted": {
+      "value": "This computer already hosts another game, so Find games does not show this one. Friends type the address and the join code above."
+    },
+    "jage.lobby.address.own": {
+      "value": "Address"
+    },
+    "hud.hint.pad": {
+      "value": "{move} move, {turn} look, {jump} jump, {crouch} crouch, {sprint} sprint, {grab} pick up or drop, {throw} throw, hold {talk} to talk, hold {radio} for the radio, Menu pause"
+    },
+    "menu.lobby": {
+      "value": "Back to the lobby"
+    },
+    "jage.lobby.steam": {
+      "value": "Steam is not running. Start Steam to play with friends anywhere, or play here with friends in the same network."
+    },
+    "input.controls": {
+      "value": "Controls"
+    },
+    "input.controls.MoveX": {
+      "value": "Move sideways"
+    },
+    "input.controls.MoveX.negative": {
+      "value": "Move left"
+    },
+    "input.controls.MoveX.positive": {
+      "value": "Move right"
+    },
+    "input.controls.MoveY": {
+      "value": "Move forward and back"
+    },
+    "input.controls.MoveY.negative": {
+      "value": "Move back"
+    },
+    "input.controls.MoveY.positive": {
+      "value": "Move forward"
+    },
+    "input.controls.Look": {
+      "value": "Look sideways (mouse)"
+    },
+    "input.controls.Turn": {
+      "value": "Turn"
+    },
+    "input.controls.Turn.negative": {
+      "value": "Turn left"
+    },
+    "input.controls.Turn.positive": {
+      "value": "Turn right"
+    },
+    "input.controls.Pitch": {
+      "value": "Look up and down (mouse)"
+    },
+    "input.controls.Tilt": {
+      "value": "Look up and down"
+    },
+    "input.controls.Tilt.negative": {
+      "value": "Look down"
+    },
+    "input.controls.Tilt.positive": {
+      "value": "Look up"
+    },
+    "input.controls.Jump": {
+      "value": "Jump"
+    },
+    "input.controls.Crouch": {
+      "value": "Crouch"
+    },
+    "input.controls.Sprint": {
+      "value": "Sprint"
+    },
+    "input.controls.Grab": {
+      "value": "Pick up or put down"
+    },
+    "input.controls.Throw": {
+      "value": "Throw"
+    },
+    "input.controls.Talk": {
+      "value": "Talk"
+    },
+    "input.controls.Radio": {
+      "value": "Radio"
+    }
+  }
+}

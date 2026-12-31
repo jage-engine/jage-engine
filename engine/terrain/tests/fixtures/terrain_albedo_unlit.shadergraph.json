@@ -1,0 +1,31 @@
+{
+  "format": "jage-shadergraph",
+  "version": 1,
+  "name": "TerrainAlbedoUnlit",
+  "kind": "shader",
+  "target": {
+    "material": "unlit",
+    "surface": "opaque",
+    "alpha_clip": false,
+    "cast_shadows": true,
+    "receive_shadows": true
+  },
+  "properties": [],
+  "fragment_blocks": ["b_base"],
+  "nodes": [
+    {
+      "id": "b_base",
+      "kind": "Block",
+      "position": [320.0, 0.0],
+      "settings": { "descriptor": "SurfaceDescription.BaseColor" }
+    },
+    {
+      "id": "n_surf",
+      "kind": "TerrainSurface",
+      "position": [0.0, 0.0]
+    }
+  ],
+  "edges": [
+    { "from": ["n_surf", 0], "to": ["b_base", 0] }
+  ]
+}

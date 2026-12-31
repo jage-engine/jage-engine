@@ -1,0 +1,103 @@
+{
+  "format": "jage-audio-surfaces",
+  "version": 1,
+  "default": "stone",
+  "kinds": {
+    "land": {
+      "speed": [
+        1,
+        8
+      ],
+      "volume": [
+        0.3,
+        1
+      ]
+    },
+    "impact": {
+      "speed": [
+        0.5,
+        10
+      ],
+      "volume": [
+        0.1,
+        1
+      ]
+    },
+    "slide": {
+      "speed": [
+        0.3,
+        6
+      ],
+      "volume": [
+        0.1,
+        0.8
+      ]
+    }
+  },
+  "surfaces": [
+    {
+      "id": "metal",
+      "footstep_walk": "audio/surfaces/metal-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/metal-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/metal-land.soundgroup.json",
+      "impact": "audio/surfaces/metal-impact.soundgroup.json",
+      "slide": "audio/surfaces/metal-slide.soundgroup.json"
+    },
+    {
+      "id": "wood",
+      "footstep_walk": "audio/surfaces/wood-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/wood-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/wood-land.soundgroup.json",
+      "impact": "audio/surfaces/wood-impact.soundgroup.json",
+      "slide": "audio/surfaces/wood-slide.soundgroup.json"
+    },
+    {
+      "id": "carpet",
+      "footstep_walk": "audio/surfaces/carpet-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/carpet-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/carpet-land.soundgroup.json",
+      "impact": "audio/surfaces/carpet-impact.soundgroup.json",
+      "slide": "audio/surfaces/carpet-slide.soundgroup.json"
+    },
+    {
+      "id": "grass",
+      "footstep_walk": "audio/surfaces/grass-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/grass-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/grass-land.soundgroup.json",
+      "impact": "audio/surfaces/grass-impact.soundgroup.json",
+      "slide": "audio/surfaces/grass-slide.soundgroup.json"
+    },
+    {
+      "id": "stone",
+      "footstep_walk": "audio/surfaces/stone-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/stone-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/stone-land.soundgroup.json",
+      "impact": "audio/surfaces/stone-impact.soundgroup.json",
+      "slide": "audio/surfaces/stone-slide.soundgroup.json"
+    },
+    {
+      "id": "water",
+      "footstep_walk": "audio/surfaces/water-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/water-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/water-land.soundgroup.json",
+      "impact": "audio/surfaces/water-impact.soundgroup.json",
+      "slide": "audio/surfaces/water-slide.soundgroup.json"
+    },
+    {
+      "id": "sand",
+      "footstep_walk": "audio/surfaces/sand-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/sand-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/sand-land.soundgroup.json",
+      "impact": "audio/surfaces/sand-impact.soundgroup.json",
+      "slide": "audio/surfaces/sand-slide.soundgroup.json"
+    },
+    {
+      "id": "snow",
+      "footstep_walk": "audio/surfaces/snow-footstep_walk.soundgroup.json",
+      "footstep_run": "audio/surfaces/snow-footstep_run.soundgroup.json",
+      "land": "audio/surfaces/snow-land.soundgroup.json",
+      "impact": "audio/surfaces/snow-impact.soundgroup.json",
+      "slide": "audio/surfaces/snow-slide.soundgroup.json"
+    }
+  ]
+}

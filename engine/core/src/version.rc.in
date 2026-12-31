@@ -1,0 +1,25 @@
+// The version resource of the engine's Windows programs, the player of every built game among them (manual 28, "The engine mark").
+1 VERSIONINFO
+FILEVERSION @JAGE_VERSION_MAJOR@,@JAGE_VERSION_MINOR@,@JAGE_VERSION_PATCH@,0
+PRODUCTVERSION @JAGE_VERSION_MAJOR@,@JAGE_VERSION_MINOR@,@JAGE_VERSION_PATCH@,0
+FILEFLAGSMASK 0x3FL
+FILEFLAGS 0x0L
+FILEOS 0x40004L
+FILETYPE 0x1L
+FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "@_description@"
+            VALUE "FileVersion", "@JAGE_VERSION_NAME@"
+            VALUE "ProductName", "JAGE Engine"
+            VALUE "ProductVersion", "@JAGE_VERSION_NAME@+@JAGE_BUILD_COMMIT@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

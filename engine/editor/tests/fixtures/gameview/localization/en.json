@@ -1,0 +1,10 @@
+{
+  "format": "jage-language",
+  "version": 1,
+  "code": "en",
+  "terms": {
+    "overlay.caption": {
+      "value": "Same pixels"
+    }
+  }
+}

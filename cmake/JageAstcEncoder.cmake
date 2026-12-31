@@ -1,0 +1,56 @@
+# Arm's astcenc (Apache-2.0) behind JAGE's texture encoder (manual 10, "ASTC"), editor and bake binaries only: the pinned release
+# archive, its core built as a static library in the invariant mode (no contraction, no unsafe math); errors are return codes.
+include("${CMAKE_CURRENT_LIST_DIR}/JageDownload.cmake")
+set(JAGE_ASTCENC_VERSION "5.7.1")
+set(JAGE_ASTCENC_SHA "37ff3928c4c156fb3ac0d1adb5df144ff9c5cdbc8a8e1ffeb20229cc7f35c767")
+set(_jage_astcenc_dir "${JAGE_DEPS_DIR}/astc-encoder-${JAGE_ASTCENC_VERSION}")
+jage_fetch_archive("astcenc ${JAGE_ASTCENC_VERSION}" "https://github.com/ARM-software/astc-encoder/archive/refs/tags/${JAGE_ASTCENC_VERSION}.tar.gz"
+    "${_jage_astcenc_dir}.tar.gz" SHA256 ${JAGE_ASTCENC_SHA} "${_jage_astcenc_dir}" "Source/astcenc_entry.cpp")
+set(_jage_astcenc_sources)
+foreach(_f averages_and_directions block_sizes color_quantize color_unquantize compress_symbolic compute_variance decompress_symbolic diagnostic_trace entry
+        find_best_partitioning ideal_endpoints_and_weights image integer_sequence mathlib mathlib_softfloat partition_tables percentile_tables
+        pick_best_endpoint_format quantization symbolic_physical weight_align weight_quant_xfer_tables)
+    list(APPEND _jage_astcenc_sources "${_jage_astcenc_dir}/Source/astcenc_${_f}.cpp")
+endforeach()
+# the shim takes the two entry points that write globals, so contexts and configurations may be made on any thread (manual 10, "ASTC")
+add_library(jage_astcenc STATIC ${_jage_astcenc_sources} "${JAGE_ROOT}/engine/assets/src/textures/shim/astcenc_threads.cpp")
+set_property(SOURCE "${_jage_astcenc_dir}/Source/astcenc_entry.cpp" TARGET_DIRECTORY jage_astcenc APPEND PROPERTY COMPILE_DEFINITIONS
+    prepare_angular_tables=jage_astcenc_prepare_angular_tables_once astcenc_config_init=jage_astcenc_config_init_unlocked)
+add_library(jage::astcenc ALIAS jage_astcenc)
+target_include_directories(jage_astcenc SYSTEM PUBLIC "${_jage_astcenc_dir}/Source")
+target_compile_features(jage_astcenc PRIVATE cxx_std_17)
+# 2D footprints up to 8x8 (64 texels), the sizes the format table uses; the arm64 build takes NEON, an x86-64 build SSE4.1 with POPCNT
+target_compile_definitions(jage_astcenc PRIVATE ASTCENC_BLOCK_MAX_TEXELS=64 ASTCENC_SVE=0 ASTCENC_AVX=0 ASTCENC_F16C=0)
+set(_jage_astcenc_arch "${CMAKE_SYSTEM_PROCESSOR}")
+if(CMAKE_OSX_ARCHITECTURES)
+    set(_jage_astcenc_arch "${CMAKE_OSX_ARCHITECTURES}")
+endif()
+if(_jage_astcenc_arch MATCHES "^(arm64|aarch64|ARM64)$")
+    target_compile_definitions(jage_astcenc PRIVATE ASTCENC_NEON=1 ASTCENC_SSE=0 ASTCENC_POPCNT=0)
+elseif(_jage_astcenc_arch MATCHES "^(x86_64|AMD64|amd64)$")
+    target_compile_definitions(jage_astcenc PRIVATE ASTCENC_NEON=0 ASTCENC_SSE=41 ASTCENC_POPCNT=1 ASTCENC_X86_GATHERS=0)
+    if(MSVC AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+        target_compile_options(jage_astcenc PRIVATE /clang:-msse4.1 /clang:-mpopcnt)
+    elseif(NOT MSVC)
+        target_compile_options(jage_astcenc PRIVATE -msse4.1 -mpopcnt)
+    endif()
+else()
+    # a universal or other build: the library's scalar path, invariant as the SIMD ones
+    target_compile_definitions(jage_astcenc PRIVATE ASTCENC_NEON=0 ASTCENC_SSE=0 ASTCENC_POPCNT=0)
+endif()
+# its invariant build's floating point (Source/cmake_core.cmake), with the tree's own policy on top; warnings are the library's
+if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(jage_astcenc PRIVATE /fp:precise /W0 /wd4324)
+elseif(MSVC)
+    target_compile_options(jage_astcenc PRIVATE /clang:-fno-unsafe-math-optimizations /W0)
+else()
+    target_compile_options(jage_astcenc PRIVATE -ffp-contract=off -fno-unsafe-math-optimizations -fno-math-errno -w)
+endif()
+jage_fp_class(jage_astcenc STRICT)
+jage_apply_exception_mode(jage_astcenc)
+if(UNIX)
+    find_package(Threads REQUIRED)
+    target_link_libraries(jage_astcenc PUBLIC Threads::Threads)
+endif()
+jage_third_party_notice(NAME astcenc VERSION ${JAGE_ASTCENC_VERSION} LICENSE Apache-2.0 URL https://github.com/ARM-software/astc-encoder
+    USE "editor and bake builds (ASTC texture encoder)" ENGINE_ONLY RUNTIME_EXCLUDE FILES "${_jage_astcenc_dir}/LICENSE.txt")

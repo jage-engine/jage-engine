@@ -1,0 +1,172 @@
+{
+  "format": "jage-language",
+  "version": 1,
+  "code": "de",
+  "terms": {
+    "menu.play": {
+      "value": "Zusammen spielen"
+    },
+    "menu.subtitle": {
+      "value": "Bis zu vier Spieler. Erstelle ein Spiel oder tritt einem bei."
+    },
+    "menu.options": {
+      "value": "Optionen"
+    },
+    "menu.credits": {
+      "value": "Credits"
+    },
+    "menu.quit": {
+      "value": "Beenden"
+    },
+    "menu.quit.ask": {
+      "value": "Spiel beenden?"
+    },
+    "menu.paused": {
+      "value": "Pause"
+    },
+    "menu.paused.running": {
+      "value": "Für die anderen läuft das Spiel weiter."
+    },
+    "menu.resume": {
+      "value": "Fortsetzen"
+    },
+    "menu.leave": {
+      "value": "Spiel verlassen"
+    },
+    "hud.players": {
+      "value": "Spieler"
+    },
+    "hud.seat": {
+      "value": "Platz"
+    },
+    "hud.talking": {
+      "value": "Du sprichst"
+    },
+    "hud.radio": {
+      "value": "Du funkst"
+    },
+    "hud.hint": {
+      "value": "{move} laufen, Maus, {turn} oder {tilt} umsehen, {jump} springen, {crouch} ducken, {sprint} sprinten, {grab} aufheben oder ablegen, {throw} werfen, {talk} halten zum Sprechen, {radio} halten zum Funken, Esc Pause"
+    },
+    "jage.lobby.invite.lan": {
+      "value": "Deine Freunde starten das Spiel im selben Netzwerk, wählen Spiele suchen und tippen den Beitrittscode oben ein."
+    },
+    "jage.lobby.invite.guest": {
+      "value": "Der Gastgeber sieht den Beitrittscode, mit dem weitere Freunde dazukommen."
+    },
+    "jage.lobby.lost.lan": {
+      "value": "Verbindung verloren. Erstelle ein Spiel oder suche eines, um weiterzuspielen."
+    },
+    "jage.lobby.searching": {
+      "value": "Spiele in diesem Netzwerk werden gesucht..."
+    },
+    "jage.lobby.empty.lan": {
+      "value": "Kein Spiel hat geantwortet. Ist der Gastgeber im selben Netzwerk und noch in der Lobby? Du kannst auch die Adresse eintippen, die er sieht."
+    },
+    "jage.lobby.listed": {
+      "value": "Tippe den Beitrittscode ein, den der Gastgeber sieht, und wähle Beitreten."
+    },
+    "jage.lobby.code.missing": {
+      "value": "Tippe die sechs Ziffern ein, die der Gastgeber in der Lobby sieht."
+    },
+    "jage.lobby.address.wrong": {
+      "value": "Das ist keine Adresse. Sie sieht aus wie 10.0.0.5."
+    },
+    "jage.lobby.code.wrong": {
+      "value": "Der Beitrittscode ist falsch. Frag den Gastgeber nach den sechs Ziffern in der Lobby."
+    },
+    "jage.lobby.waits": {
+      "value": "Der Gastgeber nimmt gerade keinen Beitrittscode an. Warte ein paar Sekunden und versuche es noch einmal."
+    },
+    "jage.lobby.silent": {
+      "value": "Der Gastgeber antwortet nicht. Ist das Spiel noch offen, und sind beide Rechner im selben Netzwerk?"
+    },
+    "jage.lobby.version": {
+      "value": "Der Gastgeber spielt eine andere Version oder ein anderes Spiel. Ihr braucht beide dasselbe."
+    },
+    "jage.lobby.full": {
+      "value": "Das Spiel ist voll. Alle Plätze sind besetzt."
+    },
+    "jage.lobby.unlisted": {
+      "value": "Dieser Rechner hostet schon ein anderes Spiel, deshalb zeigt Spiele suchen dieses hier nicht. Freunde tippen die Adresse und den Beitrittscode oben ein."
+    },
+    "jage.lobby.address.own": {
+      "value": "Adresse"
+    },
+    "hud.hint.pad": {
+      "value": "{move} laufen, {turn} umsehen, {jump} springen, {crouch} ducken, {sprint} sprinten, {grab} aufheben oder ablegen, {throw} werfen, {talk} halten zum Sprechen, {radio} halten zum Funken, Menü Pause"
+    },
+    "menu.lobby": {
+      "value": "Zurück zur Lobby"
+    },
+    "jage.lobby.steam": {
+      "value": "Steam läuft nicht. Starte Steam, um mit Freunden überall zu spielen, oder spiele hier mit Freunden im selben Netzwerk."
+    },
+    "input.controls": {
+      "value": "Steuerung"
+    },
+    "input.controls.MoveX": {
+      "value": "Seitwärts gehen"
+    },
+    "input.controls.MoveX.negative": {
+      "value": "Nach links gehen"
+    },
+    "input.controls.MoveX.positive": {
+      "value": "Nach rechts gehen"
+    },
+    "input.controls.MoveY": {
+      "value": "Vor und zurück gehen"
+    },
+    "input.controls.MoveY.negative": {
+      "value": "Rückwärts gehen"
+    },
+    "input.controls.MoveY.positive": {
+      "value": "Vorwärts gehen"
+    },
+    "input.controls.Look": {
+      "value": "Seitwärts umsehen (Maus)"
+    },
+    "input.controls.Turn": {
+      "value": "Drehen"
+    },
+    "input.controls.Turn.negative": {
+      "value": "Nach links drehen"
+    },
+    "input.controls.Turn.positive": {
+      "value": "Nach rechts drehen"
+    },
+    "input.controls.Pitch": {
+      "value": "Hoch und runter sehen (Maus)"
+    },
+    "input.controls.Tilt": {
+      "value": "Hoch und runter sehen"
+    },
+    "input.controls.Tilt.negative": {
+      "value": "Nach unten sehen"
+    },
+    "input.controls.Tilt.positive": {
+      "value": "Nach oben sehen"
+    },
+    "input.controls.Jump": {
+      "value": "Springen"
+    },
+    "input.controls.Crouch": {
+      "value": "Ducken"
+    },
+    "input.controls.Sprint": {
+      "value": "Sprinten"
+    },
+    "input.controls.Grab": {
+      "value": "Aufheben oder ablegen"
+    },
+    "input.controls.Throw": {
+      "value": "Werfen"
+    },
+    "input.controls.Talk": {
+      "value": "Sprechen"
+    },
+    "input.controls.Radio": {
+      "value": "Funken"
+    }
+  }
+}

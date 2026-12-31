@@ -1,0 +1,25 @@
+{
+  "feature": "manual",
+  "command": "jage manual list --json",
+  "members": {
+    "index": "string",
+    "guides": [
+      {
+        "id": "string",
+        "title": "string",
+        "summary": "string",
+        "category": "string, open set",
+        "level": "string, open set",
+        "minutes": "integer",
+        "file": "string"
+      }
+    ],
+    "chapters": [
+      {
+        "number": "integer",
+        "title": "string",
+        "file": "string"
+      }
+    ]
+  }
+}

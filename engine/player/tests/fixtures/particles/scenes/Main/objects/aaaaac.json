@@ -1,0 +1,16 @@
+{
+  "id": "aaaaac",
+  "stable": "5f1a2e00000000ac",
+  "name": "Fire",
+  "components": {
+    "ParticleEffect": {
+      "asset": "5f1a2e0000000001"
+    },
+    "Transform": {
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

@@ -1,0 +1,20 @@
+add_executable(jage_net_tests test_net.cpp test_channels.cpp test_robust.cpp test_hosts.cpp test_review.cpp test_websocket.cpp test_webtransport.cpp test_quic.cpp test_web_link.cpp test_security.cpp test_quic_limits.cpp test_ciphers.cpp test_load.cpp main.cpp)
+# the whole archive: the `net` command and the probe are static registrations nothing references
+target_link_libraries(jage_net_tests PRIVATE jage::test "$<LINK_LIBRARY:WHOLE_ARCHIVE,jage::net>" jage_sodium jage_ngtcp2)
+target_include_directories(jage_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+jage_apply_warnings(jage_net_tests)
+foreach(t crypto handshake lifecycle migration reliable_ordered reliable_unordered unreliable_sequenced fragmentation congestion fuzz profiles udp lan websocket webtransport web cli bench load allocation)
+    add_test(NAME net.${t} COMMAND jage_net_tests ${t})
+endforeach()
+# TIMEOUT: a loopback wait is the 60 s budget, so a peer that hangs would cost minutes per check (the suites on real sockets)
+set_tests_properties(net.udp net.lan net.websocket net.webtransport net.web net.cli net.bench net.load PROPERTIES TIMEOUT 300)
+# the wss test finds the TLS identity among the asset fixtures
+set_tests_properties(net.websocket PROPERTIES ENVIRONMENT "JAGE_ASSETS_FIXTURES=${JAGE_ROOT}/engine/assets/tests/fixtures")
+# the fuzz runs on one thread, so ThreadSanitizer finds nothing more in 200 000 iterations than in 20 000 (AddressSanitizer and UBSan keep them all)
+if(JAGE_SANITIZER STREQUAL "thread")
+    set_tests_properties(net.fuzz PROPERTIES ENVIRONMENT "JAGE_NET_FUZZ_ITERATIONS=20000")
+endif()
+# timing bounds hold without a sanitizer only
+if(NOT JAGE_SANITIZER STREQUAL "")
+    target_compile_definitions(jage_net_tests PRIVATE JAGE_NET_TEST_SANITIZED=1)
+endif()

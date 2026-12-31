@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The game's C#: every .cs file below this folder; one assembly name for every copy player.hosted_game makes, so they run one game's code. -->
+  <PropertyGroup>
+    <AssemblyName>HostedGame</AssemblyName>
+    <RootNamespace>HostedGame</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

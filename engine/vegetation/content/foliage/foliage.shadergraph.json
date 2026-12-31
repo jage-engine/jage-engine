@@ -1,0 +1,999 @@
+{
+ "format": "jage-shadergraph",
+ "version": 1,
+ "name": "foliage",
+ "kind": "shader",
+ "path": "Trees",
+ "target": {
+  "material": "lit",
+  "allow_material_override": true,
+  "surface": "opaque",
+  "alpha_mode": "alpha",
+  "render_face": "both",
+  "alpha_clip": true,
+  "cast_shadows": true,
+  "receive_shadows": true,
+  "ztest": "less_equal",
+  "zwrite": "auto",
+  "workflow": "metallic",
+  "normal_space": "tangent",
+  "clear_coat": false,
+  "preserve_specular": true,
+  "alpha_to_mask": true
+ },
+ "properties": [
+  {
+   "id": "p1",
+   "name": "Base Map",
+   "reference": "_BaseMap",
+   "type": "texture2d",
+   "exposed": true,
+   "declaration": "per_material",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": true
+  },
+  {
+   "id": "p2",
+   "name": "Normal Map",
+   "reference": "_BumpMap",
+   "type": "texture2d",
+   "exposed": true,
+   "declaration": "per_material",
+   "texture": "",
+   "default": "normal_map",
+   "use_tiling_offset": true
+  },
+  {
+   "id": "p3",
+   "name": "Mask Map",
+   "reference": "_MaskMap",
+   "type": "texture2d",
+   "exposed": true,
+   "declaration": "per_material",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": true
+  },
+  {
+   "id": "p4",
+   "name": "Tint",
+   "reference": "_Tint",
+   "type": "color",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "hdr": false
+  },
+  {
+   "id": "p5",
+   "name": "Transmission",
+   "reference": "_Trans",
+   "type": "float",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    1.0
+   ],
+   "float_mode": "default"
+  },
+  {
+   "id": "p6",
+   "name": "Smoothness",
+   "reference": "_Smooth",
+   "type": "float",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    0.9
+   ],
+   "float_mode": "default"
+  },
+  {
+   "id": "p7",
+   "name": "Cutoff",
+   "reference": "_Cutoff",
+   "type": "float",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    0.45
+   ],
+   "float_mode": "default"
+  },
+  {
+   "id": "p8",
+   "name": "Shaded Backs",
+   "reference": "_Back",
+   "type": "float",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    0.0
+   ],
+   "float_mode": "default"
+  },
+  {
+   "id": "p9",
+   "name": "Edge Fade",
+   "reference": "_Edge",
+   "type": "float",
+   "exposed": true,
+   "declaration": "per_material",
+   "value": [
+    0.0
+   ],
+   "float_mode": "default"
+  }
+ ],
+ "keywords": [],
+ "dropdowns": [],
+ "vertex_blocks": [
+  "n1",
+  "n2",
+  "n3"
+ ],
+ "fragment_blocks": [
+  "n4",
+  "n5",
+  "n6",
+  "n7",
+  "n8",
+  "n9",
+  "n10",
+  "n11"
+ ],
+ "nodes": [
+  {
+   "id": "n1",
+   "kind": "Block",
+   "position": [
+    1100,
+    -300
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Position"
+   }
+  },
+  {
+   "id": "n2",
+   "kind": "Block",
+   "position": [
+    1100,
+    -210
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Normal"
+   }
+  },
+  {
+   "id": "n3",
+   "kind": "Block",
+   "position": [
+    1100,
+    -120
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Tangent"
+   }
+  },
+  {
+   "id": "n4",
+   "kind": "Block",
+   "position": [
+    1100,
+    -30
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.BaseColor"
+   }
+  },
+  {
+   "id": "n5",
+   "kind": "Block",
+   "position": [
+    1100,
+    60
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.NormalTS"
+   }
+  },
+  {
+   "id": "n6",
+   "kind": "Block",
+   "position": [
+    1100,
+    150
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Metallic"
+   }
+  },
+  {
+   "id": "n7",
+   "kind": "Block",
+   "position": [
+    1100,
+    240
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Smoothness"
+   }
+  },
+  {
+   "id": "n8",
+   "kind": "Block",
+   "position": [
+    1100,
+    330
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Emission"
+   }
+  },
+  {
+   "id": "n9",
+   "kind": "Block",
+   "position": [
+    1100,
+    420
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Occlusion"
+   }
+  },
+  {
+   "id": "n10",
+   "kind": "Block",
+   "position": [
+    1100,
+    510
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Alpha"
+   }
+  },
+  {
+   "id": "n11",
+   "kind": "Block",
+   "position": [
+    1100,
+    600
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.AlphaClipThreshold"
+   }
+  },
+  {
+   "id": "n20",
+   "kind": "Property",
+   "position": [
+    -900,
+    -300
+   ],
+   "settings": {
+    "property": "p1"
+   }
+  },
+  {
+   "id": "n21",
+   "kind": "Property",
+   "position": [
+    -900,
+    -210
+   ],
+   "settings": {
+    "property": "p2"
+   }
+  },
+  {
+   "id": "n22",
+   "kind": "Property",
+   "position": [
+    -900,
+    -120
+   ],
+   "settings": {
+    "property": "p3"
+   }
+  },
+  {
+   "id": "n23",
+   "kind": "Property",
+   "position": [
+    -900,
+    -30
+   ],
+   "settings": {
+    "property": "p4"
+   }
+  },
+  {
+   "id": "n24",
+   "kind": "Property",
+   "position": [
+    -900,
+    60
+   ],
+   "settings": {
+    "property": "p5"
+   }
+  },
+  {
+   "id": "n25",
+   "kind": "Property",
+   "position": [
+    -900,
+    150
+   ],
+   "settings": {
+    "property": "p6"
+   }
+  },
+  {
+   "id": "n26",
+   "kind": "Property",
+   "position": [
+    -900,
+    240
+   ],
+   "settings": {
+    "property": "p7"
+   }
+  },
+  {
+   "id": "n27",
+   "kind": "Property",
+   "position": [
+    -900,
+    330
+   ],
+   "settings": {
+    "property": "p8"
+   }
+  },
+  {
+   "id": "n28",
+   "kind": "Property",
+   "position": [
+    -900,
+    420
+   ],
+   "settings": {
+    "property": "p9"
+   }
+  },
+  {
+   "id": "n30",
+   "kind": "SampleTexture2D",
+   "position": [
+    -600,
+    -300
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent"
+   }
+  },
+  {
+   "id": "n31",
+   "kind": "SampleTexture2D",
+   "position": [
+    -600,
+    -100
+   ],
+   "settings": {
+    "type": "normal",
+    "space": "tangent"
+   }
+  },
+  {
+   "id": "n32",
+   "kind": "SampleTexture2D",
+   "position": [
+    -600,
+    100
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent"
+   }
+  },
+  {
+   "id": "n33",
+   "kind": "VertexColor",
+   "position": [
+    -600,
+    320
+   ]
+  },
+  {
+   "id": "n34",
+   "kind": "IsFrontFace",
+   "position": [
+    -600,
+    420
+   ]
+  },
+  {
+   "id": "n37",
+   "kind": "Position",
+   "position": [
+    300,
+    320
+   ],
+   "settings": {
+    "space": "world"
+   }
+  },
+  {
+   "id": "n35",
+   "kind": "CustomFunction",
+   "position": [
+    -200,
+    -300
+   ],
+   "settings": {
+    "function": "LeafColour",
+    "source_type": "string",
+    "body": "Out = C.rgb * T.rgb * V.rgb * 1.25 * lerp(0.8, 1.0, V.a) * lerp(0.65, 1.0, O);",
+    "inputs": [
+     {
+      "id": 0,
+      "name": "C",
+      "type": "vector4"
+     },
+     {
+      "id": 1,
+      "name": "T",
+      "type": "vector4"
+     },
+     {
+      "id": 2,
+      "name": "V",
+      "type": "vector4"
+     },
+     {
+      "id": 3,
+      "name": "O",
+      "type": "float"
+     }
+    ],
+    "outputs": [
+     {
+      "id": 4,
+      "name": "Out",
+      "type": "vector3"
+     }
+    ]
+   }
+  },
+  {
+   "id": "n36",
+   "kind": "CustomFunction",
+   "position": [
+    -200,
+    -60
+   ],
+   "settings": {
+    "function": "LeafNormal",
+    "source_type": "string",
+    "body": "Out = (F || B < 0.5) ? N : -N;",
+    "inputs": [
+     {
+      "id": 0,
+      "name": "N",
+      "type": "vector3"
+     },
+     {
+      "id": 1,
+      "name": "F",
+      "type": "boolean"
+     },
+     {
+      "id": 2,
+      "name": "B",
+      "type": "float"
+     }
+    ],
+    "outputs": [
+     {
+      "id": 3,
+      "name": "Out",
+      "type": "vector3"
+     }
+    ]
+   }
+  },
+  {
+   "id": "n38",
+   "kind": "Multiply",
+   "position": [
+    -200,
+    100
+   ]
+  },
+  {
+   "id": "n39",
+   "kind": "CustomFunction",
+   "position": [
+    -200,
+    220
+   ],
+   "settings": {
+    "function": "LeafOcclusion",
+    "source_type": "string",
+    "body": "Out = O * lerp(0.45, 1.0, V.a);",
+    "inputs": [
+     {
+      "id": 0,
+      "name": "O",
+      "type": "float"
+     },
+     {
+      "id": 1,
+      "name": "V",
+      "type": "vector4"
+     }
+    ],
+    "outputs": [
+     {
+      "id": 2,
+      "name": "Out",
+      "type": "float"
+     }
+    ]
+   }
+  },
+  {
+   "id": "n42",
+   "kind": "CustomFunction",
+   "position": [
+    500,
+    300
+   ],
+   "settings": {
+    "function": "LeafEdge",
+    "source_type": "string",
+    "body": "float3 g = cross(ddx(P), ddy(P)); Out = A * (E <= 0.0 ? 1.0 : smoothstep(0.3 * E, E, abs(dot(g, sg_world_view_dir_normalized(P))) / max(length(g), 1e-20)));",
+    "inputs": [
+     {
+      "id": 0,
+      "name": "A",
+      "type": "float"
+     },
+     {
+      "id": 1,
+      "name": "E",
+      "type": "float"
+     },
+     {
+      "id": 2,
+      "name": "P",
+      "type": "vector3"
+     }
+    ],
+    "outputs": [
+     {
+      "id": 3,
+      "name": "Out",
+      "type": "float"
+     }
+    ]
+   }
+  },
+  {
+   "id": "n40",
+   "kind": "Transform",
+   "position": [
+    100,
+    -60
+   ],
+   "settings": {
+    "from": "tangent",
+    "to": "world",
+    "conversion": "direction",
+    "normalize": true
+   }
+  },
+  {
+   "id": "n41",
+   "kind": "CustomFunction",
+   "position": [
+    500,
+    100
+   ],
+   "settings": {
+    "function": "LeafLight",
+    "source_type": "string",
+    "body": "Out = S * B <= 0.0 ? float3(0.0, 0.0, 0.0) : (sg_light_translucency(P, N, 0.35, 2.5, 1.0, 0.0, 1.0) * (0.6 * lerp(0.35, 1.0, A)) + sg_baked_gi(P, -N, uint2(0, 0), float2(0.0, 0.0), float2(0.0, 0.0), false) * (0.9 * A)) * C * pow(saturate(C), float3(0.15, 0.0, 0.5)) * (S * B);",
+    "inputs": [
+     {
+      "id": 0,
+      "name": "P",
+      "type": "vector3"
+     },
+     {
+      "id": 1,
+      "name": "N",
+      "type": "vector3"
+     },
+     {
+      "id": 2,
+      "name": "C",
+      "type": "vector3"
+     },
+     {
+      "id": 3,
+      "name": "S",
+      "type": "float"
+     },
+     {
+      "id": 4,
+      "name": "B",
+      "type": "float"
+     },
+     {
+      "id": 5,
+      "name": "A",
+      "type": "float"
+     }
+    ],
+    "outputs": [
+     {
+      "id": 6,
+      "name": "Out",
+      "type": "vector3"
+     }
+    ]
+   }
+  },
+  {
+   "id": "n45",
+   "kind": "ShadowPassSwitch",
+   "position": [
+    660,
+    300
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "from": [
+    "n20",
+    0
+   ],
+   "to": [
+    "n30",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n21",
+    0
+   ],
+   "to": [
+    "n31",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n22",
+    0
+   ],
+   "to": [
+    "n32",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n30",
+    0
+   ],
+   "to": [
+    "n35",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n23",
+    0
+   ],
+   "to": [
+    "n35",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n33",
+    0
+   ],
+   "to": [
+    "n35",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n32",
+    5
+   ],
+   "to": [
+    "n35",
+    3
+   ]
+  },
+  {
+   "from": [
+    "n35",
+    4
+   ],
+   "to": [
+    "n4",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n31",
+    0
+   ],
+   "to": [
+    "n36",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n34",
+    0
+   ],
+   "to": [
+    "n36",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n27",
+    0
+   ],
+   "to": [
+    "n36",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n36",
+    3
+   ],
+   "to": [
+    "n5",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n32",
+    4
+   ],
+   "to": [
+    "n38",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n25",
+    0
+   ],
+   "to": [
+    "n38",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n38",
+    2
+   ],
+   "to": [
+    "n7",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n32",
+    5
+   ],
+   "to": [
+    "n39",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n33",
+    0
+   ],
+   "to": [
+    "n39",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n39",
+    2
+   ],
+   "to": [
+    "n9",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n30",
+    7
+   ],
+   "to": [
+    "n42",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n28",
+    0
+   ],
+   "to": [
+    "n42",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n37",
+    0
+   ],
+   "to": [
+    "n42",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n45",
+    2
+   ],
+   "to": [
+    "n10",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n26",
+    0
+   ],
+   "to": [
+    "n11",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n36",
+    3
+   ],
+   "to": [
+    "n40",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n37",
+    0
+   ],
+   "to": [
+    "n41",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n40",
+    1
+   ],
+   "to": [
+    "n41",
+    1
+   ]
+  },
+  {
+   "from": [
+    "n35",
+    4
+   ],
+   "to": [
+    "n41",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n24",
+    0
+   ],
+   "to": [
+    "n41",
+    3
+   ]
+  },
+  {
+   "from": [
+    "n32",
+    6
+   ],
+   "to": [
+    "n41",
+    4
+   ]
+  },
+  {
+   "from": [
+    "n39",
+    2
+   ],
+   "to": [
+    "n41",
+    5
+   ]
+  },
+  {
+   "from": [
+    "n41",
+    6
+   ],
+   "to": [
+    "n8",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n42",
+    3
+   ],
+   "to": [
+    "n45",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n30",
+    7
+   ],
+   "to": [
+    "n45",
+    1
+   ]
+  }
+ ],
+ "next_id": 100
+}

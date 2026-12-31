@@ -1,0 +1,26 @@
+{
+  "feature": "contract",
+  "command": "jage contract --json",
+  "members": {
+    "contract": {
+      "major": "integer",
+      "minor": "integer"
+    },
+    "engine": {
+      "version": "string",
+      "commit": "string",
+      "system": "string",
+      "profile": "string",
+      "modules": [
+        {
+          "name": "string",
+          "version": "string",
+          "commit": "string"
+        }
+      ]
+    },
+    "features": [
+      "string"
+    ]
+  }
+}

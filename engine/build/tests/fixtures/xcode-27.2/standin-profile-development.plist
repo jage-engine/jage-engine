@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>AppIDName</key>
+	<string>Tideline</string>
+	<key>ApplicationIdentifierPrefix</key>
+	<array>
+		<string>AB12CD34EF</string>
+	</array>
+	<key>CreationDate</key>
+	<date>2026-11-18T10:00:00Z</date>
+	<key>DeveloperCertificates</key>
+	<array>
+		<data>
+		YWJj
+		</data>
+	</array>
+	<key>Entitlements</key>
+	<dict>
+		<key>application-identifier</key>
+		<string>AB12CD34EF.de.silentfuture.tideline</string>
+		<key>com.apple.developer.team-identifier</key>
+		<string>AB12CD34EF</string>
+		<key>get-task-allow</key>
+		<true/>
+	</dict>
+	<key>ExpirationDate</key>
+	<date>2099-11-18T10:00:00Z</date>
+	<key>Name</key>
+	<string>Tideline Development</string>
+	<key>ProvisionedDevices</key>
+	<array>
+		<string>00008140-000A1B2C3D4E5F60</string>
+	</array>
+	<key>TeamIdentifier</key>
+	<array>
+		<string>AB12CD34EF</string>
+	</array>
+	<key>UUID</key>
+	<string>6c8f9a3e-1111-2222-3333-444455556666</string>
+	<key>Version</key>
+	<integer>1</integer>
+</dict>
+</plist>

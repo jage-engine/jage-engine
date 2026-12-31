@@ -1,0 +1,994 @@
+{
+  "format": "jage-localization",
+  "version": 1,
+  "name": "jage.framework",
+  "case_insensitive": false,
+  "missing_policy": "fallback",
+  "base_language": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "native_name": "English",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "native_name": "Deutsch",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    }
+  ],
+  "terms": {
+    "jage.confirm": {
+      "type": "text"
+    },
+    "jage.cancel": {
+      "type": "text"
+    },
+    "jage.ok": {
+      "type": "text"
+    },
+    "jage.back": {
+      "type": "text"
+    },
+    "jage.countdown": {
+      "type": "text"
+    },
+    "jage.settings.title": {
+      "type": "text"
+    },
+    "jage.settings.reset": {
+      "type": "text"
+    },
+    "jage.settings.reset_all": {
+      "type": "text"
+    },
+    "jage.settings.ask": {
+      "type": "text"
+    },
+    "jage.settings.ask_all": {
+      "type": "text"
+    },
+    "jage.settings.apply": {
+      "type": "text"
+    },
+    "jage.settings.restart": {
+      "type": "text"
+    },
+    "jage.settings.empty": {
+      "type": "text"
+    },
+    "jage.settings.save_failed": {
+      "type": "text"
+    },
+    "jage.settings.invalid": {
+      "type": "text"
+    },
+    "jage.settings.on": {
+      "type": "text"
+    },
+    "jage.settings.off": {
+      "type": "text"
+    },
+    "jage.group.audio": {
+      "type": "text"
+    },
+    "jage.group.display": {
+      "type": "text"
+    },
+    "jage.group.graphics": {
+      "type": "text"
+    },
+    "jage.group.controls": {
+      "type": "text"
+    },
+    "jage.group.language": {
+      "type": "text"
+    },
+    "jage.group.accessibility": {
+      "type": "text"
+    },
+    "jage.group.game": {
+      "type": "text"
+    },
+    "jage.group.general": {
+      "type": "text"
+    },
+    "jage.group.subtitles": {
+      "type": "text"
+    },
+    "jage.framework.display.prompt": {
+      "type": "text"
+    },
+    "jage.framework.display.keep": {
+      "type": "text"
+    },
+    "jage.framework.display.revert": {
+      "type": "text"
+    },
+    "display.mode": {
+      "type": "text"
+    },
+    "display.mode.hint": {
+      "type": "text"
+    },
+    "display.mode.windowed": {
+      "type": "text"
+    },
+    "display.mode.borderless": {
+      "type": "text"
+    },
+    "display.mode.exclusive": {
+      "type": "text"
+    },
+    "display.resolution": {
+      "type": "text"
+    },
+    "display.resolution.hint": {
+      "type": "text"
+    },
+    "display.vsync": {
+      "type": "text"
+    },
+    "display.vsync.hint": {
+      "type": "text"
+    },
+    "display.vsync.off": {
+      "type": "text"
+    },
+    "display.vsync.on": {
+      "type": "text"
+    },
+    "display.vsync.half": {
+      "type": "text"
+    },
+    "display.frame_rate": {
+      "type": "text"
+    },
+    "display.frame_rate.hint": {
+      "type": "text"
+    },
+    "display.frame_rate.inactive": {
+      "type": "text"
+    },
+    "display.frame_rate.unlimited": {
+      "type": "text"
+    },
+    "display.render_scale": {
+      "type": "text"
+    },
+    "display.render_scale.hint": {
+      "type": "text"
+    },
+    "graphics.tier": {
+      "type": "text"
+    },
+    "graphics.tier.hint": {
+      "type": "text"
+    },
+    "graphics.tier.low": {
+      "type": "text"
+    },
+    "graphics.tier.deck": {
+      "type": "text"
+    },
+    "graphics.tier.medium": {
+      "type": "text"
+    },
+    "graphics.tier.high": {
+      "type": "text"
+    },
+    "language.code": {
+      "type": "text"
+    },
+    "language.code.hint": {
+      "type": "text"
+    },
+    "controls.invert_y": {
+      "type": "text"
+    },
+    "controls.invert_y.hint": {
+      "type": "text"
+    },
+    "controls.sensitivity": {
+      "type": "text"
+    },
+    "controls.sensitivity.hint": {
+      "type": "text"
+    },
+    "controls.vibration": {
+      "type": "text"
+    },
+    "controls.vibration.hint": {
+      "type": "text"
+    },
+    "accessibility.reduced_motion": {
+      "type": "text"
+    },
+    "accessibility.reduced_motion.hint": {
+      "type": "text"
+    },
+    "audio.volume.master": {
+      "type": "text"
+    },
+    "audio.volume.master.hint": {
+      "type": "text"
+    },
+    "audio.mute.master": {
+      "type": "text"
+    },
+    "audio.mute.master.hint": {
+      "type": "text"
+    },
+    "audio.volume.music": {
+      "type": "text"
+    },
+    "audio.volume.music.hint": {
+      "type": "text"
+    },
+    "audio.mute.music": {
+      "type": "text"
+    },
+    "audio.mute.music.hint": {
+      "type": "text"
+    },
+    "audio.volume.effects": {
+      "type": "text"
+    },
+    "audio.volume.effects.hint": {
+      "type": "text"
+    },
+    "audio.mute.effects": {
+      "type": "text"
+    },
+    "audio.mute.effects.hint": {
+      "type": "text"
+    },
+    "audio.volume.voice": {
+      "type": "text"
+    },
+    "audio.volume.voice.hint": {
+      "type": "text"
+    },
+    "audio.mute.voice": {
+      "type": "text"
+    },
+    "audio.mute.voice.hint": {
+      "type": "text"
+    },
+    "audio.volume.interface": {
+      "type": "text"
+    },
+    "audio.volume.interface.hint": {
+      "type": "text"
+    },
+    "audio.mute.interface": {
+      "type": "text"
+    },
+    "audio.mute.interface.hint": {
+      "type": "text"
+    },
+    "display.mode.fullscreen": {
+      "type": "text"
+    },
+    "display.mode.maximized": {
+      "type": "text"
+    },
+    "display.frame_rate.display": {
+      "type": "text"
+    },
+    "jage.boot.legal": {
+      "type": "text"
+    },
+    "jage.boot.warning": {
+      "type": "text"
+    },
+    "jage.boot.sensitivity": {
+      "type": "text"
+    },
+    "jage.boot.autosave": {
+      "type": "text"
+    },
+    "jage.boot.language": {
+      "type": "text"
+    },
+    "jage.boot.continue": {
+      "type": "text"
+    },
+    "jage.boot.skip": {
+      "type": "text"
+    },
+    "jage.boot.closed": {
+      "type": "text"
+    },
+    "jage.boot.unexpected": {
+      "type": "text"
+    },
+    "jage.pad.title": {
+      "type": "text"
+    },
+    "jage.pad.body": {
+      "type": "text"
+    },
+    "jage.save.title": {
+      "type": "text"
+    },
+    "jage.save.load": {
+      "type": "text"
+    },
+    "jage.save.auto": {
+      "type": "text"
+    },
+    "jage.save.quick": {
+      "type": "text"
+    },
+    "jage.save.slot": {
+      "type": "text"
+    },
+    "jage.save.empty": {
+      "type": "text"
+    },
+    "jage.save.none": {
+      "type": "text"
+    },
+    "jage.save.overwrite": {
+      "type": "text"
+    },
+    "jage.save.discard": {
+      "type": "text"
+    },
+    "jage.save.delete": {
+      "type": "text"
+    },
+    "jage.save.delete_ask": {
+      "type": "text"
+    },
+    "jage.save.conflict": {
+      "type": "text"
+    },
+    "jage.save.mine": {
+      "type": "text"
+    },
+    "jage.save.stored": {
+      "type": "text"
+    },
+    "jage.save.merge": {
+      "type": "text"
+    },
+    "jage.save.failed": {
+      "type": "text"
+    },
+    "jage.save.changed": {
+      "type": "text"
+    },
+    "jage.save.refused": {
+      "type": "text"
+    },
+    "jage.save.budget": {
+      "type": "text"
+    },
+    "jage.save.loading": {
+      "type": "text"
+    },
+    "jage.save.load_failed": {
+      "type": "text"
+    },
+    "jage.save.delete_failed": {
+      "type": "text"
+    },
+    "jage.save.recovered": {
+      "type": "text"
+    },
+    "jage.save.incompatible": {
+      "type": "text"
+    },
+    "jage.save.saved": {
+      "type": "text"
+    },
+    "jage.global": {
+      "type": "text"
+    },
+    "jage.subtitle.speaker": {
+      "type": "text"
+    },
+    "jage.subtitle.sample": {
+      "type": "text"
+    },
+    "jage.subtitle.sound": {
+      "type": "text"
+    },
+    "jage.reader.button": {
+      "type": "text"
+    },
+    "jage.reader.slider": {
+      "type": "text"
+    },
+    "jage.reader.tab": {
+      "type": "text"
+    },
+    "jage.reader.toggle": {
+      "type": "text"
+    },
+    "jage.reader.field": {
+      "type": "text"
+    },
+    "jage.reader.choice": {
+      "type": "text"
+    },
+    "jage.reader.binding": {
+      "type": "text"
+    },
+    "jage.reader.disabled": {
+      "type": "text"
+    },
+    "jage.reader.muted": {
+      "type": "text"
+    },
+    "jage.signal.hint": {
+      "type": "text"
+    },
+    "jage.signal.default": {
+      "type": "text"
+    },
+    "jage.signal.orange": {
+      "type": "text"
+    },
+    "jage.signal.sky": {
+      "type": "text"
+    },
+    "jage.signal.green": {
+      "type": "text"
+    },
+    "jage.signal.yellow": {
+      "type": "text"
+    },
+    "jage.signal.blue": {
+      "type": "text"
+    },
+    "jage.signal.red": {
+      "type": "text"
+    },
+    "jage.signal.purple": {
+      "type": "text"
+    },
+    "jage.signal.black": {
+      "type": "text"
+    },
+    "audio.volume.ambience": {
+      "type": "text"
+    },
+    "audio.volume.narration": {
+      "type": "text"
+    },
+    "audio.mute.ambience": {
+      "type": "text"
+    },
+    "audio.mute.narration": {
+      "type": "text"
+    },
+    "audio.chat.device": {
+      "type": "text"
+    },
+    "audio.chat.device.hint": {
+      "type": "text"
+    },
+    "audio.chat.device.default": {
+      "type": "text"
+    },
+    "audio.chat.input": {
+      "type": "text"
+    },
+    "audio.chat.input.hint": {
+      "type": "text"
+    },
+    "audio.chat.input.push": {
+      "type": "text"
+    },
+    "audio.chat.input.activity": {
+      "type": "text"
+    },
+    "audio.chat.threshold": {
+      "type": "text"
+    },
+    "audio.chat.threshold.hint": {
+      "type": "text"
+    },
+    "audio.chat.mute": {
+      "type": "text"
+    },
+    "audio.chat.mute.hint": {
+      "type": "text"
+    },
+    "audio.chat.player1": {
+      "type": "text"
+    },
+    "audio.chat.player1.hint": {
+      "type": "text"
+    },
+    "audio.chat.mute1": {
+      "type": "text"
+    },
+    "audio.chat.mute1.hint": {
+      "type": "text"
+    },
+    "audio.chat.player2": {
+      "type": "text"
+    },
+    "audio.chat.player2.hint": {
+      "type": "text"
+    },
+    "audio.chat.mute2": {
+      "type": "text"
+    },
+    "audio.chat.mute2.hint": {
+      "type": "text"
+    },
+    "audio.chat.player3": {
+      "type": "text"
+    },
+    "audio.chat.player3.hint": {
+      "type": "text"
+    },
+    "audio.chat.mute3": {
+      "type": "text"
+    },
+    "audio.chat.mute3.hint": {
+      "type": "text"
+    },
+    "audio.chat.player4": {
+      "type": "text"
+    },
+    "audio.chat.player4.hint": {
+      "type": "text"
+    },
+    "audio.chat.mute4": {
+      "type": "text"
+    },
+    "audio.chat.mute4.hint": {
+      "type": "text"
+    },
+    "audio.mono": {
+      "type": "text"
+    },
+    "audio.mono.hint": {
+      "type": "text"
+    },
+    "audio.speakers": {
+      "type": "text"
+    },
+    "audio.speakers.hint": {
+      "type": "text"
+    },
+    "audio.speakers.inactive": {
+      "type": "text"
+    },
+    "audio.speakers.stereo": {
+      "type": "text"
+    },
+    "audio.speakers.5.1": {
+      "type": "text"
+    },
+    "audio.speakers.7.1": {
+      "type": "text"
+    },
+    "accessibility.text_size": {
+      "type": "text"
+    },
+    "accessibility.text_size.hint": {
+      "type": "text"
+    },
+    "accessibility.contrast": {
+      "type": "text"
+    },
+    "accessibility.contrast.hint": {
+      "type": "text"
+    },
+    "accessibility.contrast.standard": {
+      "type": "text"
+    },
+    "accessibility.contrast.high": {
+      "type": "text"
+    },
+    "accessibility.contrast.maximum": {
+      "type": "text"
+    },
+    "accessibility.focus": {
+      "type": "text"
+    },
+    "accessibility.focus.hint": {
+      "type": "text"
+    },
+    "accessibility.focus.marker": {
+      "type": "text"
+    },
+    "accessibility.focus.underline": {
+      "type": "text"
+    },
+    "accessibility.focus.off": {
+      "type": "text"
+    },
+    "accessibility.opaque": {
+      "type": "text"
+    },
+    "accessibility.opaque.hint": {
+      "type": "text"
+    },
+    "display.shake": {
+      "type": "text"
+    },
+    "display.shake.hint": {
+      "type": "text"
+    },
+    "display.bob": {
+      "type": "text"
+    },
+    "display.bob.hint": {
+      "type": "text"
+    },
+    "display.blur": {
+      "type": "text"
+    },
+    "display.blur.hint": {
+      "type": "text"
+    },
+    "display.camera_speed": {
+      "type": "text"
+    },
+    "display.camera_speed.hint": {
+      "type": "text"
+    },
+    "display.auto_camera": {
+      "type": "text"
+    },
+    "display.auto_camera.hint": {
+      "type": "text"
+    },
+    "subtitles.enabled": {
+      "type": "text"
+    },
+    "subtitles.enabled.hint": {
+      "type": "text"
+    },
+    "subtitles.speaker": {
+      "type": "text"
+    },
+    "subtitles.speaker.hint": {
+      "type": "text"
+    },
+    "subtitles.size": {
+      "type": "text"
+    },
+    "subtitles.size.hint": {
+      "type": "text"
+    },
+    "subtitles.opacity": {
+      "type": "text"
+    },
+    "subtitles.opacity.hint": {
+      "type": "text"
+    },
+    "subtitles.color": {
+      "type": "text"
+    },
+    "subtitles.color.hint": {
+      "type": "text"
+    },
+    "subtitles.color.white": {
+      "type": "text"
+    },
+    "subtitles.color.yellow": {
+      "type": "text"
+    },
+    "subtitles.color.cyan": {
+      "type": "text"
+    },
+    "subtitles.color.green": {
+      "type": "text"
+    },
+    "subtitles.color.contrast": {
+      "type": "text"
+    },
+    "subtitles.captions": {
+      "type": "text"
+    },
+    "subtitles.captions.hint": {
+      "type": "text"
+    },
+    "controls.hold_mash": {
+      "type": "text"
+    },
+    "controls.hold_mash.hint": {
+      "type": "text"
+    },
+    "controls.toggle_hold": {
+      "type": "text"
+    },
+    "controls.toggle_hold.hint": {
+      "type": "text"
+    },
+    "game.difficulty": {
+      "type": "text"
+    },
+    "audio.volume.ambience.hint": {
+      "type": "text"
+    },
+    "audio.mute.ambience.hint": {
+      "type": "text"
+    },
+    "audio.volume.narration.hint": {
+      "type": "text"
+    },
+    "audio.mute.narration.hint": {
+      "type": "text"
+    },
+    "controls.listen_time": {
+      "type": "text"
+    },
+    "controls.listen_time.hint": {
+      "type": "text"
+    },
+    "controls.listen_time.unlimited": {
+      "type": "text"
+    },
+    "controls.listen_time.5": {
+      "type": "text"
+    },
+    "controls.listen_time.10": {
+      "type": "text"
+    },
+    "controls.listen_time.30": {
+      "type": "text"
+    },
+    "controls.reduce_vibration": {
+      "type": "text"
+    },
+    "controls.reduce_vibration.hint": {
+      "type": "text"
+    },
+    "jage.lobby.title": {
+      "type": "text"
+    },
+    "jage.lobby.host": {
+      "type": "text"
+    },
+    "jage.lobby.find": {
+      "type": "text"
+    },
+    "jage.lobby.join": {
+      "type": "text"
+    },
+    "jage.lobby.previous": {
+      "type": "text"
+    },
+    "jage.lobby.next": {
+      "type": "text"
+    },
+    "jage.lobby.back": {
+      "type": "text"
+    },
+    "jage.lobby.room": {
+      "type": "text"
+    },
+    "jage.lobby.owner": {
+      "type": "text"
+    },
+    "jage.lobby.invite": {
+      "type": "text"
+    },
+    "jage.lobby.ready": {
+      "type": "text"
+    },
+    "jage.lobby.unready": {
+      "type": "text"
+    },
+    "jage.lobby.waiting": {
+      "type": "text"
+    },
+    "jage.lobby.start": {
+      "type": "text"
+    },
+    "jage.lobby.leave": {
+      "type": "text"
+    },
+    "jage.lobby.empty": {
+      "type": "text"
+    },
+    "jage.lobby.pending": {
+      "type": "text"
+    },
+    "jage.lobby.error": {
+      "type": "text"
+    },
+    "jage.lobby.lost": {
+      "type": "text"
+    },
+    "jage.lobby.kicked": {
+      "type": "text"
+    },
+    "jage.lobby.code": {
+      "type": "text"
+    },
+    "jage.lobby.address": {
+      "type": "text"
+    },
+    "jage.controls.title": {
+      "type": "text"
+    },
+    "jage.controls.defaults": {
+      "type": "text"
+    },
+    "jage.controls.action": {
+      "type": "text"
+    },
+    "jage.controls.keys": {
+      "type": "text"
+    },
+    "jage.controls.pad": {
+      "type": "text"
+    },
+    "jage.controls.select": {
+      "type": "text"
+    },
+    "jage.controls.swap": {
+      "type": "text"
+    },
+    "jage.controls.replace": {
+      "type": "text"
+    },
+    "jage.controls.reset": {
+      "type": "text"
+    },
+    "jage.controls.unbound": {
+      "type": "text"
+    },
+    "jage.controls.empty": {
+      "type": "text"
+    },
+    "jage.controls.listen.keys": {
+      "type": "text"
+    },
+    "jage.controls.listen.key": {
+      "type": "text"
+    },
+    "jage.controls.listen.mouse": {
+      "type": "text"
+    },
+    "jage.controls.listen.pad": {
+      "type": "text"
+    },
+    "jage.controls.used": {
+      "type": "text"
+    },
+    "jage.controls.saved": {
+      "type": "text"
+    },
+    "jage.controls.save_failed": {
+      "type": "text"
+    },
+    "jage.controls.unchanged": {
+      "type": "text"
+    },
+    "jage.controls.no_swap": {
+      "type": "text"
+    },
+    "jage.controls.reserved": {
+      "type": "text"
+    },
+    "jage.controls.timeout": {
+      "type": "text"
+    },
+    "jage.controls.no_action": {
+      "type": "text"
+    },
+    "annotate.tool-pin": {
+      "type": "text"
+    },
+    "annotate.tool-arrow": {
+      "type": "text"
+    },
+    "annotate.tool-rect": {
+      "type": "text"
+    },
+    "annotate.tool-freehand": {
+      "type": "text"
+    },
+    "annotate.act-undo": {
+      "type": "text"
+    },
+    "annotate.act-redo": {
+      "type": "text"
+    },
+    "annotate.summary-label": {
+      "type": "text"
+    },
+    "annotate.clip-toggle": {
+      "type": "text"
+    },
+    "annotate.act-save": {
+      "type": "text"
+    },
+    "annotate.act-share": {
+      "type": "text"
+    },
+    "annotate.act-discard": {
+      "type": "text"
+    },
+    "annotate.act-cancel": {
+      "type": "text"
+    },
+    "annotate.tip.act-undo": {
+      "type": "text"
+    },
+    "annotate.tip.act-redo": {
+      "type": "text"
+    },
+    "annotate.tip.act-discard": {
+      "type": "text"
+    },
+    "annotate.tip.act-cancel": {
+      "type": "text"
+    },
+    "annotate.hint.pin": {
+      "type": "text"
+    },
+    "annotate.hint.arrow": {
+      "type": "text"
+    },
+    "annotate.hint.rect": {
+      "type": "text"
+    },
+    "annotate.hint.freehand": {
+      "type": "text"
+    },
+    "annotate.category.look": {
+      "type": "text"
+    },
+    "annotate.category.ui": {
+      "type": "text"
+    },
+    "annotate.category.physics": {
+      "type": "text"
+    },
+    "annotate.category.audio": {
+      "type": "text"
+    },
+    "annotate.category.performance": {
+      "type": "text"
+    },
+    "annotate.category.gameplay": {
+      "type": "text"
+    },
+    "annotate.draft": {
+      "type": "text"
+    },
+    "annotate.lost": {
+      "type": "text"
+    },
+    "annotate.failed": {
+      "type": "text"
+    },
+    "annotate.saved": {
+      "type": "text"
+    },
+    "annotate.shared": {
+      "type": "text"
+    },
+    "annotate.pin-note": {
+      "type": "text"
+    },
+    "annotate.stroke-note": {
+      "type": "text"
+    },
+    "annotate.pick-3d": {
+      "type": "text"
+    },
+    "annotate.pick-ui": {
+      "type": "text"
+    }
+  }
+}

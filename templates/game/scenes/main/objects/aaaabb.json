@@ -1,0 +1,34 @@
+{
+  "id": "aaaabb",
+  "stable": "315803a2287e5377",
+  "name": "Follow",
+  "components": {
+    "VirtualCamera": {
+      "fov": 50
+    },
+    "CameraRig": {
+      "target": "aaaaak",
+      "composer": "Orbit",
+      "yaw": 180,
+      "height": 2.8,
+      "look_height": 1.18,
+      "distance": 4.7
+    },
+    "CameraState": {
+      "name": "Follow"
+    },
+    "CameraBlend": {
+      "duration": 0.3
+    },
+    "CameraDeoccluder": {},
+    "FreeCamera": {},
+    "Transform": {
+      "position": [
+        0,
+        2.5,
+        6
+      ]
+    }
+  },
+  "children": []
+}

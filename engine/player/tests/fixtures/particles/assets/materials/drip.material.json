@@ -1,0 +1,14 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "drip",
+  "shader": "ParticlesUnlit",
+  "properties": {
+    "_BaseColor": [
+      1.0,
+      0.6,
+      0.2,
+      1.0
+    ]
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "id": "aaaaah",
+  "stable": "6fab75751733521f",
+  "name": "Ridge",
+  "components": {
+    "MeshRenderer": {
+      "mesh": "560e93e6e134bd8f",
+      "material": "2a7944e9e75e7415"
+    },
+    "Transform": {
+      "position": [
+        12.0,
+        0.0,
+        12.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.38268343,
+        0.92387953
+      ],
+      "scale": [
+        12.0,
+        12.0,
+        12.0
+      ]
+    }
+  },
+  "children": []
+}
+

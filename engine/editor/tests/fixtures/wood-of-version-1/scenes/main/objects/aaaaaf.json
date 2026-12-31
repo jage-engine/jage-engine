@@ -1,0 +1,31 @@
+{
+  "id": "aaaaaf",
+  "stable": "3c5168e276c799ef",
+  "name": "Ground 4",
+  "components": {
+    "MeshRenderer": {
+      "mesh": "560e93e6e134bd8f",
+      "material": "2a7944e9e75e7415"
+    },
+    "Transform": {
+      "position": [
+        288.0,
+        -0.5,
+        32.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        64.0,
+        1.0,
+        64.0
+      ]
+    }
+  },
+  "children": []
+}
+

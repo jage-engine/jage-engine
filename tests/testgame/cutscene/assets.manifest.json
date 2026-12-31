@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "4a534551a00a0001",
+      "path": "relay.sequence.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "4a534551a00a0002",
+      "path": "beacon.gltf",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4a534551a00a0003",
+      "path": "wave.clip.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "4a534551a00a0004",
+      "path": "amber.material.json",
+      "licence": "proprietary"
+    },
+    {
+      "id": "4a534551a00a0005",
+      "path": "chime.wav",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4a534551a00a0006",
+      "path": "relay.xml",
+      "licence": "proprietary"
+    },
+    {
+      "id": "4a534551a00a0007",
+      "path": "relay.uss",
+      "licence": "proprietary"
+    }
+  ]
+}

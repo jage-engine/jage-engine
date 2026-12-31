@@ -1,0 +1,23 @@
+{
+  "feature": "module.fix",
+  "command": "jage engine module fix <platform> --finding <id> [--project <dir>] [--archives <dir>] --progress",
+  "members": {
+    "ok": "boolean",
+    "result": {
+      "platform": "string",
+      "finding": "string",
+      "done": "string",
+      "findings": [
+        {
+          "id": "string",
+          "severity": "string, open set",
+          "summary": "string",
+          "detail": "string",
+          "fix": "string",
+          "runnable": "boolean"
+        }
+      ]
+    },
+    "seconds": "number"
+  }
+}

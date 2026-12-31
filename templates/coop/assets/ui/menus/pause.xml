@@ -1,0 +1,15 @@
+<UI>
+  <VisualElement class="coop coop--pause">
+    <VisualElement class="coop__panel">
+      <Label class="coop__title" loc="menu.paused"/>
+      <Label class="coop__subtitle" loc="menu.paused.running"/>
+      <Button name="resume" class="jage-menu__button coop__primary" loc="menu.resume"/>
+      <Button name="lobby" class="jage-menu__button" loc="menu.lobby"/>
+      <Button name="leave" class="jage-menu__button" loc="menu.leave"/>
+      <VisualElement class="coop__actions">
+        <Button name="options" class="jage-menu__button" loc="menu.options"/>
+        <Button name="quit" class="jage-menu__button" loc="menu.quit"/>
+      </VisualElement>
+    </VisualElement>
+  </VisualElement>
+</UI>

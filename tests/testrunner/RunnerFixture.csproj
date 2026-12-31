@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>RunnerFixture</AssemblyName>
+    <RootNamespace>RunnerFixture</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+    <!-- Jage.Runtime shows this fixture its internals (AllocationCountsFixture.cs); the generated Types of the fixture win over the runtime's -->
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+  <!-- the server profile's surface has no renderer components: the renderer fixtures stay out there -->
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <PropertyGroup Condition="'$(JageEngineServices)' != 'false'">
+    <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JageEngineServices)' == 'false'">
+    <Compile Remove="RunnerRenderers.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="beside/**" />
+    <ProjectReference Include="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

@@ -1,0 +1,16 @@
+{
+  "feature": "export.install.progress",
+  "command": "jage export install <platform> [--from <feed>] --progress",
+  "members": {
+    "ok": "boolean",
+    "result": {
+      "platform": "string",
+      "display_name": "string",
+      "engine": "string",
+      "commit": "string",
+      "bytes": "integer",
+      "folder": "string"
+    },
+    "seconds": "number"
+  }
+}

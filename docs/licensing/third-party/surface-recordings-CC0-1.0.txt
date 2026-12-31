@@ -1,0 +1,70 @@
+The 56 recordings of engine/audio/content/audio/clips (installed as share/jage/audio) are dedicated to the public domain by their
+authors under CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+Each was fetched on 2026-12-18; content.manifest.json beside them lists every file with its hash, licence and what was cut.
+
+alegemaate, https://freesound.org/people/alegemaate/sounds/364690/
+    grass-impact-2.ogg
+atleastrelatively, https://freesound.org/people/atleastrelatively/sounds/816413/
+    metal-step-1.ogg
+BranndyBottle, https://freesound.org/people/BranndyBottle/sounds/464699/
+    sand-step-1.ogg
+ChristopherJngs, https://freesound.org/people/ChristopherJngs/sounds/861369/
+    water-step-2.ogg, water-step-3.ogg
+coffeemakessounds, https://freesound.org/people/coffeemakessounds/sounds/849638/
+    water-step-1.ogg
+crcavol, https://freesound.org/people/crcavol/sounds/154630/
+    carpet-slide.ogg
+dichardson, https://freesound.org/people/dichardson/sounds/570976/
+    grass-impact-1.ogg
+dslrguide, https://freesound.org/people/dslrguide/sounds/321480/
+    metal-slide.ogg
+Elements-Library, https://freesound.org/people/Elements-Library/sounds/683788/
+    sand-impact-1.ogg, sand-impact-2.ogg
+Elements-Library, https://freesound.org/people/Elements-Library/sounds/683789/
+    snow-impact-1.ogg, snow-impact-2.ogg
+Froey_, https://freesound.org/people/Froey_/sounds/723792/
+    carpet-impact-1.ogg
+GiocoSound, https://freesound.org/people/GiocoSound/sounds/421151/
+    metal-step-3.ogg
+Group39, https://freesound.org/people/Group39/sounds/708462/
+    carpet-impact-2.ogg
+Joao_Janz, https://freesound.org/people/Joao_Janz/sounds/485145/
+    wood-slide.ogg
+Kenney, https://kenney.nl/assets/impact-sounds
+    carpet-step-1.ogg, grass-step-1.ogg, grass-step-2.ogg, grass-step-3.ogg, grass-step-4.ogg, metal-impact-1.ogg, metal-impact-2.ogg, snow-step-1.ogg, snow-step-2.ogg, snow-step-3.ogg, snow-step-4.ogg, wood-impact-1.ogg, wood-impact-2.ogg, wood-step-1.ogg, wood-step-2.ogg, wood-step-3.ogg, wood-step-4.ogg
+kevinklang, https://freesound.org/people/kevinklang/sounds/843638/
+    carpet-step-2.ogg
+KieranKeegan, https://freesound.org/people/KieranKeegan/sounds/422762/
+    stone-step-4.ogg
+MindlessTrails, https://freesound.org/people/MindlessTrails/sounds/509534/
+    carpet-step-3.ogg, carpet-step-4.ogg
+Nox_Sound, https://freesound.org/people/Nox_Sound/sounds/564893/
+    sand-step-2.ogg, sand-step-3.ogg, sand-step-4.ogg
+Nox_Sound, https://freesound.org/people/Nox_Sound/sounds/667729/
+    snow-slide.ogg
+patchytherat, https://freesound.org/people/patchytherat/sounds/531566/
+    water-step-4.ogg
+PerMagnusLindborg, https://freesound.org/people/PerMagnusLindborg/sounds/224011/
+    water-slide.ogg
+Phil25, https://freesound.org/people/Phil25/sounds/208101/
+    metal-step-4.ogg
+PostProdDog, https://freesound.org/people/PostProdDog/sounds/578488/
+    stone-slide.ogg
+qubodup, https://freesound.org/people/qubodup/sounds/737234/
+    water-impact-2.ogg
+raceynovel, https://freesound.org/people/raceynovel/sounds/398554/
+    metal-step-2.ogg
+roboroo, https://freesound.org/people/roboroo/sounds/436792/
+    water-impact-1.ogg
+sgossner, https://freesound.org/people/sgossner/sounds/197780/
+    stone-step-2.ogg
+Tim_Verberne, https://freesound.org/people/Tim_Verberne/sounds/576088/
+    sand-slide.ogg
+Wdomino, https://freesound.org/people/Wdomino/sounds/517137/
+    stone-step-3.ogg
+werrie.f_, https://freesound.org/people/werrie.f_/sounds/594510/
+    grass-slide.ogg
+xtra1, https://freesound.org/people/xtra1/sounds/858891/
+    stone-impact-1.ogg, stone-impact-2.ogg
+Yoyodaman234, https://freesound.org/people/Yoyodaman234/sounds/166508/
+    stone-step-1.ogg

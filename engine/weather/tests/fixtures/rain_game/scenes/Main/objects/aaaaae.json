@@ -1,0 +1,29 @@
+{
+  "id": "aaaaae",
+  "stable": "d71b0e5ca1e5f0ae",
+  "name": "Ground",
+  "components": {
+    "MeshRenderer": {
+      "mesh": "d71b0e5ca1e5f004"
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

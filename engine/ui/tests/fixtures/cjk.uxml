@@ -1,0 +1,12 @@
+<UI>
+  <Style src="theme.uss"/>
+  <VisualElement class="panel" style="width: 380px">
+    <Label class="title" text="CJK, Thai and emoji"/>
+    <Label class="body" lang="ja" text="日本語の文章は「禁則処理」に従い、行頭に句読点や小さな「ゃ」が来ないように折り返されます。"/>
+    <Label class="body" lang="zh-Hans" text="简体中文：你好，世界！这是一个换行的例子。"/>
+    <Label class="body" lang="zh-Hant" text="繁體中文：你好，世界！這是一個換行的例子。"/>
+    <Label class="body" lang="ko" text="한국어 텍스트의 줄바꿈 예제입니다 안녕하세요."/>
+    <Label class="body" lang="th" text="สวัสดีครับ ภาษาไทยตัดคำได้ ฉันรักภาษาไทย"/>
+    <Label class="emoji" text="Emoji: 😀 👍🏽 👨‍👩‍👧 🇯🇵 ❤️ 🏳️‍🌈"/>
+  </VisualElement>
+</UI>

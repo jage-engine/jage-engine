@@ -1,0 +1,31 @@
+{
+  "format": "jage-volume-profile",
+  "version": 1,
+  "name": "DefaultPost",
+  "effects": {
+    "Tonemapping": {
+      "mode": {
+        "value": 1,
+        "override": true
+      }
+    },
+    "Bloom": {
+      "threshold": {
+        "value": 1.0,
+        "override": true
+      },
+      "intensity": {
+        "value": 0.25,
+        "override": true
+      },
+      "scatter": {
+        "value": 0.65,
+        "override": true
+      },
+      "highQualityFiltering": {
+        "value": true,
+        "override": true
+      }
+    }
+  }
+}

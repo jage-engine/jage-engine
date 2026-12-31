@@ -1,0 +1,17 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Crate",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.72,
+      0.48,
+      0.24,
+      1.0
+    ],
+    "_Smoothness": 0.25
+  },
+  "textures": {}
+}

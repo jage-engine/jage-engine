@@ -1,0 +1,36 @@
+{
+  "id": "aaaaad",
+  "stable": "d71b0e5ca1e5f0ad",
+  "name": "Weather",
+  "components": {
+    "Weather": {
+      "preset": "Rain",
+      "rain": 1.0,
+      "wind_speed": 2.0
+    },
+    "Wetness": {
+      "level": 0.0,
+      "water": 0.0,
+      "puddles": 1.0
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

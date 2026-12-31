@@ -1,0 +1,52 @@
+{
+  "id": "aaaaaf",
+  "stable": "2d01a8c4e5b79015",
+  "name": "WallRight",
+  "components": {
+    "Transform": {
+      "position": [
+        6.25,
+        -0.3,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "SpriteRenderer": {
+      "sprite": "3eb9c9340fa30e97",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "flip_x": false,
+      "flip_y": false,
+      "draw_mode": "Sliced",
+      "size": [
+        0.5,
+        3.6
+      ],
+      "sorting_layer": 0,
+      "order_in_layer": 0,
+      "sort_point": "Center",
+      "mask_interaction": "None",
+      "material": "b24a7c2e903d5f19",
+      "layers": 1
+    },
+    "Platform": {
+      "half_width": 0.25,
+      "half_height": 1.8
+    }
+  },
+  "children": []
+}

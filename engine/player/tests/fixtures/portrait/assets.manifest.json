@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "86ec810aea345050",
+      "path": "ui/app.uss",
+      "licence": "proprietary"
+    },
+    {
+      "id": "86ec810aea345051",
+      "path": "ui/credits.xml",
+      "licence": "proprietary"
+    },
+    {
+      "id": "86ec810aea345052",
+      "path": "ui/home.xml",
+      "licence": "proprietary"
+    }
+  ]
+}

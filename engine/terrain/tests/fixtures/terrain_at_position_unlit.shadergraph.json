@@ -1,0 +1,134 @@
+{
+  "format": "jage-shadergraph",
+  "version": 1,
+  "name": "TerrainAtPositionUnlit",
+  "kind": "shader",
+  "target": {
+    "material": "unlit",
+    "surface": "opaque",
+    "alpha_clip": false,
+    "cast_shadows": true,
+    "receive_shadows": true
+  },
+  "properties": [
+    {
+      "id": "p_own",
+      "name": "OwnColor",
+      "reference": "_OwnColor",
+      "type": "color",
+      "value": [0.15, 0.25, 0.85, 1.0],
+      "hdr": true,
+      "exposed": true,
+      "declaration": "per_material"
+    },
+    {
+      "id": "p_marker_color",
+      "name": "MarkerColor",
+      "reference": "_MarkerColor",
+      "type": "color",
+      "value": [0.0, 1.0, 0.5, 1.0],
+      "hdr": true,
+      "exposed": true,
+      "declaration": "per_material"
+    },
+    {
+      "id": "p_marker",
+      "name": "Marker",
+      "reference": "_Marker",
+      "type": "float",
+      "value": [0.0],
+      "exposed": true,
+      "declaration": "per_material"
+    },
+    {
+      "id": "p_reach",
+      "name": "Reach",
+      "reference": "_Reach",
+      "type": "float",
+      "value": [0.75],
+      "exposed": true,
+      "declaration": "per_material"
+    }
+  ],
+  "fragment_blocks": ["b_base"],
+  "nodes": [
+    {
+      "id": "b_base",
+      "kind": "Block",
+      "position": [640.0, 0.0],
+      "settings": { "descriptor": "SurfaceDescription.BaseColor" }
+    },
+    {
+      "id": "n_pos",
+      "kind": "Position",
+      "position": [-360.0, 0.0],
+      "settings": { "space": "world" }
+    },
+    {
+      "id": "n_reach",
+      "kind": "Property",
+      "position": [-360.0, 120.0],
+      "settings": { "property": "p_reach" }
+    },
+    {
+      "id": "n_sample",
+      "kind": "TerrainSurfaceAtPosition",
+      "position": [-80.0, 0.0],
+      "settings": { "footprint": "pixel" }
+    },
+    {
+      "id": "n_own",
+      "kind": "Property",
+      "position": [-80.0, 260.0],
+      "settings": { "property": "p_own" }
+    },
+    {
+      "id": "n_mcol",
+      "kind": "Property",
+      "position": [-80.0, 360.0],
+      "settings": { "property": "p_marker_color" }
+    },
+    {
+      "id": "n_mflag",
+      "kind": "Property",
+      "position": [-80.0, 460.0],
+      "settings": { "property": "p_marker" }
+    },
+    {
+      "id": "n_blend",
+      "kind": "CustomFunction",
+      "position": [280.0, 0.0],
+      "settings": {
+        "source_type": "string",
+        "function": "TerrainAtBlend",
+        "body": "float w = saturate(1.0 - (PositionWS.y - TerrainHeight) / max(Reach, 1e-4)) * HasTerrain; float3 col = lerp(OwnColor.rgb, TerrainAlbedo, w); OutColor = (Marker > 0.5) ? MarkerColor.rgb : col;",
+        "inputs": [
+          { "id": 0, "name": "PositionWS", "type": "vector3" },
+          { "id": 1, "name": "TerrainHeight", "type": "float" },
+          { "id": 2, "name": "TerrainAlbedo", "type": "vector3" },
+          { "id": 3, "name": "HasTerrain", "type": "float" },
+          { "id": 4, "name": "Reach", "type": "float" },
+          { "id": 5, "name": "OwnColor", "type": "vector4" },
+          { "id": 6, "name": "MarkerColor", "type": "vector4" },
+          { "id": 7, "name": "Marker", "type": "float" }
+        ],
+        "outputs": [
+          { "id": 8, "name": "OutColor", "type": "vector3" }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    { "from": ["n_pos", 0], "to": ["n_sample", 13] },
+    { "from": ["n_reach", 0], "to": ["n_sample", 14] },
+    { "from": ["n_pos", 0], "to": ["n_blend", 0] },
+    { "from": ["n_sample", 0], "to": ["n_blend", 1] },
+    { "from": ["n_sample", 1], "to": ["n_blend", 2] },
+    { "from": ["n_sample", 12], "to": ["n_blend", 3] },
+    { "from": ["n_reach", 0], "to": ["n_blend", 4] },
+    { "from": ["n_own", 0], "to": ["n_blend", 5] },
+    { "from": ["n_mcol", 0], "to": ["n_blend", 6] },
+    { "from": ["n_mflag", 0], "to": ["n_blend", 7] },
+    { "from": ["n_blend", 8], "to": ["b_base", 0] }
+  ]
+}

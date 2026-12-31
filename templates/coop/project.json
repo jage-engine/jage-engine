@@ -1,0 +1,53 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "__NAME__",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "build": {
+      "include_shaders": []
+    },
+    "default_licence": "proprietary",
+    "framework": true,
+    "time": {
+      "base_rate_hz": 60.0
+    },
+    "player": {
+      "product_name": "__NAME__",
+      "version": "1.0.0",
+      "default_width": 1280,
+      "default_height": 720,
+      "usage": {
+        "microphone": "__NAME__ sends your voice to the other players while you hold the talk key.",
+        "local_network": "__NAME__ finds and hosts games of players in your network."
+      }
+    },
+    "renderer": {
+      "features": [
+        { "type": "AmbientOcclusion" }
+      ]
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    },
+    {
+      "name": "mobile",
+      "settings": {}
+    },
+    {
+      "name": "server",
+      "settings": {}
+    }
+  ]
+}

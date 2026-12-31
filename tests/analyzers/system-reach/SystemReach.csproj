@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Helpers a system's OnUpdate reaches: their allocations are JAGE0018 with the call path, to the stated depth (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>SystemReach</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

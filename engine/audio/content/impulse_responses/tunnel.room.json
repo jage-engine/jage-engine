@@ -1,0 +1,88 @@
+{
+  "format": "jage-room-description",
+  "version": 1,
+  "name": "tunnel",
+  "description": "A concrete road tunnel open at both ends: rough concrete on four faces",
+  "size": [
+    5,
+    4.5,
+    60
+  ],
+  "faces": {
+    "floor": [
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.07,
+      0.07
+    ],
+    "ceiling": [
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.07,
+      0.07
+    ],
+    "left": [
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.07,
+      0.07
+    ],
+    "right": [
+      0.02,
+      0.02,
+      0.03,
+      0.03,
+      0.03,
+      0.04,
+      0.07,
+      0.07
+    ],
+    "front": [
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99
+    ],
+    "back": [
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99,
+      0.99
+    ]
+  },
+  "source": [
+    2.0,
+    1.5,
+    20.0
+  ],
+  "receiver": [
+    3.0,
+    1.7,
+    32.0
+  ],
+  "receiver_spacing": 0.2,
+  "seed": 37,
+  "length_seconds": 4.0,
+  "rate": 48000,
+  "materials_source": "\"Absorption coefficients\" table of akustik.ua, https://www.acoustic.ua/st/web_absorption_data_eng.pdf (read 2026-12-18), octave bands 125 Hz to 4 kHz; the 63 Hz band repeats the 125 Hz value and the 8 kHz band the 4 kHz value. Rows: Rough concrete; an open portal: 0.99 in every band, the opening absorbing what reaches it."
+}

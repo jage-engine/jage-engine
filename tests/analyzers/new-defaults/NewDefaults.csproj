@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- What a `new` of an engine type leaves out triggers JAGE0021 with the member, its zero and its default (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>NewDefaults</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

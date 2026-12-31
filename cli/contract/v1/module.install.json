@@ -1,0 +1,19 @@
+{
+  "feature": "module.install",
+  "command": "jage engine module install <platform> [--part <id>]... [--archives <dir>] [--accept-licence <id>=<sha256 prefix>]... --progress",
+  "members": {
+    "ok": "boolean",
+    "result": {
+      "parts": [
+        {
+          "id": "string",
+          "version": "string",
+          "state": "string, open set",
+          "folder": "string",
+          "bytes": "integer"
+        }
+      ]
+    },
+    "seconds": "number"
+  }
+}

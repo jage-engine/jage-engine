@@ -1,0 +1,17 @@
+{
+  "id": "aaaaac",
+  "stable": "c011de2c0ffee0ac",
+  "name": "Hull floor",
+  "components": {
+    "Collider": {
+      "shape": "Convex",
+      "mesh": "c011de2c0ffee001"
+    },
+    "Transform": {
+      "position": [0.0, 0.0, 40.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

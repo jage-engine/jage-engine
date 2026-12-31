@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "5f1a2e0000000001",
+      "path": "vfx/drip.particles.json",
+      "licence": "proprietary",
+      "settings": {}
+    },
+    {
+      "id": "5f1a2e0000000002",
+      "path": "materials/drip.material.json",
+      "licence": "proprietary",
+      "settings": {}
+    }
+  ]
+}

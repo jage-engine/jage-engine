@@ -1,0 +1,6 @@
+{
+  "name": "fixture",
+  "version": "0.0.1",
+  "licence": "MIT",
+  "cmake_module": "cmake"
+}

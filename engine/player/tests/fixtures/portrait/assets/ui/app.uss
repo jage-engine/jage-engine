@@ -1,0 +1,2 @@
+.portrait { position: absolute; left: 0; top: 0; right: 0; bottom: 0; flex-direction: column; padding: 20px 22px 18px 22px; }
+#credits-back { flex-shrink: 0; height: 56px; width: 90px; margin-bottom: 10px; }

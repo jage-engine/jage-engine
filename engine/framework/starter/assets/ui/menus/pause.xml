@@ -1,0 +1,12 @@
+<UI>
+  <VisualElement class="starter starter--pause">
+    <VisualElement class="starter__panel">
+      <Label class="starter__title" loc="menu.paused"/>
+      <Button name="resume" class="jage-menu__button starter__primary" loc="menu.resume"/>
+      <VisualElement class="starter__actions">
+        <Button name="options" class="jage-menu__button" loc="menu.options"/>
+        <Button name="quit" class="jage-menu__button" loc="menu.quit"/>
+      </VisualElement>
+    </VisualElement>
+  </VisualElement>
+</UI>

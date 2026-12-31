@@ -1,0 +1,48 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "Relay",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "time": {
+      "base_rate_hz": 60.0
+    },
+    "player": {
+      "product_name": "Relay",
+      "version": "1.0.0",
+      "default_width": 640,
+      "default_height": 360
+    },
+    "renderer": {
+      "aa_method": "none",
+      "contact_shadows_temporal": false
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    },
+    {
+      "name": "mobile",
+      "settings": {}
+    },
+    {
+      "name": "server",
+      "settings": {}
+    },
+    {
+      "name": "deck",
+      "settings": {}
+    }
+  ]
+}

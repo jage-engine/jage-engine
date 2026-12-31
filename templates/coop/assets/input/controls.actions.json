@@ -1,0 +1,168 @@
+{
+  "format": "jage-input-actions",
+  "version": 1,
+  "name": "controls",
+  "actions": [
+    {
+      "name": "MoveX",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "negative": "<Keyboard>/a",
+          "positive": "<Keyboard>/d"
+        },
+        {
+          "path": "<Gamepad>/leftStick/x"
+        }
+      ]
+    },
+    {
+      "name": "MoveY",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "negative": "<Keyboard>/s",
+          "positive": "<Keyboard>/w"
+        },
+        {
+          "path": "<Gamepad>/leftStick/y"
+        }
+      ]
+    },
+    {
+      "name": "Look",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "path": "<Mouse>/delta/x"
+        }
+      ]
+    },
+    {
+      "name": "Turn",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "negative": "<Keyboard>/q",
+          "positive": "<Keyboard>/e"
+        },
+        {
+          "path": "<Gamepad>/rightStick/x"
+        }
+      ]
+    },
+    {
+      "name": "Pitch",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "path": "<Mouse>/delta/y"
+        }
+      ]
+    },
+    {
+      "name": "Tilt",
+      "kind": "Axis",
+      "bindings": [
+        {
+          "negative": "<Keyboard>/downArrow",
+          "positive": "<Keyboard>/upArrow"
+        },
+        {
+          "path": "<Gamepad>/rightStick/y"
+        }
+      ]
+    },
+    {
+      "name": "Jump",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/space"
+        },
+        {
+          "path": "<Gamepad>/buttonSouth"
+        }
+      ]
+    },
+    {
+      "name": "Crouch",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/c"
+        },
+        {
+          "path": "<Gamepad>/buttonEast"
+        }
+      ]
+    },
+    {
+      "name": "Sprint",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/leftShift"
+        },
+        {
+          "path": "<Gamepad>/leftShoulder"
+        }
+      ]
+    },
+    {
+      "name": "Grab",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/f"
+        },
+        {
+          "path": "<Gamepad>/buttonWest"
+        }
+      ]
+    },
+    {
+      "name": "Throw",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Mouse>/leftButton"
+        },
+        {
+          "path": "<Gamepad>/rightTrigger"
+        }
+      ]
+    },
+    {
+      "name": "Talk",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/v"
+        },
+        {
+          "path": "<Gamepad>/leftTrigger"
+        }
+      ]
+    },
+    {
+      "name": "Radio",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/b"
+        },
+        {
+          "path": "<Gamepad>/rightShoulder"
+        }
+      ]
+    }
+  ]
+}

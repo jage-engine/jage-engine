@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "5f1a9c3e7b20d841",
+      "path": "ui/held-flag.png",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "daa5caef37eec515",
+      "path": "ui/held-icon.png",
+      "licence": "Apache-2.0"
+    }
+  ]
+}
+

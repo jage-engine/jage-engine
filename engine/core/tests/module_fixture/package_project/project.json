@@ -1,0 +1,10 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "FixtureProject",
+  "id": "6aa615c6b16636cbbf74a89b2ecbda97",
+  "documents": [],
+  "dependencies": [
+    {"name": "fixture", "path": "../package"}
+  ]
+}

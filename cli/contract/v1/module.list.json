@@ -1,0 +1,37 @@
+{
+  "feature": "module.list",
+  "command": "jage engine module list [--project <dir>] --json",
+  "members": {
+    "modules": [
+      {
+        "platform": "string",
+        "runtime_state": "string, open set",
+        "state": "string, open set",
+        "source": "string, open set",
+        "bytes": "integer",
+        "parts": [
+          {
+            "id": "string",
+            "title": "string",
+            "version": "string",
+            "installed_version": "string",
+            "state": "string, open set",
+            "bytes": "integer",
+            "folder": "string",
+            "licence": "string"
+          }
+        ],
+        "findings": [
+          {
+            "id": "string",
+            "severity": "string, open set",
+            "summary": "string",
+            "detail": "string",
+            "fix": "string",
+            "runnable": "boolean"
+          }
+        ]
+      }
+    ]
+  }
+}

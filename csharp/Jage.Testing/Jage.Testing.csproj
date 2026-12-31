@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jage.Testing</AssemblyName>
+    <RootNamespace>Jage.Testing</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- JAGE's own surface: the analyser refuses a visible name with Unity in it (JAGE0005) -->
+    <JageSurface>true</JageSurface>
+    <!-- the XML documentation beside the assembly, which IDEs show on hover (manual 22, "IDE help"); the members without a summary stay allowed -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <PropertyGroup Condition="'$(JageEngineServices)' != 'false'">
+    <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JageEngineServices)' == 'false'">
+    <Compile Remove="UiLifecycleProbe.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Jage.Runtime/Jage.Runtime.csproj" />
+    <ProjectReference Include="../Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="JageSurface" />
+  </ItemGroup>
+</Project>

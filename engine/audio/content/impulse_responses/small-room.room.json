@@ -1,0 +1,88 @@
+{
+  "format": "jage-room-description",
+  "version": 1,
+  "name": "small-room",
+  "description": "A furnished living room: carpet, curtains on one wall, plasterboard walls, furniture along the back",
+  "size": [
+    4.5,
+    2.6,
+    5
+  ],
+  "faces": {
+    "floor": [
+      0.08,
+      0.08,
+      0.08,
+      0.3,
+      0.6,
+      0.75,
+      0.8,
+      0.8
+    ],
+    "ceiling": [
+      0.03,
+      0.03,
+      0.03,
+      0.02,
+      0.03,
+      0.04,
+      0.05,
+      0.05
+    ],
+    "left": [
+      0.05,
+      0.05,
+      0.15,
+      0.35,
+      0.4,
+      0.5,
+      0.5,
+      0.5
+    ],
+    "right": [
+      0.3,
+      0.3,
+      0.12,
+      0.08,
+      0.06,
+      0.06,
+      0.05,
+      0.05
+    ],
+    "front": [
+      0.3,
+      0.3,
+      0.12,
+      0.08,
+      0.06,
+      0.06,
+      0.05,
+      0.05
+    ],
+    "back": [
+      0.5,
+      0.5,
+      0.4,
+      0.45,
+      0.45,
+      0.6,
+      0.7,
+      0.7
+    ]
+  },
+  "source": [
+    1.2,
+    1.2,
+    1.0
+  ],
+  "receiver": [
+    3.1,
+    1.2,
+    3.6
+  ],
+  "receiver_spacing": 0.2,
+  "seed": 41,
+  "length_seconds": 1.2,
+  "rate": 48000,
+  "materials_source": "\"Absorption coefficients\" table of akustik.ua, https://www.acoustic.ua/st/web_absorption_data_eng.pdf (read 2026-12-18), octave bands 125 Hz to 4 kHz; the 63 Hz band repeats the 125 Hz value and the 8 kHz band the 4 kHz value. Rows: 9mm pile carpet, tufted on felt underlay; Plaster, lime or gypsum on solid backing; Curtains in folds against wall; Plasterboard on frame, 100mm airspace; Adult office furniture per desk."
+}

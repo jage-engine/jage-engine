@@ -1,0 +1,14 @@
+fdlibm 5.3 (Freely Distributable LIBM)
+https://netlib.org/fdlibm/
+The project has no licence file. The text below is the header of k_sin.c, k_cos.c, s_atan.c, e_atan2.c and e_rem_pio2.c in that release:
+
+/*
+ * ====================================================
+ * Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.
+ *
+ * Developed at SunSoft, a Sun Microsystems, Inc. business.
+ * Permission to use, copy, modify, and distribute this
+ * software is freely granted, provided that this notice 
+ * is preserved.
+ * ====================================================
+ */

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <JageTesting>true</JageTesting>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../source/SpinKit.csproj" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

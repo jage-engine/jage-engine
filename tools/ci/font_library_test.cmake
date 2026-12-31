@@ -1,0 +1,106 @@
+# tools.font_library (cmake -DJAGE_ROOT=<tree> -DWORK=<scratch folder> -P): the build tree's font library folder and the placement of the editor's chrome faces
+# (cmake/JageFontLibrary.cmake, cmake/JagePlaceFont.cmake, manual 13 "Default fonts").
+include("${JAGE_ROOT}/cmake/JageFontLibrary.cmake")
+file(REMOVE_RECURSE "${WORK}")
+set(_library "${WORK}/library")
+set(_fetched NotoSansJP-Regular.otf OFL-NotoSansCJK.txt)
+
+# the condition is text that is parsed where it is evaluated
+function(require condition text)
+    set(_failed FALSE)
+    cmake_language(EVAL CODE "if(NOT (${condition}))\n    set(_failed TRUE)\nendif()")
+    if(_failed)
+        message(FATAL_ERROR "${text}")
+    endif()
+endfunction()
+function(content file out)
+    file(READ "${file}" _text)
+    set(${out} "${_text}" PARENT_SCOPE)
+endfunction()
+
+# the read-only dependency folder holds fetched fonts (plus an unrelated stray file that must not be copied)
+file(WRITE "${_library}/NotoSansJP-Regular.otf" "game font 1")
+file(WRITE "${_library}/OFL-NotoSansCJK.txt" "cjk licence")
+file(WRITE "${_library}/Stray.txt" "ignored")
+
+# default mode: real directory with regular file copies (never a directory symlink or per-file symlink into _deps)
+jage_font_library_link("${WORK}/copied" "${_library}" ${_fetched})
+require("NOT IS_SYMLINK \"${WORK}/copied\"" "share/jage/fonts must be a real directory, never a symlink to _deps")
+foreach(f ${_fetched})
+    require("EXISTS \"${WORK}/copied/${f}\" AND NOT IS_SYMLINK \"${WORK}/copied/${f}\"" "the font library lacks regular file ${f}")
+endforeach()
+require("NOT EXISTS \"${WORK}/copied/Stray.txt\"" "unrelated file leaked into font library folder")
+# writing to the build copy never modifies _deps
+file(WRITE "${WORK}/copied/NotoSansJP-Regular.otf" "build-tree write")
+content("${_library}/NotoSansJP-Regular.otf" _dep_check)
+require("_dep_check STREQUAL \"game font 1\"" "a write in the build font folder reached _deps: ${_dep_check}")
+# re-running restores changed content from _deps
+file(WRITE "${_library}/NotoSansJP-Regular.otf" "game font 2 is longer")
+jage_font_library_link("${WORK}/copied" "${_library}" ${_fetched})
+content("${WORK}/copied/NotoSansJP-Regular.otf" _updated)
+require("_updated STREQUAL \"game font 2 is longer\"" "the copy kept an old font: ${_updated}")
+
+# upgrade from an old build tree whose share/jage/fonts was a directory symlink to _deps: replaced with a real directory of copies, _deps untouched
+file(CREATE_LINK "${_library}" "${WORK}/upgraded-dir" RESULT _dirlink_rc SYMBOLIC)
+if(_dirlink_rc STREQUAL "0" AND IS_SYMLINK "${WORK}/upgraded-dir")
+    jage_font_library_link("${WORK}/upgraded-dir" "${_library}" ${_fetched})
+    require("NOT IS_SYMLINK \"${WORK}/upgraded-dir\"" "an old directory symlink was not upgraded to a real directory")
+    require("EXISTS \"${_library}/NotoSansJP-Regular.otf\" AND EXISTS \"${_library}/Stray.txt\"" "upgrading the directory symlink touched _deps")
+    require("EXISTS \"${WORK}/upgraded-dir/NotoSansJP-Regular.otf\" AND NOT IS_SYMLINK \"${WORK}/upgraded-dir/NotoSansJP-Regular.otf\"" "upgraded folder lacks regular font copy")
+endif()
+
+# upgrade from an old build tree with per-file symlinks into _deps: replaced with regular copies, _deps untouched
+file(MAKE_DIRECTORY "${WORK}/upgraded-files")
+file(CREATE_LINK "${_library}/NotoSansJP-Regular.otf" "${WORK}/upgraded-files/NotoSansJP-Regular.otf" RESULT _filelink_rc SYMBOLIC)
+if(_filelink_rc STREQUAL "0" AND IS_SYMLINK "${WORK}/upgraded-files/NotoSansJP-Regular.otf")
+    jage_font_library_link("${WORK}/upgraded-files" "${_library}" ${_fetched})
+    require("NOT IS_SYMLINK \"${WORK}/upgraded-files/NotoSansJP-Regular.otf\"" "an old per-file symlink was not replaced with a regular copy")
+    content("${_library}/NotoSansJP-Regular.otf" _dep_after)
+    require("_dep_after STREQUAL \"game font 2 is longer\"" "upgrading a per-file symlink modified _deps")
+endif()
+
+# chrome font placement writes only into the build folder, never into _deps, and unlinks a stale symlink without modifying its target
+function(place from to)
+    execute_process(COMMAND ${CMAKE_COMMAND} "-DFROM=${from}" "-DTO=${to}" -P "${JAGE_ROOT}/cmake/JagePlaceFont.cmake" RESULT_VARIABLE _rc ERROR_VARIABLE _err)
+    require("_rc EQUAL 0" "JagePlaceFont.cmake failed: ${_err}")
+endfunction()
+file(WRITE "${WORK}/tree/Roboto-Regular.ttf" "tree face 1")
+file(WRITE "${WORK}/tree/NotoNaskhArabic-Regular.ttf" "arabic face 1")
+place("${WORK}/tree/Roboto-Regular.ttf" "${WORK}/copied/Roboto-Regular.ttf")
+place("${WORK}/tree/NotoNaskhArabic-Regular.ttf" "${WORK}/copied/NotoNaskhArabic-Regular.ttf")
+content("${WORK}/copied/Roboto-Regular.ttf" _placed)
+require("_placed STREQUAL \"tree face 1\"" "the chrome font was not placed: '${_placed}'")
+require("NOT EXISTS \"${_library}/Roboto-Regular.ttf\"" "chrome font placement wrote into _deps")
+file(WRITE "${WORK}/tree/Roboto-Regular.ttf" "tree face 2 is longer")
+place("${WORK}/tree/Roboto-Regular.ttf" "${WORK}/copied/Roboto-Regular.ttf")
+content("${WORK}/copied/Roboto-Regular.ttf" _placed)
+require("_placed STREQUAL \"tree face 2 is longer\"" "a changed chrome font did not replace the placed one: '${_placed}'")
+
+# stale symlink at destination: JagePlaceFont replaces the symlink without touching its target
+file(WRITE "${WORK}/protected/target.ttf" "original target")
+file(CREATE_LINK "${WORK}/protected/target.ttf" "${WORK}/copied/StaleLink.ttf" RESULT _link_rc SYMBOLIC)
+if(_link_rc STREQUAL "0" AND IS_SYMLINK "${WORK}/copied/StaleLink.ttf")
+    place("${WORK}/tree/Roboto-Regular.ttf" "${WORK}/copied/StaleLink.ttf")
+    require("NOT IS_SYMLINK \"${WORK}/copied/StaleLink.ttf\"" "JagePlaceFont left a symlink at destination")
+    content("${WORK}/protected/target.ttf" _orig)
+    require("_orig STREQUAL \"original target\"" "JagePlaceFont modified a symlink target: '${_orig}'")
+    file(REMOVE "${WORK}/copied/StaleLink.ttf")
+endif()
+
+# player layout copies regular files and omits engine-only faces
+file(WRITE "${WORK}/layout/fonts/Stale-Regular.ttf" "a font the library no longer has")
+file(WRITE "${WORK}/layout/fonts/NotoNaskhArabic-Regular.ttf" "an engine-only face an older layout took along")
+execute_process(COMMAND ${CMAKE_COMMAND} "-DSRC=${WORK}/copied" "-DDST=${WORK}/layout/fonts" "-DLEAVE_OUT=NotoNaskhArabic-Regular.ttf" -P "${JAGE_ROOT}/engine/player/copy_fonts.cmake" RESULT_VARIABLE _rc ERROR_VARIABLE _err)
+require("_rc EQUAL 0" "copy_fonts.cmake failed: ${_err}")
+file(GLOB _layout RELATIVE "${WORK}/layout/fonts" "${WORK}/layout/fonts/*")
+list(SORT _layout)
+require("_layout STREQUAL \"NotoSansJP-Regular.otf;OFL-NotoSansCJK.txt;Roboto-Regular.ttf\"" "the layout does not mirror the library without engine-only faces: ${_layout}")
+foreach(f IN LISTS _layout)
+    require("NOT IS_SYMLINK \"${WORK}/layout/fonts/${f}\"" "copy_fonts.cmake copied a symlink into the player layout: ${f}")
+endforeach()
+
+# no temporary file stays beside the font
+file(GLOB _stray "${WORK}/copied/*.tmp" "${_library}/*.tmp")
+require("NOT _stray" "a temporary file stayed: ${_stray}")
+file(REMOVE_RECURSE "${WORK}")
+message("font library: ok")

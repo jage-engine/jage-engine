@@ -1,0 +1,16 @@
+// Written by CMake from engine/rhi/data/start_devices.json: what real devices answered (manual 08, "Device tables").
+#include <string>
+
+#include "jage/rhi/device_table.hpp"
+
+namespace jage::rhi {
+std::string_view engine_device_tables_text() noexcept {
+    static constexpr const char* kParts[] = {@JAGE_START_DEVICES@};
+    static const std::string text = [] {
+        std::string whole;
+        for (const char* const part : kParts) whole += part;
+        return whole;
+    }();
+    return text;
+}
+}  // namespace jage::rhi

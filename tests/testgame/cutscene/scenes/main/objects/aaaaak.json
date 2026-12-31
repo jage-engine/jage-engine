@@ -1,0 +1,37 @@
+{
+  "id": "aaaaak",
+  "stable": "52454c4159000010",
+  "name": "Relay",
+  "components": {
+    "SequenceDirector": {
+      "sequence": "4a534551a00a0001",
+      "bindings": [
+        {
+          "name": "sun",
+          "entity": "aaaaac"
+        },
+        {
+          "name": "beacon",
+          "entity": "aaaaad"
+        },
+        {
+          "name": "wide",
+          "entity": "aaaaah"
+        },
+        {
+          "name": "close",
+          "entity": "aaaaai"
+        },
+        {
+          "name": "hud",
+          "entity": "aaaaaj"
+        }
+      ],
+      "play_on_start": false,
+      "clock": "Presentation",
+      "wrap": "Once",
+      "rate": 1.0
+    }
+  },
+  "children": []
+}

@@ -1,0 +1,817 @@
+{
+ "format": "jage-shadergraph",
+ "version": 1,
+ "name": "panel",
+ "kind": "shader",
+ "path": "Samples",
+ "precision": "single",
+ "target": {
+  "material": "lit",
+  "allow_material_override": true,
+  "surface": "opaque",
+  "alpha_mode": "alpha",
+  "render_face": "front",
+  "alpha_clip": false,
+  "cast_shadows": true,
+  "receive_shadows": true,
+  "ztest": "less_equal",
+  "zwrite": "auto",
+  "workflow": "metallic",
+  "normal_space": "tangent",
+  "clear_coat": false,
+  "preserve_specular": true,
+  "alpha_to_mask": false
+ },
+ "keywords": [],
+ "dropdowns": [],
+ "properties": [
+  {
+   "id": "p_base",
+   "name": "Base Map",
+   "reference": "_BaseMap",
+   "type": "texture2d",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_normal",
+   "name": "Base Normal",
+   "reference": "_BaseNormal",
+   "type": "texture2d",
+   "texture": "",
+   "default": "normal_map",
+   "use_tiling_offset": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_mask",
+   "name": "Mask Map",
+   "reference": "_MaskMap",
+   "type": "texture2d",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_glow",
+   "name": "Emission Map",
+   "reference": "_EmissionMap",
+   "type": "texture2d",
+   "texture": "",
+   "default": "white",
+   "use_tiling_offset": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_tint",
+   "name": "Panel Tint",
+   "reference": "_PanelTint",
+   "type": "color",
+   "value": [
+    0.5,
+    0.6,
+    0.7,
+    1.0
+   ],
+   "hdr": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_glowtint",
+   "name": "Emission Color",
+   "reference": "_EmissionColor",
+   "type": "color",
+   "value": [
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "hdr": true,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_strength",
+   "name": "Normal Strength",
+   "reference": "_NormalStrength",
+   "type": "float",
+   "value": [
+    1.0
+   ],
+   "float_mode": "slider",
+   "min": 0.0,
+   "max": 4.0,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_smooth",
+   "name": "Smoothness",
+   "reference": "_PanelSmoothness",
+   "type": "float",
+   "value": [
+    0.5
+   ],
+   "float_mode": "slider",
+   "min": 0.0,
+   "max": 1.0,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_scroll",
+   "name": "Scroll Speed",
+   "reference": "_ScrollSpeed",
+   "type": "float",
+   "value": [
+    0.1
+   ],
+   "float_mode": "default",
+   "exposed": true,
+   "declaration": "per_material"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "bent",
+   "kind": "NormalStrength",
+   "position": [
+    100.0,
+    0.0
+   ]
+  },
+  {
+   "id": "fAlpha",
+   "kind": "Block",
+   "position": [
+    900.0,
+    480.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Alpha"
+   }
+  },
+  {
+   "id": "fAlphaClipThreshold",
+   "kind": "Block",
+   "position": [
+    900.0,
+    640.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.AlphaClipThreshold"
+   },
+   "inputs": {
+    "0": {
+     "value": [
+      0.5
+     ]
+    }
+   }
+  },
+  {
+   "id": "fBaseColor",
+   "kind": "Block",
+   "position": [
+    900.0,
+    0.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.BaseColor"
+   }
+  },
+  {
+   "id": "fEmission",
+   "kind": "Block",
+   "position": [
+    900.0,
+    240.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Emission"
+   }
+  },
+  {
+   "id": "fMetallic",
+   "kind": "Block",
+   "position": [
+    900.0,
+    160.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Metallic"
+   }
+  },
+  {
+   "id": "fNormalTS",
+   "kind": "Block",
+   "position": [
+    900.0,
+    80.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.NormalTS"
+   }
+  },
+  {
+   "id": "fOcclusion",
+   "kind": "Block",
+   "position": [
+    900.0,
+    400.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Occlusion"
+   }
+  },
+  {
+   "id": "fSmoothness",
+   "kind": "Block",
+   "position": [
+    900.0,
+    320.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Smoothness"
+   }
+  },
+  {
+   "id": "fSpecular",
+   "kind": "Block",
+   "position": [
+    900.0,
+    560.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Specular"
+   }
+  },
+  {
+   "id": "lit",
+   "kind": "Multiply",
+   "position": [
+    100.0,
+    400.0
+   ]
+  },
+  {
+   "id": "moved",
+   "kind": "TilingAndOffset",
+   "position": [
+    -500.0,
+    450.0
+   ],
+   "inputs": {
+    "1": {
+     "value": [
+      1.0,
+      1.0
+     ]
+    }
+   }
+  },
+  {
+   "id": "n_p_base",
+   "kind": "Property",
+   "position": [
+    -500.0,
+    -200.0
+   ],
+   "settings": {
+    "property": "p_base"
+   }
+  },
+  {
+   "id": "n_p_glow",
+   "kind": "Property",
+   "position": [
+    -500.0,
+    400.0
+   ],
+   "settings": {
+    "property": "p_glow"
+   }
+  },
+  {
+   "id": "n_p_glowtint",
+   "kind": "Property",
+   "position": [
+    -250.0,
+    560.0
+   ],
+   "settings": {
+    "property": "p_glowtint"
+   }
+  },
+  {
+   "id": "n_p_mask",
+   "kind": "Property",
+   "position": [
+    -500.0,
+    200.0
+   ],
+   "settings": {
+    "property": "p_mask"
+   }
+  },
+  {
+   "id": "n_p_normal",
+   "kind": "Property",
+   "position": [
+    -500.0,
+    0.0
+   ],
+   "settings": {
+    "property": "p_normal"
+   }
+  },
+  {
+   "id": "n_p_scroll",
+   "kind": "Property",
+   "position": [
+    -1100.0,
+    600.0
+   ],
+   "settings": {
+    "property": "p_scroll"
+   }
+  },
+  {
+   "id": "n_p_smooth",
+   "kind": "Property",
+   "position": [
+    -100.0,
+    300.0
+   ],
+   "settings": {
+    "property": "p_smooth"
+   }
+  },
+  {
+   "id": "n_p_strength",
+   "kind": "Property",
+   "position": [
+    -100.0,
+    60.0
+   ],
+   "settings": {
+    "property": "p_strength"
+   }
+  },
+  {
+   "id": "n_p_tint",
+   "kind": "Property",
+   "position": [
+    -250.0,
+    -320.0
+   ],
+   "settings": {
+    "property": "p_tint"
+   }
+  },
+  {
+   "id": "offset",
+   "kind": "Combine",
+   "position": [
+    -700.0,
+    500.0
+   ]
+  },
+  {
+   "id": "s_base",
+   "kind": "SampleTexture2D",
+   "position": [
+    -250.0,
+    -200.0
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent",
+    "global_mip_bias": true
+   }
+  },
+  {
+   "id": "s_glow",
+   "kind": "SampleTexture2D",
+   "position": [
+    -250.0,
+    400.0
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent",
+    "global_mip_bias": true
+   }
+  },
+  {
+   "id": "s_mask",
+   "kind": "SampleTexture2D",
+   "position": [
+    -250.0,
+    200.0
+   ],
+   "settings": {
+    "type": "default",
+    "space": "tangent",
+    "global_mip_bias": true
+   }
+  },
+  {
+   "id": "s_normal",
+   "kind": "SampleTexture2D",
+   "position": [
+    -250.0,
+    0.0
+   ],
+   "settings": {
+    "type": "normal",
+    "space": "tangent",
+    "global_mip_bias": true
+   }
+  },
+  {
+   "id": "scroll",
+   "kind": "Multiply",
+   "position": [
+    -900.0,
+    500.0
+   ]
+  },
+  {
+   "id": "shine",
+   "kind": "Multiply",
+   "position": [
+    100.0,
+    240.0
+   ]
+  },
+  {
+   "id": "time",
+   "kind": "Time",
+   "position": [
+    -1100.0,
+    500.0
+   ]
+  },
+  {
+   "id": "tinted",
+   "kind": "Multiply",
+   "position": [
+    100.0,
+    -200.0
+   ]
+  },
+  {
+   "id": "uv",
+   "kind": "UV",
+   "position": [
+    -900.0,
+    300.0
+   ],
+   "settings": {
+    "channel": 0
+   }
+  },
+  {
+   "id": "vNormal",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -240.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Normal"
+   }
+  },
+  {
+   "id": "vPosition",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -300.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Position"
+   }
+  },
+  {
+   "id": "vTangent",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -180.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Tangent"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": [
+    "time",
+    0
+   ],
+   "to": [
+    "scroll",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_scroll",
+    0
+   ],
+   "to": [
+    "scroll",
+    1
+   ]
+  },
+  {
+   "from": [
+    "scroll",
+    2
+   ],
+   "to": [
+    "offset",
+    1
+   ]
+  },
+  {
+   "from": [
+    "uv",
+    0
+   ],
+   "to": [
+    "moved",
+    0
+   ]
+  },
+  {
+   "from": [
+    "offset",
+    6
+   ],
+   "to": [
+    "moved",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n_p_base",
+    0
+   ],
+   "to": [
+    "s_base",
+    1
+   ]
+  },
+  {
+   "from": [
+    "uv",
+    0
+   ],
+   "to": [
+    "s_base",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n_p_normal",
+    0
+   ],
+   "to": [
+    "s_normal",
+    1
+   ]
+  },
+  {
+   "from": [
+    "uv",
+    0
+   ],
+   "to": [
+    "s_normal",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n_p_mask",
+    0
+   ],
+   "to": [
+    "s_mask",
+    1
+   ]
+  },
+  {
+   "from": [
+    "uv",
+    0
+   ],
+   "to": [
+    "s_mask",
+    2
+   ]
+  },
+  {
+   "from": [
+    "n_p_glow",
+    0
+   ],
+   "to": [
+    "s_glow",
+    1
+   ]
+  },
+  {
+   "from": [
+    "moved",
+    3
+   ],
+   "to": [
+    "s_glow",
+    2
+   ]
+  },
+  {
+   "from": [
+    "s_base",
+    0
+   ],
+   "to": [
+    "tinted",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_tint",
+    0
+   ],
+   "to": [
+    "tinted",
+    1
+   ]
+  },
+  {
+   "from": [
+    "tinted",
+    2
+   ],
+   "to": [
+    "fBaseColor",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_normal",
+    0
+   ],
+   "to": [
+    "bent",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_strength",
+    0
+   ],
+   "to": [
+    "bent",
+    1
+   ]
+  },
+  {
+   "from": [
+    "bent",
+    2
+   ],
+   "to": [
+    "fNormalTS",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_mask",
+    4
+   ],
+   "to": [
+    "fMetallic",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_mask",
+    5
+   ],
+   "to": [
+    "fOcclusion",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_mask",
+    7
+   ],
+   "to": [
+    "shine",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_smooth",
+    0
+   ],
+   "to": [
+    "shine",
+    1
+   ]
+  },
+  {
+   "from": [
+    "shine",
+    2
+   ],
+   "to": [
+    "fSmoothness",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_glow",
+    0
+   ],
+   "to": [
+    "lit",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_glowtint",
+    0
+   ],
+   "to": [
+    "lit",
+    1
+   ]
+  },
+  {
+   "from": [
+    "lit",
+    2
+   ],
+   "to": [
+    "fEmission",
+    0
+   ]
+  },
+  {
+   "from": [
+    "s_base",
+    7
+   ],
+   "to": [
+    "fAlpha",
+    0
+   ]
+  }
+ ],
+ "vertex_blocks": [
+  "vPosition",
+  "vNormal",
+  "vTangent"
+ ],
+ "fragment_blocks": [
+  "fBaseColor",
+  "fNormalTS",
+  "fMetallic",
+  "fEmission",
+  "fSmoothness",
+  "fOcclusion",
+  "fAlpha",
+  "fSpecular",
+  "fAlphaClipThreshold"
+ ],
+ "next_id": 1
+}

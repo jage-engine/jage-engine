@@ -1,0 +1,33 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "ZoneMigration",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    },
+    {
+      "name": "booth",
+      "kind": "prefab",
+      "path": "prefabs/booth",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "time": {
+      "base_rate_hz": 60.0
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    }
+  ]
+}

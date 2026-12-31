@@ -1,0 +1,8 @@
+# jage_user_folder(<out> <parent>): the engine's folder of this user below <parent> (platform::kEngineFolder)
+function(jage_user_folder out parent)
+    if(CMAKE_HOST_APPLE OR CMAKE_HOST_WIN32)
+        set(${out} "${parent}/JAGE" PARENT_SCOPE)
+    else()
+        set(${out} "${parent}/jage" PARENT_SCOPE)
+    endif()
+endfunction()

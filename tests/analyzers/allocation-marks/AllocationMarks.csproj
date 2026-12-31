@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The PerEvent mark, the engine's callback marks and the reached text (ctest scripting.compile_diagnostics, manual 22). -->
+  <PropertyGroup>
+    <AssemblyName>AllocationMarks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

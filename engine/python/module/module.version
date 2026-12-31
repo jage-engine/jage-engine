@@ -1,0 +1,5 @@
+/* exports PyInit__jage only */
+{
+    global: PyInit__jage;
+    local: *;
+};

@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Admission = true on an event that does not go client to server: JAGE0008 must refuse each, nothing else (ctest scripting.admission_marks). -->
+  <PropertyGroup>
+    <AssemblyName>AdmissionMarks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

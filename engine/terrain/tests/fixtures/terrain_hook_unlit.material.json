@@ -1,0 +1,5 @@
+{
+  "shader": "ShaderGraph",
+  "graph": "terrain_hook_unlit.shadergraph.json",
+  "properties": {}
+}

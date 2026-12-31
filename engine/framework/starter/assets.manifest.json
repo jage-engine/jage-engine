@@ -1,0 +1,86 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "827b9408da6d814b",
+      "path": "audio/main.mixer.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "0cae2adc1da1d1e0",
+      "path": "ui/credits.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "7f44ac0ba69b7968",
+      "path": "ui/hud/framework.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "1dba74c7d9e90fda",
+      "path": "ui/hud/framework.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2faa93a5515d9df7",
+      "path": "ui/menus/loading.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4a7b912695e61380",
+      "path": "ui/menus/main.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "d26eb0a410ca2714",
+      "path": "ui/menus/menus.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "fa89e524d1bb3019",
+      "path": "ui/menus/pause-button.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "770cae91f37128b6",
+      "path": "ui/menus/pause.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "e20de8e74ac120f5",
+      "path": "ui/menus/starter.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "de2da3f84854bb1a",
+      "path": "ui/themes/base.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "6f89cd98fd768730",
+      "path": "ui/themes/fantasy.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2fa220c33b6c1216",
+      "path": "ui/themes/minimal.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "23a7490322785e60",
+      "path": "ui/themes/mobile.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4f38c53d757df4ce",
+      "path": "ui/themes/pixel.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "6c0cc38613e5b798",
+      "path": "ui/themes/sci-fi.uss",
+      "licence": "Apache-2.0"
+    }
+  ]
+}

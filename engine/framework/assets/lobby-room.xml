@@ -1,0 +1,15 @@
+<UI>
+  <VisualElement class="jage-dialog__dimmer"/>
+  <VisualElement class="jage-dialog">
+    <VisualElement class="jage-dialog__panel">
+      <Label class="jage-menu__heading" loc="jage.lobby.room"/>
+      <Label name="invitation" class="jage-lobby__invitation"/>
+      <Label name="members" class="jage-dialog__body"/>
+      <Button name="invite" class="jage-menu__button" loc="jage.lobby.invite"/>
+      <Button name="ready" class="jage-menu__button" loc="jage.lobby.ready"/>
+      <Button name="start" class="jage-menu__button" loc="jage.lobby.start"/>
+      <Label name="status" class="jage-dialog__body"/>
+      <Button name="leave" class="jage-menu__button" loc="jage.lobby.leave"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

@@ -1,0 +1,60 @@
+const root = new URL('./', import.meta.url);
+
+export async function graphics() {
+  try {
+    if (await navigator.gpu?.requestAdapter()) return 'webgpu';
+  } catch { }
+  if (document.createElement('canvas').getContext('webgl2')) {
+    if (@_web_gl2@) return 'webgl2';
+    throw Error('This browser offers WebGL2 only. This player needs WebGPU.');
+  }
+  throw Error('This game needs WebGPU or WebGL2.');
+}
+
+export async function mount(container, { headless = false } = {}) {
+  if (!crossOriginIsolated) throw Error('This game needs cross-origin isolation. See hosting.txt for the two headers.');
+  if (!container?.isConnected || !container.clientWidth || !container.clientHeight) throw Error('Give the game container a width and height.');
+  if (document.getElementById('canvas') || globalThis.Module) throw Error('The game needs one page of its own with a free canvas id.');
+  const backend = headless ? 'headless' : await graphics();
+  const canvas = document.createElement('canvas');
+  canvas.id = 'canvas';
+  canvas.tabIndex = 0;
+  canvas.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  container.append(canvas);
+  const observer = new ResizeObserver(() => window.dispatchEvent(new Event('resize')));
+  observer.observe(canvas);
+  const script = document.createElement('script');
+  script.src = new URL('jage-player.js', root).href;
+  const ready = new Promise((resolve, reject) => {
+    const fail = reason => {
+      observer.disconnect();
+      const error = Error(String(reason));
+      container.dispatchEvent(new CustomEvent('jage-error', { detail: error }));
+      reject(error);
+    };
+    script.onerror = () => fail('Could not load ' + script.src);
+    globalThis.Module = {
+      canvas, arguments: [backend], jageRoot: root.href,
+      locateFile: name => new URL(name, root).href,
+      mainScriptUrlOrBlob: script.src,
+      onAbort: fail,
+      onExit(code) {
+        observer.disconnect();
+        if (code) fail('Game exited with code ' + code);
+        else container.dispatchEvent(new Event('jage-exit'));
+      },
+      jageResult(game, frames, steps, entities, hash) {
+        const detail = { game, frames, steps, entities, hash };
+        container.dispatchEvent(new CustomEvent('jage-result', { detail }));
+      },
+      jagePresented(width, height) {
+        const detail = { backend, width, height };
+        container.dispatchEvent(new CustomEvent('jage-ready', { detail }));
+        resolve(detail);
+      },
+    };
+    document.head.append(script);
+  });
+  return { canvas, ready, fullscreen: () => canvas.requestFullscreen(), lockPointer: () => canvas.requestPointerLock() };
+}

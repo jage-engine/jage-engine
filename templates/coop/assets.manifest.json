@@ -1,0 +1,127 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "827b9408da6d814b",
+      "path": "audio/main.mixer.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "19a1b3669893bc28",
+      "path": "input/controls.actions.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "d117bc35c32c7316",
+      "path": "materials/ball.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "67737d3efa732786",
+      "path": "materials/crate.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4b8c2f91e6a307d5",
+      "path": "materials/default-sky.skybox.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "5d2a8e0c71f4b936",
+      "path": "materials/ground.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2599a130b88ab7a3",
+      "path": "materials/player-1.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "9466ac36f0f78c9b",
+      "path": "materials/player-2.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "156d4b14ed4fe498",
+      "path": "materials/player-3.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2bf598c3f25e5efe",
+      "path": "materials/player-4.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "dcd32a7f09c8ac9a",
+      "path": "materials/trim.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "1b19bdb2505de1f0",
+      "path": "materials/visor.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "6b3f0d8a2c9e4175",
+      "path": "materials/yard.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "3e7a90c4d15f8b26",
+      "path": "physics/materials/ball.physicsmaterial.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "71c2e85b0fa6493d",
+      "path": "physics/materials/crate.physicsmaterial.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "5cf19b9288e008dd",
+      "path": "settings/settings.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "e5301815d9acc81d",
+      "path": "ui/credits.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "92fae1503727722e",
+      "path": "ui/hud.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "08ca064b26451a3a",
+      "path": "ui/hud.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "a2df0cbbd3979df8",
+      "path": "ui/menus/coop.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "353c16de7801c8a6",
+      "path": "ui/menus/main.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "72ed97f1507f8e4b",
+      "path": "ui/menus/menus.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "414acc02f78fd4dd",
+      "path": "ui/menus/pause.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "9a1e4c7b2d805f31",
+      "path": "volumes/default.volume.json",
+      "licence": "Apache-2.0"
+    }
+  ]
+}
+

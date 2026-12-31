@@ -1,0 +1,6 @@
+<UI>
+  <VisualElement style="width: 320px; height: 480px; padding: 12px; background-color: var(--jage-ui-bg)">
+    <Label text="Marker width" style="font-size: 20px"/>
+    <NumberField name="marker-width" value="125.5" low="1" high="1000" decimal-places="1" unit="mm" style="width: 180px"/>
+  </VisualElement>
+</UI>

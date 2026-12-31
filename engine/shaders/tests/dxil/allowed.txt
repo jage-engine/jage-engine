@@ -1,0 +1,6 @@
+# Fragment stages of the engine library that keep local arrays in indexable storage on D3D12, each with its reason (manual 07, "Indexable storage").
+# <file below the library> <entry> <arrays its DXIL keeps> <why it may>
+renderer/environment_bake.slang fsProjectSH 7 the ambient probe's bake: eight texels once a bake, never a frame's pass
+weather/clouds.slang fsMarch 16 the points a ray notes before it takes their light marches: the rays a device runs together then walk 6.8 light marches in place of 28.7
+weather/clouds_march.slang csMarch 16 the points a ray notes before it takes their light marches: the rays a device runs together then walk 6.8 light marches in place of 28.7
+weather/clouds.slang fsSkyDeck 16 the same march for the sky's deck

@@ -1,0 +1,38 @@
+{
+  "feature": "package.search",
+  "command": "jage package search [<text>] [--all-engines] [--timeout <seconds>] [--from <feed>]... [--token-file <file>] [--pin <sha256>] --project <dir> --json",
+  "members": {
+    "feeds": [
+      {
+        "location": "string",
+        "reachable": "boolean"
+      }
+    ],
+    "packages": [
+      {
+        "name": "string",
+        "display_name": "string",
+        "description": "string",
+        "class": "string",
+        "feed": "string",
+        "state": "string, open set",
+        "candidate": "string",
+        "newest": "string",
+        "licence": "string",
+        "parts": {
+          "content": [
+            "string"
+          ],
+          "assets": "integer",
+          "asset_bytes": "integer",
+          "native": [
+            "string"
+          ]
+        }
+      }
+    ],
+    "needs_key": [
+      "string"
+    ]
+  }
+}

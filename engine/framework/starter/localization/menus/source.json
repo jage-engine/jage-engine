@@ -1,0 +1,58 @@
+{
+  "format": "jage-localization",
+  "version": 1,
+  "name": "menus",
+  "case_insensitive": false,
+  "missing_policy": "fallback",
+  "base_language": "en",
+  "languages": [
+    {
+      "code": "en",
+      "name": "English",
+      "native_name": "English",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    },
+    {
+      "code": "de",
+      "name": "German",
+      "native_name": "Deutsch",
+      "enabled": true,
+      "right_to_left": false,
+      "fallbacks": []
+    }
+  ],
+  "terms": {
+    "menu.play": {
+      "type": "text"
+    },
+    "menu.options": {
+      "type": "text"
+    },
+    "menu.credits": {
+      "type": "text"
+    },
+    "menu.quit": {
+      "type": "text"
+    },
+    "menu.quit.ask": {
+      "type": "text"
+    },
+    "menu.pause": {
+      "type": "text"
+    },
+    "menu.paused": {
+      "type": "text"
+    },
+    "menu.resume": {
+      "type": "text"
+    },
+    "hud.ready": {
+      "type": "text"
+    },
+    "menu.loading": {
+      "type": "text"
+    }
+  }
+}

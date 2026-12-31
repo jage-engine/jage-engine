@@ -1,0 +1,13 @@
+{
+  "id": "aaaaac",
+  "stable": "3e7b95c0d1a4f826",
+  "name": "Arena Gate",
+  "components": {
+    "Transform": {
+      "position": [0.0, 0.0, -50.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

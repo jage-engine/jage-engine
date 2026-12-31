@@ -1,0 +1,10 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "ToolGame",
+  "id": "67ad1c2cacc48a55e6b34a39d30c9051",
+  "documents": [],
+  "packages": [
+    {"name": "kit", "version": "1.0", "prefix": "kit", "path": "../kit"}
+  ]
+}

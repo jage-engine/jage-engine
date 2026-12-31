@@ -1,0 +1,138 @@
+name: build
+
+# A push and a pull request build the engine on three systems and run the tests that draw nothing. When somebody starts it by hand,
+# the tests that draw or build whole games run as well, on Linux with Mesa's software renderer.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  # the groups whose tests draw or build whole games: the job `drawing` runs them
+  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
+  # core.module_dirs builds the whole engine a second time, which needs more disk than these machines have
+  LEFT_OUT: ^core\.module_dirs$
+
+jobs:
+  checks:
+    if: github.event.repository.visibility != 'private'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: text, manual and conventions
+        run: bash .github/linux.sh checks
+
+  linux:
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - &downloads
+        name: downloads kept between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            build/_deps/dotnet-sdk-*
+            build/_deps/dotnet-feed-*
+            build/_deps/dotnet-packages-*
+          key: dotnet-${{ runner.os }}-${{ hashFiles('cmake/JageDotnet.cmake') }}
+      - &objects
+        name: compiled objects kept between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-
+      - name: build, test and check
+        run: bash .github/linux.sh build "$DRAWING|$LEFT_OUT"
+
+  macos:
+    needs: checks
+    runs-on: macos-26
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: tools
+        run: |
+          brew install --quiet ccache
+          cmake --version | head -1
+          clang --version | head -1
+      - *downloads
+      - *objects
+      - name: build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_MAXSIZE: 3G
+        run: |
+          flags="-O2 -DNDEBUG -gline-tables-only"
+          cmake --preset macos-clang -DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF -DCMAKE_C_FLAGS_RELWITHDEBINFO="$flags" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="$flags"
+          cmake --build --preset macos-clang
+      - name: test
+        run: ctest --preset macos-clang -E "$DRAWING|$LEFT_OUT"
+
+  windows:
+    needs: checks
+    # Visual Studio 2022, whose library the engine is proven with
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - name: long paths
+        run: git config --system core.longpaths true
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: tools
+        shell: bash
+        run: |
+          bash tools/ci/steam-runtime/tries.sh python -m pip install --quiet --only-binary :all: --require-hashes -r tools/ci/steam-runtime/cmake.txt
+          python -c "import cmake; print(cmake.CMAKE_BIN_DIR)" >> "$GITHUB_PATH"
+      - *downloads
+      - name: build and test
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --version
+          clang-cl --version
+          cmake --preset windows-clangcl || exit /b 1
+          cmake --build --preset windows-clangcl || exit /b 1
+          ctest --preset windows-clangcl -E "%DRAWING%|%LEFT_OUT%"
+
+  drawing:
+    if: github.event_name == 'workflow_dispatch'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        groups: [renderer, "roads|terrain|vegetation", "rendergraph|rhi|shaders|shadergraph", "water|weather|vfx|splash", "player|ar", "editor|cli|build|services"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - *downloads
+      - *objects
+      - name: build and test
+        env:
+          TEST_GROUP: ${{ matrix.groups }}
+        run: bash .github/linux.sh drawing "$TEST_GROUP"

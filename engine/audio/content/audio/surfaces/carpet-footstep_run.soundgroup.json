@@ -1,0 +1,65 @@
+{
+  "format": "jage-sound-group",
+  "version": 1,
+  "id": "surfaces/carpet-footstep_run",
+  "bus": "",
+  "loop": false,
+  "spatial": "ThreeD",
+  "min_distance": 1,
+  "max_distance": 30,
+  "rolloff": "Logarithmic",
+  "voice_limit": 8,
+  "stealing": "Oldest",
+  "min_retrigger": 0.04,
+  "occludable": true,
+  "variations": [
+    {
+      "clip": "audio/clips/carpet-step-1.ogg",
+      "weight": 1,
+      "pitch": [
+        1.0,
+        1.1
+      ],
+      "volume": [
+        0.9,
+        1.0
+      ]
+    },
+    {
+      "clip": "audio/clips/carpet-step-2.ogg",
+      "weight": 1,
+      "pitch": [
+        1.0,
+        1.1
+      ],
+      "volume": [
+        0.9,
+        1.0
+      ]
+    },
+    {
+      "clip": "audio/clips/carpet-step-3.ogg",
+      "weight": 1,
+      "pitch": [
+        1.0,
+        1.1
+      ],
+      "volume": [
+        0.9,
+        1.0
+      ]
+    },
+    {
+      "clip": "audio/clips/carpet-step-4.ogg",
+      "weight": 1,
+      "pitch": [
+        1.0,
+        1.1
+      ],
+      "volume": [
+        0.9,
+        1.0
+      ]
+    }
+  ]
+}

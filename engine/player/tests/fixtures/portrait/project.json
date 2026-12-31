@@ -1,0 +1,33 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "__NAME__",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "build": {
+      "include_shaders": []
+    },
+    "default_licence": "proprietary",
+    "player": {
+      "product_name": "__NAME__",
+      "default_width": 390,
+      "default_height": 844,
+      "orientation": "portrait",
+      "keep_screen_on": true
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "format": "jage-template",
+  "version": 1,
+  "id": "portrait",
+  "title": "Portrait screen",
+  "order": 30,
+  "description": "One screen",
+  "tags": [
+    "UI"
+  ],
+  "platforms": [
+    "desktop"
+  ],
+  "tour": [
+    {
+      "anchor": "game",
+      "title": "Screen",
+      "text": "Play to show the screen."
+    },
+    {
+      "anchor": "assets",
+      "title": "Layout",
+      "text": "Open the markup."
+    }
+  ]
+}

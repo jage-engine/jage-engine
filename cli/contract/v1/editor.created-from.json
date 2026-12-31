@@ -1,0 +1,5 @@
+{
+  "feature": "editor.created-from",
+  "command": "jage editor <project folder> --created-from <template id>",
+  "members": {}
+}

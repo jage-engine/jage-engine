@@ -1,0 +1,15 @@
+{
+  "format": "jage-template",
+  "version": 1,
+  "id": "coop",
+  "title": "Online co-op game",
+  "order": 20,
+  "description": "Up to four players in one network, joined with a code. Play over Steam needs the jage-steam package.",
+  "tags": ["3D", "C#", "Multiplayer"],
+  "platforms": [],
+  "editor_camera": {"x": 0, "y": 7, "z": 13, "yaw": 0, "pitch": -24, "fov": 50, "focus": 14},
+  "tour": [
+    {"anchor": "game", "title": "Host and join", "text": "Press Play, choose Play together and host. The lobby shows a join code of six digits. A friend in the same network, or a second instance on this computer, chooses Find games, types the code and joins."},
+    {"anchor": "assets", "title": "The level is the scene", "text": "scenes/main holds the yard, the spawn points and the prop spots; the server spawns a crate or a ball on every spot."}
+  ]
+}

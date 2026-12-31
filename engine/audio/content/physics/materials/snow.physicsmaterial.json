@@ -1,0 +1,7 @@
+{
+  "format": "jage-physics-material",
+  "version": 1,
+  "surface": "snow",
+  "friction": 0.3,
+  "restitution": 0.05
+}

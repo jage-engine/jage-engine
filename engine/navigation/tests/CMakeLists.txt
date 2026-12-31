@@ -1,0 +1,27 @@
+add_executable(jage_navigation_tests test_navigation.cpp test_graph.cpp test_layers.cpp test_requests.cpp test_agents.cpp test_obstacles.cpp test_links.cpp test_script.cpp main.cpp)
+# the server's closure: navigation and scripting alone, never the client's bindings, so navigation.script proves the C# rows without them
+target_link_libraries(jage_navigation_tests PRIVATE jage::test "$<LINK_LIBRARY:WHOLE_ARCHIVE,jage::navigation>" jage::recast jage::scripting jage::scene jage::physics jage::geo)
+target_include_directories(jage_navigation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+jage_apply_warnings(jage_navigation_tests)
+foreach(t graph digest layers order profile refusals requests agents steering obstacles links snapshot load script)
+    add_test(NAME navigation.${t} COMMAND jage_navigation_tests ${t})
+endforeach()
+# the script suite runs ServicesFixture.dll on the runtime, which the client profile builds with the C# surface
+if(TARGET jage_csharp)
+    add_dependencies(jage_navigation_tests jage_csharp)
+endif()
+jage_dotnet_tests(LEAKS_OFF TESTS navigation.script)
+# per chunk on streaming: the tile derivation, the borders, the residency (a project on disk, the assets library)
+add_executable(jage_navigation_streamed_tests test_streamed.cpp test_creatures.cpp main.cpp)
+# the whole archives come first: GNU ld takes an archive's member again when a plain link of the same library pulled it before
+jage_link_whole_archives(jage_navigation_streamed_tests jage_navigation jage_navigation_assets jage_streaming jage_physics jage_spline jage_water)
+target_link_libraries(jage_navigation_streamed_tests PRIVATE jage::test jage::csg jage::scene jage::assets jage::sim jage::scripting)
+jage_apply_warnings(jage_navigation_streamed_tests)
+foreach(t cache streamed residency creatures doors scene first_bake)
+    add_test(NAME navigation.${t} COMMAND jage_navigation_streamed_tests ${t})
+endforeach()
+# the creatures of chapter 47 run from C# on a streamed world
+if(TARGET jage_csharp)
+    add_dependencies(jage_navigation_streamed_tests jage_csharp)
+endif()
+jage_dotnet_tests(LEAKS_OFF TESTS navigation.creatures)

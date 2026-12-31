@@ -1,0 +1,18 @@
+{
+  "format": "jage-material",
+  "version": 3,
+  "name": "Shell",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.025,
+      0.42,
+      0.78,
+      1.0
+    ],
+    "_Smoothness": 0.15,
+    "_UserValueFade": true
+  },
+  "textures": {}
+}

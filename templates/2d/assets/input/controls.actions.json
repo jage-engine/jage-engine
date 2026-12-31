@@ -1,0 +1,51 @@
+{
+  "format": "jage-input-actions",
+  "version": 1,
+  "name": "controls",
+  "actions": [
+    {
+      "name": "Move",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/a",
+          "positive": "<Keyboard>/d"
+        },
+        {
+          "negative": "<Keyboard>/leftArrow",
+          "positive": "<Keyboard>/rightArrow"
+        },
+        {
+          "path": "<Gamepad>/leftStick/x"
+        }
+      ]
+    },
+    {
+      "name": "Jump",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/space"
+        },
+        {
+          "path": "<Gamepad>/buttonSouth"
+        }
+      ]
+    },
+    {
+      "name": "Credits",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/f1"
+        },
+        {
+          "path": "<Gamepad>/select"
+        }
+      ]
+    }
+  ]
+}

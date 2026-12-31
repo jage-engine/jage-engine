@@ -1,0 +1,31 @@
+{
+  "id": "aaaaai",
+  "stable": "047d85be998ec916",
+  "name": "Bridge",
+  "components": {
+    "MeshRenderer": {
+      "mesh": "560e93e6e134bd8f",
+      "material": "2a7944e9e75e7415"
+    },
+    "Transform": {
+      "position": [
+        16.0,
+        6.0,
+        52.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        24.0,
+        1.0,
+        10.0
+      ]
+    }
+  },
+  "children": []
+}
+

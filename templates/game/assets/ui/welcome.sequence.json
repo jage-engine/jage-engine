@@ -1,0 +1,16 @@
+{
+  "format": "jage-sequence",
+  "version": 1,
+  "duration_ns": 2000000000,
+  "frame_rate": 30,
+  "bindings": [],
+  "tracks": [
+    {
+      "id": 1,
+      "type": "subtitle",
+      "cues": [
+        {"start_ns": 0, "end_ns": 1000000000, "term": "Welcome"}
+      ]
+    }
+  ]
+}

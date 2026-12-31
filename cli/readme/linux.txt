@@ -1,0 +1,17 @@
+JAGE is a game engine with its editor. This folder holds all of it, so there is nothing to install.
+
+START IT
+1. Move the whole folder JAGE to the place where you want to keep it.
+2. Run the program JAGE in it, in a terminal with ./JAGE
+Steps 1 and 2 of the guide "Your first 3D game" say more about the first start.
+
+WHAT IS IN THIS FOLDER
+JAGE                starts the editor
+JAGE.png            its icon
+engine              the engine itself; JAGE needs it beside it
+jage-export.json    the list of the engine's files
+jage-export.sig     the signature of that list
+
+THE GUIDE
+In JAGE, choose Help > Your first game. Before the first start, open this page in your browser:
+engine/share/jage/docs/manual/html/guide-01-quickstart.html

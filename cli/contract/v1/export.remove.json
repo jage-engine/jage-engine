@@ -1,0 +1,8 @@
+{
+  "feature": "export.remove",
+  "command": "jage export remove <platform> --json",
+  "members": {
+    "platform": "string",
+    "removed": "string"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "feature": "new.check",
+  "command": "jage new <name> --folder <dir> --template <id> --check",
+  "members": {
+    "ok": "boolean",
+    "error": "string",
+    "conflicts": ["string"]
+  }
+}

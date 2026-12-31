@@ -1,0 +1,13 @@
+# Two calibration runs of the quality matrix: every case meets its expectation and the second run repeats the first's verdicts and bits.
+foreach(run a b)
+    file(REMOVE_RECURSE "${OUT}/${run}")
+    execute_process(COMMAND "${JAGE}" quality matrix --calibrate --size 320x180 --frames 0 --out "${OUT}/${run}" RESULT_VARIABLE rc OUTPUT_VARIABLE out ERROR_VARIABLE err)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "calibration run ${run} failed (${rc}):\n${out}\n${err}")
+    endif()
+endforeach()
+execute_process(COMMAND "${CMAKE_COMMAND}" -E compare_files "${OUT}/a/checks.json" "${OUT}/b/checks.json" RESULT_VARIABLE same)
+if(NOT same EQUAL 0)
+    message(FATAL_ERROR "two calibration runs differ: ${OUT}/a/checks.json and ${OUT}/b/checks.json")
+endif()
+message(STATUS "${out}")

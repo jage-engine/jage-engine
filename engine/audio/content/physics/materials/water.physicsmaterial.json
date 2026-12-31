@@ -1,0 +1,7 @@
+{
+  "format": "jage-physics-material",
+  "version": 1,
+  "surface": "water",
+  "friction": 0.1,
+  "restitution": 0.0
+}

@@ -1,0 +1,1785 @@
+{
+  "info": {
+    "arguments": [
+      "devicectl",
+      "list",
+      "devices",
+      "--quiet",
+      "--timeout",
+      "5",
+      "--json-output",
+      "-"
+    ],
+    "commandType": "devicectl.list.devices",
+    "environment": {},
+    "jsonVersion": 5,
+    "outcome": "success",
+    "version": "stand-in of 651.32"
+  },
+  "result": {
+    "devices": [
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-1.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-1.coredevice.local"
+          ],
+          "transportType": "wired",
+          "tunnelIPAddress": "fd00::2",
+          "tunnelState": "connected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Test iPhone",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "27.2",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPhone",
+          "ecid": 2,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPhone 17 Pro",
+          "platform": "iOS",
+          "productType": "iPhone18,1",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0002",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPhone18,1",
+          "udid": "00008140-000A1B2C3D4E5F60"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000001",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "connected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::2",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPhone",
+            "ecid": 2,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPhone 17 Pro",
+            "platform": "iOS",
+            "productType": "iPhone18,1",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0002",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPhone18,1",
+            "udid": "00008140-000A1B2C3D4E5F60"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                27,
+                2,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "27.2"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Test iPhone",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-2.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-2.coredevice.local"
+          ],
+          "transportType": "localNetwork",
+          "tunnelIPAddress": "fd00::3",
+          "tunnelState": "disconnected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Idle iPad",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "27.2",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPad",
+          "ecid": 3,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPad Pro 11-inch (M5)",
+          "platform": "iOS",
+          "productType": "iPad17,1",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0003",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPad17,1",
+          "udid": "00008112-0010718293A4B5C6"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000002",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "disconnected",
+            "transportType": "localNetwork",
+            "tunnelIPAddressString": "fd00::3",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPad",
+            "ecid": 3,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPad Pro 11-inch (M5)",
+            "platform": "iOS",
+            "productType": "iPad17,1",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0003",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPad17,1",
+            "udid": "00008112-0010718293A4B5C6"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                27,
+                2,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "27.2"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Idle iPad",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-3.coredevice.local"
+          ],
+          "pairingState": "unpaired",
+          "potentialHostnames": [
+            "fixture-3.coredevice.local"
+          ],
+          "transportType": "wired",
+          "tunnelIPAddress": "fd00::4",
+          "tunnelState": "disconnected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Test iPad",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "27.1",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPad",
+          "ecid": 4,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPad Air 13-inch (M3)",
+          "platform": "iOS",
+          "productType": "iPad15,5",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0004",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPad15,5",
+          "udid": "00008103-002C3D4E5F607182"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000003",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "unpaired",
+            "screenViewingURL": "redacted",
+            "state": "disconnected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::4",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPad",
+            "ecid": 4,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPad Air 13-inch (M3)",
+            "platform": "iOS",
+            "productType": "iPad15,5",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0004",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPad15,5",
+            "udid": "00008103-002C3D4E5F607182"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                27,
+                1,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "27.1"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Test iPad",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "capabilities": [],
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000004",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "connected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::5",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPhone",
+            "ecid": 5,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPhone 16",
+            "platform": "iOS",
+            "productType": "iPhone17,3",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0005",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPhone17,3",
+            "udid": "00008130-003D4E5F60718293"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                26,
+                4,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "26.4"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "disabled": {
+                "mode": 0
+              }
+            },
+            "name": "Locked iPhone",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-5.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-5.coredevice.local"
+          ],
+          "transportType": "wired",
+          "tunnelIPAddress": "fd00::6",
+          "tunnelState": "connected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "disabled",
+          "hasInternalOSBuild": false,
+          "name": "Legacy iPhone",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "26.4",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPhone",
+          "ecid": 6,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPhone 15",
+          "platform": "iOS",
+          "productType": "iPhone15,4",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0006",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPhone15,4",
+          "udid": "00008120-006071829304A5B6"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000005",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "connected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::6",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPhone",
+            "ecid": 6,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPhone 15",
+            "platform": "iOS",
+            "productType": "iPhone15,4",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0006",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPhone15,4",
+            "udid": "00008120-006071829304A5B6"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                26,
+                4,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "26.4"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "name": "Legacy iPhone",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-6.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-6.coredevice.local"
+          ],
+          "transportType": "wired",
+          "tunnelIPAddress": "fd00::7",
+          "tunnelState": "connected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Old iPhone",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "17.5",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPhone",
+          "ecid": 7,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPhone 13",
+          "platform": "iOS",
+          "productType": "iPhone14,5",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0007",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPhone14,5",
+          "udid": "00008110-004E5F60718293A4"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000006",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "connected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::7",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPhone",
+            "ecid": 7,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPhone 13",
+            "platform": "iOS",
+            "productType": "iPhone14,5",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0007",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPhone14,5",
+            "udid": "00008110-004E5F60718293A4"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                17,
+                5,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "17.5"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Old iPhone",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-7.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-7.coredevice.local"
+          ],
+          "transportType": "localNetwork",
+          "tunnelIPAddress": "fd00::8",
+          "tunnelState": "unavailable",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Away iPhone",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "27.2",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "iPhone",
+          "ecid": 8,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "iPhone 17",
+          "platform": "iOS",
+          "productType": "iPhone18,3",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0008",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "iPhone18,3",
+          "udid": "00008140-005F60718293A4B5"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000007",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "unavailable",
+            "transportType": "localNetwork",
+            "tunnelIPAddressString": "fd00::8",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "iPhone",
+            "ecid": 8,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "iPhone 17",
+            "platform": "iOS",
+            "productType": "iPhone18,3",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0008",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "iPhone18,3",
+            "udid": "00008140-005F60718293A4B5"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                27,
+                2,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "27.2"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Away iPhone",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [],
+        "connectionProperties": {
+          "authenticationType": "manualPairing",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": 0,
+          "localHostnames": [
+            "fixture-8.coredevice.local"
+          ],
+          "pairingState": "paired",
+          "potentialHostnames": [
+            "fixture-8.coredevice.local"
+          ],
+          "transportType": "wired",
+          "tunnelIPAddress": "fd00::9",
+          "tunnelState": "connected",
+          "tunnelTransportProtocol": "tcp"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "bootedFromSnapshot": true,
+          "bootedSnapshotName": "redacted",
+          "ddiServicesAvailable": true,
+          "developerModeStatus": "enabled",
+          "hasInternalOSBuild": false,
+          "name": "Test Watch",
+          "osBuildUpdate": "24B156",
+          "osVersionNumber": "12.2",
+          "rootFileSystemIsWritable": false,
+          "screenViewingURL": "redacted",
+          "supportsCheckedAllocations": false
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64e",
+            "subType": -2147483646,
+            "type": 16777228
+          },
+          "deviceType": "appleWatch",
+          "ecid": 9,
+          "hardwareModel": "J637AP",
+          "internalStorageCapacity": 1000555581440,
+          "isProductionFused": true,
+          "marketingName": "Apple Watch Series 11",
+          "platform": "watchOS",
+          "productType": "Watch7,12",
+          "reality": "physical",
+          "serialNumber": "FIXTURE0009",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64e",
+              "subType": -2147483646,
+              "type": 16777228
+            },
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "supportedDeviceFamilies": [
+            1,
+            2
+          ],
+          "thinningProductType": "Watch7,12",
+          "udid": "00008301-00718293A4B5C6D7"
+        },
+        "identifier": "C0DEC0DE-0000-4000-8000-000000000008",
+        "properties": {
+          "connection": {
+            "authenticationType": "manualPairing",
+            "lastConnectionDate": 0,
+            "pairingState": "paired",
+            "screenViewingURL": "redacted",
+            "state": "connected",
+            "transportType": "wired",
+            "tunnelIPAddressString": "fd00::9",
+            "tunnelTransportProtocol": "tcp"
+          },
+          "hardware": {
+            "cpuCount": {
+              "logicalCores": 8,
+              "packages": 1,
+              "physicalCores": 8
+            },
+            "cpuType": {
+              "subtype": 18446744071562067970,
+              "type": 16777228
+            },
+            "deviceType": "appleWatch",
+            "ecid": 9,
+            "hasActionButton": false,
+            "internalStorageCapacity": 1000555581440,
+            "marketingName": "Apple Watch Series 11",
+            "platform": "watchOS",
+            "productType": "Watch7,12",
+            "reality": "physical",
+            "serialNumber": "FIXTURE0009",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 18446744071562067970,
+                "type": 16777228
+              },
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportedDeviceFamilies": [
+              1,
+              2
+            ],
+            "supportsSiri": true,
+            "thinningProductType": "Watch7,12",
+            "udid": "00008301-00718293A4B5C6D7"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              },
+              "supplementalBuildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B156",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    156,
+                    0,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.156.0.0"
+                },
+                "trainProgram": "iOS",
+                "updateNumberComponent": 156
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                12,
+                2,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "12.2"
+            },
+            "supportsCheckedAllocations": false
+          },
+          "state": {
+            "bootState": "booted",
+            "developerModeStatus": {
+              "enabled": {
+                "mode": 1
+              }
+            },
+            "name": "Test Watch",
+            "preparednessState": 3
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "default"
+      },
+      {
+        "_deprecationNotice": {
+          "deprecatedFields": [
+            "hardwareProperties",
+            "deviceProperties",
+            "connectionProperties"
+          ],
+          "message": "The 'hardwareProperties', 'deviceProperties', 'connectionProperties' fields are deprecated and will be removed in a future release. Use the 'properties' dictionary instead.",
+          "replacement": "properties"
+        },
+        "capabilities": [
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.applicationcontrol",
+            "name": "Application Control"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.audioinput",
+            "name": "Audio Input Device Selection"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.audiooutput",
+            "name": "Audio Output Device Selection"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.capturescreenshot",
+            "name": "Capture Screenshot"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.configurationprofiles",
+            "name": "Configuration Profile Management"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.customizeappearancesettings",
+            "name": "Customize Appearance Settings"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.customizeliquidglass",
+            "name": "Customize Liquid Glass"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.customizeuistyle",
+            "name": "Customize User Interface Style"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.devicecontrol.orientation",
+            "name": "Device Orientation"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.fetchappicons",
+            "name": "Fetch Application Icons"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.getdisplayinfo",
+            "name": "Get Display Information"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.button",
+            "name": "HID Button"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.digitizer",
+            "name": "HID Digitizer"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.keyboard",
+            "name": "HID Keyboard"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.scroll",
+            "name": "HID Scroll"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.hid.vendordefined",
+            "name": "HID Vendor Defined"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.installapp",
+            "name": "Install Application"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.default.user.credentials",
+            "name": "Modify Credentials for Default Users for a Device"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.tags",
+            "name": "Modify Tags"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.monitormotion",
+            "name": "Monitor Motion"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.monitorprocesstermination",
+            "name": "Monitor Process for Termination"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.pasteboard",
+            "name": "Pasteboard"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.processcontrol",
+            "name": "Process Control"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.rebootdevice",
+            "name": "Reboot Device"
+          },
+          {
+            "featureIdentifier": "com.apple.dt.coredevice.plugin.removedevice",
+            "name": "Remove Provisioned Device"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.renamedevice",
+            "name": "Rename Device"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.resetContentAndSettings",
+            "name": "Reset Settings and Content"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.screenrecording",
+            "name": "Screen Recording"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.sendmemorywarningtoprocess",
+            "name": "Send Memory Warning to Process"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.sendsignaltoprocess",
+            "name": "Send Signal to Process"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.servicexpcpeerconnection",
+            "name": "Service XPC Peer Connection"
+          },
+          {
+            "featureIdentifier": "com.apple.dt.coredevice.device.shutdown",
+            "name": "Shutdown Device"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.simulatelocation",
+            "name": "Simulate Device Location"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.simulateStatusBar",
+            "name": "Simulate Status Bar"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.simulatetouchid",
+            "name": "Simulate Touch ID"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.streamapplist",
+            "name": "Stream Application List"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.streamprocesslist",
+            "name": "Stream Process List"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.touchid",
+            "name": "Touch ID"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.uninstallapp",
+            "name": "Uninstall Application"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.remote.universalhidservice",
+            "name": "UniversalHIDService"
+          },
+          {
+            "featureIdentifier": "com.apple.coredevice.feature.voiceover",
+            "name": "VoiceOver"
+          }
+        ],
+        "connectionProperties": {
+          "authenticationType": "implicit",
+          "isMobileDeviceOnly": false,
+          "lastConnectionDate": "2026-11-18T22:28:39.000Z",
+          "pairingState": "paired",
+          "potentialHostnames": [],
+          "transportType": "sameMachine",
+          "tunnelState": "connected"
+        },
+        "deviceProperties": {
+          "bootState": "booted",
+          "ddiServicesAvailable": true,
+          "hasInternalOSBuild": false,
+          "name": "iPad Air 11-inch (M4)",
+          "osBuildUpdate": "24B8117",
+          "osVersionNumber": "27.2",
+          "provider": "com.apple.CoreSimulator.SimulatorCoreDevicePlugin"
+        },
+        "hardwareProperties": {
+          "cpuType": {
+            "name": "arm64",
+            "subType": 0,
+            "type": 16777228
+          },
+          "deviceType": "iPad",
+          "hardwareModel": "J708",
+          "marketingName": "iPad Air 11-inch (M4)",
+          "platform": "iOS",
+          "productType": "iPad16,9",
+          "reality": "simulated",
+          "supportedCPUTypes": [
+            {
+              "name": "arm64",
+              "subType": 0,
+              "type": 16777228
+            }
+          ],
+          "udid": "8F400131-A173-46CA-875C-C0BA239A2980"
+        },
+        "identifier": "8F400131-A173-46CA-875C-C0BA239A2980",
+        "properties": {
+          "connection": {
+            "authenticationType": "implicit",
+            "lastConnectionDate": 816733719,
+            "pairingState": "paired",
+            "state": "connected",
+            "transportType": "sameMachine"
+          },
+          "hardware": {
+            "cpuType": {
+              "subtype": 0,
+              "type": 16777228
+            },
+            "deviceType": "iPad",
+            "hasActionButton": false,
+            "marketingName": "iPad Air 11-inch (M4)",
+            "platform": "iOS",
+            "productType": "iPad16,9",
+            "reality": "simulated",
+            "supportedBiometrics": [
+              "touchID"
+            ],
+            "supportedCPUTypes": [
+              {
+                "subtype": 0,
+                "type": 16777228
+              }
+            ],
+            "supportsSiri": true,
+            "udid": "8F400131-A173-46CA-875C-C0BA239A2980"
+          },
+          "software": {
+            "osBuildVersions": {
+              "buildVersion": {
+                "majorLetterComponent": "B",
+                "majorNumberComponent": 24,
+                "name": "24B8117",
+                "revisionVersion": {
+                  "components": [
+                    24,
+                    2,
+                    117,
+                    8,
+                    0
+                  ],
+                  "originalComponentsCount": 5,
+                  "stringValue": "24.2.117.8.0"
+                },
+                "updateNumberComponent": 8117
+              }
+            },
+            "osVersionNumber": {
+              "components": [
+                27,
+                2,
+                0,
+                0,
+                0
+              ],
+              "originalComponentsCount": 2,
+              "stringValue": "27.2"
+            }
+          },
+          "state": {
+            "bootState": "booted",
+            "name": "iPad Air 11-inch (M4)",
+            "preparednessState": 15,
+            "visibilityClass": "simulators"
+          }
+        },
+        "propertyDisplayNames": null,
+        "visibilityClass": "simulators"
+      }
+    ]
+  }
+}

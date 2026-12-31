@@ -1,0 +1,13 @@
+add_library(jage_python_gen STATIC src/generator.cpp)
+add_library(jage::python_gen ALIAS jage_python_gen)
+target_include_directories(jage_python_gen PUBLIC include PRIVATE src)
+target_link_libraries(jage_python_gen PUBLIC jage::core jage::schema jage::platform)
+jage_apply_warnings(jage_python_gen)
+
+if(JAGE_BUILD_TESTS)
+    add_executable(jage_python_gen_tests tests/test_generator.cpp tests/main_generator.cpp)
+    jage_link_whole_archives(jage_python_gen_tests jage_core jage_schema jage_jobs jage_ecs jage_sim jage_python_gen)
+    target_link_libraries(jage_python_gen_tests PRIVATE jage::test jage::platform)
+    jage_apply_warnings(jage_python_gen_tests)
+    add_test(NAME python.generator COMMAND jage_python_gen_tests generator)
+endif()

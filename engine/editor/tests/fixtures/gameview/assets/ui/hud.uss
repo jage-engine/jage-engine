@@ -1,0 +1,10 @@
+:root {
+  --ink: #f3f0ff;
+  --dim: #9aa0e8;
+}
+
+.root { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+.title { position: absolute; left: 0; right: 0; top: 28px; text-align: center; color: var(--dim); font-size: 28px; letter-spacing: 6px; -unity-font-style: bold; }
+.value { position: absolute; left: 0; right: 0; top: 64px; text-align: center; color: var(--ink); font-size: 64px; -unity-font-style: bold; }
+.hint { position: absolute; left: 48px; bottom: 36px; color: var(--dim); font-size: 17px; letter-spacing: 1px; }
+.version { position: absolute; right: 48px; bottom: 36px; color: var(--dim); font-size: 17px; letter-spacing: 1px; }

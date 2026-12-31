@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- [NotSaved] outside a component or on a field the schema does not hold: JAGE0007 must refuse each, nothing else (ctest scripting.save_marks). -->
+  <PropertyGroup>
+    <AssemblyName>SaveMarks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

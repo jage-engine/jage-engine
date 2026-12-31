@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Shared components beyond 8 bytes or with fields a shared value cannot hold: JAGE0006 must refuse each, nothing else (ctest scripting.shared_components). -->
+  <PropertyGroup>
+    <AssemblyName>SharedComponents</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

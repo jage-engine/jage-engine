@@ -1,0 +1,39 @@
+.jage-hints {
+    position: absolute;
+    left: 0px;
+    right: 0px;
+    bottom: 0px;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    background-color: #121b29;
+    color: #edf5ff;
+    font-size: 18px;
+}
+.jage-hints--flow { position: relative; flex-shrink: 0; }
+.jage-hint {
+    min-height: 48px;
+    padding: 6px 12px;
+    align-items: center;
+}
+.jage-hint:hover { background-color: #30425a; }
+.jage-hint InputGlyph { height: 24px; margin-right: 6px; }
+.jage-controls {
+    height: 100%;
+    min-height: 0px;
+    background-color: #192536;
+    color: #edf5ff;
+    font-size: 18px;
+    padding: 16px 24px 60px 24px;
+}
+.jage-row { flex-direction: row; align-items: center; min-height: 48px; }
+.jage-heading { font-size: 26px; flex-grow: 1; }
+.jage-action { flex-grow: 1; flex-basis: 0px; }
+.jage-slot { width: 27%; margin: 2px; align-items: center; justify-content: center; text-align: center; }
+.jage-slot InputGlyph { height: 24px; }
+.jage-reset { width: 15%; margin: 2px; }
+.jage-controls Button { background-color: #30425a; color: #edf5ff; margin: 2px; min-height: 40px; transition: background-color 0s; }
+.jage-controls Button:hover { background-color: #44617b; }
+.jage-controls Button:focus { background-color: #9de3d5; color: #102238; border-color: #9de3d5; }
+.jage-map { font-size: 20px; color: #9de3d5; margin-top: 12px; }
+#jage-status { min-height: 30px; margin-top: 8px; }

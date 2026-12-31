@@ -1,0 +1,95 @@
+{
+  "id": "aaaaad",
+  "stable": "52454c4159000003",
+  "name": "Beacon",
+  "components": {
+    "Transform": {
+      "position": [
+        0,
+        0.8,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "MeshRenderer": {
+      "$v": 3,
+      "mesh": "4a534551a00a0002",
+      "material": "4a534551a00a0004",
+      "layers": 1
+    },
+    "SkinnedMesh": {
+      "root_bone": "aaaaae",
+      "bones": [
+        "aaaaae",
+        "aaaaaf"
+      ],
+      "quality": "Four",
+      "update_when_offscreen": true
+    }
+  },
+  "children": [
+    {
+      "id": "aaaaae",
+      "stable": "52454c4159000004",
+      "name": "Float",
+      "components": {
+        "Transform": {
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "scale": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      "children": [
+        {
+          "id": "aaaaaf",
+          "stable": "52454c4159000005",
+          "name": "Lamp",
+          "components": {
+            "Transform": {
+              "position": [
+                0,
+                1,
+                0
+              ],
+              "rotation": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "scale": [
+                1,
+                1,
+                1
+              ]
+            }
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

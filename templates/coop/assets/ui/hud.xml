@@ -1,0 +1,11 @@
+<UI>
+  <Style src="hud.uss"/>
+  <VisualElement name="coop-hud" class="coop-hud" picking="ignore">
+    <VisualElement class="coop-hud__party plate">
+      <Label name="coop-players" class="coop-hud__players" text=""/>
+      <Label name="coop-seat" class="coop-hud__seat" text=""/>
+    </VisualElement>
+    <VisualElement name="coop-voices" class="coop-hud__voices"/>
+    <Label name="coop-hint" class="coop-hud__hint plate" text=""/>
+  </VisualElement>
+</UI>

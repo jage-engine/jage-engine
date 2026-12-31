@@ -1,0 +1,59 @@
+{
+  "id": "aaaaaj",
+  "stable": "2d01a8c4e5b79019",
+  "name": "Hero",
+  "components": {
+    "Transform": {
+      "position": [
+        -4.0,
+        -1.6,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "SpriteRenderer": {
+      "sprite": "aa1d430640062b9a",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "flip_x": false,
+      "flip_y": false,
+      "draw_mode": "Simple",
+      "size": [
+        1.0,
+        1.0
+      ],
+      "sorting_layer": 0,
+      "order_in_layer": 10,
+      "sort_point": "Center",
+      "mask_interaction": "None",
+      "material": "b24a7c2e903d5f19",
+      "layers": 1
+    },
+    "Mover": {
+      "vx": 0.0,
+      "vy": 0.0,
+      "speed": 5.0,
+      "jump_speed": 8.5,
+      "gravity": 20.0,
+      "half_width": 0.38,
+      "half_height": 0.5,
+      "grounded": 1,
+      "collected": 0
+    }
+  },
+  "children": []
+}

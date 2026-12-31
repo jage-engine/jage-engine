@@ -1,0 +1,600 @@
+{
+  "format": "jage-volume-profile",
+  "version": 1,
+  "name": "EveningGrade",
+  "effects": {
+    "Tonemapping": {
+      "mode": {
+        "value": 2,
+        "override": true
+      },
+      "filmicShoulderStrength": {
+        "value": 0.15000000596046448,
+        "override": false
+      },
+      "filmicLinearStrength": {
+        "value": 0.5,
+        "override": false
+      },
+      "filmicLinearAngle": {
+        "value": 0.10000000149011612,
+        "override": false
+      },
+      "filmicToeStrength": {
+        "value": 0.20000000298023224,
+        "override": false
+      },
+      "filmicToeNumerator": {
+        "value": 0.019999999552965164,
+        "override": false
+      },
+      "filmicToeDenominator": {
+        "value": 0.30000001192092896,
+        "override": false
+      },
+      "filmicWhitePoint": {
+        "value": 11.199999809265137,
+        "override": false
+      },
+      "filmicExposureBias": {
+        "value": 2.0,
+        "override": false
+      }
+    },
+    "Bloom": {
+      "dirtTexture": {
+        "value": "textures/lens-dirt.png",
+        "override": true
+      },
+      "threshold": {
+        "value": 0.800000011920929,
+        "override": true
+      },
+      "intensity": {
+        "value": 1.2000000476837158,
+        "override": true
+      },
+      "scatter": {
+        "value": 0.6499999761581421,
+        "override": true
+      },
+      "clamp": {
+        "value": 65472.0,
+        "override": false
+      },
+      "tint": {
+        "value": [
+          1.0,
+          0.8999999761581421,
+          0.800000011920929,
+          1.0
+        ],
+        "override": true
+      },
+      "highQualityFiltering": {
+        "value": true,
+        "override": true
+      },
+      "filter": {
+        "value": 0,
+        "override": false
+      },
+      "downscale": {
+        "value": 0,
+        "override": false
+      },
+      "maxIterations": {
+        "value": 6,
+        "override": false
+      },
+      "dirtIntensity": {
+        "value": 0.0,
+        "override": false
+      }
+    },
+    "ColorAdjustments": {
+      "postExposure": {
+        "value": 0.30000001192092896,
+        "override": true
+      },
+      "contrast": {
+        "value": 15.0,
+        "override": true
+      },
+      "colorFilter": {
+        "value": [
+          1.0,
+          0.949999988079071,
+          0.8999999761581421,
+          1.0
+        ],
+        "override": true
+      },
+      "hueShift": {
+        "value": 0.0,
+        "override": false
+      },
+      "saturation": {
+        "value": 10.0,
+        "override": true
+      }
+    },
+    "Vignette": {
+      "color": {
+        "value": [
+          0.05000000074505806,
+          0.0,
+          0.10000000149011612,
+          1.0
+        ],
+        "override": true
+      },
+      "center": {
+        "value": [
+          0.5,
+          0.5
+        ],
+        "override": false
+      },
+      "intensity": {
+        "value": 0.3499999940395355,
+        "override": true
+      },
+      "smoothness": {
+        "value": 0.4000000059604645,
+        "override": true
+      },
+      "rounded": {
+        "value": false,
+        "override": false
+      }
+    },
+    "ChromaticAberration": {
+      "intensity": {
+        "value": 0.25,
+        "override": true
+      }
+    },
+    "FilmGrain": {
+      "type": {
+        "value": 2,
+        "override": true
+      },
+      "intensity": {
+        "value": 0.20000000298023224,
+        "override": true
+      },
+      "response": {
+        "value": 0.800000011920929,
+        "override": true
+      },
+      "texture": {
+        "value": "",
+        "override": false
+      }
+    },
+    "LensDistortion": {
+      "intensity": {
+        "value": 0.0,
+        "override": false
+      },
+      "xMultiplier": {
+        "value": 1.0,
+        "override": false
+      },
+      "yMultiplier": {
+        "value": 1.0,
+        "override": false
+      },
+      "center": {
+        "value": [
+          0.5,
+          0.5
+        ],
+        "override": false
+      },
+      "scale": {
+        "value": 1.0,
+        "override": false
+      }
+    },
+    "WhiteBalance": {
+      "temperature": {
+        "value": 0.0,
+        "override": false
+      },
+      "tint": {
+        "value": 0.0,
+        "override": false
+      }
+    },
+    "ShadowsMidtonesHighlights": {
+      "shadows": {
+        "value": [
+          1.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "override": false
+      },
+      "midtones": {
+        "value": [
+          1.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "override": false
+      },
+      "highlights": {
+        "value": [
+          1.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "override": false
+      },
+      "shadowsStart": {
+        "value": 0.0,
+        "override": false
+      },
+      "shadowsEnd": {
+        "value": 0.30000001192092896,
+        "override": false
+      },
+      "highlightsStart": {
+        "value": 0.550000011920929,
+        "override": false
+      },
+      "highlightsEnd": {
+        "value": 1.0,
+        "override": false
+      }
+    },
+    "LiftGammaGain": {
+      "lift": {
+        "value": [
+          1.0,
+          1.0,
+          1.0499999523162842,
+          0.0
+        ],
+        "override": true
+      },
+      "gamma": {
+        "value": [
+          1.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "override": false
+      },
+      "gain": {
+        "value": [
+          1.0499999523162842,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "override": true
+      }
+    },
+    "SplitToning": {
+      "shadows": {
+        "value": [
+          0.5,
+          0.5,
+          0.5,
+          1.0
+        ],
+        "override": false
+      },
+      "highlights": {
+        "value": [
+          0.5,
+          0.5,
+          0.5,
+          1.0
+        ],
+        "override": false
+      },
+      "balance": {
+        "value": 0.0,
+        "override": false
+      }
+    },
+    "ChannelMixer": {
+      "redOutRedIn": {
+        "value": 100.0,
+        "override": false
+      },
+      "redOutGreenIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "redOutBlueIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "greenOutRedIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "greenOutGreenIn": {
+        "value": 100.0,
+        "override": false
+      },
+      "greenOutBlueIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "blueOutRedIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "blueOutGreenIn": {
+        "value": 0.0,
+        "override": false
+      },
+      "blueOutBlueIn": {
+        "value": 100.0,
+        "override": false
+      }
+    },
+    "DepthOfField": {
+      "mode": {
+        "value": 0,
+        "override": false
+      },
+      "gaussianStart": {
+        "value": 10.0,
+        "override": false
+      },
+      "gaussianEnd": {
+        "value": 30.0,
+        "override": false
+      },
+      "gaussianMaxRadius": {
+        "value": 1.0,
+        "override": false
+      },
+      "highQualitySampling": {
+        "value": false,
+        "override": false
+      },
+      "focusDistance": {
+        "value": 10.0,
+        "override": false
+      },
+      "aperture": {
+        "value": 5.599999904632568,
+        "override": false
+      },
+      "focalLength": {
+        "value": 50.0,
+        "override": false
+      },
+      "bladeCount": {
+        "value": 5,
+        "override": false
+      },
+      "bladeCurvature": {
+        "value": 1.0,
+        "override": false
+      },
+      "bladeRotation": {
+        "value": 0.0,
+        "override": false
+      }
+    },
+    "MotionBlur": {
+      "mode": {
+        "value": 0,
+        "override": false
+      },
+      "quality": {
+        "value": 0,
+        "override": false
+      },
+      "intensity": {
+        "value": 0.0,
+        "override": false
+      },
+      "clamp": {
+        "value": 0.05000000074505806,
+        "override": false
+      }
+    },
+    "ColorLookup": {
+      "texture": {
+        "value": "",
+        "override": false
+      },
+      "contribution": {
+        "value": 0.0,
+        "override": false
+      }
+    },
+    "ScreenSpaceLensFlare": {
+      "intensity": {
+        "value": 1.0,
+        "override": true
+      },
+      "tintColor": {
+        "value": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "override": false
+      },
+      "bloomMip": {
+        "value": 1,
+        "override": false
+      },
+      "firstFlareIntensity": {
+        "value": 1.0,
+        "override": false
+      },
+      "secondaryFlareIntensity": {
+        "value": 1.0,
+        "override": false
+      },
+      "warpedFlareIntensity": {
+        "value": 1.0,
+        "override": false
+      },
+      "warpedFlareScale": {
+        "value": [
+          1.0,
+          1.0
+        ],
+        "override": false
+      },
+      "samples": {
+        "value": 1,
+        "override": false
+      },
+      "sampleDimmer": {
+        "value": 0.5,
+        "override": false
+      },
+      "vignetteEffect": {
+        "value": 1.0,
+        "override": false
+      },
+      "startingPosition": {
+        "value": 1.25,
+        "override": false
+      },
+      "scale": {
+        "value": 1.5,
+        "override": false
+      },
+      "streaksIntensity": {
+        "value": 0.0,
+        "override": false
+      },
+      "streaksLength": {
+        "value": 0.5,
+        "override": false
+      },
+      "streaksOrientation": {
+        "value": 0.0,
+        "override": false
+      },
+      "streaksThreshold": {
+        "value": 0.25,
+        "override": false
+      },
+      "resolution": {
+        "value": 4,
+        "override": false
+      },
+      "chromaticAbberationIntensity": {
+        "value": 0.5,
+        "override": false
+      }
+    },
+    "PaniniProjection": {
+      "distance": {
+        "value": 0.0,
+        "override": false
+      },
+      "cropToFit": {
+        "value": 1.0,
+        "override": false
+      }
+    },
+    "ColorCurves": {
+      "master": {
+        "override": true,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            1.2000000476837158,
+            1.2000000476837158
+          ],
+          [
+            1.0,
+            1.0,
+            0.800000011920929,
+            0.800000011920929
+          ]
+        ]
+      },
+      "red": {
+        "override": false,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "green": {
+        "override": false,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "blue": {
+        "override": false,
+        "keys": [
+          [
+            0.0,
+            0.0,
+            1.0,
+            1.0
+          ],
+          [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        ]
+      },
+      "hueVsHue": {
+        "override": false,
+        "keys": []
+      },
+      "hueVsSat": {
+        "override": false,
+        "keys": []
+      },
+      "satVsSat": {
+        "override": false,
+        "keys": []
+      },
+      "lumVsSat": {
+        "override": false,
+        "keys": []
+      }
+    }
+  }
+}

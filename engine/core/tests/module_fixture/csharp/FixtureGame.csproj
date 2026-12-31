@@ -1,0 +1,16 @@
+<Project>
+  <!-- a game that references the module's assembly, whose entry registers the module -->
+  <Import Project="$(JageEngineCSharp)/Directory.Build.props" />
+  <Import Project="Sdk.props" Sdk="Microsoft.NET.Sdk" />
+  <PropertyGroup>
+    <AssemblyName>FixtureGame</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="FixtureGame.cs" />
+    <ProjectReference Include="Fixture.csproj" />
+    <ProjectReference Include="$(JageEngineCSharp)/Jage.Runtime/Jage.Runtime.csproj" />
+    <ProjectReference Include="$(JageEngineCSharp)/Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+  <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
+</Project>

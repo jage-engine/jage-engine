@@ -1,0 +1,51 @@
+:root {
+    --jage-surface: #20232b;
+    --jage-row: #343945;
+    --jage-ink: #faf9f5;
+    --jage-accent: #ffd273;
+    --jage-radius: 6px;
+}
+.hud-layer { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.hud-panel {
+    background-color: var(--jage-surface);
+    border-radius: var(--jage-radius);
+    color: var(--jage-ink);
+    font-size: 18px;
+    padding: 6px 12px;
+}
+.hud-target { position: absolute; top: 12px; left: 12px; width: 52%; max-width: 240px; }
+.hud-row, .hud-target { flex-direction: row; align-items: center; }
+.hud-details { flex-grow: 1; flex-basis: 0; min-width: 0; overflow: hidden; }
+.hud-portrait { width: 36px; height: 36px; margin-right: 8px; border-radius: var(--jage-radius); }
+.hud-title { color: var(--jage-ink); font-size: 18px; text-align: center; }
+.hud-track { height: 6px; margin-top: 4px; background-color: var(--jage-row); }
+.hud-fill { height: 100%; background-color: var(--jage-accent); }
+.hud-notices, .hud-footer {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    align-items: center;
+}
+.hud-notices { top: 76px; }
+.hud-notice { margin-bottom: 4px; max-width: 100%; white-space: normal; text-align: center; }
+.hud-footer { bottom: 12px; }
+.hud-progress { width: 80%; max-width: 320px; margin-bottom: 6px; }
+.hud-caption {
+    max-width: 96%;
+    padding: 4px 10px;
+    text-align: center;
+    white-space: normal;
+    border-radius: var(--jage-radius);
+}
+.hud-prompt { margin-top: 6px; flex-direction: row; align-items: center; max-width: 100%; }
+.hud-prompt InputGlyph { width: 26px; height: 26px; margin-right: 6px; }
+.hud-prompt Label { color: var(--jage-ink); font-size: 18px; white-space: normal; }
+.hud-plate, .hud-label { position: absolute; }
+.hud-plate { width: 136px; }
+.hud-outline { color: var(--jage-ink); font-size: 18px; text-outline: 2px #080b12; text-align: center; }
+.hud-number { color: var(--jage-accent); font-size: 22px; }
+@media (max-width: 468px) {
+    .hud-panel { padding: 4px 8px; }
+    .hud-notices { top: 68px; }
+    .hud-progress { width: 96%; }
+}

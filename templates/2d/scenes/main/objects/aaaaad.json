@@ -1,0 +1,52 @@
+{
+  "id": "aaaaad",
+  "stable": "2d01a8c4e5b79013",
+  "name": "Ground",
+  "components": {
+    "Transform": {
+      "position": [
+        0.0,
+        -2.5,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "SpriteRenderer": {
+      "sprite": "3eb9c9340fa30e97",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "flip_x": false,
+      "flip_y": false,
+      "draw_mode": "Sliced",
+      "size": [
+        13.0,
+        0.8
+      ],
+      "sorting_layer": 0,
+      "order_in_layer": 0,
+      "sort_point": "Center",
+      "mask_interaction": "None",
+      "material": "b24a7c2e903d5f19",
+      "layers": 1
+    },
+    "Platform": {
+      "half_width": 6.5,
+      "half_height": 0.4
+    }
+  },
+  "children": []
+}

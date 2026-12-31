@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Buffer<T> inside a [TelemetryEvent] fails with JAGE0015; Entity, FixedList, FixedString, duplicate enum values and versioned nested structs pass (ctest scripting.telemetry_fields). -->
+  <PropertyGroup>
+    <AssemblyName>TelemetryFields</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

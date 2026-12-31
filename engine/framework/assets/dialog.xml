@@ -1,0 +1,11 @@
+<UI>
+  <VisualElement name="dimmer" class="jage-dialog__dimmer"/>
+  <VisualElement class="jage-dialog">
+    <VisualElement class="jage-dialog__panel">
+      <Label name="title" class="jage-menu__heading"/>
+      <Label name="body" class="jage-dialog__body"/>
+      <Label name="countdown" class="jage-dialog__countdown"/>
+      <VisualElement name="answers"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

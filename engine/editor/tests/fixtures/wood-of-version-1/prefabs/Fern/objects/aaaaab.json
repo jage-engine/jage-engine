@@ -1,0 +1,58 @@
+{
+  "id": "aaaaab",
+  "stable": "2e6c59e4bcd15f2a",
+  "name": "Fern",
+  "components": {
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": [
+    {
+      "id": "aaaaac",
+      "stable": "15602f77fabbd179",
+      "name": "Trunk",
+      "components": {
+        "MeshRenderer": {
+          "mesh": "560e93e6e134bd8f",
+          "material": "2a7944e9e75e7415"
+        },
+        "Transform": {
+          "position": [
+            0.0,
+            0.2,
+            0.0
+          ],
+          "rotation": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ],
+          "scale": [
+            0.3,
+            0.4,
+            0.3
+          ]
+        }
+      },
+      "children": []
+    }
+  ]
+}
+

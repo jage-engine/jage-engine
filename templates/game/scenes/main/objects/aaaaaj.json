@@ -1,0 +1,23 @@
+{
+  "id": "aaaaaj",
+  "stable": "8bd35330a07c4cc5",
+  "name": "Subtitles",
+  "components": {
+    "UiDocument": {
+      "markup": "7b852cc5fc392d12",
+      "stylesheet": "998c330ed8893f65",
+      "panel_settings": "",
+      "sort_order": 50,
+      "scale_mode": "ScaleWithScreenSize",
+      "screen_match_mode": "MatchWidthOrHeight",
+      "reference_width": 1280.0,
+      "reference_height": 720.0,
+      "match": 1.0,
+      "scale": 1.0,
+      "visible": true,
+      "localization": "",
+      "language": ""
+    }
+  },
+  "children": []
+}

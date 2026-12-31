@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- the test plugin's P/Invoke in an assembly of its own beside the game, where a package such as Steamworks.NET holds its own -->
+  <PropertyGroup>
+    <AssemblyName>TestGame.Imports</AssemblyName>
+    <RootNamespace>TestGame.Imports</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Condition="!Exists('$(JageCSharpDir)Jage.Runtime.dll')" Include="$(JageCSharpDir)Jage.Runtime/Jage.Runtime.csproj" />
+    <Reference Condition="Exists('$(JageCSharpDir)Jage.Runtime.dll')" Include="Jage.Runtime"><HintPath>$(JageCSharpDir)Jage.Runtime.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>

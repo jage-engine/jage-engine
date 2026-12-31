@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 40" class="sprite" color="#222222">
+<style>
+.icon{fill:currentColor}
+.accent{fill:#e30613}
+</style>
+<defs>
+<symbol id="i-square" viewBox="0 0 24 24"><rect class="icon" x="2" y="2" width="20" height="20"/></symbol>
+<symbol id="i-dot" viewBox="0 0 24 24"><circle class="icon" cx="12" cy="12" r="8"/><circle class="accent" cx="19" cy="5" r="3"/></symbol>
+</defs>
+<use xlink:href="#i-square" x="0" y="0" width="40" height="40" color="#0050ff"/>
+<use xlink:href="#i-dot" x="50" y="0" width="40" height="40"/>
+</svg>

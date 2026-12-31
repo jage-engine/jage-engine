@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Capturing lambdas and instance-method delegates in Tween.On* / Tweens.Delay trigger JAGE0010 anywhere (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>TweenCallbacks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

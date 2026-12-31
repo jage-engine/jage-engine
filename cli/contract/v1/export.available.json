@@ -1,0 +1,22 @@
+{
+  "feature": "export.available",
+  "command": "jage export available [--from <feed>] --json",
+  "members": {
+    "engine": "string",
+    "platforms": [
+      {
+        "platform": "string",
+        "display_name": "string",
+        "state": "string, open set",
+        "class": "string",
+        "feed": "string",
+        "file": "string",
+        "size": "integer",
+        "detail": "string"
+      }
+    ],
+    "problems": [
+      "string"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+# derived data and builds: every file below them is made again from the project
+cache/
+builds/
+# development annotation inbox captures and agent handoff pointer (items/ is committed)
+annotations/inbox/
+annotations/latest.json
+# what an IDE writes beside the C# project files
+bin/
+obj/
+.vs/
+.vscode/settings.json
+.idea/
+*.user
+.DS_Store

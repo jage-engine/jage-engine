@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TestGame</AssemblyName>
+    <RootNamespace>TestGame</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+  <!-- the server profile's surface has no renderer or UI: the player-window presentation stays out there -->
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <PropertyGroup Condition="'$(JageEngineServices)' != 'false'">
+    <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(JageEngineServices)' == 'false'">
+    <Compile Remove="Presentation.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="imports/**" />
+    <Compile Include="$(JageCSharpDir)Jage.Runtime/ThreadAllocations.cs" Link="ThreadAllocations.cs" />
+    <ProjectReference Include="imports/TestGame.Imports.csproj" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

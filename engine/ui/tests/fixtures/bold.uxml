@@ -1,0 +1,12 @@
+<UI>
+  <Style src="theme.uss"/>
+  <VisualElement class="panel" style="width: 300px">
+    <Label class="body" text="Roboto: Hallo! Zażółć"/>
+    <Label class="body" style="font-weight: bold" text="Roboto: Hallo! Zażółć"/>
+    <Label class="body" style="font-family: NotoSans" text="Noto Sans: Ïnşaat ğüç"/>
+    <Label class="body" style="font-family: NotoSans; font-weight: bold" text="Noto Sans: Ïnşaat ğüç"/>
+    <Label class="arabic" style="font-family: NotoSansArabic" text="العربية کوردی"/>
+    <Label class="arabic" style="font-family: NotoSansArabic; -unity-font-style: bold" text="العربية کوردی"/>
+    <Label class="body" lang="zh" style="font-family: NotoSansSC; font-weight: 700" text="中文 粗体 Bold"/>
+  </VisualElement>
+</UI>

@@ -1,0 +1,9 @@
+{
+  "feature": "new",
+  "command": "jage new <name> --folder <dir> --template <id>",
+  "members": {
+    "project": "string",
+    "name": "string",
+    "template": "string"
+  }
+}

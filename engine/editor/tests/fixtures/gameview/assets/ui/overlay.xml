@@ -1,0 +1,6 @@
+<UI>
+  <VisualElement name="card" class="card" picking="ignore">
+    <Image name="badge" class="badge"/>
+    <Label name="caption" class="caption" loc="overlay.caption"/>
+  </VisualElement>
+</UI>

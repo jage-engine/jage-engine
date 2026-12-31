@@ -1,0 +1,45 @@
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3146752>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3146752>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158144>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158144>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158176>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158176>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158208>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158208>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158224>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158224>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158272>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3158272>	fragment	wgsl	slots	0	1	JAGE_FORWARD_DEPTH=1	lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3212288>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3223680>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3223712>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3223744>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3223760>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLit<3223808>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3146752>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3158144>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3158176>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3158208>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3158272>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3212288>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3223680>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3223712>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3223744>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	fsLitDepthNormals<3223808>	fragment	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3146752>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3158144>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3158176>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3158208>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3158272>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3212288>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3223680>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3223712>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3223744>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/lit.slang	vsLit<3223808>	vertex	wgsl	slots	0	1		lib:rhi;lib:renderer	material_passes.cpp:334	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	fsResolve	fragment	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=0	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	fsResolve	fragment	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=1	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	fsResolveView	fragment	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=0	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	fsResolveView	fragment	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=1	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	vsMain	vertex	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=0	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/temporal_resolve.slang	vsMain	vertex	wgsl	slots	0	1	JAGE_TEMPORAL_HIGH=1	lib:rhi;lib:renderer	aa_temporal.cpp:131	
+jage-shader-request:1	lib:renderer/terrain_lit.slang	fsMain	fragment	wgsl	slots	0	1	JAGE_TERRAIN_ONE_GROUP=1	lib:rhi;lib:renderer	material_passes.cpp:391	

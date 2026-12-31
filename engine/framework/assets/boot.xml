@@ -1,0 +1,10 @@
+<UI>
+  <VisualElement name="stage" class="jage-boot">
+    <Image name="logo" class="jage-boot__logo"/>
+    <VisualElement name="icon" class="jage-saving"/>
+    <Label name="title" class="jage-menu__heading"/>
+    <Label name="body" class="jage-boot__body"/>
+    <ScrollView name="languages" class="jage-boot__languages"/>
+    <Button name="continue" class="jage-menu__button jage-boot__continue"/>
+  </VisualElement>
+</UI>

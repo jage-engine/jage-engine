@@ -1,0 +1,74 @@
+{
+  "format": "jage-scene",
+  "version": 2,
+  "name": "main",
+  "kind": "scene",
+  "singletons": {
+    "Environment": {
+      "skybox": "4b8c2f91e6a307d5",
+      "sun": "",
+      "ambient_mode": "Skybox",
+      "ambient_sky_color": [
+        0.03696800023317337,
+        0.042148999869823456,
+        0.0545539990067482,
+        1.0
+      ],
+      "ambient_equator_color": [
+        0.012335000559687614,
+        0.014349999837577343,
+        0.015928000211715698,
+        1.0
+      ],
+      "ambient_ground_color": [
+        0.0036709999665617945,
+        0.003335000015795231,
+        0.0027089999057352543,
+        1.0
+      ],
+      "ambient_intensity": 4.0,
+      "reflection_mode": "Skybox",
+      "custom_reflection": "",
+      "reflection_resolution": 128,
+      "reflection_intensity": 1.0,
+      "fog": false,
+      "fog_mode": "ExponentialSquared",
+      "fog_color": [
+        0.21404099464416504,
+        0.21404099464416504,
+        0.21404099464416504,
+        1.0
+      ],
+      "fog_density": 0.01,
+      "fog_start": 0.0,
+      "fog_end": 300.0,
+      "dynamic_gi": true
+    },
+    "NavSettings": {
+      "profiles": [
+        {
+          "name": "walker",
+          "height": 2.0,
+          "radius": 0.4,
+          "climb": 0.9,
+          "slope": 45.0,
+          "snap": [
+            2.0,
+            4.0,
+            2.0
+          ]
+        }
+      ]
+    }
+  },
+  "objects": [
+    "aaaaab",
+    "aaaaac",
+    "aaaaad",
+    "aaaaaf",
+    "aaaaah",
+    "aaaaai",
+    "aaaaaj"
+  ],
+  "next_id": 11
+}

@@ -1,0 +1,12 @@
+{
+  "name": "spin-kit",
+  "version": "1.0.0",
+  "display_name": "Spin Kit",
+  "description": "The night's and cli.package_game's package: one C# call that reads its one asset",
+  "author": "SilentFuture",
+  "licence": "MIT",
+  "engine": {"compatible": {"from": "0.0.0-0", "below": "999.0.0"}},
+  "project": "source/SpinKit.csproj",
+  "tests": "tests/SpinKit.Tests.csproj",
+  "assets": "assets"
+}

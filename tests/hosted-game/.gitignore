@@ -1,0 +1,5 @@
+# derived data and builds: every file below them is made again from the project
+cache/
+builds/
+bin/
+obj/

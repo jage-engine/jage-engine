@@ -1,0 +1,12 @@
+{
+  "feature": "project.info",
+  "command": "jage project info <folder> --json",
+  "members": {
+    "project": "string",
+    "name": "string",
+    "engine": "object, or null",
+    "engine.version": "string",
+    "engine.commit": "string",
+    "engine.revision": "integer"
+  }
+}

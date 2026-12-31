@@ -1,0 +1,29 @@
+{
+  "id": "aaaaav",
+  "stable": "300658f2ed6fb202",
+  "name": "Crate 6",
+  "components": {
+    "Coop.PropSpot": {
+      "kind": 0
+    },
+    "Transform": {
+      "position": [
+        -6.0,
+        1.45,
+        -2.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

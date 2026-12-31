@@ -1,0 +1,703 @@
+path	git_blob	licence	source
+.github/images/blocks.jpg	a0326f2cb1a73c646a5a45318da0cae6f0c65395	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/editor.jpg	fd2c1ea837d5a77a1f71cccf214966ef4d6c7a8c	LicenseRef-JAGE-Pictures	JAGE editor with a scene of SilentFuture, drawn by JAGE
+.github/images/jage.jpg	b4f9ba4c38fe1a5c97dc7b185056f350104fa717	LicenseRef-JAGE-Pictures	JAGE logo and frames of SilentFuture games and scenes, drawn by JAGE
+.github/images/open-world.jpg	8aa440468fc5b52fcba6797c0f506bdf6ebff987	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/pixels.jpg	12a0473e8ca73ee07b21352c16065e95676b59b2	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/race.jpg	b0c7bc794721f89f4d5a6b775f4d0bbf71e2c621	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/reef.jpg	23d1c0381da37e6ef18e4702645205becd68cc9d	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/sailing.jpg	33e2da5923c3bffa254dacdc67e379ff52c1fa1b	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/snow.jpg	4eee19954215085d3ff5a19fedbbfc8f6f2c5467	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+.github/images/space.jpg	586ed7e3ce068f0c87bee31a2cfd91cd55c3f7ae	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
+cli/feed_install_tls/feed.key	9a85892d40a344b6815537c9c2574d278a482cb0	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+cli/feed_install_tls/feed.pem	68b7891756796b4f13694f7b34e1445a015f3424	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+cli/feed_install_tls/issued.key	d1f3f3337453c1b7e369b39097a9a45993e90cb4	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+cli/feed_install_tls/issued.pem	33751fe8023146db1f9aee47611c1f448198bd20	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+cli/feed_install_tls/other.key	fb2bf5a89fb9fa89ddeb491a3c785da825bf173b	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+cli/feed_install_tls/other.pem	553223b24b373488812340953496a7963bcafe47	Apache-2.0	JAGE test feed certificates, cli/feed_install_tls
+engine/animation/tests/fixtures/adventurer.glb	ab10336b1bce8a7815dfd7f9d6156c5e52e0075c	Apache-2.0	JAGE adventurer and course tests, manual 32 and engine/animation/tests
+engine/animation/tests/fixtures/course.animrewind	a6cad6ba725b17e1cda2742c566a73594b40a9f4	Apache-2.0	JAGE adventurer and course tests, manual 32 and engine/animation/tests
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-apose.bin	60ff761a31cb9b1b4c545677b90c1c2390004188	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-apose.fbx	9f14589d75eea6fae3d4c57904949729d365c1a2	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-apose.gltf	28ff21b0a35a1c7790020551ff45e852d9764788	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-tpose.bin	c26052fd82f4c0e617a0bbf3e2fbbad41e768b69	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-tpose.fbx	84c19056842a4986fabf1102e87ce91ed567fb07	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/animation/tests/fixtures/ue5-mannequin/ue5-mannequin-tpose.gltf	6f3fa005b24c71dbf7d1ba68eebeb5b14af57e5a	Apache-2.0	JAGE generated skeleton, engine/animation/tests/fixtures/ue5-mannequin/make_ue5_mannequin.py
+engine/ar/tests/fixtures/orbit-v2.jagear	c786ec4409d2159018d184626c9f53f8b4fe29ac	Apache-2.0	JAGE generated orbit recording, manual 40
+engine/ar/tests/fixtures/orbit.jagear	dab34894c02f274ce2eb400415c49c2f97995d8a	Apache-2.0	JAGE generated orbit recording, manual 40
+engine/ar/tests/ref/background-r0.d3d12.rgba	c473e7ee61d85d467693e67824330f6ff4dc7e12	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r0.rgba	e5344bb18bd5df7e198f958c56c2f6692a72d77a	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r0.vulkan.rgba	e164c621e8931b932ac853dcf64c9877ef16e837	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r1.d3d12.rgba	08898c1fe9cc695e7be5b8ee0bea51fef6bdf6c1	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r1.rgba	075cf218879d4921cfccf9d42bfd0b6b3d0c3da6	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r1.vulkan.rgba	d82d304b21321745fe34835c9e9c42bdf6417655	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r2.d3d12.rgba	2c91907e0e0bd8debca868b2ac84004ec1e6dc3b	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r2.rgba	f7d4ced5fc89401de401eed9ea44057ac0b538f1	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r2.vulkan.rgba	fa8c75f84ac32605021f3fbeeed1796bdeaac524	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r3.d3d12.rgba	55db4430838f6ca4699b5ff307d1cf2eddee19ae	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r3.rgba	0ad533b5d84f89d5a644998461e7c44aee18b750	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/ar/tests/ref/background-r3.vulkan.rgba	49253d5c66185cf709ce6ca527a80ddd7ec371f5	Apache-2.0	JAGE ar test output, engine/ar/tests and tools/ci/check_references.py
+engine/assets/tests/fixtures/audio/five_one.ogg	8db20e05973c047d3e840c6695128e3b1a62484f	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone.flac	24ff952b31e66ea4a387c769e0604c6491dd36f5	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone.mp3	037264c3e0485f7ee8f5dd4ccc79d55f6fcfb2a8	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone.ogg	fdf559effe5b93b1f80c92ebd135303cf5bef0ec	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone16.f32	94d0a23967db54e87e291e8c7f480c1a20cda892	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone16.wav	1bff6b8845f421330c267688fc4024982d424c7c	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone24.flac	3d1e891e6770718916d7080ae0f005b2d1815f8b	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone24.wav	b53aeb54c272343c7c2c20f5c7422504f59f1b34	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone32.wav	a060c2d53950102765c0a26d8aac334b2328b709	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone8.wav	ae6fe3198bfff1365967a29f666c378ded0cf5ea	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone_mono_crc.mp3	c9eebdf1f45bd9fa24256ab70e03b65eff06dac8	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone_mp3.f32	225a1231ced4638507beb352e0204b36c1016794	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tone_plain.mp3	856367fde4c5cf74d496498a41ed3aaf2cf4b255	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/audio/tonef32.wav	5d8f074d9e7fc4393993ded39ab1a6f748b6715e	Apache-2.0	JAGE generated decoder tones, engine/assets/tests/test_audio.cpp
+engine/assets/tests/fixtures/baseline.jpg	85cfbb6d2b631903e38ac99ae058b2852a2d50b3	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/baseline.jpg.rgba	5364800f92b42916c3b808589cad4b7f7fd011cf	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/baseline444.jpg	20f56732316983647616a5fbdb6ca53869caaa6f	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/baseline444.jpg.rgba	3af8cd4305f301e9a9500671145001589143e650	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/bmp/bilevel1_v3.bmp	679cee7d2cd465aa986370625278fb649bb0e9c8	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/bilevel1_v3.bmp.png	4a37e92f06a3783c21dc5dde7222ad4e2b0fcdb3	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette4_rle4.bmp	c9ead435eff9f3297ad38f929f978e0950244d00	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette4_rle4.bmp.png	15a216a2dfdb8630c46982e963ee9d56f55db2e8	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette4_v3.bmp	82cd7dac0aff4f430607916d8d8951687e966d0c	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette4_v3.bmp.png	15a216a2dfdb8630c46982e963ee9d56f55db2e8	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette8_rle8.bmp	c38dc5a0a490e268b7ba83fa35adc997458cf3fe	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette8_rle8.bmp.png	16568867813cd5c92dc1a56036abae9feb395606	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette8_v3.bmp	b2b346385cc0d585ef8223a9f36f0dfa04d857f1	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/palette8_v3.bmp.png	6572ed730ccd59539346189edfa7698da96c4ff6	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/refused_jpeg.bmp	fe3d7f7a2a9887eacdee1844e5dbd53ae11345f5	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb24_core.bmp	966167cc39c03450552ed0e41bde8a0a6e412277	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb24_core.bmp.png	79b764987de1c2fd241069f43f7a0970366b52aa	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb24_v3.bmp	328ffff4604ce28a9e814141cb9bdabddeab6d7c	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb24_v3.bmp.png	4f10a7eb472ca71a85af2489287e79ccc7afacf2	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb565_bitfields.bmp	d34faa9d1c54a951cec4b4dd5276f27d94878c0d	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb565_bitfields.bmp.png	1e104ddf32d5fc0c257f36f76133acaeea41205a	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgb565_v2.bmp	f624ffe00de8c38059b97a57b8e0ae0c6ac6a34e	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgba32_v4.bmp	cccdc40934493f711c5caa937def235985bb7d8d	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgba32_v4.bmp.png	55df71c0cc03049008d19c4746e050ff524dab21	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgba32_v5.bmp	f96a20670be5fefe9ae8fa1e2ac4bddc1ed5d8b8	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgba32_v5.bmp.png	55df71c0cc03049008d19c4746e050ff524dab21	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgbx32_topdown.bmp	606a289021366ac9c6ecc0f64468292ddd356d7d	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/bmp/rgbx32_topdown.bmp.png	b81bca2f8cc969aae3e89f6f3060fee916644b49	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/exr_none.exr	3edbd1da9e208395e5451a583ce486f2ae09d73f	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/exr_piz.exr	3a3711481cea44e688fa7173b355cb1fa8a33cc9	Apache-2.0	JAGE generated EXR, engine/assets/tests/exr_piz_fixtures.py
+engine/assets/tests/fixtures/exr_piz_mixed.exr	55e3d824d54189f897ccc813e416932b12a86b53	Apache-2.0	JAGE generated EXR, engine/assets/tests/exr_piz_fixtures.py
+engine/assets/tests/fixtures/exr_piz_mixed_none.exr	9b6ba4dccff462979ca30437ca67b4b1da5059fe	Apache-2.0	JAGE generated EXR, engine/assets/tests/exr_piz_fixtures.py
+engine/assets/tests/fixtures/exr_piz_none.exr	dc7043c8aa290b5456dc807ea5224f9cb33f0b78	Apache-2.0	JAGE generated EXR, engine/assets/tests/exr_piz_fixtures.py
+engine/assets/tests/fixtures/exr_piz_openexr.exr	164e18ccf1bdbf86f123455c1f0ec61995e62216	Apache-2.0	JAGE generated EXR, engine/assets/tests/exr_piz_openexr_fixture.py
+engine/assets/tests/fixtures/exr_rle.exr	77eb4a6d93a8a0e725255c04d8c5c700a68ae4d3	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/exr_zip1.exr	b5d745a80a6f9d40b7d4e45e0d7d39e4f3a38fd5	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/exr_zip16.exr	9f934f0456756bb880c5d0a89ecc19ac638a6ea6	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/flat-progressive-1024.jpg	92677d56047f9de5c5b3fa86ae8b5ee7a9de8fd5	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/font/Roboto-Regular.ttf	ddee473e02035bfce6244746d5d2a281616f7ff8	Apache-2.0	Roboto 2.001047, https://github.com/googlefonts/roboto
+engine/assets/tests/fixtures/font/RobotoVariable-Subset.ttf	efaac8448f4cd0bb3e8a22d65b1ff038b3c00922	Apache-2.0	Roboto 3.005, engine/assets/tests/fixtures/font/RobotoVariable-Subset.NOTICE.txt
+engine/assets/tests/fixtures/font/STIXGeneral.otf	ef6bc2798c8061d1f4cbe1d8e748bfff0c98b538	OFL-1.1	STIXGeneral 1.1.0, https://stixfonts.org/ (original name table and STIX-LICENSE.txt)
+engine/assets/tests/fixtures/gray.jpg	e92a74495bf5397cbdf210ae6297e6aea1642deb	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/gray.jpg.rgba	7381fd8292902c945829c6b5cd0ab788fcca3b9b	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/gray.png	e5a160fcac3b0a97d618d9ebfd3a7d2de63d8c3a	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/gray.png.rgba	f66f2400345376456bd452c4b58ff61b3a81ba9f	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/interlaced.png	9fd2f21d5f38107bb88298716010144548f95fce	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/interlaced.png.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/model/blender_prop_apply_transform.fbx	5805cd1764b2911d7865c0ec1f8aeabb555e30b0	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_prop_default.fbx	4bb808b084d34452c31b42b3db50cb2b24db676a	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_rig.glb	4768718d5abdb5182f1ba2f2b63a52fd07de849f	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_rig_all_actions.fbx	aa45d049b82a5f442504eb474603d05f0ecfbc4b	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_rig_apply_transform.fbx	6f27789f95b26e02a26734856d27b601c003179b	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_rig_yup.fbx	081d2a3f7fd4094195c9e9a76b9ddc2d6a67a67a	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/blender_rig_zup.fbx	fa3cd9c32940a1ed32defd09e742e3c44001cdbe	Apache-2.0	JAGE axis test, engine/assets/tests/fixtures/model/blender_axis_rigs.py
+engine/assets/tests/fixtures/model/crate.mtl	d78558cf60c0bc16122ac9bb33b6d030ab6525fb	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/crate.obj	62c8ca8cb56084963195eff13075584288e2070a	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/crate_albedo.png	2719df51597f3c5b01a9ef7db4d6f273e56e7888	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/crate_mask.png	b2099f38ef56025d97f304cf1610d8a6fae72d0b	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/crate_rough.png	fd336eb5a6892b0cbdfeb35b096c7cfffcddbabd	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/ext_materials.gltf	efe3bcad46b7e97f9d4f4540be7b08b54dcf3645	Apache-2.0	JAGE extension fixture, engine/assets/tests/model_fixtures.mjs
+engine/assets/tests/fixtures/model/face.fbx	0230b01e08a2f6485fe7413a1f31c9a2102bd2e7	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/face.gltf	43afd7f15e554ea7ed66bb65ee5458a34d4096f9	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/meshopt.glb	d5d55aca61d9f6d312a8ee6fe577422c1696efbd	Apache-2.0	JAGE extension fixture, engine/assets/tests/model_fixtures.mjs
+engine/assets/tests/fixtures/model/meshopt_plain.glb	ebdc277573be314cf57232714cd5b1f83e79d961	Apache-2.0	JAGE extension fixture, engine/assets/tests/model_fixtures.mjs
+engine/assets/tests/fixtures/model/parent-library.obj	0790057083a70d736c84e16660a4e3f258eade0a	Apache-2.0	JAGE crate model test, engine/assets/tests/test_obj.cpp and test_models.cpp
+engine/assets/tests/fixtures/model/scene.bin	ba72117b8337ded2ca395382cf55a8992fff7fd4	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/scene.fbx	d90772562d2c6d30292d8946abbedd4689e3db18	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/scene.glb	b1b9878f9a6e9bb4f5b775ae1ebd81be47ae016c	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/scene.gltf	67f6444fa349ab3a349a7d38c2cb6ee190f02112	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/model/scene_ascii.fbx	85603d67cc5465578cce0667a9939a4892eea89c	Apache-2.0	JAGE model import test scene, engine/assets/tests/test_models.cpp
+engine/assets/tests/fixtures/pal.png	fdf732831c4e23d7e68e19851870e0a5756f986d	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/pal.png.rgba	47dc7cfcd8391cd1cd868f00d7f23dfe644ac7d5	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/progressive.jpg	adbcab1a9ef2601199f39ac6448db7709f1ec3c2	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/progressive.jpg.rgba	b94e1a7a6730e82083ee84966c1a4905fa83bfae	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/reference.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/rgba16.png	d5319eb746bb00113220400e4ea2e0af18cad691	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/rgba16.png.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/rgba8.png	d5319eb746bb00113220400e4ea2e0af18cad691	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/rgba8.png.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/sky-strip.png	c09079d3ed9c88724737fd9f31466912d3e169e2	Apache-2.0	JAGE sky and clouds, engine/assets/tests/make_fixtures.py
+engine/assets/tests/fixtures/src.hdr	4f4a71626d3fa68446ee2d5b409994503b3ced11	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/tga_raw.tga	3432504497b28884b544d440bebc959940e72f56	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/tga_raw.tga.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/tga_rle.tga	9c722663bc882952c4d145886fb84c17222aa4eb	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/tga_rle.tga.rgba	df1e7c4821e7680d34863b85d96a8d08d5eb1b31	Apache-2.0	JAGE image decoder patterns and reference samples, engine/assets/tests/test_textures.cpp
+engine/assets/tests/fixtures/tiff/gray16_packbits.tif	5eb89cb57b249cdd43cefb5c377038ad20363e84	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/gray16_packbits.tif.png	bd55c92c7c87162a4077ea4f357d919829beb927	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/gray8_deflate_predictor.tif	d84a2cac08bfee4679e909e5d50bd699660feb13	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/gray8_deflate_predictor.tif.png	95fb288e086bfef33abdb8565e065263d82bfd09	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/gray8_none_min_is_white.tif	64dc199f85a3907c384d82caa6cc00ba65a85128	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/gray8_none_min_is_white.tif.png	acb88b5a43098d62f960d880bb1891888749d862	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/grayalpha8_lzw.tif	9e21b7c0ebeaff02af8c01eb9330a97895bbd561	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/grayalpha8_lzw.tif.png	1126646810f159b2e409299e4ed3375b6729a5b0	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/multipage_lzw.tif	781996dd437d3c51c77d4d8f0df40c975a5e5138	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/multipage_lzw.tif.png	3f430f651896daad056b6949326a4a7eeb150839	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/palette8_packbits.tif	cf336725f06e7702fd22391df461dd6309e78023	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/palette8_packbits.tif.png	a7e389c6e965b30f363a07197191bf5ec520a605	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/refused_bilevel.tif	6753557d5d43ecebde1ea5258d9d6a085b3a3e64	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/refused_cmyk.tif	759c2b794888f5fb102d801091d90af6d2206f4b	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/refused_float.tif	a3d7086b031d7d3c270e8913304e0056e8f02242	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/refused_jpeg.tif	81ba480c9d3a9167ac3e84bc5f0f614b2e95d681	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb16_none_mm.tif	e5079b299c0db7f9376ed00afc0ff17a37e86daa	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb16_none_mm.tif.png	e5573113a3d574c31472691bed565aa885dedc53	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_lzw_noise.tif	0ed23de63efe92bb3095deec74773a2b4f57d451	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_lzw_noise.tif.png	44ce21839c230a8a211f61ebc091eb539f36af68	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_lzw_predictor_tiles.tif	933fd2beeedc123c9c5d76c391724fe924371e3b	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_lzw_predictor_tiles.tif.png	3f430f651896daad056b6949326a4a7eeb150839	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_none_strips_ii.tif	234d210832c371e0af040054fd770344d48c110d	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_none_strips_ii.tif.png	3f430f651896daad056b6949326a4a7eeb150839	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_packbits_strips_mm.tif	f1e1086c788535d484375d8f74095b647fd1f166	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgb8_packbits_strips_mm.tif.png	3f430f651896daad056b6949326a4a7eeb150839	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba16_deflate_strips_mm.tif	aa4388a602e15b05b4c9b06281d76396d70c58b3	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba16_deflate_strips_mm.tif.png	2367efb836ecb71de77fbd0f662c940741447b52	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba16_lzw_predictor_tiles.tif	ccc81f036e9ee90efcfab5bc8441253be1c958f4	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba16_lzw_predictor_tiles.tif.png	2367efb836ecb71de77fbd0f662c940741447b52	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_deflate_unassociated.tif	6234de4f710d722e42f7c6b00cf8cfc35bfa88cf	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_deflate_unassociated.tif.png	17b3d5b6d802f2e0f4231cfd76f13d9b4798563e	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_lzw_associated_tiles_mm.tif	39bd70a940c8f7e31f7065a852c4fff79867cb03	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_lzw_associated_tiles_mm.tif.png	27fb7fde0a835f9349f6f30c96b28c46ae1d7f62	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_none_unspecified.tif	8532e076c22911531cc87792fd45a6ae12acb0d9	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_none_unspecified.tif.png	17b3d5b6d802f2e0f4231cfd76f13d9b4798563e	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_planar_packbits.tif	d6835d7a69adf7420443f023eb87c64a657a3b4a	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tiff/rgba8_planar_packbits.tif.png	17b3d5b6d802f2e0f4231cfd76f13d9b4798563e	Apache-2.0	JAGE generated image, engine/assets/tests/tiff_bmp_fixtures.py
+engine/assets/tests/fixtures/tls/chain-intermediate.der	cf2bcc7279d338a53023b836054026bf96fd84a4	Apache-2.0	JAGE local test certificate fixtures, engine/assets/tests/fixtures/tls/README.txt
+engine/assets/tests/fixtures/tls/chain-root.der	a3dbc8cff82db43eee2b4c85f61b5c7916f08e89	Apache-2.0	JAGE local test certificate fixtures, engine/assets/tests/fixtures/tls/README.txt
+engine/assets/tests/fixtures/tls/chain.p12	0f018837bae68f9d15ca527001689d43eaf5dd30	Apache-2.0	JAGE local test certificate fixtures, engine/assets/tests/fixtures/tls/README.txt
+engine/assets/tests/fixtures/tls/localhost.p12	ce6b614dc098fc15f3c7edb7ae4824513e7f7eb5	Apache-2.0	JAGE local test certificate fixtures, engine/assets/tests/fixtures/tls/README.txt
+engine/assets/tests/fixtures/vector/export_figma_icon.svg	863466745b1f4a250c47ac80465aff01402a465a	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/export_icon_masking.svg	e9812de5019843dadf8e5b024d78f635b2f58c6c	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/export_illustrator.svg	7c286c23e3e5d720940e04c4a45d7a01be24c592	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/export_inkscape.svg	a73b9c8945e8f4c4fcd97a0bc982d105561144a5	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/export_pattern_icon.svg	91f068875ff466efb467d376d43854f5944fc6c9	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/export_sprite.svg	1bdfde0f5309e3260116c3c0dc6eff30a8b1f056	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_svg_real_world.cpp
+engine/assets/tests/fixtures/vector/icon.svg	9b10892e1fe6f27becb3f70975a7bd7c3855595c	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_vector.cpp
+engine/assets/tests/fixtures/vector/mesh-star.bin	0234a1af966428daaef659f5e7600832428a1bc8	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_vector_mesh.cpp
+engine/assets/tests/fixtures/vector/jage-yinyang.svg	a7e5c48ef31baf6c2dca69dbe142eb8dbc481494	Apache-2.0	JAGE vector importer fixture, engine/assets/tests/test_vector.cpp
+engine/assets/tests/fixtures/vox/plate.vox	e7951baff21215b65e2fcacb44ebf39a667d4669	Apache-2.0	JAGE generated model, engine/assets/tests/vox_fixtures.py
+engine/assets/tests/fixtures/vox/scene.vox	b201ebea5ab40afafac2f4328addb6305006e0a6	Apache-2.0	JAGE generated model, engine/assets/tests/vox_fixtures.py
+engine/assets/tests/fixtures/vox/single.vox	99ff4836967c73fb835d145a60f4395cbb45e09a	Apache-2.0	JAGE generated model, engine/assets/tests/vox_fixtures.py
+engine/audio/content/audio/clips/carpet-impact-1.ogg	54ead9237146820637cddd814e1bcd1eae1cb8c7	CC0-1.0	https://freesound.org/people/Froey_/sounds/723792/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-impact-2.ogg	89aab190a5d6990a2ae457d70717ca0e40c4fed6	CC0-1.0	https://freesound.org/people/Group39/sounds/708462/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-slide.ogg	b9c62e03974ffa1e72b361a9d2dc85e43018d82f	CC0-1.0	https://freesound.org/people/crcavol/sounds/154630/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-step-1.ogg	e9199a6f49949806f1cd9b9e98c1e4eaf927022c	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-step-2.ogg	f433dd35be6547ce5b4df937ebcadcd94c07b071	CC0-1.0	https://freesound.org/people/kevinklang/sounds/843638/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-step-3.ogg	4bb07ccdab1d67e5031c25f122e41ac6891031d5	CC0-1.0	https://freesound.org/people/MindlessTrails/sounds/509534/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/carpet-step-4.ogg	fcd54038d0f4e024e4aa224c2309eb578f61a044	CC0-1.0	https://freesound.org/people/MindlessTrails/sounds/509534/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-impact-1.ogg	9da6675b96c4a766d3f4c34063298615e9485f48	CC0-1.0	https://freesound.org/people/dichardson/sounds/570976/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-impact-2.ogg	50b40380600de6ea24591c2e801d8bf635e5daa6	CC0-1.0	https://freesound.org/people/alegemaate/sounds/364690/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-slide.ogg	adbbcf1e49fd71a23af24c1a1e625ffdb5ed0cf1	CC0-1.0	https://freesound.org/people/werrie.f_/sounds/594510/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-step-1.ogg	d66a291683eea79cc64a6c8745c8808950e339de	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-step-2.ogg	d5cd39b1fd9111e7048f019505891fc96070b2de	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-step-3.ogg	93a56ba665bbd594f0b7307e2abc032ff210b9b5	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/grass-step-4.ogg	63ae432c5087486efc882a14253adfd2ac7170cf	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-impact-1.ogg	4c7b376f835c39e0ac0fdc487eec39954b9a1432	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-impact-2.ogg	a7e2adace2c925cf3d7323b5ac35ce58d45af35d	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-slide.ogg	3963674971203f7718a8f33a127f47e444ee6d59	CC0-1.0	https://freesound.org/people/dslrguide/sounds/321480/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-step-1.ogg	956b3785226aef872b1cf798e55e7624c67a8839	CC0-1.0	https://freesound.org/people/atleastrelatively/sounds/816413/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-step-2.ogg	dc4f9fe8f7c2dcc74a2a6939a73abc82121e1825	CC0-1.0	https://freesound.org/people/raceynovel/sounds/398554/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-step-3.ogg	40033cbeac573112acbf394221806a3d5206eade	CC0-1.0	https://freesound.org/people/GiocoSound/sounds/421151/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/metal-step-4.ogg	4cfb4fe04175b78ef2735c8d2f2872f4d386acc3	CC0-1.0	https://freesound.org/people/Phil25/sounds/208101/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-impact-1.ogg	10bc64c692f880c4784f786182db932ad629732c	CC0-1.0	https://freesound.org/people/Elements-Library/sounds/683788/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-impact-2.ogg	16b64fafbeff08e67a709d1363715d8a17c2acee	CC0-1.0	https://freesound.org/people/Elements-Library/sounds/683788/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-slide.ogg	065821f77a7a7e501c30bcac0a3be9078e55ba05	CC0-1.0	https://freesound.org/people/Tim_Verberne/sounds/576088/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-step-1.ogg	1285a37ced62cdb9f97b69236051e1bcc5eedd05	CC0-1.0	https://freesound.org/people/BranndyBottle/sounds/464699/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-step-2.ogg	a7a2c9b4fd190551c3342be0a2e7d3e15a2072d6	CC0-1.0	https://freesound.org/people/Nox_Sound/sounds/564893/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-step-3.ogg	5ee97c4a5d9660c9f3a76ea9ca2a16448e5194b8	CC0-1.0	https://freesound.org/people/Nox_Sound/sounds/564893/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/sand-step-4.ogg	c6c4e7000819ef885cb9bb90528bd974360a777a	CC0-1.0	https://freesound.org/people/Nox_Sound/sounds/564893/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-impact-1.ogg	6a06f2469c7b06d7f5985c7abe8cc59430ca2b6c	CC0-1.0	https://freesound.org/people/Elements-Library/sounds/683789/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-impact-2.ogg	fb13bdce36242f94834642fa85960276e084df3c	CC0-1.0	https://freesound.org/people/Elements-Library/sounds/683789/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-slide.ogg	0e31df13de0bbf1670f38541b594252ec310fd83	CC0-1.0	https://freesound.org/people/Nox_Sound/sounds/667729/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-step-1.ogg	ff40908ed37b8384377276d06abb3d954fa3b9f1	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-step-2.ogg	065ff3b132f54b19b935fd9af54ec360a9727219	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-step-3.ogg	37059716ad7f0daa66d11cbe46185c7046c63709	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/snow-step-4.ogg	d0e0cf523d7defad162b9afa291d9a3884ca7bd2	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-impact-1.ogg	11effea32b761ed13878c79f3cb7ebc3be3448cb	CC0-1.0	https://freesound.org/people/xtra1/sounds/858891/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-impact-2.ogg	dd71b9da85647e35a43b0118aff75227a698fb15	CC0-1.0	https://freesound.org/people/xtra1/sounds/858891/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-slide.ogg	83fbd76bad14f37a5de231fc0def582d4adc7528	CC0-1.0	https://freesound.org/people/PostProdDog/sounds/578488/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-step-1.ogg	b07d8afcbbfb343a5eecb79a627ee01f0616d6aa	CC0-1.0	https://freesound.org/people/Yoyodaman234/sounds/166508/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-step-2.ogg	5db338e9bd8e9c7f8562e8faaeeda9a064947583	CC0-1.0	https://freesound.org/people/sgossner/sounds/197780/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-step-3.ogg	387f5979f69920fbe7e07c1d1b61a6f5848464ad	CC0-1.0	https://freesound.org/people/Wdomino/sounds/517137/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/stone-step-4.ogg	ae972d72069c5d81b472c938fb23ca3f5d3293b5	CC0-1.0	https://freesound.org/people/KieranKeegan/sounds/422762/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-impact-1.ogg	88c19bc37e2277a2ddf8f2026013c46c0ce3bef3	CC0-1.0	https://freesound.org/people/roboroo/sounds/436792/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-impact-2.ogg	8d6b9dc28b5a5f6a1c8461a5bb46a48febe3519d	CC0-1.0	https://freesound.org/people/qubodup/sounds/737234/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-slide.ogg	de6eaf1ea402d4d646d6fec6f41e677c7b2a6f1d	CC0-1.0	https://freesound.org/people/PerMagnusLindborg/sounds/224011/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-step-1.ogg	b0837b31a4e184fa90f4da9fed653bea59ada231	CC0-1.0	https://freesound.org/people/coffeemakessounds/sounds/849638/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-step-2.ogg	db9d15b28dff774c7de70005fa35fe4c899714fe	CC0-1.0	https://freesound.org/people/ChristopherJngs/sounds/861369/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-step-3.ogg	6f74a73ce613d460ac2f1d305adf2b0764227f1d	CC0-1.0	https://freesound.org/people/ChristopherJngs/sounds/861369/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/water-step-4.ogg	a8d8c6b2ea6bc9df368b4d77ff27848612841b43	CC0-1.0	https://freesound.org/people/patchytherat/sounds/531566/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-impact-1.ogg	f98a7e24bc7c7ed05d973e73747644f097f079dd	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-impact-2.ogg	ce9c218b04923b6c02bfecdaa38545b91eee199b	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-slide.ogg	e8461084c17d7cd9834376e57b077edd33500ced	CC0-1.0	https://freesound.org/people/Joao_Janz/sounds/485145/ (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-step-1.ogg	c6682b057679232c16913fdbd33afe80c41a0e71	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-step-2.ogg	f9f095d3d54adf0ddf9cb35a906ffbc5c67299bf	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-step-3.ogg	dfffc63de481964311c782f68acbc24b5d82f2cc	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/audio/clips/wood-step-4.ogg	03bdde703b668eec4e4d09e7d460533e40ab0998	CC0-1.0	https://kenney.nl/assets/impact-sounds (edits in engine/audio/content/content.manifest.json)
+engine/audio/content/impulse_responses/church.ir.wav	c6edfc5d19af3c3c5b48954955dadc3f628c024c	Apache-2.0	JAGE room response from engine/audio/content/impulse_responses/church.room.json
+engine/audio/content/impulse_responses/hall.ir.wav	98ee44a44de253aa4c8182aa57f5fb14e100337e	Apache-2.0	JAGE room response from engine/audio/content/impulse_responses/hall.room.json
+engine/audio/content/impulse_responses/metal-room.ir.wav	e21a02f6c9258fd8011aa1837b8787c8f676258c	Apache-2.0	JAGE room response from engine/audio/content/impulse_responses/metal-room.room.json
+engine/audio/content/impulse_responses/small-room.ir.wav	6f2f3599488e763d152b779216f994e31cda65cc	Apache-2.0	JAGE room response from engine/audio/content/impulse_responses/small-room.room.json
+engine/audio/content/impulse_responses/tunnel.ir.wav	05852058ad17c9d3390ddb71780fda8ab33915f7	Apache-2.0	JAGE room response from engine/audio/content/impulse_responses/tunnel.room.json
+engine/audio/tests/ref/reverb_zone_migration.f32	178d70bd6d785d16b3eb9b43c819d160a0357edb	Apache-2.0	JAGE audio test output, engine/audio/tests and tools/ci/check_references.py
+engine/build/tests/fixtures/archive/tree.tar.gz	808b25c03e8d9b2b4d55047ea6aeb9f8758d04f6	Apache-2.0	JAGE archive extraction test tree, engine/build/tests
+engine/build/tests/fixtures/archive/tree.zip	dae2df684a435ad5e1f1a196833749240a61362f	Apache-2.0	JAGE archive extraction test tree, engine/build/tests
+engine/build/tests/fixtures/authenticode/anchor.cer	80767105a566820967e310c01bb54dab7cc67438	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/anchor.crl	213c3e987da1f35796d9edfa09f6560259367a32	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/badstamp.exe	30eb0bc3c16fe0daf531eee3a6a7d0e863a01670	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/checked.exe	2b05ac82671537e866dc2ba4440b99460aa151bb	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/nested.exe	65facb00e3827233cc3927ef12d2e741a0556355	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/other.exe	3507579aa0ce71acb3612f46bfa719f5c156135f	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/revoked.exe	3ec038cf3cbe15cdbcddc4ce7ff5e0399b3b958b	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/sha1.exe	9a0d640d308376cc7ce43d52530a6f9144ee71e1	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/signed.exe	b350d053c38b8ac0232137d793212ace8e3c7c59	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/timestamped.exe	eccbca646c86333b22eecf8773ec5e5199774b3b	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/fixtures/authenticode/unsigned.exe	68ea1a921ae901ca5ec121b22eb56a0f7724dcc0	Apache-2.0	JAGE synthetic PE and certificates, engine/build/tests/fixtures/authenticode/make_fixtures.py
+engine/build/tests/pdb/bad_block.pdb	fd54047260f641dc7ab6d9d641faf7b621672b7e	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/bad_directory.pdb	e76a54ca5cbeee685f500e2ba3a1ef5a8a870e25	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/big_stream.pdb	e26682ac031356c4d6c86a33f1e09a69f6a5dd52	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/layout_a.pdb	7cb8fdf2f75eb75dd5e7beaec9ffd89517e1a845	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/layout_b.pdb	a7dd40f3af2aae92a8e52157f294aaff20567f07	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/temp_backslash.pdb	b3b1814afb2606789550e7d87c14927abe9a3644	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/temp_slash.pdb	bc71b143aeb5851fc07a7bbecc2994ced9628508	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/temp_utf8.pdb	9e6c6a1b1e73134464aec918283bb948b3cb158d	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/build/tests/pdb/truncated.pdb	a8ef5d8585f8d8b726c4105b2d7f5eb08a04218a	Apache-2.0	JAGE generated symbol data, engine/build/tests/pdb/make_fixtures.py
+engine/editor/tests/fixtures/gameview/assets/ui/badge.png	a2e4a023f4b16b4b31044fdd915c8dd885400b4a	Apache-2.0	JAGE concentric discs, docs/licensing/credits.md and engine/editor/tests/test_gameview_reference.cpp
+engine/editor/tests/fixtures/wood-of-version-1/assets/models/box.glb	3c91fcb6d7c3c5d0a490f9e6b815ff34ad75d474	Apache-2.0	JAGE export of the unit cube, 24 vertices and 36 indices, docs/licensing/credits.md
+engine/editor/tests/ref/gameview-portrait.d3d12.rgba	a67abe179e2f4c0d242ea1a8d3c2573b80761ba3	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview-portrait.rgba	7e3496c89053b4fd345479469756850ac3dd2c46	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview-portrait.vulkan.rgba	45c9b5b28d427b8e9e1d5bdb4da08ee037d0c3dc	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview.d3d12.rgba	cf630ac4356b2b50fff0a5a236ef5bc921e7bf1c	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview.rgba	3913f8f6cb885df76742f8a090bda78a6b7fa0d1	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview.vulkan.rgba	3fe1b89e1884f0d2398ca4ec110031c6224f58f8	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/inspector-attributes.rgba	972813912e358d21bf1545a8ef6983eb77ee0354	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/profiler.rgba	16b799089d3f02191291e88f7930666ceeb334e0	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/relay0.rgba	cd35759a0afaf9b2c8cf68bda989ce1810f0512f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/relay1.rgba	d702d38d9942873979117220aa6068ba077240fa	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/relay2.rgba	8aabfa5a30b13183d1bf7112557a8a55933b4758	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/shell.d3d12.rgba	cc9a1f3f646610ab1fc327e9c4c4e24ab516013f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/shell.rgba	34eb882b0440a628c31ad6e2ad10ced0c2d25f84	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/shell.vulkan.rgba	aa12e34b2b46052024dfbfe697e7d5362c9ea0b3	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/terrain-tool.rgba	3f9fa0d9ac71316c9cb7db98a4ca5a3a52be8d7e	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport-clip.d3d12.rgba	970e51374414df3faa90da4d2b3bdd500786832f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport-clip.rgba	44ec357328a043eb67a2e5a9097bb4bbb4097bba	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport-clip.vulkan.rgba	ad20e968c57b1fa2d568445e094a2291f1ecd678	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport.d3d12.rgba	f6a14faad28eb83373ca92c2352f9f86f8b40b87	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport.rgba	c2ff9e03962156ccd6357b449f45e68a316a43fc	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/viewport.vulkan.rgba	f3e9ad462ff8ee0532716c15eb3066d268be4697	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/geo/tests/fixtures/GeodTest-short.dat.gz	c9c2e398d6e4e9edf5751c57ac5db52c4c08c54f	CC0-1.0	Test set for geodesics, https://doi.org/10.5281/zenodo.32156 (engine/geo/tests/fixtures/README.md)
+engine/platform/icon/app_icon_data.cpp	11512a1f5279bf178036babeabf3f05b4fb4ecd1	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/brand/jage-logo-flat-light.svg	dab87d08a40fa4c8a4dd88b249c9806291dd7076	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/brand/jage-logo-mark-flat.svg	55b295f42ab331cf08bdc9b4423374075833056c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/brand/jage-wordmark-flat-dark.svg	d3b14ebe0b7b6721384a0de33eb5fccb1b0cc3d2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-1024.png	e26ae84ebb0740a34a07f8b0b41a5b495acbcf22	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-128.png	5c7fc7b0696239b1f1d65502507c53ca74de41bf	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-16.png	3f6828f49a4c1b70fe72a4e6f0f781a87d58a928	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-256.png	9bbc4de6cb37bc3ec2bf7128728d24f1a87d435c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-32.png	ccad6a06c34c83eff4c953abc95ffcb97852bc23	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-48.png	497cd01d39550aba64b7ee83e3b064bf678ffc99	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-512.png	763f853c4c8f860e9897beb938b8c68f90fec0b2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/jage-64.png	9401885524870b76c8dfec231aaa2c3a96785a88	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-128-strip.png	4d21d6ce4e6d06d72190667dbcf3bd5e94d518b0	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-128.png	d532939074c6bd58069c5dc9826dde3a03233e17	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-256-strip.png	2e149c17f59c7e619a0af89b03557e90f2b0edb9	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-256.png	389a1905493ddbbd5a114528756bed644d944594	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-512-strip.png	2436709d223fd159dc1df3447609c4f28c69158a	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-512.png	5705fac02594f9603671872bca9848877b6cd2ec	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-64-strip.png	385b1c747ab6078c5d1e6e2d51fa9259c9b42876	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-dark-64.png	5de0bf047ac3aae8e897a2ca06a852007b35f19c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-128-strip.png	f1d3758b49a1027bce525e3a7c9189747dd81fcc	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-128.png	f08ab03cf5b0d57c059a35717858fac63d6ae0bd	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-256-strip.png	620469ebcc454e98a06b9281f24b8672058ccc68	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-256.png	d38b6a814af90810f76a982c822056c3ad16ec66	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-512-strip.png	a063f5fe8374a4b220d22f61a52e6c64de65a51e	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-512.png	5b5cc800137ffb3c73c8c3d0dac5e3653e255ef7	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-64-strip.png	764e48036e930cdbcc6a31bfbe423e0e5ac48ae5	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/png/splash-light-64.png	f3aaff85aa6c1483011ce0bc324c9d43c9f5c714	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/jage.icns	283ac34c841af6b061c68488edd6b87407c1b2dd	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/platform/icon/jage.ico	d3161b00b5132d557853c762c6c0f711a3f7f070	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+engine/player/tests/fixtures/colliders/assets/colliders/late.gltf	caa601c6b9ff03cafb958d38f1ca218a6e8d8483	Apache-2.0	JAGE mesh-collider fixture, two unit cubes, docs/licensing/credits.md
+engine/player/tests/fixtures/colliders/assets/colliders/pair.gltf	caa601c6b9ff03cafb958d38f1ca218a6e8d8483	Apache-2.0	JAGE mesh-collider fixture, two unit cubes, docs/licensing/credits.md
+engine/player/tests/fixtures/colliders/assets/colliders/spawned.gltf	caa601c6b9ff03cafb958d38f1ca218a6e8d8483	Apache-2.0	JAGE mesh-collider fixture, two unit cubes, docs/licensing/credits.md
+engine/player/tests/ref/testgame.png	5cd34ad01e1e2092f11ea8a832613e670dbebdb3	Apache-2.0	JAGE player test output, engine/player/tests and tools/ci/check_references.py
+engine/renderer/tests/fixtures/cube.gltf	a5017cd46201c520e0adef1b35092e24663bbefa	Apache-2.0	JAGE texture and model pack fixture, engine/editor/tests/test_viewport.cpp
+engine/renderer/tests/fixtures/skin/LeePerrySmith/Infinite-Level_02_Tangent_SmoothUV.jpg	e8a6361d798a96d335052680a98488dcfba95514	CC-BY-3.0	Infinite, 3D Head Scan by Lee Perry-Smith (docs/licensing/credits.md)
+engine/renderer/tests/fixtures/skin/LeePerrySmith/LeePerrySmith.glb	cff335de726fa518c1ef80f4c8aa540037b2f5b2	CC-BY-3.0	Infinite, 3D Head Scan by Lee Perry-Smith (docs/licensing/credits.md)
+engine/renderer/tests/fixtures/skin/LeePerrySmith/Map-COL.jpg	7407030a5e653d5f8080223a99713ac8c9d370a7	CC-BY-3.0	Infinite, 3D Head Scan by Lee Perry-Smith (docs/licensing/credits.md)
+engine/renderer/tests/fixtures/skin/LeePerrySmith/Map-SPEC.jpg	8e52e629ad79082760b1979aae4af5582f7a92c2	CC-BY-3.0	Infinite, 3D Head Scan by Lee Perry-Smith (docs/licensing/credits.md)
+engine/renderer/tests/ref/aa-temporal-edge.d3d12.rgba	504e52ae8d6be6ea3df4eeaa83f8ad41f20cba97	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/aa-temporal-edge.rgba	f2b06e32086d92b14ed59f07c4ea3bf905fa7964	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/aa-temporal-edge.vulkan.rgba	35cfcbd68841f0c4087200dd0db67bdea0f431b5	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/aa-temporal-still.d3d12.rgba	9a68c898d9354121b52c3d483532179b54a57369	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/aa-temporal-still.rgba	8221d18d6f2c497c6b276a07bfbfd804afed8cf0	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/aa-temporal-still.vulkan.rgba	fecfeb3893108157cc5726dd50791b611fd879ce	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/affine-transforms.rgba	8c1d5f2aa0d6b1dba152c10ced25bcc70588d67b	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/camera-rig-confiner.rgba	87e86abd31619de6560be0aa2acbf7911a520a61	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/camera-rig-group.rgba	dd6aa31761785f3e08bfcc7b58367c670f79c9d6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/camera-rig-wall.rgba	5e589225e5102fb1e8fa5a95ca44f40c358bfd6d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/clipmap-closed-room.rgba	523385dc1101257ac8007c865908bee6b03fdf74	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/clipmap-overhang.rgba	6112e077ec1af15c327200d5338a928dfbee7c53	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/clipmap-window.rgba	9368847c6f222414796b09d0b2d3180e91467972	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/animate.u32	27f23e0daea7e005c4e167205d22d33731492a53	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/city-off.u32	d5c69921dae716e7c9c7549cdae2d58d34c1c8ff	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/hlod-600.u32	23cd149e5693d778ebe851e5c4a4b390c46e5d9e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/hs20-off.u32	c5dfb06a723e6042f676ab0eefff237f15d4b556	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/hs20-on.u32	f6279fdb641bbea8b89a007eb1065a8ce9a949d7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/lod-group.u32	a463f6f80c5481ee21f0410d110cc811e6ecf9fe	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/open-off.u32	667e81ee990c8fa8f3e595ec249ed646999f8baa	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/orthographic.u32	0fb0497372bfc8232188ea063b31f9e1c5fe6888	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/test-scene.u32	a43e98fc61afdcdbf4d949848bfe7e0219b4acea	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/turn-on.u32	9c1c4a3c9f75aa176c2559ab3b34d2381fc1f768	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/cull/views-23.u32	a7e6ca897880bdd736a0def7cc99aa9d62395c9c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-dbuffer-low.d3d12.rgba	a9bd91a8b96eec3f79836d0a755712bb68006ac2	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-dbuffer-low.rgba	88b15064c24f7e4cf2f11f10ae9baffc6979c68f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-dbuffer.d3d12.rgba	4960d9f6f6fa1136f5802fb9531e36f67f30f434	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-dbuffer.rgba	a0e9dee413a7c07771a37c20e49f7b6de6d232e3	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-dbuffer.vulkan.rgba	1ab252566819fed2caa7e2810bb58fc3e39dfadf	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-screen-space-low.d3d12.rgba	b90c9dea2f24efa66b1247be3df12aa50ad8f771	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-screen-space-low.rgba	337715c8ec07902d851490ea2e2b4a5f6da66fb0	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-screen-space.d3d12.rgba	3dd53fad5f12f2976b74699ce2850b597b5e34af	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-screen-space.rgba	9ec7cd3a00e7074eb1d76fddeb0bd67c72c72921	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/decals-screen-space.vulkan.rgba	26a0c60741cd76c87bd3bde590246dd66806c6cd	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/environment-singleton.rgba	8d4366ad1304696af3c2083916852522dc9bef62	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-bleed.d3d12.rgba	14f65f1f46bd4d7c67c86644d8620a0fb533d616	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-bleed.rgba	c0218febf53e24002b24fd662a9f0612590cdd11	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-bleed.vulkan.rgba	ae2ea38c98346e855af014bfc919e3bb0de7f10d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box-high.rgba	82d8198ebcb60a646b253132fafc66c040cae096	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box-low.d3d12.rgba	7317696d517f3be61f284eff5e539efa15ba3199	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box-low.rgba	6a7bceb71a7fd2981285319c0ff673c25f572964	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box-low.vulkan.rgba	61c9aa52d8a07c73e2773b51464823b258980960	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box.d3d12.rgba	c0ea720b94918e35033c22b8fc34d41995978309	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box.rgba	bfba20aeefda4dccc3a10e0440dda17e6af7cffc	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-box.vulkan.rgba	8d5b6106966457b5ab85337b4b277a05963c6be9	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-emissive.d3d12.rgba	c2d417498a4ce20a45f7ceee3fa5bd043db123e7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-emissive.rgba	c2d417498a4ce20a45f7ceee3fa5bd043db123e7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi-emissive.vulkan.rgba	c2d417498a4ce20a45f7ceee3fa5bd043db123e7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/gi_bleed.f64	2122a68b0f95555af7d8ad1a21b5259cf4e743cb	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/impostor/tree_atlas.u8	517fd184c8b676691e8e4cc42a04df135c3fea1c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/impostors-low.rgba	973c3fffc1105db2555cf025c75b9afa488fee25	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/impostors.rgba	7c46290f4ca491f1cf823d70c8bdba939d05acaf	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-draw-blit.rgba	b92def61ea41165c8aa56f951cebf664d5a07ced	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-draw-graph.rgba	b6a1103945cdb09227d4a3f78f74cd165a6d5ea4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-draw-mesh.rgba	a290b1ae608f6d86b6e77dc4fa32ec050ed22a29	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-draw-ping-pong.rgba	b4f1a2fe424c0fc4f6a25ea488f5381b0d836354	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-draw-procedural.rgba	e63620d9171fe6b6108608c16e866103930e223d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-layers.d3d12.rgba	3ffbcc5c7f0a2e8f15727fe3f71271aec44da7d5	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-layers.rgba	1b3f9b71d2963767cb0e090397996cf0a4e8bbe6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/material-layers.vulkan.rgba	7631adfd2cfcca39dc901d44936dbf779d9779ba	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/post-effects.d3d12.rgba	4baff784aafeb258703d744d0ec51027d752bf2f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/post-effects.gles.rgba	cbcb372c367756fccde50e3e6bc3080447a6cb92	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/post-effects.rgba	3a623cdbd776ca9096e7747bb2dd8c58441da12b	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/post-effects.vulkan.rgba	5a587c4b621c5e3861f36eb2b51fe3e9d10b3499	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh-updated.d3d12.rgba	009a73e35459b39b6cd93bbdef8f5a935009b6c6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh-updated.rgba	daaab2e9e1238b9d03f6d01bfc8e97e232d0d70b	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh-updated.vulkan.rgba	7bb59f4dee2110935a095dbc44e03cbc9eeb3c6d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh.d3d12.rgba	77e4d29509bd1d321a5f06fd36c4df1ef7e23170	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh.rgba	7c53e6d9a96fb942113471afb3ceaa022ee2c25c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-dynamic-mesh.vulkan.rgba	3524e60f9c9fd1da050e015f8f3a467a6a9b8308	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-material-override.d3d12.rgba	af44b8537522ed65dd5f1637d70502a920060e0c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-material-override.rgba	901bde5f0bc6780ab0c1b8ce49950e9d3dab253c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-material-override.vulkan.rgba	ad1b5e2f9bca46541e2d047085a5de022e6c09e5	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-readback.d3d12.rgba	83ce596e54dc737695211e7775e8c386cf61a145	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-readback.rgba	f36b85aed35b917b7164dd6b6301c2f0c59b273e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-readback.vulkan.rgba	43be21be192d023babb3e4b8b9b17ff0e3cb46da	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-render-texture.d3d12.rgba	c4bc3f033c0bad67dc8befb88c45b249c4cd76ca	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-render-texture.rgba	00a25983ab9b43984c778f634e89c16ba538bf3a	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/runtime-render-texture.vulkan.rgba	d2a5acee855261c9a109f1b97f2b25735df317dc	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadergraph-deck-copies.rgba	d080f32d68f0309f6a3d5358a69b3d1d51b63f60	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadergraph-fog-max.d3d12.rgba	c2bc1153bd928e80d17c8f3ac2e42c44cb5acc6f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadergraph-fog-max.rgba	c2bc1153bd928e80d17c8f3ac2e42c44cb5acc6f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadergraph-fog-max.vulkan.rgba	c2bc1153bd928e80d17c8f3ac2e42c44cb5acc6f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadow-directional-fill.d3d12.rgba	f092322845c969f0c902a93126095c3fbc9dcfc6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadow-directional-fill.rgba	dbfaec77ae5b603f2ad13b87264002471782eb03	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/shadow-directional-fill.vulkan.rgba	4ae7268078b83bbb2ac05ea0c01e5a52730b796a	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprite-lighting.rgba	22cfdd7363368fd515a507dda5d23c58efe4525f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprite-masks.d3d12.rgba	d85e531bda58c6d07f5311aebff1c0a9e4f452b4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprite-masks.gles.rgba	d85e531bda58c6d07f5311aebff1c0a9e4f452b4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprite-masks.rgba	d85e531bda58c6d07f5311aebff1c0a9e4f452b4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprite-masks.vulkan.rgba	d85e531bda58c6d07f5311aebff1c0a9e4f452b4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprites-10k.d3d12.rgba	26649c6d57a4d5ea3fd35d3af8909453422524a7	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprites-10k.gles.rgba	f39bad946b439dee48b9da83364d5d99495de3e4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprites-10k.rgba	a4a2a468402d1b8c7e7c4e8ed1dc3494f915e7ce	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/sprites-10k.vulkan.rgba	f39bad946b439dee48b9da83364d5d99495de3e4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-1x.d3d12.rgba	400ef312a104f9859fcb6fea202995ab30925af3	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-1x.rgba	dbb0311d26586a7ad05922dc67c6ab67e6187a93	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-1x.vulkan.rgba	ce2900c14d41c53a37ae6587074e4c0733d96593	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-4x.d3d12.rgba	2425d4aef1a869705291b0567ebe516ecad0f83a	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-4x.rgba	57c190b0e0cb98a4431f0141b167474e4a4f1f76	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stencil-queue-4x.vulkan.rgba	92716786f1ec74de6b4da16eb06a7ca5b6cbb505	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-cells.d3d12.rgba	ab62c80d3b19fbd5d255cfc68026bc5cba274089	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-cells.gles.rgba	e8d8a70f78a099f49e402b94d372a05a789ae30c	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-cells.rgba	3a933d54d18c526d61bc444e78a0f1cb7f59580d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-cells.vulkan.rgba	70e6afa07039324ed5e9a8cd9ab0565e5add9955	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-15m.d3d12.rgba	7930c04e24cb26ef09169ca9f256463fa62487d6	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-15m.gles.rgba	33f78de77fedabc2eaefda9663cb29aebc603126	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-15m.rgba	45369b3b4522570eb3b8472f0948577f967fdb3d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-15m.vulkan.rgba	0a101491a15e9775aebbe83efb4f63ac1a9e5fa1	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-80m.d3d12.rgba	8d2af0403b1b87c0c4f5bf78630e8c9d1bd5d1aa	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-80m.gles.rgba	04cd6aecc9ae3840f8f4aa5a073644ec5b0c9c3b	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-80m.rgba	3a6b5a5f7a107c8e2a21ba1ba1556c96c0597974	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/stochastic-ground-80m.vulkan.rgba	9230220ac9cd4518758b5994879c5754be8b8783	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/taa_jitter.f32	ce95a368fec322a064ccd3182eb6dcb6a77738c4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening-low.d3d12.rgba	34baaea0f3ec1055a87b1a7deb5a68c83b5825dd	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening-low.gles.rgba	95ae53be8d5623763029fb8f376f80ca5188a52f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening-low.rgba	580316676583252423aac89fadb852ef56143e7e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening.d3d12.rgba	65e7a3ed34082a34ca11824b9e6bc89b9b89def1	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening.gles.rgba	584307ea6da4e55d825ceea0ba9a07f10237749e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening.rgba	6e5c6582aeb62f6906aee7f6121f899e116c5cfa	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening.vulkan.rgba	50154ecbc506839e43fde311a144aa6572796d95	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-low.d3d12.rgba	2c3dd2013213c41757092b94987c29595c6cf656	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-low.gles.rgba	926b2a58a6c713270791b14ee6142415c258f896	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-low.rgba	bccca28b2b981a7b6de3a0fbce6272db171047a8	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.d3d12.rgba	c6dbc6b213c95c850b0e146fc5d8b8a1a89a381e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.gles.rgba	07e8a8d0de66df5a6bec1b09c03589790ff87bee	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.rgba	2b97b3a509d00d62c321a4a827a188fd3d2ed844	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.vulkan.rgba	da130b390d6ddbee05221e8bbe62508be5ec692d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.webgpu.rgba	8945f8491e3368e5c161029674698b8e1e339abd	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-brush.rgba	fe5b0061e5f0cc16ff51617d41f3058a17d94a97	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-clip.rgba	20fd69c07230e1f443978e4246536b2d7b8babbc	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-mask.rgba	017aaf7730fde46d7e38fdeac73f7af9f7adac1f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-max.rgba	c846278497d3ccdbe8ee897a0842459d743ef318	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-min.rgba	f11a06d59e7cd6f803a5a9a88f77faf6fbc5a430	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/texture-draw-stamp.rgba	34efad845490a175589957958c2090528f31b7b3	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/upscaler-fsr.d3d12.rgba	ab81491070c3786df6ebd5a15fb194ae185f7dbf	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/upscaler-fsr.rgba	0e49dd215e881fca774d3779d2a8962c9e6b1079	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/upscaler-fsr.vulkan.rgba	c717a38466cfa4d6ea84c3a497a39f3ca3c250c2	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/upscaler-xess.d3d12.rgba	264ba39e210541f8e759f4c349f607dbb334f6e8	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/video-image.rgba	ce4f8c6568f03835b0aa451fc2d31c12e74408e9	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/video-material.rgba	743a2ac6d40b5bd40bdf99d48d315e898e691ec0	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/wind-sway.rgba	8417406f52634a7541bdc867d94542165f0c4476	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/rendergraph/tests/ref/graph.rgba	2e15d25bd1b11dca529e2eca926788e61808f137	Apache-2.0	JAGE rendergraph test output, engine/rendergraph/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/alpha-to-coverage.d3d12.rgba	ab7f77699470d5d4807bfff861662c1b46308caf	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/alpha-to-coverage.gles.rgba	ada3d44562a58de3b29d0876b2f7be46c6157965	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/alpha-to-coverage.rgba	8dc296c9eb06405db3513fbc3486f44282bdb4b4	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/alpha-to-coverage.vulkan.rgba	ada3d44562a58de3b29d0876b2f7be46c6157965	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-4x4-srgb.rgba	0d3b653f4284ba917e399a46d2e9fcafb6f517d7	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-4x4-unorm.rgba	b49fdca7700f41bdd05071766f3440ad53cd9de2	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-5x5-srgb.rgba	f37d81e41dd0312ba035f75cec55ffbbc7fc119f	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-5x5-unorm.rgba	315d79a180f3279322145b8d3b4b986c59aa79c3	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-6x6-srgb.rgba	4c54dc9327b61e658dccf1bf80719879136ae1de	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-6x6-unorm.rgba	ef9ab564d16eaf205f5a4d80c649e15c92d7f9f6	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-8x8-srgb.rgba	a2e5464e95e3506aaa0fd7826ac4c3339d6aa6a8	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/astc-8x8-unorm.rgba	b13aa05e7c312ca68e8de7e39139e29aefb778a9	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/blend.rgba	52b1625f222eb8eb76351e326e67afc3a1aaa8ca	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/clear.rgba	1eb7c3e7ceba54ee474e174887bbffbcb0e7f326	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/compute.bin	c4b04ba0f23c825245fef497f95eaafa5b96ead4	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/depth.rgba	0ef3706528ce43c0c8f83fa30a92cb5deef65dd0	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/eac-r11-unorm.rgba	fbc4889154dba3808e1dde01c0e803c0b8be737b	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/eac-rg11-unorm.rgba	a6131e863357e269c86a4d2442cadf19da8a416d	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/etc2-rgb8-srgb.rgba	478386e8eab008a6ba04c27d305000f57c7d475a	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/etc2-rgb8-unorm.rgba	3151f4a6467f76b0228e1da0f10d3067fdbf07e5	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/etc2-rgba8-srgb.rgba	343f8d16ff74145778b69eb9281c559ac9067a65	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/etc2-rgba8-unorm.rgba	1458d1d9af823d22802d34f6db316bd78d937b81	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/textured.rgba	97bff5758157108c75c579104fda48733a1ce5ef	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/ref/triangle.rgba	6eda348eec2a8e67a5c3679f258e580b424ae4df	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
+engine/rhi/tests/web/shaders/0c941b08032b61ef.bin	ffdc31cb091a635ec5f848dde1501cb21244987f	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/1fc0c60ceacdab38.bin	d336351528aa0a114df3bafdee96157ff0f69db4	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/857bc69469149f7d.bin	4664ea585bb2195bd2335a21ac8cf062efab5510	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/d59ce4629d84949b.bin	a73c629f5c1be5c18992c2290d97e2b86c2b40d6	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/d9c05b6119d8c39e.bin	ecdfa950384dd291ad0ad9c28904025cd508f397	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/shaders/tests/dxil/indexed.dxil	1808eb58a428646c9a0cd1612b29a697d65a86eb	Apache-2.0	JAGE compiled indexed.slang for shaders.indexable, engine/shaders/tests/dxil
+engine/shaders/tests/dxil/unrolled.dxil	d4060076cabe84ec41acc4a907b362106b5276fb	Apache-2.0	JAGE compiled unrolled.slang for shaders.indexable, engine/shaders/tests/dxil
+engine/terrain/tests/ref/terrain-combined-unorm-hook.rgba	bc7785c25636d089c28615199ceb7525cda6b7fd	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-sample-at.rgba	dab996923d73e88dcb705b49f57dba0aaf9143f0	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-sample-colour.f32	3555fb90c91c9468869df9dad8271f82a7c05eea	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-sample-values-low.f32	7b7de611609c2f9bec224369a19a6b279fc1bd0b	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-sample-values.f32	20ff9ee8ed63383240b516a5d0d9012d49a2ee0a	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-surface-3d-low.rgba	4acdc9d4da9f655603370c68fd747d14f871cf83	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-twin-painted-low.rgba	60988c37b41269d876c71abc9af9f1c28b85ee0e	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain-twin.rgba	934ad69998aca2b44b2ed3c7507bb506a9137d37	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain/generated_world.f32	c690f250d08fc4d9a0fa9bdd9f0cbe223c3b0a90	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain/generated_world.u16	efeacc1ed38e414c059b2c030b8a1611ec55395d	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/terrain/tests/ref/terrain/generated_world.u8	2b5811ae6522904d78a0e756432b3744f83517d9	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py
+engine/text/tests/fixtures/BidiCharacterTest-17.0.0.txt.gz	04f11b34138b4ae2d92cc06cc505a5aa7b1be6ee	Unicode-3.0	Unicode 17.0.0 conformance data, https://www.unicode.org/Public/17.0.0/ucd/ (docs/licensing/third-party/Unicode-3.0.txt)
+engine/text/tests/fixtures/BidiTest-17.0.0.txt.gz	ee426b1827f9b6cf8af37af6650ceeb5a4fce819	Unicode-3.0	Unicode 17.0.0 conformance data, https://www.unicode.org/Public/17.0.0/ucd/ (docs/licensing/third-party/Unicode-3.0.txt)
+engine/text/tests/fixtures/GraphemeBreakTest-17.0.0.txt.gz	e6209a812e639c40e0b9a5820be515cf4b839dc5	Unicode-3.0	Unicode 17.0.0 conformance data, https://www.unicode.org/Public/17.0.0/ucd/ (docs/licensing/third-party/Unicode-3.0.txt)
+engine/text/tests/fixtures/LineBreakTest-17.0.0.txt.gz	8b2ffb50eb6df191c4296ddad7a644e865ac40ab	Unicode-3.0	Unicode 17.0.0 conformance data, https://www.unicode.org/Public/17.0.0/ucd/ (docs/licensing/third-party/Unicode-3.0.txt)
+engine/text/tests/fixtures/NormalizationTest-17.0.0.txt.gz	32d2312483ab9c55a4844650fb08b476932c3eb0	Unicode-3.0	Unicode 17.0.0 conformance data, https://www.unicode.org/Public/17.0.0/ucd/ (docs/licensing/third-party/Unicode-3.0.txt)
+engine/ui/fonts/NotoNaskhArabic-Regular.ttf	a8d2867262dc7bb28492ad746de5d56235735c8b	OFL-1.1	Noto Project Authors, https://github.com/notofonts/arabic
+engine/ui/fonts/Roboto-Regular.ttf	ddee473e02035bfce6244746d5d2a281616f7ff8	Apache-2.0	Roboto 2.001047, https://github.com/googlefonts/roboto
+engine/ui/tests/fixtures/fonts/NotoNaskhArabic.ttf	a8d2867262dc7bb28492ad746de5d56235735c8b	OFL-1.1	Noto Project Authors, https://github.com/notofonts/arabic
+engine/ui/tests/fixtures/fonts/NotoSansHebrew.ttf	f31f73b8be8086692ff0156544f80975640e5a42	OFL-1.1	Noto Project Authors, https://github.com/notofonts/hebrew
+engine/ui/tests/fixtures/pictures/back-arrow.png	6718595927aea0d918a09f7d580c2d6569089d8f	CC-BY-4.0	Twemoji U+25C0 with outline (docs/licensing/credits.md)
+engine/ui/tests/ref/background-radius.rgba	81b7b0d6ae154461383e65b54470f836c304cb27	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/bold.rgba	070e5bb9f6ef65f62d9543e81aa4aebf3341f000	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/cjk.d3d12.rgba	d193df0c5122f2b79c3244f8aad2d72badb3906b	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/cjk.rgba	98c6c3c7fe68205d4aadc3a65ef4e3254958732f	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/cjk.vulkan.rgba	088e58ccccbe04fcea36abc2a0806d0b7ee2e9b1	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/controls.rgba	34daf7f2b4dfb4677fff547aa927cd8bf3754b5c	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/controls.vulkan.rgba	4014eec2bf8879e5525066ce881943c23d9ab1ed	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/corner-radii.rgba	cd14ecd99c603c84ca6bfd7389e36c4411204bd2	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/layout-depth.rgba	a62a1ac9c7a6647c3dab6a0ad008f873fd2a7ae7	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/layout.rgba	310aa3118ef2f0397578fed5853640800966497e	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/layout.vulkan.rgba	d8a2af0dd5fe5bb437fa3c801f53e1579b08a5e6	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/number-pad.d3d12.rgba	7746e25c291afd63d5e952d0795913a117daa8f1	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/number-pad.rgba	12f927548dcc31b206e4cdeb4737a6df238b586f	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/number-pad.vulkan.rgba	0a451fe5b057b942a855fb0e1094332178aedf72	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/pen-pressure-stroke.rgba	ece01f1ca1753bccc17c3e16153ae1ef9f3e8cee	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/picture-edges.rgba	812a6efa68025b6d251669037d3bf9dbf8161520	CC-BY-4.0	Twemoji U+25C0 with outline, rendered by engine/ui/tests/test_render.cpp (docs/licensing/credits.md)
+engine/ui/tests/ref/text.rgba	76109caad2639f640b947d5844d2449ed904efd2	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/text.vulkan.rgba	6e890ec8210b84c2c64540f47acdbf2893423a56	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/vector.d3d12.rgba	4771b7f69436898768b4afc5010ffd5ddc402392	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/vector.rgba	176de03e562f8d04b11f86a4613c98141985e230	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/ui/tests/ref/vector.vulkan.rgba	ee8b9fc07a923fb57658edd9e66353428f321151	Apache-2.0	JAGE ui test output, engine/ui/tests and tools/ci/check_references.py
+engine/vegetation/content/foliage/broad_c.png	bcf5de89a47bea25db3c317fba32646daf14ec34	CC0-1.0	https://polyhaven.com/a/island_tree_01 (docs/licensing/third-party/leaf-sheet-CC0-1.0.txt)
+engine/vegetation/tests/ref/legacy-meadow-hardware.vulkan.rgba	0efea31e96255be286cacc8954220c3022cf583f	Apache-2.0	JAGE vegetation test output, engine/vegetation/tests and tools/ci/check_references.py
+engine/vegetation/tests/ref/legacy-meadow.rgba	b59a66814849ce81c64a85178c19fde8622afa38	Apache-2.0	JAGE vegetation test output, engine/vegetation/tests and tools/ci/check_references.py
+engine/vegetation/tests/ref/legacy-meadow.vulkan.rgba	4a07adf032f245dd2b4ee331a7e854753499b79a	Apache-2.0	JAGE vegetation test output, engine/vegetation/tests and tools/ci/check_references.py
+engine/vfx/tests/effects/content/textures/flame-flipbook.png	286f6b1981764d16b808b8f8802199885937b512	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/smoke-flipbook-neg.png	af16da9d02c08ab0d297e74992f0bdd5ae052137	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/smoke-flipbook-pos.png	2d7fc684110408561319b6211e15a2ce6a0152c9	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/smoke-flipbook.png	40aa558eced8709582e6d8786abd92770b743737	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/spark-streak.png	c057f58e0b761afc95b0615f1ab62d7000ef80d4	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/water-droplet-normal.png	9c770cda4983416649c863a32ae106f87c8ece94	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/effects/content/textures/water-droplet.png	3d4629b2546cc3e1778717c2f8639ccdd2a14d1e	Apache-2.0	JAGE generated effect texture, jage_vfx_test_effects and manual 49
+engine/vfx/tests/ref/vfx/burst.f32	8d533957c6383cb1a950f669fb0c80e17c00fd0d	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/burst.u32	d1215f126547d4725cc06f59f074aff622349b06	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/confetti.f32	4d83011aa6cc24be221ed8a82689b87598fbe18c	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/confetti.u32	7574ac47d890954f24dfbdf6c29783fa465c0962	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/dust.f32	b6fcd0d7bef1b241bec39cb0eaac45ba3e41f638	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/dust.u32	8743ffb0e4ea30099487232565b3e252cf210298	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/fire.f32	cbc496f96c7e7123089f46a301881633b28804e2	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/fire.u32	52e5bd5924167bea0316af3cbbb45034f09f39b8	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/fountain.f32	6b9e4b2f7d66135bac6a6da94a2d1603bf2d7f54	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/fountain.u32	f2beedb4bf5106092aa511698cfdb2b4da234c47	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/gpu-storm.f32	aed0749ff6c32f8e085e298218a352873bd7263e	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/gpu-storm.u32	298d708024333d3d660f65273d49e2b79b5d2911	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-additive.rgba	59130e1a5205b9e352a19b9c49826b320909df27	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-axes.rgba	eb2e9b1f94448a63aebd7a4d6da838dd427c0deb	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-flipbook.rgba	0465fbe7ef2a1aef3444a900ad0d18dbca33d8af	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-lit.rgba	89e4205fa370193303aaa6259b352239fcc892f7	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-mesh.rgba	697b8ee0ac746a5e837c840eea4917a3c1f0383d	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-opaque.rgba	6f00b39fddf0602f22470d3ac76e4f8953414b89	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-premultiplied.rgba	d8bdc314d195ff1ea121e7a94778f6865759aaa6	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-shadergraph.rgba	c247bea6628fe69a31d3fb7fd0f1c5891522b4d2	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-six-way.rgba	44e377b4d65a88febfb33d3a502bb47b2558d07b	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-soft.rgba	6716c96a90caddce53997d1a1022b4387f9173b1	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/graph-unlit-alpha.rgba	b21dece7f4e0409894d620f20c26e1252fa02ab6	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/multi-emitter.d3d12.rgba	8ba8c3aacdb25dc9096a1f9137676a9a19dbddf7	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/multi-emitter.rgba	6e87b53d34026fc7115c97dfb3ee2c208a3f339a	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/multi-emitter.vulkan.rgba	85c8b278b8d60710cff2d36e114e3550a2d7113c	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/scene-null.f32	80f0bb883dbb44e91f98c3ccd59f98f517b781d6	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/scene-null.u32	c8c6dbe0d8188a635f34d36b558b4dae729e0906	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/scene.f32	4746d898e0b5afd52c7dac418771523903bc518f	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/scene.u32	eea60e3350745d8231234de4f9409a1ff53e09e1	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/smoke.f32	1f9904245cd19439388cec2224557d6a4ef4a630	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/smoke.u32	fc681239205d2bee3f8c30960512300b9ec59f2c	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/sparks.f32	fdd47f49b32eb87a4454bd0ada7e2f161f3d5dfa	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/sparks.u32	39d003881814f1a8da8baaeb0cff7c778e3f5ba3	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/splash.f32	5054b54af2463b170320db639865c9ebe8d9b24d	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/splash.u32	7e06ff4b097c7ff0bdd877c0b7fbc9821e07cd99	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/wake.f32	46375dc0bd05118e460f332ca76ef0a0cbd17c5a	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/vfx/tests/ref/vfx/wake.u32	1d1f51a5f36f98648f6096f4566581f4a84ef3cb	Apache-2.0	JAGE vfx test output, engine/vfx/tests and tools/ci/check_references.py
+engine/video/tests/2.mp4	ce5d145d8fc7e728ef3cf08a1eff74b8149f929c	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/video/tests/60.mp4	c206900f5f657879361d8ee49538f12a95f8457e	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/video/tests/bframes.mp4	f99933b891b3d497eeeeca8ee3f9cec6a45bb5d3	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/video/tests/late.mp4	fdf6bd15b4e5e3639ce476cb2987cdd93da3fcb7	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/video/tests/linux-late.mp4	7badd003cfcdd3d584be4f5fdbfad0ba1fabbcf9	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/video/tests/linux.mp4	aed91c7e93a6776cc1e050cf576a39f076f65fa4	Apache-2.0	JAGE frame number and tone test pattern, manual 56 and engine/video/tests/playback.cpp
+engine/water/tests/ref/cloud-deck-clear.rgba	c334e0151ea3384080ffba7f29b16c3154429f43	Apache-2.0	JAGE water test output, engine/water/tests and tools/ci/check_references.py
+engine/water/tests/ref/cloud-deck.rgba	da837e8b52cece7b20e49900ef28d59641223aa3	Apache-2.0	JAGE water test output, engine/water/tests and tools/ci/check_references.py
+engine/water/tests/ref/river-current.rgba	c14636a9ad201fbae799c3998bb3c426293f4fed	Apache-2.0	JAGE water test output, engine/water/tests and tools/ci/check_references.py
+engine/water/tests/ref/underwater.rgba	5a506e1586c5df09577c69b08cbb0269becf0ee8	Apache-2.0	JAGE water test output, engine/water/tests and tools/ci/check_references.py
+engine/water/tests/scenes/data/coast.png	5fdf98a3ab46e21f43320d1b1fc46a6e25e13432	Apache-2.0	JAGE beach heightfield, engine/water/tests/make_coast.py and engine/water/tests/scenes/data/coast.json
+engine/water/tests/scenes/ref/world_stage.f32	d33021f1f9ac2de9f73d853719b3af4c54ab4ead	Apache-2.0	JAGE world stage placements from engine/water/tests/scenes/world_stage.cpp and the generated coast in engine/water/tests/make_coast.py
+engine/water/tests/scenes/ref/world_stage.u32	8b7dafece3debf573d1dad5d4559d8d7cce08c9e	Apache-2.0	JAGE counts and kinds in engine/water/tests/scenes/world_stage.cpp and engine/water/tests/test_render.cpp
+engine/weather/tests/fixtures/rain_game/assets/ground/ground.gltf	49ed882a46753b7c179fa2c4496be1a6d4b495a4	Apache-2.0	JAGE rain scene ground, engine/weather/tests/fixtures/rain_game
+templates/2d/assets/sprites/hero.png	1bc4c07b27d4f7d78a257a3b901846b818ef2949	Apache-2.0	JAGE pixel art, cli/make_sprites.py
+templates/2d/assets/sprites/pickup.png	e6e07b2eb301e551b7af80a252bca0505d5eca33	Apache-2.0	JAGE pixel art, cli/make_sprites.py
+templates/2d/assets/sprites/platform.png	591370264e56b2e597b438cf0c2f402303333911	Apache-2.0	JAGE pixel art, cli/make_sprites.py
+templates/2d/template.png	7b226f4f94e25f2d5633eb92dd847ef3ac31f7b0	Apache-2.0	JAGE gallery frame 60 from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
+templates/coop/template.png	c669f44881e0f8064e871b0c5d634437950bf418	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
+templates/game/template.png	80c05483529bc52ca4f659f7390d72dcc06c1337	Apache-2.0	JAGE game gallery render, cli/template_steps.cmake and manual 39
+templates/logo-kit/jage-logo-flat-light.svg	dab87d08a40fa4c8a4dd88b249c9806291dd7076	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/jage-logo-mark-flat.svg	55b295f42ab331cf08bdc9b4423374075833056c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/jage-wordmark-flat-dark.svg	d3b14ebe0b7b6721384a0de33eb5fccb1b0cc3d2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-dark-128.png	d532939074c6bd58069c5dc9826dde3a03233e17	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-dark-256.png	389a1905493ddbbd5a114528756bed644d944594	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-dark-512.png	5705fac02594f9603671872bca9848877b6cd2ec	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-dark-64.png	5de0bf047ac3aae8e897a2ca06a852007b35f19c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-light-128.png	f08ab03cf5b0d57c059a35717858fac63d6ae0bd	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-light-256.png	d38b6a814af90810f76a982c822056c3ad16ec66	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-light-512.png	5b5cc800137ffb3c73c8c3d0dac5e3653e255ef7	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-logo-on-light-64.png	f3aaff85aa6c1483011ce0bc324c9d43c9f5c714	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-1024.png	e26ae84ebb0740a34a07f8b0b41a5b495acbcf22	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-128.png	5c7fc7b0696239b1f1d65502507c53ca74de41bf	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-16.png	3f6828f49a4c1b70fe72a4e6f0f781a87d58a928	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-256.png	9bbc4de6cb37bc3ec2bf7128728d24f1a87d435c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-32.png	ccad6a06c34c83eff4c953abc95ffcb97852bc23	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-48.png	497cd01d39550aba64b7ee83e3b064bf678ffc99	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-512.png	763f853c4c8f860e9897beb938b8c68f90fec0b2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+templates/logo-kit/png/jage-mark-64.png	9401885524870b76c8dfec231aaa2c3a96785a88	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
+tests/testgame/cutscene/assets/beacon.gltf	699c4764c7779f7928fa5297be36ff4f028c43e7	Apache-2.0	JAGE beacon, seven boxes on two joints, docs/licensing/credits.md
+tests/testgame/cutscene/assets/chime.wav	870f3d2c5a5e2df2b8990b3b83533106da8940b7	Apache-2.0	JAGE 660 Hz test tone, docs/licensing/credits.md
+tests/testgame/project/assets/ui/held-flag.png	c8f1d2380fba2f6661b2468f1c119e19656c698a	Apache-2.0	JAGE solid RGBA (40,90,220,255), docs/licensing/credits.md
+tests/testgame/project/assets/ui/held-icon.png	8c8605dc0c1ba32e9047b7a04c75abf0216aa199	Apache-2.0	JAGE solid RGBA (200,60,160,255), docs/licensing/credits.md
+tools/fuzz/seeds/assets_blob_audio/adpcm-stereo-3-seek-states.bin	1c307027416b4431bdcc052c43de2db708796dba	Apache-2.0	JAGE regression corpus for assets_blob_audio, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_audio/frames-above-payload-2.bin	4e2ce523cd7f95238935dea25cbb1088c7f3991b	Apache-2.0	JAGE regression corpus for assets_blob_audio, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_audio/frames-above-payload.bin	73de2484d52db109744a9f2a01c6115389c68b86	Apache-2.0	JAGE regression corpus for assets_blob_audio, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_audio/opus-65535-channels.bin	a130b9c86d79a8c7dfef43e1132352e2389a7e2d	Apache-2.0	JAGE regression corpus for assets_blob_audio, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_audio_clip/frames-times-channels-wraps-embedded-magic.bin	9a602de99053e53e4f5cbc84db4b0de9b3ddee8c	Apache-2.0	JAGE regression corpus for assets_blob_audio_clip, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_audio_clip/frames-times-channels-wraps.bin	a00e16326031006e437117b2b398aa14d3008e32	Apache-2.0	JAGE regression corpus for assets_blob_audio_clip, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_impostor_textures/mip-of-no-bytes.bin	412ab2de235adcc356073a0d7cdcc915ff2ee97f	Apache-2.0	JAGE regression corpus for assets_blob_impostor_textures, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_impostor_textures/mip-size-above-payload.bin	e409c9192dbc806dea22fcebb2f41dae856498b3	Apache-2.0	JAGE regression corpus for assets_blob_impostor_textures, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_model/emissive-beyond-float.bin	a269002efda9699fa6c41bfb6d37ffdcddc6748f	Apache-2.0	JAGE regression corpus for assets_blob_model, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_model/header-length-wraps-2.bin	b0a24f61bf6824df8ea005fe599f54739acec27d	Apache-2.0	JAGE regression corpus for assets_blob_model, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_model/header-length-wraps.bin	727f968f9ab6d576522c909fceb6cde967351741	Apache-2.0	JAGE regression corpus for assets_blob_model, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_model/stream-count-wraps.bin	52e00590ffe291ed843a65992e7f6006a8e00701	Apache-2.0	JAGE regression corpus for assets_blob_model, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_texture/cube-mips-not-a-multiple-of-faces.bin	af7b689558e703b3941135d554a6596ae5a42249	Apache-2.0	JAGE regression corpus for assets_blob_texture, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_texture/mip-of-no-bytes.bin	1dd935516992f1a9d868ab3a27c9d1c61d576e3f	Apache-2.0	JAGE regression corpus for assets_blob_texture, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_texture/mip-size-above-payload.bin	8eb628e25cebfd82c567792449410a3fd65f6aa2	Apache-2.0	JAGE regression corpus for assets_blob_texture, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_vector/filter-parameter-beyond-int.bin	adad573f59299a92a830c8e4d180b29a060a4a61	Apache-2.0	JAGE regression corpus for assets_blob_vector, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_blob_vector/matrix-number-beyond-float.bin	8e10b06b3663d3719243eee2aa25e309d11d807e	Apache-2.0	JAGE regression corpus for assets_blob_vector, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_exr/piz_short_bits.exr	05f60c6e76ce88548d1de3f6dbb761b0e1c5e0d9	Apache-2.0	JAGE regression corpus for assets_exr, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_fbx/trailing-polygon-edge.fbx	6655e0dae5449fdedbacfa26ec7ccc3dcd8439de	Apache-2.0	JAGE regression corpus for assets_fbx, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_gltf/joint-index-out-of-range.gltf	8a7e5e2c19bec4275ce9df3ce2f6ffe845753a74	Apache-2.0	JAGE regression corpus for assets_gltf, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_gltf/triangle-list-of-two-indices.gltf	445cd206b083acf9460c3170aed6e41cc71e07da	Apache-2.0	JAGE regression corpus for assets_gltf, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_jpeg/dc-category-above-15.jpg	c03a476599dbe9f55e163bee62c4ab58ea8babc4	Apache-2.0	JAGE regression corpus for assets_jpeg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_jpeg/dc-prediction-overflow.jpg	2d85121ac67d614485265b8f986dcc4c2b2f216f	Apache-2.0	JAGE regression corpus for assets_jpeg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_jpeg/exif-before-frame.jpg	ece368b7b7bbda0c40d64ea5703e491699f94e7b	Apache-2.0	JAGE regression corpus for assets_jpeg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_jpeg/frame-larger-than-its-data.jpg	cb9416049035193c98caa1ada5b1aec7ae33a7f4	Apache-2.0	JAGE regression corpus for assets_jpeg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_jpeg/scan-past-its-data.jpg	ed5ce09ee9357742f2c694ae21aa7dc042c7fc9a	Apache-2.0	JAGE regression corpus for assets_jpeg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_svg/closepath-repeated.svg	f32dc3025bf4280dc15409fa55f10399b8648963	Apache-2.0	JAGE regression corpus for assets_svg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_svg/open-angle-bracket-at-end.svg	18b9349af02bdbe63abf93ed5ce86e8aa1689a09	Apache-2.0	JAGE regression corpus for assets_svg, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_vorbis/comment-length-loop.ogg	50bd79c381dc21380cfdf647b1c0ed04ddcaa807	Apache-2.0	JAGE regression corpus for assets_vorbis, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/assets_vorbis/setup-allocation-above-the-maximum.ogg	c30e4a7bf2b78679e1ed53b83c600d4171773b87	Apache-2.0	JAGE regression corpus for assets_vorbis, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/audio_clip_blob/adpcm-mono-5-seek-states.bin	602875778079ecdfca3e4eb36cf2e94e14ea1fb1	Apache-2.0	JAGE regression corpus for audio_clip_blob, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/audio_clip_blob/float-not-finite.bin	47eefa25672fcd8a49c1d8e6b57b1122a957874b	Apache-2.0	JAGE regression corpus for audio_clip_blob, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/audio_clip_blob/one-frame-loop.bin	2f6e1077c221e223c80c5ea490132db1f62da159	Apache-2.0	JAGE regression corpus for audio_clip_blob, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/build_assembly_imports/TestGame.Imports.dll	2cf8f2b1e90487240bbafe3f398bc0ccad5e2716	Apache-2.0	JAGE test game assembly input for tools/fuzz/build_assembly_imports.cpp
+tools/fuzz/seeds/build_assembly_imports/namespace-bracket.dll	bcd7872ef61dbe676ab6c4bf30317d5eb32cd6c4	Apache-2.0	JAGE test game assembly input for tools/fuzz/build_assembly_imports.cpp
+tools/fuzz/seeds/build_binary_patch/new-size-over-streams.bin	1a7d1ee517471c1807ca65feed394699b8179d9a	Apache-2.0	JAGE regression corpus for build_binary_patch, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/font/cff-marker.otf	be75991a80ac30d8cee9c08f8e572e9e9d582a52	Apache-2.0	JAGE CFF seed, tools/fuzz/make_cff.py and tools/fuzz/seeds/font/NOTICE.txt
+tools/fuzz/seeds/font/colr-bounds-infinite.ttf	68cd297d9025f0785e75b12a578b569cb7718ab0	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/colr-gradient-1024-stops.ttf	3ea1e42106b10a7b8f61263d4f4c61a7b547e007	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/colr-gradient-fan-out.ttf	fe9ea0e52f6851f04b49a7c66bcca7e9b9a4d223	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/colr-paint-graph-pixels.ttf	9a98a42a138969ed821a53edbca649a7634a9ba1	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/colr-v0-layers-out-of-bounds.ttf	d55a08917e50cedb5382e3f9f8219e68ec2ea562	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/gpos-class-pair-subtables.ttf	dbcb2ecaf86217397f9d727829991a1085ba5a54	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/layout-feature-named-again-and-again.ttf	1930edd1ca8ec06696efae5ba49bcbcaf0763920	Apache-2.0	Modified Roboto 2.001047, engine/assets/tests/fixtures/font/Roboto-Regular.ttf (tools/fuzz/seeds/font/NOTICE.txt)
+tools/fuzz/seeds/font/layout-lookup-counts.ttf	79b405afc4cc1ce027b853b9a1e2033246a78884	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/layout-noto-hebrew.ttf	2bfd628b810f18a5872416318e2b94c040483321	OFL-1.1	Subset of engine/ui/tests/fixtures/fonts/NotoSansHebrew.ttf (tools/fuzz/seeds/font/NOTICE.txt)
+tools/fuzz/seeds/font/layout-noto-naskh-arabic.ttf	8d378715978bf012ac39ab7303b50c85d3168589	OFL-1.1	Subset of engine/ui/tests/fixtures/fonts/NotoNaskhArabic.ttf (tools/fuzz/seeds/font/NOTICE.txt)
+tools/fuzz/seeds/font/layout-roboto-latin.ttf	685ee9b0b3173fc834718f6588554be4e704d5c3	Apache-2.0	Modified Roboto 2.001047, engine/assets/tests/fixtures/font/Roboto-Regular.ttf (tools/fuzz/seeds/font/NOTICE.txt)
+tools/fuzz/seeds/font/sbix-one-ppem-large-bitmap.ttf	a21c65e3082ccf573eaced8c23a1ad7a6298c30c	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/sbix-png-over-1024-square.ttf	273a8448884539f4efe7a0386e7350b88041360b	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/font/table-offsets-near-4-gib.ttf	b50a06f39ee63ffd56be17e95b63fa311ab40e2f	Apache-2.0	JAGE synthetic font regression input, tools/fuzz and engine/assets/tests/test_font_malformed.cpp
+tools/fuzz/seeds/navigation_tile_set/box-past-16-bit-quantization.bin	1bf320716a23a66c6b1e4e5ef06f107ba881a2ac	Apache-2.0	JAGE regression corpus for navigation_tile_set, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/navigation_tile_set/empty-detail-mesh.bin	5fe92727d22c7b4129929dabd6bfbdbf858b3bb7	Apache-2.0	JAGE regression corpus for navigation_tile_set, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/navigation_tile_set/tile-rounds-to-zero.bin	cc6dc7dec89bc17b8534f264e286bb8721bbe2ef	Apache-2.0	JAGE regression corpus for navigation_tile_set, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/replication_messages/despawn-id-overflow.bin	3eb892bbe73e1e7fb59283c36ca8c7f98bb64e1c	Apache-2.0	JAGE regression corpus for replication_messages, tools/fuzz/CMakeLists.txt and manual 01
+tools/fuzz/seeds/ui_loc_xlsx/oversized-column-ref.bin	075d6be7f19c23ab07dfcec55f3a0fc52783e320	Apache-2.0	JAGE regression corpus for ui_loc_xlsx, tools/fuzz/CMakeLists.txt and manual 01

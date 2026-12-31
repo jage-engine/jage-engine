@@ -1,0 +1,100 @@
+# Slang, the shader compiler dependency: a pinned prebuilt release per host
+# platform, downloaded once into build/_deps with its SHA-256 checked, exposed as the imported
+# target slang::slang and the JAGE_SLANGC executable. Apache 2.0 with LLVM exception.
+include("${CMAKE_CURRENT_LIST_DIR}/JageDownload.cmake")
+set(JAGE_SLANG_VERSION "2026.19" CACHE STRING "Pinned Slang release")
+set(JAGE_DXC_VERSION "1.10.2611")  # the DXC macOS and Linux build, pinned with its hashes in JageDxcBuild.cmake; in every dxil key, on Windows too
+if(JAGE_SHADER_COMPILER)
+    set(_jage_slang_base "https://github.com/shader-slang/slang/releases/download/v${JAGE_SLANG_VERSION}")
+    if(APPLE AND CMAKE_SYSTEM_PROCESSOR MATCHES "arm64|aarch64")
+        set(_jage_slang_file "slang-${JAGE_SLANG_VERSION}-macos-aarch64.tar.gz")
+        set(_jage_slang_sha "fa46822c92d81404a7951de3746093985c1e6f520f4b533e2aa3bea576f0f2f0")
+    elseif(APPLE)
+        set(_jage_slang_file "slang-${JAGE_SLANG_VERSION}-macos-x86_64.tar.gz")
+        set(_jage_slang_sha "490b6447e3ea6c8fa9dfc45b1dc227db7cf80a60981c4390ed0fdc8ddbedee11")
+    elseif(WIN32)
+        set(_jage_slang_file "slang-${JAGE_SLANG_VERSION}-windows-x86_64.tar.gz")
+        set(_jage_slang_sha "fa7629c9ce59c87c821614ae4b52e52f785d4c659a5a06a89fa9ec86d615eeee")
+    else()
+        set(_jage_slang_file "slang-${JAGE_SLANG_VERSION}-linux-x86_64-glibc-2.28.tar.gz")
+        set(_jage_slang_sha "bd7afcb0956dee9304f44ed115e9aaa7140704271b5c3294bcb237e3ae67adc7")
+    endif()
+    set(JAGE_DEPS_DIR "${JAGE_DEFAULT_DEPS_DIR}" CACHE PATH "Downloaded dependencies, shared by every preset")
+    set(_jage_slang_dir "${JAGE_DEPS_DIR}/slang-${JAGE_SLANG_VERSION}")
+    jage_fetch_archive("Slang ${JAGE_SLANG_VERSION} (${_jage_slang_file})" "${_jage_slang_base}/${_jage_slang_file}" "${JAGE_DEPS_DIR}/${_jage_slang_file}" SHA256 ${_jage_slang_sha} "${_jage_slang_dir}" "include/slang.h" FLAT)
+    find_package(slang CONFIG REQUIRED GLOBAL PATHS "${_jage_slang_dir}/lib/cmake/slang" "${_jage_slang_dir}/lib64/cmake/slang" "${_jage_slang_dir}/cmake" NO_DEFAULT_PATH)  # the config sits under lib64 in the Linux archive and under cmake in the Windows one
+    set(JAGE_SLANG_DIR "${_jage_slang_dir}")
+    file(GLOB _jage_slang_notices "${_jage_slang_dir}/LICENSE" "${_jage_slang_dir}/third-party-notices/*")
+    jage_third_party_notice(NAME Slang VERSION ${JAGE_SLANG_VERSION} LICENSE "Apache-2.0 WITH LLVM-exception" URL https://github.com/shader-slang/slang
+        USE "editor and bake builds (shader compiler)" RUNTIME_EXCLUDE FILES ${_jage_slang_notices})
+    if(WIN32)
+        set(JAGE_SLANGC "${_jage_slang_dir}/bin/slangc.exe")
+        # A cache entry on Windows: jage_copy_shader_runtime copies the DLLs from other directories.
+        set(JAGE_SLANG_LIB_DIR "${_jage_slang_dir}/bin" CACHE INTERNAL "")
+        # linked from the build folder: a PDB names each library as the link line does, below it by a relative path (manual 28, "Deterministic by construction")
+        get_target_property(_jage_slang_configs slang::slang IMPORTED_CONFIGURATIONS)
+        foreach(_config IN LISTS _jage_slang_configs)
+            get_target_property(_implib slang::slang IMPORTED_IMPLIB_${_config})
+            cmake_path(GET _implib FILENAME _name)
+            set(_linked "${JAGE_BINARY_ROOT}/linked/${_config}/${_name}")
+            file(MAKE_DIRECTORY "${JAGE_BINARY_ROOT}/linked/${_config}")
+            file(COPY_FILE "${_implib}" "${_linked}" ONLY_IF_DIFFERENT)
+            set_target_properties(slang::slang PROPERTIES IMPORTED_IMPLIB_${_config} "${_linked}")
+        endforeach()
+    else()
+        set(JAGE_SLANGC "${_jage_slang_dir}/bin/slangc")
+        set(JAGE_SLANG_LIB_DIR "${_jage_slang_dir}/lib" CACHE INTERNAL "")  # a cache entry: the player's layouts copy from it in other directories
+    endif()
+
+    # DXIL output needs dxcompiler.dll and dxil.dll next to the binaries; the Windows SDK ships them.
+    if(WIN32)
+        set(_jage_dxc_dirs)
+        if(DEFINED ENV{WindowsSdkVerBinPath})
+            list(APPEND _jage_dxc_dirs "$ENV{WindowsSdkVerBinPath}x64")
+        endif()
+        file(GLOB _jage_kits "C:/Program Files (x86)/Windows Kits/10/bin/10.0.*/x64")
+        list(SORT _jage_kits ORDER DESCENDING)
+        list(APPEND _jage_dxc_dirs ${_jage_kits})
+        set(JAGE_DXC_DIR "" CACHE PATH "Directory with dxcompiler.dll and dxil.dll")
+        if(JAGE_DXC_DIR STREQUAL "")
+            foreach(d ${_jage_dxc_dirs})
+                if(EXISTS "${d}/dxcompiler.dll" AND EXISTS "${d}/dxil.dll")
+                    set(JAGE_DXC_DIR "${d}" CACHE PATH "Directory with dxcompiler.dll and dxil.dll" FORCE)
+                    break()
+                endif()
+            endforeach()
+        endif()
+        if(JAGE_DXC_DIR STREQUAL "")
+            message(WARNING "dxcompiler.dll not found: DXIL output of the shader pipeline is unavailable (install the Windows SDK or set JAGE_DXC_DIR)")
+        else()
+            # both are files of the SDK's Redist/D3D folder, so the SDK's terms come with those of the DXC sources:
+            # Microsoft's page https://learn.microsoft.com/en-us/legal/windows-sdk/license as plain text, read on 2026-12-24
+            string(REGEX MATCH "10\\.0\\.[0-9]+\\.[0-9]+" _jage_sdk "${JAGE_DXC_DIR}")
+            if(_jage_sdk STREQUAL "")
+                set(_jage_sdk "from JAGE_DXC_DIR")
+            endif()
+            jage_third_party_notice(NAME "DirectX Shader Compiler" VERSION "${_jage_sdk}" LICENSE "NCSA AND LicenseRef-Microsoft-Windows-SDK" URL https://github.com/microsoft/DirectXShaderCompiler
+                USE "the Windows engine's shader compiler (dxcompiler.dll and dxil.dll, redistributable files of the Windows SDK)" ENGINE_ONLY RUNTIME_EXCLUDE
+                FILES "${CMAKE_CURRENT_LIST_DIR}/dxc/LICENSE.TXT" "${CMAKE_CURRENT_LIST_DIR}/dxc/ThirdPartyNotices.txt" "${CMAKE_CURRENT_LIST_DIR}/dxc/WINDOWS-SDK-LICENSE.TXT")
+            jage_agreed_terms(TITLE "Windows SDK" FILE windows-sdk.txt TEXT "${CMAKE_CURRENT_LIST_DIR}/dxc/WINDOWS-SDK-LICENSE.TXT" COVERS dxcompiler.dll dxil.dll)
+        endif()
+    endif()
+    include("${CMAKE_CURRENT_LIST_DIR}/JageDxc.cmake")
+else()
+    # the cache-only shader pipeline (console targets): no Slang binaries, only the pinned version,
+    # which is part of every derivation key the device looks up
+    set(JAGE_DEPS_DIR "${JAGE_DEFAULT_DEPS_DIR}" CACHE PATH "Downloaded dependencies, shared by every preset")
+    set(JAGE_SLANG_LIB_DIR "" CACHE INTERNAL "")
+    set(JAGE_DXC_DIR "" CACHE PATH "Directory with dxcompiler.dll and dxil.dll")
+endif()
+# Copies the Slang runtime (and DXC on Windows) next to a target so it runs from the build tree.
+function(jage_copy_shader_runtime target)
+    if(WIN32 AND JAGE_SHADER_COMPILER)
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${JAGE_SLANG_LIB_DIR}/slang.dll" "${JAGE_SLANG_LIB_DIR}/slang-glslang.dll" "${JAGE_SLANG_LIB_DIR}/slang-glsl-module.dll" "${JAGE_SLANG_LIB_DIR}/slang-compiler.dll" "$<TARGET_FILE_DIR:${target}>")
+        if(NOT JAGE_DXC_DIR STREQUAL "")
+            add_custom_command(TARGET ${target} POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different "${JAGE_DXC_DIR}/dxcompiler.dll" "${JAGE_DXC_DIR}/dxil.dll" "$<TARGET_FILE_DIR:${target}>")
+        endif()
+    endif()
+endfunction()

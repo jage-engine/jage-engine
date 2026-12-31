@@ -1,0 +1,40 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "Particles",
+  "id": "3d8e93dde4a6b3d5cc2acc3956c13829",
+  "documents": [
+    {
+      "name": "Main",
+      "kind": "scene",
+      "path": "scenes/Main",
+      "boot": true,
+      "persistent": false
+    },
+    {
+      "name": "Empty",
+      "kind": "scene",
+      "path": "scenes/Empty",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "player": {
+      "product_name": "JAGE Particle Assets",
+      "default_width": 320,
+      "default_height": 180,
+      "run_in_background": true
+    },
+    "time": {
+      "base_rate_hz": 60.0
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    }
+  ]
+}

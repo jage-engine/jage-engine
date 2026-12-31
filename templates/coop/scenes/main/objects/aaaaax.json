@@ -1,0 +1,29 @@
+{
+  "id": "aaaaax",
+  "stable": "7ebb039c843699cc",
+  "name": "Ball 8",
+  "components": {
+    "Coop.PropSpot": {
+      "kind": 1
+    },
+    "Transform": {
+      "position": [
+        3.2,
+        0.25,
+        -2.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

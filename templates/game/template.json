@@ -1,0 +1,11 @@
+{
+  "format": "jage-template",
+  "version": 1,
+  "id": "game",
+  "title": "3D game",
+  "order": 10,
+  "description": "Walk around with a third-person character.",
+  "tags": ["3D", "C#"],
+  "platforms": [],
+  "editor_camera": {"x": 0, "y": 2.2, "z": 5, "yaw": 0, "pitch": -13, "fov": 50, "focus": 5.4}
+}

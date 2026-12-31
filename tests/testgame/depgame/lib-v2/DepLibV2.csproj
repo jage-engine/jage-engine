@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DepLib with the edit: the same assembly name and source with DEP_V2 defined -->
+  <PropertyGroup>
+    <AssemblyName>DepLib</AssemblyName>
+    <RootNamespace>DepLib</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);DEP_V2</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../lib/Tuning.cs" />
+  </ItemGroup>
+</Project>

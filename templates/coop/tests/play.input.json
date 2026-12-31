@@ -1,0 +1,6 @@
+[{"frame": 30, "key": "Enter"},
+ {"frame": 45, "key": "Enter"},
+ {"frame": 100, "key": "Enter"},
+ {"frame": 135, "key": "Down Arrow"},
+ {"frame": 140, "key": "Enter"},
+ {"frame": 176, "ui": "cache/play.ui.txt"}]

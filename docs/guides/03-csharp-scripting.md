@@ -1,0 +1,296 @@
+---
+title: Write gameplay in C#
+summary: Create a C# script, edit it in VS Code with hover help, register a system, read input and run your change in Play.
+category: user-guide
+level: intermediate
+minutes: 35
+---
+
+# Write gameplay in C#
+
+You write the behaviour of a JAGE Engine game in C#. The editor creates the file, opens it in VS Code with the engine's documentation on hover, compiles it when you press Play, and runs it.
+
+This guide builds a system that lifts the template's spinning cube up and down, and lets you change the height with a key. You need the project from [Your first 3D game](01-quickstart.md) and VS Code.
+
+A project made from **Empty project** works as well. It has no `Game.cs`, no controls file and no tests, so Steps 1, 7 and 9 only show you how the 3D template does it.
+
+## Step 1: Learn how JAGE models a game
+
+JAGE keeps data and behaviour apart.
+
+- A **component** is a plain struct of values that an object carries. `Transform` is one. You declare your own.
+- A **system** is a class that runs every simulation step over all objects that have certain components.
+- A **game entry** is the one class that registers your systems when the game starts.
+
+Open `source/Game.cs` in your project to see all three. It declares the component `Spinner` with the fields `degrees_per_second` and `angle`, and the system `SpinSystem` that turns every `Spinner`. The class `Game` registers the systems.
+
+```csharp
+[assembly: Game(typeof(Glimmer.Game))]
+
+namespace Glimmer
+{
+    public sealed class Game : IGame
+    {
+        public void Setup(GameSetup game)
+        {
+            game.Add(new SpinSystem());
+            game.Add(new WalkerControls());
+            game.Add(new WalkerPose());
+            // a label needs a screen: the test runner and a dedicated server have none
+            if (Screen.Width <= 0) return;
+            game.Add(new HudSystem());
+            game.Add(new CreditsSystem());
+        }
+    }
+}
+```
+
+Your project name replaces `Glimmer` everywhere in this guide. The template steps the simulation 60 times a second.
+
+## Step 2: Create a script
+
+1. Open the **Project** panel with `Cmd+4` (macOS) or `Ctrl+4` (Windows).
+2. Click the **+** button on its top bar and choose **C# Script**.
+3. Type the name `Bob` in the **Name** field. The line below it shows the file that **Create** writes, `source/Bob.cs`.
+4. Keep **Open in code editor** turned on and click **Create**, or press `Enter` in the field.
+
+The **Script Editor** panel (`Cmd+8` or `Ctrl+8`) has the same job in its **New cs** button.
+
+A name is a valid C# identifier of at most 64 characters, not a C# keyword, and not the name of an engine type such as `Transform` or `Entity`. The line under the field tells you why a name is refused, and **Create** stays off until the name is fine.
+
+The new file holds a component named like the script and a system named after it with `System` added. The assembly attribute at the top registers the system on Play and reload. You can leave `Game.cs` alone when you keep that attribute. A project made from **Empty project** has no `Game.cs` and needs none: the script runs there as well.
+
+## Step 3: Open the script in VS Code
+
+A script opens in your code editor by itself. The editor tries VS Code, Cursor, Rider, Visual Studio and Xcode in that order and takes the first one it finds. Xcode never opens a C# file.
+
+No code editor yet? On a Mac the script opens in TextEdit. Windows asks which app to use: select **Notepad**, then **Always**. That is enough to change a value and press Play. For more, install [Visual Studio Code](https://code.visualstudio.com). It is free.
+
+To choose a code editor yourself, open **Edit > Code Editor**. The **Console** names the program each script opened in.
+
+Before VS Code starts, the editor writes the files that make IntelliSense work:
+
+- the project file `source/<project name>.csproj` and `Directory.Build.props`
+- `cache/code/Jage.Engine.props`, which points at the engine's libraries
+- `.vscode/settings.json`, which puts the engine's .NET SDK first on the path of the C# language server
+- `.vscode/extensions.json`, which recommends `ms-dotnettools.csharp` and `ms-dotnettools.csdevkit`
+
+1. Install the two recommended extensions when VS Code offers them.
+2. Wait a moment for VS Code to load the project.
+3. Hover over `Transform`, `SystemBuilder` or `ctx.DeltaTime`. A tooltip shows the engine's documentation. The documentation comes from the file `Jage.Runtime.xml` next to the engine's C# libraries. You set nothing up for it.
+
+You do not need a .NET SDK of your own. The engine brings one.
+
+To open a script again, double-click its row in the **Scripts** folder of the Project panel. Or select it in the file list of the Script Editor panel and click **Open in Code Editor**. The dropdown in that panel's toolbar chooses your code editor.
+
+> [!NOTE]
+> The file `.vscode/settings.json` names your machine's engine folder. The template's `.gitignore` keeps it out of your repository.
+
+## Step 4: Write a system
+
+Replace the whole content of `source/Bob.cs` with this code. The component `Bob` stays as the editor wrote it. What the system does with it is new.
+
+```csharp
+using Jage;
+using Jage.Components;
+using Jage.Input;
+
+[assembly: GameSystem(typeof(BobSystem))]
+
+// How long the object has been moving, in seconds.
+[Component] public partial struct Bob { public float value; }
+
+// Lifts every object with a Bob up and down. Hold B to lift it higher.
+public sealed class BobSystem : ISystem
+{
+    private Query _bobbers;
+
+    public void Declare(SystemBuilder b) => b.Name("Bob").Doc("lifts every object with a Bob up and down");
+
+    public void OnCreate(World world) => _bobbers = world.Query<Bob, Transform>();
+
+    public void OnUpdate(ref SystemContext ctx)
+    {
+        float height = Keyboard.Current[Key.B].IsPressed ? 0.75f : 0.25f;
+        foreach (var chunk in _bobbers.Chunks)
+        {
+            var bobs = chunk.Get<Bob>();
+            var transforms = chunk.Get<Transform>();
+            for (int i = 0; i < chunk.Count; ++i)
+            {
+                bobs[i].value += ctx.DeltaTime;
+                transforms[i].position.y = 1.5f + height * Maths.Sin(bobs[i].value * 2f);
+            }
+        }
+    }
+
+    public void OnDestroy() => _bobbers.Dispose();
+}
+```
+
+Read it from the top.
+
+- `Bob` is the component. Every object that carries one has a `value` of its own.
+- `Declare` names the system. The name shows in profiles and lists.
+- `OnCreate` builds a **query** for every object that has both a `Bob` and a `Transform`. A query is native state, so you build it once and `Dispose` it in `OnDestroy`.
+- `OnUpdate` runs every step. A query hands out **chunks**, which are blocks of objects. `chunk.Get<Transform>()` is a view of one component column that you can write to. `chunk.Read<Transform>()` is the read-only view.
+- `Keyboard.Current[Key.B].IsPressed` is true while you hold `B`. `WasPressed` is true for one step when the key goes down.
+
+> [!TIP]
+> `ISystem` runs on the main thread. A system that works through many objects can implement `IChunkSystem` instead: its `Execute` method runs once for each chunk on the job workers. The file that **New C# script** writes shows that form.
+
+## Step 5: Register the system
+
+This line of `Bob.cs` tells the engine to run the system. Keep it, save the file and go to Step 6.
+
+```csharp
+[assembly: GameSystem(typeof(BobSystem))]
+```
+
+If your project has a `Game.cs`, you can choose the order yourself with the following steps. Explicit registrations run first. The automatic registration skips a type you already added.
+
+1. Open `source/Game.cs`.
+2. Add one line to `Setup`, below the line for `WalkerPose`.
+
+```csharp
+game.Add(new WalkerPose());
+game.Add(new BobSystem());
+```
+
+Keep it above the check of `Screen.Width`: the lines below that check run only when the game has a screen.
+
+3. Save both files.
+
+## Step 6: Run it
+
+1. Go back to the editor and choose **Tools > Build Scripts**. The Console reads `compiled` when it is done, and the editor knows your component.
+2. Select `Cube` in the Hierarchy, click **Add Component** in the Inspector and choose `Bob`.
+3. Press **Play** (`Cmd+P` or `Ctrl+P`).
+4. In the game window, the cube turns and rises and falls. Hold `B` and it rises higher.
+5. Stop the game.
+
+An empty project has a camera and a sun and nothing to lift yet. Create a `Cube` with **Entity > Create** before step 2. The cube there rises and falls without turning.
+
+A Play with unchanged code reuses the last build, and the Console says `reused`. A Play after an edit compiles again, and the toolbar shows `Compiling C# for Play` while the compiler runs.
+
+If you made a mistake, Play refuses to start. The Console shows `Play is refused` and then one entry for each line of the compiler, with the file and line number. An entry that names a file has an **open** button, which jumps to that line in your code editor.
+
+### Change code while the game runs
+
+The editor watches the compiled game while it plays and reloads the code when the build changes. After you change a script, run the command `Build Scripts` from the Command Palette (`Cmd+K` or `Ctrl+K`). The world stays as it is, so the cube does not jump back to its start.
+
+To reload compiled files on demand during Play, choose **Tools > Reload Scripts** or press **Cmd+Shift+R** on macOS or **Ctrl+Shift+R** elsewhere. You can also open **Window > Script Editor** and click **Reload Scripts**. It reloads all loaded C# assemblies and dynamic C++ modules loaded by file path. Build the scripts first if you changed the source.
+
+### Check that walls save work
+
+You can skip this in a small scene. In **Game > Stats** or `RendererDebug.Stats()`, divide `occlusion_culled_triangles` by `occlusion_tested_triangles` when the latter is above zero. A healthy share rises behind walls and can fall to zero in an open view. Check that frame time falls too.
+
+## Step 7: Read input as data
+
+Hard-coded keys are good for a test. A game lets players rebind. The template shows the JAGE Engine way: controls are a data file, and your code asks for an action by name.
+
+The template defines movement and camera actions alongside `Boost` in `assets/input/controls.actions.json`. This excerpt shows just the boost binding.
+
+```json
+{
+  "format": "jage-input-actions",
+  "version": 1,
+  "name": "controls",
+  "actions": [
+    {
+      "name": "Boost",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        { "path": "<Keyboard>/b" },
+        { "path": "<Gamepad>/buttonWest" }
+      ]
+    }
+  ]
+}
+```
+
+`SpinSystem` loads the file in `OnCreate` and reads the action in `OnUpdate`.
+
+```csharp
+string? json = Assets.Text(Assets.FindPath("input/controls.actions.json"));
+if (json != null && InputActionMap.TryParse(json, out var map, out string error))
+{
+    map.Enable();
+    map.TryGet("Boost", out _boost);
+}
+// every step
+bool boost = _boost != null && _boost.IsPressed;
+```
+
+Copy that pattern for your own actions. Add an action with its bindings to the file, and your code finds it by name.
+
+## Step 8: Add your own component
+
+A component is a `partial struct` with the attribute `[Component]`. The fields are plain values.
+
+```csharp
+[Component("Health")]
+public partial struct Health
+{
+    public float current;
+    public float maximum;
+}
+```
+
+The attribute takes the name the scene file stores. JAGE Engine generates the rest of the struct for you. A component holds plain values: numbers, bools, the JAGE Engine value types such as `Vec3`, `Entity`, enums and fixed-size lists. A `string` is not allowed.
+
+The engine's own types start at their defaults, the values the Inspector shows for a new component. Name only the fields that differ:
+
+```csharp
+// white, 800 lumen and with shadows, as every new light
+world.Add(lamp, new Light { range = 25 });
+```
+
+`default(Light)` and the elements of a new array are all 0. An engine struct inside a component of your own is 0 too, unless you write `= new()` after it and give your component a constructor.
+
+To put a component on an object, select the object and use **Add Component** in the Inspector. When you open a project in the editor, it loads your compiled C# component types into Edit Mode automatically (and compiles them in the background if they are new or changed), so your components, attributes and buttons are editable before the first Play. After editing a component's fields in your code editor, run **Tools > Build Scripts** (`script.build`) or **Tools > Sync Script Components** (`script.schemas`), or click **Load Script Types** on an uncompiled component in the Inspector to refresh its fields without entering Play.
+
+To get from an object back to its code, click **Edit in VS Code** on the component's card in the Inspector. Your code editor opens the file at the line that declares the component. The button names the editor chosen under **Edit > Code Editor**. To keep the Inspector on one object while you select others, click the lock at the end of its tab strip (**Lock Inspector**).
+
+### Make copies of a prefab
+
+A prefab is an object that your game makes many times, such as a coin. Select an object, choose **Entity > Prefab > Create Prefab** and type a name, for example `Coin`. Your code then makes copies of it.
+
+```csharp
+Entity coin = world.Instantiate(Entity.Prefab("Coin"), new Vec3(2, 1, 0), Quat.Identity);
+```
+
+Write the name as you typed it. `Entity.Prefab("prefabs/Coin")` finds the same prefab. A prefab whose own name starts with `prefabs/` is not found.
+
+The first copy also brings the prefab itself into the world, as one more object that is turned off. A query hands it out together with the copies, so skip what is turned off:
+
+```csharp
+for (int i = 0; i < chunk.Count; ++i)
+{
+    if (!chunk.IsEnabled(i)) continue;
+    // your code for this object
+}
+```
+
+## Step 9: Run the tests
+
+The template has six tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.
+
+```sh
+jage script test --project .
+```
+
+`jage script build .` compiles your code without starting the game. Both commands use the engine's .NET SDK.
+
+A dedicated server for another system needs no machine of that system. `jage script build . --server --platform linux` compiles the server's code for Linux on a Mac or a Windows PC. `--platform` takes `macos`, `windows` or `linux`; without it, the code is compiled for your own machine.
+
+## Where to go next
+
+- [Build a UI and a HUD](04-ui-and-hud.md) shows how `HudSystem` writes a value into a label.
+- [Physics, audio and shipping](06-physics-audio-build.md) moves a character with `Physics.MotorStep`.
+- [The script host and C# surface](../manual/22-scripting.md#c-surface) shows a component and its system, and what the main types are for.
+- [IDE help](../manual/22-scripting.md#ide-help) explains how your code editor shows the engine's documentation.
+- [Code editors](../manual/14-editor.md#code-editors) names the editors JAGE opens and how to choose one.
+- [Play compiles the game's code](../manual/14-editor.md#play-compiles-the-games-code) shows what happens when your code has an error.
+- [The first-game path](../manual/39-first-game.md) tests a change and builds the app.

@@ -1,0 +1,3 @@
+  1) 0123456789ABCDEF0123456789ABCDEF01234567 "Apple Development: Fixture Person (AB12CD34EF)"
+  2) 89ABCDEF0123456789ABCDEF0123456789ABCDEF "Apple Distribution: Fixture Company (AB12CD34EF)"
+     2 valid identities found

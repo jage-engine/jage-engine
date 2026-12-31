@@ -1,0 +1,40 @@
+{
+  "id": "aaaaab",
+  "stable": "5f1c2a7e90b3d461",
+  "name": "Main Camera",
+  "components": {
+    "Camera": {
+      "fov": 60.0,
+      "near_plane": 0.1,
+      "far_plane": 1000.0,
+      "clear_flags": "SolidColor",
+      "clear_color": [
+        0.36,
+        0.5,
+        0.66,
+        1.0
+      ],
+      "main": true,
+      "post_processing": false
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        1.7,
+        0.0
+      ],
+      "rotation": [
+        -0.13052619,
+        0.0,
+        0.0,
+        0.99144486
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

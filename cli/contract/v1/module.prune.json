@@ -1,0 +1,10 @@
+{
+  "feature": "module.prune",
+  "command": "jage engine module prune [--dry-run] --json",
+  "members": {
+    "removed": [
+      "string"
+    ],
+    "bytes": "integer"
+  }
+}

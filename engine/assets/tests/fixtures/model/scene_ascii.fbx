@@ -1,0 +1,1402 @@
+; FBX 7.4.0 project file
+; Converted from scene.fbx by engine/assets/tests/fbx_to_ascii.py
+; ----------------------------------------------------
+
+FBXHeaderExtension:  {
+	FBXHeaderVersion: 1003
+	FBXVersion: 7400
+	EncryptionType: 0
+	CreationTimeStamp:  {
+		Version: 1000
+		Year: 2026
+		Month: 10
+		Day: 13
+		Hour: 22
+		Minute: 19
+		Second: 40
+		Millisecond: 445
+	}
+	Creator: "Blender (stable FBX IO) - 5.2.2 LTS - 5.15.0"
+	SceneInfo: "SceneInfo::GlobalInfo", "UserData" {
+		Type: "UserData"
+		Version: 100
+		MetaData:  {
+			Version: 100
+			Title: ""
+			Subject: ""
+			Author: ""
+			Keywords: ""
+			Revision: ""
+			Comment: ""
+		}
+		Properties70:  {
+			P: "DocumentUrl", "KString", "Url", "", "/foobar.fbx"
+			P: "SrcDocumentUrl", "KString", "Url", "", "/foobar.fbx"
+			P: "Original", "Compound", "", ""
+			P: "Original|ApplicationVendor", "KString", "", "", "Blender Foundation"
+			P: "Original|ApplicationName", "KString", "", "", "Blender (stable FBX IO)"
+			P: "Original|ApplicationVersion", "KString", "", "", "5.2.2 LTS"
+			P: "Original|DateTime_GMT", "DateTime", "", "", "01/01/1970 00:00:00.000"
+			P: "Original|FileName", "KString", "", "", "/foobar.fbx"
+			P: "LastSaved", "Compound", "", ""
+			P: "LastSaved|ApplicationVendor", "KString", "", "", "Blender Foundation"
+			P: "LastSaved|ApplicationName", "KString", "", "", "Blender (stable FBX IO)"
+			P: "LastSaved|ApplicationVersion", "KString", "", "", "5.2.2 LTS"
+			P: "LastSaved|DateTime_GMT", "DateTime", "", "", "01/01/1970 00:00:00.000"
+			P: "Original|ApplicationNativeFile", "KString", "", "", ""
+		}
+	}
+}
+FileId: "28b32aebb624ccc2bfc8b02aa92bfcf1"
+CreationTime: "1970-01-01 10:00:00:000"
+Creator: "Blender (stable FBX IO) - 5.2.2 LTS - 5.15.0"
+GlobalSettings:  {
+	Version: 1000
+	Properties70:  {
+		P: "UpAxis", "int", "Integer", "", 1
+		P: "UpAxisSign", "int", "Integer", "", 1
+		P: "FrontAxis", "int", "Integer", "", 2
+		P: "FrontAxisSign", "int", "Integer", "", 1
+		P: "CoordAxis", "int", "Integer", "", 0
+		P: "CoordAxisSign", "int", "Integer", "", 1
+		P: "OriginalUpAxis", "int", "Integer", "", -1
+		P: "OriginalUpAxisSign", "int", "Integer", "", 1
+		P: "UnitScaleFactor", "double", "Number", "", 1.0
+		P: "OriginalUnitScaleFactor", "double", "Number", "", 1.0
+		P: "AmbientColor", "ColorRGB", "Color", "", 0.0, 0.0, 0.0
+		P: "DefaultCamera", "KString", "", "", "Producer Perspective"
+		P: "TimeMode", "enum", "", "", 11
+		P: "TimeSpanStart", "KTime", "Time", "", 0
+		P: "TimeSpanStop", "KTime", "Time", "", 46186158000
+		P: "CustomFrameRate", "double", "Number", "", 24.0
+	}
+}
+Documents:  {
+	Count: 1
+	Document: 610307639, "Scene", "Scene" {
+		Properties70:  {
+			P: "SourceObject", "object", "", ""
+			P: "ActiveAnimStackName", "KString", "", "", ""
+		}
+		RootNode: 0
+	}
+}
+References:
+Definitions:  {
+	Version: 100
+	Count: 58
+	ObjectType: "GlobalSettings" {
+		Count: 1
+	}
+	ObjectType: "NodeAttribute" {
+		Count: 3
+	}
+	ObjectType: "Geometry" {
+		Count: 3
+		PropertyTemplate: "FbxMesh" {
+			Properties70:  {
+				P: "Color", "ColorRGB", "Color", "", 0.8, 0.8, 0.8
+				P: "BBoxMin", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "BBoxMax", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "Primary Visibility", "bool", "", "", 1
+				P: "Casts Shadows", "bool", "", "", 1
+				P: "Receive Shadows", "bool", "", "", 1
+			}
+		}
+	}
+	ObjectType: "Model" {
+		Count: 6
+		PropertyTemplate: "FbxNode" {
+			Properties70:  {
+				P: "QuaternionInterpolate", "enum", "", "", 0
+				P: "RotationOffset", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "RotationPivot", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "ScalingOffset", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "ScalingPivot", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "TranslationActive", "bool", "", "", 0
+				P: "TranslationMin", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "TranslationMax", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "TranslationMinX", "bool", "", "", 0
+				P: "TranslationMinY", "bool", "", "", 0
+				P: "TranslationMinZ", "bool", "", "", 0
+				P: "TranslationMaxX", "bool", "", "", 0
+				P: "TranslationMaxY", "bool", "", "", 0
+				P: "TranslationMaxZ", "bool", "", "", 0
+				P: "RotationOrder", "enum", "", "", 0
+				P: "RotationSpaceForLimitOnly", "bool", "", "", 0
+				P: "RotationStiffnessX", "double", "Number", "", 0.0
+				P: "RotationStiffnessY", "double", "Number", "", 0.0
+				P: "RotationStiffnessZ", "double", "Number", "", 0.0
+				P: "AxisLen", "double", "Number", "", 10.0
+				P: "PreRotation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "PostRotation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "RotationActive", "bool", "", "", 0
+				P: "RotationMin", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "RotationMax", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "RotationMinX", "bool", "", "", 0
+				P: "RotationMinY", "bool", "", "", 0
+				P: "RotationMinZ", "bool", "", "", 0
+				P: "RotationMaxX", "bool", "", "", 0
+				P: "RotationMaxY", "bool", "", "", 0
+				P: "RotationMaxZ", "bool", "", "", 0
+				P: "InheritType", "enum", "", "", 0
+				P: "ScalingActive", "bool", "", "", 0
+				P: "ScalingMin", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "ScalingMax", "Vector3D", "Vector", "", 1.0, 1.0, 1.0
+				P: "ScalingMinX", "bool", "", "", 0
+				P: "ScalingMinY", "bool", "", "", 0
+				P: "ScalingMinZ", "bool", "", "", 0
+				P: "ScalingMaxX", "bool", "", "", 0
+				P: "ScalingMaxY", "bool", "", "", 0
+				P: "ScalingMaxZ", "bool", "", "", 0
+				P: "GeometricTranslation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "GeometricRotation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "GeometricScaling", "Vector3D", "Vector", "", 1.0, 1.0, 1.0
+				P: "MinDampRangeX", "double", "Number", "", 0.0
+				P: "MinDampRangeY", "double", "Number", "", 0.0
+				P: "MinDampRangeZ", "double", "Number", "", 0.0
+				P: "MaxDampRangeX", "double", "Number", "", 0.0
+				P: "MaxDampRangeY", "double", "Number", "", 0.0
+				P: "MaxDampRangeZ", "double", "Number", "", 0.0
+				P: "MinDampStrengthX", "double", "Number", "", 0.0
+				P: "MinDampStrengthY", "double", "Number", "", 0.0
+				P: "MinDampStrengthZ", "double", "Number", "", 0.0
+				P: "MaxDampStrengthX", "double", "Number", "", 0.0
+				P: "MaxDampStrengthY", "double", "Number", "", 0.0
+				P: "MaxDampStrengthZ", "double", "Number", "", 0.0
+				P: "PreferedAngleX", "double", "Number", "", 0.0
+				P: "PreferedAngleY", "double", "Number", "", 0.0
+				P: "PreferedAngleZ", "double", "Number", "", 0.0
+				P: "LookAtProperty", "object", "", ""
+				P: "UpVectorProperty", "object", "", ""
+				P: "Show", "bool", "", "", 1
+				P: "NegativePercentShapeSupport", "bool", "", "", 1
+				P: "DefaultAttributeIndex", "int", "Integer", "", -1
+				P: "Freeze", "bool", "", "", 0
+				P: "LODBox", "bool", "", "", 0
+				P: "Lcl Translation", "Lcl Translation", "", "A", 0.0, 0.0, 0.0
+				P: "Lcl Rotation", "Lcl Rotation", "", "A", 0.0, 0.0, 0.0
+				P: "Lcl Scaling", "Lcl Scaling", "", "A", 1.0, 1.0, 1.0
+				P: "Visibility", "Visibility", "", "A", 1.0
+				P: "Visibility Inheritance", "Visibility Inheritance", "", "", 1
+			}
+		}
+	}
+	ObjectType: "Pose" {
+		Count: 1
+	}
+	ObjectType: "Deformer" {
+		Count: 3
+	}
+	ObjectType: "Material" {
+		Count: 1
+		PropertyTemplate: "FbxSurfacePhong" {
+			Properties70:  {
+				P: "ShadingModel", "KString", "", "", "Phong"
+				P: "MultiLayer", "bool", "", "", 0
+				P: "EmissiveColor", "Color", "", "A", 0.0, 0.0, 0.0
+				P: "EmissiveFactor", "Number", "", "A", 1.0
+				P: "AmbientColor", "Color", "", "A", 0.2, 0.2, 0.2
+				P: "AmbientFactor", "Number", "", "A", 1.0
+				P: "DiffuseColor", "Color", "", "A", 0.8, 0.8, 0.8
+				P: "DiffuseFactor", "Number", "", "A", 1.0
+				P: "TransparentColor", "Color", "", "A", 0.0, 0.0, 0.0
+				P: "TransparencyFactor", "Number", "", "A", 0.0
+				P: "Opacity", "Number", "", "A", 1.0
+				P: "NormalMap", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "Bump", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "BumpFactor", "double", "Number", "", 1.0
+				P: "DisplacementColor", "ColorRGB", "Color", "", 0.0, 0.0, 0.0
+				P: "DisplacementFactor", "double", "Number", "", 1.0
+				P: "VectorDisplacementColor", "ColorRGB", "Color", "", 0.0, 0.0, 0.0
+				P: "VectorDisplacementFactor", "double", "Number", "", 1.0
+				P: "SpecularColor", "Color", "", "A", 0.2, 0.2, 0.2
+				P: "SpecularFactor", "Number", "", "A", 1.0
+				P: "Shininess", "Number", "", "A", 20.0
+				P: "ShininessExponent", "Number", "", "A", 20.0
+				P: "ReflectionColor", "Color", "", "A", 0.0, 0.0, 0.0
+				P: "ReflectionFactor", "Number", "", "A", 1.0
+			}
+		}
+	}
+	ObjectType: "Texture" {
+		Count: 1
+		PropertyTemplate: "FbxFileTexture" {
+			Properties70:  {
+				P: "TextureTypeUse", "enum", "", "", 0
+				P: "AlphaSource", "enum", "", "", 2
+				P: "Texture alpha", "double", "Number", "", 1.0
+				P: "PremultiplyAlpha", "bool", "", "", 1
+				P: "CurrentTextureBlendMode", "enum", "", "", 1
+				P: "CurrentMappingType", "enum", "", "", 0
+				P: "UVSet", "KString", "", "", "default"
+				P: "WrapModeU", "enum", "", "", 0
+				P: "WrapModeV", "enum", "", "", 0
+				P: "UVSwap", "bool", "", "", 0
+				P: "Translation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "Rotation", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "Scaling", "Vector3D", "Vector", "", 1.0, 1.0, 1.0
+				P: "TextureRotationPivot", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "TextureScalingPivot", "Vector3D", "Vector", "", 0.0, 0.0, 0.0
+				P: "UseMaterial", "bool", "", "", 0
+				P: "UseMipMap", "bool", "", "", 0
+			}
+		}
+	}
+	ObjectType: "Video" {
+		Count: 1
+		PropertyTemplate: "FbxVideo" {
+			Properties70:  {
+				P: "Width", "int", "Integer", "", 0
+				P: "Height", "int", "Integer", "", 0
+				P: "Path", "KString", "Url", "", ""
+				P: "AccessMode", "enum", "", "", 0
+				P: "StartFrame", "int", "Integer", "", 0
+				P: "StopFrame", "int", "Integer", "", 0
+				P: "Offset", "KTime", "Time", "", 0
+				P: "PlaySpeed", "double", "Number", "", 0.0
+				P: "FreeRunning", "bool", "", "", 0
+				P: "Loop", "bool", "", "", 0
+				P: "InterlaceMode", "enum", "", "", 0
+				P: "ImageSequence", "bool", "", "", 0
+				P: "ImageSequenceOffset", "int", "Integer", "", 0
+				P: "FrameRate", "double", "Number", "", 0.0
+				P: "LastFrame", "int", "Integer", "", 0
+			}
+		}
+	}
+	ObjectType: "AnimationStack" {
+		Count: 1
+		PropertyTemplate: "FbxAnimStack" {
+			Properties70:  {
+				P: "Description", "KString", "", "", ""
+				P: "LocalStart", "KTime", "Time", "", 0
+				P: "LocalStop", "KTime", "Time", "", 0
+				P: "ReferenceStart", "KTime", "Time", "", 0
+				P: "ReferenceStop", "KTime", "Time", "", 0
+			}
+		}
+	}
+	ObjectType: "AnimationLayer" {
+		Count: 1
+		PropertyTemplate: "FbxAnimLayer" {
+			Properties70:  {
+				P: "Weight", "Number", "", "A", 100.0
+				P: "Mute", "bool", "", "", 0
+				P: "Solo", "bool", "", "", 0
+				P: "Lock", "bool", "", "", 0
+				P: "Color", "ColorRGB", "Color", "", 0.8, 0.8, 0.8
+				P: "BlendMode", "enum", "", "", 0
+				P: "RotationAccumulationMode", "enum", "", "", 0
+				P: "ScaleAccumulationMode", "enum", "", "", 0
+				P: "BlendModeBypass", "ULongLong", "", "", 0
+			}
+		}
+	}
+	ObjectType: "AnimationCurveNode" {
+		Count: 9
+		PropertyTemplate: "FbxAnimCurveNode" {
+			Properties70:  {
+				P: "d", "Compound", "", ""
+			}
+		}
+	}
+	ObjectType: "AnimationCurve" {
+		Count: 27
+	}
+}
+Objects:  {
+	NodeAttribute: 633389154, "NodeAttribute::Rig", "Null" {
+		TypeFlags: "Null"
+		Properties70:  {
+			P: "Color", "ColorRGB", "Color", "", 0.8, 0.8, 0.8
+			P: "Size", "double", "Number", "", 100.0
+			P: "Look", "enum", "", "", 1
+		}
+	}
+	Geometry: 228090918, "Geometry::Sphere", "Mesh" {
+		Properties70:
+		GeometryVersion: 124
+		Vertices: *126 {
+			a: 0.0,0.0,0.5,0.0,0.25,0.4330126941204071,0.0,0.5,0.0,0.0,0.25,-0.4330126941204071,0.0,0.0,-0.5,0.1767766922712326,0.1767766922712326,0.4330126941204071,0.3061861991882324,0.3061861991882324,0.25,0.3535533845424652,0.3535533845424652,0.0,0.3061861991882324,0.3061861991882324,-0.25,0.1767766922712326,0.1767766922712326,-0.4330126941204071,0.2499999850988388,0.0,0.4330126941204071,0.4330126643180847,0.0,0.25,0.4999999701976776,0.0,0.0,0.4330126643180847,0.0,-0.25,0.2499999850988388,0.0,-0.4330126941204071,0.1767766773700714,-0.1767766773700714,0.4330126941204071,0.3061861991882324,-0.3061861991882324,0.25,0.3535533547401428,-0.3535533547401428,0.0,0.3061861991882324,-0.3061861991882324,-0.25,0.1767766773700714,-0.1767766773700714,-0.4330126941204071,0.0,-0.2499999701976776,0.4330126941204071,0.0,-0.4330126643180847,0.25,0.0,-0.4999999403953552,0.0,0.0,-0.4330126643180847,-0.25,0.0,-0.2499999701976776,-0.4330126941204071,-0.1767766773700714,-0.1767766773700714,0.4330126941204071,-0.3061861991882324,-0.3061861991882324,0.25,-0.3535533547401428,-0.3535533547401428,0.0,-0.3061861991882324,-0.3061861991882324,-0.25,-0.1767766773700714,-0.1767766773700714,-0.4330126941204071,-0.2499999701976776,0.0,0.4330126941204071,-0.4330126643180847,0.0,0.25,-0.4999999403953552,0.0,0.0,-0.4330126643180847,0.0,-0.25,-0.2499999701976776,0.0,-0.4330126941204071,-0.1767766773700714,0.1767766773700714,0.4330126941204071,-0.3061861991882324,0.3061861991882324,0.25,-0.3535533547401428,0.3535533547401428,0.0,-0.3061861991882324,0.3061861991882324,-0.25,-0.1767766773700714,0.1767766773700714,-0.4330126941204071,0.0,0.4330126643180847,0.25,0.0,0.4330126643180847,-0.25
+		}
+		PolygonVertexIndex: *176 {
+			a: 4,3,-10,41,2,7,-9,40,1,5,-7,3,41,8,-10,2,40,6,-8,1,0,-6,6,5,10,-12,9,8,13,-15,7,6,11,-13,5,0,-11,4,9,-15,8,7,12,-14,14,13,18,-20,12,11,16,-18,10,0,-16,4,14,-20,13,12,17,-19,11,10,15,-17,19,18,23,-25,17,16,21,-23,15,0,-21,4,19,-25,18,17,22,-24,16,15,20,-22,24,23,28,-30,22,21,26,-28,20,0,-26,4,24,-30,23,22,27,-29,21,20,25,-27,29,28,33,-35,27,26,31,-33,25,0,-31,4,29,-35,28,27,32,-34,26,25,30,-32,32,31,36,-38,30,0,-36,4,34,-40,33,32,37,-39,31,30,35,-37,34,33,38,-40,35,0,-2,4,39,-4,38,37,2,-42,36,35,1,-41,39,38,41,-4,37,36,40,-3
+		}
+		Edges: *88 {
+			a: 0,1,2,3,4,5,6,7,8,9,10,11,13,15,17,19,20,23,24,25,27,28,29,32,33,35,39,42,45,46,47,49,50,51,53,54,57,60,64,67,68,69,71,72,73,75,76,79,82,86,89,90,91,93,94,95,97,98,101,104,108,111,112,113,115,116,117,119,120,123,126,130,133,134,135,137,138,140,141,144,145,148,152,156,158,161,163,167
+		}
+		LayerElementNormal: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			Normals: *144 {
+				a: 0.10659582912921906,0.25734442472457886,0.9604223966598511,0.2810846269130707,0.6785984039306641,0.678598165512085,0.2810846269130707,0.6785984039306641,-0.678598165512085,0.2810846269130707,-0.6785983443260193,0.6785982847213745,0.2810846269130707,-0.6785983443260193,-0.6785983443260193,-0.2810846269130707,0.6785983443260193,0.6785982251167297,-0.2810846269130707,0.6785983443260193,-0.6785982251167297,-0.2810846269130707,-0.6785983443260193,0.6785982251167297,-0.2810846269130707,-0.6785983443260193,-0.6785982251167297,0.10659554600715637,-0.25734448432922363,0.9604223966598511,0.10659554600715637,-0.25734448432922363,-0.9604223966598511,0.3714703321456909,0.8968087434768677,0.24029940366744995,0.3714703321456909,0.8968087434768677,-0.24029940366744995,0.8968088626861572,0.37147024273872375,0.24029923975467682,0.8968088626861572,0.37147024273872375,-0.24029923975467682,0.8968088626861572,-0.3714703619480133,0.24029919505119324,0.8968088626861572,-0.3714703619480133,-0.24029919505119324,-0.10659554600715637,-0.25734448432922363,0.9604223966598511,-0.10659554600715637,-0.25734448432922363,-0.9604223966598511,-0.8968088626861572,0.3714703619480133,0.24029912054538727,-0.8968088626861572,0.3714703619480133,-0.24029912054538727,-0.8968088626861572,-0.3714703619480133,-0.24029912054538727,-0.8968088626861572,-0.3714703619480133,0.24029913544654846,-0.10659585148096085,0.25734442472457886,0.9604223966598511,0.10659568011760712,0.25734442472457886,-0.9604224562644958,0.25734466314315796,0.10659552365541458,0.9604223966598511,0.25734466314315796,0.10659552365541458,-0.9604223966598511,0.25734466314315796,-0.10659554600715637,0.9604223966598511,0.25734466314315796,-0.10659554600715637,-0.9604223966598511,0.3714703917503357,-0.896808922290802,0.2402990162372589,0.3714703917503357,-0.896808922290802,-0.2402990162372589,-0.3714703917503357,0.8968087434768677,0.24029913544654846,-0.3714703917503357,0.8968087434768677,-0.24029913544654846,-0.3714703917503357,-0.896808922290802,0.24029910564422607,-0.3714703917503357,-0.896808922290802,-0.24029910564422607,0.6785983443260193,0.2810845673084259,0.6785982847213745,0.6785983443260193,0.2810845673084259,-0.6785983443260193,0.6785983443260193,-0.2810846269130707,0.6785983443260193,0.6785983443260193,-0.2810846269130707,-0.6785983443260193,-0.10659568756818771,0.25734442472457886,-0.9604223966598511,-0.25734469294548035,0.10659555345773697,0.9604223966598511,-0.25734469294548035,0.10659555345773697,-0.9604223966598511,-0.25734469294548035,-0.10659555345773697,0.9604223966598511,-0.25734469294548035,-0.10659555345773697,-0.9604223966598511,-0.6785983443260193,0.2810845673084259,0.6785983443260193,-0.6785983443260193,0.2810845673084259,-0.6785983443260193,-0.6785983443260193,-0.2810845673084259,0.6785983443260193,-0.6785983443260193,-0.2810845673084259,-0.6785983443260193
+			}
+			NormalsIndex: *176 {
+				a: 24,24,24,12,12,12,12,1,1,1,1,2,2,2,2,11,11,11,11,0,0,0,35,35,35,35,36,36,36,36,13,13,13,13,25,25,25,26,26,26,14,14,14,14,38,38,38,38,15,15,15,15,27,27,27,28,28,28,16,16,16,16,37,37,37,37,4,4,4,4,29,29,29,29,9,9,9,10,10,10,30,30,30,30,3,3,3,3,8,8,8,8,33,33,33,33,17,17,17,18,18,18,34,34,34,34,7,7,7,7,47,47,47,47,22,22,22,22,42,42,42,43,43,43,21,21,21,21,46,46,46,46,19,19,19,19,40,40,40,41,41,41,20,20,20,20,44,44,44,44,45,45,45,45,23,23,23,39,39,39,32,32,32,32,5,5,5,5,6,6,6,6,31,31,31,31
+			}
+		}
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			UV: *122 {
+				a: 0.06250002980232239,5.960464477539063e-08,0.1875,5.960464477539063e-08,0.3125,5.960464477539063e-08,0.4375,5.960464477539063e-08,0.5625,5.960464477539063e-08,0.6875,5.960464477539063e-08,0.8125,5.960464477539063e-08,0.9375,5.960464477539063e-08,0.0,0.16666662693023682,0.125,0.16666662693023682,0.25,0.16666662693023682,0.375,0.16666662693023682,0.875,0.16666662693023682,1.0,0.16666662693023682,0.5,0.1666666865348816,0.625,0.1666666865348816,0.75,0.1666666865348816,0.0,0.3333333134651184,0.125,0.3333333134651184,0.25,0.3333333134651184,0.375,0.3333333134651184,0.5,0.3333333134651184,0.625,0.3333333134651184,0.75,0.3333333134651184,0.875,0.3333333134651184,1.0,0.3333333134651184,0.0,0.5,0.125,0.5,0.25,0.5,0.375,0.5,0.5,0.5,0.625,0.5,0.75,0.5,0.875,0.5,1.0,0.5,0.0,0.6666667461395264,0.125,0.6666667461395264,0.25,0.6666667461395264,0.375,0.6666667461395264,0.5,0.6666667461395264,0.625,0.6666667461395264,0.75,0.6666667461395264,0.875,0.6666667461395264,1.0,0.6666667461395264,0.5,0.8333333134651184,0.625,0.8333333134651184,0.75,0.8333333134651184,0.0,0.8333333730697632,0.125,0.8333333730697632,0.25,0.8333333730697632,0.375,0.8333333730697632,0.875,0.8333333730697632,1.0,0.8333333730697632,0.06250002980232239,1.0,0.1875,1.0,0.3125,1.0,0.4375,1.0,0.5625,1.0,0.6875,1.0,0.8125,1.0,0.9375,1.0
+			}
+			UVIndex: *176 {
+				a: 5,16,15,23,32,31,22,41,46,45,40,16,23,22,15,32,41,40,31,46,58,45,40,45,44,39,15,22,21,14,31,40,39,30,45,57,44,4,15,14,22,31,30,21,14,21,20,11,30,39,38,29,44,56,50,3,14,11,21,30,29,20,39,44,50,38,11,20,19,10,29,38,37,28,50,55,49,2,11,10,20,29,28,19,38,50,49,37,10,19,18,9,28,37,36,27,49,54,48,1,10,9,19,28,27,18,37,49,48,36,9,18,17,8,27,36,35,26,48,53,47,0,9,8,18,27,26,17,36,48,47,35,34,43,42,33,52,60,51,7,13,12,25,34,33,24,43,52,51,42,13,25,24,12,51,59,46,6,12,16,24,33,32,23,42,51,46,41,12,24,23,16,33,42,41,32
+			}
+		}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementNormal"
+				TypedIndex: 0
+			}
+			LayerElement:  {
+				Type: "LayerElementUV"
+				TypedIndex: 0
+			}
+		}
+	}
+	Geometry: 610641045, "Geometry::Cube", "Mesh" {
+		Properties70:
+		GeometryVersion: 124
+		Vertices: *24 {
+			a: -1.0,-1.0,-1.0,-1.0,-1.0,1.0,-1.0,1.0,-1.0,-1.0,1.0,1.0,1.0,-1.0,-1.0,1.0,-1.0,1.0,1.0,1.0,-1.0,1.0,1.0,1.0
+		}
+		PolygonVertexIndex: *24 {
+			a: 0,1,3,-3,2,3,7,-7,6,7,5,-5,4,5,1,-1,2,6,4,-1,7,3,1,-6
+		}
+		Edges: *12 {
+			a: 0,1,2,3,5,6,7,9,10,11,13,15
+		}
+		LayerElementNormal: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			Normals: *18 {
+				a: 0.0,0.0,1.0,0.0,0.0,-1.0,0.0,1.0,0.0,0.0,-1.0,0.0,1.0,0.0,0.0,-1.0,0.0,0.0
+			}
+			NormalsIndex: *24 {
+				a: 5,5,5,5,2,2,2,2,4,4,4,4,3,3,3,3,1,1,1,1,0,0,0,0
+			}
+		}
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			UV: *28 {
+				a: 0.375,0.0,0.625,0.0,0.375,0.25,0.625,0.25,0.125,0.5,0.375,0.5,0.625,0.5,0.875,0.5,0.125,0.75,0.375,0.75,0.625,0.75,0.875,0.75,0.375,1.0,0.625,1.0
+			}
+			UVIndex: *24 {
+				a: 0,1,3,2,2,3,6,5,5,6,10,9,9,10,13,12,4,5,9,8,6,7,11,10
+			}
+		}
+		LayerElementMaterial: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "AllSame"
+			ReferenceInformationType: "IndexToDirect"
+			Materials: *1 {
+				a: 0
+			}
+		}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementNormal"
+				TypedIndex: 0
+			}
+			LayerElement:  {
+				Type: "LayerElementUV"
+				TypedIndex: 0
+			}
+			LayerElement:  {
+				Type: "LayerElementMaterial"
+				TypedIndex: 0
+			}
+		}
+	}
+	Geometry: 128399700, "Geometry::Plane", "Mesh" {
+		Properties70:
+		GeometryVersion: 124
+		Vertices: *12 {
+			a: -0.5,-0.5,0.0,0.5,-0.5,0.0,-0.5,0.5,0.0,0.5,0.5,0.0
+		}
+		PolygonVertexIndex: *4 {
+			a: 0,1,3,-3
+		}
+		Edges: *4 {
+			a: 0,1,2,3
+		}
+		LayerElementNormal: 0 {
+			Version: 101
+			Name: ""
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			Normals: *3 {
+				a: 0.0,0.0,1.0
+			}
+			NormalsIndex: *4 {
+				a: 0,0,0,0
+			}
+		}
+		LayerElementUV: 0 {
+			Version: 101
+			Name: "UVMap"
+			MappingInformationType: "ByPolygonVertex"
+			ReferenceInformationType: "IndexToDirect"
+			UV: *8 {
+				a: 0.0,0.0,1.0,0.0,0.0,1.0,1.0,1.0
+			}
+			UVIndex: *4 {
+				a: 0,1,3,2
+			}
+		}
+		Layer: 0 {
+			Version: 100
+			LayerElement:  {
+				Type: "LayerElementNormal"
+				TypedIndex: 0
+			}
+			LayerElement:  {
+				Type: "LayerElementUV"
+				TypedIndex: 0
+			}
+		}
+	}
+	Model: 586224630, "Model::Ball", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A", 3.0, 0.0, 0.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Model: 602255311, "Model::Crate", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Rotation", "Lcl Rotation", "", "A", -90.00000933466734, 0.0, 0.0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A", 100.0, 100.0, 100.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Model: 484156790, "Model::Flag", "Mesh" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A", 0.0, 100.0, -800.0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A", -90.00000933466734, 0.0, 0.0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A", 100.0, 100.0, 100.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Model: 589744222, "Model::Rig", "Null" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A+", 0.0, 0.0, -400.0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A+", -90.00000933466734, 0.0, 0.0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A+", 100.0, 100.0, 100.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Model: 696172253, "Model::Root", "LimbNode" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A+", 0.0, 0.0, 0.0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A+", 90.00000933466734, -0.0, 0.0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A+", 1.0, 1.0, 1.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	Model: 184558204, "Model::Tip", "LimbNode" {
+		Version: 232
+		Properties70:  {
+			P: "Lcl Translation", "Lcl Translation", "", "A+", 0.0, 1.0, 0.0
+			P: "Lcl Rotation", "Lcl Rotation", "", "A+", 0.0, -0.0, 0.0
+			P: "Lcl Scaling", "Lcl Scaling", "", "A+", 1.0, 1.0, 1.0
+			P: "DefaultAttributeIndex", "int", "Integer", "", 0
+			P: "InheritType", "enum", "", "", 1
+		}
+		MultiLayer: 0
+		MultiTake: 0
+		Shading: T
+		Culling: "CullingOff"
+	}
+	NodeAttribute: 455355515, "NodeAttribute::Root", "LimbNode" {
+		TypeFlags: "Skeleton"
+		Properties70:  {
+			P: "Size", "double", "Number", "", 3.300000049173832
+		}
+	}
+	NodeAttribute: 972180565, "NodeAttribute::Tip", "LimbNode" {
+		TypeFlags: "Skeleton"
+		Properties70:  {
+			P: "Size", "double", "Number", "", 3.300000049173832
+		}
+	}
+	Pose: 849377363, "Pose::Plane", "BindPose" {
+		Type: "BindPose"
+		Version: 100
+		NbPoseNodes: 4
+		PoseNode:  {
+			Node: 484156790
+			Matrix: *16 {
+				a: 100.0,0.0,0.0,0.0,0.0,0.0,-100.0,0.0,0.0,100.0,0.0,0.0,0.0,100.0,-800.0,1.0
+			}
+		}
+		PoseNode:  {
+			Node: 589744222
+			Matrix: *16 {
+				a: 100.0,0.0,0.0,0.0,0.0,0.0,-100.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,-400.0,1.0
+			}
+		}
+		PoseNode:  {
+			Node: 696172253
+			Matrix: *16 {
+				a: 100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,-400.0,1.0
+			}
+		}
+		PoseNode:  {
+			Node: 184558204
+			Matrix: *16 {
+				a: 100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,100.0,-400.0,1.0
+			}
+		}
+	}
+	Deformer: 472699470, "Deformer::Rig", "Skin" {
+		Version: 101
+		Link_DeformAcuracy: 50.0
+	}
+	Deformer: 653152684, "SubDeformer::Root", "Cluster" {
+		Version: 100
+		UserData: "", ""
+		Indexes: *4 {
+			a: 0,1,2,3
+		}
+		Weights: *4 {
+			a: 0.5,0.5,0.5,0.5
+		}
+		Transform: *16 {
+			a: 1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0,0.0,1.0,-4.0,1.0
+		}
+		TransformLink: *16 {
+			a: 100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,-400.0,1.0
+		}
+		TransformAssociateModel: *16 {
+			a: 100.0,0.0,0.0,0.0,0.0,0.0,-100.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,-400.0,1.0
+		}
+	}
+	Deformer: 310658036, "SubDeformer::Tip", "Cluster" {
+		Version: 100
+		UserData: "", ""
+		Indexes: *4 {
+			a: 0,1,2,3
+		}
+		Weights: *4 {
+			a: 0.5,0.5,0.5,0.5
+		}
+		Transform: *16 {
+			a: 1.0,0.0,0.0,0.0,0.0,0.0,-1.0,0.0,0.0,1.0,0.0,0.0,0.0,0.0,-4.0,1.0
+		}
+		TransformLink: *16 {
+			a: 100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,100.0,0.0,0.0,100.0,-400.0,1.0
+		}
+		TransformAssociateModel: *16 {
+			a: 100.0,0.0,0.0,0.0,0.0,0.0,-100.0,0.0,0.0,100.0,0.0,0.0,0.0,0.0,-400.0,1.0
+		}
+	}
+	Material: 215969200, "Material::CrateMaterial", "" {
+		Version: 102
+		ShadingModel: "Phong"
+		MultiLayer: 0
+		Properties70:  {
+			P: "DiffuseColor", "Color", "", "A", 0.800000011920929, 0.4000000059604645, 0.20000000298023224
+			P: "EmissiveColor", "Color", "", "A", 1.0, 1.0, 1.0
+			P: "EmissiveFactor", "Number", "", "A", 0.0
+			P: "AmbientColor", "Color", "", "A", 0.0, 0.0, 0.0
+			P: "AmbientFactor", "Number", "", "A", 0.0
+			P: "BumpFactor", "double", "Number", "", 0.0
+			P: "SpecularColor", "Color", "", "A", 0.800000011920929, 0.4000000059604645, 0.20000000298023224
+			P: "SpecularFactor", "Number", "", "A", 0.25
+			P: "Shininess", "Number", "", "A", 15.999998092651424
+			P: "ShininessExponent", "Number", "", "A", 15.999998092651424
+			P: "ReflectionColor", "Color", "", "A", 0.800000011920929, 0.4000000059604645, 0.20000000298023224
+			P: "ReflectionFactor", "Number", "", "A", 0.10000000149011612
+		}
+	}
+	Texture: 481907618, "Texture::base_color_texture", "" {
+		Type: "TextureVideoClip"
+		Version: 202
+		TextureName: "Texture::base_color_texture"
+		Media: "Video::crate_albedo"
+		FileName: "/project/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/engine/assets/tests/fixtures/model/scene.fbm/crate_albedo.png"
+		RelativeFilename: "scene.fbm/crate_albedo.png"
+		Properties70:  {
+			P: "UseMaterial", "bool", "", "", 1
+		}
+	}
+	Video: 919354061, "Video::crate_albedo", "Clip" {
+		Type: "Clip"
+		Properties70:  {
+			P: "Path", "KString", "Url", "", "/project/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/engine/assets/tests/fixtures/model/scene.fbm/crate_albedo.png"
+		}
+		UseMipMap: 0
+		Filename: "/project/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx/engine/assets/tests/fixtures/model/scene.fbm/crate_albedo.png"
+		RelativeFilename: "scene.fbm/crate_albedo.png"
+	}
+	AnimationStack: 999470105, "AnimStack::Rig|Wave", "" {
+		Properties70:  {
+			P: "LocalStop", "KTime", "Time", "", 46186158000
+			P: "ReferenceStop", "KTime", "Time", "", 46186158000
+		}
+	}
+	AnimationLayer: 820366011, "AnimLayer::Rig|Wave", ""
+	AnimationCurveNode: 635159, "AnimCurveNode::T", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 0.0
+			P: "d|Y", "Number", "", "A", 0.0
+			P: "d|Z", "Number", "", "A", -400.0
+		}
+	}
+	AnimationCurve: 238674128, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 435632, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 893454084, "AnimCurve::", "" {
+		Default: -400.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: -400.0,-400.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 545183560, "AnimCurveNode::R", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", -90.00000933466734
+			P: "d|Y", "Number", "", "A", 0.0
+			P: "d|Z", "Number", "", "A", 0.0
+		}
+	}
+	AnimationCurve: 651129115, "AnimCurve::", "" {
+		Default: -90.00000933466734
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: -90.00000762939453,-90.00000762939453
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 352179106, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 949283661, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 633772405, "AnimCurveNode::S", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 100.0
+			P: "d|Y", "Number", "", "A", 100.0
+			P: "d|Z", "Number", "", "A", 100.0
+		}
+	}
+	AnimationCurve: 606740369, "AnimCurve::", "" {
+		Default: 100.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 100.0,100.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 900180656, "AnimCurve::", "" {
+		Default: 100.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 100.0,100.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 360751958, "AnimCurve::", "" {
+		Default: 100.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 100.0,100.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 276414041, "AnimCurveNode::T", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 0.0
+			P: "d|Y", "Number", "", "A", 1.0
+			P: "d|Z", "Number", "", "A", 0.0
+		}
+	}
+	AnimationCurve: 609880204, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 930822242, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 547995918, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 531172267, "AnimCurveNode::R", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 0.0
+			P: "d|Y", "Number", "", "A", -0.0
+			P: "d|Z", "Number", "", "A", 0.0
+		}
+	}
+	AnimationCurve: 168777192, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *25 {
+			a: 0,1924423250,3848846500,5773269750,7697693000,9622116250,11546539500,13470962750,15395386000,17319809250,19244232500,21168655750,23093079000,25017502250,26941925500,28866348750,30790772000,32715195250,34639618500,36564041750,38488465000,40412888250,42337311500,44261734750,46186158000
+		}
+		KeyValueFloat: *25 {
+			a: 0.0,0.5636738538742065,2.1220662593841553,4.476233959197998,7.4272332191467285,10.776117324829102,14.323949813842773,17.871776580810547,21.220661163330078,24.171659469604492,26.525829315185547,28.084228515625,28.64789390563965,28.084226608276367,26.525827407836914,24.171659469604492,21.220659255981445,17.871776580810547,14.323949813842773,10.776119232177734,7.427227973937988,4.476233959197998,2.1220648288726807,0.5636715888977051,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 25
+		}
+	}
+	AnimationCurve: 492637489, "AnimCurve::", "" {
+		Default: -0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: -0.0,-0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 187643901, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 422867407, "AnimCurveNode::S", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 1.0
+			P: "d|Y", "Number", "", "A", 1.0
+			P: "d|Z", "Number", "", "A", 1.0
+		}
+	}
+	AnimationCurve: 605794094, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 454632697, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 758800533, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 570486002, "AnimCurveNode::T", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 0.0
+			P: "d|Y", "Number", "", "A", 0.0
+			P: "d|Z", "Number", "", "A", 0.0
+		}
+	}
+	AnimationCurve: 676455927, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 809880597, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 392736527, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 724882731, "AnimCurveNode::R", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 90.00000933466734
+			P: "d|Y", "Number", "", "A", -0.0
+			P: "d|Z", "Number", "", "A", 0.0
+		}
+	}
+	AnimationCurve: 317569729, "AnimCurve::", "" {
+		Default: 90.00000933466734
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 90.00000762939453,90.00000762939453
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 425787999, "AnimCurve::", "" {
+		Default: -0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: -0.0,-0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 888998119, "AnimCurve::", "" {
+		Default: 0.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 0.0,0.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurveNode: 374990012, "AnimCurveNode::S", "" {
+		Properties70:  {
+			P: "d|X", "Number", "", "A", 1.0
+			P: "d|Y", "Number", "", "A", 1.0
+			P: "d|Z", "Number", "", "A", 1.0
+		}
+	}
+	AnimationCurve: 731149350, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 878584180, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+	AnimationCurve: 423617027, "AnimCurve::", "" {
+		Default: 1.0
+		KeyVer: 4008
+		KeyTime: *2 {
+			a: 0,46186158000
+		}
+		KeyValueFloat: *2 {
+			a: 1.0,1.0
+		}
+		KeyAttrFlags: *1 {
+			a: 24836
+		}
+		KeyAttrDataFloat: *4 {
+			a: 0.0,0.0,9.419963346924634e-30,0.0
+		}
+		KeyAttrRefCount: *1 {
+			a: 2
+		}
+	}
+}
+Connections:  {
+	;Model::Ball, Model::Crate
+	C: "OO", 586224630, 602255311
+	;Model::Crate, Model::RootNode
+	C: "OO", 602255311, 0
+	;Model::Flag, Model::RootNode
+	C: "OO", 484156790, 0
+	;Model::Rig, Model::RootNode
+	C: "OO", 589744222, 0
+	;Model::Root, Model::Rig
+	C: "OO", 696172253, 589744222
+	;Model::Tip, Model::Root
+	C: "OO", 184558204, 696172253
+	;Geometry::Sphere, Model::Ball
+	C: "OO", 228090918, 586224630
+	;Geometry::Cube, Model::Crate
+	C: "OO", 610641045, 602255311
+	;Geometry::Plane, Model::Flag
+	C: "OO", 128399700, 484156790
+	;NodeAttribute::Rig, Model::Rig
+	C: "OO", 633389154, 589744222
+	;NodeAttribute::Root, Model::Root
+	C: "OO", 455355515, 696172253
+	;NodeAttribute::Tip, Model::Tip
+	C: "OO", 972180565, 184558204
+	;Deformer::Rig, Geometry::Plane
+	C: "OO", 472699470, 128399700
+	;SubDeformer::Root, Deformer::Rig
+	C: "OO", 653152684, 472699470
+	;Model::Root, SubDeformer::Root
+	C: "OO", 696172253, 653152684
+	;SubDeformer::Tip, Deformer::Rig
+	C: "OO", 310658036, 472699470
+	;Model::Tip, SubDeformer::Tip
+	C: "OO", 184558204, 310658036
+	;Material::CrateMaterial, Model::Crate
+	C: "OO", 215969200, 602255311
+	;Texture::base_color_texture, Material::CrateMaterial
+	C: "OP", 481907618, 215969200, "DiffuseColor"
+	;Video::crate_albedo, Texture::base_color_texture
+	C: "OO", 919354061, 481907618
+	;AnimLayer::Rig|Wave, AnimStack::Rig|Wave
+	C: "OO", 820366011, 999470105
+	;AnimCurveNode::T, AnimLayer::Rig|Wave
+	C: "OO", 635159, 820366011
+	;AnimCurveNode::T, Model::Rig
+	C: "OP", 635159, 589744222, "Lcl Translation"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 238674128, 635159, "d|X"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 435632, 635159, "d|Y"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 893454084, 635159, "d|Z"
+	;AnimCurveNode::R, AnimLayer::Rig|Wave
+	C: "OO", 545183560, 820366011
+	;AnimCurveNode::R, Model::Rig
+	C: "OP", 545183560, 589744222, "Lcl Rotation"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 651129115, 545183560, "d|X"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 352179106, 545183560, "d|Y"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 949283661, 545183560, "d|Z"
+	;AnimCurveNode::S, AnimLayer::Rig|Wave
+	C: "OO", 633772405, 820366011
+	;AnimCurveNode::S, Model::Rig
+	C: "OP", 633772405, 589744222, "Lcl Scaling"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 606740369, 633772405, "d|X"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 900180656, 633772405, "d|Y"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 360751958, 633772405, "d|Z"
+	;AnimCurveNode::T, AnimLayer::Rig|Wave
+	C: "OO", 276414041, 820366011
+	;AnimCurveNode::T, Model::Tip
+	C: "OP", 276414041, 184558204, "Lcl Translation"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 609880204, 276414041, "d|X"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 930822242, 276414041, "d|Y"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 547995918, 276414041, "d|Z"
+	;AnimCurveNode::R, AnimLayer::Rig|Wave
+	C: "OO", 531172267, 820366011
+	;AnimCurveNode::R, Model::Tip
+	C: "OP", 531172267, 184558204, "Lcl Rotation"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 168777192, 531172267, "d|X"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 492637489, 531172267, "d|Y"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 187643901, 531172267, "d|Z"
+	;AnimCurveNode::S, AnimLayer::Rig|Wave
+	C: "OO", 422867407, 820366011
+	;AnimCurveNode::S, Model::Tip
+	C: "OP", 422867407, 184558204, "Lcl Scaling"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 605794094, 422867407, "d|X"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 454632697, 422867407, "d|Y"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 758800533, 422867407, "d|Z"
+	;AnimCurveNode::T, AnimLayer::Rig|Wave
+	C: "OO", 570486002, 820366011
+	;AnimCurveNode::T, Model::Root
+	C: "OP", 570486002, 696172253, "Lcl Translation"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 676455927, 570486002, "d|X"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 809880597, 570486002, "d|Y"
+	;AnimCurve::, AnimCurveNode::T
+	C: "OP", 392736527, 570486002, "d|Z"
+	;AnimCurveNode::R, AnimLayer::Rig|Wave
+	C: "OO", 724882731, 820366011
+	;AnimCurveNode::R, Model::Root
+	C: "OP", 724882731, 696172253, "Lcl Rotation"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 317569729, 724882731, "d|X"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 425787999, 724882731, "d|Y"
+	;AnimCurve::, AnimCurveNode::R
+	C: "OP", 888998119, 724882731, "d|Z"
+	;AnimCurveNode::S, AnimLayer::Rig|Wave
+	C: "OO", 374990012, 820366011
+	;AnimCurveNode::S, Model::Root
+	C: "OP", 374990012, 696172253, "Lcl Scaling"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 731149350, 374990012, "d|X"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 878584180, 374990012, "d|Y"
+	;AnimCurve::, AnimCurveNode::S
+	C: "OP", 423617027, 374990012, "d|Z"
+}
+Takes:  {
+	Current: ""
+	Take: "Rig|Wave" {
+		FileName: "Rig|Wave.tak"
+		LocalTime: 0, 46186158000
+		ReferenceTime: 0, 46186158000
+	}
+}

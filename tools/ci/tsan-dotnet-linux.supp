@@ -1,0 +1,6 @@
+# the .NET runtime is not instrumented: TSan sees its locks but not their ordering or its GC suspension (manual 22)
+called_from_lib:libcoreclr.so
+called_from_lib:libclrjit.so
+called_from_lib:libSystem.Native.so
+called_from_lib:libhostfxr.so
+called_from_lib:libhostpolicy.so

@@ -1,0 +1,30 @@
+; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+	FBXVersion: 7400
+}
+Objects:  {
+	Geometry: 100, "Geometry::Open", "Mesh" {
+		Vertices: *9 {
+			a: 0,0,0,1,0,0,0,1,0
+		}
+		PolygonVertexIndex: *3 {
+			a: 0,1,2
+		}
+		Edges: *1 {
+			a: 0
+		}
+		LayerElementSmoothing: 0 {
+			MappingInformationType: "ByEdge"
+			ReferenceInformationType: "Direct"
+			Smoothing: *1 {
+				a: 1
+			}
+		}
+	}
+	Model: 200, "Model::Open", "Mesh" {
+	}
+}
+Connections:  {
+	C: "OO",100,200
+	C: "OO",200,0
+}

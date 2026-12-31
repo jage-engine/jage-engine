@@ -1,0 +1,260 @@
+{
+ "format": "jage-shadergraph",
+ "version": 1,
+ "name": "glass",
+ "kind": "shader",
+ "path": "Samples",
+ "precision": "single",
+ "target": {
+  "material": "unlit",
+  "allow_material_override": false,
+  "surface": "transparent",
+  "alpha_mode": "alpha",
+  "render_face": "both",
+  "alpha_clip": false,
+  "cast_shadows": true,
+  "receive_shadows": true,
+  "ztest": "less_equal",
+  "zwrite": "auto",
+  "workflow": "metallic",
+  "normal_space": "tangent",
+  "clear_coat": false,
+  "preserve_specular": true,
+  "alpha_to_mask": false
+ },
+ "keywords": [],
+ "dropdowns": [],
+ "properties": [
+  {
+   "id": "p_tint",
+   "name": "Tint",
+   "reference": "_Tint",
+   "type": "color",
+   "value": [
+    1.0,
+    1.0,
+    1.0,
+    1.0
+   ],
+   "hdr": false,
+   "exposed": true,
+   "declaration": "per_material"
+  },
+  {
+   "id": "p_haze",
+   "name": "Haze",
+   "reference": "_Haze",
+   "type": "float",
+   "value": [
+    0.0
+   ],
+   "float_mode": "default",
+   "exposed": true,
+   "declaration": "per_material"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "behind",
+   "kind": "SceneDepth",
+   "position": [
+    -400.0,
+    200.0
+   ],
+   "settings": {
+    "mode": "linear01"
+   }
+  },
+  {
+   "id": "fAlpha",
+   "kind": "Block",
+   "position": [
+    900.0,
+    80.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.Alpha"
+   }
+  },
+  {
+   "id": "fBaseColor",
+   "kind": "Block",
+   "position": [
+    900.0,
+    0.0
+   ],
+   "settings": {
+    "descriptor": "SurfaceDescription.BaseColor"
+   }
+  },
+  {
+   "id": "haze",
+   "kind": "Multiply",
+   "position": [
+    -100.0,
+    200.0
+   ]
+  },
+  {
+   "id": "n_p_haze",
+   "kind": "Property",
+   "position": [
+    -400.0,
+    300.0
+   ],
+   "settings": {
+    "property": "p_haze"
+   }
+  },
+  {
+   "id": "n_p_tint",
+   "kind": "Property",
+   "position": [
+    -400.0,
+    100.0
+   ],
+   "settings": {
+    "property": "p_tint"
+   }
+  },
+  {
+   "id": "scene",
+   "kind": "SceneColor",
+   "position": [
+    -400.0,
+    0.0
+   ]
+  },
+  {
+   "id": "sum",
+   "kind": "Add",
+   "position": [
+    200.0,
+    100.0
+   ]
+  },
+  {
+   "id": "tinted",
+   "kind": "Multiply",
+   "position": [
+    -100.0,
+    0.0
+   ]
+  },
+  {
+   "id": "vNormal",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -240.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Normal"
+   }
+  },
+  {
+   "id": "vPosition",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -300.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Position"
+   }
+  },
+  {
+   "id": "vTangent",
+   "kind": "Block",
+   "position": [
+    400.0,
+    -180.0
+   ],
+   "settings": {
+    "descriptor": "VertexDescription.Tangent"
+   }
+  }
+ ],
+ "edges": [
+  {
+   "from": [
+    "scene",
+    1
+   ],
+   "to": [
+    "tinted",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_tint",
+    0
+   ],
+   "to": [
+    "tinted",
+    1
+   ]
+  },
+  {
+   "from": [
+    "behind",
+    1
+   ],
+   "to": [
+    "haze",
+    0
+   ]
+  },
+  {
+   "from": [
+    "n_p_haze",
+    0
+   ],
+   "to": [
+    "haze",
+    1
+   ]
+  },
+  {
+   "from": [
+    "tinted",
+    2
+   ],
+   "to": [
+    "sum",
+    0
+   ]
+  },
+  {
+   "from": [
+    "haze",
+    2
+   ],
+   "to": [
+    "sum",
+    1
+   ]
+  },
+  {
+   "from": [
+    "sum",
+    2
+   ],
+   "to": [
+    "fBaseColor",
+    0
+   ]
+  }
+ ],
+ "vertex_blocks": [
+  "vPosition",
+  "vNormal",
+  "vTangent"
+ ],
+ "fragment_blocks": [
+  "fBaseColor",
+  "fAlpha"
+ ],
+ "next_id": 1
+}

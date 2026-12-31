@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jage.Framework</AssemblyName>
+    <RootNamespace>Jage.Framework</RootNamespace>
+    <!-- JAGE's own surface: the analyser refuses a visible name with Unity in it (JAGE0005) -->
+    <GenerateRuntimeConfigurationFiles>true</GenerateRuntimeConfigurationFiles>
+    <JageSurface>true</JageSurface>
+    <!-- the XML documentation beside the assembly, which IDEs show on hover (manual 22, "IDE help"); the members without a summary stay allowed -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../engine/framework/starter/assets/ui/hud/framework.xml" LogicalName="Jage.Framework.Hud.xml" />
+    <EmbeddedResource Include="../../engine/framework/starter/assets/ui/hud/framework.uss" LogicalName="Jage.Framework.Hud.uss" />
+    <ProjectReference Include="../Jage.Runtime/Jage.Runtime.csproj" />
+    <ProjectReference Include="../Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="JageSurface" />
+  </ItemGroup>
+</Project>

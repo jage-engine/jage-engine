@@ -1,0 +1,29 @@
+{
+  "id": "aaaaao",
+  "stable": "cf840bb91e2c8509",
+  "name": "Spawn 3",
+  "components": {
+    "Coop.SpawnPoint": {
+      "seat": 3
+    },
+    "Transform": {
+      "position": [
+        0.5,
+        0.0,
+        5.0
+      ],
+      "rotation": [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

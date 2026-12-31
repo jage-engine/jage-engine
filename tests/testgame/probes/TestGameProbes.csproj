@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>TestGameProbes</AssemblyName>
+    <RootNamespace>TestGameProbes</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+  </PropertyGroup>
+  <Import Project="$(JageGeneratedDir)/Jage.Generated.props" Condition="Exists('$(JageGeneratedDir)/Jage.Generated.props')" />
+  <PropertyGroup Condition="'$(JageEngineServices)' != 'false'">
+    <DefineConstants>$(DefineConstants);JAGE_ENGINE_SERVICES</DefineConstants>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

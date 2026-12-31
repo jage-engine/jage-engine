@@ -1,0 +1,50 @@
+{
+  "id": "aaaaai",
+  "stable": "52454c4159000008",
+  "name": "Close",
+  "components": {
+    "Transform": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "VirtualCamera": {
+      "priority": 8,
+      "fov": 49,
+      "near_plane": 0.1,
+      "far_plane": 100
+    },
+    "CameraDolly": {
+      "spline": "aaaaag",
+      "orient": "Frame",
+      "distance": 6
+    },
+    "CameraLookAt": {
+      "target": "aaaaad",
+      "offset": [
+        0,
+        0.35,
+        0
+      ],
+      "up": [
+        0,
+        1,
+        0
+      ]
+    }
+  },
+  "children": []
+}

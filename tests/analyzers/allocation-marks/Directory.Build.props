@@ -1,0 +1,7 @@
+<Project>
+  <!-- the engine's C# SDK folder `jage script build` names; the reached allocations listed in the build (manual 22) -->
+  <Import Project="$(JageCSharpDir)Directory.Build.props" />
+  <PropertyGroup>
+    <JageReachedAllocations>warning</JageReachedAllocations>
+  </PropertyGroup>
+</Project>

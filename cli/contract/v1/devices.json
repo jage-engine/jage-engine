@@ -1,0 +1,21 @@
+{
+  "feature": "devices",
+  "command": "jage engine devices [--platform <p>] [--project <dir>] [--sdk <dir>] [--device <serial|name>] --json",
+  "members": {
+    "platform": "string",
+    "devices": [
+      {
+        "id": "string",
+        "name": "string",
+        "model": "string",
+        "state": "string, open set",
+        "os": "string",
+        "detail": "string",
+        "usable": "boolean",
+        "why": "string",
+        "asked": "boolean"
+      }
+    ],
+    "tool": "string"
+  }
+}

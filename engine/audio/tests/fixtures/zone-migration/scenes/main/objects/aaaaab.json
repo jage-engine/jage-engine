@@ -1,0 +1,19 @@
+{
+  "id": "aaaaab",
+  "stable": "a0d10000000000ab",
+  "name": "Hall",
+  "components": {
+    "ReverbZone": {
+      "min_distance": 2.0,
+      "max_distance": 6.0,
+      "preset": "Hangar",
+      "echo_colour": 7
+    },
+    "Transform": {
+      "position": [0.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [2.0, 2.0, 2.0]
+    }
+  },
+  "children": []
+}

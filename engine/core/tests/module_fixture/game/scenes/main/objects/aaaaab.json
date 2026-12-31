@@ -1,0 +1,12 @@
+{
+  "id": "aaaaab",
+  "stable": "5f0c1e2d3a4b5c6d",
+  "name": "Ship",
+  "components": {
+    "FixtureShip": {
+      "speed": 2.0,
+      "where": [0.0, 0.0, 0.0]
+    }
+  },
+  "children": []
+}

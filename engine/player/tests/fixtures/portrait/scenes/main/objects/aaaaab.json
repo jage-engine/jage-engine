@@ -1,0 +1,44 @@
+{
+  "id": "aaaaab",
+  "stable": "7ac1c53802b31b71",
+  "name": "Camera",
+  "components": {
+    "Camera": {
+      "$v": 2,
+      "clear_flags": "SolidColor",
+      "clear_color": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "msaa": 1,
+      "exposure_mode": "Fixed",
+      "post_processing": false,
+      "main": true
+    },
+    "Transform": {
+      "position": [
+        0.0,
+        0.0,
+        -10.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "AudioListener": {
+      "volume": 1.0,
+      "priority": 0
+    }
+  },
+  "children": []
+}

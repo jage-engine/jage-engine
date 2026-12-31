@@ -1,0 +1,16 @@
+Serve this folder intact at one HTTPS origin. For local play run jage web serve <folder>.
+Set these response headers on the page, its workers and the assets.
+
+Cross-Origin-Opener-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
+
+Serve .wasm as application/wasm and .js and .mjs as text/javascript.
+Use a fresh URL for each release or revalidate all files on every load.
+Opening index.html as a file cannot supply the isolation for shared memory.
+
+To embed a player in a page on that origin, set the same headers on the page.
+Give the container a width and height. Reserve the id canvas and window.Module.
+Import mount from ./jage-embed.mjs, call const game = await mount(container)
+and await game.ready for the first frame. Call game.fullscreen() or
+game.lockPointer() directly from a click handler. Escape releases the mode.
+In an iframe, give the frame fullscreen permission and keep the parent isolated.

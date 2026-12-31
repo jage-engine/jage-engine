@@ -1,0 +1,10 @@
+{
+  "format": "jage-scene",
+  "version": 2,
+  "name": "booth",
+  "kind": "prefab",
+  "objects": [
+    "aaaaab"
+  ],
+  "next_id": 2
+}

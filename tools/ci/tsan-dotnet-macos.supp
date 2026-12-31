@@ -1,0 +1,9 @@
+# the .NET runtime is not instrumented (manual 22); Darwin has no called_from_lib, so its reports match by module
+deadlock:libcoreclr.dylib
+race:libcoreclr.dylib
+deadlock:libclrjit.dylib
+race:libclrjit.dylib
+deadlock:libSystem.Native.dylib
+race:libSystem.Native.dylib
+deadlock:libhostfxr.dylib
+deadlock:libhostpolicy.dylib

@@ -1,0 +1,22 @@
+<UI>
+  <VisualElement class="jage-controls">
+    <VisualElement class="jage-row">
+      <Label class="jage-heading" loc="jage.controls.title"/>
+      <Button name="jage-defaults" loc="jage.controls.defaults"/>
+    </VisualElement>
+    <VisualElement class="jage-row">
+      <Label class="jage-action" loc="jage.controls.action"/>
+      <Label class="jage-slot" loc="jage.controls.keys"/>
+      <Label class="jage-slot" loc="jage.controls.pad"/>
+      <Label class="jage-reset" text=""/>
+    </VisualElement>
+    <ScrollView name="jage-actions" style="flex-grow: 1; flex-basis: 0px; min-height: 0px;"/>
+    <Label name="jage-status" loc="jage.controls.select"/>
+    <VisualElement name="jage-conflict" class="jage-row" style="display: none;">
+      <Button name="jage-cancel" loc="jage.cancel"/>
+      <Button name="jage-swap" loc="jage.controls.swap"/>
+      <Button name="jage-replace" loc="jage.controls.replace"/>
+    </VisualElement>
+    <InputPrompt name="jage-stop" glyph-keyboard="key/escape" glyph-gamepad="pad/start" loc="jage.cancel" style="display: none; min-height: 48px;"/>
+  </VisualElement>
+</UI>

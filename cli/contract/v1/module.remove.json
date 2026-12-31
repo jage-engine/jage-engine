@@ -1,0 +1,9 @@
+{
+  "feature": "module.remove",
+  "command": "jage engine module remove <platform> [--part <id>]... --json",
+  "members": {
+    "removed": [
+      "string"
+    ]
+  }
+}

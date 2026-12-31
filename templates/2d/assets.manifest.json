@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "b14a7c2e903d5f18",
+      "path": "input/controls.actions.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "b24a7c2e903d5f19",
+      "path": "materials/sprite.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "b34a7c2e903d5f1a",
+      "path": "sprites/hero.png",
+      "licence": "Apache-2.0",
+      "settings": {
+        "sprite_mode": "single",
+        "pixels_per_unit": 32,
+        "filter_mode": "point",
+        "alpha_dilate": true
+      },
+      "subassets": [
+        {
+          "name": "sprite:hero",
+          "id": "aa1d430640062b9a"
+        }
+      ]
+    },
+    {
+      "id": "b54a7c2e903d5f1c",
+      "path": "sprites/pickup.png",
+      "licence": "Apache-2.0",
+      "settings": {
+        "sprite_mode": "single",
+        "pixels_per_unit": 32,
+        "filter_mode": "point",
+        "alpha_dilate": true
+      },
+      "subassets": [
+        {
+          "name": "sprite:pickup",
+          "id": "4d047830bffb6260"
+        }
+      ]
+    },
+    {
+      "id": "b44a7c2e903d5f1b",
+      "path": "sprites/platform.png",
+      "licence": "Apache-2.0",
+      "settings": {
+        "sprite_mode": "single",
+        "pixels_per_unit": 32,
+        "filter_mode": "point",
+        "alpha_dilate": true,
+        "border": [
+          6,
+          6,
+          6,
+          6
+        ]
+      },
+      "subassets": [
+        {
+          "name": "sprite:platform",
+          "id": "3eb9c9340fa30e97"
+        }
+      ]
+    },
+    {
+      "id": "b84a7c2e903d5f1f",
+      "path": "ui/credits.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "b94a7c2e903d5f20",
+      "path": "ui/credits.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "ba4a7c2e903d5f21",
+      "path": "ui/credits.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "b64a7c2e903d5f1d",
+      "path": "ui/hud.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "b74a7c2e903d5f1e",
+      "path": "ui/hud.xml",
+      "licence": "Apache-2.0"
+    }
+  ]
+}
+

@@ -1,0 +1,19 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "FixtureDrift",
+  "id": "4d1f0a7be2c84e53b6a9d07c51e8f324",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary"
+  },
+  "profiles": []
+}

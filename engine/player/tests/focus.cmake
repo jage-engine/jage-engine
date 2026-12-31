@@ -1,0 +1,71 @@
+# player.focus: a held key, the window losing and regaining the focus as the window system says it, then a click on the test game's button
+# (cmake -DJAGE=<jage> -DPROJECT=<dir> -DASSEMBLY=<dll> -DOUT=<dir> -P). The button ends the run with 7 when W was released by the
+# focus loss, stayed up after the return and Application.FocusChanged came once each way; 9 when not (tests/testgame/csharp/Presentation.cs).
+file(MAKE_DIRECTORY "${OUT}")
+file(WRITE "${OUT}/focus.json" "[{\"frame\": 10, \"down\": \"W\"}, {\"frame\": 20, \"blur\": true}, {\"frame\": 30, \"focus\": true}, {\"frame\": 40, \"click\": [320, 180]}]")
+execute_process(COMMAND "${JAGE}" play "${PROJECT}" --assembly "${ASSEMBLY}" --offscreen --frames 80 --fixed-hz 60 --size 640x360
+    --input "${OUT}/focus.json" -- --focus-quit OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
+if("${_out}${_err}" MATCHES "no native graphics device")  # the player reports it on stderr
+    message("skipped: no native graphics device")
+    return()
+endif()
+if(NOT _rc EQUAL 7)
+    message(FATAL_ERROR "the focus loss did not release the key or did not reach the game: exit ${_rc} (7: as expected, 9: a stale key or a missing focus event, 8 or 0: no click)\n${_out}${_err}")
+endif()
+message("the focus loss released the key and the game heard it lose and regain the focus: exit ${_rc}")
+
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/JageSyncProject.cmake")
+file(REMOVE_RECURSE "${OUT}/proj-defaults")
+jage_copy_project("${PROJECT}" "${OUT}/proj-defaults")
+
+# pause on blur: on the wall clock (no --fixed-hz) with run_in_background false, blurred frames hold the simulation (0 steps while blurred, resumes on focus)
+file(READ "${OUT}/proj-defaults/project.json" _bgjson)
+string(JSON _bgjson SET "${_bgjson}" settings player run_in_background false)
+file(WRITE "${OUT}/proj-defaults/project.json" "${_bgjson}")
+file(WRITE "${OUT}/blur-all.json" "[{\"frame\": 1, \"blur\": true}]")
+execute_process(COMMAND "${JAGE}" play "${OUT}/proj-defaults" --assembly "${ASSEMBLY}" --offscreen --frames 30 --size 320x180
+    --input "${OUT}/blur-all.json" --json OUTPUT_VARIABLE _ballout ERROR_VARIABLE _ballerr RESULT_VARIABLE _ballrc)
+if(NOT _ballrc EQUAL 0)
+    message(FATAL_ERROR "blur-all run failed: exit ${_ballrc}\n${_ballout}${_ballerr}")
+endif()
+string(JSON _blur_only_steps GET "${_ballout}" steps)
+if(NOT _blur_only_steps EQUAL 0)
+    message(FATAL_ERROR "blur did not hold simulation at 0 steps: got ${_blur_only_steps}\n${_ballout}")
+endif()
+file(WRITE "${OUT}/pause-blur.json" "[{\"frame\": 1, \"blur\": true}, {\"frame\": 2, \"dump\": \"${OUT}/blur-start.jsonl\"}, {\"frame\": 20, \"dump\": \"${OUT}/blur-end.jsonl\"}, {\"frame\": 21, \"focus\": true}]")
+execute_process(COMMAND "${JAGE}" play "${OUT}/proj-defaults" --assembly "${ASSEMBLY}" --offscreen --frames 80 --size 320x180
+    --input "${OUT}/pause-blur.json" --json OUTPUT_VARIABLE _bout ERROR_VARIABLE _berr RESULT_VARIABLE _brc)
+if(NOT _brc EQUAL 0 OR NOT EXISTS "${OUT}/blur-start.jsonl" OR NOT EXISTS "${OUT}/blur-end.jsonl")
+    message(FATAL_ERROR "pause-on-blur run failed: exit ${_brc}\n${_bout}${_berr}")
+endif()
+file(READ "${OUT}/blur-start.jsonl" _bstart)
+file(READ "${OUT}/blur-end.jsonl" _bend)
+# the line of the renderer's counters is no part of the world: a shadow map kept from an earlier frame draws no triangle
+string(REGEX REPLACE "{\"renderer\":[^\n]*\n" "" _bstart "${_bstart}")
+string(REGEX REPLACE "{\"renderer\":[^\n]*\n" "" _bend "${_bend}")
+string(JSON _total_steps GET "${_bout}" steps)
+if(_bstart STREQUAL "" OR NOT _bstart STREQUAL _bend OR NOT _total_steps GREATER 0)
+    message(FATAL_ERROR "blur did not keep world frozen across frames 2..20 or focus did not resume simulation: total_steps=${_total_steps}\n${_bout}")
+endif()
+message("pause on blur held simulation at 0 steps while blurred (world frozen across frames 2..20) and resumed to ${_total_steps} steps after focus")
+
+# project settings defaults (player.fullscreen, player.vsync) and CLI overrides (--windowed, --fullscreen, --vsync)
+file(READ "${OUT}/proj-defaults/project.json" _pjson)
+string(JSON _pjson SET "${_pjson}" settings player fullscreen true)
+string(JSON _pjson SET "${_pjson}" settings player vsync 2)
+file(WRITE "${OUT}/proj-defaults/project.json" "${_pjson}")
+execute_process(COMMAND "${JAGE}" play "${OUT}/proj-defaults" --assembly "${ASSEMBLY}" --offscreen --frames 5 --fixed-hz 60 --size 320x180 --json
+    OUTPUT_VARIABLE _dout ERROR_VARIABLE _derr RESULT_VARIABLE _drc)
+execute_process(COMMAND "${JAGE}" play "${OUT}/proj-defaults" --assembly "${ASSEMBLY}" --offscreen --frames 5 --fixed-hz 60 --size 320x180 --windowed --vsync off --json
+    OUTPUT_VARIABLE _oout ERROR_VARIABLE _oerr RESULT_VARIABLE _orc)
+if(NOT _drc EQUAL 0 OR NOT _orc EQUAL 0)
+    message(FATAL_ERROR "fullscreen/vsync default or override run failed: rc=${_drc}/${_orc}\n${_dout}${_derr}${_oout}${_oerr}")
+endif()
+string(JSON _dfull GET "${_dout}" fullscreen)
+string(JSON _dvsync GET "${_dout}" vsync)
+string(JSON _ofull GET "${_oout}" fullscreen)
+string(JSON _ovsync GET "${_oout}" vsync)
+if(NOT _dfull STREQUAL "ON" OR NOT _dvsync EQUAL 2 OR NOT _ofull STREQUAL "OFF" OR NOT _ovsync EQUAL 0)
+    message(FATAL_ERROR "project defaults / CLI overrides mismatch: default=${_dfull}/${_dvsync}, override=${_ofull}/${_ovsync}")
+endif()
+message("project defaults fullscreen=true vsync=2 and CLI overrides --windowed --vsync off verified")

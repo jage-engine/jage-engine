@@ -1,0 +1,8 @@
+<UI>
+  <VisualElement name="root" class="root" picking="ignore">
+    <Label name="title" class="title" text="GAME VIEW"/>
+    <Label name="angle" class="value" text="0 DEGREES"/>
+    <Label name="hint" class="hint" text="HOLD SPACE TO SPIN FASTER"/>
+    <Label name="version" class="version" text=""/>
+  </VisualElement>
+</UI>

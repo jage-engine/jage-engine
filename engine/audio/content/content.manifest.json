@@ -1,0 +1,1426 @@
+{
+  "format": "jage-audio-content",
+  "version": 1,
+  "files": [
+    {
+      "path": "audio/clips/carpet-impact-1.ogg",
+      "id": "1555065d99e9897b",
+      "sha256": "24f2fe042cc911ae4eea4e6475734fd327435307bd3ba2f5f646f4d08418f1aa",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Froey_)",
+        "entry": "https://freesound.org/people/Froey_/sounds/723792/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/723/723792_8331855-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Froey_/sounds/723792/",
+        "download": "https://cdn.freesound.org/previews/723/723792_8331855-hq.ogg",
+        "author": "Froey_",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "phone dropped on carpet; Freesound 723792 'Phone falling onto hard carpet' (HQ preview ogg 723792_8331855-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-impact-2.ogg",
+      "id": "db9a598990cfc056",
+      "sha256": "cc114e5cd20bc04e85c50d06d66ebf26fe83a0259e442292d0a7a866c0cd24fd",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Group39)",
+        "entry": "https://freesound.org/people/Group39/sounds/708462/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/708/708462_15367714-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Group39/sounds/708462/",
+        "download": "https://cdn.freesound.org/previews/708/708462_15367714-hq.ogg",
+        "author": "Group39",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "hammer dropped on carpet; Freesound 708462 'SFX Hammer_Int_Dropping Hammer on Carpet' (HQ preview ogg 708462_15367714-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-slide.ogg",
+      "id": "b05738c587b4f43e",
+      "sha256": "40554f62d08a1f04a8e273c83734f753c0a9f3bc433fa6d380ee95d0bc35c107",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (crcavol)",
+        "entry": "https://freesound.org/people/crcavol/sounds/154630/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/154/154630_2592500-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/crcavol/sounds/154630/",
+        "download": "https://cdn.freesound.org/previews/154/154630_2592500-hq.ogg",
+        "author": "crcavol",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady section of an object dragged on carpet; cut 2.16-4.16 s; Freesound 154630 'Dragging_On_Carpet.aif' (HQ preview ogg 154630_2592500-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-step-1.ogg",
+      "id": "7af1dde64ffd70b3",
+      "sha256": "474131ea3110758bc9464f21e5a47be9151dc908b19937f6a74e80b75dd8053e",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_carpet_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-step-2.ogg",
+      "id": "fffe8cecaed8a72e",
+      "sha256": "4d4a9954d527942c07fd66830292320cde1e537a9308419d511c48a0fb4ded7d",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (kevinklang)",
+        "entry": "https://freesound.org/people/kevinklang/sounds/843638/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/843/843638_14469752-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/kevinklang/sounds/843638/",
+        "download": "https://cdn.freesound.org/previews/843/843638_14469752-hq.ogg",
+        "author": "kevinklang",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 843638 'SFX_footstep_walk_carpet_dry_0_v4' (HQ preview ogg 843638_14469752-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-step-3.ogg",
+      "id": "14b3ede232c9774d",
+      "sha256": "2fe0f33e813a4eb4afc62513a1922dc4e4da153677a8dd67e4c3c07eac754542",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (MindlessTrails)",
+        "entry": "https://freesound.org/people/MindlessTrails/sounds/509534/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/509/509534_9069305-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/MindlessTrails/sounds/509534/",
+        "download": "https://cdn.freesound.org/previews/509/509534_9069305-hq.ogg",
+        "author": "MindlessTrails",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a walking sequence; cut 1.05-1.62 s; Freesound 509534 'FootstepsCarpet.wav' (HQ preview ogg 509534_9069305-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/carpet-step-4.ogg",
+      "id": "32bd19e00e22fa50",
+      "sha256": "61eca06c1e45072ea10e0e77091c765f772e4c76572abbe4dddc88170ea8bef6",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (MindlessTrails)",
+        "entry": "https://freesound.org/people/MindlessTrails/sounds/509534/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/509/509534_9069305-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/MindlessTrails/sounds/509534/",
+        "download": "https://cdn.freesound.org/previews/509/509534_9069305-hq.ogg",
+        "author": "MindlessTrails",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a walking sequence; cut 2.87-3.45 s; Freesound 509534 'FootstepsCarpet.wav' (HQ preview ogg 509534_9069305-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-impact-1.ogg",
+      "id": "8cb82f416ba6832c",
+      "sha256": "116e23f66ef5a96f8af0564d40a5ceaf14a1b7bf201ce5b4b6e92faa11e3b61b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (dichardson)",
+        "entry": "https://freesound.org/people/dichardson/sounds/570976/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/570/570976_7987826-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/dichardson/sounds/570976/",
+        "download": "https://cdn.freesound.org/previews/570/570976_7987826-hq.ogg",
+        "author": "dichardson",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 570976 'Stone Drop on Grass 3.wav' (HQ preview ogg 570976_7987826-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-impact-2.ogg",
+      "id": "fab05351506ee545",
+      "sha256": "ae953d609ec46ee45fb0048225389ecd619352c417cb0601f736b70d01917635",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (alegemaate)",
+        "entry": "https://freesound.org/people/alegemaate/sounds/364690/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/364/364690_2531187-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/alegemaate/sounds/364690/",
+        "download": "https://cdn.freesound.org/previews/364/364690_2531187-hq.ogg",
+        "author": "alegemaate",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 364690 'Human Impact on Ground' (HQ preview ogg 364690_2531187-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-slide.ogg",
+      "id": "f594394eecaba39f",
+      "sha256": "c42f324563186f1d890e20b7ef0f4ce96d4fd1d45d6e5d6c8346009dcdd1e3b3",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (werrie.f_)",
+        "entry": "https://freesound.org/people/werrie.f_/sounds/594510/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/594/594510_13390922-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/werrie.f_/sounds/594510/",
+        "download": "https://cdn.freesound.org/previews/594/594510_13390922-hq.ogg",
+        "author": "werrie.f_",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady section of hands running through grass; cut 2.50-4.50 s; Freesound 594510 'Hands running through grass 21100214.wav' (HQ preview ogg 594510_13390922-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-step-1.ogg",
+      "id": "f68f3f51d6cd2de4",
+      "sha256": "6ebf103be51a4fd99ce72b0d4abf2734e8833a9b7a145c8f9db477712d30803e",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_grass_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-step-2.ogg",
+      "id": "ce45425a05245e7d",
+      "sha256": "d8f7ff10fd60d481d1c960e833ccc54ac0ccfc5540f2e9f01c073c7c3c2fc63f",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_grass_001.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-step-3.ogg",
+      "id": "61cbe3779934551e",
+      "sha256": "1383000b18cd8a2bb9c25149573177319b78f9468c234ae87868224a2a5fa8a0",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_grass_002.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/grass-step-4.ogg",
+      "id": "7f912f49b473186f",
+      "sha256": "e057f09eb28a1b3995820440b807e7cb04d13e58f66dde00a1b398ac610ffedb",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_grass_003.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-impact-1.ogg",
+      "id": "c89e3a63a8119c43",
+      "sha256": "b8a3f0e985c8f8d5a1c698b80782385dd8e9c4524909178f753bf6557404580b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/impactMetal_heavy_001.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-impact-2.ogg",
+      "id": "cd396b7be65c89fe",
+      "sha256": "60e5912e362f7dbbeffc58f0b78ba8f6b66f7ab3bd6a5dd9c47c0d1d9a71da82",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/impactMetal_medium_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-slide.ogg",
+      "id": "5ff6f8a9bfe2af66",
+      "sha256": "c02b52e60eb83aaad0179cf11ffc7efd72dd866cf1a138e30d8c6c7a5ae7e5dc",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (dslrguide)",
+        "entry": "https://freesound.org/people/dslrguide/sounds/321480/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/321/321480_5485024-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/dslrguide/sounds/321480/",
+        "download": "https://cdn.freesound.org/previews/321/321480_5485024-hq.ogg",
+        "author": "dslrguide",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 321480 'Metal Scrape' (HQ preview ogg 321480_5485024-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-step-1.ogg",
+      "id": "5149fa845a965a3b",
+      "sha256": "4f0400d6e624fa0a5804553fad618046e05cb9408f77352bf5efb3743245a4ab",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (atleastrelatively)",
+        "entry": "https://freesound.org/people/atleastrelatively/sounds/816413/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/816/816413_17614127-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/atleastrelatively/sounds/816413/",
+        "download": "https://cdn.freesound.org/previews/816/816413_17614127-hq.ogg",
+        "author": "atleastrelatively",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 816413 'metal footstep' (HQ preview ogg 816413_17614127-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-step-2.ogg",
+      "id": "bda34db536966016",
+      "sha256": "607f24af20994b9264137944f208ebc8b56d7639a584b09c96dbd868693f7ea1",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (raceynovel)",
+        "entry": "https://freesound.org/people/raceynovel/sounds/398554/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/398/398554_7590843-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/raceynovel/sounds/398554/",
+        "download": "https://cdn.freesound.org/previews/398/398554_7590843-hq.ogg",
+        "author": "raceynovel",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 398554 'footstep_metal.ogg' (HQ preview ogg 398554_7590843-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-step-3.ogg",
+      "id": "bc4f8eaa1cce23d5",
+      "sha256": "8ea4f295256031dc2b3c29076d1b0a25f0aa9849251829a12035e09e2c1e1002",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (GiocoSound)",
+        "entry": "https://freesound.org/people/GiocoSound/sounds/421151/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/421/421151_5820033-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/GiocoSound/sounds/421151/",
+        "download": "https://cdn.freesound.org/previews/421/421151_5820033-hq.ogg",
+        "author": "GiocoSound",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 421151 'Footstep_Metal_Crouch_5.wav' (HQ preview ogg 421151_5820033-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/metal-step-4.ogg",
+      "id": "f30bd67d7b026ab8",
+      "sha256": "c7cdae205620b0333aa1e67813527f508ceb3d8c9015e2f667756204238d8186",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Phil25)",
+        "entry": "https://freesound.org/people/Phil25/sounds/208101/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/208/208101_2943165-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Phil25/sounds/208101/",
+        "download": "https://cdn.freesound.org/previews/208/208101_2943165-hq.ogg",
+        "author": "Phil25",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a walking sequence; cut 7.29-7.90 s; Freesound 208101 'Metal Steps' (HQ preview ogg 208101_2943165-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-impact-1.ogg",
+      "id": "4d65aedb53f043f4",
+      "sha256": "723611f2edf5202344eef740a04349be4e43e3737a0630574379b684d5b0975c",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Elements-Library)",
+        "entry": "https://freesound.org/people/Elements-Library/sounds/683788/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/683/683788_14876768-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Elements-Library/sounds/683788/",
+        "download": "https://cdn.freesound.org/previews/683/683788_14876768-hq.ogg",
+        "author": "Elements-Library",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of hard impacts on sand; cut 9.20-10.35 s; Freesound 683788 'Hard Impact on Sand' (HQ preview ogg 683788_14876768-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-impact-2.ogg",
+      "id": "fb38efccba20b4cd",
+      "sha256": "6638925963a9f75813c411d8c5d9d392c5ededdbb4a31125487a9a8ea832856e",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Elements-Library)",
+        "entry": "https://freesound.org/people/Elements-Library/sounds/683788/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/683/683788_14876768-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Elements-Library/sounds/683788/",
+        "download": "https://cdn.freesound.org/previews/683/683788_14876768-hq.ogg",
+        "author": "Elements-Library",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of hard impacts on sand; cut 5.39-6.50 s; Freesound 683788 'Hard Impact on Sand' (HQ preview ogg 683788_14876768-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-slide.ogg",
+      "id": "5c3182314666afe7",
+      "sha256": "f84bddce181fb4abbfd3849e0444ee4a18e85c8444d43b177cb5868b0b399bc2",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Tim_Verberne)",
+        "entry": "https://freesound.org/people/Tim_Verberne/sounds/576088/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/576/576088_4838691-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Tim_Verberne/sounds/576088/",
+        "download": "https://cdn.freesound.org/previews/576/576088_4838691-hq.ogg",
+        "author": "Tim_Verberne",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady section of friction on sand; cut 5.70-7.70 s; Freesound 576088 'S_L_1_Friction_Sand_01.wav' (HQ preview ogg 576088_4838691-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-step-1.ogg",
+      "id": "7d2178ea66eb34cc",
+      "sha256": "8d762b00a9cb69bf93b256f3c4f7138ca266d41748cb7a55c7ef0f561283aab3",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (BranndyBottle)",
+        "entry": "https://freesound.org/people/BranndyBottle/sounds/464699/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/464/464699_7358035-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/BranndyBottle/sounds/464699/",
+        "download": "https://cdn.freesound.org/previews/464/464699_7358035-hq.ogg",
+        "author": "BranndyBottle",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 464699 'sandwalking_step1.wav' (HQ preview ogg 464699_7358035-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-step-2.ogg",
+      "id": "edc398cf30d54e65",
+      "sha256": "1240cd5acd08a4eaac40962b2876f0cd9366385c0381312b2d04b0f7738dc1aa",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Nox_Sound)",
+        "entry": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "download": "https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg",
+        "author": "Nox_Sound",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of boot steps on wet sand; cut 3.38-4.05 s; Freesound 564893 'Footsteps_Mountain_Boots_Wet_Sand_Sequence_Mono.wav' (HQ preview ogg 564893_9250976-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-step-3.ogg",
+      "id": "182219f1120e0ca6",
+      "sha256": "ec8e375cb9b5b5b5cb73027522d7f88846128a56ff888f5b3af31d86689ec692",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Nox_Sound)",
+        "entry": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "download": "https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg",
+        "author": "Nox_Sound",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of boot steps on wet sand; cut 10.84-11.45 s; Freesound 564893 'Footsteps_Mountain_Boots_Wet_Sand_Sequence_Mono.wav' (HQ preview ogg 564893_9250976-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/sand-step-4.ogg",
+      "id": "36c165c32e0673b7",
+      "sha256": "50751de07296956ec5c1f7066c56b46a0f24d20e1cd4dd4e1394fb67e4819e7b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Nox_Sound)",
+        "entry": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Nox_Sound/sounds/564893/",
+        "download": "https://cdn.freesound.org/previews/564/564893_9250976-hq.ogg",
+        "author": "Nox_Sound",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of boot steps on wet sand; cut 19.70-20.40 s; Freesound 564893 'Footsteps_Mountain_Boots_Wet_Sand_Sequence_Mono.wav' (HQ preview ogg 564893_9250976-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-impact-1.ogg",
+      "id": "47cf6bbccc668a43",
+      "sha256": "614c5af26bcd3cdb6f6a3fc6d9f5db5da718fc5fa39551ef5ef369f448639c48",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Elements-Library)",
+        "entry": "https://freesound.org/people/Elements-Library/sounds/683789/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/683/683789_14876768-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Elements-Library/sounds/683789/",
+        "download": "https://cdn.freesound.org/previews/683/683789_14876768-hq.ogg",
+        "author": "Elements-Library",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of hard impacts on snow; cut 12.19-13.40 s; Freesound 683789 'Hard Impact on Snow' (HQ preview ogg 683789_14876768-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-impact-2.ogg",
+      "id": "4c6a9cd50ab177fe",
+      "sha256": "0ad042559c1605d36ccc51d33954381aa9b017f531f405ecbeeea08fb5729e27",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Elements-Library)",
+        "entry": "https://freesound.org/people/Elements-Library/sounds/683789/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/683/683789_14876768-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Elements-Library/sounds/683789/",
+        "download": "https://cdn.freesound.org/previews/683/683789_14876768-hq.ogg",
+        "author": "Elements-Library",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of hard impacts on snow; cut 8.10-9.30 s; Freesound 683789 'Hard Impact on Snow' (HQ preview ogg 683789_14876768-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-slide.ogg",
+      "id": "33b50d2898097966",
+      "sha256": "c2d039559fa97fd0c755a18dd4c7b34eb7ab36e23b5c94c3a2520c6250abb03e",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Nox_Sound)",
+        "entry": "https://freesound.org/people/Nox_Sound/sounds/667729/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/667/667729_9250976-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Nox_Sound/sounds/667729/",
+        "download": "https://cdn.freesound.org/previews/667/667729_9250976-hq.ogg",
+        "author": "Nox_Sound",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady section of a snowboard sliding on snow; cut 105.00-107.00 s; Freesound 667729 'Snowboard_Sequence_Mono.wav' (HQ preview ogg 667729_9250976-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-step-1.ogg",
+      "id": "4410ce0da47f983b",
+      "sha256": "8f88b05db6f48670ad2e8f465bfdac7594a7807afd68ba7431f27b92878fee85",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_snow_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-step-2.ogg",
+      "id": "b06a213e807f9e16",
+      "sha256": "5bcffffaad93d2c63ae37f6af2e0583bcf7d211e0f1081a66ffad64e5ade8fb7",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_snow_001.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-step-3.ogg",
+      "id": "af16623366b761d5",
+      "sha256": "978ab82530c17578929e744dc54d4874a571dd07fc2163eab79facba0f102b57",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_snow_002.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/snow-step-4.ogg",
+      "id": "e5d2aa06c4eba8b8",
+      "sha256": "c3a502739b5e35af27d25b9c53ddc86633882af5de3c8b3022d4819d96f6740a",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_snow_003.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-impact-1.ogg",
+      "id": "8b9fb99f980a04a5",
+      "sha256": "b5945b821687b8266a59232dadcebbc3152bff7930f236940bf7610dbd865eaa",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (xtra1)",
+        "entry": "https://freesound.org/people/xtra1/sounds/858891/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/858/858891_18963922-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/xtra1/sounds/858891/",
+        "download": "https://cdn.freesound.org/previews/858/858891_18963922-hq.ogg",
+        "author": "xtra1",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of stone on stone hits; cut 2.50-3.45 s; Freesound 858891 'Stone on Stone Hit' (HQ preview ogg 858891_18963922-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-impact-2.ogg",
+      "id": "1afd99bace1feb0c",
+      "sha256": "0f4edca98c1fa978f5cf4419dad3566db361b8237e5a5a659e6dc8c6b040cff5",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (xtra1)",
+        "entry": "https://freesound.org/people/xtra1/sounds/858891/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/858/858891_18963922-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/xtra1/sounds/858891/",
+        "download": "https://cdn.freesound.org/previews/858/858891_18963922-hq.ogg",
+        "author": "xtra1",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single hit cut from a series of stone on stone hits; cut 6.30-7.40 s; Freesound 858891 'Stone on Stone Hit' (HQ preview ogg 858891_18963922-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-slide.ogg",
+      "id": "b36e129646d7d1ac",
+      "sha256": "4d1fa9a819c957ae199e284e891e29f7b99ae3b355fb927220616711b21fe0dd",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (PostProdDog)",
+        "entry": "https://freesound.org/people/PostProdDog/sounds/578488/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/578/578488_6911631-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/PostProdDog/sounds/578488/",
+        "download": "https://cdn.freesound.org/previews/578/578488_6911631-hq.ogg",
+        "author": "PostProdDog",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady section of a cinderblock dragged across concrete; cut 1.00-3.00 s; Freesound 578488 'Dragging a Cinderblock Across Concrete' (HQ preview ogg 578488_6911631-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-step-1.ogg",
+      "id": "25a7e11fb84c6d25",
+      "sha256": "fc5f6686bf58d44c4ba7d97655a32d2d1b804175fc599183798325e0b381515b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Yoyodaman234)",
+        "entry": "https://freesound.org/people/Yoyodaman234/sounds/166508/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/166/166508_2792951-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Yoyodaman234/sounds/166508/",
+        "download": "https://cdn.freesound.org/previews/166/166508_2792951-hq.ogg",
+        "author": "Yoyodaman234",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 166508 'concrete footstep 2' (HQ preview ogg 166508_2792951-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-step-2.ogg",
+      "id": "b505c13aee62538c",
+      "sha256": "746551d0e5a4da0882816853146b8953011bca9e7e7d1e8f3d6fcb76dcaaa6b2",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (sgossner)",
+        "entry": "https://freesound.org/people/sgossner/sounds/197780/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/197/197780_2475994-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/sgossner/sounds/197780/",
+        "download": "https://cdn.freesound.org/previews/197/197780_2475994-hq.ogg",
+        "author": "sgossner",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 197780 'Footstep on Stone 3' (HQ preview ogg 197780_2475994-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-step-3.ogg",
+      "id": "895a1123d3574e0b",
+      "sha256": "e777366e6c66cff8e27f95ad560b9c1654adb5648c8c31dc9bcf4b9092dad6eb",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Wdomino)",
+        "entry": "https://freesound.org/people/Wdomino/sounds/517137/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/517/517137_5026978-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Wdomino/sounds/517137/",
+        "download": "https://cdn.freesound.org/previews/517/517137_5026978-hq.ogg",
+        "author": "Wdomino",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 517137 'Footsteps Stone (6).wav' (HQ preview ogg 517137_5026978-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/stone-step-4.ogg",
+      "id": "1dedfd13f0b88c62",
+      "sha256": "ca29e6c6e57673b2563509b2964c5c06236b857ee7b05e48c6f73936fcae196b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (KieranKeegan)",
+        "entry": "https://freesound.org/people/KieranKeegan/sounds/422762/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/422/422762_6616210-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/KieranKeegan/sounds/422762/",
+        "download": "https://cdn.freesound.org/previews/422/422762_6616210-hq.ogg",
+        "author": "KieranKeegan",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 422762 'Footsteps_Stone_4.wav' (HQ preview ogg 422762_6616210-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-impact-1.ogg",
+      "id": "b7cb9a64a39a7267",
+      "sha256": "8a13d3a7445ef13647eaed21ea34b1b47b174ae04307be94e71ee4dda5528392",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (roboroo)",
+        "entry": "https://freesound.org/people/roboroo/sounds/436792/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/436/436792_3206727-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/roboroo/sounds/436792/",
+        "download": "https://cdn.freesound.org/previews/436/436792_3206727-hq.ogg",
+        "author": "roboroo",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "splash; Freesound 436792 'Large Splash' (HQ preview ogg 436792_3206727-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-impact-2.ogg",
+      "id": "e4dbeb7e1a44d712",
+      "sha256": "ca2cb45833fc950bdd81af5981af5cca39f5177ae49c759527fa6d851bf0d6f6",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (qubodup)",
+        "entry": "https://freesound.org/people/qubodup/sounds/737234/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/737/737234_71257-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/qubodup/sounds/737234/",
+        "download": "https://cdn.freesound.org/previews/737/737234_71257-hq.ogg",
+        "author": "qubodup",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "splash; Freesound 737234 'Water Splash' (HQ preview ogg 737234_71257-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-slide.ogg",
+      "id": "5e85fef66c3e5162",
+      "sha256": "972f2e167f137f71a3ed89311fa07173f2b10371b06010e00ef9256b928cfa91",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (PerMagnusLindborg)",
+        "entry": "https://freesound.org/people/PerMagnusLindborg/sounds/224011/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/224/224011_4157407-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/PerMagnusLindborg/sounds/224011/",
+        "download": "https://cdn.freesound.org/previews/224/224011_4157407-hq.ogg",
+        "author": "PerMagnusLindborg",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "section of a boat hull moving through water with waves splashing against it; cut 0.60-2.20 s; Freesound 224011 'hilarie - sound of waves splashing against the boat as it moves through the water.mp3' (HQ preview ogg 224011_4157407-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-step-1.ogg",
+      "id": "31ebc46fd0b5fe5f",
+      "sha256": "6b56723868e5a98d39c37c3994740e1ddd3b3a042c0046f445db5b0e9063379c",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (coffeemakessounds)",
+        "entry": "https://freesound.org/people/coffeemakessounds/sounds/849638/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/849/849638_18040462-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/coffeemakessounds/sounds/849638/",
+        "download": "https://cdn.freesound.org/previews/849/849638_18040462-hq.ogg",
+        "author": "coffeemakessounds",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Freesound 849638 'step_water' (HQ preview ogg 849638_18040462-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-step-2.ogg",
+      "id": "37d5547d48d537ea",
+      "sha256": "f3b7bb52251196ad6575ff529686c6e6007000669c7c8e6e62b400d757a9811f",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (ChristopherJngs)",
+        "entry": "https://freesound.org/people/ChristopherJngs/sounds/861369/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/861/861369_8154783-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/ChristopherJngs/sounds/861369/",
+        "download": "https://cdn.freesound.org/previews/861/861369_8154783-hq.ogg",
+        "author": "ChristopherJngs",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of steps in shallow water; cut 0.93-1.40 s; Freesound 861369 'Splashing Footsteps Shallow Water' (HQ preview ogg 861369_8154783-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-step-3.ogg",
+      "id": "4cbfc572ccf1ffa9",
+      "sha256": "770fa2a49ab9ce6ebdf6266b3403de85cd57b2c24cb4315a0f9d832eecd5376b",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (ChristopherJngs)",
+        "entry": "https://freesound.org/people/ChristopherJngs/sounds/861369/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/861/861369_8154783-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/ChristopherJngs/sounds/861369/",
+        "download": "https://cdn.freesound.org/previews/861/861369_8154783-hq.ogg",
+        "author": "ChristopherJngs",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of steps in shallow water; cut 3.63-4.20 s; Freesound 861369 'Splashing Footsteps Shallow Water' (HQ preview ogg 861369_8154783-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/water-step-4.ogg",
+      "id": "fc091473082eac94",
+      "sha256": "c0ec498ba59d10182dc1f8750691f1d7864f5be8e376b005e3042cef67a34835",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (patchytherat)",
+        "entry": "https://freesound.org/people/patchytherat/sounds/531566/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/531/531566_5911297-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/patchytherat/sounds/531566/",
+        "download": "https://cdn.freesound.org/previews/531/531566_5911297-hq.ogg",
+        "author": "patchytherat",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "single step cut from a sequence of steps in a puddle; cut 3.85-4.40 s; Freesound 531566 'puddle footsteps.wav' (HQ preview ogg 531566_5911297-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-impact-1.ogg",
+      "id": "70694df13e84be8d",
+      "sha256": "38a36d6977fb7e12dd814f0856b6d1e3763d943cac5394face9b4552bd57191e",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/impactWood_heavy_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-impact-2.ogg",
+      "id": "6c120d04c054abb4",
+      "sha256": "2fe77942590b4843fcb5a152084267fb08264d552e980905567133ef20bc4dc8",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/impactPlank_medium_001.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-slide.ogg",
+      "id": "315940bc64753e14",
+      "sha256": "200d237d30198f037eb14811d4745330a227315286d2435f2422ab0e37227bea",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "freesound.org (Joao_Janz)",
+        "entry": "https://freesound.org/people/Joao_Janz/sounds/485145/",
+        "revision": "fetched 2026-12-18 from https://cdn.freesound.org/previews/485/485145_9961300-hq.ogg"
+      },
+      "source": {
+        "source": "https://freesound.org/people/Joao_Janz/sounds/485145/",
+        "download": "https://cdn.freesound.org/previews/485/485145_9961300-hq.ogg",
+        "author": "Joao_Janz",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "steady middle of a chair dragged across a wooden floor; cut 0.70-2.30 s; Freesound 485145 'Wooden Chair Dragged Across Floor 3_3' (HQ preview ogg 485145_9961300-hq.ogg); mono 44.1 kHz Ogg Vorbis q3, silence trimmed, 5 ms fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-step-1.ogg",
+      "id": "e682a444185cee0d",
+      "sha256": "a92193482f7f7543de9dd770bdfd90db2f63f13166d14c603dca8b8bb5159930",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_wood_000.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-step-2.ogg",
+      "id": "e22b63579a2cdb34",
+      "sha256": "c89d6b08ff93357612d5fbe8b8e8131c1789e5f3f04088dafa353c141882c733",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_wood_001.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-step-3.ogg",
+      "id": "f63c944d1d914573",
+      "sha256": "3ad60285fc0c5b5a6331f2ea35455a8fc3a1f88e27ca50dee04f69d236bd2013",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_wood_002.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/clips/wood-step-4.ogg",
+      "id": "73bf9f31d511970a",
+      "sha256": "da668517b4c01cb064723606b57243b8e3cc8b6d5c0e763fa2c43e1725c9b7b1",
+      "licence": "CC0-1.0",
+      "provenance": {
+        "library": "kenney.nl (Kenney)",
+        "entry": "https://kenney.nl/assets/impact-sounds",
+        "revision": "fetched 2026-12-18 from https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593"
+      },
+      "source": {
+        "source": "https://kenney.nl/assets/impact-sounds",
+        "download": "https://kenney.nl/download/6173736574732f696d706163742d736f756e6473/d49fc87d356e08d386c409c62bfc1d9b673ef3c4f15da7ff3882a95c1e0a7dbb?expires=1797613593",
+        "author": "Kenney",
+        "licence": "CC0-1.0",
+        "licence_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "fetched": "2026-12-18",
+        "note": "Kenney Impact Sounds (1.0) file Audio/footstep_wood_003.ogg; mono 44.1 kHz Ogg Vorbis q3, silence trimmed, short fades, peak normalised to -3 dBFS"
+      }
+    },
+    {
+      "path": "audio/main.surfacetable.json",
+      "id": "208116a58f24bca4",
+      "sha256": "e419c5c97ab969d0d3ec1fa175a2bb0f1831c00e793689791a3f0f585f2e71cb"
+    },
+    {
+      "path": "audio/surfaces/carpet-footstep_run.soundgroup.json",
+      "id": "a2e855207f40864d",
+      "sha256": "d3bb5df6a17e2c53e82463d3f6b34c0bd344f5aa4f1833adb4ede42e58c95615"
+    },
+    {
+      "path": "audio/surfaces/carpet-footstep_walk.soundgroup.json",
+      "id": "3b304a343d9bffa1",
+      "sha256": "d40999cd2e4118b88e6485dc12d1d97a0dcce417bc5c68e305bc22d834209503"
+    },
+    {
+      "path": "audio/surfaces/carpet-impact.soundgroup.json",
+      "id": "b585161de868862b",
+      "sha256": "cfc6f2a1e9289e1d30bd602998b2b91b09ec8df68bb147488e421e272086e816"
+    },
+    {
+      "path": "audio/surfaces/carpet-land.soundgroup.json",
+      "id": "608ac1518acc7c5c",
+      "sha256": "c648aa174d0817c587019e8c288b9fea2800d0dfe29cf9c631537d7538a53922"
+    },
+    {
+      "path": "audio/surfaces/carpet-slide.soundgroup.json",
+      "id": "ad4817121a815c46",
+      "sha256": "05944cbf5fc396aaf5689ed4d1cee61ce5839302dfbff198e1c1e001267b92e2"
+    },
+    {
+      "path": "audio/surfaces/grass-footstep_run.soundgroup.json",
+      "id": "5f19f261a1d5aca4",
+      "sha256": "83e94856288c3bad59398e65183513409b1c77efd2076a1ead19cdb80943805f"
+    },
+    {
+      "path": "audio/surfaces/grass-footstep_walk.soundgroup.json",
+      "id": "3d5b1e0c42fc234e",
+      "sha256": "87099f93ebf55999b7983d1b75042e515762b1cad497ee454bbfbb4ebd71e8db"
+    },
+    {
+      "path": "audio/surfaces/grass-impact.soundgroup.json",
+      "id": "339b157100c48192",
+      "sha256": "aaa576d4efd1ac50a9d92804a1fd62d2f8e345221766cec16d4c0cea9b2e6c95"
+    },
+    {
+      "path": "audio/surfaces/grass-land.soundgroup.json",
+      "id": "67514ac08961c431",
+      "sha256": "c18220214e4244a1cefc4aac48e8fb81e72e08a7af6b94a1724f8d7b5de3a464"
+    },
+    {
+      "path": "audio/surfaces/grass-slide.soundgroup.json",
+      "id": "ee45d39b8f737969",
+      "sha256": "a01d675011f785bd1fb8639ad7de9b6f2db52647d278f088836b6190a22a50fe"
+    },
+    {
+      "path": "audio/surfaces/metal-footstep_run.soundgroup.json",
+      "id": "743c51bbee025147",
+      "sha256": "08609f540b018b212d3e43639559433c4d906bfde31eda855b1b604598052e0e"
+    },
+    {
+      "path": "audio/surfaces/metal-footstep_walk.soundgroup.json",
+      "id": "88859b7892908077",
+      "sha256": "b500ac0fdc1ea3a4901e30485c0f0ab1a4eba1acdd33a61f7aee14e8be58831e"
+    },
+    {
+      "path": "audio/surfaces/metal-impact.soundgroup.json",
+      "id": "e220514a8600f58d",
+      "sha256": "e72c07f390fdff5f1f36977813a273f3b4fa5de64248d8ce31393c54b04b69a9"
+    },
+    {
+      "path": "audio/surfaces/metal-land.soundgroup.json",
+      "id": "0824f9adf32b6146",
+      "sha256": "a035712ec906a57281eac813a9c03981d2c203995ff791e16b4495346c02f30e"
+    },
+    {
+      "path": "audio/surfaces/metal-slide.soundgroup.json",
+      "id": "f7d2f080e22efcac",
+      "sha256": "24c6be38b74c89bbbe60d4644349e271537c94732912715e4758f74aac0805aa"
+    },
+    {
+      "path": "audio/surfaces/sand-footstep_run.soundgroup.json",
+      "id": "2330109c44aeb122",
+      "sha256": "b4f9c307b516dce09b1b437763cfd21ebf2c198d26aff876310945eb5955cb0a"
+    },
+    {
+      "path": "audio/surfaces/sand-footstep_walk.soundgroup.json",
+      "id": "0e3bdd1706c671a8",
+      "sha256": "e0c16ab8c7463d9631236590f425401b17865e3941776c260e94e903bf860098"
+    },
+    {
+      "path": "audio/surfaces/sand-impact.soundgroup.json",
+      "id": "d9c0c58cb1074778",
+      "sha256": "5811f9cb86be9614d68c285022b1323d252f6ccc344c3724a8a7bafaab1f2a8e"
+    },
+    {
+      "path": "audio/surfaces/sand-land.soundgroup.json",
+      "id": "a40c2c0c5a4a688f",
+      "sha256": "f443137bac719b26639661512d56e35e5c4a99bfba44dbb40b0f2cd123ac9130"
+    },
+    {
+      "path": "audio/surfaces/sand-slide.soundgroup.json",
+      "id": "e014399a00d37a9b",
+      "sha256": "38dd63b60535e97c598fdd05f058aef4a7ec89bd179dc25725d628d6d036c0af"
+    },
+    {
+      "path": "audio/surfaces/snow-footstep_run.soundgroup.json",
+      "id": "8c261800092470f5",
+      "sha256": "c99e4b3afc1542284c0ff2d981bb89f1407ad737097153619d805bde19bae71e"
+    },
+    {
+      "path": "audio/surfaces/snow-footstep_walk.soundgroup.json",
+      "id": "75bd0db8d085c889",
+      "sha256": "2feaa1251094cc72e1df6d7a1771e42c1f35e5a164da604742c57285ebf686f1"
+    },
+    {
+      "path": "audio/surfaces/snow-impact.soundgroup.json",
+      "id": "c6e95eddf3ea4613",
+      "sha256": "42b46b3993079bbdcbb0fe145233880159571fbacf7c2d1d6b72cc4be0698c88"
+    },
+    {
+      "path": "audio/surfaces/snow-land.soundgroup.json",
+      "id": "a0b2c703c2f769c4",
+      "sha256": "17e87caeb17d2653857e76da542a6fd6d5ca2ae14869ac1981a3d52aa93b4a95"
+    },
+    {
+      "path": "audio/surfaces/snow-slide.soundgroup.json",
+      "id": "033de01b68704b9e",
+      "sha256": "5ab24393c2e0b216177e0691cf0ccbc6cc20869e723ffdf01b7d79915f72e744"
+    },
+    {
+      "path": "audio/surfaces/stone-footstep_run.soundgroup.json",
+      "id": "64d58e929ae598dd",
+      "sha256": "8c0f5b15e39ad7831b0d3319db49479e1d486a41edc7969b2c1f2be4533b47f5"
+    },
+    {
+      "path": "audio/surfaces/stone-footstep_walk.soundgroup.json",
+      "id": "585cf7ffda90fcf1",
+      "sha256": "a58cfe331a4789072ac2d2f6a57ed606f1447865c50267964414941ba6d24e78"
+    },
+    {
+      "path": "audio/surfaces/stone-impact.soundgroup.json",
+      "id": "74948df9c5dcb81b",
+      "sha256": "52a066c7965a1433ae759b5b3c8637d576cf64ac76737842d04f14dd7f1ffc99"
+    },
+    {
+      "path": "audio/surfaces/stone-land.soundgroup.json",
+      "id": "3ad63ebe21c3d70c",
+      "sha256": "9a2041c20af39116681c0d3f072ff81d10146be6b0dc32111440945d878fde80"
+    },
+    {
+      "path": "audio/surfaces/stone-slide.soundgroup.json",
+      "id": "25618147ac813c36",
+      "sha256": "ae2a79c215a1ad09f56f194024240e54b11c14a36e823d02939fb322208d9a06"
+    },
+    {
+      "path": "audio/surfaces/water-footstep_run.soundgroup.json",
+      "id": "a08b4cd1cfd405e3",
+      "sha256": "09818f612b28634c2973b58ec4e7decb8c59b3b93ee48a3833e2d93d3f86a7ae"
+    },
+    {
+      "path": "audio/surfaces/water-footstep_walk.soundgroup.json",
+      "id": "965cefbf3ee4259b",
+      "sha256": "fd08b3f483edc8fe8019989092bb4c6fe48e288de0c8151fb481bd2ae4dd81d2"
+    },
+    {
+      "path": "audio/surfaces/water-impact.soundgroup.json",
+      "id": "3b5796d1a1aebfc1",
+      "sha256": "b9759f88d126c541372c8c118f31ae3234422551142b6a9a8eb1c1ab7b2c8a0a"
+    },
+    {
+      "path": "audio/surfaces/water-land.soundgroup.json",
+      "id": "75d20dac44a4c3c2",
+      "sha256": "940d0f4eee4fe99edcd90ba63a2d3eae8d928dea663db3e6bb479f3fe0a886cf"
+    },
+    {
+      "path": "audio/surfaces/water-slide.soundgroup.json",
+      "id": "ae61ffe2e604b730",
+      "sha256": "3f41cb19cb2722afd78cf2cca13bd7d317df3def6867d3a318673ef0421ce5dd"
+    },
+    {
+      "path": "audio/surfaces/wood-footstep_run.soundgroup.json",
+      "id": "e8e7e49b767fc44b",
+      "sha256": "8fa1e35f03bbfbe66a87fd73982eb2f2b0585742d5c5dfe32efec4957986b98f"
+    },
+    {
+      "path": "audio/surfaces/wood-footstep_walk.soundgroup.json",
+      "id": "60fe710c57733d03",
+      "sha256": "06ebcb3b51177a37e799a62d85d9df28f0541cbbe73dd080d23d873f09132244"
+    },
+    {
+      "path": "audio/surfaces/wood-impact.soundgroup.json",
+      "id": "b5e3a36ce2c36b29",
+      "sha256": "ed46d98c6ded08a37d6983f9e439e8e142f2f47a0397d63c0ad1e33af2754904"
+    },
+    {
+      "path": "audio/surfaces/wood-land.soundgroup.json",
+      "id": "10795198308b486a",
+      "sha256": "d4c555026259a564be33a8993f1eccd623795c1d4a73d772d7fbe76b789c4819"
+    },
+    {
+      "path": "audio/surfaces/wood-slide.soundgroup.json",
+      "id": "7fcba944407b1388",
+      "sha256": "1ea120595fb46619cbc9475e6e553b3b9190cca04b32104c1d21038dc7f94586"
+    },
+    {
+      "path": "physics/materials/carpet.physicsmaterial.json",
+      "id": "940d333cee42ca21",
+      "sha256": "a19bc5345ccc1773165b6ef53652633d78ffc9ddefe9e960d642ca9b7de6eba1"
+    },
+    {
+      "path": "physics/materials/grass.physicsmaterial.json",
+      "id": "b19eb28b21f64bea",
+      "sha256": "21237de5a4c24b194b4d6ed3cd82b4ceb3d2e01cc89b85d655227eb20292f47d"
+    },
+    {
+      "path": "physics/materials/metal.physicsmaterial.json",
+      "id": "fea51f9a87972805",
+      "sha256": "b0f9d44562984dd438e7d500b29cec4b0357fcfbcbbfd70e6ae8cc65f26bf6db"
+    },
+    {
+      "path": "physics/materials/sand.physicsmaterial.json",
+      "id": "3869ca567b9d4336",
+      "sha256": "555ec7767e56ae7b10a8b91aea01befc443ed86ca84d5537610cf67b15676a74"
+    },
+    {
+      "path": "physics/materials/snow.physicsmaterial.json",
+      "id": "da9475cbbd851671",
+      "sha256": "27e399aa5f2f3320465f1adecfe159fae18371b940eb2427aff4d5c2df24c04a"
+    },
+    {
+      "path": "physics/materials/stone.physicsmaterial.json",
+      "id": "6304a3a088f7db37",
+      "sha256": "7a7f49ad9eb136407d5219a7ecf4bc4fd33c25c5cf1fd956e102575e55fa322a"
+    },
+    {
+      "path": "physics/materials/water.physicsmaterial.json",
+      "id": "2603d181d99325a9",
+      "sha256": "96449b2ab39faccdb73789d2109d87be3fd0498c0d8dc74f70ec8a40977e51af"
+    },
+    {
+      "path": "physics/materials/wood.physicsmaterial.json",
+      "id": "548663b79d318763",
+      "sha256": "251694ef74f5525d7ab8045db685a39ac1122399a979f760a66494129dfa6989"
+    },
+    {
+      "path": "impulse_responses/church.room.json",
+      "id": "9799fd4ec9776b80",
+      "sha256": "c124f6be35d5d1cda28597ccf85e30731d8a9d8e91eaddf79e0bc4f989cfa882"
+    },
+    {
+      "path": "impulse_responses/hall.room.json",
+      "id": "1740dbeef89c93b9",
+      "sha256": "c90f253f8498c46207d3a49d1d677bd917a6c72f414733208bf4efa6003aab70"
+    },
+    {
+      "path": "impulse_responses/metal-room.room.json",
+      "id": "12dced2ed1a81079",
+      "sha256": "297eca4f01a28d3a072ae5a2a267d0eaec53a9d809f71f27496b47e10268d2ab"
+    },
+    {
+      "path": "impulse_responses/small-room.room.json",
+      "id": "7107276e3f425369",
+      "sha256": "bbe47145d0c2a17eba70fd9372854ebd97784851f847ae4b7a66f2778541f1ea"
+    },
+    {
+      "path": "impulse_responses/tunnel.room.json",
+      "id": "e006c24fd0a42e28",
+      "sha256": "320054c7efc3c062d028a95b746a6ccd038f74b01e8e4d987c380795f9ebaed8"
+    },
+    {
+      "path": "impulse_responses/church.ir.wav",
+      "id": "3df35b6241f8b53e",
+      "sha256": "acbd62ceb2f35a96a9e93026a61ca49f299de5e3358df2f110b39a4f77e0549e",
+      "generated_from": "impulse_responses/church.room.json"
+    },
+    {
+      "path": "impulse_responses/hall.ir.wav",
+      "id": "ba39519b4ba79a0d",
+      "sha256": "9f1c7051fb415eb4bbade308d4321f09f0b830452c3359e8ca7a9c1f92daaa20",
+      "generated_from": "impulse_responses/hall.room.json"
+    },
+    {
+      "path": "impulse_responses/metal-room.ir.wav",
+      "id": "88c30d67317c8ca5",
+      "sha256": "55e1fe80cdae4af92491a6b8ab3ce99f1794eae9189168a6c01564fafc69e87a",
+      "generated_from": "impulse_responses/metal-room.room.json"
+    },
+    {
+      "path": "impulse_responses/small-room.ir.wav",
+      "id": "289ea15af47dcd5c",
+      "sha256": "06daeeda67833dbf07991fff04d99bab855324ecdf5c5d59a6e6e77f854f416a",
+      "generated_from": "impulse_responses/small-room.room.json"
+    },
+    {
+      "path": "impulse_responses/tunnel.ir.wav",
+      "id": "a2d3ae75e00c2272",
+      "sha256": "347b185bc4f2d8dfb6317c62ee8a2838e152f6701a0e0a30f8f6289d75f13cde",
+      "generated_from": "impulse_responses/tunnel.room.json"
+    }
+  ]
+}

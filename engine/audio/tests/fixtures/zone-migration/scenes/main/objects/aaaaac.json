@@ -1,0 +1,20 @@
+{
+  "id": "aaaaac",
+  "stable": "a0d10000000000ac",
+  "name": "Booth",
+  "prefab": {
+    "path": "prefabs/booth",
+    "overrides": {
+      "ReverbZone/max_distance": 4.0,
+      "ReverbZone/min_distance": 1.0
+    }
+  },
+  "components": {
+    "Transform": {
+      "position": [100.0, 0.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

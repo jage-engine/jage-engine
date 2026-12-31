@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><title>jage rhi</title>
+<canvas id="canvas" width="64" height="64"></canvas>
+<script>
+var Module = { canvas: document.getElementById('canvas'), print: t => console.log(t), printErr: t => console.log(t) };
+const s = document.createElement('script'); s.src = new URLSearchParams(location.search).get('m') || 'jage_rhi_web_tests.js'; document.body.appendChild(s);
+</script>

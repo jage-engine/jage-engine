@@ -1,0 +1,3 @@
+back-arrow.png: Twemoji U+25C0 (Copyright Twitter, Inc. and other contributors, https://github.com/jdecked/twemoji),
+licensed under CC-BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changed: a dark outline added around the shape,
+as a children's tablet app draws its pictures.

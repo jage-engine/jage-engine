@@ -1,0 +1,84 @@
+{
+  "format": "jage-paint-set",
+  "version": 1,
+  "entries": [
+    {
+      "name": "Pine",
+      "prefab": "prefabs/Pine",
+      "kind": "tree",
+      "share": 1.0,
+      "spacing": 5.0,
+      "room": 0.5,
+      "turn": 180.0,
+      "tilt": 3.0,
+      "sink": 0.0,
+      "follow": 0.0,
+      "scale": [
+        0.85,
+        1.15
+      ],
+      "slope": [
+        0.0,
+        40.0
+      ],
+      "water": [
+        0.0,
+        0.0
+      ],
+      "layers": [],
+      "in_water": false
+    },
+    {
+      "name": "Birch",
+      "prefab": "prefabs/Birch",
+      "kind": "tree",
+      "share": 1.0,
+      "spacing": 5.0,
+      "room": 0.5,
+      "turn": 180.0,
+      "tilt": 3.0,
+      "sink": 0.0,
+      "follow": 0.0,
+      "scale": [
+        0.85,
+        1.15
+      ],
+      "slope": [
+        0.0,
+        40.0
+      ],
+      "water": [
+        0.0,
+        0.0
+      ],
+      "layers": [],
+      "in_water": false
+    },
+    {
+      "name": "Fern",
+      "prefab": "prefabs/Fern",
+      "kind": "undergrowth",
+      "share": 1.0,
+      "spacing": 0.8,
+      "room": 0.15,
+      "turn": 180.0,
+      "tilt": 6.0,
+      "sink": 0.0,
+      "follow": 0.7,
+      "scale": [
+        0.85,
+        1.15
+      ],
+      "slope": [
+        0.0,
+        50.0
+      ],
+      "water": [
+        0.0,
+        0.0
+      ],
+      "layers": [],
+      "in_water": false
+    }
+  ]
+}

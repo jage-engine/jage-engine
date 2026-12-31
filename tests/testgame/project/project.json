@@ -1,0 +1,53 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "TestGame",
+  "id": "b389366e3c2770de2ff433323773a7fc",
+  "documents": [
+    {
+      "name": "Main",
+      "kind": "scene",
+      "path": "scenes/Main",
+      "boot": true,
+      "persistent": false
+    },
+    {
+      "name": "Arena",
+      "kind": "scene",
+      "path": "scenes/Arena",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "player": {
+      "product_name": "JAGE Test Game",
+      "bundle_identifier": "de.silentfuture.jage-test.testgame",
+      "ios": {
+        "bundle_id": "de.silentfuture.jage-test.testgame"
+      },
+      "default_width": 960,
+      "default_height": 540,
+      "run_in_background": true
+    },
+    "time": {
+      "base_rate_hz": 60.0
+    },
+    "build": {
+      "shader_census": {
+        "runs": [
+          {
+            "scene": "Main"
+          }
+        ]
+      }
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    }
+  ]
+}

@@ -1,0 +1,172 @@
+{
+  "format": "jage-input-actions",
+  "version": 1,
+  "name": "controls",
+  "actions": [
+    {
+      "name": "Boost",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/b"
+        },
+        {
+          "path": "<Gamepad>/buttonWest"
+        }
+      ]
+    },
+    {
+      "name": "MoveX",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/a",
+          "positive": "<Keyboard>/d"
+        },
+        {
+          "path": "<Gamepad>/leftStick/x"
+        }
+      ]
+    },
+    {
+      "name": "MoveZ",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/s",
+          "positive": "<Keyboard>/w"
+        },
+        {
+          "path": "<Gamepad>/leftStick/y"
+        }
+      ]
+    },
+    {
+      "name": "Turn",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/leftArrow",
+          "positive": "<Keyboard>/rightArrow"
+        },
+        {
+          "path": "<Gamepad>/rightStick/x"
+        }
+      ]
+    },
+    {
+      "name": "Look",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/downArrow",
+          "positive": "<Keyboard>/upArrow"
+        },
+        {
+          "path": "<Gamepad>/rightStick/y"
+        }
+      ]
+    },
+    {
+      "name": "Lift",
+      "kind": "Axis",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "negative": "<Keyboard>/q",
+          "positive": "<Keyboard>/e"
+        }
+      ]
+    },
+    {
+      "name": "Walk",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/leftCtrl"
+        }
+      ]
+    },
+    {
+      "name": "Sprint",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/leftShift"
+        },
+        {
+          "path": "<Gamepad>/leftStickPress"
+        }
+      ]
+    },
+    {
+      "name": "Jump",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/space"
+        },
+        {
+          "path": "<Gamepad>/buttonSouth"
+        }
+      ]
+    },
+    {
+      "name": "Crouch",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/c"
+        },
+        {
+          "path": "<Gamepad>/buttonEast"
+        }
+      ]
+    },
+    {
+      "name": "Aim",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/r"
+        },
+        {
+          "path": "<Gamepad>/leftTrigger"
+        }
+      ]
+    },
+    {
+      "name": "Fly",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/v"
+        }
+      ]
+    },
+    {
+      "name": "Credits",
+      "kind": "Button",
+      "press_point": 0.5,
+      "bindings": [
+        {
+          "path": "<Keyboard>/f1"
+        },
+        {
+          "path": "<Gamepad>/select"
+        }
+      ]
+    }
+  ]
+}

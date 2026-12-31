@@ -1,0 +1,2 @@
+            <meta-data android:name="com.silentfuture.testgame.shell" android:value="true"/>
+            <property android:name="android.window.PROPERTY_COMPAT_ALLOW_RESTRICTED_RESIZABILITY" android:value="true"/>

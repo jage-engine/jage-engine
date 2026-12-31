@@ -1,0 +1,28 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "HostedGame",
+  "id": "b3c17e5a9d0f4c6281a4d5e07f936b2c",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary"
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    },
+    {
+      "name": "server",
+      "settings": {}
+    }
+  ]
+}

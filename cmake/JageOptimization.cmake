@@ -1,0 +1,7 @@
+# MSVC and clang-cl: RelWithDebInfo inlines as Release does, in the engine's directory scope (manual 01, "Build types")
+if(MSVC)
+    foreach(_jage_lang IN ITEMS C CXX)
+        string(REGEX REPLACE "(^| )[-/]Ob1( |$)" "\\1/Ob2\\2" CMAKE_${_jage_lang}_FLAGS_RELWITHDEBINFO "${CMAKE_${_jage_lang}_FLAGS_RELWITHDEBINFO}")
+    endforeach()
+    unset(_jage_lang)
+endif()

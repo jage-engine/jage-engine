@@ -1,0 +1,13 @@
+{
+  "feature": "new.progress",
+  "command": "jage new <name> --folder <dir> --template <id> --progress",
+  "members": {
+    "ok": "boolean",
+    "result": {
+      "project": "string",
+      "name": "string",
+      "template": "string"
+    },
+    "seconds": "number"
+  }
+}

@@ -1,0 +1,1 @@
+<Project><Import Project="$(JageCSharpDir)Directory.Build.props" /></Project>

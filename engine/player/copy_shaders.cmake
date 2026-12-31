@@ -1,0 +1,15 @@
+# The shader library a player ships (cmake -DSRC=<library> -DDST=<dir> -DLEAVE_OUT=<folder,folder...> -P): the engine's, without the folders that are ours alone.
+# A layout made earlier loses every file the library no longer has; splash/precompiled is made after this copy.
+string(REPLACE "," ";" _leave_out "${LEAVE_OUT}")
+set(_excluded "")
+foreach(_folder IN LISTS _leave_out)
+    file(REMOVE_RECURSE "${DST}/${_folder}")
+    list(APPEND _excluded REGEX "/${_folder}$" EXCLUDE)
+endforeach()
+file(GLOB_RECURSE _shipped RELATIVE "${DST}" "${DST}/*")
+foreach(_file IN LISTS _shipped)
+    if(NOT _file MATCHES "^splash/precompiled/" AND NOT EXISTS "${SRC}/${_file}")
+        file(REMOVE "${DST}/${_file}")
+    endif()
+endforeach()
+file(COPY "${SRC}/" DESTINATION "${DST}" ${_excluded})

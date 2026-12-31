@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A NetEvents.Send whose result is dropped triggers JAGE0012; a kept, tested or explicitly discarded one does not (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>DiscardedSends</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

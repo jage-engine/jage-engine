@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DepLib whose module initialiser throws: the same assembly name and source with DEP_THROWS defined -->
+  <PropertyGroup>
+    <AssemblyName>DepLib</AssemblyName>
+    <RootNamespace>DepLib</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants>$(DefineConstants);DEP_THROWS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../lib/Tuning.cs" />
+  </ItemGroup>
+</Project>

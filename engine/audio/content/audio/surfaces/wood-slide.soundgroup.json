@@ -1,0 +1,29 @@
+{
+  "format": "jage-sound-group",
+  "version": 1,
+  "id": "surfaces/wood-slide",
+  "bus": "",
+  "loop": true,
+  "spatial": "ThreeD",
+  "min_distance": 1,
+  "max_distance": 30,
+  "rolloff": "Logarithmic",
+  "voice_limit": 4,
+  "stealing": "Oldest",
+  "min_retrigger": 0.0,
+  "occludable": true,
+  "variations": [
+    {
+      "clip": "audio/clips/wood-slide.ogg",
+      "weight": 1,
+      "pitch": [
+        1.0,
+        1.0
+      ],
+      "volume": [
+        1.0,
+        1.0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+.station { position: absolute; left: 56px; top: 72px; width: 312px; height: 106px; background-color: #132735; padding-left: 22px; padding-top: 15px; }
+.kicker { color: #ffb149; font-size: 15px; letter-spacing: 3px; -unity-font-style: bold; }
+.title { color: #fff5dc; font-size: 38px; -unity-font-style: bold; }
+.dialogue { position: absolute; left: 0; right: 0; bottom: 86px; text-align: center; font-size: 32px; color: #fff5dc; -unity-font-style: bold; }
+.speaker { position: absolute; left: 0; right: 0; bottom: 130px; text-align: center; font-size: 18px; color: #ffb149; }

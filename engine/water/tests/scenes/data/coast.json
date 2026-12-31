@@ -1,0 +1,11 @@
+{
+  "source": "engine/water/tests/make_coast.py",
+  "generator": "python3 -I engine/assets/tests/make_fixtures.py --write",
+  "licence": "Apache-2.0",
+  "samples": 257,
+  "spacingMetres": 2,
+  "heightScaleMetres": 1000,
+  "encoding": "Grayscale uint16, x from -256 to 256, z from 256 to -256. Metres = value * heightScale / 65535.",
+  "seaLevelMetres": 48.8284187,
+  "pngSha256": "80e8f40e45960e935eeda12b0ad52ef75886c13ee3aed8b28fe58956a15e4326"
+}

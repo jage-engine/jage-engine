@@ -1,0 +1,88 @@
+{
+  "format": "jage-room-description",
+  "version": 1,
+  "name": "metal-room",
+  "description": "A steel-walled boiler room: steel decking on the walls and the ceiling, a painted concrete floor",
+  "size": [
+    12,
+    6,
+    16
+  ],
+  "faces": {
+    "floor": [
+      0.01,
+      0.01,
+      0.01,
+      0.01,
+      0.02,
+      0.02,
+      0.02,
+      0.02
+    ],
+    "ceiling": [
+      0.13,
+      0.13,
+      0.09,
+      0.08,
+      0.09,
+      0.11,
+      0.11,
+      0.11
+    ],
+    "left": [
+      0.13,
+      0.13,
+      0.09,
+      0.08,
+      0.09,
+      0.11,
+      0.11,
+      0.11
+    ],
+    "right": [
+      0.13,
+      0.13,
+      0.09,
+      0.08,
+      0.09,
+      0.11,
+      0.11,
+      0.11
+    ],
+    "front": [
+      0.13,
+      0.13,
+      0.09,
+      0.08,
+      0.09,
+      0.11,
+      0.11,
+      0.11
+    ],
+    "back": [
+      0.13,
+      0.13,
+      0.09,
+      0.08,
+      0.09,
+      0.11,
+      0.11,
+      0.11
+    ]
+  },
+  "source": [
+    3.0,
+    1.6,
+    3.5
+  ],
+  "receiver": [
+    8.2,
+    1.7,
+    11.0
+  ],
+  "receiver_spacing": 0.2,
+  "seed": 11,
+  "length_seconds": 4.5,
+  "rate": 48000,
+  "materials_source": "\"Absorption coefficients\" table of akustik.ua, https://www.acoustic.ua/st/web_absorption_data_eng.pdf (read 2026-12-18), octave bands 125 Hz to 4 kHz; the 63 Hz band repeats the 125 Hz value and the 8 kHz band the 4 kHz value. Rows: Smooth concrete, painted or glazed; Steel decking."
+}

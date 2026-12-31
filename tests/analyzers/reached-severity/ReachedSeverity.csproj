@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- How JAGE0018 shows: a suggestion by default, listed or raised by JageReachedAllocations, per folder by .editorconfig (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>ReachedSeverity</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

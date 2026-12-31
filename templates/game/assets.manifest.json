@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "58482d89171d395b",
+      "path": "graphs/grass.shadergraph.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "d0fe3765d698cac7",
+      "path": "input/controls.actions.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "c4b1e6a3f09d2857",
+      "path": "materials/cube.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "4b8c2f91e6a307d5",
+      "path": "materials/default-sky.skybox.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "850278b3766502eb",
+      "path": "materials/grass.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "5d2a8e0c71f4b936",
+      "path": "materials/ground.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "9942e7dba8082aca",
+      "path": "materials/shell.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2b7824b4ea689f14",
+      "path": "materials/trim.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "6736764141e1154a",
+      "path": "materials/visor.material.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "35b6ff1741528a4a",
+      "path": "ui/credits.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "7ee8ca878e2edd38",
+      "path": "ui/credits.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "9e6a915adca61a2b",
+      "path": "ui/credits.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "2dc333408e3a48e5",
+      "path": "ui/hud.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "533d3ccf82394561",
+      "path": "ui/hud.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "998c330ed8893f65",
+      "path": "ui/subtitles.uss",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "7b852cc5fc392d12",
+      "path": "ui/subtitles.xml",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "63371cf850d4303c",
+      "path": "ui/welcome.sequence.json",
+      "licence": "Apache-2.0"
+    },
+    {
+      "id": "9a1e4c7b2d805f31",
+      "path": "volumes/default.volume.json",
+      "licence": "Apache-2.0"
+    }
+  ]
+}
+

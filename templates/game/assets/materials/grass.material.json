@@ -1,0 +1,24 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Grass",
+  "shader": "ShaderGraph",
+  "graph": "graphs/grass.shadergraph.json",
+  "schema": "ShaderGraph:graphs/grass.shadergraph.json",
+  "properties": {
+    "_BaseColor": [
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "_GustSheen": [
+      0.09,
+      0.11,
+      0.04,
+      1.0
+    ],
+    "_Smoothness": 0.2
+  },
+  "textures": {}
+}

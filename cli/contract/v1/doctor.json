@@ -1,0 +1,16 @@
+{
+  "feature": "doctor",
+  "command": "jage doctor [--platform <p>]... [--project <dir>] [--offline] --json | jage doctor --fix <finding id> [--platform <p>]... [--project <dir>] --json",
+  "members": {
+    "findings": [
+      {
+        "id": "string",
+        "severity": "string, open set",
+        "summary": "string",
+        "detail": "string",
+        "fix": "string",
+        "runnable": "boolean"
+      }
+    ]
+  }
+}

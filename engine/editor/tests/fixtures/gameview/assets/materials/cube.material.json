@@ -1,0 +1,17 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Cube",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.9,
+      0.38,
+      0.08,
+      1.0
+    ],
+    "_Smoothness": 0.5
+  },
+  "textures": {}
+}

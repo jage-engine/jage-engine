@@ -1,0 +1,17 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Ball",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.86,
+      0.16,
+      0.12,
+      1.0
+    ],
+    "_Smoothness": 0.6
+  },
+  "textures": {}
+}

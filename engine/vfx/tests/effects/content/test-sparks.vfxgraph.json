@@ -1,0 +1,1046 @@
+{
+  "format": "jage-vfxgraph",
+  "version": 4,
+  "name": "test-sparks",
+  "kind": "effect",
+  "properties": [
+    {
+      "id": "p1",
+      "name": "Rate",
+      "type": "float",
+      "value": {
+        "value": [
+          50
+        ]
+      },
+      "range": [
+        0,
+        400
+      ],
+      "exposed": true,
+      "category": "Effect"
+    },
+    {
+      "id": "p2",
+      "name": "Size",
+      "type": "float",
+      "value": {
+        "value": [
+          1
+        ]
+      },
+      "range": [
+        0.1,
+        4
+      ],
+      "exposed": true,
+      "category": "Effect"
+    },
+    {
+      "id": "p3",
+      "name": "Color",
+      "type": "color",
+      "value": {
+        "value": [
+          1,
+          0.68,
+          0.36,
+          1
+        ]
+      },
+      "hdr": true,
+      "exposed": true,
+      "category": "Effect"
+    },
+    {
+      "id": "p4",
+      "name": "Wind",
+      "type": "vector3",
+      "value": {
+        "value": [
+          0,
+          0,
+          0
+        ]
+      },
+      "exposed": true,
+      "category": "Effect"
+    },
+    {
+      "id": "p5",
+      "name": "Strength",
+      "type": "float",
+      "value": {
+        "value": [
+          1
+        ]
+      },
+      "range": [
+        0,
+        3
+      ],
+      "exposed": true,
+      "category": "Effect"
+    }
+  ],
+  "attributes": [],
+  "nodes": [
+    {
+      "id": "n1",
+      "kind": "Property",
+      "position": [
+        -900,
+        0
+      ],
+      "settings": {
+        "property": "p1"
+      }
+    },
+    {
+      "id": "n10",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "lifetime",
+        "composition": "overwrite",
+        "random": "uniform",
+        "source": "slot"
+      },
+      "inputs": {
+        "max": {
+          "value": [
+            0.85
+          ]
+        },
+        "min": {
+          "value": [
+            0.35
+          ]
+        }
+      }
+    },
+    {
+      "id": "n11",
+      "kind": "PositionSphere",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "composition": "overwrite",
+        "placement": "volume",
+        "spawn": "random"
+      },
+      "inputs": {
+        "sphere": {
+          "value": [
+            0,
+            0.15,
+            0,
+            0.1
+          ]
+        }
+      }
+    },
+    {
+      "id": "n12",
+      "kind": "VelocityRandom",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "composition": "overwrite",
+        "speed_mode": "random"
+      },
+      "inputs": {
+        "speed": {
+          "value": [
+            2.2
+          ]
+        },
+        "speed_max": {
+          "value": [
+            5.5
+          ]
+        }
+      }
+    },
+    {
+      "id": "n13",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "velocity",
+        "composition": "add",
+        "random": "uniform",
+        "source": "slot"
+      },
+      "inputs": {
+        "max": {
+          "value": [
+            0,
+            3.6,
+            0
+          ]
+        },
+        "min": {
+          "value": [
+            0,
+            1.8,
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "n14",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "velocity",
+        "composition": "multiply",
+        "random": "off",
+        "source": "slot"
+      }
+    },
+    {
+      "id": "n15",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "size",
+        "composition": "overwrite",
+        "random": "uniform",
+        "source": "slot"
+      },
+      "inputs": {
+        "max": {
+          "value": [
+            0.07
+          ]
+        },
+        "min": {
+          "value": [
+            0.045
+          ]
+        }
+      }
+    },
+    {
+      "id": "n16",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "size",
+        "composition": "multiply",
+        "random": "off",
+        "source": "slot"
+      }
+    },
+    {
+      "id": "n17",
+      "kind": "Update",
+      "position": [
+        0,
+        800
+      ],
+      "settings": {
+        "age_particles": true,
+        "reap_particles": true,
+        "update_position": true,
+        "update_rotation": true
+      }
+    },
+    {
+      "id": "n18",
+      "kind": "Gravity",
+      "position": [
+        0,
+        0
+      ],
+      "inputs": {
+        "force": {
+          "value": [
+            0,
+            -9.81,
+            0
+          ],
+          "space": "world"
+        }
+      }
+    },
+    {
+      "id": "n19",
+      "kind": "Force",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "mode": "absolute"
+      }
+    },
+    {
+      "id": "n2",
+      "kind": "Property",
+      "position": [
+        -900,
+        120
+      ],
+      "settings": {
+        "property": "p2"
+      }
+    },
+    {
+      "id": "n20",
+      "kind": "LinearDrag",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "use_mass": true,
+        "use_size": false
+      },
+      "inputs": {
+        "drag": {
+          "value": [
+            0.7
+          ]
+        }
+      }
+    },
+    {
+      "id": "n21",
+      "kind": "Turbulence",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "mode": "relative",
+        "noise": "value"
+      },
+      "inputs": {
+        "frequency": {
+          "value": [
+            2.5
+          ]
+        },
+        "intensity": {
+          "value": [
+            1.5
+          ]
+        }
+      }
+    },
+    {
+      "id": "n22",
+      "kind": "CollidePlane",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "mode": "solid",
+        "radius_mode": "none",
+        "rough_surface": false
+      },
+      "inputs": {
+        "bounce": {
+          "value": [
+            0.35
+          ]
+        },
+        "friction": {
+          "value": [
+            0.3
+          ]
+        },
+        "lifetime_loss": {
+          "value": [
+            0.25
+          ]
+        },
+        "plane": {
+          "value": [
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          "space": "world"
+        },
+        "radius": {
+          "value": [
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "n23",
+      "kind": "OutputQuad",
+      "position": [
+        0,
+        1300
+      ],
+      "settings": {
+        "absorption": 0,
+        "ambient": 1,
+        "blend": "additive",
+        "brightness": 5,
+        "flipbook_blend": false,
+        "flipbook_x": 1,
+        "flipbook_y": 1,
+        "metallic": 0,
+        "motion_vectors": false,
+        "orientation": "along_velocity",
+        "shading": "unlit",
+        "smoothness": 0.5,
+        "soft": false,
+        "sort": "auto",
+        "sorting_layer": "Default",
+        "sorting_order": 0,
+        "texture": "textures/spark-streak.png"
+      }
+    },
+    {
+      "id": "n24",
+      "kind": "GetAttribute",
+      "position": [
+        -400,
+        1300
+      ],
+      "settings": {
+        "attribute": "velocity",
+        "location": "current"
+      }
+    },
+    {
+      "id": "n25",
+      "kind": "Length",
+      "position": [
+        -300,
+        1300
+      ]
+    },
+    {
+      "id": "n26",
+      "kind": "GetAttribute",
+      "position": [
+        -400,
+        1420
+      ],
+      "settings": {
+        "attribute": "size",
+        "location": "current"
+      }
+    },
+    {
+      "id": "n27",
+      "kind": "Multiply",
+      "position": [
+        -200,
+        1300
+      ],
+      "inputs": {
+        "b": {
+          "value": [
+            0.07
+          ]
+        }
+      }
+    },
+    {
+      "id": "n28",
+      "kind": "Divide",
+      "position": [
+        -100,
+        1300
+      ]
+    },
+    {
+      "id": "n29",
+      "kind": "Maximum",
+      "position": [
+        0,
+        1450
+      ],
+      "inputs": {
+        "b": {
+          "value": [
+            2
+          ]
+        }
+      }
+    },
+    {
+      "id": "n3",
+      "kind": "Property",
+      "position": [
+        -900,
+        240
+      ],
+      "settings": {
+        "property": "p3"
+      }
+    },
+    {
+      "id": "n30",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "scale",
+        "composition": "overwrite",
+        "random": "off",
+        "source": "slot"
+      }
+    },
+    {
+      "id": "n31",
+      "kind": "AttributeFromCurve",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "color",
+        "composition": "overwrite",
+        "sample": "over_life"
+      },
+      "inputs": {
+        "gradient": {
+          "gradient": {
+            "alphas": [
+              [
+                0,
+                1
+              ],
+              [
+                0.7,
+                1
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "colors": [
+              [
+                0,
+                1,
+                1,
+                0.92
+              ],
+              [
+                0.35,
+                1,
+                0.82,
+                0.5
+              ],
+              [
+                0.75,
+                1,
+                0.45,
+                0.15
+              ],
+              [
+                1,
+                0.75,
+                0.16,
+                0.04
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "n32",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "color",
+        "composition": "multiply",
+        "random": "off",
+        "source": "slot"
+      }
+    },
+    {
+      "id": "n33",
+      "kind": "OutputQuad",
+      "position": [
+        400,
+        1300
+      ],
+      "settings": {
+        "absorption": 0,
+        "ambient": 1,
+        "blend": "additive",
+        "brightness": 1.5,
+        "flipbook_blend": false,
+        "flipbook_x": 1,
+        "flipbook_y": 1,
+        "metallic": 0,
+        "motion_vectors": false,
+        "orientation": "face_camera_plane",
+        "shading": "unlit",
+        "smoothness": 0.5,
+        "soft": false,
+        "sort": "auto",
+        "sorting_layer": "Default",
+        "sorting_order": 0
+      }
+    },
+    {
+      "id": "n34",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "size",
+        "composition": "multiply",
+        "random": "off",
+        "source": "slot"
+      },
+      "inputs": {
+        "value": {
+          "value": [
+            4
+          ]
+        }
+      }
+    },
+    {
+      "id": "n35",
+      "kind": "AttributeFromCurve",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "color",
+        "composition": "overwrite",
+        "sample": "over_life"
+      },
+      "inputs": {
+        "gradient": {
+          "gradient": {
+            "alphas": [
+              [
+                0,
+                0.09
+              ],
+              [
+                0.7,
+                0.06
+              ],
+              [
+                1,
+                0
+              ]
+            ],
+            "colors": [
+              [
+                0,
+                1,
+                0.8,
+                0.45
+              ],
+              [
+                1,
+                1,
+                0.35,
+                0.08
+              ]
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "n36",
+      "kind": "SetAttribute",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "attribute": "color",
+        "composition": "multiply",
+        "random": "off",
+        "source": "slot"
+      }
+    },
+    {
+      "id": "n4",
+      "kind": "Property",
+      "position": [
+        -900,
+        360
+      ],
+      "settings": {
+        "property": "p4"
+      }
+    },
+    {
+      "id": "n5",
+      "kind": "Property",
+      "position": [
+        -900,
+        480
+      ],
+      "settings": {
+        "property": "p5"
+      }
+    },
+    {
+      "id": "n6",
+      "kind": "Spawn",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "delay_after_mode": "none",
+        "delay_before_mode": "none",
+        "loop_count_mode": "infinite",
+        "loop_duration_mode": "infinite"
+      }
+    },
+    {
+      "id": "n7",
+      "kind": "ConstantRate",
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "n8",
+      "kind": "PeriodicBurst",
+      "position": [
+        0,
+        0
+      ],
+      "settings": {
+        "count_mode": "random",
+        "period_mode": "random"
+      },
+      "inputs": {
+        "count": {
+          "value": [
+            12
+          ]
+        },
+        "count_max": {
+          "value": [
+            28
+          ]
+        },
+        "period": {
+          "value": [
+            0.35
+          ]
+        },
+        "period_max": {
+          "value": [
+            0.9
+          ]
+        }
+      }
+    },
+    {
+      "id": "n9",
+      "kind": "Initialize",
+      "position": [
+        0,
+        200
+      ],
+      "settings": {
+        "bounds": "fixed",
+        "capacity": 256,
+        "data": "particles",
+        "max_lifetime_mode": "derived",
+        "path": "auto",
+        "points_per_strip": 64,
+        "space": "local",
+        "strip_count": 1,
+        "system": "sparks"
+      },
+      "inputs": {
+        "bounds_center": {
+          "value": [
+            0,
+            1.2,
+            0
+          ]
+        },
+        "bounds_size": {
+          "value": [
+            7,
+            5,
+            7
+          ]
+        }
+      }
+    }
+  ],
+  "contexts": [
+    {
+      "node": "n17",
+      "blocks": [
+        "n18",
+        "n19",
+        "n20",
+        "n21",
+        "n22"
+      ]
+    },
+    {
+      "node": "n23",
+      "blocks": [
+        "n30",
+        "n31",
+        "n32"
+      ]
+    },
+    {
+      "node": "n33",
+      "blocks": [
+        "n34",
+        "n35",
+        "n36"
+      ]
+    },
+    {
+      "node": "n6",
+      "blocks": [
+        "n7",
+        "n8"
+      ]
+    },
+    {
+      "node": "n9",
+      "blocks": [
+        "n10",
+        "n11",
+        "n12",
+        "n13",
+        "n14",
+        "n15",
+        "n16"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": [
+        "n5",
+        "value"
+      ],
+      "to": [
+        "n14",
+        "value"
+      ]
+    },
+    {
+      "from": [
+        "n2",
+        "value"
+      ],
+      "to": [
+        "n16",
+        "value"
+      ]
+    },
+    {
+      "from": [
+        "n4",
+        "value"
+      ],
+      "to": [
+        "n19",
+        "force"
+      ]
+    },
+    {
+      "from": [
+        "n24",
+        "value"
+      ],
+      "to": [
+        "n25",
+        "x"
+      ]
+    },
+    {
+      "from": [
+        "n25",
+        "out"
+      ],
+      "to": [
+        "n27",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "n27",
+        "out"
+      ],
+      "to": [
+        "n28",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "n26",
+        "value"
+      ],
+      "to": [
+        "n28",
+        "b"
+      ]
+    },
+    {
+      "from": [
+        "n28",
+        "out"
+      ],
+      "to": [
+        "n29",
+        "a"
+      ]
+    },
+    {
+      "from": [
+        "n29",
+        "out"
+      ],
+      "to": [
+        "n30",
+        "value",
+        1
+      ]
+    },
+    {
+      "from": [
+        "n3",
+        "value"
+      ],
+      "to": [
+        "n32",
+        "value"
+      ]
+    },
+    {
+      "from": [
+        "n3",
+        "value"
+      ],
+      "to": [
+        "n36",
+        "value"
+      ]
+    },
+    {
+      "from": [
+        "n1",
+        "value"
+      ],
+      "to": [
+        "n7",
+        "rate"
+      ]
+    }
+  ],
+  "flow": [
+    {
+      "from": [
+        "n17",
+        0
+      ],
+      "to": [
+        "n23",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n17",
+        0
+      ],
+      "to": [
+        "n33",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n6",
+        0
+      ],
+      "to": [
+        "n9",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n9",
+        0
+      ],
+      "to": [
+        "n17",
+        0
+      ]
+    }
+  ],
+  "tiers": [
+    {
+      "row": "low",
+      "node": "n33",
+      "settings": {
+        "enabled": false
+      }
+    },
+    {
+      "row": "low",
+      "node": "n9",
+      "settings": {
+        "capacity": 160,
+        "spawn_scale": 0.7
+      }
+    }
+  ],
+  "next_id": 37
+}

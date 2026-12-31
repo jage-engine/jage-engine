@@ -1,0 +1,12 @@
+{
+  "feature": "export.install",
+  "command": "jage export install <platform> [--from <feed>] --json",
+  "members": {
+    "platform": "string",
+    "display_name": "string",
+    "engine": "string",
+    "commit": "string",
+    "bytes": "integer",
+    "folder": "string"
+  }
+}

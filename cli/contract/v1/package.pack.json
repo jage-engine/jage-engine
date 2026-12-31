@@ -1,0 +1,35 @@
+{
+  "feature": "package.pack",
+  "command": "jage package (pack <folder> --out <file> [--class <class>] | publish <archive> ... --feed <folder> [--key-file <file>] | yank <name>@<version> --feed <folder> (--reason <text> | --undo) [--key-file <file>]) --json",
+  "members": {
+    "archive": "string",
+    "sha256": "string",
+    "size": "integer",
+    "tree": "string",
+    "class": "string",
+    "signing": "string, open set",
+    "abi_layouts": [
+      "string"
+    ],
+    "left_out": [
+      "string"
+    ],
+    "feed": "string",
+    "generation": "integer",
+    "published": [
+      {
+        "archive": "string",
+        "sha256": "string",
+        "size": "integer",
+        "tree": "string",
+        "class": "string",
+        "signing": "string, open set",
+        "abi_layouts": [
+          "string"
+        ],
+        "feed": "string",
+        "generation": "integer"
+      }
+    ]
+  }
+}

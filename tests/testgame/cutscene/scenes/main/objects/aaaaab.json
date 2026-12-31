@@ -1,0 +1,66 @@
+{
+  "id": "aaaaab",
+  "stable": "52454c4159000001",
+  "name": "Harbour",
+  "components": {
+    "Camera": {
+      "$v": 2,
+      "fov": 48,
+      "near_plane": 0.10000000149011612,
+      "far_plane": 1000.0,
+      "orthographic": false,
+      "ortho_size": 5.0,
+      "layers": 4294967295,
+      "priority": 0,
+      "clear_flags": "SolidColor",
+      "clear_color": [
+        0.07,
+        0.16,
+        0.22,
+        1
+      ],
+      "msaa": 4,
+      "exposure_mode": "Fixed",
+      "ev100": 15.0,
+      "aperture": 16.0,
+      "shutter": 0.00800000037997961,
+      "iso": 100.0,
+      "exposure_compensation": 0.0,
+      "post_processing": false,
+      "dithering": false,
+      "target_texture": "",
+      "viewport": [
+        0.0,
+        0.0,
+        1.0,
+        1.0
+      ],
+      "main": true,
+      "aspect": 0.0,
+      "lens_offset": [
+        0.0,
+        0.0
+      ],
+      "occlusion_culling": true
+    },
+    "Transform": {
+      "position": [
+        0,
+        1.2,
+        6
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "children": []
+}

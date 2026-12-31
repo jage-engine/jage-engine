@@ -1,0 +1,29 @@
+{
+  "id": "aaaaau",
+  "stable": "744cc79187b638dd",
+  "name": "Crate 5",
+  "components": {
+    "Coop.PropSpot": {
+      "kind": 0
+    },
+    "Transform": {
+      "position": [
+        6.0,
+        1.45,
+        -2.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "children": []
+}

@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "c011de2c0ffee001",
+      "path": "colliders/pair.gltf",
+      "licence": "Apache-2.0",
+      "settings": {}
+    },
+    {
+      "id": "c011de2c0ffee002",
+      "path": "colliders/late.gltf",
+      "licence": "Apache-2.0",
+      "settings": {}
+    },
+    {
+      "id": "c011de2c0ffee003",
+      "path": "colliders/spawned.gltf",
+      "licence": "Apache-2.0",
+      "settings": {}
+    }
+  ]
+}

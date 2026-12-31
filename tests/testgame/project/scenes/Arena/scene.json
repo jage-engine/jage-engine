@@ -1,0 +1,12 @@
+{
+  "format": "jage-scene",
+  "version": 1,
+  "name": "Arena",
+  "kind": "scene",
+  "singletons": {},
+  "objects": [
+    "aaaaab",
+    "aaaaac"
+  ],
+  "next_id": 3
+}

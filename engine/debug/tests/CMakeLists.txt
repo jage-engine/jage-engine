@@ -1,0 +1,10 @@
+add_executable(jage_debug_tests test_channel.cpp test_targets.cpp main.cpp)
+target_link_libraries(jage_debug_tests PRIVATE jage::test jage::platform)
+jage_link_whole_archives(jage_debug_tests jage_debug)
+jage_apply_warnings(jage_debug_tests)
+# the targets suite starts jage: a live process that is not the test, two editors, the bridge
+target_compile_definitions(jage_debug_tests PRIVATE JAGE_CLI_BINARY="$<TARGET_FILE:jage>")
+add_dependencies(jage_debug_tests jage)
+add_test(NAME debug.channel COMMAND jage_debug_tests channel)
+add_test(NAME debug.targets COMMAND jage_debug_tests targets)
+set_tests_properties(debug.targets PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_BATCH=1")

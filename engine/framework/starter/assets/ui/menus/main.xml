@@ -1,0 +1,48 @@
+<UI>
+  <VisualElement class="starter starter--main">
+    <VisualElement name="key-art" class="starter__art" picking="ignore">
+      <VisualElement class="art-0" picking="ignore"/>
+      <VisualElement class="art-1" picking="ignore"/>
+      <VisualElement class="art-2" picking="ignore"/>
+      <VisualElement class="art-3" picking="ignore"/>
+      <VisualElement class="art-4" picking="ignore"/>
+      <VisualElement class="art-5" picking="ignore"/>
+      <VisualElement class="art-6" picking="ignore"/>
+      <VisualElement class="art-7" picking="ignore"/>
+      <VisualElement class="art-8" picking="ignore"/>
+      <VisualElement class="art-9" picking="ignore"/>
+      <VisualElement class="art-10" picking="ignore"/>
+      <VisualElement class="art-11" picking="ignore"/>
+      <VisualElement class="art-12" picking="ignore"/>
+      <VisualElement class="art-13" picking="ignore"/>
+      <VisualElement class="art-14" picking="ignore"/>
+      <VisualElement class="art-15" picking="ignore"/>
+      <VisualElement class="art-16" picking="ignore"/>
+      <VisualElement class="art-17" picking="ignore"/>
+      <VisualElement class="art-18" picking="ignore"/>
+      <VisualElement class="art-19" picking="ignore"/>
+      <VisualElement class="art-20" picking="ignore"/>
+      <VisualElement class="art-21" picking="ignore"/>
+      <VisualElement class="art-22" picking="ignore"/>
+      <VisualElement class="art-23" picking="ignore"/>
+      <VisualElement class="art-24" picking="ignore"/>
+      <VisualElement class="art-25" picking="ignore"/>
+      <VisualElement class="art-26" picking="ignore"/>
+      <VisualElement class="art-27" picking="ignore"/>
+      <VisualElement class="art-28" picking="ignore"/>
+      <VisualElement class="art-29" picking="ignore"/>
+      <VisualElement class="art-30" picking="ignore"/>
+      <VisualElement class="art-31" picking="ignore"/>
+    </VisualElement>
+    <VisualElement class="starter__panel">
+      <VisualElement class="starter__mark" picking="ignore"/>
+      <Label class="starter__title" text="__NAME__"/>
+      <Button name="play" class="jage-menu__button starter__primary" loc="menu.play"/>
+      <VisualElement class="starter__actions">
+        <Button name="options" class="jage-menu__button" loc="menu.options"/>
+        <Button name="quit" class="jage-menu__button" loc="menu.quit"/>
+      </VisualElement>
+      <Button name="credits" class="jage-menu__button" loc="menu.credits"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

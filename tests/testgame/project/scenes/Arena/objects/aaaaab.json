@@ -1,0 +1,13 @@
+{
+  "id": "aaaaab",
+  "stable": "8c41d07a2e95b613",
+  "name": "Arena Floor",
+  "components": {
+    "Transform": {
+      "position": [0.0, -50.0, 0.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [100.0, 1.0, 100.0]
+    }
+  },
+  "children": []
+}

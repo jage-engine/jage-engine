@@ -1,0 +1,5 @@
+<Project>
+  <!-- the engine's C# SDK folder `jage script build` names; Severity.props is the game's own settings the check writes per case -->
+  <Import Project="$(JageCSharpDir)Directory.Build.props" />
+  <Import Project="Severity.props" Condition="Exists('$(MSBuildThisFileDirectory)Severity.props')" />
+</Project>

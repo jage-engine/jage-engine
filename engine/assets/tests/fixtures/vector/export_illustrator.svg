@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Written for the JAGE test suite in the layout Illustrator's SVG export uses: a style block with generated class names, gradient stops with style attributes -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 viewBox="0 0 100 100" style="enable-background:new 0 0 100 100;" xml:space="preserve">
+<style type="text/css">
+	.st0{fill:url(#SVGID_1_);}
+	.st1{fill:none;stroke:#1D1D1B;stroke-width:4;stroke-miterlimit:10;}
+	.st2{fill:#FFFFFF;}
+</style>
+<linearGradient id="SVGID_1_" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="90" y2="0">
+	<stop  offset="0" style="stop-color:#FFD400"/>
+	<stop  offset="1" style="stop-color:#E30613"/>
+</linearGradient>
+<rect x="10" y="10" class="st0" width="80" height="50"/>
+<rect x="10" y="10" class="st1" width="80" height="50"/>
+<circle class="st2" cx="50" cy="80" r="10"/>
+</svg>

@@ -1,0 +1,23 @@
+{
+  "id": "aaaaac",
+  "stable": "8a4d6e21c7f05b93",
+  "name": "Directional Light",
+  "components": {
+    "Light": {
+      "kind": "Directional",
+      "color": [1.0, 0.96, 0.9, 1.0],
+      "intensity": 1.6,
+      "range": 10.0,
+      "spot_angle": 30.0,
+      "spot_blend": 0.27,
+      "layers": 4294967295,
+      "shadows": true
+    },
+    "Transform": {
+      "position": [0.0, 3.0, 0.0],
+      "rotation": [-0.30224451, 0.50161242, 0.192551, 0.78737372],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

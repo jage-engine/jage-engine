@@ -1,0 +1,24 @@
+<UI>
+  <VisualElement class="jage-dialog__dimmer"/>
+  <VisualElement class="jage-dialog">
+    <VisualElement class="jage-dialog__panel">
+      <Label class="jage-menu__heading" loc="jage.lobby.title"/>
+      <Button name="host" class="jage-menu__button" loc="jage.lobby.host"/>
+      <Button name="find" class="jage-menu__button" loc="jage.lobby.find"/>
+      <Label name="selection" class="jage-dialog__body"/>
+      <Button name="previous" class="jage-menu__button" loc="jage.lobby.previous"/>
+      <Button name="next" class="jage-menu__button" loc="jage.lobby.next"/>
+      <VisualElement name="by-address" class="jage-settings__row">
+        <Label class="jage-settings__label" loc="jage.lobby.address"/>
+        <TextField name="address" class="jage-settings__control jage-lobby__field" max-length="21"/>
+      </VisualElement>
+      <VisualElement name="by-code" class="jage-settings__row">
+        <Label class="jage-settings__label" loc="jage.lobby.code"/>
+        <TextField name="code" class="jage-settings__control jage-lobby__field" max-length="7"/>
+      </VisualElement>
+      <Button name="join" class="jage-menu__button" loc="jage.lobby.join"/>
+      <Label name="status" class="jage-dialog__body"/>
+      <Button name="back" class="jage-menu__button" loc="jage.lobby.back"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

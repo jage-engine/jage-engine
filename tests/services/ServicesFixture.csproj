@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>ServicesFixture</AssemblyName>
+    <RootNamespace>ServicesFixture</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+    <JageTesting>true</JageTesting>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../testgame/project/tests/MultilineField.cs" Link="MultilineField.cs" />
+    <Compile Include="$(JageCSharpDir)Jage.Runtime/ThreadAllocations.cs" Link="ThreadAllocations.cs" />
+  </ItemGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

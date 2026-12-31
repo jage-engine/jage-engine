@@ -1,0 +1,11 @@
+# player.serve_json: jage serve --json prints one JSON report object with frames equal to --frames (manual 26, "jage serve")
+execute_process(COMMAND "${JAGE}" serve "${PROJECT}" --frames 5 --fixed-hz 60 --json --batch-mode
+    OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
+if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "jage serve --json failed: exit ${_rc}\n${_out}${_err}")
+endif()
+string(JSON _type ERROR_VARIABLE _terr TYPE "${_out}")
+string(JSON _frames ERROR_VARIABLE _ferr GET "${_out}" frames)
+if(_terr OR _ferr OR NOT _type STREQUAL "OBJECT" OR NOT _frames EQUAL 5)
+    message(FATAL_ERROR "jage serve --json did not emit one JSON object with frames 5 (${_terr} ${_ferr}, type=${_type}, frames=${_frames}):\n${_out}")
+endif()

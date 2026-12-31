@@ -1,0 +1,35 @@
+<UI>
+  <VisualElement name="plates" class="hud-layer"/>
+  <VisualElement name="labels" class="hud-layer"/>
+  <VisualElement name="damage" class="hud-layer"/>
+  <VisualElement name="safe" class="hud-layer">
+    <VisualElement name="target" class="hud-panel hud-target">
+      <Image name="portrait" class="hud-portrait"/>
+      <VisualElement class="hud-details">
+        <Label name="target-name" class="hud-title"/>
+        <VisualElement name="target-track" class="hud-track">
+          <VisualElement name="target-fill" class="hud-fill"/>
+        </VisualElement>
+      </VisualElement>
+    </VisualElement>
+    <VisualElement class="hud-notices">
+      <Label name="notice-0" class="hud-panel hud-notice"/>
+      <Label name="notice-1" class="hud-panel hud-notice"/>
+      <Label name="notice-2" class="hud-panel hud-notice"/>
+    </VisualElement>
+    <VisualElement class="hud-footer">
+      <VisualElement name="progress" class="hud-panel hud-progress">
+        <VisualElement class="hud-row">
+          <Label name="progress-name" class="hud-title hud-details"/>
+          <Label name="percent" class="hud-title"/>
+        </VisualElement>
+        <VisualElement name="progress-track" class="hud-track">
+          <VisualElement name="progress-fill" class="hud-fill"/>
+        </VisualElement>
+      </VisualElement>
+      <Label name="caption" class="hud-caption"/>
+      <InputPrompt name="interaction" class="hud-panel hud-prompt"/>
+      <InputPrompt name="key" class="hud-panel hud-prompt"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

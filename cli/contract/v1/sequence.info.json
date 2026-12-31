@@ -1,0 +1,13 @@
+{
+  "feature": "sequence.info",
+  "command": "jage sequence info <file> --json",
+  "members": {
+    "version": "integer",
+    "duration_ns": "integer",
+    "frame_rate": "integer",
+    "tracks": "integer",
+    "issues": [
+      "string"
+    ]
+  }
+}

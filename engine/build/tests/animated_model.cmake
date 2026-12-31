@@ -1,0 +1,138 @@
+# build.animated_model: a model's take that only an animation graph names plays in the built player (manual 28, "A build"): frames
+# 100 and 300 show other poses (the take loops past its end) and each is the editor's clip preview at the same clip time. The same model
+# as an object of a streamed world's chunk plays there too, without a server, and again when the camera left the chunk and came back.
+include("${CMAKE_CURRENT_LIST_DIR}/layout.cmake")
+if(CMAKE_HOST_APPLE)
+    set(_platform macos)
+elseif(CMAKE_HOST_WIN32)
+    set(_platform windows)
+else()
+    set(_platform linux)
+endif()
+set(_root "${WORK}/jage-animated-model")
+set(_project "${_root}/project")
+set(_out "${_root}/out")
+file(REMOVE_RECURSE "${_root}")
+include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/JageTestDevice.cmake")
+jage_test_undrawn_client("${JAGE}" "${_root}/undrawn-runtime" _undrawn)
+function(jage_step)
+    execute_process(COMMAND "${JAGE}" ${ARGN} OUTPUT_VARIABLE _o ERROR_VARIABLE _e RESULT_VARIABLE _rc)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "jage ${ARGN} failed (${_rc}): ${_o}${_e}")
+    endif()
+    set(_step_out "${_o}${_e}" PARENT_SCOPE)
+endfunction()
+jage_step(new Animated --folder "${_project}" --template empty)
+file(COPY "${MODEL}" DESTINATION "${_project}/assets/animals")
+jage_step(assets scan --project "${_project}")
+jage_step(edit model.place --project "${_project}" --scene main path=animals/adventurer.glb clip=Walk)
+string(REGEX MATCH "\"created\": \"([a-z0-9]+)\"" _m "${_step_out}")
+set(_hero "${CMAKE_MATCH_1}")
+jage_step(scene generate "${_root}/generated" --world 2x2 --cell 64 --distribution 1,1,1,1 --entities 4 --colliders 1,1,1,1 --collider-total 4)
+file(COPY "${_root}/generated/scenes/world" DESTINATION "${_project}/scenes")
+file(COPY "${_root}/generated/scenes/main/" DESTINATION "${_project}/scenes/stage")
+file(READ "${_project}/project.json" _json)
+string(JSON _json SET "${_json}" documents 1 "{\"name\": \"world\", \"kind\": \"world\", \"path\": \"scenes/world\", \"boot\": false, \"persistent\": false}")
+string(JSON _json SET "${_json}" documents 2 "{\"name\": \"stage\", \"kind\": \"scene\", \"path\": \"scenes/stage\", \"boot\": false, \"persistent\": false}")
+file(WRITE "${_project}/project.json" "${_json}")
+jage_step(edit model.place --project "${_project}" --scene world/chunks/000_000 path=animals/adventurer.glb clip=Walk "position=[32.0, 0.0, 32.0]")
+jage_step(edit entity.create --project "${_project}" --scene stage name=Camera)
+string(REGEX MATCH "\"created\": \"([a-z0-9]+)\"" _m "${_step_out}")
+set(_camera "${CMAKE_MATCH_1}")
+jage_step(edit component.add --project "${_project}" --scene stage id=${_camera} type=Camera)
+jage_step(edit component.add --project "${_project}" --scene stage id=${_camera} type=Transform "value={\"position\": [32.0, 1.0, 35.5], \"rotation\": [-0.0436, 0.0, 0.0, 0.999], \"scale\": [1.0, 1.0, 1.0]}")
+jage_step(edit entity.create --project "${_project}" --scene stage name=Sun)
+string(REGEX MATCH "\"created\": \"([a-z0-9]+)\"" _m "${_step_out}")
+jage_step(edit component.add --project "${_project}" --scene stage id=${CMAKE_MATCH_1} type=Light "value={\"$v\": 1, \"kind\": \"Directional\", \"intensity\": 1.2}")
+jage_step(build "${_project}" --platform ${_platform} --out "${_out}" ${_undrawn})
+jage_layout_of("${_out}" _layout _player)
+# a client built without its shaders runs headless (as build_and_run.cmake)
+set(_mode --offscreen)
+if(_platform STREQUAL "linux")
+    set(_mode --headless)
+endif()
+# 300 frames: the take loads from the shipped pack and nothing about animation is reported
+execute_process(COMMAND "${_player}" --no-splash ${_mode} --batch-mode --fixed-hz 60 --size 320x180 --frames 300 OUTPUT_VARIABLE _o ERROR_VARIABLE _e RESULT_VARIABLE _rc)
+if(NOT _rc EQUAL 0)
+    message(FATAL_ERROR "the built player failed (${_rc}): ${_o}${_e}")
+endif()
+string(REGEX MATCHALL "[^\n]*animation[^\n]*" _diag "${_o}${_e}")
+if(_diag)
+    message(FATAL_ERROR "the built player reports: ${_diag}")
+endif()
+# the rest compares pictures, and a streamed world runs only where it is drawn: a headless player refuses it
+if(_platform STREQUAL "linux")
+    file(REMOVE_RECURSE "${_root}")
+    return()
+endif()
+# the editor's clip preview of the placed model at the clip times frames 100 and 300 show (98 and 298 steps at 60 Hz, the one-second
+# take wrapped), through the camera an empty project brings, without the scene view's grid and outline
+set(_log "${_root}/preview.jsonl")
+file(WRITE "${_log}" "{\"command\": \"selection.set\", \"params\": {\"ids\": [\"${_hero}\"]}}
+{\"command\": \"view.overlays\", \"params\": {\"enabled\": false}}
+{\"command\": \"view.camera\", \"params\": {\"x\": 0.0, \"y\": 1.6, \"z\": 6.0, \"yaw\": 0.0, \"pitch\": -0.261799, \"fov\": 50.0}}
+{\"command\": \"preview.clip\", \"params\": {\"clip\": \"Walk\", \"time\": 0.633333}}
+{\"command\": \"viewport.render\", \"params\": {\"width\": 320, \"height\": 180, \"out\": \"preview-100.png\"}}
+{\"command\": \"preview.clip\", \"params\": {\"clip\": \"Walk\", \"time\": 0.966667}}
+{\"command\": \"viewport.render\", \"params\": {\"width\": 320, \"height\": 180, \"out\": \"preview-300.png\"}}
+")
+jage_step(edit session.replay --project "${_project}" --scene main "log=${_log}")
+# compared inside a box around the model on screen, as the camera above shows it
+set(_region 136,20,48,80)
+# the matching clip time measures SSIM 0.99998 and 0.99974, mean delta E 0.005 and 0.009; one 60 Hz step off 0.972 to 0.986, 0.35 to 0.59, 4.3 to 7.9 %
+set(_rule 0.999,0.15,0.005)
+foreach(_frames 100 300)
+    execute_process(COMMAND "${_player}" --no-splash ${_mode} --batch-mode --fixed-hz 60 --size 320x180 --frames ${_frames} --screenshot "${_root}/player-${_frames}.png"
+                    OUTPUT_VARIABLE _o ERROR_VARIABLE _e RESULT_VARIABLE _rc)
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "the built player failed at ${_frames} frames (${_rc}): ${_o}${_e}")
+    endif()
+    execute_process(COMMAND "${JAGE}" image compare "${_root}/player-${_frames}.png" "${_project}/preview-${_frames}.png" --region ${_region} --rule ${_rule} OUTPUT_VARIABLE _o RESULT_VARIABLE _rc)
+    message(STATUS "frame ${_frames} against the clip preview: ${_o}")
+    if(NOT _rc EQUAL 0)
+        message(FATAL_ERROR "frame ${_frames} of the built player is not the clip preview at its clip time: ${_o}")
+    endif()
+endforeach()
+# frame 300 against frame 100: other poses of the looping take
+execute_process(COMMAND "${JAGE}" image compare "${_root}/player-100.png" "${_root}/player-300.png" --region ${_region} --rule ${_rule} OUTPUT_VARIABLE _o RESULT_VARIABLE _rc)
+message(STATUS "frame 300 against frame 100: ${_o}")
+if(NOT _rc EQUAL 3)
+    message(FATAL_ERROR "frames 100 and 300 of the built player show the same pose: ${_o}")
+endif()
+# the stage's own camera stands nearer: the model's box there
+set(_region 120,6,77,139)
+# the character of the chunk: another pose 25 steps later, and nothing said about animation
+foreach(_frames 100 125)
+    execute_process(COMMAND "${_player}" --no-splash ${_mode} --batch-mode --scene stage --stream world --fixed-hz 60 --size 320x180 --frames ${_frames} --screenshot "${_root}/chunk-${_frames}.png"
+                    OUTPUT_VARIABLE _o ERROR_VARIABLE _e RESULT_VARIABLE _rc)
+    string(REGEX MATCHALL "[^\n]*animation[^\n]*" _diag "${_o}${_e}")
+    if(NOT _rc EQUAL 0 OR _diag)
+        message(FATAL_ERROR "the built player failed in the streamed world at ${_frames} frames (${_rc}): ${_o}${_e}")
+    endif()
+endforeach()
+execute_process(COMMAND "${JAGE}" image compare "${_root}/chunk-100.png" "${_root}/chunk-125.png" --region ${_region} --rule ${_rule} OUTPUT_VARIABLE _o RESULT_VARIABLE _rc)
+message(STATUS "frame 125 against frame 100 of the chunk's character: ${_o}")
+if(NOT _rc EQUAL 3)
+    message(FATAL_ERROR "the character of a streamed chunk stands still in the built player: ${_o}")
+endif()
+# the camera flies off at frame 101 and is back at frame 161: the chunk goes, comes again, and its character plays again
+file(WRITE "${_root}/away.json" "[{\"frame\": 1, \"camera\": [32.0, 1.0, 35.5], \"pitch\": -5.0}, {\"frame\": 100, \"camera\": [32.0, 1.0, 35.5], \"pitch\": -5.0},
+{\"frame\": 101, \"camera\": [32.0, 1.0, 4000.0], \"pitch\": -5.0}, {\"frame\": 160, \"camera\": [32.0, 1.0, 4000.0], \"pitch\": -5.0},
+{\"frame\": 161, \"camera\": [32.0, 1.0, 35.5], \"pitch\": -5.0}]
+")
+foreach(_frames 261 286)
+    execute_process(COMMAND "${_player}" --no-splash ${_mode} --batch-mode --scene stage --stream world --fixed-hz 60 --size 320x180 --frames ${_frames} --input "${_root}/away.json" --screenshot "${_root}/again-${_frames}.png" --json
+                    OUTPUT_VARIABLE _o ERROR_VARIABLE _e RESULT_VARIABLE _rc)
+    string(REGEX MATCHALL "[^\n]*animation[^\n]*" _diag "${_e}")
+    string(JSON _gone ERROR_VARIABLE _none GET "${_o}" streaming unloads)
+    string(JSON _came ERROR_VARIABLE _none2 GET "${_o}" streaming activations)
+    if(NOT _rc EQUAL 0 OR _diag OR _none OR _none2 OR _gone LESS 1 OR _came LESS 8)
+        message(FATAL_ERROR "the chunk that came again failed in the built player at ${_frames} frames (${_rc}, unloads ${_gone}, activations ${_came}): ${_o}${_e}")
+    endif()
+endforeach()
+execute_process(COMMAND "${JAGE}" image compare "${_root}/again-261.png" "${_root}/again-286.png" --region ${_region} --rule ${_rule} OUTPUT_VARIABLE _o RESULT_VARIABLE _rc)
+message(STATUS "frame 286 against frame 261 of the character that came again: ${_o}")
+if(NOT _rc EQUAL 3)
+    message(FATAL_ERROR "the character of a chunk that came again stands still in the built player: ${_o}")
+endif()
+file(REMOVE_RECURSE "${_root}")

@@ -1,0 +1,5 @@
+The blurred shadow of a rounded box in engine/shaders/library/ui/canvas.slang is written after the shader of Evan Wallace's page
+"Fast Rounded Rectangle Shadows": https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/
+The page dedicates the shader to the public domain under CC0 1.0 Universal; its code opens with this line:
+
+// License: CC0 (http://creativecommons.org/publicdomain/zero/1.0/)

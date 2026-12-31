@@ -1,0 +1,322 @@
+{
+  "format": "jage-shadergraph",
+  "version": 1,
+  "name": "Grass",
+  "kind": "shader",
+  "target": {
+    "material": "lit",
+    "surface": "opaque",
+    "render_face": "both",
+    "alpha_clip": true,
+    "alpha_to_mask": true,
+    "cast_shadows": true
+  },
+  "properties": [
+    {
+      "id": "p_leaves",
+      "name": "Leaves",
+      "reference": "_Leaves",
+      "type": "texture2d_array"
+    },
+    {
+      "id": "p_colour",
+      "name": "Base Color",
+      "reference": "_BaseColor",
+      "type": "color",
+      "value": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    {
+      "id": "p_sheen",
+      "name": "Gust Sheen",
+      "reference": "_GustSheen",
+      "type": "color",
+      "value": [
+        0.09,
+        0.11,
+        0.04,
+        1.0
+      ]
+    },
+    {
+      "id": "p_smooth",
+      "name": "Smoothness",
+      "reference": "_Smoothness",
+      "type": "float",
+      "value": 0.2
+    }
+  ],
+  "fragment_blocks": [
+    "b_base",
+    "b_smooth",
+    "b_alpha"
+  ],
+  "nodes": [
+    {
+      "id": "b_base",
+      "kind": "Block",
+      "position": [
+        720.0,
+        0.0
+      ],
+      "settings": {
+        "descriptor": "SurfaceDescription.BaseColor"
+      }
+    },
+    {
+      "id": "b_smooth",
+      "kind": "Block",
+      "position": [
+        720.0,
+        80.0
+      ],
+      "settings": {
+        "descriptor": "SurfaceDescription.Smoothness"
+      }
+    },
+    {
+      "id": "b_alpha",
+      "kind": "Block",
+      "position": [
+        720.0,
+        160.0
+      ],
+      "settings": {
+        "descriptor": "SurfaceDescription.Alpha"
+      }
+    },
+    {
+      "id": "n_veg",
+      "kind": "VegetationInstance",
+      "position": [
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "id": "n_leaves",
+      "kind": "Property",
+      "position": [
+        0.0,
+        320.0
+      ],
+      "settings": {
+        "property": "p_leaves"
+      }
+    },
+    {
+      "id": "n_colour",
+      "kind": "Property",
+      "position": [
+        240.0,
+        -160.0
+      ],
+      "settings": {
+        "property": "p_colour"
+      }
+    },
+    {
+      "id": "n_sheen",
+      "kind": "Property",
+      "position": [
+        240.0,
+        -80.0
+      ],
+      "settings": {
+        "property": "p_sheen"
+      }
+    },
+    {
+      "id": "n_smooth",
+      "kind": "Property",
+      "position": [
+        240.0,
+        0.0
+      ],
+      "settings": {
+        "property": "p_smooth"
+      }
+    },
+    {
+      "id": "n_sample",
+      "kind": "SampleTexture2DArray",
+      "position": [
+        240.0,
+        240.0
+      ]
+    },
+    {
+      "id": "n_gust",
+      "kind": "CustomFunction",
+      "position": [
+        480.0,
+        0.0
+      ],
+      "settings": {
+        "source_type": "string",
+        "function": "GrassInGust",
+        "body": "float lie = smoothstep(0.35, 0.95, Bend);\nfloat3 leaf = Leaf.rgb * Tint.rgb * Value;\nBase = leaf + lie * (0.08 * leaf + dot(leaf, float3(0.3, 0.6, 0.1)) * Sheen.rgb);\nSmooth = lerp(Smoothness, max(Smoothness, 0.6), lie);",
+        "inputs": [
+          {
+            "id": 0,
+            "name": "Leaf",
+            "type": "vector4"
+          },
+          {
+            "id": 1,
+            "name": "Tint",
+            "type": "vector4"
+          },
+          {
+            "id": 2,
+            "name": "Sheen",
+            "type": "vector4"
+          },
+          {
+            "id": 3,
+            "name": "Smoothness",
+            "type": "float"
+          },
+          {
+            "id": 4,
+            "name": "Value",
+            "type": "float"
+          },
+          {
+            "id": 5,
+            "name": "Bend",
+            "type": "float"
+          }
+        ],
+        "outputs": [
+          {
+            "id": 6,
+            "name": "Base",
+            "type": "vector3"
+          },
+          {
+            "id": 7,
+            "name": "Smooth",
+            "type": "float"
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": [
+        "n_leaves",
+        0
+      ],
+      "to": [
+        "n_sample",
+        1
+      ]
+    },
+    {
+      "from": [
+        "n_veg",
+        5
+      ],
+      "to": [
+        "n_sample",
+        8
+      ]
+    },
+    {
+      "from": [
+        "n_sample",
+        0
+      ],
+      "to": [
+        "n_gust",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n_colour",
+        0
+      ],
+      "to": [
+        "n_gust",
+        1
+      ]
+    },
+    {
+      "from": [
+        "n_sheen",
+        0
+      ],
+      "to": [
+        "n_gust",
+        2
+      ]
+    },
+    {
+      "from": [
+        "n_smooth",
+        0
+      ],
+      "to": [
+        "n_gust",
+        3
+      ]
+    },
+    {
+      "from": [
+        "n_veg",
+        3
+      ],
+      "to": [
+        "n_gust",
+        4
+      ]
+    },
+    {
+      "from": [
+        "n_veg",
+        17
+      ],
+      "to": [
+        "n_gust",
+        5
+      ]
+    },
+    {
+      "from": [
+        "n_gust",
+        6
+      ],
+      "to": [
+        "b_base",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n_gust",
+        7
+      ],
+      "to": [
+        "b_smooth",
+        0
+      ]
+    },
+    {
+      "from": [
+        "n_sample",
+        7
+      ],
+      "to": [
+        "b_alpha",
+        0
+      ]
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "format": "jage-scene",
+  "version": 1,
+  "name": "Main",
+  "kind": "scene",
+  "objects": [
+    "aaaaab",
+    "aaaaac"
+  ],
+  "next_id": 3
+}

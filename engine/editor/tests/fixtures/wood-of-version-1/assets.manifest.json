@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "default_licence": "proprietary",
+  "entries": [
+    {
+      "id": "0897bf3833832f28",
+      "path": "models/box.glb",
+      "licence": "Apache-2.0",
+      "subassets": [
+        {
+          "name": "mesh:Box",
+          "id": "560e93e6e134bd8f"
+        },
+        {
+          "name": "material:Grey",
+          "id": "2a7944e9e75e7415"
+        }
+      ]
+    }
+  ]
+}
+

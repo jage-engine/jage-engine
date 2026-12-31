@@ -1,0 +1,12 @@
+<UI>
+  <Style src="theme.uss"/>
+  <VisualElement class="panel">
+    <Label class="title shadow" text="Text and scripts"/>
+    <Label text="The quick brown fox jumps over the lazy dog and wraps inside the panel width." style="color: #dddddd"/>
+    <Label class="arabic" text="مرحبا بالعالم 123"/>
+    <Label class="hebrew" text="שלום עולם (abc)"/>
+    <Label class="outline" text="Outlined label" style="font-size: 20px"/>
+    <Label text="Centred" style="text-align: center; color: #ffffff"/>
+    <Label text="Right" style="text-align: right; color: #ffffff"/>
+  </VisualElement>
+</UI>

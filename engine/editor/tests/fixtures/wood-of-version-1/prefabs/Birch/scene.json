@@ -1,0 +1,12 @@
+{
+  "format": "jage-scene",
+  "version": 4,
+  "name": "Birch",
+  "kind": "prefab",
+  "singletons": {},
+  "objects": [
+    "aaaaab"
+  ],
+  "next_id": 3
+}
+

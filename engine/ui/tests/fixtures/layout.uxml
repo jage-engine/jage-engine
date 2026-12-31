@@ -1,0 +1,15 @@
+<UI>
+  <Style src="theme.uss"/>
+  <VisualElement class="panel" style="flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; height: 120px">
+    <VisualElement class="box red"/>
+    <VisualElement class="box green" style="align-self: center"/>
+    <VisualElement class="box blue" style="width: 80px"/>
+    <VisualElement class="box red" style="border-radius: 20px"/>
+    <VisualElement class="box green" style="opacity: 0.5"/>
+    <VisualElement style="position: absolute; right: 12px; bottom: 12px; width: 30px; height: 30px; background-color: #ffffff; border-width: 3px; border-color: #e04040; border-radius: 15px"/>
+  </VisualElement>
+  <VisualElement class="panel row" style="overflow: hidden; height: 50px">
+    <VisualElement class="box blue" style="margin-top: 20px; flex-shrink: 0"/>
+    <Label class="grow" text="Clipped text that runs beyond the panel edge and continues on and on" style="white-space: nowrap; color: #ffffff"/>
+  </VisualElement>
+</UI>

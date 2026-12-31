@@ -1,0 +1,4 @@
+<UI>
+  <VisualElement name="paper" style="position: absolute; left: 0px; top: 0px; width: 320px; height: 240px; background-color: #f4efe6"/>
+  <VisualElement name="small" style="position: absolute; left: 262px; top: 182px; width: 48px; height: 48px; background-color: #d8d0c0"/>
+</UI>

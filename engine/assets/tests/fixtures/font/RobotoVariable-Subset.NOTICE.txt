@@ -1,0 +1,12 @@
+RobotoVariable-Subset.ttf is a modified file of Roboto 3.005 (variable, "Version 3.005; 2022"),
+Copyright 2011 Google Inc., licensed under the Apache License, Version 2.0 (LICENSE.txt in this folder).
+
+Source: the Android Open Source Project, platform/external/roboto-fonts, Roboto-Regular.ttf
+  https://android.googlesource.com/platform/external/roboto-fonts/+/refs/heads/main/Roboto-Regular.ttf
+  git blob f608454f8b49ecf912559c10db9e0817b7909c47, 2,371,712 bytes,
+  SHA-256 9ca9debb09459bf4e3e7f826f5cd0f35f253902b85684921fce2ba3f28dd0f50
+
+Change: subset by SilentFuture on 2026-12-10 with fontTools 4.69.1, outlines and variation tables kept:
+  pyftsubset Roboto-Regular.ttf --text="ABDEFHartü47; " --output-file=RobotoVariable-Subset.ttf
+    --layout-features=kern --name-IDs='*' --no-hinting --notdef-outline
+Glyphs kept: .notdef, space, A B D E F H a r t u-diaeresis (with its components), 4 7 semicolon.

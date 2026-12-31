@@ -1,0 +1,6 @@
+[{"frame": 30, "down": "F1"},
+ {"frame": 33, "up": "F1"},
+ {"frame": 50, "ui": "cache/credits.ui.txt"},
+ {"frame": 60, "down": "Escape"},
+ {"frame": 63, "up": "Escape"},
+ {"frame": 80, "ui": "cache/credits.closed.ui.txt"}]

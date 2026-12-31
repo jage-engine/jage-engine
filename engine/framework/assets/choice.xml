@@ -1,0 +1,7 @@
+<VisualElement class="jage-settings__row">
+  <VisualElement class="jage-settings__label">
+    <Label name="label"/>
+    <Label name="note" class="jage-settings__note" loc="jage.settings.restart"/>
+  </VisualElement>
+  <Dropdown name="control" class="jage-settings__control"/>
+</VisualElement>

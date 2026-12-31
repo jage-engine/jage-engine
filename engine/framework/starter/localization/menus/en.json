@@ -1,0 +1,37 @@
+{
+  "format": "jage-language",
+  "version": 1,
+  "code": "en",
+  "terms": {
+    "menu.play": {
+      "value": "Play"
+    },
+    "menu.options": {
+      "value": "Options"
+    },
+    "menu.credits": {
+      "value": "Credits"
+    },
+    "menu.quit": {
+      "value": "Quit"
+    },
+    "menu.quit.ask": {
+      "value": "Quit the game?"
+    },
+    "menu.pause": {
+      "value": "Pause"
+    },
+    "menu.paused": {
+      "value": "Paused"
+    },
+    "menu.resume": {
+      "value": "Resume"
+    },
+    "hud.ready": {
+      "value": "Ready"
+    },
+    "menu.loading": {
+      "value": "Loading"
+    }
+  }
+}

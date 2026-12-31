@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A component field whose type needs a using the file lacks: the compiler names the unknown type and JAGE0002 stays silent (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>MissingUsing</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

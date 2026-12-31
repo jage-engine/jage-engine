@@ -1,0 +1,10 @@
+{
+  "format": "jage-scene",
+  "version": 2,
+  "name": "main",
+  "kind": "scene",
+  "singletons": {},
+  "objects": [],
+  "next_id": 1
+}
+

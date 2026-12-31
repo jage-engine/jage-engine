@@ -1,0 +1,36 @@
+{
+  "feature": "package.info",
+  "command": "jage package info <archive> | <folder> [--key-file <file>] --json",
+  "members": {
+    "package": "object",
+    "parts": {
+      "content": [
+        "string"
+      ],
+      "assets": "integer",
+      "asset_bytes": "integer",
+      "native": [
+        "string"
+      ]
+    },
+    "bytes": "integer",
+    "admits_engine": "boolean",
+    "reason": "string",
+    "versions": [
+      {
+        "version": "string",
+        "engine": {
+          "compatible": {
+            "from": "string",
+            "below": "string"
+          },
+          "abi_layouts": [
+            "string"
+          ]
+        },
+        "yanked": "boolean",
+        "candidate": "boolean"
+      }
+    ]
+  }
+}

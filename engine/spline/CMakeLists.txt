@@ -1,0 +1,16 @@
+# jage::spline - splines (manual chapter 36): the cardinal curve and its arc-length table, rotation-minimising frames, sweeps, arrays,
+# road corridors on height grids and the follower; every derivation is a pure function under the simulation floating-point policy.
+add_library(jage_spline STATIC src/curve.cpp src/frames.cpp src/sweep.cpp src/array.cpp src/steep.cpp src/corridor.cpp src/ground_patch.cpp src/components.cpp src/spline_commands.cpp src/abi_spline.cpp src/terrain.cpp src/mouth.cpp)
+add_library(jage::spline ALIAS jage_spline)
+target_include_directories(jage_spline PUBLIC include)
+target_link_libraries(jage_spline PUBLIC jage::core jage::schema jage::ecs jage::sim jage::scene jage::terrain PRIVATE jage::platform jage::assets jage::physics jage::scripting)
+jage_apply_warnings(jage_spline)
+# the renderer glue: sweeps and arrays drawn by every renderer (not in the server profile)
+if(NOT JAGE_PROFILE STREQUAL "server")
+    add_library(jage_spline_render STATIC src/render.cpp)
+    add_library(jage::spline_render ALIAS jage_spline_render)
+    target_include_directories(jage_spline_render PUBLIC include)
+    target_link_libraries(jage_spline_render PUBLIC jage::spline jage::assets PRIVATE jage::renderer)
+    jage_apply_warnings(jage_spline_render)
+    jage_fp_class(jage_spline_render RELAXED)
+endif()

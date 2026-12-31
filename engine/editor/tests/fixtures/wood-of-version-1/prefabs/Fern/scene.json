@@ -1,0 +1,12 @@
+{
+  "format": "jage-scene",
+  "version": 4,
+  "name": "Fern",
+  "kind": "prefab",
+  "singletons": {},
+  "objects": [
+    "aaaaab"
+  ],
+  "next_id": 3
+}
+

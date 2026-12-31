@@ -1,0 +1,13 @@
+{
+  "format": "jage-credits",
+  "version": 1,
+  "title": "__NAME__",
+  "sections": [
+    { "roles": [
+      { "role": "Design", "names": ["Your name"] },
+      { "role": "Programming", "names": ["Your name"] },
+      { "role": "Art and sound", "names": ["Your name"] }
+    ] },
+    { "title": "THANK YOU", "names": ["Everyone who played the early versions,", "and you."] }
+  ]
+}

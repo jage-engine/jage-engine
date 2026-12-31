@@ -1,0 +1,53 @@
+{
+  "id": "aaaaag",
+  "stable": "52454c4159000006",
+  "name": "Arc",
+  "components": {
+    "Transform": {
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "rotation": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "scale": [
+        1,
+        1,
+        1
+      ]
+    },
+    "Spline": {
+      "points": [
+        [
+          -4,
+          1.6,
+          4
+        ],
+        [
+          0,
+          2,
+          4.2
+        ],
+        [
+          3,
+          1,
+          2.4
+        ],
+        [
+          2,
+          1.8,
+          -1
+        ]
+      ],
+      "closed": false,
+      "tension": 0.5,
+      "samples_per_segment": 24
+    }
+  },
+  "children": []
+}

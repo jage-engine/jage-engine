@@ -1,0 +1,25 @@
+{
+  "feature": "module.plan",
+  "command": "jage engine module plan <platform> --json",
+  "members": {
+    "parts": [
+      {
+        "id": "string",
+        "url": "string",
+        "file": "string",
+        "size": "integer",
+        "sha256": "string",
+        "format": "string, open set"
+      }
+    ],
+    "licence_source": "string",
+    "licences": [
+      {
+        "id": "string",
+        "title": "string",
+        "terms_url": "string",
+        "accept": "boolean"
+      }
+    ]
+  }
+}

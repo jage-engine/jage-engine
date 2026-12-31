@@ -1,0 +1,16 @@
+{
+  "feature": "module.licence",
+  "command": "jage engine module licence <platform> [--archives <dir>] --json",
+  "members": {
+    "licences": [
+      {
+        "id": "string",
+        "sha256": "string",
+        "text": "string",
+        "source": "string",
+        "terms_url": "string",
+        "accepted": "boolean"
+      }
+    ]
+  }
+}

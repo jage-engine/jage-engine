@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A system's conversions: a user-defined operator is no boxing, boxing to object or an interface and a delegate over a struct's method are JAGE0001 (ctest scripting.compile_diagnostics). -->
+  <PropertyGroup>
+    <AssemblyName>SystemConversions</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

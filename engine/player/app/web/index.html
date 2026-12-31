@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jage Player</title>
+  <style>
+    body { margin: 0; color: white; background: #101318; font: 16px system-ui, sans-serif }
+    #game { position: fixed; inset: 0 }
+    #status { position: fixed; inset: 12px 10% auto; text-shadow: 0 1px 3px black; text-align: center; pointer-events: none }
+    button { position: fixed; right: 12px; bottom: 12px; background: #101318cc; color: white;
+             border: 1px solid #ffffff60; border-radius: 6px; padding: 8px 14px; cursor: pointer }
+  </style>
+</head>
+<body>
+  <main id="game"></main>
+  <div id="status" role="status">Loading game...</div>
+  <button id="fullscreen" hidden>Fullscreen</button>
+  <script type="module">
+    import { mount } from './jage-embed.mjs';
+    const container = document.getElementById('game');
+    const status = document.getElementById('status');
+    const button = document.getElementById('fullscreen');
+    let warning = '';
+    function show(error) { warning = error.message; status.textContent = warning; }
+    container.addEventListener('jage-error', event => show(event.detail));
+    container.addEventListener('jage-exit', () => { status.textContent = ('Game closed. ' + warning).trim(); });
+    try {
+      const game = await mount(container, { headless: new URLSearchParams(location.search).has('headless') });
+      button.hidden = !document.fullscreenEnabled;
+      button.onclick = () => game.fullscreen().catch(show);
+      await game.ready;
+      status.textContent = warning;
+      game.canvas.focus();
+    } catch (error) { show(error); }
+  </script>
+</body>
+</html>

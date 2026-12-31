@@ -1,0 +1,8 @@
+{
+  "format": "jage-material",
+  "version": 1,
+  "name": "Default-Sky",
+  "shader": "JAGE/PhysicalSky",
+  "properties": {},
+  "textures": {}
+}

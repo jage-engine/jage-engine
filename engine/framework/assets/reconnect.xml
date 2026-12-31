@@ -1,0 +1,10 @@
+<UI>
+  <VisualElement class="jage-dialog__dimmer"/>
+  <VisualElement class="jage-dialog">
+    <VisualElement class="jage-dialog__panel">
+      <Label class="jage-menu__heading" loc="jage.pad.title"/>
+      <Label class="jage-dialog__body" loc="jage.pad.body"/>
+      <Button name="continue" class="jage-menu__button" loc="jage.boot.continue"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

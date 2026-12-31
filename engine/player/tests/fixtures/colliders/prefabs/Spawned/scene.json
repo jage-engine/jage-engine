@@ -1,0 +1,10 @@
+{
+  "format": "jage-scene",
+  "version": 1,
+  "name": "Spawned",
+  "kind": "prefab",
+  "objects": [
+    "aaaaae"
+  ],
+  "next_id": 2
+}

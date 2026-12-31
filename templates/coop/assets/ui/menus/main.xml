@@ -1,0 +1,14 @@
+<UI>
+  <VisualElement class="coop coop--main">
+    <VisualElement class="coop__panel">
+      <Label class="coop__title" text="__NAME__"/>
+      <Label name="subtitle" class="coop__subtitle" loc="menu.subtitle"/>
+      <Button name="play" class="jage-menu__button coop__primary" loc="menu.play"/>
+      <VisualElement class="coop__actions">
+        <Button name="options" class="jage-menu__button" loc="menu.options"/>
+        <Button name="quit" class="jage-menu__button" loc="menu.quit"/>
+      </VisualElement>
+      <Button name="credits" class="jage-menu__button" loc="menu.credits"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

@@ -1,0 +1,58 @@
+{
+  "format": "jage-scene",
+  "version": 2,
+  "name": "main",
+  "kind": "scene",
+  "singletons": {
+    "Environment": {
+      "skybox": "",
+      "sun": "",
+      "ambient_mode": "Flat",
+      "ambient_sky_color": [
+        0.32,
+        0.34,
+        0.38,
+        1.0
+      ],
+      "ambient_equator_color": [
+        0.2,
+        0.2,
+        0.2,
+        1.0
+      ],
+      "ambient_ground_color": [
+        0.1,
+        0.1,
+        0.1,
+        1.0
+      ],
+      "ambient_intensity": 1.0,
+      "reflection_mode": "Skybox",
+      "custom_reflection": "",
+      "reflection_resolution": 128,
+      "reflection_intensity": 1.0,
+      "fog": false,
+      "fog_mode": "ExponentialSquared",
+      "fog_color": [
+        0.5,
+        0.5,
+        0.5,
+        1.0
+      ],
+      "fog_density": 0.01,
+      "fog_start": 0.0,
+      "fog_end": 300.0
+    }
+  },
+  "objects": [
+    "aaaaab",
+    "aaaaac",
+    "aaaaad",
+    "aaaaag",
+    "aaaaah",
+    "aaaaai",
+    "aaaaaj",
+    "aaaaak"
+  ],
+  "next_id": 11
+}

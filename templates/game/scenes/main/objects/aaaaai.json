@@ -1,0 +1,23 @@
+{
+  "id": "aaaaai",
+  "stable": "5e0a7c3d91b24f68",
+  "name": "Hud",
+  "components": {
+    "UiDocument": {
+      "markup": "533d3ccf82394561",
+      "stylesheet": "2dc333408e3a48e5",
+      "panel_settings": "",
+      "sort_order": 0,
+      "scale_mode": "ScaleWithScreenSize",
+      "screen_match_mode": "MatchWidthOrHeight",
+      "reference_width": 1280.0,
+      "reference_height": 720.0,
+      "match": 1.0,
+      "scale": 1.0,
+      "visible": true,
+      "localization": "",
+      "language": ""
+    }
+  },
+  "children": []
+}

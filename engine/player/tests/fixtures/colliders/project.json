@@ -1,0 +1,47 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "Colliders",
+  "id": "683ee735076bbed414aafe2cd18c7b62",
+  "documents": [
+    {
+      "name": "Main",
+      "kind": "scene",
+      "path": "scenes/Main",
+      "boot": true,
+      "persistent": false
+    },
+    {
+      "name": "Late",
+      "kind": "scene",
+      "path": "scenes/Late",
+      "boot": false,
+      "persistent": false
+    },
+    {
+      "name": "Spawned",
+      "kind": "prefab",
+      "path": "prefabs/Spawned",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "player": {
+      "product_name": "JAGE Mesh Colliders",
+      "default_width": 320,
+      "default_height": 180,
+      "run_in_background": true
+    },
+    "time": {
+      "base_rate_hz": 60.0
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    }
+  ]
+}

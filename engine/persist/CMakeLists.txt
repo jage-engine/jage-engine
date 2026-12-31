@@ -1,0 +1,6 @@
+# jage::persist - persistence, content patches and hosted servers (manual 33)
+add_library(jage_persist STATIC src/kv.cpp src/records.cpp src/saves.cpp src/journal.cpp src/chunk_states.cpp src/updater.cpp src/client_content.cpp src/server_exit.cpp src/server_events.cpp src/hosted_world.cpp src/hosted_server.cpp src/hosting.cpp src/harbour.cpp src/commands.cpp src/abi_persist.cpp)
+add_library(jage::persist ALIAS jage_persist)
+target_include_directories(jage_persist PUBLIC include)
+target_link_libraries(jage_persist PUBLIC jage::core jage::platform jage::schema jage::ecs jage::sim jage::scene jage::net jage::replication jage::streaming jage::build_keys jage::http jage::scripting)
+jage_apply_warnings(jage_persist)

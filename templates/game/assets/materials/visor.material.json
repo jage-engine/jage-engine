@@ -1,0 +1,18 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Visor",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.1,
+      0.96,
+      0.82,
+      1.0
+    ],
+    "_Smoothness": 0.5,
+    "_UserValueFade": true
+  },
+  "textures": {}
+}

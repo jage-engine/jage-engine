@@ -1,0 +1,17 @@
+{
+  "id": "aaaaab",
+  "stable": "5f1a2e00000000bb",
+  "name": "Camera",
+  "components": {
+    "Camera": {
+      "fov": 50.0,
+      "main": true
+    },
+    "Transform": {
+      "position": [0.0, 1.0, 4.0],
+      "rotation": [0.0, 0.0, 0.0, 1.0],
+      "scale": [1.0, 1.0, 1.0]
+    }
+  },
+  "children": []
+}

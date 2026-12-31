@@ -1,0 +1,20 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.tif binary
+*.tiff binary
+*.[bB][mM][pP] binary
+*.gltf text
+*.glb binary
+*.pdb binary
+*.ttf binary
+*.otf binary
+*.wav binary
+*.ogg binary
+*.mp3 binary
+*.rgba binary
+*.f32 binary
+*.f64 binary
+*.u32 binary
+*.u16 binary
+*.u8 binary

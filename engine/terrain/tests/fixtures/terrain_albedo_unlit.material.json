@@ -1,0 +1,5 @@
+{
+  "shader": "ShaderGraph",
+  "graph": "terrain_albedo_unlit.shadergraph.json",
+  "properties": {}
+}

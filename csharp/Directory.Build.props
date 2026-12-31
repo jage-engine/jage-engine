@@ -1,0 +1,111 @@
+<Project>
+  <!-- The C# surface (manual chapter 22): every build output and intermediate goes under the CMake build tree. -->
+  <PropertyGroup>
+    <JageCSharpDir>$(MSBuildThisFileDirectory)</JageCSharpDir>
+    <JageBuildRoot Condition="'$(JageBuildRoot)' == ''">$(MSBuildThisFileDirectory)../build/csharp-ide</JageBuildRoot>
+    <JageGeneratedDir Condition="'$(JageGeneratedDir)' == ''">$(JageBuildRoot)/csharp/generated</JageGeneratedDir>
+    <BaseOutputPath>$(JageBuildRoot)/csharp/out$(JageObjSuffix)/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseIntermediateOutputPath>$(JageBuildRoot)/csharp/obj$(JageObjSuffix)/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <!-- a Platform of the environment (x64 in a Visual Studio prompt) would put the output under a platform folder -->
+    <Platform>AnyCPU</Platform>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Deterministic>true</Deterministic>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DisableTransitiveFrameworkReferenceDownloads>true</DisableTransitiveFrameworkReferenceDownloads>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>portable</DebugType>
+    <!-- no commit in an assembly: Source Link would read the repository's into the informational version, the engine's and a game's alike -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <!-- No machine paths in an assembly (manual 28): the PDB path and the source paths map to /_/, so two machines build the same bytes. -->
+  <PropertyGroup>
+    <JageGeneratedFull>$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::GetFullPath($(JageGeneratedDir)))'))</JageGeneratedFull>
+    <JageBuildRootFull>$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::GetFullPath($(JageBuildRoot)))'))</JageBuildRootFull>
+    <JageProjectFull>$([MSBuild]::EnsureTrailingSlash('$(MSBuildProjectDirectory)'))</JageProjectFull>
+    <PathMap>$(JageGeneratedFull)=/_/generated/,$(JageBuildRootFull)=/_/build/,$(JageCSharpDir)=/_/jage/,$(JageProjectFull)=/_/$(MSBuildProjectName)/</PathMap>
+  </PropertyGroup>
+  <!-- the engine's own build names its source tree too, the widest key, for a file a project takes from beside it (depgame's lib-v2) -->
+  <PropertyGroup Condition="'$(JageSourceRoot)' != ''">
+    <PathMap>$(PathMap),$([MSBuild]::EnsureTrailingSlash('$([System.IO.Path]::GetFullPath($(JageSourceRoot)))'))=/_/source/</PathMap>
+  </PropertyGroup>
+  <!-- What the compiler of a stamped game build was given (manual 39, "The sources hash"): `jage script build` names JageCompileInputsDir and hashes the list. -->
+  <PropertyGroup Condition="'$(JageCompileInputsDir)' != ''">
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+  </PropertyGroup>
+  <!-- A game's build (`jage script build` names JageProjectRoot) reads analyser configuration in the project's folders and the engine's only, never above the project root (manual 39, "The sources hash"). -->
+  <PropertyGroup Condition="'$(JageProjectRoot)' != ''">
+    <DiscoverEditorConfigFiles>false</DiscoverEditorConfigFiles>
+    <DiscoverGlobalAnalyzerConfigFiles>false</DiscoverGlobalAnalyzerConfigFiles>
+    <JageProjectRootFull>$([MSBuild]::NormalizeDirectory('$(JageProjectRoot)'))</JageProjectRootFull>
+    <JageCSharpDirFull>$([MSBuild]::NormalizeDirectory('$(JageCSharpDir)'))</JageCSharpDirFull>
+  </PropertyGroup>
+  <!-- The SDK's own walk (Microsoft.Managed.Core.targets) for the folders of the compiled files inside the project or the engine: their .editorconfig and .globalconfig. -->
+  <Target Name="JageProjectConfigFiles" BeforeTargets="CoreCompile" Condition="'$(JageProjectRoot)' != ''">
+    <ItemGroup>
+      <_JageSourceFolder Include="@(Compile->GetPathsOfAllDirectoriesAbove())" />
+      <_JageConfigFolder Include="@(_JageSourceFolder->'%(FullPath)'->Distinct())" />
+      <_JageOwnFolder Include="@(_JageConfigFolder)" Condition="$([MSBuild]::NormalizeDirectory('%(_JageConfigFolder.FullPath)').StartsWith('$(JageProjectRootFull)')) or $([MSBuild]::NormalizeDirectory('%(_JageConfigFolder.FullPath)').StartsWith('$(JageCSharpDirFull)'))" />
+      <EditorConfigFiles Include="@(_JageOwnFolder->Combine('.editorconfig')->Exists())" />
+      <EditorConfigFiles Include="@(_JageOwnFolder->Combine('.globalconfig')->Exists())" />
+    </ItemGroup>
+  </Target>
+  <!-- The key `jage script build` writes when a project's own inputs changed by content (manual 39): newer than the outputs, it compiles a source restored with an older time. -->
+  <ItemGroup Condition="'$(JageCompileKeysDir)' != '' and Exists('$(JageCompileKeysDir)/$(MSBuildProjectName).key')">
+    <CustomAdditionalCompileInputs Include="$(JageCompileKeysDir)/$(MSBuildProjectName).key" />
+  </ItemGroup>
+  <!-- What the generators wrote last goes when the compiler runs again, which writes what they write now: the same Inputs and Outputs as CoreCompile, so it runs exactly then. -->
+  <Target Name="JageClearGeneratorOutput" BeforeTargets="CoreCompile" Condition="'$(JageCompileInputsDir)' != ''"
+          Inputs="$(MSBuildAllProjects);@(Compile);@(_CoreCompileResourceInputs);$(ApplicationIcon);$(KeyOriginatorFile);@(ReferencePathWithRefAssemblies);@(CompiledLicenseFile);@(LinkResource);@(EmbeddedDocumentation);$(Win32Resource);$(Win32Manifest);@(CustomAdditionalCompileInputs);$(ResolvedCodeAnalysisRuleSet);@(AdditionalFiles);@(EmbeddedFiles);@(Analyzer);@(EditorConfigFiles);$(SourceLink)"
+          Outputs="@(DocFileItem);@(IntermediateAssembly);@(IntermediateRefAssembly);@(_DebugSymbolsIntermediatePath);$(NonExistentFile);@(CustomAdditionalCompileOutputs)">
+    <RemoveDir Directories="$(CompilerGeneratedFilesOutputPath)" />
+  </Target>
+  <Target Name="JageWriteCompileInputs" AfterTargets="CoreCompile" Condition="'$(JageCompileInputsDir)' != ''">
+    <ItemGroup>
+      <_JageCompileInput Include="$([MSBuild]::Escape('project $(MSBuildProjectFullPath)'))" />
+      <_JageCompileInput Include="writer jage-compile-inputs-1" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('emit $(EmitCompilerGeneratedFiles)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('intermediate $([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(IntermediateOutputPath)))'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('generated $([System.IO.Path]::Combine($(MSBuildProjectDirectory), $(CompilerGeneratedFilesOutputPath)))'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property DefineConstants=$(DefineConstants)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property LangVersion=$(LangVersion)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property MaxSupportedLangVersion=$(MaxSupportedLangVersion)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property TargetFramework=$(TargetFramework)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property Nullable=$(Nullable)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property CheckForOverflowUnderflow=$(CheckForOverflowUnderflow)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property Optimize=$(Optimize)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property AllowUnsafeBlocks=$(AllowUnsafeBlocks)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property Features=$(Features)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property PlatformTarget=$(PlatformTarget)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property OutputType=$(OutputType)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property StartupObject=$(StartupObject)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property AssemblyName=$(AssemblyName)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property ModuleAssemblyName=$(ModuleAssemblyName)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property Deterministic=$(Deterministic)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property NoCompilerStandardLib=$(NoCompilerStandardLib)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property PublicSign=$(PublicSign)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property DelaySign=$(DelaySign)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property RuntimeMetadataVersion=$(RuntimeMetadataVersion)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('property PathMap=$(PathMap)'))" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('responsefile $(CompilerResponseFile)'))" Condition="'$(CompilerResponseFile)' != ''" />
+      <_JageCompileInput Include="$([MSBuild]::Escape('keyfile $(KeyOriginatorFile)'))" Condition="'$(KeyOriginatorFile)' != ''" />
+      <_JageCompileInput Include="@(Compile->'compile %(FullPath)')" />
+      <_JageCompileInput Include="@(ReferencePath->'reference %(FullPath)|%(MSBuildSourceProjectFile)')" />
+      <_JageCompileInput Include="@(Analyzer->'analyzer %(FullPath)')" />
+      <_JageCompileInput Include="@(EmbeddedResource->'resource %(FullPath)|%(LogicalName)|%(ManifestResourceName)')" />
+      <_JageCompileInput Include="@(AdditionalFiles->'additional %(FullPath)')" />
+      <_JageCompileInput Include="@(EditorConfigFiles->'config %(FullPath)')" />
+      <_JageCompileInput Include="@(JageRoleReference->'role %(FullPath)|%(JageRole)')" />
+      <_JageCompileInput Include="@(ProjectReference->HasMetadata('JageRole')->'roleref %(FullPath)|%(JageRole)')" />
+    </ItemGroup>
+    <MakeDir Directories="$(JageCompileInputsDir)" />
+    <WriteLinesToFile File="$(JageCompileInputsDir)/$(MSBuildProjectName).inputs" Lines="@(_JageCompileInput)" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

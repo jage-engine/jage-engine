@@ -1,0 +1,14 @@
+:root { --panel: #3c3f41; --accent: #4c8bf5; }
+.panel { background-color: var(--panel); border-radius: 6px; border-width: 1px; border-color: #1e1e1e; padding: 8px; margin: 8px; }
+.title { font-size: 18px; color: #ffffff; }
+.row { flex-direction: row; align-items: center; }
+.grow { flex-grow: 1; }
+.box { width: 40px; height: 40px; margin: 4px; border-radius: 8px; }
+.red { background-color: #e04040; } .green { background-color: #40c040; } .blue { background-color: #4060e0; }
+.arabic { font-family: NotoNaskhArabic; direction: rtl; font-size: 18px; color: #ffffff; }
+.hebrew { font-family: NotoSansHebrew; font-size: 16px; color: #ffe08a; }
+.shadow { text-shadow: 2px 2px #000000; }
+.outline { text-outline: 1px #000000; color: #ffd040; }
+Label { font-family: Roboto; }
+.body { font-size: 15px; color: #dddddd; }
+.emoji { font-size: 18px; color: #ffd040; }

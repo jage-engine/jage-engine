@@ -1,0 +1,8 @@
+<UI>
+  <VisualElement name="station" class="station" picking="ignore">
+    <Label class="kicker" text="NORTH QUAY    /    07"/>
+    <Label class="title" text="Relay station"/>
+  </VisualElement>
+  <Label name="subtitle" class="dialogue"/>
+  <Label name="subtitle-speaker" class="speaker"/>
+</UI>

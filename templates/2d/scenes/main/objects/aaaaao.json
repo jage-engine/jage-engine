@@ -1,0 +1,52 @@
+{
+  "id": "aaaaao",
+  "stable": "2d01a8c4e5b7901e",
+  "name": "Pickup5",
+  "components": {
+    "Transform": {
+      "position": [
+        4.3,
+        -0.05,
+        0.0
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    },
+    "SpriteRenderer": {
+      "sprite": "4d047830bffb6260",
+      "color": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "flip_x": false,
+      "flip_y": false,
+      "draw_mode": "Simple",
+      "size": [
+        1.0,
+        1.0
+      ],
+      "sorting_layer": 0,
+      "order_in_layer": 5,
+      "sort_point": "Center",
+      "mask_interaction": "None",
+      "material": "b24a7c2e903d5f19",
+      "layers": 1
+    },
+    "Pickup": {
+      "radius": 0.55,
+      "collected": 0
+    }
+  },
+  "children": []
+}

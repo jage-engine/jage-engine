@@ -1,0 +1,49 @@
+{
+  "feature": "package.list",
+  "command": "jage package list --project <dir> --json",
+  "members": {
+    "project": "string",
+    "engine": "string",
+    "lock": "string, open set",
+    "stale_reason": "string",
+    "packages": [
+      {
+        "name": "string",
+        "version": "string",
+        "display_name": "string",
+        "source": "string, open set",
+        "class": "string",
+        "signing": "string, open set",
+        "location": "string",
+        "prefix": "string",
+        "direct": "boolean",
+        "state": "string, open set",
+        "linked_version": "string",
+        "yanked": "boolean",
+        "range": {
+          "from": "string",
+          "below": "string"
+        },
+        "dependencies": [
+          {
+            "name": "string",
+            "range": {
+              "from": "string",
+              "below": "string"
+            }
+          }
+        ],
+        "dependents": [
+          "string"
+        ],
+        "parts": [
+          "string"
+        ],
+        "bytes": "integer"
+      }
+    ],
+    "notes": [
+      "string"
+    ]
+  }
+}

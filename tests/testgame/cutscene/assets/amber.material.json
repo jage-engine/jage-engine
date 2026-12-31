@@ -1,0 +1,17 @@
+{
+  "format": "jage-material",
+  "version": 2,
+  "name": "Amber",
+  "shader": "Lit",
+  "schema": "UrpSurfaceMaterial",
+  "properties": {
+    "_BaseColor": [
+      0.98,
+      0.42,
+      0.06,
+      1.0
+    ],
+    "_Smoothness": 0.35
+  },
+  "textures": {}
+}

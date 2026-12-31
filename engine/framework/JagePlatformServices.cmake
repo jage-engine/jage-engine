@@ -1,0 +1,7 @@
+target_sources(jage_framework PRIVATE src/platform_services.cpp src/storage.cpp)
+if(APPLE)
+    enable_language(OBJCXX)
+    target_sources(jage_framework PRIVATE src/icloud.mm)
+    set_source_files_properties(src/icloud.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_link_libraries(jage_framework PRIVATE "-framework Foundation")
+endif()

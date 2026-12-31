@@ -1,0 +1,7 @@
+leak:libcoreclr
+leak:libclrjit
+leak:libhostfxr
+leak:libhostpolicy
+leak:libSystem.Native
+# NativeAOT's startup cctors keep native handles in GC heap objects LSan cannot scan (WaitSubsystem's LowLevelMonitor); the shipped library is stripped, its exported entry is the frame LSan names
+leak:jage_game_entry

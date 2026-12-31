@@ -1,0 +1,5 @@
+The leaf sheet engine/vegetation/content/foliage/broad_c.png (installed as share/jage/foliage/broad_c.png) is composed from a scan that Poly
+Haven's authors dedicated to the public domain under CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+(Poly Haven's statement: https://polyhaven.com/license). Fetched on 2026-12-23.
+
+Rob Tuytel (scanning, processing), Rico Cilliers (cleanup, processing), https://polyhaven.com/a/island_tree_01

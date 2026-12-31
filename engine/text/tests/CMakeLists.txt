@@ -1,0 +1,7 @@
+add_executable(jage_text_tests test_text.cpp test_format.cpp test_segmentation.cpp cldr_samples.cpp main.cpp)
+target_link_libraries(jage_text_tests PRIVATE jage::test jage::text jage::assets jage::platform jage::jobs)
+target_compile_definitions(jage_text_tests PRIVATE JAGE_TEXT_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+jage_apply_warnings(jage_text_tests)
+foreach(t unicode shaper rtl bidi_character_test bidi_test plural language parameters localization format grapheme line_break thai normalization natural)
+    add_test(NAME text.${t} COMMAND jage_text_tests ${t})
+endforeach()

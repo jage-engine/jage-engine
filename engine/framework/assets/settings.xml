@@ -1,0 +1,14 @@
+<UI>
+  <VisualElement class="jage-settings">
+    <Label loc="jage.settings.title" class="jage-menu__heading"/>
+    <ScrollView name="tabs" class="jage-settings__tabs"/>
+    <ScrollView name="rows" class="jage-settings__rows"/>
+    <Label name="hint" class="jage-settings__hint"/>
+    <VisualElement class="jage-settings__footer">
+      <Button name="back" class="jage-menu__button" navigation="back" loc="jage.back"/>
+      <Button name="restore-group" class="jage-menu__button" loc="jage.settings.reset"/>
+      <Button name="restore-all" class="jage-menu__button" loc="jage.settings.reset_all"/>
+      <Button name="apply" class="jage-menu__button jage-settings__apply" loc="jage.settings.apply"/>
+    </VisualElement>
+  </VisualElement>
+</UI>

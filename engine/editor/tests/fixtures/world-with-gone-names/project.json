@@ -1,0 +1,16 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "Rocks",
+  "documents": [
+    {
+      "name": "w",
+      "kind": "world",
+      "path": "scenes/w",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {},
+  "profiles": []
+}

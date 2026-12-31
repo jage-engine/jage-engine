@@ -1,0 +1,109 @@
+#pragma once
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "jage/core/json.hpp"
+#include "jage/renderer/extract.hpp"
+#include "jage/rhi/rhi.hpp"
+#include "jage/spline/spline.hpp"
+
+namespace jage::player::hardware {
+
+struct Station {
+    spline::JageHardwareStation timing;
+    core::Vec3d point;
+    schema::Quat rotation;
+};
+
+struct Route {
+    std::vector<Station> stations;
+    spline::Curve curve;
+    bool prepare(std::string& error);
+    [[nodiscard]] scene::Mat4 pose(std::size_t destination, double share) const;
+};
+
+struct Samples {
+    std::vector<double> cpu, gpu;
+    std::uint64_t peak = 0;
+    int hitches = 0, travel_frames = 0;
+    double load_ms = 0;
+    core::json::Array stops;
+    [[nodiscard]] double cost() const;
+    [[nodiscard]] core::json::Value report(std::string_view tier, double budget_ms);
+};
+
+[[nodiscard]] double percentile(std::span<const double> sorted, unsigned rank);
+[[nodiscard]] std::string fact(std::string_view text);
+[[nodiscard]] std::size_t recommend(std::span<const double> costs, double budget_ms);
+// 1000 divided by settings.player.hardware_test_target_fps, 60 without one or with one out of range.
+[[nodiscard]] double budget_ms(const core::json::Value& settings) noexcept;
+[[nodiscard]] std::string endpoint(const core::json::Value& settings);
+[[nodiscard]] bool send(const core::json::Value& settings, const core::json::Value& report);
+
+class Flight {
+public:
+    bool start(ecs::World& world, std::uint32_t scene_id, std::vector<std::string> tiers, const core::json::Value& settings, std::string& error);
+    [[nodiscard]] const std::string& target() const { return tiers_[index_]; }
+    [[nodiscard]] bool complete() const { return index_ == tiers_.size(); }
+    [[nodiscard]] const renderer::ExtractedCamera& view() const { return camera_; }
+    [[nodiscard]] core::json::Value result(const rhi::Capabilities& caps, std::uint32_t width, std::uint32_t height,
+                                            double refresh_hz, double startup_ms);
+    void submitted(std::int64_t start, std::int64_t cpu);
+    bool next(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag,
+              bool active, bool loaded, std::string& error, std::uint64_t made = 0);  // `made` grows with each step of what the station still makes
+
+private:
+    enum class Phase { Change, Travel, Settle, Measure, Drain };
+    void arrive();
+    void advance();
+    void read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag, bool loaded);
+
+    Route route_;
+    renderer::ExtractedCamera camera_;
+    std::vector<std::string> tiers_;
+    core::json::Array reports_;
+    std::vector<double> costs_;
+    double budget_ms_ = 1000.0 / 60;
+    std::size_t index_ = 0, station_ = 0, first_sample_ = 0;
+    Phase phase_ = Phase::Change;
+    double elapsed_ = 0, waiting_ = 0, stuck_ = 0;  // stuck_: of waiting_, since the last thing made
+    std::uint64_t made_ = 0;
+    std::int64_t start_ = 0, cpu_ = 0;
+    Samples samples_;
+    std::vector<std::uint64_t> measured_;
+};
+
+// The first start's own choice of the tier: the median GPU time of a few loaded frames, then the next lower tier while it misses
+// the budget (manual 26, "The first start's tier").
+class FirstStart {
+public:
+    enum class Step { Measure, Lower, Done, Unknown };
+    // A quality tier with the render scale it draws at; `fixed`: somebody chose that scale.
+    struct Choice { std::string tier; double scale = 1; bool fixed = false; };
+    // `tiers` it may use in increasing order of quality with each one's own scale, `current` what the game draws with now
+    FirstStart(std::vector<Choice> tiers, const Choice& current, double budget_ms);
+    // Once a frame; Lower and Done answer once each and choice() is what to draw with from there on. Unknown: nothing could be measured.
+    [[nodiscard]] Step next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded);
+    [[nodiscard]] Choice choice() const { return {tiers_[index_].tier, scale_}; }
+    [[nodiscard]] bool possible() const { return index_ < tiers_.size() && (index_ > 0 || (!tiers_[index_].fixed && scale_ > kLowestScale)); }
+    // whether choice() draws at another scale than its tier does by itself
+    [[nodiscard]] bool scaled() const { return scale_ != tiers_[index_].scale; }
+    [[nodiscard]] double first_ms() const { return first_ms_; }  // with what the game started with
+    [[nodiscard]] double last_ms() const { return last_ms_; }
+    [[nodiscard]] bool blind() const { return !timed_; }  // the device gave no GPU time at all
+    // whether this machine draws the same picture so much faster than `before` that something else held it back then
+    [[nodiscard]] bool recovered(double before) const { return last_ms_ > 0 && last_ms_ < 0.6 * before; }
+
+private:
+    static constexpr double kLowestScale = 0.5;
+    std::vector<Choice> tiers_;
+    std::size_t index_ = 0;
+    double scale_ = 1, budget_ms_ = 0, first_ms_ = 0, last_ms_ = 0;
+    std::vector<double> gpu_;
+    std::uint32_t warm_ = 0, waited_ = 0;
+    bool timed_ = false;
+};
+
+}  // namespace jage::player::hardware

@@ -1,0 +1,55 @@
+{
+  "feature": "package.migrate",
+  "command": "jage package migrate --project <dir> --json",
+  "members": {
+    "project": "string",
+    "engine": "string",
+    "lock": "string, open set",
+    "stale_reason": "string",
+    "packages": [
+      {
+        "name": "string",
+        "version": "string",
+        "display_name": "string",
+        "source": "string, open set",
+        "class": "string",
+        "signing": "string, open set",
+        "location": "string",
+        "prefix": "string",
+        "direct": "boolean",
+        "state": "string, open set",
+        "yanked": "boolean",
+        "range": {
+          "from": "string",
+          "below": "string"
+        },
+        "dependencies": [
+          {
+            "name": "string",
+            "range": {
+              "from": "string",
+              "below": "string"
+            }
+          }
+        ],
+        "dependents": [
+          "string"
+        ],
+        "parts": [
+          "string"
+        ],
+        "bytes": "integer"
+      }
+    ],
+    "changed": [
+      {
+        "name": "string",
+        "from": "string",
+        "to": "string"
+      }
+    ],
+    "notes": [
+      "string"
+    ]
+  }
+}

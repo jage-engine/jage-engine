@@ -1,0 +1,20 @@
+# Git on a CMake -P test script's own repository (manual 01, "Git in tests"): tools/ci/test_git.py's rule for the children of the script.
+# jage_test_isolate_git(<home>): every GIT_ variable leaves the environment, HOME and GIT_CONFIG_GLOBAL point at <home> (a configuration that only turns off automatic maintenance and gc), GIT_CONFIG_NOSYSTEM=1.
+include_guard(GLOBAL)
+
+function(jage_test_isolate_git home)
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E environment OUTPUT_VARIABLE listed RESULT_VARIABLE rc)
+    if(NOT rc EQUAL 0)
+        message(FATAL_ERROR "jage_test_isolate_git: cmake -E environment failed (${rc})")
+    endif()
+    string(REGEX MATCHALL "(^|\n)[Gg][Ii][Tt]_[A-Za-z0-9_]*=" names "${listed}")
+    foreach(name IN LISTS names)
+        string(REGEX REPLACE "^\n?(.*)=$" "\\1" name "${name}")
+        unset(ENV{${name}})
+    endforeach()
+    file(MAKE_DIRECTORY "${home}")
+    file(WRITE "${home}/.gitconfig" "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n")
+    set(ENV{HOME} "${home}")
+    set(ENV{GIT_CONFIG_GLOBAL} "${home}/.gitconfig")
+    set(ENV{GIT_CONFIG_NOSYSTEM} "1")
+endfunction()

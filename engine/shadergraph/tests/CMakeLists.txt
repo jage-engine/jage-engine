@@ -1,0 +1,12 @@
+add_executable(jage_shadergraph_tests test_shadergraph.cpp test_nodes.cpp main.cpp)
+target_link_libraries(jage_shadergraph_tests PRIVATE jage::test jage::shadergraph jage::rhi)
+add_dependencies(jage_shadergraph_tests jage)
+target_compile_definitions(jage_shadergraph_tests PRIVATE JAGE_CLI_BINARY="$<TARGET_FILE:jage>" JAGE_GRAPH_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/graphs"
+    JAGE_LEAF_GRAPH="${JAGE_ROOT}/engine/vegetation/content/foliage/foliage.shadergraph.json")
+set_target_properties(jage_shadergraph_tests PROPERTIES BUILD_RPATH "${JAGE_SLANG_LIB_DIR}")
+jage_copy_shader_runtime(jage_shadergraph_tests)
+jage_apply_warnings(jage_shadergraph_tests)
+foreach(t shadergraph shadergraphnodes shadergraphcli)
+    add_test(NAME shadergraph.${t} COMMAND jage_shadergraph_tests ${t})
+    set_tests_properties(shadergraph.${t} PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};${_jage_drawing_metal_validation_env}")
+endforeach()

@@ -1,0 +1,88 @@
+{
+  "format": "jage-room-description",
+  "version": 1,
+  "name": "hall",
+  "description": "A concert hall: upholstered seats on the floor, hardwood panelling on the walls, decorated plaster ceiling",
+  "size": [
+    36,
+    16,
+    28
+  ],
+  "faces": {
+    "floor": [
+      0.33,
+      0.33,
+      0.51,
+      0.64,
+      0.71,
+      0.77,
+      0.81,
+      0.81
+    ],
+    "ceiling": [
+      0.2,
+      0.2,
+      0.22,
+      0.18,
+      0.15,
+      0.15,
+      0.16,
+      0.16
+    ],
+    "left": [
+      0.3,
+      0.3,
+      0.2,
+      0.15,
+      0.1,
+      0.1,
+      0.05,
+      0.05
+    ],
+    "right": [
+      0.3,
+      0.3,
+      0.2,
+      0.15,
+      0.1,
+      0.1,
+      0.05,
+      0.05
+    ],
+    "front": [
+      0.3,
+      0.3,
+      0.2,
+      0.15,
+      0.1,
+      0.1,
+      0.05,
+      0.05
+    ],
+    "back": [
+      0.3,
+      0.3,
+      0.2,
+      0.15,
+      0.1,
+      0.1,
+      0.05,
+      0.05
+    ]
+  },
+  "source": [
+    18.0,
+    2.0,
+    4.0
+  ],
+  "receiver": [
+    18.3,
+    1.7,
+    17.0
+  ],
+  "receiver_spacing": 0.2,
+  "seed": 53,
+  "length_seconds": 3.0,
+  "rate": 48000,
+  "materials_source": "\"Absorption coefficients\" table of akustik.ua, https://www.acoustic.ua/st/web_absorption_data_eng.pdf (read 2026-12-18), octave bands 125 Hz to 4 kHz; the 63 Hz band repeats the 125 Hz value and the 8 kHz band the 4 kHz value. Rows: Upholstered tip-up theatre seats, empty; Plaster decorative panels, ceilings; Plywood, hardwood panels over 25mm airspace on solid backing."
+}

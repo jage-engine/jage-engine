@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- [Migration] rules: non-component target, bad signature/accessibility, from < 1, from >= version, duplicate step, ladder gap: JAGE0010 must refuse each, nothing else (ctest scripting.migration_marks). -->
+  <PropertyGroup>
+    <AssemblyName>MigrationMarks</AssemblyName>
+  </PropertyGroup>
+  <Import Project="$(JageCSharpDir)Jage.Game.targets" />
+</Project>

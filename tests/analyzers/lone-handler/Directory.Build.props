@@ -1,0 +1,4 @@
+<Project>
+  <!-- the engine's C# SDK folder `jage script build` names -->
+  <Import Project="$(JageCSharpDir)Directory.Build.props" />
+</Project>

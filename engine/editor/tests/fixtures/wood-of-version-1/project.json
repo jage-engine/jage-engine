@@ -1,0 +1,57 @@
+{
+  "format": "jage-project",
+  "version": 1,
+  "name": "Land",
+  "id": "56d2b2ac6e76531009acd91085d25890",
+  "documents": [
+    {
+      "name": "main",
+      "kind": "scene",
+      "path": "scenes/main",
+      "boot": true,
+      "persistent": false
+    },
+    {
+      "name": "Pine",
+      "kind": "prefab",
+      "path": "prefabs/Pine",
+      "boot": false,
+      "persistent": false
+    },
+    {
+      "name": "Birch",
+      "kind": "prefab",
+      "path": "prefabs/Birch",
+      "boot": false,
+      "persistent": false
+    },
+    {
+      "name": "Fern",
+      "kind": "prefab",
+      "path": "prefabs/Fern",
+      "boot": false,
+      "persistent": false
+    }
+  ],
+  "settings": {
+    "default_licence": "proprietary",
+    "renderer": {
+      "scene_clipmap": "off"
+    }
+  },
+  "profiles": [
+    {
+      "name": "desktop",
+      "settings": {}
+    },
+    {
+      "name": "mobile",
+      "settings": {}
+    },
+    {
+      "name": "server",
+      "settings": {}
+    }
+  ]
+}
+
