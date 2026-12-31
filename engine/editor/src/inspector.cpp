@@ -928,30 +928,25 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
             close_popup();
             commit(f, Value(value), false);
         };
-        if (state->popup == nullptr) {
-            ui::Element* parent = row_ptr->parent();
-            std::size_t at = 0;
-            while (parent->child(at) != row_ptr) ++at;
-            state->popup = &parent->insert(at + 1, ui::make_element("VisualElement"));
-            state->popup->set_name(id);
-            state->popup->set_attribute("class", "jage-picker");
-            ui::Element& head = add_child(*state->popup, "VisualElement", "", "jage-picker__head");
-            add_child(head, "Label", "", "jage-picker__title jage-grow", title);
-            ui::Element& clear_btn = add_child(head, "Button", id + "-none", "jage-ghost jage-picker__clear", "None");
-            clear_btn.set_attribute("tooltip", "Clear reference");
-            clear_btn.on_click = [pick_value](ui::Element&) { pick_value(""); };
-            ui::Element& close_btn = add_icon_button(head, id + "-close", Icon::Close, "Close picker", "jage-picker__close");
-            close_btn.on_click = [close_popup](ui::Element&) { close_popup(); };
-            ui::Element& filter = add_child(*state->popup, "TextField", id + "-filter", "jage-picker__filter");
-            filter.set_attribute("placeholder", "Search " + title + "...");
-            add_child(*state->popup, "ScrollView", id + "-list", "jage-picker__list");
-        }
-        ui::Element& popup = *state->popup;
+        // made anew each time: a closed one counts as hidden until the next layout, and its search box would refuse the focus
+        ui::Element* parent = row_ptr->parent();
+        if (state->popup != nullptr) (void)parent->remove(state->popup);
+        ui::Element& popup = parent->insert(row_ptr->index_in_parent() + 1, ui::make_element("VisualElement"));
+        state->popup = &popup;
         state->open = true;
-        popup.set_inline_property("display", "flex");
+        popup.set_name(id);
+        popup.set_attribute("class", "jage-picker");
         popup.set_attribute("data-open", "true");
-        ui::Element* filter = popup.child(1);
-        ui::Element* list = popup.child(2);
+        ui::Element& head = add_child(popup, "VisualElement", "", "jage-picker__head");
+        add_child(head, "Label", "", "jage-picker__title jage-grow", title);
+        ui::Element& clear_btn = add_child(head, "Button", id + "-none", "jage-ghost jage-picker__clear", "None");
+        clear_btn.set_attribute("tooltip", "Clear reference");
+        clear_btn.on_click = [pick_value](ui::Element&) { pick_value(""); };
+        ui::Element& close_btn = add_icon_button(head, id + "-close", Icon::Close, "Close picker", "jage-picker__close");
+        close_btn.on_click = [close_popup](ui::Element&) { close_popup(); };
+        ui::Element* const filter = &add_child(popup, "TextField", id + "-filter", "jage-picker__filter");
+        filter->set_attribute("placeholder", "Search " + title + "...");
+        ui::Element* const list = &add_child(popup, "ScrollView", id + "-list", "jage-picker__list");
         // the rows the typed text finds; `light`: the value of the row that was lit in the build before
         const auto find_rows = [state](const std::optional<std::string>& light) {
             const std::string needle = lower(state->typed);

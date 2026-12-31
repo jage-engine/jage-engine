@@ -8222,6 +8222,23 @@ JAGE_TEST(shell, an_undo_beside_an_open_picker_closes_it_only_with_its_own_value
     JAGE_CHECK(f.s.run("edit.undo").ok && f.frames(2) && f.to.row() != nullptr && f.to.popup() == nullptr);
 }
 
+// Bug: a picker opened again after it was closed did not have the focus in its search box, and the typed letters went elsewhere
+JAGE_TEST(shell, a_picker_opened_again_takes_the_typed_letters) {
+    TetherFixture f("picker-again");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    JAGE_CHECK(f.s.run("entity.create", obj({{"name", j::Value("Sail")}})).ok && f.hand.select(f.hero) && f.frames(2));
+    for (int i = 0; i < 2; ++i) {
+        JAGE_CHECK(f.to.open());
+        f.hand.type("sa");
+        JAGE_CHECK(f.frames(1));
+        std::printf("    opening %d holds '%s'\n", i + 1, f.to.typed().c_str());
+        JAGE_CHECK(f.to.typed() == "sa" && f.to.listed() == "[Sail]");
+        f.hand.key(p::Key::Escape);
+        JAGE_CHECK(f.frames(2) && f.to.popup() == nullptr);
+    }
+}
+
 // Bug: a playing effect builds the particle panel with every frame, and the first of them closed a picker opened in it
 JAGE_TEST(shell, a_picker_stays_open_beside_a_playing_effect) {
     ShellFixture f("picker-effect");
