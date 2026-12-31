@@ -1659,6 +1659,7 @@ JAGE_TEST(gpu, an_emitter_behind_the_camera_shows_in_the_first_frame_after_a_tur
         m.playing = true;
         m.path = v::ParticlePath::Cpu;
         m.start_lifetime = v::constant(3);
+        m.start_speed = v::constant(0);  // the smoke stays behind the camera, however many frames the making takes
         m.emission_rate = v::constant(100);
         v::System& sys = v::system_for(w);
         jage::scene::TransformSystem t;
@@ -1672,11 +1673,12 @@ JAGE_TEST(gpu, an_emitter_behind_the_camera_shows_in_the_first_frame_after_a_tur
             JAGE_CHECK(rn.render_to_image(w, s, img, error));
         };
         rn.set_world_programs_ahead(ahead);
-        rn.set_threaded_pipelines(true, 0, 0);
+        rn.set_threaded_pipelines(true, 0, jage::renderer::Renderer::kWorkerSteps);  // nothing the turn asks for is made within its frame
         rn.start_is_over();
         int still = 0;
         for (const jage::test::HangDeadline limit(120.0); limit.open() && still < 30;) {
             draw();
+            (void)rn.step_threaded_pipelines();
             still = rn.off_frame_work().unfinished == 0 && rn.world_programs().unfinished == 0 ? still + 1 : 0;
         }
         const std::uint64_t named = rn.world_programs().asked;

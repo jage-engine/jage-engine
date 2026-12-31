@@ -2799,8 +2799,9 @@ JAGE_TEST(river_views, a_river_behind_the_camera_has_its_programs_before_a_half_
             g.w.advance_tick();
             return g.r->render_to_image(g.w, setup, image, error);
         };
+        g.r->run_start_work();
         g.r->set_world_programs_ahead(ahead);
-        g.r->set_threaded_pipelines(true, 0, 0);
+        g.r->set_threaded_pipelines(true, 0, rn::Renderer::kWorkerSteps);  // nothing the turn asks for is made within its frame
         g.r->start_is_over();
         JAGE_CHECK(wa::tests::draws_until_world_is_made(*g.r, draw));
         const std::uint64_t named = g.r->world_programs().asked;
