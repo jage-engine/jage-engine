@@ -15,6 +15,7 @@ from test_temp import temp_dir  # noqa: E402
 
 cli = Path(sys.argv[1]).resolve()
 HANG_S = 240  # a hang guard, not a measure
+WHOLE = "start ahead_programs_made"  # what the start asked for ahead is made too, so its store lacks nothing
 TIMED = os.environ.get("JAGE_TIMING_ASSERT", "1") != "0"
 FIRST_PICTURE_MS, OWN_FRAME_MS = 500, 1000  # the window's first picture, and a frame of the start less its waits for the card and the recording
 LIBRARY = Path(__file__).resolve().parents[2] / "shaders/library"
@@ -49,7 +50,7 @@ with temp_dir("player-cold-start") as folder:
             game = subprocess.Popen(command, cwd=root, env=settings, stdout=said, stderr=subprocess.STDOUT)
             try:
                 ends = time.monotonic() + HANG_S
-                while "start play_started" not in steps.read_text(encoding="utf-8", errors="replace"):
+                while WHOLE not in steps.read_text(encoding="utf-8", errors="replace"):
                     text = out.read_text(encoding="utf-8", errors="replace")
                     if game.poll() == 3 and no_device(text):
                         skip_without_device("the first start of a new game", text)
@@ -72,8 +73,14 @@ with temp_dir("player-cold-start") as folder:
         # the new game has no water: neither its start nor its splash makes the water's first surface
         water = [event for event in events[:events.index("start play_started")] if event.startswith("pipeline ") and "JAGE/Water" in event]
         assert not water, (tag, water)
+        # ahead of its need a start makes the plain water alone: a stage of the picture comes before play starts
+        ahead = [event for event in events[events.index("start play_started"):] if event.startswith("compile ")]
+        assert all(event.startswith("compile water.slang ") for event in ahead), (tag, ahead)
+        # with an empty store that is work, and the mark comes behind it
+        assert ahead or not tag.startswith("cold"), (tag, events[events.index("start play_started"):])
+        assert not [event for event in events[events.index(WHOLE):] if event.startswith("compile ")], (tag, ahead)
         assert data["first_logo_ms"] >= data["first_pixel_ms"], (data["first_logo_ms"], data["first_pixel_ms"])
-        print(f"{tag}: first picture {data['first_pixel_ms']:.0f} ms, the first with a logo {data['first_logo_ms']:.0f} ms, ready {at['ready']:.0f} ms, {compiled} shader stages compiled, longest hidden frame "
+        print(f"{tag}: first picture {data['first_pixel_ms']:.0f} ms, the first with a logo {data['first_logo_ms']:.0f} ms, ready {at['ready']:.0f} ms, {compiled} shader stages compiled, {len(ahead)} of them ahead in play, longest hidden frame "
               f"{hidden['longest_frame_ms']:.0f} ms, {hidden['programs_made_by_frames']} programs made by frames, {hidden['programs_at_release']} left at the first shown one, {hidden['waited_ms']:.0f} ms between idle hidden frames, "
               f"{waits['count']} waits of {waits['total_ns'] / 1e6:.0f} ms, a picture stood {data['loading']['longest_still_ms']:.0f} ms at \"{data['loading']['longest_still_words']}\"")
         print(f"{tag}: held {hidden['program_held_ms']:.1f} ms for programs, released at frame {hidden['released_frame']}, "

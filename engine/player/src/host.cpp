@@ -817,6 +817,7 @@ struct Host::Impl {
     std::shared_ptr<renderer::FlippedScan> flipped_scan;  // the project's, not taken yet
     bool world_drawn = false;      // the last frame drew a world through a camera
     bool world_drew = false;       // the same since the list's thread was last told what it stands back for (tell_replay)
+    bool made_ahead = false;       // mark_made_ahead has marked it
     std::vector<std::pair<platform::MouseButton, std::uint64_t>> mouse_ups;
     float script_x = 0, script_y = 0;  // where the script's pointer stands, in window points
     std::vector<std::string> pending_shots;
@@ -4379,10 +4380,18 @@ struct Host::Impl {
         renderer->set_flipped_awaited(false);
     }
 
+    // What play asks for ahead of its need once a start is over is made and in the store.
+    void mark_made_ahead() {
+        if (made_ahead || !playing || !renderer || renderer->plain_water_comes() || renderer->world_programs().unfinished != 0 || program_work().unfinished != 0) return;
+        made_ahead = true;
+        startup::mark("ahead_programs_made");
+    }
+
     // After a frame drew: whether a draw was out of it, for the first step of a streamed world (ClientStreaming::picture_drawn).
     void note_picture() {
         const bool drew = std::exchange(world_drew, false);
         if (replay_started) tell_replay(drew);
+        if (drew) mark_made_ahead();
         if (!client_stream || !renderer || !renderer->threaded_pipelines()) return;
         const r::LazyWork work = renderer->off_frame_work();
         const bool asked = work.asked != std::exchange(picture_asked, work.asked), late = std::exchange(picture_unfinished, work.unfinished != 0);
