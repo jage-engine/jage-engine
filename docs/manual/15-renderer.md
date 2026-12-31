@@ -7658,12 +7658,27 @@ contact and grows lighter outwards, and no point of the underside is brighter th
   (`clipmapgpu.a_sphere_in_the_air_is_smooth_in_every_frame_while_the_levels_come_in`). How far a surface is in the voxels is the trilinear share of solid
   at the surface itself, from 0.4 to 0.5.
 
-The voxels are bits in the second half
-of the reach texture, 8 bits a cell in a texel of 4 bytes, written with the reach word.
-Every voxel a way asks for lies in one of the eight cells or counts as the nearest one that does, so the lookup reads the sky, the reach word and the voxels of all eight
-first, 24 loads a level of which none waits for another, and decides afterwards on what it holds; the camera's own cell is one load more for the point
-(`compile.the_clipmap_lookup_reads_every_texel_before_its_first_decision`).
-The voxels of the eight cells are put into slices of 4 x 4 bits, so a way reads its eight voxels with two shifts. The template's scene with a ball and a crate at
+The voxels are bits in the second half of the reach texture, written with the reach word: a cell's lower four voxels in the first byte of its texel
+and the upper four in the second, at the bits 0, 1, 4 and 5, so the eight cells' bytes add up to four layers of 4 x 4 bits.
+The texel's other two bytes repeat what the lookup needs of the word: the 13 neighbours that come after the cell, and which of its voxels the origin is. A line between two origins
+runs through the same voxels from both ends, so of two cells the earlier one's word answers for both, and 28 tests stand for the 56 pairs.
+Every voxel a way asks for lies in one of the eight cells or counts as the nearest one that does, so the lookup reads the sky and this texel of all eight
+first, 16 loads a level of which none waits for another, and decides afterwards on what it holds
+(`compile.the_clipmap_lookup_reads_every_texel_before_its_first_decision`). The camera's own cell is read only where one of the eight is marked as a hollow.
+The levels that do not reach a point are passed before one is read, so points near and far that a card runs in one group read their first level together.
+
+- **No solid voxel round the point.** Leaves and grass cards are cut out by their alpha and enter no voxel, so high in a wood a point stands among cells without a solid one. There every
+  way is open and every cell reaches every other: the answer is the mean of the cells in front, and no way is tested. In the native code for Apple's M1 family such a level
+  takes about 310 arithmetic cycles before the bounce, where it took about 2,900 while every point tested its ways and the reach of all 56 pairs: cycles counted in the compiled code, no measured time.
+- **Solid voxels near.** About 1,050 cycles a level by the same count, and to that the ways. A way takes its eight voxels as one block of bits with one shift and picks them by mask, and it is done where the
+  block is empty. Of the two shares it needs, with and without the surface's own voxels, it adds up only those the surface asks for (`held`).
+- **A surface in no voxel**, as a leaf beside a trunk: the middles of its eight ways stand half a cell apart, as the cells do, so one shift takes a way's voxels and none lies outside the eight cells. 52 cycles a way.
+- **A surface in the voxels**, as a wall or the ground: a way counts only what lies past the surface's own voxels. Where the farthest corner of the box round all solid voxels does not lie past them,
+  as on a wall or a floor with nothing on it, no way is tested (`solid_ahead`); otherwise a way whose origin counts takes 120 cycles.
+- **What a card's registers hold.** On Apple's cards `packUnorm4x8` goes through the thread's stack memory, and shifts and conversions between whole and floating numbers take four cycles
+  where an addition takes one. So the reach word is put together from two bytes in one sum, and a cell's sky is held as four halves, as its texel holds it. The lookup's stack loads and stores went from 122 to 31.
+
+The template's scene with a ball and a crate at
 2560 x 1440 in High (Apple M5 Pro, medians of nine runs in turn) takes 11.0 ms a frame against 10.2 with the one nearest origin as the reference.
 The solid ahead of an underside, the hollow and the measure of the sky all round add 0.2 ms to a small outdoor game at the same size (13.95 to 14.12 ms, medians of twelve runs in turn).
 

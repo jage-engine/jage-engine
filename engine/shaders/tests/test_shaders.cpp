@@ -3141,8 +3141,8 @@ JAGE_TEST(compile, a_forward_program_of_a_frame_without_a_clipmap_holds_no_looku
             if (!r.ok) std::printf("    %s: %s\n", requests[i + form].entry.c_str(), r.diagnostics.c_str());
             JAGE_CHECK(r.ok);
             bytes[form] = r.code.size();
-            // the camera block names the levels in every program; the walk over a cell's reach is the lookup's alone
-            reads[form] = std::string_view(reinterpret_cast<const char*>(r.code.data()), r.code.size()).find("reach_cell") != std::string_view::npos;
+            // the camera block names the levels in every program; a cell's word is the lookup's alone
+            reads[form] = std::string_view(reinterpret_cast<const char*>(r.code.data()), r.code.size()).find("reach_word") != std::string_view::npos;
         }
         std::printf("    %s %s, %s: %zu bytes with the lookup, %zu without\n", std::string(p::file_name(requests[i].source_path)).c_str(), requests[i].entry.c_str(), std::string(sh::target_name(requests[i].target)).c_str(), bytes[0], bytes[1]);
         JAGE_CHECK(reads[0] && !reads[1] && bytes[1] < bytes[0]);
@@ -4905,15 +4905,15 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
     const std::string lib = sh::engine_library_path();
     struct Budget { std::uint32_t variant; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {36974720u, "Lit", 9525, 149987, 125297},
-        {36976769u, "Lit, normal and mask maps", 9784, 151440, 126299},
-        {36976801u, "Lit, maps and alpha clip", 9895, 153419, 128013},
-        {36976785u, "Lit, maps and emission", 9852, 151687, 126483},
-        {36974848u, "Simple Lit", 7888, 149764, 125073},
+        {36974720u, "Lit", 9923, 158918, 133452},
+        {36976769u, "Lit, normal and mask maps", 10182, 160397, 134454},
+        {36976801u, "Lit, maps and alpha clip", 10293, 162339, 136168},
+        {36976785u, "Lit, maps and emission", 10250, 160645, 134638},
+        {36974848u, "Simple Lit", 8286, 158695, 133228},
         {36701184u, "Unlit", 2336, 39528, 34247},
-        {37007488u, "skin Lit", 11873, 168245, 141642},
-        {36976769u | 1u << 28, "Lit, maps and the shore surf", 11975, 187306, 158106},
-        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10078, 156297, 130511},
+        {37007488u, "skin Lit", 12270, 177172, 149803},
+        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12374, 196245, 166293},
+        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10577, 166195, 139561},
     };
     constexpr sh::Target kTargets[] = {sh::Target::Spirv, sh::Target::Metal, sh::Target::Hlsl};
     std::vector<sh::CompileRequest> requests;
@@ -4990,11 +4990,11 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     const std::string lib = sh::engine_library_path();
     struct Budget { const char* entry; const char* define; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", "", "plain", 12729, 201577, 160255},
-        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 12685, 201068, 159730},
-        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 13933, 222719, 180891},
-        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14328, 217779, 173164},
-        {"fsMainDBuffer", "", "decal buffers", 12825, 204202, 162612},
+        {"fsMain", "", "plain", 13138, 210589, 168419},
+        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13095, 210080, 167894},
+        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14341, 231674, 189016},
+        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14737, 226739, 181291},
+        {"fsMainDBuffer", "", "decal buffers", 13234, 213202, 170775},
         {"fsDepthNormals", "", "depth and normals", 1944, 32683, 23231},
     };
     std::vector<sh::CompileRequest> requests;
@@ -5077,12 +5077,18 @@ JAGE_TEST(compile, the_clipmap_lookup_reads_every_texel_before_its_first_decisio
         }
         return std::string_view{};
     };
-    const std::string_view way = body(" way_shut"), level = body(" sample_level");
-    const std::size_t decides = level.find("way_shut"), last_read = std::max(level.rfind(".read("), level.rfind("reach_cell"));
-    const bool way_reads = way.find(".read(") != std::string_view::npos || way.find("reach_cell") != std::string_view::npos;
-    std::printf("    way_shut %zu bytes%s, sample_level %zu bytes, last read at %zu, first way test at %zu\n", way.size(), way_reads ? " with a read" : "", level.size(), last_read, decides);
-    JAGE_CHECK(!way.empty() && !way_reads);
-    JAGE_CHECK(decides != std::string_view::npos && last_read < decides);
+    const std::string_view way = body(" way_shut"), level = body(" sample_level"), all = body(" clipmap_indirect");
+    const std::size_t decides = std::min(level.find("way_shut"), level.find("solid_share")), last_read = level.rfind(".read(");
+    const std::size_t band = all.find("level_band"), samples = all.find("sample_level");
+    std::printf("    way_shut %zu bytes, sample_level %zu bytes, last read at %zu, first way test at %zu, the level's band at %zu of its call at %zu\n", way.size(), level.size(), last_read, decides, band, samples);
+    JAGE_CHECK(!way.empty() && way.find(".read(") == std::string_view::npos);
+    JAGE_CHECK(decides != std::string_view::npos && last_read != std::string_view::npos && last_read < decides);
+    // two texels a cell, the sky and the word with its voxels and its reach, and no word through the thread's memory, as a packed unorm goes on Apple's cards
+    JAGE_CHECK(last_read != std::string_view::npos && level.find(".read(") == last_read && !body(" reach_word").empty() && body(" reach_word").find("unorm4x8") == std::string_view::npos);
+    // a point with no solid voxel round it asks for no way
+    JAGE_CHECK(decides != std::string_view::npos && level.substr(last_read, decides - last_read).find("== 0U)") != std::string_view::npos);
+    // the levels that do not reach a point are passed before one is read, in a loop of their own
+    JAGE_CHECK(band != std::string_view::npos && samples != std::string_view::npos && band < samples && all.substr(band, samples - band).find("break;") != std::string_view::npos);
 }
 
 // Volume-qualified roots work through ShaderRoots and compile when the platform declares named volumes, while cross-volume and climbing paths are refused.

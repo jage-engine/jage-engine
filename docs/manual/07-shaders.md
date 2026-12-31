@@ -1331,7 +1331,7 @@ compiles the nine Lit fragments the low tier draws most (the frame bits `kLitRed
 kLitPcf1 | kLitProbeBlend` with Lit, Lit with normal and mask maps, with alpha clip, with emission, Simple Lit, Unlit,
 skin Lit, Lit with maps while the camera has a shore field, and Lit with maps while `gi.bounce` is on) in the profile `low` for SPIR-V, Metal and HLSL and fails when one exceeds its row:
 SPIR-V instructions counted from the module's words, Metal and HLSL as text bytes. The rows are
-above the sizes of 2026-12-27 by the room each had before, half a percent to two. Lit held 7,605 instructions before the light of the
+the sizes of 2026-12-31 without room, but for Unlit's. Lit held 7,605 instructions before the light of the
 clipmap's cells and 7,821 with it; the lookup's rule for room edges (chapter 15, "Scene clipmap") adds 162,
 the covered receiver's flatter plane (chapter 15, "Receiver bias") 288, placed mirrors with blended probes (chapter 15,
 "Planar reflection probes") 1,103 on the library it came to,
@@ -1342,15 +1342,15 @@ constants alone make the Metal and HLSL text of each row longer, as the gusts' d
 
 | Entry | SPIR-V instructions (bound) | Metal bytes (bound) | HLSL bytes (bound) | Before (SPIR-V, Metal, HLSL) |
 |---|---|---|---|---|
-| `fsLit<36974720>` Lit | 9,236 (9,260) | 142,397 (142,901) | 118,941 (119,255) | 16,905, 171,495, 144,518 |
-| `fsLit<36976769>` with maps | 9,493 (9,518) | 143,837 (144,353) | 119,943 (120,262) | 17,151, 172,995, 145,524 |
-| `fsLit<36976801>` with alpha clip | 9,512 (9,537) | 144,037 (144,554) | 120,128 (120,448) | 17,171, 173,195, 145,709 |
-| `fsLit<36976785>` with emission | 9,561 (9,586) | 144,084 (144,600) | 120,127 (120,447) | 17,215, 173,241, 145,708 |
-| `fsLit<36974848>` Simple Lit | 7,568 (7,568) | 142,232 (142,735) | 118,775 (119,089) | 15,851, 171,330, 144,352 |
-| `fsLit<36701184>` Unlit | 2,321 (2,336) | 39,192 (39,487) | 33,922 (34,092) | 2,440, 39,407, 32,962 |
-| `fsLit<37007488>` skin Lit | 11,441 (11,477) | 159,674 (159,674) | 134,654 (134,654) | 19,104, 188,279, 159,643 |
-| `fsLit<305412225>` with maps and the shore surf | 11,688 (11,688) | 179,675 (179,675) | 151,740 (151,740) | - |
-| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 9,707 (9,732) | 147,002 (147,690) | 122,351 (122,740) | - |
+| `fsLit<36974720>` Lit | 9,923 (9,923) | 158,918 (158,918) | 133,452 (133,452) | 16,905, 171,495, 144,518 |
+| `fsLit<36976769>` with maps | 10,182 (10,182) | 160,397 (160,397) | 134,454 (134,454) | 17,151, 172,995, 145,524 |
+| `fsLit<36976801>` with alpha clip | 10,293 (10,293) | 162,339 (162,339) | 136,168 (136,168) | 17,171, 173,195, 145,709 |
+| `fsLit<36976785>` with emission | 10,250 (10,250) | 160,645 (160,645) | 134,638 (134,638) | 17,215, 173,241, 145,708 |
+| `fsLit<36974848>` Simple Lit | 8,286 (8,286) | 158,695 (158,695) | 133,228 (133,228) | 15,851, 171,330, 144,352 |
+| `fsLit<36701184>` Unlit | 2,321 (2,336) | 39,485 (39,528) | 34,198 (34,247) | 2,440, 39,407, 32,962 |
+| `fsLit<37007488>` skin Lit | 12,270 (12,270) | 177,172 (177,172) | 149,803 (149,803) | 19,104, 188,279, 159,643 |
+| `fsLit<305412225>` with maps and the shore surf | 12,374 (12,374) | 196,245 (196,245) | 166,293 (166,293) | - |
+| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,577 (10,577) | 166,195 (166,195) | 139,561 (139,561) | - |
 
 The shore surf's swash is a form of its own (`kLitShore`, chapter 37): it adds 2,111 SPIR-V instructions,
 34,873 Metal bytes and 30,542 HLSL bytes to Lit with maps, and only its own row holds it: the other forms hold no text of it.
@@ -1360,6 +1360,9 @@ The clouds' heights over land and under a second layer (chapter 38, "Clouds and 
 The clipmap lookup in which every cell weighs in and none decides (chapter 15, "Scene clipmap")
 adds 127 to 132 SPIR-V instructions, 2,684 to 2,704 Metal bytes and 2,436 to 2,448 HLSL bytes to every row that reads the sky visibility, all but Unlit, and with
 gi.bounce 212 instructions, 4,478 and 4,290 bytes.
+The lookup's answers of their own where no solid voxel stands round the point, for a surface in no voxel and for a wall or floor with nothing on it (chapter 15, "Scene clipmap", from "No solid voxel round the point" on)
+add 397 to 399 SPIR-V instructions, 8,920 to 8,958 Metal bytes and 8,155 to 8,187 HLSL bytes to the same rows, with gi.bounce 492 instructions, 9,897 and 9,049 bytes, and 408 to 410 instructions to Terrain Lit's.
+A card runs less of it: the native code of a leaf's whole fragment for Apple's M1 family went from 18,786 to 18,386 arithmetic cycles, all branches counted, and from 440 to 304 stack loads and stores.
 
 "Before" is main at `f5f5d2782`, where the test fails on every row but Unlit. A feature that the low
 tier needs and that takes a row over its bound raises that row in the same commit, with its cost in
