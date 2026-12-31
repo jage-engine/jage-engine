@@ -1107,8 +1107,8 @@ JAGE_TEST(startup, the_first_light_of_a_start_is_made_beside_the_frames) {
         std::printf("%s: %.0f shown frames without the first light, the cover held %.0f frames for it; %.0f gpu waits in %.0f frames of play\n", splash ? "splash" : "no cover", without,
                     number(s, splash ? "hidden" : "hold", "environment_held_frames"), number(s, "play", "gpu_waits"), number(s, "play", "frames"));
         JAGE_CHECK(number(s, "play", "gpu_waits") == 0 && s.output.find("with its light in the making") == std::string::npos);
-        // without a cover the clear colour stands in the world's place until its light is in; a cover waits for it
-        JAGE_CHECK(splash ? without == 0 && number(s, "hidden", "environment_held_frames") >= 0 : without >= 1 && without < 60 && number(s, "first_shown", "frame") == 1);
+        // without a cover the clear colour stands in for the world until its light is in, which may be before the first frame; a cover waits for it
+        JAGE_CHECK(splash ? without == 0 && number(s, "hidden", "environment_held_frames") >= 0 : without >= 0 && without < 60 && number(s, "first_shown", "frame") == 1);
     }
 }
 

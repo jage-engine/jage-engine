@@ -2037,6 +2037,61 @@ void record_offscreen(const char* device, const auto& test) {
 }
 }  // namespace
 
+// Bug: the player baked its first light at once in the first frame and waited there for the ambient probe
+JAGE_TEST(frame_host, a_start_shows_its_frames_while_the_card_holds_the_first_light) {
+    if (!jage::test::require_native_backend("a start's first light")) return;
+    const ClockGuard clocks;
+    static std::optional<HeldGraphicsQueue> held;
+    const auto shown = [] {
+        const auto* renderer = jage::scripting::bindings::detail::host().renderer;
+        return renderer != nullptr && renderer->environment_shown() != 0;
+    };
+    const jage::test::TempDir dir("framehost-first-light", false);
+    const std::string root = dir.child("project");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "FirstLight", error));
+    jage::scene::Document doc;
+    std::vector<jage::scene::Issue> issues;
+    JAGE_CHECK(doc.load(jage::platform::join(root, "scenes/main"), issues));
+    doc.create("Camera", {}).components["Camera"] = jage::core::json::Value(jage::core::json::Object{{"main", jage::core::json::Value(true)}});
+    JAGE_CHECK(doc.save(jage::platform::join(root, "scenes/main"), issues));
+    pl::Options options = offscreen_options();
+    options.project = root;
+    options.static_name = "first_light";
+    options.static_entry = [](const JageApi* api, JageSim* sim, std::uint32_t) -> std::int32_t {
+        JageSystemDesc sd{};
+        sd.name = "test.hold_the_card";
+        sd.group = static_cast<std::uint32_t>(jage::sim::Group::Presentation);
+        sd.main = [](JageWorld*, const JageTick*, void*) {
+            auto* renderer = jage::scripting::bindings::detail::host().renderer;
+            if (renderer != nullptr && renderer->environment_shown() == 0) held.emplace(renderer->device());
+        };
+        return api->sim_add_system(sim, &sd) != 0 ? 1 : 0;
+    };
+    jage::jobs::start();
+    pl::startup::begin_run();
+    {
+        pl::Host game(options);
+        const pl::Report& rep = game.report();
+        int holds = 0, waited = 0;
+        bool more = true;
+        const jage::test::HangDeadline deadline(kRunHangSeconds);
+        while (more && deadline.open() && (rep.frames == 0 || !shown())) {
+            more = game.frame();
+            holds += held && held->held() ? 1 : 0;
+            waited += held && held->a_frame_waited_for_it() ? 1 : 0;
+            held.reset();
+        }
+        std::printf("    %llu frames, the card held in %d of them, %d waited for it; the first shown is frame %llu, %llu shown without the first light\n", static_cast<unsigned long long>(rep.frames),
+                    holds, waited, static_cast<unsigned long long>(rep.first_shown_frame), static_cast<unsigned long long>(rep.frames_without_light));
+        JAGE_CHECK(rep.failure.empty() && rep.frames != 0 && holds != 0 && shown());
+        JAGE_CHECK(waited == 0 && rep.first_shown_frame == 1 && rep.frames_without_light >= 1);
+        close_run(game);
+    }
+    pl::startup::end_run();
+    jage::jobs::stop();
+}
+
 JAGE_TEST(frame_host, recording_uses_the_games_capture_rate_on_the_wall_clock) {
     record_offscreen("none", [](pl::Host& game, JageSim* sim, cap::RecordingDesc desc, const auto& times) {
         desc.fps = 50;
