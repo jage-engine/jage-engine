@@ -15,7 +15,7 @@ struct ComponentSources final : CommandState {
     std::uint64_t revision = 0, build = 0;
     std::vector<jage::scripting::ComponentSource> found;  // sorted by type
     bool reads = false;  // beside the frames, for a window
-    std::string ide, label;
+    std::string ide, program, label;
 };
 ComponentSources& component_state(Session& s) {
     std::unique_ptr<CommandState>& slot = s.command_state("component-sources");
@@ -71,16 +71,21 @@ bool find_component_source(Session& s, std::string_view type, std::string& file,
     return true;
 }
 
-std::string edit_source_label(Session& s) {
+std::string code_editor_label(Session& s) {
     ComponentSources& state = component_state(s);
-    if (state.label.empty() || state.ide != s.ide) {
+    if (state.label.empty() || state.ide != s.ide || state.program != s.ide_search.own.program) {
         IdeLaunch plan;
         std::string error;
-        const std::string id = ide_launch(s.ide, s.ide_search, {}, {}, "source.cs", 1, plan, error) ? plan.ide : s.ide;
+        const bool found = ide_launch(s.ide, s.ide_search, {}, {}, "source.cs", 1, plan, error);
+        const std::string_view id = found || s.ide == kOwnEditor ? std::string_view(plan.ide) : std::string_view(s.ide);
+        const std::string name = plan.name.empty() ? std::string(ide_display_name(id)) : plan.name;
         state.ide = s.ide;
-        state.label = "Edit in " + (id == "vscode" ? std::string("VS Code") : id == "auto" || id == "system" ? std::string("Code Editor") : std::string(ide_display_name(id)));
+        state.program = s.ide_search.own.program;
+        state.label = name == ide_display_name("vscode") ? "VS Code" : id == "auto" || id == "system" || id.empty() ? "Code Editor" : name;
     }
     return state.label;
 }
+
+std::string edit_source_label(Session& s) { return "Edit in " + code_editor_label(s); }
 
 }  // namespace jage::editor

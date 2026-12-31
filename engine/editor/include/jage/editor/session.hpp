@@ -41,6 +41,7 @@
 #include "jage/platform/file.hpp"
 #include "jage/platform/open_folder.hpp"
 #include "jage/platform/operations.hpp"
+#include "jage/platform/process.hpp"
 #include "jage/renderer/metered_exposure.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/kept_store.hpp"
@@ -1155,8 +1156,8 @@ public:
     // scripting
     // `file` at `line` with the project in the code editor `ide`, detached; `dry_run` only fills `launched` (manual 14, "Code editors")
     [[nodiscard]] bool open_in_ide(std::string_view file, int line, std::string& error, IdeLaunch* launched = nullptr, bool dry_run = false,
-                                   bool project_written = false);
-    std::string ide = "auto";  // one of kIdeChoices
+                                   bool project_written = false, int column = 0);
+    std::string ide = "auto";  // one of kIdeChoices, or kOwnEditor: the program of ide_search.own
     bool cpp_scripts = engine_compiles_cpp();  // whether New Script offers C++
     // The file a message names, as it lies on this machine: a C# stack names /_/<project>/<file>, never a machine's path; empty when there is none.
     [[nodiscard]] std::string source_path(std::string_view named) const;
@@ -1227,6 +1228,19 @@ public:
 
 private:
     std::uint32_t vs_pid_ = 0;  // the Visual Studio open_in_ide started with the project
+    // The person's own programs open_in_ide started: one that ends at once with an error gives its file to Automatic.
+    struct StartedEditor {
+        StartWatch watch;
+        std::string program, file;  // empty where the call that opened it has heard its start
+        int line = 0, column = 0;
+        std::int64_t look_ns = 0;
+        CallerMarks caller = {};  // of the call that opened the file
+    };
+    std::vector<StartedEditor> started_editors_;
+    [[nodiscard]] bool open_with(std::string with, std::string_view file, int line, int column, std::string& error, IdeLaunch* launched, bool dry_run, bool project_written);
+    std::string own_editor_failed(const std::string& program, const std::string& file, const std::string& why, bool dry_run);  // the console's line, with the way to the setting
+    void step_started_editors();
+    void open_automatic(const std::string& file, int line, int column);  // after a program of the person's own ended at its start
     friend class SelectionStep;
     friend class SeatScope;
     friend class WindowScope;

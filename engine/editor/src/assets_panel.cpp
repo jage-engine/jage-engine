@@ -25,7 +25,7 @@
 #include "jage/editor/icons.hpp"
 #include "jage/editor/launch.hpp"
 #include "jage/editor/menus.hpp"
-#include "jage/editor/ide.hpp"
+#include "jage/editor/preferences.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/renderer_features.hpp"
 #include "jage/editor/screenshot.hpp"
@@ -1899,12 +1899,7 @@ public:
         scene::Project& p = *s.project();
         add_child(root, "Label", "", "jage-title", "Project " + p.title());
         for (const scene::Profile& prof : p.profiles()) { ui::Element& row = add_child(root, "VisualElement", "", "jage-row"); add_child(row, "Label", "", "jage-grow", "profile " + prof.name); add_child(row, "Label", "", "jage-dim", core::json::write(prof.settings)); }
-        ui::Element& ide = add_child(root, "Dropdown", "settings-ide", "");
-        std::string ide_choices;
-        for (const std::string_view c : kIdeChoices) ui::append_choice(ide_choices, ide_display_name(c));
-        ide.set_attribute("choices", ide_choices);
-        for (std::size_t i = 0; i < std::size(kIdeChoices); ++i) if (s.ide == kIdeChoices[i]) ide.set_selected_index(i);
-        ide.on_change = [&s](ui::Element& e) { if (e.selected_index() < std::size(kIdeChoices)) (void)s.run("script.ide", Value(core::json::Object{{"ide", Value(std::string(kIdeChoices[e.selected_index()]))}})); };
+        fill_code_editor_list(s, add_child(root, "Dropdown", "settings-ide", ""));
         add_picture_settings(s, root);
         ui::Element& undo_row = add_child(root, "VisualElement", "settings-undo-row", "jage-row");
         add_child(undo_row, "Label", "", "jage-dim", "Undo memory");

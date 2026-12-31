@@ -164,9 +164,41 @@ private:
     mutable bool exited_ = false;
     int read_error_ = 0;
 };
+struct DetachedStart;
+// A program launch_detached started, for a caller who wants to know how it ended: it goes on when this object or this process is gone.
+class DetachedProgram {
+public:
+    DetachedProgram() = default;
+    ~DetachedProgram();
+    DetachedProgram(DetachedProgram&& o) noexcept
+        : pid_(std::exchange(o.pid_, 0u)), handle_(std::exchange(o.handle_, std::intptr_t{0})), ended_(o.ended_), exit_code_(o.exit_code_) {}
+    DetachedProgram& operator=(DetachedProgram&& o) noexcept {
+        std::swap(pid_, o.pid_);
+        std::swap(handle_, o.handle_);
+        std::swap(ended_, o.ended_);
+        std::swap(exit_code_, o.exit_code_);
+        return *this;
+    }
+    DetachedProgram(const DetachedProgram&) = delete;
+    DetachedProgram& operator=(const DetachedProgram&) = delete;
+    // Whether it has ended, without a wait; `exit_code` is its own, or 128 and the number of the signal that ended it.
+    [[nodiscard]] bool ended(int& exit_code) noexcept;
+
+private:
+    friend std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const DetachedStart& how);
+    std::uint32_t pid_ = 0;
+    [[maybe_unused]] std::intptr_t handle_ = 0;  // Windows process handle
+    bool ended_ = false;
+    int exit_code_ = 0;
+};
+struct DetachedStart {
+    std::string_view working_directory = {};  // empty: this process's
+    bool own_console = false;                 // Windows: a console window of its own, in the terminal the person's settings choose; nothing elsewhere
+    DetachedProgram* watch = nullptr;         // tells how the program ended
+};
 // Starts a program that outlives this process (an editor's external tool): own session, no inherited streams. Its pid once the program
 // runs, also when it ends at once; 0 when it cannot start.
-[[nodiscard]] std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args);
+[[nodiscard]] std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const DetachedStart& how = {});
 // Runs a program on this process's own standard streams, so it answers whoever started this one. POSIX: it takes this process's place, with
 // its pid and signals, and the call returns only when it cannot start; Windows: waits for the child, which ends with this process, in `exit_code`.
 [[nodiscard]] bool run_in_place(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, int& exit_code);

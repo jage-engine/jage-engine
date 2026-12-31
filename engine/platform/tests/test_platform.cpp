@@ -4047,6 +4047,41 @@ JAGE_TEST(process, a_detached_program_that_ends_at_once_started_and_a_missing_on
     JAGE_CHECK(started == 40 && refused == 40);
 }
 
+// A starter that asks hears how a detached program ended, and one still running keeps nobody waiting.
+JAGE_TEST(process, a_detached_program_tells_a_starter_that_asks_how_it_ended) {
+    const jage::test::TempDir dir("detached-end");
+    const std::string folder = dir.child("Ein Ordner"), file = dir.child("folder.txt");
+    JAGE_CHECK(p::create_directories(folder));
+    p::DetachedProgram quick;
+    p::DetachedStart how;
+    how.working_directory = folder;
+    how.watch = &quick;
+    const std::string_view args[] = {"folder-child", file};
+    int code = -1;
+    JAGE_CHECK(!quick.ended(code) && p::launch_detached(p::ProgramClass::Engine, p::executable_path(), args, how) != 0);
+    for (const jage::test::HangDeadline wait(60); !quick.ended(code) && wait.open();) p::sleep_ns(5'000'000);
+    std::string written;
+    JAGE_CHECK(code == 7 && quick.ended(code) && code == 7 && p::read_text(file, written) && p::resolved_path(written) == p::resolved_path(folder));
+    p::DetachedProgram missing;
+    how.watch = &missing;
+    JAGE_CHECK(p::launch_detached(p::ProgramClass::Engine, dir.child("no-such-program.exe"), {}, how) == 0 && !missing.ended(code));
+    const std::string gone = dir.child("no such folder");
+    how.working_directory = gone;
+    JAGE_CHECK(p::launch_detached(p::ProgramClass::Engine, p::executable_path(), args, how) == 0 && !missing.ended(code));
+    how.working_directory = folder;
+#if !defined(_WIN32)
+    p::DetachedProgram held;
+    how.watch = &held;
+    const std::string_view sleep[] = {"sleep-child"};
+    const std::uint32_t pid = p::launch_detached(p::ProgramClass::Engine, p::executable_path(), sleep, how);
+    p::DetachedProgram moved = std::move(held);
+    JAGE_CHECK(pid != 0 && !moved.ended(code));
+    p::ask_process_to_end(pid);
+    for (const jage::test::HangDeadline wait(60); !moved.ended(code) && wait.open();) p::sleep_ns(5'000'000);
+    JAGE_CHECK(code == 128 + 15);
+#endif
+}
+
 JAGE_TEST(process, run_process_records_elapsed_ms) {
     const std::string_view args[] = {"brief-sleep"};
     p::ProcessResult r;

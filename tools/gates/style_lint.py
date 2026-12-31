@@ -890,6 +890,7 @@ EDITOR_RAW_WRITE_ALLOW = {
     "engine/editor/src/manual_site.cpp": "writes static docs site in manual-html --out",
     "engine/editor/src/mcp_text.cpp": "prunes oversized MCP text spill files under cache/",
     "engine/editor/src/new_project.cpp": "stages and cleans up brand-new project creation",
+    "engine/editor/src/own_editor.cpp": "writes and removes a terminal's start script under user EditorState",
     "engine/editor/src/preferences.cpp": "writes user preferences under user EditorState",
     "engine/editor/src/project_migrations.cpp": "writes temp staging files for project_update",
     "engine/editor/src/project_update.cpp": "commits and rolls back locked engine-version migrations under ProjectLock",

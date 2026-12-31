@@ -23,6 +23,8 @@ struct ConsoleEntry {
     bool engine_line = false;  // an engine subsystem's own diagnostic, not a sentence of the editor
     bool one_row = false;      // a counter of an attached client's lines: one row without collapse too
     bool of_compile = false;   // an error of the project's code: the next good compile takes it out of the status bar
+    bool code_editor = false;  // the person's code editor did not open a file: the row leads to its setting
+    int column = 0;            // beside `line`, 0 when the message names none
 };
 
 // How the Console shows its entries: kept per project and user, set by console.view.
@@ -40,6 +42,7 @@ struct StackFrame {
     std::string text;
     std::string file;  // empty for a frame without source
     int line = 0;
+    int column = 0;  // 0 when the line names none
 };
 [[nodiscard]] std::vector<StackFrame> stack_frames(std::string_view message);
 

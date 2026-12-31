@@ -677,6 +677,8 @@ int main(int argc, char** argv) {
         if (id != 0) { jage::platform::OperationState o; (void)ops.wait(id, 10000, o); }
         return jage::test::finish_child(id == 0 ? 0 : 1);
     }
+    // folder-child <file>: writes its working folder there and ends with 7
+    if (argc > 2 && std::string_view(argv[1]) == "folder-child") return jage::platform::write_text(argv[2], jage::platform::current_directory()) ? 7 : 1;
     if (argc > 1 && std::string_view(argv[1]) == "brief-sleep") {
         jage::platform::sleep_ns(30'000'000);
         return 0;

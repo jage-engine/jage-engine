@@ -4676,7 +4676,7 @@ void Session::append_console_line(core::Severity s, std::string_view subsystem, 
     if (!console_.empty()) { ConsoleEntry& last = console_.back(); if (last.severity == s && last.subsystem == subsystem && last.message == message) { ++last.count; last.last_ns = platform::wall_ns(); if (console_level(s) == 2 && console_view.selected != last.sequence) unread_error_ = last.sequence; return; } }
     ConsoleEntry e{s, std::string(subsystem), std::string(message), {}, 0, 1, ++console_sequence_, platform::wall_ns(), 0};
     e.last_ns = e.first_ns;
-    for (const StackFrame& f : stack_frames(message)) if (std::string file = source_path(f.file); !file.empty()) { e.file = std::move(file); e.line = f.line; break; }
+    for (const StackFrame& f : stack_frames(message)) if (std::string file = source_path(f.file); !file.empty()) { e.file = std::move(file); e.line = f.line; e.column = f.column; break; }
     if (console_level(s) == 2) unread_error_ = e.sequence;
     e.engine_line = engine_line;
     if (said) said_ = e.sequence;
@@ -4722,6 +4722,7 @@ float Session::timer_due() const noexcept {
     if (pictures_due_) progress = std::min(progress, 0.05f);  // each tick looks whether their views are whole
     if (client_rows_moved_) progress = std::min(progress, static_cast<float>(std::max(0.0, 1.0 - client_rows_age_)));
     if (agent_working()) progress = std::min(progress, static_cast<float>(kAgentSeconds - agent_quiet_));
+    if (std::ranges::any_of(started_editors_, [](const StartedEditor& e) { return !e.program.empty() && e.watch.listening(); })) progress = std::min(progress, 0.1f);
     if (!autosave_due() || playing()) return progress;
     return std::min(progress, std::max(0.0f, autosave_quiet_seconds - since_edit_));
 }
@@ -5045,6 +5046,7 @@ void Session::tick(float dt) {
     tick_sequence_preview(*this, dt);
     end_cancelled_world();
     open_what_waited();
+    step_started_editors();
     if (!playing()) look_at_types();
     if (new_script_) compile_new_scripts();
     if (agent_working()) agent_quiet_ += static_cast<double>(dt);
@@ -6853,15 +6855,23 @@ std::string Session::source_path(std::string_view named) const {
 
 namespace {
 ToolStart ide_start(const IdeLaunch& plan, const std::string& file) {
-    return ToolStart{std::string(ide_display_name(plan.ide)), plan.program, plan.ide == "system" ? ToolProgram::DefaultApp : ToolProgram::Configured, plan.args, {file}};
+    return ToolStart{plan.name, plan.program, plan.ide == "system" ? ToolProgram::DefaultApp : ToolProgram::Configured, plan.args, {file}, plan.terminal};
 }
+constexpr std::int64_t kHeardNs = 1'000'000'000;  // how long a session without frames listens for a start that fails
+constexpr std::int64_t kLookNs = 100'000'000;
 }  // namespace
 
-bool Session::open_in_ide(std::string_view file, int line, std::string& error, IdeLaunch* launched, bool dry_run, bool project_written) {
+bool Session::open_in_ide(std::string_view file, int line, std::string& error, IdeLaunch* launched, bool dry_run, bool project_written, int column) {
+    if (!dry_run) step_started_editors();  // a session without frames hears here that earlier ones have ended
+    return open_with(ide, file, line, column, error, launched, dry_run, project_written);
+}
+
+bool Session::open_with(std::string with, std::string_view file, int line, int column, std::string& error, IdeLaunch* launched, bool dry_run, bool project_written) {
     std::string f;
     if (!tool_file(*this, "file", file, f, error)) return false;
     const std::string root = project_ != nullptr ? std::string(project_->folder()) : std::string();
     if (!platform::exists(f)) { error = "no file " + f; return false; }
+    if (!platform::is_absolute(f)) f = platform::absolute_path(f);
     // the files of the project, and for a typed caller source files anywhere (a package's scripts): never another program or document
     bool source = false;
     for (const std::string_view x : {".cs", ".cpp", ".hpp", ".h", ".graph.json", ".slang", ".hlsl"}) source = source || f.ends_with(x);
@@ -6870,9 +6880,17 @@ bool Session::open_in_ide(std::string_view file, int line, std::string& error, I
         return false;
     }
     const bool csharp = !root.empty() && f.ends_with(".cs"), supported = csharp || (!root.empty() && ide_supports(f));
+    // the person's own program that cannot open the file gives it to Automatic
+    std::string note;
+    const auto to_automatic = [&](const std::string& why) {
+        if (with != kOwnEditor) return false;
+        note = own_editor_failed(ide_search.own.program, f, why, dry_run);
+        with = "auto";
+        return true;
+    };
     // the program the user's settings give, refused before anything is written when the caller may not start it
     IdeLaunch probe;
-    if (!ide_launch(ide, ide_search, root, {}, f, line, probe, error)) return false;
+    while (!ide_launch(with, ide_search, root, {}, f, line, probe, error, false, column)) if (!to_automatic(error)) return false;
     if (error = tool_start_refusal(*this, ide_start(probe, f)); !error.empty()) return false;
     // the IDE loads the game's project: written first, never by a dry run
     if (csharp && !dry_run) {
@@ -6889,20 +6907,98 @@ bool Session::open_in_ide(std::string_view file, int line, std::string& error, I
                 for (const platform::FileInfo& e : entries) if (project_file.empty() && !e.directory && e.name.ends_with(ext)) project_file = platform::join(platform::join(root, dir), e.name);
         }
     IdeLaunch plan;
-    if (!ide_launch(ide, ide_search, root, project_file, f, line, plan, error)) return false;
-    // a Visual Studio this session started takes the next file itself
-    if (plan.ide == "vs" && vs_pid_ != 0 && platform::process_alive(vs_pid_) && !ide_launch(ide, ide_search, root, project_file, f, line, plan, error, true)) return false;
-    if (std::string why; !dry_run && supported && !project_written && !write_ide_files(root, plan.ide, f, why)) log(core::Severity::Warning, "script", why);
-    if (dry_run) { if (launched != nullptr) *launched = plan; return true; }
     platform::TextOpened by;
-    plan.pid = start_tool(*this, ide_start(plan, f), error, &by);
-    if (plan.pid == 0) return false;
+    std::string written_for = project_written ? probe.ide : std::string();
+    for (;;) {
+        if (!ide_launch(with, ide_search, root, project_file, f, line, plan, error, false, column)) { if (to_automatic(error)) continue; return false; }
+        // a Visual Studio this session started takes the next file itself
+        if (plan.ide == "vs" && vs_pid_ != 0 && platform::process_alive(vs_pid_) && !ide_launch(with, ide_search, root, project_file, f, line, plan, error, true, column)) return false;
+        if (!dry_run && supported && plan.ide != written_for) {
+            std::string why;
+            if (!write_ide_files(root, plan.ide, f, why)) log(core::Severity::Warning, "script", why);
+            written_for = plan.ide;
+        }
+        plan.note = note;
+        if (dry_run) { if (launched != nullptr) *launched = plan; return true; }
+        ToolStart start = ide_start(plan, f);
+        start.folder = root.empty() ? std::string(platform::parent_path(f)) : root;
+        StartedEditor own;
+        if (with == kOwnEditor) start.watch = &own.watch;
+        plan.pid = start_tool(*this, start, error, &by);
+        if (plan.pid == 0) { if (to_automatic(error)) continue; return false; }
+        if (with == kOwnEditor && !frame_loop) {
+            int code = 0;
+            bool failed = own.watch.failed(code);
+            while (!failed && !own.watch.over() && platform::monotonic_ns() < own.watch.started_ns + kHeardNs) {
+                platform::sleep_ns(10'000'000);
+                failed = own.watch.failed(code);
+            }
+            if (failed && to_automatic(plan.program + " ended at once with exit code " + std::to_string(code))) continue;
+            own.watch.failure.clear();
+            if (!own.watch.over()) started_editors_.push_back(std::move(own));
+        } else if (with == kOwnEditor) {
+            own.program = plan.program;
+            own.file = f;
+            own.line = line;
+            own.column = column;
+            own.caller = CallerMarks::current();
+            started_editors_.push_back(std::move(own));
+        }
+        break;
+    }
     plan.opened_in = by.program;
-    if (plan.ide == "vs" && plan.args.front() != "/Edit") vs_pid_ = plan.pid;
+    if (plan.ide == "vs" && (plan.args.empty() || plan.args.front() != "/Edit")) vs_pid_ = plan.pid;
     if (launched != nullptr) *launched = plan;
     if (plan.ide == "system") log(core::Severity::Info, "script", opened_line(f, by) + "; Edit > Code Editor chooses the code editor");
-    else log(core::Severity::Info, "script", "opened " + f + ":" + std::to_string(std::max(line, 1)) + " in " + std::string(ide_display_name(plan.ide)));
+    else log(core::Severity::Info, "script", "opened " + f + ":" + std::to_string(std::max(line, 1)) + " in " + plan.name);
     return true;
+}
+
+std::string Session::own_editor_failed(const std::string& program, const std::string& file, const std::string& why, bool dry_run) {
+    const std::string path = program.empty() || why.find(program) != std::string::npos ? std::string() : " (" + program + ")";
+    std::string text = std::string(platform::file_name(file)) + " opens with Automatic: " + why + path + "; Edit > Code Editor chooses the program";
+    if (dry_run) return text;
+    log(core::Severity::Warning, "script", text);
+    if (!console_.empty() && console_.back().message == text) console_.back().code_editor = true;
+    return text;
+}
+
+void Session::step_started_editors() {
+    const std::int64_t now = platform::monotonic_ns();
+    for (std::size_t i = 0; i < started_editors_.size();) {
+        StartedEditor& e = started_editors_[i];
+        if (now < e.look_ns) { ++i; continue; }
+        e.look_ns = now + kLookNs;
+        int code = 0;
+        const bool failed = !e.program.empty() && e.watch.failed(code);
+        if (!failed && !e.watch.over()) { ++i; continue; }
+        const StartedEditor gone = std::move(e);
+        started_editors_.erase(started_editors_.begin() + static_cast<std::ptrdiff_t>(i));
+        if (!failed) continue;
+        const CallerMarksScope as_asked(gone.caller);
+        (void)own_editor_failed(gone.program, gone.file, gone.program + " ended at once with exit code " + std::to_string(code), false);
+        open_automatic(gone.file, gone.line, gone.column);
+    }
+}
+
+void Session::open_automatic(const std::string& file, int line, int column) {
+    const auto open = [file, line, column](Session& s, bool written) {
+        std::string error;
+        if (!s.open_with("auto", file, line, column, error, nullptr, false, written)) s.log(core::Severity::Warning, "script", error);
+    };
+    // what this editor reads of the project is written on a job in a window, as script.open does for the first one
+    IdeLaunch next;
+    std::string error;
+    if (saves_beside() && has_project() && (file.ends_with(".cs") || ide_supports(file)) && open_with("auto", file, line, column, error, &next, true, true)) {
+        static std::uint64_t asked = 0;
+        const auto why = std::make_shared<std::string>();
+        if (start_background("ide.automatic " + std::to_string(++asked), "", [root = std::string(project_folder()), ide = next.ide, file, why] { (void)write_ide_files(root, ide, file, *why); },
+                             [open, why](Session& s) {
+                                 if (!why->empty()) s.log(core::Severity::Warning, "script", *why);
+                                 open(s, true);
+                             }, error, JobPanels::Leave)) return;
+    }
+    open(*this, false);
 }
 
 }  // namespace jage::editor

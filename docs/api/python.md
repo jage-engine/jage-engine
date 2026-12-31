@@ -6777,7 +6777,7 @@ No fields (a tag).
 | `script_ide` | `script.ide` | `ide` (string) | the user's code editor, what it opens and the code editors installed; `ide` stores the choice |
 | `script_load` | `script.load` | `path` (string, required), `kind` (string, required), `gc` (string) | loads a C++ gameplay module or a C# game assembly into the play world; it reloads when its file changes |
 | `script_new` | `script.new` | `kind` (string, required), `name` (string), `folder` (string) | creates a C++ module, C# script or graph from a template |
-| `script_open` | `script.open` | `file` (string), `line` (number), `type` (string), `dry_run` (bool) | opens a file at a line, or a component's source, with the project in the user's code editor, detached |
+| `script_open` | `script.open` | `file` (string), `line` (number), `column` (number), `type` (string), `dry_run` (bool) | opens a file at a line, or a component's source, with the project in the user's code editor, detached |
 | `script_reload` | `script.reload` | `unit` (number) | reloads the compiled assemblies and dynamic modules in Play, keeping the world and entities |
 | `script_schemas` | `script.schemas` | `compile` (bool), `force` (bool), `background` (bool) | compiles the project's C# and loads its [Component], [SchemaStruct], [SchemaEnum], inspector attribute methods and migrations into Edit Mode without starting Play |
 | `script_units` | `script.units` |  | the loaded units, their systems with calls and managed bytes, the GC report |

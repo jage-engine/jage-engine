@@ -3552,6 +3552,20 @@ JAGE_TEST(shell, a_script_component_opens_its_source_in_the_code_editor) {
     const jage::test::HangDeadline wait(60);
     while (args.find("Game.cs") == std::string::npos && wait.open()) (void)p::read_text(stem + ".args", args);
     JAGE_CHECK(args.find(file + ":13\n") != std::string::npos);
+    // a program of the person's own is named there and gets the same place
+    const std::string own = p::join(f.root, "own/zed"), own_program = own + (program.ends_with(".exe") ? ".exe" : "");
+    JAGE_CHECK(p::create_directories(p::join(f.root, "own")) && p::write_file(own_program, bytes) && p::set_executable(own_program) && p::write_text(own + ".gate", ""));
+    f.s.ide = std::string(ed::kOwnEditor);
+    f.s.ide_search.own = {own_program, {}, {}};
+    f.s.touch("tool");
+    JAGE_CHECK(f.app->frame(0.016f) && f.app->frame(0.016f));
+    edit = f.doc().root().find("inspector-edit-source-Spinner");
+    JAGE_CHECK(edit != nullptr && edit->text() == "Edit in Zed");
+    if (edit == nullptr) return;
+    edit->on_click(*edit);
+    for (args.clear(); args.find("Game.cs") == std::string::npos && wait.open();) (void)p::read_text(own + ".args", args);
+    JAGE_CHECK(args.find("Game.cs:13:1\n") != std::string::npos);
+    f.s.ide = "vscode";
     // the line is read again from the file as it is now
     JAGE_CHECK(p::write_text(file, "// moved\n" + source));
     const ed::CommandResult dry = f.s.run("script.open", obj({{"type", j::Value("Spinner")}, {"dry_run", j::Value(true)}}));

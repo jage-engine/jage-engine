@@ -476,12 +476,29 @@ bool run_in_place(ProgramClass program_class, std::string_view program, std::spa
     return true;
 }
 
-std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args) {
+DetachedProgram::~DetachedProgram() {
+    if (handle_ != 0) (void)::CloseHandle(reinterpret_cast<HANDLE>(handle_));
+}
+
+bool DetachedProgram::ended(int& exit_code) noexcept {
+    if (handle_ == 0) return false;
+    if (!ended_) {
+        if (::WaitForSingleObject(reinterpret_cast<HANDLE>(handle_), 0) != WAIT_OBJECT_0) return false;
+        DWORD code = 0;
+        (void)::GetExitCodeProcess(reinterpret_cast<HANDLE>(handle_), &code);
+        ended_ = true;
+        exit_code_ = static_cast<int>(code);
+    }
+    exit_code = exit_code_;
+    return true;
+}
+
+std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const DetachedStart& how) {
     if (!detail::program_stated(program_class, program)) return 0;
     bool confined = false;
     detail::ChildStart start;
     if (detail::refused_detached(program_class, program)) return 0;
-    if (std::string refusal; !detail::confine_child(program_class, program, {}, {}, confined, start, refusal)) return 0;
+    if (std::string refusal; !detail::confine_child(program_class, program, how.working_directory, {}, confined, start, refusal)) return 0;
     detail::note_started(program);
     const std::string_view chosen = confined ? std::string_view(start.program) : program;
     std::wstring cmd = child_line(chosen, args);
@@ -493,15 +510,24 @@ std::uint32_t launch_detached(ProgramClass program_class, std::string_view progr
     const bool strip = strips_secrets(chosen, environment);
     const bool own_block = !environment.empty() || strip;
     std::wstring block = own_block ? environment_block(environment, false, strip) : std::wstring();
-    const std::wstring cwd = start.work_dir.empty() ? std::wstring() : wide(start.work_dir);
+    const std::string work_dir = confined ? start.work_dir : std::string(how.working_directory);
+    const std::wstring cwd = work_dir.empty() ? std::wstring() : wide(work_dir);
     const wchar_t* const in = cwd.empty() ? nullptr : cwd.c_str();
-    const DWORD flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | (own_block ? CREATE_UNICODE_ENVIRONMENT : 0u);
+    const DWORD console = how.own_console ? DWORD{CREATE_NEW_CONSOLE} : DWORD{DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP};
+    const DWORD flags = console | (own_block ? DWORD{CREATE_UNICODE_ENVIRONMENT} : DWORD{0});
     // out of the caller's jobs where they allow it (the launcher's kill-on-close job), else inside them
     if (!::CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, flags | CREATE_BREAKAWAY_FROM_JOB, own_block ? block.data() : nullptr, in, &si, &pi) &&
         (::GetLastError() != ERROR_ACCESS_DENIED || !::CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, flags, own_block ? block.data() : nullptr, in, &si, &pi)))
         return 0;
     CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
+    if (how.watch != nullptr) {
+        DetachedProgram started;
+        started.pid_ = static_cast<std::uint32_t>(pi.dwProcessId);
+        started.handle_ = reinterpret_cast<std::intptr_t>(pi.hProcess);
+        *how.watch = std::move(started);
+    } else {
+        CloseHandle(pi.hProcess);
+    }
     return pi.dwProcessId;
 }
 

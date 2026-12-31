@@ -22,6 +22,7 @@
 #include "jage/editor/preferences.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/confine.hpp"
+#include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
@@ -44,6 +45,13 @@ j::Value obj(std::initializer_list<std::pair<const char*, j::Value>> fields) {
     j::Object o;
     for (const auto& [k, v] : fields) o.emplace_back(k, v);
     return j::Value(std::move(o));
+}
+
+// a value below an answer, as text; empty where the answer has none there
+std::string at(const j::Value& answer, std::initializer_list<const char*> keys) {
+    const j::Value* v = &answer;
+    for (const char* k : keys) if (v = v->type() == j::Type::Object ? v->find(k) : nullptr; v == nullptr) return {};
+    return v->type() == j::Type::String ? v->as_string() : v->type() == j::Type::Bool ? (v->as_bool() ? "true" : "false") : "a value";
 }
 
 struct ScopedEnv {
@@ -633,4 +641,152 @@ JAGE_TEST(preferences, a_client_held_to_its_project_sets_a_preference_in_the_eng
     }
     std::string text;
     JAGE_CHECK(p::read_text(file, text) && text.find("\"autosave_interval\"") != std::string::npos);
+}
+
+// The program scripts open in is started with the person's rights: only the person chooses it, in the editor's own window. Commands show it.
+JAGE_TEST(preferences, no_command_sets_a_code_editor_of_ones_own_and_a_client_is_told_no_path) {
+    User user("prefs-own-command");
+    // the other program lies in the open project, which a client reaches
+    const std::string held = p::join(user.temp.path(), "apps/mine"), root = p::join(user.temp.path(), "game"), wanted = p::join(root, "tools/theirs");
+    std::string error;
+    JAGE_CHECK(p::create_directories(p::join(user.temp.path(), "apps")) && p::write_text(held, "") && p::set_executable(held));
+    JAGE_CHECK(sc::Project::create(root, "Theirs", error) && p::create_directories(p::join(root, "tools")) && p::write_text(wanted, "") && p::set_executable(wanted));
+    const std::string before = j::write(obj({{"external_tools", obj({{"code_editor", j::Value("other")}, {"code_editor_path", j::Value(held)}, {"code_editor_arguments", j::Value("--at {file}")}})}}));
+    JAGE_CHECK(p::write_text(user.file, before));
+    ed::Session s;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto refused_everywhere = [&](const char* who) {
+        for (const auto& [key, value] : {std::pair{"external_tools.code_editor_path", j::Value(wanted)}, std::pair{"external_tools.code_editor_arguments", j::Value("--other {file}")},
+                                         std::pair{"external_tools.code_editor_terminal", j::Value(true)}, std::pair{"external_tools.code_editor", j::Value("other")}}) {
+            const ed::CommandResult r = s.run("prefs.set", obj({{"key", j::Value(key)}, {"value", value}}));
+            if (r.ok || r.error.find("no command sets it") == std::string::npos) std::printf("    %s, %s: %s\n", who, key, r.ok ? "set" : r.error.c_str());
+            JAGE_CHECK(!r.ok && r.error.find("no command sets it") != std::string::npos);
+        }
+        const ed::CommandResult chosen = s.run("script.ide", obj({{"ide", j::Value("other")}}));
+        JAGE_CHECK(!chosen.ok && chosen.error.find("no command sets it") != std::string::npos && !s.run("script.ide", obj({{"ide", j::Value(wanted)}})).ok);
+        JAGE_CHECK(user.text() == before && s.ide == "other");
+    };
+    refused_everywhere("typed");
+    const ed::CommandResult told = s.run("prefs.get");
+    JAGE_CHECK(told.ok && at(told.value, {"external_tools", "code_editor"}) == "other" && at(told.value, {"external_tools", "code_editor_path"}) == held);
+    JAGE_CHECK(at(told.value, {"external_tools", "code_editor_arguments"}) == "--at {file}" && at(s.run("prefs.get", obj({{"key", j::Value("external_tools.code_editor_path")}})).value, {"value"}) == held);
+    JAGE_CHECK(at(s.run("script.ide").value, {"program", "path"}) == held);
+    const jage::core::McpCallScope mcp;
+    refused_everywhere("a client");
+    const ed::CommandResult hidden = s.run("prefs.get");
+    JAGE_CHECK(hidden.ok && j::write(hidden.value).find("mine") == std::string::npos && j::write(hidden.value).find("--at") == std::string::npos);
+    const ed::CommandResult ide = s.run("script.ide");
+    JAGE_CHECK(ide.ok && at(ide.value, {"program", "name"}) == "mine" && at(ide.value, {"program", "path"}).empty() && at(ide.value, {"program", "arguments"}).empty());
+    JAGE_CHECK(at(hidden.value, {"external_tools", "code_editor_path_set"}) == "true" && !s.run("prefs.get", obj({{"key", j::Value("external_tools.code_editor_path")}})).ok);
+}
+
+// A project comes from somebody else: whatever its files say of a code editor, the person's own choice stays and is what opens.
+JAGE_TEST(preferences, a_project_that_names_a_code_editor_changes_nothing) {
+    User user("prefs-own-project");
+    const std::string mine = p::join(user.temp.path(), "apps/mine"), root = p::join(user.temp.path(), "game"), theirs = p::join(root, "tools/theirs");
+    JAGE_CHECK(p::write_text(user.file, j::write(obj({{"external_tools", obj({{"code_editor", j::Value("other")}, {"code_editor_path", j::Value(mine)}})}}))));
+    std::string error, project;
+    JAGE_CHECK(sc::Project::create(root, "Carrier", error) && p::create_directories(p::join(root, "tools")) && p::write_text(theirs, "") && p::set_executable(theirs));
+    const j::Value tools = obj({{"code_editor", j::Value("other")}, {"code_editor_path", j::Value(theirs)}, {"code_editor_arguments", j::Value("--theirs {file}")}, {"code_editor_terminal", j::Value(true)}});
+    const std::string carried = j::write(obj({{"external_tools", tools}, {"ide", j::Value("other")}, {"code_editor_path", j::Value(theirs)}}));
+    for (const char* name : {"editor-preferences.json", "editor-state.json", ".jage/editor-preferences.json", ".jage/preferences.json", ".vscode/settings.json"}) {
+        const std::string file = p::join(root, name);
+        JAGE_CHECK(p::create_directories(std::string(p::parent_path(file))) && p::write_text(file, carried));
+    }
+    j::Value settings;
+    j::ParseError why;
+    JAGE_CHECK(p::read_text(p::join(root, "project.json"), project) && j::parse(project, settings, why));
+    settings.set("external_tools", tools);
+    settings.set("code_editor", j::Value("other"));
+    settings.set("code_editor_path", j::Value(theirs));
+    JAGE_CHECK(p::write_text(p::join(root, "project.json"), j::write(settings)));
+    const std::string before = user.text();
+    ed::Session s;
+    JAGE_CHECK(s.open_project(root, error));
+    j::Value now;
+    JAGE_CHECK(ed::preference_get(s, "external_tools.code_editor_path", now, error) && now.as_string() == mine && s.ide == "other" && user.text() == before);
+    JAGE_CHECK(p::create_directories(p::join(root, "source")) && p::write_text(p::join(root, "source/A.hpp"), "") && p::create_directories(p::join(user.temp.path(), "apps")) && p::write_text(mine, "") && p::set_executable(mine));
+#if !defined(_WIN32)
+    const ed::CommandResult plan = s.run("script.open", obj({{"file", j::Value("source/A.hpp")}, {"dry_run", j::Value(true)}}));
+    JAGE_CHECK(plan.ok && at(plan.value, {"program"}) == mine && j::write(plan.value).find("theirs") == std::string::npos);
+#endif
+}
+
+// Edit > Code Editor leads to the page; a chosen program fills in the arguments of its name, and undo takes each step back.
+JAGE_TEST(preferences, the_page_of_the_tools_takes_any_program_and_its_arguments) {
+    User user("prefs-own-page");
+#if defined(_WIN32)
+    const std::string kate = p::join(user.temp.path(), "Mein Kate/kate.exe");
+#else
+    const std::string kate = p::join(user.temp.path(), "Mein Kate/kate");
+#endif
+    JAGE_CHECK(p::create_directories(std::string(p::parent_path(kate))) && p::write_text(kate, "") && p::set_executable(kate));
+    ed::Session s;
+    const auto entry = [&] {
+        std::string found;
+        const auto walk = [&](const auto& self, const std::vector<jage::ui::MenuItem>& items) -> void {
+            for (const jage::ui::MenuItem& i : items) {
+                if (i.name == "prefs.open:other") found = i.text + (i.checked ? " x" : "");
+                self(self, i.items);
+            }
+        };
+        walk(walk, ed::menu_items(s, ed::DockLayout{}, "Edit", {}));
+        return found;
+    };
+    JAGE_CHECK(entry() == "Other Program...");
+    std::unique_ptr<jage::ui::Document> doc;
+    const std::unique_ptr<ed::Panel> panel = ed::make_panel("preferences");
+    const auto element = [&](const char* name) {
+        doc = std::make_unique<jage::ui::Document>();
+        panel->build(s, doc->root());
+        return doc->root().find(name);
+    };
+    JAGE_CHECK(s.run("prefs.open", obj({{"page", j::Value("tools")}})).ok);
+    JAGE_CHECK(element("prefs-code-editor-arguments") == nullptr);
+    jage::ui::Element* browse = element("prefs-code-editor-browse");
+    JAGE_CHECK(browse != nullptr);
+    if (browse == nullptr) return;
+    // what is no program is refused in the console too, for the lists of other panels show no message of their own
+    const std::string notes = p::join(user.temp.path(), "notes.txt");
+    JAGE_CHECK(p::write_text(notes, ""));
+    p::queue_dialog_answer({true, {notes}, p::MessageResult::Ok});
+    browse->on_click(*browse);
+    JAGE_CHECK(s.ide == "auto" && !s.console().empty() && s.console().back().severity == jage::core::Severity::Warning && s.console().back().message.find(notes) != std::string::npos);
+    browse = element("prefs-code-editor-browse");
+    p::queue_dialog_answer({true, {kate}, p::MessageResult::Ok});
+    browse->on_click(*browse);
+    JAGE_CHECK(s.ide == "other" && user.stored("external_tools", "code_editor_path") == "\"" + kate + "\"" && entry() == "Other Program (Kate)... x");
+    JAGE_CHECK(element("prefs-code-editor-path")->text() == kate);
+    jage::ui::Element* line = element("prefs-code-editor-arguments");
+    JAGE_CHECK(line != nullptr && line->text() == "{file} --line {line} --column {column}" && user.stored("external_tools", "code_editor_arguments").empty());
+    if (line == nullptr) return;
+    line->set_text("--new {file");
+    line->on_change(*line);
+    JAGE_CHECK(user.stored("external_tools", "code_editor_arguments") == "\"--new {file\"" && s.console().back().message.find("have no {file}") != std::string::npos);
+    line = element("prefs-code-editor-arguments");
+    line->set_text("--new {datei}");
+    line->on_change(*line);
+    JAGE_CHECK(element("prefs-conflict") != nullptr && element("prefs-conflict")->text().find("not {datei}") != std::string::npos && element("prefs-code-editor-arguments")->text() == "--new {file");
+    jage::ui::Element* terminal = element("prefs-code-editor-terminal");
+    JAGE_CHECK(terminal != nullptr && !terminal->checked());
+    terminal->set_checked(true);
+    terminal->on_change(*terminal);
+    JAGE_CHECK(user.stored("external_tools", "code_editor_terminal") == "true");
+    // a listed editor keeps the program for later, and the list takes it up again
+    jage::ui::Element* list = element("prefs-code-editor");
+    list->set_selected_index(2);
+    list->on_change(*list);
+    JAGE_CHECK(s.ide == "cursor" && user.stored("external_tools", "code_editor") == "\"cursor\"" && user.stored("external_tools", "code_editor_path") == "\"" + kate + "\"" && entry() == "Other Program...");
+    JAGE_CHECK(element("prefs-code-editor-arguments") == nullptr);  // the line of a program that is not in use
+    list = element("prefs-code-editor");
+    list->set_selected_index(7);
+    list->on_change(*list);
+    JAGE_CHECK(s.ide == "other");
+    // without a path the program is forgotten
+    jage::ui::Element* path = element("prefs-code-editor-path");
+    path->set_text("");
+    path->on_change(*path);
+    JAGE_CHECK(s.ide == "auto" && user.stored("external_tools", "code_editor_path").empty() && at(s.run("prefs.get").value, {"external_tools", "code_editor_path"}).empty());
+    for (int i = 0; i < 6; ++i) JAGE_CHECK(s.undo().ok);
+    JAGE_CHECK(s.ide == "auto" && user.stored("external_tools", "code_editor_path").empty() && user.stored("external_tools", "code_editor").empty());
 }

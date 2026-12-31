@@ -114,7 +114,11 @@ void read_into_prefs(const Value& root, UserPreferences& p) {
         if (const Value* v = col->find("grid")) (void)parse_color_value(*v, p.grid);
     }
     if (const Value* ext = root.find("external_tools"); ext != nullptr && ext->type() == Type::Object) {
-        if (const Value* v = ext->find("code_editor"); v != nullptr && v->type() == Type::String && known_ide(v->as_string())) p.code_editor = v->as_string();
+        if (const Value* v = ext->find("code_editor"); v != nullptr && v->type() == Type::String && (known_ide(v->as_string()) || v->as_string() == kOwnEditor)) p.code_editor = v->as_string();
+        if (const Value* v = ext->find("code_editor_path"); v != nullptr && v->type() == Type::String) p.own_editor.program = v->as_string();
+        if (const Value* v = ext->find("code_editor_arguments"); v != nullptr && v->type() == Type::String) p.own_editor.arguments = v->as_string();
+        if (const Value* v = ext->find("code_editor_terminal"); v != nullptr && v->type() == Type::Bool) p.own_editor.terminal = v->as_bool();
+        if (p.code_editor == kOwnEditor && p.own_editor.program.empty()) p.code_editor = "auto";
         if (const Value* v = ext->find("blender_path"); v != nullptr && v->type() == Type::String) p.blender_path = v->as_string();
     }
     if (const Value* keys = root.find("keys"); keys != nullptr && keys->type() == Type::Object) {
@@ -142,6 +146,10 @@ Value values_of(const UserPreferences& p) {
         {"snap_scale", Value(static_cast<double>(p.snap_scale))},
     };
     if (p.fly_speed_chosen) sv.emplace_back("fly_speed", Value(static_cast<double>(p.fly_speed)));
+    Object tools{{"code_editor", Value(p.code_editor)}, {"blender_path", Value(p.blender_path)}};
+    if (!p.own_editor.program.empty()) tools.emplace_back("code_editor_path", Value(p.own_editor.program));
+    if (!p.own_editor.arguments.empty()) tools.emplace_back("code_editor_arguments", Value(p.own_editor.arguments));
+    if (p.own_editor.terminal) tools.emplace_back("code_editor_terminal", Value(*p.own_editor.terminal));
     Object keys;
     for (const auto& [k, v] : p.key_overrides) if (find_editor_command(k) != nullptr) keys.emplace_back(k, Value(v));
     return obj({
@@ -154,7 +162,7 @@ Value values_of(const UserPreferences& p) {
             {"gizmo_z", Value(color_to_hex(p.gizmo_z))},
             {"grid", Value(color_to_hex(p.grid))},
         })},
-        {"external_tools", obj({{"code_editor", Value(p.code_editor)}, {"blender_path", Value(p.blender_path)}})},
+        {"external_tools", Value(std::move(tools))},
         {"keys", Value(std::move(keys))},
     });
 }
@@ -307,7 +315,7 @@ void load_disk_into(PreferencesState& st) {
         if (!state_path.empty() && platform::exists(state_path)) {
             UserState user;
             std::string err;
-            if (user.load(err)) st.seeded_ide = user.ide();
+            if (user.load(err) && known_ide(user.ide())) st.seeded_ide = user.ide();
         }
     }
     read_file(st);
@@ -349,13 +357,15 @@ CommandResult cmd_prefs_open(Session& s, const CommandArgs& a) {
     return CommandResult::success(obj({{"panel", Value("preferences")}, {"page", Value(ui.active_page)}}));
 }
 
-// All settings as a caller hears them: an MCP client learns no path outside the project, only whether a Blender is chosen.
+// All settings as a caller hears them: an MCP client learns no path outside the project, only whether a Blender and a code editor of the person's own are chosen.
 Value told_preferences(Session& s, bool client) {
     Value all = preferences_to_json(s);
     if (!client) { all.set("file", Value(user_preferences_file())); return all; }
     if (Value* tools = all.find("external_tools"); tools != nullptr) {
         (void)tools->erase("blender_path");
         tools->set("blender_path_set", Value(!user_preferences(s).blender_path.empty()));
+        for (const std::string_view own : {"code_editor_path", "code_editor_arguments"}) (void)tools->erase(own);
+        tools->set("code_editor_path_set", Value(!user_preferences(s).own_editor.program.empty()));
     }
     return all;
 }
@@ -377,6 +387,7 @@ CommandResult cmd_prefs_get(Session& s, const CommandArgs& a) {
     const std::string key = a.str("key");
     if (key.empty()) return CommandResult::success(told_preferences(s, core::mcp_call()));
     if (key == "external_tools.blender_path" && core::mcp_call()) return CommandResult::fail(key + " is a path of the user outside the project, which an MCP caller is not told; prefs.get without a key says whether one is set (blender_path_set)");
+    if ((key == "external_tools.code_editor_path" || key == "external_tools.code_editor_arguments") && core::mcp_call()) return CommandResult::fail(key + " may name a path of the user outside the project, which an MCP caller is not told; prefs.get without a key says whether a program is set (code_editor_path_set)");
     Value val;
     std::string error;
     if (!preference_get(s, key, val, error)) return CommandResult::fail(error);
@@ -517,7 +528,8 @@ void apply_user_preferences_to_session(Session& s, bool apply_autosave_enabled) 
     s.snap.move = p.snap_move;
     s.snap.rotate = p.snap_rotate;
     s.snap.scale = p.snap_scale;
-    if (known_ide(p.code_editor)) s.ide = p.code_editor;
+    if (known_ide(p.code_editor) || p.code_editor == kOwnEditor) s.ide = p.code_editor;
+    s.ide_search.own = p.own_editor;
 }
 
 namespace {
@@ -528,6 +540,9 @@ constexpr std::string_view kSessionKeys[] = {
     "general.autosave_enabled", "general.autosave_interval", "scene_view.fly_speed", "scene_view.snap_enabled", "scene_view.snap_world",
     "scene_view.snap_move", "scene_view.snap_rotate", "scene_view.snap_scale", "external_tools.code_editor"};
 Value number(float v) { return Value(static_cast<double>(v)); }
+Value editor_value(const std::string& ide, const OwnEditor& own) {
+    return obj({{"ide", Value(ide)}, {"program", Value(own.program)}, {"arguments", Value(own.arguments)}, {"terminal", own.terminal ? Value(*own.terminal) : Value()}});
+}
 Value session_value(const Session& s, std::string_view key) {
     if (key == "general.autosave_enabled") return Value(s.autosave_enabled);
     if (key == "general.autosave_interval") return number(s.autosave_quiet_seconds);
@@ -537,7 +552,7 @@ Value session_value(const Session& s, std::string_view key) {
     if (key == "scene_view.snap_move") return number(s.snap.move);
     if (key == "scene_view.snap_rotate") return number(s.snap.rotate);
     if (key == "scene_view.snap_scale") return number(s.snap.scale);
-    if (key == "external_tools.code_editor") return Value(s.ide);
+    if (key == "external_tools.code_editor") return editor_value(s.ide, s.ide_search.own);
     return Value();
 }
 Value preferred_value(const UserPreferences& p, std::string_view key) {
@@ -549,7 +564,7 @@ Value preferred_value(const UserPreferences& p, std::string_view key) {
     if (key == "scene_view.snap_move") return number(p.snap_move);
     if (key == "scene_view.snap_rotate") return number(p.snap_rotate);
     if (key == "scene_view.snap_scale") return number(p.snap_scale);
-    if (key == "external_tools.code_editor") return Value(p.code_editor);
+    if (key == "external_tools.code_editor") return editor_value(p.code_editor, p.own_editor);
     return Value();
 }
 void set_session_value(Session& s, std::string_view key, const Value& v) {
@@ -562,7 +577,11 @@ void set_session_value(Session& s, std::string_view key, const Value& v) {
     if (key == "scene_view.snap_move") s.snap.move = real(v);
     if (key == "scene_view.snap_rotate") s.snap.rotate = real(v);
     if (key == "scene_view.snap_scale") s.snap.scale = real(v);
-    if (key == "external_tools.code_editor") s.ide = v.as_string();
+    if (key == "external_tools.code_editor") {
+        s.ide = v.find("ide")->as_string();
+        const Value& terminal = *v.find("terminal");
+        s.ide_search.own = {v.find("program")->as_string(), v.find("arguments")->as_string(), terminal.is_null() ? std::nullopt : std::optional<bool>(terminal.as_bool())};
+    }
 }
 
 // The values of `file` take effect; a session that went its own way on a setting stays there.
@@ -805,6 +824,9 @@ bool preference_get(Session& s, std::string_view key, Value& out, std::string& e
     if (key == "colours.gizmo_z") { out = Value(color_to_hex(p.gizmo_z)); return true; }
     if (key == "colours.grid") { out = Value(color_to_hex(p.grid)); return true; }
     if (key == "external_tools.code_editor") { out = Value(p.code_editor); return true; }
+    if (key == "external_tools.code_editor_path") { out = Value(p.own_editor.program); return true; }
+    if (key == "external_tools.code_editor_arguments") { out = Value(own_editor_line(p.own_editor)); return true; }
+    if (key == "external_tools.code_editor_terminal") { out = Value(own_editor_in_terminal(p.own_editor)); return true; }
     if (key == "external_tools.blender_path") { out = Value(p.blender_path); return true; }
     error = "unknown preference key: " + std::string(key);
     return false;
@@ -877,6 +899,10 @@ bool preference_set(Session& s, std::string_view key, const Value& value, std::s
         if (!require_color(p.gizmo_z)) return false;
     } else if (key == "colours.grid") {
         if (!require_color(p.grid)) return false;
+    } else if (key == "external_tools.code_editor_path" || key == "external_tools.code_editor_arguments" || key == "external_tools.code_editor_terminal" ||
+               (key == "external_tools.code_editor" && value.type() == Type::String && value.as_string() == kOwnEditor)) {
+        error = "a program of your own is chosen in the editor, in Preferences > External Tools: no command sets it";
+        return false;
     } else if (key == "external_tools.code_editor") {
         if (value.type() != Type::String || !known_ide(value.as_string())) {
             error = "unknown code editor (auto, vscode, cursor, rider, vs, xcode, system)";
@@ -892,6 +918,41 @@ bool preference_set(Session& s, std::string_view key, const Value& value, std::s
     }
 
     return finish_preferences(s, p, error, key);
+}
+
+bool use_own_editor(Session& s, const OwnEditor& own, std::string& error) {
+    if (core::mcp_call()) { error = "the program scripts open in is the person's own choice, which no client makes"; return false; }
+    if (own.program.empty()) {  // forgotten; what used it goes back to Automatic
+        UserPreferences without = prefs_state(s).prefs;
+        without.own_editor = {};
+        if (without.code_editor == kOwnEditor) without.code_editor = "auto";
+        return finish_preferences(s, without, error, "external_tools.code_editor");
+    }
+    std::string program;
+    if (!own_editor_program(own.program, program, error)) return false;
+    const EditorForm form = editor_form(own.program);
+    OwnEditor next{own.program, own.arguments, own.terminal};
+    std::vector<std::string> given;
+    if (!fill_argument_line(next.arguments, {"/", "/file", 1, 1}, given, error)) return false;
+    // what the name says anyway is not stored, so a later form of it applies
+    if (given.empty() || next.arguments == form.arguments) next.arguments.clear();
+    if (next.terminal == form.terminal) next.terminal.reset();
+    UserPreferences p = prefs_state(s).prefs;
+    if (s.ide == kOwnEditor && p.code_editor == kOwnEditor && p.own_editor == next) return true;
+    p.code_editor = std::string(kOwnEditor);
+    p.own_editor = std::move(next);
+    if (!finish_preferences(s, p, error, "external_tools.code_editor")) return false;
+    s.log(core::Severity::Info, "script", "scripts open in " + form.name + ": " + own.program);
+    if (!own_editor_line(user_preferences(s).own_editor).empty() && own_editor_line(user_preferences(s).own_editor).find("{file}") == std::string::npos)
+        s.log(core::Severity::Warning, "script", "the arguments for " + form.name + " have no {file}, so it starts without the script");
+    return true;
+}
+
+bool choose_own_editor(Session& s, std::string_view program, std::string& error) {
+    OwnEditor next = prefs_state(s).prefs.own_editor;
+    if (editor_form(next.program).name != editor_form(program).name) next = {};
+    next.program = std::string(program);
+    return use_own_editor(s, next, error);
 }
 
 Value preferences_to_json(Session& s) {
@@ -921,6 +982,9 @@ Value preferences_to_json(Session& s) {
     });
     Value ext = obj({
         {"code_editor", Value(p.code_editor)},
+        {"code_editor_path", Value(p.own_editor.program)},
+        {"code_editor_arguments", Value(own_editor_line(p.own_editor))},
+        {"code_editor_terminal", Value(own_editor_in_terminal(p.own_editor))},
         {"blender_path", Value(p.blender_path)},
     });
     Object keys_obj;

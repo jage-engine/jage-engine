@@ -1714,7 +1714,7 @@ class Session:
         "Load Script Unit: loads a C++ gameplay module or a C# game assembly into the play world; it reloads when its file changes (editor command script.load)"
     def script_new(self, *, kind: str, name: str | None = None, folder: str | None = None) -> dict[str, Any]:
         "New Script: creates a C++ module, C# script or graph from a template (editor command script.new)"
-    def script_open(self, *, file: str | None = None, line: float | None = None, type: str | None = None, dry_run: bool | None = None) -> dict[str, Any]:
+    def script_open(self, *, file: str | None = None, line: float | None = None, column: float | None = None, type: str | None = None, dry_run: bool | None = None) -> dict[str, Any]:
         "Open in Code Editor: opens a file at a line, or a component's source, with the project in the user's code editor, detached (editor command script.open)"
     def script_reload(self, *, unit: float | None = None) -> dict[str, Any]:
         "Reload Scripts: reloads the compiled assemblies and dynamic modules in Play, keeping the world and entities (editor command script.reload)"

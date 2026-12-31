@@ -678,12 +678,27 @@ bool run_in_place(ProgramClass program_class, std::string_view program, std::spa
     return false;
 }
 
-std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args) {
+DetachedProgram::~DetachedProgram() = default;
+
+bool DetachedProgram::ended(int& exit_code) noexcept {
+    if (pid_ == 0) return false;
+    if (!ended_) {
+        int status = 0;
+        const pid_t r = ::waitpid(static_cast<pid_t>(pid_), &status, WNOHANG);
+        if (r == 0 || (r < 0 && errno == EINTR)) return false;
+        ended_ = true;
+        exit_code_ = r < 0 ? 0 : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : WEXITSTATUS(status);
+    }
+    exit_code = exit_code_;
+    return true;
+}
+
+std::uint32_t launch_detached(ProgramClass program_class, std::string_view program, std::span<const std::string_view> args, const DetachedStart& how) {
     if (!detail::program_stated(program_class, program)) return 0;
     bool confined = false;
     detail::ChildStart start;
     if (detail::refused_detached(program_class, program)) return 0;
-    if (std::string refusal; !detail::confine_child(program_class, program, {}, {}, confined, start, refusal)) return 0;
+    if (std::string refusal; !detail::confine_child(program_class, program, how.working_directory, {}, confined, start, refusal)) return 0;
     detail::note_started(program);
     std::vector<std::string> own;
     std::vector<char*> envp;
@@ -694,12 +709,46 @@ std::uint32_t launch_detached(ProgramClass program_class, std::string_view progr
         if (envp.empty() || envp.back() != nullptr) envp.push_back(nullptr);
         std::erase_if(envp, [](const char* e) { return e != nullptr && std::string_view(e).starts_with(std::string(kTiedTo) + "="); });
     }
-    const std::string work_dir = start.work_dir;
+    const std::string work_dir = confined ? start.work_dir : std::string(how.working_directory);
     std::vector<std::string> storage{confined ? start.program : std::string(program)};
     for (const std::string_view a : args) storage.emplace_back(a);
     std::vector<char*> argv;
     for (std::string& s : storage) argv.push_back(s.data());
     argv.push_back(nullptr);
+    // in the child: the tool takes its place, or its errno goes to `failure`
+    const auto become_tool = [&](int failure) {
+        const int null = detail::open_file("/dev/null", O_RDWR);
+        if (null >= 0) { (void)::dup2(null, 0); (void)::dup2(null, 1); (void)::dup2(null, 2); }
+        if (!envp.empty()) environ = envp.data();
+        if (work_dir.empty() || ::chdir(work_dir.c_str()) == 0) ::execvp(argv[0], argv.data());
+        const int failed = errno;
+        (void)!::write(failure, &failed, sizeof failed);
+        ::_exit(127);
+    };
+    if (how.watch != nullptr) {
+        // only a parent hears an exit code: the tool stays this process's child, in a session of its own
+        int failure[2];
+        if (!pipe_cloexec(failure)) return 0;
+        const pid_t tool = ::fork();
+        if (tool == 0) {
+            (void)::setsid();
+            become_tool(failure[1]);
+        }
+        ::close(failure[1]);
+        int failed = 0;
+        ssize_t got = 0;
+        do got = tool > 0 ? ::read(failure[0], &failed, sizeof failed) : -1; while (got < 0 && tool > 0 && errno == EINTR);
+        ::close(failure[0]);
+        if (tool <= 0) return 0;
+        if (got != 0) {
+            while (::waitpid(tool, nullptr, 0) < 0 && errno == EINTR) {}
+            return 0;
+        }
+        DetachedProgram started;
+        started.pid_ = static_cast<std::uint32_t>(tool);
+        *how.watch = std::move(started);
+        return static_cast<std::uint32_t>(tool);
+    }
     int report[2];
     if (::pipe(report) != 0) return 0;
     const pid_t child = ::fork();
@@ -715,14 +764,7 @@ std::uint32_t launch_detached(ProgramClass program_class, std::string_view progr
         if (tool == 0) {
             ::close(report[1]);
             ::close(exec_pipe[0]);
-            const int null = detail::open_file("/dev/null", O_RDWR);
-            if (null >= 0) { (void)::dup2(null, 0); (void)::dup2(null, 1); (void)::dup2(null, 2); }
-            if (!work_dir.empty() && ::chdir(work_dir.c_str()) != 0) ::_exit(127);
-            if (!envp.empty()) environ = envp.data();
-            ::execvp(argv[0], argv.data());
-            const int failed = errno;
-            (void)!::write(exec_pipe[1], &failed, sizeof failed);
-            ::_exit(127);
+            become_tool(exec_pipe[1]);
         }
         ::close(exec_pipe[1]);
         int failed = 0;

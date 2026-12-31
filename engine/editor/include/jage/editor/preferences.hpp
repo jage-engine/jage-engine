@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "jage/editor/commands.hpp"
+#include "jage/editor/ide.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/window.hpp"
@@ -40,7 +41,8 @@ struct UserPreferences {
     std::array<float, 3> grid = {0.75f, 0.75f, 0.75f};
 
     // External tools (per user)
-    std::string code_editor = "auto";
+    std::string code_editor = "auto";  // kOwnEditor: the program of own_editor
+    OwnEditor own_editor;              // stays while another editor is chosen
     std::string blender_path;
 
     // Keybinding overrides: command name -> shortcut string ("" means explicitly unbound).
@@ -70,6 +72,10 @@ void apply_user_preferences_to_session(Session& s, bool apply_autosave_enabled =
 [[nodiscard]] bool preference_get(Session& s, std::string_view key, core::json::Value& out, std::string& error);
 [[nodiscard]] bool preference_set(Session& s, std::string_view key, const core::json::Value& value, std::string& error);
 [[nodiscard]] core::json::Value preferences_to_json(Session& s);
+// A program of the person's own as the code editor, one undo step; an empty one forgets it. For the editor's windows alone: no command leads here, and one of a client is refused.
+[[nodiscard]] bool use_own_editor(Session& s, const OwnEditor& own, std::string& error);
+// Another program with what the person set for the one before when both are the same editor, else with the form of its name.
+[[nodiscard]] bool choose_own_editor(Session& s, std::string_view program, std::string& error);
 
 // Effective shortcut for a command (user override if present, otherwise command table default).
 [[nodiscard]] std::string command_shortcut(const Session& s, std::string_view command);
@@ -96,5 +102,7 @@ struct ShortcutRow {
 
 // Panel factory (preferences_panel.cpp).
 [[nodiscard]] std::unique_ptr<Panel> make_preferences_panel();
+// The list of code editors with the person's own program at its end; a choice takes effect at once, the first own program is asked for.
+void fill_code_editor_list(Session& s, ui::Element& dropdown);
 
 }  // namespace jage::editor

@@ -236,10 +236,10 @@ constexpr CommandParam kSelect[] = {{"ids", "array", "local ids", true}, {"prima
 constexpr CommandParam kPrefab[] = {{"name", "string", "instance name", true}, {"path", "string", "prefab path relative to the project (prefabs/<name>)", true}, {"parent", "string", "parent local id", false}, {"position", "array", "[x, y, z] in metres in the parent's frame (default: the prefab's own)", false}, {"id", "string", "the local id to use (a replay passes the logged one)", false}, {"stable", "string", "the stable id to use, 16 hex digits (a replay passes the logged one)", false}};
 constexpr CommandParam kDiff[] = {{"ref", "string", "git ref to compare the scene against (default: the saved file)", false}};
 constexpr CommandParam kScript[] = {{"kind", "string", "cpp, cs or graph", true}, {"name", "string", "script name; the first free of NewScript, NewScript2 ... by default", false}, {"folder", "string", "optional subfolder below source/", false}};
-constexpr CommandParam kOpen[] = {{"file", "string", "file path, absolute or below the project", false}, {"line", "number", "line", false},
+constexpr CommandParam kOpen[] = {{"file", "string", "file path, absolute or below the project", false}, {"line", "number", "line", false}, {"column", "number", "column", false},
                                   {"type", "string", "instead of a file: a component of the game's C#, opened at the line that declares it", false},
                                   {"dry_run", "bool", "answers the program and arguments without starting them", false}};
-constexpr CommandParam kIde[] = {{"ide", "string", "stores the user's code editor: auto, vscode, cursor, rider, vs, xcode or system", false}};
+constexpr CommandParam kIde[] = {{"ide", "string", "stores the user's code editor: auto, vscode, cursor, rider, vs, xcode or system; a program of one's own is chosen in the editor's Preferences > External Tools alone", false}};
 constexpr CommandParam kUndoLimit[] = {{"megabytes", "number", "what the undo steps of all open documents may keep in memory, 64 to 65536; kept for every project of this user", false}};
 constexpr CommandParam kReplay[] = {{"log", "string", "command log file", true}};
 constexpr CommandParam kLog[] = {{"file", "string", "command log file: a new one, an empty one or a log session.log wrote, which it appends to; a relative one is under the project ('' stops recording)", true}};
@@ -2188,13 +2188,17 @@ CommandResult script_new(Session& s, const CommandArgs& a) {
 Value launch_json(const IdeLaunch& l) {
     Object o;
     o.emplace_back("ide", Value(l.ide));
-    o.emplace_back("name", Value(std::string(ide_display_name(l.ide))));
-    o.emplace_back("program", Value(l.default_app ? std::string("(system default app)") : l.program));
-    Array args;
-    for (const std::string& x : l.args) args.emplace_back(x);
-    o.emplace_back("args", Value(std::move(args)));
+    o.emplace_back("name", Value(l.name));
+    if (!l.own || !mcp_call()) {
+        o.emplace_back("program", Value(l.default_app ? std::string("(system default app)") : l.program));
+        Array args;
+        for (const std::string& x : l.args) args.emplace_back(x);
+        o.emplace_back("args", Value(std::move(args)));
+    }
     if (l.pid != 0) o.emplace_back("pid", Value(static_cast<std::int64_t>(l.pid)));
+    if (l.terminal) o.emplace_back("terminal", Value(l.terminal->program.empty() ? std::string("(a console window)") : l.terminal->program));
     if (!l.opened_in.empty()) o.emplace_back("opened_in", Value(l.opened_in));
+    if (!l.note.empty()) o.emplace_back("note", Value(l.note));
     return Value(std::move(o));
 }
 CommandResult script_open(Session& s, const CommandArgs& a) {
@@ -2203,31 +2207,32 @@ CommandResult script_open(Session& s, const CommandArgs& a) {
     const bool dry = a.flag("dry_run");
     std::string file = a.str("file");
     int line = static_cast<int>(a.num("line", 1));
+    const int column = static_cast<int>(a.num("column", 0));
     const std::string type = a.str("type");
     if (file.empty() == type.empty()) return CommandResult::fail("script.open takes a file or a component type");
     if (!type.empty() && !find_component_source(s, type, file, line, error)) return CommandResult::fail(error);
     // the files the code editor reads of the project are written before it starts
     if (const bool csharp = file.ends_with(".cs"); !dry && s.saves_beside() && s.has_project() && (csharp || ide_supports(file))) {
-        if (!s.open_in_ide(file, line, error, &l, true)) return CommandResult::fail(error);
+        if (!s.open_in_ide(file, line, error, &l, true, false, column)) return CommandResult::fail(error);
         return answer_beside(s, a, "Write the code project's files", [root = s.project_folder(), ide = l.ide, file, csharp] {
             std::string why;
             if (csharp && !scripting::write_project_files(root, why)) return CommandResult::fail(why);
             return CommandResult::success(Value(write_ide_files(root, ide, file, why) ? std::string() : why));
-        }, [file, line](Session& to, CommandResult r) {
+        }, [file, line, column](Session& to, CommandResult r) {
             IdeLaunch now;
             std::string why;
             if (!r.ok) return r;
             if (!r.value.as_string().empty()) to.log(core::Severity::Warning, "script", r.value.as_string());
-            return to.open_in_ide(file, line, why, &now, false, true) ? CommandResult::success(launch_json(now)) : CommandResult::fail(why);
+            return to.open_in_ide(file, line, why, &now, false, true, column) ? CommandResult::success(launch_json(now)) : CommandResult::fail(why);
         });
     }
-    if (!s.open_in_ide(file, line, error, &l, dry)) return CommandResult::fail(error);
+    if (!s.open_in_ide(file, line, error, &l, dry, false, column)) return CommandResult::fail(error);
     return CommandResult::success(launch_json(l));
 }
 CommandResult script_ide(Session& s, const CommandArgs& a) {
     if (a.get("ide") != nullptr) {
         const std::string id = a.str("ide");
-        if (!known_ide(id)) return CommandResult::fail("unknown code editor " + id + " (auto, vscode, cursor, rider, vs, xcode, system)");
+        if (!known_ide(id) && id != kOwnEditor) return CommandResult::fail("unknown code editor " + id + " (auto, vscode, cursor, rider, vs, xcode, system)");
         std::string error;
         if (!preference_set(s, "external_tools.code_editor", Value(id), error)) return CommandResult::fail(error);
     }
@@ -2237,6 +2242,14 @@ CommandResult script_ide(Session& s, const CommandArgs& a) {
     std::string error;
     if (ide_launch(s.ide, s.ide_search, {}, {}, "Script.cs", 1, l, error)) o.emplace_back("opens", Value(l.ide));
     else o.emplace_back("refusal", Value(error));
+    if (const OwnEditor& own = s.ide_search.own; s.ide == kOwnEditor) {
+        Object program{{"name", Value(editor_form(own.program).name)}, {"terminal", Value(own_editor_in_terminal(own))}};
+        if (!mcp_call()) {  // as prefs.get
+            program.emplace_back("path", Value(own.program));
+            program.emplace_back("arguments", Value(own_editor_line(own)));
+        }
+        o.emplace_back("program", Value(std::move(program)));
+    }
     Array installed;
     for (const IdeInstall& i : find_ides(s.ide_search)) { Object x; x.emplace_back("id", Value(i.id)); x.emplace_back("name", Value(i.name)); x.emplace_back("program", Value(i.program)); installed.emplace_back(Value(std::move(x))); }
     o.emplace_back("installed", Value(std::move(installed)));

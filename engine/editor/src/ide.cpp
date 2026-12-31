@@ -136,6 +136,7 @@ std::string_view ide_display_name(std::string_view id) noexcept {
     if (id == "vs") return "Visual Studio";
     if (id == "xcode") return "Xcode";
     if (id == "system") return "System Default";
+    if (id == kOwnEditor) return "Other Program";
     return "Automatic";
 }
 
@@ -160,6 +161,9 @@ IdeSearch IdeSearch::of_this_machine() {
         for (const std::string& d : s.path) if (const std::string f = platform::join(d, "xdg-open"); program_file(f)) { s.opener = f; break; }
 #endif
     s.env_choice = env("JAGE_IDE");
+#if !defined(__APPLE__) && !defined(_WIN32)
+    s.terminal = env("TERMINAL");
+#endif
     return s;
 }
 
@@ -215,11 +219,43 @@ std::vector<IdeInstall> find_ides(const IdeSearch& where) {
     return out;
 }
 
+namespace {
+// what each known editor takes to open `f` with its project
+void known_arguments(std::string_view id, const std::string& root, const std::string& proj, const std::string& f, int line, int column, bool reuse, std::vector<std::string>& args) {
+    const std::string n = std::to_string(std::max(line, 1));
+    if (id == "vscode" || id == "cursor") {
+        if (!root.empty()) args.push_back(root);
+        args.insert(args.end(), {"--goto", f + ":" + n + (column > 0 ? ":" + std::to_string(column) : std::string())});
+    } else if (id == "rider") {
+        if (!proj.empty() || !root.empty()) args.push_back(proj.empty() ? root : proj);
+        args.insert(args.end(), {"--line", n});
+        if (column > 0) args.insert(args.end(), {"--column", std::to_string(column)});
+        args.push_back(f);
+    } else if (id == "vs") {
+        const std::string target = proj.empty() ? root : proj;
+        if (target.empty() || reuse) args = {"/Edit", f};
+        else args = {target, "/Command", "File.OpenFile " + (f.find(' ') == std::string::npos ? f : "\"" + f + "\"")};
+    } else {
+        args = {"-l", n, f};
+    }
+}
+}  // namespace
+
 bool ide_launch(std::string_view choice, const IdeSearch& where, std::string_view project, std::string_view project_file, std::string_view file, int line,
-                IdeLaunch& out, std::string& error, bool reuse) {
+                IdeLaunch& out, std::string& error, bool reuse, int column) {
     out = IdeLaunch{};
+    const std::string f(file), root(project), proj(project_file);
+    if (choice == kOwnEditor) {
+        const EditorForm form = editor_form(where.own.program);
+        out.own = true;
+        out.ide = form.ide.empty() ? kOwnEditor : form.ide;
+        out.name = form.name;
+        if (!own_editor_program(where.own.program, out.program, error)) return false;
+        if (where.own.arguments.empty() && !form.ide.empty()) known_arguments(form.ide, root, proj, f, line, column, reuse, out.args);
+        else if (!fill_argument_line(where.own.arguments.empty() ? form.arguments : std::string_view(where.own.arguments), {root, f, line, column}, out.args, error)) return false;
+        return !where.own.terminal.value_or(form.terminal) || find_terminal(where, out.terminal.emplace(), error);
+    }
     if (!known_ide(choice)) { error = "unknown code editor " + std::string(choice) + " (auto, vscode, cursor, rider, vs, xcode, system)"; return false; }
-    const std::string f(file), n = std::to_string(std::max(line, 1));
     std::string id(choice);
     if (id == "auto" && known_ide(where.env_choice) && where.env_choice != "auto") id = where.env_choice;
     if (id == "auto") {
@@ -230,6 +266,7 @@ bool ide_launch(std::string_view choice, const IdeSearch& where, std::string_vie
         }
     }
     out.ide = id;
+    out.name = std::string(ide_display_name(id));
     if (id == "system") {
         out.default_app = where.opener.empty();
         out.program = where.opener;
@@ -238,23 +275,10 @@ bool ide_launch(std::string_view choice, const IdeSearch& where, std::string_vie
     }
     out.program = first_program(where, id);
     if (out.program.empty()) {
-        error = std::string(ide_display_name(id)) + " is not installed: no program at its install locations or on PATH";
+        error = out.name + " is not installed: no program at its install locations or on PATH";
         return false;
     }
-    const std::string root(project), proj(project_file);
-    if (id == "vscode" || id == "cursor") {
-        if (!root.empty()) out.args.push_back(root);
-        out.args.insert(out.args.end(), {"--goto", f + ":" + n});
-    } else if (id == "rider") {
-        if (!proj.empty() || !root.empty()) out.args.push_back(proj.empty() ? root : proj);
-        out.args.insert(out.args.end(), {"--line", n, f});
-    } else if (id == "vs") {
-        const std::string target = proj.empty() ? root : proj;
-        if (target.empty() || reuse) out.args = {"/Edit", f};
-        else out.args = {target, "/Command", "File.OpenFile " + (f.find(' ') == std::string::npos ? f : "\"" + f + "\"")};
-    } else {
-        out.args = {"-l", n, f};
-    }
+    known_arguments(id, root, proj, f, line, column, reuse, out.args);
     return true;
 }
 

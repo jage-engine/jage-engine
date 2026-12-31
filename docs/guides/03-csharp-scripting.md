@@ -68,6 +68,21 @@ No code editor yet? On a Mac the script opens in TextEdit. Windows asks which ap
 
 To choose a code editor yourself, open **Edit > Code Editor**. The **Console** names the program each script opened in.
 
+### Use another program
+
+Zed, Sublime Text, Kate, Emacs, Neovim and any other program work too:
+
+1. Open **Edit > Code Editor > Other Program...**.
+2. Click **Browse...** and choose the program. On a Mac you can choose the app itself.
+3. Check **Arguments**. The editor fills them in for the programs it knows, such as `{project} {file}:{line}:{column}` for Zed.
+4. Turn on **Runs in a terminal** for a program without a window of its own. Neovim, Vim and Helix have it on already.
+
+`{project}`, `{file}`, `{line}` and `{column}` are replaced when a script opens. Put quotation marks around an argument with spaces.
+
+Does a script still open somewhere else? Then the program is gone or stopped with an error. The Console has one line with its path, and the **code editor** button in that line leads back to the setting.
+
+### What VS Code gets
+
 Before VS Code starts, the editor writes the files that make IntelliSense work:
 
 - the project file `source/<project name>.csproj` and `Directory.Build.props`
@@ -175,7 +190,7 @@ An empty project has a camera and a sun and nothing to lift yet. Create a `Cube`
 
 A Play with unchanged code reuses the last build, and the Console says `reused`. A Play after an edit compiles again, and the toolbar shows `Compiling C# for Play` while the compiler runs.
 
-If you made a mistake, Play refuses to start. The Console shows `Play is refused` and then one entry for each line of the compiler, with the file and line number. An entry that names a file has an **open** button, which jumps to that line in your code editor.
+If you made a mistake, Play refuses to start. The Console shows `Play is refused` and then one entry for each line of the compiler, with the file and line number. An entry that names a file has an **open** button, which jumps to that place in your code editor.
 
 ### Change code while the game runs
 

@@ -3,6 +3,7 @@
 
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/ide.hpp"
+#include "jage/editor/preferences.hpp"
 #include "jage/editor/lsp.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/platform/file.hpp"
@@ -26,12 +27,8 @@ public:
         open.set_enabled(!selected_.empty());
         open.on_click = [&s, this](ui::Element&) { (void)s.run("script.open", obj({{"file", Value(selected_)}, {"line", Value(static_cast<std::int64_t>(line_))}})); };
         ui::Element& ide = add_child(bar, "Dropdown", "script-ide", "");
-        std::string choices;
-        for (const std::string_view c : kIdeChoices) ui::append_choice(choices, ide_display_name(c));
-        ide.set_attribute("choices", choices);
+        fill_code_editor_list(s, ide);
         ide.set_attribute("tooltip", "The code editor scripts open in");
-        for (std::size_t i = 0; i < std::size(kIdeChoices); ++i) if (s.ide == kIdeChoices[i]) ide.set_selected_index(i);
-        ide.on_change = [&s](ui::Element& e) { if (e.selected_index() < std::size(kIdeChoices)) (void)s.run("script.ide", obj({{"ide", Value(std::string(kIdeChoices[e.selected_index()]))}})); };
         ui::Element& lsp = add_child(bar, "Toggle", "script-lsp", "", "Language server");
         lsp.set_checked(s.language_server() != nullptr && s.language_server()->running());
         lsp.on_change = [&s, this](ui::Element& e) { std::string error; if (e.checked()) { if (!s.start_language_server(error)) s.log(core::Severity::Warning, "script", error); } else s.stop_language_server(); dirty = true; };

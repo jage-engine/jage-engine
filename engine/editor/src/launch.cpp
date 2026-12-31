@@ -7,11 +7,14 @@
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/editor/commands.hpp"
+#include "jage/editor/ide.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/platform/confine.hpp"
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/resolved_root.hpp"
+#include "jage/platform/time.hpp"
 
 namespace jage::editor {
 namespace {
@@ -161,8 +164,29 @@ std::uint32_t start_checked(const platform::ResolvedRoot* root, const ToolStart&
         error = "the system opens no program for " + target;
         return 0;
     }
-    const std::uint32_t pid = platform::launch_detached(platform::ProgramClass::UserSetting, start.program, args);
-    if (pid == 0) error = "cannot start " + start.program;
+    platform::DetachedStart how;
+    how.watch = start.watch != nullptr ? &start.watch->program : nullptr;
+    std::uint32_t pid = 0;
+    if (!start.terminal.has_value()) {
+        pid = platform::launch_detached(platform::ProgramClass::UserSetting, start.program, args, how);
+    } else if (start.terminal->program.empty()) {
+        how.own_console = true;  // not in the project's folder: Windows looks there first for a program without a path
+        pid = platform::launch_detached(platform::ProgramClass::UserSetting, start.program, args, how);
+    } else {
+        // the terminal starts the program in the end, so it is held to the rule of a start here
+        bool confined = false;
+        platform::detail::ChildStart held;
+        if (!platform::detail::confine_child(platform::ProgramClass::UserSetting, start.program, {}, {}, confined, held, error)) return 0;
+        std::vector<std::string> own = start.terminal->args;
+        own.emplace_back();
+        if (!write_terminal_start(start, own.back(), error)) return 0;
+        const std::vector<std::string_view> given(own.begin(), own.end());
+        pid = platform::launch_detached(platform::ProgramClass::UserSetting, start.terminal->program, given, how);
+        if (pid == 0) drop_terminal_start(own.back());
+        else if (start.watch != nullptr) start.watch->failure = own.back() + std::string(kStartFailure);
+    }
+    if (start.watch != nullptr) start.watch->started_ns = platform::monotonic_ns();
+    if (pid == 0) error = "cannot start " + (start.terminal.has_value() && !start.terminal->program.empty() ? start.terminal->program : start.program);
     return pid;
 }
 

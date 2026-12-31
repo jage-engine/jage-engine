@@ -242,7 +242,7 @@ ACCEPTED = {
     ("loc", "--jage-scroller-mode"): "a theme variable a UI document's scroll views read, reached through the names begin, end and move that ui::Drag shares with the standard library",
     ("loc", "--jage-credits-speed"): "a CSS custom property of the credits page, reached as --jage-scroller-mode is",
     **{(command, option): "an argument of the code editor that ide_launch starts with a script, not an option of jage " + command
-       for command in ("edit", "editor", "editor-restart", "mcp", "new", "project") for option in ("--goto", "--line")},
+       for command in ("edit", "editor", "editor-restart", "mcp", "new", "project") for option in ("--goto", "--line", "--column")},
     **{(command, option): "a colour of the editor's style sheet that the Roads window reads, not an option of jage " + command
        for command in ("edit", "editor", "editor-restart", "mcp", "new", "project") for option in ("--fg-dim", "--line-strong")},
 }

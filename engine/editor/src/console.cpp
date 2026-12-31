@@ -16,6 +16,7 @@
 #include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/ui/choices.hpp"
+#include "component_source.hpp"
 
 namespace jage::editor {
 using core::json::Array;
@@ -62,6 +63,7 @@ bool compiler_place(std::string_view line, StackFrame& out) {
             if (const std::size_t lead = file.rfind(": "); lead != std::string_view::npos) begin = lead + 2;
             out.file = std::string(file.substr(begin));
             out.line = number;
+            if (line[next] != ')' && ++next < line.size()) out.column = std::max(number_at(line, next), 0);
             return true;
         }
     return false;
@@ -288,6 +290,7 @@ private:
             add_child(r, "Button", "", "", "open");
             add_child(r, "Button", "", "", "retry");
             add_child(r, "Button", "", "", "show object");
+            add_child(r, "Button", "", "", "code editor").set_attribute("tooltip", "Choose the program scripts open in");
         }
         r.set_attribute("class", std::string(index == shown_.selected ? "jage-row jage-row--selected jage-console--" : "jage-row jage-console--") + kLevels[console_level(e.severity)]);
         r.set_name("console-entry-" + std::to_string(e.sequence));
@@ -304,6 +307,7 @@ private:
         };
         ui::Element& open = *r.child(4);
         open.set_inline_property("display", e.file.empty() ? "none" : "flex");
+        open.set_attribute("tooltip", "Open in " + code_editor_label(s));
         if (e.file.empty()) open.on_click = nullptr;
         else open.on_click = [&s, sequence](ui::Element&) { (void)s.run("console.open", obj({{"sequence", whole(sequence)}})); };
         ui::Element& retry = *r.child(5);
@@ -316,6 +320,10 @@ private:
         show.set_inline_property("display", names ? "flex" : "none");
         if (names) show.on_click = [&s, sequence](ui::Element&) { show_object(s, sequence); };
         else show.on_click = nullptr;
+        ui::Element& setting = *r.child(7);
+        setting.set_inline_property("display", e.code_editor ? "flex" : "none");
+        if (e.code_editor) setting.on_click = [&s](ui::Element&) { (void)s.run("prefs.open", obj({{"page", Value("tools")}})); };
+        else setting.on_click = nullptr;
     }
 
     // The chosen entry: when, how often and from where, the whole message, and its frames as rows that open their source.
@@ -474,17 +482,19 @@ CommandResult console_open(Session& s, const CommandArgs& a) {
     const ConsoleEntry* e = named_entry(s, a, error);
     if (e == nullptr) return CommandResult::fail(error);
     std::string file = e->file;
-    int line = e->line;
+    int line = e->line, column = e->column;
     if (a.get("frame") != nullptr) {
         const std::vector<StackFrame> frames = stack_frames(e->message);
         const auto i = static_cast<std::size_t>(std::max(0.0, a.num("frame")));
         if (i >= frames.size() || frames[i].file.empty()) return CommandResult::fail("the entry has no frame " + std::to_string(i) + " with a source");
         file = frames[i].file;
         line = frames[i].line;
+        column = frames[i].column;
     }
     if (file.empty()) return CommandResult::fail("the entry names no source file");
     if (const std::string found = s.source_path(file); !found.empty()) file = found;
     Object open{{"file", Value(file)}, {"line", Value(static_cast<std::int64_t>(line))}};
+    if (column > 0) open.emplace_back("column", Value(static_cast<std::int64_t>(column)));
     if (a.flag("dry_run")) open.emplace_back("dry_run", Value(true));
     return s.run("script.open", Value(std::move(open)));
 }

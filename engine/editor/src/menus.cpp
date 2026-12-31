@@ -498,6 +498,8 @@ struct Builder {
                     out.push_back(item(r.command, Value(Object{{"ide", Value(std::string(id))}}), std::string(ide_display_name(id)), id));
                     out.back().checked = s.ide == id;
                 }
+                out.push_back(item("prefs.open", Value(Object{{"page", Value("tools")}}), s.ide == kOwnEditor ? "Other Program (" + editor_form(s.ide_search.own.program).name + ")..." : "Other Program...", kOwnEditor));
+                out.back().checked = s.ide == kOwnEditor;
                 break;
             case MenuList::Systems: {
                 out.push_back(item("view.systems", Value(Object{{"on", Value(!s.edit_systems_on)}}), "Run the Project's Systems", "on"));

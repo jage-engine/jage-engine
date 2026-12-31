@@ -5,16 +5,21 @@
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
 #include "jage/core/json.hpp"
 #include "jage/editor/commands.hpp"
+#include "jage/editor/file_questions.hpp"
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/icons.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/editor/panels.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/ui/canvas.hpp"
+#include "jage/ui/choices.hpp"
 
 namespace jage::editor {
 namespace {
@@ -43,6 +48,37 @@ void set_pref_ui(Session& s, std::string_view key, Value val) {
     } else {
         ui.conflict_message.clear();
     }
+}
+
+// The answer of a change that is no command's: the page says why it was not taken, and shows again what is set.
+void show_outcome(Session& s, bool done, const std::string& error) {
+    PreferencesUiState& ui = preferences_ui_state(s);
+    ui.conflict_message = done ? std::string() : error;
+    if (!done) {
+        ui.status_message.clear();
+        s.log(core::Severity::Warning, "script", error);  // the lists of other panels show no message
+    }
+    s.touch("tool");
+}
+
+void choose_program(Session& s, std::string_view program) {
+    std::string error;
+    const bool done = choose_own_editor(s, program, error);
+    show_outcome(s, done, error);
+}
+
+void ask_program(Session& s) {
+    platform::FileDialogDesc desc;
+    desc.title = "Choose the Program Scripts Open In";
+    const std::string folder(platform::parent_path(user_preferences(s).own_editor.program));
+#if defined(_WIN32)
+    static constexpr platform::FileFilter kPrograms[] = {{"Programs", "exe"}};
+    desc.filters = kPrograms;
+#endif
+    desc.directory = folder;
+    ask_files(s, platform::FileDialogKind::Open, desc, [](Session& to, const std::vector<std::string>& paths) {
+        if (!paths.empty()) choose_program(to, paths.front());
+    });
 }
 
 ui::Element& add_section(ui::Element& parent, std::string_view title, std::string_view badge = {}) {
@@ -257,15 +293,32 @@ private:
     static void build_tools(Session& s, ui::Element& into, const UserPreferences& p) {
         ui::Element& sec = add_section(into, "External Applications", "User");
         ui::Element& ide_ctl = add_row(sec, "Code editor", "Opens scripts, also from the Project window");
-        ui::Element& ide = add_child(ide_ctl, "Dropdown", "prefs-code-editor", "jage-prefs__drop");
-        static constexpr std::array<const char*, 7> kIdeIds = {"auto", "vscode", "cursor", "rider", "vs", "xcode", "system"};
-        ide.set_attribute("choices", "auto,vscode,cursor,rider,vs,xcode,system");
-        std::size_t idx = 0;
-        for (std::size_t i = 0; i < kIdeIds.size(); ++i) if (p.code_editor == kIdeIds[i]) idx = i;
-        ide.set_selected_index(idx);
-        ide.on_change = [&s](ui::Element& e) {
-            if (e.selected_index() < kIdeIds.size()) set_pref_ui(s, "external_tools.code_editor", Value(std::string(kIdeIds[e.selected_index()])));
-        };
+        fill_code_editor_list(s, add_child(ide_ctl, "Dropdown", "prefs-code-editor", "jage-prefs__drop"));
+        const OwnEditor& own = p.own_editor;
+        const EditorForm form = own.program.empty() ? EditorForm{} : editor_form(own.program);
+        ui::Element& program_ctl = add_row(sec, "Other program", own.program.empty() ? "Any code editor of this computer" : own_editor_in_terminal(own) ? form.name + ", in a terminal" : form.name);
+        ui::Element& program = add_child(program_ctl, "TextField", "prefs-code-editor-path", "jage-prefs__text", own.program);
+        program.set_attribute("placeholder", "Path of the program");
+        program.on_change = [&s](ui::Element& e) { choose_program(s, e.text()); };
+        ui::Element& browse = add_child(program_ctl, "Button", "prefs-code-editor-browse", "", "Browse...");
+        browse.on_click = [&s](ui::Element&) { ask_program(s); };
+        if (p.code_editor == kOwnEditor) {
+            const auto change = [&s](const std::function<void(OwnEditor&)>& what) {
+                OwnEditor next = user_preferences(s).own_editor;
+                what(next);
+                std::string error;
+                const bool done = use_own_editor(s, next, error);
+                show_outcome(s, done, error);
+            };
+            ui::Element& line_ctl = add_row(sec, "Arguments", "{project}, {file}, {line} and {column} are filled in; quotation marks hold a text with spaces together");
+            ui::Element& line = add_child(line_ctl, "TextField", "prefs-code-editor-arguments", "jage-prefs__text", own_editor_line(own));
+            line.set_attribute("placeholder", form.ide.empty() ? "{file}" : "As " + form.name + " takes them");
+            line.on_change = [change](ui::Element& e) { change([&e](OwnEditor& to) { to.arguments = e.text(); }); };
+            ui::Element& terminal_ctl = add_row(sec, "Runs in a terminal", "For a program without a window of its own");
+            ui::Element& terminal = add_child(terminal_ctl, "Toggle", "prefs-code-editor-terminal", "jage-toggle");
+            terminal.set_checked(own_editor_in_terminal(own));
+            terminal.on_change = [change](ui::Element& e) { change([&e](OwnEditor& to) { to.terminal = e.checked(); }); };
+        }
 
         add_text_row(s, sec, "prefs-blender-path", "Blender path", "external_tools.blender_path", p.blender_path,
                      "Auto-detect Blender 4.2+ (leave blank)", "Used by Open in Blender before searching PATH");
@@ -385,6 +438,24 @@ private:
 };
 
 }  // namespace
+
+void fill_code_editor_list(Session& s, ui::Element& dropdown) {
+    const std::string& own = user_preferences(s).own_editor.program;
+    std::string choices;
+    for (const std::string_view c : kIdeChoices) ui::append_choice(choices, ide_display_name(c));
+    ui::append_choice(choices, own.empty() ? "Other Program..." : editor_form(own).name + " (Other Program)");
+    dropdown.set_attribute("choices", choices);
+    std::size_t at = std::size(kIdeChoices);
+    for (std::size_t i = 0; i < std::size(kIdeChoices); ++i) if (s.ide == kIdeChoices[i]) at = i;
+    dropdown.set_selected_index(at);
+    dropdown.on_change = [&s](ui::Element& e) {
+        const std::size_t to = e.selected_index();
+        if (to < std::size(kIdeChoices)) { set_pref_ui(s, "external_tools.code_editor", Value(std::string(kIdeChoices[to]))); return; }
+        if (to != std::size(kIdeChoices)) return;
+        if (const std::string now = user_preferences(s).own_editor.program; !now.empty()) choose_program(s, now);
+        else { s.touch("tool"); ask_program(s); }
+    };
+}
 
 std::unique_ptr<Panel> make_preferences_panel() {
     return std::make_unique<PreferencesPanel>();

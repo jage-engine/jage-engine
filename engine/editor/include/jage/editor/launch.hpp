@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "jage/core/mcp_caller.hpp"
+#include "jage/platform/process.hpp"
 
 namespace jage::platform { struct TextOpened; }
 
@@ -28,12 +29,38 @@ enum class ToolProgram : std::uint8_t {
     FileManager,  // the system's file manager showing a file
 };
 
+// The terminal a program runs in: `program` with `args` and then a script of the launcher's. Empty on Windows, where the system gives a
+// console program its window.
+struct ToolTerminal {
+    std::string program;
+    std::vector<std::string> args;
+};
+
+// Whether a started program ended with an error at its start, asked again and again. A terminal ends well whatever its program does, so the
+// launcher's script leaves the program's error in a file.
+class StartWatch {
+public:
+    [[nodiscard]] bool failed(int& exit_code);  // an end is heard until one call after the first seconds, however long a frame took
+    [[nodiscard]] bool listening() const;       // failed() may still say so
+    [[nodiscard]] bool over();                  // it has ended, and nothing more is to hear of it
+
+    platform::DetachedProgram program;  // or its terminal
+    std::string failure;                // that file, empty without a terminal
+    std::int64_t started_ns = 0;
+
+private:
+    std::int64_t asked_ns_ = 0;
+};
+
 struct ToolStart {
     std::string tool;     // the name a message uses: "Blender", "Visual Studio Code"
     std::string program;  // what starts; empty for DefaultApp, EnginePage and FileManager
     ToolProgram from = ToolProgram::Configured;
     std::vector<std::string> args;   // each one argv entry as it is; no shell reads them
     std::vector<std::string> files;  // full paths the program opens: below the project under an MCP call
+    std::optional<ToolTerminal> terminal = {};
+    std::string folder = {};                      // the working folder in a terminal
+    StartWatch* watch = nullptr;
 };
 
 // Why `start` may not start, empty when it may (emitted once as a Warning): under an MCP call a Caller program, the system's opener and a
