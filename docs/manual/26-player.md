@@ -1457,6 +1457,10 @@ A play with `hold_frame` set to `black` clears the presentation target while the
 
 ### Streamed worlds
 
+When a world scene starts without a stream, the player checks for chunk documents (chapter 41, "Play a world with its ground"). The warning counts once in `warnings` and `issues` under `--json`. A clean run with `--fail-on warning` then exits with code 6. A headless client makes the same check and names `--offscreen`, because a run without a graphics device streams no world. A dedicated server has its own loading rules.
+
+With `--frame-summary` the streamed world line gives the final active and loaded chunk counts, terrain tiles added out of those wanted, failed tiles and failed assets. A chunk with several layers counts once. Loaded includes active. Under `--json` read `streaming.chunks_active`, `streaming.chunks_loaded`, `streaming.terrain` (`added`, `wanted`, `failed`) and `streaming.assets_failed`.
+
 A streamed world without an Environment, Sky, Weather or weather regions requests the default physical atmosphere on the job pool before the package reads. The first draw still uses the tables for the sky it actually finds. A missing pool or a cold cache falls back to the same synchronous lookup.
 
 When a terrain cache warning names `terrain.layers.json`, the action identifies whether deriving the blobs, validating the new arrays or writing the descriptor failed. A writable project can continue from its source layers after a derivation or validation failure (chapter 42). Built games require valid packaged arrays.

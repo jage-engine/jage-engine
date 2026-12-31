@@ -20,6 +20,22 @@ jage streaming info valley.jageworld --json
 
 To inspect empty cells, misplaced roots and cross-chunk walk lines, run `jage world audit . valley --json`. Chapter 14, "World Audit", describes the expected routes and water levels and how to jump to each position.
 
+### Play a world with its ground
+
+Opening a world as a scene loads its persistent objects. To bring in the chunks around the camera or a streaming source, run
+
+```sh
+jage play . --scene valley --stream valley --frame-summary
+```
+
+To stream it without a window, add `--offscreen`. A `--headless` run has no graphics device and streams no world.
+
+For every launch, put `"streaming": {"client": {"world": "valley"}}` under `settings` in `project.json`. Play in the editor streams the world you opened for editing automatically.
+
+If nothing loads the chunks, the player and the editor warn once with the scene name and chunk count. With game code, the check comes at exit or when you stop Play. Your game can load chunks itself at any point, even after a menu.
+
+In the streamed world line, check how many chunks are active and how many are loaded, including the active ones. If the terrain shows fewer tiles added than requested, some ground is missing. Check the failed tile and asset counts on the same line.
+
 ### Trace the player's route
 
 ```sh
@@ -544,6 +560,10 @@ A reader that needs a pending chunk calls `PendingBakes::ensure`. While waiting 
 Profiler zones: the residency's of section "Server residency", `player.stream` (the frame's streaming step), `stream.start`, `stream.spawn_hold`, `streaming.pack`, the asset side's of chapter 15; counters `stream-activated` and `stream-late` (subsystem `player`).
 
 ## Who tells the streamed world
+
+For a client without a selected stream, the loader checks the world documents that entered at boot. In the editor, Play checks the document it runs. The count takes one folder with `chunk.json` per chunk, including graph chunks. A layer folder such as `000_000@trees` adds no chunk. An empty world, a plain scene and a dedicated server get no warning.
+
+Without game code the warning comes at start. With code, the scene flow remembers which worlds supplied a chunk, even after unload. A chunk of the same world still loading or ready for activation at the end also counts. The check runs before the player finishes its report or the editor drops the game's scene flow. This leaves the game free to start loading in any step. Test `editor.world_warning` covers both hosts and a C# game that loads and unloads a chunk after its first steps.
 
 `Scenes.Streamed(world)` and `Scenes.StreamedWorldChanged` (game guide, "The world a game stands in") read what the process that streams said of the World:
 

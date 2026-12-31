@@ -6149,6 +6149,11 @@ void Session::play_open_world() {
     else log(core::Severity::Warning, "editor", "world " + play_streamed_ + " is not saved, play streams its chunks as they were: " + error);
 }
 
+void Session::warn_unstreamed() {
+    if (auto chunks = std::exchange(play_chunks_, nullptr))
+        if (const auto line = chunks->warning(*world_); !line.empty()) log(core::Severity::Warning, "play", line);
+}
+
 bool Session::play(std::string& error) {
     const std::string compiled = std::exchange(play_code_, std::string());
     const std::optional<PlayStart> from = std::exchange(play_from_, std::nullopt);
@@ -6212,6 +6217,11 @@ bool Session::play(std::string& error) {
         full = false;
     }
     world_ = std::move(filling->world);
+    if (d->doc->kind() == scene::DocumentKind::World && play_world.empty()) {
+        play_chunks_ = std::move(filling->chunks);
+        if (!play_chunks_) play_chunks_ = std::make_shared<player::WorldChunks>(player::world_chunks(*project_, d->name));
+        if (compiled.empty() && !play_code_waits()) warn_unstreamed();
+    }
     std::vector<scene::MadeScene> made;  // the persistent scenes and the open one: the scene flow owns them, as a player's does
     std::vector<scene::Issue> made_issues;
     for (PlayFilling::Scene& s : filling->scenes) {
@@ -6518,6 +6528,7 @@ void Session::stop() {
     play_modules_.clear();
     play_enter_ = nullptr;
     raise_end();
+    warn_unstreamed();
     net_play_.reset();
     if (recorder_ != nullptr) log(core::Severity::Warning, "play", "the unfinished run recording from step " + std::to_string(recorder_->first_step()) + " is discarded");
     recorder_.reset();

@@ -128,6 +128,7 @@ Value report_json(const Report& r) {
         const auto u = [](std::uint64_t v) { return Value(static_cast<std::int64_t>(v)); };
         o.emplace_back("streaming", Value(core::json::Object{
             {"world", Value(st.world)}, {"sequence", Value(st.sequence)}, {"chunks", u(st.chunks)}, {"baked", u(st.baked)}, {"reused", u(st.reused)}, {"transitions", u(st.transitions)},
+            {"chunks_active", u(st.chunks_active)}, {"chunks_loaded", u(st.chunks_loaded)},
             {"loads", u(st.loads)}, {"activations", u(st.activations)}, {"deactivations", u(st.deactivations)}, {"unloads", u(st.unloads)}, {"failures", u(st.failures)}, {"reads_unanswered", u(st.reads_unanswered)},
             {"stream_late", u(st.late)}, {"entry_misses", u(st.entry_misses)}, {"entries", u(st.entries)}, {"graph_entries", u(st.graph_entries)}, {"layer_changes", u(st.layer_changes)},
             {"world_changes", u(st.world_changes)}, {"jumps", u(st.jumps)}, {"load_ns", Value(st.load_ns)}, {"load_frames", u(st.load_frames)}, {"load_frame_max_ns", Value(st.load_frame_max_ns)}, {"activated_peak", u(st.activated_peak)}, {"loaded_peak", u(st.loaded_peak)},
@@ -444,9 +445,10 @@ int cmd_play(std::span<const std::string_view> args) {
                     static_cast<double>(r.slept_ns) / 1e9, static_cast<double>(r.suspend_save_ns) / 1e6, r.suspend_overruns);
     if (!o.json && r.streaming.active) {
         const StreamingReport& st = r.streaming;
-        std::printf("streamed world %s: %" PRIu64 " activations, %" PRIu64 " deactivations, %" PRIu64 " loads, %" PRIu64 " unloads, %" PRIu64 " failures, stream-late %" PRIu64 ", entry misses %" PRIu64
+        const auto summary = o.frame_summary ? st.summary() + ", " : std::string();
+        std::printf("streamed world %s: %s%" PRIu64 " activations, %" PRIu64 " deactivations, %" PRIu64 " loads, %" PRIu64 " unloads, %" PRIu64 " failures, stream-late %" PRIu64 ", entry misses %" PRIu64
                     ", %u activated at most; commit max %.3f ms, idle %.2f us mean; uploads %.1f MiB, %.2f MiB at most a frame; footprint peak %.0f MiB; sequence %s\n",
-                    st.world.c_str(), st.activations, st.deactivations, st.loads, st.unloads, st.failures, st.late, st.entry_misses, st.activated_peak, static_cast<double>(st.commit_max_ns) / 1e6,
+                    st.world.c_str(), summary.c_str(), st.activations, st.deactivations, st.loads, st.unloads, st.failures, st.late, st.entry_misses, st.activated_peak, static_cast<double>(st.commit_max_ns) / 1e6,
                     static_cast<double>(st.idle_mean_ns) / 1e3, static_cast<double>(st.upload_bytes) / 1048576.0, static_cast<double>(st.upload_frame_peak) / 1048576.0,
                     static_cast<double>(st.footprint_peak) / 1048576.0, st.sequence.c_str());
         if (st.proxy_radius > 0)

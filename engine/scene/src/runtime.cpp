@@ -134,8 +134,10 @@ bool prepare(const Project& project, const PrefabLoader& loader, const PrefabCac
     const StageTime stage(times.expand_ns);
     bool has_prefab = false;
     for (const LocalId id : doc.all()) if (doc.find(id)->prefab != nullptr) { has_prefab = true; break; }
-    if (has_prefab) (void)expand_prefabs(doc, loader, out, issues, half(0.5f), reasons);
-    else out = std::move(doc);
+    if (has_prefab) {
+        (void)expand_prefabs(doc, loader, out, issues, half(0.5f), reasons);
+        out.set_kind(doc.kind());
+    } else out = std::move(doc);
     prepared.store(1.0f, std::memory_order_relaxed);
     return true;
 }

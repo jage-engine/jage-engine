@@ -5166,6 +5166,124 @@ std::string make_terrain_world(const std::string& dir, std::string* cut = nullpt
     return "{\"mesh\": \"" + sub_id(db, "mesh:Box") + "\", \"material\": \"" + sub_id(db, "material:Grey") + "\"}";
 }
 
+void make_warning_world(const std::string& dir, bool stream = false) {
+    (void)make_terrain_world(dir, nullptr, 3, 2);
+    add_camera(dir, "[0, 0, 0, 1]");
+    if (stream) return;
+    sc::Project project;
+    std::string error;
+    JAGE_CHECK(project.open(dir, error));
+    JAGE_CHECK(project.settings().find("streaming")->find("client")->erase("world") && project.save(error));
+}
+
+// A headless run streams no world, so its line names the run that does; no other line speaks of one.
+bool world_warning(std::string_view line, bool headless = false) {
+    return line.contains("scene world") && line.contains("6 chunks") && line.contains("--stream <world>") && line.contains("streaming.client.world") &&
+           line.contains("--offscreen") == headless;
+}
+
+JAGE_TEST(world_warning, the_player_counts_one_warning_and_the_server_counts_none) {
+    const jage::test::TempDir tmp("world-warning", false);
+    make_warning_world(tmp.path());
+    for (const bool server : {false, true}) {
+        std::vector<std::string_view> args{server ? "serve" : "play", tmp.path(), "--scene", "world", "--fixed-hz", "60", "--frames", "8", "--json", "--fail-on", "warning"};
+        if (!server) args.emplace_back("--headless");
+        p::ProcessResult result;
+        JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, result, server ? 0 : 6));
+        const auto report = json(result.stdout_text);
+        const auto* issues = report.find("issues");
+        if (issues == nullptr) { JAGE_CHECK(false); continue; }
+        std::printf("    %s exit %d, warnings %s, issues %s\n", server ? "serve" : "play", result.exit_code, j::write(*report.find("warnings")).c_str(), j::write(*issues).c_str());
+        JAGE_CHECK(report.find("warnings")->as_int() == (server ? 0 : 1) && report.find("errors")->as_int() == 0);
+        JAGE_CHECK(server ? issues->as_array().empty() : issues->as_array().size() == 1 && world_warning(issues->as_array().front().as_string(), true));
+    }
+}
+
+JAGE_TEST(world_warning, play_of_the_document_warns_once_and_opening_the_world_streams_it) {
+    if (!jage::test::require_native_backend("editor Play of a world")) return;
+    const jage::test::TempDir tmp("world-play-warning", false);
+    make_warning_world(tmp.path());
+    ed::Session s;
+    s.autosave_enabled = s.reopen_world = false;
+    std::string error;
+    JAGE_CHECK(s.open_project(tmp.path(), error) && s.open_scene("world", error) != nullptr);
+    s.set_active("world");
+    const auto warnings = [&] {
+        std::uint64_t total = 0;
+        for (const auto& e : s.console()) if (e.severity == jage::core::Severity::Warning && world_warning(e.message)) total += e.count;
+        return total;
+    };
+    JAGE_CHECK(warnings() == 0 && s.play(error) && s.play_streamed().empty());
+    const auto started = warnings();
+    s.stop();
+    JAGE_CHECK(started == 1 && warnings() == 1);
+    JAGE_CHECK(s.run("world.open", obj({{"world", j::Value("world")}})).ok && s.play(error) && s.play_streamed() == "world");
+    s.stop();
+    std::printf("    editor warnings at Play %lld, after Stop and a streamed Play %lld\n", static_cast<long long>(started), static_cast<long long>(warnings()));
+    JAGE_CHECK(warnings() == 1);
+    s.shutdown();
+}
+
+JAGE_TEST(world_warning, a_project_stream_has_one_summary_with_the_tiles_it_asked_for) {
+    if (!jage::test::require_native_backend("streamed terrain summary")) return;
+    const jage::test::TempDir tmp("world-summary", false);
+    make_warning_world(tmp.path(), true);
+    const std::string_view args[]{"play", tmp.path(), "--scene", "world", "--offscreen", "--size", "160x90", "--fixed-hz", "60", "--frames", "8", "--frame-summary", "--fail-on", "warning"};
+    p::ProcessResult result;
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, result));
+    const auto& out = result.stdout_text;
+    const auto pos = out.find("streamed world world:");
+    JAGE_CHECK(pos != std::string::npos && pos == out.rfind("streamed world world:"));
+    if (pos == std::string::npos) return;
+    const std::string line = out.substr(pos, out.find('\n', pos) - pos);
+    std::printf("    %s\n", line.c_str());
+    JAGE_CHECK(line.contains("6 chunks active, 6 loaded") && line.contains("terrain tiles 6 of 6 added, 0 failed, 0 assets failed"));
+}
+
+JAGE_TEST(world_warning, a_late_chunk_load_counts_even_after_the_game_unloads_it) {
+    jage::scripting::Toolchain tc;
+    if (!jage::test::require_csharp(tc)) return;
+    const jage::test::TempDir tmp("world-script", false);
+    make_warning_world(tmp.path());
+    write_marker(tmp.path(), false);
+    sc::Document world;
+    std::vector<sc::Issue> problems;
+    const auto folder = p::join(tmp.path(), "scenes/world");
+    JAGE_CHECK(world.load(folder, problems));
+    world.create("Marker", {}).prefab = std::make_unique<sc::PrefabInstance>(sc::PrefabInstance{"prefabs/marker", {}});
+    JAGE_CHECK(world.save(folder, problems));
+    JAGE_CHECK(p::create_directories(p::join(tmp.path(), "source")) && p::write_text(p::join(tmp.path(), "source/Game.cs"), R"cs(
+using Jage;
+[assembly: Game(typeof(Visit))]
+public sealed class Visit : IGame, ISystem {
+    private int step;
+    private SceneLoad? load;
+    public void Setup(GameSetup game) => game.Add(this);
+    public void Declare(SystemBuilder b) => b.Name("Visit").Group(SystemGroup.Simulation);
+    public void OnUpdate(ref SystemContext ctx) {
+        if (++step == 24) load = Scenes.LoadAsync(ctx.World, "world/000_000", SceneMode.Additive);
+        if (load != null && load.Scene.IsLoaded && Scenes.Unload(load.Scene)) {
+            load = null;
+            Application.Quit();
+        }
+    }
+}
+)cs"));
+    for (const bool visit : {false, true}) {
+        const std::string_view args[]{"play", tmp.path(), "--scene", "world", "--headless", "--fixed-hz", "60", "--frames", visit ? "80" : "8", "--json", "--fail-on", "warning"};
+        p::ProcessResult result;
+        JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, result, visit ? 0 : 6));
+        const auto report = json(result.stdout_text);
+        const auto* issues = report.find("issues");
+        if (issues == nullptr) { JAGE_CHECK(false); continue; }
+        std::printf("    game steps %lld, game_quit %d, exit %d, issues %s\n", static_cast<long long>(report.find("steps")->as_int()),
+                    report.find("game_quit")->as_bool() ? 1 : 0, result.exit_code, j::write(*issues).c_str());
+        JAGE_CHECK(!report.find("units")->as_array().empty() && report.find("warnings")->as_int() == (visit ? 0 : 1));
+        JAGE_CHECK(visit ? issues->as_array().empty() : issues->as_array().size() == 1 && world_warning(issues->as_array().front().as_string(), true));
+        JAGE_CHECK(report.find("game_quit")->as_bool() == visit);
+    }
+}
+
 // The share of a picture that is the layer table's magenta.
 double magenta(const std::vector<std::uint8_t>& rgba) {
     std::size_t n = 0;

@@ -309,6 +309,7 @@ void finish_draws() {
 
 struct Flow {
     std::unique_ptr<scene::SceneManager> manager;
+    std::set<std::string, std::less<>> worlds, chunk_worlds;
     std::map<std::string, SceneContent> starts;
     std::string failure;  // why the last load returned no scene
     std::set<std::uint64_t> collider_meshes;  // bound to physics by this flow's loads
@@ -356,6 +357,11 @@ Flow* flow(JageWorld* world, bool create) {
     f.manager->set_deterministic(scripting::fixed_clock());
     // Intact meshes bind before the entities exist. An importing collider holds physics until its reader ends.
     f.manager->set_before_instantiate([&f, world](scene::Project& project, std::string_view scene_name, const scene::Document& expanded, const std::shared_ptr<void>& content) {
+        if (expanded.kind() == scene::DocumentKind::World) f.worlds.emplace(scene_name);
+        if (expanded.kind() == scene::DocumentKind::Chunk) {
+            std::string_view key;
+            if (const auto* parent = project.world_of_chunk(scene_name, key)) f.chunk_worlds.insert(parent->name);
+        }
         std::vector<std::string> issues;
         constexpr auto owner = physics::MeshOwner::Scenes;
         auto* prepared = static_cast<SceneContent*>(content.get());
@@ -445,7 +451,9 @@ Flow* flow(JageWorld* world, bool create) {
 std::uint32_t load_queued(JageWorld* world, const char* name, std::uint32_t n, std::int32_t single, bool activate) {
     Flow* f = flow(world, true);
     if (f == nullptr || !f->manager) return 0;
-    if (f->manager->project().document(view(name, n)) == nullptr) {
+    const auto& project = f->manager->project();
+    std::string_view key;
+    if (project.document(view(name, n)) == nullptr && project.world_of_chunk(view(name, n), key) == nullptr) {
         f->failure = scene::missing_scene_text(project_folder(), view(name, n), scene::loaded_project_host());
         return 0;
     }
@@ -1160,6 +1168,27 @@ int cmd_release_unused(std::span<const std::string_view> args) {
 }  // namespace jage::scripting::bindings::detail
 
 namespace jage::scripting::bindings {
+std::vector<std::string> world_scenes(ecs::World& world) {
+    const std::lock_guard lock(detail::services_mutex());
+    const auto* f = detail::flow(handle(world), false);
+    if (f == nullptr) return {};
+    return {f->worlds.begin(), f->worlds.end()};
+}
+
+bool loads_chunks(ecs::World& world, std::string_view name) {
+    const std::lock_guard lock(detail::services_mutex());
+    const auto* f = detail::flow(handle(world), false);
+    if (f == nullptr || !f->manager) return false;
+    if (f->chunk_worlds.contains(name)) return true;
+    for (const auto h : f->manager->scenes()) {
+        const auto* s = f->manager->scene(h);
+        if (s == nullptr || (s->state != scene::SceneState::Loading && s->state != scene::SceneState::Ready)) continue;
+        std::string_view key;
+        if (const auto* parent = f->manager->project().world_of_chunk(s->name, key); parent && parent->name == name) return true;
+    }
+    return false;
+}
+
 ecs::Entity prefab_by_name(ecs::World& world, std::string_view name) {
     const std::lock_guard lock(detail::services_mutex());
     const auto id = detail::prefab_handle(name.data(), static_cast<std::uint32_t>(name.size()));

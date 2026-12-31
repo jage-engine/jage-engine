@@ -805,6 +805,7 @@ struct Host::Impl {
     bool warned_missing_present = false;
     GameFrame game_frame;
     std::unique_ptr<ClientStreaming> client_stream;
+    std::vector<WorldChunks> unstreamed;
     std::uint64_t named_world = 0;       // the World whose streamed world was told before its stream began
     std::unique_ptr<renderer::StreamedAssets> prefab_assets;
     // ended streams, freed by the frame that finds their reads and jobs ended
@@ -3889,8 +3890,21 @@ struct Host::Impl {
             }
         }
         if (!start_streaming(error)) return false;
+        if (!options.server && !client_stream) {
+            for (const auto& name : scripting::bindings::world_scenes(*world)) {
+                WorldChunks chunks = world_chunks(project, name);
+                if (chunks.count != 0) unstreamed.push_back(std::move(chunks));
+            }
+            if (report.units.empty()) warn_unstreamed();
+        }
         start_ns = last_frame_ns = platform::monotonic_ns();
         return true;
+    }
+
+    void warn_unstreamed() {
+        for (const auto& chunks : unstreamed)
+            if (const auto line = chunks.warning(*world, options.headless); !line.empty()) core::emit(core::Severity::Warning, "player", line);
+        unstreamed.clear();
     }
 
     static renderer::ExtractedCamera build_recapture_camera(const annotate::CameraPose& pose) {
@@ -6495,7 +6509,7 @@ struct Host::Impl {
                 const std::string source = options.stream_world.empty() ? "the setting streaming.client.world" : "--stream";
                 core::emit(core::Severity::Info, "player", source + " names the world " + name + ": a server does not stream a client world, its zones load their own chunks");
             } else {
-                if (!renderer || world == nullptr) { error = "a streamed world draws: it needs the graphics device a headless run has not"; return false; }
+                if (!renderer || world == nullptr) { error = "a streamed world draws: it needs the graphics device a headless run has not (run with --offscreen)"; return false; }
                 client_stream = std::make_unique<ClientStreaming>();
                 ContentSource content;
                 content.origin = options.content_origin;
@@ -8774,6 +8788,7 @@ struct Host::Impl {
 
     void finish_report() {
         join_replay();
+        warn_unstreamed();
         if (!protocol.stop() && report.exit_code == 0) report.exit_code = 1;
         // game code that threw makes the run unclean, whatever code the game quit with; a collection first finds tasks nothing awaited
         if (scripting::managed_attached()) (void)scripting::managed_control(JAGE_CONTROL_COLLECT);

@@ -63,7 +63,7 @@
 // The editing session; the windowed editor, `jage edit` and the MCP server drive the same class.
 namespace jage::physics { struct ColliderMesh; }
 
-namespace jage::player { struct PreparedWorld; }
+namespace jage::player { struct PreparedWorld; struct WorldChunks; }
 namespace jage::scripting::bindings { struct ProjectTexts; }
 
 namespace jage::renderer { class QualitySettings; }
@@ -1563,6 +1563,8 @@ private:
     // An open document with unsaved changes for a scene the running game loads; null: it reads the files.
     [[nodiscard]] std::shared_ptr<const scene::Document> unsaved_document(std::string_view name);
     std::string play_streamed_;
+    std::shared_ptr<player::WorldChunks> play_chunks_;
+    void warn_unstreamed();
     SelectionMark play_return_;  // the document and selection a play of the open world left
     std::vector<std::string> play_discarded_;
     // The edits of this Play, taken back in the running world; the scene's own history rests until Stop.

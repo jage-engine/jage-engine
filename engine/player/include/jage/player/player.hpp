@@ -280,6 +280,8 @@ struct StoodFrame {
 // A streamed world's run (manual 26, "Streamed worlds"; manual 41, "Client residency").
 struct StreamingReport {
     bool active = false;
+    std::uint32_t chunks_active = 0, chunks_loaded = 0;  // at the end, loaded includes active
+    [[nodiscard]] std::string summary() const;
     std::string world, sequence;   // the residency's sequence hash, hex
     std::uint32_t chunks = 0, baked = 0, reused = 0;  // the world's packages, and of them baked or reused for this run
     std::uint64_t loads = 0, activations = 0, deactivations = 0, unloads = 0, failures = 0, late = 0, transitions = 0;
@@ -650,6 +652,14 @@ struct EmbedDesc {
 
 // Whether this build has the development annotation overlay (JAGE_PLAYER_ANNOTATE_OVERLAY).
 [[nodiscard]] bool annotate_overlay_built() noexcept;
+
+// For a world opened as a scene with no client stream. Count on the loader, check the game's own loads before reporting.
+struct WorldChunks {
+    std::string scene;
+    std::size_t count = 0;
+    [[nodiscard]] std::string warning(ecs::World& world, bool headless = false) const;
+};
+[[nodiscard]] WorldChunks world_chunks(const scene::Project& project, std::string_view name);
 
 // The world a run streams: the option, else the project's streaming.client.world; empty: none.
 [[nodiscard]] std::string streamed_world(const scene::Project& project, std::string_view option);

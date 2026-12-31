@@ -302,6 +302,9 @@ using OpenDocuments = std::function<std::shared_ptr<const scene::Document>(std::
 [[nodiscard]] bool enter_scenes(ecs::World& world, std::vector<scene::MadeScene> scenes, OpenDocuments open, std::string& error);
 // The scene documents the world's flow holds now: the persistent ones, then the loaded scenes in load order.
 [[nodiscard]] std::vector<std::string> loaded_scenes(ecs::World& world);
+// World documents and their chunks in this flow, including chunks the game has already unloaded.
+[[nodiscard]] std::vector<std::string> world_scenes(ecs::World& world);
+[[nodiscard]] bool loads_chunks(ecs::World& world, std::string_view name);
 // What each of them cost to load, stage by stage: scene::load_times_json, one a scene.
 [[nodiscard]] core::json::Array scene_load_times(ecs::World& world);
 // Drops unused prefab templates before counting live copies, scenes and loads (manual 11, "Releasing assets"). Returns the count

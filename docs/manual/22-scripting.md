@@ -106,6 +106,8 @@ See [Entities and queries](06-ecs.md) for a test that advances the world.
 
 ### C# surface
 
+Both `Scenes.Load` and `Scenes.LoadAsync` accept a chunk name such as `valley/000_000`. If your code manages chunks this way, the player and Play in the editor remember the load even after `Scenes.Unload` when checking for a world without streaming (chapter 41).
+
 A scene, a streamed world and an asset bind let you ask how much of a view is present. Use `IsReady` to check once or `WaitFor` to yield or await a `SceneOperation`. These questions belong in presentation code.
 
 For example, `await world.WaitFor(x, z, LoadDetail.Coarse)` on a `StreamedWorld` waits for the chunk at that position. You can also give the chunk number. Ask for `LoadDetail.Whole` for the remaining detail. A wait observes a load. Moving the streaming source or requesting the scene is a separate action.

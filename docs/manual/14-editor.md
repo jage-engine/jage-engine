@@ -134,6 +134,8 @@ Screens (`.xml`) and style sheets (`.uss`) open in the code editor in the same w
 
 Press **Play** after changing a script. The editor compiles the project first and then starts the game. If nothing changed, it starts at once.
 
+Play streams a world opened for editing. If you play its scene alone and nothing loads its chunks, the Console warns once with the chunk count. With game code, look for the warning when you stop Play. See chapter 41, "Play a world with its ground".
+
 While the compiler runs, the toolbar shows its progress and **Cancel**. The rest of the editor stays usable.
 
 The Game view shows how many pipelines are ready out of those requested so far. The total can grow as the renderer asks for more. Play saves the list on this computer. Run `jage assets derive <project> --shaders` to prepare those pipelines before opening the project again.

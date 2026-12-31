@@ -287,7 +287,8 @@ std::string_view Session::PlayFilling::waits_for() const noexcept {
         reads = true;
     }
     if (reads) return kPersistentStep;
-    return std::any_of(scenes.begin(), scenes.end(), [](const Scene& s) { return s.ahead != nullptr && !s.ahead->ready(); }) ? kTilesStep : std::string_view();
+    if (std::any_of(scenes.begin(), scenes.end(), [](const Scene& s) { return s.ahead != nullptr && !s.ahead->ready(); })) return kTilesStep;
+    return counted != nullptr && !counted->load(std::memory_order_acquire) ? kOpens : std::string_view();
 }
 
 std::uint64_t Session::PlayFilling::done() const noexcept {
@@ -358,7 +359,23 @@ bool Session::fill_play_world() {
     if (first) flush_all_world_rehomes(false);
     const OpenDocument* d = world_editing_ != nullptr && in_edited_world(active_) ? document(world_editing_->world) : active();
     if (d == nullptr) return true;
-    if (play_filling_ == nullptr || !play_filling_->is_of(*d)) play_filling_ = std::make_unique<PlayFilling>(*this, *d, true);
+    if (play_filling_ == nullptr || !play_filling_->is_of(*d)) {
+        play_filling_ = std::make_unique<PlayFilling>(*this, *d, true);
+        if (d->doc->kind() == scene::DocumentKind::World && !in_edited_world(d->name) && player::streamed_world(*project_, {}).empty() && jobs::started()) {
+            auto& filling = *play_filling_;
+            filling.chunks = std::make_shared<player::WorldChunks>();
+            filling.counted = std::make_shared<std::atomic_bool>(false);
+            jobs::JobDesc job;
+            job.name = "play-world-chunks";
+            job.subsystem = "editor";
+            job.background = job.top_level = job.ahead = true;
+            job.fn = [project = *project_, name = d->name, chunks = filling.chunks, counted = filling.counted] {
+                *chunks = player::world_chunks(project, name);
+                counted->store(true, std::memory_order_release);
+            };
+            jobs::run(std::move(job));
+        }
+    }
     PlayFilling& f = *play_filling_;
     if (play_types_asked_ && script_types_loading()) { (void)start_step(game_code_leaves() ? kCodeLeavesStep : kTypes); return false; }
     if (f.full) return start_step(kOpens, f.count, f.count);

@@ -35,6 +35,8 @@ Creating a scene leaves the boot scene alone. Open the new scene explicitly when
 
 ### Runtime scene flow
 
+To load a single chunk as a scene, pass its world and key, for example `Scenes.LoadAsync(world, "valley/000_000", SceneMode.Additive)`. Register the world in `project.json`. Its chunks need no separate entries. For automatic loading around the player, see chapter 41.
+
 Ask `scene.IsReady(LoadDetail.Coarse)` for a complete view, or `scene.IsReady(LoadDetail.Whole)` for the fine view. After an opt-in coarse start the scene can be active while finer parts arrive. Use `await scene.WaitFor(LoadDetail.Whole)` before an inspection that needs them. A completed wait includes failed reads. Use the load result for success.
 
 Change from the menu to a level, or add a scene to the one that runs.

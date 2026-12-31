@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <list>
 #include <memory>
@@ -54,6 +55,8 @@ struct jage::editor::Session::PlayFilling {
     scene::PrefabCache prefabs;
     std::list<Scene> scenes;  // as they enter the world
     std::vector<std::string> unread;  // why a persistent scene is not in the play
+    std::shared_ptr<player::WorldChunks> chunks;      // of a streamed world played as a scene; a job counts them where one runs beside
+    std::shared_ptr<std::atomic_bool> counted;
     bool beside;  // whether jobs read beside the frames
     std::unique_ptr<ecs::World> world;
     bool full = false;

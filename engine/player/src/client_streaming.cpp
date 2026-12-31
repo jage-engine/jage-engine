@@ -1409,6 +1409,26 @@ float ClientStreaming::progress() const noexcept {
     return m.phase == Impl::Phase::Rings ? m.rings_share() : 0.0f;
 }
 
+WorldChunks world_chunks(const scene::Project& project, std::string_view name) {
+    WorldChunks result{std::string(name)};
+    std::string folder, file, error;
+    std::vector<platform::FileInfo> entries;
+    if (!project.scene_path(name, "chunks", folder, error) || !platform::list_if_there(folder, entries)) return result;
+    for (const auto& entry : entries) {
+        if (!entry.directory || entry.name.contains('@')) continue;
+        if (project.below(folder, entry.name + "/chunk.json", file, error) && platform::exists(file)) ++result.count;
+    }
+    return result;
+}
+
+std::string WorldChunks::warning(ecs::World& world, bool headless) const {
+    if (!count || streaming::streamed_world_of(world).name == scene || scripting::bindings::loads_chunks(world, scene)) return {};
+    return "scene " + scene + " has " + std::to_string(count) + (count == 1 ? " chunk" : " chunks") +
+           " without streaming. Only persistent objects load. " +
+           (headless ? "A --headless run has no graphics device and streams no world. Use --offscreen in its place, with --stream <world> or with streaming.client.world set to "
+                     : "Use --stream <world> or set streaming.client.world to ") + scene + ".";
+}
+
 std::string streamed_world(const scene::Project& project, std::string_view option) {
     if (!option.empty()) return std::string(option);
     if (const core::json::Value* c = client_section(project.settings()))
@@ -1818,10 +1838,30 @@ renderer::StreamedAssets* ClientStreaming::assets() noexcept { return impl_->ass
 
 std::uint64_t ClientStreaming::last_asset_bytes() const { return impl_->assets ? impl_->assets->counters().frame_bytes : 0; }
 
+std::string StreamingReport::summary() const {
+    return std::to_string(chunks_active) + " chunks active, " + std::to_string(chunks_loaded) + " loaded, terrain tiles " +
+           std::to_string(terrain_added) + " of " + std::to_string(terrain_wanted) + " added, " +
+           std::to_string(terrain_failed) + " failed, " + std::to_string(assets_failed) + " assets failed";
+}
+
 void ClientStreaming::report(StreamingReport& out) const {
     const Impl& m = *impl_;
     out = m.rep;
     const streaming::ResidencyCounters& rc = m.residency.counters();
+    out.chunks_active = rc.activated;
+    out.chunks_loaded = rc.loaded + rc.activated;
+    if (m.index_->unit_layers() > 1) {
+        out.chunks_active = out.chunks_loaded = 0;
+        for (std::uint32_t c = 0; c < m.index_->chunk_count(); ++c) {
+            bool loaded = false;
+            for (std::uint32_t layer = 0; layer < m.index_->unit_layers(); ++layer) {
+                const auto state = m.residency.state(m.index_->unit_of(c, layer));
+                if (state == streaming::ChunkState::Activated) { ++out.chunks_active; loaded = true; break; }
+                if (state == streaming::ChunkState::Loaded) loaded = true;
+            }
+            if (loaded) ++out.chunks_loaded;
+        }
+    }
     out.sequence = m.residency.sequence_hash().hex();
     out.transitions = rc.transitions;
     out.loads = rc.loads;

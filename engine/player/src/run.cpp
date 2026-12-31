@@ -2162,6 +2162,7 @@ int main_entry(int argc, char** argv, std::string_view static_name, JageModuleEn
     if (o.platform_report != "exit" && !r.long_frames.is_null()) std::printf("%s\n", r.long_frames.find("verdict")->as_string().c_str());
     if (r.async_loads) std::printf("loads: as in play\n");
     if (o.platform_report != "exit" && !r.frame_summary_line.empty()) std::printf("%s\n", r.frame_summary_line.c_str());
+    if (o.platform_report != "exit" && o.frame_summary && r.streaming.active) std::printf("streamed world %s: %s\n", r.streaming.world.c_str(), r.streaming.summary().c_str());
     if (o.platform_report != "exit" && !r.frame_rate_line.empty()) std::printf("%s\n", r.frame_rate_line.c_str());
     if (o.platform_report != "exit" && !r.pass_summary_lines.empty()) std::printf("%s", r.pass_summary_lines.c_str());
     if (notes) for (const std::string& line : platform::take_console_notes()) std::printf("%s\n", line.c_str());
