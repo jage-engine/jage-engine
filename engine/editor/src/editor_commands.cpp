@@ -2212,12 +2212,16 @@ CommandResult script_open(Session& s, const CommandArgs& a) {
     if (file.empty() == type.empty()) return CommandResult::fail("script.open takes a file or a component type");
     if (!type.empty() && !find_component_source(s, type, file, line, error)) return CommandResult::fail(error);
     // the files the code editor reads of the project are written before it starts
-    if (const bool csharp = file.ends_with(".cs"); !dry && s.saves_beside() && s.has_project() && (csharp || ide_supports(file))) {
+    if (!dry && s.saves_beside() && s.has_project() && (file.ends_with(".cs") || ide_supports(file))) {
         if (!s.open_in_ide(file, line, error, &l, true, false, column)) return CommandResult::fail(error);
-        return answer_beside(s, a, "Write the code project's files", [root = s.project_folder(), ide = l.ide, file, csharp] {
-            std::string why;
-            if (csharp && !scripting::write_project_files(root, why)) return CommandResult::fail(why);
-            return CommandResult::success(Value(write_ide_files(root, ide, file, why) ? std::string() : why));
+        std::string program;
+        if (!s.tool_program(program, error)) program.clear();
+        return answer_beside(s, a, "Write the code project's files", [root = s.project_folder(), ide = l.ide, file, program] {
+            // a fault of the C# project stops a script and no other file
+            std::string said, why;
+            if (!scripting::write_project_files(root, said) && file.ends_with(".cs")) return CommandResult::fail(said);
+            if (!write_ide_files(root, ide, file, program, why) && why != said) said += (said.empty() ? "" : "\n") + why;
+            return CommandResult::success(Value(said));
         }, [file, line, column](Session& to, CommandResult r) {
             IdeLaunch now;
             std::string why;

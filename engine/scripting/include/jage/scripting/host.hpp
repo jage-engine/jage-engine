@@ -201,13 +201,18 @@ void clear_running_code() noexcept;
 [[nodiscard]] bool project_has_code(std::string_view project);
 [[nodiscard]] bool project_code_mentions_start_gate(std::string_view project);
 [[nodiscard]] bool project_has_tests(std::string_view project);
-// The project files a project with C# lacks, written from its name: Directory.Build.props, source/<Name>.csproj, tests/<Name>.Tests.csproj.
+// write_code_files, and the project files a project with C# lacks, written from its name: Directory.Build.props, source/<Name>.csproj,
+// tests/<Name>.Tests.csproj.
 bool write_project_files(std::string_view project, std::string& error);
+// The files libraries register for code editors (core::code_files), written below the project's cache/code where their text differs.
+bool write_code_files(std::string_view project, std::string& error);
 // What code editors need for one kind of a project's files (manual 14, "Code editors").
 struct IdeSupport {
     std::vector<std::string> extensions;  // recommended in .vscode/extensions.json
     core::json::Object settings;          // of .vscode/settings.json: an object adds the members and a list the entries that are not there, any other value where none stands
     bool renew = false;                   // they name this engine's folders, so an object's member and a plain value replace the one that stands there
+    std::vector<std::pair<std::string, bool (*)(const core::json::Value&)>> outdated;  // of a list in `settings`: which entries were written here before, so one the list lacks now goes
+    core::json::Array tasks;              // of .vscode/tasks.json: one with the label of a task that stands there renews the members it has
     std::vector<std::pair<std::string, std::string>> folders;  // links below cache/code, name and the engine's folder, so that a setting names no path of a machine
 };
 // Makes the links of `kinds` and points each at this engine's folder.

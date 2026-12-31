@@ -43,7 +43,7 @@ JAGE_TEST(evidence, focus_contrast_text_and_determinism) {
         "    <Button name=\"quit\" text=\"Quit\" data-destructive=\"true\" data-confirm=\"dialog:quit-confirm\"/>"
         "    <TextField name=\"secret\" password=\"true\" text=\"never-leak-this\" aria-label=\"Passcode\"/>"
         "    <Toggle name=\"subs_toggle\" text=\"Subtitles\"/>"
-        "    <Slider name=\"vol_slider\" aria-label=\"Volume\" min=\"0\" max=\"100\" value=\"50\"/>"
+        "    <Slider name=\"vol_slider\" aria-label=\"Volume\" low=\"-10\" high=\"30\" value=\"5\"/>"
         "    <InputPrompt name=\"jage-confirm\" glyph-keyboard=\"key/enter\" glyph-gamepad=\"pad/south\" text=\"Confirm\" style=\"color: #edf5ff; font-size: 18px;\"/>"
         "  </VisualElement>"
         "</UI>");
@@ -108,6 +108,8 @@ JAGE_TEST(evidence, focus_contrast_text_and_determinism) {
         JAGE_CHECK(quit_it->destructive);
         JAGE_CHECK(quit_it->confirm == "dialog:quit-confirm");
     }
+    const auto volume = std::find_if(s1.nodes.begin(), s1.nodes.end(), [](const EvidenceNode& n) { return n.id == "vol_slider"; });
+    JAGE_CHECK(volume != s1.nodes.end() && volume->range.valid && volume->range.min == -10 && volume->range.max == 30 && volume->range.step == 2);
     JAGE_CHECK(!s1.hints.empty() && s1.hints[0].glyph_source == "input-layer");
 
     const auto play_text = std::find_if(t1.begin(), t1.end(), [](const EvidenceText& t) { return t.id == "play"; });

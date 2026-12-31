@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement class="coop coop--main">
     <VisualElement class="coop__panel">
       <Label class="coop__title" text="__TITLE__"/>

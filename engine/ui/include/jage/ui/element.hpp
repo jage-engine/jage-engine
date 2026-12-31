@@ -341,7 +341,7 @@ inline CustomStyle Element::custom_style() const noexcept { return CustomStyle(*
 [[nodiscard]] bool simple_matches(const SimpleSelector& part, const Element& element);
 
 // The control vocabulary: every element type, whether it is focusable, whether it is a leaf with intrinsic size, and whether it picks by default.
-struct ElementTypeInfo { std::string_view type; bool focusable; bool leaf; bool default_picking = true; };
+struct ElementTypeInfo { std::string_view type; bool focusable; bool leaf; bool default_picking = true; std::string_view description; };  // leaf: it lays out no children
 [[nodiscard]] std::span<const ElementTypeInfo> element_types() noexcept;
 [[nodiscard]] const ElementTypeInfo* element_type_info(std::string_view type) noexcept;
 [[nodiscard]] ElementPtr make_element(std::string_view type);  // applies the type defaults

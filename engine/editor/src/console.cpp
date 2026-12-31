@@ -45,7 +45,7 @@ int number_at(std::string_view text, std::size_t& at) noexcept {
 
 // A path of a compiler's message: it ends in a source suffix.
 bool source_path(std::string_view p) noexcept {
-    for (const std::string_view x : {".cs", ".cpp", ".hpp", ".h", ".mm", ".slang", ".hlsl", ".uss", ".xml", ".json"}) if (p.size() > x.size() && p.ends_with(x)) return true;
+    for (const std::string_view x : {".cs", ".cpp", ".hpp", ".h", ".mm", ".slang", ".hlsl", ".uss", ".xml", ".uxml", ".json"}) if (p.size() > x.size() && p.ends_with(x)) return true;
     return false;
 }
 

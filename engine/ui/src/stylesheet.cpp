@@ -5,29 +5,71 @@
 
 #include "jage/core/json.hpp"
 #include "jage/platform/adapter.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 namespace jage::ui {
 namespace {
 std::string_view trim(std::string_view s) { while (!s.empty() && (s.front() == ' ' || s.front() == '\t' || s.front() == '\n' || s.front() == '\r')) s.remove_prefix(1); while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\n' || s.back() == '\r')) s.remove_suffix(1); return s; }
 bool is_ident(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || static_cast<unsigned char>(c) >= 0x80; }
 bool parse_pseudo(std::string_view p, std::uint8_t& bits) {
-    if (p == "hover") bits |= static_cast<std::uint8_t>(Pseudo::Hover); else if (p == "active") bits |= static_cast<std::uint8_t>(Pseudo::Active); else if (p == "focus") bits |= static_cast<std::uint8_t>(Pseudo::Focus);
-    else if (p == "disabled") bits |= static_cast<std::uint8_t>(Pseudo::Disabled); else if (p == "checked") bits |= static_cast<std::uint8_t>(Pseudo::Checked); else if (p == "root") bits |= static_cast<std::uint8_t>(Pseudo::Root);
-    else if (p == "enabled") bits |= static_cast<std::uint8_t>(Pseudo::Enabled); else if (p == "selected") bits |= static_cast<std::uint8_t>(Pseudo::Selected); else return false;
-    return true;
+    const std::uint8_t bit = word_value(pseudo_classes(), p, 0);
+    bits |= bit;
+    return bit != 0;
 }
-// `open_line`: the line of a comment without its end, which takes the rest of the text; 0 when every one ends
-std::string strip_comments(std::string_view s, int& open_line) {
+// The sheet without its comments, whose line ends stay. `open`: where a comment without an end begins, which takes the rest; npos without one.
+std::string strip_comments(std::string_view s, std::size_t& open) {
     std::string out;
     out.reserve(s.size());
-    open_line = 0;
+    open = std::string_view::npos;
     for (std::size_t i = 0; i < s.size();) {
-        if (s[i] == '/' && i + 1 < s.size() && s[i + 1] == '*') { const std::size_t end = s.find("*/", i + 2); if (end == std::string_view::npos) { open_line = 1 + static_cast<int>(std::count(out.begin(), out.end(), '\n')); break; } for (std::size_t k = i; k < end + 2; ++k) if (s[k] == '\n') out.push_back('\n'); i = end + 2; continue; }
-        out.push_back(s[i++]);
+        if (!s.substr(i).starts_with("/*")) { out.push_back(s[i++]); continue; }
+        const std::size_t end = s.find("*/", i + 2);
+        if (end == std::string_view::npos) { open = i; break; }
+        out.append(static_cast<std::size_t>(std::count(s.begin() + static_cast<std::ptrdiff_t>(i), s.begin() + static_cast<std::ptrdiff_t>(end), '\n')), '\n');
+        i = end + 2;
     }
     return out;
 }
+// Where the byte `at` of the text without comments stands in the sheet.
+std::size_t with_comments(std::string_view s, std::size_t at) {
+    std::size_t kept = 0;
+    for (std::size_t i = 0; i < s.size();) {
+        if (!s.substr(i).starts_with("/*")) { if (kept++ == at) return i; ++i; continue; }
+        const std::size_t end = s.find("*/", i + 2);
+        if (end == std::string_view::npos) return i;
+        kept += static_cast<std::size_t>(std::count(s.begin() + static_cast<std::ptrdiff_t>(i), s.begin() + static_cast<std::ptrdiff_t>(end), '\n'));
+        if (kept > at) return i;
+        i = end + 2;
+    }
+    return s.size();
+}
 }  // namespace
+
+TextPlace sheet_place(std::string_view sheet, std::size_t at) { return text_place(sheet, with_comments(sheet, at)); }
+
+TextPlace text_place(std::string_view text, std::size_t at) noexcept {
+    TextPlace place;
+    for (const char c : text.substr(0, at)) {
+        if (c == '\n') { ++place.line; place.column = 1; }
+        else if ((static_cast<unsigned char>(c) & 0xC0u) != 0x80u) ++place.column;  // a character of several bytes counts once
+    }
+    return place;
+}
+
+std::string_view issue_kind_name(IssueKind kind) noexcept {
+    switch (kind) {
+        case IssueKind::Syntax: return "syntax";
+        case IssueKind::Element: return "element";
+        case IssueKind::Attribute: return "attribute";
+        case IssueKind::Value: return "value";
+        case IssueKind::Property: return "property";
+        case IssueKind::Selector: return "selector";
+        case IssueKind::Class: return "class";
+        case IssueKind::Term: return "term";
+        case IssueKind::File: return "file";
+    }
+    return "syntax";
+}
 
 std::uint32_t Selector::specificity() const noexcept {
     std::uint32_t ids = 0, classes = 0, types = 0;
@@ -48,17 +90,23 @@ std::string Selector::text() const {
         s += p.type;
         if (!p.name.empty()) s += "#" + p.name;
         for (const std::string& c : p.classes) s += "." + c;
-        static constexpr const char* names[] = {"hover", "active", "focus", "disabled", "checked", "root", "enabled", "selected"};
-        for (int b = 0; b < 8; ++b) if (p.pseudo & (1u << b)) s += std::string(":") + names[b];
+        for (const WordValue& w : pseudo_classes()) if ((p.pseudo & w.value) != 0) s.append(":").append(w.name);
         if (p.type.empty() && p.name.empty() && p.classes.empty() && p.pseudo == 0) s += "*";
     }
     return s;
 }
 
-bool parse_selector(std::string_view text, Selector& out, std::string& error) {
+bool parse_selector(std::string_view given, Selector& out, std::string& error, std::vector<std::size_t>* at) {
     out = Selector{};
-    text = trim(text);
-    if (text.empty()) { error = "empty selector"; return false; }
+    if (at != nullptr) at->clear();
+    const std::string_view text = trim(given);
+    const std::size_t indent = text.empty() ? 0 : static_cast<std::size_t>(text.data() - given.data());
+    const auto fault = [&](std::string message, std::size_t where) {
+        error = std::move(message);
+        if (at != nullptr) at->push_back(indent + where);
+        return false;
+    };
+    if (text.empty()) return fault("empty selector", 0);
     std::size_t i = 0;
     bool pending_child = false;
     while (i < text.size()) {
@@ -66,6 +114,7 @@ bool parse_selector(std::string_view text, Selector& out, std::string& error) {
         if (i < text.size() && text[i] == '>') { pending_child = true; ++i; continue; }
         if (i >= text.size()) break;
         SimpleSelector part;
+        const std::size_t begins = i;
         bool any = false;
         while (i < text.size() && text[i] != ' ' && text[i] != '\t' && text[i] != '>') {
             const char c = text[i];
@@ -75,23 +124,23 @@ bool parse_selector(std::string_view text, Selector& out, std::string& error) {
                 const std::size_t start = i;
                 while (i < text.size() && is_ident(text[i])) ++i;
                 const std::string_view ident = text.substr(start, i - start);
-                if (ident.empty()) { error = "selector: empty identifier after '" + std::string(1, c) + "'"; return false; }
+                if (ident.empty()) return fault("selector: empty identifier after '" + std::string(1, c) + "'", start - 1);
                 if (c == '#') part.name = std::string(ident);
                 else if (c == '.') part.classes.emplace_back(ident);
-                else if (!parse_pseudo(ident, part.pseudo)) { error = "selector: unknown pseudo-class :" + std::string(ident); return false; }
+                else if (!parse_pseudo(ident, part.pseudo)) return fault("selector: unknown pseudo-class :" + std::string(ident), start - 1);
                 any = true;
                 continue;
             }
             if (is_ident(c)) { const std::size_t start = i; while (i < text.size() && is_ident(text[i])) ++i; part.type = std::string(text.substr(start, i - start)); any = true; continue; }
-            error = "selector: unexpected '" + std::string(1, c) + "'";
-            return false;
+            return fault("selector: unexpected '" + std::string(1, c) + "'", i);
         }
         if (!any) continue;
         if (!out.parts.empty()) out.child_combinator.push_back(pending_child);
         out.parts.push_back(std::move(part));
+        if (at != nullptr) at->push_back(indent + begins);
         pending_child = false;
     }
-    if (out.parts.empty()) { error = "empty selector"; return false; }
+    if (out.parts.empty()) return fault("empty selector", 0);
     return true;
 }
 
@@ -148,127 +197,166 @@ void substitute_variables_into(std::string_view value, const std::map<std::strin
     substitute_into(value, scope, variables, out);
 }
 
-std::vector<Declaration> parse_declarations(std::string_view text, const std::map<std::string, std::string>& variables, std::vector<StyleIssue>& issues, int line) {
-    std::vector<Declaration> out;
-    std::size_t start = 0;
-    while (start < text.size()) {
-        std::size_t semi = text.find(';', start);
-        if (semi == std::string_view::npos) semi = text.size();
+std::vector<DeclarationText> declaration_texts(std::string_view text) {
+    std::vector<DeclarationText> out;
+    for (std::size_t start = 0; start < text.size();) {
+        const std::size_t semi = std::min(text.find(';', start), text.size());
         const std::string_view item = trim(text.substr(start, semi - start));
         start = semi + 1;
         if (item.empty()) continue;
         const std::size_t colon = item.find(':');
-        if (colon == std::string_view::npos) { issues.push_back(StyleIssue{line, "declaration without ':' : " + std::string(item)}); continue; }
-        Declaration d;
-        d.property = std::string(trim(item.substr(0, colon)));
-        const std::string_view raw = trim(item.substr(colon + 1));
-        d.value = substitute_variables(raw, variables);
-        if (raw.find("var(") != std::string_view::npos) d.source = std::string(raw);
-        out.push_back(std::move(d));
+        if (colon == std::string_view::npos) out.push_back({item, {}});
+        else out.push_back({trim(item.substr(0, colon)), trim(item.substr(colon + 1))});
+        if (colon != std::string_view::npos && out.back().value.data() == nullptr) out.back().value = item.substr(item.size());
     }
     return out;
 }
 
-bool Stylesheet::parse(std::string_view source_in, std::vector<StyleIssue>& issues, std::string_view name) {
+namespace {
+Declaration declaration_of(const DeclarationText& text, const std::map<std::string, std::string>& variables) {
+    Declaration d;
+    d.property = std::string(text.property);
+    d.value = substitute_variables(text.value, variables);
+    if (text.value.find("var(") != std::string_view::npos) d.source = std::string(text.value);
+    return d;
+}
+std::string no_colon(std::string_view item) { return "declaration without ':' : " + std::string(item); }
+}  // namespace
+
+std::vector<Declaration> parse_declarations(std::string_view text, const std::map<std::string, std::string>& variables, std::vector<StyleIssue>& issues, int line) {
+    std::vector<Declaration> out;
+    for (const DeclarationText& t : declaration_texts(text)) {
+        if (t.value.data() == nullptr) issues.push_back(StyleIssue{line, no_colon(t.property)});
+        else out.push_back(declaration_of(t, variables));
+    }
+    return out;
+}
+
+// one parse of a sheet: its text, that text without comments, and where what it finds goes
+struct Stylesheet::Reading {
+    std::string_view given, text;
+    std::vector<StyleIssue>& issues;
+    std::vector<SheetSelector>* selectors = nullptr;
+    std::size_t counted = 0;
+    int line = 1;
+    [[nodiscard]] std::size_t offset(const char* at) const { return static_cast<std::size_t>(at - text.data()); }
+    // the line of a byte at or behind the one asked for last
+    int line_of(const char* at) {
+        const std::string_view passed = text.substr(counted, offset(at) - counted);
+        line += static_cast<int>(std::count(passed.begin(), passed.end(), '\n'));
+        counted = offset(at);
+        return line;
+    }
+    void issue(const char* at, std::string message, IssueKind kind = IssueKind::Syntax, std::string property = {}) const {
+        const TextPlace p = sheet_place(given, offset(at));
+        issues.push_back(StyleIssue{p.line, std::move(message), p.column, kind, std::move(property)});
+    }
+};
+
+bool Stylesheet::parse(std::string_view source_in, std::vector<StyleIssue>& issues, std::string_view name, std::vector<SheetSelector>* selectors) {
     name_ = std::string(name);
     content_hash_ = core::content_hash(source_in);
-    int open_comment = 0;
+    if (selectors != nullptr) selectors->clear();
+    std::size_t open_comment = 0;
     const std::string source = strip_comments(source_in, open_comment);
-    valid_ = parse_block(source, -1, 1, issues, static_cast<std::uint32_t>(rules_.size()));
-    if (open_comment > 0) { issues.push_back(StyleIssue{open_comment, "unterminated comment"}); valid_ = false; }
+    Reading reading{source_in, source, issues, selectors};
+    valid_ = parse_block(reading, source, -1, static_cast<std::uint32_t>(rules_.size()));
+    if (open_comment != std::string_view::npos) {
+        const TextPlace p = text_place(source_in, open_comment);
+        issues.push_back(StyleIssue{p.line, "unterminated comment", p.column});
+        valid_ = false;
+    }
     return valid_;
 }
 
-bool Stylesheet::parse_block(std::string_view source, int media, int line, std::vector<StyleIssue>& issues, std::uint32_t base_order) {
+bool Stylesheet::parse_block(Reading& reading, std::string_view source, int media, std::uint32_t base_order) {
     std::size_t i = 0;
     bool ok = true;
-    auto count_lines = [&](std::size_t from, std::size_t to) { for (std::size_t k = from; k < to && k < source.size(); ++k) if (source[k] == '\n') ++line; };
     while (i < source.size()) {
         const std::size_t open = source.find('{', i);
         // a statement without a block (@import, a stray ';' or '}') costs itself alone
         if (const std::size_t end = source.find_first_of(";}", i); end != std::string_view::npos && end < open) {
             const std::string_view statement = trim(source.substr(i, end - i));
-            count_lines(i, end);
-            std::string message = statement.starts_with("@") ? "at-rules are not supported: " : source[end] == '}' ? "a '}' closes no block" : "text outside a rule: ";
-            if (source[end] != '}' || statement.starts_with("@")) message += statement;
+            const bool at_rule = statement.starts_with("@"), brace = source[end] == '}' && !at_rule;
+            std::string message = at_rule ? "at-rules are not supported: " : brace ? "a '}' closes no block" : "text outside a rule: ";
+            if (!brace) message += statement;
             else if (!statement.empty()) message.append(" after ").append(statement);
-            issues.push_back(StyleIssue{line, std::move(message)});
+            reading.issue(brace || statement.empty() ? source.data() + end : statement.data(), std::move(message));
             ok = false;
             i = end + 1;
             continue;
         }
-        if (open == std::string_view::npos) { if (!trim(source.substr(i)).empty()) { issues.push_back(StyleIssue{line, "text after the last rule"}); ok = false; } break; }
+        if (open == std::string_view::npos) {
+            if (const std::string_view rest = trim(source.substr(i)); !rest.empty()) { reading.issue(rest.data(), "text after the last rule"); ok = false; }
+            break;
+        }
         const std::string_view head = trim(source.substr(i, open - i));
-        count_lines(i, open);
-        const int rule_line = line;
+        const char* const head_at = head.empty() ? source.data() + open : head.data();
         int depth = 1;
         std::size_t close = open + 1;
         for (; close < source.size() && depth > 0; ++close) { if (source[close] == '{') ++depth; else if (source[close] == '}') { if (--depth == 0) break; } }
-        if (close >= source.size()) { issues.push_back(StyleIssue{rule_line, "unterminated block"}); return false; }
+        if (close >= source.size()) { reading.issue(source.data() + open, "unterminated block"); return false; }
         const std::string_view body = source.substr(open + 1, close - open - 1);
-        const int body_line = line;
-        count_lines(open, close + 1);
         i = close + 1;
         if (head.starts_with("@media") && (head.size() == 6 || head[6] == ' ' || head[6] == '(' || head[6] == '\t' || head[6] == '\n')) {
-            if (media >= 0) { issues.push_back(StyleIssue{rule_line, "@media rules cannot be nested"}); ok = false; continue; }
+            if (media >= 0) { reading.issue(head_at, "@media rules cannot be nested"); ok = false; continue; }
             MediaCondition condition;
             std::string error;
-            if (!parse_media_condition(head.substr(6), condition, error)) { issues.push_back(StyleIssue{rule_line, "@media: " + error}); ok = false; continue; }
+            if (!parse_media_condition(head.substr(6), condition, error)) { reading.issue(head_at, "@media: " + error); ok = false; continue; }
             media_.push_back(std::move(condition));
-            if (!parse_block(body, static_cast<int>(media_.size()) - 1, body_line, issues, base_order)) ok = false;
+            if (!parse_block(reading, body, static_cast<int>(media_.size()) - 1, base_order)) ok = false;
             continue;
         }
-        if (head.starts_with("@")) { issues.push_back(StyleIssue{rule_line, "at-rules are not supported: " + std::string(head)}); ok = false; continue; }
+        if (head.starts_with("@")) { reading.issue(head_at, "at-rules are not supported: " + std::string(head)); ok = false; continue; }
         // variables: inside :root or any rule, "--name: value"; inside @media they belong to that condition
         Rule rule;
         rule.order = base_order + static_cast<std::uint32_t>(rules_.size());
         rule.media = media;
-        rule.line = rule_line;
-        std::string decl_text;
-        std::size_t s = 0;
-        while (s < body.size()) {
-            std::size_t semi = body.find(';', s);
-            if (semi == std::string_view::npos) semi = body.size();
-            const std::string_view item = trim(body.substr(s, semi - s));
-            s = semi + 1;
-            if (item.starts_with("--")) {
-                const std::size_t colon = item.find(':');
-                if (colon == std::string_view::npos) continue;
-                const std::string key(trim(item.substr(0, colon))), value(trim(item.substr(colon + 1)));
-                rule.variables.emplace_back(key, value);
-                if (media < 0) { variables_[key] = value; continue; }
-                MediaVariables* target = nullptr;
-                for (MediaVariables& mv : media_variables_) if (mv.media == media) target = &mv;
-                if (target == nullptr) { media_variables_.push_back(MediaVariables{media, {}}); target = &media_variables_.back(); }
-                target->values[key] = value;
-                continue;
-            }
-            if (!item.empty()) { decl_text += item; decl_text += ';'; }
+        const std::vector<DeclarationText> texts = declaration_texts(body);
+        for (const DeclarationText& t : texts) {
+            if (!t.property.starts_with("--") || t.value.data() == nullptr) continue;
+            const std::string key(t.property), value(t.value);
+            rule.variables.emplace_back(key, value);
+            if (media < 0) { variables_[key] = value; continue; }
+            MediaVariables* target = nullptr;
+            for (MediaVariables& mv : media_variables_) if (mv.media == media) target = &mv;
+            if (target == nullptr) { media_variables_.push_back(MediaVariables{media, {}}); target = &media_variables_.back(); }
+            target->values[key] = value;
         }
-        std::size_t sel_start = 0;
-        while (sel_start <= head.size()) {
-            std::size_t comma = head.find(',', sel_start);
-            if (comma == std::string_view::npos) comma = head.size();
+        for (std::size_t start = 0; start <= head.size();) {
+            const std::size_t comma = std::min(head.find(',', start), head.size());
             Selector sel;
             std::string error;
-            if (parse_selector(head.substr(sel_start, comma - sel_start), sel, error)) rule.selectors.push_back(std::move(sel));
-            else { issues.push_back(StyleIssue{rule_line, error}); ok = false; }
-            sel_start = comma + 1;
+            std::vector<std::size_t> at;
+            const std::string_view text = head.substr(start, comma - start);
+            if (!parse_selector(text, sel, error, &at)) { reading.issue(text.empty() ? head_at : text.data() + at.back(), error, IssueKind::Selector); ok = false; }
+            else {
+                if (reading.selectors != nullptr) {
+                    for (std::size_t& part : at) part += reading.offset(text.data());
+                    reading.selectors->push_back(SheetSelector{sel, std::move(at)});
+                }
+                rule.selectors.push_back(std::move(sel));
+            }
+            start = comma + 1;
         }
-        rule.declarations = parse_declarations(decl_text, variables_, issues, rule_line);
-        rule.compiled.reserve(rule.declarations.size());
-        for (const Declaration& d : rule.declarations) {
+        rule.compiled.reserve(texts.size());
+        for (const DeclarationText& t : texts) {
+            if (t.property.starts_with("--")) continue;
+            if (t.value.data() == nullptr) { reading.issue(t.property.data(), no_colon(t.property)); continue; }
+            Declaration d = declaration_of(t, variables_);
             CompiledDeclaration cd;
             const bool has_var = !d.source.empty();
-            const std::string_view raw_text = has_var ? std::string_view(d.source) : std::string_view(d.value);
             std::string note;
-            if (compile_declaration(d.property, raw_text, has_var, cd, rule.compiled_strings, rule.compiled_transitions, &note, &rule.compiled_extras)) {
-                if (!note.empty()) issues.push_back(StyleIssue{rule_line, std::move(note)});
+            if (compile_declaration(d.property, has_var ? d.source : d.value, has_var, cd, rule.compiled_strings, rule.compiled_transitions, &note, &rule.compiled_extras)) {
+                if (!note.empty()) reading.issue(t.value.data(), std::move(note), IssueKind::Value);
+                if (has_var) cd.data.var.line = reading.line_of(t.property.data());
                 rule.compiled.push_back(cd);
                 if (cd.property == PropertyId::Transition) rule.last_transition = static_cast<std::uint32_t>(rule.compiled.size());
             } else {
-                issues.push_back(StyleIssue{rule_line, "unknown declaration " + d.property + ": " + d.value});
+                const bool known = parse_property_id(d.property) != PropertyId::Unknown;
+                reading.issue(known ? t.value.data() : t.property.data(), "unknown declaration " + d.property + ": " + d.value, known ? IssueKind::Value : IssueKind::Property, d.property);
             }
+            rule.declarations.push_back(std::move(d));
         }
         if (!rule.selectors.empty() && !rule.declarations.empty()) rules_.push_back(std::move(rule));
         else if (!rule.selectors.empty() && !rule.variables.empty()) scopes_.push_back(std::move(rule));  // a variables-only block adds no rule
@@ -300,7 +388,7 @@ std::string Stylesheet::text() const {
 
 namespace {
 std::string lower_text(std::string_view s) { std::string out(s); for (char& c : out) { if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a'); else if (c == '_') c = '-'; } return out; }
-bool known_media_feature(std::string_view n) { return n == "safe-area" || n == "profile" || n == "platform" || n == "size" || n == "locale" || n == "dir" || n == "direction" || n == "min-width" || n == "max-width" || n == "min-height" || n == "max-height"; }
+bool known_media_feature(std::string_view n) { return std::ranges::find(media_features(), n, &MediaFeatureInfo::name) != media_features().end(); }
 bool keyword_at(std::string_view s, std::string_view word) { return s.starts_with(word) && (s.size() == word.size() || s[word.size()] == ' ' || s[word.size()] == '(' || s[word.size()] == '\t' || s[word.size()] == '\n'); }
 bool language_matches(const std::string& locale, const std::string& range) {
     if (range == "*") return !locale.empty();

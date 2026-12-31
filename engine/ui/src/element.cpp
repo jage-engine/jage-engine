@@ -12,6 +12,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/profiler.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 namespace jage::ui {
 namespace {
@@ -33,10 +34,24 @@ struct LifecycleScope {
     ~LifecycleScope() { --g_lifecycle_depth; }
 };
 constexpr ElementTypeInfo kTypes[] = {
-    {"VisualElement", false, false, true}, {"Label", false, true, false}, {"Button", true, false, true}, {"Image", false, true, true}, {"TextField", true, true, true},
-    {"NumberField", true, true, true}, {"Toggle", true, false, true}, {"Slider", true, false, true}, {"ScrollView", false, false, true}, {"ListView", true, false, true}, {"Dropdown", true, false, true},
-    {"ProgressBar", false, false, true}, {"Template", false, false, true}, {"Instance", false, false, true}, {"Canvas", false, false, true},
-    {"InputGlyph", false, true, false}, {"InputPrompt", false, false, true}, {"Credits", false, false, true},
+    {"VisualElement", false, false, true, "A box that holds other elements."},
+    {"Label", false, true, false, "A text."},
+    {"Button", true, false, true, "A button with a text, a picture or both."},
+    {"Image", false, true, true, "A picture."},
+    {"TextField", true, true, true, "A field the player types text into."},
+    {"NumberField", true, true, true, "A field for a number, with keys for the digits on the screen."},
+    {"Toggle", true, false, true, "A check box with a text."},
+    {"Slider", true, false, true, "A handle the player drags between two numbers."},
+    {"ScrollView", false, false, true, "A view that scrolls what does not fit into it."},
+    {"ListView", true, false, true, "Rows made from a list in the document's data, one of them selected."},
+    {"Dropdown", true, false, true, "A button that opens a list to choose from."},
+    {"ProgressBar", false, false, true, "A bar that fills up to a value."},
+    {"Template", false, false, true, "A part of the page to use several times. It does not show itself; an Instance below it does."},
+    {"Instance", false, false, true, "A copy of the Template it names."},
+    {"Canvas", false, false, true, "An area that C# draws into."},
+    {"InputGlyph", false, true, false, "The picture of a key or button of the device the player uses."},
+    {"InputPrompt", false, false, true, "The picture of an action's key or button with a text beside it."},
+    {"Credits", false, false, true, "The game's credits, made from its list of names."},
 };
 }  // namespace
 
@@ -77,7 +92,7 @@ void Element::set_attribute(std::string_view key, std::string_view value) {
         std::vector<std::string> old = std::move(classes_);
         classes_.clear();
         std::size_t i = 0;
-        while (i < value.size()) { while (i < value.size() && value[i] == ' ') ++i; const std::size_t j = value.find(' ', i); const std::string_view c = value.substr(i, j == std::string_view::npos ? std::string_view::npos : j - i); if (!c.empty()) classes_.emplace_back(c); if (j == std::string_view::npos) break; i = j + 1; }
+        while (i < value.size()) { i = std::min(value.find_first_not_of(" \t\r\n", i), value.size()); const std::size_t j = value.find_first_of(" \t\r\n", i); const std::string_view c = value.substr(i, j == std::string_view::npos ? std::string_view::npos : j - i); if (!c.empty()) classes_.emplace_back(c); if (j == std::string_view::npos) break; i = j + 1; }
         if (document_ == nullptr) mark_restyle(Restyle::Match);
         else {
             std::vector<std::string> changed;
@@ -91,14 +106,17 @@ void Element::set_attribute(std::string_view key, std::string_view value) {
     else if (key == "text" || key == "label") set_text(value);
     else if (key == "enabled") set_enabled(value != "false");
     else if (key == "focusable") focusable_ = value == "true";
-    else if (key == "picking") set_picking(value != "ignore" && value != "false");
+    else if (key == "picking") set_picking(word_value(picking_words(), value, 1) != 0);
     else if (key == "tooltip") tooltip_ = value;
     else if (key == "multiline") { multiline_ = type_ == "TextField" && value == "true"; mark_layout_dirty(); }
     else if (key == "select-all-on-focus") { select_all_on_focus_ = value == "true"; }
     else if (key == "password") { password_ = type_ == "TextField" && value == "true"; snap_to_clusters(); mark_layout_dirty(); if (document_ != nullptr) document_->sync_secure_input(); }
     else if (key == "reveal") { reveal_password_ = value == "true"; snap_to_clusters(); mark_layout_dirty(); }
     else if (key == "select-all-on-mouse-up") { select_all_on_mouse_up_ = value == "true"; }
-    else if (key == "vertical-scrollbar") { vertical_scrollbar_ = value == "always" ? ScrollbarVisibility::Always : value == "auto" ? ScrollbarVisibility::Auto : ScrollbarVisibility::Hidden; }
+    else if (key == "vertical-scrollbar") {
+        const auto mode = static_cast<ScrollbarMode>(word_value(scrollbar_words(), value, static_cast<std::uint8_t>(ScrollbarMode::Hidden)));
+        vertical_scrollbar_ = mode == ScrollbarMode::Always ? ScrollbarVisibility::Always : mode == ScrollbarMode::Auto ? ScrollbarVisibility::Auto : ScrollbarVisibility::Hidden;
+    }
     else if (key == "value") {
         if (type_ == "NumberField") { core::json::Value parsed; core::json::ParseError error; if (core::json::parse(value, parsed, error)) set_value(parsed.as_double()); }
         else { std::size_t used = 0; if (!core::json::read_leading_number(value, value_, used)) value_ = 0; }

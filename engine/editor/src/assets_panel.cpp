@@ -1226,6 +1226,15 @@ private:
         }
         menu.push_back(ui::MenuItem::line());
         menu.push_back(item("open", "Open", kMac ? "Cmd+Down" : "Enter", i != kNowhere, [this, &s, key] { if (const std::size_t now = entry_of(key); now != kNowhere) open(s, now); }));
+        if (asset && (key.ends_with(".xml") || key.ends_with(".uxml") || key.ends_with(".uss"))) {
+            menu.push_back(item("open-code", "Open in Code Editor", "", one, [this, &s, key] { open_asset_source(s, key); }));
+            std::string why;
+            bool unsure = false;  // a document that does not stand yet: the command makes it and says what it finds
+            const bool shows = one && (ui_document_using(s, key, why, unsure).valid() || unsure);
+            ui::MenuItem mi = item("show-game", "Show in Game View", "", shows, [&s, key] { (void)s.run("ui.show", Value(core::json::Object{{"path", Value(key)}})); });
+            if (!shows) mi.tooltip = one ? why : "select one file";
+            menu.push_back(std::move(mi));
+        }
         menu.push_back(item("rename", "Rename", "F2", one, [this, key] { rename(key); }));
         menu.push_back(item("duplicate", "Duplicate", "Cmd+D", asset, [this, &s] { duplicate(s); }));
         menu.push_back(item("copy", "Copy", "Cmd+C", asset, [this] { copied_ = selected_paths(); }));

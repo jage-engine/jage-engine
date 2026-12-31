@@ -2,9 +2,12 @@
 
 #include <utility>
 #include "framework_assets.hpp"
+#include "jage/ui/check.hpp"
 
 namespace jage::framework {
 namespace ui = jage::ui;
+
+JAGE_ENGINE_WORDS("framework/menus.uss", Sheet, [] { return assets::menu_style; });
 
 void add_hint(ui::Document& doc, const Hint& hint, std::function<void()> activate) {
     auto* bar = doc.find("jage-hints");

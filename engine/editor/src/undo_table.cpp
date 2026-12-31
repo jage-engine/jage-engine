@@ -401,6 +401,7 @@ constexpr Row kRows[] = {
     {"transform.snap", true, {}},
     {"ui.new", true, kNewFile},
     {"ui.panel.new", true, kNewFile},
+    {"ui.show", true, "the selection"},
     {"ui.stylesheet.new", true, kNewFile},
     {"vegetation.levels", true, "the world's vegetation files"},
     {"vegetation.set", true, "the world's vegetation files"},

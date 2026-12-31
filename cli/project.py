@@ -63,6 +63,9 @@ with temp_dir("cli-project") as work:
         if made.returncode != 0 or json.loads(made.stdout).get("template") != t["id"] or not (folder / "project.json").is_file():
             findings.append(f"project new --template {t['id']} exits {made.returncode}: {made.stdout.strip()[-300:]}")
             continue
+        checked = run("ui", "check", str(folder))
+        if checked.returncode != 0 or " 0 errors" not in checked.stdout:
+            findings.append(f"the screens of a new project from {t['id']} have mistakes: {checked.stdout.strip()[-600:]}")
         if (folder / "template.json").exists() or (folder / "template.png").exists():
             findings.append(f"new --template {t['id']} copied the descriptor or the thumbnail into the project")
         taken = run("new", "Tpl", "--folder", str(folder), "--template", t["id"], "--check")
@@ -89,6 +92,9 @@ with temp_dir("cli-project") as work:
         made = run("project", "new", *args)
         if made.returncode or not json.loads((enabled / "project.json").read_text(encoding="utf-8"))["settings"].get("framework"):
             findings.append(f"framework creation for {t['id']} failed: {made.stdout}")
+        checked = run("ui", "check", str(enabled))
+        if checked.returncode != 0 or " 0 errors" not in checked.stdout:
+            findings.append(f"the screens of a new project from {t['id']} with the menus have mistakes: {checked.stdout.strip()[-600:]}")
     repeat = work / "repeat"
     copy = run("new", "Tpl", "--framework", "--folder", str(repeat))
     if copy.returncode or (repeat / "assets.manifest.json").read_bytes() != (work / "game-menus/assets.manifest.json").read_bytes():

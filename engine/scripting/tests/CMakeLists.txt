@@ -177,6 +177,13 @@ if(JAGE_CSHARP)
     add_test(NAME scripting.new_values COMMAND $<TARGET_FILE:jage> script test --assembly ${_runner_fixture} --filter RunnerNewValues)
     add_test(NAME scripting.clip_contacts COMMAND $<TARGET_FILE:jage> script test --assembly ${_runner_fixture} --filter RunnerClipContacts)
     set_tests_properties(scripting.clip_contacts PROPERTIES ENVIRONMENT "JAGE_TEST_MODEL=${JAGE_ROOT}/engine/animation/tests/fixtures/adventurer.glb")
+    # every shipped screen and planted mistakes under the .NET SDK's validator with the schema `jage script build` writes (manual 13, "The words of a screen")
+    if(NOT JAGE_PROFILE STREQUAL "server")
+        set(_markup "${JAGE_ROOT}/templates,${JAGE_ROOT}/engine/framework/assets,${JAGE_ROOT}/engine/framework/starter,${JAGE_ROOT}/engine/editor/tests/fixtures,${JAGE_ROOT}/engine/player/tests/fixtures,${JAGE_ROOT}/engine/ui/tests/fixtures,${JAGE_ROOT}/tests")
+        add_test(NAME scripting.ui_schema COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DMODE=ui_schema -DFIXTURE=${_runner_fixture} "-DMARKUP=${_markup}"
+            -DOUT=${CMAKE_CURRENT_BINARY_DIR}/ui_schema -P ${CMAKE_CURRENT_SOURCE_DIR}/checks.cmake)
+        jage_dotnet_tests(LEAKS_OFF TESTS scripting.ui_schema)
+    endif()
     add_test(NAME scripting.test_runner_game_beside COMMAND $<TARGET_FILE:jage> script test --assembly "${JAGE_BINARY_ROOT}/csharp/bin/RunnerBeside.dll")
     add_test(NAME scripting.test_runner_assume COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DMODE=runner_assume -DFIXTURE=${_runner_fixture}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/checks.cmake)

@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <Style src="hud.uss"/>
   <VisualElement name="coop-hud" class="coop-hud" picking="ignore">
     <VisualElement class="coop-hud__party plate">

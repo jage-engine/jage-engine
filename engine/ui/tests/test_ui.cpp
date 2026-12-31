@@ -2181,7 +2181,7 @@ JAGE_TEST(cascade, background_scale_takes_its_three_names) {
     JAGE_CHECK(doc.issues().size() == 1 && doc.issues()[0].message == "unknown declaration background-scale: fit");
 }
 
-// A negative background-slice is 0 and one issue naming the sheet and the rule's line, also when a variable gives it.
+// A negative background-slice is 0 and one issue naming the sheet and the line it stands on, also when a variable gives it.
 JAGE_TEST(stylesheet, a_negative_background_slice_is_zero_and_an_issue_naming_sheet_and_line) {
     ui::ComputedStyle cs;
     const ui::ComputedStyle parent;
@@ -2192,7 +2192,7 @@ JAGE_TEST(stylesheet, a_negative_background_slice_is_zero_and_an_issue_naming_sh
     std::vector<ui::StyleIssue> issues;
     JAGE_CHECK(parsed.parse(sheet, issues, "panel.uss"));
     for (const ui::StyleIssue& i : issues) std::printf("    panel.uss:%d: %s\n", i.line, i.message.c_str());
-    JAGE_CHECK(issues.size() == 1 && issues[0].line == 2 && issues[0].message == "negative background-slice treated as 0: -8 12 -4 6");
+    JAGE_CHECK(issues.size() == 1 && issues[0].line == 4 && issues[0].message == "negative background-slice treated as 0: -8 12 -4 6");
     ui::Document doc;
     JAGE_CHECK(doc.load_markup("<UI><VisualElement name=\"c\" class=\"base card\"/></UI>"));
     JAGE_CHECK(doc.add_stylesheet(sheet, "panel.uss"));
@@ -2200,7 +2200,7 @@ JAGE_TEST(stylesheet, a_negative_background_slice_is_zero_and_an_issue_naming_sh
     (void)doc.update();
     const ui::Element* card = doc.find("c");
     JAGE_CHECK(card != nullptr && card->style().background_slice[0] == 0 && card->style().background_slice[1] == 12 && card->style().background_slice[2] == 0 && card->style().background_slice[3] == 6);
-    JAGE_CHECK(doc.issues().size() == 1 && doc.issues()[0].source == "panel.uss" && doc.issues()[0].line == 2);
+    JAGE_CHECK(doc.issues().size() == 1 && doc.issues()[0].source == "panel.uss" && doc.issues()[0].line == 4);
     // through a variable the value is known at the cascade: the same issue, once however often the element restyles
     ui::Document var_doc;
     JAGE_CHECK(var_doc.load_markup("<UI><VisualElement name=\"v\" class=\"varcard\"/></UI>"));
@@ -2212,7 +2212,7 @@ JAGE_TEST(stylesheet, a_negative_background_slice_is_zero_and_an_issue_naming_sh
     const ui::Element* vc = var_doc.find("v");
     for (const ui::DocumentIssue& i : var_doc.issues()) std::printf("    %s:%d: %s\n", i.source.c_str(), i.line, i.message.c_str());
     JAGE_CHECK(vc != nullptr && vc->style().background_slice[0] == 0 && vc->style().background_slice[1] == 9 && vc->style().background_slice[2] == 0 && vc->style().background_slice[3] == 9);
-    JAGE_CHECK(var_doc.issues().size() == 1 && var_doc.issues()[0].source == "vars.uss" && var_doc.issues()[0].line == 2 && var_doc.issues()[0].message == "negative background-slice treated as 0: -6 9");
+    JAGE_CHECK(var_doc.issues().size() == 1 && var_doc.issues()[0].source == "vars.uss" && var_doc.issues()[0].line == 3 && var_doc.issues()[0].message == "negative background-slice treated as 0: -6 9");
 }
 
 // Every document issue is one ui warning, once per source and declaration, so a run's --fail-on warning sees it.
@@ -2235,7 +2235,7 @@ JAGE_TEST(stylesheet, each_document_issue_is_one_ui_warning) {
     (void)doc.add_stylesheet(".pic {\n  width: 84px;\n  background-scale: fit;\n}\n.x { colr: red; }", "theme.uss");
     for (const std::string& l : cap.lines) std::printf("    warning: %s\n", l.c_str());
     JAGE_CHECK(cap.lines.size() == 2);
-    JAGE_CHECK(cap.lines.size() == 2 && cap.lines[0] == "theme.uss:1: unknown declaration background-scale: fit" && cap.lines[1].starts_with("theme.uss:5: unknown declaration colr"));
+    JAGE_CHECK(cap.lines.size() == 2 && cap.lines[0] == "theme.uss:3: unknown declaration background-scale: fit" && cap.lines[1].starts_with("theme.uss:5: unknown declaration colr"));
 }
 
 JAGE_TEST(stylesheet, a_replaced_sheet_restyles_in_place_and_one_that_does_not_parse_keeps_the_old) {
@@ -2374,7 +2374,7 @@ JAGE_TEST(stylesheet, the_import_of_a_ui_file_names_each_line_that_has_no_effect
     write("assets/ui/menu.uxml", "<UXML>\n<Lable text=\"x\"/>\n</UXML>\n");
     write("assets/ui/hud.xml", "<UI>\n<Label text=\"x\"/>\n<Lable text=\"y\"/>\n</UI>\n");
     write("assets/ui/data.xml", "<table><row></table>\n");
-    const std::vector<std::string> faults{"ui/hud.uss: line 2: unknown declaration text-glow: 3px", "ui/hud.xml: line 3: unknown element type Lable (kept as VisualElement)",
+    const std::vector<std::string> faults{"ui/hud.uss: line 3: unknown declaration text-glow: 3px", "ui/hud.xml: line 3: unknown element type Lable (kept as VisualElement)",
                                           "ui/menu.uxml: line 2: unknown element type Lable (kept as VisualElement)"};
     JAGE_CHECK(said() == faults);
     JAGE_CHECK(said() == faults);  // from the index, without another import

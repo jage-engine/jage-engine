@@ -57,7 +57,6 @@ struct Rule {
     CompiledExtras compiled_extras;
     std::uint32_t order = 0;  // source order across all sheets
     int media = -1;           // index into Stylesheet::media(), -1: always
-    int line = 0;             // the line of its selectors in the sheet, which its issues name
     std::uint32_t last_transition = 0;  // one-based position in compiled, zero without a transition
     std::vector<std::pair<std::string, std::string>> variables;  // `--name: value` declared in this rule: in scope on the elements it matches
 };
@@ -65,11 +64,14 @@ struct Rule {
 // push: the match's place in source order, the cascade sort's last key (manual 13, "Cascade order and the rule index").
 struct StyleMatch { std::uint32_t specificity = 0; std::uint32_t order = 0; std::uint32_t sheet = 0; std::uint32_t push = 0; const Rule* rule = nullptr; };
 struct MediaVariables { int media = -1; std::map<std::string, std::string> values; };  // `--name: value` declared inside an @media block
-struct StyleIssue { int line = 0; std::string message; };
+// `property`: the declaration's name in an issue of a kind Property or Value.
+struct StyleIssue { int line = 0; std::string message; int column = 0; IssueKind kind = IssueKind::Syntax; std::string property = {}; };
+// A selector as it stands in the sheet, for what reads the file and not the cascade: where each of its parts begins, as sheet_place takes it.
+struct SheetSelector { Selector selector; std::vector<std::size_t> at; };
 
 class Stylesheet {
 public:
-    [[nodiscard]] bool parse(std::string_view source, std::vector<StyleIssue>& issues, std::string_view name = {});
+    [[nodiscard]] bool parse(std::string_view source, std::vector<StyleIssue>& issues, std::string_view name = {}, std::vector<SheetSelector>* selectors = nullptr);
     [[nodiscard]] const std::vector<Rule>& rules() const noexcept JAGE_LIFETIMEBOUND { return rules_; }
     [[nodiscard]] const std::vector<Rule>& scopes() const noexcept JAGE_LIFETIMEBOUND { return scopes_; }  // variables-only blocks: where their variables are in scope
     [[nodiscard]] const std::map<std::string, std::string>& variables() const noexcept JAGE_LIFETIMEBOUND { return variables_; }
@@ -81,7 +83,8 @@ public:
     [[nodiscard]] std::string text() const;  // normalised serialisation
     void clear() { rules_.clear(); scopes_.clear(); variables_.clear(); media_.clear(); media_variables_.clear(); content_hash_ = {}; valid_ = true; }
 private:
-    bool parse_block(std::string_view source, int media, int line, std::vector<StyleIssue>& issues, std::uint32_t base_order);
+    struct Reading;
+    bool parse_block(Reading& reading, std::string_view source, int media, std::uint32_t base_order);
     std::vector<Rule> rules_;
     std::vector<Rule> scopes_;
     std::map<std::string, std::string> variables_;  // :root { --x: ... } and top-level variables
@@ -92,7 +95,13 @@ private:
     bool valid_ = true;
 };
 
-[[nodiscard]] bool parse_selector(std::string_view text, Selector& out, std::string& error);
+// The place in the sheet of the byte `at` of its text without comments.
+[[nodiscard]] TextPlace sheet_place(std::string_view sheet, std::size_t at);
+// `at` takes the offset of each part, after a failure the offset of the fault last.
+[[nodiscard]] bool parse_selector(std::string_view text, Selector& out, std::string& error, std::vector<std::size_t>* at = nullptr);
+// The declarations of "a: b; c: d" as views into `text`; one without a ':' has a `value` without data.
+struct DeclarationText { std::string_view property, value; };
+[[nodiscard]] std::vector<DeclarationText> declaration_texts(std::string_view text);
 // Parses "a: b; c: d" into declarations (variables substituted from `variables`).
 [[nodiscard]] std::vector<Declaration> parse_declarations(std::string_view text, const std::map<std::string, std::string>& variables, std::vector<StyleIssue>& issues, int line = 0);
 [[nodiscard]] std::string substitute_variables(std::string_view value, const std::map<std::string, std::string>& variables);

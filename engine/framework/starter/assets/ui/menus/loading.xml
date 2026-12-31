@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement class="starter-loading">
     <VisualElement name="key-art" class="starter__art" picking="ignore">
       <VisualElement class="art-0" picking="ignore"/>
@@ -31,8 +31,6 @@
       <VisualElement class="art-27" picking="ignore"/>
       <VisualElement class="art-28" picking="ignore"/>
       <VisualElement class="art-29" picking="ignore"/>
-      <VisualElement class="art-30" picking="ignore"/>
-      <VisualElement class="art-31" picking="ignore"/>
     </VisualElement>
     <Label class="loading-title" text="__TITLE__"/>
     <VisualElement class="loading-track">

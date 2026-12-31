@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "jage/scripting/component_sources.hpp"
+#include "jage/core/code_files.hpp"
 #include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/engine_part.hpp"
@@ -583,6 +584,27 @@ JAGE_TEST(code_build, a_project_without_code_or_with_named_assemblies_starts_no_
     CB_CHECK(code && !written && error.find("source to its end") != std::string::npos && !p::exists(p::join(named, "source/Named.csproj")));
     (void)p::remove_directory(bare);
     (void)p::remove_directory(named);
+}
+
+namespace {
+JAGE_CODE_FILE("test/things.xsd", jage::core::CodeFileUse::Schema, [](std::string& out) { out = "<things/>\n"; });
+}  // namespace
+
+// What a library registers for code editors stands below cache/code after a build, without C# in the project too, and the project files name the schema.
+JAGE_TEST(code_build, a_project_gets_the_files_of_a_code_editor) {
+    const jage::test::TempDir dir = code_project("editor-files", "{\"format\": \"jage-project\", \"version\": 1, \"name\": \"Screens\"}\n");
+    const std::string& root = dir.path();
+    const std::string schema = p::join(root, "cache/code/test/things.xsd");
+    std::string error, text;
+    CodeBuild build;
+    build.project = root;
+    CodeResult result;
+    CB_CHECK(!timed_build(build, result, error) && error.find("no C#") != std::string::npos);
+    CB_CHECK(p::read_text(schema, text) && text == "<things/>\n");
+    CB_CHECK(p::write_text(schema, "an older engine's") && p::write_text(p::join(root, "source/Thing.cs"), "public static class Thing { }\n"));
+    CB_CHECK(write_project_files(root, error) && p::read_text(schema, text) && text == "<things/>\n");
+    CB_CHECK(p::read_text(p::join(root, "cache/code/Jage.Engine.props"), text) && text.find("<None Include=\"$(MSBuildThisFileDirectory)test/things.xsd\" Link=\"cache/things.xsd\" />") != std::string::npos);
+    for (const char* file : {"source/Screens.csproj", "Directory.Build.props"}) CB_CHECK(p::read_text(p::join(root, file), text) && text.find("things") == std::string::npos && text.find(root) == std::string::npos);
 }
 
 #if !defined(_WIN32)

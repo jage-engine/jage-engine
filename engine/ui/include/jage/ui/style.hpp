@@ -236,6 +236,13 @@ struct ComputedStyle {
     bool operator==(const ComputedStyle&) const = default;  // variables compare as pointers
 };
 
+// Where a text says something: the line and the character in it, from 1.
+struct TextPlace { int line = 1, column = 1; };
+[[nodiscard]] TextPlace text_place(std::string_view text, std::size_t at) noexcept;
+// What an issue of a markup file or a stylesheet is about.
+enum class IssueKind : std::uint8_t { Syntax, Element, Attribute, Value, Property, Selector, Class, Term, File };
+[[nodiscard]] std::string_view issue_kind_name(IssueKind kind) noexcept;
+
 // One declaration as parsed: property name and the raw value text (variables already substituted).
 struct Declaration { std::string property, value, source; };  // source: the text before var() substitution, kept when it had a var()
 
@@ -282,6 +289,7 @@ struct CompiledDeclaration {
         int i;
         char32_t cp;
         std::uint32_t aux;
+        struct { std::uint32_t source; int line; } var;  // of a kind Var: its text in the strings, its line in the sheet
         constexpr Payload() noexcept : f4{0, 0, 0, 0} {}
     } data{};
 };

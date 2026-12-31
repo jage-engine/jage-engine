@@ -650,12 +650,13 @@ void extract_screen_evidence(Document& doc, const FontSet& fonts, const ScreenEx
         node.hold_alternative = e.attribute("data-hold-alternative") == "true";
 
         if (kind == "slider" || kind == "stepper" || kind == "cycle") {
-            const bool has_bounds = !e.attribute("min").empty() || !e.attribute("max").empty() || e.type() == "Slider";
+            const bool slider = e.type() == "Slider";  // the control's own range
+            const bool has_bounds = !e.attribute("min").empty() || !e.attribute("max").empty() || slider;
             if (has_bounds) {
                 node.range.valid = true;
-                node.range.min = attr_number(e, "min", 0.0);
-                node.range.max = attr_number(e, "max", 100.0);
-                node.range.step = attr_number(e, "step", 1.0);
+                node.range.min = attr_number(e, slider ? "low" : "min", 0.0);
+                node.range.max = attr_number(e, slider ? "high" : "max", slider ? 1.0 : 100.0);
+                node.range.step = attr_number(e, "step", slider ? (node.range.max - node.range.min) / 20 : 1.0);
                 node.range.wraps = e.attribute("data-range-wraps") == "true";
                 node.range.unit = e.attribute("data-range-unit");
             }

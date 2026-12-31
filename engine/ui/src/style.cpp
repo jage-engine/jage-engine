@@ -1,8 +1,8 @@
 #include "jage/ui/style.hpp"
-#include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
 #include "jage/text/segmentation.hpp"
 #include "jage/text/unicode.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -76,8 +76,6 @@ bool lead_number(std::string_view s, float& out, std::string_view& rest) {
 }
 bool parse_float(std::string_view s, float& out) { std::string_view rest; return lead_number(s, out, rest) && (rest.empty() || rest == "px"); }
 int hex(char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; }
-struct Named { const char* name; std::uint32_t rgb; };
-constexpr Named kNamed[] = {{"black", 0x000000}, {"white", 0xFFFFFF}, {"red", 0xFF0000}, {"green", 0x008000}, {"blue", 0x0000FF}, {"yellow", 0xFFFF00}, {"cyan", 0x00FFFF}, {"magenta", 0xFF00FF}, {"gray", 0x808080}, {"grey", 0x808080}, {"silver", 0xC0C0C0}, {"orange", 0xFFA500}, {"purple", 0x800080}, {"lime", 0x00FF00}, {"navy", 0x000080}, {"teal", 0x008080}, {"maroon", 0x800000}, {"olive", 0x808000}, {"transparent", 0}};
 
 bool parse_sides(std::string_view value, float out[4]) {
     const Words w = words(value);
@@ -114,10 +112,11 @@ void set_padding(ComputedStyle& s, int side, const Length& l) {
     s.padding_declared[side] = l;
     s.padding[side] = l.unit == LengthUnit::Px ? l.value : 0;
 }
-template <typename E> bool parse_enum(std::string_view v, std::initializer_list<std::pair<const char*, E>> table, E& out) { for (const auto& [name, value] : table) if (v == name) { out = value; return true; } return false; }
+template <typename E> bool parse_word(PropertyId id, std::string_view text, E& out) {
+    for (const WordValue& w : property_info(id)->words) if (w.name == text) { out = static_cast<E>(w.value); return true; }
+    return false;
+}
 
-constexpr std::string_view kInherited[] = {"color", "font-size", "font-family", "font-style", "font-weight", "line-height", "letter-spacing", "text-align", "vertical-align", "white-space", "overflow-wrap", "line-break", "lang", "direction", "visibility", "cursor", "text-shadow", "text-outline", "text-outline-color", "-unity-font-style", "sound-focus", "sound-press", "sound-confirm", "sound-cancel", "sound-bus"};
-constexpr std::string_view kProperties[] = {"display", "position", "width", "height", "min-width", "min-height", "max-width", "max-height", "left", "top", "right", "bottom", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "flex-direction", "flex-wrap", "justify-content", "align-items", "align-self", "align-content", "flex-grow", "flex-shrink", "flex-basis", "flex", "background-color", "border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "background-image", "background-slice", "background-slice-scale", "background-slice-repeat", "background-size", "background-repeat", "background-scale", "tint", "opacity", "rotate", "translate", "scale", "transform-origin", "tooltip-delay", "overflow", "visibility", "color", "font-size", "font-family", "font-style", "font-weight", "line-height", "letter-spacing", "text-align", "vertical-align", "white-space", "text-overflow", "overflow-wrap", "line-break", "lang", "direction", "text-shadow", "text-outline", "text-outline-color", "password-mask", "transition", "cursor", "sound-focus", "sound-press", "sound-confirm", "sound-cancel", "sound-bus", "aspect-ratio", "gap", "row-gap", "column-gap", "z-index", "box-shadow", "grid-template-columns", "grid-template-rows", "grid-auto-columns", "grid-auto-rows", "grid-auto-flow", "grid-column", "grid-column-start", "grid-column-end", "grid-row", "grid-row-start", "grid-row-end", "justify-items", "justify-self"};
 }  // namespace
 
 std::uint32_t Color::packed() const noexcept {
@@ -154,7 +153,8 @@ bool parse_color(std::string_view text, Color& out) {
         out = Color{v[0], v[1], v[2], v[3]};
         return true;
     }
-    for (const Named& n : kNamed) if (text == n.name) { out = n.rgb == 0 && text == "transparent" ? Color::transparent() : Color{static_cast<float>((n.rgb >> 16) & 255) / 255.0f, static_cast<float>((n.rgb >> 8) & 255) / 255.0f, static_cast<float>(n.rgb & 255) / 255.0f, 1}; return true; }
+    if (text == "transparent") { out = Color::transparent(); return true; }
+    for (const ColorName& n : color_names()) if (text == n.name) { out = Color{static_cast<float>((n.rgb >> 16) & 255) / 255.0f, static_cast<float>((n.rgb >> 8) & 255) / 255.0f, static_cast<float>(n.rgb & 255) / 255.0f, 1}; return true; }
     return false;
 }
 
@@ -175,9 +175,6 @@ bool parse_length(std::string_view text, Length& out) {
     out = Length::px(v);
     return true;
 }
-
-bool property_inherits(std::string_view property) noexcept { for (const std::string_view p : kInherited) if (p == property) return true; return false; }
-std::vector<std::string_view> known_properties() { return std::vector<std::string_view>(std::begin(kProperties), std::end(kProperties)); }
 
 void resolve_corner_radii(const float in[4], float width, float height, float out[4]) noexcept {
     if (in == nullptr || width <= 0 || height <= 0) { out[0] = out[1] = out[2] = out[3] = 0; return; }
@@ -207,123 +204,6 @@ void inner_corner_radii(const float outer[4], const float widths[4], float box_w
     if (ry[0] + ry[3] > ph) f = std::min(f, ph / (ry[0] + ry[3]));
     if (ry[1] + ry[2] > ph) f = std::min(f, ph / (ry[1] + ry[2]));
     for (int i = 0; i < 4; ++i) { rx[i] *= f; ry[i] *= f; }
-}
-
-PropertyId parse_property_id(std::string_view p) noexcept {
-    using core::fnv1a64;
-    switch (fnv1a64(p)) {
-        case fnv1a64("display"): return p == "display" ? PropertyId::Display : PropertyId::Unknown;
-        case fnv1a64("position"): return p == "position" ? PropertyId::Position : PropertyId::Unknown;
-        case fnv1a64("width"): return p == "width" ? PropertyId::Width : PropertyId::Unknown;
-        case fnv1a64("height"): return p == "height" ? PropertyId::Height : PropertyId::Unknown;
-        case fnv1a64("min-width"): return p == "min-width" ? PropertyId::MinWidth : PropertyId::Unknown;
-        case fnv1a64("min-height"): return p == "min-height" ? PropertyId::MinHeight : PropertyId::Unknown;
-        case fnv1a64("max-width"): return p == "max-width" ? PropertyId::MaxWidth : PropertyId::Unknown;
-        case fnv1a64("max-height"): return p == "max-height" ? PropertyId::MaxHeight : PropertyId::Unknown;
-        case fnv1a64("left"): return p == "left" ? PropertyId::Left : PropertyId::Unknown;
-        case fnv1a64("top"): return p == "top" ? PropertyId::Top : PropertyId::Unknown;
-        case fnv1a64("right"): return p == "right" ? PropertyId::Right : PropertyId::Unknown;
-        case fnv1a64("bottom"): return p == "bottom" ? PropertyId::Bottom : PropertyId::Unknown;
-        case fnv1a64("margin"): return p == "margin" ? PropertyId::Margin : PropertyId::Unknown;
-        case fnv1a64("margin-top"): return p == "margin-top" ? PropertyId::MarginTop : PropertyId::Unknown;
-        case fnv1a64("margin-right"): return p == "margin-right" ? PropertyId::MarginRight : PropertyId::Unknown;
-        case fnv1a64("margin-bottom"): return p == "margin-bottom" ? PropertyId::MarginBottom : PropertyId::Unknown;
-        case fnv1a64("margin-left"): return p == "margin-left" ? PropertyId::MarginLeft : PropertyId::Unknown;
-        case fnv1a64("padding"): return p == "padding" ? PropertyId::Padding : PropertyId::Unknown;
-        case fnv1a64("padding-top"): return p == "padding-top" ? PropertyId::PaddingTop : PropertyId::Unknown;
-        case fnv1a64("padding-right"): return p == "padding-right" ? PropertyId::PaddingRight : PropertyId::Unknown;
-        case fnv1a64("padding-bottom"): return p == "padding-bottom" ? PropertyId::PaddingBottom : PropertyId::Unknown;
-        case fnv1a64("padding-left"): return p == "padding-left" ? PropertyId::PaddingLeft : PropertyId::Unknown;
-        case fnv1a64("border-width"): return p == "border-width" ? PropertyId::BorderWidth : PropertyId::Unknown;
-        case fnv1a64("border-top-width"): return p == "border-top-width" ? PropertyId::BorderTopWidth : PropertyId::Unknown;
-        case fnv1a64("border-right-width"): return p == "border-right-width" ? PropertyId::BorderRightWidth : PropertyId::Unknown;
-        case fnv1a64("border-bottom-width"): return p == "border-bottom-width" ? PropertyId::BorderBottomWidth : PropertyId::Unknown;
-        case fnv1a64("border-left-width"): return p == "border-left-width" ? PropertyId::BorderLeftWidth : PropertyId::Unknown;
-        case fnv1a64("border-radius"): return p == "border-radius" ? PropertyId::BorderRadius : PropertyId::Unknown;
-        case fnv1a64("border-top-left-radius"): return p == "border-top-left-radius" ? PropertyId::BorderTopLeftRadius : PropertyId::Unknown;
-        case fnv1a64("border-top-right-radius"): return p == "border-top-right-radius" ? PropertyId::BorderTopRightRadius : PropertyId::Unknown;
-        case fnv1a64("border-bottom-right-radius"): return p == "border-bottom-right-radius" ? PropertyId::BorderBottomRightRadius : PropertyId::Unknown;
-        case fnv1a64("border-bottom-left-radius"): return p == "border-bottom-left-radius" ? PropertyId::BorderBottomLeftRadius : PropertyId::Unknown;
-        case fnv1a64("flex-direction"): return p == "flex-direction" ? PropertyId::FlexDirection : PropertyId::Unknown;
-        case fnv1a64("flex-wrap"): return p == "flex-wrap" ? PropertyId::FlexWrap : PropertyId::Unknown;
-        case fnv1a64("justify-content"): return p == "justify-content" ? PropertyId::JustifyContent : PropertyId::Unknown;
-        case fnv1a64("align-items"): return p == "align-items" ? PropertyId::AlignItems : PropertyId::Unknown;
-        case fnv1a64("align-self"): return p == "align-self" ? PropertyId::AlignSelf : PropertyId::Unknown;
-        case fnv1a64("align-content"): return p == "align-content" ? PropertyId::AlignContent : PropertyId::Unknown;
-        case fnv1a64("flex-grow"): return p == "flex-grow" ? PropertyId::FlexGrow : PropertyId::Unknown;
-        case fnv1a64("flex-shrink"): return p == "flex-shrink" ? PropertyId::FlexShrink : PropertyId::Unknown;
-        case fnv1a64("flex-basis"): return p == "flex-basis" ? PropertyId::FlexBasis : PropertyId::Unknown;
-        case fnv1a64("flex"): return p == "flex" ? PropertyId::Flex : PropertyId::Unknown;
-        case fnv1a64("background-color"): return p == "background-color" ? PropertyId::BackgroundColor : PropertyId::Unknown;
-        case fnv1a64("border-color"): return p == "border-color" ? PropertyId::BorderColor : PropertyId::Unknown;
-        case fnv1a64("border-top-color"): return p == "border-top-color" ? PropertyId::BorderTopColor : PropertyId::Unknown;
-        case fnv1a64("border-right-color"): return p == "border-right-color" ? PropertyId::BorderRightColor : PropertyId::Unknown;
-        case fnv1a64("border-bottom-color"): return p == "border-bottom-color" ? PropertyId::BorderBottomColor : PropertyId::Unknown;
-        case fnv1a64("border-left-color"): return p == "border-left-color" ? PropertyId::BorderLeftColor : PropertyId::Unknown;
-        case fnv1a64("background-image"): return p == "background-image" ? PropertyId::BackgroundImage : PropertyId::Unknown;
-        case fnv1a64("background-slice"): return p == "background-slice" ? PropertyId::BackgroundSlice : PropertyId::Unknown;
-        case fnv1a64("background-slice-scale"): return p == "background-slice-scale" ? PropertyId::BackgroundSliceScale : PropertyId::Unknown;
-        case fnv1a64("background-slice-repeat"): return p == "background-slice-repeat" ? PropertyId::BackgroundSliceRepeat : PropertyId::Unknown;
-        case fnv1a64("background-size"): return p == "background-size" ? PropertyId::BackgroundSize : PropertyId::Unknown;
-        case fnv1a64("background-repeat"): return p == "background-repeat" ? PropertyId::BackgroundRepeat : PropertyId::Unknown;
-        case fnv1a64("background-scale"): return p == "background-scale" ? PropertyId::BackgroundScale : PropertyId::Unknown;
-        case fnv1a64("tint"): return p == "tint" ? PropertyId::Tint : PropertyId::Unknown;
-        case fnv1a64("opacity"): return p == "opacity" ? PropertyId::Opacity : PropertyId::Unknown;
-        case fnv1a64("rotate"): return p == "rotate" ? PropertyId::Rotate : PropertyId::Unknown;
-        case fnv1a64("translate"): return p == "translate" ? PropertyId::Translate : PropertyId::Unknown;
-        case fnv1a64("scale"): return p == "scale" ? PropertyId::Scale : PropertyId::Unknown;
-        case fnv1a64("transform-origin"): return p == "transform-origin" ? PropertyId::TransformOrigin : PropertyId::Unknown;
-        case fnv1a64("tooltip-delay"): return p == "tooltip-delay" ? PropertyId::TooltipDelay : PropertyId::Unknown;
-        case fnv1a64("overflow"): return p == "overflow" ? PropertyId::Overflow : PropertyId::Unknown;
-        case fnv1a64("visibility"): return p == "visibility" ? PropertyId::Visibility : PropertyId::Unknown;
-        case fnv1a64("color"): return p == "color" ? PropertyId::Color : PropertyId::Unknown;
-        case fnv1a64("font-size"): return p == "font-size" ? PropertyId::FontSize : PropertyId::Unknown;
-        case fnv1a64("font-family"): return p == "font-family" ? PropertyId::FontFamily : PropertyId::Unknown;
-        case fnv1a64("font-style"): return p == "font-style" ? PropertyId::FontStyle : PropertyId::Unknown;
-        case fnv1a64("-unity-font-style"): return p == "-unity-font-style" ? PropertyId::FontStyle : PropertyId::Unknown;
-        case fnv1a64("font-weight"): return p == "font-weight" ? PropertyId::FontWeight : PropertyId::Unknown;
-        case fnv1a64("line-height"): return p == "line-height" ? PropertyId::LineHeight : PropertyId::Unknown;
-        case fnv1a64("letter-spacing"): return p == "letter-spacing" ? PropertyId::LetterSpacing : PropertyId::Unknown;
-        case fnv1a64("text-align"): return p == "text-align" ? PropertyId::TextAlign : PropertyId::Unknown;
-        case fnv1a64("vertical-align"): return p == "vertical-align" ? PropertyId::VerticalAlign : PropertyId::Unknown;
-        case fnv1a64("white-space"): return p == "white-space" ? PropertyId::WhiteSpace : PropertyId::Unknown;
-        case fnv1a64("text-overflow"): return p == "text-overflow" ? PropertyId::TextOverflow : PropertyId::Unknown;
-        case fnv1a64("overflow-wrap"): return p == "overflow-wrap" ? PropertyId::OverflowWrap : PropertyId::Unknown;
-        case fnv1a64("line-break"): return p == "line-break" ? PropertyId::LineBreak : PropertyId::Unknown;
-        case fnv1a64("lang"): return p == "lang" ? PropertyId::Lang : PropertyId::Unknown;
-        case fnv1a64("direction"): return p == "direction" ? PropertyId::Direction : PropertyId::Unknown;
-        case fnv1a64("text-shadow"): return p == "text-shadow" ? PropertyId::TextShadow : PropertyId::Unknown;
-        case fnv1a64("text-outline"): return p == "text-outline" ? PropertyId::TextOutline : PropertyId::Unknown;
-        case fnv1a64("text-outline-color"): return p == "text-outline-color" ? PropertyId::TextOutlineColor : PropertyId::Unknown;
-        case fnv1a64("password-mask"): return p == "password-mask" ? PropertyId::PasswordMask : PropertyId::Unknown;
-        case fnv1a64("transition"): return p == "transition" ? PropertyId::Transition : PropertyId::Unknown;
-        case fnv1a64("cursor"): return p == "cursor" ? PropertyId::Cursor : PropertyId::Unknown;
-        case fnv1a64("sound-focus"): return p == "sound-focus" ? PropertyId::SoundFocus : PropertyId::Unknown;
-        case fnv1a64("sound-press"): return p == "sound-press" ? PropertyId::SoundPress : PropertyId::Unknown;
-        case fnv1a64("sound-confirm"): return p == "sound-confirm" ? PropertyId::SoundConfirm : PropertyId::Unknown;
-        case fnv1a64("sound-cancel"): return p == "sound-cancel" ? PropertyId::SoundCancel : PropertyId::Unknown;
-        case fnv1a64("sound-bus"): return p == "sound-bus" ? PropertyId::SoundBus : PropertyId::Unknown;
-        case fnv1a64("aspect-ratio"): return p == "aspect-ratio" ? PropertyId::AspectRatio : PropertyId::Unknown;
-        case fnv1a64("gap"): return p == "gap" ? PropertyId::Gap : PropertyId::Unknown;
-        case fnv1a64("row-gap"): return p == "row-gap" ? PropertyId::RowGap : PropertyId::Unknown;
-        case fnv1a64("column-gap"): return p == "column-gap" ? PropertyId::ColumnGap : PropertyId::Unknown;
-        case fnv1a64("z-index"): return p == "z-index" ? PropertyId::ZIndex : PropertyId::Unknown;
-        case fnv1a64("box-shadow"): return p == "box-shadow" ? PropertyId::BoxShadow : PropertyId::Unknown;
-        case fnv1a64("grid-template-columns"): return p == "grid-template-columns" ? PropertyId::GridTemplateColumns : PropertyId::Unknown;
-        case fnv1a64("grid-template-rows"): return p == "grid-template-rows" ? PropertyId::GridTemplateRows : PropertyId::Unknown;
-        case fnv1a64("grid-auto-columns"): return p == "grid-auto-columns" ? PropertyId::GridAutoColumns : PropertyId::Unknown;
-        case fnv1a64("grid-auto-rows"): return p == "grid-auto-rows" ? PropertyId::GridAutoRows : PropertyId::Unknown;
-        case fnv1a64("grid-auto-flow"): return p == "grid-auto-flow" ? PropertyId::GridAutoFlow : PropertyId::Unknown;
-        case fnv1a64("grid-column"): return p == "grid-column" ? PropertyId::GridColumn : PropertyId::Unknown;
-        case fnv1a64("grid-column-start"): return p == "grid-column-start" ? PropertyId::GridColumnStart : PropertyId::Unknown;
-        case fnv1a64("grid-column-end"): return p == "grid-column-end" ? PropertyId::GridColumnEnd : PropertyId::Unknown;
-        case fnv1a64("grid-row"): return p == "grid-row" ? PropertyId::GridRow : PropertyId::Unknown;
-        case fnv1a64("grid-row-start"): return p == "grid-row-start" ? PropertyId::GridRowStart : PropertyId::Unknown;
-        case fnv1a64("grid-row-end"): return p == "grid-row-end" ? PropertyId::GridRowEnd : PropertyId::Unknown;
-        case fnv1a64("justify-items"): return p == "justify-items" ? PropertyId::JustifyItems : PropertyId::Unknown;
-        case fnv1a64("justify-self"): return p == "justify-self" ? PropertyId::JustifySelf : PropertyId::Unknown;
-        default: return PropertyId::Unknown;
-    }
 }
 
 namespace {
@@ -411,12 +291,7 @@ bool parse_background_size_value(std::string_view value, float out[2]) {
 }
 
 bool parse_background_repeat_value(std::string_view value, std::uint8_t& bits) {
-    const std::string_view v = trim(value);
-    if (v == "repeat") { bits = 3; return true; }
-    if (v == "no-repeat") { bits = 0; return true; }
-    if (v == "repeat-x") { bits = 1; return true; }
-    if (v == "repeat-y") { bits = 2; return true; }
-    return false;
+    return parse_word(PropertyId::BackgroundRepeat, trim(value), bits);
 }
 
 bool parse_background_slice_repeat_value(std::string_view value, std::uint8_t& packed) {
@@ -424,7 +299,7 @@ bool parse_background_slice_repeat_value(std::string_view value, std::uint8_t& p
     if (w.empty() || w.size() > 2) return false;
     SliceRepeat v[2] = {SliceRepeat::Stretch, SliceRepeat::Stretch};
     for (std::size_t i = 0; i < w.size(); ++i) {
-        if (!parse_enum(w[i], {{"stretch", SliceRepeat::Stretch}, {"repeat", SliceRepeat::Repeat}, {"round", SliceRepeat::Round}}, v[i])) return false;
+        if (!parse_word(PropertyId::BackgroundSliceRepeat, w[i], v[i])) return false;
     }
     if (w.size() == 1) v[1] = v[0];
     packed = static_cast<std::uint8_t>(static_cast<std::uint8_t>(v[0]) | (static_cast<std::uint8_t>(v[1]) << 2));
@@ -505,11 +380,12 @@ std::string parse_font_family_value(std::string_view value) {
 }
 
 bool parse_font_style_value(std::string_view value, std::uint8_t& flags, FontStyle& style, int& weight) {
-    if (value == "normal") { flags = 3; style = FontStyle::Normal; weight = 400; return true; }
-    if (value == "italic") { flags = 1; style = FontStyle::Italic; return true; }
-    if (value == "bold") { flags = 2; weight = 700; return true; }
-    if (value == "bold-and-italic") { flags = 3; style = FontStyle::Italic; weight = 700; return true; }
-    return false;
+    std::uint8_t word = 0;  // bit 0: italic, bit 1: bold
+    if (!parse_word(PropertyId::FontStyle, value, word)) return false;
+    flags = word == 0 ? std::uint8_t{3} : word;  // normal sets both, the others what they name
+    if ((flags & 1u) != 0) style = (word & 1u) != 0 ? FontStyle::Italic : FontStyle::Normal;
+    if ((flags & 2u) != 0) weight = (word & 2u) != 0 ? 700 : 400;
+    return true;
 }
 
 bool parse_font_weight_value(std::string_view value, int& out) {
@@ -587,11 +463,7 @@ bool parse_transitions_value(std::string_view value, std::vector<Transition>& ou
                 float secs = 0;
                 if (item.ends_with("ms") && parse_float(item.substr(0, item.size() - 2), secs)) { (t.duration == 0 ? t.duration : t.delay) = secs / 1000.0f; continue; }
                 if (item.ends_with("s") && parse_float(item.substr(0, item.size() - 1), secs)) { (t.duration == 0 ? t.duration : t.delay) = secs; continue; }
-                if (item == "linear") t.easing = Easing::Linear;
-                else if (item == "ease-in") t.easing = Easing::EaseIn;
-                else if (item == "ease-out") t.easing = Easing::EaseOut;
-                else if (item == "ease-in-out" || item == "ease") t.easing = Easing::EaseInOut;
-                else { out.resize(n - 1); return false; }  // the entries before the bad one stay, as before
+                if (item == "none" || !parse_word(PropertyId::Transition, item, t.easing)) { out.resize(n - 1); return false; }  // the entries before the bad one stay, as before
             }
         }
         start = comma + 1;
@@ -1042,9 +914,16 @@ bool parse_grid_span_value(std::string_view value, GridLine& start, GridLine& en
     return parse_grid_line_value(value.substr(0, slash), start) && parse_grid_line_value(value.substr(slash + 1), end);
 }
 
-bool property_accepts_inherit(PropertyId id) noexcept {
-    return id == PropertyId::Color || id == PropertyId::FontSize || id == PropertyId::FontFamily || id == PropertyId::TextAlign || id == PropertyId::VerticalAlign || id == PropertyId::LineHeight ||
-           id == PropertyId::SoundFocus || id == PropertyId::SoundPress || id == PropertyId::SoundConfirm || id == PropertyId::SoundCancel || id == PropertyId::SoundBus;
+// `note` names a word that is taken and does nothing: a cursor, or a property to move, that there is not.
+void note_cursor(std::string_view value, std::string* note) {
+    const auto same = [&](const WordValue& w) {
+        return std::ranges::equal(w.name, value, {}, {}, [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+    };
+    if (note != nullptr && std::ranges::none_of(property_info(PropertyId::Cursor)->words, same)) *note = "there is no cursor " + std::string(value) + ", so the arrow shows";
+}
+void note_transitions(std::span<const Transition> list, std::string* note) {
+    for (const Transition& t : list)
+        if (note != nullptr && parse_property_id(t.property) == PropertyId::Unknown) { *note = "transition moves " + t.property + ", which is no property"; return; }
 }
 
 // nine-slice insets: a negative one is 0, and `note` says so
@@ -1125,20 +1004,38 @@ bool compile_declaration(std::string_view property, std::string_view value, bool
     out.property = id;
     if (has_var) {
         out.kind = SetterKind::Var;
-        out.data.aux = static_cast<std::uint32_t>(strings.size());
+        out.data.var = {static_cast<std::uint32_t>(strings.size()), 0};
         strings.emplace_back(value);
         return true;
     }
     value = trim(value);
     if (value == "inherit") {
-        if (!property_accepts_inherit(id)) return false;
+        if (!property_info(id)->takes_inherit) return false;
         out.kind = SetterKind::Inherit;
         return true;
     }
     out.kind = SetterKind::Typed;
     switch (id) {
-        case PropertyId::Display: { Display v; if (!parse_enum(value, {{"flex", Display::Flex}, {"none", Display::None}, {"grid", Display::Grid}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::Position: { Position v; if (!parse_enum(value, {{"relative", Position::Relative}, {"absolute", Position::Absolute}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
+        case PropertyId::Display:
+        case PropertyId::Position:
+        case PropertyId::FlexDirection:
+        case PropertyId::FlexWrap:
+        case PropertyId::JustifyContent:
+        case PropertyId::AlignItems:
+        case PropertyId::AlignSelf:
+        case PropertyId::AlignContent:
+        case PropertyId::BackgroundScale:
+        case PropertyId::Overflow:
+        case PropertyId::Visibility:
+        case PropertyId::TextAlign:
+        case PropertyId::VerticalAlign:
+        case PropertyId::WhiteSpace:
+        case PropertyId::TextOverflow:
+        case PropertyId::OverflowWrap:
+        case PropertyId::LineBreak:
+        case PropertyId::Direction:
+        case PropertyId::JustifyItems:
+        case PropertyId::JustifySelf: return parse_word(id, value, out.enum_value);
         case PropertyId::Width:
         case PropertyId::Height:
         case PropertyId::MinWidth:
@@ -1175,14 +1072,6 @@ bool compile_declaration(std::string_view property, std::string_view value, bool
         case PropertyId::FlexShrink:
         case PropertyId::FontSize:
         case PropertyId::LetterSpacing: return parse_float(value, out.data.f4[0]);
-        case PropertyId::FlexDirection: { FlexDirection v; if (!parse_enum(value, {{"row", FlexDirection::Row}, {"row-reverse", FlexDirection::RowReverse}, {"column", FlexDirection::Column}, {"column-reverse", FlexDirection::ColumnReverse}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::FlexWrap: { FlexWrap v; if (!parse_enum(value, {{"nowrap", FlexWrap::NoWrap}, {"wrap", FlexWrap::Wrap}, {"wrap-reverse", FlexWrap::WrapReverse}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::JustifyContent: { Justify v; if (!parse_enum(value, {{"flex-start", Justify::FlexStart}, {"start", Justify::FlexStart}, {"flex-end", Justify::FlexEnd}, {"end", Justify::FlexEnd}, {"center", Justify::Center}, {"space-between", Justify::SpaceBetween}, {"space-around", Justify::SpaceAround}, {"space-evenly", Justify::SpaceEvenly}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::AlignItems:
-        case PropertyId::AlignSelf:
-        case PropertyId::JustifyItems:
-        case PropertyId::JustifySelf: { Align v; if (!parse_enum(value, {{"auto", Align::Auto}, {"flex-start", Align::FlexStart}, {"start", Align::FlexStart}, {"flex-end", Align::FlexEnd}, {"end", Align::FlexEnd}, {"center", Align::Center}, {"stretch", Align::Stretch}, {"baseline", Align::Baseline}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::AlignContent: { AlignContent v; if (!parse_enum(value, {{"flex-start", AlignContent::FlexStart}, {"start", AlignContent::FlexStart}, {"flex-end", AlignContent::FlexEnd}, {"end", AlignContent::FlexEnd}, {"center", AlignContent::Center}, {"stretch", AlignContent::Stretch}, {"space-between", AlignContent::SpaceBetween}, {"space-around", AlignContent::SpaceAround}, {"space-evenly", AlignContent::SpaceEvenly}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
         case PropertyId::Flex: return parse_flex_value(value, out.data.flex.grow, out.data.flex.shrink, out.data.flex.basis);
         case PropertyId::BackgroundColor:
         case PropertyId::BorderTopColor:
@@ -1217,39 +1106,30 @@ bool compile_declaration(std::string_view property, std::string_view value, bool
         case PropertyId::BackgroundSliceRepeat: return parse_background_slice_repeat_value(value, out.enum_value);
         case PropertyId::BackgroundSize: return parse_background_size_value(value, out.data.f4);
         case PropertyId::BackgroundRepeat: return parse_background_repeat_value(value, out.enum_value);
-        case PropertyId::BackgroundScale: { ScaleMode v; if (!parse_enum(value, {{"stretch-to-fill", ScaleMode::StretchToFill}, {"scale-to-fit", ScaleMode::ScaleToFit}, {"scale-and-crop", ScaleMode::ScaleAndCrop}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
         case PropertyId::Opacity: if (!parse_float(value, out.data.f4[0])) return false; out.data.f4[0] = std::clamp(out.data.f4[0], 0.0f, 1.0f); return true;
         case PropertyId::Rotate: return parse_rotate_value(value, out.data.f4[0]);
         case PropertyId::Translate: return parse_translate_value(value, out.data.l4);
         case PropertyId::Scale: return parse_scale_value(value, out.data.f4);
         case PropertyId::TransformOrigin: return parse_transform_origin_value(value, out.data.l4);
         case PropertyId::TooltipDelay: return parse_tooltip_delay_value(value, out.data.f4[0]);
-        case PropertyId::Overflow: { Overflow v; if (!parse_enum(value, {{"visible", Overflow::Visible}, {"hidden", Overflow::Hidden}, {"scroll", Overflow::Scroll}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::Visibility: { Visibility v; if (!parse_enum(value, {{"visible", Visibility::Visible}, {"hidden", Visibility::Hidden}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
         case PropertyId::FontFamily: out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.push_back(parse_font_family_value(value)); return true;
         case PropertyId::FontStyle: return parse_font_style_value(value, out.flags, out.data.font_style.style, out.data.font_style.weight);
         case PropertyId::FontWeight: return parse_font_weight_value(value, out.data.i);
         case PropertyId::LineHeight: return parse_line_height_value(value, out.data.f4[0]);
-        case PropertyId::TextAlign: { TextAlign v; if (!parse_enum(value, {{"left", TextAlign::Left}, {"center", TextAlign::Center}, {"right", TextAlign::Right}, {"justify", TextAlign::Justify}, {"start", TextAlign::Left}, {"end", TextAlign::Right}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::VerticalAlign: { VerticalAlign v; if (!parse_enum(value, {{"top", VerticalAlign::Top}, {"middle", VerticalAlign::Middle}, {"bottom", VerticalAlign::Bottom}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::WhiteSpace: { WhiteSpace v; if (!parse_enum(value, {{"normal", WhiteSpace::Normal}, {"nowrap", WhiteSpace::NoWrap}, {"pre", WhiteSpace::Pre}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::TextOverflow: { TextOverflow v; if (!parse_enum(value, {{"clip", TextOverflow::Clip}, {"ellipsis", TextOverflow::Ellipsis}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::OverflowWrap: { OverflowWrap v; if (!parse_enum(value, {{"normal", OverflowWrap::Normal}, {"anywhere", OverflowWrap::Anywhere}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::LineBreak: { LineBreakMode v; if (!parse_enum(value, {{"auto", LineBreakMode::Strict}, {"strict", LineBreakMode::Strict}, {"normal", LineBreakMode::Normal}, {"loose", LineBreakMode::Loose}, {"anywhere", LineBreakMode::Anywhere}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
-        case PropertyId::Lang:
-        case PropertyId::Cursor: out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.emplace_back(value); return true;
+        case PropertyId::Lang: out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.emplace_back(value); return true;
+        case PropertyId::Cursor: note_cursor(value, note); out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.emplace_back(value); return true;
         case PropertyId::SoundFocus:
         case PropertyId::SoundPress:
         case PropertyId::SoundConfirm:
         case PropertyId::SoundCancel: out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.push_back(parse_sound_value(value)); return true;
         case PropertyId::SoundBus: out.data.aux = static_cast<std::uint32_t>(strings.size()); strings.push_back(parse_sound_bus_value(value)); return true;
-        case PropertyId::Direction: { TextDirection v; if (!parse_enum(value, {{"auto", TextDirection::Auto}, {"ltr", TextDirection::Ltr}, {"rtl", TextDirection::Rtl}}, v)) return false; out.enum_value = static_cast<std::uint8_t>(v); return true; }
         case PropertyId::TextShadow: return parse_text_shadow_value(value, out.data.text_shadow.enabled, out.data.text_shadow.offset, out.flags, out.data.text_shadow.color);
         case PropertyId::TextOutline: return parse_text_outline_value(value, out.data.text_outline.width, out.flags, out.data.text_outline.color);
         case PropertyId::PasswordMask: return parse_password_mask_value(value, out.data.cp);
         case PropertyId::Transition: {
             std::vector<Transition> parsed;
             if (!parse_transitions_value(value, parsed)) return false;
+            note_transitions(parsed, note);
             out.data.aux = static_cast<std::uint32_t>(transitions.size());
             transitions.push_back(std::move(parsed));
             return true;
@@ -1491,8 +1371,8 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
     float f = 0;
     Color c;
     switch (property) {
-        case PropertyId::Display: return parse_enum(value, {{"flex", Display::Flex}, {"none", Display::None}, {"grid", Display::Grid}}, s.display);
-        case PropertyId::Position: return parse_enum(value, {{"relative", Position::Relative}, {"absolute", Position::Absolute}}, s.position);
+        case PropertyId::Display: return parse_word(property, value, s.display);
+        case PropertyId::Position: return parse_word(property, value, s.position);
         case PropertyId::Width: return parse_length(value, s.width);
         case PropertyId::Height: return parse_length(value, s.height);
         case PropertyId::MinWidth: return parse_length(value, s.min_width);
@@ -1528,12 +1408,12 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         case PropertyId::BorderTopRightRadius: if (!parse_float(value, f)) return false; s.border_radius[1] = f; return true;
         case PropertyId::BorderBottomRightRadius: if (!parse_float(value, f)) return false; s.border_radius[2] = f; return true;
         case PropertyId::BorderBottomLeftRadius: if (!parse_float(value, f)) return false; s.border_radius[3] = f; return true;
-        case PropertyId::FlexDirection: return parse_enum(value, {{"row", FlexDirection::Row}, {"row-reverse", FlexDirection::RowReverse}, {"column", FlexDirection::Column}, {"column-reverse", FlexDirection::ColumnReverse}}, s.flex_direction);
-        case PropertyId::FlexWrap: return parse_enum(value, {{"nowrap", FlexWrap::NoWrap}, {"wrap", FlexWrap::Wrap}, {"wrap-reverse", FlexWrap::WrapReverse}}, s.flex_wrap);
-        case PropertyId::JustifyContent: return parse_enum(value, {{"flex-start", Justify::FlexStart}, {"start", Justify::FlexStart}, {"flex-end", Justify::FlexEnd}, {"end", Justify::FlexEnd}, {"center", Justify::Center}, {"space-between", Justify::SpaceBetween}, {"space-around", Justify::SpaceAround}, {"space-evenly", Justify::SpaceEvenly}}, s.justify_content);
-        case PropertyId::AlignItems: return parse_enum(value, {{"auto", Align::Auto}, {"flex-start", Align::FlexStart}, {"start", Align::FlexStart}, {"flex-end", Align::FlexEnd}, {"end", Align::FlexEnd}, {"center", Align::Center}, {"stretch", Align::Stretch}, {"baseline", Align::Baseline}}, s.align_items);
-        case PropertyId::AlignSelf: return parse_enum(value, {{"auto", Align::Auto}, {"flex-start", Align::FlexStart}, {"start", Align::FlexStart}, {"flex-end", Align::FlexEnd}, {"end", Align::FlexEnd}, {"center", Align::Center}, {"stretch", Align::Stretch}, {"baseline", Align::Baseline}}, s.align_self);
-        case PropertyId::AlignContent: return parse_enum(value, {{"flex-start", AlignContent::FlexStart}, {"start", AlignContent::FlexStart}, {"flex-end", AlignContent::FlexEnd}, {"end", AlignContent::FlexEnd}, {"center", AlignContent::Center}, {"stretch", AlignContent::Stretch}, {"space-between", AlignContent::SpaceBetween}, {"space-around", AlignContent::SpaceAround}, {"space-evenly", AlignContent::SpaceEvenly}}, s.align_content);
+        case PropertyId::FlexDirection: return parse_word(property, value, s.flex_direction);
+        case PropertyId::FlexWrap: return parse_word(property, value, s.flex_wrap);
+        case PropertyId::JustifyContent: return parse_word(property, value, s.justify_content);
+        case PropertyId::AlignItems: return parse_word(property, value, s.align_items);
+        case PropertyId::AlignSelf: return parse_word(property, value, s.align_self);
+        case PropertyId::AlignContent: return parse_word(property, value, s.align_content);
         case PropertyId::FlexGrow: if (!parse_float(value, f)) return false; s.flex_grow = f; return true;
         case PropertyId::FlexShrink: if (!parse_float(value, f)) return false; s.flex_shrink = f; return true;
         case PropertyId::FlexBasis: return parse_length(value, s.flex_basis);
@@ -1561,7 +1441,7 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         case PropertyId::BackgroundSliceRepeat: { std::uint8_t packed = 0; if (!parse_background_slice_repeat_value(value, packed)) return false; s.background_slice_repeat[0] = static_cast<SliceRepeat>(packed & 3u); s.background_slice_repeat[1] = static_cast<SliceRepeat>((packed >> 2) & 3u); return true; }
         case PropertyId::BackgroundSize: return parse_background_size_value(value, s.background_size);
         case PropertyId::BackgroundRepeat: { std::uint8_t bits = 0; if (!parse_background_repeat_value(value, bits)) return false; s.background_repeat[0] = (bits & 1u) != 0; s.background_repeat[1] = (bits & 2u) != 0; return true; }
-        case PropertyId::BackgroundScale: return parse_enum(value, {{"stretch-to-fill", ScaleMode::StretchToFill}, {"scale-to-fit", ScaleMode::ScaleToFit}, {"scale-and-crop", ScaleMode::ScaleAndCrop}}, s.background_scale);
+        case PropertyId::BackgroundScale: return parse_word(property, value, s.background_scale);
         case PropertyId::Tint: if (!parse_color(value, c)) return false; s.tint = c; return true;
         case PropertyId::Opacity: if (!parse_float(value, f)) return false; s.opacity = std::clamp(f, 0.0f, 1.0f); return true;
         case PropertyId::Rotate: return parse_rotate_value(value, s.rotate);
@@ -1569,8 +1449,8 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         case PropertyId::Scale: { float xy[2]; if (!parse_scale_value(value, xy)) return false; s.scale_x = xy[0]; s.scale_y = xy[1]; return true; }
         case PropertyId::TransformOrigin: { Length xy[2]; if (!parse_transform_origin_value(value, xy)) return false; s.transform_origin_x = xy[0]; s.transform_origin_y = xy[1]; return true; }
         case PropertyId::TooltipDelay: return parse_tooltip_delay_value(value, s.tooltip_delay);
-        case PropertyId::Overflow: return parse_enum(value, {{"visible", Overflow::Visible}, {"hidden", Overflow::Hidden}, {"scroll", Overflow::Scroll}}, s.overflow);
-        case PropertyId::Visibility: return parse_enum(value, {{"visible", Visibility::Visible}, {"hidden", Visibility::Hidden}}, s.visibility);
+        case PropertyId::Overflow: return parse_word(property, value, s.overflow);
+        case PropertyId::Visibility: return parse_word(property, value, s.visibility);
         case PropertyId::Color: if (!parse_color(value, c)) return false; s.color = c; return true;
         case PropertyId::FontSize: if (!parse_float(value, f)) return false; s.font_size = f; return true;
         case PropertyId::FontFamily: s.font_family = parse_font_family_value(value); return true;
@@ -1584,14 +1464,14 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         case PropertyId::FontWeight: return parse_font_weight_value(value, s.font_weight);
         case PropertyId::LineHeight: return parse_line_height_value(value, s.line_height);
         case PropertyId::LetterSpacing: if (!parse_float(value, f)) return false; s.letter_spacing = f; return true;
-        case PropertyId::TextAlign: return parse_enum(value, {{"left", TextAlign::Left}, {"center", TextAlign::Center}, {"right", TextAlign::Right}, {"justify", TextAlign::Justify}, {"start", TextAlign::Left}, {"end", TextAlign::Right}}, s.text_align);
-        case PropertyId::VerticalAlign: return parse_enum(value, {{"top", VerticalAlign::Top}, {"middle", VerticalAlign::Middle}, {"bottom", VerticalAlign::Bottom}}, s.vertical_align);
-        case PropertyId::WhiteSpace: return parse_enum(value, {{"normal", WhiteSpace::Normal}, {"nowrap", WhiteSpace::NoWrap}, {"pre", WhiteSpace::Pre}}, s.white_space);
-        case PropertyId::TextOverflow: return parse_enum(value, {{"clip", TextOverflow::Clip}, {"ellipsis", TextOverflow::Ellipsis}}, s.text_overflow);
-        case PropertyId::OverflowWrap: return parse_enum(value, {{"normal", OverflowWrap::Normal}, {"anywhere", OverflowWrap::Anywhere}}, s.overflow_wrap);
-        case PropertyId::LineBreak: return parse_enum(value, {{"auto", LineBreakMode::Strict}, {"strict", LineBreakMode::Strict}, {"normal", LineBreakMode::Normal}, {"loose", LineBreakMode::Loose}, {"anywhere", LineBreakMode::Anywhere}}, s.line_break);
+        case PropertyId::TextAlign: return parse_word(property, value, s.text_align);
+        case PropertyId::VerticalAlign: return parse_word(property, value, s.vertical_align);
+        case PropertyId::WhiteSpace: return parse_word(property, value, s.white_space);
+        case PropertyId::TextOverflow: return parse_word(property, value, s.text_overflow);
+        case PropertyId::OverflowWrap: return parse_word(property, value, s.overflow_wrap);
+        case PropertyId::LineBreak: return parse_word(property, value, s.line_break);
         case PropertyId::Lang: s.language = std::string(value); return true;
-        case PropertyId::Direction: return parse_enum(value, {{"auto", TextDirection::Auto}, {"ltr", TextDirection::Ltr}, {"rtl", TextDirection::Rtl}}, s.direction);
+        case PropertyId::Direction: return parse_word(property, value, s.direction);
         case PropertyId::TextShadow: {
             bool en = false; float off[2] = {0, 0}; std::uint8_t flags = 0; Color col;
             if (!parse_text_shadow_value(value, en, off, flags, col)) return false;
@@ -1608,8 +1488,11 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         }
         case PropertyId::TextOutlineColor: if (!parse_color(value, c)) return false; s.text_outline_color = c; return true;
         case PropertyId::PasswordMask: return parse_password_mask_value(value, s.password_mask);
-        case PropertyId::Transition: return parse_transitions_value(value, s.transitions);
-        case PropertyId::Cursor: s.cursor = std::string(value); return true;
+        case PropertyId::Transition:
+            if (!parse_transitions_value(value, s.transitions)) return false;
+            note_transitions(s.transitions, note);
+            return true;
+        case PropertyId::Cursor: note_cursor(value, note); s.cursor = std::string(value); return true;
         case PropertyId::SoundFocus: set_sound_field(s.sounds, &UiStyleSounds::focus, 1u, parse_sound_value(value)); return true;
         case PropertyId::SoundPress: set_sound_field(s.sounds, &UiStyleSounds::press, 2u, parse_sound_value(value)); return true;
         case PropertyId::SoundConfirm: set_sound_field(s.sounds, &UiStyleSounds::confirm, 4u, parse_sound_value(value)); return true;
@@ -1632,8 +1515,8 @@ bool apply_property(ComputedStyle& s, PropertyId property, std::string_view valu
         case PropertyId::GridRow: return parse_grid_span_value(value, s.grid_row_start, s.grid_row_end);
         case PropertyId::GridRowStart: return parse_grid_line_value(value, s.grid_row_start);
         case PropertyId::GridRowEnd: return parse_grid_line_value(value, s.grid_row_end);
-        case PropertyId::JustifyItems: return parse_enum(value, {{"auto", Align::Auto}, {"flex-start", Align::FlexStart}, {"start", Align::FlexStart}, {"flex-end", Align::FlexEnd}, {"end", Align::FlexEnd}, {"center", Align::Center}, {"stretch", Align::Stretch}, {"baseline", Align::Baseline}}, s.justify_items);
-        case PropertyId::JustifySelf: return parse_enum(value, {{"auto", Align::Auto}, {"flex-start", Align::FlexStart}, {"start", Align::FlexStart}, {"flex-end", Align::FlexEnd}, {"end", Align::FlexEnd}, {"center", Align::Center}, {"stretch", Align::Stretch}, {"baseline", Align::Baseline}}, s.justify_self);
+        case PropertyId::JustifyItems: return parse_word(property, value, s.justify_items);
+        case PropertyId::JustifySelf: return parse_word(property, value, s.justify_self);
         case PropertyId::Unknown: return false;
     }
     return false;
@@ -1651,19 +1534,9 @@ platform::CursorShape parse_cursor_shape(std::string_view value) noexcept {
     if (value.empty() || value.size() >= sizeof(buf)) return platform::CursorShape::Arrow;
     for (std::size_t i = 0; i < value.size(); ++i) buf[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(value[i])));
     const std::string_view k(buf, value.size());
-    if (k == "auto" || k == "default" || k == "arrow") return platform::CursorShape::Arrow;
-    if (k == "text" || k == "vertical-text") return platform::CursorShape::Text;
-    if (k == "pointer" || k == "hand") return platform::CursorShape::Hand;
-    if (k == "ew-resize" || k == "col-resize" || k == "e-resize" || k == "w-resize" || k == "resize-horizontal") return platform::CursorShape::ResizeHorizontal;
-    if (k == "ns-resize" || k == "row-resize" || k == "n-resize" || k == "s-resize" || k == "resize-vertical") return platform::CursorShape::ResizeVertical;
-    if (k == "nwse-resize" || k == "nw-resize" || k == "se-resize") return platform::CursorShape::ResizeDiagNWSE;
-    if (k == "nesw-resize" || k == "ne-resize" || k == "sw-resize") return platform::CursorShape::ResizeDiagNESW;
-    if (k == "move" || k == "all-scroll" || k == "grab" || k == "grabbing") return platform::CursorShape::Move;
-    if (k == "not-allowed" || k == "no-drop") return platform::CursorShape::NotAllowed;
-    if (k == "crosshair" || k == "cell") return platform::CursorShape::Crosshair;
-    if (k == "pen") return platform::CursorShape::Pen;
-    if (k == "pin") return platform::CursorShape::Pin;
-    return platform::CursorShape::Arrow;
+    platform::CursorShape shape = platform::CursorShape::Arrow;
+    (void)parse_word(PropertyId::Cursor, k, shape);
+    return shape;
 }
 
 }  // namespace jage::ui

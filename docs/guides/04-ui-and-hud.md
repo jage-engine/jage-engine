@@ -40,10 +40,10 @@ The scene also contains **Subtitles**. Its `assets/ui/subtitles.xml` and `assets
 
 ## Step 2: Read the markup
 
-Open `assets/ui/hud.xml` in your code editor. Open your project folder in VS Code, so that the `assets` folder is in the file tree.
+Double-click `assets/ui/hud.xml` in the Project panel. It opens in your code editor with your project folder beside it. In VS Code, install the extension **XML** by Red Hat when VS Code offers it. From then on it completes the names of elements and attributes, explains them when you hover over them and underlines a name that does not exist.
 
 ```xml
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement name="root" class="root" picking="ignore">
     <Label name="title" class="title" text="Glimmer"/>
     <Label name="angle" class="value" text="0 DEGREES"/>
@@ -54,12 +54,14 @@ Open `assets/ui/hud.xml` in your code editor. Open your project folder in VS Cod
 </UI>
 ```
 
-- `<UI>` wraps every document.
+- `<UI>` wraps every document. `xmlns="urn:jage:ui"` helps your code editor and changes nothing in the game.
 - Each element has a type: `VisualElement` is a plain box, `Label` shows text, `Button` can be clicked.
 - `name` is a unique name your code uses to find the element. `class` links the element to rules in the style sheet. An element can have several classes, with a space between them.
 - `picking="ignore"` makes an element let clicks and touches through.
 
 The elements you can use are `VisualElement`, `Label`, `Button`, `Image`, `TextField`, `NumberField`, `Toggle`, `Slider`, `ScrollView`, `ListView`, `Dropdown`, `ProgressBar`, `Canvas`, `InputGlyph`, `InputPrompt` and `Credits`. The command `jage ui types` lists them in a terminal.
+
+A control you write in C# is added from code. It does not stand in a markup file.
 
 While a player types into a `TextField`, the keys of your input actions rest, so the letters do not move the character. Set `ReadsWhileTyping` on an action map whose keys must work then, for example Enter to send a chat line.
 
@@ -85,6 +87,12 @@ Open `assets/ui/hud.uss`. This is a shortened view of it.
 The style sheet reads like CSS. It has class, type and name selectors, the states `:hover`, `:active`, `:focus` and `:disabled`, descendant and child selectors, variables with `var()`, and a flexbox layout. A rule in your project's sheet wins over the engine's default look for the same property.
 
 If a property is misspelled, the Console prints a warning with the file and line, for example `hud.uss:3: unknown declaration font-sizee: 22px`. The game leaves that one property out and shows the rest. Check the Console after every edit.
+
+To see every mistake of your screens at once, choose **Terminal > Run Task** in VS Code and then **JAGE: check screens**. The Problems list names each unknown element, attribute, property, class and text key with its line, and a click takes you there. In a terminal, `jage ui check` in the project folder prints the same list.
+
+VS Code treats a style sheet as CSS. It also offers CSS properties that JAGE does not have, and for a property both know it shows what CSS says about it. The check tells you when you used something JAGE does not take.
+
+To find the object that shows a screen, right-click the `.xml` or `.uss` file in the Project panel and choose **Show in Game View**. **Open in Code Editor** stands beside it and does what a double-click does.
 
 ## Step 4: Add a score label
 
@@ -195,7 +203,7 @@ A menu or a pause screen is another document.
 A button is an element in the markup. Style its states in the sheet.
 
 ```xml
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement name="root" class="root">
     <Button name="resume" class="card" text="Resume"/>
   </VisualElement>

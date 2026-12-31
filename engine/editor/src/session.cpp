@@ -1720,7 +1720,7 @@ void Session::take_asset_events() {
         }
         else if (e.type != assets::ChangeEvent::Added) {
             if (e.type == assets::ChangeEvent::Imported && assets::is_ui_text_path(e.path))
-                for (const assets::Issue& i : assets_->issues()) if (i.id == e.id) log(core::Severity::Warning, "assets", e.path + ": " + i.reason);
+                for (const assets::Issue& i : assets_->issues()) if (i.id == e.id) log(core::Severity::Warning, "assets", e.path + (i.reason.starts_with("line ") ? ":" + i.reason.substr(5) : ": " + i.reason));
             if (const auto r = e.type == assets::ChangeEvent::Imported ? assets_->find(e.id) : nullptr; r != nullptr && r->kind == assets::Kind::Model)
                 if (const std::string levels = assets::level_meshes_text(*r); !levels.empty()) log(core::Severity::Info, "assets", e.path + " holds the levels " + levels + ": a vegetation plant takes them as one (Vegetation Levels)");
             if (e.type == assets::ChangeEvent::Modified && e.path.ends_with(".particles.json")) {
@@ -6893,9 +6893,12 @@ bool Session::open_with(std::string with, std::string_view file, int line, int c
     while (!ide_launch(with, ide_search, root, {}, f, line, probe, error, false, column)) if (!to_automatic(error)) return false;
     if (error = tool_start_refusal(*this, ide_start(probe, f)); !error.empty()) return false;
     // the IDE loads the game's project: written first, never by a dry run
-    if (csharp && !dry_run) {
-        if (!project_written && !scripting::write_project_files(root, error)) return false;
-        if (!platform::exists(platform::join(root, "cache/code/Jage.Engine.props")))
+    if (supported && !dry_run) {
+        if (!project_written && !scripting::write_project_files(root, error)) {
+            if (csharp) return false;
+            log(core::Severity::Warning, "script", std::exchange(error, {}));
+        }
+        if (csharp && !platform::exists(platform::join(root, "cache/code/Jage.Engine.props")))
             log(core::Severity::Warning, "script", "no C# toolchain of the engine found: the code editor shows no JAGE Engine API until `jage script build` names the engine");
     }
     std::string project_file;
@@ -6914,8 +6917,9 @@ bool Session::open_with(std::string with, std::string_view file, int line, int c
         // a Visual Studio this session started takes the next file itself
         if (plan.ide == "vs" && vs_pid_ != 0 && platform::process_alive(vs_pid_) && !ide_launch(with, ide_search, root, project_file, f, line, plan, error, true, column)) return false;
         if (!dry_run && supported && plan.ide != written_for) {
-            std::string why;
-            if (!write_ide_files(root, plan.ide, f, why)) log(core::Severity::Warning, "script", why);
+            std::string program, why;
+            if (!tool_program(program, why)) program.clear();
+            if (!write_ide_files(root, plan.ide, f, program, why)) log(core::Severity::Warning, "script", why);
             written_for = plan.ide;
         }
         plan.note = note;
@@ -6992,7 +6996,9 @@ void Session::open_automatic(const std::string& file, int line, int column) {
     if (saves_beside() && has_project() && (file.ends_with(".cs") || ide_supports(file)) && open_with("auto", file, line, column, error, &next, true, true)) {
         static std::uint64_t asked = 0;
         const auto why = std::make_shared<std::string>();
-        if (start_background("ide.automatic " + std::to_string(++asked), "", [root = std::string(project_folder()), ide = next.ide, file, why] { (void)write_ide_files(root, ide, file, *why); },
+        std::string program;
+        if (!tool_program(program, error)) program.clear();
+        if (start_background("ide.automatic " + std::to_string(++asked), "", [root = std::string(project_folder()), ide = next.ide, file, program, why] { (void)write_ide_files(root, ide, file, program, *why); },
                              [open, why](Session& s) {
                                  if (!why->empty()) s.log(core::Severity::Warning, "script", *why);
                                  open(s, true);

@@ -125,9 +125,10 @@ JAGE_TEST(ui_authoring, the_console_names_a_line_of_a_saved_sheet_that_has_no_ef
     const auto said = [&] {
         int count = 0;
         for (const ed::ConsoleEntry& e : s.console())
-            if (e.subsystem == "assets" && e.message.starts_with("ui/hud.uss: ")) {
+            if (e.subsystem == "assets" && e.message.starts_with("ui/hud.uss")) {
                 std::printf("    %s\n", e.message.c_str());
-                JAGE_CHECK(e.severity == jage::core::Severity::Warning && e.message == "ui/hud.uss: line 2: unknown declaration text-glow: 3px");
+                JAGE_CHECK(e.severity == jage::core::Severity::Warning && e.message == "ui/hud.uss:2: unknown declaration text-glow: 3px");
+                JAGE_CHECK(e.file.ends_with("assets/ui/hud.uss") && e.line == 2);  // where a double-click goes
                 count += static_cast<int>(e.count);
             }
         return count;
@@ -213,6 +214,17 @@ JAGE_TEST(ui_authoring, cli_twin_creates_lists_and_dumps) {
         const ed::CommandResult opened = s.run("ui.open", obj({{"entity", j::Value(entity)}, {"which", j::Value("stylesheet")}, {"dry_run", j::Value(true)}}));
         JAGE_CHECK(opened.ok && opened.value.find("path")->as_string() == "ui/Menu.uss" && opened.value.find("ide")->as_string() == "system");
         JAGE_CHECK(!s.run("ui.open", obj({{"entity", j::Value(entity)}, {"which", j::Value("panel_settings")}, {"dry_run", j::Value(true)}})).ok);
+        // ui.show finds the object from the file its fields name
+        for (const char* file : {"ui/Menu.xml", "assets/ui/Menu.uss"}) {
+            s.select({});
+            s.window_request.clear();
+            const ed::CommandResult shown = s.run("ui.show", obj({{"path", j::Value(file)}}));
+            JAGE_CHECK(shown.ok && shown.value.find("entity")->as_string() == entity && s.primary() == menu->id && s.window_request == "show:game");
+            JAGE_CHECK(s.undo().ok && s.selection().empty());
+        }
+        JAGE_CHECK(p::write_text(pr.asset("ui/alone.xml"), "<UI/>\n") && s.run("asset.scan").ok);
+        const ed::CommandResult alone = s.run("ui.show", obj({{"path", j::Value("ui/alone.xml")}}));
+        JAGE_CHECK(!alone.ok && alone.error.find("no UiDocument in this scene uses assets/ui/alone.xml") != std::string::npos);
         s.shutdown();
     }
     const std::string_view sheet[] = {"edit", "ui.stylesheet.new", "--project", root, "name=Extra"};
@@ -226,7 +238,7 @@ JAGE_TEST(ui_authoring, cli_twin_creates_lists_and_dumps) {
     std::string error;
     JAGE_CHECK(jage::ui::read_panel_settings(read(pr.asset("ui/Phone.panel.json")), settings, error) && settings.scaling.mode == jage::ui::PanelScaleMode::ScaleWithScreenSize && settings.scaling.reference_width == 1280);
     // every ui command has its MCP class
-    for (const char* tool : {"ui.new", "ui.stylesheet.new", "ui.panel.new", "ui.open", "ui.documents", "ui.dump", "ui.reload"}) JAGE_CHECK(ed::channel_class(tool) != ed::ChannelClass::None);
+    for (const char* tool : {"ui.new", "ui.stylesheet.new", "ui.panel.new", "ui.open", "ui.show", "ui.documents", "ui.dump", "ui.reload"}) JAGE_CHECK(ed::channel_class(tool) != ed::ChannelClass::None);
     JAGE_CHECK(ed::channel_class("ui.open") == ed::ChannelClass::Full && ed::channel_class("ui.new") == ed::ChannelClass::Checked);
     if (!jage::test::require_native_backend("the live UI documents")) return;
     // the live documents and a layout come from a frame of the Game View in the CLI's process
@@ -565,5 +577,43 @@ JAGE_TEST(ui_authoring, an_issue_names_the_file_below_assets_it_is_in) {
     for (const std::string& i : issues) named = named || i.starts_with("ui/Broken.uss:");
     std::string full, error;
     JAGE_CHECK(named && s.assets()->file("ui/Broken.uss", full, error));
+    s.shutdown();
+}
+
+// A style sheet leads to the object that shows it also where the markup or a theme names it: the live documents know, and no file is read for a menu's row.
+JAGE_TEST(ui_authoring, a_sheet_of_the_markup_or_of_a_theme_leads_to_its_object) {
+    if (!jage::test::require_native_backend("the live UI documents")) return;
+    Project pr("ui-show");
+    ed::Session s;
+    JAGE_CHECK(open(s, pr));
+    if (s.active() == nullptr) return;
+    const ed::CommandResult made = s.run("ui.new", obj({{"name", j::Value("Menu")}}));
+    JAGE_CHECK(made.ok && s.run("ui.panel.new", obj({{"name", j::Value("Phone")}})).ok);
+    if (!made.ok) return;
+    const std::string entity = made.value.find("entity")->as_string();
+    std::string markup = read(pr.asset("ui/Menu.xml"));
+    markup.insert(markup.find('\n') + 1, "  <Style src=\"named.uss\"/>\n");
+    for (const auto& [file, text] : {std::pair<const char*, std::string>{"ui/Menu.xml", markup}, {"ui/named.uss", ".a { color: red; }\n"}, {"ui/skin.uss", ".b { color: red; }\n"}, {"ui/alone.uss", ".c { color: red; }\n"},
+                                     {"ui/theme.json", "{\"format\": \"jage-ui-theme\", \"version\": 1, \"stylesheets\": [\"ui/skin.uss\"]}\n"}})
+        JAGE_CHECK(p::write_text(pr.asset(file), text));
+    JAGE_CHECK(scan(s));
+    j::Value panel;
+    j::ParseError perr;
+    JAGE_CHECK(j::parse(read(pr.asset("ui/Phone.panel.json")), panel, perr));
+    panel.set("theme", j::Value(id_at(s, "ui/theme.json")));
+    JAGE_CHECK(p::write_text(pr.asset("ui/Phone.panel.json"), j::write(panel) + "\n") && scan(s));
+    JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(entity)}, {"type", j::Value("UiDocument")}, {"field", j::Value("panel_settings")}, {"value", j::Value(id_at(s, "ui/Phone.panel.json"))}})).ok);
+    std::string why;
+    bool unsure = false;
+    JAGE_CHECK(!ed::ui_document_using(s, "ui/named.uss", why, unsure).valid() && unsure);  // no frame of the Game view yet
+    for (const char* file : {"ui/named.uss", "ui/skin.uss"}) {
+        s.select({});
+        const ed::CommandResult shown = s.run("ui.show", obj({{"path", j::Value(file)}}));
+        if (!shown.ok) std::printf("    %s\n", shown.error.c_str());
+        JAGE_CHECK(shown.ok && shown.value.find("entity")->as_string() == entity && s.window_request == "show:game");
+        JAGE_CHECK(ed::ui_document_using(s, file, why, unsure).str() == entity && !unsure);
+    }
+    const ed::CommandResult alone = s.run("ui.show", obj({{"path", j::Value("ui/alone.uss")}}));
+    JAGE_CHECK(!alone.ok && alone.error == "no UiDocument in this scene uses assets/ui/alone.uss");
     s.shutdown();
 }

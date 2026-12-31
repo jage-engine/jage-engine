@@ -6,6 +6,7 @@
 
 #include "jage/core/docs.hpp"
 #include "jage/core/json.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 namespace jage::ui {
 namespace {
@@ -80,8 +81,7 @@ Element* number_child(Element& e, std::string_view name) {
     return nullptr;
 }
 void number_field_docs(std::string& out) {
-    out = "# UI controls\n\n| Type | Focusable | Intrinsic leaf | Default picking |\n|---|---|---|---|\n";
-    for (const ElementTypeInfo& type : element_types()) out += "| " + std::string(type.type) + " | " + (type.focusable ? "yes" : "no") + " | " + (type.leaf ? "yes" : "no") + " | " + (type.default_picking ? "position" : "ignore") + " |\n";
+    out = vocabulary_reference();
     out += R"(
 ## Pointer rules
 

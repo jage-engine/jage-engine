@@ -19,6 +19,7 @@ add_library(jage_core STATIC
     src/detmath_pow.cpp
     src/diagnostics.cpp
     src/docs.cpp
+    src/code_files.cpp
     src/engine_part.cpp
     src/progress.cpp
     src/work.cpp

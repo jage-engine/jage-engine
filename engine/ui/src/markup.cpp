@@ -15,13 +15,42 @@ namespace {
 struct Parser {
     std::string_view s;
     std::size_t i = 0;
-    int line = 1;
     MarkupDocument& doc;
+    std::vector<MarkupTag>* tags;
     std::map<std::string, Element*> templates;
-    explicit Parser(std::string_view src, MarkupDocument& d) : s(src), doc(d) {}
+    struct Read { std::string_view name, raw; std::size_t at, value_at; };
+    std::vector<Read> read;  // the attributes of the tag read last
+    int inside = -1;         // the tag whose children are read, by index in `tags`
+    Parser(std::string_view src, MarkupDocument& d, std::vector<MarkupTag>* t) : s(src), doc(d), tags(t) {}
 
-    void issue(std::string message) { doc.issues.push_back(MarkupIssue{line, std::move(message)}); }
-    void skip_ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) { if (s[i] == '\n') ++line; ++i; } }
+    void issue(std::string message, std::size_t at, IssueKind kind = IssueKind::Syntax) {
+        const TextPlace place = text_place(s, at);
+        doc.issues.push_back(MarkupIssue{place.line, std::move(message), place.column, kind});
+    }
+    void issue(std::string message) { issue(std::move(message), i); }
+    [[nodiscard]] std::size_t value_at(std::string_view name, std::size_t otherwise) const {
+        for (std::size_t k = read.size(); k-- > 0;) if (read[k].name == name) return read[k].value_at;
+        return otherwise;
+    }
+    // the tag just read joins the list; its index, or -1 without a list
+    int keep(std::string_view type, std::size_t at) {
+        if (tags == nullptr) return -1;
+        MarkupTag tag;
+        tag.type = std::string(type);
+        tag.at = at;
+        tag.parent = inside;
+        for (const Read& a : read) {
+            MarkupAttribute& out = tag.attributes.emplace_back();
+            out.name = std::string(a.name);
+            out.at = a.at;
+            out.value_at = a.value_at;
+            out.value = a.raw.data() == nullptr ? std::string("true") : decode(a.raw, a.raw.find('&') != std::string_view::npos ? &out.origins : nullptr);
+            for (std::uint32_t& o : out.origins) o += static_cast<std::uint32_t>(a.value_at);
+        }
+        tags->push_back(std::move(tag));
+        return static_cast<int>(tags->size()) - 1;
+    }
+    void skip_ws() { while (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r')) ++i; }
     static bool is_name(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == ':' || c == '.'; }
     std::string read_name() { const std::size_t start = i; while (i < s.size() && is_name(s[i])) ++i; return std::string(s.substr(start, i - start)); }
     // "#65" and "#x41" name a character; any other text names none
@@ -35,9 +64,10 @@ struct Parser {
         cp = static_cast<char32_t>(value);
         return true;
     }
-    std::string decode(std::string_view text) {
+    static std::string decode(std::string_view text, std::vector<std::uint32_t>* origins = nullptr) {
         std::string out;
         for (std::size_t k = 0; k < text.size();) {
+            if (origins != nullptr) origins->resize(out.size() + 1, static_cast<std::uint32_t>(k));
             if (text[k] != '&') { out.push_back(text[k++]); continue; }
             const std::size_t semi = text.find(';', k);
             if (semi == std::string_view::npos) { out.push_back(text[k++]); continue; }
@@ -51,23 +81,28 @@ struct Parser {
     }
     bool parse_attributes(Element& e, std::string& src_attr, bool& self_closing) {
         self_closing = false;
+        read.clear();
+        const std::size_t tag = i;
         while (true) {
             skip_ws();
-            if (i >= s.size()) { issue("unterminated tag"); return false; }
+            if (i >= s.size()) { issue("unterminated tag", tag); return false; }
             if (s[i] == '/' ) { ++i; if (i < s.size() && s[i] == '>') { ++i; self_closing = true; return true; } issue("'/' without '>'"); return false; }
             if (s[i] == '>') { ++i; return true; }
+            const std::size_t at = i;
             const std::string key = read_name();
             if (key.empty()) { issue(std::string("unexpected character '") + s[i] + "' in tag"); return false; }
             skip_ws();
-            if (i >= s.size() || s[i] != '=') { e.set_attribute(key, "true"); continue; }
+            if (i >= s.size() || s[i] != '=') { read.push_back(Read{s.substr(at, key.size()), {}, at, at}); e.set_attribute(key, "true"); continue; }
             ++i;
             skip_ws();
-            if (i >= s.size() || (s[i] != '"' && s[i] != '\'')) { issue("attribute " + key + " without a quoted value"); return false; }
+            if (i >= s.size() || (s[i] != '"' && s[i] != '\'')) { issue("attribute " + key + " without a quoted value", at); return false; }
             const char quote = s[i++];
             const std::size_t start = i;
-            while (i < s.size() && s[i] != quote) { if (s[i] == '\n') ++line; ++i; }
-            if (i >= s.size()) { issue("unterminated attribute value"); return false; }
-            const std::string value = decode(s.substr(start, i - start));
+            while (i < s.size() && s[i] != quote) ++i;
+            if (i >= s.size()) { issue("unterminated attribute value", start - 1); return false; }
+            const std::string_view raw = s.substr(start, i - start);
+            const std::string value = decode(raw);
+            read.push_back(Read{s.substr(at, key.size()), raw, at, start});
             ++i;
             if (key == "src") src_attr = value;
             e.set_attribute(key, value);
@@ -82,24 +117,33 @@ struct Parser {
         if (collapsed.empty()) return;
         if (parent.text().empty()) parent.set_text(collapsed); else parent.set_text(parent.text() + " " + collapsed);
     }
+    // the tags read while it lives stand in the tag `at`
+    struct Inside {
+        Parser& parser;
+        int outer;
+        Inside(Parser& p, int at) : parser(p), outer(p.inside) { if (at >= 0) p.inside = at; }
+        ~Inside() { parser.inside = outer; }
+        Inside(const Inside&) = delete;
+        Inside& operator=(const Inside&) = delete;
+    };
     bool parse_children(Element& parent, std::string_view closing_name) {
         while (i < s.size()) {
             const std::size_t lt = s.find('<', i);
             if (lt == std::string_view::npos) { append_text(parent, s.substr(i)); i = s.size(); break; }
-            if (lt > i) { for (std::size_t k = i; k < lt; ++k) if (s[k] == '\n') ++line; append_text(parent, s.substr(i, lt - i)); }
+            if (lt > i) append_text(parent, s.substr(i, lt - i));
             i = lt + 1;
-            if (s.compare(i, 3, "!--") == 0) { const std::size_t end = s.find("-->", i); if (end == std::string_view::npos) { issue("unterminated comment"); return false; } for (std::size_t k = i; k < end; ++k) if (s[k] == '\n') ++line; i = end + 3; continue; }
-            if (i < s.size() && s[i] == '?') { const std::size_t end = s.find("?>", i); if (end == std::string_view::npos) { issue("unterminated processing instruction"); return false; } i = end + 2; continue; }
+            if (s.compare(i, 3, "!--") == 0) { const std::size_t end = s.find("-->", i); if (end == std::string_view::npos) { issue("unterminated comment", lt); return false; } i = end + 3; continue; }
+            if (i < s.size() && s[i] == '?') { const std::size_t end = s.find("?>", i); if (end == std::string_view::npos) { issue("unterminated processing instruction", lt); return false; } i = end + 2; continue; }
             if (i < s.size() && s[i] == '/') {
                 ++i;
                 const std::string name = read_name();
                 skip_ws();
                 if (i < s.size() && s[i] == '>') ++i;
-                if (name != closing_name) { issue("closing tag </" + name + "> does not match <" + std::string(closing_name) + ">"); return false; }
+                if (name != closing_name) { issue("closing tag </" + name + "> does not match <" + std::string(closing_name) + ">", lt); return false; }
                 return true;
             }
             const std::string type = read_name();
-            if (type.empty()) { issue("tag without a name"); return false; }
+            if (type.empty()) { issue("tag without a name", lt); return false; }
             const std::string short_type = type.find(':') != std::string::npos ? type.substr(type.rfind(':') + 1) : type;
             if (short_type == "UI" || short_type == "UXML") {
                 // the document wrapper: its children are top-level elements
@@ -107,6 +151,7 @@ struct Parser {
                 std::string src;
                 bool self;
                 if (!parse_attributes(tmp, src, self)) return false;
+                const Inside children(*this, keep(short_type, lt + 1));
                 if (&parent == doc.root.get() && !tmp.attribute("default-focus").empty())
                     parent.set_attribute("default-focus", tmp.attribute("default-focus"));
                 if (!self && !parse_children(parent, type)) return false;
@@ -117,21 +162,23 @@ struct Parser {
                 std::string src;
                 bool self;
                 if (!parse_attributes(tmp, src, self)) return false;
+                const Inside children(*this, keep(short_type, lt + 1));
                 if (!src.empty()) doc.stylesheets.push_back(src);
                 if (!self && !parse_children(tmp, type)) return false;
                 continue;
             }
-            if (element_type_info(short_type) == nullptr) issue("unknown element type " + short_type + " (kept as VisualElement)");
+            if (element_type_info(short_type) == nullptr) issue("unknown element type " + short_type + " (kept as VisualElement)", lt + 1, IssueKind::Element);
             ElementPtr e = make_element(element_type_info(short_type) != nullptr ? short_type : "VisualElement");
             std::string src;
             bool self = false;
             if (!parse_attributes(*e, src, self)) return false;
+            const Inside children(*this, keep(short_type, lt + 1));
             if (short_type != "Template" && e->name().find('.') != std::string_view::npos)
-                issue("the name \"" + std::string(e->name()) + "\" is found by no Find, Query or style sheet, which read a class after its '.': use '-' or '_'");
+                issue("the name \"" + std::string(e->name()) + "\" is found by no Find, Query or style sheet, which read a class after its '.': use '-' or '_'", value_at("name", lt + 1), IssueKind::Value);
             if (short_type == "InputGlyph" || short_type == "InputPrompt") {
                 if (const auto it = e->attributes().find("device-class"); it != e->attributes().end() && !it->second.empty() && it->second != "active") {
                     platform::DeviceClass cls = platform::DeviceClass::None;
-                    if (!platform::device_class_named(it->second, cls)) issue("unknown device-class value '" + it->second + "'");
+                    if (!platform::device_class_named(it->second, cls)) issue("unknown device-class value '" + it->second + "'", value_at("device-class", lt + 1), IssueKind::Value);
                 }
                 for (const char* attr : {"glyph", "glyph-keyboard", "glyph-gamepad", "glyph-touch"}) {
                     const auto it = e->attributes().find(attr);
@@ -144,7 +191,7 @@ struct Parser {
                         std::size_t end = pos;
                         while (end < v.size() && v[end] != ' ' && v[end] != '\t') ++end;
                         const std::string_view tok = v.substr(pos, end - pos);
-                        if (glyph_named(tok) == GlyphId::None) issue("unknown glyph '" + std::string(tok) + "'");
+                        if (glyph_named(tok) == GlyphId::None) issue("unknown glyph '" + std::string(tok) + "'", value_at(attr, lt + 1) + static_cast<std::size_t>(tok.data() - v.data()), IssueKind::Value);
                         pos = end;
                     }
                 }
@@ -161,7 +208,7 @@ struct Parser {
             if (short_type == "Instance") {
                 const std::string tname = e->attribute("template");
                 const auto it = templates.find(tname);
-                if (it == templates.end()) issue("instance of unknown template " + tname);
+                if (it == templates.end()) issue("instance of unknown template " + tname, value_at("template", lt + 1), IssueKind::Value);
                 else {
                     std::unordered_map<const Element*, Element*> copies;
                     for (const ElementPtr& c : it->second->children()) e->add(c->clone(copies));
@@ -179,12 +226,13 @@ struct Parser {
 };
 }  // namespace
 
-bool parse_markup(std::string_view source, MarkupDocument& out, std::string_view name) {
+bool parse_markup(std::string_view source, MarkupDocument& out, std::string_view name, std::vector<MarkupTag>* tags) {
     out.root = make_element("VisualElement");
     out.root->set_name(name.empty() ? "document" : std::string(name));
     out.stylesheets.clear();
     out.issues.clear();
-    Parser p(source, out);
+    if (tags != nullptr) tags->clear();
+    Parser p(source, out, tags);
     const bool ok = p.parse_children(*out.root, "");
     for (const MarkupIssue& i : out.issues) if (i.message.starts_with("missing") || i.message.starts_with("unterminated") || i.message.starts_with("closing")) return false;
     return ok;

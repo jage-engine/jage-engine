@@ -6273,7 +6273,7 @@ No fields (a tag).
 | `tool` | `jage tool` | list or run a game's and its packages' [Tool] methods headless, without a world, as the editor's Tools menu does |
 | `tts` | `jage tts` | speak a text with the system's own voices, list the installed voices, or print the speech service's state |
 | `tween` | `jage tween` | the tween package: its systems and components, the 31 eases with their path, error and digest, and the bench of loads A to D, idle, the keep window and the Fields write set |
-| `ui` | `jage ui` | lay out, validate, render, export evidence and inspect UI markup documents |
+| `ui` | `jage ui` | check, lay out, validate, render, export evidence and inspect UI markup documents |
 | `update` | `jage update` | update the command line, editor and player (jage engine update). Install the newest engine the feeds offer, check it and carry over export packages before switching. Keep the newest --keep (2) engines, the running engine and any --keep-commit |
 | `vegetation` | `jage vegetation` | vegetation cells: validate the cover table and every chunk's cells, print the table, import raw cell grids, get and set cells of a chunk, render and bench them |
 | `verify` | `jage verify` | check a built game against its signed manifest: every file by its hash, every chunk of every pack against the pack's table, each mismatch named with the chunk's offset; the signature by default with the key the build's own player trusts, which the answer names |
@@ -6966,6 +6966,7 @@ No fields (a tag).
 | `ui_open` | `ui.open` | `entity` (string), `which` (string), `line` (number), `dry_run` (bool) | opens an entity's UiDocument markup, stylesheet or panel settings in the user's code editor, as script.open does |
 | `ui_panel_new` | `ui.panel.new` | `name` (string), `folder` (string) | writes <folder>/<name>.panel.json, a jage-panel-settings file scaling with the screen at 1280 x 720, below assets |
 | `ui_reload` | `ui.reload` | `entity` (string) | reads a scene UI document's files again now (every document without `entity`) and redraws the Game tab; a file saved in the last 50 ms may still be written and waits for the next look |
+| `ui_show` | `ui.show` | `path` (string, required) | selects the open scene's object whose UiDocument uses a markup or a stylesheet and shows the Game tab; refused with the reason when none does |
 | `ui_stylesheet_new` | `ui.stylesheet.new` | `name` (string), `folder` (string) | writes <folder>/<name>.uss from a starter below assets |
 | `vegetation_get` | `vegetation.get` | `world` (string), `chunk` (array), `rect` (array), `world_rect` (array) | the cells of a chunk rect or world rect of the world as [type, density, growth, bits] row by row |
 | `vegetation_info` | `vegetation.info` | `world` (string) | the world's vegetation table in counts (classes, plants, keys, covers, places, the greatest reach) and, where the scene view draws its cells, the stage's statistics, each class's geometry pages and the cells whose cover does not grow on the layer painted under them |

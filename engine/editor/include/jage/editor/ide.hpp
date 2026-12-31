@@ -111,8 +111,8 @@ struct IdeLaunch {
 // Whether files like this one bring settings of their own for a code editor, beside C# (src/ide_support.cpp).
 [[nodiscard]] bool ide_supports(std::string_view file) noexcept;
 // What the code editor `ide` reads of the project beside its C# files: the links below cache/code and, for VS Code and Cursor, .vscode, each for the
-// kinds of files the project holds, `file` among them. From any thread.
-bool write_ide_files(const std::string& project, std::string_view ide, std::string_view file, std::string& error);
+// kinds of files the project holds, `file` among them; `program`, the jage of this machine, is what its tasks run, empty: no task. From any thread.
+bool write_ide_files(const std::string& project, std::string_view ide, std::string_view file, std::string_view program, std::string& error);
 
 // Why `name` is no script name, empty when it is one: a letter or _, then letters, digits or _, at most 64.
 [[nodiscard]] std::string script_name_error(std::string_view name);

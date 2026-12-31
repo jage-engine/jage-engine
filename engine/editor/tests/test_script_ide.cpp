@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "jage/core/code_files.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/editor/console.hpp"
 #include "jage/editor/ide.hpp"
@@ -349,6 +350,76 @@ JAGE_TEST(script_ide, script_open_starts_the_editor_detached_with_the_project_an
     JAGE_CHECK(chosen.ok && s.ide == "rider" && chosen.value.find("refusal") != nullptr && chosen.value.find("installed")->as_array().size() == 1);
     JAGE_CHECK(!s.run("script.ide", obj({{"ide", j::Value("notepad")}})).ok && s.ide == "rider");
     JAGE_CHECK(s.run("script.ide", obj({{"ide", j::Value("auto")}})).ok && s.ide == "auto");
+}
+
+// A screen's files open with what VS Code reads about them, in a project without C# too: the schema, the data for stylesheets and the task
+// that lists the mistakes. What a person wrote stays, and no path of this machine stands in a file a project shares.
+JAGE_TEST(script_ide, a_screen_opens_with_its_schema_its_style_data_and_the_task_that_checks_it) {
+    const jage::test::TempDir dir("ide-screen", false);
+    const std::string root = p::join(dir.path(), "game");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "Opened", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root, error));
+    const std::string folder = s.project_folder(), jage = p::join(dir.path(), "engine/bin/jage");
+    const auto at = [&](std::string_view file) { return p::join(folder, file); };
+    const auto json = [&](std::string_view file) {
+        j::Value v;
+        j::ParseError perr;
+        JAGE_CHECK(j::parse(read(at(file)), v, perr));
+        return v;
+    };
+    s.jage_program = jage;
+    s.ide_search = ed::IdeSearch{};
+    s.ide_search.roots = {p::join(dir.path(), "apps")};
+    const std::string program = ed::ide_candidates(s.ide_search, "vscode").front(), stem = standin_stem(program);
+    JAGE_CHECK(place_standin(program) && p::write_text(stem + ".gate", ""));
+    JAGE_CHECK(p::create_directories(at("assets/ui")) && p::create_directories(at(".vscode")));
+    JAGE_CHECK(p::write_text(at("assets/ui/new.xml"), "<UI xmlns=\"urn:jage:ui\"/>\n") && p::write_text(at("assets/ui/old [1].xml"), "<!-- <UI xmlns=\"\"> -->\n<UI/>\n") && p::write_text(at("assets/ui/data.xml"), "<rows/>\n") && p::write_text(at("assets/ui/hud.uss"), "\n"));
+    JAGE_CHECK(p::write_text(at(".vscode/settings.json"), "{\"files.associations\": {\"*.txt\": \"plaintext\"}, \"xml.catalogs\": [\"mine.xml\"], \"xml.fileAssociations\": [{\"pattern\": \"rows.xml\", \"systemId\": \"rows.xsd\"}, {\"pattern\": \"**/assets/ui/gone.xml\", \"systemId\": \"cache/code/ui/jage-ui-plain.xsd\"}, {\"pattern\": \"**/screens/*.xml\", \"systemId\": \"cache/code/ui/jage-ui-plain.xsd\"}]}\n"));
+    JAGE_CHECK(p::write_text(at(".vscode/tasks.json"), "{\"version\": \"2.0.0\", \"tasks\": [{\"label\": \"mine\", \"command\": \"make\"}, {\"label\": \"JAGE: check screens\", \"command\": \"old\", \"group\": \"test\"}]}\n"));
+    const auto open = [&](const char* file) { const ed::CommandResult r = s.run("script.open", obj({{"file", j::Value(file)}})); if (!r.ok) std::printf("    %s\n", r.error.c_str()); return r.ok; };
+    JAGE_CHECK(open("assets/ui/new.xml"));
+    for (const jage::core::CodeFile& f : jage::core::code_files()) {
+        std::string text;
+        f.write(text);
+        JAGE_CHECK(read(at("cache/code/" + std::string(f.path))) == text);
+    }
+    const j::Value settings = json(".vscode/settings.json"), tasks = json(".vscode/tasks.json");
+    bool written = true;
+    for (const char* key : {"files.associations", "css.customData", "xml.catalogs", "xml.fileAssociations", "jage.program"}) written = written && settings.find(key) != nullptr;
+    JAGE_CHECK(written);
+    if (!written) return;
+    JAGE_CHECK(settings.find("files.associations")->find("*.uss")->as_string() == "css" && settings.find("files.associations")->find("*.txt") != nullptr);
+    JAGE_CHECK(settings.find("css.customData")->as_array().size() == 1 && settings.find("css.customData")->as_array()[0].as_string() == "cache/code/ui/uss.css-data.json");
+    JAGE_CHECK(settings.find("xml.catalogs")->as_array().size() == 2 && settings.find("xml.catalogs")->as_array()[1].as_string() == "cache/code/ui/catalog.xml");
+    const j::Array& rules = settings.find("xml.fileAssociations")->as_array();
+    JAGE_CHECK(rules.size() == 3 && rules[0].find("systemId")->as_string() == "rows.xsd" && rules[1].find("pattern")->as_string() == "**/screens/*.xml" && rules[2].find("pattern")->as_string() == "**/assets/ui/old \\[1\\].xml");
+    JAGE_CHECK(settings.find("jage.program")->as_string() == jage && read(at(".vscode/extensions.json")).find("redhat.vscode-xml") != std::string::npos && read(at(".vscode/extensions.json")).find("csharp") == std::string::npos);
+    const j::Array& list = tasks.find("tasks")->as_array();
+    JAGE_CHECK(list.size() == 2 && list[0].find("command")->as_string() == "make" && list[1].find("command")->as_string() == "${config:jage.program}" && list[1].find("group")->as_string() == "test");
+    JAGE_CHECK(list[1].find("problemMatcher") != nullptr && read(at(".vscode/tasks.json")).find(dir.path()) == std::string::npos && read(at(".vscode/extensions.json")).find(dir.path()) == std::string::npos);
+    // a second file changes nothing, and a file of ours that somebody broke is made again
+    const std::string before = read(at(".vscode/settings.json")) + read(at(".vscode/tasks.json"));
+    JAGE_CHECK(p::write_text(at("cache/code/ui/jage-ui.xsd"), "x") && open("assets/ui/hud.uss"));
+    JAGE_CHECK(read(at(".vscode/settings.json")) + read(at(".vscode/tasks.json")) == before && read(at("cache/code/ui/jage-ui.xsd")).size() > 1000);
+    // settings with comments that hold everything, our rule before a person's, need nothing
+    j::Value ordered = settings;
+    ordered.set("xml.fileAssociations", j::Value(j::Array{rules[2], rules[0], rules[1]}));
+    const auto told = [&](std::string_view file) { return std::any_of(s.console().begin(), s.console().end(), [&](const ed::ConsoleEntry& e) { return e.message.find(std::string(file) + " holds comments") != std::string::npos; }); };
+    JAGE_CHECK(p::write_text(at(".vscode/settings.json"), "// mine\n" + j::write(ordered)) && open("assets/ui/hud.uss") && !told("settings.json"));
+    JAGE_CHECK(p::write_text(at("assets/ui/older.xml"), "<UI/>\n") && open("assets/ui/hud.uss") && told("settings.json"));
+    // tasks.json with comments is left as it is, and the console says so
+    JAGE_CHECK(p::write_text(at(".vscode/tasks.json"), "// mine\n{}\n") && open("assets/ui/hud.uss") && read(at(".vscode/tasks.json")) == "// mine\n{}\n");
+    JAGE_CHECK(told("tasks.json"));
+    // a fault of the C# project stops a script alone: the screen opens, and the console names the fault
+    JAGE_CHECK(p::create_directories(at("source")));
+    for (const char* file : {"source/One.csproj", "source/Two.csproj"}) JAGE_CHECK(p::write_text(at(file), "<Project/>\n"));
+    JAGE_CHECK(p::write_text(at("source/Thing.cs"), "class Thing { }\n"));
+    const std::size_t lines = s.console().size();
+    JAGE_CHECK(open("assets/ui/new.xml") && !open("source/Thing.cs"));
+    JAGE_CHECK(std::any_of(s.console().begin() + static_cast<std::ptrdiff_t>(std::min(lines, s.console().size())), s.console().end(), [](const ed::ConsoleEntry& e) { return e.message.find(".csproj") != std::string::npos; }));
 }
 
 // Bug: without a code editor a script was handed to the system's opener, which has no program for .cs on a fresh machine: nothing opened and

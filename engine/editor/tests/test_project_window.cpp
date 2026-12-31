@@ -984,6 +984,28 @@ JAGE_TEST(project_window, references_are_found_by_id_by_path_and_in_code) {
     e.doc().pointer_up(right);
     e.frames(2);
     for (const char* item : {"references", "copy-path", "rename", "duplicate", "paste", "delete"}) JAGE_CHECK(e.find(std::string("menu-item-") + item) != nullptr);
+    // a screen's file has both ways to open it, and any other file has neither
+    JAGE_CHECK(e.find("menu-item-open-code") == nullptr && e.find("menu-item-show-game") == nullptr);
+    JAGE_CHECK(e.s.run("ui.new", obj({{"name", j::Value("Menu")}})).ok && e.s.run("asset.scan").ok);
+    e.s.asset_selection = "ui/Menu.xml";
+    ++e.s.asset_reveals;
+    e.frames(2);
+    for (const auto& [file, shows] : {std::pair<const char*, bool>{"ui/Menu.xml", true}, {"ui/hud.xml", false}}) {
+        ui::Element* of = e.row("data-asset", file);
+        JAGE_CHECK(of != nullptr);
+        if (of == nullptr) return;
+        ui::PointerEvent menu = Editor::at(*of);
+        menu.button = ui::PointerButton::Right;
+        e.doc().pointer_down(menu);
+        e.doc().pointer_up(menu);
+        e.frames(2);
+        const ui::Element* code = e.find("menu-item-open-code");
+        const ui::Element* game = e.find("menu-item-show-game");
+        JAGE_CHECK(code != nullptr && code->enabled() && game != nullptr && game->enabled() == shows);
+        JAGE_CHECK(shows || (game != nullptr && game->attribute("tooltip").find("no UiDocument in this scene uses assets/ui/hud.xml") != std::string::npos));
+        e.doc().menu().close();
+        e.frames(1);
+    }
 }
 
 // A model dropped into the Scene view stands on the ground under the pointer; a material dropped on it, on its row and on the Inspector's field is bound; each is one step.

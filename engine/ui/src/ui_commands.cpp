@@ -22,6 +22,7 @@
 #include "jage/platform/process.hpp"
 #include "jage/platform/resolved_root.hpp"
 #include "jage/platform/inject.hpp"
+#include "jage/ui/check.hpp"
 #include "jage/ui/credits.hpp"
 #include "jage/ui/document.hpp"
 #include "jage/ui/evidence.hpp"
@@ -187,9 +188,42 @@ private:
 
 bool raster_available() { for (const rhi::Backend b : rhi::available_backends()) if (b != rhi::Backend::Null) return true; return false; }
 
+// jage ui check: `file:line:column: error|warning: message` a line, the form code editors read; a file below the current folder is named from there
+int cmd_ui_check(std::span<const std::string_view> args) {
+    std::vector<std::string_view> paths;
+    bool as_json = false;
+    for (const std::string_view a : args) {
+        if (a == "--json") as_json = true;
+        else if (a.starts_with("--")) { std::fprintf(stderr, "ui check has no option %s\n", std::string(a).c_str()); return 2; }
+        else paths.push_back(a);
+    }
+    if (paths.empty()) paths.push_back(".");
+    const std::string here = platform::current_directory();
+    core::json::Array reports;
+    std::size_t files = 0, errors = 0, warnings = 0;
+    for (const std::string_view path : paths) {
+        UiCheck check;
+        std::string error;
+        if (!check_ui(path, check, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 2; }
+        files += check.files;
+        errors += check.errors();
+        warnings += check.findings.size() - check.errors();
+        if (as_json) { reports.push_back(ui_check_json(check)); continue; }
+        for (const UiFinding& f : check.findings) {
+            std::string file = platform::join(check.root, f.file);
+            if (file.starts_with(here + "/")) file.erase(0, here.size() + 1);
+            std::printf("%s:%d:%d: %s: %s\n", file.c_str(), f.place.line, f.place.column, f.warning ? "warning" : "error", f.message.c_str());
+        }
+    }
+    if (as_json) std::printf("%s", core::json::write(reports.size() == 1 ? reports.front() : core::json::Value(std::move(reports))).c_str());
+    else std::printf("%zu files checked, %zu errors, %zu warnings\n", files, errors, warnings);
+    return errors == 0 ? 0 : 1;
+}
+
 int cmd_ui(std::span<const std::string_view> args) {
     if (args.empty()) { std::fputs(core::usage_text(*core::find_command("ui")).c_str(), stdout); return 2; }
     const std::string_view sub = args[0];
+    if (sub == "check") return cmd_ui_check(args.subspan(1));
     if (sub == "render" && args.size() > 1) {
         std::vector<std::string_view> styles, fonts;
         std::string out;
@@ -662,7 +696,7 @@ bool probe_ui_theme_sounds() {
 }  // namespace
 }  // namespace jage::ui
 
-JAGE_COMMAND("ui", "ui", "lay out, validate, render, export evidence and inspect UI markup documents", "layout <markup> [--style <uss>]... [--theme <theme.json>] [--size WxH] [--safe-insets top,right,bottom,left] | validate <markup> [--style <uss>]... [--theme <theme.json>] | sounds <markup> [--style <uss>]... [--theme <theme.json>] [--json] | render <markup> --out <png> [--style <uss>]... [--size WxH] [--safe-insets top,right,bottom,left] "
+JAGE_COMMAND("ui", "ui", "check, lay out, validate, render, export evidence and inspect UI markup documents", "check [<project, folder or file>]... [--json] (every mistake in markup and stylesheets as file:line:column, the one you want while you write a screen) | layout <markup> [--style <uss>]... [--theme <theme.json>] [--size WxH] [--safe-insets top,right,bottom,left] | validate <markup> [--style <uss>]... [--theme <theme.json>] (whether one screen opens with the stylesheets and the theme named here, as the game puts them together; use check for the rest) | sounds <markup> [--style <uss>]... [--theme <theme.json>] [--json] | render <markup> --out <png> [--style <uss>]... [--size WxH] [--safe-insets top,right,bottom,left] "
              "[--font family=file[:scripts]]... [--default-fonts] | evidence <markup> --out <dir> [--project <dir>] [--style <uss>]... [--size WxH] [--resolutions <list>] [--targets <list>] [--locale <code>] [--longest-locale <code>] [--product <name>] [--screen-id <id>] [--screen-kind <kind>] [--cancel <action>] [--cancel-reason <text>] [--scene-samples <list>] [--options <list>] [--font family=file[:scripts]]... [--default-fonts] [--no-captures] [--json] | profile <markup> [--style <uss>]... [--size WxH] [--font family=file[:scripts]]... "
              "[--default-fonts] [--frames N] | reference [--write] [--dir <ref dir>] | types", &jage::ui::cmd_ui, None,
              {.values = "size safe-insets resolutions targets locale longest-locale product screen-id screen-kind cancel cancel-reason scene-samples options frames",

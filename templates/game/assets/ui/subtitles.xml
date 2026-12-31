@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement name="captions" picking="ignore">
     <Label name="subtitle-speaker" picking="ignore"/>
     <Label name="subtitle" picking="ignore"/>

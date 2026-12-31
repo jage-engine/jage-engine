@@ -85,6 +85,7 @@ public:
     // The issues already warned about: documents that share the set give one warning for a place, however many of them read the file.
     using WarnedIssues = std::shared_ptr<std::unordered_set<std::string>>;
     void share_warned_issues(WarnedIssues warned) { if (warned) warned_issues_ = std::move(warned); }
+    void keep_issues_to_itself() noexcept { warns_ = false; }  // for a tool that tells them itself: issues() alone has them
     [[nodiscard]] const std::vector<Stylesheet>& stylesheets() const noexcept JAGE_LIFETIMEBOUND { return sheets_; }
     [[nodiscard]] const std::vector<std::string>& stylesheet_paths() const noexcept JAGE_LIFETIMEBOUND { return stylesheet_paths_; }
     // tree
@@ -372,6 +373,7 @@ private:
     std::vector<std::string> stylesheet_paths_;
     std::vector<std::string> markup_stylesheets_;
     std::vector<DocumentIssue> issues_;
+    bool warns_ = true;
     WarnedIssues warned_issues_ = std::make_shared<std::unordered_set<std::string>>();  // each distinct issue is one warning (manual 13)
     void add_issue(DocumentIssue issue);
     void add_restyle_issue(DocumentIssue issue);  // from a cascade, which comes again: listed once

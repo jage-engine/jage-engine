@@ -5,6 +5,7 @@
 #include "jage/scripting/project_xml.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -21,6 +22,7 @@
 #include <vector>
 
 #include "jage/scripting/component_sources.hpp"
+#include "jage/core/code_files.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
@@ -821,9 +823,17 @@ void emit_analyzer_warnings(const std::string& log, std::string_view from, std::
     }
 }
 
+// The schemas as files of the project, where Rider and Visual Studio find them by the namespace of the markup.
+std::string schema_items() {
+    std::string out;
+    for (const core::CodeFile& f : core::code_files())
+        if (f.use == core::CodeFileUse::Schema) out += "    <None Include=\"$(MSBuildThisFileDirectory)" + std::string(f.path) + "\" Link=\"cache/" + std::string(platform::file_name(f.path)) + "\" />\n";
+    return out.empty() ? out : "  <ItemGroup>\n" + out + "  </ItemGroup>\n";
+}
+
 // where this machine's engine is, for an IDE that opens the project files (the project's Directory.Build.props imports it)
 bool write_engine_props(const std::string& cache, bool framework, const Toolchain& tc, std::string& error) {
-    return write_if_changed(platform::join(cache, "Jage.Engine.props"), "<Project>\n  <PropertyGroup>\n    <JageCSharpDir>" + xml_property(tc.csharp) + "/</JageCSharpDir>\n" + (framework ? "    <JageFramework>true</JageFramework>\n" : "") + "    <JagePackagesDir>" + xml_property(assets::installed_packages_directory()) + "/</JagePackagesDir>\n  </PropertyGroup>\n</Project>\n", error);
+    return write_if_changed(platform::join(cache, "Jage.Engine.props"), "<Project>\n  <PropertyGroup>\n    <JageCSharpDir>" + xml_property(tc.csharp) + "/</JageCSharpDir>\n" + (framework ? "    <JageFramework>true</JageFramework>\n" : "") + "    <JagePackagesDir>" + xml_property(assets::installed_packages_directory()) + "/</JagePackagesDir>\n  </PropertyGroup>\n" + schema_items() + "</Project>\n", error);
 }
 
 // dotnet with the environment of the engine's own C# build and the engine named: its SDK folder, its feed, a package folder below `cache`.
@@ -1592,7 +1602,7 @@ bool write_project_files(std::string_view project, std::string& error) {
     const std::string given = absolute_as_used(project);
     const std::string root = resolved(project);
     // a call that may not look into a linked code folder would see no C# there
-    if (!platform::confinement_admits_read(platform::join(root, kCodeFolder), error)) return false;
+    if (!platform::confinement_admits_read(platform::join(root, kCodeFolder), error) || !write_code_files(root, error)) return false;
     if (!has_csharp(platform::join(root, kCodeFolder))) return true;
     std::string game_csproj, tests_csproj;
     if (!ensure_project_files(root, has_csharp(platform::join(root, kTestsFolder)), game_csproj, tests_csproj, error)) {
@@ -1609,9 +1619,23 @@ bool write_project_files(std::string_view project, std::string& error) {
     return false;
 }
 
+bool write_code_files(std::string_view project, std::string& error) {
+    const std::string cache = platform::join(resolved(project), "cache/code");
+    if (!platform::confinement_admits_write(cache, error)) return false;
+    for (const core::CodeFile& f : core::code_files()) {
+        const std::string path = platform::join(cache, f.path);
+        std::string text;
+        f.write(text);
+        if (!platform::create_directories(std::string(platform::parent_path(path)))) { error = "cannot create the folder of " + path; return false; }
+        if (!write_if_changed(path, text, error)) return false;
+    }
+    return true;
+}
+
 namespace {
-// Whether two entries of a list are one: a macro is its name, with any value.
+// Whether two entries of a list are one: a macro is its name, with any value, and a task its label.
 bool same_entry(const core::json::Value& a, const core::json::Value& b) {
+    if (a.type() == core::json::Type::Object && b.type() == core::json::Type::Object && a.find("label") != nullptr && b.find("label") != nullptr) return same_entry(*a.find("label"), *b.find("label"));
     if (a.type() != core::json::Type::String || b.type() != core::json::Type::String) return core::json::write_line(a) == core::json::write_line(b);
     const auto name = [](std::string_view text) { return text.substr(0, text.find('=')); };
     return name(a.as_string()) == name(b.as_string());
@@ -1627,8 +1651,11 @@ void merge_setting(core::json::Value& into, const std::string& key, const core::
         into.set(key, std::move(all));
     } else if (ours.type() == Type::Array) {
         core::json::Array all = same ? found->as_array() : core::json::Array{};
-        for (const core::json::Value& v : ours.as_array())
-            if (std::none_of(all.begin(), all.end(), [&](const core::json::Value& have) { return same_entry(have, v); })) all.push_back(v);
+        for (const core::json::Value& v : ours.as_array()) {
+            const auto stands = std::find_if(all.begin(), all.end(), [&](const core::json::Value& have) { return same_entry(have, v); });
+            if (stands == all.end()) all.push_back(v);
+            else if (renew && v.type() == Type::Object) for (const auto& [name, value] : v.as_object()) stands->set(name, value);
+        }
         into.set(key, core::json::Value(std::move(all)));
     } else if (renew || found == nullptr) into.set(key, ours);
 }
@@ -1657,11 +1684,25 @@ std::string without_comments(std::string_view text) {
     return out;
 }
 
+// Drops the entries of the list `key` that `ours` knows and `wanted` lacks; the others keep their places.
+void drop_outdated(core::json::Value& from, const std::string& key, bool (*ours)(const core::json::Value&), const core::json::Object& wanted) {
+    const core::json::Value* const found = from.find(key);
+    if (found == nullptr || found->type() != core::json::Type::Array) return;
+    const auto now = std::ranges::find(wanted, key, [](const auto& row) { return std::string_view(row.first); });
+    const auto lacks = [&](const core::json::Value& v) {
+        return now == wanted.end() || std::ranges::none_of(now->second.as_array(), [&](const core::json::Value& w) { return same_entry(v, w); });
+    };
+    core::json::Array left = found->as_array();
+    if (std::erase_if(left, [&](const core::json::Value& v) { return ours(v) && lacks(v); }) != 0) from.set(key, core::json::Value(std::move(left)));
+}
+
 // Merges the settings of `kinds` into the file; one with comments is never written, and the error holds the settings it needs, with what they hold there.
 bool merge_file(const std::string& file, std::span<const IdeSupport> kinds, std::string& error) {
     const auto merge = [&](core::json::Value& into) {
-        for (const IdeSupport& kind : kinds)
+        for (const IdeSupport& kind : kinds) {
+            for (const auto& [key, ours] : kind.outdated) drop_outdated(into, key, ours, kind.settings);
             for (const auto& [key, value] : kind.settings) merge_setting(into, key, value, kind.renew);
+        }
     };
     std::string text;
     core::json::Value v(core::json::Object{}), needed(core::json::Object{});
@@ -1733,12 +1774,20 @@ bool write_ide_settings(std::string_view project, std::string& error, std::span<
     if (!all.empty()) {
         core::json::Array recommended;
         for (const IdeSupport& kind : all) for (const std::string& id : kind.extensions) recommended.emplace_back(id);
-        IdeSupport extensions;
+        IdeSupport extensions, version, tasks;
         extensions.settings.emplace_back("recommendations", std::move(recommended));
+        core::json::Array run;
+        for (const IdeSupport& kind : all) run.insert(run.end(), kind.tasks.begin(), kind.tasks.end());
         took(link_engine_folders(project, kinds, why), why);
         if (!platform::create_directories(folder)) { error = "cannot create " + folder; return false; }
         took(merge_file(platform::join(folder, "settings.json"), all, why), why);
         took(merge_file(platform::join(folder, "extensions.json"), std::span(&extensions, 1), why), why);
+        if (!run.empty()) {
+            version.settings.emplace_back("version", "2.0.0");
+            tasks.renew = true;
+            tasks.settings.emplace_back("tasks", std::move(run));
+            took(merge_file(platform::join(folder, "tasks.json"), std::array{version, tasks}, why), why);
+        }
     }
     if (failed.empty()) return true;
     error = std::move(failed);
@@ -1817,7 +1866,11 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     std::string tests_dir = platform::join(project, kTestsFolder), given_tests_dir = platform::join(given, kTestsFolder);
     if (!package_tests && !platform::confinement_admits_read(code_dir, error)) return false;
     if (build.tests && !platform::confinement_admits_read(tests_dir, error)) return false;
-    if (!package_tests && !has_csharp(code_dir)) { error = "the project has no C#: no .cs file below " + given_code_dir; return false; }
+    if (!package_tests && !has_csharp(code_dir)) {  // screens alone get the files for their code editor too
+        if (!write_code_files(project, error)) { error = remap_path(std::move(error), project, given); return false; }
+        error = "the project has no C#: no .cs file below " + given_code_dir;
+        return false;
+    }
     if (build.tests && !has_csharp(tests_dir)) { error = "the project has no tests: no .cs file below " + given_tests_dir; return false; }
     Toolchain tc;
     if (!need_toolchain(tc, error)) return false;
@@ -1849,7 +1902,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     if (tests) result.test_assembly = output(given_cache, tests_dir, tests_csproj);
     const std::string& built_assembly = package_tests ? result.test_assembly : result.assembly;
     if (!platform::create_directories(cache)) { error = "cannot create " + given_cache; return false; }
-    if (!write_engine_props(cache, framework_enabled(project), tc, error)) { error = remap_path(std::move(error), project, given); return false; }
+    if (!write_code_files(project, error) || !write_engine_props(cache, framework_enabled(project), tc, error)) { error = remap_path(std::move(error), project, given); return false; }
 
     const std::string role = role_of(build);
     const std::vector<Input> engine_files = engine_inputs(tc, tests, framework_enabled(project));

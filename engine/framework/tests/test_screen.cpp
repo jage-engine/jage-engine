@@ -13,8 +13,11 @@
 #include "jage/platform/file.hpp"
 #include "jage/platform/java.hpp"
 #include "jage/test/test.hpp"
+#include "jage/test/csharp.hpp"
 #include "jage/ui/canvas.hpp"
+#include "jage/ui/check.hpp"
 #include "jage/ui/credits.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -414,6 +417,34 @@ JAGE_TEST(settings_screen, feedback_priority_overrides_and_motor_stop) {
     JAGE_CHECK(motors.back() > 0);
     feedback.update(0, false);
     JAGE_CHECK(motors.back() == 0);
+}
+
+// The schema and `jage ui check` know the sound attribute of every cue, and the menus' own classes and terms.
+JAGE_TEST(settings_screen, the_words_of_the_menus_are_known_to_the_check) {
+    Feedback feedback;
+    std::string played;
+    feedback.play = [&](std::string_view event) { played = event; };
+    for (const Cue cue : {Cue::Move, Cue::Tick, Cue::Open, Cue::Back, Cue::Confirm, Cue::Error}) {
+        feedback.request(cue, {});
+        feedback.update(0, false);
+        const std::string attribute = "sound-" + played.substr(std::min(played.size(), std::string_view("jage.ui.").size()));
+        JAGE_CHECK(ui::attribute_info("Button", attribute) != nullptr);
+    }
+    const test::TempDir dir("menu-words");
+    ui::UiCheck found;
+    std::string error;
+    JAGE_CHECK(platform::write_text(dir.path() + "/project.json", "{}") && platform::create_directories(dir.path() + "/assets"));
+    JAGE_CHECK(platform::write_text(dir.path() + "/assets/menu.xml", "<UI><Button class=\"jage-menu__button jage-menu__buton\" loc=\"jage.settings.title\"/></UI>"));
+    JAGE_CHECK(ui::check_ui(dir.path(), found, error));
+    JAGE_CHECK(found.findings.size() == 1 && found.findings[0].message.find("jage-menu__buton (did you mean jage-menu__button?)") != std::string::npos);
+    // a project that replaces the menus' own files gets no word about what they hold
+    JAGE_CHECK(platform::write_text(dir.path() + "/assets/menu.xml", "<UI/>"));
+    for (const char* name : {"binding-key", "binding", "bool", "boot", "choice", "credits", "dialog", "lobby-room", "lobby", "range", "reconnect", "saves", "settings"}) {
+        const std::string file = std::string("ui/menus/") + name + ".xml";
+        JAGE_CHECK(!menu_asset(file).empty() && platform::create_directories(dir.path() + "/assets/ui/menus") && platform::write_text(dir.path() + "/assets/" + file, menu_asset(file)));
+    }
+    JAGE_CHECK(ui::check_ui(dir.path(), found, error) && found.findings.empty());
+    for (const ui::UiFinding& f : found.findings) std::printf("    %s:%d: %s\n", f.file.c_str(), f.place.line, f.message.c_str());
 }
 
 JAGE_TEST(settings_screen, theme_sounds_play_once_through_feedback_including_cancel) {

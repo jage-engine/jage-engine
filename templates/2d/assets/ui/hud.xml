@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement name="root" class="root" picking="ignore">
     <Label name="title" class="title" text="__TITLE__"/>
     <Label name="count" class="count" text="0 / 5"/>

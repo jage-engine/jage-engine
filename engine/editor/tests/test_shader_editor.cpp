@@ -98,7 +98,9 @@ JAGE_TEST(shader_editor, the_settings_a_shader_brings_name_no_folder_of_a_machin
         // a link another place of the project left behind leads nowhere
         JAGE_CHECK(p::create_directories(w.at("cache/code")) && p::create_directory_link(w.dir.child("gone"), w.at("cache/code/shaders")));
         (void)w.open("shaders/tint.slang");
-        const std::string settings = read(w.at(".vscode/settings.json"));
+        std::string settings;  // the shader's own: the template has screens too
+        const j::Value written = read_json(w.at(".vscode/settings.json"));
+        for (const auto& [name, value] : written.as_object()) if (name.starts_with("slang.")) settings += name + j::write_line(value);
         JAGE_CHECK(!settings.empty() && settings.find(w.folder) == std::string::npos && settings.find(jage::shaders::engine_library_path()) == std::string::npos);
         JAGE_CHECK(first.empty() || settings == first);
         first = settings;

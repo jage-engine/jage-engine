@@ -20,6 +20,7 @@
 #include "jage/text/unicode.hpp"
 #include "jage/ui/credits.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "jage/ui/vocabulary.hpp"
 
 namespace jage::ui {
 namespace {
@@ -341,6 +342,14 @@ float attr_float(const Element& e, std::string_view name, float fallback) {
 // an attribute's value read in place, empty when absent
 constexpr std::string_view kFilterText = "Type to filter...";
 std::string_view attribute_view(const Element& e, std::string_view key) { const auto it = e.attributes().find(key); return it == e.attributes().end() ? std::string_view() : std::string_view(it->second); }
+// the first word of the table without the attribute, `otherwise` for a text the table lacks
+template <class E> E word_of(const Element& e, std::string_view attribute, std::span<const WordValue> words, E otherwise) {
+    const auto it = e.attributes().find(attribute);
+    return static_cast<E>(it == e.attributes().end() ? words.front().value : word_value(words, it->second, static_cast<std::uint8_t>(otherwise)));
+}
+ScrollMode scroll_mode_of(const Element& e) { return word_of(e, "mode", scroll_mode_words(), ScrollMode::Vertical); }
+TouchScrollMode touch_scroll_of(const Element& e) { return word_of(e, "touch-scroll-type", touch_scroll_words(), TouchScrollMode::Unrestricted); }
+ButtonNavigation navigation_of(const Element& e) { return static_cast<ButtonNavigation>(word_value(navigation_words(), attribute_view(e, "navigation"), 0)); }
 
 Element* child_with_class(Element& e, std::string_view c) { for (const ElementPtr& k : e.children()) if (k->has_class(c)) return k.get(); return nullptr; }
 bool is_enabled_in_tree(const Element* e) {
@@ -546,7 +555,7 @@ std::string issue_text(std::string_view source, int line, std::string_view messa
 
 void Document::add_issue(DocumentIssue issue) {
     std::string text = issue_text(issue.source, issue.line, issue.message);
-    if (warned_issues_->insert(text).second) core::emit(core::Severity::Warning, "ui", text);
+    if (warned_issues_->insert(text).second && warns_) core::emit(core::Severity::Warning, "ui", text);
     issues_.push_back(std::move(issue));
 }
 
@@ -1116,13 +1125,13 @@ void Document::style_for(Element& e, const ComputedStyle* parent, const Compiled
                 ++style_stats_.var_resolutions;
                 e.reads_variables_ = true;
                 names_clip = names_clip || is_sound_clip(cd.property);
-                const std::string& source = rule.compiled_strings[cd.data.aux];
+                const std::string& source = rule.compiled_strings[cd.data.var.source];
                 const bool shared = substitutions && parent && !adjust_style && s.variables == root_->target_style.variables;
                 if (!shared) substitute_variables_into(source, s.variables.get(), variables_, var_scratch_);
                 const std::string& value = shared ? substitutions->resolve(*this, source) : var_scratch_;
                 std::string note;
-                if (!apply_property(s, cd.property, value, p, &note)) add_restyle_issue(DocumentIssue{std::string(sheets_[m.sheet].name()), rule.line, "invalid var() declaration value: " + value});
-                else if (!note.empty()) add_restyle_issue(DocumentIssue{std::string(sheets_[m.sheet].name()), rule.line, std::move(note)});
+                if (!apply_property(s, cd.property, value, p, &note)) add_restyle_issue(DocumentIssue{std::string(sheets_[m.sheet].name()), cd.data.var.line, "invalid var() declaration value: " + value});
+                else if (!note.empty()) add_restyle_issue(DocumentIssue{std::string(sheets_[m.sheet].name()), cd.data.var.line, std::move(note)});
             } else {
                 apply_compiled(s, cd, p, rule.compiled_strings, rule.compiled_transitions, &rule.compiled_extras);
             }
@@ -1135,7 +1144,7 @@ void Document::style_for(Element& e, const ComputedStyle* parent, const Compiled
         if (cd.kind == SetterKind::Var) {
             ++style_stats_.var_resolutions;
             e.reads_variables_ = true;
-            substitute_variables_into(e.inline_strings_[cd.data.aux], s.variables.get(), variables_, var_scratch_);
+            substitute_variables_into(e.inline_strings_[cd.data.var.source], s.variables.get(), variables_, var_scratch_);
             (void)apply_property(s, cd.property, var_scratch_, p);
         } else {
             apply_compiled(s, cd, p, e.inline_strings_, e.inline_transitions_, &e.inline_extras_);
@@ -1893,7 +1902,7 @@ void Document::pointer_up(const PointerEvent& e) {
         if (t.moving) {
             touch_scroll_move(*view, t, e.x, e.y);  // the release point is the last move: a finger that rested lets its speed fade
             const auto back = [](float v, float low, float high) { return v < low ? low - v : v > high ? high - v : 0.0f; };
-            if (view->attribute("touch-scroll-type", "clamped") == "elastic") { t.spring_x = back(view->box().scroll_x, t.low_x, t.high_x); t.spring_y = back(view->box().scroll_y, t.low_y, t.high_y); }
+            if (touch_scroll_of(*view) == TouchScrollMode::Elastic) { t.spring_x = back(view->box().scroll_x, t.low_x, t.high_x); t.spring_y = back(view->box().scroll_y, t.low_y, t.high_y); }
             t.released = true;
             if (ps.pressed != nullptr) { ps.pressed->set_pseudo(Pseudo::Active, false); ps.pressed = nullptr; }
             set_hovered(nullptr);
@@ -2025,7 +2034,7 @@ void Document::pointer_wheel(const PointerEvent& e) {
 void Document::click(Element& e, const PointerEvent& ev) {
     (void)ev;
     SoundBatch sound_batch(*this);
-    if (e.type() == "Button" && attribute_view(e, "navigation") == "back") { (void)cancel(e); return; }
+    if (e.type() == "Button" && navigation_of(e) == ButtonNavigation::Back) { (void)cancel(e); return; }
     if (e.has_class("jage-number-pad__key")) { const std::string key = e.attribute("data-key"); number_key(key); return; }
     if (e.text_field() && &e == focused_ && is_enabled_in_tree(&e) && on_text_input_request) {
         const bool is_number = e.type() == "NumberField";
@@ -2316,7 +2325,7 @@ void Document::step_focus(bool backwards, bool tabs) {
     root_->visit([&](Element& e) {
         if (!e.focusable() || !is_interactive_in_tree(&e)) return;
         all.add(e, &e == focused_);
-        if (tabs && e.type() == "Button" && attribute_view(e, "navigation") == "tab") strip.add(e, &e == focused_);
+        if (tabs && e.type() == "Button" && navigation_of(e) == ButtonNavigation::Tab) strip.add(e, &e == focused_);
     });
     const auto& order = strip.first != nullptr ? strip : all;
     Element* next = backwards ? (order.before != nullptr ? order.before : order.last) : (order.after != nullptr ? order.after : order.first);
@@ -3324,15 +3333,17 @@ void Document::update_scroller(Element& e) {
     Element* vbar = child_with_class(e, "jage-scroller--vertical");
     Element* hbar = child_with_class(e, "jage-scroller--horizontal");
     if (content == nullptr || vbar == nullptr || hbar == nullptr) return;
-    const std::string mode = e.attribute("mode", "vertical");
-    const bool row = mode == "horizontal", both = mode == "both";
-    if (content->attribute("data-mode") != mode) {
-        content->set_attribute("data-mode", mode);
+    const ScrollMode mode = scroll_mode_of(e);
+    const std::string_view mode_word = scroll_mode_words()[static_cast<std::size_t>(mode)].name;
+    const bool row = mode == ScrollMode::Horizontal, both = mode == ScrollMode::Both;
+    if (content->attribute("data-mode") != mode_word) {
+        content->set_attribute("data-mode", mode_word);
         for (const char* p : {"position", "left", "top", "flex-direction", "min-width"}) content->remove_inline_property(p);
         if (row || both) { content->set_inline_property("position", "absolute"); content->set_inline_property("left", "0"); content->set_inline_property("top", "0"); }
         if (row) { content->set_inline_property("flex-direction", "row"); content->set_inline_property("min-width", "100%"); }
     }
-    const std::string want_v = e.attribute("vertical-scrollbar", "auto"), want_h = e.attribute("horizontal-scrollbar", "auto");
+    const ScrollbarMode want_v = word_of(e, "vertical-scrollbar", scrollbar_words(), ScrollbarMode::Hidden);
+    const ScrollbarMode want_h = word_of(e, "horizontal-scrollbar", scrollbar_words(), ScrollbarMode::Hidden);
     const float inner_w = std::max(0.0f, e.box().rect.width - e.style().horizontal_padding_border());
     const float inner_h = std::max(0.0f, e.box().rect.height - e.style().vertical_padding_border());
     const float vbar_w = px_of(vbar->style().width), hbar_h = px_of(hbar->style().height);
@@ -3346,10 +3357,8 @@ void Document::update_scroller(Element& e) {
     for (int pass = 0; pass < 2; ++pass) {
         sw = now.content_w - (inner_w - (show_v && !overlay ? vbar_w : 0.0f));
         sh = now.content_h - (inner_h - (show_h && !overlay ? hbar_h : 0.0f));
-        const bool need_v = (mode != "horizontal" && want_v == "always") || (want_v == "auto" && sh > 0.001f);
-        const bool need_h = (mode != "vertical" && want_h == "always") || (want_h == "auto" && sw > 0.001f);
-        show_v = need_v && want_v != "hidden";
-        show_h = need_h && want_h != "hidden";
+        show_v = (mode != ScrollMode::Horizontal && want_v == ScrollbarMode::Always) || (want_v == ScrollbarMode::Auto && sh > 0.001f);
+        show_h = (mode != ScrollMode::Vertical && want_h == ScrollbarMode::Always) || (want_h == ScrollbarMode::Auto && sw > 0.001f);
     }
     const auto when = scrolled_at_.find(&e);
     const bool active = overlay && when != scrolled_at_.end() && clock_ - when->second < 1.0;
@@ -3370,8 +3379,8 @@ void Document::update_scroller(Element& e) {
     if (hbar->enabled() != (sw > 0.001f)) hbar->set_enabled(sw > 0.001f);
     const ScrollRange r = scroll_range(e);
     // a clamped view stays within its content, an elastic one too once its touch drag has sprung back, an unrestricted one wherever it went
-    const std::string touch = e.attribute("touch-scroll-type", "clamped");
-    if (touch == "clamped" || (touch == "elastic" && touch_scrolls_.find(&e) == touch_scrolls_.end())) {
+    const TouchScrollMode touch = touch_scroll_of(e);
+    if (touch == TouchScrollMode::Clamped || (touch == TouchScrollMode::Elastic && touch_scrolls_.find(&e) == touch_scrolls_.end())) {
         // offsets a rebuild carried over hold until a layout has given the new content its extent
         const bool held = e.scroll_held_ && e.layout_dirty();
         if (!held) e.scroll_held_ = false;
@@ -3452,19 +3461,19 @@ void Document::scroll_view_by(Element& view, float d, bool horizontal) {
 
 // A touch moved: past the dead zone the content follows the pointer along the mode's axes, and the speed estimate follows it.
 void Document::touch_scroll_move(Element& view, TouchScroll& t, float x, float y) {
-    const std::string mode = view.attribute("mode", "vertical");
-    const bool free_x = mode != "vertical", free_y = mode != "horizontal";
+    const ScrollMode mode = scroll_mode_of(view);
+    const bool free_x = mode != ScrollMode::Vertical, free_y = mode != ScrollMode::Horizontal;
     const float travel_x = free_x ? x - t.start_x : 0.0f, travel_y = free_y ? y - t.start_y : 0.0f;
     if (!t.moving) {
         if (travel_x * travel_x + travel_y * travel_y < kTouchDeadZone * kTouchDeadZone) return;
         t.moving = true;
     }
-    const std::string touch = view.attribute("touch-scroll-type", "clamped");
+    const TouchScrollMode touch = touch_scroll_of(view);
     const ScrollRange r = scroll_range(view);
     const auto follow = [&](bool free, float travel, float from, float low, float high, float span) {
         if (!free) return low;
-        if (touch == "elastic") return elastic_drag(ElasticAxis{low, high, span}, from, travel);
-        return touch == "clamped" ? std::clamp(from - travel, low, high) : from - travel;
+        if (touch == TouchScrollMode::Elastic) return elastic_drag(ElasticAxis{low, high, span}, from, travel);
+        return touch == TouchScrollMode::Clamped ? std::clamp(from - travel, low, high) : from - travel;
     };
     LayoutBox& b = view.box();
     const float nx = follow(free_x, travel_x, t.from_x, t.low_x, t.high_x, r.view_w);
@@ -3490,8 +3499,8 @@ void Document::touch_scroll_move(Element& view, TouchScroll& t, float x, float y
 // A released touch scroll: each axis glides on at v r^t (the offset its integral, in closed form), an elastic view's
 // content outside its limits springs back to them (manual 13, "Scroll views").
 void Document::touch_scroll_animate(Element& view, TouchScroll& t, float dt) {
-    const std::string touch = view.attribute("touch-scroll-type", "clamped");
-    const bool elastic = touch == "elastic", clamped = touch == "clamped";
+    const TouchScrollMode touch = touch_scroll_of(view);
+    const bool elastic = touch == TouchScrollMode::Elastic, clamped = touch == TouchScrollMode::Clamped;
     const float rate = std::clamp(attr_float(view, "scroll-deceleration-rate", 0.135f), 0.0f, 1.0f);
     const float elasticity = std::max(0.0f, attr_float(view, "elasticity", 0.1f));
     LayoutBox& b = view.box();

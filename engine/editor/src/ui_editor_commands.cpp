@@ -30,7 +30,7 @@ using core::json::Array;
 using core::json::Object;
 using core::json::Value;
 
-constexpr std::string_view kMarkup = R"(<UI>
+constexpr std::string_view kMarkup = R"(<UI xmlns="urn:jage:ui">
   <VisualElement name="root" class="root" picking="ignore">
     <VisualElement name="panel" class="panel">
       <Label name="title" class="title" text="__NAME__"/>
@@ -50,7 +50,7 @@ constexpr std::string_view kStyle = R"(:root {
 
 .root { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 .panel { position: absolute; left: 48px; top: 40px; width: 440px; padding: 24px; background-color: var(--panel); border-radius: 12px; }
-.title { color: var(--ink); font-size: 34px; -unity-font-style: bold; }
+.title { color: var(--ink); font-size: 34px; font-style: bold; }
 .hint { color: var(--dim); font-size: 17px; margin-top: 8px; white-space: normal; }
 .button { margin-top: 20px; width: 160px; height: 44px; background-color: var(--accent); color: var(--ink); border-width: 0; border-radius: 8px; font-size: 18px; }
 .button:hover { background-color: #8a83ff; }
@@ -342,6 +342,23 @@ void bring_up(Session& s, std::string& note) {
     if (!v.render_now(error)) note = "no live documents: " + error;
 }
 
+CommandResult ui_show(Session& s, const CommandArgs& a) {
+    std::string path = a.str("path"), why, note;
+    if (path.starts_with("assets/")) path.erase(0, 7);
+    bool unsure = false;
+    scene::LocalId id = ui_document_using(s, path, why, unsure);
+    if (!id.valid() && unsure) {
+        bring_up(s, note);
+        id = ui_document_using(s, path, why, unsure);
+        if (!id.valid() && unsure && !note.empty()) why += " (" + note + ")";
+    }
+    if (!id.valid()) return CommandResult::fail(why);
+    if (s.primary() != id || s.selection().size() != 1) s.select_undoable({id}, id);
+    s.window_request = "show:game";
+    s.touch("window");
+    return CommandResult::success(Value(Object{{"entity", Value(id.str())}, {"name", Value(s.active()->doc->find(id)->name)}, {"path", Value(path)}}));
+}
+
 Value document_json(Session& s, const Live& l, const scripting::bindings::UiDocumentInfo& info) {
     Object o;
     const scene::LocalId owner = owner_in(s, l, info.entity);
@@ -423,6 +440,7 @@ constexpr CommandParam kUiNew[] = {{"name", "string", "the files' and the entity
 constexpr CommandParam kUiFile[] = {{"name", "string", "the file's name; the first free of the kind's default by default", false}, {"folder", "string", "the folder below assets (ui by default)", false}};
 constexpr CommandParam kUiOpen[] = {{"entity", "string", "the entity with the UiDocument ('primary' by default)", false}, {"which", "string", "markup (default), stylesheet or panel_settings", false},
     {"line", "number", "line", false}, {"dry_run", "bool", "answers the program and arguments without starting them", false}};
+constexpr CommandParam kUiShow[] = {{"path", "string", "the markup or the stylesheet below assets, such as ui/hud.xml", true}};
 constexpr CommandParam kUiEntity[] = {{"entity", "string", "the entity with the UiDocument ('primary' by default)", false}};
 constexpr CommandParam kUiReload[] = {{"entity", "string", "the entity whose document reads its files again; every scene document without it", false}};
 constexpr CommandParam kUiNone[] = {{"", "", "", false}};
@@ -503,6 +521,35 @@ std::string ui_starter(UiFileKind kind, std::string_view path, std::string_view 
     return fill(kind == UiFileKind::Document ? kStyle : kSheet, name);
 }
 
+scene::LocalId ui_document_using(Session& s, std::string_view path, std::string& why, bool& unsure) {
+    unsure = false;
+    const auto none = [&](std::string text) { why = std::move(text); return scene::LocalId{}; };
+    if (!path.ends_with(".xml") && !path.ends_with(".uxml") && !path.ends_with(".uss")) return none("only markup and stylesheets show in the Game view");
+    if (s.active() == nullptr) return none("no scene is open");
+    const assets::AssetId wanted = assets::AssetId::parse(id_of_path(s, std::string(path)));
+    if (!wanted.valid()) return none("assets/" + std::string(path) + " is no asset of the project");
+    const auto uses = [&](const scene::Entity& e) {
+        const auto c = e.components.find("UiDocument");
+        if (c == e.components.end()) return false;
+        const auto names = [&](std::string_view field) { const Value* v = c->second.find(field); return v != nullptr && v->type() == core::json::Type::String && assets::AssetId::parse(v->as_string()) == wanted; };
+        if (names("markup") || names("stylesheet")) return true;
+        if (!path.ends_with(".uss")) return false;
+        const std::uint64_t document = ui_document_of(s, e.id);
+        std::vector<std::string> sheets;
+        {
+            const auto hold = scripting::bindings::lock_services();
+            const ui::Document* d = document != 0 ? scripting::bindings::ui_document(document) : nullptr;
+            unsure = unsure || d == nullptr;
+            if (d != nullptr) for (const ui::Stylesheet& sheet : d->stylesheets()) sheets.emplace_back(sheet.name());
+        }
+        return std::ranges::any_of(sheets, [&](const std::string& sheet) { return scripting::bindings::ui_document_file(document, sheet) == path; });
+    };
+    const scene::Document& d = *s.active()->doc;
+    if (const scene::Entity* e = d.find(s.primary()); e != nullptr && uses(*e)) return e->id;
+    for (const scene::LocalId at : d.all()) if (const scene::Entity* e = d.find(at); e != nullptr && uses(*e)) return at;
+    return none("no UiDocument in this scene uses assets/" + std::string(path));
+}
+
 std::uint64_t ui_document_of(Session& s, scene::LocalId id) {
     if (!id.valid() || s.active() == nullptr) return 0;
     const scene::Entity* e = s.inspected_document()->find(id);
@@ -579,6 +626,7 @@ JAGE_EDITOR_COMMAND("ui.new", "New UI Document", "UI", "", "writes <folder>/<nam
 JAGE_EDITOR_COMMAND("ui.stylesheet.new", "New Style Sheet", "UI", "", "writes <folder>/<name>.uss from a starter below assets", kUiFile, &ui_stylesheet_new, true, false, true, None);
 JAGE_EDITOR_COMMAND("ui.panel.new", "New Panel Settings", "UI", "", "writes <folder>/<name>.panel.json, a jage-panel-settings file scaling with the screen at 1280 x 720, below assets", kUiFile, &ui_panel_new, true, false, true, None);
 JAGE_EDITOR_COMMAND("ui.open", "Open UI File", "UI", "", "opens an entity's UiDocument markup, stylesheet or panel settings in the user's code editor, as script.open does", kUiOpen, &ui_open, true, true, false, None);
+JAGE_EDITOR_COMMAND("ui.show", "Show in Game View", "UI", "", "selects the open scene's object whose UiDocument uses a markup or a stylesheet and shows the Game tab; refused with the reason when none does", kUiShow, &ui_show, true, true, true, None);
 JAGE_EDITOR_COMMAND("ui.documents", "UI Documents", "UI", "", "the live scene UI documents of the shown world (the edit mirror, or the play world): entity, markup, stylesheets, sort order, scale, layout size, visibility, reloads and issues", kUiNone, &ui_documents, true, true, false, None);
 JAGE_EDITOR_COMMAND("ui.dump", "UI Layout", "UI", "", "an entity's live UI document laid out, as `jage ui layout` prints it", kUiEntity, &ui_dump, true, true, false, None);
 JAGE_EDITOR_COMMAND("ui.reload", "Reload UI", "UI", "", "reads a scene UI document's files again now (every document without `entity`) and redraws the Game tab; a file saved in the last 50 ms may still be written and waits for the next look", kUiReload, &ui_reload, true, true, false, None);

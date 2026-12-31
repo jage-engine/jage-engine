@@ -824,6 +824,14 @@ A code editor shows the JAGE API's documentation on hover and in completion list
 
 Test: `scripting.csharp_docs` (`tools/ci/check_csharp_docs.py csharp/bin`: both files parse, name their assembly and hold summaries, and `Jage.Runtime.xml` has one of two words or more, not only the member's name, for each member a new script and the core API use: `Entity`, `World`, `Commands`, `Chunk.Get<T>`, `ComponentAttribute`, `SystemBuilder` with `Name` and `Write<T>`, `SystemContext.DeltaTime`, `ISystem`, `IChunkSystem.Execute`, `Vec3`, `Quat`, the `Transform` component and its `position`, `Input`, `Physics`, `Scene`, `Scenes`, `AudioClip`, `Graphics`, the UI `Document`, `WorldTime`, `Log` with `Info`, `Assets`); `cli.first_game` requires both files in the installed engine; `editor.script_ide` the new script's help line.
 
+### The files of a code editor
+
+A library describes its file types with an entry of the registry `code files` (`jage/core/code_files.hpp`; chapter 02, "Static registries"; the UI's four are in chapter 13, "The words of a screen"). `scripting::write_code_files(project)` writes every entry to its path below `<project>/cache/code`, only when its text differs. It runs in `jage script build`, also for a project without C#, and in `script.open` before a `.cs`, `.slang`, `.xml`, `.uxml` or `.uss` file opens, so an engine of another version renews them at the next of either. What names them for VS Code and Cursor is in chapter 14, "Settings of a code editor".
+
+Rider and Visual Studio find a schema by its target namespace among the files of the solution: `cache/code/Jage.Engine.props` has the schema as a linked item of the kind `None`, so nothing is compiled or copied and no markup names a path.
+
+Tests: `scripting.code_build` `a_project_gets_the_files_of_a_code_editor`, `scripting.ui_schema`, `editor.script_ide` `a_screen_opens_with_its_schema_its_style_data_and_the_task_that_checks_it`.
+
 ## Where a component is declared
 
 The script build writes `<project>/cache/code/components.txt`, one line per component type of the game's own C#: the schema name, the file below the project folder with forward slashes, and the line of the struct's name, separated by tabs and sorted by name (`jage/scripting/component_sources.hpp`). The Inspector's "Edit in VS Code" reads it (chapter 14, "Inspector lock and Edit in VS Code").

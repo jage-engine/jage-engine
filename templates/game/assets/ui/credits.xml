@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <Style src="credits.uss"/>
   <VisualElement name="page" class="page">
     <Credits/>

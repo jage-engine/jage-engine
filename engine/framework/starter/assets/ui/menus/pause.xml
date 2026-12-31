@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement class="starter starter--pause">
     <VisualElement class="starter__panel">
       <Label class="starter__title" loc="menu.paused"/>

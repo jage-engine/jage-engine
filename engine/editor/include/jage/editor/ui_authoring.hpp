@@ -31,6 +31,9 @@ enum class UiFileKind : std::uint8_t { Document, Stylesheet, Panel };
 // The starter text of a file a create writes, `name` filled in.
 [[nodiscard]] std::string ui_starter(UiFileKind kind, std::string_view path, std::string_view name);
 
+// The entity of the active scene whose UiDocument uses the file at `path` below assets, the selected one first; not valid, with the reason, when
+// none does. Reads no file: sheets a markup or a theme names are looked up in the live documents, and `unsure` says that one does not stand yet.
+[[nodiscard]] scene::LocalId ui_document_using(Session& s, std::string_view path, std::string& why, bool& unsure);
 // The live document of an entity of the active scene: the play world's in play, else the edit mirror's; 0 when none stands.
 [[nodiscard]] std::uint64_t ui_document_of(Session& s, scene::LocalId id);
 // A document's issues as "<path>:<line>: <message>", the path below assets of the file the issue is in.

@@ -718,6 +718,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"ui.open", ChannelClass::Full, "", "starts the IDE"},
     {"ui.panel.new", ChannelClass::Checked, "", ""},
     {"ui.reload", ChannelClass::Open, "", ""},
+    {"ui.show", ChannelClass::Open, "", ""},
     {"ui.stylesheet.new", ChannelClass::Checked, "", ""},
     {"vegetation.get", ChannelClass::Open, "", ""},
     {"vegetation.info", ChannelClass::Open, "", ""},

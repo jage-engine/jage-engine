@@ -586,7 +586,7 @@ A project without the setting and without localisation ships SC and Noto Sans wi
 
 The player settings include `intended_streaming`, the list of upload kinds a game expects during startup. The build accepts this key and the player reports those uploads separately (chapter 26).
 
-A part of a shipped `.uss` file or of a markup with a `<UI>` element that the player will leave out is a line of the build's `warnings` with the file and the line (chapter 13, "A fault in a sheet"). It never stops the build.
+A part of a shipped `.uss` file or of a markup that the player will leave out is a line of the build's `warnings` with the file and the line (chapter 13, "A fault in a sheet"). It never stops the build.
 
 A key of `project.json` that no reader takes (a section written beside `settings`, a misspelt member of `settings.player` or `settings.build`) is a line of the build's `warnings` that names the key, its JSON path and the nearest known key (`project.json: unknown key "default_widht" at settings.player.default_widht; nearest known key: settings.player.default_width`); chapter 11, "Unknown keys", lists what is checked and where each section's keys are registered.
 

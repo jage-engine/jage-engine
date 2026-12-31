@@ -1,4 +1,4 @@
-<UI>
+<UI xmlns="urn:jage:ui">
   <VisualElement name="plates" class="hud-layer"/>
   <VisualElement name="labels" class="hud-layer"/>
   <VisualElement name="damage" class="hud-layer"/>
