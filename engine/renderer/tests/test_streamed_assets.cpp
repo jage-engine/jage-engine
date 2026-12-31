@@ -525,12 +525,13 @@ JAGE_TEST(streamedassets, a_skin_deforms_the_levels_that_come_after_it) { deform
 JAGE_TEST(streamedassets, shapes_without_a_skin_deform_the_levels_that_come_after_them) { deformed_levels_come_later(false); }
 
 namespace {
-// A folder answered from disk that counts how often each of its files is read.
+// A folder answered from disk that counts how often each of its files is read, and lets no read through while it is shut.
 class CountedFolder final : public jage::platform::MountedTree {
 public:
     explicit CountedFolder(std::string root) : root_(std::move(root)) {}
     bool read(std::string_view relative, std::vector<std::uint8_t>& out) const override {
         reads_.fetch_add(1);
+        while (shut_.load()) jage::platform::sleep_ns(1'000'000);
         return jage::platform::read_disk_file(jage::platform::join(root_, relative), out);
     }
     bool stat(std::string_view relative, jage::platform::FileInfo& out) const override { return jage::platform::stat_beneath(jage::platform::join(root_, relative), root_, out); }
@@ -538,10 +539,12 @@ public:
         return jage::platform::list_directory_beneath(jage::platform::join(root_, relative), root_, out);
     }
     [[nodiscard]] int reads() const { return reads_.load(); }
+    void shut(bool on) { shut_.store(on); }
 
 private:
     std::string root_;
     mutable std::atomic<int> reads_{0};
+    std::atomic<bool> shut_{false};
 };
 
 // Hills, every fourth with a skin of the model's one bone, as the meshes of one file.
@@ -651,6 +654,79 @@ JAGE_TEST(streamedassets, a_model_file_is_read_once_for_all_its_meshes_their_ski
         JAGE_CHECK(files->reads() - before == 1);
     }
     jage::platform::unmount(rec->intermediate_dir);
+}
+
+// Bug: a mesh read behind a low memory warning kept its model file again until the last mesh was uploaded, which nothing asked for by then.
+JAGE_TEST(streamedassets, a_read_behind_a_low_memory_warning_leaves_no_model_file_held) {
+    namespace a = jage::assets;
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    const std::string folder(env.project.folder());
+    for (const auto& [name, meshes] : {std::pair{"first", 6}, std::pair{"second", 2}}) JAGE_CHECK(jage::platform::write_file(folder + "/assets/" + name + ".glb", a::save_glb(many_meshes(meshes))));
+    jage::platform::ProcessResult res;
+    const std::string_view scan[] = {"assets", "scan", "--project", folder};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, scan, res));
+    a::Database db(folder);
+    JAGE_CHECK(db.open());
+    struct Kit { std::shared_ptr<const a::AssetRecord> record; std::shared_ptr<CountedFolder> files; std::vector<std::uint64_t> ids; } kits[2];
+    for (Kit& kit : kits) {
+        const auto found = db.find_path(&kit == kits ? "first.glb" : "second.glb");
+        JAGE_CHECK(found != nullptr);
+        if (found == nullptr) return;
+        kit.record = found;
+        for (const a::SubAsset& sub : found->subassets) if (sub.name.starts_with("mesh:")) kit.ids.push_back(sub.id.value);
+        kit.files = std::make_shared<CountedFolder>(found->intermediate_dir);
+        jage::platform::mount(found->intermediate_dir, kit.files);
+    }
+    JAGE_CHECK(kits[0].ids.size() == 6 && kits[1].ids.size() == 2);
+    {
+        rn::StreamedAssets sa(*env.renderer, env.project);
+        std::string error;
+        JAGE_CHECK(sa.start(error));
+        const auto loaded = [&](std::size_t meshes) {
+            for (const jage::test::HangDeadline deadline; sa.counters().ready < meshes && deadline.open();) jage::platform::sleep_ns(1'000'000);
+            return sa.counters().ready == meshes;
+        };
+        // whoever asks for a file nobody holds reads it
+        const auto given_back = [&](const Kit& kit) {
+            const int before = kit.files->reads();
+            for (const jage::test::HangDeadline deadline(10.0); kit.files->reads() == before && deadline.open(); jage::platform::sleep_ns(1'000'000)) JAGE_CHECK(a::read_model(*kit.record, error) != nullptr);
+            return kit.files->reads() == before + 1;
+        };
+        const std::span<const std::uint64_t> first(kits[0].ids);
+        sa.want(1, first.first(5));
+        JAGE_CHECK(loaded(5));
+        // the last mesh of the first file and the second file come behind the warning; nothing is uploaded
+        rn::StreamedAssets::hold_reads(true);
+        kits[1].files->shut(true);
+        sa.want(2, first.last(1));
+        for (const jage::test::HangDeadline deadline; sa.counters().reads_held == 0 && deadline.open();) jage::platform::sleep_ns(1'000'000);
+        sa.want(3, kits[1].ids);
+        const std::size_t given = sa.take_kept_models().size();
+        rn::StreamedAssets::hold_reads(false);
+        JAGE_CHECK(given == 1 && loaded(6));
+        const bool between = given_back(kits[0]);  // the second file is still being read
+        kits[1].files->shut(false);
+        JAGE_CHECK(loaded(8));
+        const bool after = given_back(kits[1]);
+        std::printf("    %zu file given back at the warning, the first again %s while the second was read, the second %s\n", given, between ? "went" : "stayed", after ? "went" : "stayed");
+        JAGE_CHECK(between && after);
+        std::vector<std::uint64_t> steps;
+        for (const std::uint32_t chunk : {1u, 2u, 3u}) env.drain(sa, chunk, {}, steps);
+        JAGE_CHECK(sa.ready(1) && sa.ready(2) && sa.ready(3));
+        // the warning is over with those reads: the next load holds its file for the levels again
+        for (const std::uint32_t chunk : {1u, 2u, 3u}) sa.release(chunk);
+        sa.upload();
+        JAGE_CHECK(given_back(kits[0]));
+        const int free = kits[0].files->reads();
+        env.renderer->set_levels_beside(true);
+        sa.want(4, first);
+        env.drain(sa, 4, {}, steps);
+        drain_levels(*env.renderer, sa);
+        std::printf("    a load after it: %d read for the meshes and their levels\n", kits[0].files->reads() - free);
+        JAGE_CHECK(kits[0].files->reads() == free + 1);
+    }
+    for (const Kit& kit : kits) jage::platform::unmount(kit.record->intermediate_dir);
 }
 
 // Bug: kits past the bound of kept files, asked for in turn, pushed each other out: two of 120 and 146 meshes were read up to 149 times.

@@ -168,7 +168,7 @@ public:
     void want_document(AwaitedDocument&& document);
     [[nodiscard]] std::size_t assets_pending() const;
     [[nodiscard]] bool arrived() const;  // any thread: a loaded asset waits for the next upload step
-    // The model files held between the reads of their assets, out of the stream and read again when needed: the caller frees them.
+    // The model files held between the reads of their assets: the caller frees them. What later reads bring in again goes with the last of those, once no levels are wanted.
     [[nodiscard]] assets::KeptModels::Models take_kept_models();
     // Assets.Bind (manual 22): `ids` bound ahead of their first use under `group`, read and uploaded as want_assets does; an id the
     // renderer has bound already is owned for the scenes and counts as done. The frame thread behind the gate.

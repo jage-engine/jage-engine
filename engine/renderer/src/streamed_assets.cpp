@@ -780,6 +780,7 @@ struct StreamedAssets::Impl {
     std::uint64_t first_bytes = 0;
     assets::KeptModels kept_models{[this, most = g_kept_model_bytes.load(std::memory_order_relaxed)](std::uint64_t bytes) { return most != 0 ? bytes <= most : space.fits(bytes); }};  // whose next meshes are still to be read, or their levels to be derived
     bool files_in_turn = false;                 // under the mutex: the wanted model files do not fit in there together
+    bool short_of_memory = false;               // under the mutex: until reads and levels are over a model file goes with its last read, not with its last upload
     bool levels_due = false;                    // under the mutex: a mesh bound at its full level, its levels not asked for yet
     std::map<std::string, std::uint64_t, std::less<>> changed_paths;  // under the mutex: a file and the generation that changed it
     // what a store key's texels are of, and the aliases one without texels left: the upload changes it under the mutex, the reader asks
@@ -971,14 +972,19 @@ struct StreamedAssets::Impl {
     }
 
     // Under the mutex: nothing here asks for a kept model any more.
-    [[nodiscard]] bool models_done() const { return !kept_models.empty() && !read_queued() && reading == 0 && to_decode.empty() && uploads.empty() && levels.empty() && !levels_due; }
+    [[nodiscard]] bool models_done() const {
+        if (read_queued() || reading != 0 || !levels.empty() || levels_due) return false;
+        return short_of_memory || (!kept_models.empty() && to_decode.empty() && uploads.empty());
+    }
 
-    // Under the mutex: the kept models all of whose assets are bound. While levels are wanted, or a document names meshes by an earlier name, all stay.
+    // Under the mutex: the kept models all of whose assets are bound, short of memory those all of whose assets are read. While levels are wanted,
+    // or a document names meshes by an earlier name, all stay.
     [[nodiscard]] assets::KeptModels::Models models_bound(bool aliases) {
         if (aliases || levels_due || !levels.empty()) return {};
         return kept_models.take_unwanted([this](std::uint64_t asset) {
             const Entry* e = entry_of(asset);
-            return e != nullptr && !is_bound(e->stage);
+            if (e == nullptr || !short_of_memory) return e != nullptr && !is_bound(e->stage);
+            return e->stage == Stage::Queued || (e->stage == Stage::Reading && std::ranges::find(to_decode, e, &Decode::e) == to_decode.end());
         });
     }
 
@@ -1652,7 +1658,7 @@ struct StreamedAssets::Impl {
             assets::KeptModels::Models done_models;  // freed after the lock
             const std::lock_guard lock(mutex);
             done_models = models_bound(aliases);
-            if (kept_models.empty()) files_in_turn = false;
+            if (kept_models.empty() && !short_of_memory) files_in_turn = false;
         }
     }
 
@@ -1775,7 +1781,8 @@ struct StreamedAssets::Impl {
                 }
                 if (m.models_done()) {
                     done_models = m.kept_models.take_all();
-                    m.files_in_turn = false;
+                    m.short_of_memory = false;
+                    if (m.to_decode.empty() && m.uploads.empty()) m.files_in_turn = false;  // else levels are still to come
                     continue;
                 }
                 if (m.beside == Beside::Refresh) {
@@ -5278,7 +5285,17 @@ void StreamedAssets::set_skin_reader(void (*read)(std::uint64_t, const std::vect
 void StreamedAssets::slow_derivations(std::int64_t ns) noexcept { g_slow_derivation_ns.store(ns, std::memory_order_relaxed); }
 void StreamedAssets::stall_derivations(std::int64_t ns) noexcept { g_stall_derivation_ns.store(ns, std::memory_order_relaxed); }
 
-assets::KeptModels::Models StreamedAssets::take_kept_models() { return impl_->kept_models.take_all(); }
+assets::KeptModels::Models StreamedAssets::take_kept_models() {
+    Impl& m = *impl_;
+    {
+        // first, so that a read in hand cannot keep its file unseen
+        const std::lock_guard lock(m.mutex);
+        m.short_of_memory = true;
+    }
+    assets::KeptModels::Models models = m.kept_models.take_all();
+    m.wake.notify_one();
+    return models;
+}
 
 std::size_t StreamedAssets::prefabs_pending() const {
     const Impl& m = *impl_;
