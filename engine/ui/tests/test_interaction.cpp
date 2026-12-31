@@ -516,21 +516,22 @@ JAGE_TEST(interaction, a_field_whose_box_is_hidden_again_in_the_same_step_gets_n
     }
 }
 
-// a focus between two writes of one inline style reads the first; the pass after it still knows that the second has a variable
-JAGE_TEST(interaction, a_focus_between_two_inline_writes_keeps_the_elements_variables) {
+// a focus between two writes of its box's inline style reads the first; the pass after it still knows that the second has a variable
+JAGE_TEST(interaction, a_focus_between_two_inline_writes_of_its_box_keeps_the_boxs_variables) {
     ui::Document doc;
     doc.set_size(200, 100);
-    ui::Element& field = box(doc, "TextField", "color: var(--tone)");
+    ui::Element& shell = box(doc, "VisualElement", "color: var(--tone)");
+    ui::Element& field = shell.add(ui::make_element("TextField"));
     doc.root().set_inline_property("--tone", "#ff0000");
     (void)doc.update();
-    field.set_inline_style("color: #0000ff");
+    shell.set_inline_style("color: #0000ff");
     doc.focus(&field);
-    field.set_inline_style("color: var(--tone)");
+    shell.set_inline_style("color: var(--tone)");
     (void)doc.update();
     doc.root().set_inline_property("--tone", "#00ff00");
     (void)doc.update();
     ui::Color green;
-    JAGE_CHECK(ui::parse_color("#00ff00", green) && doc.focused() == &field && field.style().color == green);
+    JAGE_CHECK(ui::parse_color("#00ff00", green) && doc.focused() == &field && shell.style().color == green);
 }
 
 // a document put together piece by piece: the sheet with the variable comes after the focus
