@@ -4922,15 +4922,15 @@ JAGE_TEST(compile, the_low_profile_lit_fragments_stay_within_their_size_budget) 
     const std::string lib = sh::engine_library_path();
     struct Budget { std::uint32_t variant; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {36974720u, "Lit", 9941, 159267, 133801},
-        {36976769u, "Lit, normal and mask maps", 10200, 160746, 134803},
-        {36976801u, "Lit, maps and alpha clip", 10311, 162688, 136517},
-        {36976785u, "Lit, maps and emission", 10268, 160994, 134987},
-        {36974848u, "Simple Lit", 8304, 159044, 133577},
+        {36974720u, "Lit", 9896, 158682, 133202},
+        {36976769u, "Lit, normal and mask maps", 10155, 160161, 134204},
+        {36976801u, "Lit, maps and alpha clip", 10266, 162103, 135918},
+        {36976785u, "Lit, maps and emission", 10223, 160409, 134388},
+        {36974848u, "Simple Lit", 8259, 158459, 132978},
         {36701184u, "Unlit", 2336, 39528, 34247},
-        {37007488u, "skin Lit", 12288, 177521, 150152},
-        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12392, 196594, 166642},
-        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10602, 166758, 140105},
+        {37007488u, "skin Lit", 12244, 176938, 149555},
+        {36976769u | 1u << 28, "Lit, maps and the shore surf", 12347, 196018, 166047},
+        {36976769u | 1u << 30, "Lit, maps and gi.bounce", 10584, 166673, 140092},
     };
     constexpr sh::Target kTargets[] = {sh::Target::Spirv, sh::Target::Metal, sh::Target::Hlsl};
     std::vector<sh::CompileRequest> requests;
@@ -5007,11 +5007,11 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     const std::string lib = sh::engine_library_path();
     struct Budget { const char* entry; const char* define; const char* form; std::uint64_t spirv_instructions, metal_bytes, hlsl_bytes; };
     constexpr Budget kBudgets[] = {
-        {"fsMain", "", "plain", 13156, 210938, 168768},
-        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13113, 210429, 168243},
-        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14359, 232023, 189365},
-        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14756, 227089, 181641},
-        {"fsMainDBuffer", "", "decal buffers", 13252, 213551, 171124},
+        {"fsMain", "", "plain", 13112, 210395, 168203},
+        {"fsMain", "JAGE_TERRAIN_ONE_GROUP=1", "one layer group", 13068, 209886, 167678},
+        {"fsMain", "JAGE_STRAIGHT_EDGES=1", "straight shadow edges", 14314, 231474, 188791},
+        {"fsMain", "JAGE_TERRAIN_CELLS=1", "stochastic", 14711, 226534, 181068},
+        {"fsMainDBuffer", "", "decal buffers", 13208, 213008, 170559},
         {"fsDepthNormals", "", "depth and normals", 1944, 32683, 23231},
     };
     std::vector<sh::CompileRequest> requests;
@@ -5095,7 +5095,7 @@ JAGE_TEST(compile, the_clipmap_lookup_reads_every_texel_before_its_first_decisio
         return std::string_view{};
     };
     const std::string_view way = body(" way_shut"), level = body(" sample_level"), all = body(" clipmap_indirect");
-    const std::size_t decides = std::min(level.find("way_shut"), level.find("solid_share")), last_read = level.rfind(".read(");
+    const std::size_t decides = level.find("way_shut"), last_read = level.rfind(".read(");
     const std::size_t band = all.find("level_band"), samples = all.find("sample_level");
     std::printf("    way_shut %zu bytes, sample_level %zu bytes, last read at %zu, first way test at %zu, the level's band at %zu of its call at %zu\n", way.size(), level.size(), last_read, decides, band, samples);
     JAGE_CHECK(!way.empty() && way.find(".read(") == std::string_view::npos);

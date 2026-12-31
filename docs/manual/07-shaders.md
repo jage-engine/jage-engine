@@ -1393,15 +1393,15 @@ constants alone make the Metal and HLSL text of each row longer, as the gusts' d
 
 | Entry | SPIR-V instructions (bound) | Metal bytes (bound) | HLSL bytes (bound) | Before (SPIR-V, Metal, HLSL) |
 |---|---|---|---|---|
-| `fsLit<36974720>` Lit | 9,941 (9,941) | 159,267 (159,267) | 133,801 (133,801) | 16,905, 171,495, 144,518 |
-| `fsLit<36976769>` with maps | 10,200 (10,200) | 160,746 (160,746) | 134,803 (134,803) | 17,151, 172,995, 145,524 |
-| `fsLit<36976801>` with alpha clip | 10,311 (10,311) | 162,688 (162,688) | 136,517 (136,517) | 17,171, 173,195, 145,709 |
-| `fsLit<36976785>` with emission | 10,268 (10,268) | 160,994 (160,994) | 134,987 (134,987) | 17,215, 173,241, 145,708 |
-| `fsLit<36974848>` Simple Lit | 8,304 (8,304) | 159,044 (159,044) | 133,577 (133,577) | 15,851, 171,330, 144,352 |
+| `fsLit<36974720>` Lit | 9,896 (9,896) | 158,682 (158,682) | 133,202 (133,202) | 16,905, 171,495, 144,518 |
+| `fsLit<36976769>` with maps | 10,155 (10,155) | 160,161 (160,161) | 134,204 (134,204) | 17,151, 172,995, 145,524 |
+| `fsLit<36976801>` with alpha clip | 10,266 (10,266) | 162,103 (162,103) | 135,918 (135,918) | 17,171, 173,195, 145,709 |
+| `fsLit<36976785>` with emission | 10,223 (10,223) | 160,409 (160,409) | 134,388 (134,388) | 17,215, 173,241, 145,708 |
+| `fsLit<36974848>` Simple Lit | 8,259 (8,259) | 158,459 (158,459) | 132,978 (132,978) | 15,851, 171,330, 144,352 |
 | `fsLit<36701184>` Unlit | 2,321 (2,336) | 39,485 (39,528) | 34,198 (34,247) | 2,440, 39,407, 32,962 |
-| `fsLit<37007488>` skin Lit | 12,288 (12,288) | 177,521 (177,521) | 150,152 (150,152) | 19,104, 188,279, 159,643 |
-| `fsLit<305412225>` with maps and the shore surf | 12,392 (12,392) | 196,594 (196,594) | 166,642 (166,642) | - |
-| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,602 (10,602) | 166,758 (166,758) | 140,105 (140,105) | - |
+| `fsLit<37007488>` skin Lit | 12,244 (12,244) | 176,938 (176,938) | 149,555 (149,555) | 19,104, 188,279, 159,643 |
+| `fsLit<305412225>` with maps and the shore surf | 12,347 (12,347) | 196,018 (196,018) | 166,047 (166,047) | - |
+| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,584 (10,584) | 166,673 (166,673) | 140,092 (140,092) | - |
 
 The shore surf's swash is a form of its own (`kLitShore`, chapter 37): it adds 2,111 SPIR-V instructions,
 34,873 Metal bytes and 30,542 HLSL bytes to Lit with maps, and only its own row holds it: the other forms hold no text of it.
@@ -1413,7 +1413,11 @@ adds 127 to 132 SPIR-V instructions, 2,684 to 2,704 Metal bytes and 2,436 to 2,4
 gi.bounce 212 instructions, 4,478 and 4,290 bytes.
 The lookup's answers of their own where no solid voxel stands round the point, for a surface in no voxel and for a wall or floor with nothing on it (chapter 15, "Scene clipmap", from "No solid voxel round the point" on)
 add 397 to 399 SPIR-V instructions, 8,920 to 8,958 Metal bytes and 8,155 to 8,187 HLSL bytes to the same rows, with gi.bounce 492 instructions, 9,897 and 9,049 bytes, and 408 to 410 instructions to Terrain Lit's.
-A card runs less of it: the native code of a leaf's whole fragment for Apple's M1 family went from 18,786 to 18,386 arithmetic cycles, all branches counted, and from 440 to 304 stack loads and stores.
+One text of the ways for both kinds of surface (chapter 15, "Scene clipmap", from "Solid voxels near" on) takes 44 or 45 SPIR-V instructions, 576 to 585 Metal bytes and 595 to 599 HLSL bytes out of
+the same rows again, with gi.bounce 18 instructions, 85 and 13 bytes, and 44 or 45 instructions, 543 to 555 and 565 to 574 bytes out of Terrain Lit's. With gi.bounce it is less, as the light of four cells is read together, and Metal's text
+calls that twice: its compiler keeps a loop round it as one, so `written_out` tells the targets apart.
+A card runs less of it: the native code of a leaf's whole fragment for Apple's M1 family went from 18,786 to 17,240 arithmetic cycles, all branches counted, and from 440 to 307 stack loads and stores,
+that of a wall's in the low profile with the one text from 14,932 to 13,771 and from 243 to 204.
 
 "Before" is main at `f5f5d2782`, where the test fails on every row but Unlit. A feature that the low
 tier needs and that takes a row over its bound raises that row in the same commit, with its cost in

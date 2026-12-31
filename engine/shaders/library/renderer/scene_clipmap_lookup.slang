@@ -38,8 +38,11 @@ bool clipmap_no_gi_hemisphere() { return !clipmap_on() && (gCamera.clipmap_heade
 #endif
 // source: own, manual 15 "Scene clipmap"
 uint clipmap_levels() { return gCamera.clipmap_header.w & 7u; }
-// source: own, manual 15 "Scene clipmap"
-int clipmap_cells() { return int((gCamera.clipmap_header.w >> 3u) & 124u); }
+// A whole number below 2^23 in the low bits of a float, and back: an addition, where a conversion takes four times as long on Apple's cards. The bits from 23 on are the exponent.
+uint whole_bits(float x) { return asuint(x + 8388608.0); }  // source: own, manual 15 "Scene clipmap"
+float whole_float(uint x) { return asfloat(x | 0x4B000000u) - 8388608.0; }  // source: own, manual 15 "Scene clipmap"
+int3 texel_at(float3 x) { return int3(asuint(x + 8388608.0) & 1023u); }  // a place in the cells' textures; source: own, manual 15 "Scene clipmap"
+float clipmap_cells() { return whole_float(gCamera.clipmap_header.w & (31u << 5u)) * 0.125; }  // an axis; source: own, manual 15 "Scene clipmap"
 // a level's share of the picture: it rises to 1 over the frames after the level turned valid
 float level_share(uint level) { return gCamera.clipmap_level[level * 4u + 2u].w; }  // source: own, manual 15 "Scene clipmap"
 
@@ -51,13 +54,11 @@ float4 sky_past_levels(float shown, float own, float4 open) {
     return lerp(kHemisphereSky, open, saturate((level_share(clipmap_levels() - 1u) - own) / max(1.0 - shown, 1e-3)));
 }
 
+// a cell's place in the texture, which is wrapped round
 // source: own, manual 15 "Scene clipmap"
-int3 cell_texel(uint level, int3 cell) {
-    const int3 n = clipmap_cells();
-    int3 r = cell + int3(gCamera.clipmap_level[level * 4u + 1u].xyz);
-    r -= select(r >= n, n, int3(0));
-    r += select(r < 0, n, int3(0));
-    return r + int3(0, 0, int(level) * n.x);
+float3 wrapped(uint level, float3 cell, float cells) {
+    const float3 r = cell + gCamera.clipmap_level[level * 4u + 1u].xyz;
+    return select(r >= cells, r - cells, r);
 }
 // A cell's sky as four halves, which is what its texel holds: eight cells of four floats do not fit the registers beside the rest.
 uint2 sky_words(int3 texel) {  // source: own, manual 15 "Scene clipmap"
@@ -67,8 +68,7 @@ uint2 sky_words(int3 texel) {  // source: own, manual 15 "Scene clipmap"
 // source: own, manual 15 "Scene clipmap"
 float4 sky_of(uint2 words) { return float4(unpackHalf2x16ToFloat(words.x), unpackHalf2x16ToFloat(words.y)); }
 // A cell's word: at bit 0 to 12 whether its origin reaches that of a neighbour with a later index, at 13 to 15 which of its voxels the origin is (csReach).
-// Two bytes a conversion stay in registers, packUnorm4x8 goes through the thread's stack memory on Apple's cards.
-uint reach_word(float2 bytes) { return uint(bytes.x * 255.0 + bytes.y * 65280.0 + 0.5); }  // source: own, manual 15 "Scene clipmap"
+uint reach_word(float2 bytes) { return whole_bits(bytes.x * 255.0 + bytes.y * 65280.0); }  // source: own, manual 15 "Scene clipmap"
 // source: own, manual 15 "Scene clipmap"
 uint reach_bit(int3 d) { return uint((d.z + 1) * 9 + (d.y + 1) * 3 + d.x - 13); }
 // the point in a level's window-relative cells, pushed a quarter cell off the surface
@@ -91,12 +91,11 @@ static const float kFirstPartCells = 28.0;  // clipmap_first_part_cells
 float first_part_share(float3 c) {
     // source: own, manual 15 "Scene clipmap"
     const uint w = gCamera.clipmap_header.w;
-    const float t = float((w >> 25u) & 31u) / kFadeFrames;
-    if (t <= 0.0) return 0.0;
-    const float3 lo = float3(float((w >> 10u) & 31u), float((w >> 15u) & 31u), float((w >> 20u) & 31u)) * 2.0;
-    const uint stretch = (w >> 3u) & 3u;
-    const float3 extra = stretch == 1u ? float3(8, -8, 0) : stretch == 2u ? float3(0, -8, 8) : float3(0, 0, 0);
-    const float3 d = min(c - lo, lo + min(kFirstPartCells, float(clipmap_cells() - 8)) + extra - c);
+    if ((w & (31u << 25u)) == 0u) return 0.0;
+    const float t = float(w & (31u << 25u)) / (33554432.0 * kFadeFrames);
+    const float3 lo = float3(w & uint3(31u << 10u, 31u << 15u, 31u << 20u)) * float3(2.0 / 1024.0, 2.0 / 32768.0, 2.0 / 1048576.0);
+    const float along_x = (w & 24u) == 8u ? 8.0 : 0.0, along_z = (w & 24u) == 16u ? 8.0 : 0.0;  // the window's stretch
+    const float3 d = min(c - lo, lo + min(kFirstPartCells, clipmap_cells() - 8.0) + float3(along_x, -along_x - along_z, along_z) - c);
     return saturate((min(d.x, min(d.y, d.z)) - 2.0) / 4.0) * (t * t * (3.0 - 2.0 * t));
 }
 
@@ -117,27 +116,13 @@ float2 level_band(uint level, float3 c) {  // source: own, manual 15 "Scene clip
     return float2(lerp(level + 1u < clipmap_levels() ? 0.0 : first_part_share(c), edge, in_picture), edge * in_picture);
 }
 
-// source: own, manual 15 "Scene clipmap"
-int3 lit_corner(float packed) {
-    const uint v = uint(packed);
-    return int3(int(v & 127u), int((v >> 7u) & 127u), int((v >> 14u) & 127u));
-}
-
 static const uint3 kOriginBits = uint3(1u << 13u, 1u << 14u, 1u << 15u);  // of a cell's word: its trace origin's place along x, y and z
 
-static const float kLeastSky = 1e-12;  // so the logarithm of no light at all has a value
+static const uint3 kLitCorner = uint3(0x4B00007Fu, 0x4B003F80u, 0x4B1FC000u);  // a lit box's corner in whole_bits, and their exponent
+static const float kLeastSky = 3.5449077e-12, kLeastLight = 3.4955817e-13;  // so the logarithm of no light at all has a value: 1e-12 on the scale of each sum
 static const float kWayLift = 0.5;  // voxels: a way along a surface runs in the voxels of its own, which tell nothing of a floor under them
-static const float3 kLuminance = float3(0.2126, 0.7152, 0.0722);
+static const float2 kByGreen = float2(0.2972595, 0.1009508);  // the luminance's shares of red and blue over that of green
 static const float kBehindShare = 0.002;  // of a cell behind a surface that is not in the voxels: it counts as those in front fade out
-
-// A cell's light on a normal, as `turned` holds it, times `share`, and that share in w: 0 where the cell holds none.
-float4 bounce_cell(int3 texel, float4 turned, float share) {  // source: own, manual 15 "Scene clipmap"
-    // both texels before the test, so one wait serves both
-    const float4 dir = clipmap_load(gCamera.gather.z, texel);
-    const float3 m = clipmap_load(gCamera.clipmap_header.z, texel).rgb;
-    const float by = dir.w < 0.5 ? 0.0 : share;
-    return float4(m * (by * max(0.0, dot(dir.xyz, turned.xyz) + turned.w)), by);
-}
 
 // source: own, manual 15 "Scene clipmap"
 int3 corner_of(int k) { return int3(k & 1, (k >> 1) & 1, k >> 2); }
@@ -146,44 +131,39 @@ float layer_weight(int k) {  // source: own, manual 15 "Scene clipmap"
     return 255.0 * float(1u << (2u * uint(k & 1) + 8u * uint((k >> 1) & 1)));
 }
 
-// source: own, manual 15 "Scene clipmap"
-float blend_eight(float4 near, float4 far, float3 f) {
-    const float4 layer = near + (far - near) * f.z;
-    const float2 row = layer.xz + (layer.yw - layer.xz) * f.x;
-    return row.x + (row.y - row.x) * f.y;
-}
-static const uint4 kNearFour = uint4(0x1u, 0x2u, 0x10u, 0x20u), kFarFour = uint4(0x10000u, 0x20000u, 0x100000u, 0x200000u);  // a block's eight voxels
-// The solid share of a block of eight voxels, `f` from the middle of its first one. A mask and a choice a voxel: shifts and conversions take four times as long on Apple's cards.
-float solid_share(uint block, float3 f) {  // source: own, manual 15 "Scene clipmap"
-    return blend_eight(select((block & kNearFour) != 0u, float4(1.0), float4(0.0)), select((block & kFarFour) != 0u, float4(1.0), float4(0.0)), f);
-}
+// Eight voxels as they stand after block_at: never at bit 0, whose test the compiler would fold into a second shift.
+static const uint4 kNearFour = uint4(1u << 10u, 1u << 11u, 1u << 14u, 1u << 15u), kFarFour = uint4(1u << 26u, 1u << 27u, 1u << 30u, 1u << 31u);
 // the place of a point's block: from the first, the second or the third voxel on
 // source: own, manual 15 "Scene clipmap"
 float3 first_voxel(float3 at) { return select(at >= 2.0, float3(2.0), select(at >= 1.0, float3(1.0), float3(0.0))); }
 // source: own, manual 15 "Scene clipmap"
-uint block_at(uint3 slices, float3 first) { return (first.z == 0.0 ? slices.x : first.z == 1.0 ? slices.y : slices.z) >> uint(first.x + 4.0 * first.y); }
-
-// The solid share round `at`, in voxels from the middle of the first of the eight cells': without the surface's own as far as it is `held` in them, and in y all of it, only below 1.
-// `ahead` weighs a voxel by how far it lies past the surface's own.
-float2 way_shut(uint3 slices, float3 at, float4 ahead, float held) {
-    // source: own, manual 15 "Scene clipmap"
+uint block_at(uint3 slices, float3 first) { return (first.z == 0.0 ? slices.x : first.z == 1.0 ? slices.y : slices.z) << (whole_bits(10.0 - first.x - 4.0 * first.y) & 31u); }
+// The solid share round `at`, in voxels from the middle of the first of the eight cells': without the surface's own as far as it is `held` in them, and in y all of it.
+// `ahead` tells how far a voxel lies past the surface's own. A mask and a choice a voxel, whose share serves both sums: shifts and conversions take four times as long on Apple's cards.
+float2 way_shut(uint3 slices, float3 at, float4 ahead, float held) {  // source: own, manual 15 "Scene clipmap"
     const float3 first = first_voxel(at), f = saturate(at - first);
     const uint block = block_at(slices, first);
-    if ((block & 0x00330033u) == 0u) return 0.0;
-    const float4 near = dot(first, ahead.xyz) + ahead.w + float4(0.0, ahead.x, ahead.y, ahead.x + ahead.y), far = near + ahead.z;
-    const float past = blend_eight(select((block & kNearFour) != 0u, saturate(near), float4(0.0)), select((block & kFarFour) != 0u, saturate(far), float4(0.0)), f);
-    if (held >= 1.0) return past;
-    const float solid = solid_share(block, f);
-    return float2(lerp(solid, past, held), solid);
+    if ((block & 0xCC00CC00u) == 0u) return 0.0;
+    const float both = f.x * f.y;
+    const float4 part = float4(1.0 - f.x - (f.y - both), f.x - both, f.y - both, both);
+    const float4 near = select((block & kNearFour) != 0u, part, float4(0.0)), far = select((block & kFarFour) != 0u, part, float4(0.0));
+    const float solid = lerp(dot(near, 1.0), dot(far, 1.0), f.z);
+    if (held <= 0.0) return solid;
+    const float start = dot(first, ahead.xyz) + ahead.w;
+    const float4 along = float4(0.0, ahead.x, ahead.y, ahead.x + ahead.y);
+    return float2(lerp(solid, lerp(dot(near, saturate(start + along)), dot(far, saturate(start + (along + ahead.z))), f.z), held), solid);
 }
 
 // Whether a solid voxel may lie past the surface's own: the farthest corner of the box round all solid ones. A flat wall or floor with nothing on it holds none.
-bool solid_ahead(uint4 layers, float4 ahead) {
+bool solid_ahead(uint4 layers, uint all_layers, float4 ahead) {
     // source: own, manual 15 "Scene clipmap"
-    const uint all_layers = layers.x | layers.y | layers.z | layers.w;
-    const float4 x = select((all_layers & uint4(0x1111u, 0x2222u, 0x4444u, 0x8888u)) != 0u, float4(0.0, 1.0, 2.0, 3.0) * ahead.x, -1e9), y = select((all_layers & uint4(0xfu, 0xf0u, 0xf00u, 0xf000u)) != 0u, float4(0.0, 1.0, 2.0, 3.0) * ahead.y, -1e9);
-    const float4 z = select(layers != 0u, float4(0.0, 1.0, 2.0, 3.0) * ahead.z, -1e9);
-    return max(max(x.x, x.y), max(x.z, x.w)) + max(max(y.x, y.y), max(y.z, y.w)) + max(max(z.x, z.y), max(z.z, z.w)) + ahead.w > 0.0;
+    const uint4 set[3] = {all_layers & uint4(0x1111u, 0x2222u, 0x4444u, 0x8888u), all_layers & uint4(0xfu, 0xf0u, 0xf00u, 0xf000u), layers};
+    float past = ahead.w;
+    [unroll] for (int axis = 0; axis < 3; ++axis) {
+        const float4 far = select(set[axis] != 0u, float4(0.0, 1.0, 2.0, 3.0) * ahead[axis], -1e9);
+        past += max(max(far.x, far.y), max(far.z, far.w));
+    }
+    return past > 0.0;
 }
 
 // What a mean over the cells in front is scaled by to lean to the darker ones: 1 where they agree, next to nothing where one of them is dark. `darker` is their geometric mean.
@@ -192,9 +172,38 @@ float leaning(float darker, float mean) {  // source: own, manual 15 "Scene clip
     return under * sqrt(under);
 }
 
+// Metal's compiler keeps a loop round as much as four cells' light as one, so there the two passes are written out; elsewhere the text holds them once.
+[ForceInline] bool written_out() {  // source: own, manual 15 "Scene clipmap"
+    __target_switch {
+    case metal: return true;
+    default: return false;
+    }
+}
+
+// Adds the light of four cells: to `lit` by what they give of the bounce, and to the means over the cells in front, which count with `before`.
+void bounce_cells(int3 at0, int3 at1, int3 at2, int3 at3, float4 all_round, float4 in_front, float before, float4 turned, inout float4 lit, inout float4 lit_front, inout float lit_logs) {  // source: own, manual 15 "Scene clipmap"
+    if (dot(in_front, 1.0) <= 0.0) return;  // a cell gives nothing where it is not in front, so four of those are not read
+    // all texels before the test, so one wait serves them
+    const int3 at[4] = {at0, at1, at2, at3};
+    float4 cells[4];  // the mean light, and in w what the surface takes of it
+    [unroll] for (int k = 0; k < 4; ++k) {
+        const float4 direction = clipmap_load(gCamera.gather.z, at[k]);
+        const bool empty = direction.w < 0.5;
+        const float by = empty ? 0.0 : all_round[k];
+        cells[k] = float4(clipmap_load(gCamera.clipmap_header.z, at[k]).rgb, max(0.0, dot(direction.xyz, turned.xyz) + turned.w));
+        lit += float4(cells[k].rgb * (cells[k].w * by), by);
+        in_front[k] = empty ? 0.0 : in_front[k];
+    }
+    if (before > 0.0) [unroll] for (int k = 0; k < 4; ++k) {
+        lit_front += float4(cells[k].rgb * (cells[k].w * in_front[k]), in_front[k]);
+        lit_logs += in_front[k] * log2((cells[k].g + dot(cells[k].rb, kByGreen)) * cells[k].w + kLeastLight);
+    }
+}
+
 // A surface in a closed hollow is seen from inside it alone: 1 where the camera's own cell is one.
 float eye_in_hollow() {  // source: own, manual 15 "Scene clipmap"
-    const float eye = clipmap_load(gCamera.clipmap_header.x, cell_texel(0u, int3(floor(level_cells(0u, gCamera.position.xyz, 0.0))))).x;
+    const float3 at = wrapped(0u, floor(level_cells(0u, gCamera.position.xyz, 0.0)), clipmap_cells());
+    const float eye = clipmap_load(gCamera.clipmap_header.x, texel_at(at)).x;
     return eye < 0.0 && eye > -0.5 ? 1.0 : 0.0;
 }
 
@@ -202,178 +211,169 @@ float eye_in_hollow() {  // source: own, manual 15 "Scene clipmap"
 // `lit` holds the lit cells' share in w.
 void sample_level<let LIT : bool>(uint level, float3 c, float band, float3 plane, float3 n, bool light, out float4 l1, out float4 lit, out float answer, out float shade) {  // source: own, manual 15 "Scene clipmap"
     // LIT is a generic: a constant argument leaves the bounce read in the text
-    l1 = 0.0;
     lit = 0.0;
-    answer = 0.0;
     shade = 1.0;
-    if (band <= 0.0) return;
-    const float3 g = c - 0.5, corner = floor(g), f = g - corner;
-    const int3 base = int3(corner);
+    const float3 g = c - 0.5, corner = floor(g), f = g - corner, e = 1.0 - f;
+    // the eight cells' two places an axis in the texture, which is wrapped round
+    const float cells = clipmap_cells(), slab = whole_float(level) * cells, words = whole_float(clipmap_levels()) * cells;
+    const float3 lower = wrapped(level, corner, cells), after = lower + 1.0, upper = select(after >= cells, float3(0.0), after);
+    const int3 at0 = texel_at(lower + float3(0.0, 0.0, slab)), at1 = texel_at(upper + float3(0.0, 0.0, slab)), word = texel_at(float3(lower.z, upper.z, 0.0) + (slab + words));
     // Every texel is read before the first decision, none waits for another; unrolled below: constant indices, so the arrays are plain values and no indexable storage
     int3 at[8];
     uint2 v[8];
     uint reaches[8];
-    float4 sums = 0.5;
-    const int3 words = int3(0, 0, int(clipmap_levels()) * clipmap_cells());
+    float tw[8], front[8];
+    float4 sums = 8388608.0;  // whole_bits
+    const float square = dot(plane, plane), in_plane = 0.25 * square - dot(f, plane);
     [unroll] for (int k = 0; k < 8; ++k) {
-        at[k] = cell_texel(level, base + corner_of(k));
+        const int3 o = corner_of(k);
+        at[k] = select(o == 0, at0, at1);
         v[k] = sky_words(at[k]);
-        const float4 word = clipmap_load(gCamera.clipmap_header.y, at[k] + words);
-        reaches[k] = reach_word(word.zw);
-        if (k < 4) sums.xy += word.xy * layer_weight(k);
-        else sums.zw += word.xy * layer_weight(k);
+        const float4 bytes = clipmap_load(gCamera.clipmap_header.y, int3(at[k].xy, word[o.z]));
+        reaches[k] = reach_word(bytes.zw);
+        if (k < 4) sums.xy += bytes.xy * layer_weight(k);
+        else sums.zw += bytes.xy * layer_weight(k);
+        const float3 t = select(o != 0, f, e);
+        tw[k] = t.x * t.y * t.z;
+        front[k] = saturate(dot(float3(o), plane) + in_plane);
     }
-    const uint4 layers = uint4(sums);  // the voxels of the eight cells as four layers of 4 x 4 bits along z, x first
-    const float3 surface = c - plane * 0.25 - corner;
-    const float in_plane = dot(0.5 - surface, plane);
-    float share[8], w[8], any[8];  // what each cell gives of the light, and by the other two where the ways are shut: as one of those in front, and as one with an open way
-    float direct = 0.0, before = 0.0, other = 0.0;  // the factors of the three
-    if ((layers.x | layers.y | layers.z | layers.w) == 0u) {
+    const uint4 layers = asuint(sums) & 0xffffu;  // the voxels of the eight cells as four layers of 4 x 4 bits along z, x first
+    const uint all_layers = layers.x | layers.y | layers.z | layers.w;
+    // What a cell gives of the sky (`of_sky`) and of the bounce (`of_lit`), and its weight among those in front (`w`).
+    float of_sky[8], of_lit[8], w[8];
+    float before = 0.0;  // the factor of the darker mean over the cells in front, for the bounce
+    float free = 0.0, some = 0.0;
+    if (all_layers == 0u) {
         // No voxel near the point, as among leaves: every way is open and every cell reaches every other, so the answer is the mean of the cells in front.
-        float free = 0.0, some = 0.0;
         [unroll] for (int k = 0; k < 8; ++k) {
-            const int3 o = corner_of(k);
-            const float3 t = select(o != 0, f, 1.0 - f);
-            const float tw = t.x * t.y * t.z;
-            const float4 sky = sky_of(v[k]);
-            share[k] = sky.x > -0.5 ? tw * max(saturate(dot(float3(o), plane) + in_plane), kBehindShare) : 0.0;
-            w[k] = any[k] = 0.0;
-            free += share[k];
-            some += sky.x >= 0.0 ? tw : 0.0;
-            l1 += sky * share[k];
+            const float sky = sky_of(v[k]).x;
+            w[k] = sky > -0.5 ? tw[k] * max(front[k], kBehindShare) : 0.0;
+            free += w[k];
+            some += sky >= 0.0 ? tw[k] : 0.0;
         }
-        direct = 1.0 / max(free, 1e-9);
-        l1 *= direct;
+        const float each = 1.0 / max(free, 1e-9);
+        [unroll] for (int k = 0; k < 8; ++k) of_sky[k] = of_lit[k] = w[k] * each;
         answer = saturate(some * 8.0);
     } else {
         // Every cell is a reference by its weight, how near its origin is and how open the way there is; none is chosen, so nothing jumps where another comes near.
         // The surface's own voxels are those its plane touches; past them a voxel counts more by four a voxel, in full from where it no longer touches.
-        const float3 here = surface * 2.0 - 0.5, here_first = first_voxel(here);
+        const float3 here = 2.0 * f + 0.5 - 0.5 * plane;
         const uint3 slices = layers.xyz | (layers.yzw << 16u);  // two layers a word, from the first, the second and the third on
-        const float4 ahead = float4(plane, 0.25 - dot(here, plane) - 0.5 * (abs(plane.x) + abs(plane.y) + abs(plane.z))) * 4.0;
+        const float4 ahead = float4(plane, 0.25 - dot(here, plane) - dot(abs(plane), 0.5)) * 4.0;
         // how far the surface is in the voxels: what is not, as a moving object, closes nothing off, and a cell behind it counts as those in front fade out
-        const float held = saturate(solid_share(block_at(slices, here_first), here - here_first) * 10.0 - 4.0), least = kBehindShare * (1.0 - held);
-        const float3 middle = here + plane * 0.25;
-        const float lift = kWayLift - 0.25 * dot(plane, plane);
+        const float held = saturate(way_shut(slices, here, 0.0, 0.0).y * 10.0 - 4.0), least = kBehindShare * (1.0 - held);
         // On a wall or a floor with nothing on it no way meets a solid but the surface's own voxels.
-        const bool ways_met = held < 1.0 || solid_ahead(layers, ahead);
+        float asked = 0.0, met = 1e9;  // over which weight a cell's way counts, and over which it is tested
+        if (held < 1.0) asked = met = -1.0;
+        else if (solid_ahead(layers, all_layers, ahead)) met = 0.0;
         // a surface that looks down has the ground ahead, so a way there is shut by a sixth of solid already
         const float down = saturate(-2.0 * plane.y), closing = 4.0 + 2.0 * down;
-        float hollow = -1.0;
-        [unroll] for (int k = 0; k < 8; ++k) { const float seen = sky_of(v[k]).x; hollow = max(hollow, seen < 0.0 ? seen : -1.0); }
-        const float in_hollow = hollow > -0.5 ? eye_in_hollow() : 0.0;
-        float a[8], by[8];
-        float4 in_view = 0.0, about = 0.0;  // the sky of the cells in front and of all with an open way
-        float before_all = 0.0, free = 0.0, near = 0.0, open = 0.0, some = 0.0;
+        float hollow = 0.0;
+        [unroll] for (int k = 0; k < 8; ++k) hollow = abs(sky_of(v[k]).x + 0.25) < 0.25 ? 1.0 : hollow;
+        if (hollow > 0.0) hollow = eye_in_hollow();
+        // from a quarter cell off the surface to an origin, which stands a quarter cell to one side or the other of its cell's middle
+        const float3 low0 = -f - 0.25, high0 = max(0.25 - f, -1.0), low1 = max(e - 0.25, -1.0), high1 = e + 0.25;  // the bounds keep a choice between ready values
+        const float3 middle = here + plane * 0.25, twice = plane * 2.0;  // of a way: voxels, where `to` counts cells
+        const float half_held = 0.5 * held, lifted = max(half_held * (kWayLift - 0.25 * square), 0.0);
+        float a[8], by[8], any[8];
+        float before_all = 0.0, near = 0.0, open = 0.0;
         [unroll] for (int k = 0; k < 8; ++k) {
             const int3 o = corner_of(k);
-            const bool3 upper = (reaches[k] & kOriginBits) != 0u;
-            const float3 t = select(o != 0, f, 1.0 - f), side = select(upper, float3(0.25), float3(-0.25));  // an origin stands a quarter cell to one side or the other of its cell's middle
-            const float3 to = select(o != 0, 1.0 - f, -f) + side;  // from a quarter cell off the surface to the origin
-            const float tw = t.x * t.y * t.z, front = tw * max(saturate(dot(float3(o), plane) + in_plane), least), along = dot(to, plane);
-            const float sky = sky_of(v[k]).x;
+            const bool3 up = (reaches[k] & kOriginBits) != 0u;
+            const float3 to = select(up, select(o != 0, high1, high0), select(o != 0, low1, low0));
+            const float along = dot(to, plane), sky = sky_of(v[k]).x;
             const bool traced = sky >= 0.0, open_cell = sky > -0.5;
+            const float ahead_of = tw[k] * max(front[k], least);
             // an origin behind the surface, or beside it under a tilted normal, may lie in what the surface closes off
-            const float beside = open_cell ? tw * max(saturate(along * 5.0 + 0.75), least) / (dot(to, to) + 0.3) : 0.0;
-            const bool asked = beside > 0.0 || held < 1.0;
+            const float beside = open_cell ? tw[k] * max(saturate(along * 5.0 + 0.75), least) / (to.x * to.x + 0.3 + to.y * to.y + to.z * to.z) : 0.0;
             float2 shut = 0.0;
-            if (held <= 0.0) {
-                // the middles of the eight ways stand on a grid as well: one shift takes a way's voxels, and none lies outside
-                const float3 at_way = surface + side;
-                const bool3 next = at_way >= 1.0;
-                const uint slice = o.z == 0 ? (next.z ? slices.y : slices.x) : (next.z ? slices.z : slices.y);
-                shut = solid_share(slice >> uint((next.x ? o.x + 1 : o.x) + (next.y ? 4 * o.y + 4 : 4 * o.y)), at_way - select(next, float3(1.0), float3(0.0)));
-            } else if (asked && ways_met) {
-                shut = way_shut(slices, middle + to + plane * (held * max(0.0, lift - along)), ahead, held);
-            }
-            const float way = asked ? 1.0 - saturate(closing * shut.x) : 0.0;
+            if (beside > met) shut = way_shut(slices, to + twice * saturate(lifted - along * half_held) + middle, ahead, held);
+            const float way = beside > asked ? saturate(1.0 - closing * shut.x) : 0.0;
             a[k] = beside * way;
             by[k] = a[k];
-            w[k] = traced ? front : open_cell ? front * max(way, in_hollow) : 0.0;  // from outside, the dark hollow of a small closed thing counts only where the way into it is open
-            any[k] = traced ? tw * (1.0 - saturate(2.0 * shut.y)) : 0.0;
-            before_all += front;
+            w[k] = traced ? ahead_of : open_cell ? ahead_of * max(way, hollow) : 0.0;  // from outside, the dark hollow of a small closed thing counts only where the way into it is open
+            any[k] = traced ? tw[k] * saturate(1.0 - 2.0 * shut.y) : 0.0;
+            before_all += ahead_of;
             free += w[k];
             near += beside;
             open += a[k];
             some += any[k];
         }
-        if (held < 1.0) [unroll] for (int k = 0; k < 8; ++k) about += sky_of(v[k]) * any[k];
         // two origins reach each other or neither does, so the earlier cell's word answers for both
         [unroll] for (int r = 0; r < 7; ++r) [unroll] for (int k = 1; k < 8; ++k) if (r < k) {
-            const bool reach = (reaches[r] & (1u << reach_bit(corner_of(k) - corner_of(r)))) != 0u;
-            by[k] += reach ? a[r] : 0.0;
-            by[r] += reach ? a[k] : 0.0;
+            const float reach = (reaches[r] & (1u << reach_bit(corner_of(k) - corner_of(r)))) != 0u ? 1.0 : 0.0;
+            by[k] += reach * a[r];
+            by[r] += reach * a[k];
         }
         float reached = 0.0;
         [unroll] for (int k = 0; k < 8; ++k) {
-            share[k] = w[k] * by[k];
-            reached += share[k];
-            l1 += sky_of(v[k]) * share[k];
+            by[k] *= w[k];
+            reached += by[k];
         }
         // The fewer ways are open, the more the cells in front answer, the darker ones for more than their weight and never brighter than what is open:
         // no light comes in along a room's edges. The bounce opens sooner, it has no open sky behind it.
-        const float in_front = 1.0 / max(free, 1e-9), around = 1.0 / max(some, 1e-9);
-        const float ways = min(open, 2.0 * reached * in_front) / max(near, 1e-9);  // an open origin counts as far as it lets in the cells in front
+        const float in_front = 1.0 / max(free, 1e-9), around = 1.0 / max(some, 1e-9), each = 1.0 / max(reached, 1e-9), one = 1.0 / max(near, 1e-9);
+        const float ways = min(open, 2.0 * reached * in_front) * one;  // an open origin counts as far as it lets in the cells in front
         const float clear = smoothstep(0.0, 1.0, ways), clear_lit = smoothstep(0.0, 0.1, ways);
-        float dark = 1.0;
+        float dark = 1.0, below = 1.0;
         if (clear * held < held) {
-            float mean = 0.0, logs = 0.0;  // of the sky all round
+            float mean = 0.0, logs = 0.0, shown = 0.0, seen_front = 0.0;  // of the sky all round, and on the plane by the cells that are reached and by those in front
+            const float3 on_plane = plane * 1.1547005;  // the sums keep the L1's own scale, 0.2820948 of it is the share seen
             [unroll] for (int k = 0; k < 8; ++k) {
                 const float4 sky = sky_of(v[k]);
-                const float seen = saturate(0.2820948 * sky.x);
-                in_view += sky * w[k];
-                mean += w[k] * seen;
-                logs += w[k] * log2(seen + kLeastSky);
+                const float on = sky.x + dot(sky.yzw, on_plane);
+                shown += by[k] * on;
+                seen_front += w[k] * on;
+                mean += w[k] * sky.x;
+                logs += w[k] * log2(max(sky.x, kLeastSky));
             }
-            const float shown = saturate((0.2820948 * l1.x + 0.3257350 * dot(l1.yzw, plane)) / max(reached, 1e-9)), before = saturate((0.2820948 * in_view.x + 0.3257350 * dot(in_view.yzw, plane)) * in_front);
+            shown = saturate(shown * (0.2820948 * each));
+            seen_front = saturate(seen_front * (0.2820948 * in_front));
             dark = leaning(exp2(logs * in_front), mean * in_front);
-            dark *= lerp(1.0, min(1.0, (shown + 1e-4) / (before * dark + 1e-4)), saturate(lerp(50.0, 2.0, down) * reached / max(free * near, 1e-9)));  // at once in a room's edges, softly under a ball
+            dark *= lerp(1.0, min(1.0, (shown + 1e-4) / (seen_front * dark + 1e-4)), saturate(lerp(50.0, 2.0, down) * reached * in_front * one));  // at once in a room's edges, softly under a ball
             // with a solid a voxel ahead the cells in front of an underside lie past it, so it sees no more than the sky over the horizon
             const float underside = saturate((level < 2u ? 5.0 : 10.0) * (-0.4 - plane.y));
             if (underside > 0.0) {
                 const float ground = underside * saturate(10.0 * way_shut(slices, here + plane * 1.25, ahead, 1.0).x);
                 const float over_horizon = 0.5 + 0.5 * plane.y + (level == 0u ? 0.32 : 0.12) * (1.0 - plane.y * plane.y);
-                dark *= lerp(1.0, min(1.0, over_horizon / max(before * dark, 1e-4)), ground);
-                l1 *= lerp(1.0, min(1.0, over_horizon / max(shown, 1e-4)), ground * saturate(10.0 - 10.0 * clear));
+                dark *= lerp(1.0, min(1.0, over_horizon / max(seen_front * dark, 1e-4)), ground);
+                below = lerp(1.0, min(1.0, over_horizon / max(shown, 1e-4)), ground * saturate(10.0 - 10.0 * clear));
             }
         }
         // where most cells in front lie wholly inside a body, as at the foot of a thing, it takes up to 0.4 of the light, and the next level answers once none is left
         const float left = free / max(before_all, 1e-9);
         answer = lerp(saturate(some * 8.0), saturate(left / 0.3), held);
         shade = 1.0 - 0.4 * (1.0 - left) * held * band;
-        const float shut_off = 1.0 - clear;
-        l1 = l1 * (clear / max(reached, 1e-9)) + in_view * (shut_off * held * in_front * dark) + about * (shut_off * (1.0 - held) * around);
-        direct = clear_lit / max(reached, 1e-9);
-        before = (1.0 - clear_lit) * held * in_front;
-        other = (1.0 - clear_lit) * (1.0 - held) * around;
-    }
-    if (LIT && light) {
-        const int3 lit_lo = lit_corner(gCamera.clipmap_level[level * 4u + 1u].w) - base, lit_hi = lit_corner(gCamera.clipmap_level[level * 4u + 3u].w) - base;
-        // the light is there within the lit box alone: a factor for each side of the eight, and only a cell that counts is read
-        const float3 lower = select(lit_lo <= 0 && lit_hi > 0, float3(1.0), float3(0.0)), upper = select(lit_lo <= 1 && lit_hi > 1, float3(1.0), float3(0.0));
-        const float4 turned = float4(4.0 * n, 1.0 - 2.0 * (n.x + n.y + n.z));  // 1 + 2 dot(2 dir - 1, n)
+        const float shut_off = 1.0 - clear, unlit = 1.0 - clear_lit, loose = around * (1.0 - held);
+        const float3 share = max(float3(below * clear * each, shut_off * held * in_front * dark, shut_off * loose), 0.0);  // the bounds keep them ready values
+        const float2 share_lit = max(float2(clear_lit * each, unlit * loose), 0.0);
+        before = unlit * held * in_front;
         [unroll] for (int k = 0; k < 8; ++k) {
-            const float3 inside = select(corner_of(k) != 0, upper, lower);
-            share[k] *= inside.x * inside.y * inside.z;
-            if (share[k] > 0.0) lit += bounce_cell(at[k], turned, share[k]);
+            of_sky[k] = by[k] * share.x + w[k] * share.y + any[k] * share.z;
+            of_lit[k] = by[k] * share_lit.x + any[k] * share_lit.y;
         }
-        lit *= direct;
-        if (before + other > 0.0) {
-            float4 lit_front = 0.0;
-            float lit_logs = 0.0;
-            [unroll] for (int k = 0; k < 8; ++k) {
-                const float3 inside = select(corner_of(k) != 0, upper, lower);
-                const float in_box = inside.x * inside.y * inside.z;
-                if (in_box * (any[k] * other + w[k] * before) <= 0.0) continue;
-                const float4 bounced = bounce_cell(at[k], turned, in_box);
-                lit += bounced * (any[k] * other);
-                lit_front += bounced * w[k];
-                lit_logs += bounced.w * w[k] * log2(dot(bounced.rgb, kLuminance) + kLeastSky);
-            }
+    }
+    l1 = 0.0;
+    [unroll] for (int k = 0; k < 8; ++k) l1 += sky_of(v[k]) * of_sky[k];
+    if (LIT && light) {
+        // the light is there within the lit box alone, whose corners are three numbers of seven bits: a factor for each side of the eight
+        const uint3 low = whole_bits(gCamera.clipmap_level[level * 4u + 1u].w) & kLitCorner, high = whole_bits(gCamera.clipmap_level[level * 4u + 3u].w) & kLitCorner;
+        const uint3 first = asuint(corner * float3(1.0, 128.0, 16384.0) + 8388608.0), second = first + uint3(1u, 128u, 16384u);
+        const float3 in0 = select(low <= first && high > first, float3(1.0), float3(0.0)), in1 = select(low <= second && high > second, float3(1.0), float3(0.0));
+        const float4 turned = float4(n, 0.25 - 0.5 * (n.x + n.y + n.z));  // a quarter of 1 + 2 dot(2 dir - 1, n)
+        float4 lit_front = 0.0;
+        float lit_logs = 0.0;
+        const float4 across = float4(in0.x, in1.x, in0.x, in1.x) * float4(in0.y, in0.y, in1.y, in1.y);
+        const float4 inside[2] = {across * in0.z, across * in1.z};
+        if (written_out()) {
+            bounce_cells(at[0], at[1], at[2], at[3], inside[0] * float4(of_lit[0], of_lit[1], of_lit[2], of_lit[3]), inside[0] * float4(w[0], w[1], w[2], w[3]), before, turned, lit, lit_front, lit_logs);
+            bounce_cells(at[4], at[5], at[6], at[7], inside[1] * float4(of_lit[4], of_lit[5], of_lit[6], of_lit[7]), inside[1] * float4(w[4], w[5], w[6], w[7]), before, turned, lit, lit_front, lit_logs);
+        } else [unroll] for (int z = 0; z < 2; ++z) bounce_cells(at[4 * z], at[4 * z + 1], at[4 * z + 2], at[4 * z + 3], inside[z] * float4(of_lit[4 * z], of_lit[4 * z + 1], of_lit[4 * z + 2], of_lit[4 * z + 3]), inside[z] * float4(w[4 * z], w[4 * z + 1], w[4 * z + 2], w[4 * z + 3]), before, turned, lit, lit_front, lit_logs);
+        if (before > 0.0) {
             const float of_front = 1.0 / max(lit_front.w, 1e-9);
-            lit += lit_front * (before * float4(leaning(exp2(lit_logs * of_front), dot(lit_front.rgb, kLuminance) * of_front).xxx, 1.0));
+            lit += lit_front * (before * float4(leaning(exp2(lit_logs * of_front), (lit_front.g + dot(lit_front.rb, kByGreen)) * of_front).xxx, 1.0));
         }
-        lit /= max(lit.w, 0.125);
+        lit *= float4(4.0, 4.0, 4.0, 1.0) / max(lit.w, 0.125);
     }
 }
 
@@ -401,6 +401,11 @@ public float4 clipmap_indirect<let LIT : bool>(float3 p, float3 plane, float3 n,
             band = level_band(level, c);
             next = level + 1u;
         } while (band.x <= 0.0 && next < levels);
+        if (band.x <= 0.0) {
+            outside = 1.0 - covered;
+            unsaid = 0.0;
+            break;
+        }
         float4 l1;
         float answer, shade;
         sample_level<LIT>(level, c, band.x, plane, n, light, l1, current, answer, shade);

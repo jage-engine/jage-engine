@@ -7707,15 +7707,34 @@ first, 16 loads a level of which none waits for another, and decides afterwards 
 The levels that do not reach a point are passed before one is read, so points near and far that a card runs in one group read their first level together.
 
 - **No solid voxel round the point.** Leaves and grass cards are cut out by their alpha and enter no voxel, so high in a wood a point stands among cells without a solid one. There every
-  way is open and every cell reaches every other: the answer is the mean of the cells in front, and no way is tested. In the native code for Apple's M1 family such a level
-  takes about 310 arithmetic cycles before the bounce, where it took about 2,900 while every point tested its ways and the reach of all 56 pairs: cycles counted in the compiled code, no measured time.
-- **Solid voxels near.** About 1,050 cycles a level by the same count, and to that the ways. A way takes its eight voxels as one block of bits with one shift and picks them by mask, and it is done where the
-  block is empty. Of the two shares it needs, with and without the surface's own voxels, it adds up only those the surface asks for (`held`).
-- **A surface in no voxel**, as a leaf beside a trunk: the middles of its eight ways stand half a cell apart, as the cells do, so one shift takes a way's voxels and none lies outside the eight cells. 52 cycles a way.
+  way is open and every cell reaches every other: the answer is the mean of the cells in front, and no way is tested.
+- **Solid voxels near.** A way takes its eight voxels as one block of bits with one shift, and it is done where the block is empty. A mask and a choice a voxel give its share in the block, and that
+  share serves both sums, with and without the surface's own voxels, so both kinds of surface run the same code and a surface half in the voxels, as a moving object's, needs no second test.
+- **A surface in no voxel**, as a leaf beside a trunk, is done after the first of the two sums.
 - **A surface in the voxels**, as a wall or the ground: a way counts only what lies past the surface's own voxels. Where the farthest corner of the box round all solid voxels does not lie past them,
-  as on a wall or a floor with nothing on it, no way is tested (`solid_ahead`); otherwise a way whose origin counts takes 120 cycles.
+  as on a wall or a floor with nothing on it, no way is tested (`solid_ahead`).
 - **What a card's registers hold.** On Apple's cards `packUnorm4x8` goes through the thread's stack memory, and shifts and conversions between whole and floating numbers take four cycles
-  where an addition takes one. So the reach word is put together from two bytes in one sum, and a cell's sky is held as four halves, as its texel holds it. The lookup's stack loads and stores went from 122 to 31.
+  where an addition takes one. So the reach word is put together from two bytes in one sum, a cell's sky is held as four halves, as its texel holds it, and a small whole number becomes a float's bits
+  and comes back by an addition (`whole_bits`, `whole_float`): the cells' places are floats until the read. The lookup's stack loads and stores went from 122 to 18.
+- **What the branches add up to.** A card runs a group of points together, and a group whose points take different branches pays for each of them.
+  So the ways are written once and not once for each kind of surface, and a new branch has to be worth its cycles in the sum as well as on its path.
+
+A level of the lookup in Lit of the low tier, cycles counted in the native code for Apple's M1 family by path, without the coarsest level's first part (cycles, no time; the time is below):
+
+| The point | Without the bounce | With it |
+|---|---|---|
+| no solid voxel near | 375 | 627 |
+| a wall or a floor with nothing on it | 1,148 | 1,400 |
+| a leaf near voxels, half of the ways' blocks empty | 1,519 | 1,771 |
+| a leaf near voxels, no block empty | 1,679 | 1,931 |
+| a wall with things on it, the ways open | 1,956 | 2,208 |
+| the same in the dark | 2,123 | 2,502 |
+| an underside in the dark | 2,240 | 2,619 |
+| all branches added up | - | 2,796 |
+
+With the ways written once for each kind of surface the sum was 3,950, and none of these paths was shorter.
+On an M1 Max at 1600 x 900 with `gi.bounce` `pixel` one text takes the forward pass from 3.83 to 3.34 ms in a furnished house at Low, from 6.17 to 5.89 at High, and in a dense wood from 27.79 to 25.54 and
+from 28.73 to 27.66 ms (medians of four rounds in turn).
 
 The template's scene with a ball and a crate at
 2560 x 1440 in High (Apple M5 Pro, medians of nine runs in turn) takes 11.0 ms a frame against 10.2 with the one nearest origin as the reference.
@@ -7723,8 +7742,8 @@ The solid ahead of an underside, the hollow and the measure of the sky all round
 
 On a dense meadow at 2560 x 1440 in High (Apple M5 Pro, forward pass, two runs) the lookup costs 8 ms instead of 13: 51.5
 and 51.2 ms against 56.7 and 56.4, with the same picture to the byte. Leaving out helper pixels took
-1 to 3.5 ms more. Reading the bounce light of all cells up front took 65.6 ms instead of 55.6, so only a cell that counts
-reads it.
+1 to 3.5 ms more. Reading the bounce light of all cells up front took 65.6 ms instead of 55.6, so it is read for four cells at a time and only where
+one of the four lies in front (`bounce_cells`): one wait serves the four, and a point reads up to 2.5 cells more than those that count.
 
 An origin in front of the plane can still lie inside another part's closed shell: the hollow wall beside a window's recess or under a
 crenel. The voxeliser therefore keeps for each cell the axes its faces look along (`ClipmapCellAttr::flags` bits 26 to 31; a material
