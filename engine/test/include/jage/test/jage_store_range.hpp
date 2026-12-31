@@ -26,6 +26,13 @@ struct StoreRangeTest {
         r.cull_shadows(view, drawn, 1, counts);
         for (const auto key : r.cull_shadow_order()) if (counts[key] != 0) r.cull_shadow_list(0, key);
     }
+    // The world's LOD groups as the stage follows and picks them; the count of their timed fades.
+    static std::size_t follow_groups(Renderer& r, ecs::World& world, const RenderSettings& settings) {
+        r.extractor_.extract(world, r.extracted_, r.lights_, r.camera_, false);
+        r.cull_groups();
+        for (const auto& g : r.extractor_.lod_groups) (void)r.pick_group(g, settings, {}, 0.5f);
+        return r.group_fade_states_.size();
+    }
     static void limit(Renderer& r, std::uint64_t bytes) { r.store_range_limit_ = bytes; }
     static std::uint64_t memory_limit(const Renderer& r) { return r.store_memory_limit(); }
     static void advance(Renderer& r, std::uint32_t frames) { r.frame_ += frames; }

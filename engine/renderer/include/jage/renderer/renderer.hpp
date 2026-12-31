@@ -4529,6 +4529,7 @@ private:
     [[nodiscard]] LodChoice mesh_choice(std::uint32_t slot) const;
     void show_lod_choices(bool show);
     void cull_ranges(const RenderSettings& settings);
+    void cull_seats();
     void cull_gpu_buckets(const RenderSettings& settings, std::uint32_t lit_frame, bool low_profile);
     void cull_merge_buckets();
     void cull_camera(const RenderSettings& settings, const Mat4& view, std::uint32_t lit_frame, bool low_profile);

@@ -1655,9 +1655,12 @@ bucket order. A changed graph shader reaches its materials by shader. The profil
 indexes. A changed sync signature still compares every instance once. It covers
 
 - a decal or impostor binding, the release of script objects, the impostor switch and quad,
-- the LOD group set, and the far-field cells with their frames, which name each static instance's cell;
+- the far-field cells with their frames, which name each static instance's cell;
 - the rows whose material or mesh no binding tells: the material and the graph override a property
   block resolves to, the mesh a skinned renderer draws this frame.
+
+An LOD group that comes or leaves is none of these: it reaches its own members through their list
+(section "Range cells", "Groups that come and leave").
 
 A still frame compares no instance but the draws and far-field proxies behind the chunks, which are
 compared every frame. `RenderStats::cull_compared` is the number the frame's cameras compared so far
@@ -2133,7 +2136,7 @@ probe capture wait for it.
 | Cull sync (`cull-sync`) | the instances of the chunks the store wrote; the slots of a mesh moved, changed or released | `cull_compared` |
 | Cull tables (`cull-tables`) | the slots whose keys, mesh or material flags changed; the shadow keys and camera buckets that came or went | `cull_placed` |
 | Casters (`caster-observe`, `Renderer::observe_local_casters`) | the marked slots and the casters in motion | `casters_visited` |
-| Shadow picks (`shadow-picks`, `Renderer::cull_update_picks`) | the marked slots; when the camera's place, field of view, a group's fade or a far-field cell changed also the casters whose pick can follow it | `shadow_picks_decided` |
+| Shadow picks (`shadow-picks`, `Renderer::cull_update_picks`) | the marked slots; when the camera's place, field of view or a far-field cell changed also the casters whose pick can follow it, when a group's words changed that group's members | `shadow_picks_decided` |
 | Shadow lists (`shadow-cull`, `Renderer::cull_shadows`) | on the CPU stage the casters in motion where moving tiles alone draw this frame, every caster in range where a view that holds casters at rest draws; nothing when every tile is kept | `shadow_casters_decided` |
 | Boxes under the sun's casters (`sun-shadow-cache`, `Renderer::sun_reach_boxes`) | the marked slots, in a frame that asks for them | `sun_boxes_made` |
 | Local lights' digests (`local-shadow-digests`) | the changed picks; every pick for a light that is new, moved or resized | - |
@@ -2149,7 +2152,8 @@ probe capture wait for it.
   the key in range. Removing the last lets the groups decide again. A new material at the end of
   the store adds one set of inputs. A cold mesh or material binding compares its users alongside
   the rows of written chunks. Other flags or another shader place the users of the material again. Store
-  compaction and layout changes can still rebuild the tables. A different group or level can rebuild the cells.
+  compaction and layout changes can still rebuild the tables. A different group or level moves the slot to the
+  cell of its new group and leaves every other slot where it is.
 - **What marks more.** The casters are all looked at once in another world, with another camera mask, and
   when the map from above starts or stops being asked for. The picks are all made again with another
   camera mask. A caster in motion is looked at in every frame until it stood still for `kRestFrames`
@@ -2177,7 +2181,7 @@ probe capture wait for it.
   while a moving box alone could not settle the level's blend, and when the sun turned.
 
 `shadows.a_streamed_renderer_keeps_the_tables_and_distant_group_picks_on_both_cull_stages`
-places 14,500 members in distant groups under one sun. It adds 100 renderers with 20 new meshes
+places 14,500 members in distant groups under one sun, whose cells no step makes again. It adds 100 renderers with 20 new meshes
 and five new materials, binds a late mesh, changes a material and a primitive count, removes the
 batch and reuses a slot. The test reports range cell builds, shadow picks, caster visits, table
 builds, source comparisons and material reads for each change and a forced rebuild of the same
@@ -2237,14 +2241,34 @@ once a frame, with the culling camera, and every pass takes that one decision
   stage leaves it out, so both stages count alike. A GPU key whose members' groups are all out (the box
   of their points against their largest F, the same test) issues no draw in the camera or any shadow
   view; before, every key whose box met a view drew, its count 0 or not.
-- **Kept.** Groups extract per chunk: a chunk whose rows and enabled rows stand rewrites only its
-  own groups in place when its LodGroup or LocalToWorld version moves, and only those groups are made
-  again (`Extractor::lod_group_changes`); any other change extracts them all. The render origin is applied
-  where a group is evaluated, so a still world extracts and moves none of them each frame. A changed group
-  keeps its cell while its level count and kind of range stay: one without a range changes in place, a
-  ranged one widens its cell's box and its keys' point boxes, which only grow; after an eighth of the
-  groups widened, a level count or kind of range changed, the group set changed, the origin moved, or a
-  slot's group, level or life changed, the cells are made again. (Test
+- **Kept.** Groups extract per chunk: a chunk that stands keeps its groups, at another place in the list
+  when an earlier chunk gained or lost some, and only the groups of the others are made again
+  (`Extractor::lod_group_changes`). The levels of river and lake banks come as sets of their own, not from
+  entities; each set is kept in the same way, one that is put again makes its own groups again, and the
+  sets stand behind the groups of the chunks. The render origin is applied where a group is evaluated, so
+  a still world extracts and moves none of them each frame. A changed group keeps its cell while its
+  level count and kind of range stay: one without a range changes in place, a ranged one widens its
+  cell's box and its keys' point boxes. All cells are made again only when an eighth of the groups
+  widened theirs or the origin moved.
+- **Groups that come and leave.** A group has a number, by which its members' records, the frame words and
+  the shaders find it. It keeps that number while it stands. One that leaves gives it back, and the next
+  that comes takes the lowest free one, so no other group and no other renderer hears of either. Its
+  members are found through the list of its slots: their records are made again, and they alone go to
+  another cell or to the list outside the cells (`Renderer::cull_seats`). So does a slot whose group or
+  level changed, and a group whose level count or kind of range did. Only the cells that lose or gain a
+  group make their box and largest range again, the exact ones; an empty cell waits for the next place
+  that needs one. A free number costs its few words of memory: no shader and no cell walks the numbers,
+  the frame carries their four words. Its fade and the levels it waited for go with a group, so the next
+  with that number starts with none. That holds too when a group leaves in the frame that makes the
+  tables anew (`cullgpu.a_group_that_leaves_in_the_frame_of_a_table_reset_keeps_no_timed_fade`). The layers of a group's casters per level
+  (`RenderSettings::shadow_lod_groups`) are read again for these groups alone. The profiler counters
+  `cull-records-made` and `range-slots-seated` count the records written and the slots moved so far. Test
+  `shadows.a_lod_group_that_comes_or_leaves_costs_its_own_records_and_seats_on_both_cull_stages`: among
+  600 groups with 1,800 renderers one group in front leaves (3 records, 3 slots; before, every record and
+  every slot), one that fades in time, one past its range, one comes, a group leaves its renderers
+  behind, they join another, a hundred leave and a hundred come in one frame, and the next frame's group
+  takes the number that was given back; every time the tables by entity, the level choices and the
+  picture are those of a fresh build. (Test
   `cullgpu.a_group_that_loses_a_level_draws_its_member_at_the_level_count`: a group past range loses
   its middle level, its member at level 2 is then at the level count and draws on both stages, which a
   verdict kept from three levels missed.) A moving group without a range (Animate Cross-fading, the

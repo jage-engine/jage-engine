@@ -3261,7 +3261,7 @@ JAGE_TEST(shadows, the_next_frame_names_the_state_each_atlas_was_left_in) {
 }
 
 namespace {
-// Compare keys by value and owners by slot. A rebuild can renumber keys and pack away holes.
+// Compare keys by value, owners by slot, LOD groups by entity and range cells by who stands in them. A rebuild can renumber keys, groups and cells and pack away holes.
 struct StreamKey {
     std::vector<std::uint32_t> owners;
     std::uint32_t members = 0, ungrouped = 0;
@@ -3287,17 +3287,39 @@ auto stream_state(rn::Renderer& renderer, bool listed = false) {  // listed: the
                 if ((owner & rn::kVisibleIndex) != rn::kVisibleIndex) k.owners.push_back(owner);
             }
             if (!listed) std::sort(k.owners.begin(), k.owners.end());
+            // the box of a key without a range is read by nobody and holds the points in front of its first such member, in the owners' order
             if (index < ranges.size() && ranges[index].factor != 0) {
-                k.box = ranges[index].box;
                 k.factor = ranges[index].factor;
+                if (k.factor > 0) k.box = ranges[index].box;
             }
         }
         return result;
     };
     std::vector<std::tuple<std::uint64_t, std::array<std::uint32_t, 3>, bool, bool>> picks;
     for (const auto& p : c.picks) picks.emplace_back(p.hash, p.levels, p.valid, p.out);
-    std::vector<std::pair<std::vector<std::uint32_t>, std::vector<std::uint32_t>>> cells;
-    for (const auto& cell : c.range_cells) cells.emplace_back(cell.groups, cell.slots);
+    const auto named = [&](std::vector<std::uint32_t> numbers) {
+        std::vector<std::uint64_t> entities;
+        for (const auto g : numbers) entities.push_back(c.groups[g]);
+        std::sort(entities.begin(), entities.end());
+        return entities;
+    };
+    std::vector<std::tuple<std::vector<std::uint64_t>, std::vector<std::uint32_t>, std::array<float, 6>, float, bool>> cells;
+    for (const auto& cell : c.range_cells) if (!cell.groups.empty()) cells.emplace_back(named(cell.groups), cell.slots, cell.box, cell.factor, cell.out);
+    std::sort(cells.begin(), cells.end());
+    std::map<std::uint64_t, std::tuple<std::vector<std::uint32_t>, std::vector<std::uint32_t>, std::vector<std::uint32_t>, std::uint32_t>> groups;  // the frame words, its own, its casters, its row
+    const auto words = [](const std::vector<std::uint32_t>& all, std::uint32_t g, std::size_t n) {
+        return (g + 1) * n <= all.size() ? std::vector<std::uint32_t>(all.begin() + static_cast<std::ptrdiff_t>(g * n), all.begin() + static_cast<std::ptrdiff_t>((g + 1) * n)) : std::vector<std::uint32_t>{};
+    };
+    for (const auto& [entity, g] : c.group_index) groups[entity] = {words(c.group_words, g, rn::cull::kGroupWords), words(c.group_info, g, rn::cull::kGroupInfoWords), c.casters_dirty ? std::vector<std::uint32_t>{} : words(c.group_casters, g, rn::cull::kGroupLevels), c.range_groups[g].source};
+    auto sources = c.sources;
+    std::vector<std::tuple<std::uint64_t, std::uint32_t>> of;  // per slot its record's group and level
+    for (std::size_t s = 0; s < sources.size(); ++s) {
+        const auto g = c.records[s].group;
+        of.emplace_back(g < c.groups.size() ? c.groups[g] : 0u, g < c.groups.size() ? c.records[s].group_level : 0u);
+        sources[s].group = sources[s].group < c.groups.size() && c.groups[sources[s].group] == sources[s].lod_group ? 0u : sources[s].group == rn::cull::kNone ? 1u : 2u;
+    }
+    auto decided = c.decide;
+    std::sort(decided.begin(), decided.end());
     const auto users = [](const auto& index) {
         auto result = index.lists;
         for (auto& entry : result) std::sort(entry.second.begin(), entry.second.end());
@@ -3305,7 +3327,7 @@ auto stream_state(rn::Renderer& renderer, bool listed = false) {  // listed: the
     };
     return std::tuple{users(c.mesh_users), users(c.material_users), users(c.record_users), users(c.impostor_users), users(c.group_users),
                       keys(c.camera_ids, c.camera, c.camera_ranges), keys(c.shadow_ids, c.shadow, c.shadow_ranges),
-                      std::move(cells), c.range_free_slots, c.slot_out, c.decide, c.group_words, c.sources, std::move(picks)};
+                      std::move(cells), named(c.range_free_groups), c.range_free_slots, c.slot_out, std::move(decided), std::move(groups), std::move(sources), std::move(of), std::move(picks)};
 }
 }  // namespace
 
@@ -3371,11 +3393,11 @@ JAGE_TEST(shadows, a_streamed_renderer_keeps_the_tables_and_distant_group_picks_
                         kept.cull_rebuilds - tables, full.cull_rebuilds - kept.cull_rebuilds, kept.cull_compared, full.cull_compared,
                         reads, c.material_reads, compared, c.group_compares);
             JAGE_CHECK(c.gpu == gpu && kept.range_culled == members && full.range_culled == members);
-            JAGE_CHECK(rebuilt == 1 && full.cull_rebuilds == kept.cull_rebuilds + 1 && full.shadow_picks_decided >= members);
+            JAGE_CHECK(builds == 0 && rebuilt == 1 && full.cull_rebuilds == kept.cull_rebuilds + 1 && full.shadow_picks_decided >= members);
             JAGE_CHECK(state == stream_state(renderer) && image == scene.img);
             JAGE_CHECK(c.material_reads == renderer.materials().count() && c.group_compares >= members);
             if (kind != Step::Group) JAGE_CHECK(kept.cull_rebuilds == tables);
-            if (kind == Step::Slots) JAGE_CHECK(builds == 0 && kept.shadow_picks_decided == changed && kept.casters_visited == changed + moving);
+            if (kind == Step::Slots) JAGE_CHECK(kept.shadow_picks_decided == changed && kept.casters_visited == changed + moving);
             return kept.cull_compared;
         };
         JAGE_CHECK(check("still", Step::Slots, 0) == 0 && reads == 0);
@@ -3482,6 +3504,498 @@ JAGE_TEST(shadows, a_streamed_renderer_keeps_the_tables_and_distant_group_picks_
         check("group loses impostor", Step::Group, 0);
         JAGE_CHECK(compared == 1);
     }
+}
+
+// Groups come and leave among 600 others with 1,800 renderers: records, range cells, picks, level choice and picture are a fresh build's, the work is that of the groups that did.
+JAGE_TEST(shadows, a_lod_group_that_comes_or_leaves_costs_its_own_records_and_seats_on_both_cull_stages) {
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        Device d;
+        if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+        rn::Renderer& renderer = *d.renderer;
+        const bool gpu = stage == rn::CullStage::Gpu;
+        if (gpu && !rn::gpu_cull_capable(d.device->capabilities())) { std::printf("    the device has no GPU cull stage: its half skipped\n"); continue; }
+        Standing scene(renderer, stage);
+        auto& world = scene.yard.world;
+        world.destroy(scene.lamp);
+        scene.cached.local_shadow_cache = false;
+        scene.cached.shadow_lod_groups = true;
+        scene.cached.shadow_lod_threshold = 1;
+        // three meshes on many groups, so a group's keys stay when it goes, and three for the groups without a range, so the others' keys keep theirs
+        std::array<std::uint64_t, 6> mesh{};
+        for (std::size_t l = 0; l < mesh.size(); ++l) renderer.bind_mesh(mesh[l] = scene.yard.next_id++, renderer.meshes().add_primitive("test/group-cube-" + std::to_string(l), rn::make_cube(1.0f - 0.2f * static_cast<float>(l % 3))));
+        const std::uint64_t material = scene.yard.next_id++;
+        renderer.bind_material(material, scene.yard.material);
+        struct Group { jage::ecs::Entity entity; std::array<jage::ecs::Entity, 3> parts; };
+        const auto member = [&](jage::ecs::Entity of, jage::schema::Vec3 at, std::uint32_t level, bool free) {
+            const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>(), jage::ecs::type_id<rn::LodMember>()};
+            const auto e = world.create(types);
+            world.get<jage::scene::Transform>(e)->position = at;
+            auto* mr = world.get<rn::MeshRenderer>(e);
+            mr->mesh.id = mesh[level + (free ? 3 : 0)];
+            mr->material.id = material;
+            *world.get<rn::LodMember>(e) = rn::LodMember{jage::schema::EntityRef{of.id()}, level};
+            return e;
+        };
+        // kind 0: levels with a range, 1: no range since it fades in time, 2: a member behind its levels
+        const auto arrive = [&](jage::schema::Vec3 at, int kind = 0) {
+            const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::LodGroup>()};
+            Group g{world.create(types), {}};
+            world.get<jage::scene::Transform>(g.entity)->position = at;
+            auto* lod = world.get<rn::LodGroup>(g.entity);
+            lod->size = 1;
+            lod->cross_fade = lod->animate_cross_fade = kind == 1;
+            for (const float height : {0.12f, 0.05f, 0.03f}) if (kind != 2 || height != 0.03f) lod->levels.push_back({height, 0});
+            for (std::uint32_t l = 0; l < 3; ++l) g.parts[l] = member(g.entity, at, l, kind != 0);
+            return g;
+        };
+        const auto leave = [&](const Group& g) { for (const auto e : g.parts) world.destroy(e); world.destroy(g.entity); };
+        std::vector<Group> all;
+        // rows of twenty from the camera to far past every range, over many cells of 64 m; no two cubes share a plane, where the draw order would decide
+        for (std::uint32_t i = 0; i < 600; ++i) {
+            const float row = static_cast<float>(i / 20);
+            all.push_back(arrive({static_cast<float>(i % 20) * 1.5f - 13.89f, 0.53f + 0.01f * static_cast<float>(i % 7), -3.13f - 1.2f * row - 0.56f * row * row}, i % 50 == 7 ? 1 : i % 50 == 19 ? 2 : 0));
+        }
+        world.advance_tick();
+        for (int i = 0; i < 3; ++i) (void)scene.frame();
+        const auto& c = rn::StoreRangeTest::cull(renderer);
+        const auto choices = [&] {
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> result;
+            for (const Group& g : all) { const auto choice = renderer.lod_choice(g.entity.id(), world.id()); result.emplace_back(choice.wanted, choice.drawn); }
+            return result;
+        };
+        std::vector<std::uint8_t> was;
+        enum class Shows { Yes, No, Maybe };  // whether the picture is another
+        // rows: the renderers whose record or range is another; free: the numbers nobody has afterwards
+        const auto step = [&](const char* what, std::uint32_t rows, std::uint32_t free, const auto& change, Shows shows = Shows::Yes) {
+            was = scene.img;
+            change();
+            world.advance_tick();
+            const auto records = c.records_made, seats = c.slots_seated, builds = c.range_builds;
+            const auto tables = c.rebuilds;
+            const auto kept = scene.frame();
+            const auto made = c.records_made - records, seated = c.slots_seated - seats, whole = c.range_builds - builds;
+            const auto state = stream_state(renderer);
+            const auto image = scene.img;
+            const auto chosen = choices();
+            std::printf("    %s %s: %llu records, %llu slots seated, %llu cell builds, %u rows compared, %u picks, %zu numbers with %zu free\n", gpu ? "GPU" : "CPU", what, static_cast<unsigned long long>(made), static_cast<unsigned long long>(seated),
+                        static_cast<unsigned long long>(whole), kept.cull_compared, kept.shadow_picks_decided, c.groups.size(), c.free_groups.size());
+            JAGE_CHECK(c.gpu == gpu && whole == 0 && kept.cull_rebuilds == tables && made <= rows && seated <= rows && kept.shadow_picks_decided <= rows);
+            if (rows <= 6) JAGE_CHECK(kept.cull_compared < 800);  // the chunks of the rows that came or left, not all 1,800
+            JAGE_CHECK(c.free_groups.size() == free && c.group_index.size() + free == c.groups.size());
+            if (shows != Shows::Maybe && (image != was) != (shows == Shows::Yes)) std::printf("    %s %s: the picture is apart from the one before by up to %d\n", gpu ? "GPU" : "CPU", what, largest_apart(image, was));
+            JAGE_CHECK(shows == Shows::Maybe || (image != was) == (shows == Shows::Yes));
+            rn::StoreRangeTest::reset_cull(renderer);
+            (void)scene.frame();
+            JAGE_CHECK(c.free_groups.empty() && c.range_builds == builds + 1);
+            const auto fresh = stream_state(renderer);
+            const bool same = [&]<std::size_t... I>(std::index_sequence<I...>) {
+                bool every = true;
+                ((void)(std::get<I>(state) == std::get<I>(fresh) || (every = false, std::printf("    %s %s: part %zu of the tables is another\n", gpu ? "GPU" : "CPU", what, I), true)), ...);
+                return every;
+            }(std::make_index_sequence<std::tuple_size_v<std::remove_cvref_t<decltype(state)>>>{});
+            JAGE_CHECK(same);
+            JAGE_CHECK(chosen == choices());
+            JAGE_CHECK(image == scene.img);
+        };
+        step("nothing", 0, 0, [] {}, Shows::No);
+        // the front row, in the picture
+        step("one in front leaves", 3, 1, [&] { leave(all[9]); all.erase(all.begin() + 9); });
+        step("one that fades in time leaves", 3, 1, [&] { leave(all[7]); all.erase(all.begin() + 7); });
+        step("one far behind its range leaves", 3, 1, [&] { leave(all.back()); all.pop_back(); }, Shows::Maybe);
+        step("one beyond all others comes", 3, 0, [&] { all.push_back(arrive({40, 0.5f, -2})); }, Shows::Maybe);
+        step("it leaves again", 3, 1, [&] { leave(all.back()); all.pop_back(); }, Shows::Maybe);  // its keys' boxes are smaller again
+        step("one comes", 3, 0, [&] { all.push_back(arrive({1.07f, 0.55f, -2.04f})); });
+        step("the group alone leaves its renderers", 3, 1, [&] { world.destroy(all[7].entity); });
+        step("those renderers join another group", 6, 0, [&] {
+            const auto to = arrive({-2, 0.6f, -3});
+            for (const auto e : to.parts) world.destroy(e);
+            for (const auto e : all[7].parts) world.get<rn::LodMember>(e)->group.id = to.entity.id();
+            all[7].entity = to.entity;
+        });
+        step("a hundred leave and a hundred others come in one frame", 600, 0, [&] {
+            for (std::size_t i = 0; i < 100; ++i) { const auto old = all[i * 4]; const auto at = world.get<jage::scene::Transform>(old.entity)->position; leave(old); all[i * 4] = arrive({at.x, at.y + 0.1f, at.z}, i % 9 == 0 ? 1 : 0); }
+        });
+        // the next frame's group takes the number that was given back
+        const auto gone_and_filled = [&](const char* gone, const char* filled, std::size_t i, int kind) {
+            const std::uint32_t number = c.group_index.at(all[i].entity.id());
+            const auto at = world.get<jage::scene::Transform>(all[i].entity)->position;
+            was = scene.img;
+            leave(all[i]);
+            world.advance_tick();
+            const auto records = c.records_made;
+            (void)scene.frame();
+            JAGE_CHECK(c.records_made - records == 3 && c.groups[number] == 0 && scene.img != was);
+            all[i] = arrive({at.x, at.y + 0.2f, at.z}, kind);
+            world.advance_tick();
+            const auto builds = c.range_builds;
+            const auto now = scene.frame();
+            std::printf("    %s %s, %s: %llu records, %u picks\n", gpu ? "GPU" : "CPU", gone, filled, static_cast<unsigned long long>(c.records_made - records), now.shadow_picks_decided);
+            JAGE_CHECK(c.records_made - records == 6 && c.range_builds == builds && c.group_index.at(all[i].entity.id()) == number && c.free_groups.empty());
+            const auto state = stream_state(renderer);
+            const auto image = scene.img;
+            const auto chosen = choices();
+            rn::StoreRangeTest::reset_cull(renderer);
+            (void)scene.frame();
+            JAGE_CHECK(state == stream_state(renderer) && chosen == choices() && image == scene.img);
+        };
+        gone_and_filled("one leaves", "another takes its number in the next frame", 9, 0);
+        gone_and_filled("one leaves", "one that fades in time takes its number", 11, 1);
+        gone_and_filled("one that fades in time leaves", "one with a range takes its number", 11, 0);
+        // the camera draws its middle level with and without the last one; the shadow views pick in texels of their own, so its shadow is another
+        const auto lit_alone = [&] {
+            rn::RenderSettings s = scene.cached;
+            s.shadow_lod_groups = s.sun_shadow_cache = false;
+            std::vector<std::uint8_t> pixels;
+            JAGE_CHECK(renderer.render_to_image(world, s, pixels, scene.error));
+            return pixels;
+        };
+        const auto middle = lit_alone();
+        for (int i = 0; i < 2; ++i) (void)scene.frame();
+        const std::vector<std::uint8_t> full = scene.img;
+        step("a level less", 3, 0, [&] { world.get<rn::LodGroup>(all[5].entity)->levels.pop_back(); });
+        JAGE_CHECK(scene.as_uncached("a level less"));
+        JAGE_CHECK(lit_alone() == middle);
+        for (int i = 0; i < 2; ++i) (void)scene.frame();
+        step("the level again", 3, 0, [&] { world.get<rn::LodGroup>(all[5].entity)->levels.push_back({0.03f, 0}); });
+        JAGE_CHECK(scene.img == full);
+        JAGE_CHECK(scene.as_uncached("the level again"));
+        JAGE_CHECK(lit_alone() == middle);
+        for (int i = 0; i < 2; ++i) (void)scene.frame();
+        // more renderers than the store has slots for: the new slots stand outside the cells
+        const auto slots = c.records.size();
+        std::uint32_t boxes = 0;
+        step("the store grows", 4096, 0, [&] { while (boxes < 1500) { (void)scene.yard.box(renderer, {static_cast<float>(boxes % 50) - 25, -4, -static_cast<float>(boxes / 50)}, {1, 1, 1}); ++boxes; } }, Shows::Maybe);
+        JAGE_CHECK(c.records.size() > slots);
+    }
+}
+
+namespace {
+// One script drawn twice: with both shadow caches and the tables as they were kept, and with neither cache and the tables made anew for every frame.
+struct GroupWalk {
+    struct Group { jage::ecs::Entity entity; std::array<jage::ecs::Entity, 3> parts; char side; };
+    struct Seen {
+        std::string what;
+        std::vector<std::uint8_t> image;
+        std::vector<std::array<std::uint32_t, 6>> groups;  // wanted, drawn and the four words of the pick
+    };
+    rn::Renderer& r;
+    bool fresh;
+    Standing scene;
+    std::array<std::uint64_t, 3> mesh{};
+    std::uint64_t material;
+    std::vector<Group> groups;
+    std::vector<Seen> seen;
+    GroupWalk(rn::Renderer& renderer, rn::CullStage stage, bool anew) : r(renderer), fresh(anew), scene(renderer, stage), material(scene.yard.next_id++) {
+        scene.cached.sun_shadow_cache = scene.cached.local_shadow_cache = !fresh;
+        scene.cached.shadow_lod_groups = true;
+        scene.cached.shadow_lod_threshold = 1;
+        // each level a smaller cube, so a picture tells which one casts
+        for (std::size_t l = 0; l < mesh.size(); ++l) r.bind_mesh(mesh[l] = scene.yard.next_id++, r.meshes().add_primitive("test/walk-cube-" + std::to_string(l), rn::make_cube(1.0f - 0.25f * static_cast<float>(l))));
+        r.bind_material(material, scene.yard.material);
+        rn::StoreRangeTest::reset_cull(r);
+    }
+    rn::Renderer::HlodCellView far_cell() const { const auto cells = r.hlod_cells(); JAGE_CHECK(cells.size() == 1); return cells.empty() ? rn::Renderer::HlodCellView{} : cells[0]; }
+    // far: its level 1 is static, which a far-field cell takes for its own
+    void arrive(char side, jage::schema::Vec3 at, bool far_member = false) {
+        auto& world = scene.yard.world;
+        const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::LodGroup>()};
+        Group g{world.create(types), {}, side};
+        world.get<jage::scene::Transform>(g.entity)->position = at;
+        auto* lod = world.get<rn::LodGroup>(g.entity);
+        lod->size = 1;
+        for (const float height : {0.12f, 0.05f, 0.03f}) lod->levels.push_back({height, 0});
+        for (std::uint32_t l = 0; l < 3; ++l) {
+            const jage::ecs::TypeId part[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>(), jage::ecs::type_id<rn::LodMember>()};
+            const auto e = g.parts[l] = world.create(part);
+            world.get<jage::scene::Transform>(e)->position = at;
+            auto* mr = world.get<rn::MeshRenderer>(e);
+            mr->mesh.id = mesh[l];
+            mr->material.id = material;
+            mr->is_static = far_member && l == 1;
+            *world.get<rn::LodMember>(e) = rn::LodMember{jage::schema::EntityRef{g.entity.id()}, l};
+        }
+        groups.push_back(g);
+    }
+    void arrive_all(char side, std::initializer_list<jage::schema::Vec3> places) { for (const auto& at : places) arrive(side, at); }
+    void leave(char side) {
+        for (const Group& g : groups) if (g.side == side) { for (const auto e : g.parts) scene.yard.world.destroy(e); scene.yard.world.destroy(g.entity); }
+        std::erase_if(groups, [&](const Group& g) { return g.side == side; });
+    }
+    // The groups along a river or a lake, which the renderer holds without entities of the world; without places the bank goes.
+    void bank(char side, std::initializer_list<jage::schema::Vec3> places) {
+        const std::uint64_t serial = (1ull << 62) | static_cast<std::uint64_t>(side);
+        std::erase_if(groups, [&](const Group& g) { return g.side == side; });
+        if (places.size() == 0) { rn::detail::InstanceChunk::erase(r.extractor(), serial); return; }
+        rn::detail::InstanceChunk set;
+        set.world = scene.yard.world.id();
+        std::uint64_t next = serial << 8;
+        for (const auto& at : places) {
+            auto& group = set.groups.emplace_back();
+            group.entity = (1ull << 62) | next++;
+            group.world = jage::scene::Mat4::trs(at, {}, {1, 1, 1});
+            group.group.size = 1;
+            for (const float height : {0.12f, 0.05f, 0.03f}) group.group.levels.push_back({height, 0});
+            for (std::uint32_t l = 0; l < 3; ++l) {
+                auto& row = set.instances.emplace_back();
+                row.entity = jage::ecs::Entity::from_id((1ull << 62) | next++);
+                row.world = group.world;
+                row.mesh_key = row.renderer_mesh = mesh[l];
+                row.material_key = material;
+                row.lod_group = group.entity;
+                row.lod_level = l;
+            }
+            groups.push_back({jage::ecs::Entity::from_id(group.entity), {}, side});
+        }
+        rn::detail::InstanceChunk::put(r.extractor(), serial, std::move(set));
+    }
+    void look(float z) {
+        auto* eye = scene.yard.world.get<jage::scene::Transform>(scene.yard.camera);
+        eye->position = {0, 6, z};
+        eye->rotation = rn::quat_from_euler_degrees(-12, 0, 0);
+    }
+    void rest(const char* what) { scene.yard.world.advance_tick(); if (!fresh) scene.rest(what); }
+    rn::RenderStats frame(std::string what) {
+        scene.yard.world.advance_tick();
+        if (fresh) rn::StoreRangeTest::reset_cull(r);
+        const rn::RenderStats stats = scene.frame();
+        const auto& c = rn::StoreRangeTest::cull(r);
+        Seen s{std::move(what), scene.img, {}};
+        for (const Group& g : groups) {
+            const auto choice = r.lod_choice(g.entity.id(), scene.yard.world.id());
+            const std::uint32_t* w = c.group_words.data() + static_cast<std::size_t>(c.group_index.at(g.entity.id())) * rn::cull::kGroupWords;
+            s.groups.push_back({choice.wanted, choice.drawn, w[0], w[1], w[2], w[3]});
+        }
+        seen.push_back(std::move(s));
+        return stats;
+    }
+};
+// Both tellings of the script on both stages, frame by frame: one picture, one choice and one set of words per group.
+template <typename Script>
+void walk_twice(const Script& script) {
+    Device d;
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        const char* name = stage == rn::CullStage::Gpu ? "GPU" : "CPU";
+        if (stage == rn::CullStage::Gpu && !rn::gpu_cull_capable(d.device->capabilities())) { std::printf("    the device has no GPU cull stage: its half skipped\n"); continue; }
+        std::vector<GroupWalk::Seen> told[2];
+        for (const bool fresh : {false, true}) {
+            GroupWalk walk(*d.renderer, stage, fresh);
+            script(walk);
+            told[fresh ? 1 : 0] = std::move(walk.seen);
+        }
+        JAGE_CHECK(!told[0].empty() && told[0].size() == told[1].size());
+        std::size_t apart = 0, another = 0, pictures = 0;
+        for (std::size_t i = 0; i < std::min(told[0].size(), told[1].size()); ++i) {
+            const GroupWalk::Seen &kept = told[0][i], &anew = told[1][i];
+            const bool image = kept.image == anew.image || (d.device->capabilities().software && largest_apart(kept.image, anew.image) <= 3), words = kept.groups == anew.groups;
+            if (!image || !words) std::printf("    %s %s: the picture is apart from the uncached one by up to %d, the groups' words are %s\n", name, kept.what.c_str(), largest_apart(kept.image, anew.image), words ? "the same" : "others");
+            apart += image ? 0u : 1u;
+            another += words ? 0u : 1u;
+            pictures += i > 0 && anew.image != told[1][i - 1].image ? 1u : 0u;
+        }
+        std::printf("    %s: %zu frames of %zu pictures, %zu apart from the uncached ones, %zu with other words\n", name, told[0].size(), pictures + 1, apart, another);
+        JAGE_CHECK(apart == 0 && another == 0 && pictures > 0);
+    }
+}
+}  // namespace
+
+// Past its range a cell of 64 m loses its groups, its place goes to another cell, it fills again and a cell beside it gets one more; then the camera
+// walks in and out over the range.
+JAGE_TEST(shadows, groups_that_come_to_a_cell_past_its_range_are_drawn_when_the_camera_walks_up_as_in_an_uncached_frame) {
+    walk_twice([](GroupWalk& w) {
+        const auto& c = rn::StoreRangeTest::cull(w.r);
+        const auto cells = [&](std::size_t all, std::size_t free, std::uint32_t out) {
+            JAGE_CHECK(c.range_cells.size() - c.free_cells.size() == all && c.range_out_cells == out);
+            if (!w.fresh) JAGE_CHECK(c.free_cells.size() == free);
+        };
+        const auto walk = [&](std::initializer_list<float> way) { for (const float z : way) { w.look(z); (void)w.frame("the camera at " + std::to_string(static_cast<int>(z)) + " m"); } };
+        w.look(45);
+        w.arrive_all('r', {{1.5f, 1.5f, -4}, {3, 1.6f, -5}, {2, 1.7f, -7.5f}});
+        w.arrive_all('l', {{-1.5f, 1.5f, -4}, {-3, 1.6f, -5.5f}});
+        (void)w.frame("all past their range");
+        cells(2, 0, 2);
+        w.rest("all past their range");
+        const auto builds = c.range_builds;
+        w.leave('r');
+        (void)w.frame("the right cell empties");
+        cells(1, 1, 1);
+        w.arrive('b', {3, 1.5f, 1});
+        (void)w.frame("a cell behind it takes its place");
+        cells(2, 0, 2);
+        w.arrive_all('r', {{1.4f, 1.8f, -3.5f}, {3.2f, 1.5f, -5.9f}});
+        w.arrive('l', {-2, 1.9f, -7.5f});
+        (void)w.frame("the right cell fills again, the left one gets one more");
+        cells(3, 0, 3);
+        w.rest("the cells filled past their range");
+        walk({36, 31, 29, 27, 25, 24, 22, 19, 16, 13, 10, 8, 6});
+        cells(3, 0, 0);
+        w.rest("the camera in front of them");
+        // in range: one cell empties, the other loses all and gets others in the same frame
+        w.leave('r');
+        w.leave('l');
+        w.arrive('l', {-1.4f, 1.6f, -3.6f});
+        (void)w.frame("in range the right cell empties and the left one changes its groups");
+        cells(2, 1, 0);
+        walk({8, 11, 15, 20, 24, 25, 27, 29, 31, 45});
+        cells(2, 1, 2);
+        w.rest("past the range again");
+        w.leave('l');
+        w.arrive('l', {-2.5f, 1.7f, -4.5f});
+        w.arrive('r', {2.2f, 1.6f, -4.2f});
+        (void)w.frame("past the range the left cell changes its group and the right one fills");
+        cells(3, 0, 3);
+        walk({28, 24, 14, 6});
+        cells(3, 0, 0);
+        if (!w.fresh) JAGE_CHECK(c.range_builds == builds);
+    });
+}
+
+// Two cameras on one screen under a lamp keep picks and marks of their own: a group leaves before both, and the next that comes takes its number.
+JAGE_TEST(shadows, a_group_that_leaves_before_two_cameras_is_gone_from_both_pictures_as_after_a_full_reset) {
+    walk_twice([](GroupWalk& w) {
+        auto& world = w.scene.yard.world;
+        const auto second = world.create<jage::scene::Transform, rn::Camera>();
+        world.get<jage::scene::Transform>(second)->position = {-1.5f, 4, 6};
+        world.get<jage::scene::Transform>(second)->rotation = rn::quat_from_euler_degrees(-20, 0, 0);
+        world.get<rn::Camera>(second)->viewport = {0, 0, 0.5f, 1};
+        world.get<rn::Camera>(second)->priority = 0;
+        world.get<rn::Camera>(w.scene.yard.camera)->viewport = {0.5f, 0, 0.5f, 1};
+        world.get<rn::Camera>(w.scene.yard.camera)->priority = 1;
+        const auto lamp = world.create<jage::scene::Transform, rn::Light>();
+        world.get<jage::scene::Transform>(lamp)->position = {0, 4, -4};
+        auto& light = *world.get<rn::Light>(lamp);
+        light.kind = rn::LightKind::Point;
+        light.unit = rn::LightUnit::Lumen;
+        light.intensity = 4000;
+        light.range = 8;
+        light.shadows = true;
+        const auto frames = [&](const char* what, int n) { for (int i = 0; i < n; ++i) JAGE_CHECK(w.frame(what).cameras == 2); };
+        w.look(8);
+        w.arrive('a', {-1.5f, 1.5f, -4});
+        w.arrive('b', {1.5f, 1.6f, -5});
+        w.arrive('c', {0, 1.7f, -6.5f});
+        frames("three groups before two cameras", 3);
+        w.leave('b');
+        frames("the middle one leaves", 2);
+        w.arrive('d', {2, 1.9f, -4.5f});
+        frames("another comes", 2);
+        w.leave('a');
+        w.arrive('e', {-2, 1.4f, -5});
+        frames("one leaves and one comes in one frame", 2);
+    });
+}
+
+// A cell of the far field draws its proxy in place of one static member. The group of that member goes and another comes in its frame, so the proxy stands on.
+JAGE_TEST(shadows, a_group_whose_member_a_standing_proxy_replaces_comes_and_leaves_as_in_an_uncached_frame) {
+    walk_twice([](GroupWalk& w) {
+        using State = rn::Renderer::HlodState;
+        jage::assets::HlodProxy proxy;
+        proxy.members = 1;
+        proxy.cell_x = 0; proxy.cell_z = -1;
+        proxy.bounds_min[0] = 0; proxy.bounds_min[1] = 0; proxy.bounds_min[2] = -10;
+        proxy.bounds_max[0] = 6; proxy.bounds_max[1] = 4; proxy.bounds_max[2] = -2;
+        std::string error;
+        JAGE_CHECK(w.r.add_hlod_proxies("walk", std::span<const jage::assets::HlodProxy>(&proxy, 1), error));
+        w.scene.cached.hlod = true;
+        w.scene.cached.hlod_switch_distance = 2;
+        const auto shot = [&](const char* what, State state) {
+            (void)w.frame(what);
+            const auto cell = w.far_cell();
+            JAGE_CHECK(cell.state == state && cell.parts == (state == State::Stale ? 0u : 1u));
+        };
+        w.look(4);
+        w.arrive('a', {-1.5f, 1.6f, -3.5f});
+        w.arrive('b', {3.2f, 1.6f, -3.8f});
+        shot("two groups without a member of the far field", State::Stale);
+        w.rest("two groups without a member of the far field");
+        const auto builds = rn::StoreRangeTest::cull(w.r).range_builds;
+        w.arrive('f', {1.5f, 1.6f, -3.5f}, true);
+        shot("one with a member of the far field comes", State::Proxy);
+        w.rest("one with a member of the far field");
+        w.leave('f');
+        w.arrive('g', {2, 1.7f, -5}, true);
+        shot("it leaves and another comes in the same frame", State::Proxy);
+        w.leave('b');
+        shot("one beside it leaves", State::Proxy);
+        w.leave('g');
+        w.arrive('b', {1.6f, 1.5f, -4});
+        shot("one without such a member takes its place", State::Stale);
+        w.arrive('f', {3, 1.6f, -4}, true);
+        shot("one with such a member comes again", State::Proxy);
+        w.scene.cached.hlod_switch_distance = 100;
+        shot("the sources draw", State::Sources);
+        w.leave('f');
+        w.arrive('g', {2.8f, 1.8f, -4.4f}, true);
+        shot("the sources draw and the group is another", State::Sources);
+        w.scene.cached.hlod_switch_distance = 2;
+        shot("the proxy stands again", State::Proxy);
+        if (!w.fresh) JAGE_CHECK(rn::StoreRangeTest::cull(w.r).range_builds == builds);
+        w.r.remove_hlod_proxies("walk");
+    });
+}
+
+// The groups of two banks stand in one list with those of the world. What comes and leaves beside them costs its own records and leaves the banks'
+// numbers, levels and words; a bank laid again elsewhere, one that goes and one that comes cost theirs.
+JAGE_TEST(shadows, a_bank_beside_groups_that_come_and_leave_keeps_its_level_and_its_place_as_in_an_uncached_frame) {
+    walk_twice([](GroupWalk& w) {
+        const auto& c = rn::StoreRangeTest::cull(w.r);
+        // a table made anew for every frame numbers the groups by their place
+        const auto numbers = [&](char side) {
+            std::vector<std::uint32_t> all;
+            if (w.fresh) return all;
+            for (const auto& g : w.groups) if (g.side == side) all.push_back(c.group_index.at(g.entity.id()));
+            return all;
+        };
+        // rows: the renderers whose record the step may write
+        const auto step = [&](const char* what, std::uint64_t rows) {
+            const std::uint64_t records = c.records_made, seats = c.slots_seated, builds = c.range_builds;
+            (void)w.frame(what);
+            if (w.fresh) return;
+            const std::uint64_t made = c.records_made - records, seated = c.slots_seated - seats;
+            std::printf("    %s: %llu records, %llu slots seated, %llu cell builds\n", what, static_cast<unsigned long long>(made), static_cast<unsigned long long>(seated), static_cast<unsigned long long>(c.range_builds - builds));
+            JAGE_CHECK(made <= rows && seated <= rows && c.range_builds == builds);
+        };
+        const auto walk = [&](std::initializer_list<float> way) { for (const float z : way) { w.look(z); (void)w.frame("the camera at " + std::to_string(static_cast<int>(z)) + " m"); } };
+        w.look(9);
+        w.arrive_all('r', {{0.2f, 2.3f, -4.1f}, {-0.3f, 2.4f, -9.3f}});
+        w.bank('1', {{-2.2f, 1.9f, -4.4f}, {-5.9f, 2.1f, -5.3f}, {-2.4f, 2.2f, -9.6f}});
+        w.bank('2', {{2.1f, 2.05f, -4.6f}, {5.8f, 2.25f, -9.8f}});
+        // so many that two of a bank laid elsewhere are less than an eighth of all, which would make the cells again
+        w.arrive_all('s', {{-7, 2.7f, -12}, {-5.6f, 2.7f, -12}, {-4.2f, 2.7f, -12}, {-2.8f, 2.7f, -12}, {-1.4f, 2.7f, -12}, {0, 2.7f, -12},
+                           {1.4f, 2.7f, -12}, {2.8f, 2.7f, -12}, {4.2f, 2.7f, -12}, {5.6f, 2.7f, -12}, {7, 2.7f, -12}, {8.4f, 2.7f, -12},
+                           {-2.1f, 2.7f, -14}, {-0.7f, 2.7f, -14}, {0.7f, 2.7f, -14}, {2.1f, 2.7f, -14}});
+        (void)w.frame("two banks beside two groups");
+        w.rest("two banks beside two groups");
+        const auto first = numbers('1'), second = numbers('2');
+        if (!w.fresh) JAGE_CHECK(first.size() == 3 && second.size() == 2);
+        w.leave('r');
+        step("the groups beside the banks leave", 6);
+        w.arrive_all('r', {{0.1f, 2.35f, -4.2f}, {-0.4f, 2.6f, -7.4f}, {0.3f, 2.5f, -10.7f}});
+        step("three others come", 9);
+        JAGE_CHECK(numbers('1') == first && numbers('2') == second);
+        walk({14, 21, 28, 36, 28, 21, 14, 9});
+        w.leave('r');
+        w.arrive_all('m', {{0.4f, 2.45f, -4.3f}, {-0.2f, 2.55f, -7.6f}});
+        step("three leave and two come in one frame", 15);
+        JAGE_CHECK(numbers('1') == first && numbers('2') == second);
+        w.bank('2', {{2.3f, 2.15f, -7.2f}, {6.1f, 1.95f, -4.7f}});
+        step("the second bank is laid again elsewhere", 6);
+        JAGE_CHECK(numbers('1') == first && numbers('2') == second);
+        w.rest("the second bank laid again");
+        w.bank('1', {});
+        w.arrive_all('r', {{-2.1f, 2.0f, -4.5f}});
+        step("the first bank goes and a group comes", 12);
+        JAGE_CHECK(numbers('2') == second);
+        w.bank('1', {{-2.3f, 2.3f, -7.7f}, {-6.1f, 2.0f, -9.9f}});
+        w.leave('m');
+        step("it comes with other groups and two leave", 12);
+        JAGE_CHECK(numbers('2') == second);
+        walk({15, 24, 33, 24, 9});
+        w.rest("the camera back at both");
+        w.bank('1', {});
+        w.bank('2', {});
+        step("both banks go", 12);
+    });
 }
 
 JAGE_TEST(shadows, a_changed_mesh_places_its_own_renderers_again_as_a_whole_rebuild_would_on_both_cull_stages) {

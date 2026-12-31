@@ -640,6 +640,7 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
         }
         // past its group's range it casts in no view (manual 15, "Range cells")
         if (cull_slot_out(slot)) { if (marked) cache.parked.set(slot); return; }
+        if (marked) cache.parked.clear(slot);
         const bool shades = (s.kind & kSrcCoverOnly) == 0, hidden = (s.layers & mask) == 0;  // the frame camera's mask leaves a hidden one out: it casts nothing, so it keeps no moving tile drawing
         const bool covers = above && (s.kind & kSrcNoCover) == 0 && !hidden;
         bool fresh = false, posed = false, stated = false, skinned = false;

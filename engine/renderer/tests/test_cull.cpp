@@ -1932,6 +1932,40 @@ JAGE_TEST(cullgpu, a_partial_group_skips_a_missing_material_and_uses_the_nearest
     JAGE_CHECK(b.r->lod_choice(scene.group.id()).drawn == 1 && (scene.views(run, scene.coarse) & 1u) != 0);
 }
 
+JAGE_TEST(cullgpu, a_group_that_leaves_in_the_frame_of_a_table_reset_keeps_no_timed_fade) {
+    jage::rhi::DeviceDesc desc;
+    desc.backend = jage::rhi::Backend::Null;
+    desc.prefer_native = false;
+    const auto device = jage::rhi::create_device(desc);
+    JAGE_CHECK(device != nullptr);
+    if (!device) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::Renderer renderer(*device);
+    rn::RenderSettings settings;
+    settings.cull_stage = rn::CullStage::Cpu;
+    const std::array<std::uint32_t, rn::cull::kViewWords> view{};
+    rn::StoreRangeTest::cull_rows(renderer, settings, {}, view);
+    jage::ecs::World world;
+    std::array<jage::ecs::Entity, 4> groups;
+    for (auto& e : groups) {
+        e = world.create<jage::scene::Transform, rn::LodGroup>();
+        auto& group = *world.get<rn::LodGroup>(e);
+        group.levels.push_back({0.1f, 0});
+        group.cross_fade = group.animate_cross_fade = true;
+    }
+    const auto fades = [&] { world.advance_tick(); return rn::StoreRangeTest::follow_groups(renderer, world, settings); };
+    const auto all = fades();
+    world.destroy(groups[0]);
+    const auto left = fades();
+    world.destroy(groups[1]);
+    rn::StoreRangeTest::reset_cull(renderer);
+    const auto reset = fades();
+    rn::StoreRangeTest::reset_cull(renderer);
+    const auto again = fades();
+    std::printf("    timed fades: %zu of 4 groups, %zu after one left, %zu after one left in a reset, %zu after a reset alone\n", all, left, reset, again);
+    JAGE_CHECK(all == 4 && left == 3 && reset == 2 && again == 2);
+}
+
 JAGE_TEST(cullgpu, unrelated_streaming_leaves_the_group_checks_at_rest) {
     Arrival scene;
     if (!scene.open()) return;

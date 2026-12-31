@@ -788,12 +788,14 @@ struct Renderer::CullState : ShadowObserver {
     bool order_dirty = true, lists_dirty = true;
     CullSegment camera, shadow;
     std::uint32_t camera_words = 0, shadow_words = 0;
-    std::unordered_map<std::uint64_t, std::uint32_t> group_index;  // LOD group entity to its dense index, kept for the world
-    std::vector<std::uint64_t> groups;
-    std::uint64_t group_serial = 0;
+    std::unordered_map<std::uint64_t, std::uint32_t> group_index;  // LOD group entity to its number, which it keeps while it stands
+    std::vector<std::uint64_t> groups;                             // per number its entity, 0 when it is free
+    std::vector<std::uint32_t> group_rows, free_groups;            // per extracted group its number; the free numbers, a heap with the lowest first
+    std::vector<std::uint32_t> group_moves;                        // the slots whose group got or gave back its number this frame
     // range cells (manual 15, "Range cells"): per group its reference point and range, the cells, the slots each frame decides
-    struct RangeGroup { std::uint32_t source = cull::kNone, cell = cull::kNone, levels = 0; float point[3] = {0, 0, 0}; float factor = -1; };  // factor < 0: no range
+    struct RangeGroup { std::uint32_t source = cull::kNone, cell = cull::kNone, levels = 0; float point[3] = {0, 0, 0}; float factor = -1; bool listed = false; };  // factor < 0: no range; listed: in range_free_groups
     struct RangeCell {
+        std::uint64_t key = 0;                              // its place in range_cell_ids
         std::array<float, 6> box{3.4e38f, 3.4e38f, 3.4e38f, -3.4e38f, -3.4e38f, -3.4e38f};  // its groups' reference points
         float factor = 0;                                   // their largest range factor
         bool out = false, words_out = false, picks_out = false, casters_out = false;  // past range this frame; its groups' words, its slots' picks and the caster observer say so
@@ -818,9 +820,15 @@ struct Renderer::CullState : ShadowObserver {
     std::uint32_t partial_meshes = 0;  // of `meshes` those with a level missing
     bool showing_choices = false;
     std::vector<RangeGroup> range_groups;
-    std::vector<RangeCell> range_cells;
+    std::vector<RangeCell> range_cells;             // one without groups waits in free_cells for the next place that needs one
+    std::unordered_map<std::uint64_t, std::uint32_t> range_cell_ids;
+    std::vector<std::uint32_t> free_cells;
     std::vector<std::uint32_t> range_free_groups;   // groups without a range, picked every frame
     std::vector<std::uint32_t> range_free_slots;    // slots outside a ranged group, decided every frame
+    std::vector<std::uint32_t> slot_cell;           // per slot the cell that lists it, kNone in range_free_slots
+    SlotMarks group_marks, seat_marks;              // the groups whose range, members or casters are others, the slots whose group or level is, since the cells were last looked at
+    bool seats_dirty = false;                       // one of them is set
+    std::uint64_t records_made = 0, slots_seated = 0;  // so far: records written, slots put into a cell or out of one
     std::vector<std::uint32_t> decide;              // the slots every pass decides: the free ones, then those of the cells in range; made again when a cell flips
     bool decide_dirty = true;
     std::vector<std::uint32_t> shadow_movers;       // this frame's movers in range, for the moving tiles
@@ -828,14 +836,13 @@ struct Renderer::CullState : ShadowObserver {
     std::vector<KeyRange> camera_ranges, shadow_ranges;
     std::vector<std::uint32_t> group_words;         // per group its four frame words, kept between frames
     std::vector<std::uint32_t> group_info;          // per group its own words (cull::GroupInfo)
-    std::uint32_t group_revision = 0;             // changes of a group's own words
     std::vector<std::uint32_t> group_casters;       // per group and level the layers of its casters, made where the shadow views pick among a group's levels
-    std::vector<std::uint32_t> group_cell_slots;    // grouped members that can give way to a far-field proxy
+    SlotMarks group_cell_slots;                     // grouped members that can give way to a far-field proxy
     float shadow_threshold = 0;                     // this frame's RenderSettings::shadow_lod_threshold
-    bool casters_dirty = false;                     // a grouped caster was taken out: they are made again
+    bool casters_dirty = true;                      // group_casters and group_cell_slots are made whole, else for the marked groups
     std::uint32_t uncertain_rooms = 0;
     std::uint64_t portal_serial = 0;                // the cells the slots' cell words were found in (manual 15, "Cells and portals")
-    std::uint64_t range_builds = 0;                 // how often the cells were made
+    std::uint64_t range_builds = 0;                 // how often all cells were made
     std::uint64_t range_version = ~0ull;            // the extractor's LOD group version the groups were made from
     std::array<float, 3> range_origin{};
     bool range_dirty = true, key_ranges_dirty = true, key_ranges_all = true, group_fades = false;  // key_ranges_dirty: of the regrouped keys, key_ranges_all: of every key
@@ -916,6 +923,9 @@ struct Renderer::CullState : ShadowObserver {
     void sort_material(std::uint32_t material, bool casts);  // its camera draws are made again at their places; `casts`: its shadow keys find theirs
     void drop_mesh(std::uint32_t mesh);  // its LOD table, its kinds and the keys no other kind reaches; no slot is placed with it
     void animate_remove(std::uint32_t slot);
+    void mark_group(std::uint32_t group) { if (group == cull::kNone) return; group_marks.set(group); seats_dirty = true; }
+    // a slot's record names another group or level than before
+    void reseat(std::uint32_t slot, std::uint32_t was, std::uint32_t now) { seat_marks.set(slot); seats_dirty = true; mark_group(was); mark_group(now); }
     void mark(std::uint32_t slot) {
         if (written.size() <= slot / 64) written.resize(slot / 64 + 1, 0);
         written[slot / 64] |= 1ull << (slot % 64);

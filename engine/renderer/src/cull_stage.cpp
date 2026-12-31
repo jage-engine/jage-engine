@@ -168,7 +168,7 @@ void Renderer::CullState::forget_users(std::uint32_t slot) {
 std::uint64_t Renderer::CullState::list_bytes() const noexcept {
     const auto sum = [](const auto&... lists) { return (std::uint64_t{0} + ... + core::held_bytes(lists)); };
     std::uint64_t bytes = sum(records, sources, written, upload, tables, slot_kind, slot_member, part_head, part_next, part_owner, cpu_slots, camera_places, shadow_order, camera.owners, camera.word_key, camera.regions, shadow.owners,
-                              shadow.word_key, shadow.regions, range_groups, range_cells, range_free_slots, decide, slot_out, group_words, group_info, group_casters, group_cell_slots, missing_key, unions, frame, bits, alone_bits, camera_fades, shadow_fades, counted, kinds, gpu_buckets, gpu_order, shadow_changes, camera_changes, free_kinds, free_camera, free_shadow, shadow_key_kinds,
+                              shadow.word_key, shadow.regions, groups, group_rows, range_groups, range_cells, range_free_slots, slot_cell, decide, slot_out, group_words, group_info, group_casters, group_cell_slots.words, group_marks.words, seat_marks.words, missing_key, unions, frame, bits, alone_bits, camera_fades, shadow_fades, counted, kinds, gpu_buckets, gpu_order, shadow_changes, camera_changes, free_kinds, free_camera, free_shadow, shadow_key_kinds,
                               picks, pick_changes, movers.words, reach_marks.words, shadow_movers, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows);
     bytes += sum(decisions.chunks, decisions.previous, decisions.chunk_of, decisions.work, decisions.bits);
     for (const auto& ch : decisions.chunks) bytes += sum(ch.histogram, ch.positions);
@@ -593,12 +593,13 @@ void Renderer::cull_record(std::uint32_t slot) {
     r.animate = tables.animate;
     r.levels = tables.levels;
     r.flags = kept;
+    ++c.records_made;
     c.touch(slot);
     c.caster_marks.set(slot);
     c.reach_marks.set(slot);
     c.movers.put(slot, (s.kind & (kSrcLive | kSrcCasts)) == (kSrcLive | kSrcCasts) && ((kept & cull::kMoving) != 0 || (s.kind & kSrcDrawn) != 0));
     if ((s.kind & kSrcLive) == 0 || slot >= store_.size()) {
-        if (tables.group != kNone) c.range_dirty = true;
+        if (tables.group != kNone) c.reseat(slot, tables.group, kNone);
         return;
     }
     const GpuInstance& gi = store_[slot];
@@ -643,8 +644,8 @@ void Renderer::cull_record(std::uint32_t slot) {
     r.room = portal_room(r.lo, r.hi);
     if (uncertain_room(r)) ++c.uncertain_rooms;
     // A vacant slot already belongs to the list outside the groups.
-    if (r.group != tables.group || (r.group != kNone && r.group_level != tables.group_level)) c.range_dirty = true;
-    c.casters_dirty = c.casters_dirty || (r.group != kNone && (r.cell != tables.cell || r.layers != tables.layers || ((r.flags ^ tables.flags) & cull::kCoverOnly) != 0));
+    if (r.group != tables.group || (r.group != kNone && r.group_level != tables.group_level)) c.reseat(slot, tables.group, r.group);
+    if (r.cell != tables.cell || r.layers != tables.layers || ((r.flags ^ tables.flags) & cull::kCoverOnly) != 0) c.mark_group(r.group);
     const std::size_t chunk = slot / kCullChunk;
     if (chunk < c.union_dirty.size()) c.union_dirty[chunk] = 1;
     // its keys' boxes take the new box in; the old one stays until the box is made again
@@ -826,7 +827,6 @@ void Renderer::cull_place(std::uint32_t slot, std::uint32_t k) {
     c.decisions.previous.clear();
     cull::Record& r = c.records[slot];
     const CullSource& s = c.sources[slot];
-    c.casters_dirty = c.casters_dirty || (r.group != kNone && (r.flags & cull::kCaster) != 0);
     r.flags &= ~(cull::kCamera | cull::kCpuList | cull::kCaster | cull::kImpostor | cull::kPickable | cull::kAnimate);
     r.lod = r.camera_table = r.shadow_table = r.animate = kNone;
     r.levels = 0;
@@ -959,7 +959,7 @@ void Renderer::cull_unplace(std::uint32_t slot) {
         }
         c.slot_kind[slot] = kNone;
     }
-    c.casters_dirty = c.casters_dirty || (r.group != kNone && (r.flags & cull::kCaster) != 0);
+    if ((r.flags & cull::kCaster) != 0) c.mark_group(r.group);
     r.flags &= ~(cull::kCamera | cull::kCpuList | cull::kCaster | cull::kImpostor | cull::kPickable | cull::kAnimate);
     r.lod = r.camera_table = r.shadow_table = r.animate = kNone;
     r.levels = 0;
@@ -1004,7 +1004,7 @@ void Renderer::cull_rebuild(const RenderSettings& settings) {
     c.part_head.assign(slots, kNone); c.part_next.assign(slots, kNone); c.part_owner.assign(slots, kNone);
     c.animate_slots.clear(); c.cpu_slots.clear();
     c.camera = CullSegment{}; c.shadow = CullSegment{};
-    c.key_ranges_dirty = c.key_ranges_all = true;
+    c.key_ranges_dirty = c.key_ranges_all = c.casters_dirty = true;
     c.slot_kind.assign(slots, kNone);
     c.slot_member.assign(slots, 0);
     // the kinds and their keys first, then each key's region at its members' count
@@ -1101,13 +1101,17 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     if (!c.rebuild && store_window_slots_ != window) c.rebuild_reason = "cull-rebuild-windows";
     if (store_window_slots_ != window) { store_window_slots_ = window; c.rebuild = true; }
     if (c.sources.size() != slots) {
+        // the new slots stand outside the cells, as every vacant one
+        for (std::uint32_t s = static_cast<std::uint32_t>(c.sources.size()); s < slots; ++s) c.range_free_slots.push_back(s);
+        c.slot_cell.resize(slots, kNone);
+        c.slot_out.resize(slots, 0);
+        c.decide_dirty = true;
         c.sources.resize(slots);
         c.records.resize(slots);
         for (std::size_t s = c.slot_kind.size(); s < slots; ++s) { c.records[s].part0 = c.records[s].group = c.records[s].cell = c.records[s].camera_table = c.records[s].shadow_table = c.records[s].animate = c.records[s].lod = c.records[s].room = kNone; }
         c.slot_kind.resize(slots, kNone);
         c.slot_member.resize(slots, 0);
         c.part_head.resize(slots, kNone); c.part_next.resize(slots, kNone); c.part_owner.resize(slots, kNone);
-        c.range_dirty = true;
     }
     c.upload.resize((slots + 63) / 64, 0);
     c.written.resize((slots + 63) / 64, 0);
@@ -1123,7 +1127,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     const auto material_signature = sig;
     sig = cull_mix(cull_mix(cull_mix(sig, impostor_mesh_), settings.shadows ? 1u : 0u), settings.lod_cross_fade ? 1u : 0u);
     std::uint64_t sync = cull_mix(cull_mix(binding_serial_ - indexed_bindings_, settings.impostors ? 1u : 0u), impostor_mesh_);
-    sync = cull_mix(cull_mix(cull_mix(sync, c.group_serial), hlod_cell_serial_), row_signature_);
+    sync = cull_mix(cull_mix(sync, hlod_cell_serial_), row_signature_);
     const bool whole = sync != c.sync_signature || c.rebuild || store_written_all_;
     std::vector<std::array<std::uint32_t, 2>> ranges;
     c.addresses.resize(slots);
@@ -1185,6 +1189,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     if (!whole) {
         for (const std::uint64_t id : rebound_meshes_) for (const auto slot : c.mesh_users.get(id)) indexed(slot);
         for (const std::uint64_t id : rebound_materials_) for (const auto slot : c.material_users.get(id)) indexed(slot);
+        for (const std::uint32_t slot : c.group_moves) indexed(slot);
         for (const std::uint32_t row : c.cloth_rows) {
             if (row >= n || slot_of_[row] >= slots) continue;
             if (((c.sources[slot_of_[row]].kind & kSrcSkinned) != 0) != extracted_[row].skinned) ranges.push_back({row, row + 1});
@@ -1192,6 +1197,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     }
     rebound_meshes_.clear();
     rebound_materials_.clear();
+    c.group_moves.clear();
 
     // Each slot contributes three independent inputs: table keys, the instance source and bucket order.
     const std::size_t old_materials = c.material_seen.size();
@@ -1459,6 +1465,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
         core::counter("cull-free-words", "renderer", c.table_waste);
         core::counter("cull-sort-groups", "renderer", static_cast<std::int64_t>(c.sort_group_ids.size()));
         core::counter("cull-placed", "renderer", c.placed);
+        core::counter("cull-records-made", "renderer", static_cast<std::int64_t>(c.records_made));
     }
     for (const auto& range : ranges) for (std::uint32_t row = range[0]; row < range[1]; ++row) {
         const auto slot = slot_of_[row];
@@ -1547,8 +1554,8 @@ bool range_out(const std::array<float, 6>& box, float factor, const float eye[3]
 }
 }  // namespace
 
-// The LOD groups densely in extraction order and their ranges, following the extractor's changes; the cells are made again only when
-// a group's set, level count or kind of range changes, or the origin moves.
+// The LOD groups and their ranges, following the extractor's changes. A group keeps its number while it stands, one that comes takes the lowest free one;
+// all cells are made again only when the origin moves or many groups widened theirs.
 void Renderer::cull_groups() {
     CullState& c = *cull_;
     const std::array<float, 3> origin{render_origin_.x, render_origin_.y, render_origin_.z};
@@ -1573,7 +1580,7 @@ void Renderer::cull_groups() {
         return rg;
     };
     // its own words for the shadow views' pick, their device pages where they changed
-    const auto describe = [&](std::uint32_t g, std::uint32_t i) {
+    const auto describe = [&](std::uint32_t g, std::uint32_t i, bool fresh) {
         const LodGroup& lg = groups[i].group;
         const schema::Vec3 pt = group_point(groups[i]);
         std::array<std::uint32_t, cull::kGroupInfoWords> w{};
@@ -1582,22 +1589,25 @@ void Renderer::cull_groups() {
         w[cull::kGLevels] = static_cast<std::uint32_t>(lg.levels.size());
         for (std::size_t l = 0; l < std::min<std::size_t>(lg.levels.size(), cull::kGroupLevels - 1); ++l) w[cull::kGHeights + l] = fbits(lg.levels[l].screen_height);
         std::uint32_t* at = c.group_info.data() + static_cast<std::size_t>(g) * cull::kGroupInfoWords;
-        if (at[cull::kGLevels] != w[cull::kGLevels]) c.check_groups.push_back(groups[i].entity);
+        if (fresh || at[cull::kGLevels] != w[cull::kGLevels]) c.check_groups.push_back(groups[i].entity);
         if (std::equal(w.begin(), w.end(), at)) return;
         std::copy(w.begin(), w.end(), at);
         c.dirty[CullState::kRGroups].mark(static_cast<std::size_t>(g) * cull::kGroupInfoWords, cull::kGroupInfoWords);
-        ++c.group_revision;
+        for (const std::uint32_t slot : c.group_users.get(groups[i].entity)) c.pick_marks.set(slot);
     };
+    const bool moved = origin != c.range_origin, followed = !moved && version == c.range_version + 1;
     // a changed group keeps its cell when its level count and kind of range stay: a group without a range in place, a ranged one
-    // widening the box of the cell it is in, which only grows until the cells are made again
-    const auto update = [&](std::uint32_t g, const CullState::RangeGroup& next) {
+    // widening the box of the cell it is in, which only grows until its groups change; any other finds its cell again
+    const auto update = [&](std::uint32_t g, CullState::RangeGroup next) {
         CullState::RangeGroup& rg = c.range_groups[g];
-        if (rg.point[0] == next.point[0] && rg.point[1] == next.point[1] && rg.point[2] == next.point[2] && rg.factor == next.factor && rg.levels == next.levels) { rg.source = next.source; return true; }
-        if (rg.levels != next.levels || (rg.factor < 0) != (next.factor < 0) || (next.factor >= 0 && rg.cell == kNone)) return false;
-        const std::uint32_t cell = rg.cell;
+        next.cell = rg.cell; next.listed = rg.listed;
+        const bool same = rg.point[0] == next.point[0] && rg.point[1] == next.point[1] && rg.point[2] == next.point[2] && rg.factor == next.factor && rg.levels == next.levels;
+        const bool stays = rg.levels == next.levels && (rg.factor < 0) == (next.factor < 0) && (next.factor < 0 || rg.cell != kNone);
         rg = next;
-        rg.cell = cell;
-        if (cell == kNone) return true;
+        if (same || moved || c.range_dirty) return;  // all cells are made again
+        if (!stays) { c.mark_group(g); return; }
+        const std::uint32_t cell = rg.cell;
+        if (cell == kNone) return;
         CullState::RangeCell& rc = c.range_cells[cell];
         expand_point(rc.box, rg.point);
         rc.factor = std::max(rc.factor, rg.factor);
@@ -1610,43 +1620,87 @@ void Renderer::cull_groups() {
             for (const auto& m : c.kinds[kind].shadow_mult) if (m.first < c.shadow_ranges.size() && c.shadow_ranges[m.first].factor >= 0) { expand_point(c.shadow_ranges[m.first].box, rg.point); c.shadow_ranges[m.first].factor = std::max(c.shadow_ranges[m.first].factor, rg.factor); }
         }
         ++c.range_widened;
-        return true;
     };
-    const bool kept = !c.range_dirty && origin == c.range_origin && c.range_groups.size() == groups.size() && c.groups.size() == groups.size();
-    bool incremental = kept && version == c.range_version + 1 && !extractor_.lod_groups_whole();
-    // the extractor rewrote whole chunks in place: only their groups are made again
-    for (const std::array<std::uint32_t, 2>& rg : incremental ? extractor_.lod_group_changes() : std::span<const std::array<std::uint32_t, 2>>{})
-        for (std::uint32_t i = rg[0]; incremental && i < rg[0] + rg[1]; ++i) {
-            incremental = i < groups.size() && groups[i].entity == c.groups[i] && update(i, make(i));
-            if (incremental) describe(i, i);
-        }
-    if (!incremental) {
-        bool same_groups = c.groups.size() == groups.size();
-        for (std::size_t g = 0; same_groups && g < c.groups.size(); ++g) same_groups = c.groups[g] == groups[g].entity;
-        if (!same_groups) {
-            c.groups.clear();
-            c.group_index.clear();
-            for (const ExtractedLodGroup& g : groups) if (c.group_index.try_emplace(g.entity, static_cast<std::uint32_t>(c.groups.size())).second) c.groups.push_back(g.entity);
-            ++c.group_serial;
-            std::erase_if(c.partial_groups, [&](const auto& pair) { return !c.group_index.contains(pair.first); });
-            std::erase_if(group_fade_states_, [&](const auto& kv) { return !c.group_index.contains(kv.first); });
-        }
-        const bool dense = c.groups.size() == groups.size();
-        std::vector<CullState::RangeGroup> next(c.groups.size());
-        c.group_info.resize(c.groups.size() * cull::kGroupInfoWords, 0u);
+    const std::span<const std::array<std::uint32_t, 2>> changes = extractor_.lod_group_changes();
+    bool same_rows = followed && !extractor_.lod_groups_whole() && c.group_rows.size() == groups.size();
+    for (const auto& [first, count] : same_rows ? changes : std::span<const std::array<std::uint32_t, 2>>{})
+        for (std::uint32_t i = first; same_rows && i < first + count; ++i) same_rows = c.groups[c.group_rows[i]] == groups[i].entity;
+    if (!same_rows) {
+        // the rows moved: a group is found where the ones before it went, else by its entity
+        const bool anew = c.groups.empty();
+        std::vector<std::uint32_t> rows(groups.size(), kNone), fresh;
+        std::vector<std::uint8_t> stands(c.groups.size(), 0);
+        std::int64_t shift = 0;
         for (std::uint32_t i = 0; i < groups.size(); ++i) {
-            const std::uint32_t g = dense ? i : c.group_index.find(groups[i].entity)->second;
-            if (next[g].source == kNone) { next[g] = make(i); describe(g, i); }
+            const std::int64_t was = i + shift;
+            std::uint32_t g = was >= 0 && was < static_cast<std::int64_t>(c.group_rows.size()) ? c.group_rows[static_cast<std::size_t>(was)] : kNone;
+            if (g == kNone || c.groups[g] != groups[i].entity) {
+                const auto it = c.group_index.find(groups[i].entity);
+                if (it == c.group_index.end()) { fresh.push_back(i); continue; }
+                g = it->second;
+                shift = static_cast<std::int64_t>(c.range_groups[g].source) - i;
+            }
+            rows[i] = g;
+            if (std::exchange(stands[g], std::uint8_t{1}) == 0) c.range_groups[g].source = i;
         }
-        incremental = same_groups && kept;
-        for (std::uint32_t g = 0; incremental && g < next.size(); ++g) incremental = update(g, next[g]);
-        if (!incremental) c.range_groups = std::move(next);
+        const auto members_move = [&](std::uint64_t entity) { const auto members = c.group_users.get(entity); c.group_moves.insert(c.group_moves.end(), members.begin(), members.end()); };
+        for (std::uint32_t g = 0; g < stands.size(); ++g) {
+            const std::uint64_t entity = c.groups[g];
+            if (entity == 0 || stands[g] != 0) continue;
+            // its frame words and its own stay as they are: nobody reads them until the next group writes its own
+            members_move(entity);
+            c.group_index.erase(entity);
+            c.partial_groups.erase(entity);
+            group_fade_states_.erase(entity);
+            c.groups[g] = 0;
+            CullState::RangeGroup none;
+            none.cell = c.range_groups[g].cell; none.listed = c.range_groups[g].listed;
+            c.range_groups[g] = none;
+            c.mark_group(g);
+            c.free_groups.push_back(g);
+            std::push_heap(c.free_groups.begin(), c.free_groups.end(), std::greater{});
+        }
+        for (const std::uint32_t i : fresh) {
+            const auto [it, added] = c.group_index.try_emplace(groups[i].entity, kNone);
+            if (added) {
+                if (c.free_groups.empty()) {
+                    it->second = static_cast<std::uint32_t>(c.groups.size());
+                    c.groups.push_back(0);
+                    c.range_groups.emplace_back();
+                    c.group_info.resize(c.groups.size() * cull::kGroupInfoWords, 0u);
+                    c.group_words.resize(c.groups.size() * cull::kGroupWords, 0u);
+                } else {
+                    std::pop_heap(c.free_groups.begin(), c.free_groups.end(), std::greater{});
+                    it->second = c.free_groups.back();
+                    c.free_groups.pop_back();
+                }
+                const std::uint32_t g = it->second;
+                c.groups[g] = groups[i].entity;
+                CullState::RangeGroup rg = make(i);
+                rg.cell = c.range_groups[g].cell; rg.listed = c.range_groups[g].listed;
+                c.range_groups[g] = rg;
+                describe(g, i, true);
+                c.mark_group(g);
+                members_move(groups[i].entity);
+            }
+            rows[i] = it->second;
+        }
+        // tables made anew name no group that left meanwhile
+        if (anew) std::erase_if(group_fade_states_, [&](const auto& row) { return !c.group_index.contains(row.first); });
+        c.group_rows = std::move(rows);
     }
+    const auto follow = [&](std::uint32_t first, std::uint32_t count) {
+        for (std::uint32_t i = first; i < first + count; ++i) {
+            const std::uint32_t g = c.group_rows[i];
+            if (c.range_groups[g].source != i) continue;  // named twice: its first row counts
+            update(g, make(i));
+            describe(g, i, false);
+        }
+    };
+    if (!followed) follow(0, static_cast<std::uint32_t>(groups.size()));
+    else for (const auto& [first, count] : changes) follow(first, count);
     // widened for an eighth of the groups since they were made, the cells lose their tightness: they are made again
-    if (!incremental || static_cast<std::uint64_t>(c.range_widened) * 8 > groups.size()) {
-        if (incremental) for (std::uint32_t i = 0; i < groups.size(); ++i) c.range_groups[i] = make(i);
-        c.range_dirty = true;
-    }
+    if (moved || static_cast<std::uint64_t>(c.range_widened) * 8 > groups.size()) c.range_dirty = true;
     c.range_version = version;
     c.range_origin = origin;
 }
@@ -1827,31 +1881,130 @@ void Renderer::check_group_levels(const RenderSettings& settings) {
     c.check_groups = std::move(retry);
 }
 
+// The groups that came, left or changed and the slots whose group did go to their cells, every other one stays where it is. The lists stay in the order
+// a whole build gives them.
+void Renderer::cull_seats() {
+    CullState& c = *cull_;
+    using Seat = std::pair<std::uint32_t, std::uint32_t>;  // a cell, kNone outside them, and who goes there
+    std::vector<Seat> left, joined;
+    std::vector<std::uint32_t> cells, list;
+    const auto seat = [&](const auto& list_of) {
+        std::sort(left.begin(), left.end());
+        std::sort(joined.begin(), joined.end());
+        auto out = left.begin(), in = joined.begin();
+        while (out != left.end() || in != joined.end()) {
+            const std::uint32_t cell = in == joined.end() || (out != left.end() && out->first < in->first) ? out->first : in->first;
+            std::vector<std::uint32_t>& held = list_of(cell);
+            list.clear();
+            for (const std::uint32_t id : held) {
+                const Seat here{cell, id};
+                while (out != left.end() && *out < here) ++out;
+                if (out != left.end() && *out == here) continue;
+                for (; in != joined.end() && *in < here; ++in) list.push_back(in->second);
+                list.push_back(id);
+            }
+            for (; in != joined.end() && in->first == cell; ++in) list.push_back(in->second);
+            while (out != left.end() && out->first == cell) ++out;
+            held.assign(list.begin(), list.end());
+        }
+        left.clear();
+        joined.clear();
+    };
+    c.group_marks.each([&](std::uint32_t g) {
+        CullState::RangeGroup& rg = c.range_groups[g];
+        const std::uint64_t entity = c.groups[g];
+        const std::span<const std::uint32_t> members = entity != 0 ? c.group_users.get(entity) : std::span<const std::uint32_t>{};
+        // a member at a level past its group's levels draws while the group picks none, so its group keeps no range
+        const bool ranged = entity != 0 && rg.factor >= 0 && std::none_of(members.begin(), members.end(), [&](std::uint32_t s) {
+            const cull::Record& r = c.records[s];
+            return (r.flags & cull::kLive) != 0 && r.group == g && r.group_level >= rg.levels;
+        });
+        std::uint32_t cell = kNone;
+        if (ranged) {
+            const auto [it, added] = c.range_cell_ids.try_emplace(range_cell_key(rg.point), kNone);
+            if (added) {
+                if (c.free_cells.empty()) { it->second = static_cast<std::uint32_t>(c.range_cells.size()); c.range_cells.emplace_back(); }
+                else { it->second = c.free_cells.back(); c.free_cells.pop_back(); }
+                c.range_cells[it->second].key = it->first;
+            }
+            cell = it->second;
+        }
+        const bool listed = entity != 0 && cell == kNone;
+        if (rg.cell != kNone) cells.push_back(rg.cell);
+        if (cell != kNone && cell != rg.cell) cells.push_back(cell);
+        if (cell != rg.cell || listed != rg.listed) {
+            if (rg.cell != kNone || rg.listed) left.emplace_back(rg.cell, g);
+            if (cell != kNone || listed) joined.emplace_back(cell, g);
+            rg.cell = cell;
+            rg.listed = listed;
+        }
+        for (const std::uint32_t s : members) c.seat_marks.set(s);
+    });
+    seat([&](std::uint32_t cell) -> std::vector<std::uint32_t>& { return cell == kNone ? c.range_free_groups : c.range_cells[cell].groups; });
+    c.seat_marks.each([&](std::uint32_t s) {
+        if (s >= c.records.size()) return;
+        const std::uint32_t g = c.records[s].group, cell = g < c.range_groups.size() ? c.range_groups[g].cell : kNone;
+        // the points its keys span are others
+        if (const std::uint32_t kind = c.slot_kind[s]; kind != kNone) {
+            for (const auto& m : c.kinds[kind].camera_mult) c.camera.regions[m.first].regrouped = true;
+            for (const auto& m : c.kinds[kind].shadow_mult) c.shadow.regions[m.first].regrouped = true;
+            c.key_ranges_dirty = true;
+        }
+        if (c.slot_cell[s] == cell) return;
+        left.emplace_back(c.slot_cell[s], s);
+        joined.emplace_back(cell, s);
+        c.slot_cell[s] = cell;
+        c.slot_out[s] = cell != kNone && c.range_cells[cell].out ? 1 : 0;
+        c.pick_marks.set(s);
+        c.caster_marks.set(s);
+        c.decide_dirty = true;
+        ++c.slots_seated;
+    });
+    seat([&](std::uint32_t cell) -> std::vector<std::uint32_t>& { return cell == kNone ? c.range_free_slots : c.range_cells[cell].slots; });
+    std::sort(cells.begin(), cells.end());
+    cells.erase(std::unique(cells.begin(), cells.end()), cells.end());
+    for (const std::uint32_t cell : cells) {
+        CullState::RangeCell& rc = c.range_cells[cell];
+        if (rc.groups.empty()) {
+            c.range_cell_ids.erase(rc.key);
+            rc = {};
+            c.free_cells.push_back(cell);
+            continue;
+        }
+        rc.box = kEmptyBox;
+        rc.factor = 0;
+        rc.words_out = false;
+        for (const std::uint32_t g : rc.groups) { expand_point(rc.box, c.range_groups[g].point); rc.factor = std::max(rc.factor, c.range_groups[g].factor); }
+    }
+}
+
 // Once a frame with the culling camera: the range cells out of range, the slots every pass decides, the picks of the groups in range.
 void Renderer::cull_ranges(const RenderSettings& settings) {
     const core::ScopedZone zone("range-cells", "renderer");
     CullState& c = *cull_;
     const std::uint32_t slots = static_cast<std::uint32_t>(c.records.size());
     const std::uint32_t groups = static_cast<std::uint32_t>(c.groups.size());
-    if (c.range_groups.size() != groups) { c.range_groups.assign(groups, {}); c.range_dirty = true; }
     if (c.range_dirty) {
         // the groups' cells and slots; a member at a level past its group's levels draws while the group picks none, so its group keeps no range
         std::vector<std::uint8_t> free(groups, 0);
-        for (std::uint32_t g = 0; g < groups; ++g) free[g] = c.range_groups[g].factor < 0 || c.range_groups[g].source >= extractor_.lod_groups.size() ? 1 : 0;
+        for (std::uint32_t g = 0; g < groups; ++g) free[g] = c.range_groups[g].factor < 0 ? 1 : 0;
         for (std::uint32_t s = 0; s < slots; ++s) {
             const cull::Record& r = c.records[s];
-            if ((r.flags & cull::kLive) != 0 && r.group < groups && free[r.group] == 0 && r.group_level >= extractor_.lod_groups[c.range_groups[r.group].source].group.levels.size()) free[r.group] = 1;
+            if ((r.flags & cull::kLive) != 0 && r.group < groups && r.group_level >= c.range_groups[r.group].levels) free[r.group] = 1;
         }
         c.range_cells.clear();
+        c.range_cell_ids.clear();
+        c.free_cells.clear();
         c.range_free_groups.clear();
         c.range_free_slots.clear();
-        std::unordered_map<std::uint64_t, std::uint32_t> cell_of;
         for (std::uint32_t g = 0; g < groups; ++g) {
             CullState::RangeGroup& rg = c.range_groups[g];
             rg.cell = kNone;
-            if (free[g] != 0) { c.range_free_groups.push_back(g); continue; }
-            const auto [it, added] = cell_of.try_emplace(range_cell_key(rg.point), static_cast<std::uint32_t>(c.range_cells.size()));
-            if (added) c.range_cells.emplace_back();
+            rg.listed = c.groups[g] != 0 && free[g] != 0;
+            if (rg.listed) c.range_free_groups.push_back(g);
+            if (free[g] != 0) continue;
+            const auto [it, added] = c.range_cell_ids.try_emplace(range_cell_key(rg.point), static_cast<std::uint32_t>(c.range_cells.size()));
+            if (added) c.range_cells.emplace_back().key = it->first;
             CullState::RangeCell& cell = c.range_cells[it->second];
             rg.cell = it->second;
             cell.groups.push_back(g);
@@ -1860,10 +2013,10 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         }
         for (std::uint32_t s = 0; s < slots; ++s) {
             const std::uint32_t g = c.records[s].group;
-            if (g < groups && free[g] == 0) c.range_cells[c.range_groups[g].cell].slots.push_back(s);
-            else c.range_free_slots.push_back(s);
+            c.slot_cell[s] = g < groups ? c.range_groups[g].cell : kNone;
+            (c.slot_cell[s] != kNone ? c.range_cells[c.slot_cell[s]].slots : c.range_free_slots).push_back(s);
         }
-        c.group_words.assign(static_cast<std::size_t>(groups) * cull::kGroupWords, 0u);
+        c.slots_seated += slots;
         c.slot_out.assign(slots, 0);
         c.range_widened = 0;
         c.range_dirty = false;
@@ -1871,18 +2024,27 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         ++c.range_builds;
         c.key_ranges_dirty = c.key_ranges_all = true;
         c.casters_dirty = true;
-    }
+    } else if (c.seats_dirty) cull_seats();
+    core::counter("range-slots-seated", "renderer", static_cast<std::int64_t>(c.slots_seated));
+    // per group and level the layers its casters are on, and the members a far-field proxy can stand for
     const bool group_levels = settings.shadow_lod_groups && settings.shadow_lod_threshold > 0;
-    if (group_levels && (c.casters_dirty || c.group_casters.size() != static_cast<std::size_t>(groups) * cull::kGroupLevels)) {
+    const auto count = [&](std::uint32_t s) {
+        const cull::Record& r = c.records[s];
+        c.group_cell_slots.put(s, r.group < groups && r.cell != kNone && (r.flags & cull::kLive) != 0);
+        if (r.group < groups && r.group_level < cull::kGroupLevels && (r.flags & (cull::kLive | cull::kCaster | cull::kCoverOnly)) == (cull::kLive | cull::kCaster)) c.group_casters[static_cast<std::size_t>(r.group) * cull::kGroupLevels + r.group_level] |= r.layers;
+    };
+    if (!group_levels) c.casters_dirty = true;  // made when a view asks for them
+    else if (c.casters_dirty) {
         c.group_casters.assign(static_cast<std::size_t>(groups) * cull::kGroupLevels, 0u);
-        c.group_cell_slots.clear();
-        for (std::uint32_t s = 0; s < slots; ++s) {
-            const cull::Record& r = c.records[s];
-            if (r.group < groups && r.cell != kNone && (r.flags & cull::kLive) != 0) c.group_cell_slots.push_back(s);
-            if (r.group < groups && r.group_level < cull::kGroupLevels && (r.flags & (cull::kLive | cull::kCaster | cull::kCoverOnly)) == (cull::kLive | cull::kCaster)) c.group_casters[static_cast<std::size_t>(r.group) * cull::kGroupLevels + r.group_level] |= r.layers;
-        }
+        c.group_cell_slots.none();
+        for (std::uint32_t s = 0; s < slots; ++s) count(s);
         c.casters_dirty = false;
+    } else if (c.seats_dirty) {
+        c.group_casters.resize(static_cast<std::size_t>(groups) * cull::kGroupLevels, 0u);
+        c.group_marks.each([&](std::uint32_t g) { std::fill_n(c.group_casters.begin() + static_cast<std::ptrdiff_t>(g) * cull::kGroupLevels, cull::kGroupLevels, 0u); });
+        c.seat_marks.each([&](std::uint32_t s) { if (s < slots) count(s); });
     }
+    if (std::exchange(c.seats_dirty, false)) { c.group_marks.none(); c.seat_marks.none(); }
     if (c.key_ranges_dirty) {
         // per key the reference points and largest range of its members' groups; a member outside a ranged group keeps the key in range
         auto walk = [&](CullSegment& sg, std::vector<CullState::KeyRange>& out) {
@@ -1929,6 +2091,7 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
     };
     const std::vector<ExtractedLodGroup>& extracted = extractor_.lod_groups;
     for (CullState::RangeCell& cell : c.range_cells) {
+        if (cell.groups.empty()) continue;
         const bool was = cell.out;
         cell.out = !c.range_ortho && range_out(cell.box, cell.factor, c.range_eye, tan_half, c.range_reach);
         if (cell.out != was) { for (const std::uint32_t s : cell.slots) c.slot_out[s] = cell.out ? 1 : 0; c.decide_dirty = true; }
@@ -1948,13 +2111,13 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         if (src < extracted.size()) write(g, pick_group(extracted[src], settings, eye, tan_half));
     }
     // Keep the camera's group choice while a proxy replaces or fades any member.
-    if (group_levels) for (const std::uint32_t slot : c.group_cell_slots) {
+    if (group_levels) c.group_cell_slots.each([&](std::uint32_t slot) {
         const cull::Record& r = c.records[slot];
-        if (r.cell >= hlod_cells_.size()) continue;
+        if (r.cell >= hlod_cells_.size()) return;
         const HlodState state = hlod_cells_[r.cell].state;
         if (state == HlodState::Proxy || state == HlodState::Fading)
             c.group_words[static_cast<std::size_t>(r.group) * cull::kGroupWords + 3] &= ~(((1u << cull::kGroupLevels) - 1u) << cull::kGroupCasters);
-    }
+    });
     if (c.decide_dirty) {
         c.decisions.remap = true;
         c.decide.assign(c.range_free_slots.begin(), c.range_free_slots.end());
@@ -1962,7 +2125,7 @@ void Renderer::cull_ranges(const RenderSettings& settings) {
         c.decide_dirty = false;
     }
     stats_.range_culled = c.range_out_slots;
-    stats_.range_cells = static_cast<std::uint32_t>(c.range_cells.size());
+    stats_.range_cells = static_cast<std::uint32_t>(c.range_cells.size() - c.free_cells.size());
     stats_.range_cells_out = c.range_out_cells;
 }
 
@@ -2638,7 +2801,7 @@ void Renderer::cull_update_picks() {
     for (std::size_t i = spans.size(); i < shadow_views_.size(); ++i) shadow_views_[i].camera_levels = true;
     const bool fades = (f[cull::kFFlags] & cull::kCrossFade) != 0;  // only a fade over distance reads the camera's own eye
     const std::uint32_t head[] = {f[cull::kFFlags] & (cull::kOrtho | cull::kCrossFade | cull::kImpostorCrossFade | cull::kShadowLevels | cull::kShadowGroups),
-                                  c.shadow_threshold > 0 ? c.rebuilds : 0u, (f[cull::kFFlags] & cull::kShadowGroups) != 0 ? c.group_revision : 0u, f[cull::kFGroupBias2], f[cull::kFLevelEye], f[cull::kFLevelEye + 1], f[cull::kFLevelEye + 2], f[cull::kFTan2], f[cull::kFOrtho2],
+                                  c.shadow_threshold > 0 ? c.rebuilds : 0u, f[cull::kFGroupBias2], f[cull::kFLevelEye], f[cull::kFLevelEye + 1], f[cull::kFLevelEye + 2], f[cull::kFTan2], f[cull::kFOrtho2],
                                   f[cull::kFImpostorScale], f[cull::kFError2], fades ? f[cull::kFEye] : 0u, fades ? f[cull::kFEye + 1] : 0u, fades ? f[cull::kFEye + 2] : 0u};
     const std::span<const std::uint32_t> blocks[] = {head, {f + f[cull::kFCellsAt], f[cull::kFCells] * std::size_t{cull::kCellWords}}, {f + f[cull::kFGroupsAt], f[cull::kFGroups] * std::size_t{cull::kGroupWords}},
                                                      {f + f[cull::kFAnimatesAt], f[cull::kFAnimates] * std::size_t{cull::kAnimateWords}}};
@@ -2647,8 +2810,16 @@ void Renderer::cull_update_picks() {
     for (std::size_t b = 0; b < std::size(blocks); ++b) {
         std::vector<std::uint32_t>& kept = c.pick_words[b];
         if (std::equal(kept.begin(), kept.end(), blocks[b].begin(), blocks[b].end())) continue;
+        // a group's words reach its own members alone
+        if (b == 2 && !moved && kept.size() <= blocks[b].size()) {
+            kept.resize(blocks[b].size(), 0u);
+            for (std::size_t g = 0; g * cull::kGroupWords < kept.size(); ++g) {
+                const auto now = blocks[b].subspan(g * cull::kGroupWords, cull::kGroupWords);
+                if (std::equal(now.begin(), now.end(), kept.begin() + static_cast<std::ptrdiff_t>(g * cull::kGroupWords))) continue;
+                for (const std::uint32_t slot : c.group_users.get(c.groups[g])) if (c.pick_framed.has(slot)) c.pick_marks.set(slot);
+            }
+        } else moved = true;
         kept.assign(blocks[b].begin(), blocks[b].end());
-        moved = true;
     }
     if (moved) c.pick_framed.each([&](std::uint32_t slot) { c.pick_marks.set(slot); });
     // the range cells that flipped since the last pass; made again, every slot that was out finds its cell anew
@@ -3043,17 +3214,20 @@ void Renderer::cull_reset() {
     c.missing.clear();
     c.missing_key.clear();
     c.group_index.clear();
-    c.groups.clear();
+    c.groups.clear(); c.group_rows.clear(); c.free_groups.clear(); c.group_moves.clear();
     c.partial_groups.clear();
     c.check_groups.clear();
     c.waiting_levels.clear();
     c.waiting_programs.clear();
     c.warned_assets.clear();
     c.range_groups.clear();
-    c.range_cells.clear();
+    c.range_cells.clear(); c.range_cell_ids.clear(); c.free_cells.clear();
+    c.range_free_groups.clear(); c.range_free_slots.clear(); c.slot_cell.clear();
+    c.group_marks.none(); c.seat_marks.none(); c.seats_dirty = false;
+    c.group_words.clear(); c.group_info.clear(); c.group_casters.clear(); c.group_cell_slots.none();
     c.slot_out.clear();
     c.movers.none();
-    c.decide_dirty = true;
+    c.decide_dirty = c.casters_dirty = true;
     c.range_version = ~0ull;
     c.range_dirty = c.key_ranges_dirty = c.key_ranges_all = true;
     c.rebuild_reason = "cull-rebuild-store";

@@ -524,11 +524,11 @@ void Extractor::extract_group_impostors(ecs::World& world, std::vector<Extracted
 
 void detail::InstanceChunk::put(Extractor& target, std::uint64_t key, InstanceChunk chunk) {
     chunk.changed = true;
+    chunk.version = ++target.derived_serial_;
     target.derived_[key] = std::move(chunk);
-    target.derived_changed_ = true;
 }
 void detail::InstanceChunk::erase(Extractor& target, std::uint64_t key) {
-    if (target.derived_.erase(key)) target.derived_changed_ = true;
+    target.derived_.erase(key);
 }
 
 ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance>& instances, std::vector<ExtractedLight>& lights, ExtractedCamera& camera, bool force) {
@@ -924,11 +924,13 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
         }
     }
     stats.lights = static_cast<std::uint32_t>(lights.size());
-    // the LOD groups by chunk: a chunk whose rows and enabled rows stand rewrites its groups in place, any other change makes them all again
+    // the LOD groups by chunk: one that stands keeps its groups, at another place when an earlier chunk gained or lost some
     ecs::Query group_query(world, ecs::QueryDesc{{ecs::type_id<LodGroup>()}, {}, {}, {}, false});
     const std::span<ecs::ChunkView> group_views = group_query.chunks();
     std::vector<GroupChunk> group_now(group_views.size());
-    bool group_same = !derived_changed_ && !force && !world_changed_ && lod_groups_version_ != 0 && group_views.size() == group_chunks_.size();
+    std::vector<const detail::InstanceChunk*> group_sets;
+    const std::size_t sets = group_views.size();  // the banks' own sets come after the chunks
+    const bool group_known = !force && !world_changed_ && lod_groups_version_ != 0;
     for (std::size_t k = 0; k < group_views.size(); ++k) {
         ecs::ChunkView& v = group_views[k];
         GroupChunk& g = group_now[k];
@@ -937,9 +939,19 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
         // a world matrix composed through the parents shows in no version of this chunk
         g.composed = v.count != 0 && v.column_read(ecs::type_id<scene::LocalToWorld>()) == nullptr;
         if (const auto stands = groups_stand ? cache_.find(g.serial | kGroupSpan) : cache_.end(); stands != cache_.end()) g.heights_version = stands->second.heights_version;
-        group_same = group_same && g.serial == group_chunks_[k].serial && g.rows == group_chunks_[k].rows && g.enabled_version == group_chunks_[k].enabled_version;
     }
-    const auto group_rows = [&](ecs::ChunkView& v, std::size_t at) {
+    for (const auto& [serial, set] : derived_) {
+        if (set.world != world_id_ || set.groups.empty()) continue;
+        GroupChunk& g = group_now.emplace_back();
+        g.serial = serial; g.group_version = set.version;
+        g.rows = g.enabled = static_cast<std::uint32_t>(set.groups.size());
+        group_sets.push_back(&set);
+    }
+    bool group_same = group_known && group_now.size() == group_chunks_.size();
+    for (std::size_t k = 0; group_same && k < group_now.size(); ++k) group_same = group_now[k].serial == group_chunks_[k].serial && group_now[k].rows == group_chunks_[k].rows && group_now[k].enabled_version == group_chunks_[k].enabled_version;
+    const auto group_rows = [&](std::size_t k, std::size_t at) {
+        if (k >= sets) { const auto& set = group_sets[k - sets]->groups; std::copy(set.begin(), set.end(), lod_groups.begin() + static_cast<std::ptrdiff_t>(at)); return; }
+        ecs::ChunkView& v = group_views[k];
         const std::span<const ecs::Entity> ents = v.entities();
         const std::span<const LodGroup> gs = v.get_read<LodGroup>();
         for (std::uint32_t row = 0; row < v.count; ++row)
@@ -948,32 +960,40 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                 lod_groups[at++] = ExtractedLodGroup{ents[row].id(), scene::world_of(world, ents[row]), gs[row], height != impostor_heights_.end() ? height->second : 0.0f};
             }
     };
+    const auto stands_as = [](const GroupChunk& g, const GroupChunk& was) { return g.group_version == was.group_version && g.world_version == was.world_version && g.heights_version == was.heights_version && !g.composed; };
     lod_group_changes_.clear();
     if (group_same) {
-        for (std::size_t k = 0; k < group_views.size(); ++k) {
+        for (std::size_t k = 0; k < group_now.size(); ++k) {
             GroupChunk& g = group_now[k];
             const GroupChunk& was = group_chunks_[k];
             g.first = was.first; g.enabled = was.enabled;
-            if (g.group_version == was.group_version && g.world_version == was.world_version && g.heights_version == was.heights_version && !g.composed) continue;
-            group_rows(group_views[k], g.first);
+            if (stands_as(g, was)) continue;
+            group_rows(k, g.first);
             lod_group_changes_.push_back({g.first, g.enabled});
         }
         if (!lod_group_changes_.empty()) { ++lod_groups_version_; lod_groups_whole_ = false; }
     } else {
         std::uint32_t total = 0;
-        for (std::size_t k = 0; k < group_views.size(); ++k) {
-            std::uint32_t enabled = 0;
-            for (std::uint32_t row = 0; row < group_views[k].count; ++row) enabled += group_views[k].enabled(row) ? 1u : 0u;
+        for (std::size_t k = 0; k < group_now.size(); ++k) {
+            std::uint32_t enabled = group_now[k].enabled;
+            if (k < sets) for (std::uint32_t row = 0; row < group_views[k].count; ++row) enabled += group_views[k].enabled(row) ? 1u : 0u;
             group_now[k].first = total; group_now[k].enabled = enabled;
             total += enabled;
         }
+        std::unordered_map<std::uint64_t, const GroupChunk*> known;
+        if (group_known) for (const GroupChunk& g : group_chunks_) known.emplace(g.serial, &g);
+        lod_groups_were_.swap(lod_groups);
         lod_groups.resize(total);
-        for (std::size_t k = 0; k < group_views.size(); ++k) group_rows(group_views[k], group_now[k].first);
-        for (const auto& pair : derived_) {
-            const auto& c = pair.second;
-            if (c.world == world_id_) lod_groups.insert(lod_groups.end(),c.groups.begin(),c.groups.end());
+        for (std::size_t k = 0; k < group_now.size(); ++k) {
+            const GroupChunk& g = group_now[k];
+            const auto it = known.find(g.serial);
+            if (it != known.end() && it->second->rows == g.rows && it->second->enabled_version == g.enabled_version && stands_as(g, *it->second)) {
+                std::move(lod_groups_were_.begin() + it->second->first, lod_groups_were_.begin() + it->second->first + it->second->enabled, lod_groups.begin() + g.first);
+                continue;
+            }
+            group_rows(k, g.first);
+            if (g.enabled != 0) lod_group_changes_.push_back({g.first, g.enabled});
         }
-        derived_changed_ = false;
         ++lod_groups_version_;
         lod_groups_whole_ = true;
     }

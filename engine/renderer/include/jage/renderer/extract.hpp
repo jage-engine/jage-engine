@@ -226,6 +226,7 @@ struct InstanceChunk {
     std::vector<ExtractedInstance> instances;
     std::vector<ExtractedLodGroup> groups;
     bool changed = true;
+    std::uint64_t version = 0;  // of its last put
     static void put(Extractor& target, std::uint64_t key, InstanceChunk chunk);
     static void erase(Extractor& target, std::uint64_t key);
 };
@@ -308,8 +309,8 @@ public:
     [[nodiscard]] bool world_changed() const noexcept { return world_changed_; }
     [[nodiscard]] std::uint64_t cache_bytes() const noexcept;  // the heap of the chunks' kept rows
     [[nodiscard]] std::size_t cached_chunks() const noexcept { return cache_.size(); }
-    // Moves whenever `lod_groups` changed; the worlds in it are never moved to the render origin. The last change made them all again
-    // (`lod_groups_whole`) or rewrote the ranges `lod_group_changes` names in place, the entities and their order unchanged.
+    // Moves whenever `lod_groups` changed; the worlds in it are never moved to the render origin. The last change made the ranges
+    // `lod_group_changes` names; the others hold what they held, at other places when groups came or left (`lod_groups_whole`).
     [[nodiscard]] std::uint64_t lod_groups_version() const noexcept { return lod_groups_version_; }
     [[nodiscard]] bool lod_groups_whole() const noexcept { return lod_groups_whole_; }
     [[nodiscard]] std::span<const std::array<std::uint32_t, 2>> lod_group_changes() const noexcept JAGE_LIFETIMEBOUND { return lod_group_changes_; }
@@ -396,8 +397,9 @@ private:
     struct GroupChunk { std::uint64_t serial = 0, enabled_version = 0, group_version = 0, world_version = 0, heights_version = 0; std::uint32_t rows = 0, first = 0, enabled = 0; bool composed = false; };
     friend struct detail::InstanceChunk;
     std::map<std::uint64_t,detail::InstanceChunk> derived_;
-    bool derived_changed_ = false;
+    std::uint64_t derived_serial_ = 0;
     std::vector<GroupChunk> group_chunks_;  // the LOD group chunks of the last extract and their ranges of `lod_groups`
+    std::vector<ExtractedLodGroup> lod_groups_were_;
     std::vector<std::array<std::uint32_t, 2>> lod_group_changes_;  // first and count
     std::uint64_t lod_groups_version_ = 0;
     bool lod_groups_whole_ = true;
