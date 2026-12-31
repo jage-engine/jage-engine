@@ -395,7 +395,13 @@ private:
     // The decode of `key` is done, running or started now (inline: done); false: the image does not load.
     template <class LocateFn>
     bool start(std::uint64_t key, LocateFn&& locate, std::span<const std::uint8_t> embedded = {}) {
-        if (decodes_.contains(key) || (files_.contains(key) && !changed_.contains(key))) return true;
+        if (const auto at_work = decodes_.find(key); at_work != decodes_.end()) {
+            // a picture does not wait for the job: it decodes for itself
+            if (!inline_ || at_work->second->held || at_work->second->done.load(std::memory_order_acquire)) return true;
+            decodes_.erase(at_work);
+        } else if (files_.contains(key) && !changed_.contains(key)) {
+            return true;
+        }
         if (missing_.contains(key)) return false;
         auto job = std::make_shared<Decode>();
         job->embedded = embedded;

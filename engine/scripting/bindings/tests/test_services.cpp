@@ -12263,6 +12263,28 @@ JAGE_TEST(ui, a_failed_image_on_a_fixed_clock_is_no_pending_image) {
     JAGE_CHECK(pending_errors(g_fixed_log) == 0 && sc::bindings::ui_image_stats().pending() == 0);
 }
 
+// A document drawn into memory right after its first frame, while that frame's decode is still at work on a job, has its image.
+JAGE_TEST(ui, a_picture_of_a_document_has_an_image_whose_decode_is_at_work) {
+    FixedClockRig rig("services-picture-at-work");
+    if (!jage::test::require_graphics_device(rig.dev, "UI image service rendering")) return;
+    const jage::jobs::ScopedStart pool(2);
+    sc::set_host_clock(-1);
+    sc::bindings::ui_faults::delay_image_decodes(2000);
+    std::size_t at_work = 0, left = 0;
+    std::vector<std::uint8_t> picture(64 * 32 * 4);
+    (void)fixed_clock_picture(*rig.dev, 2, kIconMarkup, [&](std::uint64_t doc, int f) {
+        if (f != 1) return;
+        at_work = sc::bindings::ui_image_stats().decoding;
+        sc::bindings::ui_faults::delay_image_decodes(0);
+        JAGE_CHECK(sc::api().ui_document_render(doc, picture.data(), 64, 32) != 0);
+        left = sc::bindings::ui_image_stats().decoding;
+    });
+    sc::bindings::ui_faults::delay_image_decodes(0);
+    const std::size_t at = (8 * 64 + 8) * 4;
+    std::printf("    %zu decode at work as the picture is taken, %zu after it; the pixel %u,%u,%u\n", at_work, left, picture[at], picture[at + 1], picture[at + 2]);
+    JAGE_CHECK(at_work == 1 && left == 0 && picture[at + 1] > 200);
+}
+
 // On the wall clock an element removed, or pointed at another image, while its decode is held withdraws its image: nothing stays pending.
 JAGE_TEST(ui, an_image_whose_element_goes_while_its_decode_is_held_leaves_nothing_pending) {
     FixedClockRig rig("services-held-removed");
