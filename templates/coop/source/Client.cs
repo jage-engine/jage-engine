@@ -355,9 +355,20 @@ namespace __NAME__
         [PerEvent("once for a body, when it is first drawn")]
         public static AssetRef[] Paint(int seat)
         {
-            string shirt = "player-" + Math.Clamp(seat, 1, Coop.Seats).ToString(CultureInfo.InvariantCulture);
-            string[] names = { "figure/skin", "figure/hair", shirt, "figure/trim", "figure/pants", "figure/trim", "figure/sole", "figure/face", "figure/logo" };
-            return Array.ConvertAll(names, name => Assets.FindPath("materials/" + name + ".material.json"));
+            // paths written out: the build reads them and leaves out the images no game asks for
+            AssetRef[] shirts =
+            {
+                Assets.FindPath("materials/player-1.material.json"), Assets.FindPath("materials/player-2.material.json"),
+                Assets.FindPath("materials/player-3.material.json"), Assets.FindPath("materials/player-4.material.json"),
+            };
+            AssetRef trim = Assets.FindPath("materials/figure/trim.material.json");
+            return new[]
+            {
+                Assets.FindPath("materials/figure/skin.material.json"), Assets.FindPath("materials/figure/hair.material.json"),
+                shirts[Math.Clamp(seat, 1, shirts.Length) - 1], trim, Assets.FindPath("materials/figure/pants.material.json"), trim,
+                Assets.FindPath("materials/figure/sole.material.json"), Assets.FindPath("materials/figure/face.material.json"),
+                Assets.FindPath("materials/figure/logo.material.json"),
+            };
         }
 
         // The figure of a seat below a body: the body's Animator moves it, and near the camera it dissolves.
