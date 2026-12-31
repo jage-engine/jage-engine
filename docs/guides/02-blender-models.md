@@ -35,7 +35,7 @@ You have two ways. Pick one.
 
 The editor looks at the `assets` folder once a second. A new file shows up in the **Project** panel with `importing` beside it, and then as a `model`. If you added the file while the editor was closed, open the editor again.
 
-On macOS and Windows you can also drag the `.glb` file from the Finder or the Explorer into the **Project** panel, or click **+** there and choose **Import Model...**. The button takes models only. For your own pictures see [Edit a material](05-lighting-materials.md#step-5-edit-a-material), for sounds [Play a sound](06-physics-audio-build.md#step-5-play-a-sound).
+On macOS and Windows you can also drag the `.glb` file from the Finder or the Explorer into the **Project** panel, or click **+** there and choose **Import Files...**. You can choose several files at once, pictures and sounds too.
 
 ### Option B: Use the JAGE Bridge add-on
 

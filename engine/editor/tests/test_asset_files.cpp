@@ -18,9 +18,13 @@
 #include "jage/editor/asset_references.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/file_transaction.hpp"
+#include "jage/editor/menus.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/jobs/jobs.hpp"
+#include "jage/platform/application.hpp"
+#include "jage/platform/backend.hpp"
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
@@ -29,6 +33,7 @@
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
+#include "jage/ui/document.hpp"
 
 namespace {
 namespace ed = jage::editor;
@@ -1122,4 +1127,78 @@ JAGE_TEST(asset_files, a_new_id_takes_the_sprite_along_and_its_undo_brings_every
     JAGE_CHECK(g.id("right.png") == fresh && g.s.assets()->find_subasset_owner(jage::assets::AssetId::parse(sprite(fresh, "right"))) != nullptr && reached(sprite(shared, "right")) == sprite(fresh, "right"));
     JAGE_CHECK(g.id("left.png") == shared && g.s.assets()->find_subasset_owner(jage::assets::AssetId::parse(sprite(shared, "left"))) != nullptr);
     JAGE_CHECK(g.run("edit.undo").ok && g.id("right.png") == shared && g.tree() == before);
+}
+
+namespace {
+// A desktop whose chooser is the test's and is closed at once: what it was asked.
+struct Chooser {
+    static inline std::string endings;
+    static inline bool several = false;
+    static inline int asked = 0;
+    bool batch = p::batch_mode();
+    p::backend::FileDialogHooks before = p::backend::file_dialog_hooks();
+    Chooser() {
+        asked = 0;
+        p::backend::set_file_dialog_hooks({[](p::FileDialogKind, const p::FileDialogDesc& desc, std::vector<std::string>&) {
+                                               ++asked;
+                                               several = desc.multiple;
+                                               endings.clear();
+                                               for (const p::FileFilter& f : desc.filters) endings += "," + std::string(f.extensions) + ",";
+                                               return p::FileDialogState::Cancelled;
+                                           },
+                                           [](std::vector<std::string>&) { return p::FileDialogState::Cancelled; }, []() noexcept {}});
+        p::set_batch_mode(false);
+        p::set_native_dialogs(true);
+    }
+    ~Chooser() {
+        p::backend::set_file_dialog_hooks(before);
+        p::set_native_dialogs(jage::test::windows_allowed());
+        p::set_batch_mode(batch);
+    }
+    Chooser(const Chooser&) = delete;
+    Chooser& operator=(const Chooser&) = delete;
+};
+void click(jage::ui::Element& root, std::string_view id) {
+    jage::ui::Element* e = root.find(id);
+    JAGE_CHECK(e != nullptr && e->on_click);
+    if (e != nullptr && e->on_click) e->on_click(*e);
+}
+}
+
+// Bug: only a model had a button and a menu entry, a picture or a sound could be dragged in or copied alone
+JAGE_TEST(asset_files, the_project_window_imports_every_kind_by_a_button_and_a_menu_entry) {
+    const jage::test::TempDir outside("af-pick-outside");
+    const auto put = [&](const char* name, const char* text) { return p::write_text(outside.child(name), text); };
+    JAGE_CHECK(put("Board.obj", "mtllib Board.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl m\nf 1 2 3\n") && put("Board.mtl", "newmtl m\nmap_Kd face.png\n") && put("face.png", "the face") && put("hum.ogg", "a sound"));
+    Game g("af-pick", {{"assets/props/keep.txt", "kept"}});
+    ed::AssetView view = ed::asset_view(g.s);
+    view.folder = "props";
+    ed::store_asset_view(g.s, view);
+    std::unique_ptr<ed::Panel> panel = ed::make_panel("assets");
+    const auto from_the_bar = [&] {
+        for (const char* id : {"assets-create", "assets-import-files"}) {
+            jage::ui::Document doc;
+            panel->build(g.s, doc.root());
+            click(doc.root(), id);
+        }
+    };
+    const Tree before = g.tree();
+    {
+        const Chooser desktop;
+        from_the_bar();  // Cancel
+    }
+    JAGE_CHECK(Chooser::asked == 1 && Chooser::several && g.tree() == before);
+    for (const char* ending : {",fbx,", ",glb,", ",obj,", ",png,", ",jpg,", ",wav,", ",ogg,", ",mp3,"}) JAGE_CHECK(Chooser::endings.find(ending) != std::string::npos);
+    p::queue_dialog_answer(p::DialogAnswer{true, {outside.child("face.png"), outside.child("hum.ogg"), outside.child("Board.mtl"), outside.child("Board.obj")}, p::MessageResult::Ok});
+    from_the_bar();
+    JAGE_CHECK(g.text("assets/props/hum.ogg") == "a sound" && g.text("assets/props/Board/face.png") == "the face" && g.has("assets/props/Board/Board.obj"));
+    JAGE_CHECK(!g.has("assets/props/face.png") && !g.has("assets/props/Board.mtl"));
+    // a taken name asks as a dragged file does
+    g.write("assets/props/hum.ogg", "another sound");
+    p::queue_dialog_answer(p::DialogAnswer{true, {outside.child("hum.ogg")}, p::MessageResult::Ok});
+    p::queue_dialog_answer(p::DialogAnswer{true, {}, p::MessageResult::Cancel});
+    ed::import_files_dialog(g.s);  // the menu entry of Tools and the palette
+    JAGE_CHECK(p::dialog_answers_pending() == 0 && p::last_dialog().kind == "message" && g.text("assets/props/hum.ogg") == "another sound");
+    const ed::CommandAsk* ask = ed::command_ask("asset.import");
+    JAGE_CHECK(ask != nullptr && ask->kind == ed::AskKind::Files);
 }

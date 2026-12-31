@@ -479,7 +479,7 @@ bool copyable_reference(std::string_view ref) {
 }
 
 constexpr CommandParam kImport[] = {
-    {"file", "string", "the model file on disk (.fbx, .glb, .gltf, .obj); the Asset Browser's Import Model picks it", true},
+    {"file", "string", "the model file on disk (.fbx, .glb, .gltf, .obj); Tools > Import Model... picks it", true},
     {"folder", "string", "the folder below assets/ the model's own folder goes into, '.' for assets/ itself (default models)", false},
     {"place", "bool", "place the imported model in the active scene with model.place (default true when a scene is open)", false},
     {"position", "array", "where model.place puts the model [x, y, z] in metres (default [0, 0, 0])", false},

@@ -92,7 +92,7 @@ JAGE_TEST(commands, blender_is_found_in_its_standard_install_when_the_path_does_
 #endif
 }
 
-// Import Model in the Asset Browser copies the picked FBX with its texture into assets/models and places it; Open in Blender
+// Import Model copies the picked FBX with its texture into assets/models and places it; Open in Blender
 // then starts a detached Blender with the JAGE Bridge, so the click returns before Blender does
 JAGE_TEST(panels, the_asset_browser_imports_a_picked_model_and_opens_it_in_a_detached_blender) {
     const jage::test::TempDir dir("asset-browser-blender");
@@ -114,16 +114,14 @@ JAGE_TEST(panels, the_asset_browser_imports_a_picked_model_and_opens_it_in_a_det
     const std::size_t before = s.active()->doc->entity_count();
     p::clear_dialog_answers();
     p::queue_dialog_answer(p::DialogAnswer{true, {fixture("scene.fbx")}, p::MessageResult::Ok});
-    click(rebuild(), "assets-create");  // the + menu
-    click(rebuild(), "assets-import-model");
+    ed::import_model_dialog(s);  // Tools > Import Model...
     JAGE_CHECK(p::dialog_answers_pending() == 0 && p::last_dialog().kind == "open");
     JAGE_CHECK(p::exists(p::join(root, "assets/models/scene/scene.fbx")) && p::exists(p::join(root, "assets/models/scene/scene.fbm/crate_albedo.png")));
     JAGE_CHECK(s.active()->doc->entity_count() == before + 7 && s.asset_selection == "models/scene/scene.fbx");
     // a cancelled picker imports nothing; the command itself never opens a picker
     const std::size_t imported = s.active()->doc->entity_count();
     p::queue_dialog_answer(p::DialogAnswer{false, {}, p::MessageResult::Cancel});
-    click(rebuild(), "assets-create");
-    click(rebuild(), "assets-import-model");
+    ed::import_model_dialog(s);
     JAGE_CHECK(p::dialog_answers_pending() == 0 && s.active()->doc->entity_count() == imported);
     p::queue_dialog_answer(p::DialogAnswer{true, {fixture("scene.fbx")}, p::MessageResult::Ok});
     JAGE_CHECK(!s.run("model.import").ok && p::dialog_answers_pending() == 1);
@@ -247,16 +245,11 @@ JAGE_TEST(commands, model_import_asks_before_it_replaces_an_edited_texture) {
     JAGE_CHECK(!refused.ok && refused.error.find("Eiche 2/scene.fbm/crate_albedo.png") != std::string::npos && refused.error.find("overwrite=true") != std::string::npos);
     JAGE_CHECK(clash != nullptr && clash->as_array().size() == 1 && p::dialog_answers_pending() == 1);
     p::clear_dialog_answers();
-    // the Asset Browser asks: kept on Cancel, copied on No, replaced on Yes
-    std::unique_ptr<ed::Panel> panel = ed::make_panel("assets");
+    // the editor asks: kept on Cancel, copied on No, replaced on Yes
     const auto import_in_browser = [&](p::MessageResult answer) {
         p::queue_dialog_answer(p::DialogAnswer{true, {model}, p::MessageResult::Ok});
         p::queue_dialog_answer(p::DialogAnswer{true, {}, answer});
-        for (const char* id : {"assets-create", "assets-import-model"}) {
-            jage::ui::Document doc;
-            panel->build(s, doc.root());
-            click(doc.root(), id);
-        }
+        ed::import_model_dialog(s);
         JAGE_CHECK(p::dialog_answers_pending() == 0 && p::last_dialog().kind == "message");
     };
     std::string text;

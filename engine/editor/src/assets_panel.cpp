@@ -80,6 +80,25 @@ void import_picked_model(Session& s, const std::string& file) {
     });
 }
 
+// Import Files: every extension an importer lists, then the way of files dragged in from outside, into the open folder
+void pick_files(Session& s) {
+    std::string endings;
+    for (const assets::Importer& i : assets::importers())
+        for (const std::string& e : i.extensions) endings += (endings.empty() ? "" : ",") + e.substr(1);
+    const platform::FileFilter filters[] = {{"Files the project imports", endings}};
+    platform::FileDialogDesc desc;
+    desc.title = "Import Files";
+    desc.filters = filters;
+    desc.multiple = true;
+    std::string folder = asset_view(s).folder;
+    if (asset_index(s).folder(folder) == AssetIndex::kNone) folder.clear();  // All Assets, Scripts and Prefabs are no folders
+    ask_files(s, platform::FileDialogKind::Open, desc, [folder](Session& to, const std::vector<std::string>& chosen) { ask_and_import(to, chosen, folder); });
+}
+std::string import_refusal(Session& s) {
+    const EditorCommand* c = find_editor_command("asset.import");
+    return c != nullptr ? command_refusal(s, *c) : std::string();
+}
+
 class AssetsPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "assets"; }
@@ -570,8 +589,11 @@ private:
                 dirty = true;
             };
         }
-        ui::Element& model = add_child(row2, "Button", "assets-import-model", "", "Import Model...");
-        model.on_click = [&s, this](ui::Element&) { create_menu_ = false; if (s.has_project()) pick_model(s); dirty = true; };
+        ui::Element& files = add_child(row2, "Button", "assets-import-files", "", "Import Files...");
+        const std::string no_import = import_refusal(s);
+        files.set_enabled(s.has_project() && no_import.empty());
+        if (!no_import.empty()) files.set_attribute("tooltip", no_import);
+        files.on_click = [&s, this](ui::Element&) { create_menu_ = false; if (s.has_project()) pick_files(s); dirty = true; };
     }
     void build_crumbs(Session& s, ui::Element& root) {
         ui::Element& crumbs = add_child(root, "VisualElement", "assets-breadcrumb", "jage-breadcrumb");
@@ -1196,7 +1218,12 @@ private:
         ui::MenuItem made = item("create", "Create", "", true, {});
         made.items = std::move(create);
         menu.push_back(std::move(made));
-        menu.push_back(item("import-model", "Import Model...", "", true, [this, &s] { pick_model(s); dirty = true; }));
+        {
+            const std::string no_import = import_refusal(s);
+            ui::MenuItem mi = item("import-files", "Import Files...", "", s.has_project() && no_import.empty(), [this, &s] { pick_files(s); dirty = true; });
+            mi.tooltip = no_import;
+            menu.push_back(std::move(mi));
+        }
         menu.push_back(ui::MenuItem::line());
         menu.push_back(item("open", "Open", kMac ? "Cmd+Down" : "Enter", i != kNowhere, [this, &s, key] { if (const std::size_t now = entry_of(key); now != kNowhere) open(s, now); }));
         menu.push_back(item("rename", "Rename", "F2", one, [this, key] { rename(key); }));
@@ -2034,6 +2061,7 @@ private:
 }  // namespace
 
 void import_model_dialog(Session& s) { pick_model(s); }
+void import_files_dialog(Session& s) { pick_files(s); }
 
 std::unique_ptr<Panel> make_assets_panel(std::string_view id) {
     if (id == "library") return std::make_unique<LibraryPanel>();

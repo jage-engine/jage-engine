@@ -40,7 +40,7 @@ using CommandChoice = std::function<void(std::string_view command, const core::j
 [[nodiscard]] std::string shortcut_label(std::string_view shortcut);  // in this platform's spelling
 
 // The one parameter a person is asked for when a command runs without it: typed, chosen from a list, or through the system's dialog.
-enum class AskKind : std::uint8_t { Text, List, Folder, ModelFile };
+enum class AskKind : std::uint8_t { Text, List, Folder, ModelFile, Files };
 struct CommandAsk {
     std::string_view command, param;
     AskKind kind;
@@ -58,6 +58,8 @@ struct SceneChoice {
 
 // The Import Model dialog, then model.import with its questions (assets_panel.cpp).
 void import_model_dialog(Session& s);
+// The chooser for every kind the project imports, then asset.import into the Project window's open folder with its question.
+void import_files_dialog(Session& s);
 // Starts listing the project's [Tool] methods for the Tools menu, off the UI thread in an editor with a frame loop (tool_editor_commands.cpp).
 [[nodiscard]] bool start_tool_listing(Session& s, std::string& error);
 

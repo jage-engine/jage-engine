@@ -150,7 +150,7 @@ The camera still follows the `Walker`, and `W`, `A`, `S` and `D` move both chara
 
 JAGE plays WAV, FLAC, Ogg Vorbis and MP3 files.
 
-1. Bring a sound file into your project. On macOS and Windows, drag it from the Finder or the Explorer into the **Project** panel, not into the Scene view, and let go over the folder it should go into. On every system, Linux too, you can copy the file into the `assets` folder of your project instead, for example to `assets/audio/hum.ogg`. The editor imports it within a second or two.
+1. Bring a sound file into your project. In the **Project** panel, open the folder it should go into, click **+** and choose **Import Files...**. On macOS and Windows, drag it from the Finder or the Explorer into the **Project** panel, not into the Scene view, and let go over the folder it should go into. On every system, Linux too, you can copy the file into the `assets` folder of your project instead, for example to `assets/audio/hum.ogg`. The editor imports it within a second or two.
 2. Select the object that makes the sound, for example `Cube`.
 3. Add the component `AudioSource` in the Inspector.
 4. Set `clip` with the picker beside the field and choose your file, or drag the file from the Project panel onto the field.

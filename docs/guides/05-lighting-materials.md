@@ -131,8 +131,9 @@ A material says how a surface reacts to light. The template keeps its materials 
 2. The **Inspector** shows the material: its texture slots (Base Map, Bump Map and the others) and below them `Material Lit` with its properties. Change Smoothness and Base Color, or pick a texture for Base Map with the `...` button.
 3. Every change writes the file at once and is one step of **Undo**, and the Scene view shows the result.
 
-To put a picture of your own on a surface, bring its file into the project first. There are two ways.
+To put a picture of your own on a surface, bring its file into the project first. There are three ways.
 
+- In the **Project** panel, open the folder the file should go into, click **+** and choose **Import Files...**. You can also right-click in the panel. Several files can be chosen at once.
 - On macOS and Windows, drag the file from the Finder or the Explorer into the **Project** panel and let go over the folder it should go into. Do not drag it into the Scene view.
 - On every system, Linux too, copy the file into the `assets` folder of your project, for example to `assets/textures/wood.png`. It shows up in the **Project** panel within a second or two.
 
