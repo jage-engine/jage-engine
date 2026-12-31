@@ -28,12 +28,10 @@ inline constexpr std::string_view kCatalystMinimumSystem = "15.0";  // the macOS
 inline constexpr std::string_view kMinXcode = "27.2";               // the oldest Xcode a build of this engine was proven with
 inline constexpr std::string_view kLaunchColorName = "JageSplashBackground";  // UILaunchScreen UIColorName in Assets.car
 
-// de.silentfuture.<the project's name lowercased, reduced to a-z, 0-9 and hyphens>
-[[nodiscard]] std::string default_bundle_id(std::string_view project_name);
 // Apple's rule: letters, digits, hyphens and periods, two parts or more.
 [[nodiscard]] bool valid_bundle_id(std::string_view id) noexcept;
-// --bundle-id, else player.ios.bundle_id, else the default; a bad --bundle-id is named.
-[[nodiscard]] bool bundle_id(std::string_view option, const AppSettings& app, std::string_view project_name, std::string& out, std::string& error);
+// --bundle-id, else player.ios.bundle_id, else the identifier of the macOS build (AppSettings::identifier); one that iOS does not take is named.
+[[nodiscard]] bool bundle_id(std::string_view option, const AppSettings& app, std::string& out, std::string& error);
 
 // The values of player.orientations, and the default (both landscapes).
 [[nodiscard]] std::span<const std::string_view> orientation_names() noexcept;

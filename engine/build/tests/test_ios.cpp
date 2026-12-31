@@ -255,22 +255,41 @@ JAGE_TEST(ios, the_game_mode_keys_follow_the_category) {
     JAGE_CHECK(i::games_category("public.app-category.games") && i::games_category("public.app-category.action-games") && !i::games_category("public.app-category.gamesx") && !i::games_category("games"));
 }
 
-// de.silentfuture.<project>, the project setting, the option; a bad one is named.
+// Bug: without player.ios.bundle_id every game's iOS build carried the engine maker's name in its identifier
 JAGE_TEST(ios, the_bundle_identifier) {
-    JAGE_CHECK(i::default_bundle_id("TestGame") == "de.silentfuture.testgame" && i::default_bundle_id("Tide Line 2!") == "de.silentfuture.tideline2" && i::default_bundle_id("-_-") == "de.silentfuture.game");
     b::AppSettings app;
     std::string id, error;
-    JAGE_CHECK(i::bundle_id("", app, "TestGame", id, error) && id == "de.silentfuture.testgame");
+    const auto identifier = [&](std::string_view player) {
+        j::Value project;
+        j::ParseError bad;
+        id.clear();
+        if (!j::parse("{\"player\": " + std::string(player) + "}", project, bad) || !b::read_app_settings(project, "TestGame", app, error)) return error;
+        return i::bundle_id("", app, id, error) ? id : error;
+    };
+    struct Row { std::string_view player, mac, ios; };
+    for (const Row& row : {Row{"{}", "com.testgame.testgame", "com.testgame.testgame"},
+                           Row{R"({"product_name": "Tide Line 2!", "company_name": "Harbour & Sons"})", "com.harbour-sons.tide-line-2", "com.harbour-sons.tide-line-2"},
+                           Row{R"({"product_name": "-_-"})", "com.game.game", "com.game.game"},
+                           Row{R"({"application_identifiers": {"Standalone": "com.example.pilot"}})", "com.example.pilot", "com.example.pilot"},
+                           Row{R"({"bundle_identifier": "com.example.river"})", "com.example.river", "com.example.river"},
+                           Row{R"({"bundle_identifier": "com.example.river", "ios": {"bundle_id": "com.example.river-touch"}})", "com.example.river", "com.example.river-touch"}}) {
+        const std::string got = identifier(row.player);
+        std::printf("    %.*s: macOS %s, iOS %s\n", static_cast<int>(row.player.size()), row.player.data(), app.identifier.c_str(), got.c_str());
+        JAGE_CHECK(app.identifier == row.mac && got == row.ios);
+    }
+    // a part that starts with a hyphen passes on macOS and not on iOS, whose tools would read it as an option
+    JAGE_CHECK(has(identifier(R"({"bundle_identifier": "com.-tide.river"})"), "com.-tide.river") && app.identifier == "com.-tide.river" && has(error, "set player.ios.bundle_id"));
+    app = {};
     app.ios_bundle_id = "com.example.tide";
-    JAGE_CHECK(i::bundle_id("", app, "TestGame", id, error) && id == "com.example.tide");
-    JAGE_CHECK(i::bundle_id("de.silentfuture.harbour", app, "TestGame", id, error) && id == "de.silentfuture.harbour");
-    JAGE_CHECK(!i::bundle_id("harbour app", app, "TestGame", id, error) && has(error, "--bundle-id harbour app is no bundle identifier"));
+    JAGE_CHECK(i::bundle_id("", app, id, error) && id == "com.example.tide");
+    JAGE_CHECK(i::bundle_id("de.silentfuture.harbour", app, id, error) && id == "de.silentfuture.harbour");
+    JAGE_CHECK(!i::bundle_id("harbour app", app, id, error) && has(error, "--bundle-id harbour app is no bundle identifier"));
     JAGE_CHECK(!i::valid_bundle_id("io.jage.engine") && !i::valid_bundle_id("IO.Jage.Engine") && !i::valid_bundle_id("io.jage.engine.sub") && !i::valid_bundle_id("io.jage.shell") && i::valid_bundle_id("io.jageworld.game") && i::valid_bundle_id("de.silentfuture.jage-test.game"));
-    JAGE_CHECK(!i::bundle_id("io.jage.engine", app, "TestGame", id, error) && has(error, "reserved"));
+    JAGE_CHECK(!i::bundle_id("io.jage.engine", app, id, error) && has(error, "reserved"));
     b::AppSettings reserved_app;
     reserved_app.ios_bundle_id = "io.jage.tool";
-    JAGE_CHECK(!i::bundle_id("", reserved_app, "TestGame", id, error) && has(error, "reserved") && has(error, "player.ios.bundle_id"));
-    JAGE_CHECK(i::bundle_id("com.example.jage", reserved_app, "jage", id, error) && id == "com.example.jage");
+    JAGE_CHECK(!i::bundle_id("", reserved_app, id, error) && has(error, "reserved") && has(error, "player.ios.bundle_id"));
+    JAGE_CHECK(i::bundle_id("com.example.jage", reserved_app, id, error) && id == "com.example.jage");
     // the project setting is read and checked with the others
     j::Value settings;
     j::ParseError perr;

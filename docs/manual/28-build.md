@@ -241,6 +241,26 @@ jage build . --platform ios --out builds/ios --identity "Apple Development: Your
 
 This works on a Mac with Xcode.
 
+### The app's identifier
+
+Apple tells apps apart by an identifier such as `com.example.mygame`. No two apps in the world may share one, so choose yours before the first build for a device:
+
+```sh
+jage edit app.set --project . field=bundle_identifier 'value="com.example.mygame"'
+```
+
+The game then has this identifier on the Mac, the iPhone and the iPad, and on Android unless the project sets `android_package`. If the iPhone and iPad app needs another one, set `field=ios.bundle_id` in the same way. A project that sets neither gets `com.<company>.<name>`, made from `company_name` and the name of the game.
+
+JAGE 0.2.0 did not read `bundle_identifier` for the iPhone and the iPad. Every app there was called `de.silentfuture.<project>` unless the project set `ios.bundle_id`. That was our name in your game, and it is gone.
+
+If you built such an app, also with a `bundle_identifier` in the project, the next build has the new identifier and is a second app for the device: the old one stays beside it and keeps its saved games, and a development profile made for the old identifier no longer fits.
+
+To go on with the old app, write its identifier into the project before you build. The last part is the project's name in small letters, with nothing but letters, digits and hyphens:
+
+```sh
+jage edit app.set --project . field=ios.bundle_id 'value="de.silentfuture.mygame"'
+```
+
 ### The simulator
 
 The iOS simulator starts the app but shows no picture, because it lacks a graphics feature that the engine needs. Use it to check that the app installs and starts. To see your game, use a real device.
@@ -812,7 +832,7 @@ The manifest lists the files of `Contents/MacOS` as `../MacOS/<file>` (the one p
 |---|---|
 | `CFBundleName`, `CFBundleDisplayName` | `player.product_name`, else the project's name |
 | `CFBundleExecutable` | the executable's file name |
-| `CFBundleIdentifier` | `player.bundle_identifier`; unset: the project's `player.application_identifiers.Standalone`, else `com.<company>.<name>` from `player.company_name` (the name when there is no company) and the name, each in lower case with every run of other characters as one hyphen. Letters, digits and hyphens in two or more parts joined by periods; anything else is refused. `io.jage.engine` and `io.jage.engine.*` (case-insensitive) are reserved for the JAGE engine and refused for any game (including a derived iOS or Catalyst id of a project named `jage`). The sibling prefix `de.silentfuture.jage-test.*` belongs to the engine's test executables and test games, and its Metal cache is capped and swept on machines that run the engine's tests (chapter 01, "User caches") |
+| `CFBundleIdentifier` | `player.bundle_identifier`; unset: the project's `player.application_identifiers.Standalone`, else `com.<company>.<name>` from `player.company_name` (the name when there is no company) and the name, each in lower case with every run of other characters as one hyphen. Letters, digits and hyphens in two or more parts joined by periods; anything else is refused. An iOS and a Mac Catalyst build without `player.ios.bundle_id` have the same one (section "iOS"). `io.jage` and `io.jage.*` (case-insensitive) are reserved for the JAGE engine and refused for any game. The sibling prefix `de.silentfuture.jage-test.*` belongs to the engine's test executables and test games, and its Metal cache is capped and swept on machines that run the engine's tests (chapter 01, "User caches") |
 | `CFBundleShortVersionString` | `player.version`, `1.0` (`core::kDefaultProductVersion`) when unset, shared with `Application.Version`, Android `versionName` and the manifest's `identity.version`; every Apple bundle (macOS client, iOS device, simulator and Mac Catalyst) requires one to three non-negative integers separated by periods (for example `1.0` or `1.2.3`) and `jage build` refuses any other value naming `player.version` and the rule (`build.app` `apple_bundles_refuse_invalid_player_version_and_other_targets_allow_free_text`, `build.ios` `invalid_player_version_is_refused_for_every_ios_variant`). Windows, Linux, dedicated servers (`--server`) and Android (`versionName`) accept free text |
 | `CFBundleVersion` | the release number of `--sequence`: Apple takes one to three integers joined by periods here, which a build id is not |
 | `JageBuildId` | the first 12 digits of the build id |
@@ -1686,7 +1706,7 @@ The options of the exporter (`engine/build/src/exporters/ios/`: `exporter.cpp`, 
 | Option | What it does |
 |---|---|
 | none, `--simulator`, `--catalyst` | the variant: a device (SDK `iphoneos`, the default), the simulator (`iphonesimulator`) or Mac Catalyst (`maccatalyst`); the two switches exclude each other |
-| `--bundle-id <id>` | `CFBundleIdentifier`; else `player.ios.bundle_id`; else `de.silentfuture.<the project's name lowercased, reduced to a-z, 0-9 and hyphens>` (the test game: `de.silentfuture.testgame`). Letters, digits, hyphens and periods, two parts or more |
+| `--bundle-id <id>` | `CFBundleIdentifier`; else `player.ios.bundle_id`; else the macOS build's, `AppSettings::identifier`: `player.bundle_identifier` or its default `com.<company>.<name>` (section "The macOS application"). Letters, digits, hyphens and periods, two parts or more, each starting with a letter or a digit; the project's iCloud container `iCloud.<bundle id>` follows it when `storage.apple.icloud_container` names none |
 | `--identity <name\|sha-1>`, `--provisioning-profile <file>`, `--team <id>` | a device build signed for a device (section "Signing"); a simulator and a Catalyst build refuse them |
 | `--install` | after the build's report: into the simulator, or onto a device |
 | `--launch` | installs the bundle this build made (in the simulator and on a device; implies `--install`), then starts it; its output comes to the terminal and the command's exit code is the app's |
@@ -1794,7 +1814,7 @@ What the owner does once on the build Mac for a borrowed iPad, and how each step
 1. Connect the iPad with a cable, unlock it and answer "Trust This Computer" with the iPad's passcode.
 2. On the iPad: Settings > Privacy & Security > Developer Mode on; the iPad restarts and asks to turn it on once more after the restart.
 3. In Xcode > Settings > Accounts add the Apple ID of the studio's developer team; in "Manage Certificates" of that team add one "Apple Development" certificate. Its identity is then in the login keychain: `security find-identity -v -p codesigning` lists it as `1) <SHA-1> "Apple Development: <name> (<id>)"`, the text `--identity` takes. The team id is the team's ten characters in Xcode > Settings > Accounts and the developer portal's Membership page.
-4. Register the iPad in the team and make a development provisioning profile for the bundle id (`de.silentfuture.testgame`, or the game's), one of two ways: Xcode's automatic signing in a throwaway app project whose bundle identifier is that id, built once for the connected iPad (Xcode registers the device and makes the profile); or the developer portal: Devices > register the UDID, Identifiers > the App ID, Profiles > an iOS App Development profile with the certificate and the device, downloaded. Xcode keeps the profiles it downloads in `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (the strings `UserData` and `Provisioning Profiles` of Xcode 27.2's `DVTFoundation` framework; the M5 Pro Mac mini has no account and no such folder), one `<UUID>.mobileprovision` each; a portal download is wherever the browser puts it.
+4. Register the iPad in the team and make a development provisioning profile for the bundle id (the test game's `de.silentfuture.jage-test.testgame`, or the game's), one of two ways: Xcode's automatic signing in a throwaway app project whose bundle identifier is that id, built once for the connected iPad (Xcode registers the device and makes the profile); or the developer portal: Devices > register the UDID, Identifiers > the App ID, Profiles > an iOS App Development profile with the certificate and the device, downloaded. Xcode keeps the profiles it downloads in `~/Library/Developer/Xcode/UserData/Provisioning Profiles/` (the strings `UserData` and `Provisioning Profiles` of Xcode 27.2's `DVTFoundation` framework; the M5 Pro Mac mini has no account and no such folder), one `<UUID>.mobileprovision` each; a portal download is wherever the browser puts it.
 5. The device's UDID: `jage engine devices --platform ios` (its `id`, `usable` true once steps 1 and 2 are done; else `why` names the step), or `xcrun devicectl list devices` (the identifier column of the connected iPad, reality `physical`).
 6. The one command: `jage build <project> --platform ios --module <ios-arm64 module> --census-module <host module> --identity "Apple Development: <name> (<id>)" --provisioning-profile <file> --team <team id> --out <dir> --install --launch [--device <udid>] [-- <arguments>]`.
 

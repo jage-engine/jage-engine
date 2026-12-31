@@ -22,7 +22,7 @@ struct AppSettings {
     std::string company;     // player.company_name
     std::string version;     // player.version, "1.0" when unset
     bool version_set = false;  // project.json named a non-empty player.version
-    std::string identifier;  // player.bundle_identifier, else a converted project's Standalone identifier, else com.<company or name>.<name>
+    std::string identifier;  // a macOS bundle's, and an iOS bundle's without one of its own: player.bundle_identifier, else a converted project's Standalone identifier, else com.<company or name>.<name>
     std::string category;    // player.category as an Apple application category, public.app-category.games when unset
     std::string copyright;   // player.copyright
     std::string icon;        // player.icon: a square image of at least 1024 pixels or an SVG, below the project; empty: the engine's icon
@@ -48,7 +48,7 @@ struct AppSettings {
     bool speech = false;          // player.speech: the Android shell carries the system text-to-speech class and its service query (manual 04, "Text to speech")
     bool share = false;           // player.share: the Android shell carries the gallery and share sheet classes (manual 04, "Gallery and share sheet")
     bool haptics = false;         // player.haptics: the Android shell carries the vibrator class and VIBRATE, the iOS bundle JageHaptics (manual 04, "Device haptics")
-    std::string ios_bundle_id;    // player.ios.bundle_id: an iOS bundle's CFBundleIdentifier; empty: de.silentfuture.<project> (manual 28, "iOS")
+    std::string ios_bundle_id;    // player.ios.bundle_id: an iOS bundle's CFBundleIdentifier; empty: `identifier` (manual 28, "iOS")
     std::vector<std::string> orientations;  // player.orientations: portrait, portrait-upside-down, landscape-left, landscape-right; empty: both landscapes
     float drawable_scale = 1.0f;  // player.drawable_scale: iOS renders the frame at this share of the display's pixels per point, 0.25 to 1 (manual 04, "Drawable scale")
     float suspend_save_seconds = 2;  // player.suspend_save_seconds: the seconds Suspending handlers have, 0.1 to 30 (manual 26, "Suspend and resume")

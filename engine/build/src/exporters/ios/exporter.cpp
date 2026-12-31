@@ -169,7 +169,7 @@ public:
             }
         }
         app_name_ = app_file_name(app.name);
-        if (!ios::bundle_id(option_of(*in_.options, "bundle-id"), app, project_name(), bundle_id_, error)) return false;
+        if (!ios::bundle_id(option_of(*in_.options, "bundle-id"), app, bundle_id_, error)) return false;
         storage_warnings_.clear();
         if (!read_storage_settings(settings, in_.profile_settings, storage_, error)) return false;
         if (!validate_apple_storage_settings("ios", bundle_id_, storage_, icloud_container_, error, &storage_warnings_)) return false;
@@ -388,13 +388,6 @@ private:
     std::string app_rel() const { return app_name_ + ".app"; }
     // the bundle's own files: at its top on a device and in the simulator, in Contents/ on the Mac
     std::string contents() const { return app_rel() + (catalyst() ? "/Contents/" : "/"); }
-    std::string project_name() const {
-        Value project;
-        std::string text, name;
-        core::json::ParseError perr;
-        if (platform::read_text(platform::join(in_.project, "project.json"), text) && core::json::parse(text, project, perr)) name = detail::string_or_empty(project, "name");
-        return name.empty() ? std::string(platform::file_name(in_.project)) : name;
-    }
 
     ios::detail::Signing signing_;
     ios::Profile profile_;
@@ -467,7 +460,7 @@ public:
             if (is_reserved_jage_bundle_id(s.ios_bundle_id)) {
                 error = "player.ios.bundle_id " + s.ios_bundle_id + " is reserved for the JAGE engine (io.jage and io.jage.*): set another player.ios.bundle_id";
             } else {
-                error = "player.ios.bundle_id " + s.ios_bundle_id + " is no bundle identifier: letters, digits and hyphens in two or more parts joined by periods (de.silentfuture.game)";
+                error = "player.ios.bundle_id " + s.ios_bundle_id + " is no bundle identifier: letters, digits and hyphens in two or more parts joined by periods (com.example.game)";
             }
             return false;
         }

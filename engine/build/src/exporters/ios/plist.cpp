@@ -228,17 +228,6 @@ std::string_view variant_preset(Variant v) noexcept {
     return "ios-arm64";
 }
 
-std::string default_bundle_id(std::string_view project_name) {
-    std::string slug;
-    for (const char c : project_name) {
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') slug.push_back(c);
-        else if (c >= 'A' && c <= 'Z') slug.push_back(static_cast<char>(c - 'A' + 'a'));
-    }
-    while (!slug.empty() && slug.front() == '-') slug.erase(slug.begin());
-    while (!slug.empty() && slug.back() == '-') slug.pop_back();
-    return "de.silentfuture." + (slug.empty() ? std::string("game") : slug);
-}
-
 bool valid_bundle_id(std::string_view id) noexcept {
     if (is_reserved_jage_bundle_id(id)) return false;
     std::size_t parts = 1, length = 0;
@@ -252,18 +241,23 @@ bool valid_bundle_id(std::string_view id) noexcept {
     return length != 0 && parts >= 2;
 }
 
-bool bundle_id(std::string_view option, const AppSettings& app, std::string_view project_name, std::string& out, std::string& error) {
+bool bundle_id(std::string_view option, const AppSettings& app, std::string& out, std::string& error) {
     if (!option.empty() && is_reserved_jage_bundle_id(option)) {
         error = "--bundle-id " + std::string(option) + " is reserved for the JAGE engine (io.jage and io.jage.*): choose another bundle identifier";
         return false;
     }
     if (!option.empty() && !valid_bundle_id(option)) {
-        error = "--bundle-id " + std::string(option) + " is no bundle identifier: letters, digits and hyphens in two or more parts joined by periods (de.silentfuture.game)";
+        error = "--bundle-id " + std::string(option) + " is no bundle identifier: letters, digits and hyphens in two or more parts joined by periods (com.example.game)";
         return false;
     }
-    out = !option.empty() ? std::string(option) : !app.ios_bundle_id.empty() ? app.ios_bundle_id : default_bundle_id(project_name);
+    out = !option.empty() ? std::string(option) : !app.ios_bundle_id.empty() ? app.ios_bundle_id : app.identifier;
     if (is_reserved_jage_bundle_id(out)) {
-        error = "derived bundle identifier " + out + " is reserved for the JAGE engine: set player.ios.bundle_id or --bundle-id";
+        error = "the bundle identifier " + out + " is reserved for the JAGE engine: set player.ios.bundle_id or --bundle-id";
+        return false;
+    }
+    // macOS takes a part that starts with a hyphen
+    if (!valid_bundle_id(out)) {
+        error = "the bundle identifier " + out + " is none for iOS, where each of two or more parts starts with a letter or a digit: set player.ios.bundle_id or --bundle-id";
         return false;
     }
     return true;

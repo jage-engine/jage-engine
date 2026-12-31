@@ -61,8 +61,8 @@ void profile_finding(const AppleProbe& probe, std::string_view project, std::vec
     std::string name, error, bundle;
     Value settings;
     AppSettings app;
-    if (!read_project(project, name, settings, error) || !read_app_settings(settings, name, app, error) || !ios::bundle_id("", app, name, bundle, error)) {
-        out.push_back(make("provisioning-profile", Severity::Warning, "the project's bundle id does not read", error, "check player.ios.bundle_id in project.json"));
+    if (!read_project(project, name, settings, error) || !read_app_settings(settings, name, app, error) || !ios::bundle_id("", app, bundle, error)) {
+        out.push_back(make("provisioning-profile", Severity::Warning, "the project's bundle id does not read", error, "check player.bundle_identifier and player.ios.bundle_id in project.json"));
         return;
     }
     std::string folder = probe.profiles;
