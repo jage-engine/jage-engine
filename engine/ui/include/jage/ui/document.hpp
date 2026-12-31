@@ -184,6 +184,8 @@ public:
     // Past from's edge: cross-axis overlap first, then nearest edge, nearest cross centre, document order (manual 13); null for none.
     [[nodiscard]] Element* navigation_neighbour(const Element& from, NavigationDirection direction) JAGE_LIFETIMEBOUND;
     [[nodiscard]] Element* hovered() const noexcept JAGE_LIFETIMEBOUND { return hovered_; }
+    // What a resting pointer is over now: the hovered element, or what a layout brought there since the pointer's last event.
+    [[nodiscard]] Element* under_pointer() const noexcept JAGE_LIFETIMEBOUND { return rest_known_ ? rests_on_ : hovered_; }
     // The cursor shape resolved from the active captured/pressed or hovered element's computed `cursor` style.
     [[nodiscard]] platform::CursorShape cursor_shape() const noexcept;
     // Drops the hover, focus and captures in a subtree; Element removal calls this.
@@ -453,6 +455,9 @@ private:
     std::unordered_map<Element*, Glide> glides_;
     void glide(Element& view, Glide& g, float dt);
     std::unordered_map<Element*, core::json::Value> list_items_;
+    void look_under_pointer();
+    Element* rests_on_ = nullptr;  // by the last layout, while rest_known_
+    bool rest_known_ = false;
     Element* tooltip_element_ = nullptr;
     double tooltip_elapsed_ = 0;
     bool tooltip_visible_ = false, tooltip_suppressed_ = false, draws_tooltip_ = true;

@@ -492,11 +492,11 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
     }
 }
 
-// The hovered element's tooltip (its own or an ancestor's) after kTooltipDelay, below it and inside the window.
+// The tooltip of what the pointer rests on (its own or an ancestor's) after kTooltipDelay, below it and inside the window.
 bool WindowHost::update_tooltip(HostWindow& w, float dt) {
     Document& doc = *w.doc;
     const Element* source = nullptr;
-    for (const Element* e = doc.hovered(); e != nullptr && source == nullptr; e = e->parent()) if (!e->tooltip().empty()) source = e;
+    for (const Element* e = doc.under_pointer(); e != nullptr && source == nullptr; e = e->parent()) if (!e->tooltip().empty()) source = e;
     Element* tip = nullptr;  // the host adds it to the root, so no walk of the tree finds it
     for (const ElementPtr& c : doc.root().children()) if (c->name() == "tooltip") tip = c.get();
     const bool moved = source != w.tip_source;
@@ -504,7 +504,9 @@ bool WindowHost::update_tooltip(HostWindow& w, float dt) {
     else if (source != nullptr) w.tip_time += static_cast<double>(dt);
     if (source == nullptr || w.tip_time < static_cast<double>(kTooltipDelay)) { if (tip == nullptr) return false; doc.release(tip); (void)doc.root().remove(tip); return true; }
     const std::string text = source->tooltip();
-    if (tip != nullptr && !moved && tip->text() == text) return false;  // shown and placed: an unchanged tooltip paints nothing new
+    const Rect r = source->box().world, was = std::exchange(w.tip_over, r);
+    const bool stands = r.x == was.x && r.y == was.y && r.height == was.height;
+    if (tip != nullptr && !moved && stands && tip->text() == text) return false;  // shown and placed: an unchanged tooltip paints nothing new
     if (tip == nullptr) {
         tip = &doc.root().add(make_element("Label"));
         tip->set_name("tooltip");
@@ -512,7 +514,6 @@ bool WindowHost::update_tooltip(HostWindow& w, float dt) {
         tip->set_text(text);
         tip->set_picking(false);
     } else if (tip->text() != text) tip->set_text(text);
-    const Rect r = source->box().world;
     tip->set_inline_property("left", std::to_string(r.x));
     tip->set_inline_property("top", std::to_string(r.y + r.height + 4));
     (void)doc.update();

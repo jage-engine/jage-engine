@@ -211,6 +211,54 @@ JAGE_TEST(interaction, tooltip_waits_draws_and_hides_on_leave_or_press) {
     JAGE_CHECK(doc.tooltip_element() == nullptr);
 }
 
+// Bug: after a scroll the tooltip still had the words of the row that had left the resting pointer
+JAGE_TEST(interaction, a_scroll_under_a_resting_pointer_shows_the_tooltip_of_the_row_that_came) {
+    ui::Document doc;
+    doc.set_size(200, 200);
+    ui::Element& view = box(doc, "ScrollView", "width: 100px; height: 60px; flex-shrink: 0");
+    ui::Element& rows = *view.child(0);
+    for (const char* name : {"one", "two", "three", "four"}) {
+        ui::Element& row = rows.add(ui::make_element("VisualElement"));
+        row.set_name(name);
+        row.set_inline_style("height: 20px; margin-bottom: 10px; flex-shrink: 0; tooltip-delay: 500ms");
+        row.set_attribute("tooltip", name);
+    }
+    (void)doc.update();
+    const float x = rows.box().world.x + 10, y = rows.box().world.y + 25;
+    const auto scroll = [&](float down) {
+        doc.pointer_wheel({x, y, ui::PointerButton::None, 0, -down});
+        (void)doc.update(0.1f);
+        return doc.update(0.1f);
+    };
+    // between two rows there is none, and the row that comes shows its own though the pointer never moved
+    doc.pointer_move({x, y});
+    (void)doc.update(0.6f);
+    JAGE_CHECK(doc.tooltip_element() == nullptr);
+    (void)scroll(20);
+    JAGE_CHECK(close(view.box().scroll_y, 20) && doc.tooltip_element() == nullptr && doc.update(0.6f) && doc.tooltip_element() == doc.root().find("two"));
+    // without a delay the next one follows at once, and the update says that there is something to paint
+    doc.root().find("three")->set_inline_property("tooltip-delay", "0ms");
+    JAGE_CHECK(scroll(30) && close(view.box().scroll_y, 50) && doc.tooltip_element() == doc.root().find("three"));
+    (void)scroll(-30);
+    JAGE_CHECK(close(view.box().scroll_y, 20) && doc.tooltip_element() == nullptr);
+}
+
+// A reload frees what a resting pointer was over: nothing of it is read afterwards.
+JAGE_TEST(interaction, a_reload_under_a_resting_pointer_keeps_nothing_of_the_old_tree) {
+    constexpr const char* kButton = R"(<UI><Button name="b" tooltip="Hint" style="width: 100px; height: 40px"/></UI>)";
+    ui::Document doc;
+    doc.set_size(200, 100);
+    JAGE_CHECK(doc.load_markup(kButton));
+    (void)doc.update();
+    doc.pointer_move({20, 20});
+    doc.root().mark_layout_dirty();
+    (void)doc.update(0.6f);
+    JAGE_CHECK(doc.find("b") != nullptr && doc.under_pointer() == doc.find("b") && doc.tooltip_element() == doc.find("b"));
+    JAGE_CHECK(doc.load_markup(kButton) && doc.under_pointer() == nullptr);
+    (void)doc.update(0.6f);
+    JAGE_CHECK(doc.tooltip_element() == nullptr);
+}
+
 // The safe rectangle is the panel less its insets; the number pad and the tooltip clamp to it.
 JAGE_TEST(events, the_number_pad_and_the_tooltip_stay_inside_the_safe_rect) {
     ui::Document doc;

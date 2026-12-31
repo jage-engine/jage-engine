@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -161,6 +162,51 @@ JAGE_TEST(window_host, a_tooltip_is_drawn_once_by_the_host_and_by_the_document_w
     const std::size_t before = painted(game);
     JAGE_CHECK(game.tooltip_element() == nullptr && game.update(1.0f) && game.tooltip_element() == &own);
     JAGE_CHECK(painted(game) > before + once);
+}
+
+// Bug: the wheel brought another row under a resting pointer, and the tooltip of the first row stayed where that one had been
+JAGE_TEST(window_host, a_tooltip_goes_with_its_row_and_ends_when_a_scroll_brings_another_under_the_pointer) {
+    ui::WindowHostDesc desc;
+    desc.subsystem = "test";
+    desc.headless = true;
+    ui::WindowHost host(desc);
+    std::string error;
+    if (!host.init(error)) { std::printf("    init: %s\n", error.c_str()); JAGE_CHECK(false); return; }
+    host.set_size(480, 300);
+    ui::Document& doc = *host.main_window().doc;
+    JAGE_CHECK(doc.add_stylesheet(".jage-tooltip { position: absolute; }"));
+    ui::Element& view = doc.root().add(ui::make_element("ScrollView"));
+    view.set_inline_style("width: 200px; height: 90px; flex-shrink: 0");
+    for (const char* name : {"one", "two", "three", "four", "five", "six"}) {
+        ui::Element& row = view.child(0)->add(ui::make_element("VisualElement"));
+        row.set_name(name);
+        row.set_inline_style("height: 30px; flex-shrink: 0");
+        row.set_attribute("tooltip", std::string("about ") + name);
+    }
+    JAGE_CHECK(host.frame(0.016f));
+    const ui::Element& one = *doc.root().find("one");
+    const ui::Element& two = *doc.root().find("two");
+    p::Event move;
+    move.type = p::EventType::MouseMove;
+    move.x = one.box().world.x + 20; move.y = one.box().world.y + 15;
+    host.handle_event(move);
+    // the row whose tooltip stands right below it; none when no tooltip does
+    const auto shown = [&]() -> const ui::Element* {
+        const ui::Element* const tip = doc.root().find("tooltip");
+        if (tip == nullptr) return nullptr;
+        for (const ui::Element* row : {&one, &two})
+            if (tip->text() == row->tooltip() && std::fabs(tip->box().world.y - (row->box().world.y + row->box().world.height + 4)) < 1) return row;
+        std::printf("    \"%s\" stands at %.0f\n", tip->text().c_str(), static_cast<double>(tip->box().world.y));
+        return &view;
+    };
+    const auto wheel = [&](float down) {
+        doc.pointer_wheel({move.x, move.y, ui::PointerButton::None, 0, -down});
+        return host.frame(0.016f) && host.frame(0.016f);
+    };
+    JAGE_CHECK(host.frame(0.016f) && host.frame(0.5f) && shown() == &one);
+    JAGE_CHECK(wheel(10) && view.box().scroll_y == 10 && shown() == &one);  // still under the pointer
+    JAGE_CHECK(wheel(20) && view.box().scroll_y == 30 && shown() == nullptr);
+    JAGE_CHECK(host.frame(0.5f) && shown() == &two);
 }
 
 JAGE_TEST(window_host, sixty_still_frames_and_one_new_letter) {

@@ -39,8 +39,9 @@ struct HostWindow {
     bool dirty = true;    // an event or a resize since the last paint
     bool text_waits = false;  // the last paint left out a text whose letters are still being made
     std::uint64_t text_revision = 0, face_revision = 0;  // FontSet::revision() at the last paint, face_revision() at the last layout
-    const Element* tip_source = nullptr;  // the hovered element whose tooltip is pending or shown (compared, never read)
+    const Element* tip_source = nullptr;  // the element under the pointer whose tooltip is pending or shown (compared, never read)
     double tip_time = 0;                  // seconds the pointer rested on it
+    Rect tip_over;                        // where it stood when its tooltip was placed
     platform::CursorShape cursor_shape = platform::CursorShape::Arrow;  // last cursor shape sent to platform::set_cursor_shape
     bool cursor_synced = false;
     std::vector<std::string> files_out;  // of a drag that left the program's windows: the system gets them after the frame without the ghost

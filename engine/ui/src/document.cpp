@@ -584,7 +584,8 @@ bool Document::load_markup(std::string_view source, std::string_view name, const
     active_transitions_ = 0;
     ++tree_revision_;
     hover_lost_ = hover_lost_ || hovered_ != nullptr;
-    hovered_ = focused_ = nullptr;
+    hovered_ = focused_ = rests_on_ = nullptr;
+    rest_known_ = false;
     sync_secure_input();
     for (PointerState& ps : pointers_) { const unsigned depth = ps.dispatches; const std::uint32_t id = ps.id; ps = {}; ps.dispatches = depth; ps.id = id; }
     touch_scrolls_.clear();
@@ -1336,9 +1337,9 @@ bool Document::update(float dt) {
     }
     if (dt > 0) for (auto& [view, g] : glides_) glide(*view, g, dt);
     if (drag_.tick(dt)) changed = true;
-    const bool tooltip_was_visible = tooltip_visible_;
+    const Element* const tooltip_was = tooltip_element();
     update_tooltip(dt);
-    changed = changed || (draws_tooltip_ && tooltip_visible_ != tooltip_was_visible);
+    changed = changed || (draws_tooltip_ && tooltip_element() != tooltip_was);
     refresh_media();
     if (source_ && source_->version() != source_version_) { pull_bindings(); changed = true; }
     if (asset_resolver_ && localized_assets_pending_) {
@@ -1353,7 +1354,7 @@ bool Document::update(float dt) {
     if (localization_ && (localization_->version() != localization_version_ || localization_dirty_)) { pull_localization(); changed = true; }
     if (update_glyphs()) changed = true;
     // another round while geometry handlers dirty the layout again
-    bool force = changed;
+    bool force = changed, moved = false;
     style_stats_ = {};
     auto run_cascade = [&]() {
         if (!restyle_pending_) return false;
@@ -1425,7 +1426,7 @@ bool Document::update(float dt) {
                 last_layout_ = layout(*root_, width_, height_, measure_, pixel_grid_, layout_scratch_);
                 core::counter("ui.layout_scratch_bytes", "ui", static_cast<std::int64_t>(layout_scratch_.bytes()));
             }
-            changed = force = laid_out = true;
+            changed = force = laid_out = moved = true;
             inactive_released_ = false;
             const bool again = update_controls();
             if (!again) break;
@@ -1457,6 +1458,7 @@ bool Document::update(float dt) {
         if (inactive_released_) {
             changed = true;
             if (root_->layout_dirty()) {
+                moved = true;
                 JAGE_PROFILE_ZONE("ui.layout", "ui");
                 last_layout_ = layout(*root_, width_, height_, measure_, pixel_grid_, layout_scratch_);
                 core::counter("ui.layout_scratch_bytes", "ui", static_cast<std::int64_t>(layout_scratch_.bytes()));
@@ -1464,6 +1466,7 @@ bool Document::update(float dt) {
         }
     }
     inactive_released_ = false;
+    if (moved) look_under_pointer();
     if (menu_.place()) { (void)update(0); return true; }
     last_style_ = style_stats_;
     if (last_style_.elements > 0) {
@@ -1538,7 +1541,8 @@ bool Document::send_geometry() {
 
 // Only the net change of :hover is written: the ancestors both chains share keep it (manual 13, "What a change restyles").
 void Document::set_hovered(Element* e) {
-    hover_lost_ = false;
+    hover_lost_ = rest_known_ = false;
+    rests_on_ = nullptr;
     if (hovered_ == e) return;
     hide_tooltip();
     tooltip_suppressed_ = false;
@@ -2945,6 +2949,12 @@ void Document::release_pointer(Element& element, std::uint32_t id) {
     }
 }
 
+// Once per layout: a scroll moves the elements under a pointer that sends no event.
+void Document::look_under_pointer() {
+    rest_known_ = hovered_ != nullptr && !last_pointer_.touch && !drag_.active() && captured(last_pointer_.pointer_id) == nullptr;
+    rests_on_ = rest_known_ ? pick(*root_, last_pointer_.x, last_pointer_.y) : nullptr;
+}
+
 void Document::hide_tooltip() {
     tooltip_element_ = nullptr;
     tooltip_visible_ = false;
@@ -2952,9 +2962,9 @@ void Document::hide_tooltip() {
 }
 
 void Document::update_tooltip(float dt) {
-    Element* target = hovered_;
-    while (target != nullptr && target->tooltip().empty()) target = target->parent();
-    if (tooltip_suppressed_ || last_pointer_.touch || target == nullptr) { hide_tooltip(); return; }
+    const auto owner = [](Element* e) { while (e != nullptr && e->tooltip().empty()) e = e->parent(); return e; };
+    Element* target = owner(under_pointer());
+    if ((tooltip_suppressed_ && target == owner(hovered_)) || last_pointer_.touch || target == nullptr) { hide_tooltip(); return; }
     for (Element* p = target; p != nullptr; p = p->parent())
         if (p->style().display == Display::None || p->style().visibility == Visibility::Hidden) { hide_tooltip(); return; }
     if (tooltip_element_ != target) { hide_tooltip(); tooltip_element_ = target; }
@@ -3631,6 +3641,7 @@ void Document::forget(Element* e, bool destroying) {
     if (destroying && inside(text_pending_)) text_pending_ = nullptr;
     if (inside(focused_)) focus(nullptr);
     if (inside(tooltip_element_)) hide_tooltip();
+    if (inside(rests_on_)) rests_on_ = nullptr;
     struct LostCapture { Element* el; std::uint64_t id; std::uint32_t pid; };
     std::vector<LostCapture> lost_captures, lost_presses;
     for (PointerState& ps : pointers_) {
