@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <tuple>
 #include <unordered_map>
 
@@ -142,6 +143,14 @@ std::uint32_t append_shape_palette(std::span<const ShapeFrameRow> frames, std::s
 }
 
 struct Renderer::Skinning {
+    struct View {
+        Mat4 view;
+        Frustum frustum;
+        cull::MeshProjection projection;
+        std::uint32_t layers;
+        std::uint32_t drawn;  // those this pass draws: a camera rendered on request leaves the other cameras out
+    };
+    std::vector<View> views;
     struct SourceLod {
         std::vector<ShapeFrameRow> shapes;
         std::vector<schema::StringId> channels;
@@ -183,7 +192,8 @@ struct Renderer::Skinning {
         std::uint32_t capacity = 0, mesh = 0, lod = 0xFFFFFFFFu, parity = 0;
         bool morphed = false;
         bool written[2] = {false, false};
-        std::uint64_t source = 0, frame = 0;
+        bool aside = false;  // its newest vertices were made for a camera rendered on request: the next pass writes over them
+        std::uint64_t source = 0, frame = 0, shown = 0;  // its last pass, and the last one of a whole frame
     };
     using Dispatch = SkinDispatch;
     struct VelocityDraw { std::uint32_t mesh = 0; r::BufferHandle previous; bool has_previous = false; VelocityRecord record{}; };
@@ -212,7 +222,7 @@ struct Renderer::Skinning {
     std::vector<VelocityDraw> crowd_velocity;
     SkinStats stats;
     bool failed = false;
-    std::uint64_t frame = 0;
+    std::uint64_t frame = 0, shown = 0;  // the passes, and those of a whole frame
     r::OffFrameBuild build;
 };
 
@@ -536,7 +546,7 @@ bool ground_under(const ecs::World& world, ClothGroundRay ray, const ClothSurfac
 }
 }  // namespace
 
-void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& settings) {
+void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& settings, PixelRect frame_rect, std::uint64_t only_target) {
     skin_pose_hash_ = 0;
     if (cull_) cull_->cloth_rows.clear();
     for (const ExtractedInstance& e : extracted_) {
@@ -552,6 +562,8 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     JAGE_PROFILE_ZONE("skinning-prepare", "renderer");
     const core::Nanoseconds start = core::now();
     ++sk.frame;
+    if (only_target == 0) ++sk.shown;
+    const bool moves = only_target == 0 && history();
     const SkinStats timed = sk.stats;
     sk.stats = SkinStats{};
     sk.stats.gpu_ns = timed.gpu_ns;
@@ -571,27 +583,50 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         return;
     }
     if (sk.failed && sk.cloth_sources.empty()) return;
-    const Mat4 view = camera_.world.inverse_rigid();
-    const float aspect = camera_.camera.aspect > 0 ? camera_.camera.aspect : static_cast<float>(unscaled_width(settings)) / static_cast<float>(std::max(1u, unscaled_height(settings)));
-    const Mat4 unpadded = camera_projection(camera_.camera, aspect);
     const bool jittered = temporal_method(settings) || settings.reference_offset;
-    const Mat4 projection = jittered ? padded_projection(unpadded, settings.width, settings.height, 1.0f) : unpadded;
-    const Frustum frustum = Frustum::from(projection * view);
-    std::vector<Frustum> screen_frustums;
-    if (temporal_method(settings)) for (const ExtractedCamera& camera : extractor_.cameras) {
-        if (camera.camera.target_texture.id != 0 || camera.entity == camera_.entity) continue;
-        const PixelRect rect = camera_pixel_rect(camera.camera, settings.width, settings.height);
-        if (rect.width == 0 || rect.height == 0) continue;
-        const float screen_aspect = camera.camera.aspect > 0 ? camera.camera.aspect : static_cast<float>(rect.width) / static_cast<float>(rect.height);
-        const Mat4 screen_projection = padded_projection(camera_projection(camera.camera, screen_aspect), rect.width, rect.height, 1.0f);
-        screen_frustums.push_back(Frustum::from(screen_projection * camera.world.inverse_rigid()));
+    const auto make_frustum = [](const Camera& camera, const Mat4& view, std::uint32_t w, std::uint32_t h, bool pad, float aspect) {
+        const Mat4 projection = camera_projection(camera, aspect);
+        return Frustum::from((pad ? padded_projection(projection, w, h, 1.0f) : projection) * view);
+    };
+    sk.views.clear();
+    const auto add_view = [&](ExtractedCamera camera, PixelRect rect, bool drawn) {
+        if (!rect.width || !rect.height) return;
+        (void)pose_secondary(world, camera, rect.width, rect.height, false);
+        const Mat4 view = camera.world.inverse_rigid();
+        const bool pad = camera.camera.target_texture.id == 0 && temporal_method(settings);
+        const float aspect = camera.camera.aspect > 0 ? camera.camera.aspect : static_cast<float>(rect.width) / static_cast<float>(rect.height);
+        sk.views.push_back({view, make_frustum(camera.camera, view, rect.width, rect.height, pad, aspect),
+                            {camera.camera, camera.world.transform_point({}), mesh_lod_scale(settings, rect.height)}, camera.camera.layers, drawn ? camera.camera.layers : 0u});
+    };
+    for (const auto& camera : extractor_.cameras) {
+        if (!camera.camera.target_texture.id) break;  // targets precede the screen cameras
+        const auto slot = render_textures_.find(camera.camera.target_texture.id);
+        if (slot != render_textures_.end()) add_view(camera, camera_pixel_rect(camera.camera, slot->second.width, slot->second.height), only_target == 0 || camera.entity == only_target);
     }
-    // a skinned part's bounds against every screen camera's view
+    for (const LowerCamera& lower : lower_) add_view(lower.camera, lower.rect, only_target == 0);
+    const Mat4 view = camera_.world.inverse_rigid();
+    const bool split = !sk.views.empty() && frame_rect != PixelRect{0, 0, settings.width, settings.height};
+    const auto width = split ? frame_rect.width : unscaled_width(settings);
+    const auto height = split ? frame_rect.height : unscaled_height(settings);
+    const float aspect = camera_.camera.aspect > 0 ? camera_.camera.aspect : static_cast<float>(width) / static_cast<float>(std::max(1u, height));
+    const Frustum frustum = make_frustum(camera_.camera, view, split ? frame_rect.width : settings.width, split ? frame_rect.height : settings.height, jittered, aspect);
+    // a mirror shows the frame camera what its own layers leave out
+    std::uint32_t mirrored = 0;
+    if (settings.planar_probes != 0 && settings.reflection_probe_blending)
+        for (const ExtractedPlanarProbe& mirror : extractor_.planar_probes) if (mirror.probe.intensity > 0) mirrored |= mirror.probe.culling_mask;
+    // so does a probe's capture, which also runs in the pass of a camera rendered on request
+    std::uint32_t captured = 0;
+    if (!settings.neutral_light)
+        for (const ExtractedReflectionProbe& p : extractor_.reflection_probes) if (p.probe.type == ReflectionProbeType::Realtime) captured |= p.probe.culling_mask;
+    const std::uint32_t seen = camera_.camera.layers | mirrored | captured;
+    if (!sk.views.empty() && screen_camera_)
+        sk.views.push_back({view, frustum, {camera_.camera, level_eye(camera_.world.transform_point({})), mesh_lod_scale(settings, height)}, seen, only_target == 0 ? seen : captured});
     const auto in_view = [&](const ExtractedInstance& e, schema::Vec3 lo, schema::Vec3 hi) {
         const schema::Vec3 c = e.world.transform_point({(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2});
         const float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;
         const float radius = std::sqrt(dx * dx + dy * dy + dz * dz) / 2 * max_scale(e.world);
-        return frustum.contains_sphere(c, radius) || std::any_of(screen_frustums.begin(), screen_frustums.end(), [&](const Frustum& other) { return other.contains_sphere(c, radius); });
+        if (sk.views.empty()) return frustum.contains_sphere(c, radius);
+        return std::ranges::any_of(sk.views, [&](const auto& v) { return (v.drawn & e.layers) && v.frustum.contains_sphere(c, radius); });
     };
     const auto velocity_draw = [&](const ExtractedInstance& e, std::uint32_t mesh, r::BufferHandle previous, bool has_previous) {
         const auto at = static_cast<std::size_t>(&e - extracted_.data());
@@ -611,13 +646,13 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     // what the part drew in the last frame, invalid when that was nothing, another mesh or another level; `now` becomes its last
     const auto last_drawn = [&](std::uint64_t part, std::uint64_t source, std::uint32_t lod, r::BufferHandle now) {
         Skinning::Drawn& last = sk.drawn[part];
-        const r::BufferHandle previous = last.frame + 1 == sk.frame && last.source == source && last.lod == lod ? last.vertices : r::BufferHandle{};
-        last = Skinning::Drawn{now, source, sk.frame, lod};
+        const r::BufferHandle previous = last.frame + 1 == sk.shown && last.source == source && last.lod == lod ? last.vertices : r::BufferHandle{};
+        last = Skinning::Drawn{now, source, sk.shown, lod};
         return previous;
     };
     const auto crowd_motion = [&](const ExtractedInstance& e, std::uint64_t part, const Skinning::Shared& group) {
-        if (!history()) return;
-        if (const auto it = sk.drawn.find(part); it != sk.drawn.end() && it->second.frame == sk.frame) return;  // an extra material's pass
+        if (!moves) return;
+        if (const auto it = sk.drawn.find(part); it != sk.drawn.end() && it->second.frame == sk.shown) return;  // an extra material's pass
         const r::BufferHandle previous = last_drawn(part, e.mesh_key, 0, group.vertices);  // a group skins its first LOD
         if (writes_motion(e) && (!settings.frustum_culling || in_view(e, group.lo, group.hi)))
             sk.crowd_velocity.push_back(velocity_draw(e, group.mesh, previous.valid() ? previous : group.vertices, previous.valid()));
@@ -655,7 +690,10 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     bool starved = false;
     const auto schedule = [&](const ExtractedInstance& e, const PreparedCloth& asset, const Cloth& component, jobs::Counter& done) {
         const auto& cloth = asset.settings;
-        const float distance = length(view.transform_point({e.world.m[12], e.world.m[13], e.world.m[14]}));
+        const schema::Vec3 position{e.world.m[12], e.world.m[13], e.world.m[14]};
+        float distance = std::numeric_limits<float>::infinity();
+        for (const auto& v : sk.views) if (v.layers & e.layers) distance = std::min(distance, length(v.view.transform_point(position)));
+        if (!std::isfinite(distance)) distance = length(view.transform_point(position));
         if (distance >= cloth.sleep_distance) return;
         const auto* sm = world.get_read<SkinnedMesh>(e.entity);
         const auto src_it = sk.sources.find(e.mesh_key);
@@ -772,7 +810,16 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
             }
         }
         const auto begin = sk.palette.size();
-        const auto pick = [&] { return std::min<std::uint32_t>(select_lod(src.lod_proxy, e.world, settings, e.lod_bias), static_cast<std::uint32_t>(src.lods.size() - 1)); };
+        const auto pick = [&] {
+            if (src.lods.size() <= 1) return 0u;
+            // The largest projected sphere has the smallest denominator. Test the level table once.
+            const auto center = e.world.transform_point(src.lod_proxy.bounds_center);
+            float span2 = std::numeric_limits<float>::infinity();
+            for (const auto& v : sk.views) if (v.layers & e.layers) span2 = std::min(span2, v.projection.span2(center));
+            // the frame camera decides for what no camera's layers show
+            if (!std::isfinite(span2)) return select_lod(src.lod_proxy, e.world, settings, e.lod_bias);
+            return cull::mesh_level(src.lod_proxy, e.world, e.lod_bias, span2, settings.triangle_budget ? triangle_frame_.step : 0u);
+        };
         std::uint32_t lod = shaped && !cloth ? pick() : 0;
         std::uint32_t morph = 0;
         float extent = 0;
@@ -814,8 +861,9 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         if (!cloth && !posed && morph == 0) {
             if (!shaped) continue;
             // back at rest, one last pass keeps the motion of the return; then the static mesh draws
-            if (request == sk.instances.end() || request->second.frame + 1 != sk.frame || !request->second.morphed) {
-                if (history()) sk.rested[part] = {sk.frame, lod};
+            const bool drew = request != sk.instances.end() && (request->second.frame + 1 == sk.frame || request->second.shown + 1 == sk.shown);
+            if (!drew || !(request->second.morphed || request->second.aside)) {
+                if (moves) sk.rested[part] = {sk.shown, lod};
                 continue;
             }
             sk.palette.resize(begin + 12);
@@ -862,7 +910,8 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
                 bd.name = "cloth-vertices";
                 out = device_.create_buffer(bd, bytes_of(vertices));
                 if (!out.valid()) { warn(e, "upload"); continue; }
-                inst.parity ^= 1u;
+                if (!inst.aside) inst.parity ^= 1u;
+                inst.aside = true;
                 if (inst.out[inst.parity].valid()) device_.destroy(inst.out[inst.parity]);
                 inst.out[inst.parity] = out;
                 if (inst.lod != 0) {
@@ -899,7 +948,8 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
                 inst.lod = 0xFFFFFFFFu;
                 inst.source = e.mesh_key;
             }
-            inst.parity ^= 1u;
+            if (!inst.aside) inst.parity ^= 1u;
+            inst.aside = true;
             out = inst.out[inst.parity];
             count = sl.vertex_count;
             if (inst.lod != lod) {
@@ -916,19 +966,23 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
             poses = core::hash_combine(poses, from);
         }
         inst.frame = sk.frame;
+        if (only_target == 0) { inst.aside = false; inst.shown = sk.shown; }
         inst.morphed = morph != 0;
         if (auto [it, made] = mesh_binding_.try_emplace(key, inst.mesh); made || it->second != inst.mesh) { it->second = inst.mesh; ++binding_serial_; }
         if (group != 0) {
             const auto& made = sk.shared[group] = Skinning::Shared{key, lo, hi, inst.mesh, out};
             crowd_motion(e, part, made);
-        } else if (const r::BufferHandle previous = history() ? last_drawn(part, e.mesh_key, lod, out) : r::BufferHandle{}; history() && writes_motion(e)) {
-            auto d = velocity_draw(e, inst.mesh, previous.valid() ? previous : out, previous.valid());
-            // the first shaped frame after rest moves from the static vertices
-            if (const auto rest = sk.rested.find(part); !d.has_previous && morph != 0 && rest != sk.rested.end() && rest->second.frame + 1 == sk.frame && rest->second.lod == lod) {
-                d.previous = src.lods[lod].vertices;
-                d.has_previous = true;
+        } else if (const r::BufferHandle previous = moves ? last_drawn(part, e.mesh_key, lod, out) : r::BufferHandle{}; moves) {
+            sk.stats.moving += previous.valid() ? 1u : 0u;
+            if (writes_motion(e)) {
+                auto d = velocity_draw(e, inst.mesh, previous.valid() ? previous : out, previous.valid());
+                // the first shaped frame after rest moves from the static vertices
+                if (const auto rest = sk.rested.find(part); !d.has_previous && morph != 0 && rest != sk.rested.end() && rest->second.frame + 1 == sk.shown && rest->second.lod == lod) {
+                    d.previous = src.lods[lod].vertices;
+                    d.has_previous = true;
+                }
+                sk.velocity.push_back(d);
             }
-            sk.velocity.push_back(d);
         }
         inst.written[inst.parity] = true;
         draw_as(e, key);
@@ -936,12 +990,13 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         sk.stats.vertices += count;
         sk.stats.joints += static_cast<std::uint32_t>(joints);
     }
-    std::erase_if(sk.rested, [&](const auto& row) { return row.second.frame != sk.frame; });
-    if (history()) std::erase_if(sk.drawn, [&](const auto& row) { return row.second.frame != sk.frame; });
-    // instances whose entity left the frame give their buffers back
+    if (only_target == 0) std::erase_if(sk.rested, [&](const auto& row) { return row.second.frame != sk.shown; });
+    if (moves) std::erase_if(sk.drawn, [&](const auto& row) { return row.second.frame != sk.shown; });
+    // what nothing draws gives its buffers back: by whole frames if one drew it, since the next frame's motion reads them, else by passes
     for (auto it = sk.instances.begin(); it != sk.instances.end();) {
         const auto& instance = it->second;
-        if (instance.frame + (instance.cloth ? 120u : 3u) >= sk.frame) { ++it; continue; }
+        const std::uint64_t kept = instance.cloth ? 120u : 3u;
+        if (instance.frame + kept >= sk.frame || (instance.shown != 0 && instance.shown + kept >= sk.shown)) { ++it; continue; }
         for (r::BufferHandle& b : it->second.out) if (b.valid()) device_.destroy(b);
         if (it->second.mesh != 0) meshes_->release(it->second.mesh);
         binding_serial_ += mesh_binding_.erase(kSkinKeyBit | (it->first & ~0xFFF0000000000000ull));

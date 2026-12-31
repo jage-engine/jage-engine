@@ -114,6 +114,11 @@ The report lists each setting with its value, where the value comes from and wha
 }
 ```
 
+To undo a temporary change from a script, call `Quality.Unset("lod.mesh_threshold")`.
+This removes the value supplied by `Quality.Set("lod.mesh_threshold", value, false)`.
+The tier applies again unless another setting takes priority. The player's saved choices and
+any locks you set stay in place.
+
 ### Leave out objects behind walls
 
 A street may show only the walls of a house. Occlusion culling checks the depth of those walls
@@ -2894,7 +2899,7 @@ in flight: the test `runtime.cameras_render_in_flight_without_a_cpu_wait_and_mat
 records three frames with two extra cameras back to back and reads the same bytes as a waited frame.
 
 A camera other than the frame camera changes none of the frame camera's history: it renders with no
-motion history (zero velocities), reads the animated LOD cross-fade states without advancing them,
+motion history (zero velocities), picks its own mesh level even during a timed fade on the frame camera,
 and writes neither the previous world matrices nor the previous view-projection. The first graph of
 a frame records the reflection probe atlas update; the later ones import the updated atlas. The
 environment bake, or one stage of it, runs in a graph of its own before the first camera graph that finds an input changed
@@ -3114,9 +3119,7 @@ renderer object, a tier block, a profile and `--change-key render.scale=0.667@fr
 - What scales: the frame camera's targets and every pass sized from them, since `render` replaces the frame settings' `width`
   and `height` by the scaled size before anything is made from them. `RenderSettings::display_width`
   and `display_height` keep the rect's size for the projection's aspect (`unscaled_width`, `unscaled_height`), so framing
-  stays as at scale 1. Low forms pick perspective mesh and skin LOD from the scaled scene height, capped at 1080 lines;
-  other perspective forms keep their 1080-line mesh LOD reference. The CPU and GPU cull stages use the same height and rebuild their LOD
-  records when it changes. Lower screen cameras, cameras that render into textures and reflection probe captures stay at
+  stays as at scale 1. Mesh levels follow the unscaled height on every tier (section "When a level switches"). Lower screen cameras, cameras that render into textures and reflection probe captures stay at
   their sizes.
 - The upscale: `render` into a target adds `frame-upscale` (`present.slang` `fsUpscale` or `fsUpscaleBicubic`) in place of the
   present copy, straight into the target when it is a whole RGBA16Float render target, else into `frame-upscaled` and the copy
@@ -4230,7 +4233,7 @@ Keep the exponent within plus or minus the number of significant binary digits
 of a float. This bounds both the error and its reciprocal at the resolution of
 a unit diameter and keeps the squared thresholds finite.
 
-Asset-derived mesh levels also encode a one-pixel error against 1080 scene lines. In Low, the effective reach for perspective mesh and skinned LODs is multiplied by the scene height divided by 1080, capped at 1. This aligns vertex detail with the pixels processed by opaque, depth and shadow draws. The CPU and GPU cull stages use the same reach; a change in scene height rebuilds their LOD records.
+Asset-derived mesh levels also encode a one-pixel error against 1080 lines. Both cull stages scale the switch distances by the view's display height and the tier's pixel threshold (section "When a level switches").
 
 The same Radeon and flight (D3D12, Steam stopped, 2026-12-19) gave these GPU pass medians from frame 60 onward, with occlusion off and render scale 0.6. The displayed sizes produce 768 x 480 and 1152 x 648 scene pixels. Each before and after flight used the same project and player settings.
 
@@ -4597,7 +4600,7 @@ The renderer owns `ClothSolver` in `jage/renderer/cloth_solver.hpp`. The client 
 
 The renderer samples poses and gathers colliders before issuing one job per active cloth primitive. The host supplies spring and rigid capsule shapes through `Renderer::set_cloth_source`. Joint names are interned at bind. The frame thread waits for the jobs before publishing vertices. At `sleep_distance` a character uses ordinary GPU skinning and a fixed support uses its source mesh. Distance and disabled cloth are silent. A failed bind or update takes the same path and warns once per entity. The warning names the failed operation. Check the pin count against the vertex count for a bind failure and the gust range (0 to 1) for an update failure. A settled nearby drape keeps its uploaded mesh while its inputs are unchanged. Only a changing primitive marks the cloth as moving for local shadows.
 
-After the solve, particles supply area-weighted normals. Render vertices retain the orientation of a reverse face and their own UV tangents with handedness. Local bounds come from the simulated positions. A CPU upload supplies the 64-byte vertex format to depth, colour and shadow passes. Two buffer slots keep current and previous vertices for skinned velocity, with the previous vertex stream on devices without graphics storage buffers. A secondary view shares the frame camera's result. The pose hash includes the deformed vertices.
+After the solve, particles supply area-weighted normals. Render vertices retain the orientation of a reverse face and their own UV tangents with handedness. Local bounds come from the simulated positions. A CPU upload supplies the 64-byte vertex format to depth, colour and shadow passes. Two buffer slots keep current and previous vertices for skinned velocity, with the previous vertex stream on devices without graphics storage buffers. Screen and texture cameras share one solve at the distance of the nearest camera whose mask includes the cloth. Test `cloth.a_flag_stays_awake_for_a_near_texture_camera` keeps a flag awake for a close texture camera. The pose hash includes the deformed vertices.
 
 ### Skinning without compute buffers
 
@@ -9375,6 +9378,14 @@ A mesh's level is picked from the size of its bounding sphere on the screen, sca
 The high tier's one pixel holds the picture, the medium tier takes 1.41 and the low tier 2.67, which is two drawn pixels at its render scale of 0.75. A renderer's own `lod_bias` moves its levels in powers of two. `RenderSettings::lod_bias` (key `lod.bias`, `Quality.LodBias`) belongs to the LOD groups alone, whose screen heights an author states; a level of a project's `quality.levels` sets both, `lod_bias` for the groups and `mesh_lod_threshold` over the tier's value.
 
 A renderer draws all parts of its mesh at the level of the first one. `bind_mesh_parts` therefore lowers the first part's fractions to what the other parts allow, each converted from its own size to the first one's (`MeshStore::join_levels`), so a flat first part does not take the detail of the others. Skinned parts pick a level each. Test `renderer.batching` `a_flat_first_part_does_not_take_the_detail_of_the_others`.
+
+A rigid mesh picks separately in each view. Both cull stages use that camera's projection and the height of its pixel rect, including a camera that draws into a render texture or one side of a split screen. A timed mesh fade belongs to the frame camera. A secondary camera draws its own level throughout that fade.
+
+A skinned part or an active blend shape has one set of deformed vertices for the frame. Before skinning, each screen or texture camera whose layers include the part contributes its projected size. The largest size in pixels decides the shared level. A narrow field of view or a taller picture can outweigh a shorter distance. A fully covered screen camera or an unbound target contributes nothing. A mirror shows the frame camera what its own layers may leave out, a first-person body for example, so the layers of the placed mirrors count as the frame camera's here. So do the layers of the Realtime reflection probes, whose captures draw the same vertices. The frame camera also decides for a part that no camera's layers include. The posed bounds can keep the part in view for any of these cameras, even with temporal antialiasing off. The part is skinned once. A crowd sharing a pose still uses its full level. Shadows use the deformed vertices where shared and keep their own texel rule for rigid geometry.
+
+`Renderer::render_camera` renders one texture camera on request. It skins what that camera sees and what a Realtime probe can capture in that pass, at the level all cameras of the frame decide, so a script that renders a camera before every frame changes no level. The next frame writes over the vertices of that draw and moves from those of the frame before. It finds them however many such draws stand between the two and whether they show the part or not: what a frame drew is freed after 3 frames without it, a cloth after 120, and what only such draws made after as many of them (test `cloth.four_script_draws_that_miss_a_mesh_keep_its_vertices_and_its_motion`).
+
+`renderer.cullgpu` compares the close view's pixels as the frame camera moves from beside it to 1000 m away (texture) or 2000 m away (split screen). It checks rigid and skinned meshes on both stages, an active shape, timed fades in both views, layer masks, an orthographic view, the lines in a texture viewport, a camera rendered on request and a part that only a mirror or a probe's capture shows. The full level has 13,625 vertices and the other 45.
 
 An impostor starts below its `screen_fraction`, a share of the view's height, so neither more lines nor turning the model push it away (`impostor_lod_scale`): equal trees of a wood switch at one distance whatever their yaw. A threshold over one pixel brings it nearer in the same proportion as the mesh levels, one under a pixel leaves it where the component states; with the low forms a view under 1080 lines brings it nearer too. A plant of a vegetation layer switches by its own drawn height over the view's lines and reads the same threshold (chapter 48, "A plant's own height"); a level its row sets in metres reads neither. Tests: `renderer.batching` `levels_switch_on_the_views_lines_and_never_as_the_model_turns`, `renderer.cullgpu` `the_views_lines_move_the_levels_and_the_groups_bias_does_not_on_both_stages`.
 

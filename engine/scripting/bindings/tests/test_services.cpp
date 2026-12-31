@@ -1473,6 +1473,7 @@ JAGE_TEST(app, quality_keys_locks_persistence_and_events_cross_the_managed_surfa
     jage::sim::Simulation sim(world, 60);
     const Results changed = call("QualityChange", world, sim);
     if (!changed.empty()) {
+        JAGE_CHECK(changed.at("unset") == "True" && changed.at("saved_untouched") == "True");
         JAGE_CHECK(changed.at("set") == "True" && changed.at("player") == "2");
         JAGE_CHECK(changed.at("lock") == "True" && changed.at("locked") == "3");
         JAGE_CHECK(changed.at("variant") == "True" && changed.at("saved") == "True");

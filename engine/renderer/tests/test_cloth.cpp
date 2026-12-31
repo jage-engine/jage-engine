@@ -436,6 +436,38 @@ JAGE_TEST(cloth, a_static_flag_writes_motion_without_a_skin_or_a_world_change) {
     if (jage::test::require_graphics_device(dev != nullptr, "cloth motion")) flag_motion(std::move(dev));
 }
 
+JAGE_TEST(cloth, a_flag_stays_awake_for_a_near_texture_camera) {
+    auto dev = jage::test::try_create_native_device("cloth-camera");
+    if (!jage::test::require_graphics_device(dev, "cloth camera")) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::Renderer renderer(*dev);
+    std::string error;
+    if (!renderer.init(error)) { JAGE_CHECK(false); return; }
+    rn::PreparedCloth asset;
+    asset.id = 42;
+    asset.mesh = 43;
+    asset.region = grid(16, 10, false);
+    asset.region.bounds_min = {-0.5f, -0.5f, 0};
+    asset.region.bounds_max = {0.5f, 0.5f, 0};
+    renderer.bind_mesh(43, renderer.meshes().add_primitive("cloth/near", asset.region));
+    renderer.bind_cloth(asset);
+    renderer.bind_material(44, renderer.materials().default_material());
+    jage::ecs::World world;
+    const auto flag = world.create<jage::scene::Transform, rn::MeshRenderer, rn::Cloth>();
+    world.get<rn::MeshRenderer>(flag)->mesh.id = 43;
+    world.get<rn::MeshRenderer>(flag)->material.id = 44;
+    world.get<rn::Cloth>(flag)->asset.id = 42;
+    const auto far_camera = world.create<jage::scene::Transform, rn::Camera>();
+    world.get<jage::scene::Transform>(far_camera)->position.z = 1000;
+    const auto near_camera = world.create<jage::scene::Transform, rn::Camera>();
+    world.get<jage::scene::Transform>(near_camera)->position.z = 2;
+    world.get<rn::Camera>(near_camera)->target_texture.id = renderer.create_render_texture("flag", 64, 64);
+    world.advance_tick();
+    std::vector<std::uint8_t> image;
+    JAGE_CHECK(renderer.render_to_image(world, rn::test_scene_settings(), image, error));
+    JAGE_CHECK(renderer.stats().cameras == 2 && renderer.skin_stats().vertices == 160 && renderer.skin_stats().dispatches == 0);
+}
+
 JAGE_TEST(cloth, a_flag_lags_behind_its_moving_entity_across_a_change_of_the_render_origin) {
     const jage::test::QuietDevices quiet;
     auto dev = jage::test::try_create_native_device("cloth-lag");
@@ -898,6 +930,48 @@ JAGE_TEST(runtime, a_static_mesh_writes_the_motion_of_its_shape_from_the_first_f
     std::printf("    shape motion %.3f px out, %.3f px back\n", static_cast<double>(out), static_cast<double>(back));
     JAGE_CHECK(out > 1 && std::abs(out - back) < 0.05f);
     JAGE_CHECK(pair.draw().dispatches == 0 && pair.motion() < 0.01f);
+}
+
+// The game renders a camera of its own four times between two frames, and that camera's layers leave both parts out.
+JAGE_TEST(cloth, four_script_draws_that_miss_a_mesh_keep_its_vertices_and_its_motion) {
+    const jage::test::QuietDevices quiet;
+    for (const bool rigged : {true, false}) {
+        ShapedPair pair;
+        if (!pair.start(rigged)) return;
+        const auto icon = pair.world.create<jage::scene::Transform, rn::Camera>();
+        pair.world.get<jage::scene::Transform>(icon)->position.z = 3;
+        pair.world.get<rn::Camera>(icon)->layers = 2;
+        pair.world.get<rn::Camera>(icon)->target_texture.id = pair.renderer->create_render_texture("shaped/icon", 32, 32);
+        pair.world.advance_tick();
+        pair.settings.shadows = false;
+        const std::uint32_t parts = rigged ? 2 : 1;
+        for (int i = 0; i < 3; ++i) (void)pair.draw();
+        const jage::test::RhiErrors errors;
+        float out[2]{}, back[2]{};
+        for (const bool scripted : {false, true}) {
+            const auto next = [&](float weight) {
+                pair.weights[pair.a.id()] = weight;
+                std::uint32_t drawn = 0;
+                for (int i = 0; scripted && i < 4; ++i) {
+                    pair.world.advance_tick();
+                    pair.dev->begin_frame();
+                    JAGE_CHECK(pair.renderer->render_camera(pair.world, icon, pair.settings));
+                    pair.dev->end_frame();
+                    drawn += pair.renderer->skin_stats().dispatches;
+                }
+                const auto stats = pair.draw();
+                JAGE_CHECK(drawn == 0 && stats.dispatches == parts && (!rigged || stats.moving == 2));
+                return pair.motion();
+            };
+            out[scripted] = next(1);
+            back[scripted] = next(0);
+            for (int i = 0; i < 2; ++i) (void)pair.draw();
+        }
+        std::printf("    %s: motion %.3f px out and %.3f back, with four draws between %.3f and %.3f\n%s", rigged ? "skinned" : "shaped",
+                    static_cast<double>(out[0]), static_cast<double>(back[0]), static_cast<double>(out[1]), static_cast<double>(back[1]), errors.text().c_str());
+        JAGE_CHECK(errors.text().empty() && out[0] > 1 && back[0] > 1);
+        JAGE_CHECK(std::abs(out[1] - out[0]) < 0.05f && std::abs(back[1] - back[0]) < 0.05f);
+    }
 }
 
 JAGE_TEST(cloth, the_headless_probe_reports_the_simulated_vertices) {

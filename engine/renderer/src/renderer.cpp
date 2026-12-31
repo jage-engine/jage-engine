@@ -2247,9 +2247,10 @@ schema::Vec3 Renderer::level_eye(const schema::Vec3& eye) const noexcept {
     return level_eye_held_ && history() && (dx * dx + dy * dy) + dz * dz <= kLevelHold * kLevelHold ? level_eye_ : eye;
 }
 
-float mesh_lod_scale(const RenderSettings& s) noexcept {
-    return static_cast<float>(std::max(unscaled_height(s), 1u)) / 1080.0f / std::max(s.mesh_lod_threshold, 1.0f / 1024);
+float mesh_lod_scale(const RenderSettings& s, std::uint32_t lines) noexcept {
+    return static_cast<float>(std::max(lines, 1u)) / 1080.0f / std::max(s.mesh_lod_threshold, 1.0f / 1024);
 }
+float mesh_lod_scale(const RenderSettings& s) noexcept { return mesh_lod_scale(s, unscaled_height(s)); }
 float impostor_lod_scale(const RenderSettings& s) noexcept {
     const std::uint32_t lines = std::max(unscaled_height(s), 1u);
     const float threshold = std::max(s.mesh_lod_threshold, 1.0f / 1024);
@@ -2259,25 +2260,9 @@ float impostor_lod_scale(const RenderSettings& s) noexcept {
 std::uint32_t Renderer::select_lod(const GpuMesh& mesh, const Mat4& world, const RenderSettings& settings, float lod_bias, float impostor_fraction) const {
     const bool impostor = impostor_fraction > 0 && !mesh.lods.empty();
     if (mesh.lods.size() <= 1 && !impostor) return 0;
-    // the cull stage's form: the bounding sphere's projected size against each switch fraction, squared
-    std::uint32_t table[1 + cull::kMaxLevels] = {static_cast<std::uint32_t>(std::min<std::size_t>(mesh.lods.size(), cull::kMaxLevels))};
-    for (std::uint32_t i = 0; i < table[0]; ++i) table[1 + i] = std::bit_cast<std::uint32_t>(mesh.lods[i].screen_fraction);
-    const schema::Vec3 c = world.transform_point(mesh.bounds_center);
-    const float reach = mesh.bounds_radius * max_scale(world) * static_cast<float>(core::detmath::pow(2.0, static_cast<double>(lod_bias)));
-    const float per_view = 1.0f / mesh_lod_scale(settings);
-    cull::Size size;
-    if (camera_.camera.orthographic) size = {reach * reach, (camera_.camera.ortho_size * per_view) * (camera_.camera.ortho_size * per_view)};
-    else {
-        const schema::Vec3 cam = level_eye(camera_.world.transform_point({0, 0, 0}));
-        const float dx = c.x - cam.x, dy = c.y - cam.y, dz = c.z - cam.z;
-        const float t = static_cast<float>(core::detmath::tan(static_cast<double>(camera_.camera.fov * 3.14159265f / 180 / 2)));
-        size = {reach * reach, std::max((dx * dx + dy * dy) + dz * dz, 0.000001f) * ((t * per_view) * (t * per_view))};
-    }
-    if (settings.triangle_budget != 0 && lod_bias <= 0) {
-        const float error = level_error(triangle_frame_.step);
-        size.b *= error * error;
-    }
-    return cull::select_lod(table, impostor, impostor_fraction * impostor_lod_scale(settings), size);
+    const cull::MeshProjection projection(camera_.camera, camera_.camera.orthographic ? schema::Vec3{} : level_eye(camera_.world.transform_point({})), mesh_lod_scale(settings));
+    return cull::mesh_level(mesh, world, lod_bias, projection.span2(world.transform_point(mesh.bounds_center)),
+                            settings.triangle_budget != 0 ? triangle_frame_.step : 0u, impostor_fraction * impostor_lod_scale(settings));
 }
 
 std::uint32_t Renderer::impostor_of(const ExtractedInstance& e, const RenderSettings& settings) const {
@@ -2297,7 +2282,8 @@ Renderer::LodPick Renderer::pick_lod(const GpuMesh& mesh, const ExtractedInstanc
     if (!settings.lod_cross_fade || levels <= 1) return pick;
     if (e.lod_fade_animate) {
         // Animated cross-fading: every change fades over the duration, the new LOD growing in.
-        // a camera other than the frame camera reads the frame camera's fade states and changes none
+        // Only a replay of the frame camera can borrow its timed fade.
+        if (!reads_history()) return pick;
         if (!history()) {
             const auto it = lod_fade_states_.find(e.entity.id());
             if (it == lod_fade_states_.end() || it->second.previous == 0xFFFFFFFFu || it->second.levels != mesh_levels) return pick;
@@ -3733,7 +3719,23 @@ void Renderer::collect_mip_view(ecs::World& world, const RenderSettings& setting
     mip_views_.push_back({eye.entity, demands, std::uint64_t{std::min(policy->budget_mib, 16384u)} << 20, std::min(policy->keep_frames, 600u)});
 }
 
-void Renderer::begin_frame(ecs::World& world, const RenderSettings& settings) {
+ViewOverride Renderer::pose_secondary(ecs::World& world, ExtractedCamera& camera, std::uint32_t width, std::uint32_t height, bool consume) const {
+    if (!presented_.view) return {};
+    const float aspect = camera.camera.aspect > 0 ? camera.camera.aspect : static_cast<float>(width) / static_cast<float>(std::max(1u, height));
+    // A view speaks world space, the frame's cameras are relative to the render origin.
+    ExtractedCamera posed = camera;
+    const auto shift = [&m = posed.world.m](float x, float y, float z) { m[12] += x; m[13] += y; m[14] += z; };
+    shift(render_origin_.x, render_origin_.y, render_origin_.z);
+    const auto result = presented_.view(world, posed, aspect, false, consume);
+    if (result.active) {
+        apply_view_2d(world, posed, result);
+        shift(-render_origin_.x, -render_origin_.y, -render_origin_.z);
+        camera = posed;
+    }
+    return result;
+}
+
+PixelRect Renderer::begin_frame(ecs::World& world, const RenderSettings& settings, std::uint64_t only_target) {
     JAGE_PROFILE_ZONE("begin-frame", "renderer");
     core::ZoneSequence part("assets-release", "renderer");
     ++frame_;
@@ -3875,9 +3877,15 @@ void Renderer::begin_frame(ecs::World& world, const RenderSettings& settings) {
     store_budget_ = settings.store_upload_budget;
     update_store(true);
     part.next("skinning-and-probes");
-    prepare_skinning(world, settings);
+    PixelRect frame_rect = camera_pixel_rect(camera_.camera, settings.width, settings.height);
+    if (frame_rect.width == 0 || frame_rect.height == 0) frame_rect = PixelRect{0, 0, settings.width, settings.height};
+    // screen cameras below the frame camera, each into its rect of the target unless a later camera covers it
+    lower_cameras(camera_, settings, frame_rect);
+    prepare_skinning(world, settings, frame_rect, only_target);
+    if (only_target != 0) lower_.clear();
     // probe captures render through `render` first (nested graphs), then the atlas update
     prepare_reflection_probes(world, settings);
+    return frame_rect;
 }
 
 rg::TextureId Renderer::render_frame(ecs::World& world, rg::Graph& graph, const RenderSettings& settings) {
@@ -4033,7 +4041,7 @@ void Renderer::render(ecs::World& world, rg::Graph& graph, rg::TextureId target,
     const bool copied = !env_flight_whole_ || device_.completed_value(env_probe_queue_) >= env_probe_fence_;
     if ((settings.environment_amortised || settings.environment_beside) && ((env_stage_ == 2 && copied && env_frame_ - env_switch_frame_ < 0x80000000u) || (env_stage_ == 3 && fade_ends))) switch_environment();
     meet_first_environment(settings);
-    begin_frame(world, settings);
+    const PixelRect frame_rect = begin_frame(world, settings);
     env_fade_.stand = false;
     // the frame's cut, read here once for every reader; a reference frame leaves it pending
     if (camera_.valid) {
@@ -4099,12 +4107,8 @@ void Renderer::render(ecs::World& world, rg::Graph& graph, rg::TextureId target,
         if (rendered_cameras_.size() >= 1024) rendered_cameras_.erase(rendered_cameras_.begin(), rendered_cameras_.begin() + 512);  // nobody drains: keep the newest
         rendered_cameras_.push_back(frame_camera.entity);
     }
-    // screen cameras below the frame camera, each into its rect of the target unless a later camera covers it
-    PixelRect frame_rect = camera_pixel_rect(frame_camera.camera, settings.width, settings.height);
-    if (frame_rect.width == 0 || frame_rect.height == 0) frame_rect = PixelRect{0, 0, settings.width, settings.height};
     const bool full = frame_rect == PixelRect{0, 0, settings.width, settings.height};
     lower_temporal_bytes_ = 0;
-    lower_cameras(frame_camera, settings, frame_rect);
     gather_gate_ = {};
     if (low_profile_) gather_gate_ = "low shader profile";
     if (!lower_.empty() && !settings.final_gather_split) gather_gate_ = "split disabled";
@@ -4477,21 +4481,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     if (capturing_) camera_ = capture_camera_;
     else if (secondary_) {
         camera_ = secondary_camera_;
-        view_override_ = {};
-        if (presented_.view && !planar_clip_) {
-            const float aspect = camera_.camera.aspect > 0 ? camera_.camera.aspect
-                                                            : static_cast<float>(settings.width) / static_cast<float>(std::max(1u, settings.height));
-            // a view speaks world space, the frame's cameras are relative to the render origin
-            ExtractedCamera posed = camera_;
-            const auto shift = [&m = posed.world.m](float x, float y, float z) { m[12] += x; m[13] += y; m[14] += z; };
-            shift(render_origin_.x, render_origin_.y, render_origin_.z);
-            view_override_ = presented_.view(world, posed, aspect, false, true);
-            if (view_override_.active) {
-                apply_view_2d(world, posed, view_override_);
-                shift(-render_origin_.x, -render_origin_.y, -render_origin_.z);
-                camera_ = posed;
-            }
-        }
+        view_override_ = planar_clip_ ? ViewOverride{} : pose_secondary(world, camera_, settings.width, settings.height, true);
     }
     const std::uint32_t asked_msaa = hold_view_samples(settings);
     passes_covered_ = covered_inputs(settings, forward_samples(settings, camera_.camera));

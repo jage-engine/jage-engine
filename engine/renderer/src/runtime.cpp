@@ -827,7 +827,7 @@ bool Renderer::render_camera(ecs::World& world, ecs::Entity camera, const Render
     RenderSettings settings = asked;
     if (next_settings_ && drawn_settings_ && next_settings_->keyed == keyed_settings(asked)) drawn_settings_->apply(settings);
     settings.upscaler = UpscalerBackend::None;
-    begin_frame(world, settings);
+    begin_frame(world, settings, camera.id());
     bool ok = false;
     for (std::size_t i = 0; i < extractor_.cameras.size() && !ok; ++i) {
         const ExtractedCamera& c = extractor_.cameras[i];

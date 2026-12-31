@@ -508,6 +508,7 @@ void sun_cache_moving_colour(bool drawn, float rgb[3]) noexcept;
 [[nodiscard]] inline std::uint32_t unscaled_width(const RenderSettings& s) noexcept { return s.display_width != 0 ? s.display_width : s.width; }
 [[nodiscard]] inline std::uint32_t unscaled_height(const RenderSettings& s) noexcept { return s.display_height != 0 ? s.display_height : s.height; }
 // The view's height in thresholds against the 1080 the levels' screen fractions are made for: 1 at 1080 lines and one pixel.
+[[nodiscard]] float mesh_lod_scale(const RenderSettings& s, std::uint32_t lines) noexcept;
 [[nodiscard]] float mesh_lod_scale(const RenderSettings& s) noexcept;
 // What an impostor's screen_fraction is multiplied with, so that it stays a share of the view's height; a threshold over one pixel brings it nearer.
 [[nodiscard]] float impostor_lod_scale(const RenderSettings& s) noexcept;
@@ -2132,7 +2133,7 @@ public:
     void set_presentation_source(PresentationSource source) { presentation_source_ = std::move(source); }
     // gpu_ns: the skinning pass of the last frame whose timestamps resolved while timing runs, gpu_measured with it (false and 0 untimed);
     // timed_*: every resolved frame since the start
-    struct SkinStats { std::uint32_t instances = 0, vertices = 0, joints = 0, dispatches = 0, offscreen = 0, shared = 0; std::int64_t cpu_ns = 0, gpu_ns = 0; bool gpu_measured = false; std::uint64_t timed_frames = 0, timed_vertices = 0, timed_gpu_ns = 0; };
+    struct SkinStats { std::uint32_t instances = 0, vertices = 0, joints = 0, dispatches = 0, offscreen = 0, shared = 0; std::int64_t cpu_ns = 0, gpu_ns = 0; bool gpu_measured = false; std::uint64_t timed_frames = 0, timed_vertices = 0, timed_gpu_ns = 0; std::uint32_t moving = 0; };  // moving: the parts with the last frame's vertices to move from
     [[nodiscard]] SkinStats skin_stats() const noexcept;
     // Times the skinning pass also without a profiler consumer (jage play's GPU time options, chapter 26).
     void time_skinning(bool always) noexcept { skin_timing_ = always; }
@@ -3738,7 +3739,7 @@ private:
     struct StorageTextureSlot { std::string key; std::uint32_t width = 0, height = 0; rhi::TextureHandle texture; rhi::ResourceState state = rhi::ResourceState::Common; };
     std::map<std::uint64_t, StorageTextureSlot> storage_textures_;
     // cameras besides the frame camera render through `render` in graphs of their own, before the frame's, with no CPU wait
-    void begin_frame(ecs::World& world, const RenderSettings& settings);
+    PixelRect begin_frame(ecs::World& world, const RenderSettings& settings, std::uint64_t only_target = 0);
     void record_frame(ecs::World& world, rendergraph::Graph& graph, rendergraph::TextureId target, const RenderSettings& settings);
     void record_frame_ready(ecs::World& world, rendergraph::Graph& graph, rendergraph::TextureId target, const RenderSettings& settings);
     // Off the frame: whether the post programs a frame is about to bind can be bound without a compile (rhi::LazyPipeline::ready_off_frame)
@@ -4765,7 +4766,8 @@ private:
     PresentationSource presentation_source_;
     PresentedFrame presented_;
     ViewOverride view_override_{};
-    void prepare_skinning(ecs::World& world, const RenderSettings& settings);
+    ViewOverride pose_secondary(ecs::World& world, ExtractedCamera& camera, std::uint32_t width, std::uint32_t height, bool consume) const;
+    void prepare_skinning(ecs::World& world, const RenderSettings& settings, PixelRect frame_rect, std::uint64_t only_target);
     void release_skinning();
     void add_skinned_velocity(rendergraph::Graph& graph, rendergraph::TextureId velocity, rendergraph::TextureId linear_depth, const RenderSettings& settings);
     Extractor extractor_;

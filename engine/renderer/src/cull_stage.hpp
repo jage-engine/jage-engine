@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "jage/core/detmath.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "slot_marks.hpp"
 #include "local_shadows.hpp"
@@ -154,6 +155,34 @@ struct Size { float a = 0, b = 0; };
     if (impostor && !reaches(impostor_fraction, s.a, s.b)) return m;
     for (std::uint32_t i = 0; i + 1 < m; ++i) if (reaches(fw(lods, 2 + i), s.a, s.b)) return i;
     return m - 1;
+}
+
+// The denominator of size_of for a mesh picked before the cull records exist.
+struct MeshProjection {
+    schema::Vec3 eye;
+    float scale2;
+    bool ortho;
+    MeshProjection(const Camera& camera, schema::Vec3 from, float scale) noexcept : eye(from), ortho(camera.orthographic) {
+        const float span = ortho ? camera.ortho_size : static_cast<float>(core::detmath::tan(static_cast<double>(camera.fov * 3.14159265f / 180 / 2)));
+        const float unit = span * (1.0f / scale);
+        scale2 = unit * unit;
+    }
+    [[nodiscard]] float span2(schema::Vec3 c) const noexcept {
+        if (ortho) return scale2;
+        const float dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z;
+        return std::max((dx * dx + dy * dy) + dz * dz, 0.000001f) * scale2;
+    }
+};
+
+[[nodiscard]] inline std::uint32_t mesh_level(const GpuMesh& mesh, const Mat4& world, float bias, float span2, unsigned step, float impostor = 0) noexcept {
+    std::uint32_t table[1 + kMaxLevels] = {static_cast<std::uint32_t>(std::min<std::size_t>(mesh.lods.size(), kMaxLevels))};
+    for (std::uint32_t i = 0; i < table[0]; ++i) table[1 + i] = std::bit_cast<std::uint32_t>(mesh.lods[i].screen_fraction);
+    const float reach = mesh.bounds_radius * max_scale(world) * static_cast<float>(core::detmath::pow(2.0, static_cast<double>(bias)));
+    if (step != 0 && bias <= 0) {
+        const float error = level_error(step);
+        span2 *= error * error;
+    }
+    return select_lod(table, impostor > 0, impostor, {reach * reach, span2});
 }
 
 [[nodiscard]] inline bool hlod_shows(const std::uint32_t* frame, std::uint32_t cell, bool proxy, float& fade) noexcept {

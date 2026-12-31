@@ -183,6 +183,11 @@ std::uint32_t quality_get(const char* key, std::uint32_t length, char* out, std:
     return f != nullptr ? copy_out(f->state.state, out, capacity) : UINT32_MAX;
 }
 std::int32_t quality_set(const char* key, std::uint32_t length, const char* value, std::uint32_t n, std::uint32_t player_choice) {
+    if (player_choice == 2 && !value && n == 0) {
+        const auto name = view(key, length);
+        const auto* feature = renderer::find_render_feature_key(name);
+        return quality_taken("Unset", name) && feature && feature->sw != renderer::SwitchKind::None && g_quality->unset(name) ? 1 : 0;
+    }
     return quality_taken("Set", view(key, length)) && player_choice <= 1 && g_quality->set(view(key, length), view(value, n), player_choice == 1 ? renderer::QualitySource::Player : renderer::QualitySource::Game) ? 1 : 0;
 }
 std::uint32_t quality_count() { return g_quality != nullptr ? static_cast<std::uint32_t>(g_quality->requested().features.size()) : 0; }

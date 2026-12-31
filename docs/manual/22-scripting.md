@@ -1840,6 +1840,13 @@ therefore leave `auto` active until the change commits (chapter 15, "Occlusion c
 Zero turns it off. Read `Jage.Rendering.RendererDebug.Stats()` for the camera and shadow
 triangle counts, factor and excess (chapter 15, "Triangle budget").
 
+`Quality.Unset(key)` removes one game override, including a value set with
+`Quality.Set(key, value, false)`. For example, `Quality.Unset("lod.mesh_threshold")` restores
+the resolved mesh threshold and follows subsequent tier changes. It leaves player choices,
+locks and other keys intact. It succeeds if a writable key has no game override and returns
+false for an unknown or read-only key or an unbound host. The existing `quality_set` ABI row
+takes mode 2 with a null state and zero length. Test `services.app` checks the managed call.
+
 `Jage.Quality.Get(key)` returns the resolved state as a string, or null for an unknown key or
 an unbound host. `Set(key, state)` accepts a string, bool, int or float and returns whether the
 registry accepted it. `Set(key, state, playerChoice: true)` records a player menu choice at

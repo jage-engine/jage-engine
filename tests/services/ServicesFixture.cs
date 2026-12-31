@@ -1692,6 +1692,11 @@ namespace ServicesFixture
             var shares = new ShadowLevelEnds(0.1, 0.25, Shares: true);
             Quality.ShadowLevelEnds = shares;
             r.Put("ends_shares", Quality.ShadowLevelEnds == shares);
+            const string mesh = "lod.mesh_threshold";
+            var original = Quality.Get(mesh);
+            r.Put("unset", original != null && Quality.Set(mesh, 0.001f, false) && Quality.Get(mesh) != original
+                && Quality.Unset(mesh) && Quality.Get(mesh) == original && Quality.Unset(mesh) && !Quality.Unset("missing.key"));
+            r.Put("saved_untouched", Quality.Set("shadows.levels", 4) && Quality.Unset("shadows.levels") && Quality.Get("shadows.levels") == "2");
             r.Put("set", Quality.Set("shadows.levels", 3));
             r.Put("player", Quality.Get("shadows.levels") ?? "missing");
             r.Put("lock", Quality.Lock("shadows.levels"));

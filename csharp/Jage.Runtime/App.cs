@@ -618,6 +618,13 @@ namespace Jage
         public static bool Set(string key, bool state, bool playerChoice = false) => Set(key, state ? "true" : "false", playerChoice);
         public static bool Set(string key, int state, bool playerChoice = false) => Set(key, state.ToString(CultureInfo.InvariantCulture), playerChoice);
         public static bool Set(string key, float state, bool playerChoice = false) => Set(key, state.ToString("R", CultureInfo.InvariantCulture), playerChoice);
+        /// <summary>Remove the game's override for this key, leaving locks and saved player choices in place.</summary>
+        public static bool Unset(string key)
+        {
+            if (!Engine.Attached) return false;
+            using var k = new Utf8(key, stackalloc byte[128]);
+            return Engine.Api->quality_set(k.Ptr, k.Length, null, 0, 2u) != 0;
+        }
         public static bool Lock(string key, bool locked = true)
         {
             if (!Engine.Attached) return false;

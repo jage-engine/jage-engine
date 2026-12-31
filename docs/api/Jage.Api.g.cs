@@ -2533,7 +2533,7 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, ulong, float*, uint, uint> physics_shape_triangles;
         /// <summary>the resolved state as UTF-8; UINT32_MAX for an unknown key or no settings host</summary>
         public delegate* unmanaged<byte*, uint, byte*, uint, uint> quality_get;
-        /// <summary>sets a quality key: player_choice 0 game, 1 player; validates registry states, saves accepted changes, 0 when refused</summary>
+        /// <summary>sets a quality key: player_choice 0 game, 1 saved player choice, 2 remove game override with null state and zero length, 0 when refused</summary>
         public delegate* unmanaged<byte*, uint, byte*, uint, uint, int> quality_set;
         /// <summary>the feature count in sorted key order</summary>
         public delegate* unmanaged<uint> quality_count;

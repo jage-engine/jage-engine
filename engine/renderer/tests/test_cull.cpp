@@ -22,6 +22,7 @@
 #include "jage/jobs/jobs.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
+#include "jage/core/hash.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
@@ -3284,3 +3285,217 @@ JAGE_TEST(cullgpu, a_crowd_member_that_changes_groups_draws_the_new_groups_pose)
     JAGE_CHECK(renderer.render_to_image(world, settings, all, error));
     JAGE_CHECK(pixels_apart(first, all) > 0 && pixels_apart(moved, all) == 0);
 }
+
+namespace {
+enum class Deform { Rigid, Skin, Shape, Timed };
+
+void close_camera(bool target, Deform mode) {
+    auto dev = jage::test::try_create_native_device("camera-levels", true);
+    if (!jage::test::require_graphics_device(dev, "camera mesh levels")) return;
+    workers(0);
+    rn::Renderer renderer(*dev);
+    std::string error;
+    if (!renderer.init(error)) { JAGE_CHECK(false); return; }
+    jage::assets::MeshBlob blob;
+    for (bool fine : {true, false}) {
+        auto& level = blob.lods.emplace_back();
+        level.screen_fraction = fine ? 1.0f : 0.02f;
+        auto& mesh = level.mesh;
+        mesh = fine ? rn::make_sphere(0.5f, 124, 108) : rn::make_sphere(0.5f, 8, 4);
+        if (mode == Deform::Skin) {
+            mesh.joints.resize(mesh.positions.size() * 4);
+            mesh.weights.resize(mesh.positions.size() * 4);
+            for (std::size_t i = 0; i < mesh.positions.size(); ++i) mesh.weights[i * 4] = 1;
+        } else if (mode == Deform::Shape) {
+            auto& shape = mesh.shapes.emplace_back();
+            shape.name = "Lift";
+            shape.initial = 1;
+            for (std::uint32_t i = 0; i < mesh.positions.size(); ++i) shape.deltas.push_back({i, {0, 0.05f, 0}, {}, {}});
+        }
+    }
+    renderer.bind_mesh(43, renderer.meshes().add("camera/levels", blob));
+    rn::RuntimeMaterial red(mode == Deform::Timed ? "Lit" : "Unlit");
+    JAGE_CHECK(red.set_color("_BaseColor", {1, 0, 0, 1}));
+    if (mode == Deform::Timed) JAGE_CHECK(red.set_color("_EmissionColor", {1, 0, 0, 1}));
+    jage::ecs::World world;
+    const auto model = world.create<jage::scene::Transform, rn::MeshRenderer>();
+    auto& mr = *world.get<rn::MeshRenderer>(model);
+    mr.mesh.id = 43;
+    mr.material.id = renderer.create_material("camera/red", red);
+    mr.lod_fade_animate = mode == Deform::Timed;
+    if (mode == Deform::Skin) {
+        const jage::assets::Mat4 bind[1] = {};
+        JAGE_CHECK(renderer.bind_skin(43, blob, bind));
+        JAGE_CHECK(world.add(model, jage::ecs::type_id<rn::SkinnedMesh>()));
+        renderer.set_pose_source([](const auto&, auto, auto, std::span<rn::Mat4> bones) { bones[0] = rn::Mat4::translation(0.1f, 0, 0); return true; });
+    } else if (mode == Deform::Shape) JAGE_CHECK(renderer.bind_skin(43, blob, {}));
+    const bool shared = mode == Deform::Skin || mode == Deform::Shape;
+    const auto main = world.create<jage::scene::Transform, rn::Camera>();
+    const auto close = world.create<jage::scene::Transform, rn::Camera>();
+    for (auto e : {main, close}) {
+        auto& cam = *world.get<rn::Camera>(e);
+        cam.clear_flags = rn::CameraClearFlags::SolidColor;
+        cam.clear_color = {0, 0, 0, 1};
+        cam.far_plane = 3000;
+        cam.msaa = 1;
+    }
+    world.get<rn::Camera>(main)->priority = 1;
+    rn::CameraTargetScene scene;
+    if (target) {
+        scene.render_texture = renderer.create_render_texture("camera/detail", 64, 64);
+        world.get<rn::Camera>(close)->target_texture.id = scene.render_texture;
+    } else {
+        world.get<rn::Camera>(main)->viewport = {0, 0, 0.5f, 1};
+        world.get<rn::Camera>(close)->viewport = {0.5f, 0, 0.5f, 1};
+    }
+    const float near_z = target ? 1.5f : 3.0f, far_z = target ? 1000.0f : 2000.0f;
+    world.get<jage::scene::Transform>(close)->position.z = near_z;
+    auto settings = rn::test_scene_settings();
+    settings.width = 128;
+    settings.height = 64;
+    settings.mesh_lod_threshold = 1;
+    settings.shadows = false;
+    settings.environment_amortised = false;
+    std::vector<std::uint8_t> image;
+    const auto draw = [&](float z, double time) {
+        settings.time_seconds = time;
+        world.get<jage::scene::Transform>(main)->position.z = z;
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_image(world, settings, image, error));
+        JAGE_CHECK(renderer.stats().cameras == 2 && renderer.stats().gpu_cull == (settings.cull_stage == rn::CullStage::Gpu));
+    };
+    const auto picture = [&] {
+        std::vector<std::uint8_t> pixels;
+        if (target) { JAGE_CHECK(rn::camera_target_readback(renderer, scene, pixels, error)); }
+        else if (image.size() == 128 * 64 * 4)
+            for (int y = 0; y < 64; ++y) pixels.insert(pixels.end(), image.begin() + (128 * y + 64) * 4, image.begin() + (128 * y + 128) * 4);
+        return pixels;
+    };
+    for (const auto stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        if (stage == rn::CullStage::Gpu && !rn::gpu_cull_capable(dev->capabilities())) continue;
+        settings.cull_stage = stage;
+        const double start = stage == rn::CullStage::Cpu ? 0.0 : 4.0;
+        draw(near_z, start);
+        if (mode == Deform::Timed) draw(near_z, start + 1);
+        const auto detailed = picture();
+        JAGE_CHECK(detailed.size() == 64 * 64 * 4 && detailed[(32 * 64 + 32) * 4] > 150);
+        if (shared) JAGE_CHECK(renderer.skin_stats().vertices == 13625 && renderer.skin_stats().dispatches == 1);
+        draw(far_z, start + 2);
+        if (mode == Deform::Timed) draw(far_z, start + 2.4);
+        const auto actual = picture();
+        const auto skin = renderer.skin_stats();
+        const char* kind = mode == Deform::Skin ? "skin" : mode == Deform::Shape ? "shape" : mode == Deform::Timed ? "timed" : "rigid";
+        std::printf("    close view %s %s %s: %zu pixels differ, %u vertices, %u dispatches\n",
+                    stage == rn::CullStage::Cpu ? "CPU" : "GPU", target ? "texture" : "split", kind, pixels_apart(actual, detailed), skin.vertices, skin.dispatches);
+        JAGE_CHECK(actual == detailed);
+        if (shared) JAGE_CHECK(skin.vertices == 13625 && skin.dispatches == 1);
+        if (mode == Deform::Rigid) {
+            const auto& levels = renderer.stats().lod_histogram;
+            JAGE_CHECK(levels.size() >= 2 && levels[1] == 1);
+        }
+        if (mode != Deform::Skin) continue;
+        world.get<rn::Camera>(close)->layers = 2;
+        draw(far_z, start + 2.5);
+        JAGE_CHECK(renderer.skin_stats().vertices == 45 && renderer.skin_stats().dispatches == 1);
+        world.get<rn::Camera>(close)->layers = 1;
+        world.get<rn::Camera>(main)->far_plane = 100;
+        draw(far_z, start + 3);
+        JAGE_CHECK(renderer.skin_stats().offscreen == 0 && renderer.skin_stats().vertices == 13625 && picture() == detailed);
+        world.get<rn::Camera>(main)->far_plane = 3000;
+        if (target) {
+            world.get<rn::Camera>(close)->viewport = {0, 0, 1, 0.125f};
+            draw(far_z, start + 3.25);
+            JAGE_CHECK(renderer.skin_stats().vertices == 45);
+            world.get<rn::Camera>(close)->viewport = {0, 0, 1, 1};
+            auto& lens = *world.get<rn::Camera>(close);
+            lens.orthographic = true;
+            lens.ortho_size = 1;
+            world.get<jage::scene::Transform>(close)->position.z = far_z;
+            draw(far_z, start + 3.5);
+            JAGE_CHECK(renderer.skin_stats().vertices == 13625);
+            world.get<rn::Camera>(close)->orthographic = false;
+            // a script renders the far camera before every frame of the near one
+            draw(near_z, start + 3.6);
+            JAGE_CHECK(renderer.skin_stats().vertices == 13625);
+            int changes = 0, still = 0;
+            for (int i = 0; i < 4; ++i) {
+                world.advance_tick();
+                dev->begin_frame();
+                JAGE_CHECK(renderer.render_camera(world, close, settings));
+                dev->end_frame();
+                changes += renderer.skin_stats().vertices != 13625 ? 1 : 0;
+                JAGE_CHECK(renderer.skin_stats().dispatches == 1);
+                draw(near_z, start + 3.61 + 0.01 * i);
+                changes += renderer.skin_stats().vertices != 13625 ? 1 : 0;
+                still += renderer.skin_stats().moving != 1 ? 1 : 0;
+            }
+            std::printf("    a camera rendered before each of 4 frames: %d level changes, %d frames without skin motion\n", changes, still);
+            JAGE_CHECK(changes == 0 && still == 0);
+            // the main camera's layers leave the model out and a mirror shows it, with the far camera and without
+            const auto mirror = world.create<jage::scene::Transform, rn::PlanarReflectionProbe>();
+            world.get<jage::scene::Transform>(mirror)->position.y = -1;
+            world.get<rn::PlanarReflectionProbe>(mirror)->culling_mask = 1;
+            world.get<rn::Camera>(main)->layers = 2;
+            settings.reflection_probe_blending = true;
+            const auto mirrored = [&] {
+                world.advance_tick();
+                JAGE_CHECK(renderer.render_to_image(world, settings, image, error));
+                return renderer.skin_stats().vertices;
+            };
+            const auto beside_far = mirrored();
+            world.get<rn::Camera>(close)->layers = 2;
+            const auto alone = mirrored();
+            std::printf("    in a mirror alone %u vertices, beside a far camera %u\n", alone, beside_far);
+            JAGE_CHECK(beside_far == 13625 && alone == 13625);
+            settings.reflection_probe_blending = false;
+            world.destroy(mirror);
+            // and a probe's capture alone, in a frame and in the pass of a camera rendered on request
+            const auto probe = world.create<jage::scene::Transform, rn::ReflectionProbe>();
+            world.get<jage::scene::Transform>(probe)->position.z = near_z;
+            auto& capture = *world.get<rn::ReflectionProbe>(probe);
+            capture.type = rn::ReflectionProbeType::Realtime;
+            capture.refresh_mode = rn::ReflectionProbeRefreshMode::EveryFrame;
+            capture.resolution = 16;
+            capture.culling_mask = 1;
+            const auto in_frame = mirrored();
+            world.advance_tick();
+            dev->begin_frame();
+            JAGE_CHECK(renderer.render_camera(world, close, settings));
+            dev->end_frame();
+            const auto on_request = renderer.skin_stats().vertices;
+            world.get<rn::ReflectionProbe>(probe)->culling_mask = 2;
+            const auto unseen = mirrored();
+            std::printf("    in a probe's capture alone %u vertices, in a script's pass %u, with no layer in common %u\n", in_frame, on_request, unseen);
+            JAGE_CHECK(in_frame == 13625 && on_request == 13625 && unseen == 0);
+            world.destroy(probe);
+            world.get<rn::Camera>(main)->layers = ~0u;
+            world.get<rn::Camera>(close)->layers = 1;
+            world.get<jage::scene::Transform>(close)->position.z = near_z;
+        }
+    }
+    if (mode == Deform::Skin && target) {
+        world.destroy(close);
+        world.get<jage::scene::Transform>(main)->position.z = near_z;
+        world.advance_tick();
+        settings.width = 64;
+        std::array<std::int64_t, 17> times{};
+        for (auto& ns : times) {
+            JAGE_CHECK(renderer.render_to_image(world, settings, image, error));
+            const auto stats = renderer.skin_stats();
+            JAGE_CHECK(renderer.stats().cameras == 1 && stats.dispatches == 1 && stats.vertices == 13625);
+            ns = stats.cpu_ns;
+        }
+        std::sort(times.begin(), times.end());
+        std::printf("    one camera 13625 vertices 1 dispatch, image %016llx, median skin CPU %lld ns\n",
+                    static_cast<unsigned long long>(jage::core::xxh64(image.data(), image.size(), 0)), static_cast<long long>(times[times.size() / 2]));
+    }
+}
+}  // namespace
+
+JAGE_TEST(cullgpu, a_texture_camera_picks_its_own_rigid_level) { close_camera(true, Deform::Rigid); }
+JAGE_TEST(cullgpu, a_texture_camera_keeps_the_skin_it_sees_up_close) { close_camera(true, Deform::Skin); }
+JAGE_TEST(cullgpu, a_split_camera_picks_its_own_rigid_level) { close_camera(false, Deform::Rigid); }
+JAGE_TEST(cullgpu, a_split_camera_keeps_the_skin_it_sees_up_close) { close_camera(false, Deform::Skin); }
+JAGE_TEST(cullgpu, a_close_camera_keeps_the_vertices_of_a_blend_shape) { close_camera(true, Deform::Shape); }
+JAGE_TEST(cullgpu, a_texture_camera_ignores_the_frame_cameras_timed_fade) { close_camera(true, Deform::Timed); }
+JAGE_TEST(cullgpu, a_split_camera_ignores_the_frame_cameras_timed_fade) { close_camera(false, Deform::Timed); }
