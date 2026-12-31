@@ -3918,6 +3918,21 @@ bool Renderer::scale_pipeline_ready(RenderScaleFilter filter, r::Format format) 
     return program != nullptr && program_ready_off_frame(*program);
 }
 
+// On a job of its own: the worker's line holds every pass the frames of a cold start ask for, and the change waits for this one alone.
+void Renderer::make_scale_pass_beside(RenderScaleFilter filter) {
+    std::string error;
+    const PostProgram* program = fullscreen_program("present.slang", upscale_entry(filter), rhi::Format::RGBA16Float, 1, Blend::None, error);
+    if (program == nullptr || !jobs::started() || (scale_job_ != nullptr && !scale_job_->done())) return;
+    scale_job_ = std::make_shared<jobs::Counter>();
+    jobs::JobDesc jd;
+    jd.name = "scale-pass";
+    jd.subsystem = "renderer";
+    jd.signal = scale_job_.get();
+    jd.top_level = jd.background = jd.ahead = true;  // off the thread that asks
+    jd.fn = [program] { (void)pipeline_of(*program); };
+    jobs::run(std::move(jd));
+}
+
 void Renderer::prepare_upscale(RenderScaleFilter filter) {
     for (const r::Format format : {r::Format::RGBA16Float, r::Format::RGBA8Srgb}) {
         if (!device_.supports_format(format, r::TextureUsage::RenderTarget | r::TextureUsage::Sampled)) continue;

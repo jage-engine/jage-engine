@@ -10,6 +10,7 @@
 
 #include "jage/core/profiler.hpp"
 #include "jage/core/diagnostics.hpp"
+#include "jage/jobs/jobs.hpp"
 #include "jage/renderer/post.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "depth_of_field.hpp"
@@ -163,6 +164,8 @@ bool Renderer::init_post(std::string& error) {
 }
 
 void Renderer::destroy_post() {
+    if (scale_job_ != nullptr && jobs::started()) jobs::wait(*scale_job_);
+    scale_job_.reset();
     trim_grading_strips(true);
     for (auto& [name, p] : post_programs_) { p->stages.reset(); p->lazy.release(); }
     post_programs_.clear();

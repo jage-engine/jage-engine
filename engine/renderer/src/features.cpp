@@ -85,8 +85,9 @@ std::unique_ptr<Renderer::PostProgram> make_post_program(r::Device& dev, std::st
 
 rhi::PipelineHandle Renderer::pipeline_of(const PostProgram& program) { return program.pipeline(); }
 bool Renderer::programs_off_frame() const { return pipeline_maker_ != nullptr && !capture_waits() && !census_running_ && r::lazy_pipelines_off_frame(device_); }
+bool Renderer::finishes_stages() const { return !programs_off_frame() && (pipeline_maker_ == nullptr || capture_waits() || census_running_ || !r::leaves_lazy_line(device_)); }
 bool Renderer::program_ready_off_frame(const PostProgram& program) const {
-    if (program.stages.pending() && !programs_off_frame()) program.stages.finish();
+    if (program.stages.pending() && finishes_stages()) program.stages.finish();
     return capture_waits() ? program.fs != nullptr : program.ready_off_frame();
 }
 
@@ -107,7 +108,7 @@ Renderer::PostProgram* Renderer::keep_post_program(const std::string& key, std::
     const auto found = post_programs_.find(key);
     PostProgram* p = found != post_programs_.end() ? found->second.get() : nullptr;
     if (p != nullptr) {
-        if (p->stages.pending() && !programs_off_frame()) p->stages.finish();
+        if (p->stages.pending() && finishes_stages()) p->stages.finish();
         if (p->stages.pending() || p->fs != nullptr) return p;
         error = p->error;
         if (!shaders::compiler_available() || modified_ns(file) == p->source_ns) return nullptr;

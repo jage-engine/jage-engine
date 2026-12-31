@@ -43,6 +43,7 @@
 #include "jage/renderer/reflection_probes.hpp"
 #include "jage/renderer/reflections_scene.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/upscaler.hpp"
 #include "jage/renderer/sky_tables.hpp"
 #include "jage/renderer/test_scene.hpp"
@@ -6056,4 +6057,56 @@ JAGE_TEST(memory, mesh_store_reuses_freed_slots_and_refuses_stale_handles) {
     renderer.bind_mesh(kMeshId, h_b);
     JAGE_CHECK(renderer.render_to_image(world, settings, img, rerr) && rerr.empty());
     JAGE_CHECK(renderer.stats().visible == 1 && renderer.stats().draws >= 1);
+}
+
+namespace {
+// A pass of the renderer's own kind: drawn once its program is there.
+struct PassInLine final : rn::RendererFeature {
+    std::string_view name() const noexcept override { return "pass in line"; }
+    rn::RenderPassEvent event() const noexcept override { return rn::RenderPassEvent::AfterRenderingOpaques; }
+    bool requires_motion_depth() const noexcept override { return false; }
+    bool writes_camera_color() const noexcept override { return false; }
+    void record(rn::FeatureFrame& frame) override {
+        std::string error;
+        const auto* program = frame.renderer.fullscreen_program("scene_copy.slang", "fsCopy", jage::rhi::Format::RGBA16Float, 1, rn::Renderer::Blend::None, error);
+        JAGE_CHECK(program != nullptr && !frame.renderer.program_ready_off_frame(*program));
+        asked.fetch_add(1);
+    }
+    static inline std::atomic<int> asked{0};
+};
+JAGE_RENDERER_FEATURE("PassInLine", [](const jage::core::json::Value&, std::string_view, std::string&) -> std::unique_ptr<rn::RendererFeature> { return std::make_unique<PassInLine>(); });
+}  // namespace
+
+// Bug: the hidden frame of a change asked in a start's first frames made, on the frame's thread, the passes the worker still had in line,
+// and another size waited for its one pass behind all of them.
+JAGE_TEST(memory, a_change_makes_no_pass_the_frames_still_wait_for) {
+    namespace j = jage::core::json;
+    for (const bool size : {true, false}) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        rn::RenderSettings s = rn::test_scene_settings();
+        JAGE_CHECK(held.start(s));
+        rn::Renderer& r = *held.env.renderer;
+        std::string error;
+        std::vector<std::uint8_t> px;
+        jage::test::MakersHeld makers(*held.env.device);
+        r.add_feature(std::make_unique<PassInLine>());
+        PassInLine::asked = 0;
+        JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty() && PassInLine::asked == 1);
+        rn::QualityResolution to;
+        to.settings = s;
+        to.renderer = j::Value(j::Object{size ? std::pair{std::string("render_scale"), j::Value(0.6)} : std::pair{std::string("additional_lights"), j::Value("per_vertex")},
+                                         {"features", j::Value(j::Array{j::Value(j::Object{{"type", j::Value("PassInLine")}})})}});
+        rn::QualityChange change;
+        change.request(std::move(to), {}, {}, true);
+        for (const jage::test::HangDeadline deadline(60); deadline.open() && change.pending(); (void)r.step_threaded_pipelines()) {
+            JAGE_CHECK(change.after_frame(r, held.world, s, false, error) && error.empty());
+            s = change.frame_settings(s);
+            JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty());
+        }
+        std::printf("    %s: %u waits, the hidden frame made %llu objects\n", size ? "the size" : "the lights", change.stats().pipeline_waits, static_cast<unsigned long long>(change.stats().warm_objects));
+        JAGE_CHECK(change.stats().commits == 1 && PassInLine::asked > 2 && (!size || (change.stats().warm_objects == 0 && s.render_scale < 1)));
+        makers.release();
+        change.release();
+    }
 }

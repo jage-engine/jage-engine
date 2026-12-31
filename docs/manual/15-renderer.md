@@ -18212,13 +18212,20 @@ their replays are cancelled and parked, so the main thread never waits for a com
 `after_frame` then runs these steps in order:
 
 1. Replay. The request's pipeline list replays on a job with `rhi::replay_pipelines`, so the
-   driver's compiles leave the frame path. A fixed-rate run, the hardware test and a run without
-   the renderer's worker or without a list beside play pass the whole list (chapter 26, "Loading
+   driver's compiles leave the frame path. A fixed-rate run, the hardware test and a run that never
+   has the renderer's worker pass the whole list (chapter 26, "Loading
    screen"; the player merges the build's `cache/pipelines.list` with its own, reads both once,
-   and keeps the merged list). A shipped game passes the renderer's own passes nobody has made
-   yet, since the worker makes the materials of step 2 and the build's list runs beside play, and
-   no list where only `render_scale` changes, as every run with that worker. It asks with `beside`: step 2 then begins while the
-   job still runs, and its time limit when the job is done. On that job
+   and keeps the merged list). Every other run, `jage play` and `--no-prewarm` too, passes the renderer's own passes nobody has made
+   yet, since the worker makes the materials of step 2, and
+   no list where only `render_scale` changes. The worker starts with the start's first frame: a change
+   asked before it, in a system's `OnCreate` or first update, is requested in the next frame. It asks with
+   `beside`: step 2 then begins while the
+   job still runs, and its time limit when the job is done. The list is made on `rhi::lazy_threads()` jobs side by side.
+   These are background jobs (chapter 05, "Frame threads and loading"): an ordinary one waits in the line of the thread that
+   asked, and a frame that waits for its own jobs would take a compile of it in between (test `renderer.quality`
+   `a_frame_that_waits_for_its_own_jobs_makes_no_pipeline_of_a_change_beside_play`).
+   Nothing of it counts in `Graphics.ProgramsInMaking`, which is about what the frames asked for:
+   `Quality.ChangePending` with 0 programs in the making is a list on its way. On that job
    `ReplaySettings::pipelines` selects the reflection programs of the target as at start. The job
    `quality-change-replay` runs under `rhi::UncountedCompiles`, as the player's replay beside play
    does (chapter 08, "Pipelines at first use"): what it makes enters neither `rhi::compiled_objects`,
@@ -18239,7 +18246,8 @@ their replays are cancelled and parked, so the main thread never waits for a com
    worker made what they show under the target (`Renderer::settings_ready`, counted in
    `stats().pipeline_waits`; section "Settings that wait for their pipelines"). A target with a
    `render_scale` below 1 also waits for the pass the hidden frame scales its picture with, which
-   no frame before drew; one the driver refuses holds the change no longer than the wait of that
+   no frame before drew. A job of its own makes it (`scale-pass`), since the worker's line holds every pass the
+   frames of a cold start ask for; one the driver refuses holds the change no longer than the wait of that
    section. With `set_blocking(true)` that pass is made at once, on the frame that would wait for it:
    the renderer of an embedded host has its worker at a fixed step too, and a wait of some frames
    there let a change asked for meanwhile take the place of the first. What its frames show under the
@@ -18257,12 +18265,30 @@ their replays are cancelled and parked, so the main thread never waits for a com
    object applies features only when it lists them. An unknown key is reported (`issues()`) and
    does not stop the change. `frame_of` lays the caller's start-up and per-frame
    keys over it: the `lod_bias` of the project's quality level, a script's LOD bias and water tier, the size and the
-   time. The hidden frame makes every pipeline, shadow atlas and probe atlas the target draws with.
+   time. The hidden frame makes every pipeline, shadow atlas and probe atlas the target draws with, but for
+   what the frames before it asked the worker for and do not have yet, as in a start's first frames: such a pass stays
+   out of it as out of those frames, and comes when the worker made it (`InlineLazyPipelines::InLine::Leave`,
+   chapter 08, "Pipelines at first use"; with `set_blocking(true)` it is made here). Test `renderer.memory`
+   `a_change_makes_no_pass_the_frames_still_wait_for`.
    A hidden frame whose graph fails still commits, since the features are already the target's.
 4. Commit. In the next frame, `frame_settings` returns the target as the hidden frame resolved it
    (`committed()`). The hidden frame's own target and graph go once the frames in flight are done
    with them. The caller's heap returns what the new tier left unused for 8 frames
    (`Graph::trim`, `kTierTrimFrames`, instead of 120).
+
+What a change asked in the first frame costs where the driver never compiled a program of the game (a built game with 206
+listed pipelines, M5 Pro Mac mini, Metal, 1280 x 720, 2027-01-01; the program text differed in each start, so no store of
+the system had an answer): seconds from the request until the change is drawn, one start each, the two orders in turn.
+
+| Change | the build's whole list first, as before | the steps above |
+|---|---|---|
+| `aa.msaa`, to the value it has | 49.1, 24.1, 20.3 | 2.1, 0.9, 1.5 |
+| `render.scale` to 0.7 | 25.5 | 0.3, 0.4 |
+| the tier to `low` | 16.1 | 1.2 |
+| `render.upscaler` to FSR | 15.3 | 1.9 |
+
+The renderer's own 59 passes took 1.0, 1.8 and 1.4 s on three jobs and 2.4, 2.9 and 4.0 s on one. Test `player.frame_host`
+`a_change_at_run_time_makes_the_renderers_own_passes_and_not_the_builds_list`.
 
 Closing the host before the commit releases the hidden frame's private graph and target
 through the same device destruction calls. Frame fences protect their GPU resources until

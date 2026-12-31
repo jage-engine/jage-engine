@@ -4710,6 +4710,70 @@ JAGE_TEST(frame_host, a_first_start_whose_check_ended_keeps_its_choice_beside_a_
     JAGE_CHECK(third.began == 0.5 && !third.lowered && third.filter == "0" && jage::core::json::write(third.file) == jage::core::json::write(second.file));
 }
 
+// Bug: a change asked in the start's first frame, or in a run without a list beside play, made the build's whole list before it was drawn:
+// on a driver that had seen none of it, minutes for a game with many materials.
+JAGE_TEST(frame_host, a_change_at_run_time_makes_the_renderers_own_passes_and_not_the_builds_list) {
+    if (!jage::test::require_native_backend("a change at run time")) return;
+    namespace p = jage::platform;
+    namespace r = jage::rhi;
+    namespace sc = jage::scene;
+    namespace j = jage::core::json;
+    const jage::jobs::ScopedStart jobs;
+    const jage::test::TempDir dir("frame-host-change-list", false);
+    std::string error;
+    sc::Project project;
+    JAGE_CHECK(sc::Project::create(dir.path(), "ChangeList", error) && project.open(dir.path(), error));
+    sc::Document scene;
+    scene.create("camera", sc::LocalId{}).components["Camera"] = j::Value(j::Object{{"main", j::Value(true)}});
+    std::vector<sc::Issue> issues;
+    JAGE_CHECK(scene.save(scene_dir(project, "main"), issues));
+    pl::Options options;
+    options.project = dir.path();
+    options.window = false;
+    options.prewarm = false;
+    options.width = options.height = 64;
+    options.splash = pl::SplashMode::Off;
+    options.audio_device = "none";
+    const std::string file = p::join(p::join(dir.path(), "cache"), "pipelines.list");
+    options.pipeline_list = file;
+    const auto play = [&](std::string_view what) {
+        pl::Host game(options);
+        for (const jage::test::HangDeadline deadline(kRunHangSeconds); deadline.open() && game.frame(); p::sleep_ns(1'000'000)) {
+            const pl::Report& report = game.report();
+            if (options.change_tiers.empty() ? report.play_frames >= 3 : !report.quality_changes.empty() && report.quality_changes.back().commit_frame != 0) break;
+        }
+        close_run(game);
+        JAGE_CHECK(game.report().failure.empty() && game.report().quality_changes.size() == options.change_tiers.size());
+        if (options.change_tiers.empty() || game.report().quality_changes.empty()) return std::uint64_t{0};
+        const pl::Report::QualityChangeRecord& change = game.report().quality_changes.back();
+        std::printf("    %s: asked at frame %llu, drawn at frame %llu, %llu pipelines made for it on jobs\n", std::string(what).c_str(), static_cast<unsigned long long>(change.asked_frame),
+                    static_cast<unsigned long long>(change.commit_frame), static_cast<unsigned long long>(change.replayed));
+        JAGE_CHECK(change.commit_frame > change.asked_frame);
+        return change.replayed;
+    };
+    options.fixed_hz = 60;  // each frame makes what it draws
+    (void)play("the build's run");
+    options.fixed_hz = 0;
+    // the list of a build: what its run drew and what the renderer described; a device of its own says how many of them can be made here
+    const std::vector<std::uint8_t> drawn = r::recorded_pipelines();
+    r::record_pipelines(false);
+    const std::vector<std::uint8_t> built = r::merge_pipeline_lists(drawn, r::described_pipelines());
+    JAGE_CHECK(p::write_file(file, built));
+    std::size_t own = 0, whole = 0;
+    if (const auto dev = jage::test::try_create_native_device("change-list")) {
+        own = r::replay_pipelines(*dev, r::subtract_pipeline_lists(built, drawn));
+        whole = r::replay_pipelines(*dev, built);
+    }
+    std::printf("    the build's list makes %zu of %zu pipelines, %zu of them the renderer's own that no frame drew\n", whole, r::pipeline_list_size(built), own);
+    JAGE_CHECK(own != 0 && whole > own);
+    options.pipeline_list.clear();
+    for (const std::uint64_t frame : {std::uint64_t{0}, std::uint64_t{30}}) {
+        options.change_tiers = {{frame, "aa.msaa=1"}};
+        const std::uint64_t made = play(frame == 0 ? "asked in the first frame" : "asked in play");
+        JAGE_CHECK(made <= own);
+    }
+}
+
 JAGE_TEST(frame_host, fixed_capture_and_recording_start_with_whole_detail) {
     if (!jage::test::require_native_backend("host loading detail")) return;
     const jage::jobs::ScopedStart jobs;

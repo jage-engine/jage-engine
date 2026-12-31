@@ -1,4 +1,7 @@
 // source: own, manual 15 "When a new value is drawn"
+#include <algorithm>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -12,6 +15,28 @@
 #include "jage/rhi/rhi.hpp"
 
 namespace jage::renderer {
+
+namespace {
+// The list on as many lanes as the lazy pipelines have: the driver compiles one pipeline for each thread that asks.
+void in_lanes(std::size_t count, const std::function<void(std::size_t)>& body) {
+    std::atomic<std::size_t> next{0};
+    const auto lane = [&] {
+        const rhi::UncountedCompiles beside_play;
+        for (std::size_t i = next.fetch_add(1); i < count; i = next.fetch_add(1)) body(i);
+    };
+    jobs::Counter others;
+    for (std::size_t n = std::min<std::size_t>(rhi::lazy_threads(), count); n > 1; --n) {
+        jobs::JobDesc jd;
+        jd.name = "quality-change-replay";
+        jd.subsystem = "renderer";
+        jd.signal = &others;
+        jd.fn = lane;
+        jobs::run(std::move(jd));
+    }
+    lane();
+    jobs::wait(others);
+}
+}  // namespace
 
 QualityChange::~QualityChange() { release(); }
 
@@ -133,9 +158,9 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
         jd.name = "quality-change-replay";
         jd.subsystem = "renderer";
         jd.signal = replay_done_.get();
+        jd.top_level = jd.background = jd.ahead = !blocking_;  // an ordinary job could run on a frame that waits for its own
         jd.fn = [dev = &renderer.device(), list = list_, cancel = cancel_, made = replayed_, replay] {
-            const rhi::UncountedCompiles beside_play;
-            made->store(rhi::replay_pipelines(*dev, replay.pipelines(*list), cancel.get()));
+            made->store(rhi::replay_pipelines(*dev, replay.pipelines(*list), cancel.get(), in_lanes));
         };
         jobs::run(std::move(jd));
         state_ = State::Replaying;
@@ -209,7 +234,8 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
     g.begin();
     const rendergraph::TextureId id = g.import_texture(target_tex_, rhi::ResourceState::Common, "quality-change-warm");
     {
-        const rhi::InlineLazyPipelines build_here(dev);
+        // a pass the frames before still wait for stays out of this one too: no compile of theirs stands on this thread
+        const rhi::InlineLazyPipelines build_here(dev, blocking_ ? rhi::InlineLazyPipelines::InLine::Make : rhi::InlineLazyPipelines::InLine::Leave);
         renderer.empty_sun_shadow_cache();
         renderer.bake_environment_whole();
         renderer.render(world, g, id, target);

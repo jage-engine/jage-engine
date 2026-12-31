@@ -293,13 +293,18 @@ void LazyPipelineRequest::reset(const Device* device) {
     if (device_ != nullptr) set_lazy_pipelines_off_frame(*device_, true);
 }
 
-InlineLazyPipelines::InlineLazyPipelines(const Device& device) noexcept : device_(&device), previous_(std::exchange(t_inline_pipelines, this)) {}
+InlineLazyPipelines::InlineLazyPipelines(const Device& device, InLine in_line) noexcept : device_(&device), previous_(std::exchange(t_inline_pipelines, this)), in_line_(in_line) {}
 InlineLazyPipelines::~InlineLazyPipelines() { t_inline_pipelines = previous_; }
 
 bool lazy_pipelines_off_frame(const Device& device) {
     for (auto* scope = t_inline_pipelines; scope != nullptr; scope = scope->previous_)
         if (scope->device_ == &device) return false;
     return device.lazy_pipeline_requests_.load(std::memory_order_relaxed) != 0;
+}
+bool leaves_lazy_line(const Device& device) {
+    for (auto* scope = t_inline_pipelines; scope != nullptr; scope = scope->previous_)
+        if (scope->device_ == &device) return scope->in_line_ == InlineLazyPipelines::InLine::Leave;
+    return false;
 }
 std::uint64_t lazy_pipelines_made_off_frame() noexcept { return lazy_worker().made.load(std::memory_order_relaxed); }
 std::uint32_t lazy_threads() { return std::clamp<std::uint32_t>(platform::usable_threads() / 4, 1, 4); }
@@ -398,8 +403,16 @@ bool LazyPipeline::ready_off_frame() const {
     if (state == kMade) return true;
     if (state == kFailed || device_ == nullptr) return false;
     // one the device keeps ahead is taken now, no compile
-    if (!lazy_pipelines_off_frame(*device_) || (compute_ ? device_->holds_ahead(compute_desc_) : device_->holds_ahead(graphics_))) return get().valid();
+    const bool here = !lazy_pipelines_off_frame(*device_);
+    if ((here && !leaves_lazy_line(*device_)) || (compute_ ? device_->holds_ahead(compute_desc_) : device_->holds_ahead(graphics_))) return get().valid();
     LazyWorker& w = lazy_worker();
+    if (here) {
+        {
+            const std::lock_guard lock(w.mutex);
+            if (w.makes(this) || w.queued.contains(this)) return lazy_miss();
+        }
+        return get().valid();
+    }
     {
         const std::lock_guard lock(w.mutex);
         if (w.makes(this) || !w.queued.insert(this).second) return lazy_miss();
@@ -425,7 +438,7 @@ void LazyPipeline::describe(Device& device, const GraphicsPipelineDesc& desc) {
     graphics_.name = name_;
     if (!desc.attributes.empty() || !desc.vertex_buffers.empty())
         core::emit(core::Severity::Error, "rhi", "the pipeline " + name_ + " is described with vertex input, which a pipeline made at its first use does not keep");
-    describe_ahead(graphics_);
+    record_ = describe_ahead(graphics_);
     state_.store(kWaiting, std::memory_order_release);
 }
 
@@ -437,7 +450,7 @@ void LazyPipeline::describe(Device& device, const ComputePipelineDesc& desc) {
     name_ = std::string(desc.name);
     group_ = std::string(record_group());
     compute_desc_.name = name_;
-    describe_ahead(compute_desc_);
+    record_ = describe_ahead(compute_desc_);
     state_.store(kWaiting, std::memory_order_release);
 }
 
@@ -449,6 +462,7 @@ PipelineHandle LazyPipeline::get() const {
     if (state_.load(std::memory_order_acquire) != kWaiting) return handle_;
     handle_ = refused(name_) ? PipelineHandle{} : compute_ ? device_->create_compute_pipeline(compute_desc_) : device_->create_graphics_pipeline(graphics_);
     if (!handle_.valid()) core::emit(core::Severity::Error, "rhi", "the pipeline " + name_ + " was not created at its first use");
+    else note_described_made(*device_, record_, true);
     state_.store(handle_.valid() ? kMade : kFailed, std::memory_order_release);
     return handle_;
 }
@@ -456,7 +470,10 @@ PipelineHandle LazyPipeline::get() const {
 void LazyPipeline::release() {
     forget_lazy(this);
     const std::lock_guard lock(making_);
-    if (device_ != nullptr && handle_.valid()) device_->destroy(handle_);
+    if (device_ != nullptr && handle_.valid()) {
+        note_described_made(*device_, record_, false);
+        device_->destroy(handle_);
+    }
     handle_ = {};
     state_.store(kWaiting, std::memory_order_release);
 }

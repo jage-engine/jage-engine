@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -12,7 +13,9 @@
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
+#include "jage/core/profiler.hpp"
 #include "jage/platform/process.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/ecs/ecs.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/renderer/components.hpp"
@@ -1323,6 +1326,55 @@ JAGE_TEST(quality, the_replay_of_a_live_change_counts_nothing_as_built_in_play) 
     for (int f = 0; f < 2; ++f) JAGE_CHECK(rnd.render_to_image(world, s, image, error));
     std::printf("    the hidden frame made %llu objects itself, the whole change %llu; %zu still wait ahead\n", static_cast<unsigned long long>(sw.stats().warm_objects),
                 static_cast<unsigned long long>(r::compiled_objects() - objects_before), dev->kept_ahead());
+    sw.release();
+}
+
+// Bug: the list of a change beside play was an ordinary job in the line of the frame's thread, so a frame that waited for its own jobs made it.
+JAGE_TEST(quality, a_frame_that_waits_for_its_own_jobs_makes_no_pipeline_of_a_change_beside_play) {
+    namespace r = jage::rhi;
+    namespace jobs = jage::jobs;
+    std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("quality-replay-thread-test");
+    if (!jage::test::require_graphics_device(dev, "quality rendering")) return;
+    const bool own_jobs = !jobs::started();
+    if (own_jobs) jobs::start(0);
+    struct JobsStop { bool own; ~JobsStop() { if (own && jobs::started()) jobs::stop(); } } jobs_stop{own_jobs};
+    if (jobs::worker_count() < 2) { std::printf("    one worker: nothing runs beside a frame\n"); return; }
+    std::string error;
+    std::vector<std::uint8_t> image;
+    rn::Renderer rnd(*dev);
+    jage::ecs::World world;
+    rn::TestScene ts;
+    rn::RenderSettings s;
+    JAGE_CHECK(rnd.init(error) && rn::build_test_scene(rnd, world, ts, error));
+    s.width = s.height = 64;
+    r::record_pipelines(true);
+    JAGE_CHECK(rnd.render_to_image(world, s, image, error));
+    const std::vector<std::uint8_t> list = r::recorded_pipelines();
+    r::record_pipelines(false);
+    JAGE_CHECK(r::pipeline_list_size(list) > 0);
+    // every other thread of the pool is busy with a job of the frame
+    std::atomic<bool> open{false};
+    std::atomic<unsigned> busy{0};
+    jobs::Counter frame;
+    const unsigned others = jobs::worker_count() - 1;
+    for (unsigned i = 0; i < others; ++i)
+        jobs::run({.name = "test.frame-work", .subsystem = "test", .fn = [&] { busy.fetch_add(1); while (!open.load()) jage::platform::sleep_ns(1'000'000); }, .signal = &frame});
+    for (const jage::test::HangDeadline wait(60); busy.load() < others && wait.open();) jage::platform::sleep_ns(1'000'000);
+    rn::QualityChange sw;
+    sw.request(tier_target("high"), {}, list, true);
+    JAGE_CHECK(busy.load() == others && sw.after_frame(rnd, world, s, false, error) && sw.replays());
+    std::thread ends([&] { jage::platform::sleep_ns(200'000'000); open = true; });
+    jage::core::reset();
+    { JAGE_PROFILE_ZONE("test.frame-wait", "test"); jobs::wait(frame); }
+    const auto shot = jage::core::capture();
+    ends.join();
+    std::size_t waits = 0, taken = 0;
+    for (const auto& t : shot.zones) if (t.name == "test.frame-wait") {
+        ++waits;
+        for (const auto& z : shot.zones) taken += z.thread == t.thread && z.name == "quality-change-replay" && z.start >= t.start && z.start <= t.end ? 1u : 0u;
+    }
+    std::printf("    %u threads busy; the frame's wait took %zu jobs of the change\n", others, taken);
+    JAGE_CHECK(waits == 1 && taken == 0);
     sw.release();
 }
 

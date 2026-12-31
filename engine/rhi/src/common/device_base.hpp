@@ -314,9 +314,10 @@ std::uint32_t prune_pipeline_archives(const std::string& dir, std::string_view o
 // The hash of a graphics pipeline's record in a pipeline list: both stages' derivation keys and every state field; 0 for a stage without a key.
 [[nodiscard]] std::uint64_t graphics_record_hash(const GraphicsPipelineDesc& desc);
 
-// Notes a LazyPipeline's description in described_pipelines.
-void describe_ahead(const GraphicsPipelineDesc& d);
-void describe_ahead(const ComputePipelineDesc& d);
+// Notes a LazyPipeline's description in described_pipelines: its record's hash, 0 for a stage without a key.
+[[nodiscard]] std::uint64_t describe_ahead(const GraphicsPipelineDesc& d);
+[[nodiscard]] std::uint64_t describe_ahead(const ComputePipelineDesc& d);
+void note_described_made(const Device& device, std::uint64_t record, bool made);  // a LazyPipeline holds it, or holds it no more
 
 // While one lives, create_shader on its thread takes no shader kept ahead: a replay's own stages leave play's to play.
 class NoShaderTakenAhead {

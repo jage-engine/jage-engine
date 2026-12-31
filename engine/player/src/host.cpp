@@ -3086,12 +3086,12 @@ struct Host::Impl {
     }
 
     // The renderer's own passes, but for those of a feature `list` does not name: play makes them off the frame if it turns it on.
-    static std::vector<std::uint8_t> own_pipelines(std::span<const std::uint8_t> list) {
+    static std::vector<std::uint8_t> own_pipelines(std::span<const std::uint8_t> list, const r::Device* unmade_on = nullptr) {
         std::vector<std::string> features, unnamed;
         if (r::pipeline_list_features(list, features))
             for (std::string& g : r::described_pipeline_groups())
                 if (g.starts_with("feature|") && std::find(features.begin(), features.end(), g) == features.end()) unnamed.push_back(std::move(g));
-        return r::described_pipelines_without(unnamed);
+        return r::described_pipelines_without(unnamed, unmade_on);
     }
 
     // Every listed pipeline made once, so a game frame that asks for one finds it in the device's archive and the driver's cache.
@@ -3278,8 +3278,9 @@ struct Host::Impl {
     }
 
     // A shipped player at a real-time rate makes the pipelines its frames first ask for off the frame (manual 15, "Pipelines off the frame").
+    bool worker_makes_programs() const { return renderer && !waits_for_loads() && !embed_waits && (shipped_shaders() || !pictures_by_frame()); }
     void thread_pipelines() {
-        if (renderer && !waits_for_loads() && !embed_waits && (shipped_shaders() || !pictures_by_frame()))
+        if (worker_makes_programs())
             renderer->set_threaded_pipelines(true, embedded ? 0 : renderer::Renderer::kThreadedPipelineWaitNs, program_delay_ns);
         if (renderer) renderer->set_world_programs_ahead(replay_in_play());
     }
@@ -4946,8 +4947,7 @@ struct Host::Impl {
     }
 
     // A measured or fixed-step run makes a change's whole list before it draws, and so does one without the renderer's worker.
-    bool list_before_change() const { return options.fixed_hz != 0 || options.hardware_test || hardware_flight || !renderer || !renderer->threaded_pipelines(); }
-    bool whole_change_list() const { return list_before_change() || !replay_in_play(); }  // else that list is made beside play
+    bool list_before_change() const { return options.fixed_hz != 0 || options.hardware_test || hardware_flight || !renderer || !(renderer->threaded_pipelines() || worker_makes_programs()); }
 
     // What a change makes on a job before its hidden frame. The renderer's worker makes the materials on screen and the start's list runs beside
     // play, so that leaves its own passes nobody made yet, and for another size none.
@@ -4960,9 +4960,9 @@ struct Host::Impl {
             read_local_list(last);
             change_list = r::merge_pipeline_lists(built, last);
         }
-        if (whole_change_list()) return change_list;
+        if (list_before_change()) return change_list;
         const std::vector<std::uint8_t> made = r::recorded_pipelines();
-        std::vector<std::uint8_t> own = r::subtract_pipeline_lists(r::merge_pipeline_lists(own_pipelines(change_list), made), made);
+        std::vector<std::uint8_t> own = r::subtract_pipeline_lists(r::merge_pipeline_lists(own_pipelines(change_list, device), made), made);
         return r::pipeline_list_size(own) != 0 ? own : std::vector<std::uint8_t>{};
     }
 
@@ -4971,7 +4971,7 @@ struct Host::Impl {
         renderer::QualityResolution asked = change_resolution;
         apply_run_settings(change_resolution, asked.renderer);
         if (quality_change.pending() && !report.quality_changes.empty()) report.quality_changes.back().replaced = true;
-        quality_change.request(std::move(asked), std::string(project.folder()), change_pipelines(), !whole_change_list());
+        quality_change.request(std::move(asked), std::string(project.folder()), change_pipelines(), !list_before_change());
         quality->set_live_in_flight(true);
         change_base = quality_change.stats();
     }
@@ -5040,6 +5040,7 @@ struct Host::Impl {
     // At a frame's start: the asked tiers, the pending one's warm-up, and its commit; the device frame the gate opened stays open.
     void step_quality_change(bool in_frame = true) {
         if (!renderer || world == nullptr || !device) return;
+        if (worker_makes_programs() && !renderer->threaded_pipelines()) return;  // it comes with the start's first frame and makes what the change waits for
         if (!report.quality_changes.empty() && report.quality_changes.back().commit_frame != 0 && report.frames <= report.quality_changes.back().commit_frame + 30)
             report.quality_changes.back().objects_after = r::compiled_objects() - change_objects;
         change_done.resize(options.change_tiers.size(), false);

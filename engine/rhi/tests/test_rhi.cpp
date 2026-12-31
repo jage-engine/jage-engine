@@ -471,6 +471,8 @@ JAGE_TEST(null, a_lazy_pipeline_is_made_at_its_first_use_and_uncounted_compiles_
     lazy.describe(*dev, pd);
     name = "changed";  // the description keeps its own name
     JAGE_CHECK(lazy.described() && !lazy.made() && r::compiled_objects() == before);
+    const auto unmade = [&dev] { return r::pipeline_list_size(r::described_pipelines_without({}, dev.get())); };
+    const std::size_t described = unmade();
     r::PipelineHandle got[4];
     std::vector<std::thread> threads;
     for (r::PipelineHandle& g : got) threads.emplace_back([&lazy, &g] { g = lazy.get(); });
@@ -478,8 +480,10 @@ JAGE_TEST(null, a_lazy_pipeline_is_made_at_its_first_use_and_uncounted_compiles_
     JAGE_CHECK(lazy.made() && got[0].valid() && dev->alive(got[0]) && r::compiled_objects() == before + 1);
     for (const r::PipelineHandle& g : got) JAGE_CHECK(g.index == got[0].index && g.generation == got[0].generation);
     JAGE_CHECK(lazy.get().index == got[0].index && r::compiled_objects() == before + 1);
+    // a list of what is still to be made leaves it out while it stands, with no recording on
+    JAGE_CHECK(unmade() + 1 == described && r::pipeline_list_size(r::described_pipelines_without({})) >= described);
     lazy.release();
-    JAGE_CHECK(!lazy.made() && !dev->alive(got[0]));
+    JAGE_CHECK(!lazy.made() && !dev->alive(got[0]) && unmade() == described);
     r::ComputePipelineDesc cd;
     r::ShaderDesc cs; cs.stage = r::ShaderStage::Compute; cs.code = code; cs.code_hash = 33;
     auto c = dev->create_shader(cs);

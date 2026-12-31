@@ -252,6 +252,7 @@ struct Described {
     std::mutex mutex;
     std::set<Record> records;
     std::map<Record, std::string> groups;  // the group its LazyPipeline was described in, where one was set
+    std::map<std::pair<const Device*, std::uint64_t>, std::uint32_t> made;  // the LazyPipelines of a device that hold theirs, by record hash
 };
 Described& described() {
     static Described d;
@@ -260,11 +261,13 @@ Described& described() {
 bool recordable(const GraphicsPipelineDesc& d) {
     return d.vertex != nullptr && d.vertex->code_hash() != 0 && d.color_count <= kMaxColorTargets && d.capture_outputs.size() <= kMaxCaptureOutputs && (d.fragment == nullptr || d.fragment->code_hash() != 0);
 }
-void keep_described(Record record) {
+std::uint64_t keep_described(Record record) {
+    const std::uint64_t hash = record_hash(record);
     Described& d = described();
     const std::lock_guard lock(d.mutex);
     if (!t_group.empty()) d.groups.insert_or_assign(record, std::string(t_group));
     d.records.insert(std::move(record));
+    return hash;
 }
 Record feature_record(std::string_view name) {
     Writer w;
@@ -282,21 +285,29 @@ std::vector<std::uint8_t> write_without(const std::set<Record>& records, const s
 }
 }  // namespace
 
-void describe_ahead(const GraphicsPipelineDesc& d) {
-    if (recordable(d)) keep_described(graphics_record(d));
-}
-void describe_ahead(const ComputePipelineDesc& d) {
-    if (d.compute != nullptr && d.compute->code_hash() != 0) keep_described(compute_record(d));
+std::uint64_t describe_ahead(const GraphicsPipelineDesc& d) { return recordable(d) ? keep_described(graphics_record(d)) : 0; }
+std::uint64_t describe_ahead(const ComputePipelineDesc& d) { return d.compute != nullptr && d.compute->code_hash() != 0 ? keep_described(compute_record(d)) : 0; }
+void note_described_made(const Device& device, std::uint64_t record, bool made) {
+    if (record == 0) return;
+    Described& d = described();
+    const std::lock_guard lock(d.mutex);
+    const auto it = d.made.try_emplace({&device, record}, 0u).first;
+    if (made) ++it->second;
+    else if (it->second <= 1) d.made.erase(it);
+    else --it->second;
 }
 std::vector<std::uint8_t> described_pipelines() {
     Described& d = described();
     const std::lock_guard lock(d.mutex);
     return write_list(d.records);
 }
-std::vector<std::uint8_t> described_pipelines_without(std::span<const std::string> groups) {
+std::vector<std::uint8_t> described_pipelines_without(std::span<const std::string> groups, const Device* unmade_on) {
     Described& d = described();
     const std::lock_guard lock(d.mutex);
-    return write_without(d.records, d.groups, groups);
+    if (unmade_on == nullptr) return write_without(d.records, d.groups, groups);
+    std::set<Record> unmade;
+    for (const Record& rec : d.records) if (!d.made.contains({unmade_on, record_hash(rec)})) unmade.insert(rec);
+    return write_without(unmade, d.groups, groups);
 }
 std::vector<std::string> described_pipeline_groups() {
     Described& d = described();

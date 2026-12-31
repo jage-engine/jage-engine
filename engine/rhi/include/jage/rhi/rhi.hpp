@@ -675,8 +675,8 @@ using ParallelFor = std::function<void(std::size_t count, const std::function<vo
 enum class ReplayPart : std::uint8_t { Everything, Shaders, Pipelines };
 // Every pipeline a LazyPipeline of this process described since the recording last began, as a list without shaders.
 [[nodiscard]] std::vector<std::uint8_t> described_pipelines();  // Pipelines: from shaders of their own, none taken or kept ahead
-// The described pipelines without those described in one of `groups` (a RecordGroup around LazyPipeline::describe), and their groups.
-[[nodiscard]] std::vector<std::uint8_t> described_pipelines_without(std::span<const std::string> groups);
+// The described pipelines without those of `groups` (a RecordGroup around LazyPipeline::describe) and those made on `unmade_on`, and their groups.
+[[nodiscard]] std::vector<std::uint8_t> described_pipelines_without(std::span<const std::string> groups, const Device* unmade_on = nullptr);
 [[nodiscard]] std::vector<std::string> described_pipeline_groups();
 // A census list's features (manual 26, "Prewarm"): the groups of the renderer's own pipelines the game turns on, as records of the list.
 [[nodiscard]] std::vector<std::uint8_t> pipeline_list_with_features(std::span<const std::uint8_t> list, std::span<const std::string> features);
@@ -1126,6 +1126,7 @@ private:
     GraphicsPipelineDesc graphics_;
     ComputePipelineDesc compute_desc_;
     std::string name_, group_;
+    std::uint64_t record_ = 0;  // of its description in described_pipelines
     mutable std::atomic<int> state_{kWaiting};
     mutable std::mutex making_;
     mutable PipelineHandle handle_;
@@ -1161,16 +1162,21 @@ private:
 // A hidden frame builds its own programs immediately on this thread.
 class InlineLazyPipelines {
 public:
-    explicit InlineLazyPipelines(const Device& device) noexcept;
+    // Leave: what an earlier frame asked the worker for stays in its line and is not ready here.
+    enum class InLine : std::uint8_t { Make, Leave };
+    explicit InlineLazyPipelines(const Device& device, InLine in_line = InLine::Make) noexcept;
     ~InlineLazyPipelines();
     InlineLazyPipelines(const InlineLazyPipelines&) = delete;
     InlineLazyPipelines& operator=(const InlineLazyPipelines&) = delete;
 
 private:
     friend bool lazy_pipelines_off_frame(const Device&);
+    friend bool leaves_lazy_line(const Device&);
     const Device* device_;
     const InlineLazyPipelines* previous_;
+    InLine in_line_;
 };
+[[nodiscard]] bool leaves_lazy_line(const Device& device);  // this thread's innermost scope of the device says Leave
 
 [[nodiscard]] std::uint64_t lazy_pipelines_made_off_frame() noexcept;  // made on the worker since the process started
 // What that worker was handed since the process started, pipelines and builds, and how many of them it has not finished.

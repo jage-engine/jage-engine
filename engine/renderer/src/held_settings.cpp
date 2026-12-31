@@ -130,7 +130,10 @@ bool Renderer::next_scale_ready(const RenderSettings& next) {
         return true;
     }
     const std::int64_t now = platform::monotonic_ns();
-    if (scale_since_ == 0) scale_since_ = now;
+    if (scale_since_ == 0) {
+        scale_since_ = now;
+        make_scale_pass_beside(next.render_scale_filter);
+    }
     return now - scale_since_ >= settings_wait_ns_;  // one the driver refuses holds no change
 }
 

@@ -3084,6 +3084,7 @@ private:
     std::map<std::uint64_t, ViewSamples> view_samples_;
     std::int64_t settings_wait_ns_ = kSettingsWaitNs;
     std::int64_t scale_since_ = 0;  // since when a change waits for the pass of a smaller picture; 0: none does
+    std::shared_ptr<jobs::Counter> scale_job_;  // that pass in the making on a job
     [[nodiscard]] bool next_scale_ready(const RenderSettings& next);
     bool settings_held_ = false;  // this frame's settings went through hold_settings
     [[nodiscard]] KeyedSettings keyed_settings(const RenderSettings& s) const noexcept;
@@ -4391,6 +4392,7 @@ private:
     std::uint64_t world_switches_ = 0;
     std::map<std::string, std::unique_ptr<PostProgram>> post_programs_;  // the frame's thread alone finds and adds; a build writes into its program
     [[nodiscard]] bool programs_off_frame() const;  // play: a full-screen program first asked for is compiled by the lazy pipelines' worker
+    [[nodiscard]] bool finishes_stages() const;  // a program in the making is made here, now
     [[nodiscard]] PostProgram* keep_post_program(const std::string& key, std::string_view file, std::string_view entry, const std::vector<std::string>& defines, std::span<const rhi::Format> formats, std::uint32_t samples, Blend blend, std::string& error, std::source_location where) JAGE_LIFETIMEBOUND;
     void add_fullscreen_pass_to(rendergraph::Graph& graph, std::string name, PostProgram* program, std::vector<rendergraph::TextureId> inputs, std::vector<rendergraph::TextureId> outputs, std::uint32_t width, std::uint32_t height, PostPushBuilder build, rendergraph::BufferId params, bool load, rendergraph::BufferId storage, bool clear);
     std::map<std::string, std::string> missing_post_programs_;  // a program the shader pack lacks, with its error: asked once, not every frame
@@ -4424,6 +4426,7 @@ private:
     [[nodiscard]] RenderSettings upscaled_settings(const RenderSettings& settings, const Camera& camera);
     [[nodiscard]] UpscalerBackend screen_upscaler(const RenderSettings& settings, const Camera& camera, std::string& reason) const;
     [[nodiscard]] bool scale_pipeline_ready(RenderScaleFilter filter, rhi::Format format);
+    void make_scale_pass_beside(RenderScaleFilter filter);
     [[nodiscard]] bool upscaler_ready(UpscalerBackend backend);
     [[nodiscard]] bool next_xess_ready(const RenderSettings& settings);
     void retire_xess();
