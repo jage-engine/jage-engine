@@ -548,7 +548,7 @@ void Renderer::observe_local_casters() {
         if (cull_slot_out(slot)) { if (marked) cache.parked.set(slot); return; }
         const bool shades = (s.kind & kSrcCoverOnly) == 0, hidden = (s.layers & mask) == 0;  // the frame camera's mask leaves a hidden one out: it casts nothing, so it keeps no moving tile drawing
         const bool covers = above && (s.kind & kSrcNoCover) == 0 && !hidden;
-        bool fresh = false, posed = false, stated = false;
+        bool fresh = false, posed = false, stated = false, skinned = false;
         ls::Cache::Caster was = k;
         if (marked) {
             if (!k.placed && !k.drawn) if (const auto it = left_at.find(k.key); it != left_at.end()) { was = left[it->second]; left[it->second].placed = false; left_at.erase(it); }
@@ -566,13 +566,14 @@ void Renderer::observe_local_casters() {
             k.box.hi = {k.box.hi.x + sway, k.box.hi.y + sway, k.box.hi.z + sway};
             const bool reads = !whole && material_reads_frame(s.material, rec);
             k.grouped = stands(slot);
-            k.always = (s.kind & kSrcSkinned) != 0 || k.drawn || (!k.grouped && (sway > 0.0f || (reads && s.impostor == cull::kNone)));
+            k.always = k.drawn || (!k.grouped && (sway > 0.0f || (reads && s.impostor == cull::kNone)));
             // it stands still while it draws its impostor alone, or its group another level
             k.by_pick = (k.grouped && sway > 0.0f) || (reads && (k.grouped || s.impostor != cull::kNone));
-            // what its depths are made of: the world, the mesh and its geometry, what a shadow reads of the material's record (an override block's too), the dissolve's user value
+            // what its depths are made of: the world, the mesh, its geometry and its pose, what a shadow reads of the material's record (an override block's too), the dissolve's user value
             std::uint64_t pose = bits_hash(at.m, sizeof at.m, (static_cast<std::uint64_t>(s.mesh) << 32) | s.material);
             pose = core::hash_combine(pose, materials_->shadow_hash(s.material));
             pose = core::hash_combine(pose, mesh != nullptr ? reinterpret_cast<std::uintptr_t>(mesh->geometry.get()) : 0u);
+            pose = core::hash_combine(pose, mesh != nullptr ? mesh->pose : 0u);
             pose = core::hash_combine(pose, fbits(gi.bounds_max[3]));
             if (s.override_block != 0) {
                 const PropertyBlock* block = property_block(s.override_block);
@@ -581,6 +582,7 @@ void Renderer::observe_local_casters() {
             std::uint64_t state = core::hash_combine(static_cast<std::uint64_t>(s.kind & (kSrcCasts | kSrcNoCover | kSrcCoverOnly | kSrcProxy)) | (hidden ? 1u : 0u), s.group_level);
             state = core::hash_combine(core::hash_combine(state, s.lod_group), s.impostor);
             fresh = !was.placed;
+            skinned = mesh != nullptr && mesh->pose != 0;
             posed = !fresh && was.hash != pose;
             stated = was.state != state;
             k.hash = pose;
@@ -600,8 +602,10 @@ void Renderer::observe_local_casters() {
         if ((covers || was.covers) && (fresh || posed || stated)) { overhead_boxes_.push_back(k.box); if (!fresh) overhead_boxes_.push_back(was.box); }
         const bool shaded = shades || (!fresh && was.shades);  // an unseen weather proxy changes no light's tile
         if (fresh) {
-            k.moving = always;
-            if (!always && shaded) rest.push_back(k.box);
+            // a posed mesh starts out moving and rests in the next frame if its pose stands: one that plays never enters the static tiles
+            k.moving = always || skinned;
+            k.still = skinned ? ls::kRestFrames - 1 : 0;
+            if (!k.moving && shaded) rest.push_back(k.box);
         } else if (posed && samplers_moved && !always && !k.moving) {
             // new samplers move no caster: its static tiles draw again, at its old box and its new one
             if (shaded) { switched.push_back(was.box); switched.push_back(k.box); }

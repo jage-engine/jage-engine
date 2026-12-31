@@ -1661,8 +1661,8 @@ compared every frame. `RenderStats::cull_compared` is the number the frame's cam
 `cullgpu.a_sway_edited_in_place_widens_the_culling_box_in_its_frame`,
 `cullgpu.a_crowd_member_that_changes_groups_draws_the_new_groups_pose` and
 `hlodgpu.the_sources_follow_a_set_of_empty_proxies_in_the_frame_it_comes_and_goes`). A mesh posed or
-rewritten in place (`set_runtime_vertices`, `set_runtime_bounds`, `set_geometry`) is not in the
-signature: `MeshStore::take_moved` names it, and the records of the slots that draw it are made
+rewritten in place (`set_runtime_vertices`, `set_runtime_bounds`, `set_runtime_pose`, `set_geometry`)
+is not in the signature: `MeshStore::take_moved` names it, and the records of the slots that draw it are made
 again. A mesh whose levels changed in place or that was released is not in it either:
 `MeshStore::take_changed` names it, for the meshes the tables hold alone, and only the slots that draw
 it are compared. A `DynamicMesh` whose vertices are written again under the same indices keeps its store entry and
@@ -2148,7 +2148,7 @@ probe capture wait for it.
 - **What marks more.** The casters are all looked at once in another world, with another camera mask, and
   when the map from above starts or stops being asked for. The picks are all made again with another
   camera mask. A caster in motion is looked at in every frame until it stood still for `kRestFrames`
-  (30), and one whose shadow follows the frame (skinning, sway, a drawn mesh, a graph that reads the
+  (30), and one whose shadow follows the frame (sway, a drawn mesh, a graph that reads the
   time) in every frame.
 - **Which picks follow the camera** is kept with each pick: a caster with more than one level, an
   impostor, Animate Cross-fading, a LOD group in range or a far-field cell. A camera that walks decides
@@ -10868,8 +10868,8 @@ switch.
   a local light): a box of a caster at rest that appears, leaves or changes state, and a caster that
   starts moving or comes to rest, redraws its rect in every level whose volume the box reaches (below,
   "Dirty rects"). A caster that moves
-  (a changed pose within `kRestFrames`, skinning, wind sway, a draw submitted each frame, the terrain
-  shaders, a terrain graph, or a mesh graph whose shadow changes with the frame; above,
+  (a changed pose within `kRestFrames`, that of a skinned mesh's joints and shapes too, wind sway, a draw
+  submitted each frame, the terrain shaders, a terrain graph, or a mesh graph whose shadow changes with the frame; above,
   "Materials with their own shadow stages") draws into the moving tiles of the levels it reaches (below); a crate set down keeps
   counting as moving for `kRestFrames` (30) frames and stays in the moving tiles until then. A material
   or pose change of a caster at rest makes it move, so its old box leaves the static tiles and its new
@@ -10918,7 +10918,7 @@ switch.
   cells that rest in it (below, "Plants"). A level that a moving
   caster's box reaches (with the filter's margin) gets a moving tile half the atlas's side below its
   static tile, at the same x: the same view over the moving casters alone (cull layer 2: moving,
-  skinned, drawn, swaying and indirect casters, casters of the terrain shaders and of graphs of
+  drawn, swaying and indirect casters, casters of the terrain shaders and of graphs of
   another domain than Mesh, and mesh graphs whose shadow changes with the frame; the terrain itself
   stays in the static tile), reset and drawn at the level's
   interval (below, "Update rates"; every frame on the high tier). A moving tile drawn in every frame takes
@@ -12077,7 +12077,8 @@ camera).
   back and every listed light is placed again, largest first, and draws again.
 - What changes a tile. The light's own values (kind, position, direction, range, angle, filter), its face,
   and the casters at rest in its range. The renderer keeps per renderer part (entity, part, primitive)
-  a digest of its pose (world matrix, bound mesh and its geometry, the store's material record (a
+  a digest of its pose (world matrix, bound mesh, its geometry and what a pose made its vertices from
+  (below, "Skinned meshes"), the store's material record (a
   `MaterialOverride` block moves it) and `MaterialStore::shadow_hash` (the shadow-affecting material
   fields: shader, flags, render state, wind, alpha-clip parameters and maps, terrain holes, or the
   revision for graph and extension records; shading-only edits on opaque materials and unchanged
@@ -12093,7 +12094,7 @@ camera).
   whose tiles can halve the faces of a full atlas, and the frames after a tier change would differ from
   those of a start in that tier (`renderer.shadows`,
   `a_sampler_rule_change_draws_cut_out_casters_as_a_fresh_start_does`).
-  Skinned meshes (by their posed bounds), `draw_mesh` draws, wind sway, indirect draws, the terrain
+  `draw_mesh` draws, wind sway, indirect draws, the terrain
   shaders and every graph of another domain than Mesh always move. Both caches use the same rule for
   mesh graphs and materials with their own shadow stages (above, "Materials with their own shadow
   stages"). A part
@@ -12123,6 +12124,26 @@ camera).
   world, LOD bias, cross-fade, the low forms, the render origin or `local_shadow_cache` empties the
   cache. The digests are 64-bit hashes; two different states that hash alike leave a stale tile until
   the next change in range.
+- Skinned meshes. A skinned mesh moves while its pose changes and rests like any other caster once the
+  pose stood for `kRestFrames` frames, under the suns and the lamps alike, in Edit Mode and in Play. The
+  pose is a digest of all that writes its vertices, which `prepare_skinning` gives the instance's runtime
+  mesh (`MeshStore::set_runtime_pose`): the joints' matrices, the weights of the shapes, the level, the
+  count of influences and the source's vertices; a cloth's is made of the vertices the solver left.
+  Another digest marks the casters that draw the mesh (`MeshStore::take_moved`), also where the posed box
+  stays the same, so the frame that skins a new pose draws its shadow. The digest is held against that of
+  the frame camera's last look: a second camera that skins another level in between sets nothing in
+  motion. A skinned mesh that appears counts as moving in its first frame and joins the static tiles in
+  the next one if its pose stands, so a figure that plays from its first frame on draws no static tile. At
+  rest no shadow pass is left for it, and a view that settled gives the pass's depth buffer back
+  (chapter 14, "Game view"). Tests, all on both cull stages:
+  `shadows.a_skinned_figure_at_rest_keeps_its_drawn_shadow`,
+  `shadows.a_skinned_figure_that_begins_to_move_casts_each_pose_in_its_own_frame` (three poses from its
+  first frame on draw no static tile of the sun; four poses after a rest are the uncached frame byte for
+  byte, each in its own frame) and
+  `shadows.a_skinned_figure_at_rest_casts_anew_in_the_frame_of_a_scrubbed_pose_and_of_every_other_change`
+  (a pose in the same box, one in another, a crate set down beside it, a shape, one influence, another
+  level, a step, the sun turned, the lamp moved, a clipped material: each change's frame, the frames at
+  rest after it and the uncached frame are one picture).
 - Moving layer. A light with a moving caster in range keeps a second set of tiles beside its static
   ones. Cull records carry `cull::kMoving` for moving parts, and a shadow view's word `kVLayer`
   selects the casters at rest (1) or the moving and drawn ones (2) on both cull stages; indirect draws
@@ -12246,7 +12267,8 @@ nearest, largest lamp grows the atlas and draws every lamp),
 `a_lamp_that_returns_after_being_unlisted_redraws` (the image equals the uncached frame and a fresh
 renderer's), `a_drawn_caster_that_stops_leaves_no_shadow_behind` (the lamp's moving layer draws in the
 frame of the `draw_mesh`; the frame after, the layer is gone and the image is the first frame's),
-`a_skinned_caster_redraws_its_lamp_every_frame` (six moving views a frame),
+`a_skinned_caster_redraws_its_lamp_only_while_its_pose_changes` (no view in five frames of one pose, six
+moving views in each of three frames of a new one),
 `a_skinned_bone_moving_into_a_lamps_range_redraws_it_every_frame` (the second lamp's moving layer in every
 frame the posed box is in its range),
 `a_static_hall_with_an_every_frame_probe_draws_no_local_view_after_the_first_frame`,

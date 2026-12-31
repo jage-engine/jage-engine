@@ -113,6 +113,7 @@ struct GpuMesh {
     float bounds_radius = 0;
     schema::Vec3 bounds_min{}, bounds_max{};
     std::uint64_t key_hash = 0;  // fnv1a64 of its key: the opaque order's mesh key
+    std::uint64_t pose = 0;      // a digest of what its vertices were posed from; 0: no pose writes them
     std::shared_ptr<const PartialLevels> partial;
     // The chosen level or its coarser neighbour, then the nearest finer one.
     [[nodiscard]] std::uint32_t resident_slot(std::uint32_t wanted) const noexcept {
@@ -200,8 +201,9 @@ public:
     [[nodiscard]] const GpuVertexLayout* layout(std::uint32_t id) const noexcept JAGE_LIFETIMEBOUND { return id > 0 && id <= layouts_.size() ? &layouts_[id - 1] : nullptr; }
     void set_runtime_layout(std::uint32_t index, std::uint32_t layout);
     void set_runtime_bounds(std::uint32_t index, const schema::Vec3& lo, const schema::Vec3& hi);
+    void set_runtime_pose(std::uint32_t index, std::uint64_t pose);  // another digest than the last one's: a shadow kept of the mesh is drawn anew
     void set_geometry(std::uint32_t index, std::shared_ptr<const MeshGeometry> geometry);  // a runtime mesh's CPU copy for the clipmap
-    // The entries whose bounds or geometry alone changed since the last take, each once: what is made from them follows them, not every instance.
+    // The entries whose bounds, geometry or pose alone changed since the last take, each once: what is made from them follows them, not every instance.
     [[nodiscard]] std::vector<MeshHandle> take_moved();
     // The watched entries whose levels, their fractions, index counts or layout changed, or that were released, since the last take, each once.
     void watch(MeshHandle handle) { if (Slot* const s = live_slot(handle)) s->watched = true; }

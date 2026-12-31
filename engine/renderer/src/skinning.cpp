@@ -736,7 +736,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         }
         if (jobs::started()) jobs::wait(done);
     }
-    std::uint64_t cloth_hash = 0;
+    std::uint64_t cloth_hash = 0, poses = 0;
     const bool shapes = std::ranges::any_of(sk.sources, [](const auto& row) { return !row.second.lods.front().shapes.empty(); });
     for (ExtractedInstance& e : extracted_) {
         if (!e.skinned && !e.cloth && !shapes) continue;
@@ -876,6 +876,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
                     inst.lod = 0;
                 } else meshes_->set_runtime_vertices(inst.mesh, out, count, lo, hi);
                 inst.uploaded = inst.cloth->revision();
+                meshes_->set_runtime_pose(inst.mesh, inst.cloth_hash);
             }
             cloth_hash ^= inst.cloth_hash;
         } else {
@@ -908,6 +909,11 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
                 inst.lod = lod;
             } else meshes_->set_runtime_vertices(inst.mesh, out, sl.vertex_count, lo, hi);
             sk.dispatches.push_back(Skinning::Dispatch{sl.vertices, sl.weights, out, sl.vertex_count, posed ? influences : 0u, static_cast<std::uint32_t>(base), morph});
+            // all the dispatch reads, but for the place of its rows in the palette
+            std::uint64_t from = core::hash_combine((static_cast<std::uint64_t>(sl.vertices.index) << 32) | sl.vertices.generation, (static_cast<std::uint64_t>(lod) << 32) | (morph != 0 ? 1u : 0u));
+            from = core::xxh64(sk.palette.data() + begin, (sk.palette.size() - begin) * sizeof(float), core::hash_combine(from, posed ? influences : 0u));
+            meshes_->set_runtime_pose(inst.mesh, from);
+            poses = core::hash_combine(poses, from);
         }
         inst.frame = sk.frame;
         inst.morphed = morph != 0;
@@ -987,7 +993,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         sk.lists[slot].second = value;
         camera_submitted_[static_cast<int>(r::QueueType::Graphics)] = std::max(camera_submitted_[static_cast<int>(r::QueueType::Graphics)], value);
     }
-    skin_pose_hash_ = sk.palette.empty() ? cloth_hash : core::xxh64(sk.palette.data(), sk.palette.size() * sizeof(float), 0x5B0Eu ^ cloth_hash);
+    skin_pose_hash_ = poses ^ cloth_hash;
     sk.stats.cpu_ns = core::now() - start;
     if (measured) core::counter("skin-gpu-ns", "renderer", sk.stats.gpu_ns);
     core::counter("skinned-instances", "renderer", sk.stats.instances);

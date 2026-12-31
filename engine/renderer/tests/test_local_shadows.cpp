@@ -531,21 +531,54 @@ JAGE_TEST(shadows, a_drawn_caster_that_stops_leaves_no_shadow_behind) {
     JAGE_CHECK(drawn.views == 0 && drawn.moving == 6 && after_it.views == 0 && after_it.moving == 0 && with != first && gone == first);
 }
 
-// A skinned caster in a lamp's range: the lamp's moving layer draws every frame.
-JAGE_TEST(shadows, a_skinned_caster_redraws_its_lamp_every_frame) {
+namespace {
+// The hall's box on one joint, `reach` metres along x from where its entity stands.
+struct SkinnedBox {
+    rn::Renderer& renderer;
+    jage::ecs::Entity body;
+    float reach = 0;
+    SkinnedBox(rn::Renderer& r, Hall& hall, const jage::schema::Vec3& at) : renderer(r) {
+        jage::assets::MeshBlob blob;
+        jage::assets::LodLevel lod;
+        lod.mesh = rn::make_cube(1);
+        lod.mesh.joints.assign(lod.mesh.positions.size() * 4, 0);
+        lod.mesh.weights.assign(lod.mesh.positions.size() * 4, 0.0f);
+        for (std::size_t v = 0; v < lod.mesh.positions.size(); ++v) lod.mesh.weights[v * 4] = 1.0f;
+        blob.lods.push_back(std::move(lod));
+        const jage::assets::Mat4 inverse_bind[1] = {};
+        renderer.bind_mesh(581950, hall.cube);
+        JAGE_CHECK(renderer.bind_skin(581950, blob, inverse_bind));
+        renderer.set_pose_source([this](const jage::ecs::World&, jage::ecs::Entity, std::uint64_t, std::span<rn::Mat4> bones) { if (bones.empty()) return false; bones[0] = rn::Mat4::translation(reach, 0, 0); return true; });
+        const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>(), jage::ecs::type_id<rn::SkinnedMesh>()};
+        body = hall.world.create(types);
+        hall.world.get<jage::scene::Transform>(body)->position = at;
+        hall.world.get<rn::MeshRenderer>(body)->mesh.id = 581950;
+        hall.world.get<rn::MeshRenderer>(body)->material.id = hall.world.get<rn::MeshRenderer>(hall.boxes[0])->material.id;
+        hall.world.advance_tick();
+    }
+    ~SkinnedBox() { renderer.set_pose_source({}); }
+    SkinnedBox(const SkinnedBox&) = delete;
+    SkinnedBox& operator=(const SkinnedBox&) = delete;
+};
+}  // namespace
+
+// A skinned caster in one lamp's range: while its pose stands that lamp draws no view after the second frame, each other pose draws the moving six.
+JAGE_TEST(shadows, a_skinned_caster_redraws_its_lamp_only_while_its_pose_changes) {
     Device& d = device();
     if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
     rn::Renderer& renderer = *d.renderer;
     Hall hall(renderer, 3, 2, 0);
+    const jage::schema::Vec3 lamp = hall.world.get<jage::scene::Transform>(hall.lamps[0])->position;
+    SkinnedBox box(renderer, hall, {lamp.x - 1.5f, 0.5f, lamp.z});
     const rn::RenderSettings s = hall_settings();
     std::string error;
     std::vector<std::uint8_t> img;
-    JAGE_CHECK(hall.world.add(hall.boxes[0], jage::ecs::type_id<rn::SkinnedMesh>()));
-    hall.world.advance_tick();
-    std::uint32_t drawn = 0;
-    for (int f = 0; f < 6; ++f) { JAGE_CHECK(renderer.render_to_image(hall.world, s, img, error)); if (f > 0) drawn += drawn_views(renderer).moving; }
-    std::printf("    5 frames with a skinned caster: %u moving views drawn\n", drawn);
-    JAGE_CHECK(drawn == 5 * 6);
+    JAGE_CHECK(renderer.render_to_image(hall.world, s, img, error) && renderer.render_to_image(hall.world, s, img, error));
+    std::uint32_t standing = 0, moving = 0;
+    for (int f = 0; f < 5; ++f) { JAGE_CHECK(renderer.render_to_image(hall.world, s, img, error)); const Drawn v = drawn_views(renderer); standing += v.views + v.moving; }
+    for (int f = 0; f < 3; ++f) { box.reach += 0.1f; JAGE_CHECK(renderer.render_to_image(hall.world, s, img, error)); moving += drawn_views(renderer).moving; }
+    std::printf("    5 frames of one pose: %u local views drawn; 3 frames of a new pose each: %u moving views\n", standing, moving);
+    JAGE_CHECK(standing == 0 && moving == 3 * 6);
 }
 
 // A static hall with a realtime probe that captures every frame: after the first frame neither the main view nor the captures draw a local view.
@@ -579,26 +612,8 @@ JAGE_TEST(shadows, a_skinned_bone_moving_into_a_lamps_range_redraws_it_every_fra
     if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
     rn::Renderer& renderer = *d.renderer;
     Hall hall(renderer, 3, 2, 0);
-    const jage::assets::MeshPrimitive cube = rn::make_cube(1);
-    jage::assets::MeshBlob blob;
-    jage::assets::LodLevel lod;
-    lod.mesh = cube;
-    lod.mesh.joints.assign(lod.mesh.positions.size() * 4, 0);
-    lod.mesh.weights.assign(lod.mesh.positions.size() * 4, 0.0f);
-    for (std::size_t v = 0; v < lod.mesh.positions.size(); ++v) lod.mesh.weights[v * 4] = 1.0f;
-    blob.lods.push_back(std::move(lod));
-    const jage::assets::Mat4 inverse_bind[1] = {};
-    renderer.bind_mesh(581950, hall.cube);
-    JAGE_CHECK(renderer.bind_skin(581950, blob, inverse_bind));
-    float reach = 0;
-    renderer.set_pose_source([&reach](const jage::ecs::World&, jage::ecs::Entity, std::uint64_t, std::span<rn::Mat4> bones) { if (bones.empty()) return false; bones[0] = rn::Mat4::translation(reach, 0, 0); return true; });
-    const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>(), jage::ecs::type_id<rn::SkinnedMesh>()};
-    const jage::ecs::Entity body = hall.world.create(types);
     const jage::schema::Vec3 lamp0 = hall.world.get<jage::scene::Transform>(hall.lamps[0])->position, lamp1 = hall.world.get<jage::scene::Transform>(hall.lamps[1])->position;
-    hall.world.get<jage::scene::Transform>(body)->position = {lamp0.x - 1.5f, 0.5f, lamp0.z};
-    hall.world.get<rn::MeshRenderer>(body)->mesh.id = 581950;
-    hall.world.get<rn::MeshRenderer>(body)->material.id = hall.world.get<rn::MeshRenderer>(hall.boxes[0])->material.id;
-    hall.world.advance_tick();
+    SkinnedBox box(renderer, hall, {lamp0.x - 1.5f, 0.5f, lamp0.z});
     const rn::RenderSettings s = hall_settings();
     std::string error;
     std::vector<std::uint8_t> img;
@@ -608,13 +623,12 @@ JAGE_TEST(shadows, a_skinned_bone_moving_into_a_lamps_range_redraws_it_every_fra
     const std::uint32_t before = lamp1_drawn();
     std::uint32_t frames_in_range = 0, frames_drawn = 0;
     for (int f = 1; f <= 10; ++f) {
-        reach = 0.4f * static_cast<float>(f);  // 4 m: the posed box ends 2.5 m from the second lamp, within its 4.5 m
+        box.reach = 0.4f * static_cast<float>(f);  // 4 m: the posed box ends 2.5 m from the second lamp, within its 4.5 m
         JAGE_CHECK(renderer.render_to_image(hall.world, s, img, error));
-        const float near_x = lamp0.x - 1.5f + reach + 0.5f;
+        const float near_x = lamp0.x - 1.5f + box.reach + 0.5f;
         const float dx = std::max(lamp1.x - near_x, 0.0f), dy = lamp1.y - 1.0f;
         if (dx * dx + dy * dy <= 4.5f * 4.5f) { ++frames_in_range; frames_drawn += lamp1_drawn() == 6 ? 1u : 0u; }
     }
-    renderer.set_pose_source({});
     std::printf("    the second lamp: %u views before the bone moves; %u of %u frames with the posed box in its range drew its six views\n", before, frames_drawn, frames_in_range);
     JAGE_CHECK(before == 0 && frames_in_range >= 3 && frames_drawn == frames_in_range);
 }

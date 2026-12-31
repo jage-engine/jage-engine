@@ -24,6 +24,7 @@
 
 #include "jage/assets/image.hpp"
 #include "jage/assets/impostor.hpp"
+#include "jage/assets/mesh.hpp"
 #include "jage/core/json.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
@@ -4409,6 +4410,178 @@ JAGE_TEST(shadows, a_waving_cloths_shadow_follows_it_after_a_compare_in_a_frame_
     std::printf("    %u instances compared in the frame without a step, the flag %s since, its shadow %s\n", held.cull_compared, waved ? "waved" : "stood", follows ? "follows it" : "stands");
     JAGE_CHECK(held.cull_compared == held.instances && waved && follows);
     renderer.frame_override() = calm;
+}
+
+namespace {
+// A post on a square slab, its arm on a second joint: a quarter turn of the arm moves its shadow and keeps the posed box.
+jage::assets::MeshPrimitive post_with_arm(float arm_width) {
+    jage::assets::MeshPrimitive out;
+    const auto add = [&out](const jage::assets::Vec3& scale, const jage::assets::Vec3& at, bool arm) {
+        const jage::assets::MeshPrimitive part = jage::assets::scaled_primitive(rn::make_cube(1), scale, at);
+        const std::uint32_t base = static_cast<std::uint32_t>(out.positions.size());
+        const auto append = [](auto& to, const auto& from) { to.insert(to.end(), from.begin(), from.end()); };
+        append(out.positions, part.positions);
+        append(out.normals, part.normals);
+        append(out.tangents, part.tangents);
+        append(out.uv0, part.uv0);
+        append(out.uv1, part.uv1);
+        append(out.colors, part.colors);
+        for (const std::uint32_t i : part.indices) out.indices.push_back(base + i);
+        for (std::size_t v = 0; v < part.positions.size(); ++v) {
+            const std::uint16_t joint = arm ? 1 : 0;
+            out.joints.insert(out.joints.end(), {joint, 0, 0, 0});
+            out.weights.insert(out.weights.end(), {arm ? 0.75f : 1.0f, arm ? 0.25f : 0.0f, 0.0f, 0.0f});
+        }
+    };
+    add({2, 0.1f, 2}, {0, 0.05f, 0}, false);
+    add({0.2f, 2, 0.2f}, {0, 1, 0}, false);
+    add({0.7f, 0.3f, arm_width}, {0.65f, 1.5f, 0}, true);
+    out.bounds_min = {-1, 0, -1};
+    out.bounds_max = {1, 2, 1};
+    jage::assets::ShapeFrame& longer = out.shapes.emplace_back();
+    longer.name = "Longer";
+    for (std::size_t v = 0; v < out.positions.size(); ++v)
+        if (out.joints[v * 4] == 1 && out.positions[v].x > 0.65f) longer.deltas.push_back({static_cast<std::uint32_t>(v), {0.8f, 0, 0}, {}, {}});
+    return out;
+}
+// That figure between the crates of the yard, under its sun and its lamp.
+struct ArmFigure {
+    static constexpr std::uint64_t kMesh = 582301, kMaterial = 582302;
+    Standing& s;
+    jage::ecs::Entity body;
+    rn::GpuMaterial look;
+    float turn = 0, longer = 0;  // the arm's degrees and its shape's weight
+    explicit ArmFigure(Standing& scene) : s(scene) {
+        jage::assets::MeshBlob blob;
+        blob.lods.resize(2);
+        blob.lods[0].mesh = post_with_arm(0.3f);
+        blob.lods[1].mesh = post_with_arm(0.8f);
+        blob.lods[1].screen_fraction = 0.05f;
+        const jage::assets::Mat4 inverse_bind[2] = {};
+        s.r.bind_mesh(kMesh, s.r.meshes().add_primitive("test/post-with-arm", blob.lods[0].mesh));
+        JAGE_CHECK(s.r.bind_skin(kMesh, blob, inverse_bind));
+        look.sampler = s.r.textures().sampler();
+        look.base_color[0] = look.base_color[1] = look.base_color[2] = 0.6f;
+        wear();
+        s.r.set_pose_source([this](const jage::ecs::World&, jage::ecs::Entity, std::uint64_t, std::span<rn::Mat4> bones) {
+            if (bones.size() != 2) return false;
+            const float a = turn * 3.14159265f / 180.0f, c = turn == 90 ? 0.0f : std::cos(a), w = turn == 90 ? 1.0f : std::sin(a);
+            bones[0] = bones[1] = rn::Mat4{};
+            bones[1].m[0] = bones[1].m[10] = c;
+            bones[1].m[2] = -w;
+            bones[1].m[8] = w;
+            return true;
+        });
+        s.r.set_shape_source([this](const jage::ecs::World&, jage::ecs::Entity, std::span<const jage::schema::StringId>, std::span<float> weights) { std::ranges::fill(weights, longer); });
+        body = s.yard.world.create<jage::scene::Transform, rn::MeshRenderer, rn::SkinnedMesh>();
+        s.yard.world.get<jage::scene::Transform>(body)->position = {2, 0, -4.5f};
+        s.yard.world.get<rn::MeshRenderer>(body)->mesh.id = kMesh;
+        s.yard.world.get<rn::MeshRenderer>(body)->material.id = kMaterial;
+        rn::set_reference_intensity(*s.yard.world.get<rn::Light>(s.lamp), 20.0f);  // bright enough beside the sun that its shadows show
+        s.yard.world.advance_tick();
+    }
+    ~ArmFigure() { s.r.set_pose_source({}); s.r.set_shape_source({}); }
+    ArmFigure(const ArmFigure&) = delete;
+    ArmFigure& operator=(const ArmFigure&) = delete;
+    void wear() { s.r.bind_material(kMaterial, s.r.materials().add("test/post-with-arm", look, "Lit", false, false)); }
+};
+}  // namespace
+
+// A skinned figure whose pose stands rests from its second frame on: that one draws it into the static tiles, and no later frame draws a shadow.
+JAGE_TEST(shadows, a_skinned_figure_at_rest_keeps_its_drawn_shadow) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        Standing s(*d.renderer, stage);
+        const ArmFigure figure(s);
+        const std::uint32_t first = s.frame().sun_shadow_views_moving, second = s.frame().sun_shadow_views_moving;
+        std::uint32_t draws = 0, moving = 0;
+        for (int f = 0; f < 4; ++f) {
+            const rn::RenderStats st = s.frame();
+            draws += st.shadow_draws;
+            moving += st.sun_shadow_views_moving + st.local_shadow_views_moving;
+        }
+        std::printf("    %u and %u of the sun's moving tiles drawn in the first two frames, %u shadow draws and %u moving tiles in the four after them, %u figure skinned\n", first, second, draws, moving, s.r.skin_stats().instances);
+        JAGE_CHECK(first > 0 && second == 0 && draws == 0 && moving == 0 && s.r.skin_stats().instances == 1 && s.as_uncached("a standing figure"));
+    }
+}
+
+// A figure casts each pose in the frame that draws it, the first after a rest too; one that moves from its first frame on draws no static tile of the sun.
+JAGE_TEST(shadows, a_skinned_figure_that_begins_to_move_casts_each_pose_in_its_own_frame) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        Standing s(*d.renderer, stage);
+        s.rest("the yard");
+        ArmFigure figure(s);
+        std::uint32_t still = 0, sun = 0, lamp = 0, right = 0, other = 0;
+        for (int k = 1; k <= 3; ++k) {
+            figure.turn = -10.0f * static_cast<float>(k);
+            (void)s.frame();
+            still += levels_drawn(s.r) + rect_levels(s.r);
+        }
+        figure.turn = 0;
+        s.rest("a standing figure");
+        const std::vector<std::uint8_t> before = s.img;
+        std::vector<std::vector<std::uint8_t>> seen;
+        for (int k = 1; k <= 4; ++k) {
+            figure.turn = 20.0f * static_cast<float>(k);
+            const rn::RenderStats st = s.frame();
+            sun += st.sun_shadow_views_moving > 0 ? 1u : 0u;
+            lamp += st.local_shadow_views_moving > 0 ? 1u : 0u;
+            seen.push_back(s.img);
+        }
+        s.rest("the figure stopped");
+        const bool stays = s.img == seen.back();
+        for (std::size_t k = 0; k < seen.size(); ++k) {
+            figure.turn = 20.0f * static_cast<float>(k + 1);
+            s.img = seen[k];
+            right += s.as_uncached("a pose on the way") ? 1u : 0u;
+            other += seen[k] != (k == 0 ? before : seen[k - 1]) ? 1u : 0u;
+        }
+        std::printf("    3 poses from its first frame on draw %u static tiles; 4 after a rest: %u drew a moving tile of the sun, %u of the lamp, %u are the uncached frame, %u another picture than the one before\n", still, sun, lamp, right, other);
+        JAGE_CHECK(still == 0 && sun == 4 && lamp == 4 && right == 4 && other == 4 && stays);
+    }
+}
+
+// A figure at rest that changes once, as under a scrubbed clip: the frame of the change casts the new shadow, of a pose in the same box too.
+JAGE_TEST(shadows, a_skinned_figure_at_rest_casts_anew_in_the_frame_of_a_scrubbed_pose_and_of_every_other_change) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        Standing s(*d.renderer, stage);
+        ArmFigure figure(s);
+        jage::ecs::World& world = s.yard.world;
+        const auto changed = [&s](const char* what) {
+            const std::vector<std::uint8_t> before = s.img;
+            (void)s.settle(what);
+            JAGE_CHECK(s.img != before);
+        };
+        s.rest("a standing figure");
+        figure.turn = 90;
+        changed("a scrubbed pose in the same box");
+        figure.turn = 35;
+        changed("a scrubbed pose in another box");
+        world.get<jage::scene::Transform>(s.yard.crates[2])->position = {0.9f, 0.7f, -3.2f};
+        changed("a crate set down beside it");
+        figure.longer = 1;
+        changed("a shape");
+        world.get<rn::SkinnedMesh>(figure.body)->quality = rn::SkinQuality::One;
+        changed("one influence");
+        world.get<rn::MeshRenderer>(figure.body)->lod_bias = -4;
+        changed("another level");
+        world.get<jage::scene::Transform>(figure.body)->position.x -= 0.5f;
+        changed("a step aside");
+        world.get<jage::scene::Transform>(s.yard.sun)->rotation = rn::quat_from_euler_degrees(-40, 50, 0);
+        changed("a turned sun");
+        world.get<jage::scene::Transform>(s.lamp)->position.x = 1;
+        changed("a moved lamp");
+        figure.look.flags |= rn::kAlphaClip;
+        figure.look.alpha_cutoff = 0.5f;
+        figure.look.base_color[3] = 0.1f;
+        figure.wear();
+        changed("a clipped material");
+    }
 }
 
 namespace {

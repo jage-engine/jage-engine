@@ -335,6 +335,10 @@ void MeshStore::set_runtime_bounds(std::uint32_t index, const schema::Vec3& lo, 
     if (Slot* const slot = live_slot(index)) set_bounds(index, *slot, lo, hi);
 }
 
+void MeshStore::set_runtime_pose(std::uint32_t index, std::uint64_t pose) {
+    if (Slot* const slot = live_slot(index); slot != nullptr && slot->mesh.pose != pose) { slot->mesh.pose = pose; note_moved(index, *slot); }
+}
+
 void MeshStore::set_runtime_shadow(std::uint32_t index, rhi::BufferHandle shadow) {
     Slot* const slot = live_slot(index);
     if (slot == nullptr) return;
