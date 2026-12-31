@@ -1,9 +1,13 @@
 #include "jage/framework/menu_stack.hpp"
+#include "jage/core/diagnostics.hpp"
 #include "jage/ecs/determinism.hpp"
 #include "jage/sim/run.hpp"
 #include "jage/test/test.hpp"
 
+#include <cstdio>
 #include <memory>
+#include <string>
+#include <vector>
 
 namespace {
 using namespace jage;
@@ -67,6 +71,41 @@ JAGE_TEST(menu_stack, focus_visibility_callbacks_and_closed_cost) {
     doc->find("other")->set_enabled(false);
     JAGE_CHECK(stack.push("pause") && !stack.pop_to("absent") && stack.pop_to("main"));
     JAGE_CHECK(doc->focused() == doc->find("play") && stack.depth() == 1 && pause.depth() == 0);
+    stack.clear();
+}
+
+JAGE_TEST(menu_stack, a_hidden_control_is_passed_over_without_a_word_in_the_log) {
+    MenuManifest defs;
+    std::string error;
+    JAGE_CHECK(read_manifest(manifest, defs, error));
+    std::vector<std::unique_ptr<ui::Document>> docs;
+    MenuHost host;
+    host.open = [&](const ScreenDesc&, int) {
+        auto& doc = docs.emplace_back(std::make_unique<ui::Document>());
+        doc->set_size(640, 480);
+        JAGE_CHECK(doc->load_markup(R"(<UI><Button name="play" text="Play" style="display: none"/><Button name="other" text="Other"/><Button name="third" text="Third"/></UI>)"));
+        return ScreenView{doc.get(), static_cast<std::uint64_t>(docs.size())};
+    };
+    std::vector<std::string> messages;
+    void* old_user = nullptr;
+    const core::DiagnosticSink old = core::diagnostic_sink(&old_user);
+    core::replace_diagnostic_sink([](const core::Diagnostic& d, void* user) { static_cast<std::vector<std::string>*>(user)->emplace_back(d.message); }, &messages);
+    PauseRequests pause;
+    MenuStack stack(pause, std::move(host));
+    JAGE_CHECK(stack.install(defs) && stack.push("main"));
+    auto* doc = stack.view().document;
+    if (doc != nullptr) {
+        JAGE_CHECK(doc->focused() != nullptr && doc->focused() == doc->find("other"));
+        // the control that had the focus is hidden while another screen covers it
+        doc->focus(doc->find("third"));
+        JAGE_CHECK(stack.push("pause"));
+        doc->find("third")->set_inline_property("display", "none");
+        JAGE_CHECK(stack.pop() && doc->focused() != nullptr && doc->focused() == doc->find("other"));
+        stack.update(0.016f);
+    }
+    core::replace_diagnostic_sink(old, old_user);
+    for (const std::string& m : messages) std::printf("    %s\n", m.c_str());
+    JAGE_CHECK(doc != nullptr && messages.empty());
     stack.clear();
 }
 

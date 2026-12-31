@@ -551,6 +551,7 @@ void Document::add_issue(DocumentIssue issue) {
 }
 
 void Document::add_restyle_issue(DocumentIssue issue) {
+    if (style_asked_) return;
     const bool listed = std::ranges::any_of(issues_, [&](const DocumentIssue& i) { return i.line == issue.line && i.source == issue.source && i.message == issue.message; });
     if (!listed) add_issue(std::move(issue));
 }
@@ -1710,7 +1711,7 @@ void Document::pointer_down(const PointerEvent& e) {
         for (Element* p = hit; p != nullptr; p = p->parent()) {
             if (!p->on_context_menu || !is_interactive_in_tree(p)) { if (p->on_pointer) break; continue; }
             const std::uint64_t id = p->id(), revision = tree_revision_;
-            for (Element* f = p; f != nullptr; f = f->parent()) if (f->focusable()) { focus(f); break; }
+            for (Element* f = p; f != nullptr; f = f->parent()) if (f->focusable()) { move_focus(f); break; }
             if (still_in_tree(p, id, revision)) p->on_context_menu(*p, e);
             return;
         }
@@ -1766,7 +1767,7 @@ void Document::pointer_down(const PointerEvent& e) {
         if (!still_in_tree(p, id, rev) || !is_interactive_in_tree(p)) return;
         if (p->focusable()) {
             const auto focus_rev = tree_revision_;
-            focus(p);
+            move_focus(p);
             if (!still_in_tree(p, id, focus_rev) || !is_interactive_in_tree(p)) return;
         } else if (takes_text()) {
             // a press elsewhere ends typing into a list: its keys are shortcuts again
@@ -1789,7 +1790,7 @@ void Document::pointer_down(const PointerEvent& e) {
     while (to_focus != nullptr && !to_focus->focusable()) to_focus = to_focus->parent();
     const bool newly_focused = to_focus != nullptr && to_focus != root_.get() && to_focus != focused_;
     const auto focus_revision = tree_revision_;
-    if (to_focus != nullptr && to_focus != root_.get()) focus(to_focus);
+    if (to_focus != nullptr && to_focus != root_.get()) move_focus(to_focus);
     if (!still_in_tree(target, target_id, focus_revision) || !is_interactive_in_tree(target)) return;
     target->set_pseudo(Pseudo::Active, true);
     ps.pressed = target;
@@ -2100,16 +2101,62 @@ void Document::change(Element& e) {
     if (revision == tree_revision_ && on_event) on_event(e, "change");
 }
 
-void Document::focus(Element* e) {
-    SoundBatch sound_batch(*this);
-    if (e != nullptr) {
-        if (e->document() != this || !e->focusable()) return;
-        for (Element* p = e; p != nullptr; p = p->parent()) {
-            if (!p->enabled() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return;
-            if (std::find(forgetting_.begin(), forgetting_.end(), p) != forgetting_.end()) return;
-        }
+// A box shown or hidden since the last pass counts as what its rules make of it now: its style and its children's are read anew.
+const Element* Document::hidden_by(Element& e) {
+    const auto hides = [](const ComputedStyle& s) { return s.display == Display::None || s.visibility == Visibility::Hidden; };
+    refresh_media();
+    std::vector<Element*> chain;
+    const Element* hider = nullptr;
+    bool stale = false;
+    for (Element* p = &e; p != nullptr; p = p->parent()) {
+        chain.push_back(p);
+        stale = stale || p->style_dirty();
+        if (hides(p->style())) hider = p;
     }
-    if (focused_ == e) return;
+    if (!stale) return hider;
+    hider = nullptr;
+    ComputedStyle above, own;
+    const ComputedStyle* parent = nullptr;
+    bool anew = false;
+    style_asked_ = true;
+    for (auto it = chain.rbegin(); it != chain.rend() && hider == nullptr; ++it) {
+        Element& at = **it;
+        anew = anew || at.style_dirty();
+        if (anew) {
+            at.inline_only_restyle_ = false;  // style_for notes what this style reads, so the next pass may not skip the element
+            style_for(at, parent, prepare_style(at, at.restyle_ == Element::Restyle::Match), own, nullptr);
+            std::swap(above, own);
+        }
+        parent = anew ? &above : &at.target_style;
+        if (hides(*parent)) hider = &at;
+    }
+    style_asked_ = false;
+    return hider;
+}
+
+bool Document::may_hold_focus(const Element& e) const {
+    if (e.document() != this || !e.focusable()) return false;
+    for (const Element* p = &e; p != nullptr; p = p->parent())
+        if (!p->enabled() || std::find(forgetting_.begin(), forgetting_.end(), p) != forgetting_.end()) return false;
+    return true;
+}
+
+bool Document::can_focus(Element& e) { return may_hold_focus(e) && hidden_by(e) == nullptr; }
+
+void Document::focus(Element* e) {
+    if (e != nullptr && e != focused_ && may_hold_focus(*e))
+        if (const Element* hider = hidden_by(*e); hider != nullptr) {
+            const auto called = [](const Element& x) { return std::string(x.type()) + (x.name().empty() ? "" : " #" + x.name()); };
+            const std::string text = called(*e) + " did not take the focus: " + (hider == e ? "it" : called(*hider)) + " is hidden (display: none or visibility: hidden)";
+            if (warned_issues_->insert(text).second) core::emit(core::Severity::Warning, "ui", text);
+            return;
+        }
+    move_focus(e);
+}
+
+void Document::move_focus(Element* e) {
+    SoundBatch sound_batch(*this);
+    if (focused_ == e || (e != nullptr && !may_hold_focus(*e))) return;
     if (number_field_ != nullptr && e != number_field_) {
         const std::uint64_t id = e != nullptr ? e->id() : 0, revision = tree_revision_;
         (void)number_finish(false, false);
@@ -2246,7 +2293,7 @@ void Document::restore_focus() {
     const auto name = attribute_view(*root_, "default-focus");
     if (name.empty()) return;
     Element* preferred = find(name);
-    if (preferred != nullptr && preferred->focusable() && is_interactive_in_tree(preferred)) focus(preferred);
+    if (preferred != nullptr && preferred->focusable() && is_interactive_in_tree(preferred)) move_focus(preferred);
     else focus_next();
 }
 
@@ -2273,7 +2320,7 @@ void Document::step_focus(bool backwards, bool tabs) {
     });
     const auto& order = strip.first != nullptr ? strip : all;
     Element* next = backwards ? (order.before != nullptr ? order.before : order.last) : (order.after != nullptr ? order.after : order.first);
-    focus(next);
+    move_focus(next);
     if (strip.first != nullptr && focused_ == next) (void)submit(*focused_);
 }
 
@@ -2399,7 +2446,7 @@ bool Document::dispatch(NavigationEvent& n) {
     if (from != nullptr) next = navigation_neighbour(*from, n.direction);
     else root_->visit([&](Element& e) { if (next == nullptr && navigable(e)) next = &e; });
     if (next == nullptr) return false;
-    focus(next);
+    move_focus(next);
     return true;
 }
 
@@ -3192,7 +3239,7 @@ bool Document::settle(Rebuilt& kept, bool last) {
         if (e != nullptr && e->focusable() && is_interactive_in_tree(e)) {
             const bool prev_suppress = suppress_focus_sound_;
             suppress_focus_sound_ = true;
-            focus(e);
+            move_focus(e);
             suppress_focus_sound_ = prev_suppress;
             if (focused_ == e) { if (kept.typed) resume_text(kept.text, kept.caret, kept.anchor); else e->set_selection(kept.caret, kept.anchor); }
             kept.focused = false;

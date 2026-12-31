@@ -928,7 +928,7 @@ void attach_picker(ui::Element& row, PickedShow show, ui::Element& button, const
             close_popup();
             commit(f, Value(value), false);
         };
-        // made anew each time: a closed one counts as hidden until the next layout, and its search box would refuse the focus
+        // made anew each time: its rows are those of this moment
         ui::Element* parent = row_ptr->parent();
         if (state->popup != nullptr) (void)parent->remove(state->popup);
         ui::Element& popup = parent->insert(row_ptr->index_in_parent() + 1, ui::make_element("VisualElement"));

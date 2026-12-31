@@ -120,7 +120,8 @@ JAGE_DOCS_SECTION("ui.md", &number_field_docs);
 
 void Document::number_open(Element& e) {
     if (number_field_ == &e || !NumberRange(e).valid) return;
-    for (const Element* p = &e; p != nullptr; p = p->parent()) if (!p->enabled() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return;
+    for (const Element* p = &e; p != nullptr; p = p->parent()) if (!p->enabled()) return;
+    if (hidden_by(e) != nullptr) return;
     if (number_field_ != nullptr) {
         const std::uint64_t id = e.id(), revision = tree_revision_;
         (void)number_finish(false, false);

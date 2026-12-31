@@ -270,7 +270,7 @@ private:
         if (doc != nullptr && (doc->focused() == nullptr || doc->focused()->type() != "TextField")) doc->focus(to);
     }
 
-    // Made when it is asked for: a row that was hidden takes no focus before its next style pass.
+    // Made when it is asked for, so the field is empty each time.
     void add_new_row(Session& s) {
         ui::Element& bar = add_child(*new_row_, "VisualElement", "", "jage-toolbar");
         new_field_ = &field(bar, "files-new-name", "the new folder's name", new_name_);

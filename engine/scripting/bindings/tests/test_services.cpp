@@ -353,6 +353,27 @@ JAGE_TEST(ui, number_fields_round_trip_the_managed_surface_and_confirm_values) {
     JAGE_CHECK(r.at("events") == "True 1 25.5" && r.at("cancel") == "25.5" && r.at("created") == "4 px");
 }
 
+// Bug: Focus() was refused in the step that shows the field's box, and it did not say so
+JAGE_TEST(ui, a_script_focuses_a_field_in_the_step_that_shows_its_box_and_hears_of_a_hidden_one) {
+    jage::ecs::World world;
+    jage::sim::Simulation simulation(world, 60);
+    void* old_user = nullptr;
+    const jage::core::DiagnosticSink old = jage::core::diagnostic_sink(&old_user);
+    std::string messages;
+    jage::core::replace_diagnostic_sink([](const jage::core::Diagnostic& d, void* user) { static_cast<std::string*>(user)->append(d.message).append("\n"); }, &messages);
+    const Results r = call("UiFocusInShownBox", world, simulation);
+    jage::core::replace_diagnostic_sink(old, old_user);
+    if (r.empty()) return;
+    std::size_t refusals = 0;
+    for (std::size_t at = messages.find("TextField #chat did not take the focus"); at != std::string::npos; at = messages.find("TextField #chat did not take the focus", at + 1)) ++refusals;
+    for (const char* way : {"display", "visibility", "display_class", "visibility_class"}) {
+        std::printf("    %s: %s\n", way, r.at(way).c_str());
+        JAGE_CHECK(r.at(way) == "True True old-chat+ hi");
+    }
+    std::printf("    refusals in the log, one for each box: %zu\n", refusals);
+    JAGE_CHECK(refusals == 4);
+}
+
 // Bug: the choices were joined with a bar and split at commas: a list set from C# was one line, and Index was not the chosen one
 JAGE_TEST(ui, a_dropdowns_choices_and_chosen_line_round_trip_the_managed_surface) {
     jage::ecs::World world;

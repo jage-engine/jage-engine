@@ -214,6 +214,13 @@ jage::ui::Element* find_active_field(jage::ui::Document& doc, std::uint64_t id) 
     }
     return found;
 }
+
+// A hidden control is passed over: the caller takes another one.
+void offer_focus(jage::ui::Document& doc, const std::string& name) {
+    if (name.empty()) return;
+    jage::ui::Element* e = doc.find(name);
+    if (e == nullptr || doc.can_focus(*e)) doc.focus(e);
+}
 }  // namespace
 
 void MenuStack::observe(jage::ui::Document& doc) {
@@ -276,8 +283,8 @@ void MenuStack::refresh() {
         }
         (void)doc->update(0);
         const auto& e = entries_.back();
-        if (!e.focus.empty()) doc->focus(doc->find(e.focus));
-        if (!doc->focused() && !e.screen->default_focus.empty()) doc->focus(doc->find(e.screen->default_focus));
+        offer_focus(*doc, e.focus);
+        if (!doc->focused()) offer_focus(*doc, e.screen->default_focus);
         if (!doc->focused()) doc->focus_next();
     }
 }
@@ -375,8 +382,7 @@ void MenuStack::update(float dt) {
         if (e.bound) refresh_controls(*this, *doc);
         apply_readability(*doc, settings_);
         if (!doc->focused() && !text_input_open_) {
-            const auto& focus = e.screen->default_focus;
-            if (!focus.empty()) doc->focus(doc->find(focus));
+            offer_focus(*doc, e.screen->default_focus);
             if (!doc->focused()) doc->focus_next();
         }
         if (queue_.empty()) reader_events.update(*doc, settings_, top(), false);
@@ -500,7 +506,7 @@ void MenuStack::apply_text_input(const TextInputReply& reply) {
         suppress_text_input_focus_ = true;
         suppressed_field_id_ = live->id();
         target_doc->set_focus_visible(true);
-        target_doc->focus(live);
+        if (target_doc->can_focus(*live)) target_doc->focus(live);
         if (live->type() == "NumberField") target_doc->cancel_text_entry(*live);
         suppress_text_input_focus_ = prev_suppress;
     }

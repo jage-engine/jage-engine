@@ -5,7 +5,9 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
+#include "jage/core/diagnostics.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/test/test.hpp"
@@ -356,6 +358,211 @@ JAGE_TEST(interaction, blur_is_idempotent_and_focus_rejects_ineligible_elements)
     a.set_enabled(true); doc.focus(&a);
     (void)doc.root().remove(&a);
     JAGE_CHECK(lost == 2 && doc.focused() == nullptr);
+}
+
+namespace {
+// a sheet that hides a box by a class of its own, by a class of the root, through a variable and by the size of the document
+constexpr const char* kHidingSheet =
+    ".shut { display: none; }\n"
+    ".veiled { visibility: hidden; }\n"
+    ".closed .panel { display: none; }\n"
+    ".named { display: var(--shown); }\n"
+    "@media (min-width: 400px) { .panel { display: none; } }\n";
+struct Hiding {
+    const char* name;
+    void (*apply)(ui::Document& doc, ui::Element& shell, bool hidden);
+};
+constexpr Hiding kHidings[] = {
+    {"display inline", [](ui::Document&, ui::Element& shell, bool hidden) { shell.set_inline_property("display", hidden ? "none" : "flex"); }},
+    {"visibility inline", [](ui::Document&, ui::Element& shell, bool hidden) { shell.set_inline_property("visibility", hidden ? "hidden" : "visible"); }},
+    {"display by a class", [](ui::Document&, ui::Element& shell, bool hidden) { shell.toggle_class("shut", hidden); }},
+    {"visibility by a class", [](ui::Document&, ui::Element& shell, bool hidden) { shell.toggle_class("veiled", hidden); }},
+    {"display by a class of the root", [](ui::Document& doc, ui::Element&, bool hidden) { doc.root().toggle_class("closed", hidden); }},
+    {"display by a variable", [](ui::Document& doc, ui::Element& shell, bool hidden) { shell.add_class("named"); doc.root().set_inline_property("--shown", hidden ? "none" : "flex"); }},
+    {"display by the size", [](ui::Document& doc, ui::Element&, bool hidden) { doc.set_size(hidden ? 500.0f : 300.0f, 300); }},
+};
+struct Heard {
+    Heard() { jage::core::replace_diagnostic_sink([](const jage::core::Diagnostic& d, void* user) { static_cast<std::vector<std::string>*>(user)->emplace_back(d.message); }, &messages); }
+    ~Heard() { jage::core::replace_diagnostic_sink(old, old_user); }
+    Heard(const Heard&) = delete;
+    Heard& operator=(const Heard&) = delete;
+    std::vector<std::string> messages;
+    void* old_user = nullptr;
+    jage::core::DiagnosticSink old = jage::core::diagnostic_sink(&old_user);
+};
+// the field the player types into, and a hidden box with fields two levels down
+struct HiddenBox {
+    explicit HiddenBox(const Hiding& way) : hiding(way) {
+        doc.set_size(300, 300);
+        sheet = doc.add_stylesheet(kHidingSheet);
+        old = &box(doc, "TextField", "width: 100px; height: 24px");
+        shell = &box(doc, "VisualElement", "width: 200px; height: 80px");
+        shell->set_name("shell");
+        shell->add_class("panel");
+        row = &shell->add(ui::make_element("VisualElement"));
+        first = &field("first", "TextField");
+        second = &field("second", "TextField");
+        hiding.apply(doc, *shell, true);
+        old->on_focus = [this](ui::Element&) { told += "old+ "; };
+        old->on_blur = [this](ui::Element&) { told += "old- "; };
+        (void)doc.update();
+        doc.focus(old);
+        (void)doc.update();
+        ready = sheet && doc.focused() == old;
+        told.clear();
+    }
+    ui::Element& field(const char* name, const char* type) {
+        ui::Element& e = row->add(ui::make_element(type));
+        e.set_name(name);
+        e.set_inline_style("width: 100px; height: 24px");
+        e.on_focus = [this](ui::Element& x) { told += x.name() + "+ "; };
+        e.on_blur = [this](ui::Element& x) { told += x.name() + "- "; };
+        return e;
+    }
+    void show() { hiding.apply(doc, *shell, false); }
+    void hide() { hiding.apply(doc, *shell, true); }
+    const Hiding& hiding;
+    ui::Document doc;
+    ui::Element *old = nullptr, *shell = nullptr, *row = nullptr, *first = nullptr, *second = nullptr;
+    std::string told;
+    bool sheet = false, ready = false;
+};
+}  // namespace
+
+// Bug: focus judged by the last pass's style, so a field in a box shown in the same step was refused and the letters went to the old one
+JAGE_TEST(interaction, a_field_focused_in_the_step_that_shows_its_box_takes_the_letters) {
+    for (const Hiding& way : kHidings) {
+        HiddenBox b(way);
+        JAGE_CHECK(b.ready);
+        b.show();
+        b.doc.focus(b.first);
+        (void)b.doc.update();
+        b.doc.text_input("hi");
+        std::printf("    %s: told %s, the field holds '%s', the old one '%s'\n", way.name, b.told.c_str(), b.first->text().c_str(), b.old->text().c_str());
+        JAGE_CHECK(b.doc.focused() == b.first && b.first->text() == "hi" && b.old->text().empty());
+        JAGE_CHECK(b.told == "old- first+ ");
+    }
+}
+
+JAGE_TEST(interaction, a_number_field_focused_in_the_step_that_shows_its_box_opens_its_pad) {
+    HiddenBox b(kHidings[0]);
+    ui::Element& number = b.field("number", "NumberField");
+    (void)b.doc.update();
+    JAGE_CHECK(b.ready && b.doc.query(".jage-number-pad").empty());
+    b.show();
+    b.doc.focus(&number);
+    (void)b.doc.update();
+    std::printf("    focused %d, pads %zu\n", b.doc.focused() == &number, b.doc.query(".jage-number-pad").size());
+    JAGE_CHECK(b.doc.focused() == &number && b.doc.query(".jage-number-pad").size() == 1);
+}
+
+JAGE_TEST(interaction, a_hidden_field_is_refused_and_named_once_in_the_log_and_the_old_focus_stays) {
+    for (const Hiding& way : kHidings) {
+        Heard heard;
+        HiddenBox b(way);
+        JAGE_CHECK(b.ready);
+        b.doc.focus(b.first);
+        b.doc.focus(b.first);
+        (void)b.doc.update();
+        b.doc.focus(b.first);
+        JAGE_CHECK(b.doc.focused() == b.old && b.told.empty());
+        // a box this step hides counts as hidden too, before a pass has seen it
+        b.show();
+        (void)b.doc.update();
+        b.hide();
+        b.doc.focus(b.first);
+        JAGE_CHECK(b.doc.focused() == b.old);
+        (void)b.doc.update();
+        b.doc.text_input("hi");
+        std::size_t named = 0;
+        for (const std::string& m : heard.messages) if (m.find("TextField #first") != std::string::npos && m.find("VisualElement #shell") != std::string::npos) ++named;
+        std::printf("    %s: told '%s', the old one holds '%s', %zu of %zu messages name the field and its box%s%s\n", way.name, b.told.c_str(), b.old->text().c_str(), named, heard.messages.size(),
+                    heard.messages.empty() ? "" : ": ", heard.messages.empty() ? "" : heard.messages.front().c_str());
+        JAGE_CHECK(b.doc.focused() == b.old && b.old->text() == "hi" && b.told.empty());
+        JAGE_CHECK(named == 1 && heard.messages.size() == 1);
+    }
+}
+
+JAGE_TEST(interaction, the_last_focus_call_of_a_step_that_is_not_refused_counts) {
+    HiddenBox b(kHidings[0]);
+    JAGE_CHECK(b.ready);
+    b.show();
+    b.doc.focus(b.first);
+    b.doc.focus(b.second);
+    (void)b.doc.update();
+    std::printf("    told %s\n", b.told.c_str());
+    JAGE_CHECK(b.doc.focused() == b.second && b.told == "old- first+ first- second+ ");
+    // a refused call takes nothing away from the one before it
+    b.doc.focus(b.old);
+    b.second->set_inline_property("display", "none");
+    b.doc.focus(b.first);
+    b.doc.focus(b.second);
+    (void)b.doc.update();
+    JAGE_CHECK(b.doc.focused() == b.first);
+}
+
+JAGE_TEST(interaction, a_field_whose_box_is_hidden_again_in_the_same_step_gets_nothing) {
+    for (const Hiding& way : kHidings) {
+        HiddenBox b(way);
+        JAGE_CHECK(b.ready);
+        b.show();
+        b.doc.focus(b.first);
+        b.hide();
+        (void)b.doc.update();
+        b.doc.text_input("hi");
+        std::printf("    %s: told %s, the field holds '%s'\n", way.name, b.told.c_str(), b.first->text().c_str());
+        JAGE_CHECK(b.doc.focused() != b.first && !b.first->has_pseudo(ui::Pseudo::Focus) && b.first->text().empty());
+        JAGE_CHECK(b.told == "old- first+ first- ");
+    }
+}
+
+// a focus between two writes of one inline style reads the first; the pass after it still knows that the second has a variable
+JAGE_TEST(interaction, a_focus_between_two_inline_writes_keeps_the_elements_variables) {
+    ui::Document doc;
+    doc.set_size(200, 100);
+    ui::Element& field = box(doc, "TextField", "color: var(--tone)");
+    doc.root().set_inline_property("--tone", "#ff0000");
+    (void)doc.update();
+    field.set_inline_style("color: #0000ff");
+    doc.focus(&field);
+    field.set_inline_style("color: var(--tone)");
+    (void)doc.update();
+    doc.root().set_inline_property("--tone", "#00ff00");
+    (void)doc.update();
+    ui::Color green;
+    JAGE_CHECK(ui::parse_color("#00ff00", green) && doc.focused() == &field && field.style().color == green);
+}
+
+// a document put together piece by piece: the sheet with the variable comes after the focus
+JAGE_TEST(interaction, a_focus_before_the_last_sheet_reports_no_value_that_a_pass_finds_right) {
+    Heard heard;
+    ui::Document doc;
+    doc.set_size(200, 100);
+    ui::Element& field = box(doc, "TextField", "height: 20px");
+    field.add_class("wide");
+    JAGE_CHECK(doc.add_stylesheet(".wide { width: var(--wide); }"));
+    doc.focus(&field);
+    JAGE_CHECK(doc.add_stylesheet(":root { --wide: 120px; }"));
+    (void)doc.update();
+    std::printf("    %zu messages%s%s, width %.0f\n", heard.messages.size(), heard.messages.empty() ? "" : ": ", heard.messages.empty() ? "" : heard.messages.front().c_str(), static_cast<double>(field.box().rect.width));
+    JAGE_CHECK(heard.messages.empty() && doc.issues().empty() && doc.focused() == &field && field.box().rect.width == 120);
+}
+
+// a press goes by what the last pass showed: it ends the typing in the old field although a handler hides the pressed one's box
+JAGE_TEST(interaction, a_press_that_hides_its_own_box_ends_the_typing_and_logs_nothing) {
+    Heard heard;
+    HiddenBox b(kHidings[0]);
+    JAGE_CHECK(b.ready);
+    b.show();
+    (void)b.doc.update();
+    b.shell->on_pointer_bubble = [&](ui::Element&, ui::PointerEventRef& e) { if (e.kind == "down") b.hide(); };
+    const auto& at = b.first->box().world;
+    ui::PointerEvent press{};
+    press.x = at.x + 4; press.y = at.y + 4;
+    b.doc.pointer_down(press);
+    (void)b.doc.update();
+    std::printf("    told %s, %zu messages\n", b.told.c_str(), heard.messages.size());
+    JAGE_CHECK(b.doc.focused() == nullptr && b.told == "old- first+ first- " && heard.messages.empty());
 }
 
 JAGE_TEST(interaction, keys_reach_the_focus_with_physical_identity_modifiers_and_both_edges) {

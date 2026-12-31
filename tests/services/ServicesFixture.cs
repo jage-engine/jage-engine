@@ -1117,6 +1117,50 @@ namespace ServicesFixture
             doc.Destroy();
         });
 
+        // a field focused in the step that shows its box, by a property and by a class, then one whose box stays hidden
+        [UnmanagedCallersOnly]
+        public static int UiFocusInShownBox(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            foreach (string way in new[] { "display", "visibility", "display_class", "visibility_class" })
+            {
+                var doc = new Document(300, 160);
+                doc.AddStyle(new StyleSheet("hiding", ".shut { display: none; } .veiled { visibility: hidden; }"));
+                var old = new TextField { Name = "old" };
+                var box = new Element { Name = way };
+                var field = new TextField { Name = "chat" };
+                foreach (TextField f in new[] { old, field }) { f.Style.Width = 120; f.Style.Height = 24; }
+                box.Add(field);
+                doc.Root.Add(old);
+                doc.Root.Add(box);
+                void Show(bool on)
+                {
+                    switch (way)
+                    {
+                        case "display": box.Style.Display = on ? Display.Flex : Display.None; break;
+                        case "visibility": box.Style.Visibility = on ? Visibility.Visible : Visibility.Hidden; break;
+                        case "display_class": box.SetClass("shut", !on); break;
+                        default: box.SetClass("veiled", !on); break;
+                    }
+                }
+                Show(false);
+                doc.Update();
+                old.Focus();
+                string order = "";
+                old.OnBlur(_ => order += "old-");
+                field.OnFocus(_ => order += "chat+");
+                field.Focus();
+                field.Focus();
+                doc.Update();
+                string hidden = old.IsFocused + " " + order;
+                Show(true);
+                field.Focus();
+                doc.Update();
+                doc.Type("hi");
+                r.Put(way, $"{hidden}{field.IsFocused} {order} {field.Value}");
+                doc.Destroy();
+            }
+        });
+
         // a dropdown filled from C#: its texts hold a comma, a bar and a backslash; a pick from the open list; a list of markup; the two words of a long list
         [UnmanagedCallersOnly]
         public static int UiDropdown(byte* utf8, int length) => Call(utf8, length, r =>

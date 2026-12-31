@@ -163,7 +163,8 @@ public:
     // The focused field goes on with what was typed into the field it replaces (a panel built anew): its caret, and for a delayed field the pending commit.
     void resume_text(std::string_view text, std::size_t caret, std::size_t anchor);
     [[nodiscard]] Element* focused() const noexcept JAGE_LIFETIMEBOUND { return focused_; }
-    void focus(Element* e);
+    void focus(Element* e);  // judged by the styles of this moment; a hidden element is refused and named once in the log
+    [[nodiscard]] bool can_focus(Element& e);  // focus(&e) would be taken now: for a caller that has another choice
     void focus_next(bool backwards = false);
     // Trickle-down, bubble, then unless prevented the default (focus the neighbour, click a Button, Toggle, Dropdown); true when it ran.
     // A cancel has no default: an open number pad takes it first, else true when a handler stopped or prevented it.
@@ -267,6 +268,10 @@ private:
     void cascade(Element& e, const ComputedStyle* parent, Inherit from_parent, RootSubstitutions& substitutions);
     const CompiledDeclaration* prepare_style(Element& e, bool match);
     void style_for(Element& e, const ComputedStyle* parent, const CompiledDeclaration* last_transition, ComputedStyle& out, RootSubstitutions* substitutions);
+    [[nodiscard]] const Element* hidden_by(Element& e);  // the topmost of `e` and its parents with display none or visibility hidden; null: shown
+    [[nodiscard]] bool may_hold_focus(const Element& e) const;  // focusable, enabled with its parents, and not on its way out of the tree
+    void move_focus(Element* e);  // focus() without the question whether it is hidden: a press, Tab and the arrows go by what the last pass showed
+    bool style_asked_ = false;  // hidden_by computes styles: what they report is left to the next pass
     // the elements a change of a state, a class or a name on `e` can give other rules (manual 13, "What a change restyles")
     void restyle_state(Element& e, std::uint8_t changed);
     void restyle_classes(Element& e, std::span<const std::string> changed);
