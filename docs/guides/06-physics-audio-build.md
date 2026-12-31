@@ -344,7 +344,7 @@ Publish the whole folder on one HTTPS origin. Give the page and files the two re
 
 1. Aim the Scene view at a busy part of the level. Choose **Entity > Create > Hardware Station**.
 2. Move to another view and repeat. In the Inspector, set each station's hold time. Save the scene.
-3. In the standalone player, press F8 and choose **Hardware test**. The camera visits each station at every available quality tier. The player saves its recommendation for the next launch.
+3. In the standalone player, press F8 and choose **Hardware test**. The camera visits each station at every available quality tier. The player saves its recommendation for the next launch. A quality tier picked in the game's settings still wins.
 4. To run the same flight from the project directory and inspect the timings, use `jage play . --hardware-test --json`.
 
 Reports stay on the device unless you choose to send one to the project's configured endpoint. Chapter 26 describes how to set the frame rate target and read the results.

@@ -17507,14 +17507,23 @@ Tests: `renderer.quality` `a_setting_that_is_on_without_its_feature_is_named`, `
 
 A framework game exposes the profile's tiers and the registry keys selected
 in its settings file (chapter 51). `QualitySettings::set_player_tier` saves
-a non-default tier in the optional `tier` member of `graphics.json` version 1.
-An explicit command-line tier wins. A saved choice takes precedence over
-a matching hardware recommendation. Restoring defaults uses that recommendation
-when available. A saved tier outside the profile's
-list is ignored with a warning. A key reset removes the player override,
-so a tier change can supply a new default. Render scale shares this path.
+the picked tier in the optional `tier` member of `graphics.json` version 1,
+whichever it is, also the project's own or the one the file recommends: a
+later start may measure again and choose another. A file without `tier` says
+that nobody picked. An explicit command-line tier wins. A saved choice takes
+precedence over a matching hardware recommendation. A tier set back to its
+default is no pick: `clear_player_tier` removes the member. The run then draws
+with `default_tier()`, the tier a check or the hardware test has brought it to,
+else the project's. The next start takes the recommendation of an ended one,
+else the project's tier, and measures where it is due (chapter 26). A saved
+tier outside the profile's list is ignored with a warning. A key reset removes
+the player override, so a tier change can supply a new default. Render scale
+shares this path.
 `player_defaults()` resolves the current request without player keys.
-The native round trip is in `framework.standard`.
+Tests: `framework.standard` `quality_player_layer_only`,
+`the_projects_own_tier_picked_after_a_check_lowered_it_is_what_the_next_start_draws`,
+`the_projects_own_tier_picked_while_the_check_runs_is_what_the_next_start_draws`
+and `a_tier_set_back_to_its_default_is_chosen_by_the_game_again`.
 
 ### Quality tiers
 

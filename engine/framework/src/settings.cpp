@@ -298,7 +298,7 @@ bool Settings::assign(std::string_view key, std::optional<SettingValue> input, s
         }
     }
     if (standard_ && !row.desc.quality_key.empty()) {
-        if (!standard_->write_quality(row, value, error)) return false;
+        if (!standard_->write_quality(row, value, input.has_value(), error)) return false;
         standard_->sync_quality(*this);
         return true;
     }

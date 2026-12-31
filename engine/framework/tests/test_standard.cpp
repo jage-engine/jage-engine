@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <functional>
 
 namespace {
 using namespace jage;
@@ -286,6 +287,98 @@ JAGE_TEST(standard, quality_player_layer_only) {
     forced.tier = "high";
     loaded.configure(forced, file, "device");
     JAGE_CHECK(loaded.active().tier == "high");
+}
+
+// One player's game: each start reads the file the last one left, and the player changes the tier in the settings.
+struct TierStarts {
+    static constexpr std::uint64_t kPixels = 1920 * 1080;
+    Profile profile;
+    std::string file = platform::join(profile.temp.path(), "graphics.json");
+    renderer::QualitySettings quality;
+    std::string error;
+
+    TierStarts() { start(); }
+    void start() { quality.configure({}, file, "device", true); }
+    // the host draws with another tier: the check's, or the hardware test's
+    void draw_with(std::string_view tier) {
+        const core::json::Value none(core::json::Object{});
+        quality.commit_change(tier, none, quality.resolve_change(tier, none));
+    }
+    void check_stands_at(std::string_view tier) {
+        quality.advise_meanwhile({std::string(tier), 0, kPixels, 30, renderer::QualitySettings::Advice::Size::Computed});
+        draw_with(tier);
+    }
+    [[nodiscard]] bool check_ends_at(std::string_view tier, double scale = 0) {
+        check_stands_at(tier);
+        quality.advise({std::string(tier), scale, kPixels, 15});
+        return quality.save();
+    }
+    [[nodiscard]] bool in_settings(const std::function<bool(Settings&)>& change) {
+        StandardOptions options;
+        options.quality = &quality;
+        StandardSettings standard(options);
+        Settings s;
+        return s.install(R"({"format":"jage-settings","version":1,"settings":[]})", error, &standard) && change(s);
+    }
+    [[nodiscard]] bool pick(std::string_view tier) {
+        return in_settings([&](Settings& s) { return s.set("graphics.tier", tier, error); }) && quality.requested().tier == tier;
+    }
+    // resets the row, which showed `tier` as its default and shows it as its value then
+    [[nodiscard]] bool set_back_to(std::string_view tier) {
+        return in_settings([&](Settings& s) {
+            const auto* row = s.find("graphics.tier");
+            return row != nullptr && setting_text(row->desc, row->desc.initial) == tier && s.reset_value("graphics.tier", error) && setting_text(row->desc, row->value) == tier;
+        });
+    }
+    // what the next start draws, and whether it may measure
+    [[nodiscard]] std::string next() const {
+        renderer::QualitySettings later;
+        later.configure({}, file, "device", true);
+        return later.active().tier + (later.tier_is_default() ? ", chosen by the game" : ", picked");
+    }
+};
+
+// Bug: the project's own tier, picked after a check had lowered the quality, was not saved as a pick.
+JAGE_TEST(standard, the_projects_own_tier_picked_after_a_check_lowered_it_is_what_the_next_start_draws) {
+    TierStarts game;
+    JAGE_CHECK(game.quality.project_tier() == "high" && game.check_ends_at("medium") && game.next() == "medium, chosen by the game");
+    JAGE_CHECK(game.pick("high"));
+    std::printf("    the next start draws %s\n", game.next().c_str());
+    JAGE_CHECK(game.next() == "high, picked");
+}
+
+JAGE_TEST(standard, the_projects_own_tier_picked_while_the_check_runs_is_what_the_next_start_draws) {
+    enum class Check { StandsLower, JudgedNothing, FollowsAnEarlierOne };
+    for (const Check check : {Check::StandsLower, Check::JudgedNothing, Check::FollowsAnEarlierOne}) {
+        TierStarts game;
+        if (check == Check::JudgedNothing) JAGE_CHECK(game.pick("low") && game.next() == "low, picked");
+        // a larger picture is measured again at a later start
+        if (check == Check::FollowsAnEarlierOne) JAGE_CHECK(game.check_ends_at("high", 0.65) && game.next() == "high, chosen by the game");
+        if (check != Check::JudgedNothing) game.check_stands_at("medium");
+        JAGE_CHECK(game.pick("high"));
+        std::printf("    the check %s: the next start draws %s\n", check == Check::StandsLower ? "stands lower" : check == Check::JudgedNothing ? "has judged nothing" : "follows an earlier one", game.next().c_str());
+        JAGE_CHECK(game.next() == "high, picked");
+    }
+}
+
+JAGE_TEST(standard, a_tier_set_back_to_its_default_is_chosen_by_the_game_again) {
+    TierStarts game;
+    JAGE_CHECK(game.pick("low") && game.set_back_to("high") && game.next() == "high, chosen by the game");
+    // while a check runs it is the tier that one stands at, and the next start measures
+    game.check_stands_at("medium");
+    JAGE_CHECK(game.pick("low") && game.set_back_to("medium") && game.next() == "high, chosen by the game");
+    JAGE_CHECK(game.check_ends_at("medium") && game.pick("high") && game.set_back_to("medium") && game.next() == "medium, chosen by the game");
+    game.start();
+    JAGE_CHECK(game.pick("high") && game.next() == "high, picked");
+    game.start();
+    JAGE_CHECK(game.set_back_to("medium") && game.next() == "medium, chosen by the game");
+    // a hardware test that was cancelled goes back to the picked tier, which is no default for it
+    JAGE_CHECK(game.pick("high"));
+    game.draw_with("low");
+    game.draw_with("high");
+    JAGE_CHECK(game.set_back_to("medium") && game.quality.save_recommendation("low"));
+    game.draw_with("low");
+    JAGE_CHECK(game.pick("high") && game.set_back_to("low") && game.next() == "low, chosen by the game");
 }
 
 JAGE_TEST(standard, a_scale_the_first_start_lowered_installs_and_shows_its_step) {

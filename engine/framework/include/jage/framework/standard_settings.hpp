@@ -54,7 +54,7 @@ public:
     [[nodiscard]] bool confirm_display() const { return !options_.offline; }
     void present(const Settings& registry, bool startup);
     void apply_audio(const Settings& registry);
-    bool write_quality(const Setting& setting, const SettingValue& value, std::string& error);
+    bool write_quality(const Setting& setting, const SettingValue& value, bool picked, std::string& error);  // not picked: back to the default
     void sync_quality(Settings& registry);
 
 private:

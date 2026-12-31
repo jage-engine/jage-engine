@@ -423,7 +423,7 @@ JAGE_TEST(quality_settings, a_choice_of_a_check_under_way_is_drawn_and_the_file_
     // the player picks the tier that check had reached: the next start draws the size this run shows; a pick taken back leaves the ended choice
     JAGE_CHECK(settings.set_player_tier("low") && draws("low", 0.6f));
     JAGE_CHECK(later().active().tier == "low" && std::abs(later().active().settings.render_scale - 0.6f) < 1e-4f);
-    JAGE_CHECK(settings.set_player_tier(settings.default_tier()) && later().tier_is_default() && later().advice().tier == "medium" && later().advice().lowered_ms == 15);
+    JAGE_CHECK(settings.clear_player_tier() && later().tier_is_default() && later().advice().tier == "medium" && later().advice().lowered_ms == 15);
     JAGE_CHECK(settings.save_recommendation("high") && later().active().tier == "high");
 }
 

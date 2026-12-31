@@ -67,13 +67,13 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     saved_profile_ = profile_;
     forced_tier_ = q.tier;
     const QualityTier own = resolve_quality_tier(project_, q.profile_settings, profile_, family_, {});
-    default_tier_ = project_tier_ = own.name;
+    project_tier_ = own.name;
     tier_free_ = own.source != TierSource::Project && own.source != TierSource::Profile;
     read();
     if (advice_.pixels > 0 && !tier_free_ && advice_.tier != project_tier_) advice_ = {};  // the project names its tier since
     ended_advice_ = advice_;
     advised_ = use_recommendation && !advice_.tier.empty();
-    if (advised_) tier_ = default_tier_ = advice_.tier;
+    if (advised_) tier_ = advice_.tier;
     host_tier_ = tier_;
     const bool selected = forced_tier_.empty() && !player_tier_.empty();
     if (selected) tier_ = player_tier_;
@@ -312,7 +312,16 @@ bool QualitySettings::set_player_tier(std::string_view tier) {
         if (!set_tier(tier)) return false;
         asked_tier_.clear();
     }
-    player_tier_ = tier == default_tier_ ? std::string() : std::string(tier);
+    player_tier_ = tier;
+    return file_.empty() || save();
+}
+
+bool QualitySettings::clear_player_tier() {
+    if (forced_tier_.empty()) {
+        if (!set_tier(default_tier())) return false;
+        asked_tier_.clear();
+    }
+    player_tier_.clear();
     return file_.empty() || save();
 }
 
@@ -363,8 +372,10 @@ bool QualitySettings::save_recommendation(std::string_view tier) {
     if (std::find(offered.begin(), offered.end(), tier) == offered.end()) return refuse("graphics.json: unknown recommended tier");
     Advice previous = std::move(advice_), ended = std::move(ended_advice_);
     const std::optional<double> drawn = std::exchange(run_scale_, std::nullopt);
+    const bool followed = std::exchange(advised_, true);
     ended_advice_ = advice_ = {std::string(tier)};
     if (save()) return true;
+    advised_ = followed;
     advice_ = std::move(previous);
     ended_advice_ = std::move(ended);
     run_scale_ = drawn;

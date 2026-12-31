@@ -571,11 +571,11 @@ bool StandardSettings::add_quality(Settings& registry, const Value& config, std:
     return true;
 }
 
-bool StandardSettings::write_quality(const Setting& setting, const SettingValue& value, std::string& error) {
+bool StandardSettings::write_quality(const Setting& setting, const SettingValue& value, bool picked, std::string& error) {
     auto& quality = *options_.quality;
     const auto& d = setting.desc;
     const auto text = setting_text(d, value);
-    const bool ok = d.quality_key == "tier" ? quality.set_player_tier(text) :
+    const bool ok = d.quality_key == "tier" ? (picked ? quality.set_player_tier(text) : quality.clear_player_tier()) :
         value == d.initial ? quality.unset(d.quality_key, r::QualitySource::Player) :
         quality.set(d.quality_key, text, r::QualitySource::Player);
     if (!ok) error = quality.refusal();
@@ -597,7 +597,7 @@ void StandardSettings::sync_quality(Settings& registry) {
         }
         std::string error;
         SettingValue value;
-        if (!tier && state_value(d, state_of(baseline, d.quality_key), value, error)) d.initial = value;
+        if (state_value(d, tier ? options_.quality->default_tier() : state_of(baseline, d.quality_key), value, error)) d.initial = value;
         const auto text = tier ? resolution.tier : state_of(resolution, d.quality_key);
         if (!state_value(d, text, value, error)) continue;
         registry.change(item, std::move(value));

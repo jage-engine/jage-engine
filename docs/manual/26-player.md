@@ -50,7 +50,9 @@ Play in the editor keeps the editor's timing and shows no wait span.
 
 When somebody starts your game on a computer for the first time, the game measures how long the graphics chip needs for a picture. If that is too long for 60 pictures a second, the game draws a smaller picture, and if that is not enough, it takes a lower quality tier. It keeps what it found, and the next start begins with it.
 
-A player who quits before that has ended is measured again at the next start. A setting the player changed in the meantime stays. When a player picks another quality tier than your game's own, the game keeps it and measures no more. On phones it never measures.
+A player who quits before that has ended is measured again at the next start. A setting the player changed in the meantime stays.
+
+When a player picks a quality tier in the settings, the game keeps it and measures no more. That holds for your game's own tier too, also after the game had taken a lower one. When the player sets the tier back to its default, the game chooses by itself again, with what it has measured or by measuring at the next start. On phones it never measures.
 
 - To aim for another rate, set `hardware_test_target_fps` under `settings.player` in `project.json`, for example to 30.
 - To start with the same tier on every computer, name it as `default` under `settings.quality`. A slow computer then only gets a smaller picture.
@@ -551,8 +553,9 @@ frames per second, default 60. A tier passes when the larger of CPU and GPU p95 
 1000 divided by the target in milliseconds. The last passing tier wins. If none pass, the
 smallest such frame time wins, with ties going to the first. The player saves
 `recommended_tier` alongside the existing keys in graphics.json. A normal start on that
-adapter and profile uses it while offered. An explicit `--tier` wins. Removing
-`recommended_tier` restores the project defaults.
+adapter and profile uses it while offered. A tier picked in the game's settings wins
+over it, and an explicit `--tier` over both. Removing `recommended_tier` restores the
+project defaults.
 
 ### The first start's tier
 
@@ -573,7 +576,7 @@ Once the check has ended, its result is written into graphics.json, and the next
 | `recommended_pixels` | the picture it was measured at |
 | `recommended_ms` | the graphics chip's time with the lowered quality, where the game's own was too slow |
 
-A check puts its choice there when it ends (`QualitySettings::advise`), also on a device without GPU time; one that gives up after 3600 loaded frames writes nothing. While a check is under way the run draws with `advise_meanwhile`, and a file written then, by a setting the player changes or by `Quality.Save()`, holds the player's settings beside the choice of the last ended check, or beside none. So a player who quits during the check is measured again at the next start, with the changed setting in place, and one who quits every first start early is measured at every one, from the game's own quality, like a player who changed nothing. The file has no mark for this: a choice in it counts as ended, also one that an earlier engine wrote with the same `recommended_measure`. A tier somebody picks during the check ends it. When the player picks the one the check has just reached, and it is not the game's own, the size on screen is saved with it, as `computed`.
+A check puts its choice there when it ends (`QualitySettings::advise`), also on a device without GPU time; one that gives up after 3600 loaded frames writes nothing. While a check is under way the run draws with `advise_meanwhile`, and a file written then, by a setting the player changes or by `Quality.Save()`, holds the player's settings beside the choice of the last ended check, or beside none. So a player who quits during the check is measured again at the next start, with the changed setting in place, and one who quits every first start early is measured at every one, from the game's own quality, like a player who changed nothing. The file has no mark for this: a choice in it counts as ended, also one that an earlier engine wrote with the same `recommended_measure`. A tier somebody picks during the check ends it. When the player picks the one the check has just reached, the size on screen is saved with it, as `computed`.
 
 A picture more than a quarter larger, after a change of the window or on another display, is measured again. The scale lies above the tier and below every key of the game and the player, so a setting always wins; a game or a player that sets or locks `render.scale` keeps it and only the tier follows. The same holds for what `project.json` sets: a `render_scale` in `settings.renderer` or in a tier stands, and a project that names `quality.default` keeps that tier, so only the scale is left to lower.
 
