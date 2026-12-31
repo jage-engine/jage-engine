@@ -14664,12 +14664,15 @@ without relief, plants, particles, trails and graph effects are drawn by sources
 it leaves out because it is out of view (`Renderer::world_holds`), and those come first. The plain surface of water is
 asked for at once when the world holds water, not only once a frame finds nothing else in the making. A draw is made for
 the targets it gets once it is in view: what is seen through is drawn into the colour alone where a pass stands between it
-and the opaque draws.
+and the opaque draws. An opaque's depth-normals pipeline is made with it, also while no pass draws the prepass: a frame asks
+for that one with each opaque that has one, and the build's list names it.
 
 The names are gone through again when the frames draw with another tier, sample count or target format. The forms of one
 place in a picture (wet banks, decals, a fading level) are left to the frame that shows them, which draws the former form
-meanwhile. A world without a camera asks for nothing and holds back no list: the list waits for these programs only after a
-frame that drew the world. A run without a worker, a census and the editor work as before.
+meanwhile. On the GPU's culling stage that is every frame with cross-fades: the CPU does not know which level fades, so the
+frame asks for the fading form of all in its view. A world without a camera asks for nothing and holds back no list: the list
+waits for these programs only after a frame that drew the world. A run without a worker, a census and the editor work as
+before.
 
 Tests: `renderer.batching` `what_the_world_holds_out_of_view_shows_in_the_first_frame_after_a_turn`,
 `what_comes_into_view_leaves_the_queue_of_what_the_world_holds` and

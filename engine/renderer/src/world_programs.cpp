@@ -87,7 +87,8 @@ bool Renderer::world_draw_made(const CasterId& id, const RenderSettings& setting
         it->second.ready = true;
         b = std::move(next);
     }
-    bool made = ask_opaque_ahead(b, key_of(b), !b.transparent && prepass_asked(settings), shade_once);
+    // the prepass's pipeline too where no pass draws it now: a frame asks for it with each opaque that has one
+    bool made = ask_opaque_ahead(b, key_of(b), true, shade_once);
     if ((rec->flags & kOutline) != 0 && !proxy) {
         Bucket hull = instance_bucket(id.material, 0, 0, true, false, id.flipped, settings, lit_frame, low, false);
         hull.layout = id.layout;

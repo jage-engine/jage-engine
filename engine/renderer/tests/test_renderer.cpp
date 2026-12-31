@@ -1526,6 +1526,7 @@ JAGE_TEST(batching, what_the_world_holds_out_of_view_shows_in_the_first_frame_af
         if (!inited) return;
         BehindTheCamera scene(renderer);
         scene.settings.cull_stage = stage;
+        scene.settings.lod_cross_fade = stage == rn::CullStage::Cpu;  // the GPU's stage asks for the fading form of all in view
         scene.sphere_behind(renderer, 0);
         scene.sphere_behind(renderer, 1);
         renderer.set_world_programs_ahead(ahead);
