@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 #include <span>
@@ -1878,6 +1879,179 @@ JAGE_TEST(text_layout, a_label_lays_a_run_of_spaces_out_as_one_space) {
     const float line = ui::line_height_of(painter.text_style_of(*doc.find("note"), 0), *fonts);
     JAGE_CHECK(std::fabs(doc.find("note")->box().rect.height - 2 * line) < 0.01f);  // two lines, the line feed kept
     JAGE_CHECK(painter.text_style_of(*doc.find("note"), 0).collapse_spaces && !painter.text_style_of(*doc.find("pre"), 0).collapse_spaces && !painter.text_style_of(*doc.find("field"), 0).collapse_spaces);
+}
+
+namespace {
+// the glyph quads of one colour by the line under `top` they stand on: each line's ink from left to right
+std::map<int, std::pair<float, float>> drawn_lines(const ui::DrawList& list, const ui::Color& colour, float top, float line) {
+    std::map<int, std::pair<float, float>> out;
+    const auto& v = list.vertices();
+    for (std::size_t i = 0; i + 3 < v.size(); ++i) {
+        if (v[i].mode != static_cast<std::uint32_t>(ui::DrawMode::Text) || v[i].color != colour.packed()) continue;
+        const int row = static_cast<int>(std::floor(((v[i].y + v[i + 2].y) / 2 - top) / line));
+        const auto at = out.try_emplace(row, v[i].x, v[i + 2].x).first;
+        at->second = {std::min(at->second.first, v[i].x), std::max(at->second.second, v[i + 2].x)};
+        i += 3;
+    }
+    return out;
+}
+float whole_line(std::string_view text, ui::FontSet& fonts) {
+    ui::TextStyle st;
+    st.font_size = 16;
+    st.font_family = "Roboto";
+    return settled_layout(text, st, fonts).width;
+}
+const char* const kWrapped = "margin: 0; padding: 0; border-width: 0; white-space: normal; font-family: Roboto; font-size: 16px; line-height: 24px; ";
+}
+
+JAGE_TEST(text_layout, a_wrapped_text_is_drawn_in_the_lines_its_box_was_measured_for) {
+    auto fonts = load_fonts();
+    const std::string text = "alpha beta gamma delta";
+    const float whole = whole_line(text, *fonts);
+    // a pixel of a point and a half, and a point of a pixel and a half
+    for (const float grid : {1 / 1.5f, 1.5f}) {
+        ui::Painter painter(fonts);
+        ui::Document doc;
+        // the last word misses the line by half a pixel; the box starts on a fraction, so the grid widens it by more than that
+        const std::string at = "position: absolute; left: " + std::to_string(0.6f / grid) + "px; width: " + std::to_string(whole - 0.5f / grid) + "px; " + kWrapped;
+        const auto label = [&](const char* name, const std::string& shown, int top, const char* style) {
+            return "<Label name=\"" + std::string(name) + "\" text=\"" + shown + "\" style=\"" + at + "top: " + std::to_string(top) + "px; " + style + "\"/>";
+        };
+        JAGE_CHECK(doc.load_markup("<UI>" + label("left", text, 0, "color: #ff0000") + label("right", text, 96, "color: #00ff00; text-align: right") +
+                                   label("right_word", "delta", 192, "color: #0000ff; text-align: right; white-space: nowrap") +
+                                   label("centre", text, 288, "color: #ffff00; text-align: center") +
+                                   label("centre_word", "delta", 384, "color: #ff00ff; text-align: center; white-space: nowrap") + "</UI>"));
+        doc.set_measure(painter.measure());
+        doc.set_pixel_grid(grid);
+        doc.set_size(800, 600);
+        doc.update();
+        fonts->settle();
+        ui::DrawList list;
+        painter.paint(doc, list);
+        const auto lines = [&](const char* name, const ui::Color& colour) { return drawn_lines(list, colour, doc.find(name)->box().world.y, 24); };
+        const auto left = lines("left", ui::Color::rgba(1, 0, 0)), right = lines("right", ui::Color::rgba(0, 1, 0)), centre = lines("centre", ui::Color::rgba(1, 1, 0));
+        const auto right_word = lines("right_word", ui::Color::rgba(0, 0, 1)), centre_word = lines("centre_word", ui::Color::rgba(1, 0, 1));
+        for (const char* name : {"left", "right", "centre"}) {
+            const ui::Rect box = doc.find(name)->box().world;
+            std::printf("    grid %.4f %s: line %.4f, box %.4f x %.4f, drawn lines %zu\n", static_cast<double>(grid), name, static_cast<double>(whole), static_cast<double>(box.width), static_cast<double>(box.height),
+                        name[0] == 'l' ? left.size() : name[0] == 'r' ? right.size() : centre.size());
+            JAGE_CHECK(box.width > whole && box.height == 48);
+        }
+        JAGE_CHECK(left.size() == 2 && right.size() == 2 && centre.size() == 2 && right_word.size() == 1 && centre_word.size() == 1);
+        // right and centre stay relative to the box: the second line stands where the same word stands alone
+        const auto same = [](const std::map<int, std::pair<float, float>>& wrapped, const std::map<int, std::pair<float, float>>& alone) {
+            return wrapped.contains(1) && alone.contains(0) && std::fabs(wrapped.at(1).first - alone.at(0).first) < 0.001f && std::fabs(wrapped.at(1).second - alone.at(0).second) < 0.001f;
+        };
+        JAGE_CHECK(same(right, right_word));
+        JAGE_CHECK(same(centre, centre_word));
+    }
+}
+
+JAGE_TEST(text_layout, no_width_and_no_grid_draws_a_wrapped_text_in_other_lines_than_its_box_holds) {
+    auto fonts = load_fonts();
+    const std::string text = "alpha beta gamma delta";
+    const auto label = [&](const char* name, const char* style) { return "<Label name=\"" + std::string(name) + "\" text=\"" + text + "\" style=\"" + kWrapped + style + "\"/>"; };
+    const std::pair<const char*, ui::Color> texts[] = {{"stretched", ui::Color::rgba(1, 0, 0)}, {"own", ui::Color::rgba(0, 1, 0)}, {"row", ui::Color::rgba(0, 0, 1)},
+                                                       {"right", ui::Color::rgba(1, 1, 0)}, {"centre", ui::Color::rgba(1, 0, 1)}, {"field", ui::Color::rgba(0, 1, 1)}};
+    for (const float grid : {1 / 1.5f, 1.25f, 1.5f}) {
+        ui::Painter painter(fonts);
+        ui::Document doc;
+        // a stretched label, one as wide as its text, one shrunk in a row, two aligned ones and a field
+        JAGE_CHECK(doc.load_markup("<UI><VisualElement name=\"column\" style=\"position: absolute; left: " + std::to_string(0.6f / grid) + "px; top: 0\">" + label("stretched", "color: #ff0000") +
+                                   "<VisualElement style=\"align-items: flex-start\">" + label("own", "color: #00ff00; padding: 12px") + "</VisualElement>" +
+                                   "<VisualElement style=\"flex-direction: row; align-items: flex-start\">" + label("row", "color: #0000ff; padding: 12px") + "<VisualElement style=\"width: 12px; height: 12px; flex-shrink: 0\"/></VisualElement>" +
+                                   label("right", "color: #ffff00; text-align: right") + label("centre", "color: #ff00ff; text-align: center") +
+                                   "<TextField name=\"field\" multiline=\"true\" text=\"" + text + "\" style=\"" + kWrapped + "color: #00ffff\"/></VisualElement></UI>"));
+        doc.set_measure(painter.measure());
+        doc.set_pixel_grid(grid);
+        doc.set_size(800, 1200);
+        ui::Element& column = *doc.find("column");
+        ui::DrawList list;
+        int off = 0;
+        for (int tenths = 400; tenths <= 1900; ++tenths) {
+            column.set_inline_property("width", std::to_string(static_cast<double>(tenths) / 10) + "px");
+            doc.update();
+            fonts->settle();
+            painter.paint(doc, list);
+            for (const auto& [name, colour] : texts) {
+                const ui::Element& e = *doc.find(name);
+                const float held = e.box().world.height - e.style().vertical_padding_border();
+                const std::size_t lines = drawn_lines(list, colour, e.box().world.y + e.style().padding[0], 24).size();
+                if (std::fabs(held - 24 * static_cast<float>(lines)) < 0.01f) continue;
+                if (++off <= 5) std::printf("    grid %.4f width %.1f %s: box holds %.3f, %zu lines drawn\n", static_cast<double>(grid), tenths / 10.0, name, static_cast<double>(held / 24), lines);
+            }
+        }
+        if (off != 0) std::printf("    grid %.4f: %d boxes off\n", static_cast<double>(grid), off);
+        JAGE_CHECK(off == 0);
+    }
+}
+
+JAGE_TEST(text_layout, a_width_a_float_step_under_a_line_still_holds_it) {
+    auto fonts = load_fonts();
+    const std::string text = "alpha beta gamma delta";
+    ui::TextStyle st;
+    st.font_size = 16;
+    st.font_family = "Roboto";
+    const float whole = whole_line(text, *fonts);
+    st.max_width = whole - 0.0005f;
+    JAGE_CHECK(settled_layout(text, st, *fonts).lines.size() == 1);
+    st.max_width = whole - 0.01f;
+    JAGE_CHECK(settled_layout(text, st, *fonts).lines.size() == 2);
+}
+
+JAGE_TEST(text_layout, the_caret_and_the_selection_stand_on_the_lines_a_field_was_laid_out_in) {
+    auto fonts = load_fonts();
+    const std::string text = "alpha beta gamma delta";
+    const float whole = whole_line(text, *fonts), grid = 1 / 1.5f;
+    for (const char* align : {"left", "center", "right"}) {
+        ui::Painter painter(fonts);
+        ui::Document doc;
+        ui::Element& field = doc.root().add(ui::make_element("TextField"));
+        field.set_attribute("multiline", "true");
+        field.set_inline_style("position: absolute; left: " + std::to_string(0.6f / grid) + "px; top: 0; width: " + std::to_string(whole - 0.5f / grid) + "px; height: 96px; " + kWrapped +
+                               "color: #00ff00; border-color: #ff0000; border-radius: 0; text-align: " + align);
+        doc.set_size(800, 200);
+        doc.set_measure(painter.measure());
+        doc.set_caret_locator(painter.caret_locator());
+        doc.set_pixel_grid(grid);
+        doc.update();
+        doc.focus(&field);
+        doc.text_input(text);
+        ui::DrawList list;
+        const auto paint = [&] {
+            doc.update();
+            fonts->settle();
+            painter.paint(doc, list);
+        };
+        paint();
+        field.set_selection(22, 17);
+        paint();
+        ui::Rect caret, selection;
+        JAGE_CHECK(caret_quad(list, ui::Color::rgba(0, 1, 0).packed(), caret) && caret_quad(list, ui::Color::rgba(1, 0, 0, 0.35f).packed(), selection));
+        std::printf("    %s: caret %.3f %.3f, selection %.3f %.3f wide %.3f\n", align, static_cast<double>(caret.x), static_cast<double>(caret.y), static_cast<double>(selection.x), static_cast<double>(selection.y), static_cast<double>(selection.width));
+        // "delta" is the second line: the selection covers its ink there and the caret ends it
+        const auto lines = drawn_lines(list, ui::Color::rgba(0, 1, 0), 0, 24);
+        JAGE_CHECK(lines.size() == 2 && selection.y == 24 && caret.y == 24 && selection.height == 24);
+        JAGE_CHECK(lines.contains(1) && std::fabs(lines.at(1).first - selection.x) < 4 && std::fabs(lines.at(1).second - (selection.x + selection.width)) < 4);
+        // Home finds the start of the drawn line, and a click on the drawn line finds its ends
+        doc.key_down({ui::Key::Home});
+        JAGE_CHECK(field.caret() == 17);
+        const auto click = [&](float x) {
+            doc.update(1.0f);  // a second apart: no double click
+            doc.pointer_down({x, 36, ui::PointerButton::Left});
+            doc.pointer_up({x, 36, ui::PointerButton::Left});
+            return field.caret();
+        };
+        JAGE_CHECK(click(selection.x + selection.width - 0.1f) == 22);
+        JAGE_CHECK(click(selection.x + 0.1f) == 17);
+        // either side of the middle of the drawn "d"
+        field.set_selection(18, 17);
+        paint();
+        JAGE_CHECK(caret_quad(list, ui::Color::rgba(1, 0, 0, 0.35f).packed(), selection));
+        const float middle = selection.x + selection.width / 2;
+        JAGE_CHECK(click(middle - 0.2f) == 17);
+        JAGE_CHECK(click(middle + 0.2f) == 18);
+    }
 }
 
 JAGE_TEST(profile, style_layout_shaping_and_paint_record_zones) {

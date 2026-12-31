@@ -277,7 +277,7 @@ int cmd_ui(std::span<const std::string_view> args) {
             doc.root().mark_layout_dirty();
             (void)doc.update();
             painter.paint(doc, list);
-            for (const Element* e : texts) (void)layout_text(e->display_text(), painter.text_style_of(*e, e->box().rect.width), *set);
+            for (const Element* e : texts) (void)layout_text(e->display_text(), painter.text_style_of(*e, text_wrap_width(*e)), *set);
             const core::Capture capture = core::capture();
             for (const core::Zone& z : capture.zones) { Total& t = totals[std::string(z.name)]; ++t.calls; t.nanoseconds += z.end - z.start; }
         }

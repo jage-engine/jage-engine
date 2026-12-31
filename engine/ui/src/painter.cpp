@@ -353,7 +353,7 @@ void Painter::take_complete(CacheEntry& c, const Element& e) {
 const Painter::CacheEntry& Painter::block_for(const Element& e, float max_width) JAGE_LIFETIMEBOUND {
     settle_mask(e, *fonts_);
     TextStyle& st = block_style_;
-    text_style_of(e, max_width, st);
+    text_style_of(e, text_wrap_width(e), st);  // max_width is the box's: an ellipsis cuts there
     check_faces();
     invalidate_text_blocks();
     CacheEntry& c = text_cache_[e.id()];
@@ -745,13 +745,12 @@ void Painter::paint_self(const Element& e, DrawList& out, bool clip, float box_o
             oy = r.y + s.padding[0] + s.border_width[0];
             if (!e.multiline() && (s.vertical_align == VerticalAlign::Middle || e.type() == "Button" || e.text_field())) oy += (inner_h - blk.height) / 2;
             else if (!e.multiline() && s.vertical_align == VerticalAlign::Bottom) oy += inner_h - blk.height;
+            const float share = align_share(s.text_align, s.direction, blk);
             if (e.type() == "Button" && s.text_align == TextAlign::Left && blk.width < inner_w) ox += (inner_w - blk.width) / 2;  // buttons centre their label
-            else if (s.white_space == WhiteSpace::NoWrap) {
-                // an unwrapped block is as wide as its longest line: it aligns in the box (centred or right past both edges when wider)
-                const bool right = s.text_align == TextAlign::Right || (s.text_align == TextAlign::Left && blk.right_to_left && s.direction != TextDirection::Ltr);
-                if (s.text_align == TextAlign::Center) ox += (inner_w - blk.width) / 2;
-                else if (right) ox += inner_w - blk.width;
-            }
+            // an unwrapped block is as wide as its longest line: it aligns in the box (centred or right past both edges when wider)
+            else if (s.white_space == WhiteSpace::NoWrap) ox += (inner_w - blk.width) * share;
+            // a wrapped block aligned itself in its wrap width, which the box on the pixel grid may exceed
+            if (shown.style.max_width > 0) ox += (inner_w - shown.style.max_width) * share;
         };
         float tx = 0, ty = 0, bx = 0, by = 0;
         origin(b, tx, ty);

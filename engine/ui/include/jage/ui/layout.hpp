@@ -51,6 +51,9 @@ LayoutStats layout(Element& root, float width, float height, const MeasureFuncti
 // A position in layout units rounded to the pixel grid of pixels_per_point as the layout rounds a box's absolute edges.
 [[nodiscard]] float round_to_pixel_grid(double value, double pixels_per_point) noexcept;
 
+// The width an element's own text wraps at: the one the layout measured it with, not that of its box on the pixel grid.
+[[nodiscard]] float text_wrap_width(const Element& element) noexcept;
+
 // The ScrollView an element scrolls with: its nearest scroll container (a ScrollView, a virtual ListView, a multiline field,
 // an element with overflow: scroll) when that is a ScrollView, else null.
 [[nodiscard]] Element* enclosing_scroll_view(const Element& element) noexcept;

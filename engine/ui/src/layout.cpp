@@ -996,6 +996,7 @@ void layout_node(Ctx& ctx, Element& e, float width, float height, float x, float
     const ComputedStyle& s = e.style();
     LayoutBox& box = e.box();
     box.rect = Rect{x, y, defined(width) ? width : 0, defined(height) ? height : 0};
+    box.text_width = -1;
     const bool horizontal = s.flex_direction == FlexDirection::Row || s.flex_direction == FlexDirection::RowReverse;
     const bool reverse = s.flex_direction == FlexDirection::RowReverse || s.flex_direction == FlexDirection::ColumnReverse;
     const float inner_x = s.padding[3] + s.border_width[3], inner_y = s.padding[0] + s.border_width[0];
@@ -1292,6 +1293,8 @@ double whole_pixel(double pixels, ToPixel to) noexcept {
 void round_to_grid(Element& e, double parent_left, double parent_top, double pixels) {
     Rect& r = e.box().rect;
     const bool text = measured_leaf(e);
+    // the width the text was measured with, kept before the edges move to whole pixels
+    if (text) e.box().text_width = std::max(0.0f, r.width - e.style().horizontal_padding_border());
     const ToPixel near_edge = text ? ToPixel::Down : ToPixel::Nearest;
     const auto snap_axis = [&](double parent, float& start, float& size) {
         const double from = parent + static_cast<double>(start), extent = static_cast<double>(size) * pixels;
@@ -1319,6 +1322,11 @@ void resolve_world(Element& e, float px, float py) {
 }  // namespace
 
 float round_to_pixel_grid(double value, double pixels_per_point) noexcept { return static_cast<float>(whole_pixel(value * pixels_per_point, ToPixel::Nearest) / pixels_per_point); }
+
+float text_wrap_width(const Element& element) noexcept {
+    const float own = element.box().text_width;
+    return own >= 0.0f ? own : std::max(0.0f, element.box().rect.width - element.style().horizontal_padding_border());
+}
 
 Element* enclosing_scroll_view(const Element& element) noexcept {
     for (Element* p = element.parent(); p != nullptr; p = p->parent()) {

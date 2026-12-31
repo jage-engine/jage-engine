@@ -3698,7 +3698,7 @@ void Document::text_range(const Element& field, const TextHit& hit, int clicks, 
 
 const TextBlock* Document::wrapped_block(const Element& field) const {
     if (!field.wraps_text() || !measure_) return nullptr;
-    const float width = std::max(0.0f, field.box().rect.width - field.style().horizontal_padding_border());
+    const float width = text_wrap_width(field);
     const TextBlock* block = nullptr;
     measure_({&field, width, 0, true, false, &block});
     return block && !block->lines.empty() ? block : nullptr;
@@ -3711,10 +3711,13 @@ Document::TextHit Document::text_caret_at(const Element& target, Point local) co
     const float px = local.x - style.padding[3] - style.border_width[3] + target.box().scroll_x;
     const float py = local.y - style.padding[0] - style.border_width[0] + target.box().scroll_y;
     if (const TextBlock* b = wrapped_block(target)) {
+        // the painter aligns the block in the box, whatever width it wrapped at
+        const float spare = std::max(0.0f, target.box().rect.width - style.horizontal_padding_border()) - text_wrap_width(target);
+        const float x = px - spare * align_share(style.text_align, style.direction, *b);
         const auto past = std::upper_bound(b->lines.begin(), b->lines.end(), py, [](float y, const TextLine& l) { return y < l.y; });
         const auto row = past == b->lines.begin() ? 0u : static_cast<std::size_t>(past - b->lines.begin() - 1);
         const TextLine& l = b->lines[row];
-        const int unit = py >= l.y + l.height ? l.end_unit : b->unit_at(px, row);
+        const int unit = py >= l.y + l.height ? l.end_unit : b->unit_at(x, row);
         return {static_cast<std::size_t>(unit), static_cast<std::size_t>(l.first_unit), static_cast<std::size_t>(l.end_unit), l.soft_break};
     }
     std::size_t line = target.multiline() && lh > 0 ? static_cast<std::size_t>(std::max(0.0f, py / lh)) : 0;

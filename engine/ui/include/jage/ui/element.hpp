@@ -75,6 +75,7 @@ struct LayoutBox {
     float baseline = 0;        // first line baseline from the top of the border box
     float scroll_x = 0, scroll_y = 0;
     float measured_width = 0, measured_height = 0;  // intrinsic size of leaves (text, images)
+    float text_width = -1;  // a measured leaf's content width before the pixel grid moved its edges (negative: the box's own)
     float margin[4] = {0, 0, 0, 0};  // the used margins (top, right, bottom, left): percentages and auto resolved by the layout
     float padding[4] = {0, 0, 0, 0};  // the used percentage paddings, against the containing block's width; 0 on a side in pixels
 };

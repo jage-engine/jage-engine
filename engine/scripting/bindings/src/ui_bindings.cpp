@@ -3900,7 +3900,7 @@ void fill_ui(JageApi& t) {
 
 void ui_profile_texts(ui::FontSet& fonts, std::size_t& texts, std::size_t& bytes) {
     for (const auto& [id, d] : state().docs)
-        for (const ui::Element* e : ui::profiled_texts(d->doc->root())) { ++texts; bytes += e->display_text().size(); (void)ui::layout_text(e->display_text(), d->painter->text_style_of(*e, e->box().rect.width), fonts); }
+        for (const ui::Element* e : ui::profiled_texts(d->doc->root())) { ++texts; bytes += e->display_text().size(); (void)ui::layout_text(e->display_text(), d->painter->text_style_of(*e, ui::text_wrap_width(*e)), fonts); }
 }
 
 std::shared_ptr<ui::FontSet> ui_font_set() { return fonts(); }

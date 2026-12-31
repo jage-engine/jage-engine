@@ -483,6 +483,8 @@ void layout_shaped_text(const ShapedText& shaped, const TextStyle& style, const 
 [[nodiscard]] TextBlock layout_text(std::string_view text, const TextStyle& style, const FontSet& fonts);
 // The same into `out`, whose vectors are cleared and refilled (their capacity is kept).
 void layout_text(std::string_view text, const TextStyle& style, const FontSet& fonts, TextScratch& scratch, TextBlock& out);
+// The part of a line's spare width left of it: 0, 0.5 centred, 1 right, which a right-to-left block aligned left is too.
+[[nodiscard]] float align_share(TextAlign align, TextDirection direction, const TextBlock& block) noexcept;
 // The advance of one line: the style's, 1.25 em, or the face's ascender to descender plus its line gap (OpenType's default line spacing; the block rounds up to a pixel)
 [[nodiscard]] float line_height_of(const TextStyle& style, const FontSet& fonts);
 // Width and height of a text without building quads (measure for the flexbox engine).

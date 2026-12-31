@@ -1840,7 +1840,8 @@ void wrap_paragraph(const text::RtlTextProcessor& proc, const Shaped& shaped, in
             if (!deleted(u - 1) && !proc.unit_is_whitespace(u - 1)) ink_end = u;
             if (u < end && (deleted(u) || !starts_cluster(u))) continue;
             const float advance = prefix[static_cast<std::size_t>(ink_end - begin)] - prefix[static_cast<std::size_t>(line_start - begin)];
-            if (advance > max_width && cluster > line_start) break;
+            // a thousandth of a unit over is float rounding, as a text's width plus a padding, less the padding, can be a step short
+            if (advance > max_width + 0.001f && cluster > line_start) break;
             if (u == end) return;
             cluster = u;
             if (proc.unit_break_opportunity(u)) word = u;
@@ -1864,6 +1865,11 @@ float face_spacing(const FontSet& fonts, std::size_t i, float font_size) {
     return (font->ascender() - font->descender() + font->line_gap()) * font_size / static_cast<float>(font->units_per_em());
 }
 }  // namespace
+
+float align_share(TextAlign align, TextDirection direction, const TextBlock& block) noexcept {
+    if (align == TextAlign::Right || (align == TextAlign::Left && block.right_to_left && direction != TextDirection::Ltr)) return 1.0f;
+    return align == TextAlign::Center ? 0.5f : 0.0f;
+}
 
 float line_height_of(const TextStyle& style, const FontSet& fonts) {
     if (style.line_height > 0) return style.line_height;
@@ -2196,10 +2202,9 @@ void layout_into(const ShapedData* shaped_data, const TextStyle& style, const Fo
     }
     // alignment: a right-to-left paragraph aligns right by default
     const float box_w = style.max_width > 0 ? style.max_width : max_w;
+    const float share = align_share(style.align, style.direction, block);
     for (TextLine& line : block.lines) {
-        TextAlign align = style.align;
-        if (align == TextAlign::Left && block.right_to_left && style.direction != TextDirection::Ltr) align = TextAlign::Right;
-        const float shift = align == TextAlign::Right ? box_w - line.width : align == TextAlign::Center ? (box_w - line.width) / 2 : 0;
+        const float shift = (box_w - line.width) * share;
         if (shift != 0) { line.x = shift; for (std::size_t i = line.first_glyph; i < line.first_glyph + line.glyph_count; ++i) { block.glyphs[i].x += shift; block.glyphs[i].pen_x += shift; } for (int u = line.first_unit; u < line.end_unit && u < n; ++u) { block.pens[static_cast<std::size_t>(u)].left += shift; block.pens[static_cast<std::size_t>(u)].right += shift; } }
     }
     block.width = style.max_width > 0 ? std::min(box_w, std::max(max_w, 0.0f)) : max_w;
