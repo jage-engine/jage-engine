@@ -126,6 +126,8 @@ jage_python_test(NAME build.player_links_self_test COMMAND -I ${JAGE_ROOT}/tools
 if(TARGET jage_player_app AND CMAKE_GENERATOR MATCHES "Ninja")
     jage_python_test(NAME build.player_links COMMAND -I ${JAGE_ROOT}/tools/ci/check_player_links.py ${JAGE_BINARY_ROOT})
 endif()
+# the check that finds the Direct3D 12 debug layer, or a link to it, in what ships, on folders of its own
+jage_python_test(NAME build.windows_layer_self_test COMMAND -I ${JAGE_ROOT}/tools/ci/check_windows_build.py --self-test)
 # the Windows player runtime and jage.exe as this tree built them, for every preset that runs no managed entry (manual 28, "Windows: what a build ships")
 if(WIN32 AND TARGET jage_player_runtime)
     jage_python_test(NAME build.windows_player COMMAND -I ${JAGE_ROOT}/tools/ci/check_windows_build.py player ${JAGE_BINARY_ROOT}/player/runtime $<TARGET_FILE:jage> ${JAGE_ROOT} ${JAGE_BINARY_ROOT} ${JAGE_DEPS_DIR})

@@ -150,6 +150,7 @@ bool validate_scene_report_file(const ReleaseSceneEvidence& ev, std::string_view
             std::string label = sub.empty() ? std::string(name) : (std::string(sub) + "/" + std::string(name));
             if (label.empty()) label = "(unnamed probe)";
             if (is_timeout) label += " (timed out)";
+            else if (!string_field(pr, "not_drawn").empty()) label += " (drew nothing)";
             bad_probes.push_back(std::move(label));
         }
     }

@@ -1211,6 +1211,7 @@ private:
 [[nodiscard]] bool native_devices_hidden() noexcept;
 // "no native graphics device (<the platform's backends>) on this machine", naming the switch when it is the cause and on Linux what is missing: what a player says
 [[nodiscard]] std::string no_native_device_message();
+[[nodiscard]] std::string device_absence();  // why this thread's last native device was not made and what helps: what `jage test-scene` says
 [[nodiscard]] Backend native_backend() noexcept;            // a native external backend, else Metal on Apple, D3D12 on Windows, Vulkan elsewhere
 
 // A console RHI backend built into jage_rhi through JAGE_PLATFORM_DIR, registered once per process (again replaces).

@@ -32,6 +32,7 @@
 #include "d3d12_runtime.hpp"
 #include "d3d12_faults.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/shaders/compiler.hpp"
 #include "jage/platform/confine.hpp"
 #include "jage/platform/file.hpp"
@@ -258,11 +259,17 @@ ID3D12Fence* g_held = nullptr;  // the device that holds keeps the fence alive
 struct LeftAdapters {
     std::atomic<bool> any{false};
     std::mutex mutex;
-    std::vector<LUID> adapters;
-    bool contains(LUID id) {
+    struct Left {
+        LUID id{};
+        std::string probe;  // the test-scene probe that ran
+    };
+    std::vector<Left> adapters;
+    bool contains(LUID id, std::string* probe = nullptr) {
         if (!any.load(std::memory_order_acquire)) return false;
         std::lock_guard lock(mutex);
-        return std::any_of(adapters.begin(), adapters.end(), [id](LUID a) { return a.HighPart == id.HighPart && a.LowPart == id.LowPart; });
+        const auto it = std::find_if(adapters.begin(), adapters.end(), [id](const Left& a) { return a.id.HighPart == id.HighPart && a.id.LowPart == id.LowPart; });
+        if (it != adapters.end() && probe != nullptr) *probe = it->probe;
+        return it != adapters.end();
     }
 };
 LeftAdapters& left_adapters() {
@@ -804,7 +811,7 @@ public:
                 if (busy) {
                     LeftAdapters& left = left_adapters();
                     std::lock_guard hold(left.mutex);
-                    left.adapters.push_back(adapter_luid_);
+                    left.adapters.push_back({adapter_luid_, core::running_probe()});
                     left.any.store(true, std::memory_order_release);
                 }
                 removed_reason_ = reason;
@@ -1248,10 +1255,15 @@ std::string utf8(const std::wstring& w) {
     return out;
 }
 
+bool brings_runtime() {
+    const HMODULE exe = GetModuleHandleW(nullptr);
+    return exe != nullptr && GetProcAddress(exe, "D3D12SDKVersion") != nullptr;
+}
+
 // What keeps the runtime this executable ships in D3D12\ from it; empty when nothing does or it ships none.
 std::string shipped_runtime_shortfall() {
     const HMODULE exe = GetModuleHandleW(nullptr);
-    if (exe == nullptr || GetProcAddress(exe, "D3D12SDKVersion") == nullptr) return {};
+    if (exe == nullptr || !brings_runtime()) return {};
     const wchar_t* key = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     wchar_t build[32] = {};
     DWORD build_bytes = sizeof build, revision = 0, revision_bytes = sizeof revision;
@@ -1306,7 +1318,7 @@ bool D3DDevice::init() {
             }
             else if (desc_.gpu_validation) core::emit(core::Severity::Warning, "rhi", "GPU-based validation requested but the D3D12 debug layer has no ID3D12Debug1");
         }
-        else core::emit(core::Severity::Warning, "rhi", "validation requested but the D3D12 debug layer is not installed (Graphics Tools feature)");
+        else core::emit(core::Severity::Warning, "rhi", "validation requested but the D3D12 debug layer is not installed: " + d3d12_runtime::layer_help(brings_runtime()) + " to get it");
     }
     ComPtr<IDXGIFactory6> factory;
     if (const HRESULT hr = CreateDXGIFactory2(factory_flags, IID_PPV_ARGS(&factory)); FAILED(hr)) {
@@ -1323,14 +1335,15 @@ bool D3DDevice::init() {
     HRESULT failed_hardware_hr = S_OK;
     bool hardware_failed = false;
     bool given_up = false;
+    std::string lost_by;
     const auto make_device = [&](IDXGIAdapter1* on, const DXGI_ADAPTER_DESC1* desc) -> HRESULT {
-        if (desc != nullptr && left_adapters().contains(desc->AdapterLuid)) {
+        if (desc != nullptr && left_adapters().contains(desc->AdapterLuid, &lost_by)) {
             given_up = true;
             return DXGI_ERROR_DEVICE_REMOVED;
         }
         if (const HRESULT hr = D3D12CreateDevice(on, D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device_)); FAILED(hr)) return hr;
         adapter_luid_ = device_->GetAdapterLuid();
-        if (work_left()) {
+        if (left_adapters().contains(adapter_luid_, &lost_by)) {
             given_up = true;
             device_ = nullptr;
             return DXGI_ERROR_DEVICE_REMOVED;
@@ -1406,7 +1419,7 @@ bool D3DDevice::init() {
         std::string why = shipped_runtime_shortfall();
         if (why.empty()) {
             if (hardware_failed) why = "D3D12 hardware adapter '" + failed_hardware_name + "' failed D3D12CreateDevice (" + hresult_text(failed_hardware_hr) + "). ";
-            if (given_up) why += "This process cannot use the D3D12 adapter again because its device still had work on a queue. Restart the program.";
+            if (given_up) why += d3d12_runtime::given_up_text(lost_by);
             else why += !allow_software && !software ? "no hardware D3D12 device at feature level 12_0; software fallback is refused. Update the graphics driver or use a graphics card with Direct3D 12" : "no D3D12 device at feature level 12_0";
         }
         core::emit(core::Severity::Warning, "rhi", why);
@@ -1467,7 +1480,7 @@ bool D3DDevice::init() {
     if (validation_ && !debug_active) {
         std::string required;
         if (platform::get_env("JAGE_REQUIRE_D3D12_LAYER", required) && !required.empty() && required != "0") {
-            const std::string reason = "JAGE_REQUIRE_D3D12_LAYER requires a D3D12 debug layer with ID3D12InfoQueue. Install Windows Graphics Tools.";
+            const std::string reason = "JAGE_REQUIRE_D3D12_LAYER asks for the D3D12 debug layer and there is none: " + d3d12_runtime::layer_help(brings_runtime()) + " or run without JAGE_REQUIRE_D3D12_LAYER";
             note_native_device_failure(reason);
             core::emit(core::Severity::Error, "rhi", reason);
             return false;
@@ -1602,9 +1615,8 @@ void D3DDevice::load_pipeline_libraries(ID3D12Device1* device1, bool debug_activ
         return;
     }
     library_name_ = new_pipeline_archive_name(cache_dir_, ".bin");
-    const HMODULE exe = GetModuleHandleW(nullptr);
     d3d12_runtime::PipelineRuntime runtime;
-    if (exe != nullptr && GetProcAddress(exe, "D3D12SDKVersion") != nullptr) runtime.sdk = d3d12_runtime::kSdkVersion;
+    if (brings_runtime()) runtime.sdk = d3d12_runtime::kSdkVersion;
     runtime.loader = module_version(L"d3d12.dll");
     runtime.core = module_version(L"D3D12Core.dll");
     if (caps_.software) runtime.warp = module_version(L"d3d10warp.dll");

@@ -397,7 +397,7 @@ ReleaseChecklistItem check_profile_scene_gate(const ReleaseChecklistOptions& opt
             const bool eto = eto_v != nullptr && eto_v->type() == Type::Bool && eto_v->as_bool();
             if (!eok || eto) {
                 item.status = "fail";
-                item.detail = "test-scene probe " + std::string(sub) + "/" + std::string(name) + (eto ? " timed out" : " failed") + " for " + ref.platform;
+                item.detail = "test-scene probe " + std::string(sub) + "/" + std::string(name) + (eto ? " timed out" : !str_field(entry, "not_drawn").empty() ? " drew nothing" : " failed") + " for " + ref.platform;
                 return item;
             }
             if (sub == "framework" && name == "controls") saw_controls = true;

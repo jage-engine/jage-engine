@@ -15,11 +15,13 @@
 #include "../src/d3d12/d3d12_runtime.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/rhi/device_class.hpp"
 #include "jage/rhi/gles.hpp"
 #include "jage/rhi/rhi.hpp"
+#include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 
 namespace r = jage::rhi;
@@ -1150,6 +1152,34 @@ JAGE_TEST(device_class, three_starts_over_the_real_files_end_in_the_dialog_and_a
     r::ProbeRecord found;
     bool stored = true;
     JAGE_CHECK(r::probe_level(odd.path(), gl, &found, &stored) == r::FactsProbe::Minimal && !stored && found.fresh && has_mark(odd.path()));
+}
+
+namespace {
+bool asks_for_the_native_device() { return r::create_device(r::DeviceDesc{}) != nullptr; }
+bool tries_the_native_device() { return jage::test::try_create_native_device() == nullptr; }
+bool asks_for_the_null_device() {
+    r::DeviceDesc dd;
+    dd.prefer_native = false;
+    return r::create_device(dd) != nullptr;
+}
+}  // namespace
+
+// The null device in a native one's place is told to the probe that runs, with the reason; the null device asked for is not.
+JAGE_TEST(device_class, a_probe_whose_native_device_is_missing_is_not_drawn) {
+    if (r::native_backend() == r::Backend::Null) return;
+    std::string before;
+    const bool was_set = jage::platform::get_env("JAGE_RHI_NO_NATIVE_DEVICE", before);
+    JAGE_CHECK(jage::platform::set_env("JAGE_RHI_NO_NATIVE_DEVICE", "1"));
+    for (const jage::core::ProbeFn fn : {&asks_for_the_native_device, &tries_the_native_device}) {
+        const jage::core::ProbeRun run = jage::core::run_probe(jage::core::Probe{"native", "test", fn});
+        JAGE_CHECK(run.ok && run.not_drawn.find("JAGE_RHI_NO_NATIVE_DEVICE=1 hides it. Run without it") != std::string::npos);
+    }
+    const jage::core::ProbeRun null = jage::core::run_probe(jage::core::Probe{"null", "test", &asks_for_the_null_device});
+    JAGE_CHECK(null.ok && null.not_drawn.empty());
+    JAGE_CHECK(was_set ? jage::platform::set_env("JAGE_RHI_NO_NATIVE_DEVICE", before) : jage::platform::unset_env("JAGE_RHI_NO_NATIVE_DEVICE"));
+    // what a person can do, for the two reasons a D3D12 device gives of its own
+    JAGE_CHECK(r::d3d12_runtime::layer_help(false) == "install Graphics Tools (Settings, Optional features)" && r::d3d12_runtime::layer_help(true).find("build tree") != std::string::npos);
+    JAGE_CHECK(r::d3d12_runtime::given_up_text("renderer/one").starts_with("the probe renderer/one lost the graphics device") && r::d3d12_runtime::given_up_text("").ends_with("Restart the program."));
 }
 
 JAGE_TEST(device_class, a_windows_too_old_for_the_shipped_d3d12_runtime_names_the_build_it_needs) {

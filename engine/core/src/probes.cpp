@@ -2,8 +2,10 @@
 
 #include <atomic>
 #include <cstdlib>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "jage/core/diagnostics.hpp"
@@ -13,6 +15,19 @@ namespace jage::core {
 namespace {
 constinit thread_local std::vector<ProbeMetric>* g_active_metrics = nullptr;
 std::atomic<int> g_test_scene_depth{0};
+
+struct Running {
+    std::string probe, not_drawn;
+};
+std::mutex g_running_mutex;
+Running& running() {
+    static Running r;
+    return r;
+}
+Running set_running(Running next) {
+    const std::lock_guard lock(g_running_mutex);
+    return std::exchange(running(), std::move(next));
+}
 
 void record_metric(ProbeMetric metric) {
     if (g_active_metrics == nullptr || metric.key.empty()) return;
@@ -39,6 +54,17 @@ void set_probe_metric(std::string_view key, std::string_view value) {
     record_metric(ProbeMetric{std::string(key), 0, std::string(value), true});
 }
 
+void note_not_drawn(std::string_view reason) {
+    const std::lock_guard lock(g_running_mutex);
+    Running& r = running();
+    if (!r.probe.empty() && r.not_drawn.empty()) r.not_drawn = reason.empty() ? std::string_view("no graphics device") : reason;
+}
+
+std::string running_probe() {
+    const std::lock_guard lock(g_running_mutex);
+    return running().probe;
+}
+
 bool in_test_scene() noexcept { return g_test_scene_depth.load(std::memory_order_relaxed) > 0; }
 
 ProbeRun run_probe(const Probe& p) {
@@ -47,6 +73,7 @@ ProbeRun run_probe(const Probe& p) {
     ProbeRun run;
     std::vector<ProbeMetric>* const prev_metrics = g_active_metrics;
     g_active_metrics = &run.metrics;
+    Running outer = set_running({std::string(p.subsystem) + "/" + std::string(p.name), {}});
     const Nanoseconds start = now();
     {
         JAGE_PROFILE_ZONE("probe", "test-scene");
@@ -61,6 +88,7 @@ ProbeRun run_probe(const Probe& p) {
     }
     run.ns = now() - start;
     g_active_metrics = prev_metrics;
+    run.not_drawn = set_running(std::move(outer)).not_drawn;
     return run;
 }
 

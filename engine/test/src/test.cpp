@@ -323,14 +323,7 @@ bool vulkan_required() {
     return !native_devices_hidden() && platform::get_env("JAGE_REQUIRE_VULKAN", v) && !v.empty() && v != "0";
 }
 
-bool graphics_device_declared() {
-    if (native_devices_hidden()) return false;
-#if defined(__APPLE__) || defined(_WIN32)
-    return true;
-#else
-    return vulkan_required();
-#endif
-}
+bool graphics_device_declared() { return platform::graphics_device_declared(); }
 
 bool require_graphics_device(bool available, std::string_view what, std::source_location where) {
     if (available) return true;

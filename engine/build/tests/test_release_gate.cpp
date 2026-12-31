@@ -85,7 +85,7 @@ std::string write_scene_report(const std::string& path, const std::string& platf
                                const std::string& engine = "", const std::string& build_profile = "desktop",
                                bool ok = true, bool timed_out = false, std::int64_t ran = 2, std::int64_t failed = -1,
                                const std::string& tag = "", const std::string& source_revision = "",
-                               bool mismatch_probe_len = false, const std::string& backend = "metal") {
+                               bool mismatch_probe_len = false, const std::string& backend = "metal", const std::string& not_drawn = "") {
     const std::int64_t fail_count = failed >= 0 ? failed : (ok && !timed_out ? 0 : 1);
     j::Array probes;
     if (ran > 0) {
@@ -100,10 +100,11 @@ std::string write_scene_report(const std::string& path, const std::string& platf
         j::Object second{
             {"subsystem", j::Value("renderer")},
             {"name", j::Value("frame")},
-            {"ok", j::Value(ok && !timed_out)},
+            {"ok", j::Value(ok && !timed_out && not_drawn.empty())},
             {"ns", j::Value(std::int64_t{2000})},
         };
         if (timed_out) second.emplace_back("timed_out", j::Value(true));
+        if (!not_drawn.empty()) second.emplace_back("not_drawn", j::Value(not_drawn));
         probes.emplace_back(std::move(second));
     }
     j::Object doc{
@@ -254,6 +255,13 @@ JAGE_TEST(release_gate, cryptographic_signing_profile_and_game_repo_revisions) {
         const std::string eng = std::string("1.2.0+") + kRevShort;
         in.scene_reports[1].report_path = write_scene_report(p::join(root, "timed-out/win.json"), "windows", kRevShort, eng, "desktop", true, true);
         JAGE_CHECK(!b::validate_release_gate(in, rep, err) && err.find("timed out") != std::string::npos);
+    }
+    // A probe that got no graphics device counts in no `failed`; it is refused as one that drew nothing.
+    {
+        b::ReleaseGateInput in = make_valid_set(p::join(root, "not-drawn"), rel_key);
+        const std::string eng = std::string("1.2.0+") + kRevShort;
+        in.scene_reports[1].report_path = write_scene_report(p::join(root, "not-drawn/win.json"), "windows", kRevShort, eng, "desktop", true, false, 2, 0, "", "", false, "d3d12", "no debug layer");
+        JAGE_CHECK(!b::validate_release_gate(in, rep, err) && err.find("renderer/frame (drew nothing)") != std::string::npos);
     }
     // Missing backend (e.g. a --subsystem core report) and the null backend are refused.
     {

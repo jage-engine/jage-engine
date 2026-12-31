@@ -33,6 +33,16 @@ bool get_fault_switch(std::string_view name, std::string& out) {
     return fault_switches() && get_env(name, out);
 }
 
+bool graphics_device_declared() {
+    std::string v;
+    if (get_fault_switch("JAGE_RHI_NO_NATIVE_DEVICE", v) && v == "1") return false;
+#if defined(__APPLE__) || defined(_WIN32)
+    return true;
+#else
+    return get_env("JAGE_REQUIRE_VULKAN", v) && !v.empty() && v != "0";
+#endif
+}
+
 bool development_app() noexcept { return g_development_app.load(std::memory_order_acquire); }
 
 void set_development_app(bool development) noexcept { g_development_app.store(development, std::memory_order_release); }

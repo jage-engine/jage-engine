@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -23,6 +24,7 @@
 #include "jage/assets/texture.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/memory.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/core/profiler.hpp"
 
 #include "jage/platform/application.hpp"
@@ -42,6 +44,7 @@
 #include "jage/test/gpu.hpp"
 #include "jage/test/reference.hpp"
 #include "jage/test/rhi.hpp"
+#include "jage/test/start.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
 #include "../src/common/device_base.hpp"
@@ -4193,6 +4196,15 @@ r::DeviceDesc software_d3d12(bool validation) {
     dd.validation = validation;
     return dd;
 }
+// The wait in which the device is given up, inside a probe, and a probe after it on the same adapter.
+std::function<void()> g_gives_up;
+bool gives_the_device_up() { g_gives_up(); return true; }
+bool draws_after_the_loss() {
+    r::DeviceDesc dd;
+    dd.software_adapter = true;
+    const std::unique_ptr<r::Device> dev = r::create_device(dd);
+    return dev != nullptr && dev->capabilities().backend == r::Backend::Null;
+}
 // Ends a program that stands: the test after it reads its exit code 3.
 struct EndsAStand {
     std::atomic<bool> passed{false};
@@ -4265,7 +4277,9 @@ JAGE_TEST(given_up_child, ends_its_devices_while_the_dispatch_runs) {
     r::CommandList* const lists[] = {list};
     record(*list, 4'000'000'000u);
     r::d3d12_faults::fail_next_signal();
-    dev->wait(r::QueueType::Graphics, dev->submit(r::QueueType::Graphics, lists));
+    g_gives_up = [&] { dev->wait(r::QueueType::Graphics, dev->submit(r::QueueType::Graphics, lists)); };
+    const jage::core::ProbeRun lost = jage::core::run_probe(jage::core::Probe{"loses", "test", &gives_the_device_up});
+    g_gives_up = nullptr;
     const std::string reason = dev->lost_reason();
     std::printf("    lost: %s\n", reason.c_str());
     // what a program still calls until it ends for the loss
@@ -4296,6 +4310,11 @@ JAGE_TEST(given_up_child, ends_its_devices_while_the_dispatch_runs) {
     while (busy.open() && p::process_cpu_ns() - cpu < 100'000'000) std::this_thread::sleep_for(std::chrono::milliseconds(10));
     const bool runs = p::process_cpu_ns() - cpu >= 100'000'000;
     const std::unique_ptr<r::Device> next = r::create_device(dd);
+    jage::core::ProbeRun after;
+    {
+        const jage::test::StartRefusalExpected refused;
+        after = jage::core::run_probe(jage::core::Probe{"after", "test", &draws_after_the_loss});
+    }
     jage::test::install_sink();
     const auto lines = [](std::string_view what) {
         std::size_t n = 0;
@@ -4309,7 +4328,8 @@ JAGE_TEST(given_up_child, ends_its_devices_while_the_dispatch_runs) {
     (void)jage::test::hang_guard("the end of its twin", twin_ms, 5000.0, "ms");
     JAGE_CHECK(runs);
     JAGE_CHECK(next == nullptr);
-    JAGE_CHECK(lines("cannot use the D3D12 adapter again because its device still had work on a queue. Restart the program.") == 1);
+    JAGE_CHECK(lost.not_drawn.empty() && after.ok && after.not_drawn.starts_with("the probe test/loses lost the graphics device with work still on a queue"));
+    JAGE_CHECK(lines("the probe test/loses lost the graphics device with work still on a queue, and this process gets no other one there.") == 2);
     std::printf("    %s: the device ended in %.1f ms, its twin in %.1f ms, the dispatch %s; at %lld\n", form.c_str(), dev_ms, twin_ms, runs ? "runs on" : "had ended", static_cast<long long>(p::monotonic_ns()));
 }
 
@@ -4854,6 +4874,18 @@ JAGE_TEST(reference, an_external_backend_refusing_a_pipeline_through_the_fault_h
 }
 
 #if defined(_WIN32)
+namespace {
+r::Backend g_probe_backend = r::Backend::Null;
+bool validates_without_a_layer() {
+    r::DeviceDesc dd;
+    dd.validation = true;
+    r::d3d12_faults::hide_next_debug_queue();
+    const std::unique_ptr<r::Device> dev = r::create_device(dd);
+    g_probe_backend = dev != nullptr ? dev->capabilities().backend : r::Backend::Null;
+    return dev != nullptr;
+}
+}  // namespace
+
 JAGE_TEST(reference, a_required_d3d12_debug_layer_cannot_silently_disappear) {
     if (jage::test::not_under_forced_gles("D3D12 layer", "the class refuses D3D12")) return;
     if (!jage::test::require_native_backend("D3D12 layer", r::Backend::D3D12)) return;
@@ -4875,6 +4907,17 @@ JAGE_TEST(reference, a_required_d3d12_debug_layer_cannot_silently_disappear) {
         r::d3d12_faults::hide_next_debug_queue();
         const auto missing = r::create_device(dd);
         JAGE_CHECK(!missing && errors.errors() != 0 && errors.first_error().find(flag) != std::string_view::npos);
+    }
+    {
+        const jage::test::StartRefusalExpected refused;
+        const jage::core::ProbeRun run = jage::core::run_probe(jage::core::Probe{"required", "test", &validates_without_a_layer});
+        JAGE_CHECK(g_probe_backend == r::Backend::Null && run.not_drawn.find("install Graphics Tools (Settings, Optional features) or run without JAGE_REQUIRE_D3D12_LAYER") != std::string::npos);
+    }
+    // a person's machine: no layer and no variable, and the probe draws without validation
+    JAGE_CHECK(p::unset_env(flag));
+    {
+        const jage::core::ProbeRun run = jage::core::run_probe(jage::core::Probe{"plain", "test", &validates_without_a_layer});
+        JAGE_CHECK(run.ok && run.not_drawn.empty() && g_probe_backend == r::Backend::D3D12);
     }
     JAGE_CHECK(p::set_env(flag, "0"));
     r::d3d12_faults::hide_next_debug_queue();

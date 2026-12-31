@@ -19,6 +19,7 @@
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/platform_descriptor.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/core/start_refusal.hpp"
 #include "jage/rhi/gles.hpp"
 #include "jage/platform/file.hpp"
@@ -885,6 +886,11 @@ std::string no_native_device_message() {
     return out;
 }
 
+std::string device_absence() {
+    if (native_devices_hidden()) return no_native_device_message() + ". Run without it to draw";
+    return t_native_failure ? *t_native_failure : no_native_device_message();
+}
+
 std::vector<Backend> available_backends() {
     std::vector<Backend> out{Backend::Null};
     const bool hidden = native_devices_hidden();
@@ -984,6 +990,7 @@ std::unique_ptr<Device> make_device(const DeviceDesc& asked) {
             return nullptr;
         }
         core::emit(core::Severity::Warning, "rhi", hidden ? "no native device (JAGE_RHI_NO_NATIVE_DEVICE=1); using the null backend" : "no native device; using the null backend");
+        core::note_not_drawn(hidden || b != Backend::Gles ? device_absence() : "no OpenGL ES 3 driver for the GL class asked for. Install one or run without JAGE_RHI_DEVICE_CLASS");
         // a GL class is no native device: JAGE_REQUIRE_GLES declares its driver
         if (!hidden && b != Backend::Gles) core::report_start_refusal(core::StartKind::GraphicsDevice, t_native_failure ? std::string_view(*t_native_failure) : "the null backend took the native device's place");
         return create_null_device(desc);

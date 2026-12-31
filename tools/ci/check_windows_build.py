@@ -20,8 +20,11 @@ check_windows_build.py player <runtime> <exe> <root>...
                                                     (jage.exe) name no folder of this machine and import no Visual C++
                                                     runtime or Media Foundation library, as paths and runtime check them; D3D12/D3D12Core.dll
                                                     lies beside the player and beside <exe>, both executables export
-                                                    D3D12SDKVersion equal to the DLL's own and D3D12SDKPath .\\D3D12\\,
-                                                    and no debug layer (d3d12SDKLayers.dll) lies in either folder
+                                                    D3D12SDKVersion equal to the DLL's own and D3D12SDKPath .\\D3D12\\;
+                                                    the debug layer (d3d12SDKLayers.dll) lies beside the DLL of <exe> alone, in
+                                                    the DLL's version, and nowhere in the runtime folder
+check_windows_build.py layer <folder>...           no folder holds the debug layer or a link to it: an installed engine, a game
+check_windows_build.py --self-test                 that check on folders of its own
 check_windows_build.py d3d12 <build> <jage>         the manifest lists D3D12/D3D12Core.dll with the file's size and hash, the
                                                     build holds no d3d12SDKLayers.dll, and `jage verify` passes a copy of the
                                                     build, fails one whose DLL differs in a byte and one without the DLL,
@@ -45,6 +48,7 @@ from test_temp import temp_dir  # noqa: E402
 
 MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\x00\x00\x00"
 CORE = "D3D12/D3D12Core.dll"
+LAYER = "D3D12/d3d12SDKLayers.dll"
 SDK_PATH = ".\\D3D12\\"
 VC_RUNTIME = re.compile(r"^(msvcp|vcruntime|concrt|vccorlib)\d.*\.dll$|^ucrtbased\.dll$", re.IGNORECASE)
 
@@ -253,13 +257,77 @@ def shown(base, path):
     return path.relative_to(base).as_posix() if path.is_relative_to(base) else path.as_posix()
 
 
-def check_d3d12_beside(base, exes):
+def layers_below(folder, kept=None):
+    """One line per debug layer and per link to one below the folder, the file `kept` left out: neither ever ships."""
+    name, findings = LAYER.rsplit("/", 1)[-1].lower(), []
+    for path in sorted(Path(folder).rglob("*")):
+        if path == kept:
+            continue
+        if path.name.lower() == name:
+            findings.append(f"{path.as_posix()}: the debug layer never ships")
+        elif path.is_symlink() and re.split(r"[\\/]", os.readlink(path))[-1].lower() == name:
+            findings.append(f"{path.as_posix()} links to a debug layer, which never ships")
+    return findings
+
+
+def file_version(path):
+    """The four numbers of the version resource, None without one."""
+    data = path.read_bytes()
+    at = data.rfind(b"\xbd\x04\xef\xfe")
+    if at < 0 or at + 16 > len(data):
+        return None
+    high, low = struct.unpack_from("<II", data, at + 8)
+    return f"{high >> 16}.{high & 0xFFFF}.{low >> 16}.{low & 0xFFFF}"
+
+
+def check_layer_beside(folder):
+    """The build tree's jage validates with the layer of its own runtime: the one file, in the runtime's version."""
+    core, layer = folder / CORE, folder / LAYER
+    findings = layers_below(folder, layer)
+    if not layer.is_file():
+        findings.append(f"{layer.as_posix()} is missing: a validating device of this jage finds no debug layer")
+    elif core.is_file() and file_version(layer) != file_version(core):
+        findings.append(f"{layer.as_posix()} is version {file_version(layer)}, and {CORE} beside it {file_version(core)}")
+    return findings
+
+
+def self_test():
+    wrong = []
+    with temp_dir("windows-layer") as tmp:
+        clean, planted, linked, tree = (Path(tmp) / n for n in ("clean", "planted", "linked", "tree"))
+        for folder in (clean, planted, linked, tree):
+            (folder / "bin" / "D3D12").mkdir(parents=True)
+            (folder / "bin" / CORE).write_bytes(b"\xbd\x04\xef\xfe" + struct.pack("<III", 0x10000, 1 << 16 | 621, 0))
+        (planted / "bin" / "D3D12" / "D3D12SDKLAYERS.DLL").write_bytes(b"x")
+        cases = [("a clean folder", layers_below(clean), 0), ("a layer in other letters", layers_below(planted), 1), ("no layer beside the build tree's jage", check_layer_beside(tree / "bin"), 1)]
+        try:
+            os.symlink(Path("..") / "x64" / "d3d12SDKLayers.dll", linked / "bin" / "debug.dll")
+            cases.append(("a link under another name", layers_below(linked), 1))
+        except OSError as refused:
+            print(f"this system makes no link here ({refused}): that case is left out")
+        layer = tree / "bin" / LAYER
+        layer.write_bytes((tree / "bin" / CORE).read_bytes())
+        cases += [("the layer of the runtime", check_layer_beside(tree / "bin"), 0), ("that layer where nothing may lie", layers_below(tree), 1)]
+        layer.write_bytes(b"\xbd\x04\xef\xfe" + struct.pack("<III", 0x10000, 1 << 16 | 618, 0))
+        cases.append(("the layer of another version", check_layer_beside(tree / "bin"), 1))
+        wrong = [f"{what}: {len(found)} findings, expected {count}: {found}" for what, found, count in cases if len(found) != count]
+    for line in wrong:
+        print(f"self-test failed: {line}")
+    if not wrong:
+        print(f"the debug layer is found by name and by link, and accepted beside the build tree's own runtime alone ({len(cases)} cases)")
+    return 1 if wrong else 0
+
+
+def check_d3d12_beside(base, exes, tree_exes=()):
     """The Direct3D 12 runtime in D3D12/ beside each executable, whose two exports name it (manual 08, "The Direct3D 12 runtime")."""
     findings = []
-    for exe in exes:
+    for folder in {exe.parent for exe in exes}:
+        findings += layers_below(folder)
+    for folder in {exe.parent for exe in tree_exes}:
+        findings += check_layer_beside(folder)
+    for exe in [*exes, *tree_exes]:
         folder = exe.parent
         core = folder / CORE
-        findings += [f"{shown(base, p)} lies beside {exe.name}: the debug layer never ships" for p in folder.rglob("*") if p.name.lower() == "d3d12sdklayers.dll"]
         if not core.is_file():
             findings.append(f"{shown(base, core)} is missing beside {exe.name}")
             continue
@@ -350,11 +418,18 @@ def check_player(runtime, exes, roots):
                     findings.append(f"{shown(runtime, image)} names {name}, but {shown(runtime, stored)} is the PDB of another link (GUID or age differ)")
     paths, paths_summary = check_paths(runtime, checked, roots)
     imports, imports_summary = check_runtime(runtime, checked)
-    findings += check_d3d12_beside(runtime, players + [Path(e) for e in exes])
+    findings += check_d3d12_beside(runtime, players, [Path(e) for e in exes])
     return findings + paths + imports, f"{CORE} with matching exports beside each executable; no PDB beside {', '.join(shown(runtime, p) for p in players)}, each named bare and in the symbols/ beside it with its GUID and age; {paths_summary}; {imports_summary}"
 
 
 def main(argv):
+    if argv[1:] == ["--self-test"]:
+        return self_test()
+    if len(argv) > 2 and argv[1] == "layer":
+        gone = [f"{f} is no folder" for f in argv[2:] if not Path(f).is_dir()]
+        findings = gone + [line for f in argv[2:] if Path(f).is_dir() for line in layers_below(f)]
+        print("\n".join(findings) or "no Direct3D 12 debug layer and no link to one")
+        return 1 if findings else 0
     if len(argv) < 3 or argv[1] not in ("symbols", "paths", "runtime", "player", "d3d12") or (argv[1] in ("symbols", "d3d12") and len(argv) != 4) or (argv[1] == "runtime" and len(argv) != 3) or (argv[1] == "player" and len(argv) < 4):
         sys.stderr.write(__doc__)
         return 2

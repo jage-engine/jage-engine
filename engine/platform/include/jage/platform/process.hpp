@@ -23,6 +23,9 @@ void set_development_app(bool development) noexcept;
 void set_fault_switches(bool on) noexcept;
 // A fault switch's value: false when the switches are off or the variable is not set.
 [[nodiscard]] bool get_fault_switch(std::string_view name, std::string& out);
+// This machine is declared to have a graphics device: macOS and Windows always, elsewhere when JAGE_REQUIRE_VULKAN is set and not 0;
+// never while JAGE_RHI_NO_NATIVE_DEVICE=1 hides it (manual 04, "jage test-scene").
+[[nodiscard]] bool graphics_device_declared();
 namespace detail {
 [[nodiscard]] std::vector<std::string> system_process_arguments();  // each OS backend's, an external port's too (manual 01)
 // With JAGE_TEST_STARTS_DIR set, appends this process's command line and the program to <dir>/<pid>.txt (manual 04, "Started programs").

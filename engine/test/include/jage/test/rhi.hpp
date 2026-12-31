@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/rhi/device_class.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/test/gpu.hpp"
@@ -109,7 +110,10 @@ private:
 // Quietly attempts to create a native (non-null) graphics device matching `desc`; returns nullptr when none exists
 // or creation fell back to Null. Shared fixtures pass `dev != nullptr` to `require_graphics_device` per test.
 [[nodiscard]] inline std::unique_ptr<rhi::Device> try_create_native_device(const rhi::DeviceDesc& desc = {}) {
-    if (!has_native_backend(desc.backend)) return nullptr;
+    if (!has_native_backend(desc.backend)) {
+        if (desc.backend == rhi::Backend::Null || desc.backend == rhi::native_backend()) core::note_not_drawn(rhi::device_absence());
+        return nullptr;
+    }
     std::unique_ptr<rhi::Device> dev = rhi::create_device(desc);
     if (dev != nullptr && dev->capabilities().backend == rhi::Backend::Null) dev.reset();
     return dev;

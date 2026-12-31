@@ -39,6 +39,14 @@ bool fails_with_a_reason() {
     jage::core::emit(jage::core::Severity::Error, "test", "reasoned: the image differs");
     return false;
 }
+std::string g_probe_inside;
+bool draws_nothing() {
+    g_probe_inside = jage::core::running_probe();
+    jage::test::Thread worker([] { jage::core::note_not_drawn("no graphics device: the first reason"); });
+    worker.join();
+    jage::core::note_not_drawn("the second reason");
+    return true;
+}
 }  // namespace
 
 JAGE_TEST(test_scene, a_probe_that_runs_jobs_reports_at_least_the_time_it_slept) {
@@ -64,6 +72,16 @@ JAGE_TEST(test_scene, probe_metrics_are_returned_and_cleared_between_runs) {
     JAGE_CHECK(first.metrics[1].key == "floor_bytes" && !first.metrics[1].is_text && first.metrics[1].value == 67890u);
     const jage::core::ProbeRun second = jage::core::run_probe(jage::core::Probe{"empty", "test", &records_nothing});
     JAGE_CHECK(second.ok && second.metrics.empty());
+}
+
+// A probe whose graphics device was not made says so whatever it returns; the note stays in that probe and outside one it is nothing.
+JAGE_TEST(test_scene, a_probe_that_got_no_graphics_device_names_the_first_reason) {
+    jage::core::note_not_drawn("outside a probe");
+    const jage::core::ProbeRun undrawn = jage::core::run_probe(jage::core::Probe{"undrawn", "test", &draws_nothing});
+    JAGE_CHECK(undrawn.ok && undrawn.not_drawn == "no graphics device: the first reason");
+    JAGE_CHECK(g_probe_inside == "test/undrawn" && jage::core::running_probe().empty());
+    const jage::core::ProbeRun next = jage::core::run_probe(jage::core::Probe{"next", "test", &records_nothing});
+    JAGE_CHECK(next.ok && next.not_drawn.empty());
 }
 
 // A failing probe always leaves an error line: its own, or the runner's naming the silent probe, never both.

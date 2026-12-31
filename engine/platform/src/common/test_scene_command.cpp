@@ -43,6 +43,7 @@ struct TestSceneRun {
     std::string probes_json;  // the finished probes' objects, each ending in ",\n"
     int ran = 0;
     int failed = 0;
+    int not_drawn = 0;
     std::uint64_t current = 0;  // the running probe's deadline token, 0 between probes
     core::Probe probe{};        // the running probe
     std::string report;
@@ -100,9 +101,10 @@ int parse_test_scene(std::span<const std::string_view> args, TestSceneOptions& o
     return 0;
 }
 
-std::string probe_json(const core::Probe& p, bool ok, std::int64_t ns, bool timed_out, std::span<const core::ProbeMetric> metrics = {}) {
+std::string probe_json(const core::Probe& p, bool ok, std::int64_t ns, bool timed_out, std::span<const core::ProbeMetric> metrics = {}, std::string_view not_drawn = {}) {
     std::string out = "    {\"subsystem\": \"" + json_escape(p.subsystem) + "\", \"name\": \"" + json_escape(p.name) + "\", \"ok\": " + (ok ? "true" : "false") +
                       ", \"ns\": " + std::to_string(ns) + (timed_out ? ", \"timed_out\": true" : "");
+    if (!not_drawn.empty()) out += ", \"not_drawn\": \"" + json_escape(not_drawn) + "\"";
     if (!metrics.empty()) {
         out += ", \"detail\": {";
         for (std::size_t i = 0; i < metrics.size(); ++i) {
@@ -136,20 +138,26 @@ std::string report_json(const TestSceneRun& r) {
     return "{\n  \"profile\": \"" + std::string(core::profile_name()) + "\",\n  \"build_profile\": \"" + json_escape(r.build_profile) +
            "\",\n  \"platform\": \"" + std::string(host_platform_name()) + "\"," + backend_line + "\n  \"engine\": \"" + json_escape(core::version_string()) +
            "\",\n  \"commit\": \"" + json_escape(core::build_commit()) + "\",\n  \"probes\": [\n" + probes + "  ],\n  \"ran\": " +
-           std::to_string(r.ran) + ",\n  \"failed\": " + std::to_string(r.failed) + "\n}\n";
+           std::to_string(r.ran) + ",\n  \"failed\": " + std::to_string(r.failed) + ",\n  \"not_drawn\": " + std::to_string(r.not_drawn) + "\n}\n";
 }
 
 // "  ok   renderer/water 1.84 s", flushed at once so a run that is ended shows how far it came.
-void print_probe_line(std::string_view tag, const core::Probe& p, const std::int64_t* ns) {
+void print_probe_line(std::string_view tag, const core::Probe& p, const std::int64_t* ns, std::string_view reason = {}) {
     if (ns == nullptr) {
         std::printf("  %-4.*s %.*s/%.*s\n", static_cast<int>(tag.size()), tag.data(), static_cast<int>(p.subsystem.size()), p.subsystem.data(),
                     static_cast<int>(p.name.size()), p.name.data());
     } else {
         const long long centis = static_cast<long long>(*ns / 10'000'000);
-        std::printf("  %-4.*s %.*s/%.*s %lld.%02lld s\n", static_cast<int>(tag.size()), tag.data(), static_cast<int>(p.subsystem.size()),
-                    p.subsystem.data(), static_cast<int>(p.name.size()), p.name.data(), centis / 100, centis % 100);
+        std::printf("  %-4.*s %.*s/%.*s %lld.%02lld s%s%.*s\n", static_cast<int>(tag.size()), tag.data(), static_cast<int>(p.subsystem.size()),
+                    p.subsystem.data(), static_cast<int>(p.name.size()), p.name.data(), centis / 100, centis % 100,
+                    reason.empty() ? "" : ": ", static_cast<int>(reason.size()), reason.data());
     }
     std::fflush(stdout);
+}
+
+// "229 probes, 0 failed", with ", 57 not drawn" when some were not.
+std::string summary(const TestSceneRun& r) {
+    return std::to_string(r.ran) + " probes, " + std::to_string(r.failed) + " failed" + (r.not_drawn == 0 ? std::string() : ", " + std::to_string(r.not_drawn) + " not drawn");
 }
 
 // The deadline's thread: the probe cannot be unwound, so the run ends here, the report first and the diagnostic sink last.
@@ -163,7 +171,7 @@ void probe_timed_out(std::uint64_t token, std::int64_t ns, void* user) {
     ++r.failed;
     const bool written = r.report.empty() || write_text(r.report, report_json(r));
     print_probe_line("TIME", p, &ns);
-    std::printf("%d probes, %d failed, 1 over its time limit\n", r.ran, r.failed);
+    std::printf("%s, 1 over its time limit\n", summary(r).c_str());
     std::fflush(stdout);
     const std::string what = "test-scene: probe " + std::string(p.subsystem) + "/" + std::string(p.name) + " passed its time limit of " +
                              core::json::shortest_number(r.timeout_s) + " s";
@@ -207,10 +215,12 @@ int cmd_test_scene(std::span<const std::string_view> args) {
                 for (const core::ProbeMetric& m : result.metrics) {
                     if (m.key == "backend" && m.is_text && !m.text.empty()) run.backend = m.text;
                 }
-                run.probes_json += probe_json(p, result.ok, result.ns, false, result.metrics);
+                const bool drawn = result.not_drawn.empty();
+                run.probes_json += probe_json(p, result.ok && drawn, result.ns, false, result.metrics, result.not_drawn);
                 ++run.ran;
                 if (!result.ok) ++run.failed;
-                print_probe_line(result.ok ? "ok" : "FAIL", p, &result.ns);
+                else if (!drawn) ++run.not_drawn;
+                print_probe_line(!result.ok ? "FAIL" : drawn ? "ok" : "NOT DRAWN", p, &result.ns, result.not_drawn);
             }
             deadline.disarm(token);
         }
@@ -220,8 +230,10 @@ int cmd_test_scene(std::span<const std::string_view> args) {
         return 1;
     }
     if (run.ran == 0) core::emit(Severity::Error, "platform", "test-scene: no probe ran");
-    std::printf("%d probes, %d failed\n", run.ran, run.failed);
-    return (run.ran == 0 || run.failed != 0) ? 1 : 0;
+    std::printf("%s\n", summary(run).c_str());
+    const bool lacks_device = run.not_drawn != 0 && graphics_device_declared();
+    if (lacks_device) core::emit(Severity::Error, "platform", "test-scene: " + std::to_string(run.not_drawn) + " of " + std::to_string(run.ran) + " probes got no graphics device on a machine that has one: each NOT DRAWN line says why");
+    return (run.ran == 0 || run.failed != 0 || lacks_device) ? 1 : 0;
 }
 
 struct Expiries {
@@ -270,7 +282,7 @@ bool probe_deadline() {
 
 JAGE_COMMAND("test-scene", "platform",
              "run the full-feature test scene: a flushed line before and after each probe, each probe under --probe-timeout seconds (default 600, 0 for "
-             "none); exit 3: a probe passed its time limit, and the process ends with its report written, also an MCP server or a Python session that runs it",
+             "none); exit 1: a probe failed, or one got no graphics device (NOT DRAWN) on a machine declared to have one; exit 3: a probe passed its time limit, and the process ends with its report written, also an MCP server or a Python session that runs it",
              "--headless [--report <file>] [--subsystem <name>] [--profile <name>] [--probe-timeout <seconds>]", &jage::platform::cmd_test_scene, None,
              {.values = "subsystem profile probe-timeout", .paths = "report", .flags = "headless"});
 JAGE_TEST_SCENE_PROBE("deadline", "platform", &jage::platform::probe_deadline);

@@ -2,6 +2,7 @@
 // The Direct3D 12 runtime a Windows executable ships in D3D12\ and the Windows releases whose loader takes it (manual 08, "The Direct3D 12 runtime").
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace jage::rhi::d3d12_runtime {
 
@@ -31,6 +32,18 @@ inline std::string loader_shortfall(std::uint32_t build, std::uint32_t revision)
     return "this Windows (build " + std::to_string(build) + "." + std::to_string(revision) +
            ") cannot load the Direct3D 12 runtime the game ships: it needs Windows 10 version 1909 at build 18363.1350 or later, or Windows 10 version 2004 or later at build 19041.789 or later; "
            "Windows Update installs them";
+}
+
+// How this program gets the debug layer: beside its own runtime when it brings one, else from Windows.
+inline std::string layer_help(bool own_runtime) {
+    return own_runtime ? "use the jage of an engine's build tree, which has the layer of its own Direct3D 12 runtime," : "install Graphics Tools (Settings, Optional features)";
+}
+
+// Why a process gets no device on an adapter again; `probe` names the test-scene probe that lost it, empty outside one.
+inline std::string given_up_text(std::string_view probe) {
+    if (probe.empty()) return "This process cannot use the D3D12 adapter again because its device still had work on a queue. Restart the program.";
+    return "the probe " + std::string(probe) + " lost the graphics device with work still on a queue, and this process gets no other one there. "
+           "Look at that probe first; jage test-scene --headless --subsystem <name> runs another subsystem's probes in a process of its own";
 }
 
 }  // namespace jage::rhi::d3d12_runtime

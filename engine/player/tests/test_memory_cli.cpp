@@ -461,11 +461,11 @@ JAGE_TEST(memory_cli, driver_floor_probe_report_records_phase1_and_phase2_floor_
     if (floor_probe == nullptr) return;
     const Value* ok = floor_probe->find("ok");
     const Value* detail = floor_probe->find("detail");
-    JAGE_CHECK(ok != nullptr && ok->type() == jage::core::json::Type::Bool && ok->as_bool());
     JAGE_CHECK(detail != nullptr && detail->type() == jage::core::json::Type::Object);
     if (detail == nullptr || detail->type() != jage::core::json::Type::Object) return;
     bool is_null = false;
     const bool valid = validate_driver_floor_detail(*detail, is_null);
+    JAGE_CHECK(ok != nullptr && ok->type() == jage::core::json::Type::Bool && ok->as_bool() != is_null && (floor_probe->find("not_drawn") != nullptr) == is_null);
     if (is_null) {
         (void)jage::test::require_graphics_device(false, "driver-floor probe detail");
         return;

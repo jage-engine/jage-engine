@@ -34,11 +34,15 @@ void set_probe_metric(std::string_view key, std::uint64_t value);
 void set_probe_metric(std::string_view key, std::string_view value);
 
 struct ProbeRun {
-    bool ok = false;
+    bool ok = false;  // the probe's own answer; it proves nothing beside a not_drawn
     std::int64_t ns = 0;  // the probe's wall time on the calling thread's clock, whatever the jobs it ran recorded
     std::vector<ProbeMetric> metrics;
+    std::string not_drawn;  // why the probe got no graphics device, empty when it asked for none or got each one
 };
 [[nodiscard]] ProbeRun run_probe(const Probe& p);  // resets the profiler, runs the probe in a "probe" zone and times it
+// A graphics device the running probe asked for was not made; its first reason counts, outside run_probe none does. Any thread.
+void note_not_drawn(std::string_view reason);
+[[nodiscard]] std::string running_probe();  // "<subsystem>/<name>", empty outside run_probe
 // True while a probe is executing inside run_probe (jage test-scene).
 [[nodiscard]] bool in_test_scene() noexcept;
 

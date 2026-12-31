@@ -206,6 +206,12 @@ JAGE_TEST(release_checklist, complete_fixture_passes_and_missing_or_invalid_evid
         opt.scene_reports[0].report_path = no_fw;
         JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && !rep.ok);
 
+        // A probe that got no graphics device blocks the release as one that drew nothing.
+        const std::string not_drawn = tmp.child("scene-not-drawn.json");
+        JAGE_CHECK(p::write_text(not_drawn, R"({"profile":"editor","build_profile":"desktop","probes":[{"subsystem":"renderer","name":"frame","ok":false,"ns":1,"not_drawn":"no graphics device"}],"ran":1,"failed":0,"not_drawn":1})"));
+        opt.scene_reports[0].report_path = not_drawn;
+        JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && !rep.ok && !rep.failures.empty() && rep.failures[0].find("renderer/frame drew nothing") != std::string::npos);
+
         // Missing probes array must fail rather than silently skipping framework probe checks.
         const std::string no_results = tmp.child("scene-no-results.json");
         JAGE_CHECK(p::write_text(no_results, R"({"profile":"editor","build_profile":"desktop","ran":2,"failed":0})"));
