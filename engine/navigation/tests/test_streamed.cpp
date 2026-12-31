@@ -12,6 +12,7 @@
 #include <utility>
 #include <vector>
 
+#include "jage/assets/mesh.hpp"
 #include "jage/assets/model.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
@@ -25,6 +26,7 @@
 #include "jage/platform/time.hpp"
 #include "jage/navigation/bake_world.hpp"
 #include "jage/navigation/navigation.hpp"
+#include "jage/physics/document_meshes.hpp"
 #include "jage/physics/physics.hpp"
 #include "jage/scene/asset_users.hpp"
 #include "jage/scene/components.hpp"
@@ -45,6 +47,7 @@
 #include "jage/streaming/paths.hpp"
 #include "jage/sim/sim.hpp"
 #include "jage/test/held_import.hpp"
+#include "jage/test/models.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
 #include "jage/water/fall.hpp"
@@ -99,15 +102,41 @@ bool make_world(const std::string& tag, NavWorldFixture& f, std::uint32_t vegeta
 }
 
 // into a chunk's document, or with an empty chunk into the world document (the always-loaded set)
-bool add_entity(const NavWorldFixture& f, const std::string& chunk, const std::string& name, Vec3 at, const std::string& type, Value value) {
+bool add_object(const NavWorldFixture& f, const std::string& chunk, const std::string& name, Vec3 at, jage::core::json::Object components) {
     sc::Document doc;
     std::vector<sc::Issue> issues;
     const std::string dir = dir_of(f.project, chunk.empty() ? std::string("world") : "world/" + chunk);
     if (!doc.load(dir, issues)) return false;
     sc::Entity& e = doc.create(name, sc::LocalId{}, sc::LocalId{}, 0x5100000000000000ull + std::hash<std::string>{}(name) % 0xffffffull);
     e.components["Transform"] = Value(jage::core::json::Object{{"position", Value(jage::core::json::Array{Value(static_cast<double>(at.x)), Value(static_cast<double>(at.y)), Value(static_cast<double>(at.z))})}});
-    e.components[type] = std::move(value);
+    for (auto& [type, value] : components) e.components[type] = std::move(value);
     return doc.save(dir, issues);
+}
+bool add_entity(const NavWorldFixture& f, const std::string& chunk, const std::string& name, Vec3 at, const std::string& type, Value value) {
+    return add_object(f, chunk, name, at, {{type, std::move(value)}});
+}
+
+// Binds and digests a chunk's meshes as engine/build has every bake of a process do.
+struct ChunkMeshes {
+    ChunkMeshes() {
+        st::set_bake_mesh_binder([](const sc::Project& project, const sc::Document& chunk, std::vector<std::string>& issues) {
+            std::set<std::uint64_t> bound;
+            return jage::physics::bind_document_meshes(project, chunk, bound, issues);
+        });
+        st::set_bake_mesh_digester(&jage::physics::mesh_asset_digests);
+    }
+    ~ChunkMeshes() {
+        st::set_bake_mesh_binder(nullptr);
+        st::set_bake_mesh_digester(nullptr);
+    }
+    ChunkMeshes(const ChunkMeshes&) = delete;
+    ChunkMeshes& operator=(const ChunkMeshes&) = delete;
+};
+
+// A CsgBody that starts as the model `mesh`, with its collider.
+jage::core::json::Object model_body(const char* mesh) {
+    using jage::core::json::Object;
+    return {{"CsgBody", Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value(mesh)}})}})}, {"Collider", Value(Object{{"shape", Value("Csg")}})}};
 }
 
 // every resident unit's section 7 in one mesh, in unit order
@@ -196,6 +225,34 @@ JAGE_TEST(cache, a_changed_prefab_bakes_the_readers_of_its_holder_only) {
     const std::uint32_t crate = baked(), last = baked();
     std::printf("    baked %u, then %u, after the creature %u, after the crate %u, then %u\n", first, again, creature, crate, last);
     JAGE_CHECK(first > 4 && again == 0 && creature == 0 && crate == 4 && last == 0);
+}
+
+// Bug: a chunk's tiles were not baked again for a new model of a body in it, whose shape they are to hold.
+JAGE_TEST(cache, a_replaced_model_bakes_the_readers_of_the_chunk_whose_body_starts_as_it) {
+    const ChunkMeshes meshes;
+    NavWorldFixture f;
+    JAGE_CHECK(make_world("navigation-body-model", f));
+    std::string error;
+    JAGE_CHECK(jage::platform::write_text(f.owner->child("assets.manifest.json"), R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000031","path":"rock.obj"}]})"));
+    JAGE_CHECK(jage::platform::write_text(f.owner->child("assets/rock.obj"), jage::test::closed_box_obj(4, 2, 4)));
+    JAGE_CHECK(add_object(f, "000_000", "rock", Vec3{20, 2, 20}, model_body("5e1fc011de000031")) && f.project.open(f.folder, error));
+    const auto baked = [&] {
+        st::PackResult r;
+        if (!st::pack_world(f.project, "world", st::PackageTarget::Server, 2, r, error)) std::printf("    pack: %s\n", error.c_str());
+        return r.baked;
+    };
+    const std::uint32_t first = baked(), again = baked();
+    JAGE_CHECK(jage::platform::write_text(f.owner->child("assets/rock.obj"), jage::test::closed_box_obj(10, 2, 10)));
+    {
+        // the next scan of the project imports it, an editor's or the build's
+        jage::assets::Database db(f.folder);
+        JAGE_CHECK(db.open());
+        db.scan();
+        JAGE_CHECK(db.save());
+    }
+    const std::uint32_t replaced = baked(), last = baked();
+    std::printf("    baked %u, then %u, with the new model %u, then %u\n", first, again, replaced, last);
+    JAGE_CHECK(first > 4 && again == 0 && replaced == 4 && last == 0);
 }
 
 // Acceptance: a chunk with a tile that cannot be baked ships without it, with one Error that names chunk, tile and cause, and the next
@@ -345,6 +402,70 @@ JAGE_TEST(streamed, a_path_crosses_chunk_borders_and_volumes_and_lakes_cut_both_
     std::printf("    ground under the trigger %d; area 7 from the world document %d\n", trigger_ground, marked);
     JAGE_CHECK(trigger_ground && std::fabs(in_trigger.point.y - dry.point.y) < 0.5f);
     JAGE_CHECK(marked);
+}
+
+// Bug: a chunk's tiles held no result of CSG: a path of a streamed world led through every CsgBody and CsgCombine.
+JAGE_TEST(streamed, the_tiles_of_a_chunk_know_its_csg_bodies_and_combines) {
+    using jage::core::json::Array;
+    using jage::core::json::Object;
+    const ChunkMeshes meshes;
+    NavWorldFixture f;
+    std::string error;
+    JAGE_CHECK(make_world("navigation-chunk-csg", f, 0, 2));
+    JAGE_CHECK(jage::platform::write_text(f.owner->child("assets.manifest.json"),
+        R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000032","path":"slab.obj"},{"id":"5e1fc011de000033","path":"always.obj"}]})"));
+    for (const char* file : {"assets/slab.obj", "assets/always.obj"}) JAGE_CHECK(jage::platform::write_text(f.owner->child(file), jage::test::closed_box_obj(6, 1.2, 6)));
+    st::MemoryWorld plain, built;
+    std::vector<std::vector<std::uint8_t>> keep;
+    JAGE_CHECK(f.project.open(f.folder, error) && st::bake_memory_world(f.project, "world", plain, error));
+    std::unique_ptr<nav::Mesh> m = mesh_of(plain, keep);
+    if (m == nullptr) { JAGE_CHECK(false); return; }
+    nav::NavQuery tight;
+    tight.extents = Vec3{0.4f, 0.4f, 0.4f};
+    const auto ground = [&](Vec3 at) { nav::NavHit h; return m->sample(at, tight, h) && std::hypot(h.point.x - at.x, h.point.z - at.z) < 0.3f && std::fabs(h.point.y - at.y) < 0.5f; };
+    // open ground of the plain world
+    const auto level = [&](float x0, float z0) {
+        nav::NavQuery high = tight;
+        high.extents.y = 50;
+        for (float z = z0; z < z0 + 40; z += 2)
+            for (float x = x0; x < x0 + 40; x += 2) {
+                nav::NavHit h;
+                if (!m->sample(Vec3{x, 0, z}, high, h)) continue;
+                const Vec3 at{x, h.point.y, z};
+                bool open = ground(at);
+                for (const auto& [dx, dz] : {std::pair{-0.8f, 0.0f}, {0.8f, 0.0f}, {0.0f, -0.8f}, {0.0f, 0.8f}}) open = open && ground(Vec3{x + dx, at.y, z + dz});
+                if (open) return at;
+            }
+        JAGE_CHECK(false);
+        return Vec3{};
+    };
+    const Vec3 slab = level(12, 12), box = level(76, 12), combine = level(12, 76), always = level(76, 76);
+    const auto raised = [](Vec3 at) { return Vec3{at.x, at.y + 0.5f, at.z}; };
+    const auto sides = [] { return Value(Array{Value(6.0), Value(1.2), Value(6.0)}); };
+    const Object solid{{"shape", Value("Csg")}};
+    JAGE_CHECK(add_object(f, "000_000", "slab", raised(slab), model_body("5e1fc011de000032")));
+    JAGE_CHECK(add_object(f, "001_000", "box", raised(box), {{"CsgBody", Value(Object{{"source", Value(Object{{"kind", Value("Box")}, {"size", sides()}})}})}, {"Collider", Value(solid)}}));
+    JAGE_CHECK(add_object(f, "000_001", "combine", raised(combine), {{"CsgCombine", Value(Object{{"collider", Value("Exact")}})}, {"Collider", Value(solid)}}));
+    {
+        sc::Document chunk;
+        std::vector<sc::Issue> issues;
+        const std::string folder = dir_of(f.project, "world/000_001");
+        JAGE_CHECK(chunk.load(folder, issues));
+        sc::Entity& hull = chunk.create("hull", chunk.find_name("combine")->id, sc::LocalId{}, 0x5100000000000777ull);
+        hull.components["Transform"] = Value(Object{});
+        hull.components["CsgBrush"] = Value(Object{{"size", sides()}});
+        JAGE_CHECK(chunk.save(folder, issues));
+    }
+    JAGE_CHECK(add_object(f, "", "always", raised(always), model_body("5e1fc011de000033")));
+    JAGE_CHECK(f.project.open(f.folder, error));
+    if (!st::bake_memory_world(f.project, "world", built, error)) std::printf("    bake: %s\n", error.c_str());
+    m = mesh_of(built, keep);
+    if (m == nullptr) { JAGE_CHECK(false); return; }
+    for (const auto& [name, at] : {std::pair{"a body of a model", slab}, {"a body of a box", box}, {"a combine", combine}, {"a body of a model in the always-loaded set", always}}) {
+        const bool under = ground(at);
+        std::printf("    ground under %s: %d\n", name, under);
+        JAGE_CHECK(!under);
+    }
 }
 
 // Acceptance: tiles ride the residency: a path ends partial at a chunk that is not resident and completes once it is; a deactivation
@@ -1363,6 +1484,56 @@ JAGE_TEST(scene, the_mesh_a_body_is_cut_from_counts_as_it_is_bound) {
         bind(width);
         JAGE_CHECK(bakes.baked(doc) && !bakes.baked(doc));
     }
+}
+
+// Bug: nothing but a renderer bound the model a CsgBody starts as, so the tiles of `jage build` knew no such body and the editor's did.
+JAGE_TEST(scene, the_tiles_know_a_body_of_a_model_that_no_renderer_bound) {
+    using jage::core::json::Array;
+    using jage::core::json::Object;
+    const jage::test::TempDir dir("navigation-model-body", false);
+    sc::Project project;
+    make_floors(dir.path(), project);
+    JAGE_CHECK(jage::platform::write_text(dir.child("assets.manifest.json"), R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000034","path":"wall.obj"}]})"));
+    JAGE_CHECK(jage::platform::write_text(dir.child("assets/wall.obj"), jage::test::closed_box_obj(2, 4, 40)));
+    std::vector<sc::Issue> issues;
+    std::string error;
+    sc::Document doc;
+    JAGE_CHECK(project.load_document("arena", doc, issues, error));
+    sc::Entity& wall = doc.create("wall", {});
+    wall.components["Transform"] = Value(Object{{"position", Value(Array{Value(32.0), Value(1.0), Value(32.0)})}});
+    for (auto& [type, value] : model_body("5e1fc011de000034")) wall.components[type] = std::move(value);
+    const auto tiles = [&] {
+        std::vector<std::uint8_t> bytes;
+        std::vector<nav::MissingTile> missing;
+        bool present = false;
+        JAGE_CHECK(nav::bake_scene_tiles(project, doc, bytes, present, missing, error) && present && missing.empty());
+        return bytes;
+    };
+    std::vector<std::uint8_t> built = tiles();
+    {
+        // as the editor's Play has it: the renderer bound the model it draws
+        jage::assets::Database db(dir.path());
+        std::vector<jage::assets::MeshPrimitive> primitives;
+        jage::core::Sha256 hash;
+        JAGE_CHECK(db.open() && jage::assets::load_model_primitives(db, jage::assets::AssetId{0x5e1fc011de000034ull}, primitives, hash, error) && !primitives.empty());
+        if (!primitives.empty()) jage::csg::bind_mesh(0x5e1fc011de000034ull, primitives.front());
+    }
+    const std::vector<std::uint8_t> played = tiles();
+    const bool same = built == played;  // before a mesh links the tiles in place
+    nav::TileSetView view;
+    JAGE_CHECK(nav::view_tile_set(built, view, error) && view.profiles.size() == 1);
+    if (view.profiles.empty()) return;
+    nav::NavSettings settings;
+    settings.profiles.push_back(view.profiles[0].profile);
+    const std::unique_ptr<nav::Mesh> m = nav::Mesh::create(settings, 0, 64, error);
+    for (const nav::TileView& t : view.profiles[0].tiles) JAGE_CHECK(m->add_tile(t.mesh_data, error));
+    Vec3 corners[64];
+    const nav::PathResult path = m->find_path(Vec3{20, 0, 32}, Vec3{44, 0, 32}, nav::NavQuery{}, corners);
+    float aside = 0;
+    for (std::uint32_t i = 0; i < path.corners; ++i) aside = std::max(aside, std::fabs(corners[i].z - 32));
+    std::printf("    tiles of the build %zu bytes, of Play %zu, the same %d; the path has %u corners and goes %.1f m aside\n", built.size(), played.size(), same, path.corners, static_cast<double>(aside));
+    JAGE_CHECK(same);
+    JAGE_CHECK(path.status == nav::NavStatus::Complete && !path.partial && aside > 20);
 }
 
 // Bug: a bake's job made the first transform pass of a process and looked the pass's system up in no read scope. A suite of its own: no

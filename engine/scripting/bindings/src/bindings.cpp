@@ -9,6 +9,7 @@
 #include <cmath>
 #include "jage/scripting/animation_view.hpp"
 #include "jage/audio/audio.hpp"
+#include "jage/csg/body.hpp"
 #include "jage/physics/physics.hpp"
 #include "jage/water/dry.hpp"
 #include "jage/physics/project_materials.hpp"
@@ -600,9 +601,11 @@ void bind_project_root(std::shared_ptr<const platform::ResolvedRoot> root) {
     detail::host().built_project = false;
     if (folder.empty()) {
         physics::set_mesh_binder({});
+        csg::set_mesh_binder({});
         water::set_dry_services({});
     } else {
         physics::set_mesh_binder([bound = detail::host().project_root](std::uint64_t id) { return detail::physics_rebind(id, bound); });
+        csg::set_mesh_binder([bound = detail::host().project_root](std::uint64_t id, bool now) { return detail::csg_bind(id, now, bound); });
         water::set_dry_services([bound = detail::host().project_root](std::span<const water::DryAsset> wanted) { detail::water_bind_dry(wanted, bound); });
     }
     animation::bind_project(detail::host().project);

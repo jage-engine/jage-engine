@@ -360,9 +360,7 @@ Flow* flow(JageWorld* world, bool create) {
         constexpr auto owner = physics::MeshOwner::Scenes;
         auto* prepared = static_cast<SceneContent*>(content.get());
         if (prepared != nullptr && prepared->colliders_read) {
-            auto& read = prepared->colliders;
-            std::erase_if(read, [&](const physics::ColliderMesh& m) { return f.collider_meshes.contains(m.asset); });
-            (void)physics::bind_collider_meshes(read, f.collider_meshes, issues, owner);
+            (void)physics::bind_collider_meshes(prepared->colliders, f.collider_meshes, issues, owner);
         } else {
             (void)(host().assets != nullptr ? physics::bind_document_meshes(*host().assets, expanded, f.collider_meshes, issues, owner) : physics::bind_document_meshes(project, expanded, f.collider_meshes, issues, owner));
         }
@@ -977,6 +975,11 @@ bool physics_rebind(std::uint64_t id, const std::shared_ptr<const platform::Reso
         if (db.open()) (void)physics::bind_document_meshes(db, doc, bound, issues, owner);
     }
     return physics::mesh_bound(id);
+}
+
+// the mesh a CsgBody or a cut names that no document named (csg::set_mesh_binder); a frame gets it from a background job, a snapshot's bodies at once
+std::string csg_bind(std::uint64_t id, bool now, const std::shared_ptr<const platform::ResolvedRoot>& root) {
+    return physics::bind_body_mesh(host().assets, root, id, now);
 }
 
 void water_bind_dry(std::span<const water::DryAsset> wanted, const std::shared_ptr<const platform::ResolvedRoot>& root) {

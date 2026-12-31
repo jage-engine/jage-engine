@@ -321,6 +321,7 @@ struct MotorTarget {
 std::uint64_t next_ground_start() noexcept;
 struct Table {
     bool of_bake = false;  // mark_bake_world: another thread's; under the tables' lock
+    bool quiet_csg = false;
     std::map<std::uint64_t, MotorTarget> motor_targets;
     std::set<std::uint64_t> invalid_motors;
     std::optional<Vec3> own_gravity;  // the project's when the world first stepped, or its snapshot's; PhysicsSettings wins over it

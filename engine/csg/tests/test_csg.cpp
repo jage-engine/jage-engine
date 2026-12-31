@@ -1,24 +1,30 @@
 // jage::csg: one test per acceptance line and per bug (manual 34).
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <new>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "boundary.hpp"
+#include "jage/core/diagnostics.hpp"
 #include "jage/core/exceptions.hpp"
 #include "jage/core/third_party.hpp"
 #include "jage/csg/body.hpp"
 #include "jage/csg/csg.hpp"
 #include "jage/csg/join.hpp"
 #include "jage/ecs/ecs.hpp"
+#include "jage/ecs/snapshot.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/sim/sim.hpp"
 #include "jage/jobs/jobs.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/test/test.hpp"
+#include "jage/test/timing.hpp"
 
 namespace d = jage::csg::detail;
 namespace c = jage::csg;
@@ -482,6 +488,271 @@ JAGE_TEST(body, carve_hash_is_the_same_on_every_platform) {
         JAGE_CHECK(h == want.hash);
         c::release(w);
     }
+}
+
+namespace {
+// The warnings of the csg subsystem while it lives.
+struct CsgWarnings {
+    std::vector<std::string> lines;
+    jage::core::DiagnosticSink before = nullptr;
+    void* before_user = nullptr;
+    CsgWarnings() {
+        before = jage::core::diagnostic_sink(&before_user);
+        jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void* user) {
+            if (d.severity == jage::core::Severity::Warning && d.subsystem == "csg") static_cast<CsgWarnings*>(user)->lines.emplace_back(d.message);
+        }, this);
+    }
+    ~CsgWarnings() { jage::core::set_diagnostic_sink(before, before_user); }
+    CsgWarnings(const CsgWarnings&) = delete;
+    CsgWarnings& operator=(const CsgWarnings&) = delete;
+};
+c::CsgShape mesh_shape(std::uint64_t id) { c::CsgShape s; s.kind = c::CsgShapeKind::Mesh; s.mesh.id = id; return s; }
+e::Entity named_body(e::World& w, const char* name, const c::CsgShape& source) {
+    const e::Entity b = make_body(w, source);
+    w.add(b, e::type_id<jage::scene::EntityName>());
+    w.get<jage::scene::EntityName>(b)->name = jage::schema::intern(name);
+    return b;
+}
+}  // namespace
+
+// Bug: a body that starts as a mesh nobody had bound was empty and collided with nothing, without a word.
+JAGE_TEST(body, one_whose_mesh_nobody_bound_says_so_once_by_its_name) {
+    const CsgWarnings said;
+    e::World w;
+    jage::sim::Simulation sim(w, 30);
+    (void)named_body(w, "Wall", mesh_shape(0x5e1fc011de000021ull));
+    (void)named_body(w, "Box", box_shape(1, 1, 1));
+    sim.run(5);
+    for (const std::string& line : said.lines) std::printf("    %s\n", line.c_str());
+    JAGE_CHECK(said.lines.size() == 1 && said.lines[0].contains("\"Wall\"") && said.lines[0].contains("5e1fc011de000021"));
+}
+
+// A simulated world asks for a mesh nobody bound once, a body and a cut wait while somebody reads theirs, and who read a broken one said so.
+JAGE_TEST(body, one_asks_for_its_mesh_and_waits_while_it_is_read) {
+    constexpr std::uint64_t kAsked = 0x5e1fc011de000022ull, kRead = 0x5e1fc011de000023ull, kSaid = 0x5e1fc011de000024ull;
+    c::Solid cube;
+    std::string error;
+    JAGE_CHECK(c::Solid::from_mesh(cube_mesh(), cube, error));
+    const CsgWarnings said;
+    static int asked;
+    asked = 0;
+    c::set_mesh_binder([&cube](std::uint64_t id, bool) {
+        ++asked;
+        if (id == kAsked) c::bind_mesh(id, cube);
+        return id == kAsked ? std::string() : std::string("models/broken.obj: 3 open edges");
+    });
+    {
+        e::World w;
+        jage::sim::Simulation sim(w, 30);
+        const e::Entity first = named_body(w, "First", mesh_shape(kAsked)), second = named_body(w, "Second", mesh_shape(kAsked));
+        auto read = std::make_unique<c::MeshRead>(kRead);
+        const e::Entity waits = named_body(w, "Waits", mesh_shape(kRead)), wall = named_body(w, "Wall", box_shape(4, 4, 4));
+        JAGE_CHECK(c::carve(w, wall, c::CsgOp::Subtract, mesh_shape(kRead), c::Mat4d{}) == 1);
+        sim.run(5);
+        const auto volume = [&w](e::Entity b) { return static_cast<double>(w.get<c::CsgBody>(b)->volume); };
+        JAGE_CHECK(asked == 1 && near(volume(first), 1, 1e-5) && near(volume(second), 1, 1e-5));
+        JAGE_CHECK(c::awaits_mesh(w, waits) && c::body_collider(w, waits) == nullptr && !c::awaits_mesh(w, wall) && near(volume(wall), 64, 1e-4));
+        c::bind_mesh(kRead, cube);
+        read.reset();
+        c::update(w, true);
+        JAGE_CHECK(!c::awaits_mesh(w, waits) && near(volume(waits), 1, 1e-5) && near(volume(wall), 63, 1e-4) && asked == 1 && said.lines.empty());
+        (void)named_body(w, "Broken", mesh_shape(0x5e1fc011de000025ull));
+        JAGE_CHECK(c::refuse_mesh(kSaid) && !c::refuse_mesh(kSaid));
+        (void)named_body(w, "Known", mesh_shape(kSaid));
+        sim.run(5);
+        for (const std::string& line : said.lines) std::printf("    %s\n", line.c_str());
+        JAGE_CHECK(asked == 2 && said.lines.size() == 1 && said.lines[0].contains("\"Broken\"") && said.lines[0].contains("models/broken.obj: 3 open edges"));
+    }
+    c::set_mesh_binder({});
+}
+
+// Bug (review): a refusal of the project before, or a mesh id of nothing, was said again or kept a body from asking.
+JAGE_TEST(body, one_that_names_no_mesh_says_so_once_and_a_late_refusal_ends_with_its_project) {
+    constexpr std::uint64_t kModel = 0x5e1fc011de000028ull, kBroken = 0x5e1fc011de00002aull;
+    c::Solid cube;
+    std::string error;
+    JAGE_CHECK(c::Solid::from_mesh(cube_mesh(), cube, error));
+    const CsgWarnings said;
+    static int asked;
+    asked = 0;
+    c::set_mesh_binder([](std::uint64_t, bool) { return std::string(); });
+    auto before = std::make_unique<c::MeshRead>(kModel);
+    c::set_mesh_binder([&cube](std::uint64_t id, bool) {
+        ++asked;
+        c::bind_mesh(id, cube);
+        return std::string();
+    });
+    JAGE_CHECK(!before->refuse("the project before") && !c::mesh_refused(kModel));
+    before.reset();
+    {
+        const c::MeshRead now(kBroken);
+        JAGE_CHECK(now.refuse("this project") && !now.refuse("this project") && c::mesh_refused(kBroken));
+    }
+    {
+        e::World w;
+        jage::sim::Simulation sim(w, 30);
+        const e::Entity wall = named_body(w, "Wall", box_shape(4, 4, 4)), model = named_body(w, "Model", mesh_shape(kModel));
+        (void)named_body(w, "Nameless", mesh_shape(0));
+        JAGE_CHECK(c::carve(w, wall, c::CsgOp::Subtract, mesh_shape(0), c::Mat4d{}) == 1);
+        sim.run(5);
+        for (const std::string& line : said.lines) std::printf("    %s\n", line.c_str());
+        JAGE_CHECK(asked == 1 && near(static_cast<double>(w.get<c::CsgBody>(model)->volume), 1, 1e-5));
+        JAGE_CHECK(said.lines.size() == 1 && said.lines[0].contains("it names no mesh"));
+    }
+    c::set_mesh_binder({});
+}
+
+// Bug (review): a snapshot brought a body back empty where nobody had bound the model it starts as.
+JAGE_TEST(body, one_of_a_snapshot_asks_for_its_mesh_at_once) {
+    constexpr std::uint64_t kModel = 0x5e1fc011de000026ull;
+    c::Solid cube;
+    std::string error;
+    JAGE_CHECK(c::Solid::from_mesh(cube_mesh(), cube, error));
+    std::vector<std::uint8_t> bytes;
+    e::Entity body;
+    {
+        e::World w;
+        body = make_body(w, mesh_shape(kModel));
+        c::update(w, true);
+        JAGE_CHECK(e::capture(w, bytes, error));
+    }
+    const auto snapshot = e::Snapshot::open(std::move(bytes), error);
+    JAGE_CHECK(snapshot != nullptr);
+    if (snapshot == nullptr) return;
+    static int at_once;
+    at_once = 0;
+    c::set_mesh_binder([&cube](std::uint64_t id, bool now) {
+        at_once += now ? 1 : 0;
+        c::bind_mesh(id, cube);
+        return std::string();
+    });
+    {
+        e::World w;
+        jage::sim::Simulation sim(w, 30);
+        JAGE_CHECK(e::restore(w, *snapshot, error));
+        const c::ColliderShapes* shapes = c::body_collider(w, body);
+        JAGE_CHECK(at_once == 1 && shapes != nullptr && !shapes->vertices.empty());
+    }
+    c::set_mesh_binder({});
+}
+
+// Bug (review): a snapshot's body whose mesh somebody was still importing stayed empty, and a cut it had applied with one cut nothing.
+JAGE_TEST(body, one_of_a_snapshot_waits_while_its_mesh_is_imported) {
+    constexpr std::uint64_t kModel = 0x5e1fc011de000027ull;
+    c::Solid cube;
+    std::string error;
+    JAGE_CHECK(c::Solid::from_mesh(cube_mesh(), cube, error));
+    std::vector<std::uint8_t> bytes, again;
+    e::Entity body, wall;
+    {
+        e::World w;
+        body = make_body(w, mesh_shape(kModel));
+        wall = make_body(w, box_shape(4, 4, 4));
+        c::update(w, true);
+        JAGE_CHECK(c::carve(w, wall, c::CsgOp::Subtract, mesh_shape(kModel), c::Mat4d{}) == 1);
+        c::update(w, true);
+        (void)c::take_events(w);
+        JAGE_CHECK(w.get<c::CsgBody>(wall)->sequence == 1 && e::capture(w, bytes, error));
+    }
+    std::unique_ptr<c::MeshRead> import;
+    c::set_mesh_binder([&import](std::uint64_t id, bool) {
+        if (import == nullptr) import = std::make_unique<c::MeshRead>(id);
+        return std::string();
+    });
+    const auto volume = [&error](e::World& w, e::Entity b) {
+        c::Solid s;
+        const c::Mesh* m = c::body_mesh(w, b);
+        return m != nullptr && m->triangle_count() != 0 && c::Solid::from_mesh(*m, s, error) ? s.volume() : 0.0;
+    };
+    const auto snapshot = e::Snapshot::open(std::move(bytes), error);
+    JAGE_CHECK(snapshot != nullptr);
+    if (snapshot == nullptr) return;
+    {
+        e::World w, later;
+        jage::sim::Simulation sim(w, 30), sim_later(later, 30);
+        JAGE_CHECK(e::restore(w, *snapshot, error) && c::awaits_mesh(w, body) && c::awaits_mesh(w, wall));
+        c::update(w, true);
+        JAGE_CHECK(c::awaits_mesh(w, wall) && e::capture(w, again, error));
+        c::bind_mesh(kModel, cube);
+        import.reset();
+        c::update(w, true);
+        const double model = volume(w, body), cut = volume(w, wall);
+        std::printf("    the model's body holds %.3f, the wall cut with it %.3f\n", model, cut);
+        JAGE_CHECK(!c::awaits_mesh(w, wall) && near(model, 1, 1e-5) && near(cut, 63, 1e-4) && c::take_events(w).empty() && c::operations(w, wall).size() == 1);
+        // a snapshot of the waiting world says what the first one said
+        const auto waited = e::Snapshot::open(std::move(again), error);
+        JAGE_CHECK(waited != nullptr && e::restore(later, *waited, error) && near(volume(later, body), 1, 1e-5) && near(volume(later, wall), 63, 1e-4));
+    }
+    c::set_mesh_binder({});
+}
+
+// Bug (review): a tick waited for all the cuts of a snapshot's body that it carved again once the mesh had come, and a restore asked per cut.
+JAGE_TEST(body, one_of_a_snapshot_is_carved_again_beside_the_ticks) {
+    constexpr std::uint64_t kModel = 0x5e1fc011de000029ull;
+    std::atomic<bool> held{false}, go{false};
+    const jage::jobs::ScopedStart pool(2);
+    c::Solid cube;
+    std::string error;
+    JAGE_CHECK(c::Solid::from_mesh(cube_mesh(), cube, error));
+    std::vector<std::uint8_t> bytes, again;
+    e::Entity wall;
+    {
+        e::World w;
+        wall = make_body(w, box_shape(4, 4, 4));
+        for (const double x : {-1.0, 1.0}) (void)c::carve(w, wall, c::CsgOp::Subtract, mesh_shape(kModel), c::Mat4d::translation({x, 0, 0}));
+        c::update(w, true);
+        (void)c::take_events(w);
+        JAGE_CHECK(w.get<c::CsgBody>(wall)->sequence == 2 && e::capture(w, bytes, error));
+    }
+    static int asked;
+    asked = 0;
+    std::unique_ptr<c::MeshRead> import;
+    c::set_mesh_binder([&import](std::uint64_t id, bool) {
+        ++asked;
+        if (import == nullptr) import = std::make_unique<c::MeshRead>(id);
+        return std::string();
+    });
+    const auto volume = [&error, wall](e::World& w) {
+        c::Solid s;
+        const c::Mesh* m = c::body_mesh(w, wall);
+        return m != nullptr && m->triangle_count() != 0 && c::Solid::from_mesh(*m, s, error) ? s.volume() : 0.0;
+    };
+    const auto snapshot = e::Snapshot::open(std::move(bytes), error);
+    JAGE_CHECK(snapshot != nullptr);
+    if (snapshot == nullptr) return;
+    {
+        e::World w, over, later;
+        jage::sim::Simulation sim(w, 30), sim_over(over, 30), sim_later(later, 30);
+        JAGE_CHECK(e::restore(w, *snapshot, error) && c::awaits_mesh(w, wall) && asked == 1);
+        JAGE_CHECK(e::restore(over, *snapshot, error) && c::awaits_mesh(over, wall));
+        c::bind_mesh(kModel, cube);
+        import.reset();
+        // the pool's only other worker is busy, so a tick that waits carves the cuts itself
+        jage::jobs::JobDesc busy;
+        busy.name = "test.busy";
+        busy.background = busy.top_level = true;
+        busy.fn = [&] {
+            held = true;
+            for (const jage::test::HangDeadline until(15); !go && until.open();) jage::platform::sleep_ns(1'000'000);
+        };
+        jage::jobs::run(std::move(busy));
+        for (const jage::test::HangDeadline until(15); !held && until.open();) jage::platform::sleep_ns(1'000'000);
+        c::update(w, false);
+        c::update(w, false);
+        c::update(over, false);
+        JAGE_CHECK(held && c::awaits_mesh(over, wall) && c::awaits_mesh(w, wall) && c::body_mesh(w, wall) == nullptr && e::capture(w, again, error));
+        // a snapshot taken meanwhile says what the first one said, and a restore over the running cuts has its result at once
+        const auto meanwhile = e::Snapshot::open(std::move(again), error);
+        JAGE_CHECK(meanwhile != nullptr && e::restore(later, *meanwhile, error) && near(volume(later), 62, 1e-4));
+        JAGE_CHECK(e::restore(over, *snapshot, error) && !c::awaits_mesh(over, wall) && near(volume(over), 62, 1e-4));
+        go = true;
+        for (const jage::test::HangDeadline until(15); c::awaits_mesh(w, wall) && until.open(); jage::platform::sleep_ns(1'000'000)) c::update(w, false);
+        const double cut = volume(w);
+        std::printf("    the wall cut again beside the ticks holds %.3f\n", cut);
+        JAGE_CHECK(near(cut, 62, 1e-4) && c::take_events(w).empty() && c::operations(w, wall).size() == 2);
+        JAGE_CHECK(e::restore(w, *snapshot, error) && near(volume(w), 62, 1e-4));
+    }
+    c::set_mesh_binder({});
 }
 
 // Bug (review): a world's CSG tables outlived its Simulation, so a later world at the same address inherited them.

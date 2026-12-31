@@ -1,6 +1,6 @@
 # One test per engine service family: C# calls through the surface (tests/services) against the C++ API (manual chapter 22).
 add_executable(jage_services_tests test_services.cpp test_number_field.cpp test_runtime_members.cpp test_net_settings.cpp test_lan.cpp test_loop_changes.cpp test_visual_ready.cpp test_ui_document.cpp test_voice_clock.cpp test_movement_calls.cpp main.cpp)
-target_link_libraries(jage_services_tests PRIVATE jage_renderer_scenes jage::test jage::test_alloc jage::script_bindings jage_player_input jage_platform_java_fake)
+target_link_libraries(jage_services_tests PRIVATE jage_renderer_scenes jage::test jage::test_alloc jage::script_bindings jage_player_input jage_platform_java_fake jage::streaming)
 if(NOT JAGE_PROFILE STREQUAL "server")
     jage_link_whole_archives(jage_services_tests jage_character_camera jage_roads)
 endif()

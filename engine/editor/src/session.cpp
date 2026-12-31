@@ -6251,14 +6251,11 @@ bool Session::play(std::string& error) {
     }
     times.lap("sound");
     if (assets_ != nullptr) {
-        // the play document's mesh colliders, as the player host binds them (manual 35); with a frame loop read off the frame
+        // the meshes of the play document's colliders and CSG bodies, as the player host binds them (manual 35); with a frame loop read off the frame
         std::vector<physics::ColliderMesh> colliders = physics::collider_meshes_to_read(*assets_, *play_doc_, {});
-        std::set<std::uint64_t> asked;
-        for (const std::shared_ptr<scene::Document>& doc : play_persistent_) {
-            for (const physics::ColliderMesh& m : colliders) asked.insert(m.asset);
-            std::vector<physics::ColliderMesh> more = physics::collider_meshes_to_read(*assets_, *doc, asked);
-            colliders.insert(colliders.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end()));
-        }
+        for (const std::shared_ptr<scene::Document>& doc : play_persistent_)
+            for (physics::ColliderMesh& m : physics::collider_meshes_to_read(*assets_, *doc, {}))
+                if (std::none_of(colliders.begin(), colliders.end(), [&m](const physics::ColliderMesh& c) { return c.asset == m.asset && c.body.empty() == m.body.empty(); })) colliders.push_back(std::move(m));
         std::string bg_error;
         std::uint64_t seen = ~std::uint64_t{0};
         if (!colliders.empty() && frame_loop) (void)publish_assets(seen);

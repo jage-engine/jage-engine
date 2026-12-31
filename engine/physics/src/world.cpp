@@ -2195,12 +2195,13 @@ void pose_bodies(ecs::World& world, std::span<const ecs::Entity> entities) {
 
 void step(ecs::World& world, float dt) { step_impl(world, dt, 0); }
 
-void mark_bake_world(ecs::World& world) {
+void mark_bake_world(ecs::World& world, bool quiet_csg) {
     Tables& all = tables();
     const std::lock_guard<std::shared_mutex> lock(all.mutex);
     std::unique_ptr<Table>& t = all.map[&world];
     if (!t) t = std::make_unique<Table>();
     t->of_bake = true;
+    t->quiet_csg = quiet_csg;
 }
 
 void release(ecs::World& world) {

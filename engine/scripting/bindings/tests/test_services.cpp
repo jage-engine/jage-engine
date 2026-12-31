@@ -148,10 +148,14 @@
 #include "jage/scripting/host.hpp"
 #include "jage/scripting/scripting.hpp"
 #include "jage/scripting/service.hpp"
+#include "jage/streaming/package.hpp"
+#include "jage/streaming/residency.hpp"
+#include "jage/streaming/soak.hpp"
 #include "jage/streaming/streamed_world.hpp"
 #include "jage/assets/vox.hpp"
 #include "jage/test/rhi.hpp"
 #include "jage/test/held_import.hpp"
+#include "jage/test/models.hpp"
 #include "jage/test/test.hpp"
 #include "jage/ui/device_textures.hpp"
 #include "jage/ui/document.hpp"
@@ -2476,6 +2480,190 @@ void direct_mesh_floor(bool cold, bool live) {
 JAGE_TEST(scenes, a_direct_load_binds_an_intact_floor_from_disk_before_the_first_step) { direct_mesh_floor(false, false); }
 JAGE_TEST(scenes, a_direct_load_holds_the_body_and_motor_until_the_floor_arrives_from_disk) { direct_mesh_floor(true, false); }
 JAGE_TEST(scenes, a_direct_load_holds_the_body_and_motor_for_a_live_import) { direct_mesh_floor(true, true); }
+
+namespace {
+// A project whose one model is a closed box, known to the services as a server's is: by its folder, without a renderer.
+struct ServedProject {
+    const jage::jobs::ScopedStart pool{4};
+    const jage::test::TempDir dir{"services-served-model", false};
+    jage::scene::Project project;
+    std::vector<jage::scene::Issue> issues;
+    std::string error;
+    ServedProject(const std::string& model, const std::string& text, bool streamed = false) {
+        jage::physics::link_physics_components();
+        jage::csg::link_csg_components();
+        jage::streaming::link_streaming_components();
+        jage::scene::WorldSpec spec;
+        spec.count_x = spec.count_z = 1;
+        spec.cell = 64;
+        spec.entities = spec.colliders = {1, 1, 1, 1, 1};
+        jage::scene::WorldReport report;
+        JAGE_CHECK(streamed ? jage::scene::generate_synthetic_world(dir.path(), spec, report, error) : jage::scene::Project::create(dir.path(), "served", error));
+        JAGE_CHECK(p::write_text(dir.child("assets.manifest.json"), R"({"version":1,"default_licence":"CC0","entries":[{"id":")" + model + R"(","path":"block.obj"}]})"));
+        JAGE_CHECK(p::write_text(dir.child("assets/block.obj"), text) && project.open(dir.path(), error));
+    }
+    void serve() const {
+        sc::bindings::bind_project(dir.path());
+        sc::bindings::bind_assets(nullptr);
+    }
+    static void leave() {
+        sc::bindings::reset();
+        sc::bindings::bind_project({});
+    }
+    // A wall that starts as the model.
+    static void wall(jage::scene::Document& doc, const std::string& model, float x, float y, float z) {
+        using jage::core::json::Array;
+        using jage::core::json::Object;
+        using jage::core::json::Value;
+        jage::scene::Entity& e = doc.create("Wall", {}, {}, 0x5100000000000541ull);
+        e.components["Transform"] = Value(Object{{"position", Value(Array{Value(static_cast<double>(x)), Value(static_cast<double>(y)), Value(static_cast<double>(z))})}});
+        e.components["CsgBody"] = Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value(model)}})}});
+        e.components["Collider"] = Value(Object{{"shape", Value("Csg")}});
+    }
+};
+}  // namespace
+
+// Bug: nothing but a renderer bound the model a CsgBody starts as, so on a server everybody walked through the wall the players saw.
+JAGE_TEST(scenes, a_body_of_a_model_stops_a_figure_where_no_renderer_runs) {
+    namespace ph = jage::physics;
+    const std::string model = "5e1fc011de000041";
+    ServedProject served(model, jage::test::closed_box_obj(1, 4, 8));
+    jage::scene::Document doc;
+    doc.set_name("landing");
+    ServedProject::wall(doc, model, 0, 0, 0);
+    JAGE_CHECK(served.project.add_document("landing", "scene") && served.project.save_document("landing", doc, served.issues, served.error, false) && served.project.save(served.error));
+    served.serve();
+    {
+        jage::ecs::World world;
+        jage::sim::Simulation sim(world, 60);
+        JAGE_CHECK(sc::api().scene_load(sc::handle(world), "landing", 7, 1, 0) != 0);
+        sim.run(3);
+        const float x = ph::move(world, {-4, 0, 0}, {8, 0, 0}, {}).position.x;
+        std::printf("    a walk from -4 to 4 through the wall at 0 ends at %.2f\n", static_cast<double>(x));
+        JAGE_CHECK(x > -1.2f && x < -0.5f);
+        ServedProject::leave();
+    }
+}
+
+// Bug: a chunk's rows reach a server without what its CsgBodies start as, and nothing there bound it.
+JAGE_TEST(scenes, a_body_of_a_model_in_a_streamed_chunk_stops_a_figure_on_a_server) {
+    namespace ph = jage::physics;
+    namespace st = jage::streaming;
+    const std::string model = "5e1fc011de000042";
+    ServedProject served(model, jage::test::closed_box_obj(1, 4, 8), true);
+    std::string chunk;
+    jage::scene::Document doc;
+    JAGE_CHECK(served.project.scene_path("world/000_000", "", chunk, served.error) && doc.load(chunk, served.issues));
+    ServedProject::wall(doc, model, 20, 100, 20);
+    JAGE_CHECK(doc.save(chunk, served.issues) && served.project.open(served.dir.path(), served.error));
+    // packed by another process: this one binds nothing at the bake
+    st::MemoryWorld packed;
+    const st::MeshBinder binder = st::bake_mesh_binder();
+    st::set_bake_mesh_binder(nullptr);
+    const bool baked = st::bake_memory_world(served.project, "world", packed, served.error);
+    st::set_bake_mesh_binder(binder);
+    if (!baked) std::printf("    %s\n", served.error.c_str());
+    JAGE_CHECK(baked);
+    served.serve();
+    if (baked) {
+        jage::ecs::World world;
+        jage::sim::Simulation sim(world, 60);
+        st::Residency residency;
+        st::ResidencyProfile profile;
+        profile.lead_ticks = 1;
+        JAGE_CHECK(residency.attach(world, packed.parsed, packed.reader(), profile, served.error));
+        const jage::ecs::Entity source = world.create<jage::scene::Transform, st::StreamingSource>();
+        world.get<jage::scene::Transform>(source)->position = {20, 100, 20};
+        const std::uint32_t unit = packed.parsed.unit_of(0, 0);
+        std::uint64_t tick = 0;
+        const auto step = [&] { residency.update(world, tick); residency.commit(world, tick); sim.step_once(); ++tick; };
+        const auto built = [&] {
+            bool shape = false;
+            jage::ecs::Query q(world, jage::ecs::QueryDesc{{jage::ecs::type_id<jage::csg::CsgBody>()}, {}, {}, {}, false});
+            for (jage::ecs::ChunkView& v : q.chunks()) for (std::uint32_t r = 0; r < v.count; ++r) shape = shape || world.get_read<jage::csg::CsgBody>(v.entities()[r])->volume > 0;
+            return shape;
+        };
+        {
+            const jage::core::FrameThread frame("server");
+            jage::core::reset_frame_load_waits();
+            for (const jage::test::HangDeadline wait(30); !residency.activated(unit) && wait.open(); p::sleep_ns(1'000'000)) step();
+            JAGE_CHECK(residency.activated(unit));
+            for (const jage::test::HangDeadline wait(5); !built() && wait.open(); p::sleep_ns(1'000'000)) step();
+            for (int i = 0; i < 3; ++i) step();
+            for (const std::string& cause : jage::core::frame_load_waits().causes) JAGE_CHECK(!cause.contains("collider meshes"));
+        }
+        const float x = ph::move(world, {16, 100, 20}, {8, 0, 0}, {}).position.x;
+        std::printf("    a walk from 16 to 24 through the chunk's wall at 20 ends at %.2f\n", static_cast<double>(x));
+        JAGE_CHECK(x > 18.8f && x < 19.5f);
+    }
+    ServedProject::leave();
+}
+
+namespace {
+// A wall made by code, walked at before and after a cut with the model `tool`, on a thread that runs frames.
+void walk_through_a_cut(std::uint64_t tool) {
+    namespace c = jage::csg;
+    namespace ph = jage::physics;
+    const jage::core::FrameThread frame("server");
+    jage::core::reset_frame_load_waits();
+    jage::ecs::World world;
+    jage::sim::Simulation sim(world, 60);
+    const jage::ecs::Entity wall = world.create<jage::scene::Transform, c::CsgBody, ph::Collider>();
+    world.get<c::CsgBody>(wall)->source.size = {1, 4, 8};
+    world.get<ph::Collider>(wall)->shape = ph::ShapeKind::Csg;
+    sim.run(3);
+    const float closed = ph::move(world, {-4, 0, 0}, {8, 0, 0}, {}).position.x;
+    c::CsgShape shape;
+    shape.kind = c::CsgShapeKind::Mesh;
+    shape.mesh.id = tool;
+    JAGE_CHECK(c::carve(world, wall, c::CsgOp::Subtract, shape, c::Mat4d{}) == 1);
+    for (const jage::test::HangDeadline wait(30); world.get_read<c::CsgBody>(wall)->sequence == 0 && wait.open(); p::sleep_ns(1'000'000)) sim.run(1);
+    sim.run(2);
+    const float open = ph::move(world, {-4, 0, 0}, {8, 0, 0}, {}).position.x;
+    std::printf("    a walk from -4 to 4 ends at %.2f before the cut and at %.2f after it\n", static_cast<double>(closed), static_cast<double>(open));
+    JAGE_CHECK(closed < -0.5f && open > 3.9f && jage::core::frame_load_waits().count == 0);
+    ServedProject::leave();
+}
+}  // namespace
+
+// Bug: a model that only code names was bound by nobody on a server: a cut with it as the tool cut nothing.
+JAGE_TEST(scenes, a_cut_with_a_model_opens_a_wall_where_no_renderer_runs) {
+    const ServedProject served("5e1fc011de000043", jage::test::closed_box_obj(2, 6, 3));
+    served.serve();
+    walk_through_a_cut(0x5e1fc011de000043ull);
+}
+
+// A model imported while the game runs stands in the live database before a file of the project names it.
+JAGE_TEST(scenes, a_cut_with_a_model_that_only_the_live_database_knows_opens_a_wall) {
+    const ServedProject served("5e1fc011de000044", jage::test::closed_box_obj(1, 1, 1));
+    jage::assets::Database live(served.dir.path());
+    JAGE_CHECK(live.open() && p::write_text(served.dir.child("assets/late.obj"), jage::test::closed_box_obj(2, 6, 3)));
+    live.scan();
+    std::uint64_t late = 0;
+    for (const jage::assets::AssetRecord& r : live.records()) if (r.path == "late.obj") late = r.id.value;
+    JAGE_CHECK(late != 0);
+    served.serve();
+    sc::bindings::bind_assets(&live);
+    walk_through_a_cut(late);
+    sc::bindings::bind_assets(nullptr);
+}
+
+// Bug (review): an imported model that the live database had yet to compare with its source was compared by the frame.
+JAGE_TEST(scenes, a_cut_with_an_imported_model_is_compared_with_its_source_beside_the_frame) {
+    const ServedProject served("5e1fc011de000045", jage::test::closed_box_obj(2, 6, 3));
+    {
+        jage::assets::Database seed(served.dir.path());
+        JAGE_CHECK(seed.open());
+        seed.scan();
+        JAGE_CHECK(seed.save());
+    }
+    jage::assets::Database live(served.dir.path());
+    JAGE_CHECK(live.open());
+    served.serve();
+    sc::bindings::bind_assets(&live);
+    walk_through_a_cut(0x5e1fc011de000045ull);
+    sc::bindings::bind_assets(nullptr);
+}
 
 namespace {
 void held_model_read(bool material) {

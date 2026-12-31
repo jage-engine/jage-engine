@@ -32,6 +32,7 @@
 #include "jage/scene/transform.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/test/held_import.hpp"
+#include "jage/test/models.hpp"
 #include "jage/test/timing.hpp"
 #include "jage/test/test.hpp"
 
@@ -1371,6 +1372,88 @@ JAGE_TEST(shapes, the_first_collider_bind_survives_a_held_import) {
     JAGE_CHECK(p::raycast(w, {1.5f, 5, 0}, {0, -1, 0}, 10, h) && near(h.distance, 4, 1e-3f) && !p::raycast(w, {0, 5, 0}, {0, -1, 0}, 10, h));
     p::release(w);
     (void)pf::remove_directory(root);
+}
+
+// Bug: only a renderer bound the model a CsgBody starts as, so a bake and a server had the body empty and said nothing.
+JAGE_TEST(shapes, document_meshes_bind_the_model_a_csg_body_starts_as_and_name_one_that_is_not_closed) {
+    namespace pf = jage::platform;
+    using jage::core::json::Object;
+    using jage::core::json::Value;
+    const jage::test::TempDir dir("physics-document-bodies", false);
+    JAGE_CHECK(pf::create_directories(dir.child("assets")));
+    JAGE_CHECK(pf::write_text(dir.child("assets.manifest.json"),
+        R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000011","path":"wall.obj"},{"id":"5e1fc011de000012","path":"pane.obj"}]})"));
+    JAGE_CHECK(pf::write_text(dir.child("assets/wall.obj"), jage::test::closed_box_obj(1, 4, 8)));
+    JAGE_CHECK(pf::write_text(dir.child("assets/pane.obj"), "v -1 0 -1\nv 1 0 -1\nv 1 0 1\nv -1 0 1\nf 1 4 3 2\n"));
+    jage::scene::Document doc;
+    doc.set_name("yard");
+    for (const auto& [name, mesh] : {std::pair{"Wall", "5e1fc011de000011"}, {"Shard", "5e1fc011de000012"}, {"Splinter", "5e1fc011de000012"}})
+        doc.create(name, {}).components["CsgBody"] = Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value(mesh)}})}});
+    jage::assets::Database db(dir.path());
+    JAGE_CHECK(db.open());
+    static std::vector<std::string> said;
+    said.clear();
+    void* before_user = nullptr;
+    const jage::core::DiagnosticSink before = jage::core::diagnostic_sink(&before_user);
+    jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void*) { if (d.severity == jage::core::Severity::Warning && d.subsystem == "csg") said.emplace_back(d.message); }, nullptr);
+    std::vector<std::string> issues;
+    for (int load = 0; load < 2; ++load) {
+        std::set<std::uint64_t> bound;
+        JAGE_CHECK(p::bind_document_meshes(db, doc, bound, issues) && issues.empty());
+    }
+    jage::core::set_diagnostic_sink(before, before_user);
+    for (const std::string& line : said) std::printf("    %s\n", line.c_str());
+    jage::csg::Solid solid;
+    JAGE_CHECK(jage::csg::find_mesh(0x5e1fc011de000011ull, solid) && near(static_cast<float>(solid.volume()), 32, 1e-3f));
+    JAGE_CHECK(!jage::csg::find_mesh(0x5e1fc011de000012ull, solid));
+    JAGE_CHECK(said.size() == 1 && said[0].contains("yard") && said[0].contains("\"Shard\"") && said[0].contains("pane.obj"));
+}
+
+// Bug (review): the model of a CsgBody that the project lists and does not have passed for one still being imported, which refused the document.
+JAGE_TEST(shapes, a_csg_body_whose_model_file_is_gone_refuses_no_document) {
+    namespace pf = jage::platform;
+    using jage::core::json::Object;
+    using jage::core::json::Value;
+    const jage::test::TempDir dir("physics-document-body-gone", false);
+    JAGE_CHECK(pf::create_directories(dir.child("assets")));
+    JAGE_CHECK(pf::write_text(dir.child("assets.manifest.json"), R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000013","path":"gone.obj"}]})"));
+    jage::scene::Document doc;
+    doc.set_name("yard");
+    doc.create("Wall", {}).components["CsgBody"] = Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value("5e1fc011de000013")}})}});
+    jage::assets::Database db(dir.path());
+    JAGE_CHECK(db.open());
+    std::set<std::uint64_t> bound;
+    std::vector<std::string> issues;
+    JAGE_CHECK(p::bind_document_meshes(db, doc, bound, issues) && issues.empty());
+    JAGE_CHECK(jage::csg::mesh_refused(0x5e1fc011de000013ull) && p::collider_meshes_to_read(db, doc, bound).empty());
+}
+
+// A frame leaves the import of a body's model to a job, and what reads it holds the bodies of a world.
+JAGE_TEST(shapes, the_first_bind_of_a_csg_bodys_model_survives_a_held_import) {
+    namespace pf = jage::platform;
+    using jage::core::json::Object;
+    using jage::core::json::Value;
+    constexpr std::uint64_t kModel = 0x5e1fc011de000014ull;
+    const jage::test::TempDir dir("physics-document-body-held", false);
+    JAGE_CHECK(pf::create_directories(dir.child("assets")));
+    JAGE_CHECK(pf::write_text(dir.child("assets.manifest.json"), R"({"version":1,"default_licence":"CC0","entries":[{"id":"5e1fc011de000014","path":"held.obj"}]})"));
+    JAGE_CHECK(pf::write_text(dir.child("assets/held.obj"), jage::test::closed_box_obj(1, 4, 8)));
+    jage::scene::Document doc;
+    doc.create("Wall", {}).components["CsgBody"] = Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value("5e1fc011de000014")}})}});
+    jage::assets::Database db(dir.path());
+    JAGE_CHECK(db.open());
+    std::set<std::uint64_t> bound;
+    std::vector<std::string> issues;
+    jage::test::HeldImport held("held.obj");
+    {
+        const jage::core::FrameThread frame("body bind");
+        JAGE_CHECK(!p::bind_document_meshes(db, doc, bound, issues));
+    }
+    JAGE_CHECK(held.entered() && jage::csg::reads_mesh(kModel) && issues.empty() && bound.empty());
+    held.release();
+    const jage::test::HangDeadline deadline(15);
+    while (jage::csg::reads_mesh(kModel) && deadline.open()) pf::sleep_ns(1'000'000);
+    JAGE_CHECK(jage::csg::mesh_bound(kModel) && jage::core::frame_load_waits().count == 0);
 }
 
 // Bug: a mesh asset that did not load still joined `bound`, so a document naming it after the asset was fixed got no shape.

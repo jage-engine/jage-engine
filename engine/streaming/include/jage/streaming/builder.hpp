@@ -66,6 +66,9 @@ struct BuildResult {
     std::vector<core::Sha256> mesh_digests;          // per unit, by digest_collider_meshes: what the sources hold now, zero without any
     std::vector<std::uint8_t> enabled;               // per unit: 1 when an object of it or of its prefabs has an Enabled
     std::vector<std::uint8_t> flows;                 // per unit: 1 when a Water of it or of its prefabs names a flow field
+    std::vector<std::uint8_t> csg;                   // per unit, then the always-loaded set: 1 when an object of it or of its prefabs has a CsgBody or a CsgCombine
+    std::vector<std::vector<std::uint64_t>> csg_meshes;  // as `csg`: the meshes its CsgBodies start as, ascending; the always-loaded set's with its colliders'
+    std::vector<core::Sha256> csg_mesh_digests;      // as `csg`, by digest_collider_meshes
     std::vector<core::Sha256> uses;                  // per unit: the prefabs it holds, nested ones included, and its colliders' physics materials; zero without any
     core::Sha256 world_uses;                         // the same of the always-loaded set
     core::Sha256 ground_materials;                   // the values of the terrain layers' physics materials, zero when no layer names one

@@ -43,7 +43,7 @@ using detail::read_numbers;
 using detail::collect_refs;
 
 constexpr char kStateMagic[8] = {'J', 'A', 'G', 'E', 'W', 'S', 'T', 'A'};
-constexpr std::uint32_t kStateVersion = 18;  // 18: how far a graph chunk's objects reach; 17: the prefabs, each chunk's own among them, and the physics materials; 16: whether a chunk's Water names a flow field; 15: the water fields baked into each chunk; 14: the blend files; 12: the object an issue or a reference is of; 11: whether it holds an Enabled; 8: the mesh assets the colliders name; 9: each directory's stamps and the terrain report; 10: the cells files in it
+constexpr std::uint32_t kStateVersion = 19;  // 19: whether it holds a CSG body or combine, and the meshes its bodies start as; 18: how far a graph chunk's objects reach; 17: the prefabs, each chunk's own among them, and the physics materials; 16: whether a chunk's Water names a flow field; 15: the water fields baked into each chunk; 14: the blend files; 12: the object an issue or a reference is of; 11: whether it holds an Enabled; 8: the mesh assets the colliders name; 9: each directory's stamps and the terrain report; 10: the cells files in it
 constexpr std::uint32_t kWorldOwner = 0xFFFFFFFEu;
 
 struct StoredIssue {
@@ -65,6 +65,10 @@ struct StoredIssue {
 struct Ref {
     std::string entity, component, field;
     std::uint64_t target = 0, from = 0;  // stable ids
+};
+struct CsgUse {
+    bool any = false;                   // a CsgBody or a CsgCombine
+    std::vector<std::uint64_t> meshes;  // what its CsgBodies start as, ascending
 };
 struct Summary {
     core::Sha256 digest;
@@ -89,6 +93,7 @@ struct Summary {
     core::Sha256 prefab_state;                                  // prefab_state() of them when it was summarised
     bool enabled = false;                                       // an object or a prefab of it has an Enabled
     bool flows = false;                                         // a Water of it or of a prefab of it names a flow field
+    CsgUse csg;                                                 // of it and of its prefabs
     bool unread = false;                                        // an object file was not read; not in the state: a directory with an error is read again
     bool gone = false;                                          // a field names a local id the document lacks; as `unread`
     bool unknown = false;                                       // a component no code knows, whose fields were not looked at; as `unread`
@@ -143,9 +148,20 @@ struct PrefabMaterials {
     std::vector<std::uint64_t> physics; // the physics materials of its colliders
     bool enabled = false;               // an object of it has an Enabled
     bool flows = false;                 // a Water of it names a flow field
+    CsgUse csg;
 };
 
-void collect_baked_assets(const scene::Entity& e, std::vector<std::uint64_t>& out, std::vector<std::uint64_t>& physics, bool& flows) {
+void collect_csg(const scene::Entity& e, CsgUse& csg) {
+    const auto body = e.components.find("CsgBody");
+    csg.any = csg.any || body != e.components.end() || e.components.contains("CsgCombine");
+    const core::json::Value* source = body != e.components.end() ? body->second.find("source") : nullptr;
+    const core::json::Value* kind = source != nullptr ? source->find("kind") : nullptr;
+    const core::json::Value* mesh = source != nullptr ? source->find("mesh") : nullptr;
+    std::uint64_t id = 0;
+    if (kind != nullptr && kind->type() == core::json::Type::String && kind->as_string() == "Mesh" && mesh != nullptr && mesh->type() == core::json::Type::String && parse_material_hex(mesh->as_string(), id)) csg.meshes.push_back(id);
+}
+void collect_baked_assets(const scene::Entity& e, std::vector<std::uint64_t>& out, std::vector<std::uint64_t>& physics, bool& flows, CsgUse& csg) {
+    collect_csg(e, csg);
     const auto collect = [&](const char* type, const char* field) {
         const auto c = e.components.find(type);
         const auto* asset = c != e.components.end() ? c->second.find(field) : nullptr;
@@ -211,7 +227,7 @@ void read_prefab_content(const WorldContext& world, scene::PrefabCache& loaded, 
         if (e->parent.valid()) if (const auto it = worlds.find(e->parent.value); it != worlds.end()) parent = it->second;
         const Affine m = parent * entity_local_affine(*e);
         worlds[id.value] = m;
-        collect_baked_assets(*e, pm.meshes, pm.physics, pm.flows);
+        collect_baked_assets(*e, pm.meshes, pm.physics, pm.flows, pm.csg);
         pm.enabled = pm.enabled || e->components.contains("Enabled");
         const bool neg = m.det() < 0.0;
         if (const auto mr = e->components.find("MeshRenderer"); mr != e->components.end()) {
@@ -223,6 +239,7 @@ void read_prefab_content(const WorldContext& world, scene::PrefabCache& loaded, 
     sort_unique_materials(pm.flipped);
     sort_unique(pm.meshes);
     sort_unique(pm.physics);
+    sort_unique(pm.csg.meshes);
 }
 
 // The content of the prefabs `paths` names and of every one below them; zero for none.
@@ -319,6 +336,7 @@ void read_prefabs(WorldContext& world, const std::map<std::string, PrefabMateria
         pm.physics = it->second.physics;
         pm.enabled = it->second.enabled;
         pm.flows = it->second.flows;
+        pm.csg = it->second.csg;
     });
 }
 
@@ -340,7 +358,7 @@ void summarise(const scene::Document& doc, const WorldContext& world, bool check
         const Affine m = parent * entity_local_affine(*e);
         const bool neg = m.det() < 0.0;
         double centre[3] = {0, 0, 0}, half = 0;
-        collect_baked_assets(*e, s.meshes, s.physics, s.flows);
+        collect_baked_assets(*e, s.meshes, s.physics, s.flows, s.csg);
         if (const auto c = e->components.find("Collider"); c != e->components.end()) {
             ++s.shapes;
             double size[3] = {1, 1, 1};
@@ -408,6 +426,8 @@ void summarise(const scene::Document& doc, const WorldContext& world, bool check
                     s.physics.insert(s.physics.end(), pit->second.physics.begin(), pit->second.physics.end());
                     s.enabled = s.enabled || pit->second.enabled;
                     s.flows = s.flows || pit->second.flows;
+                    s.csg.any = s.csg.any || pit->second.csg.any;
+                    s.csg.meshes.insert(s.csg.meshes.end(), pit->second.csg.meshes.begin(), pit->second.csg.meshes.end());
                     if (neg) s.flipped_materials.insert(s.flipped_materials.end(), pit->second.all.begin(), pit->second.all.end());
                     else s.flipped_materials.insert(s.flipped_materials.end(), pit->second.flipped.begin(), pit->second.flipped.end());
                 }
@@ -437,7 +457,7 @@ void summarise(const scene::Document& doc, const WorldContext& world, bool check
             if (e->parent.valid()) if (const auto it = exp_worlds.find(e->parent.value); it != exp_worlds.end()) parent = it->second;
             const Affine m = parent * entity_local_affine(*e);
             exp_worlds[id.value] = m;
-            collect_baked_assets(*e, s.meshes, s.physics, s.flows);
+            collect_baked_assets(*e, s.meshes, s.physics, s.flows, s.csg);
             const bool neg = m.det() < 0.0;
             if (const auto mr = e->components.find("MeshRenderer"); mr != e->components.end()) {
                 if (const core::json::Value* mv = mr->second.find("material")) { collect_material_value(*mv, s.materials); if (neg) collect_material_value(*mv, s.flipped_materials); }
@@ -450,6 +470,7 @@ void summarise(const scene::Document& doc, const WorldContext& world, bool check
     sort_unique_materials(s.flipped_materials);
     sort_unique(s.meshes);
     sort_unique(s.physics);
+    sort_unique(s.csg.meshes);
     s.prefabs = held_prefabs(doc);
     s.prefab_state = prefab_state(world, s.prefabs);
 }
@@ -570,6 +591,8 @@ void put_summary(Writer& w, const Summary& s) {
     for (const std::uint64_t m : s.meshes) w.u64(m);
     w.u8(s.enabled ? 1 : 0);
     w.u8(s.flows ? 1 : 0);
+    w.u8(s.csg.any ? 1 : 0);
+    put_ids(w, s.csg.meshes);
     put_ids(w, s.physics);
     put_paths(w, s.prefabs);
     w.raw(s.prefab_state.bytes.data(), 32);
@@ -620,6 +643,8 @@ bool get_summary(Reader& r, Summary& s) {
     for (std::uint32_t i = 0; i < meshes && r.ok; ++i) s.meshes.push_back(r.u64());
     s.enabled = r.u8() != 0;
     s.flows = r.u8() != 0;
+    s.csg.any = r.u8() != 0;
+    get_ids(r, s.csg.meshes);
     get_ids(r, s.physics);
     get_paths(r, s.prefabs);
     r.take(s.prefab_state.bytes.data(), 32);
@@ -632,7 +657,7 @@ void put_prefab(Writer& w, const PrefabMaterials& p) {
     w.raw(p.digest.bytes.data(), 32);
     w.raw(p.stamps.bytes.data(), 32);
     w.raw(p.deep.bytes.data(), 32);
-    w.u8(static_cast<std::uint8_t>((p.settled ? 1 : 0) | (p.enabled ? 2 : 0) | (p.flows ? 4 : 0)));
+    w.u8(static_cast<std::uint8_t>((p.settled ? 1 : 0) | (p.enabled ? 2 : 0) | (p.flows ? 4 : 0) | (p.csg.any ? 8 : 0)));
     put_paths(w, p.holds);
     for (const std::vector<MaterialUse>* list : {&p.all, &p.flipped}) {
         w.u32(static_cast<std::uint32_t>(list->size()));
@@ -640,6 +665,7 @@ void put_prefab(Writer& w, const PrefabMaterials& p) {
     }
     put_ids(w, p.meshes);
     put_ids(w, p.physics);
+    put_ids(w, p.csg.meshes);
 }
 
 bool get_prefab(Reader& r, PrefabMaterials& p) {
@@ -650,6 +676,7 @@ bool get_prefab(Reader& r, PrefabMaterials& p) {
     p.settled = (bits & 1) != 0;
     p.enabled = (bits & 2) != 0;
     p.flows = (bits & 4) != 0;
+    p.csg.any = (bits & 8) != 0;
     get_paths(r, p.holds);
     for (std::vector<MaterialUse>* list : {&p.all, &p.flipped}) {
         const std::uint32_t n = r.u32();
@@ -657,6 +684,7 @@ bool get_prefab(Reader& r, PrefabMaterials& p) {
     }
     get_ids(r, p.meshes);
     get_ids(r, p.physics);
+    get_ids(r, p.csg.meshes);
     return r.ok;
 }
 
@@ -1230,6 +1258,15 @@ bool build_world_index(const scene::Project& project, std::string_view world_nam
     out.flows.assign(static_cast<std::size_t>(count) * unit_layers, 0);
     out.uses.assign(static_cast<std::size_t>(count) * unit_layers, core::Sha256{});
     out.world_uses = uses_state(ctx, always);
+    out.csg.assign(static_cast<std::size_t>(count) * unit_layers + 1, 0);
+    out.csg_meshes.assign(static_cast<std::size_t>(count) * unit_layers + 1, {});
+    if (always.csg.any) {
+        out.csg.back() = 1;
+        out.csg_meshes.back() = always.csg.meshes;
+        // no package holds the shapes of the always-loaded set: its tiles' key is the one that names its colliders' meshes
+        out.csg_meshes.back().insert(out.csg_meshes.back().end(), always.meshes.begin(), always.meshes.end());
+        sort_unique(out.csg_meshes.back());
+    }
     if (const std::vector<std::uint64_t>& ground = world_doc.terrain().layer_materials; std::any_of(ground.begin(), ground.end(), [](std::uint64_t m) { return m != 0; })) out.ground_materials = physics_state(ctx, ground);
     std::vector<std::int64_t> unit_dir(static_cast<std::size_t>(count) * unit_layers, -1);
     for (std::uint32_t k = 0; k < count; ++k) {
@@ -1244,6 +1281,8 @@ bool build_world_index(const scene::Project& project, std::string_view world_nam
             out.meshes[u] = summaries[i].meshes;
             out.enabled[u] = summaries[i].enabled ? 1 : 0;
             out.flows[u] = summaries[i].flows ? 1 : 0;
+            out.csg[u] = summaries[i].csg.any ? 1 : 0;
+            out.csg_meshes[u] = summaries[i].csg.meshes;
             out.uses[u] = uses_state(ctx, summaries[i]);
             unit_dir[u] = static_cast<std::int64_t>(i);
             if (u >= count) ++out.layer_units;

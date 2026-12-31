@@ -64,12 +64,13 @@ void read_csg(ecs::World& world, ShapeInput& in) {
     const bool body = world.has<csg::CsgBody>(in.collider);
     const csg::CombineStatus status = body ? csg::CombineStatus::NotACombine : csg::combine_status(world, in.collider);
     if (!body && status == csg::CombineStatus::NotACombine) { in.missing = "a Csg collider's entity has neither a CsgCombine nor a CsgBody"; return; }
+    if (body && csg::awaits_mesh(world, in.collider)) { in.importing = true; in.missing = ""; return; }
     if (std::shared_ptr<const csg::ColliderShapes> c = csg::shared_collider(world, in.collider)) in.geometry = geometry_of(std::move(c));
     if (status == csg::CombineStatus::Nested) { in.missing = "a Csg collider on a nested CsgCombine: the root combine holds the result"; return; }
     if (in.geometry.csg == nullptr || status == csg::CombineStatus::Failed) { in.missing = ""; return; }
     if (!body && world.get_read<csg::CsgCombine>(in.collider)->collider == csg::CsgCollider::None) { in.missing = "a Csg collider on a CsgCombine whose collider is None"; return; }
     const csg::ColliderShapes& c = *in.geometry.csg;
-    if (c.mode == csg::CsgColliderMode::Exact ? c.vertices.empty() : c.hulls.empty()) in.missing = "a Csg collider is empty: the CSG result has no volume";
+    if (c.mode == csg::CsgColliderMode::Exact ? c.vertices.empty() : c.hulls.empty()) in.missing = body && csg::named_unbound_mesh(world, in.collider) ? "" : "a Csg collider is empty: the CSG result has no volume";
 }
 
 // One collider's shape in its own frame, the scale baked in (sphere, capsule and cylinder take the largest of their axes).
@@ -444,7 +445,11 @@ void read_source(ecs::World& world, const Table& t, ShapeInput& in, bool ask) {
     in.missing = nullptr;
     in.importing = false;
     const ShapeKind shape = in.c.shape;
-    if (shape == ShapeKind::Csg) { read_csg(world, in); return; }
+    if (shape == ShapeKind::Csg) {
+        read_csg(world, in);
+        if (t.quiet_csg && in.missing != nullptr) in.missing = "";
+        return;
+    }
     if (shape != ShapeKind::Convex && shape != ShapeKind::Mesh && shape != ShapeKind::Heightfield) return;
     // data set from code wins over the mesh asset
     const auto d = t.data.find(in.collider.id());

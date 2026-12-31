@@ -120,8 +120,9 @@ void bind_mesh(std::uint64_t asset_id, std::span<const Vec3> positions, std::spa
 [[nodiscard]] std::vector<std::uint64_t> scene_mesh_ids();
 // Frees the scenes' meshes no user names, after counting every stepping world outside `counted`; the meshes freed.
 std::size_t release_unused_meshes(scene::AssetUsers& users, std::span<ecs::World* const> counted = {});
-// A world a bake fills on a job of its own, marked before its first sync: no release looks into it while the job does.
-void mark_bake_world(ecs::World& world);
+// A world a bake fills on a job of its own, marked before its first sync: no release looks into it while the job does. With `quiet_csg` a Csg
+// collider without a shape is left out without a word: the bake makes the same object once a reader, and the world it runs in says it.
+void mark_bake_world(ecs::World& world, bool quiet_csg = false);
 // Keeps the meshes of these ids bound while it lives, whoever bound them and whether a user is counted or not: a bake names them unseen.
 class MeshHold {
 public:

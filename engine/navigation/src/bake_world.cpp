@@ -15,6 +15,8 @@
 #include "jage/core/profiler.hpp"
 #include "jage/core/saturate.hpp"
 #include "jage/core/sha256.hpp"
+#include "jage/csg/body.hpp"
+#include "jage/csg/brush.hpp"
 #include "jage/navigation/bake_world.hpp"
 #include "jage/physics/physics.hpp"
 #include "jage/platform/file.hpp"
@@ -191,8 +193,10 @@ void gather_document(const scene::Document& expanded, const std::set<std::uint64
     // entity rows with a static collider, water surfaces and modifier volumes, from the expanded document
     const physics::MeshHold meshes(scene::document_asset_ids(expanded));
     ecs::World bake;
-    physics::mark_bake_world(bake);
+    physics::mark_bake_world(bake, true);
     const scene::Instantiated made = scene::instantiate(expanded, bake);
+    csg::update(bake, true);
+    csg::update_combines(bake, true);
     physics::sync(bake);
     for (const scene::LocalId id : expanded.all()) {
         const scene::Entity* e = expanded.find(id);
@@ -289,6 +293,13 @@ core::Sha256 tile_key(const streaming::BakeWorld& world, std::uint32_t unit) {
     const core::Sha256 doc = world.world_digest(), always = world.built().world_uses;
     h.update(std::span<const std::uint8_t>(doc.bytes.data(), 32));
     h.update(std::span<const std::uint8_t>(always.bytes.data(), 32));
+    // the results of its CSG and what its bodies start as, for a set that holds any
+    const auto add_csg = [&h, &built = world.built()](std::size_t at) {
+        if (at >= built.csg.size() || built.csg[at] == 0) return;
+        h.update("csg 1");
+        if (at < built.csg_mesh_digests.size()) h.update(std::span<const std::uint8_t>(built.csg_mesh_digests[at].bytes.data(), 32));
+    };
+    add_csg(world.index().unit_count());
     // the tiles read the neighbours' baked packages: streaming's bake rules and server schema are part of them
     const core::Sha256 context = streaming::bake_context(world.grid(), streaming::server_schema_fingerprint());
     h.update(std::span<const std::uint8_t>(context.bytes.data(), 32));
@@ -298,6 +309,7 @@ core::Sha256 tile_key(const streaming::BakeWorld& world, std::uint32_t unit) {
         if (r < world.built().uses.size()) h.update(std::span<const std::uint8_t>(world.built().uses[r].bytes.data(), 32));
         if (r < world.built().mesh_digests.size()) h.update(std::span<const std::uint8_t>(world.built().mesh_digests[r].bytes.data(), 32));  // its colliders' meshes
         if (r < world.built().enabled.size() && world.built().enabled[r] != 0) h.update("enabled " + std::to_string(streaming::kEnabledRules));
+        add_csg(r);
     }
     return h.finish();
 }
@@ -320,12 +332,7 @@ bool bake_unit_tiles(const streaming::BakeWorld& world, std::uint32_t unit, Tile
     const std::vector<std::uint32_t> readers = reading_units(world, unit, border_metres(settings));
     const Box2 box = unit_box(index, unit);
     // the always-loaded set: the world document's own objects, read by every unit they reach
-    scene::Document always;
-    if (const scene::Document* doc = graph ? nullptr : world.world_document()) {
-        scene::PrefabCache prefabs;
-        std::vector<scene::Issue> issues;
-        (void)scene::expand_prefabs(*doc, scene::project_prefab_loader(world.project(), prefabs), always, issues);
-    }
+    const scene::Document* always = graph ? nullptr : world.always_loaded();
     const double border = border_metres(settings);
     const Box2 band{box.x0 - border, box.z0 - border, box.x1 + border, box.z1 + border};
     for (std::uint32_t p = 0; p < profile_count(settings); ++p) {
@@ -339,7 +346,7 @@ bool bake_unit_tiles(const streaming::BakeWorld& world, std::uint32_t unit, Tile
             if (u == nullptr) { error = "unit " + index.unit_name(r) + ": " + error; return false; }
             if (!gather_unit(*u, profile, g, error)) { error = "unit " + index.unit_name(r) + ": " + error; return false; }
         }
-        if (!graph) gather_document(always, {}, profile, g);
+        if (always != nullptr) gather_document(*always, {}, profile, g);
         keep_band(g, band);
         std::vector<TileKey> keys;
         const std::int32_t x0 = core::saturate_cast<std::int32_t>(std::floor(box.x0 / tile)), x1 = core::saturate_cast<std::int32_t>(std::ceil(box.x1 / tile));

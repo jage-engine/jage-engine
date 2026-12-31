@@ -4,18 +4,23 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <unordered_map>
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/ecs/hierarchy.hpp"
+#include "jage/ecs/stable_id.hpp"
 #include "jage/scene/components.hpp"
+#include "jage/scene/document.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/scripting/scripting.hpp"
 #include "jage/sim/sim.hpp"
@@ -105,6 +110,8 @@ struct BodyState {
     double source_volume = 0;
     bool has_source = false;
     std::uint64_t lacks = 0;                // the mesh its source names, when nobody had bound it
+    bool waits = false;                     // its source is not made: somebody reads that mesh
+    std::shared_ptr<const detail::BodyRecord> restoring;  // what a snapshot said of it, while somebody imports a mesh of it
     std::vector<CsgOperation> log;          // applied and pending, in sequence order
     std::size_t applied = 0;                // log entries in `current`
     std::vector<detail::Run> runs;          // the jobs that applied them
@@ -129,6 +136,7 @@ struct Table {
     std::map<std::uint64_t, RenderEntry> render;
     std::map<std::uint64_t, std::vector<ecs::Entity>> children;  // by the entity of their render entry
     std::vector<BodyEvent> events;
+    std::set<std::uint64_t> missing;  // the meshes nobody could bind, each asked for and said once
     std::uint64_t render_version = 0;
     std::uint64_t token = 0;  // unique per table: a later world at the same address gets another
 };
@@ -153,16 +161,54 @@ Table& table(ecs::World& w) {
 
 std::mutex g_meshes_mutex;
 std::map<std::uint64_t, Solid> g_meshes;
+std::map<std::uint64_t, std::uint32_t> g_mesh_reads;  // by id: the MeshReads that live
+std::map<std::uint64_t, std::string> g_refused_meshes;  // why, empty once it is said
+std::mutex g_binder_mutex;  // one call at a time; held without g_meshes_mutex
+std::function<std::string(std::uint64_t, bool)> g_binder;
+std::uint64_t g_binder_number = 0;  // under g_meshes_mutex: how often one was set
 
-bool mesh_bound(std::uint64_t id) {
+bool refused_mesh(std::uint64_t id, std::string& why) {
     const std::lock_guard<std::mutex> lock(g_meshes_mutex);
-    return g_meshes.contains(id);
+    const auto it = g_refused_meshes.find(id);
+    if (it != g_refused_meshes.end()) why = it->second;
+    return it != g_refused_meshes.end();
 }
 
 // In a world no simulation runs, whose files come beside its frames, a body nobody carved is built again once its mesh is there.
 bool mesh_arrived(const BodyState& st, bool simulated) { return !simulated && st.lacks != 0 && st.log.empty() && mesh_bound(st.lacks); }
 
 Op op_of(CsgOp o) { return o == CsgOp::Union ? Op::Union : o == CsgOp::Subtract ? Op::Subtract : Op::Intersect; }
+
+std::string hex(std::uint64_t id) { char b[20]; std::snprintf(b, sizeof b, "%016llx", static_cast<unsigned long long>(id)); return b; }
+
+// The name its object has at run time, else its stable id, else its entity.
+std::string body_text(const ecs::World& w, ecs::Entity e) {
+    if (const auto* n = w.get_read<scene::EntityName>(e); n != nullptr && !n->name.empty()) return "CsgBody \"" + std::string(schema::intern_text(n->name)) + "\"";
+    if (const auto* s = w.get_read<ecs::StableId>(e); s != nullptr && s->value != 0) return "CsgBody " + scene::stable_ref_text(s->value);
+    return "CsgBody of entity " + std::to_string(e.index);
+}
+
+constexpr std::string_view kNoSource = "is empty and collides with nothing", kNoCut = "is cut with a mesh that cuts nothing";
+
+// Whether a body or a cut of a simulated world waits for its mesh. One that nobody bound is asked for, and said when it does not come.
+// `at_once`: what a restore asked for already, which it asks for at once.
+bool awaits(Table& t, const ecs::World& w, ecs::Entity body, const CsgShape& shape, std::string_view what, std::set<std::uint64_t>* at_once = nullptr) {
+    const std::uint64_t id = shape.mesh.id;
+    if (shape.kind != CsgShapeKind::Mesh || mesh_bound(id) || t.missing.contains(id)) return false;
+    if ((at_once == nullptr || at_once->contains(id)) && reads_mesh(id)) return true;
+    if (at_once != nullptr) at_once->insert(id);
+    std::string why = id == 0 ? "it names no mesh" : "the mesh " + hex(id) + " is not bound";
+    if (id != 0) {
+        const std::lock_guard<std::mutex> one(g_binder_mutex);
+        if (!refused_mesh(id, why) && g_binder) why = g_binder(id, at_once != nullptr);
+        if (mesh_bound(id)) return false;
+        if (reads_mesh(id)) return true;
+        if (why.empty()) (void)refused_mesh(id, why);  // the reader ended meanwhile
+    }
+    t.missing.insert(id);
+    if (!why.empty()) core::emit(core::Severity::Warning, "csg", body_text(w, body) + " " + std::string(what) + ": " + why);
+    return false;
+}
 
 Mat4d world_matrix(ecs::World& w, ecs::Entity e) {
     const scene::Mat4 m = w.has<scene::LocalToWorld>(e) ? scene::world_of(w, e) : scene::Mat4::identity();
@@ -260,6 +306,39 @@ bool refused(ecs::Entity body, const CsgShape& shape, const CsgPose& pose) {
     return true;
 }
 
+// Whether a snapshot's body waits for the mesh of its source or of a cut it had applied.
+bool awaits_record(Table& t, const ecs::World& w, ecs::Entity body, const detail::BodyRecord& r, std::set<std::uint64_t>* at_once = nullptr) {
+    bool waits = awaits(t, w, body, r.source, kNoSource, at_once);
+    for (std::size_t i = 0; i < r.applied; ++i) waits = awaits(t, w, body, r.log[i].shape, kNoCut, at_once) || waits;
+    return waits;
+}
+
+// The result a record says: its source, then what it had applied in one job. The body has it from end_replay on, which waits for the job.
+void replay(BodyState& st, const detail::BodyRecord& r) {
+    set_source(st, r.source, r.source_layout);
+    st.has_source = false;
+    st.applied = r.applied;
+    st.runs = r.runs;
+    if (r.applied == 0) return;
+    const auto last = r.log.begin() + static_cast<std::ptrdiff_t>(r.applied);
+    st.task = submit([s = st.source, box = st.box, ops = std::vector<CsgOperation>(r.log.begin(), last), runs = r.runs] {
+        Solid out = s;
+        std::vector<double> volumes;
+        std::size_t at = 0;
+        for (const detail::Run& run : runs) {
+            out = run_ops(std::move(out), std::span<const CsgOperation>(ops).subspan(at, run.operations), run, box, volumes);
+            at += run.operations;
+        }
+        return out;
+    }, "csg.body");
+}
+void end_replay(BodyState& st) {
+    if (st.task.valid()) st.current = st.task.take();
+    build_outputs(st, st.mode, st.smoothing_angle);
+    st.has_source = true;
+    st.restoring = nullptr;
+}
+
 }  // namespace
 
 Solid shape_solid(const CsgShape& s, std::uint32_t material, CsgUvLayout layout) {
@@ -294,9 +373,70 @@ CsgPose pose_of(const Mat4d& m) {
 void bind_mesh(std::uint64_t asset_id, const assets::MeshPrimitive& primitive) {
     Solid s;
     std::string error;
-    if (!Solid::from_primitive(primitive, 0, s, error)) { core::emit(core::Severity::Warning, "csg", "mesh " + std::to_string(asset_id) + " is no closed solid: " + error); return; }
+    if (Solid::from_primitive(primitive, 0, s, error)) { bind_mesh(asset_id, std::move(s)); return; }
+    if (!mesh_refused(asset_id)) core::emit(core::Severity::Warning, "csg", "mesh " + hex(asset_id) + " is no closed solid: " + error);
+}
+
+void bind_mesh(std::uint64_t asset_id, Solid solid) {
     const std::lock_guard<std::mutex> lock(g_meshes_mutex);
-    g_meshes[asset_id] = std::move(s);
+    g_meshes[asset_id] = std::move(solid);
+    g_refused_meshes.erase(asset_id);
+}
+
+bool mesh_bound(std::uint64_t asset_id) {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    return g_meshes.contains(asset_id);
+}
+
+bool refuse_mesh(std::uint64_t asset_id, std::string why) {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    return !g_meshes.contains(asset_id) && g_refused_meshes.try_emplace(asset_id, std::move(why)).second;
+}
+
+bool mesh_refused(std::uint64_t asset_id) {
+    std::string why;
+    return refused_mesh(asset_id, why);
+}
+
+void set_mesh_binder(std::function<std::string(std::uint64_t asset_id, bool now)> binder) {
+    const std::lock_guard<std::mutex> one(g_binder_mutex);
+    g_binder = std::move(binder);
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    g_refused_meshes.clear();
+    ++g_binder_number;
+}
+
+MeshRead::MeshRead(std::uint64_t asset_id) : id_(asset_id), binder_(0) {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    ++g_mesh_reads[id_];
+    binder_ = g_binder_number;
+}
+bool MeshRead::refuse(std::string why) const {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    return binder_ == g_binder_number && !g_meshes.contains(id_) && g_refused_meshes.try_emplace(id_, std::move(why)).second;
+}
+MeshRead::~MeshRead() {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    if (const auto it = g_mesh_reads.find(id_); --it->second == 0) g_mesh_reads.erase(it);
+}
+
+bool reads_mesh(std::uint64_t asset_id) {
+    const std::lock_guard<std::mutex> lock(g_meshes_mutex);
+    return g_mesh_reads.contains(asset_id) && !g_meshes.contains(asset_id);
+}
+
+bool awaits_mesh(ecs::World& world, ecs::Entity body) {
+    Table& t = table(world);
+    const auto it = t.bodies.find(body.id());
+    if (it != t.bodies.end() && (it->second.waits || it->second.has_source)) return it->second.waits;
+    const auto* b = world.get_read<CsgBody>(body);
+    return b != nullptr && b->source.kind == CsgShapeKind::Mesh && reads_mesh(b->source.mesh.id) && scene::transforms_scheduled(world);
+}
+
+bool named_unbound_mesh(ecs::World& world, ecs::Entity body) {
+    Table& t = table(world);
+    const auto it = t.bodies.find(body.id());
+    return it != t.bodies.end() && it->second.lacks != 0 && (scene::transforms_scheduled(world) || mesh_refused(it->second.lacks));
 }
 
 bool find_mesh(std::uint64_t asset_id, Solid& out) {
@@ -347,6 +487,7 @@ void reset(ecs::World& world, ecs::Entity body) {
     it->second.applied = 0;
     it->second.runs.clear();
     it->second.has_source = false;
+    it->second.restoring = nullptr;
     it->second.emptied = false;
 }
 
@@ -378,7 +519,20 @@ void update(ecs::World& world, bool wait) {
         if (!world.enabled(e)) { t.render.erase(e.id()); continue; }
         CsgBody& b = *world.get<CsgBody>(e);
         BodyState& st = t.bodies[e.id()];
+        if (st.restoring != nullptr) {
+            if (!st.task.valid()) {
+                st.waits = simulated && awaits_record(t, world, e, *st.restoring);
+                if (st.waits) continue;
+                replay(st, *st.restoring);
+            }
+            if (st.task.valid() && wait) st.task.wait();
+            st.waits = st.task.valid() && !st.task.done();
+            if (st.waits) continue;
+            end_replay(st);
+        }
         if (!st.has_source || mesh_arrived(st, simulated)) {
+            st.waits = simulated && awaits(t, world, e, b.source, kNoSource);
+            if (st.waits) continue;
             set_source(st, b.source, b.uv_layout);
             build_outputs(st, b.collider, b.smoothing_angle);
             b.sequence = 0;
@@ -386,8 +540,9 @@ void update(ecs::World& world, bool wait) {
             b.mass = static_cast<float>(static_cast<double>(b.density) * st.source_volume);
             b.parts = st.parts;
         }
-        if (!st.task.valid() && st.applied < st.log.size()) {
-            std::vector<CsgOperation> ops(st.log.begin() + static_cast<std::ptrdiff_t>(st.applied), st.log.end());
+        const std::span<const CsgOperation> queued = std::span<const CsgOperation>(st.log).subspan(st.applied);
+        if (!st.task.valid() && !queued.empty() && !(simulated && std::ranges::any_of(queued, [&](const CsgOperation& o) { return awaits(t, world, e, o.shape, kNoCut); }))) {
+            std::vector<CsgOperation> ops(queued.begin(), queued.end());
             st.task_end = st.log.size();
             st.task_volumes = std::make_shared<std::vector<double>>();
             st.task_run = detail::Run{static_cast<std::uint32_t>(ops.size()), cut_of(b, st.source_layout), world_matrix(world, e)};
@@ -565,18 +720,23 @@ std::vector<BodyRecord> body_records(ecs::World& world) {
         const ecs::Entity e = ecs::Entity::from_id(id);
         if (!world.alive(e) || !world.has<CsgBody>(e)) continue;
         BodyRecord r;
+        if (st.restoring != nullptr) {
+            r = *st.restoring;
+            r.held.clear();
+        } else {
+            r.has_source = st.has_source;
+            r.source = st.source_shape;
+            r.source_layout = st.source_layout;
+            r.applied = static_cast<std::uint32_t>(st.applied);
+            r.runs = st.runs;
+            r.mode = st.mode;
+            r.smoothing_angle = st.smoothing_angle;
+            if (!st.has_source || st.mode == CsgColliderMode::Keep) r.kept = st.collider;
+        }
         r.entity = id;
-        r.has_source = st.has_source;
         r.emptied = st.emptied;
-        r.source = st.source_shape;
-        r.source_layout = st.source_layout;
         r.log = st.log;
-        r.applied = static_cast<std::uint32_t>(st.applied);
-        r.runs = st.runs;
         for (const auto& [sequence, o] : st.held) r.held.push_back(o);
-        r.mode = st.mode;
-        r.smoothing_angle = st.smoothing_angle;
-        if (!st.has_source || st.mode == CsgColliderMode::Keep) r.kept = st.collider;
         out.push_back(std::move(r));
     }
     return out;
@@ -590,6 +750,8 @@ void restore_bodies(ecs::World& world, std::vector<BodyRecord> records, std::vec
     t.bodies.clear();
     for (auto& [id, st] : was) if (st.task.valid()) (void)st.task.take();
     std::vector<std::uint64_t> replayed;
+    std::set<std::uint64_t> asked;
+    const bool simulated = scene::transforms_scheduled(world);
     for (BodyRecord& r : records) {
         const ecs::Entity e = ecs::Entity::from_id(r.entity);
         if (!world.alive(e) || !world.has<CsgBody>(e)) continue;
@@ -606,34 +768,19 @@ void restore_bodies(ecs::World& world, std::vector<BodyRecord> records, std::vec
             st.collider = r.kept;
         }
         if (!stays && r.has_source) {
-            set_source(st, r.source, r.source_layout);
-            st.applied = r.applied;
-            st.runs = r.runs;
-            if (r.applied != 0) {
-                const auto last = r.log.begin() + static_cast<std::ptrdiff_t>(r.applied);
-                st.task = submit([s = st.source, box = st.box, ops = std::vector<CsgOperation>(r.log.begin(), last), runs = r.runs] {
-                    Solid out = s;
-                    std::vector<double> volumes;
-                    std::size_t at = 0;
-                    for (const Run& run : runs) {
-                        out = run_ops(std::move(out), std::span<const CsgOperation>(ops).subspan(at, run.operations), run, box, volumes);
-                        at += run.operations;
-                    }
-                    return out;
-                }, "csg.body");
+            st.waits = simulated && awaits_record(t, world, e, r, &asked);
+            if (st.waits) st.restoring = std::make_shared<const BodyRecord>(r);
+            else {
+                replay(st, r);
+                replayed.push_back(r.entity);
             }
-            replayed.push_back(r.entity);
         }
         st.log = std::move(r.log);
         st.held.clear();
         for (CsgOperation& h : r.held) { const std::uint32_t sequence = h.sequence; st.held.emplace(sequence, std::move(h)); }
         st.emptied = r.emptied;
     }
-    for (const std::uint64_t id : replayed) {
-        BodyState& st = t.bodies.find(id)->second;
-        if (st.task.valid()) st.current = st.task.take();
-        build_outputs(st, st.mode, st.smoothing_angle);
-    }
+    for (const std::uint64_t id : replayed) end_replay(t.bodies.find(id)->second);
     for (const auto& [id, st] : was) if (!t.bodies.contains(id)) t.render.erase(id);
     for (const auto& [id, st] : t.bodies) {
         const ecs::Entity e = ecs::Entity::from_id(id);

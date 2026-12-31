@@ -26,6 +26,7 @@
 #include "jage/platform/step_times.hpp"
 #include "jage/platform/thread.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/scene/prefab.hpp"
 #include "jage/streaming/builder.hpp"
 #include "jage/streaming/client_package.hpp"
 #include "jage/streaming/package.hpp"
@@ -287,7 +288,10 @@ ChunkSlot unit_slot(const WorldIndex& index, std::uint32_t unit, const scene::Wo
     return slot;
 }
 
-void digest_collider_meshes(const scene::Project& project, BuildResult& built) { built.mesh_digests = collider_mesh_digests(project, built.meshes); }
+void digest_collider_meshes(const scene::Project& project, BuildResult& built) {
+    built.mesh_digests = collider_mesh_digests(project, built.meshes);
+    built.csg_mesh_digests = collider_mesh_digests(project, built.csg_meshes);
+}
 
 std::vector<core::Sha256> collider_mesh_digests(const scene::Project& project, std::span<const std::vector<std::uint64_t>> units) {
     JAGE_PROFILE_ZONE("streaming.mesh-digests", "streaming");
@@ -933,6 +937,8 @@ struct BakeWorld::Impl {
     bool world_loaded = false;
     std::unique_ptr<scene::Document> world_doc;
     core::Sha256 world_digest;
+    std::mutex always_mutex;
+    std::unique_ptr<scene::Document> always;
     struct Entry {
         std::mutex mutex;
         bool done = false;
@@ -971,6 +977,24 @@ const scene::Document* BakeWorld::world_document() const {
     const std::lock_guard<std::mutex> lock(impl_->mutex);
     impl_->load_world();
     return impl_->world_doc.get();
+}
+
+const scene::Document* BakeWorld::always_loaded() const {
+    const scene::Document* doc = world_document();
+    if (doc == nullptr) return nullptr;
+    const std::lock_guard<std::mutex> lock(impl_->always_mutex);
+    if (impl_->always != nullptr) return impl_->always.get();
+    impl_->always = std::make_unique<scene::Document>();
+    scene::PrefabCache prefabs;
+    std::vector<scene::Issue> issues;
+    (void)scene::expand_prefabs(*doc, scene::project_prefab_loader(*impl_->project, prefabs), *impl_->always, issues);
+    const std::size_t set = impl_->index->unit_count();
+    if (const MeshBinder binder = bake_mesh_binder(); binder != nullptr && set < impl_->built->csg.size() && impl_->built->csg[set] != 0) {
+        std::vector<std::string> problems;
+        (void)binder(*impl_->project, *impl_->always, problems);
+        for (const std::string& p : problems) core::emit(core::Severity::Warning, "streaming", "world " + impl_->world + ": " + p);
+    }
+    return impl_->always.get();
 }
 
 core::Sha256 BakeWorld::world_digest() const {

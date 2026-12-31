@@ -7,11 +7,11 @@ target_include_directories(jage_physics PUBLIC include)
 target_link_libraries(jage_physics PUBLIC jage::core jage::schema jage::ecs jage::sim jage::scene jage::jobs PRIVATE jage::animation jage::platform jage::csg jage::scripting jage::jolt)
 target_compile_definitions(jage_physics PRIVATE JAGE_JOLT_VERSION_STRING="${JAGE_JOLT_VERSION}")
 jage_apply_warnings(jage_physics)
-# jage::physics_assets - collider meshes from a project's asset database (manual 35, "Shapes"); apart from jage::physics, so the
+# jage::physics_assets - the meshes of colliders and CsgBodies from a project's asset database (manual 35, "Shapes"); apart from jage::physics, so the
 # server profile, which has no asset database, links physics without the assets and the GPU libraries behind them.
 add_library(jage_physics_assets STATIC src/document_meshes.cpp src/project_materials.cpp src/ragdoll.cpp)
 add_library(jage::physics_assets ALIAS jage_physics_assets)
-target_link_libraries(jage_physics_assets PUBLIC jage::physics jage::animation jage::assets PRIVATE jage::scene jage::platform)
+target_link_libraries(jage_physics_assets PUBLIC jage::physics jage::animation jage::assets jage::csg PRIVATE jage::scene jage::platform)
 jage_apply_warnings(jage_physics_assets)
 
 # Only clients register the Jolt soft body with the renderer.

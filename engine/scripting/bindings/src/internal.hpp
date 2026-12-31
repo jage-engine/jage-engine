@@ -309,6 +309,7 @@ void finish_prefab_models(scene::Document& doc, std::span<const std::uint64_t> m
 void render_release_unused(const scene::AssetUsers& users);  // at the renderer's next frame start
 void render_release_candidates(std::vector<std::uint64_t>& out);  // the renderer's scene assets, appended
 [[nodiscard]] bool physics_rebind(std::uint64_t id, const std::shared_ptr<const platform::ResolvedRoot>& root);  // the same for a collider's mesh (physics::set_mesh_binder)
+[[nodiscard]] std::string csg_bind(std::uint64_t id, bool now, const std::shared_ptr<const platform::ResolvedRoot>& root);  // a CsgBody's mesh (csg::set_mesh_binder)
 void water_bind_dry(std::span<const water::DryAsset> wanted, const std::shared_ptr<const platform::ResolvedRoot>& root);  // the meshes and masks of dry volumes (water::set_dry_binder)
 [[nodiscard]] std::uint64_t scenes_last_release_rows();
 struct ReleasedAssets {

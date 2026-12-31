@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "jage/core/lifetime.hpp"
@@ -112,9 +114,33 @@ struct RenderMesh { const Mesh* mesh = nullptr; std::span<const std::uint64_t> m
 [[nodiscard]] bool render_token_alive(std::uint64_t token);
 [[nodiscard]] std::vector<CsgOperation> operations_after(ecs::World& world, ecs::Entity body, std::uint32_t sequence);
 
-// Mesh assets for CsgShapeKind::Mesh: the renderer binds what its project names, a server binds its own.
+// Mesh assets for CsgShapeKind::Mesh: a renderer binds what its project names, physics::bind_document_meshes what a document names.
 void bind_mesh(std::uint64_t asset_id, const assets::MeshPrimitive& primitive);
+void bind_mesh(std::uint64_t asset_id, Solid solid);
 [[nodiscard]] bool find_mesh(std::uint64_t asset_id, Solid& out);
+[[nodiscard]] bool mesh_bound(std::uint64_t asset_id);
+// Somebody read the mesh and it does not bind: with `why` the first body that names it says so, without it the caller does. True for the first
+// refusal only. A mesh that is bound stays bound.
+bool refuse_mesh(std::uint64_t asset_id, std::string why = {});
+[[nodiscard]] bool mesh_refused(std::uint64_t asset_id);
+// Asked on the thread of update() for a mesh nobody bound that a body or a cut of a simulated world names, once per world and mesh:
+// binds it, or answers why not. Empty while a MeshRead of it lives, which with `now` (the bodies of a snapshot) is an import's alone.
+void set_mesh_binder(std::function<std::string(std::uint64_t asset_id, bool now)> binder);
+// Somebody reads the mesh: while one of these lives and it is not bound, the bodies and cuts of a simulated world that name it wait.
+class MeshRead {
+public:
+    explicit MeshRead(std::uint64_t asset_id);
+    ~MeshRead();
+    MeshRead(const MeshRead&) = delete;
+    MeshRead& operator=(const MeshRead&) = delete;
+    bool refuse(std::string why = {}) const;  // refuse_mesh for this read, unless another binder was set since: that one is asked anew
+private:
+    std::uint64_t id_, binder_;
+};
+[[nodiscard]] bool reads_mesh(std::uint64_t asset_id);  // one lives and the mesh is not bound
+// The body has no result yet: its mesh is read, or what a snapshot said was cut from it is carved again.
+[[nodiscard]] bool awaits_mesh(ecs::World& world, ecs::Entity body);
+[[nodiscard]] bool named_unbound_mesh(ecs::World& world, ecs::Entity body);  // the body is empty for that reason, and a message named it
 
 [[nodiscard]] Solid shape_solid(const CsgShape& shape, std::uint32_t material, CsgUvLayout layout = CsgUvLayout::Legacy);  // a mesh keeps its own UVs
 [[nodiscard]] Mat4d pose_matrix(const CsgPose& pose);

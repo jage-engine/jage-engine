@@ -97,7 +97,8 @@ void add_object_issues(std::string_view world, const BuildResult& built, std::ve
 // A unit's slot as every bake makes it (pack, jage build, jage streaming package, the soak): a grid chunk's own unit copies its apron
 // under the world's terrain block. `grid` and `built` outlive the slot.
 [[nodiscard]] ChunkSlot unit_slot(const WorldIndex& index, std::uint32_t unit, const scene::WorldGrid& grid, const BuildResult& built) noexcept;
-// Fills `built.mesh_digests` through the registered digester, before the first unit_package_key: a collider's saved shape holds its mesh.
+// Fills `built.mesh_digests` and `built.csg_mesh_digests` through the registered digester, before the first unit_package_key: a collider's
+// saved shape holds its mesh, and the section baker's tiles hold a CsgBody's.
 void digest_collider_meshes(const scene::Project& project, BuildResult& built);
 // What each unit's collider meshes hold now, one digest a unit, zero without any or without a digester: another digest, and its colliders bake again.
 [[nodiscard]] std::vector<core::Sha256> collider_mesh_digests(const scene::Project& project, std::span<const std::vector<std::uint64_t>> units);
@@ -128,6 +129,8 @@ public:
     [[nodiscard]] const scene::WorldGrid& grid() const noexcept JAGE_LIFETIMEBOUND;
     // The world document as loaded (its singletons, the always-loaded set) and its digest; null when it does not load.
     [[nodiscard]] const scene::Document* world_document() const JAGE_LIFETIMEBOUND;
+    // The same with its prefabs expanded, made once; of a set that holds CSG the meshes are bound (set_bake_mesh_binder).
+    [[nodiscard]] const scene::Document* always_loaded() const JAGE_LIFETIMEBOUND;
     [[nodiscard]] core::Sha256 world_digest() const;
     // A unit's expanded document and decoded package, on any thread; null with the reason when it is absent or does not bake.
     [[nodiscard]] const BakeUnit* unit(std::uint32_t k, std::string& error) const JAGE_LIFETIMEBOUND;
