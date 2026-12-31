@@ -255,7 +255,7 @@ namespace __NAME__.Tests
             foreach (var client in clients)
             {
                 Entity body = Own(server, client);
-                Expect.Near(180f, IntentOf(client).yaw, 1f, "the view does not begin the way the player faces");
+                Expect.Near(0f, Maths.DeltaAngleDegrees(180f, IntentOf(client).yaw), 1f, "the view does not begin the way the player faces");
                 Expect.Less(Vec3.Distance(server.Read<Transform>(body).position, SpawnOf(server, server.Read<CoopPlayer>(body).seat)), 0.3f,
                     "seat {0} does not stand on its spawn point", server.Read<CoopPlayer>(body).seat);
                 Expect.True(Blocks(server, body), "the server's seat {0} has no body a prop meets", server.Read<CoopPlayer>(body).seat);
