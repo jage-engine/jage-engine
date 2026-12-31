@@ -75,6 +75,8 @@ Before VS Code starts, the editor writes the files that make IntelliSense work:
 - `.vscode/settings.json`, which puts the engine's .NET SDK first on the path of the C# language server
 - `.vscode/extensions.json`, which recommends `ms-dotnettools.csharp` and `ms-dotnettools.csdevkit`
 
+A project with shaders gets the Slang extension and its settings in the same two files. [Shaders in your code editor](../manual/07-shaders.md#shaders-in-your-code-editor) shows what it does.
+
 1. Install the two recommended extensions when VS Code offers them.
 2. Wait a moment for VS Code to load the project.
 3. Hover over `Transform`, `SystemBuilder` or `ctx.DeltaTime`. A tooltip shows the engine's documentation. The documentation comes from the file `Jage.Runtime.xml` next to the engine's C# libraries. You set nothing up for it.
@@ -84,7 +86,7 @@ You do not need a .NET SDK of your own. The engine brings one.
 To open a script again, double-click its row in the **Scripts** folder of the Project panel. Or select it in the file list of the Script Editor panel and click **Open in Code Editor**. The dropdown in that panel's toolbar chooses your code editor.
 
 > [!NOTE]
-> The file `.vscode/settings.json` names your machine's engine folder. The template's `.gitignore` keeps it out of your repository.
+> The file `.vscode/settings.json` names your machine's engine folder. The `.gitignore` of a new project keeps it out of your repository.
 
 ## Step 4: Write a system
 

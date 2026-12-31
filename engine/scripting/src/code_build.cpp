@@ -1609,20 +1609,82 @@ bool write_project_files(std::string_view project, std::string& error) {
     return false;
 }
 
-bool write_ide_settings(std::string_view project, std::string& error) {
-    const std::string root = resolved(project), folder = platform::join(root, ".vscode");
-    Toolchain tc;
-    if (!platform::confinement_admits_write(folder, error) || !need_toolchain(tc, error)) return false;
-    const std::string settings = platform::join(folder, "settings.json"), extensions = platform::join(folder, "extensions.json");
-    if (!platform::create_directories(folder)) { error = "cannot create " + folder; return false; }
-    const auto read_object = [&](const std::string& file, core::json::Value& v) {
-        std::string text;
-        core::json::ParseError perr;
-        if (!platform::read_text(file, text)) { v = core::json::Value(core::json::Object{}); return true; }
-        if (core::json::parse(text, v, perr) && v.type() == core::json::Type::Object) return true;
-        error = file + " is no plain JSON object (comments or a syntax error): add the engine's settings by hand (manual 14, \"Code editors\")";
-        return false;
+namespace {
+// Whether two entries of a list are one: a macro is its name, with any value.
+bool same_entry(const core::json::Value& a, const core::json::Value& b) {
+    if (a.type() != core::json::Type::String || b.type() != core::json::Type::String) return core::json::write_line(a) == core::json::write_line(b);
+    const auto name = [](std::string_view text) { return text.substr(0, text.find('=')); };
+    return name(a.as_string()) == name(b.as_string());
+}
+
+void merge_setting(core::json::Value& into, const std::string& key, const core::json::Value& ours, bool renew) {
+    using core::json::Type;
+    const core::json::Value* const found = into.find(key);
+    const bool same = found != nullptr && found->type() == ours.type();
+    if (ours.type() == Type::Object) {
+        core::json::Value all = same ? *found : core::json::Value(core::json::Object{});
+        for (const auto& [name, value] : ours.as_object()) if (renew || all.find(name) == nullptr) all.set(name, value);
+        into.set(key, std::move(all));
+    } else if (ours.type() == Type::Array) {
+        core::json::Array all = same ? found->as_array() : core::json::Array{};
+        for (const core::json::Value& v : ours.as_array())
+            if (std::none_of(all.begin(), all.end(), [&](const core::json::Value& have) { return same_entry(have, v); })) all.push_back(v);
+        into.set(key, core::json::Value(std::move(all)));
+    } else if (renew || found == nullptr) into.set(key, ours);
+}
+
+// The text without comments and without a comma before a closing bracket, both of which these files may hold.
+std::string without_comments(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size();) {
+        if (text[i] == '"') {
+            std::size_t end = i + 1;
+            while (end < text.size() && text[end] != '"') end += text[end] == '\\' ? 2 : 1;
+            end = std::min(text.size(), end + 1);
+            out.append(text.substr(i, end - i));
+            i = end;
+        } else if (text.substr(i, 2) == "//") i = std::min(text.size(), text.find('\n', i));
+        else if (text.substr(i, 2) == "/*") {
+            const std::size_t end = text.find("*/", i + 2);
+            i = end == std::string_view::npos ? text.size() : end + 2;
+        } else {
+            if (text[i] == '}' || text[i] == ']')
+                if (const std::size_t last = out.find_last_not_of(" \t\r\n"); last != std::string::npos && out[last] == ',') out.erase(last, 1);
+            out += text[i++];
+        }
+    }
+    return out;
+}
+
+// Merges the settings of `kinds` into the file; one with comments is never written, and the error holds the settings it needs, with what they hold there.
+bool merge_file(const std::string& file, std::span<const IdeSupport> kinds, std::string& error) {
+    const auto merge = [&](core::json::Value& into) {
+        for (const IdeSupport& kind : kinds)
+            for (const auto& [key, value] : kind.settings) merge_setting(into, key, value, kind.renew);
     };
+    std::string text;
+    core::json::Value v(core::json::Object{}), needed(core::json::Object{});
+    core::json::ParseError perr;
+    const auto object = [&](std::string_view of) { return core::json::parse(of, v, perr) && v.type() == core::json::Type::Object; };
+    const bool there = platform::read_text(file, text);
+    if (!there && platform::exists(file)) { error = "cannot read " + file + ", which stays as it is"; return false; }
+    const bool plain = !there || object(text);
+    if (plain || object(without_comments(text))) {
+        const core::json::Value before = v;
+        merge(v);
+        for (const auto& [key, value] : v.as_object())
+            if (const core::json::Value* had = before.find(key); had == nullptr || core::json::write_line(*had) != core::json::write_line(value)) needed.set(key, value);
+        if (needed.as_object().empty()) return true;
+    } else merge(needed);
+    if (plain) return write_if_changed(file, core::json::write(v) + "\n", error);
+    error = file + " holds comments or a syntax error and stays as it is; set in it by hand: " + core::json::write_line(needed);
+    return false;
+}
+
+bool csharp_support(IdeSupport& out, std::string& error) {
+    Toolchain tc;
+    if (!need_toolchain(tc, error)) return false;
     // the language server finds `dotnet` on its PATH and loads the project with that SDK; DOTNET_HOST_PATH names it for MSBuild
     const std::string dotnet_dir(platform::parent_path(tc.dotnet));
 #if defined(_WIN32)
@@ -1632,25 +1694,55 @@ bool write_ide_settings(std::string_view project, std::string& error) {
 #else
     const std::string path = dotnet_dir + ":/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 #endif
-    core::json::Value s;
-    if (!read_object(settings, s)) return false;
-    core::json::Value env = s.find("dotnet.server.environmentVariables") != nullptr && s.find("dotnet.server.environmentVariables")->type() == core::json::Type::Object
-                                ? *s.find("dotnet.server.environmentVariables") : core::json::Value(core::json::Object{});
-    env.set("PATH", core::json::Value(path));
-    env.set("DOTNET_HOST_PATH", core::json::Value(tc.dotnet));
-    s.set("dotnet.server.environmentVariables", std::move(env));
-    if (!write_if_changed(settings, core::json::write(s) + "\n", error)) return false;
-    core::json::Value x;
-    if (!read_object(extensions, x)) return false;
-    core::json::Array recommended;
-    if (const core::json::Value* r = x.find("recommendations"); r != nullptr && r->type() == core::json::Type::Array) recommended = r->as_array();
-    for (const char* id : {"ms-dotnettools.csharp", "ms-dotnettools.csdevkit"}) {
-        bool listed = false;
-        for (const core::json::Value& v : recommended) listed = listed || (v.type() == core::json::Type::String && v.as_string() == id);
-        if (!listed) recommended.emplace_back(core::json::Value(id));
+    out.extensions = {"ms-dotnettools.csharp", "ms-dotnettools.csdevkit"};
+    out.renew = true;
+    out.settings.emplace_back("dotnet.server.environmentVariables", core::json::Object{{"PATH", core::json::Value(path)}, {"DOTNET_HOST_PATH", core::json::Value(tc.dotnet)}});
+    return true;
+}
+}  // namespace
+
+bool link_engine_folders(std::string_view project, std::span<const IdeSupport> kinds, std::string& error) {
+    const std::string cache = platform::join(resolved(project), "cache/code");
+    for (const IdeSupport& kind : kinds)
+        for (const auto& [name, folder] : kind.folders) {
+            const std::string link = platform::join(cache, name), target = absolute_as_used(folder);
+            std::string now;
+            if (platform::read_directory_link(link, now) && platform::normalize_as_used(now) == target) continue;
+            if (!platform::confinement_admits_write(cache, error)) return false;
+            if (!platform::create_directories(cache) || !platform::retarget_directory_link(target, link)) {
+                error = "cannot make " + link + " a link to " + target + ": code editors find nothing of the engine there";
+                return false;
+            }
+        }
+    return true;
+}
+
+bool write_ide_settings(std::string_view project, std::string& error, std::span<const IdeSupport> kinds, bool csharp_opened) {
+    const std::string root = resolved(project), folder = platform::join(root, ".vscode");
+    if (!platform::confinement_admits_write(folder, error)) return false;
+    std::vector<IdeSupport> all(kinds.begin(), kinds.end());
+    std::string failed;
+    const auto took = [&](bool ok, const std::string& reason) { if (!ok) failed += (failed.empty() ? "" : "\n") + reason; };
+    std::string why;
+    if (csharp_opened || has_csharp(platform::join(root, kCodeFolder)) || has_csharp(platform::join(root, kTestsFolder))) {
+        IdeSupport csharp;
+        const bool found = csharp_support(csharp, why);
+        took(found, why);
+        if (found) all.push_back(std::move(csharp));
     }
-    x.set("recommendations", core::json::Value(std::move(recommended)));
-    return write_if_changed(extensions, core::json::write(x) + "\n", error);
+    if (!all.empty()) {
+        core::json::Array recommended;
+        for (const IdeSupport& kind : all) for (const std::string& id : kind.extensions) recommended.emplace_back(id);
+        IdeSupport extensions;
+        extensions.settings.emplace_back("recommendations", std::move(recommended));
+        took(link_engine_folders(project, kinds, why), why);
+        if (!platform::create_directories(folder)) { error = "cannot create " + folder; return false; }
+        took(merge_file(platform::join(folder, "settings.json"), all, why), why);
+        took(merge_file(platform::join(folder, "extensions.json"), std::span(&extensions, 1), why), why);
+    }
+    if (failed.empty()) return true;
+    error = std::move(failed);
+    return false;
 }
 
 // The global.json dotnet would read above the project root to choose its SDK (version and paths), empty without one or with the project's own.

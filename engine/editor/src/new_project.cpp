@@ -75,7 +75,7 @@ std::string file_in_the_way(const std::string& root) {
 // whether a project makes the files of this folder at its root again
 bool made_again(std::string_view folder) {
     for (std::string_view rest = scene::kProjectIgnore; !rest.empty(); rest.remove_prefix(rest.find('\n') + 1))
-        if (rest.substr(0, rest.find('/')) == folder) return true;
+        if (const std::string_view line = rest.substr(0, rest.find('\n')); line.ends_with('/') && line.substr(0, line.size() - 1) == folder) return true;
     return false;
 }
 

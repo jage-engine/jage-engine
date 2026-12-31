@@ -2206,16 +2206,18 @@ CommandResult script_open(Session& s, const CommandArgs& a) {
     const std::string type = a.str("type");
     if (file.empty() == type.empty()) return CommandResult::fail("script.open takes a file or a component type");
     if (!type.empty() && !find_component_source(s, type, file, line, error)) return CommandResult::fail(error);
-    // the game's project files are written before the code editor starts
-    if (!dry && s.saves_beside() && s.has_project() && file.ends_with(".cs")) {
+    // the files the code editor reads of the project are written before it starts
+    if (const bool csharp = file.ends_with(".cs"); !dry && s.saves_beside() && s.has_project() && (csharp || ide_supports(file))) {
         if (!s.open_in_ide(file, line, error, &l, true)) return CommandResult::fail(error);
-        return answer_beside(s, a, "Write the code project's files", [root = s.project_folder()] {
+        return answer_beside(s, a, "Write the code project's files", [root = s.project_folder(), ide = l.ide, file, csharp] {
             std::string why;
-            return scripting::write_project_files(root, why) ? CommandResult::success() : CommandResult::fail(why);
+            if (csharp && !scripting::write_project_files(root, why)) return CommandResult::fail(why);
+            return CommandResult::success(Value(write_ide_files(root, ide, file, why) ? std::string() : why));
         }, [file, line](Session& to, CommandResult r) {
             IdeLaunch now;
             std::string why;
             if (!r.ok) return r;
+            if (!r.value.as_string().empty()) to.log(core::Severity::Warning, "script", r.value.as_string());
             return to.open_in_ide(file, line, why, &now, false, true) ? CommandResult::success(launch_json(now)) : CommandResult::fail(why);
         });
     }

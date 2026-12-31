@@ -3136,6 +3136,8 @@ std::vector<std::string_view> split(std::string_view s, char sep) {
 }
 }  // namespace
 
+std::vector<std::string> common_defines() { return effective_defines(CompileRequest{}, Target::Spirv, profile_rules({}), false); }
+
 std::vector<std::string> library_search_paths(std::string_view source_path) {
     const std::string lib = engine_library_path();
     std::vector<std::string> out{platform::join(lib, "rhi"), platform::join(lib, "renderer")};

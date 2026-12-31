@@ -6869,7 +6869,7 @@ bool Session::open_in_ide(std::string_view file, int line, std::string& error, I
         error = "script.open opens the project's files and source files: " + f + " is neither";
         return false;
     }
-    const bool csharp = !root.empty() && f.ends_with(".cs");
+    const bool csharp = !root.empty() && f.ends_with(".cs"), supported = csharp || (!root.empty() && ide_supports(f));
     // the program the user's settings give, refused before anything is written when the caller may not start it
     IdeLaunch probe;
     if (!ide_launch(ide, ide_search, root, {}, f, line, probe, error)) return false;
@@ -6881,7 +6881,7 @@ bool Session::open_in_ide(std::string_view file, int line, std::string& error, I
             log(core::Severity::Warning, "script", "no C# toolchain of the engine found: the code editor shows no JAGE Engine API until `jage script build` names the engine");
     }
     std::string project_file;
-    if (csharp)
+    if (supported)
         for (const char* dir : {"", "source"}) {
             std::vector<platform::FileInfo> entries;  // sorted by name
             if (!project_file.empty() || !platform::list_directory(platform::join(root, dir), entries)) continue;
@@ -6892,10 +6892,7 @@ bool Session::open_in_ide(std::string_view file, int line, std::string& error, I
     if (!ide_launch(ide, ide_search, root, project_file, f, line, plan, error)) return false;
     // a Visual Studio this session started takes the next file itself
     if (plan.ide == "vs" && vs_pid_ != 0 && platform::process_alive(vs_pid_) && !ide_launch(ide, ide_search, root, project_file, f, line, plan, error, true)) return false;
-    if (!dry_run && csharp && (plan.ide == "vscode" || plan.ide == "cursor")) {
-        std::string why;
-        if (!scripting::write_ide_settings(root, why)) log(core::Severity::Warning, "script", "no .vscode settings for the engine's .NET SDK: " + why);
-    }
+    if (std::string why; !dry_run && supported && !project_written && !write_ide_files(root, plan.ide, f, why)) log(core::Severity::Warning, "script", why);
     if (dry_run) { if (launched != nullptr) *launched = plan; return true; }
     platform::TextOpened by;
     plan.pid = start_tool(*this, ide_start(plan, f), error, &by);

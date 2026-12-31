@@ -1582,7 +1582,15 @@ JAGE_TEST(compile, every_engine_define_is_defined_on_every_target_profile_and_st
     static const char* const kDefines[] = {"JAGE_BINDLESS_CONSTANT_TABLE", "JAGE_BINDLESS_NATIVE_HANDLES", "JAGE_PROFILE_LOW", "JAGE_BINDLESS_PLATFORM_FETCH",
                                            "JAGE_VULKAN_BINDINGS", "JAGE_BINDLESS_SLOTS", "JAGE_RECORD_TEXTURES", "JAGE_GLSL_ES_COMPUTE", "JAGE_SHADOW_PENUMBRA"};
     std::string source = "RWStructuredBuffer<float> gOut;\nstatic const float kSum = 0.0\n";
-    for (const char* name : kDefines) source += std::string("#if ") + name + "\n    + 1.0\n#endif\n";
+    // what a code editor reads a shader with is the same set, with the values of a desktop compile
+    std::string values;
+    const std::vector<std::string> common = sh::common_defines();
+    for (const char* name : kDefines) JAGE_CHECK(std::any_of(common.begin(), common.end(), [&](const std::string& d) { return d.starts_with(std::string(name) + "="); }));
+    for (const std::string& define : common) {
+        const std::string name = define.substr(0, define.find('='));
+        source += "#if " + name + "\n    + 1.0\n#endif\n";
+        values += "#if " + name + " != " + define.substr(name.size() + 1) + "\n#error " + name + " has another value\n#endif\n";
+    }
     source += ";\n[shader(\"compute\")] [numthreads(64, 1, 1)] void csMain(uint3 id : SV_DispatchThreadID) { gOut[id.x] = kSum; }\n"
               "[shader(\"fragment\")] float4 fsMain() : SV_Target { return float4(kSum, 0.0, 0.0, 1.0); }\n";
     JAGE_CHECK(p::write_text(p::join(dir, "defines.slang"), source));
@@ -1606,6 +1614,15 @@ JAGE_TEST(compile, every_engine_define_is_defined_on_every_target_profile_and_st
         }
     }
     std::printf("    %zu compiles with every engine define\n", clean);
+    JAGE_CHECK(p::write_text(p::join(dir, "values.slang"), values + "[shader(\"fragment\")] float4 fsMain() : SV_Target { return 0.0; }\n"));
+    sh::CompileRequest valued;
+    valued.source_path = p::join(dir, "values.slang");
+    valued.entry = "fsMain";
+    valued.stage = sh::Stage::Fragment;
+    valued.target = sh::Target::Spirv;
+    const sh::CompileResult same = compile_file(valued);
+    if (!same.ok) std::printf("%s\n", same.diagnostics.c_str());
+    JAGE_CHECK(same.ok);
     sh::set_cache_directory(shared_cache);
     JAGE_CHECK(p::remove_directory(dir));
 }

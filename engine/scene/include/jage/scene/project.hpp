@@ -31,8 +31,8 @@ struct DocumentEntry {
     bool ship_development = false;  // ships only in --development builds (never boot or persistent)
 };
 struct Profile { std::string name; core::json::Value settings; };
-// The folders of a project whose files are made again from it, as the .gitignore that Project::create writes names them.
-inline constexpr std::string_view kProjectIgnore = "cache/\nbuilds/\n";
+// What of a project is made again from it, its folders with a slash, as the .gitignore that Project::create writes names them.
+inline constexpr std::string_view kProjectIgnore = "cache/\nbuilds/\n.vscode/settings.json\n";
 
 class Project;
 

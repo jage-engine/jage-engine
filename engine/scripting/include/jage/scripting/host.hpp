@@ -8,6 +8,7 @@
 #include <utility>
 #include <vector>
 
+#include "jage/core/json.hpp"
 #include "jage/core/lifetime.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/library.hpp"
@@ -202,9 +203,18 @@ void clear_running_code() noexcept;
 [[nodiscard]] bool project_has_tests(std::string_view project);
 // The project files a project with C# lacks, written from its name: Directory.Build.props, source/<Name>.csproj, tests/<Name>.Tests.csproj.
 bool write_project_files(std::string_view project, std::string& error);
-// VS Code's and Cursor's workspace files for the project: .vscode/settings.json starts the C# language server with this engine's
-// .NET SDK first on its PATH, .vscode/extensions.json recommends the C# extensions (manual 14, "Code editors"); other settings are kept.
-bool write_ide_settings(std::string_view project, std::string& error);
+// What code editors need for one kind of a project's files (manual 14, "Code editors").
+struct IdeSupport {
+    std::vector<std::string> extensions;  // recommended in .vscode/extensions.json
+    core::json::Object settings;          // of .vscode/settings.json: an object adds the members and a list the entries that are not there, any other value where none stands
+    bool renew = false;                   // they name this engine's folders, so an object's member and a plain value replace the one that stands there
+    std::vector<std::pair<std::string, std::string>> folders;  // links below cache/code, name and the engine's folder, so that a setting names no path of a machine
+};
+// Makes the links of `kinds` and points each at this engine's folder.
+bool link_engine_folders(std::string_view project, std::span<const IdeSupport> kinds, std::string& error);
+// VS Code's and Cursor's workspace files for the project, with those links: what `kinds` ask for and, for a project with C# or when `csharp_opened`, the C#
+// extensions and this engine's .NET SDK for them. What a person wrote is kept; a file with comments stays as it is, and `error` holds the settings it needs.
+bool write_ide_settings(std::string_view project, std::string& error, std::span<const IdeSupport> kinds = {}, bool csharp_opened = false);
 // Writes those files where they lack and compiles Release with the engine's SDK.
 bool build_project_code(const CodeBuild& build, CodeResult& result, std::string& error);
 // The assembly a run of the project loads when it names none: empty and true without code, false when the code does not compile.

@@ -40,6 +40,40 @@ A shader may include files from the engine's shader library, from its own folder
 
 For a full-screen pass, give the path from the folder containing `project.json`. Both `shaders/tint.slang` and `assets/shaders/tint.slang` work. Keep your own includes inside the project and use relative names so they still resolve when the game moves.
 
+### Shaders in your code editor
+
+Double-click a `.slang` file in the Project window. It opens in your code editor together with the project.
+
+1. In VS Code or Cursor, install the **Slang** extension when the editor offers it. It asks after you opened a shader from JAGE once.
+2. Type `import ` at the top of the file and pick a part of the engine's shader library, such as `feature`.
+3. Type a dot after a value to see its members. Rest the pointer on a name to read what it is. Hold Ctrl, or Cmd on a Mac, and click the name to jump to it.
+
+```slang
+import feature;
+
+[shader("fragment")]
+float4 fsMain(FullscreenOut i) : SV_Target
+{
+    float4 colour = feature_color(i.uv);
+    return float4(colour.rgb * feature_param(0).rgb, colour.a);
+}
+```
+
+This one tints the picture of a full-screen pass. A mistake is underlined while you type. JAGE compiles the shader itself and names a mistake in the Console.
+
+For Rider, install the plugin **Slang Language Support** from its marketplace. For Visual Studio 2022, install the **Slang Language Extension for Visual Studio**. Open a shader from JAGE once: this puts the engine's shader library into the project's folder `cache/code/shaders`.
+
+The plugin needs Rider 2026.2 or newer. Open **Settings > Languages & Frameworks > Slang** and add the full paths of three folders in your project as search paths: `cache/code/shaders/rhi`, `cache/code/shaders/renderer` and `cache/code/shaders`. Add the macros `JAGE_SHADOW_PENUMBRA=1` and `JAGE_VULKAN_BINDINGS=1` there.
+
+For Visual Studio, save this as `slangdconfig.json` beside `project.json`:
+
+```json
+{
+  "slang.additionalSearchPaths": ["cache/code/shaders/rhi", "cache/code/shaders/renderer", "cache/code/shaders"],
+  "slang.predefinedMacros": ["JAGE_SHADOW_PENUMBRA=1", "JAGE_VULKAN_BINDINGS=1"]
+}
+```
+
 ### Storage textures
 
 A compute shader can write into a texture. Name the format in front of it, for example `[format("r32f")]`. A vertex shader cannot write into a texture, and the oldest Android phones cannot do it at all. Give those phones a simpler effect.
@@ -83,6 +117,23 @@ They can also stop at a texture that you read in a short inner loop with a `brea
 - A device asks for the code it consumes through `Capabilities::shader_code` (chapter 08): `rhi::shader_target(device)` in `jage/rhi/shader_code.hpp` maps it to the `Target` of the request, so the reference set, the render graph, the UI and the renderer compile for whatever backend runs, external ones included.
 
 Project shaders use a `platform::ResolvedRoot` (chapter 11, "Paths of a project"). `set_project_root(folder)` creates one. `project_resolved_root()` returns the shared root and `set_project_resolved_root(root)` installs it. `project_root()` returns the original spelling. A `ProjectRootScope` restores the previous shared root when the command returns, including on an error.
+
+## Shaders in a code editor
+
+A project with a `.slang` file gets the Slang extension's settings with its C# ones (chapter 14, "Code editors"): `engine/editor/src/ide_support.cpp` holds one row per kind of file, and the row of `.slang` is this.
+
+| What | Value |
+|---|---|
+| `extensions.json`, `recommendations` | `shader-slang.slang-language-extension` |
+| the link `cache/code/shaders` | `engine_library_path()` of the engine; an editor window of another engine points it at its own as the project opens |
+| `slang.additionalSearchPaths` | `${workspaceFolder}/cache/code/shaders/rhi`, `.../renderer` and `.../shaders`, the folders a project's pass shader is compiled with, in that order (`library_search_paths`) |
+| `slang.predefinedMacros` | `common_defines()` |
+
+- **The path form.** The extension puts the project's folder in for `${workspaceFolder}`, so the settings are the same text on every machine and in every place, and an engine update changes the link alone. `cache/` is in no repository. The language server resolves a relative path against its own working folder, which is why the setting is not written as one. A volume without links leaves the console line "cannot make ... a link to ..." and the rest of the files in place.
+- **The macros.** `common_defines()` is `effective_defines` of a request without defines for the `spirv` target under the desktop profile's rules: the defines every compile carries whatever it is for, with the values of a desktop build. The defines of a variant (`JAGE_NO_LIGHT`, a quality step) are not among them, and `JAGE_SLOT_SPLIT_*` exists in the slots form alone. A macro the person set, with whatever value, stays. `shaders.compile` `every_engine_define_is_defined_on_every_target_profile_and_stage` compiles a shader that reads each of them for every target and profile, and holds the values.
+- **The server.** The extension brings a `slangd` of its own, version 2.0.10 that of Slang 2026.8. Over the 216 files of the library, imported one by one and opened one by one, it says what the pinned 2026.19 says, so the engine ships none. The files with a finding are parts that another file includes or that need the defines of a variant. The test starts the pinned one, `bin/slangd` of the pinned archive.
+
+Tests: `editor.shader_editor` starts the pinned `slangd` over its pipes on a project of the `game` template and answers its questions from the settings `script.open` wrote, with the search in every folder of the project off: no word on a correct shader, one on a planted mistake at its line, the library's names after `import`, a struct's members after a dot, hover and definition. It also holds that the files name no folder of a machine and are the same in two projects, that a person's own paths, macros and recommendations stay and a second opening adds nothing, that a file with comments is left byte for byte and is content once it holds what the console named, that Rider gets the game's project with the shader, that the first shader of a project brings its recommendation, and that opening the project makes a link good that leads nowhere. It needs no graphics device and no network.
 
 ## Target table
 

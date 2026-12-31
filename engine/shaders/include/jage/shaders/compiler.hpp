@@ -206,6 +206,8 @@ void set_engine_library_path(std::string_view dir);
 [[nodiscard]] std::string dependency_library_path();
 // Only renderer/fsr3_ entries add the FidelityFX header directories.
 [[nodiscard]] std::vector<std::string> library_search_paths(std::string_view source_path);
+// The defines every compile carries, with the values of the desktop profile's Spirv target: what a code editor's language server reads a shader with.
+[[nodiscard]] std::vector<std::string> common_defines();
 [[nodiscard]] const std::string& editor_shader_directory();  // engine/editor/shaders relative to the executable
 // Platform profile of a request without one (process-wide); empty means the desktop rules.
 void set_default_profile(std::string_view profile);
