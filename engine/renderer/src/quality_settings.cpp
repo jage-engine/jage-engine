@@ -71,6 +71,7 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     tier_free_ = own.source != TierSource::Project && own.source != TierSource::Profile;
     read();
     if (advice_.pixels > 0 && !tier_free_ && advice_.tier != project_tier_) advice_ = {};  // the project names its tier since
+    ended_advice_ = advice_;
     advised_ = use_recommendation && !advice_.tier.empty();
     if (advised_) tier_ = default_tier_ = advice_.tier;
     host_tier_ = tier_;
@@ -360,11 +361,12 @@ bool QualitySettings::lock(std::string_view key, bool locked) {
 bool QualitySettings::save_recommendation(std::string_view tier) {
     const auto offered = tiers();
     if (std::find(offered.begin(), offered.end(), tier) == offered.end()) return refuse("graphics.json: unknown recommended tier");
-    Advice previous = std::move(advice_);
+    Advice previous = std::move(advice_), ended = std::move(ended_advice_);
     const std::optional<double> drawn = std::exchange(run_scale_, std::nullopt);
-    advice_ = {std::string(tier)};
+    ended_advice_ = advice_ = {std::string(tier)};
     if (save()) return true;
     advice_ = std::move(previous);
+    ended_advice_ = std::move(ended);
     run_scale_ = drawn;
     return false;
 }
@@ -384,14 +386,16 @@ bool QualitySettings::save() {
     }
     Value doc(Object{{"format", Value("jage-graphics")}, {"version", Value(1)}, {"profile", Value(saved_profile_)},
                            {"adapter", Value(adapter_)}, {"keys", std::move(keys)}});
-    if (!advice_.tier.empty()) {
-        doc.set("recommended_tier", Value(advice_.tier));
+    // a tier the player picked where a check under way stood keeps the size on screen
+    const Advice& ended = !player_tier_.empty() && player_tier_ == advice_.tier ? advice_ : ended_advice_;
+    if (!ended.tier.empty()) {
+        doc.set("recommended_tier", Value(ended.tier));
         doc.set("recommended_measure", Value(kAdviceMeasure));
     }
-    if (advice_.render_scale > 0) doc.set("recommended_scale", Value(advice_.render_scale));
-    if (advice_.pixels > 0) doc.set("recommended_pixels", Value(static_cast<std::int64_t>(advice_.pixels)));
-    if (advice_.lowered_ms > 0) doc.set("recommended_ms", Value(advice_.lowered_ms));
-    if (advice_.size != Advice::Size::Shown) doc.set("recommended_size", Value(advice_.size == Advice::Size::Kept ? "kept" : "computed"));
+    if (ended.render_scale > 0) doc.set("recommended_scale", Value(ended.render_scale));
+    if (ended.pixels > 0) doc.set("recommended_pixels", Value(static_cast<std::int64_t>(ended.pixels)));
+    if (ended.lowered_ms > 0) doc.set("recommended_ms", Value(ended.lowered_ms));
+    if (ended.size != Advice::Size::Shown) doc.set("recommended_size", Value(ended.size == Advice::Size::Kept ? "kept" : "computed"));
     if (!player_tier_.empty()) doc.set("tier", player_tier_);
     const std::string parent(platform::parent_path(file_));
     if ((!parent.empty() && !platform::create_directories(parent)) || !platform::write_text(file_, core::json::write(doc))) {

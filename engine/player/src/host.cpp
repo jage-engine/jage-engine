@@ -7313,11 +7313,15 @@ struct Host::Impl {
             const auto c = first_start->choice();
             return renderer::QualitySettings::Advice{c.tier, first_start->scaled() ? c.scale : 0.0, picture_pixels()};
         };
-        const Step step = first_start->next(graph->frame_data().gpu_frame_ns, device->frames_in_flight(), !quality_change.pending(), scene_loaded(), calm_frame());
+        // what the frames from here on draw with, and no time says yet whether it fits
+        const auto meanwhile = [&](const std::string& tier, double drawn_at) {
+            return renderer::QualitySettings::Advice{tier, drawn_at, picture_pixels(), first_start->last_ms(), renderer::QualitySettings::Advice::Size::Computed};
+        };
+        const Step step = first_start->next(detail::first_start_gpu_ns(graph->frame_data().gpu_frame_ns), device->frames_in_flight(), !quality_change.pending(), scene_loaded(), calm_frame());
         if (first_start_before > 0 && step != Step::Measure) {
             if (!first_start->recovered(std::exchange(first_start_before, 0))) return end_first_start();
             // something else held this machine back then: it is measured again from the game's own quality
-            quality->advise({quality->project_tier(), 0, picture_pixels()});
+            quality->advise_meanwhile(meanwhile(quality->project_tier(), 0));
             request_change(quality->project_tier());
             first_start = first_start_from(quality->project_tier(), quality->tier_scale(quality->project_tier()));
             return;
@@ -7325,7 +7329,7 @@ struct Host::Impl {
         switch (step) {
             case Step::Measure: return;
             case Step::Lower:
-                quality->advise(choice());
+                quality->advise_meanwhile(meanwhile(choice().tier, choice().render_scale));
                 request_change(first_start->choice().tier);
                 return;
             case Step::Unknown:

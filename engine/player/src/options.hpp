@@ -48,6 +48,9 @@ struct ExtraOutputPaths {
 [[nodiscard]] std::string audio_device(const Options& o, bool ci);
 // The player's graphics.json in the persistent data folder; empty for image, recording and bench runs, which keep to the project's keys.
 [[nodiscard]] std::string graphics_file(const Options& o, bool bench = false);
+// What the first start's check reads as a frame's time on the graphics chip: the chip's own, which a test replaces; null takes that back.
+[[nodiscard]] std::uint64_t first_start_gpu_ns(std::uint64_t chips) noexcept;
+void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept;
 // A built player's --input: a relative path that the working directory does not hold is looked up in the game's layout (build.loose puts it
 // there: an app bundle's resources, a desktop game's folder); otherwise the path as given.
 [[nodiscard]] std::string packed_input(const std::string& input, const std::string& layout);

@@ -4538,6 +4538,122 @@ JAGE_TEST(frame_host, a_low_memory_warning_gives_back_the_model_files_the_stream
     jage::jobs::stop();
 }
 
+namespace {
+// Starts of one player's game, whose first start's check reads 40 ms for every frame: with one tier alone it lowers the size once and ends.
+struct SlowChipStarts {
+    enum class Leave { InTheCheck, AfterTheCheck, AtOnce };
+    struct Start {
+        double began = 0;  // the render scale of its first frame
+        bool lowered = false, ended = false;
+        std::string filter, levels;
+        jage::core::json::Value file{jage::core::json::Object{}};
+        [[nodiscard]] bool keeps_a_choice() const { return file.find("recommended_tier") != nullptr; }
+        [[nodiscard]] std::string key(std::string_view name) const {
+            const jage::core::json::Value* keys = file.find("keys");
+            const jage::core::json::Value* value = keys != nullptr ? keys->find(name) : nullptr;
+            return value != nullptr && value->type() == jage::core::json::Type::Int ? std::to_string(value->as_int()) : std::string();
+        }
+    };
+    static inline int judged = 0;  // frames the check read
+    const ClockGuard clocks;
+    const jage::jobs::ScopedStart jobs;
+    const jage::test::TempDir dir;
+    pl::Options options;
+    std::string path;
+
+    explicit SlowChipStarts(const std::string& name) : dir("frame-host-" + name, false) {
+        namespace p = jage::platform;
+        namespace sc = jage::scene;
+        namespace j = jage::core::json;
+        std::string error;
+        sc::Project project;
+        JAGE_CHECK(sc::Project::create(dir.path(), name, error) && project.open(dir.path(), error));
+        project.settings().set("quality", j::Value(j::Object{{"default", j::Value("low")}}));
+        JAGE_CHECK(project.save(error));
+        sc::Document scene;
+        scene.create("camera", sc::LocalId{}).components["Camera"] = j::Value(j::Object{{"main", j::Value(true)}});
+        std::vector<sc::Issue> issues;
+        JAGE_CHECK(scene.save(scene_dir(project, "main"), issues));
+        p::set_application_name(name);
+        path = p::join(p::persistent_data_path(), "graphics.json");
+        JAGE_CHECK(!p::exists(path) || p::remove_file(path));
+        options.project = dir.path();
+        options.window = options.prewarm = false;
+        options.width = options.height = 64;
+        options.splash = pl::SplashMode::Off;
+        options.audio_device = "none";
+        options.auto_tier = true;
+        pl::detail::set_first_start_clock([](std::uint64_t) { ++judged; return std::uint64_t{40'000'000}; });
+    }
+    ~SlowChipStarts() { pl::detail::set_first_start_clock(nullptr); }
+    SlowChipStarts(const SlowChipStarts&) = delete;
+    SlowChipStarts& operator=(const SlowChipStarts&) = delete;
+
+    static std::string state(std::string_view key) {
+        char text[64] = {};
+        const std::uint32_t length = jage::scripting::api().quality_get(key.data(), static_cast<std::uint32_t>(key.size()), text, sizeof(text));
+        return length < sizeof(text) ? std::string(text, length) : std::string();
+    }
+    // Plays up to `leave`, where the player changes `key`, and quits. A start without a check is left at its third frame of play.
+    Start play(Leave leave, std::string_view key = {}, std::string_view value = {}) {
+        Start start;
+        judged = 0;
+        pl::startup::begin_run();
+        {
+            pl::Host game(options);
+            // the check gives up after 3600 frames, so those of a change that a cold machine prepares are spread out
+            for (const jage::test::HangDeadline deadline(kRunHangSeconds); deadline.open() && game.frame(); jage::platform::sleep_ns(start.lowered ? 10'000'000 : 1'000'000)) {
+                const pl::Report& report = game.report();
+                const bool unchecked = judged == 0 && report.play_frames >= 3;
+                if (start.filter.empty() && (judged != 0 || unchecked)) {
+                    start.began = std::strtod(state("render.scale").c_str(), nullptr);
+                    start.filter = state("shadows.filter");
+                    start.levels = state("shadows.levels");
+                }
+                start.lowered = !report.quality_changes.empty();
+                start.ended = !report.first_start.is_null();
+                if (unchecked || (judged != 0 && leave == Leave::AtOnce) || (leave == Leave::InTheCheck ? start.lowered : start.ended)) break;
+            }
+            JAGE_CHECK(key.empty() || jage::scripting::api().quality_set(key.data(), static_cast<std::uint32_t>(key.size()), value.data(), static_cast<std::uint32_t>(value.size()), 1) == 1);
+            close_run(game);
+            JAGE_CHECK(game.report().failure.empty());
+        }
+        pl::startup::end_run();
+        std::string text;
+        jage::core::json::ParseError error;
+        if (jage::platform::read_text(path, text)) JAGE_CHECK(jage::core::json::parse(text, start.file, error));
+        std::printf("    began at %.2f, %d frames judged, %s, %s; shadows.filter %s, shadows.levels %s; the file keeps %s\n", start.began, judged, start.lowered ? "lowered" : "not lowered",
+                    start.ended ? "ended" : "not ended", start.filter.c_str(), start.levels.c_str(), start.keeps_a_choice() ? "a choice" : "no choice");
+        return start;
+    }
+};
+}  // namespace
+
+// Bug: a setting the player changed while the first start still measured saved the choice so far, and no later start measured again.
+JAGE_TEST(frame_host, a_first_start_left_in_its_check_is_measured_again_and_keeps_the_players_settings) {
+    if (!jage::test::require_native_backend("the first start's check")) return;
+    using Leave = SlowChipStarts::Leave;
+    SlowChipStarts game("LeftFirstStart");
+    const SlowChipStarts::Start first = game.play(Leave::InTheCheck, "shadows.filter", "0");  // the tier sets this one
+    JAGE_CHECK(first.began == 0.75 && first.lowered && !first.ended && !first.keeps_a_choice() && first.filter == "1" && first.key("shadows.filter") == "0");
+    const SlowChipStarts::Start second = game.play(Leave::InTheCheck, "shadows.levels", "2");  // and not this one
+    JAGE_CHECK(second.began == 0.75 && second.lowered && !second.ended && !second.keeps_a_choice() && second.filter == "0" && second.levels == "4" && second.key("shadows.levels") == "2");
+    const SlowChipStarts::Start third = game.play(Leave::AfterTheCheck);
+    JAGE_CHECK(third.began == 0.75 && third.lowered && third.ended && third.keeps_a_choice() && third.filter == "0" && third.levels == "2");
+}
+
+JAGE_TEST(frame_host, a_first_start_whose_check_ended_keeps_its_choice_beside_a_later_setting) {
+    if (!jage::test::require_native_backend("the first start's check")) return;
+    using Leave = SlowChipStarts::Leave;
+    SlowChipStarts game("EndedFirstStart");
+    const SlowChipStarts::Start first = game.play(Leave::AfterTheCheck, "shadows.levels", "2");
+    JAGE_CHECK(first.began == 0.75 && first.lowered && first.ended && first.keeps_a_choice() && first.key("shadows.levels") == "2");
+    const SlowChipStarts::Start second = game.play(Leave::AtOnce, "shadows.filter", "0");
+    JAGE_CHECK(second.began == 0.5 && !second.lowered && second.keeps_a_choice() && second.levels == "2" && second.key("shadows.filter") == "0");
+    const SlowChipStarts::Start third = game.play(Leave::AtOnce);
+    JAGE_CHECK(third.began == 0.5 && !third.lowered && third.filter == "0" && jage::core::json::write(third.file) == jage::core::json::write(second.file));
+}
+
 JAGE_TEST(frame_host, fixed_capture_and_recording_start_with_whole_detail) {
     if (!jage::test::require_native_backend("host loading detail")) return;
     const jage::jobs::ScopedStart jobs;

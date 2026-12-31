@@ -1,3 +1,5 @@
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -392,6 +394,37 @@ JAGE_TEST(quality_settings, a_player_choice_changes_a_saved_key_and_respects_the
     again.configure({}, path, "test");
     JAGE_CHECK(again.active().settings.shadow_levels == 1);
     JAGE_CHECK(p::remove_directory(p::parent_path(path)));
+}
+
+// Bug: a setting saved while a check still measured put the choice so far into the file as if the check had ended.
+JAGE_TEST(quality_settings, a_choice_of_a_check_under_way_is_drawn_and_the_file_keeps_the_last_ended_one) {
+    const auto file = file_path("quality-check-under-way");
+    constexpr std::uint64_t kPixels = 1920 * 1080;
+    rn::QualityRequest q;
+    q.profile = "desktop";
+    const auto later = [&] {
+        rn::QualitySettings start;
+        start.configure(q, file.path, "test", true);
+        return start;
+    };
+    rn::QualitySettings settings = later();
+    const auto draws = [&](std::string_view tier, float scale) { return std::abs(settings.resolve_change(tier, json::Value(json::Object{})).settings.render_scale - scale) < 1e-4f; };
+    settings.advise_meanwhile({"medium", 0.7, kPixels});
+    JAGE_CHECK(draws("medium", 0.7f) && settings.set("shadows.levels", "2", rn::QualitySource::Player));
+    JAGE_CHECK(later().advice().tier.empty() && later().active().tier == settings.project_tier() && later().active().settings.shadow_levels == 2);
+    settings.advise({"medium", 0.65, kPixels, 15});
+    JAGE_CHECK(settings.save() && later().advice().lowered_ms == 15);
+    // a later check began: neither the player's next setting nor the game's own save touches the ended choice
+    settings.advise_meanwhile({"low", 0.6, kPixels, 30, rn::QualitySettings::Advice::Size::Computed});
+    JAGE_CHECK(draws("low", 0.6f) && settings.set("aa.msaa", "1", rn::QualitySource::Player) && settings.save());
+    const rn::QualitySettings next = later();
+    JAGE_CHECK(next.active().tier == "medium" && std::abs(next.active().settings.render_scale - 0.65f) < 1e-4f && next.advice().lowered_ms == 15 && next.advice().pixels == kPixels);
+    JAGE_CHECK(next.active().settings.shadow_levels == 2 && next.active().settings.msaa == 1);
+    // the player picks the tier that check had reached: the next start draws the size this run shows; a pick taken back leaves the ended choice
+    JAGE_CHECK(settings.set_player_tier("low") && draws("low", 0.6f));
+    JAGE_CHECK(later().active().tier == "low" && std::abs(later().active().settings.render_scale - 0.6f) < 1e-4f);
+    JAGE_CHECK(settings.set_player_tier(settings.default_tier()) && later().tier_is_default() && later().advice().tier == "medium" && later().advice().lowered_ms == 15);
+    JAGE_CHECK(settings.save_recommendation("high") && later().active().tier == "high");
 }
 
 JAGE_TEST(quality_settings, a_hostile_graphics_file_is_reported_once_and_ignored) {

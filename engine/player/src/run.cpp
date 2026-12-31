@@ -559,6 +559,10 @@ std::string graphics_file(const Options& o, bool bench) {
     return platform::join(platform::persistent_data_path(), "graphics.json");
 }
 
+static std::uint64_t (*g_first_start_clock)(std::uint64_t) = nullptr;
+void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept { g_first_start_clock = read; }
+std::uint64_t first_start_gpu_ns(std::uint64_t chips) noexcept { return g_first_start_clock != nullptr ? g_first_start_clock(chips) : chips; }
+
 bool validate_load_options(const Options& o, std::string& error, const ExtraOutputPaths* extra) {
     if (o.headless && (!o.shader_requests.empty() || !o.pipeline_list.empty())) {
         error = "--shader-requests and --pipeline-list are refused with --headless, a run without a graphics device: use --offscreen";

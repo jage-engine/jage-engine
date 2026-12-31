@@ -46,6 +46,15 @@ by default. A game can change its request with `Application.LateInput`.
 Judge the result in the game's own window with `jage play` or a build.
 Play in the editor keeps the editor's timing and shows no wait span.
 
+### Quality on a player's computer
+
+When somebody starts your game on a computer for the first time, the game measures how long the graphics chip needs for a picture. If that is too long for 60 pictures a second, the game draws a smaller picture, and if that is not enough, it takes a lower quality tier. It keeps what it found, and the next start begins with it.
+
+A player who quits before that has ended is measured again at the next start. A setting the player changed in the meantime stays. When a player picks another quality tier than your game's own, the game keeps it and measures no more. On phones it never measures.
+
+- To aim for another rate, set `hardware_test_target_fps` under `settings.player` in `project.json`, for example to 30.
+- To start with the same tier on every computer, name it as `default` under `settings.quality`. A slow computer then only gets a smaller picture.
+
 ### Capture a frame without a window
 
 ```sh
@@ -553,16 +562,18 @@ A miss first lowers the render scale (chapter 15, "Render scale") to the size wh
 
 While the check runs the picture does not grow again, so a tier that ends with room to spare draws smaller than it could for the rest of that run. The larger size whose computed cost fits is saved for the next start, which begins with it and measures it. When it has to go down again, it saves exactly the size it then shows, and no later start computes a larger one for that tier: a size swings once at most.
 
-The result is written into graphics.json, and the next start uses it:
+Once the check has ended, its result is written into graphics.json, and the next start uses it:
 
 | Key | Holds |
 |---|---|
 | `recommended_tier` | the tier |
 | `recommended_measure` | how the time behind it was read (3) |
 | `recommended_scale` | the render scale, when it is not the tier's own |
-| `recommended_size` | absent: the size was drawn and measured; `computed`: larger than the drawn one and not measured yet; `kept`: a computed one did not hold, and this size stays |
+| `recommended_size` | absent: the size was drawn and measured; `computed`: not measured yet, larger than the drawn one or where a check stood when the player picked its tier; `kept`: a computed one did not hold, and this size stays |
 | `recommended_pixels` | the picture it was measured at |
 | `recommended_ms` | the graphics chip's time with the lowered quality, where the game's own was too slow |
+
+A check puts its choice there when it ends (`QualitySettings::advise`), also on a device without GPU time; one that gives up after 3600 loaded frames writes nothing. While a check is under way the run draws with `advise_meanwhile`, and a file written then, by a setting the player changes or by `Quality.Save()`, holds the player's settings beside the choice of the last ended check, or beside none. So a player who quits during the check is measured again at the next start, with the changed setting in place, and one who quits every first start early is measured at every one, from the game's own quality, like a player who changed nothing. The file has no mark for this: a choice in it counts as ended, also one that an earlier engine wrote with the same `recommended_measure`. A tier somebody picks during the check ends it. When the player picks the one the check has just reached, and it is not the game's own, the size on screen is saved with it, as `computed`.
 
 A picture more than a quarter larger, after a change of the window or on another display, is measured again. The scale lies above the tier and below every key of the game and the player, so a setting always wins; a game or a player that sets or locks `render.scale` keeps it and only the tier follows. The same holds for what `project.json` sets: a `render_scale` in `settings.renderer` or in a tier stands, and a project that names `quality.default` keeps that tier, so only the scale is left to lower.
 
@@ -574,7 +585,7 @@ A lowered quality is one line in the log with the adapter, the picture, both tim
 
 What a step waits for is small. Another size of the same tier needs the one pass its hidden frame scales the picture with, which the renderer's worker makes while the frames go on (`Renderer::settings_ready`), and no list. Another tier waits for the materials on screen, which the same worker makes, and beside them for the renderer's own passes nobody has made yet, on one job. The rest of the build's list goes on beside play and stands back while a change is prepared (section "Prewarm"). A fixed-rate run and the hardware test make the whole list first, so that what they measure has no program left to make, and so does a run without a list beside play (`jage play`, `--no-prewarm`). Before, every step made the whole list on that job: 188 pipelines took a built-in graphics chip half a minute at 19 frames a second, on the tier it was about to leave. `--auto-tier` asks for the check in a run nobody watches, for a test or a measurement; a scripted, a headless and a fixed-rate run never make it otherwise.
 
-Tests: `player.hardware_stats` `the_first_start_lowers_the_scale_then_the_tier_until_the_loaded_frames_fit`, which also covers the comparison at a later start, `a_chip_far_over_the_budget_has_a_smaller_picture_after_nine_calm_frames_and_never_a_larger_one_again`, `a_strong_chip_whose_first_frames_make_and_load_keeps_its_quality`, `a_larger_size_is_the_next_starts_and_three_starts_in_a_row_never_swing`, `the_first_start_keeps_the_quality_of_overlapping_frames_that_fit_and_ends_within_the_budget_where_they_do_not`, `a_saved_choice_of_an_earlier_measure_is_measured_again` and `highest_passing_or_fastest_fallback_and_settings_scope`.
+Tests: `player.hardware_stats` `the_first_start_lowers_the_scale_then_the_tier_until_the_loaded_frames_fit`, which also covers the comparison at a later start, `a_chip_far_over_the_budget_has_a_smaller_picture_after_nine_calm_frames_and_never_a_larger_one_again`, `a_strong_chip_whose_first_frames_make_and_load_keeps_its_quality`, `a_larger_size_is_the_next_starts_and_three_starts_in_a_row_never_swing`, `the_first_start_keeps_the_quality_of_overlapping_frames_that_fit_and_ends_within_the_budget_where_they_do_not`, `a_saved_choice_of_an_earlier_measure_is_measured_again` and `highest_passing_or_fastest_fallback_and_settings_scope`; `player.quality_settings` `a_choice_of_a_check_under_way_is_drawn_and_the_file_keeps_the_last_ended_one`; `player.frame_host` `a_first_start_left_in_its_check_is_measured_again_and_keeps_the_players_settings` and `a_first_start_whose_check_ended_keeps_its_choice_beside_a_later_setting`, starts of one player with a chip's time the tests give (`detail::set_first_start_clock`).
 
 ### Report and sharing
 
