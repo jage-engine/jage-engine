@@ -1699,7 +1699,7 @@ CommandResult character_volume(Session& s, const CommandArgs& a) {
     const scene::Entity* entity = active->doc->find(id);
     if (!entity) return CommandResult::fail("no entity " + id.str());
     std::vector<scene::Command> batch;
-    if (!entity->components.contains("Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+    if (!entity_has(s, *entity, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
     const auto found = entity->components.find("CharacterVolume");
     Object fields = found != entity->components.end() ? found->second.as_object() : Object{};
     bool changed = found == entity->components.end();
@@ -1724,7 +1724,7 @@ CommandResult camera_rig(Session& s, const CommandArgs& a) {
     if (!entity) return CommandResult::fail("no entity " + id.str());
     std::vector<scene::Command> batch;
     for (const char* type : {"Transform", "VirtualCamera"})
-        if (!entity->components.contains(type)) batch.push_back(scene::cmd_set_component(id, type, Value(Object{})));
+        if (!entity_has(s, *entity, type)) batch.push_back(scene::cmd_set_component(id, type, Value(Object{})));
     for (const char* type : {"CameraRig", "FreeCamera", "CameraGroup", "CameraDeoccluder", "CameraConfiner", "CameraBlend", "CameraState", "CameraImpulse"}) {
         const Value* value = a.get(type);
         if (value == nullptr && std::string_view(type) != "CameraRig") continue;

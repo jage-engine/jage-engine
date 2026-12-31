@@ -509,7 +509,7 @@ const scene::Entity* edited_entity(Session& s, const CommandArgs& a, scene::Loca
     id = id_arg(s, a);
     const scene::Entity* e = s.active()->doc->find(id);
     if (e == nullptr) { error = "no entity " + id.str() + ": pass id or select one"; return nullptr; }
-    if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", to_value("Transform", scene::Transform{})));
+    if (!entity_has(s, *e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", to_value("Transform", scene::Transform{})));
     return e;
 }
 

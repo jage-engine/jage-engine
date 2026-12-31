@@ -166,9 +166,9 @@ CommandResult body_add(Session& s, const CommandArgs& a) {
     if (!shape.empty() && !known_shape(shape)) return CommandResult::fail("shape: Box, Sphere, Capsule, Cylinder, Convex, Mesh, Heightfield or Csg, not '" + shape + "'");
     Object body{{"motion", Value(motion)}, {"mass", Value(a.num("mass", 0))}};
     std::vector<scene::Command> batch{scene::cmd_set_component(id, "RigidBody", Value(std::move(body)))};
-    const bool add_collider = component(*e, "Collider") == nullptr;
+    const bool add_collider = !entity_has(s, *e, "Collider");
     if (add_collider) batch.push_back(scene::cmd_set_component(id, "Collider", fitted_collider(s, *s.active()->doc, *e, shape)));
-    if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+    if (!entity_has(s, *e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
     const scene::Result r = s.apply(scene::cmd_batch(std::move(batch)));
     if (!r.ok) return CommandResult::fail(r.reason);
     return CommandResult::success(Value(Object{{"id", Value(id.str())}, {"motion", Value(motion)}, {"collider_added", Value(add_collider)}}));
@@ -194,7 +194,7 @@ CommandResult collider_add(Session& s, const CommandArgs& a) {
         if (it != unique.end()) it->second = val; else unique.emplace_back(k, val);
     }
     std::vector<scene::Command> batch{scene::cmd_set_component(id, "Collider", Value(unique))};
-    if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+    if (!entity_has(s, *e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
     const scene::Result r = s.apply(scene::cmd_batch(std::move(batch)));
     if (!r.ok) return CommandResult::fail(r.reason);
     return CommandResult::success(Value(Object{{"id", Value(id.str())}, {"collider", Value(std::move(unique))}}));

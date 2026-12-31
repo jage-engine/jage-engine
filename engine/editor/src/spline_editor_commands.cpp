@@ -187,8 +187,8 @@ CommandResult commit(Session& s, scene::LocalId id, std::vector<scene::Command> 
     o.emplace_back("edits", whole(s.edit_count()));
     return CommandResult::success(Value(std::move(o)));
 }
-void add_transform(std::vector<scene::Command>& batch, const scene::Entity& e, scene::LocalId id) {
-    if (component(e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+void add_transform(const Session& s, std::vector<scene::Command>& batch, const scene::Entity& e, scene::LocalId id) {
+    if (!entity_has(s, e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
 }
 
 // ---- spline.add --------------------------------------------------------------------------------------------------------------
@@ -214,7 +214,7 @@ CommandResult spline_add(Session& s, const CommandArgs& a) {
         const scene::Entity* e = d.find(id);
         if (e == nullptr) return CommandResult::fail("no entity " + id.str());
         std::vector<scene::Command> batch{scene::cmd_set_component(id, "Spline", component_value("Spline", spline))};
-        add_transform(batch, *e, id);
+        add_transform(s, batch, *e, id);
         return commit(s, id, std::move(batch), std::move(extra));
     }
     const scene::LocalId parent = a.str("parent").empty() ? scene::LocalId{} : id_arg(s, a, "parent");
@@ -680,10 +680,10 @@ CommandResult spline_sweep(Session& s, const CommandArgs& a) {
     const std::vector<sp::Validation> issues = sp::validate_sweep(curve_of(sub.spline), sp::sweep_params(sweep));
     if (const std::string why = refusal(issues); !why.empty()) return CommandResult::fail(why);
     std::vector<scene::Command> batch{scene::cmd_set_component(sub.id, "SplineSweep", component_value("SplineSweep", sweep))};
-    add_transform(batch, *sub.entity, sub.id);
+    add_transform(s, batch, *sub.entity, sub.id);
     // a Static sweep is the shape of a Mesh collider: the entity gets one when it has none
     bool collider_added = false;
-    if (sweep.colliders == sp::SweepColliders::Static && component(*sub.entity, "Collider") == nullptr) {
+    if (sweep.colliders == sp::SweepColliders::Static && !entity_has(s, *sub.entity, "Collider")) {
         batch.push_back(scene::cmd_set_component(sub.id, "Collider", Value(Object{{"shape", Value("Mesh")}})));
         collider_added = true;
     }
@@ -779,7 +779,7 @@ CommandResult spline_array(Session& s, const CommandArgs& a) {
     const std::vector<sp::Validation> issues = sp::validate_array(curve, params);
     if (const std::string why = refusal(issues); !why.empty()) return CommandResult::fail(why);
     std::vector<scene::Command> batch{scene::cmd_set_component(sub.id, "SplineArray", component_value("SplineArray", array))};
-    add_transform(batch, *sub.entity, sub.id);
+    add_transform(s, batch, *sub.entity, sub.id);
     // modules that are entities: the earlier ones go, the new ones come from the placements as instances of the prefab
     std::uint64_t removed = 0, spawned = 0;
     for (const scene::LocalId child : sub.entity->children) {

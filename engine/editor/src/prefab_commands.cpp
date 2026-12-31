@@ -2601,6 +2601,11 @@ std::map<std::string, Value> prefab_effective_root_components(const Session& s, 
     return over_prefab(entity, std::move(baseline), false);
 }
 
+bool entity_has(const Session& s, const scene::Entity& entity, std::string_view type) {
+    const std::string name(type);
+    return entity.components.contains(name) || (entity.prefab != nullptr && prefab_effective_root_components(s, entity).contains(name));
+}
+
 const std::map<std::string, Value>& placed_components(Session& s, const scene::Entity& entity, std::map<std::string, Value>& room) {
     if (entity.prefab == nullptr) return entity.components;
     room = over_prefab(entity, prefab_place(s, entity.prefab->path), true);

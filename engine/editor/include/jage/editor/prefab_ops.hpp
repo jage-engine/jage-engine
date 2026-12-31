@@ -34,6 +34,8 @@ struct PrefabOverrideItem {
 [[nodiscard]] std::string prefab_command_refusal(const Session& s, std::string_view command);
 [[nodiscard]] std::map<std::string, core::json::Value> prefab_effective_root_components(
     const Session& s, const scene::Entity& entity, std::map<std::string, core::json::Value>* baseline_out = nullptr);
+// Whether the entity has the component, of its own or from its prefab.
+[[nodiscard]] bool entity_has(const Session& s, const scene::Entity& entity, std::string_view type);
 // The components that place an entity: its own without a prefab, else what the prefab, the instance and its overrides say, written into `room`.
 [[nodiscard]] const std::map<std::string, core::json::Value>& placed_components(Session& s, const scene::Entity& entity, std::map<std::string, core::json::Value>& room);
 // document_world_matrix with the places that instances take from their prefabs: what the editor asks for an object of an open scene.

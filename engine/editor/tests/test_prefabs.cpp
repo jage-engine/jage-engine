@@ -2314,6 +2314,55 @@ JAGE_TEST(prefabs, a_placed_prefab_keeps_its_rotation_and_scale) {
     f.s.shutdown();
 }
 
+// Bug: these commands gave an instance that its prefab places a default Transform, and a body the prefab's Collider anew.
+JAGE_TEST(prefabs, a_command_that_adds_a_component_leaves_an_instance_where_its_prefab_places_it) {
+    PrefabProject f("prefab-add-in-place");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    const sc::LocalId crate = f.add_lit_entity("Crate", 0, 0, 0, 5);
+    f.s.select({crate}, crate);
+    JAGE_CHECK(f.s.run("prefab.create", obj({{"name", j::Value("Crate")}})).ok);
+    {
+        const std::string file = jage::platform::join(f.dir.path(), "prefabs/Crate");
+        sc::Document prefab;
+        std::vector<sc::Issue> issues;
+        JAGE_CHECK(prefab.load(file, issues));
+        sc::Entity& root = *prefab.find(prefab.roots()[0]);
+        root.components["Transform"] = transform_val(10, 2, -4);
+        root.components["Collider"] = obj({{"shape", j::Value("Sphere")}, {"size", vec3(3, 3, 3)}});
+        root.components["VirtualCamera"] = obj({{"priority", j::Value(static_cast<std::int64_t>(7))}});
+        JAGE_CHECK(prefab.save(file, issues));
+    }
+    struct Row { const char* command; const char* id; j::Object more; const char* adds; const char* keeps; };
+    const j::Value line(j::Array{vec3(0, 0, 0), vec3(4, 0, 0)});
+    const Row rows[] = {
+        {"physics.collider.add", "id", {{"shape", j::Value("Box")}}, "Collider", ""},
+        {"physics.body.add", "id", {}, "RigidBody", "Collider"},
+        {"buoyant.add", "id", {}, "Buoyant", "Collider"},
+        {"nav.agent.add", "id", {}, "NavAgent", "Collider"},
+        {"spline.add", "entity", {{"points", line}}, "Spline", "Collider"},
+        {"water.add", "id", {{"size", vec3(4, 1, 4)}}, "Water", "Collider"},
+        {"water.excluder.add", "id", {{"size", vec3(4, 4, 4)}}, "WaterExcluder", "Collider"},
+        {"character.volume", "id", {{"mode", j::Value("Climb")}}, "CharacterVolume", "Collider"},
+        {"camera.rig", "id", {}, "CameraRig", "VirtualCamera"},
+    };
+    for (const Row& row : rows) {
+        const sc::LocalId id = created_id(f.s.run("prefab.instantiate", obj({{"name", j::Value(row.adds)}, {"path", j::Value("prefabs/Crate")}})));
+        const auto place = [&] { return ed::prefab_world_matrix(f.s, *f.s.active()->doc, id).transform_point({}); };
+        JAGE_CHECK(id.valid() && f.s.active()->doc->find(id)->components.count("Transform") == 0 && near(static_cast<double>(place().x), 10));
+        j::Object args{{row.id, j::Value(id.str())}};
+        for (const auto& [name, value] : row.more) args.emplace_back(name, value);
+        const ed::CommandResult r = f.s.run(row.command, j::Value(std::move(args)));
+        const sc::Entity& e = *f.s.active()->doc->find(id);
+        const jage::schema::Vec3 at = place();
+        const bool stays = near(static_cast<double>(at.x), 10) && near(static_cast<double>(at.y), 2) && near(static_cast<double>(at.z), -4);
+        const bool kept = *row.keeps == '\0' || e.components.count(row.keeps) == 0;
+        if (!r.ok || !stays || !kept) std::printf("    %s: %s, stands at %g %g %g%s\n", row.command, r.ok ? "done" : r.error.c_str(), static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z), kept ? "" : ", a component of the prefab is written anew");
+        JAGE_CHECK(r.ok && stays && kept && e.components.count(row.adds) == 1);
+    }
+    f.s.shutdown();
+}
+
 JAGE_TEST(prefabs, a_copy_pasted_at_a_point_stands_there_whatever_placed_the_original) {
     PrefabProject f("prefab-paste-here");
     JAGE_CHECK(f.ok);

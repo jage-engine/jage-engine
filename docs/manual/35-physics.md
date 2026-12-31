@@ -1252,7 +1252,7 @@ Every physics edit is a document command (one undo step), an MCP tool and a `jag
 
 | Command | What it does |
 |---|---|
-| `physics.body.add` | makes the entity a body (`motion`, `mass`) and adds a collider fitted to what it draws when it has none |
+| `physics.body.add` | makes the entity a body (`motion`, `mass`) and adds a collider fitted to what it draws when it has none; a prefab's instance keeps the collider and the place its prefab gives it |
 | `physics.collider.add` | adds or replaces the Collider: fitted to the entity's CSG brush (its size, a sphere or cylinder brush keeps its shape) or CsgBody (a Csg collider), a Csg collider on the root of a greybox whose `collider` is not `None`, else the box around what it and its children draw, in its own space with its middle as `center` (at least 1 cm on each axis; a Sphere, Capsule or Cylinder goes around that box's widest side), and a unit box when nothing is drawn; `shape`, `size`, `center`, `trigger` and `layer` override, and a given `size` stands at the origin unless `center` is given too |
 | `anim.avatar.ragdoll` | builds the jointed body assembly from the avatar as one scene edit (see "Ragdolls from avatars") |
 | `physics.joint.add` | adds a `Joint` to the entity (`kind`, `body` the second body's local id or none for the world, `anchor` and `rotation` in the entity's space, `limit_min`, `limit_max`, `swing_limit`, `collide_connected`, `travel_min`, `travel_max`, `friction`, the spring's, the motor's and the breaking load's fields by their names) with body B's frame set where the joint stands now, or its point at `anchor_b`, as one edit; a Distance without lengths is a rope as long as the gap |

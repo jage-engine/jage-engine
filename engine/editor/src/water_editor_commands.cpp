@@ -284,7 +284,7 @@ CommandResult water_add(Session& s, const CommandArgs& a) {
         const bool had_water = component(*e, "Water") != nullptr;
         if (had_water) read_component(*e, "Water", w);
         if (!enum_arg(a, "kind", kKinds, w.kind, error)) return CommandResult::fail(error);
-        if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+        if (!entity_has(s, *e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
         // a new lake on an entity takes the box it draws
         if (!have_size && !had_water && w.kind == wa::WaterKind::Lake) have_size = fitted_size(*e, size);
         if (w.kind == wa::WaterKind::River) {
@@ -519,7 +519,7 @@ CommandResult excluder_add(Session& s, const CommandArgs& a) {
         id = id_arg(s, a);
         const scene::Entity* e = d.find(id);
         if (e == nullptr) return CommandResult::fail("no entity " + id.str());
-        if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+        if (!entity_has(s, *e, "Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
         if (component(*e, "WaterExcluder") != nullptr) read_component(*e, "WaterExcluder", x);
         else if (double fitted[3]; got_size == Got::Absent && fitted_size(*e, fitted)) x.size = {static_cast<float>(fitted[0]), static_cast<float>(fitted[1]), static_cast<float>(fitted[2])};
         // a new volume of the shape Mesh takes the mesh the entity draws
@@ -883,13 +883,14 @@ CommandResult buoyant_add(Session& s, const CommandArgs& a) {
     // the hull: the collider's box, else what the entity draws, else a unit box
     double size[3] = {1, 1, 1};
     std::vector<scene::Command> batch;
-    if (const Value* c = component(*e, "Collider")) (void)vector_arg(c->find("size"), size, 3);
+    const std::map<std::string, Value> shown = prefab_effective_root_components(s, *e);
+    if (const auto held = shown.find("Collider"); held != shown.end()) (void)vector_arg(held->second.find("size"), size, 3);
     else {
         (void)fitted_size(*e, size);
         batch.push_back(scene::cmd_set_component(id, "Collider", Value(Object{{"shape", Value("Box")}, {"size", vec({static_cast<float>(size[0]), static_cast<float>(size[1]), static_cast<float>(size[2])})}})));
     }
-    if (component(*e, "RigidBody") == nullptr) batch.push_back(scene::cmd_set_component(id, "RigidBody", Value(Object{{"motion", Value("Dynamic")}, {"mass", Value(a.num("mass", 0))}})));
-    if (component(*e, "Transform") == nullptr) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
+    if (!shown.contains("RigidBody")) batch.push_back(scene::cmd_set_component(id, "RigidBody", Value(Object{{"motion", Value("Dynamic")}, {"mass", Value(a.num("mass", 0))}})));
+    if (!shown.contains("Transform")) batch.push_back(scene::cmd_set_component(id, "Transform", Value(Object{})));
     wa::Buoyant b;
     if (component(*e, "Buoyant") != nullptr) read_component(*e, "Buoyant", b);
     b.points.clear();
