@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstddef>
 #include <utility>
 
 #include "jage/assets/http.hpp"
@@ -324,28 +325,82 @@ FirstStart::FirstStart(std::vector<Choice> tiers, const Choice& current, double 
     index_ = static_cast<std::size_t>(std::find_if(tiers_.begin(), tiers_.end(), [&](const Choice& c) { return c.tier == current.tier; }) - tiers_.begin());
 }
 
-FirstStart::Step FirstStart::next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded) {
-    constexpr std::uint32_t kWarm = 10, kFrames = 31, kGiveUp = 3600, kBlind = 300;
+namespace {
+double median_of(std::vector<double>& ms) {
+    const auto middle = ms.begin() + static_cast<std::ptrdiff_t>(ms.size() / 2);
+    std::nth_element(ms.begin(), middle, ms.end());
+    return *middle;
+}
+}  // namespace
+
+FirstStart::Step FirstStart::next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded, bool calm) {
+    constexpr std::uint32_t kWarm = 10, kFrames = 31, kFew = 9, kGiveUp = 3600, kBlind = 300;
+    constexpr double kFar = 2;  // times the budget
     if (loaded && ++waited_ > kGiveUp) return Step::Unknown;
-    if (!active || !loaded) { warm_ = 0; gpu_.clear(); return Step::Measure; }
+    calm_ = calm ? calm_ + 1 : 0;
+    if (!active || !loaded) { warm_ = 0; gpu_.clear(); few_.clear(); return Step::Measure; }
+    if (misses_) return lower();
     // the first frames of a tier build what it draws with, and their times arrive `lag` frames late
     if (++warm_ <= kWarm + lag) return Step::Measure;
-    if (gpu_ns != 0) { timed_ = true; gpu_.push_back(static_cast<double>(gpu_ns) / 1e6); }
+    if (gpu_ns != 0) {
+        timed_ = true;
+        gpu_.push_back(static_cast<double>(gpu_ns) / 1e6);
+        if (calm_ > lag) few_.push_back(gpu_.back());
+    }
     if (!timed_ && warm_ > kBlind) return Step::Unknown;
-    if (gpu_.size() < kFrames) return Step::Measure;
-    std::nth_element(gpu_.begin(), gpu_.begin() + kFrames / 2, gpu_.end());
-    last_ms_ = gpu_[kFrames / 2];
+    const bool all = gpu_.size() >= kFrames;
+    if (!all && few_.size() < kFew) return Step::Measure;
+    const double median = median_of(all ? gpu_ : few_);
+    if (!all && median <= kFar * budget_ms_) return Step::Measure;
+    last_ms_ = median;
     if (first_ms_ == 0) first_ms_ = last_ms_;
     gpu_.clear();
+    few_.clear();
     warm_ = 0;
-    if (last_ms_ <= budget_ms_) return Step::Done;
-    // fewer pixels keep the tier's look and need no new shader; below 0.6 of the size the next lower tier looks better
-    const double fits = std::floor(std::min(scale_ - 0.05, scale_ * std::sqrt(0.92 * budget_ms_ / last_ms_)) * 20 + 1e-6) / 20;
-    const bool scalable = !tiers_[index_].fixed;
-    if (scalable && fits >= 0.6) scale_ = fits;
-    else if (index_ > 0) scale_ = tiers_[--index_].scale;
-    else if (scalable && scale_ > kLowestScale) scale_ = std::max(kLowestScale, fits);
+    return last_ms_ <= budget_ms_ ? Step::Done : lower();
+}
+
+double FirstStart::fits() const { return std::floor(scale_ * std::sqrt(0.92 * budget_ms_ / last_ms_) * 20 + 1e-6) / 20; }
+
+double FirstStart::fitting() const {
+    if (tiers_[index_].fixed || last_ms_ <= 0 || last_ms_ > budget_ms_) return scale_;
+    const double larger = std::min(tiers_[index_].scale, fits());
+    return larger > scale_ + kSame ? larger : scale_;
+}
+
+FirstStart::Step FirstStart::lower() {
+    const bool scalable = !tiers_[index_].fixed, misses = std::exchange(misses_, false);
+    const double smaller = std::min(std::floor((scale_ - 0.05) * 20 + 1e-6) / 20, fits());
+    // not under a size somebody fixed for a tier still to come, which would show a larger picture again
+    double least = kSmall;
+    for (std::size_t i = 0; i < index_; ++i) if (tiers_[i].fixed) least = std::max(least, tiers_[i].scale);
+    // fewer pixels keep the tier's look and need no new shader
+    if (scalable && !misses && smaller >= kSmall) scale_ = smaller;
+    else if (scalable && !misses && index_ > 0 && scale_ > least + kSame) {
+        // the size is quicker there than a tier, also where a frame that is all pixels would still be too slow at it
+        misses_ = last_ms_ * (least * least) / (scale_ * scale_) > budget_ms_;
+        scale_ = least;
+    } else if (index_ > 0) {
+        const Choice& below = tiers_[--index_];
+        scale_ = below.fixed ? below.scale : std::min(scale_, below.scale);
+    } else if (scalable && scale_ > kLowestScale) scale_ = std::max(kLowestScale, smaller);
     else return Step::Done;
+    ++lowered_;
     return Step::Lower;
+}
+
+renderer::QualitySettings::Advice advice_after(const FirstStart& check, const renderer::QualitySettings::Advice& began, std::string_view own_tier, std::uint64_t pixels, bool before) {
+    using Size = renderer::QualitySettings::Advice::Size;
+    const FirstStart::Choice shown = check.choice();
+    renderer::QualitySettings::Advice advice{shown.tier, check.scaled() ? shown.scale : 0.0, pixels};
+    const bool kept = began.size == Size::Kept && began.tier == shown.tier, lowered = check.lowered() || before;
+    if (!lowered && shown.tier == own_tier && !check.scaled()) return advice;  // the game as it is
+    advice.lowered_ms = check.last_ms();
+    if (kept || (lowered && began.size == Size::Computed)) advice.size = Size::Kept;
+    else if (const double larger = check.fitting(); lowered && larger > shown.scale) {
+        advice.render_scale = larger < check.own_scale() ? larger : 0.0;
+        advice.size = Size::Computed;
+    }
+    return advice;
 }
 }  // namespace jage::player::hardware

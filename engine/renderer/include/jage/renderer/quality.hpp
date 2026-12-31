@@ -257,7 +257,8 @@ public:
     void release();  // its job, graph and target, before the device goes
 
     // A resolved target, its settings whole and its renderer object as start-up applies it; a job makes the pipelines first, the last request wins.
-    void request(QualityResolution asked, std::string project_folder = {}, std::vector<std::uint8_t> pipeline_list = {});
+    // `beside`: the renderer's worker makes what is on screen while that job runs, for a short list; without it the job goes first.
+    void request(QualityResolution asked, std::string project_folder = {}, std::vector<std::uint8_t> pipeline_list = {}, bool beside = false);
     // Renderer keys over the running settings, features only when listed.
     void request(core::json::Value renderer_json, std::string project_folder = {}, std::vector<std::uint8_t> pipeline_list = {});
     // What the request draws with at the running frame's size, before the renderer's low forms and the caller's own fields.
@@ -275,6 +276,7 @@ public:
     [[nodiscard]] bool frame_ended() const noexcept { return frame_ended_; }  // the last after_frame ended the device frame
     [[nodiscard]] const std::vector<std::string>& issues() const noexcept { return issues_; }  // the target's keys start-up would report
     [[nodiscard]] bool pending() const noexcept { return state_ != State::Idle; }
+    [[nodiscard]] bool replays() const noexcept;  // its list is on the job: what is made for later stands back
     [[nodiscard]] bool committed() const noexcept { return committed_; }  // this frame is the first under the target
     [[nodiscard]] const QualityChangeStats& stats() const noexcept { return stats_; }
 
@@ -286,7 +288,7 @@ private:
     RenderSettings target_;
     std::optional<RenderSettings> asked_;  // the target as the renderer's worker is asked for it
     std::vector<std::string> issues_;
-    bool blocking_ = false, frame_ended_ = false;
+    bool blocking_ = false, frame_ended_ = false, beside_ = false;
     struct Parked { std::unique_ptr<jobs::Counter> done; std::shared_ptr<std::atomic<std::uint64_t>> made; };
     std::vector<Parked> parked_;  // superseded replays, cancelled, waited for only when they are done or at release
     rendergraph::Graph* warm_graph_ = nullptr;

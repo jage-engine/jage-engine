@@ -956,6 +956,15 @@ struct Host::Impl {
     std::unique_ptr<hardware::FirstStart> first_start;
     std::uint64_t first_start_pixels = 0;  // the picture this run judged
     double first_start_before = 0;         // a machine lowered at an earlier start: its time then, until this run has compared
+    renderer::QualitySettings::Advice first_start_began;  // what the last start left
+    bool first_start_lowered = false;                     // a check of this run lowered the picture
+    // What says that nothing was made or loaded for a frame and its window stood: none of it differs from the frame before (calm_frame).
+    struct FrameState {
+        std::uint64_t objects = 0, asked = 0, unfinished = 0, uploads = 0;
+        std::uint32_t width = 0, height = 0;
+        bool operator==(const FrameState&) const = default;
+    };
+    std::optional<FrameState> frame_state;
     std::uint64_t hardware_world = 0;
     std::uint32_t hardware_scene = 0;
     bool recapture_view_ready = false;
@@ -3034,9 +3043,13 @@ struct Host::Impl {
             scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true);
         }
     }
-    // What the replay thread stands back for: the programs of what is drawn, and of what the world holds out of view.
+    // What the replay thread stands back for: the programs of what is drawn, those a change of tier waits for, and of what the world holds out of view.
     void tell_replay(bool drew_world) {
-        if (renderer) replay_pause.play_asked(program_work(), renderer->world_programs(), drew_world);
+        if (!renderer) return;
+        r::LazyWork drawn = program_work();
+        drawn.asked += quality_change.stats().requests;
+        drawn.unfinished += quality_change.replays() ? 1u : 0u;
+        replay_pause.play_asked(drawn, renderer->world_programs(), drew_world);
     }
     // The replay thread: one pipeline after the other at low priority, none of it counted as play's; then the cache is stored.
     void replay_beside_play() {
@@ -3066,6 +3079,15 @@ struct Host::Impl {
     const char* built_list() const {
         if (device == nullptr || device->capabilities().backend != r::Backend::Gles) return "cache/pipelines.list";
         return device->capabilities().shader_code == r::ShaderCode::GlslEsIndexed ? "cache/pipelines-gles-indexed.list" : "cache/pipelines-gles.list";
+    }
+
+    // The renderer's own passes, but for those of a feature `list` does not name: play makes them off the frame if it turns it on.
+    static std::vector<std::uint8_t> own_pipelines(std::span<const std::uint8_t> list) {
+        std::vector<std::string> features, unnamed;
+        if (r::pipeline_list_features(list, features))
+            for (std::string& g : r::described_pipeline_groups())
+                if (g.starts_with("feature|") && std::find(features.begin(), features.end(), g) == features.end()) unnamed.push_back(std::move(g));
+        return r::described_pipelines_without(unnamed);
     }
 
     // Every listed pipeline made once, so a game frame that asks for one finds it in the device's archive and the driver's cache.
@@ -3104,12 +3126,7 @@ struct Host::Impl {
         };
         const r::ParallelFor parallel = part == r::ReplayPart::Pipelines ? in_steps : across_job_pool && jobs::started() ? across_jobs : r::ParallelFor{};
         std::size_t made = 0;
-        // the renderer's own pipelines of a feature the build's list does not name stay out: play makes them off the frame if it turns it on
-        std::vector<std::string> features, unnamed;
-        if (r::pipeline_list_features(every, features))
-            for (std::string& g : r::described_pipeline_groups())
-                if (g.starts_with("feature|") && std::find(features.begin(), features.end(), g) == features.end()) unnamed.push_back(std::move(g));
-        const std::vector<std::uint8_t> described = r::described_pipelines_without(unnamed);
+        const std::vector<std::uint8_t> described = own_pipelines(every);
         if (part == r::ReplayPart::Pipelines) {
             // the renderer's own pipelines first: play makes each at its first use, so the sooner they wait ahead the better
             const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
@@ -4897,10 +4914,25 @@ struct Host::Impl {
         json.set("texture_mip_limit", Value(static_cast<std::int64_t>(1)));
     }
 
-    // change_resolution is what the change draws with and, at its commit, what the quality settings report.
-    void request_resolution() {
-        renderer::QualityResolution asked = change_resolution;
-        apply_run_settings(change_resolution, asked.renderer);
+    // Whether the change asks for another size of the picture and for nothing else.
+    bool change_of_size() const {
+        const auto without = [](Value object, std::string_view key) {
+            if (object.type() == core::json::Type::Object) object.erase(key);
+            return core::json::write(object);
+        };
+        const renderer::QualityResolution& drawn = quality->active();
+        return change_resolution.tier == drawn.tier && without(change_resolution.renderer, "render_scale") == without(drawn.renderer, "render_scale") &&
+               without(change_resolution.keys, "render.scale") == without(drawn.keys, "render.scale");
+    }
+
+    // A measured or fixed-step run makes a change's whole list before it draws, and so does one without the renderer's worker.
+    bool list_before_change() const { return options.fixed_hz != 0 || options.hardware_test || hardware_flight || !renderer || !renderer->threaded_pipelines(); }
+    bool whole_change_list() const { return list_before_change() || !replay_in_play(); }  // else that list is made beside play
+
+    // What a change makes on a job before its hidden frame. The renderer's worker makes the materials on screen and the start's list runs beside
+    // play, so that leaves its own passes nobody made yet, and for another size none.
+    std::vector<std::uint8_t> change_pipelines() {
+        if (!list_before_change() && change_of_size()) return {};
         if (change_list.empty()) {
             // the build's list and this machine's, read once: the pipelines every tier and profile drew
             std::vector<std::uint8_t> built, last;
@@ -4908,8 +4940,18 @@ struct Host::Impl {
             read_local_list(last);
             change_list = r::merge_pipeline_lists(built, last);
         }
+        if (whole_change_list()) return change_list;
+        const std::vector<std::uint8_t> made = r::recorded_pipelines();
+        std::vector<std::uint8_t> own = r::subtract_pipeline_lists(r::merge_pipeline_lists(own_pipelines(change_list), made), made);
+        return r::pipeline_list_size(own) != 0 ? own : std::vector<std::uint8_t>{};
+    }
+
+    // change_resolution is what the change draws with and, at its commit, what the quality settings report.
+    void request_resolution() {
+        renderer::QualityResolution asked = change_resolution;
+        apply_run_settings(change_resolution, asked.renderer);
         if (quality_change.pending() && !report.quality_changes.empty()) report.quality_changes.back().replaced = true;
-        quality_change.request(std::move(asked), std::string(project.folder()), change_list);
+        quality_change.request(std::move(asked), std::string(project.folder()), change_pipelines(), !whole_change_list());
         quality->set_live_in_flight(true);
         change_base = quality_change.stats();
     }
@@ -7232,8 +7274,13 @@ struct Host::Impl {
         if (!first_start_due()) return;
         first_start_pixels = picture_pixels();
         if (detail::graphics_file(options, bench != nullptr).empty()) return;
+        using Size = renderer::QualitySettings::Advice::Size;
         const renderer::QualitySettings::Advice& known = quality->advice();
-        first_start_before = known.pixels != 0 && picture_pixels() * 4 <= known.pixels * 5 ? known.lowered_ms : 0;
+        first_start_began = known;
+        if (first_start_lowered && known.size == Size::Computed) first_start_began.size = Size::Shown;  // this run computed it for the next one
+        // a computed size was never drawn, so it is measured and not compared
+        const bool drawn = known.size != Size::Computed && known.pixels != 0 && picture_pixels() * 4 <= known.pixels * 5;
+        first_start_before = drawn ? known.lowered_ms : 0;
         auto check = first_start_from(quality_tier, static_cast<double>(quality->active().settings.render_scale));
         if (first_start_before > 0 || check->possible()) first_start = std::move(check);
     }
@@ -7244,6 +7291,17 @@ struct Host::Impl {
         scripting::bindings::set_gpu_timing_forced(gpu_frame_requested);
     }
 
+    // Whether nothing was made, loaded or baked for the last frame and the window stood, so its time says what a frame costs on this machine.
+    bool calm_frame() {
+        const auto& drawn = renderer->stats();
+        const bool bakes = drawn.environment_bake_passes != 0 || drawn.environment_bake_left != 0 || drawn.basemap_bakes != 0 || drawn.probe_faces != 0 || drawn.probe_blits != 0 || drawn.sky_map_baked;
+        const r::LazyWork work = program_work();
+        const FrameState now{r::compiled_objects(), work.asked, work.unfinished, renderer->texture_uploads_requested(), width, height};
+        const bool calm = !hidden && !bakes && frame_state == now;
+        frame_state = now;
+        return calm;
+    }
+
     void first_start_frame() {
         using Step = hardware::FirstStart::Step;
         if (!quality->tier_is_default() || hardware_flight) return end_first_start();  // the person or the game chose meanwhile
@@ -7251,7 +7309,7 @@ struct Host::Impl {
             const auto c = first_start->choice();
             return renderer::QualitySettings::Advice{c.tier, first_start->scaled() ? c.scale : 0.0, picture_pixels()};
         };
-        const Step step = first_start->next(graph->frame_data().gpu_frame_ns, device->frames_in_flight(), !quality_change.pending(), scene_loaded());
+        const Step step = first_start->next(graph->frame_data().gpu_frame_ns, device->frames_in_flight(), !quality_change.pending(), scene_loaded(), calm_frame());
         if (first_start_before > 0 && step != Step::Measure) {
             if (!first_start->recovered(std::exchange(first_start_before, 0))) return end_first_start();
             // something else held this machine back then: it is measured again from the game's own quality
@@ -7274,13 +7332,16 @@ struct Host::Impl {
                 return end_first_start();
             case Step::Done: break;
         }
-        renderer::QualitySettings::Advice advice = choice();
+        renderer::QualitySettings::Advice advice = hardware::advice_after(*first_start, first_start_began, quality->project_tier(), picture_pixels(), first_start_lowered);
         const auto shown = first_start->choice();
-        const bool lowered = first_start->last_ms() != first_start->first_ms();
-        if (lowered) advice.lowered_ms = first_start->last_ms();
+        const bool lowered = first_start->lowered();
+        first_start_lowered = first_start_lowered || lowered;
+        const double next_scale = advice.render_scale > 0 ? advice.render_scale : first_start->own_scale();
         report.first_start = Value(core::json::Object{{"tier", Value(shown.tier)}, {"render_scale", Value(shown.scale)}, {"width", Value(static_cast<std::int64_t>(width))}, {"height", Value(static_cast<std::int64_t>(height))},
-                                          {"started_gpu_ms", Value(first_start->first_ms())}, {"gpu_ms", Value(first_start->last_ms())}, {"lowered", Value(lowered)}});
-        quality->advise(std::move(advice));
+                                          {"started_gpu_ms", Value(first_start->first_ms())}, {"gpu_ms", Value(first_start->last_ms())}, {"lowered", Value(lowered)},
+                                          {"next_render_scale", Value(next_scale)}});
+        // the picture that runs keeps its size: a larger one that fits is the next start's
+        quality->advise(std::move(advice), first_start->scaled() ? shown.scale : 0.0);
         if (!quality->save()) core::emit(core::Severity::Warning, "player", quality->refusal());
         if (lowered) {
             char text[320];
@@ -7714,6 +7775,7 @@ struct Host::Impl {
             if (first_start) scripting::bindings::set_gpu_timing_forced(gpu_frame_requested = true);
         }
         if (first_start && !suspended && !held_start && !minimized) first_start_frame();
+        else frame_state.reset();
         if (!options.screenshot.empty() && options.frames != 0 && !world_loading && report.frames + 1 == options.frames) capture_requested = true;
         if (!options.record.empty()) record_option();
         const std::uint64_t previous_frames = report.frames;

@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
@@ -33,14 +34,23 @@ public:
     [[nodiscard]] std::vector<std::string> tiers() const;
     // What this machine runs well, measured, above the tier and below every key of the game and the player: 0 is the tier's own scale, pixels 0 the
     // hardware test, which holds for every size, and lowered_ms the GPU time where the game's own quality was too slow.
-    struct Advice { std::string tier; double render_scale = 0; std::uint64_t pixels = 0; double lowered_ms = 0; };
+    struct Advice {
+        // Shown: drawn and measured. Computed: larger than what was drawn, from its measured time. Kept: the start that began at a computed size
+        // had to lower it, so no later start computes a larger one for this tier.
+        enum class Size : std::uint8_t { Shown, Computed, Kept };
+        std::string tier;
+        double render_scale = 0;
+        std::uint64_t pixels = 0;
+        double lowered_ms = 0;
+        Size size = Size::Shown;
+    };
     // How the GPU time behind a saved advice was measured: a file with another number holds no advice, so the machine is measured again.
     static constexpr int kAdviceMeasure = 3;
     // No command line, player or game code chose the tier: the project's or the engine's default, or an advice.
     [[nodiscard]] bool tier_is_default() const noexcept { return forced_tier_.empty() && player_tier_.empty() && tier_request_version_ == 0; }
     [[nodiscard]] const Advice& advice() const noexcept { return advice_; }
-    // Takes the advice for the next resolve_change of its tier; save() writes it.
-    void advise(Advice advice) { advice_ = std::move(advice); advised_ = true; }
+    // Takes the advice for the next resolve_change of its tier; save() writes it. `run_scale`: what this run draws at instead, 0 the tier's own.
+    void advise(Advice advice, std::optional<double> run_scale = {}) { advice_ = std::move(advice); run_scale_ = run_scale; advised_ = true; }
     [[nodiscard]] bool save_recommendation(std::string_view tier);
     [[nodiscard]] double tier_scale(std::string_view tier) const;  // what a tier draws at without an advice
     // Nobody chose what `tier` draws at: no key or lock of the game, the player or the command line, and no render_scale of the project's.
@@ -85,6 +95,7 @@ private:
     std::string player_tier_, default_tier_, project_tier_, forced_tier_, saved_profile_;
     std::string profile_, family_, tier_, platform_, file_, adapter_, refusal_;
     Advice advice_;
+    std::optional<double> run_scale_;  // of this run, where the saved advice holds another size for the next start
     bool advised_ = false;  // this run follows the advice
     bool tier_free_ = true;
     mutable core::json::Value advised_keys_;

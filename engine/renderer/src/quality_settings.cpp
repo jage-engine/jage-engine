@@ -43,9 +43,9 @@ QualityRequest QualitySettings::request(std::string_view tier) const {
     q.game_keys = &game_; q.player_keys = &player_; q.command_keys = &command_; q.command_renderer = &command_renderer_;
     q.locked_keys = locks_;
     q.capabilities = has_capabilities_ ? &capabilities_ : nullptr;
-    if (advised_ && advice_.render_scale > 0 && tier == advice_.tier && scale_is_free(tier)) {
+    if (const double scale = run_scale_.value_or(advice_.render_scale); advised_ && scale > 0 && tier == advice_.tier && scale_is_free(tier)) {
         advised_keys_ = game_;
-        advised_keys_.set(kScaleKey, Value(advice_.render_scale));
+        advised_keys_.set(kScaleKey, Value(scale));
         q.game_keys = &advised_keys_;
     }
     return q;
@@ -61,6 +61,7 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     has_capabilities_ = q.capabilities != nullptr;
     if (has_capabilities_) capabilities_ = *q.capabilities;
     advice_ = {};
+    run_scale_.reset();
     advised_ = false;
     player_tier_.clear();
     saved_profile_ = profile_;
@@ -234,6 +235,8 @@ void QualitySettings::read() {
         if (!advice_.tier.empty() && scale != nullptr && scale->is_number() && scale->as_double() >= 0.5 && scale->as_double() < 1) advice_.render_scale = scale->as_double();
         if (!advice_.tier.empty() && pixels != nullptr && pixels->type() == Type::Int && pixels->as_int() > 0) advice_.pixels = pixels->as_uint();
         if (!advice_.tier.empty() && lowered != nullptr && lowered->is_number() && lowered->as_double() > 0) advice_.lowered_ms = lowered->as_double();
+        if (const Value* size = doc.find("recommended_size"); !advice_.tier.empty() && size != nullptr && size->type() == Type::String)
+            advice_.size = size->as_string() == "computed" ? Advice::Size::Computed : size->as_string() == "kept" ? Advice::Size::Kept : Advice::Size::Shown;
     }
     if (adapter_changed_) warn_once("graphics.json: graphics adapter changed; saved keys are checked against this device");
     std::size_t ignored = 0;
@@ -358,9 +361,11 @@ bool QualitySettings::save_recommendation(std::string_view tier) {
     const auto offered = tiers();
     if (std::find(offered.begin(), offered.end(), tier) == offered.end()) return refuse("graphics.json: unknown recommended tier");
     Advice previous = std::move(advice_);
+    const std::optional<double> drawn = std::exchange(run_scale_, std::nullopt);
     advice_ = {std::string(tier)};
     if (save()) return true;
     advice_ = std::move(previous);
+    run_scale_ = drawn;
     return false;
 }
 
@@ -386,6 +391,7 @@ bool QualitySettings::save() {
     if (advice_.render_scale > 0) doc.set("recommended_scale", Value(advice_.render_scale));
     if (advice_.pixels > 0) doc.set("recommended_pixels", Value(static_cast<std::int64_t>(advice_.pixels)));
     if (advice_.lowered_ms > 0) doc.set("recommended_ms", Value(advice_.lowered_ms));
+    if (advice_.size != Advice::Size::Shown) doc.set("recommended_size", Value(advice_.size == Advice::Size::Kept ? "kept" : "computed"));
     if (!player_tier_.empty()) doc.set("tier", player_tier_);
     const std::string parent(platform::parent_path(file_));
     if ((!parent.empty() && !platform::create_directories(parent)) || !platform::write_text(file_, core::json::write(doc))) {

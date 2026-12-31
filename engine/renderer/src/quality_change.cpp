@@ -50,13 +50,15 @@ void QualityChange::reap_parked() {
     });
 }
 
-void QualityChange::request(QualityResolution asked, std::string project_folder, std::vector<std::uint8_t> pipeline_list) {
+void QualityChange::request(QualityResolution asked, std::string project_folder, std::vector<std::uint8_t> pipeline_list, bool beside) {
     request(std::move(asked.renderer), std::move(project_folder), std::move(pipeline_list));
     resolved_ = asked.settings;
+    beside_ = beside;
 }
 
 void QualityChange::request(core::json::Value renderer_json, std::string project_folder, std::vector<std::uint8_t> pipeline_list) {
     resolved_.reset();
+    beside_ = false;
     park_replay();
     list_ = pipeline_list.empty() ? nullptr : std::make_shared<const std::vector<std::uint8_t>>(std::move(pipeline_list));
     if (state_ != State::Idle) ++stats_.replaced;
@@ -72,7 +74,7 @@ void QualityChange::cancel(Renderer* renderer) {
     park_replay();
     if (renderer != nullptr && mip_staged_) renderer->textures().unstage_mip_limit(committed_mip_limit_);
     mip_staged_ = false;
-    if (renderer != nullptr) renderer->forget_next_settings();
+    if (renderer != nullptr) { renderer->forget_next_settings(); renderer->restart_settings_wait(); }
     asked_.reset();
     list_.reset();
     state_ = State::Idle;
@@ -100,6 +102,8 @@ RenderSettings QualityChange::frame_settings(const RenderSettings& current) {
     warm_graph_ = nullptr;
     return target_;
 }
+
+bool QualityChange::replays() const noexcept { return replay_done_ != nullptr && !replay_done_->done(); }
 
 bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const RenderSettings& current, bool loading, std::string& error, bool frame_open, rendergraph::Graph* graph,
                                 const FrameOf& frame_of) {
@@ -136,8 +140,22 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
         state_ = State::Replaying;
         if (blocking_) jobs::wait(*replay_done_);
     }
+    // the frames before draw on under the settings before until the worker made what they show under the target
+    const auto shown_is_made = [&] {
+        if (!asked_) {
+            std::vector<std::string> ignored;
+            asked_ = asked_settings(current, ignored);
+            asked_->low_forms = renderer.low_forms(*asked_);
+        }
+        return renderer.settings_ready(world, frame_of ? frame_of(*asked_) : *asked_);
+    };
     if (state_ == State::Replaying) {
-        if (!replay_done_->done()) return true;
+        if (!replay_done_->done()) {
+            // the change takes the longer of the two and not both, and its time limit begins after the list
+            if (beside_ && !loading) (void)shown_is_made();
+            if (beside_) renderer.restart_settings_wait();
+            return true;
+        }
         stats_.replayed += replayed_->load();
         replay_done_.reset();
         list_.reset();
@@ -145,13 +163,7 @@ bool QualityChange::after_frame(Renderer& renderer, ecs::World& world, const Ren
     }
     if (state_ != State::Requested) return true;
     if (loading) { ++stats_.held_for_loading; return true; }
-    // the frames before draw on under the settings before until the worker made what they show under the target
-    if (!asked_) {
-        std::vector<std::string> ignored;
-        asked_ = asked_settings(current, ignored);
-        asked_->low_forms = renderer.low_forms(*asked_);
-    }
-    if (!renderer.settings_ready(world, frame_of ? frame_of(*asked_) : *asked_)) { ++stats_.pipeline_waits; return true; }
+    if (!shown_is_made()) { ++stats_.pipeline_waits; return true; }
     // every bound texture at the target's limit, copied on the GPU and rebound before the hidden frame samples it
     TextureStore& textures = renderer.textures();
     if (blocking_) textures.wait_mip_limit();

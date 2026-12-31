@@ -1,11 +1,14 @@
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "jage/core/json.hpp"
 #include "jage/renderer/extract.hpp"
+#include "jage/renderer/quality_settings.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/spline/spline.hpp"
 
@@ -75,8 +78,8 @@ private:
     std::vector<std::uint64_t> measured_;
 };
 
-// The first start's own choice of the tier: the median GPU time of a few loaded frames, then the next lower tier while it misses
-// the budget (manual 26, "The first start's tier").
+// The first start's own choice of the size and the tier: the median GPU time of a few loaded frames, then the next smaller choice while it
+// misses the budget. The picture grows only into a tier whose size somebody fixed (manual 26, "The first start's tier").
 class FirstStart {
 public:
     enum class Step { Measure, Lower, Done, Unknown };
@@ -85,25 +88,37 @@ public:
     // `tiers` it may use in increasing order of quality with each one's own scale, `current` what the game draws with now
     FirstStart(std::vector<Choice> tiers, const Choice& current, double budget_ms);
     // Once a frame; Lower and Done answer once each and choice() is what to draw with from there on. Unknown: nothing could be measured.
-    [[nodiscard]] Step next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded);
+    // `calm`: nothing was made or loaded for the last frame and its window stood; a frame far over the budget is judged by a few of those.
+    [[nodiscard]] Step next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded, bool calm = false);
     [[nodiscard]] Choice choice() const { return {tiers_[index_].tier, scale_}; }
     [[nodiscard]] bool possible() const { return index_ < tiers_.size() && (index_ > 0 || (!tiers_[index_].fixed && scale_ > kLowestScale)); }
     // whether choice() draws at another scale than its tier does by itself
-    [[nodiscard]] bool scaled() const { return scale_ != tiers_[index_].scale; }
+    [[nodiscard]] bool scaled() const { return std::abs(scale_ - tiers_[index_].scale) > kSame; }
     [[nodiscard]] double first_ms() const { return first_ms_; }  // with what the game started with
     [[nodiscard]] double last_ms() const { return last_ms_; }
+    [[nodiscard]] bool lowered() const { return lowered_ != 0; }
+    [[nodiscard]] double own_scale() const { return tiers_[index_].scale; }  // of the choice's tier
+    // The largest size of that tier the last measure says would fit, for a later start; choice()'s own where none larger does.
+    [[nodiscard]] double fitting() const;
     [[nodiscard]] bool blind() const { return !timed_; }  // the device gave no GPU time at all
     // whether this machine draws the same picture so much faster than `before` that something else held it back then
     [[nodiscard]] bool recovered(double before) const { return last_ms_ > 0 && last_ms_ < 0.6 * before; }
 
 private:
-    static constexpr double kLowestScale = 0.5;
+    static constexpr double kLowestScale = 0.5, kSmall = 0.6;  // below kSmall the next lower tier looks better
+    static constexpr double kSame = 1e-4;  // the settings hold a scale as a float
+    [[nodiscard]] Step lower();
+    [[nodiscard]] double fits() const;  // the size whose cost would fit if a frame were all pixels, in steps of five hundredths
     std::vector<Choice> tiers_;
     std::size_t index_ = 0;
     double scale_ = 1, budget_ms_ = 0, first_ms_ = 0, last_ms_ = 0;
-    std::vector<double> gpu_;
-    std::uint32_t warm_ = 0, waited_ = 0;
-    bool timed_ = false;
+    std::vector<double> gpu_, few_;  // few_: those of gpu_ whose frame was calm
+    std::uint32_t warm_ = 0, waited_ = 0, calm_ = 0, lowered_ = 0;
+    bool timed_ = false, misses_ = false;  // misses_: the size just taken cannot be enough, so the tier follows without a measure
 };
+
+// What the check leaves for the next start. `began`: the advice this one began with; `own_tier`: the game's own; `before`: an earlier check of
+// this run lowered the picture already.
+[[nodiscard]] renderer::QualitySettings::Advice advice_after(const FirstStart& check, const renderer::QualitySettings::Advice& began, std::string_view own_tier, std::uint64_t pixels, bool before = false);
 
 }  // namespace jage::player::hardware

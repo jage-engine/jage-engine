@@ -1599,6 +1599,86 @@ JAGE_TEST(memory, a_quality_change_commits_when_the_worker_made_what_is_on_scree
     JAGE_CHECK(shown.first == commit - 1 && shown.other == 0 && shown.back == 0 && px == fresh.before);
 }
 
+// The pass that takes a smaller picture to the window's size is made before the hidden frame that first draws it.
+JAGE_TEST(memory, a_change_of_the_size_alone_has_its_upscale_pass_before_the_hidden_frame) {
+    std::uint64_t made[2] = {};
+    std::uint32_t waits[2] = {};
+    for (const bool prepared : {false, true}) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        rn::RenderSettings s = rn::test_scene_settings();
+        JAGE_CHECK(held.start(s));
+        rn::Renderer& r = *held.env.renderer;
+        if (prepared) r.prepare_upscale(s.render_scale_filter);
+        std::string error;
+        std::vector<std::uint8_t> px;
+        rn::QualityChange change;
+        change.request(jage::core::json::Value(jage::core::json::Object{{"render_scale", jage::core::json::Value(0.6)}}));
+        for (const jage::test::HangDeadline deadline; deadline.open() && change.pending();) {
+            JAGE_CHECK(change.after_frame(r, held.world, s, false, error) && error.empty());
+            s = change.frame_settings(s);
+            JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty());
+        }
+        JAGE_CHECK(change.stats().commits == 1 && change.stats().warms == 1 && s.render_scale < 1);
+        made[prepared ? 1 : 0] = change.stats().warm_objects;
+        waits[prepared ? 1 : 0] = change.stats().pipeline_waits;
+        change.release();
+    }
+    std::printf("    the hidden frame made %llu objects, %llu with the pass there before; frames waited %u and %u\n", static_cast<unsigned long long>(made[0]), static_cast<unsigned long long>(made[1]), waits[0], waits[1]);
+    JAGE_CHECK(made[0] == made[1] && waits[0] > 0 && waits[1] == 0);
+}
+
+// Bug: a change asked for the programs on screen only after its whole list was made, so the frames under the tier before took the time of both.
+JAGE_TEST(memory, a_change_with_a_short_list_asks_for_what_is_on_screen_while_the_list_is_made) {
+    for (const bool beside : {false, true}) {
+        rn::RenderSettings s = rn::test_scene_settings(), to = s;
+        to.msaa = 1;
+        to.additional_lights = rn::AdditionalLights::PerVertex;
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        JAGE_CHECK(held.start(s));
+        rn::Renderer& r = *held.env.renderer;
+        std::string error;
+        std::vector<std::uint8_t> px;
+        // every other worker is held, so the list's job cannot begin before the change was asked
+        std::atomic<unsigned> held_workers{0};
+        std::atomic<bool> open{false};
+        jage::jobs::Counter holds;
+        const unsigned others = jage::jobs::worker_count() - 1;
+        for (unsigned n = 0; n < others; ++n) {
+            jage::jobs::JobDesc jd;
+            jd.name = "hold-a-worker";
+            jd.signal = &holds;
+            jd.fn = [&] { ++held_workers; while (!open.load()) std::this_thread::sleep_for(std::chrono::milliseconds(1)); };
+            jage::jobs::run(std::move(jd));
+        }
+        for (const jage::test::HangDeadline deadline; deadline.open() && held_workers.load() < others;) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        JAGE_CHECK(held_workers.load() == others);
+        rn::QualityResolution asked;
+        asked.settings = to;
+        asked.renderer = jage::core::json::Value(jage::core::json::Object{{"msaa", jage::core::json::Value(std::int64_t{1})}, {"additional_lights", jage::core::json::Value("per_vertex")}});
+        rn::QualityChange change;
+        change.request(std::move(asked), {}, jage::rhi::described_pipelines_without({}), beside);
+        JAGE_CHECK(change.after_frame(r, held.world, s, false, error) && error.empty());
+        JAGE_CHECK(change.replays());
+        open.store(true);
+        jage::jobs::wait(holds);
+        JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty() && px == held.before);
+        const bool on_worker = r.step_threaded_pipelines();
+        std::printf("    beside %d: the worker %s a program of the target\n", beside ? 1 : 0, on_worker ? "makes" : "was not asked for");
+        JAGE_CHECK(on_worker == beside);
+        for (const jage::test::HangDeadline deadline(300); deadline.open() && change.pending();) {
+            JAGE_CHECK(change.after_frame(r, held.world, s, false, error) && error.empty());
+            s = change.frame_settings(s);
+            JAGE_CHECK(r.render_to_image(held.world, s, px, error) && error.empty());
+            (void)r.step_threaded_pipelines();
+            (void)jage::jobs::help_once();  // a pool of one worker has nobody else for the list
+        }
+        JAGE_CHECK(change.stats().commits == 1 && change.stats().warms == 1 && !change.replays());
+        change.release();
+    }
+}
+
 namespace {
 // the Location decorations of a SPIR-V module's Output variables, sorted
 std::vector<std::uint32_t> fragment_output_locations(const std::vector<std::uint8_t>& code) {

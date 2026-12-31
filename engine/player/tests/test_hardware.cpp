@@ -1,6 +1,7 @@
 #include "../src/hardware_menu.hpp"
 #include "../src/hardware_test.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -232,10 +233,21 @@ JAGE_TEST(hardware_stats, the_first_start_lowers_the_scale_then_the_tier_until_t
     JAGE_CHECK(until(laptop, 17) == Step::Lower && draws(laptop, "high", 0.65));
     JAGE_CHECK(until(laptop, 15) == Step::Done && draws(laptop, "high", 0.65) && laptop.first_ms() == 29 && laptop.last_ms() == 15);
     Start slow(tiers, {"high", 1}, budget);
-    JAGE_CHECK(until(slow, 90) == Step::Lower && draws(slow, "medium", 1) && !slow.scaled());
-    JAGE_CHECK(until(slow, 80) == Step::Lower && draws(slow, "low", 0.75) && !slow.scaled());
-    JAGE_CHECK(until(slow, 40) == Step::Lower && draws(slow, "low", 0.5));
-    JAGE_CHECK(until(slow, 20) == Step::Done && draws(slow, "low", 0.5));
+    JAGE_CHECK(until(slow, 90) == Step::Lower && draws(slow, "high", 0.6) && slow.scaled());
+    JAGE_CHECK(slow.next(90'000'000, 2, false, true) == Step::Measure);  // the size is under way, and cannot be enough
+    JAGE_CHECK(slow.next(80'000'000, 2, true, true) == Step::Lower && draws(slow, "medium", 0.6));
+    JAGE_CHECK(until(slow, 40) == Step::Lower && draws(slow, "low", 0.6));
+    JAGE_CHECK(until(slow, 30) == Step::Lower && draws(slow, "low", 0.5));
+    JAGE_CHECK(until(slow, 20) == Step::Done && draws(slow, "low", 0.5) && slow.lowered());
+    Start held(tiers, {"high", static_cast<double>(0.6f)}, budget);  // a size as the settings hold it is not asked for again
+    JAGE_CHECK(until(held, 30) == Step::Lower && draws(held, "medium", 0.6));
+    // a tier below whose size the project fixed shows no larger picture again
+    Start authored({{"low", 0.75, true}, {"medium", 1}, {"high", 1}}, {"high", 1}, budget);
+    JAGE_CHECK(until(authored, 90) == Step::Lower && draws(authored, "high", 0.75));
+    JAGE_CHECK(until(authored, 60) == Step::Lower && draws(authored, "medium", 0.75) && until(authored, 50) == Step::Lower && draws(authored, "low", 0.75));
+    JAGE_CHECK(until(authored, 30) == Step::Done && draws(authored, "low", 0.75));
+    Start whole({{"low", 1, true}, {"high", 1}}, {"high", 1}, budget);
+    JAGE_CHECK(until(whole, 90) == Step::Lower && draws(whole, "low", 1));
     Start fixed({{"low", 0.75}, {"medium", 0.9, true}, {"high", 1, true}}, {"high", 1}, budget);  // the game, the player or the project set the scale
     JAGE_CHECK(until(fixed, 20) == Step::Lower && draws(fixed, "medium", 0.9));
     JAGE_CHECK(until(fixed, 20) == Step::Lower && draws(fixed, "low", 0.75) && until(fixed, 20) == Step::Lower && draws(fixed, "low", 0.65));
@@ -311,6 +323,139 @@ JAGE_TEST(hardware_stats, the_first_start_keeps_the_quality_of_overlapping_frame
         JAGE_CHECK(s.lowered > 0 && s.ms <= budget);
         if (s.choice.tier == "high") JAGE_CHECK(next > 0.92 * budget);
     }
+}
+
+// Bug: a chip far over the budget drew 31 frames at each size and stepped through the tiers at full size, half a minute at 19 frames a second.
+JAGE_TEST(hardware_stats, a_chip_far_over_the_budget_has_a_smaller_picture_after_nine_calm_frames_and_never_a_larger_one_again) {
+    using Start = hw::FirstStart;
+    const double budget = 1000.0 / 60;
+    struct Cost { std::string_view tier; double fixed, pixels; };
+    // measured at 1280x720 on a built-in graphics chip: high 51.8 ms and 23.8 at 0.6, medium 49.3, low 23.1 at 0.75 and 16.1 at 0.6; deck lies between
+    constexpr std::array<Cost, 4> costs{{{"low", 3.7, 34.5}, {"deck", 6, 39}, {"medium", 7.5, 41.8}, {"high", 8.05, 43.75}}};
+    Start f({{"low", 0.75}, {"deck", 0.75}, {"medium", 1}, {"high", 1}}, {"high", 1}, budget);
+    const auto cost = [&] {
+        const Start::Choice c = f.choice();
+        const auto it = std::find_if(costs.begin(), costs.end(), [&](const Cost& at) { return at.tier == c.tier; });
+        return it->fixed + it->pixels * c.scale * c.scale;
+    };
+    double played = 0, size = 1;
+    int frames = 0, first = 0, grown = 0;
+    Start::Step step = Start::Step::Measure;
+    while (step != Start::Step::Done && step != Start::Step::Unknown && frames < 1000) {
+        ++frames;
+        played += cost();
+        step = f.next(static_cast<std::uint64_t>(cost() * 1e6), 2, true, true, true);
+        if (step != Start::Step::Lower) continue;
+        std::printf("    after %d frames and %.0f ms: tier %s at %.2f\n", frames, played, f.choice().tier.c_str(), f.choice().scale);
+        if (first == 0) first = frames;
+        grown += f.choice().scale > size ? 1 : 0;
+        size = f.choice().scale;
+    }
+    JAGE_CHECK(step == Start::Step::Done && f.choice().tier == "low" && std::abs(f.choice().scale - 0.6) < 1e-6 && cost() <= budget);
+    JAGE_CHECK(first == 12 + 9 && frames < 160 && grown == 0);  // about 1.1 s and 3.7 s of play at those costs
+    // near the budget nine frames say too little: 31 decide, calm or not
+    for (const bool calm : {false, true}) {
+        Start little({{"low", 0.75}, {"high", 1}}, {"high", 1}, budget);
+        int waited = 0;
+        while (waited < 100 && little.next(29'000'000, 2, true, true, calm) == Start::Step::Measure) ++waited;
+        JAGE_CHECK(waited == 12 + 30 && std::abs(little.choice().scale - 0.7) < 1e-6);
+    }
+}
+
+// Frames in which something was made, loaded or resized never decide alone, and a chip without a clock lowers nothing.
+JAGE_TEST(hardware_stats, a_strong_chip_whose_first_frames_make_and_load_keeps_its_quality) {
+    using Start = hw::FirstStart;
+    const double budget = 1000.0 / 60;
+    const std::vector<Start::Choice> tiers{{"low", 0.75}, {"high", 1}};
+    // 26 frames of 40 ms, then the picture's own 9 ms; `calm`: what the player says of those 26
+    const auto run = [&](bool calm) {
+        Start f(tiers, {"high", 1}, budget);
+        for (int i = 0; i < 400; ++i) {
+            const bool early = i < 26;
+            const Start::Step s = f.next(static_cast<std::uint64_t>(early ? 40'000'000 : 9'000'000), 2, true, true, early ? calm : true);
+            if (s != Start::Step::Measure) return f.lowered();
+        }
+        return true;
+    };
+    JAGE_CHECK(!run(false) && run(true));
+    // a time arrives two frames late: a frame that made something in every third leaves no calm one, so 31 decide
+    Start mixed(tiers, {"high", 1}, budget);
+    int waited = 0;
+    while (waited < 100 && mixed.next(40'000'000, 2, true, true, waited % 3 != 0) == Start::Step::Measure) ++waited;
+    JAGE_CHECK(waited == 12 + 30);
+    Start blind(tiers, {"high", 1}, budget);
+    Start::Step s = Start::Step::Measure;
+    for (waited = 0; waited < 1000 && s == Start::Step::Measure; ++waited) s = blind.next(0, 2, true, true, true);
+    JAGE_CHECK(s == Start::Step::Unknown && waited > 300 && blind.blind() && !blind.lowered() && blind.choice().tier == "high");
+}
+
+namespace {
+// One start of a game on a chip whose frame takes `cost(tier, scale)` ms, with the player's own rule for a quality an earlier start chose.
+struct GameStart { std::string began, tier; double began_scale = 0, scale = 0; bool lowered = false; };
+template <typename Cost>
+GameStart start_game(jage::renderer::QualitySettings& quality, const jage::renderer::QualityRequest& q, const std::string& path, const Cost& cost) {
+    using Size = jage::renderer::QualitySettings::Advice::Size;
+    constexpr std::uint64_t kPixels = 1280 * 720;
+    quality.configure(q, path, "a", true);
+    const jage::renderer::QualitySettings::Advice began = quality.advice();
+    GameStart s;
+    s.tier = s.began = quality.active().tier;
+    s.scale = s.began_scale = static_cast<double>(quality.active().settings.render_scale);
+    std::vector<hw::FirstStart::Choice> tiers;
+    for (const std::string& t : quality.tiers()) tiers.push_back({t, quality.tier_scale(t), !quality.scale_is_free(t)});
+    if (!began.tier.empty() && began.lowered_ms <= 0) return s;  // the game as it is: nothing to measure
+    if (began.lowered_ms > 0 && began.size != Size::Computed && cost(s.tier, s.scale) >= 0.6 * began.lowered_ms) return s;
+    hw::FirstStart check(std::move(tiers), {s.tier, s.scale}, 1000.0 / 60);
+    hw::FirstStart::Step step = hw::FirstStart::Step::Measure;
+    for (int i = 0; i < 2000 && (step == hw::FirstStart::Step::Measure || step == hw::FirstStart::Step::Lower); ++i)
+        step = check.next(static_cast<std::uint64_t>(cost(check.choice().tier, check.choice().scale) * 1e6), 2, true, true, true);
+    JAGE_CHECK(step == hw::FirstStart::Step::Done);
+    quality.advise(hw::advice_after(check, began, quality.project_tier(), kPixels), check.scaled() ? check.choice().scale : 0.0);
+    JAGE_CHECK(quality.save());
+    s.tier = check.choice().tier;
+    s.scale = check.choice().scale;
+    s.lowered = check.lowered();
+    return s;
+}
+}  // namespace
+
+// The picture that runs keeps its size and the next start takes a larger one that fits; where that one does not hold, the size shown then is final.
+JAGE_TEST(hardware_stats, a_larger_size_is_the_next_starts_and_three_starts_in_a_row_never_swing) {
+    using Size = jage::renderer::QualitySettings::Advice::Size;
+    jage::renderer::QualityRequest q;
+    q.profile = "desktop";
+    for (const bool holds : {true, false}) {
+        jage::test::TempDir dir(holds ? "computed-size-holds" : "computed-size-fails");
+        const auto path = dir.child("graphics.json");
+        jage::renderer::QualitySettings quality;
+        quality.configure(q, path, "a", true);
+        const std::string own = quality.project_tier();
+        // the game's own tier misses by far, every lower one is all pixels and fits at 0.6; a picture above 0.65 costs half as much again where the size fails
+        const auto cost = [&](std::string_view tier, double scale) {
+            return (tier == own ? 90.0 : 28.0) * scale * scale * (!holds && scale > 0.65 ? 1.5 : 1.0);
+        };
+        const GameStart first = start_game(quality, q, path, cost);
+        std::printf("    %s: the first start ends at %s %.2f, saves %.2f\n", holds ? "holds" : "fails", first.tier.c_str(), first.scale, quality.advice().render_scale);
+        JAGE_CHECK(first.lowered && first.tier != own && std::abs(first.scale - 0.6) < 1e-6);
+        JAGE_CHECK(quality.advice().size == Size::Computed && quality.advice().tier == first.tier);
+        const GameStart second = start_game(quality, q, path, cost);
+        std::printf("    the second begins at %s %.2f and ends at %s %.2f\n", second.began.c_str(), second.began_scale, second.tier.c_str(), second.scale);
+        JAGE_CHECK(second.began == first.tier && second.began_scale > first.scale + 0.01 && second.lowered == !holds);
+        JAGE_CHECK(quality.advice().size == (holds ? Size::Shown : Size::Kept));
+        for (int more = 0; more < 3; ++more) {
+            const GameStart later = start_game(quality, q, path, cost);
+            JAGE_CHECK(later.began == second.tier && std::abs(later.began_scale - second.scale) < 1e-4 && !later.lowered);
+            JAGE_CHECK(later.tier == second.tier && std::abs(later.scale - second.scale) < 1e-4);
+        }
+    }
+    // a window that grew after the picture was lowered is judged again in that run, and the larger size stays the next start's
+    hw::FirstStart grown({{"low", 0.75}, {"high", 1}}, {"high", 0.6}, 1000.0 / 60);
+    hw::FirstStart::Step step = hw::FirstStart::Step::Measure;
+    for (int i = 0; i < 100 && step == hw::FirstStart::Step::Measure; ++i) step = grown.next(8'000'000, 2, true, true, true);
+    JAGE_CHECK(step == hw::FirstStart::Step::Done && !grown.lowered());
+    const auto left = hw::advice_after(grown, {}, "high", 1920 * 1080, true), alone = hw::advice_after(grown, {}, "high", 1920 * 1080);
+    JAGE_CHECK(left.size == Size::Computed && std::abs(left.render_scale - 0.8) < 1e-6 && left.lowered_ms == 8);
+    JAGE_CHECK(alone.size == Size::Shown && std::abs(alone.render_scale - 0.6) < 1e-6);
 }
 
 // A quality saved by a measure that counted a frame's time twice is chosen again once; what this measure chose stays.

@@ -122,17 +122,35 @@ void Renderer::turn_to_next_settings(const KeyedSettings& want, const RenderSett
     next_settings_ = next;
 }
 
+// The pass a change's hidden frame scales a smaller picture with, into half floats whatever the scene's form: no frame before drew it.
+bool Renderer::next_scale_ready(const RenderSettings& next) {
+    if (pipeline_maker_ == nullptr || next.render_scale >= 1 || next.upscaler != UpscalerBackend::None ||
+        scale_pipeline_ready(next.render_scale_filter, rhi::Format::RGBA16Float)) {
+        scale_since_ = 0;
+        return true;
+    }
+    const std::int64_t now = platform::monotonic_ns();
+    if (scale_since_ == 0) scale_since_ = now;
+    return now - scale_since_ >= settings_wait_ns_;  // one the driver refuses holds no change
+}
+
+void Renderer::restart_settings_wait() noexcept {
+    scale_since_ = 0;
+    if (next_settings_ && next_settings_->committer) next_settings_->since = platform::monotonic_ns();
+}
+
 bool Renderer::settings_ready(ecs::World& world, const RenderSettings& next) {
     const KeyedSettings want = keyed_settings(next);
     if (stencil_turn_ != nullptr && pipeline_maker_ != nullptr) return false;  // one after the other
+    const bool scale = next_scale_ready(next);
     // without a worker the frame makes them, and without a camera or a frame before nothing is on screen
     if (pipeline_maker_ == nullptr || !drawn_settings_ || *drawn_settings_ == want || (next.view == nullptr && cameras_in_render_order(world).empty())) {
         forget_next_settings();
-        return true;
+        return scale;
     }
     if (next_settings_ && next_settings_->keyed == want) {
         next_settings_->set_scale(next);
-        return next_settings_done();
+        return next_settings_done() && scale;
     }
     turn_to_next_settings(want, next, true);
     next_settings_->frame = frame_;

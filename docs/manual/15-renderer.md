@@ -17868,9 +17868,14 @@ The last request before the hidden frame wins: `stats().replaced` counts the oth
 their replays are cancelled and parked, so the main thread never waits for a compile.
 `after_frame` then runs these steps in order:
 
-1. Replay. The target's pipeline list (chapter 26, "Loading screen"; the player merges the build's
-   `cache/pipelines.list` with its own, reads both once, and keeps the merged list) replays on a
-   job with `rhi::replay_pipelines`, so the driver's compiles leave the frame path. On that job
+1. Replay. The request's pipeline list replays on a job with `rhi::replay_pipelines`, so the
+   driver's compiles leave the frame path. A fixed-rate run, the hardware test and a run without
+   the renderer's worker or without a list beside play pass the whole list (chapter 26, "Loading
+   screen"; the player merges the build's `cache/pipelines.list` with its own, reads both once,
+   and keeps the merged list). A shipped game passes the renderer's own passes nobody has made
+   yet, since the worker makes the materials of step 2 and the build's list runs beside play, and
+   no list where only `render_scale` changes, as every run with that worker. It asks with `beside`: step 2 then begins while the
+   job still runs, and its time limit when the job is done. On that job
    `ReplaySettings::pipelines` selects the reflection programs of the target as at start. The job
    `quality-change-replay` runs under `rhi::UncountedCompiles`, as the player's replay beside play
    does (chapter 08, "Pipelines at first use"): what it makes enters neither `rhi::compiled_objects`,
@@ -17889,7 +17894,12 @@ their replays are cancelled and parked, so the main thread never waits for a com
    the change was asked at.
 2. Wait for the worker. In a shipped player the frames go on under the running tier until the
    worker made what they show under the target (`Renderer::settings_ready`, counted in
-   `stats().pipeline_waits`; section "Settings that wait for their pipelines"). The mip limit, the
+   `stats().pipeline_waits`; section "Settings that wait for their pipelines"). A target with a
+   `render_scale` below 1 also waits for the pass the hidden frame scales its picture with, which
+   no frame before drew; one the driver refuses holds the change no longer than the wait of that
+   section. Tests `renderer.memory`
+   `a_change_of_the_size_alone_has_its_upscale_pass_before_the_hidden_frame` and
+   `a_change_with_a_short_list_asks_for_what_is_on_screen_while_the_list_is_made`. The mip limit, the
    features and the target's textures are untouched until then, so no frame mixes two tiers and
    the change stays `pending()`.
 3. Hidden frame. Once the list is made, and no load, minimised window or empty size holds it,

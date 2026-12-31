@@ -2465,6 +2465,7 @@ public:
     [[nodiscard]] bool settings_ready(ecs::World& world, const RenderSettings& next);
     void forget_next_settings() noexcept;  // a change settings_ready asked for is off
     static constexpr std::int64_t kSettingsWaitNs = 20'000'000'000;
+    void restart_settings_wait() noexcept;  // the time limit of a change begins now: its list is still being made, or nobody waits
     void set_settings_wait(std::int64_t ns) noexcept { settings_wait_ns_ = ns; }  // a change of upscaler has no timeout
     // Tests, with kWorkerSteps: the worker makes its next job and the call returns when it is made; false with nothing asked.
     bool step_threaded_pipelines();
@@ -3072,6 +3073,8 @@ private:
     bool asks_next_settings_ = false;  // this frame's view waits for next_settings_
     std::map<std::uint64_t, ViewSamples> view_samples_;
     std::int64_t settings_wait_ns_ = kSettingsWaitNs;
+    std::int64_t scale_since_ = 0;  // since when a change waits for the pass of a smaller picture; 0: none does
+    [[nodiscard]] bool next_scale_ready(const RenderSettings& next);
     bool settings_held_ = false;  // this frame's settings went through hold_settings
     [[nodiscard]] KeyedSettings keyed_settings(const RenderSettings& s) const noexcept;
     void drop_next_settings() noexcept;
