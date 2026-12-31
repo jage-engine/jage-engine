@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -349,6 +350,116 @@ JAGE_TEST(menu_stack, handheld_text_field_requests_steam_keyboard_and_handles_su
     JAGE_CHECK(stack.pop() && !open && dismiss_count == 1 && stack.depth() == 0);
 }
 
+
+// Bug: the keyboard was asked for by the style of the last pass, so a field in a box shown in the same step had the focus and no keyboard
+JAGE_TEST(menu_stack, the_handheld_keyboard_opens_for_a_field_focused_in_the_step_that_shows_its_box) {
+    PauseRequests pause;
+    PlatformServices services;
+    bool open = false, handheld = true;
+    int shown = 0, dismissed = 0;
+    TextInputRequest seen{};
+    SteamGateway gw;
+    gw.text_input.handheld = [&] { return handheld; };
+    gw.text_input.show = [&](const TextInputRequest& req) { ++shown; seen = req; open = true; return true; };
+    gw.text_input.poll = [](TextInputReply&) { return false; };
+    gw.text_input.dismiss = [&] { if (std::exchange(open, false)) ++dismissed; };
+    services.steam(std::move(gw));
+
+    jage::ui::Document doc;
+    doc.set_size(640, 480);
+    JAGE_CHECK(doc.load_markup(R"(<UI><Button name="start" text="Start" style="width: 120px; height: 32px"/>
+        <VisualElement name="chat" style="display: none">
+            <TextField name="line" text="Hello" style="width: 240px; height: 32px"/>
+            <NumberField name="amount" value="5" low="0" high="100" style="width: 160px; height: 32px"/>
+        </VisualElement></UI>)"));
+    MenuHost host;
+    host.open = [&](const ScreenDesc&, int) { return ScreenView{&doc, 1}; };
+    MenuStack stack(pause, std::move(host));
+    stack.bind(&services);
+    ScreenDesc desc;
+    desc.id = "game";
+    desc.markup = "game.xml";
+    desc.default_focus = "start";
+    JAGE_CHECK(stack.register_screen(desc) && stack.push("game"));
+    auto *start = doc.find("start"), *chat = doc.find("chat"), *line = doc.find("line"), *amount = doc.find("amount");
+    if (!start || !chat || !line || !amount) { JAGE_CHECK(false); return; }
+    const auto show = [&](bool on) { chat->set_inline_property("display", on ? "flex" : "none"); };
+    const auto close = [&] { doc.focus(start); show(false); (void)doc.update(0); };
+
+    show(true);
+    doc.focus(line);
+    stack.update(0.016f);
+    std::printf("    shown and focused: asked %d times, box %d x %d at y %d, text '%s'\n", shown, seen.width, seen.height, seen.y, seen.initial.c_str());
+    JAGE_CHECK(open && shown == 1 && doc.focused() == line && seen.initial == "Hello" && seen.width == 240 && seen.height == 32 && seen.y >= 32);
+    stack.update(0.016f);
+    JAGE_CHECK(open && shown == 1 && dismissed == 0);
+
+    // hidden again in the same step, or left for another control: nobody waits for a keyboard
+    close();
+    JAGE_CHECK(!open && dismissed == 1);
+    show(true);
+    doc.focus(line);
+    show(false);
+    stack.update(0.016f);
+    JAGE_CHECK(!open && shown == 1 && doc.focused() == start);
+    show(true);
+    doc.focus(line);
+    doc.focus(start);
+    stack.update(0.016f);
+    stack.update(0.016f);
+    JAGE_CHECK(!open && shown == 1 && doc.focused() == start);
+
+    // a number field's pad gives way to the keyboard
+    close();
+    show(true);
+    doc.focus(amount);
+    stack.update(0.016f);
+    (void)doc.update(0);
+    std::printf("    number field: asked %d times, box %d wide, text '%s', pads %zu\n", shown, seen.width, seen.initial.c_str(), doc.query(".jage-number-pad").size());
+    JAGE_CHECK(open && shown == 2 && doc.focused() == amount && seen.width == 160 && seen.initial == "5" && doc.query(".jage-number-pad").empty());
+
+    // a field added in the step has no box either
+    close();
+    show(true);
+    (void)doc.update(0);
+    auto& added = chat->add(jage::ui::make_element("TextField"));
+    added.set_inline_style("width: 200px; height: 32px");
+    doc.focus(&added);
+    stack.update(0.016f);
+    JAGE_CHECK(open && shown == 3 && seen.width == 200);
+
+    // a screen that leaves in the pass takes its field with it, after the pass
+    close();
+    std::size_t depth = 0;
+    line->set_inline_property("width", "250px");
+    line->on_geometry_changed = [&](jage::ui::Element&, const jage::ui::Rect&, const jage::ui::Rect&) { (void)stack.pop(); depth = stack.depth(); };
+    show(true);
+    doc.focus(line);
+    stack.update(0.016f);
+    JAGE_CHECK(!open && shown == 3 && depth == 1 && stack.depth() == 0);
+    line->on_geometry_changed = nullptr;
+
+    // a game that asks itself, outside a handheld session, with a provider and without one
+    JAGE_CHECK(stack.push("game"));
+    close();
+    handheld = false;
+    show(true);
+    doc.focus(line);
+    JAGE_CHECK(stack.request_text_input() == PlatformResult::Ok);
+    stack.update(0.016f);
+    JAGE_CHECK(open && shown == 4 && seen.width == 250);
+    close();
+    stack.bind(static_cast<PlatformServices*>(nullptr));
+    int fallbacks = 0;
+    float width = 0;
+    stack.on_text_input_fallback = [&](jage::ui::Document&, jage::ui::Element& e) { ++fallbacks; width = e.box().world.width; };
+    show(true);
+    doc.focus(line);
+    JAGE_CHECK(stack.request_text_input() == PlatformResult::NotSupported && fallbacks == 0);
+    stack.update(0.016f);
+    stack.update(0.016f);
+    JAGE_CHECK(fallbacks == 1 && width == 250 && doc.focused() == line);
+}
 
 JAGE_TEST(menu_stack, handheld_keyboard_covers_number_field_bindings_reopen_field_lifetime_and_removal) {
     PauseRequests pause;

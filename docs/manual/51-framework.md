@@ -1731,6 +1731,14 @@ Managed games override `IsHandheldSession`, `ShowTextInput`, `PollTextInput` and
 `MenuStack::request_text_input` or `Menus.RequestTextInput` also triggers the
 provider on demand for the currently focused text field.
 
+The request carries the field's box, so a field focused in the step that shows
+or adds it waits for the style and layout pass of the next `MenuStack::update`
+and asks then: in the player and the editor in the same frame for code in
+`Update`, a simulation step or a UI handler. A field that is hidden again or left
+before that pass, or whose screen changes in it, asks for nothing; the answer of
+an explicit request in that step says only whether a provider is there. The
+fallback waits in the same way.
+
 The request carries the field's placeholder or label as description, its initial
 text, single-line or multi-line mode, `max-length` cap and world bounding box in
 panel layout units (multiplied by `Document::pixel_grid()` when set; hosts with
@@ -1765,7 +1773,8 @@ Tests: `framework.platform_services`
 (`steam_text_input_submit_cancel_protected_and_unavailable_fallback`),
 `framework.menu_stack`
 (`handheld_text_field_requests_steam_keyboard_and_handles_submit_cancel_focus_password_and_fallback`,
-`handheld_keyboard_covers_number_field_bindings_reopen_field_lifetime_and_removal`),
+`handheld_keyboard_covers_number_field_bindings_reopen_field_lifetime_and_removal`,
+`the_handheld_keyboard_opens_for_a_field_focused_in_the_step_that_shows_its_box`),
 `framework.platform_game`, the `steam-keyboard` test-scene probe and
 `jage steam keyboard submit|cancel|password|fallback`.
 

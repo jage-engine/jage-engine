@@ -359,6 +359,14 @@ bool MenuStack::execute(Command& command) {
 
 void MenuStack::update(float dt) {
     if (busy_) return;
+    if (const std::uint64_t wanted = std::exchange(text_input_wanted_, 0); wanted != 0 && view().document && !entries_.back().exiting) {
+        auto* doc = view().document;
+        busy_ = true;
+        (void)doc->update(0);
+        busy_ = false;
+        auto* field = doc->focused();
+        if (queue_.empty() && field && field->id() == wanted) (void)request_text_input_for(*doc, *field, true);
+    }
     if (text_input_open_) {
         const bool alive = !entries_.empty() && !entries_.back().exiting &&
                            view().document == text_input_doc_ && text_input_doc_ != nullptr &&
@@ -435,13 +443,19 @@ PlatformResult MenuStack::request_text_input() {
     return request_text_input_for(*doc, *focused);
 }
 
-PlatformResult MenuStack::request_text_input_for(jage::ui::Document& doc, jage::ui::Element& element) {
-    if (!find_active_field(doc, element.id())) return PlatformResult::InvalidArgument;
+PlatformResult MenuStack::request_text_input_for(jage::ui::Document& doc, jage::ui::Element& element, bool laid_out) {
+    if (!doc.can_focus(element)) return PlatformResult::InvalidArgument;
     if (text_input_open_ && (text_input_doc_ != &doc || text_input_field_id_ != element.id() ||
                              !text_input_doc_ || !find_active_field(*text_input_doc_, text_input_field_id_))) {
         cancel_text_input();
     }
-    if (!platform_ || !platform_->text_input_available()) {
+    const bool available = platform_ && platform_->text_input_available();
+    // shown or added since the last pass: the request carries the field's box, which the pass in update() makes
+    if (!laid_out && (!find_active_field(doc, element.id()) || element.box().world.width <= 0)) {
+        text_input_wanted_ = element.id();
+        return available ? PlatformResult::Ok : PlatformResult::NotSupported;
+    }
+    if (!available) {
         if (on_text_input_fallback) on_text_input_fallback(doc, element);
         return PlatformResult::NotSupported;
     }

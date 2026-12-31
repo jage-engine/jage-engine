@@ -131,7 +131,7 @@ private:
     bool leave();
     void refresh();
     [[nodiscard]] bool is_handheld_session() const;
-    PlatformResult request_text_input_for(jage::ui::Document& doc, jage::ui::Element& element);
+    PlatformResult request_text_input_for(jage::ui::Document& doc, jage::ui::Element& element, bool laid_out = false);  // false: a field without a box yet waits for update()
     void apply_text_input(const TextInputReply& reply);
     void cancel_text_input();
     BackAnswer send(ScreenEvent event);
@@ -147,6 +147,7 @@ private:
     bool text_input_open_ = false, suppress_text_input_focus_ = false;
     jage::ui::Document* text_input_doc_ = nullptr;
     std::uint64_t text_input_field_id_ = 0, suppressed_field_id_ = 0;
+    std::uint64_t text_input_wanted_ = 0;  // a focused field that waits for its first layout before the keyboard is asked for
 };
 
 }  // namespace jage::framework
