@@ -243,7 +243,7 @@ JAGE_TEST(lan, a_join_by_address_and_code_says_why_it_ended) {
         ask.host = at;
         ask.protocol_id = protocol_id;
         ask.join_code = code;
-        ask.timeout_ms = timeout_ms;
+        ask.timeout_ms = ask.code_ms = timeout_ms;
         return lan_ask(ask, game, token);
     };
     check(asks(one.search(), 424242, Config{}.protocol_id + 3) == LanAnswer::OtherVersion, "a host of another protocol number");
@@ -268,6 +268,143 @@ JAGE_TEST(lan, a_join_by_address_and_code_says_why_it_ended) {
     lc.refusal_backoff_ns = lc.refusal_backoff_max_ns = 600'000'000'000;
     RunningHost waits(lc);
     check(asks(waits.search(), 424243) == LanAnswer::WrongCode && asks(waits.search(), 424242, Config{}.protocol_id, 600) == LanAnswer::Waits, "a host that takes no code for a while");
+}
+
+namespace {
+LanHostConfig standing_host() {
+    LanHostConfig lc;
+    lc.name = "Loads";
+    lc.bind = Address::ipv4(127, 0, 0, 1, 0);
+    lc.discovery_port = 0;
+    lc.join_code = 424242;
+    return lc;
+}
+}  // namespace
+
+// A host whose thread stands from the moment it listens (a long first frame, a level that loads) is found, lets the code in and refuses the rest in the same words.
+JAGE_TEST(lan, a_host_that_stands_answers_a_search_and_a_join) {
+    LanHostConfig lc = standing_host();
+    lc.refusal_backoff_ns = lc.refusal_backoff_max_ns = 600'000'000'000;
+    LanHost host;
+    check(host.start(lc), "the LAN host starts");
+    const std::int64_t listens = platform::monotonic_ns();
+    const Address at = Address::ipv4(127, 0, 0, 1, host.discovery_port());
+    std::array<std::uint8_t, kConnectTokenBytes> token{};
+    std::vector<LanGame> games;
+    LanAnswer version = LanAnswer::Stopped, right = version, wrong = version, after = version;
+    std::atomic<bool> stop{false}, ended{false};
+    jage::test::Thread guest([&] {
+        LanSearch search;
+        search.timeout_ms = jage::test::kNetworkBudgetMs;
+        search.discovery_port = at.port;
+        search.extra = std::span<const Address>(&at, 1);
+        std::atomic<bool> found{false};
+        search.stop = &found;
+        search.changed = [&](std::span<const LanGame> all) {
+            games.assign(all.begin(), all.end());
+            found = true;
+        };
+        const auto asks = [&](std::uint32_t code, std::uint64_t protocol_id, std::array<std::uint8_t, kConnectTokenBytes>& into, int code_ms = jage::test::kNetworkBudgetMs / 4) {
+            LanGame game;
+            LanAsk ask;
+            ask.host = at;
+            ask.protocol_id = protocol_id;
+            ask.join_code = code;
+            ask.timeout_ms = jage::test::kNetworkBudgetMs;
+            ask.code_ms = code_ms;
+            ask.stop = &stop;
+            return lan_ask(ask, game, into);
+        };
+        std::array<std::uint8_t, kConnectTokenBytes> none{};
+        right = asks(424242, Config{}.protocol_id, token);
+        version = asks(424242, Config{}.protocol_id + 3, none);
+        wrong = asks(424243, Config{}.protocol_id, none);
+        if (!stop.load()) after = asks(424242, Config{}.protocol_id, none, 600);
+        if (!stop.load()) (void)lan_search(search);
+        ended = true;
+    });
+    // no update for 3 s, nor before the guest has every answer
+    while (platform::monotonic_ns() < listens + 3'000'000'000 || (!ended.load() && platform::monotonic_ns() < listens + jage::test::kNetworkBudgetNs / 2)) platform::sleep_ns(1'000'000);
+    const bool held = ended.load();
+    stop = true;
+    guest.join();
+    check(held && right == LanAnswer::Granted, "the code is let in while the host stands");
+    check(version == LanAnswer::OtherVersion && wrong == LanAnswer::WrongCode, "another version and a wrong code have their own answers");
+    check(after == LanAnswer::Waits, "the pause after a wrong code holds while the host stands");
+    check(games.size() == 1 && games[0].name == "Loads" && games[0].max_players == lc.max_clients, "a search lists the host");
+    check(host.joins() == 1 && host.refused_joins() == 1 && host.code_rotations() == 0 && host.join_code() == 424242, "one join and one refusal are counted");
+    if (right != LanAnswer::Granted) return;
+    std::atomic<bool> over{false};
+    jage::test::Thread frames([&] {
+        for (; !over.load(); platform::sleep_ns(200'000)) host.update(platform::monotonic_ns());
+    });
+    UdpLink link;
+    check(link.open(Address::ipv4(127, 0, 0, 1, 0)), "binds");
+    Client c(link);
+    check(connect_udp(c, token), "the token connects once the host runs");
+    over = true;
+    frames.join();
+}
+
+// While nobody answers, the join asks on; told to stop it ends then and not at its own time.
+JAGE_TEST(lan, a_join_given_up_while_it_asks_ends) {
+    platform::UdpSocket silent;
+    platform::SocketAddress own;
+    check(Address::ipv4(127, 0, 0, 1, 0).to(own) && silent.open(own), "a port that never answers");
+    std::atomic<bool> stop{false}, ended{false};
+    LanAnswer answer = LanAnswer::Granted;
+    jage::test::Thread guest([&] {
+        LanGame game;
+        std::array<std::uint8_t, kConnectTokenBytes> token{};
+        LanAsk ask;
+        ask.host = Address::ipv4(127, 0, 0, 1, silent.local_address().port);
+        ask.timeout_ms = jage::test::kNetworkBudgetMs;
+        ask.stop = &stop;
+        answer = lan_ask(ask, game, token);
+        ended = true;
+    });
+    int asked = 0;
+    std::array<std::uint8_t, 1500> buffer{};
+    for (const std::int64_t end = platform::monotonic_ns() + jage::test::kNetworkBudgetNs / 4; asked < 200 && platform::monotonic_ns() < end;) {
+        platform::SocketAddress from;
+        if (silent.wait(10) && silent.recv_from(from, buffer) > 0) ++asked;
+    }
+    check(asked == 200 && !ended.load(), "it asks again and again");
+    const std::int64_t told = platform::monotonic_ns();
+    stop = true;
+    guest.join();
+    check(answer == LanAnswer::Stopped, "a join that is given up");
+    jage::test::hang_guard("net.lan a join told to stop, not its own time", static_cast<double>(platform::monotonic_ns() - told) / 1e6, jage::test::kNetworkBudgetMs / 4, "ms");
+}
+
+// A host that ends while its answers are under way beside a thread that stands leaves nobody who answers.
+JAGE_TEST(lan, a_host_that_ends_while_it_is_asked_answers_nobody) {
+    for (int round = 0; round < 3; ++round) {
+        LanHostConfig lc = standing_host();
+        auto host = std::make_unique<LanHost>();
+        check(host->start(lc), "the LAN host starts");
+        const Address at = Address::ipv4(127, 0, 0, 1, host->discovery_port());
+        const auto asks = [&](int timeout_ms, const std::atomic<bool>* stop) {
+            LanGame game;
+            std::array<std::uint8_t, kConnectTokenBytes> token{};
+            LanAsk ask;
+            ask.host = at;
+            ask.join_code = 424242;
+            ask.timeout_ms = timeout_ms;
+            ask.stop = stop;
+            return lan_ask(ask, game, token);
+        };
+        std::atomic<bool> stop{false};
+        jage::test::Thread guest([&] {
+            while (!stop.load()) (void)asks(jage::test::kNetworkBudgetMs, &stop);
+        });
+        for (const std::int64_t end = platform::monotonic_ns() + jage::test::kNetworkBudgetNs / 4; host->joins() < 2 && platform::monotonic_ns() < end;) platform::sleep_ns(1'000'000);
+        check(host->joins() >= 2, "it answers while its thread stands");
+        host.reset();
+        stop = true;
+        guest.join();
+        check(asks(400, nullptr) == LanAnswer::NoAnswer, "nobody answers after its end");
+    }
 }
 
 // A search hands on what it has with each answer and ends when it is told to.

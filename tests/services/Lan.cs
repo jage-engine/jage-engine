@@ -170,7 +170,7 @@ namespace ServicesFixture
             r.Put("code_in_log", scene.Logged(fresh));
         });
 
-        // frames go on while a search and a join that nobody answers run
+        // frames go on while a search and a join that nobody answers run; the join asks on until the game gives it up
         [UnmanagedCallersOnly]
         public static int LanFrames(byte* utf8, int length) => Call(utf8, length, r =>
         {
@@ -193,8 +193,11 @@ namespace ServicesFixture
             r.Put("search_frames", Frames(() => search.Running));
             r.Put("found", search.Games.Count);
             Jage.Sessions.Join(guest, LanGame.At("127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture))!, 424242);
-            r.Put("join_frames", Frames(() => Jage.Sessions.LanJoin(guest) == LanJoinState.Asking));
+            var asking = System.Diagnostics.Stopwatch.StartNew();
+            r.Put("join_frames", Frames(() => Jage.Sessions.LanJoin(guest) == LanJoinState.Asking && asking.Elapsed.TotalSeconds < 3));
             r.Put("join", Jage.Sessions.LanJoin(guest).ToString());
+            NetWorlds.Disconnect(guest);
+            r.Put("given_up", Jage.Sessions.LanJoin(guest).ToString());
             NetWorlds.Destroy(guest);
         });
 
@@ -206,7 +209,20 @@ namespace ServicesFixture
             var server = NetWorlds.CreateServer("lan harbour");
             ushort search = LanScene.Unused();
             r.Put("hosted", Jage.Sessions.Host(server, new ServerSettings { Name = "lan harbour", Port = 0, Lan = "Harbour", DiscoveryPort = search }) != 0);
-            r.Put("asks", Guest("{\"port\": " + search.ToString(CultureInfo.InvariantCulture) + ", \"code\": " + Jage.Sessions.JoinCode(server).ToString(CultureInfo.InvariantCulture) + "}"));
+            string Asks() => Guest("{\"port\": " + search.ToString(CultureInfo.InvariantCulture) + ", \"code\": " + Jage.Sessions.JoinCode(server).ToString(CultureInfo.InvariantCulture) + "}");
+            r.Put("asks", Asks());
+            // no frame of the host for 3 s after it listens
+            string Held()
+            {
+                string state = "state 1";
+                for (var clock = System.Diagnostics.Stopwatch.StartNew(); clock.Elapsed.TotalSeconds < 3 || (state == "state 1" && clock.Elapsed.TotalSeconds < 60); System.Threading.Thread.Sleep(1))
+                {
+                    state = Guest("{}");
+                    if (state == "state 8" && Asks() == "True") state = "state 1";  // the loopback held the exchange up
+                }
+                return state;
+            }
+            r.Put("held", Held());
             string Plays()
             {
                 string state = "";

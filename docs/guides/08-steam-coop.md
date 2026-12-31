@@ -32,6 +32,7 @@ Two people can play in the same network without Steam and without any setting. T
 - The list stays empty: type the address from the host's lobby into the address field, type the code and select **Join**. Some networks keep their devices apart, guest networks for example.
 - macOS asks each player once whether the game may find devices in the local network, with the reason in `player.usage.local_network` of `project.json`. Choose **Allow** and search again. A player who chose otherwise changes it in System Settings, Privacy & Security, Local Network.
 - The host's computer has a firewall: let the game through. It listens on the UDP ports 7800 and 47800.
+- While the lobby says that it asks the host, wait: a host whose game still loads answers a little later. Without an answer the join ends after 12 seconds, and going back from the lobby ends it at once.
 - The lobby says in a sentence when the code is wrong, the host does not answer, the host plays another version or the game is full. Its texts are in `localization/menus`.
 
 To start two instances from a terminal, give one the game words `-- --host --join-code 424242 --name Ada` and the other `-- --join 127.0.0.1 --join-code 424242 --name Bea`. The manual's section [Play in the local network](../manual/29-hosting.md) has the C# lines for a game of your own.

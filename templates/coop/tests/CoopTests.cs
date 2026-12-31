@@ -117,6 +117,31 @@ namespace __NAME__.Tests
                 }
             }
 
+            yield return Until(() => friend.Menus.Visible);
+            // nobody hosts yet: the friend asks on for longer than a slow host needs, the lobby says so, and going back gives the join up
+            friend.Menus.Address = "127.0.0.1";
+            friend.Menus.Code = "171717";
+            friend.Menus.Action!(Jage.Framework.LobbyAction.Join, 0);
+            Expect.Equal(Sentence("asking"), Said());
+            double asked = clock.Elapsed.TotalSeconds;
+            yield return Until(() => Said() != Sentence("asking") || clock.Elapsed.TotalSeconds > asked + 2);
+            Expect.Equal(Sentence("asking"), Said());
+            Expect.True(Live(friend.Client), "the join ended while the lobby said that the host is asked");
+            friend.Menus.Code = "";
+            friend.Menus.Action!(Jage.Framework.LobbyAction.Join, 0);
+            Expect.Equal(Sentence("code.missing"), Said());
+            Expect.False(Live(friend.Client), "a join without a code left the one before asking");
+            friend.Menus.Code = "171717";
+            friend.Menus.Action!(Jage.Framework.LobbyAction.Join, 0);
+            Expect.Equal(Sentence("asking"), Said());
+            Jage.Framework.Menus.Pop();
+            yield return Until(() => !Live(friend.Client));
+            Expect.False(Live(friend.Client), "the join went on after the player left the lobby");
+            Expect.True(friend.Menus.Open(), "the lobby did not open again");
+            yield return Until(() => friend.Menus.Visible);
+            Expect.Equal("", Said());
+            friend.Menus.Address = friend.Menus.Code = "";
+
             // a second time as well: the ports of the first are free again
             Expect.True(host.Host() && host.Host(), "the host did not start");
             uint code = Sessions.JoinCode(host.Server);

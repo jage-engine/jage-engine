@@ -174,11 +174,11 @@ JAGE_TEST(sessions, a_search_and_a_join_by_code_run_beside_the_frames) {
     if (r.empty()) return;
     std::printf("    %s frames during a search of 1 s, %s during a join nobody answers\n", r.at("search_frames").c_str(), r.at("join_frames").c_str());
     JAGE_CHECK(std::strtol(r.at("search_frames").c_str(), nullptr, 10) > 20 && r.at("found") == "0");
-    JAGE_CHECK(std::strtol(r.at("join_frames").c_str(), nullptr, 10) > 20 && r.at("join") == "NoAnswer");
+    JAGE_CHECK(std::strtol(r.at("join_frames").c_str(), nullptr, 10) > 20 && r.at("join") == "Asking" && r.at("given_up") == "None");
     JAGE_CHECK(jage::core::frame_load_waits().count == before);
 }
 
-// The host's main thread stands three times as long as a connection may be silent.
+// The host's main thread stands for 3 s once it listens, in which the guest is let in, and later three times as long as a connection may be silent.
 JAGE_TEST(sessions, a_lan_host_whose_main_thread_stands_keeps_its_guest) {
     jage::ecs::World w;
     jage::sim::Simulation s(w, 30);
@@ -186,7 +186,7 @@ JAGE_TEST(sessions, a_lan_host_whose_main_thread_stands_keeps_its_guest) {
     const Results r = call("LanStandingHost", w, s);
     g_lan_guest.reset();
     if (r.empty()) return;
-    JAGE_CHECK(r.at("hosted") == "True" && r.at("asks") == "True" && r.at("joined") == "joined");
+    JAGE_CHECK(r.at("hosted") == "True" && r.at("asks") == "True" && r.at("held") == "state 2" && r.at("joined") == "joined");
     JAGE_CHECK(r.at("stands") == "True" && r.at("after") == "joined" && r.at("guests") == "1");
 }
 

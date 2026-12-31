@@ -53,6 +53,7 @@ struct SessionOptions {
     std::vector<net::Address> public_addresses;
     bool lan = false;                            // listen starts a LAN host with discovery and a join code; its tokens alone are admitted
     net::LanHostConfig lan_config;               // name, code and discovery port; the rest comes from this session and from listen
+    int lan_ask_ms = net::kLanAskMs;             // client: how long join_lan asks a host that says nothing
     WebListening web;                            // what listen and listen_web open for pages
     ServerConfig server;
     ClientConfig client;
@@ -153,7 +154,7 @@ public:
     // A wss://, ws:// or https:// endpoint (jage::net::WebEndpoint): the token's own addresses are for UDP alone.
     bool connect_web(std::string_view endpoint, std::span<const std::uint8_t> token, std::string& error);
     void disconnect(NetDisconnectReason reason = NetDisconnectReason::Requested);  // the server learns the reason
-    // Client: a background job asks the LAN host answering searches at `host`, an update connects once let in; a further call or connect ends the one before.
+    // Client: background jobs ask the LAN host answering searches at `host`, an update connects once let in; a disconnect, a further call or connect ends it at once.
     bool join_lan(const net::Address& host, std::uint32_t join_code, std::string& error);
     [[nodiscard]] LanJoinState lan_join() const noexcept { return lan_join_; }
 
@@ -204,6 +205,7 @@ private:
     std::shared_ptr<LanAsking> asking_;  // shared with the job that asks
     LanJoinState lan_join_ = LanJoinState::None;
     void end_lan_join() noexcept;
+    void ask_lan();
     void read_lan_answer();
     void follow_lan_join();
     [[nodiscard]] bool open_web(const net::Address& bind, WebPorts& out, std::string& error) const;

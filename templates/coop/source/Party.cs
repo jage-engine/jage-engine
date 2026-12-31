@@ -158,7 +158,7 @@ namespace __NAME__
         static readonly Comparison<LobbyMember> ById = (a, b) => a.Id.CompareTo(b.Id);
         LanSearch? search;
         IReadOnlyList<LanGame> games = System.Array.Empty<LanGame>();
-        bool hello, joined;
+        bool hello, joined, asks, shown;
         float waiting;
         ulong room;
         uint shownCode;
@@ -232,6 +232,7 @@ namespace __NAME__
         // The answers come in while the search runs: Pump shows them.
         public void Find()
         {
+            if (asks) Stop();
             search?.Cancel();
             search = Sessions.FindLan(wanted);
             games = System.Array.Empty<LanGame>();
@@ -258,6 +259,7 @@ namespace __NAME__
         // The listed game of this id, or the address that was typed, with the six digits the host sees.
         public bool Join(ulong id)
         {
+            if (asks) Stop();  // another join takes the place of the one that asks
             string typed = Menus.Address.Trim();
             LanGame? game = id > 0 && (int)id <= games.Count ? games[(int)id - 1] : LanGame.At(typed.Contains(':') ? typed : typed + ":" + wanted.ToString(CultureInfo.InvariantCulture));
             if (game == null) { Menus.Status("address.wrong"); return false; }
@@ -266,7 +268,9 @@ namespace __NAME__
             Stop();
             Client = NetWorlds.CreateClient("coop player");
             if (!Client.IsLiveClient() || !Sessions.Join(Client, game, code)) { Stop(); Menus.Status("error"); return false; }
-            Menus.Status("pending");
+            asks = true;
+            shown = Menus.Visible;
+            Menus.Status("asking");
             return true;
         }
 
@@ -278,8 +282,12 @@ namespace __NAME__
             if (joined && !now) { Stop(); Menus.Left(); Menus.Status("lost.lan"); return; }
             if (!now)
             {
+                if (GaveUp()) { Stop(); Menus.Status(""); return; }
+                LanJoinState state = Sessions.LanJoin(Client);
                 waiting += seconds;
-                string? why = Why(Sessions.LanJoin(Client)) ?? (waiting > 15f ? "error" : null);
+                // 15 s at most for the host's answer, then 30 s: a host that still loads lets nobody into the room
+                if (asks && state != LanJoinState.Asking) { asks = false; waiting = 0f; Menus.Status("pending"); }
+                string? why = Why(state) ?? (waiting > (asks ? 15f : 30f) ? asks ? "silent" : "error" : null);
                 if (why != null) { Stop(); Menus.Status(why); }
                 return;
             }
@@ -288,6 +296,13 @@ namespace __NAME__
             Playing = Started();
             if (!Playing) Room();
             if (room != 0 && Server.IsLiveServer()) Invite();
+        }
+
+        // A player who goes back from the lobby before the host let him in no longer wants to join.
+        bool GaveUp()
+        {
+            shown |= Menus.Visible;
+            return shown && !Server.IsLiveServer() && !Menus.Visible && (!Jage.Framework.Menus.IsOpen || Jage.Framework.Menus.Current is MainMenu);
         }
 
         // The sentence of a join that ended (localization/menus), null while it is under way.
@@ -332,7 +347,7 @@ namespace __NAME__
             }
             if (Server.IsLiveServer()) NetWorlds.Destroy(Server);
             Client = Server = default;
-            Playing = hello = joined = false;
+            Playing = hello = joined = asks = shown = false;
             waiting = 0f;
             room = 0;
             shownCode = 0;

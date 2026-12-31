@@ -72,6 +72,9 @@
     "jage.lobby.address.wrong": {
       "value": "Das ist keine Adresse. Sie sieht aus wie 10.0.0.5."
     },
+    "jage.lobby.asking": {
+      "value": "Der Gastgeber wird gefragt, ob du dazukommen kannst. Lädt das Spiel bei ihm noch, dauert das ein paar Sekunden."
+    },
     "jage.lobby.code.wrong": {
       "value": "Der Beitrittscode ist falsch. Frag den Gastgeber nach den sechs Ziffern in der Lobby."
     },

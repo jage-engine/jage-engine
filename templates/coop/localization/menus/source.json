@@ -93,6 +93,9 @@
     "jage.lobby.address.wrong": {
       "type": "text"
     },
+    "jage.lobby.asking": {
+      "type": "text"
+    },
     "jage.lobby.code.wrong": {
       "type": "text"
     },

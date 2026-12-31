@@ -3455,6 +3455,7 @@ JAGE_TEST(hosting, a_lan_session_is_joined_by_its_code_and_a_join_that_ends_says
     const net::Address search = net::Address::ipv4(127, 0, 0, 1, host.lan()->discovery_port());
     SessionOptions co;
     co.role = NetRole::Client;
+    co.lan_ask_ms = 3'000;
     SessionOptions other = co;
     other.protocol_id += 1;
     Session guest(co), late(co), newer(other);
@@ -3500,6 +3501,74 @@ JAGE_TEST(hosting, a_lan_session_is_joined_by_its_code_and_a_join_that_ends_says
     second.update();
     guest.disconnect();
     check(guest.lan_join() == LanJoinState::None, "a disconnect ends the join");
+}
+
+// The guest asks before the host listens, and the host's thread then stands: the guest asks on, is let in meanwhile and is in the game once the host runs.
+JAGE_TEST(hosting, a_lan_host_that_listens_late_and_stands_lets_its_guest_in) {
+    if (!jage::test::require_udp()) return;
+    const jage::jobs::ScopedStart pool(4);
+    Said said("");
+    SessionOptions co;
+    co.role = NetRole::Client;
+    Session guest(co);
+    (void)player_prefab(guest);
+    (void)flag_prefab(guest);
+    check(join(guest), "a client session joins");
+    jage::platform::UdpSocket silent;
+    check(silent.open([] {
+        jage::platform::SocketAddress own;
+        (void)net::Address::ipv4(127, 0, 0, 1, 0).to(own);
+        return own;
+    }()), "a port that does not answer yet");
+    const net::Address search = net::Address::ipv4(127, 0, 0, 1, silent.local_address().port);
+    std::string error;
+    const auto asks = [&] { check(guest.join_lan(search, 424242, error) && guest.lan_join() == LanJoinState::Asking, "the join starts: " + error); };
+    const auto run = [&](std::int64_t ns, const auto& done) {
+        for (const std::int64_t end = jage::platform::monotonic_ns() + ns; !done() && jage::platform::monotonic_ns() < end; jage::platform::sleep_ns(1'000'000)) guest.update();
+    };
+    asks();
+    run(100'000'000, [] { return false; });
+    guest.disconnect();
+    check(guest.lan_join() == LanJoinState::None, "a join given up while it asks has ended in the same call");
+    run(300'000'000, [] { return false; });
+    check(guest.lan_join() == LanJoinState::None && said.count("does not answer") == 0, "and nothing comes after it");
+    asks();
+    run(2'000'000'000, [] { return false; });
+    check(guest.lan_join() == LanJoinState::Asking, "the guest asks on while nobody listens");
+    silent.close();
+    SessionOptions so;
+    so.role = NetRole::Server;
+    so.name = "late harbour";
+    so.lan = true;
+    so.lan_config.discovery_port = search.port;
+    so.lan_config.join_code = 424242;
+    auto host = std::make_unique<Session>(so);  // in no session registry: another process to its guest
+    net::Address at;
+    udp_server(*host, at);
+    if (host->lan() == nullptr) return;
+    // no update of the host for 3 s, nor before the guest has its answer
+    const std::int64_t listens = jage::platform::monotonic_ns();
+    run(jage::test::kNetworkBudgetNs, [&] {
+        if (guest.lan_join() == LanJoinState::Waits) asks();  // the loopback held the exchange up
+        return guest.lan_join() != LanJoinState::Asking && jage::platform::monotonic_ns() >= listens + 3'000'000'000;
+    });
+    check(guest.lan_join() == LanJoinState::Connecting && host->lan()->joins() >= 1, "it is let in while the host stands");
+    run(jage::test::kNetworkBudgetNs, [&] {
+        host->update();
+        return guest.lan_join() != LanJoinState::Connecting;
+    });
+    check(guest.lan_join() == LanJoinState::Joined && in_game(guest), "and is in the game once the host runs");
+    // a host that ends while another guest asks
+    co.lan_ask_ms = 2'000;
+    Session late(co);
+    (void)player_prefab(late);
+    (void)flag_prefab(late);
+    check(join(late) && late.join_lan(search, 424242, error), "another guest asks: " + error);
+    late.update();
+    host.reset();
+    for (const std::int64_t end = jage::platform::monotonic_ns() + jage::test::kNetworkBudgetNs;
+         (late.lan_join() == LanJoinState::Asking || late.lan_join() == LanJoinState::Connecting) && jage::platform::monotonic_ns() < end; jage::platform::sleep_ns(1'000'000)) late.update();
+    check((late.lan_join() == LanJoinState::NoAnswer || late.lan_join() == LanJoinState::Waits) && !in_game(late), "nobody gets into a host that ended");
 }
 
 // The host's phone stopped the app: his guest waits past the token's timeout and is told as for a host that stands.

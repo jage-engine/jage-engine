@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -24,6 +25,7 @@ constexpr std::size_t kHeaderBytes = 8 + 1 + 8;
 constexpr std::size_t kMaxName = lan_detail::kMaxName;
 constexpr std::size_t kMaxExchanges = 64;
 constexpr std::int64_t kExchangeLife = 10'000'000'000;
+constexpr std::int64_t kStall = 250'000'000;  // a longer gap between two updates is the host's own standstill
 
 std::uint64_t unix_now() { return static_cast<std::uint64_t>(platform::wall_ns() / 1'000'000'000); }
 
@@ -166,6 +168,7 @@ std::array<std::uint8_t, kConnectTokenBytes> LoopbackHost::token(std::uint64_t c
 bool LanHost::open(const LanHostConfig& config, Config transport, ServerConfig& settings, std::string& error) {
     config_ = config;
     transport_ = std::move(transport);
+    transport_.any_thread = true;  // a beacon of the thread beside counts the server's players
     platform::SocketAddress d;
     if (!config.bind.to(d) || !game_.open(config.bind)) {
         error = "cannot bind UDP " + to_string(config.bind);
@@ -197,6 +200,9 @@ bool LanHost::open(const LanHostConfig& config, Config transport, ServerConfig& 
 void LanHost::attach(Server& server) {
     server_ = &server;
     server_->add_link(game_);
+    owner_real_ = platform::monotonic_ns();
+    if (platform::start_thread_with_stack(platform::ThreadKind::Service, std::size_t{1} << 20, [](void* self) { static_cast<LanHost*>(self)->answer_beside(); }, this, beside_)) return;
+    core::emit(core::Severity::Warning, "net", "the LAN host's thread did not start: no search finds the host and no join is answered while its main thread stands");
 }
 
 bool LanHost::start(const LanHostConfig& config, Config transport) {
@@ -209,6 +215,7 @@ bool LanHost::start(const LanHostConfig& config, Config transport) {
 }
 
 std::array<std::uint8_t, kConnectTokenBytes> LanHost::token(const Address& at) {
+    const std::lock_guard lock(mutex_);
     std::array<std::uint8_t, kConnectTokenBytes> t{};
     TokenRequest r;
     r.protocol_id = transport_.protocol_id;
@@ -232,7 +239,17 @@ struct LanHost::Exchange {
 };
 
 LanHost::LanHost() = default;
-LanHost::~LanHost() = default;
+LanHost::~LanHost() { stop_answering(); }
+
+void LanHost::stop_answering() {
+    {
+        const std::lock_guard lock(mutex_);
+        ends_ = true;
+    }
+    wake_.notify_all();
+    if (beside_.joinable) platform::join_thread(beside_);
+    discovery_.close();
+}
 
 void LanHost::refuse(const platform::SocketAddress& from, std::span<const std::uint8_t> sid) {
     ++refused_;
@@ -345,8 +362,7 @@ void LanHost::answer(const platform::SocketAddress& from, std::span<const std::u
     (void)discovery_.send_to(from, std::span<const std::uint8_t>(out.data(), w.size() + kConnectTokenBytes + kTagBytes));
 }
 
-void LanHost::update(std::int64_t now_ns) {
-    if (server_ == nullptr) return;
+void LanHost::answer_waiting() {
     std::array<std::uint8_t, 1500> buffer{};
     for (int k = 0; k < 256; ++k) {
         platform::SocketAddress from;
@@ -355,7 +371,25 @@ void LanHost::update(std::int64_t now_ns) {
         if (n <= 0) break;
         answer(from, std::span<const std::uint8_t>(buffer.data(), static_cast<std::size_t>(n)));
     }
+}
+
+void LanHost::update(std::int64_t now_ns) {
+    if (server_ == nullptr) return;
+    {
+        const std::lock_guard lock(mutex_);
+        answer_waiting();
+        owner_real_ = platform::monotonic_ns();
+    }
     server_->update(now_ns);
+}
+
+void LanHost::answer_beside() {
+    platform::set_current_thread_name("net-lan-host");
+    std::unique_lock lock(mutex_);
+    while (!wake_.wait_for(lock, std::chrono::milliseconds(100), [&] { return ends_; })) {
+        const std::int64_t stood = platform::monotonic_ns() - owner_real_;
+        if (stood > kStall && stood <= std::int64_t{kStandSeconds} * 1'000'000'000) answer_waiting();
+    }
 }
 
 namespace {
@@ -363,6 +397,7 @@ namespace {
 constexpr std::int64_t kAskAgainNs = 500'000'000;
 constexpr std::int64_t kJoinAgainNs = 250'000'000;
 constexpr int kOtherVersions = 32;  // the protocol numbers on each side of this build's that a silent address is asked with
+constexpr int kOtherVersionsOften = 4;  // of the first questions all but the first ask with them, of the later ones every fourth
 
 bool stopped(const std::atomic<bool>* stop) noexcept { return stop != nullptr && stop->load(std::memory_order_relaxed); }
 
@@ -473,52 +508,66 @@ bool lan_join(const LanGame& game, std::uint64_t protocol_id, std::uint32_t join
     return exchange(s, host, join, token, platform::monotonic_ns() + std::int64_t{timeout_ms} * 1'000'000, nullptr) == Exchanged::Granted;
 }
 
-LanAnswer lan_ask(const LanAsk& a, LanGame& game, std::array<std::uint8_t, kConnectTokenBytes>& token) {
-    platform::UdpSocket s;
-    platform::SocketAddress host;
-    if (!a.host.to(host) || !s.open(platform::SocketAddress{})) return LanAnswer::NoAnswer;
-    const std::int64_t start = platform::monotonic_ns(), end = start + std::int64_t{a.timeout_ms} * 1'000'000, found_by = start + (end - start) / 2;
-    bool found = false, others = false;
-    std::int64_t next_ask = 0;
+void LanAsker::ask_again(std::int64_t now) {
+    ask(socket_, host_, ask_.protocol_id);
+    // a host answers its own protocol number alone, so a silent one is asked with the numbers beside this build's
+    const std::int64_t number = static_cast<std::int64_t>(ask_.protocol_id & 0xFFFF);
+    const bool others = asked_ != 0 && (asked_ < kOtherVersionsOften || asked_ % kOtherVersionsOften == 0);
+    for (std::int64_t n = std::max<std::int64_t>(0, number - kOtherVersions); others && n <= std::min<std::int64_t>(0xFFFF, number + kOtherVersions); ++n)
+        if (n != number) ask(socket_, host_, (ask_.protocol_id & ~std::uint64_t{0xFFFF}) | static_cast<std::uint64_t>(n));
+    ++asked_;
+    next_ask_ = now + kJoinAgainNs;
+}
+
+std::optional<LanAnswer> LanAsker::step(LanGame& game, std::array<std::uint8_t, kConnectTokenBytes>& token) {
+    if (stopped(ask_.stop)) return LanAnswer::Stopped;
+    const std::int64_t now = platform::monotonic_ns();
+    if (!socket_.open()) {
+        if (!ask_.host.to(host_) || !socket_.open(platform::SocketAddress{})) return LanAnswer::NoAnswer;
+        end_ = now + std::int64_t{ask_.timeout_ms} * 1'000'000;
+    }
     std::array<std::uint8_t, 1500> buffer{};
-    while (!found) {
-        const std::int64_t now = platform::monotonic_ns();
-        if (stopped(a.stop)) return LanAnswer::Stopped;
-        if (now >= found_by) return LanAnswer::NoAnswer;
-        if (now >= next_ask) {
-            ask(s, host, a.protocol_id);
-            // a host answers its own protocol number alone, so a silent one is asked with the numbers beside this build's
-            const std::int64_t number = static_cast<std::int64_t>(a.protocol_id & 0xFFFF);
-            for (std::int64_t n = std::max<std::int64_t>(0, number - kOtherVersions); others && n <= std::min<std::int64_t>(0xFFFF, number + kOtherVersions); ++n)
-                if (n != number) ask(s, host, (a.protocol_id & ~std::uint64_t{0xFFFF}) | static_cast<std::uint64_t>(n));
-            others = true;
-            next_ask = now + kJoinAgainNs;
-        }
-        if (!s.wait(10)) continue;
+    for (int k = 0; k < 256; ++k) {
         platform::SocketAddress from;
-        const std::ptrdiff_t n = s.recv_from(from, buffer);
-        if (n <= 0 || !(from == host)) continue;
+        const std::ptrdiff_t n = socket_.recv_from(from, buffer);
+        if (n == platform::kPassedOver) continue;
+        if (n <= 0) break;
+        if (!(from == host_)) continue;
         const std::span<const std::uint8_t> datagram(buffer.data(), static_cast<std::size_t>(n));
         wire::Reader r(datagram);
         LanKind kind{};
         std::uint64_t protocol_id = 0;
         std::uint16_t port = 0;
         if (!read_header(r, kind, protocol_id) || !lan_detail::parse_beacon(datagram, protocol_id, game, port)) continue;
-        if (protocol_id != a.protocol_id) return LanAnswer::OtherVersion;
-        game.address = a.host;
+        if (protocol_id != ask_.protocol_id) return LanAnswer::OtherVersion;
+        game.address = ask_.host;
         game.address.port = port;
-        found = true;
+        return join(game, token);
     }
+    if (now < next_ask_) return std::nullopt;
+    if (last_) return LanAnswer::NoAnswer;
+    last_ = now >= end_;
+    ask_again(now);
+    return std::nullopt;
+}
+
+LanAnswer LanAsker::join(const LanGame& game, std::array<std::uint8_t, kConnectTokenBytes>& token) {
     if (game.players >= game.max_players) return LanAnswer::Full;
-    lan_detail::JoinState join;
-    if (!lan_detail::start_join(join, game, a.protocol_id, a.join_code)) return LanAnswer::WrongCode;
-    switch (exchange(s, host, join, token, end, a.stop)) {
+    lan_detail::JoinState code;
+    if (!lan_detail::start_join(code, game, ask_.protocol_id, ask_.join_code)) return LanAnswer::WrongCode;
+    switch (exchange(socket_, host_, code, token, platform::monotonic_ns() + std::int64_t{ask_.code_ms} * 1'000'000, ask_.stop)) {
         case Exchanged::Granted: return LanAnswer::Granted;
         case Exchanged::Refused: return LanAnswer::WrongCode;
         case Exchanged::Silent: return LanAnswer::Waits;
         case Exchanged::Stopped: break;
     }
     return LanAnswer::Stopped;
+}
+
+LanAnswer lan_ask(const LanAsk& a, LanGame& game, std::array<std::uint8_t, kConnectTokenBytes>& token) {
+    LanAsker asker(a);
+    for (;; asker.wait(10))
+        if (const std::optional<LanAnswer> answer = asker.step(game, token)) return *answer;
 }
 
 }  // namespace jage::net

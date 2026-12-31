@@ -172,6 +172,7 @@ std::uint64_t next_session_loopback_id() noexcept {
 Session::~Session() {
     end_lan_join();
     keep_alive_.reset();
+    if (lan_ != nullptr) lan_->stop_answering();
     if (version_waits_) scripting::forget_after_unit_load(this);
     platform::set_suspend_listener(this, nullptr, nullptr);
     if (simulated_link_ != nullptr) {
@@ -789,14 +790,16 @@ bool Session::switch_link(std::span<const std::uint8_t> token, const net::Connec
     return connect_link(token, parsed, std::move(link), server, sim);
 }
 
-// What a join by code shares with the job that asks the host; the job holds it until it ends.
+// What a join by code shares with the jobs that ask the host, one at a time; each holds it until it ends.
 struct Session::LanAsking {
     std::atomic<bool> stop{false}, done{false};
     net::Address host;
-    net::LanAnswer answer = net::LanAnswer::Stopped;
+    net::LanAsker asker;
+    std::optional<net::LanAnswer> answer;  // none while the host said nothing
     net::LanGame game;
     std::array<std::uint8_t, net::kConnectTokenBytes> token{};
     platform::WipeOnExit wipe{token.data(), token.size()};
+    explicit LanAsking(const net::LanAsk& ask) : host(ask.host), asker({ask.host, ask.protocol_id, ask.join_code, ask.timeout_ms, ask.code_ms, &stop}) {}
 };
 
 void Session::end_lan_join() noexcept {
@@ -813,31 +816,37 @@ bool Session::join_lan(const net::Address& host, std::uint32_t join_code, std::s
         return false;
     }
     end_lan_join();
-    asking_ = std::make_shared<LanAsking>();
-    asking_->host = host;
+    net::LanAsk ask;
+    ask.host = host;
+    ask.protocol_id = options_.protocol_id;
+    ask.join_code = join_code;
+    ask.timeout_ms = options_.lan_ask_ms;
+    asking_ = std::make_shared<LanAsking>(ask);
     lan_join_ = LanJoinState::Asking;
-    jobs::run({.name = "net.lan-join", .subsystem = "net", .fn = [a = asking_, join_code, protocol_id = options_.protocol_id] {
-        net::LanAsk ask;
-        ask.host = a->host;
-        ask.protocol_id = protocol_id;
-        ask.join_code = join_code;
-        ask.stop = &a->stop;
-        a->answer = net::lan_ask(ask, a->game, a->token);
+    ask_lan();
+    return true;
+}
+
+// One step of the asking: a host that says nothing keeps no worker from the jobs that load.
+void Session::ask_lan() {
+    asking_->done.store(false, std::memory_order_relaxed);
+    jobs::run({.name = "net.lan-join", .subsystem = "net", .fn = [a = asking_] {
+        a->answer = a->asker.step(a->game, a->token);
         a->done.store(true, std::memory_order_release);
     }, .background = true, .ahead = true});
-    return true;
 }
 
 // The host's answer, once it is there: a granted join connects, the others say in a line why not.
 void Session::read_lan_answer() {
     if (asking_ == nullptr || !asking_->done.load(std::memory_order_acquire)) return;
+    if (!asking_->answer) return ask_lan();
     const std::shared_ptr<LanAsking> a = std::exchange(asking_, nullptr);
     const std::string at = net::to_string(a->host);
     const auto ends = [&](LanJoinState state, const std::string& why) {
         lan_join_ = state;
         core::emit(core::Severity::Warning, "net", name() + " did not join the LAN host at " + at + ": " + why);
     };
-    switch (a->answer) {
+    switch (*a->answer) {
         case net::LanAnswer::Granted: break;
         case net::LanAnswer::WrongCode: return ends(LanJoinState::WrongCode, "it refused the join code");
         case net::LanAnswer::NoAnswer: return ends(LanJoinState::NoAnswer, "it does not answer");

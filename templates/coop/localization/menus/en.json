@@ -72,6 +72,9 @@
     "jage.lobby.address.wrong": {
       "value": "That is not an address. It looks like 10.0.0.5."
     },
+    "jage.lobby.asking": {
+      "value": "Asking the host to let you in. If the game is still loading there, this takes a few seconds."
+    },
     "jage.lobby.code.wrong": {
       "value": "The join code is wrong. Ask the host for the six digits in the lobby."
     },
