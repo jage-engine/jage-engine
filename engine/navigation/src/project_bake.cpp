@@ -1,14 +1,20 @@
 // The bake of a scene outside a world: the expanded document in a world of its own, through the run-time bake and the derivation cache.
 #include <algorithm>
+#include <cstdint>
+#include <cstdlib>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "scene_tiles.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/hash.hpp"
+#include "jage/core/json.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/csg/body.hpp"
 #include "jage/csg/brush.hpp"
@@ -32,6 +38,7 @@ namespace jage::navigation {
 namespace {
 
 template <typename T> void mix(core::Sha256Stream& h, const T& v) { h.update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&v), sizeof v)); }
+void mix_text(core::Sha256Stream& h, std::string_view text) { mix(h, static_cast<std::uint64_t>(text.size())); h.update(text); }
 
 bool bake_file(const scene::Project& project, const scene::Document& expanded, std::vector<std::uint8_t>& bytes, std::string& error, const std::atomic<bool>* stop) {
     bytes.clear();
@@ -55,15 +62,79 @@ constexpr ecs::TypeId kRead[] = {
     ecs::type_id<NavSettings>(), ecs::type_id<NavModifier>(), ecs::type_id<NavModifierVolume>(),
     ecs::type_id<water::Water>(), ecs::type_id<water::LakeOutline>(), ecs::type_id<spline::Spline>(), ecs::type_id<spline::SplineSweep>(),
 };
+bool reads(ecs::TypeId type) noexcept { return std::ranges::find(kRead, type) != std::end(kRead); }
+// A place alone gives no tile its form: a light or a camera that moves bakes nothing.
+bool gives_form(ecs::TypeId type) noexcept { return reads(type) && type != ecs::type_id<scene::Transform>() && type != ecs::type_id<scene::AffineTransform>(); }
+
+// The part of a scene the tiles come from, which the key names and the bake reads: the objects that give form and all above them, each
+// with its components of kRead and its Enabled.
+scene::Document form_of(const scene::Document& expanded) {
+    const std::vector<scene::LocalId> ids = expanded.all();  // a parent before its children
+    std::set<scene::LocalId> kept;
+    for (auto id = ids.rbegin(); id != ids.rend(); ++id) {
+        const scene::Entity& e = *expanded.find(*id);
+        if (!kept.contains(*id) && std::ranges::none_of(e.components, [](const auto& c) { return gives_form(core::fnv1a64(c.first)); })) continue;
+        kept.insert(*id);
+        if (e.parent.valid()) kept.insert(e.parent);
+    }
+    scene::Document form;
+    form.set_space(expanded.space());
+    for (const scene::LocalId id : ids) {
+        if (!kept.contains(id)) continue;
+        const scene::Entity& e = *expanded.find(id);
+        scene::Entity& made = form.create({}, e.parent, id, e.stable);
+        made.stable = e.stable;
+        for (const auto& [type, value] : e.components) if (type == "Enabled" || reads(core::fnv1a64(type))) made.components.emplace(type, value);
+    }
+    for (const auto& [type, value] : expanded.singletons()) if (reads(core::fnv1a64(type))) form.singletons().emplace(type, value);
+    return form;
+}
+
+// An object goes by its place in the tree, not by its local id: a new object moves the ids of what prefabs bring.
+void mix_form(core::Sha256Stream& h, const scene::Document& form) {
+    const auto values = [&h](const std::map<std::string, core::json::Value>& of) {
+        mix(h, static_cast<std::uint64_t>(of.size()));
+        for (const auto& [type, value] : of) { mix_text(h, type); mix_text(h, core::json::write(value)); }
+    };
+    mix(h, form.space());
+    values(form.singletons());
+    std::map<scene::LocalId, std::uint64_t> place;
+    std::uint64_t count = 0;
+    for (const scene::LocalId id : form.all()) {
+        const scene::Entity& e = *form.find(id);
+        place[id] = ++count;
+        mix(h, e.parent.valid() ? place[e.parent] : std::uint64_t{0});
+        mix(h, e.stable);
+        values(e.components);
+    }
+}
+
+// The mesh a CsgBody is cut from comes from what this process has bound, and until then the body is empty: the scene does not say which.
+core::Sha256 body_meshes(const scene::Document& form) {
+    core::Sha256Stream h;
+    for (const scene::LocalId id : form.all()) {
+        const auto& components = form.find(id)->components;
+        const auto body = components.find("CsgBody");
+        const core::json::Value* source = body != components.end() ? body->second.find("source") : nullptr;
+        const core::json::Value* mesh = source != nullptr ? source->find("mesh") : nullptr;
+        if (mesh == nullptr || mesh->type() != core::json::Type::String || mesh->as_string().empty()) continue;
+        csg::Solid solid;
+        csg::Mesh shape;
+        std::string why;
+        const bool bound = csg::find_mesh(std::strtoull(mesh->as_string().c_str(), nullptr, 16), solid) && solid.to_mesh(shape, why);
+        mix(h, bound ? shape.hash() : std::uint64_t{0});
+    }
+    return h.finish();
+}
 
 // What the bake reads of the scene, from a world of its own; the types are read while its entities are made and not after.
-bool read_scene_geometry(const scene::Document& expanded, WorldGeometry& out, std::string& why, const std::atomic<bool>* stop) {
+bool read_scene_geometry(const scene::Document& form, WorldGeometry& out, std::string& why, const std::atomic<bool>* stop) {
     constexpr std::int64_t kPartNs = 20'000'000;
     ecs::World world;
     physics::mark_bake_world(world);
     {
         std::optional<schema::ReadScope> read(std::in_place, "navigation");
-        scene::Instantiation entities(expanded, world, 0, [](const schema::Type& t) { return std::ranges::find(kRead, t.hash) != std::end(kRead); });
+        scene::Instantiation entities(form, world, 0, [](const schema::Type& t) { return reads(t.hash); });
         for (std::int64_t began = platform::monotonic_ns(); !is_set(stop) && !entities.step();) {
             if (platform::monotonic_ns() - began < kPartNs) continue;
             read.reset();  // a type that changes waits for this part alone
@@ -102,13 +173,16 @@ bool bake_scene_tiles(const scene::Project& project, const scene::Document& expa
         error = issues.empty() ? "the scene's collider meshes are still importing" : issues.front();
         return false;
     }
+    const scene::Document form = form_of(expanded);
     core::Sha256Stream h;
     h.update(kBakeRules);
     h.update(" scene");
     h.update(recast_version());
     mix(h, physics::static_block_format());
     mix(h, settings_hash(settings));
-    mix(h, expanded.content_hash());
+    mix_form(h, form);
+    const core::Sha256 cut_from = body_meshes(form);
+    h.update(std::span<const std::uint8_t>(cut_from.bytes));
     const std::vector<std::uint64_t> ids(meshes.begin(), meshes.end());
     std::vector<core::Sha256> digests;
     physics::mesh_asset_digests(project, ids, digests);
@@ -125,15 +199,16 @@ bool bake_scene_tiles(const scene::Project& project, const scene::Document& expa
         physics::link_physics_components();
         link_navigation_components();
         WorldGeometry geometry;
-        if (!read_scene_geometry(expanded, geometry, why, stop)) return false;
+        if (!read_scene_geometry(form, geometry, why, stop)) return false;
+        const bool bound_anew = !(body_meshes(form) == cut_from);
         TileSet set;
         if (!bake_world_tiles(geometry, set, missing, why, stop)) return false;
         out = write_tile_set(set);
-        if (missing.empty()) return true;
-        partial = std::move(out);  // the cache keeps no tile set with a gap
+        if (missing.empty() && !bound_anew) return true;
+        partial = std::move(out);  // the cache keeps no tile set with a gap, nor one whose key names other meshes than it was baked from
         return false;
     }, bytes);
-    if (!missing.empty() && !partial.empty()) { bytes = std::move(partial); return true; }
+    if (!partial.empty()) { bytes = std::move(partial); return true; }
     if (!ok) { error = why.empty() ? "the tiles' derivation failed" : why; return false; }
     return true;
 }

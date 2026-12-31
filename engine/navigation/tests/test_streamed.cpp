@@ -3,13 +3,16 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
 
+#include "jage/assets/model.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/hash.hpp"
@@ -27,6 +30,7 @@
 #include "jage/scene/components.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/ecs_bridge.hpp"
+#include "jage/scene/prefab.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scene/runtime.hpp"
 #include "jage/scene/synthetic.hpp"
@@ -1197,6 +1201,168 @@ JAGE_TEST(scene, the_bake_reads_every_component_its_tiles_come_from) {
     JAGE_CHECK(made.issues.empty() && !bytes.empty() && bytes == expected);
     jage::physics::release(whole);
     jage::csg::release(whole);
+}
+
+namespace {
+
+// Whether the tiles of a scene are baked or come from the project's cache: a bake writes them into it.
+struct CountedBakes {
+    sc::Project& project;
+    HeldBake writes;
+    explicit CountedBakes(sc::Project& of) : project(of) { writes.go_on = true; }
+    bool baked(const sc::Document& expanded) {
+        const int before = writes.held;
+        std::vector<std::uint8_t> bytes;
+        std::vector<nav::MissingTile> missing;
+        std::string why;
+        bool present = false;
+        const bool ok = nav::bake_scene_tiles(project, expanded, bytes, present, missing, why);
+        if (!why.empty()) std::printf("    %s\n", why.c_str());
+        JAGE_CHECK(ok && present && missing.empty() && !bytes.empty());
+        return writes.held != before;
+    }
+};
+
+}  // namespace
+
+// Bug: the key of a scene's tiles held the whole document, so the next Play after any edit baked all of them again
+JAGE_TEST(scene, an_edit_that_no_tile_comes_from_takes_the_tiles_from_the_cache) {
+    using jage::core::json::Array;
+    using jage::core::json::Object;
+    const jage::test::TempDir dir("navigation-key-keeps", false);
+    sc::Project project;
+    make_floors(dir.path(), project);
+    std::vector<sc::Issue> issues;
+    std::string error;
+    sc::Document doc, house;
+    JAGE_CHECK(project.load_document("arena", doc, issues, error));
+    const auto vec = [](double x, double y, double z) { return Value(Array{Value(x), Value(y), Value(z)}); };
+    const auto put = [&vec](sc::Document& into, const char* name, const char* type, Object value, sc::LocalId parent = {}) {
+        sc::Entity& e = into.create(name, parent);
+        e.components["Transform"] = Value(Object{{"position", vec(8, 0, 8)}});
+        if (type != nullptr) e.components[type] = Value(std::move(value));
+        return e.id;
+    };
+    const sc::LocalId floor = doc.find_name("floor")->id;
+    const sc::LocalId sun = put(doc, "sun", "Light", {{"intensity", Value(1.0)}});
+    const sc::LocalId eye = put(doc, "eye", "Camera", {{"fov", Value(60.0)}});
+    house.set_prefab(true);
+    const sc::LocalId home = put(house, "house", nullptr, {});
+    const sc::LocalId wall = put(house, "wall", "Collider", {{"shape", Value("Box")}, {"size", vec(1, 3, 6)}}, home);
+    const sc::LocalId lamp = put(house, "lamp", "Light", {{"intensity", Value(1.0)}}, home);
+    auto stands = std::make_unique<sc::PrefabInstance>();
+    stands->path = "prefabs/house";
+    doc.create("home", {}).prefab = std::move(stands);
+    const sc::PrefabLoader load = [&house](std::string_view path) -> const sc::Document* { return path == "prefabs/house" ? &house : nullptr; };
+    CountedBakes bakes(project);
+    const auto baked = [&] {
+        sc::Document expanded;
+        issues.clear();
+        JAGE_CHECK(sc::expand_prefabs(doc, load, expanded, issues) && issues.empty());
+        return bakes.baked(expanded);
+    };
+    JAGE_CHECK(baked() && !baked());
+    const std::pair<const char*, std::function<void()>> edits[] = {
+        {"a light's colour", [&] { doc.find(sun)->components["Light"].set("color", vec(1, 0.5, 0.2)); }},
+        {"a light's place", [&] { doc.find(sun)->components["Transform"].set("position", vec(3, 9, 3)); }},
+        {"a name", [&] { doc.find(floor)->name = "ground"; }},
+        {"a camera's angle", [&] { doc.find(eye)->components["Transform"].set("rotation", Value(Array{Value(0.0), Value(1.0), Value(0.0), Value(0.0)})); }},
+        {"a light more, which moves the ids of the prefab's objects", [&] { (void)put(doc, "moon", "Light", {{"intensity", Value(0.1)}}); }},
+        {"a light in the prefab", [&] { house.find(lamp)->components["Light"].set("intensity", Value(4.0)); }},
+    };
+    for (const auto& [what, make] : edits) {
+        make();
+        const bool again = baked();
+        std::printf("    %s: %s\n", what, again ? "baked" : "from the cache");
+        JAGE_CHECK(!again);
+    }
+    house.find(wall)->components["Collider"].set("size", vec(1, 3, 9));
+    JAGE_CHECK(baked());
+}
+
+JAGE_TEST(scene, an_edit_of_anything_a_tile_comes_from_bakes_them_again) {
+    using jage::core::json::Array;
+    using jage::core::json::Object;
+    const jage::test::TempDir dir("navigation-key-changes", false);
+    sc::Project project;
+    make_floors(dir.path(), project);
+    std::vector<sc::Issue> issues;
+    std::string error;
+    sc::Document doc;
+    JAGE_CHECK(project.load_document("arena", doc, issues, error));
+    add_every_form(doc);
+    CountedBakes bakes(project);
+    JAGE_CHECK(bakes.baked(doc) && !bakes.baked(doc));
+    const auto vec = [](double x, double y, double z) { return Value(Array{Value(x), Value(y), Value(z)}); };
+    const auto corner = [](double x, double z) { return Value(Array{Value(x), Value(z)}); };
+    struct Edit { const char* object; const char* type; const char* field; Value value; };
+    const Edit edits[] = {
+        {"house", "Transform", "position", vec(12, 0, 10)},  // the parent of two brushes
+        {"hill", "AffineTransform", "matrix", Value(Array{Value(1.0), Value(0.0), Value(0.0), Value(0.0), Value(1.0), Value(0.0), Value(0.0), Value(0.0), Value(1.0), Value(24.0), Value(0.0), Value(50.0)})},  // the parent of a collider
+        {"house", "CsgCombine", "collider", Value("Convex")},
+        {"hull", "CsgBrush", "size", vec(6, 3, 6)},
+        {"rock", "CsgBody", "source", Value(Object{{"size", vec(4, 2, 3)}})},
+        {"step", "Collider", "size", vec(6, 0.5, 4)},
+        {"crate", "RigidBody", "motion", Value("Static")},
+        {"ghost", "NavModifier", "ignore", Value(false)},
+        {"mud", "NavModifierVolume", "area", Value(1.0)},
+        {"lake", "Water", "size", vec(9, 2, 8)},
+        {"lake", "LakeOutline", "points", Value(Array{corner(-4, -4), corner(4, -4), corner(4, 4), corner(-4, 4)})},
+        {"river", "Spline", "points", Value(Array{vec(0, 0, 0), vec(8, 0, 0), vec(16, 0, 6)})},
+        {"river", "SplineSweep", "end", Value(12.0)},
+        {"step", "Enabled", "value", Value(false)},
+        {"step", "Enabled", "value", Value(true)},
+        {"hill", "Enabled", "value", Value(false)},  // with all below it
+        {"hill", "Enabled", "value", Value(true)},
+    };
+    const auto id = [&doc](const char* name) { return doc.find_name(name)->id; };
+    for (const Edit& e : edits) {
+        Value& component = doc.find(id(e.object))->components[e.type];
+        if (component.is_null()) component = Value(Object{});
+        component.set(e.field, e.value);
+        const bool again = bakes.baked(doc);
+        std::printf("    %s, %s.%s: %s\n", e.object, e.type, e.field, again ? "baked" : "from the cache");
+        JAGE_CHECK(again);
+    }
+    JAGE_CHECK(doc.reparent(id("step"), {}, 0) && bakes.baked(doc));
+    doc.singletons()["NavSettings"].set("profiles", Value(Array{Value(Object{{"radius", Value(0.4)}, {"max_water_depth", Value(1.0)}})}));
+    JAGE_CHECK(bakes.baked(doc) && !bakes.baked(doc));
+    jage::ecs::World all;  // a value that does not load would change the key and no tile
+    const sc::Instantiated made = sc::instantiate(doc, all);
+    for (const sc::Issue& i : made.issues) std::printf("    %s\n", i.text().c_str());
+    JAGE_CHECK(made.issues.empty());
+}
+
+// Bug: tiles made before the mesh of a CsgBody was bound were taken again after it, without the body
+JAGE_TEST(scene, the_mesh_a_body_is_cut_from_counts_as_it_is_bound) {
+    using jage::core::json::Array;
+    using jage::core::json::Object;
+    const jage::test::TempDir dir("navigation-key-body-mesh", false);
+    sc::Project project;
+    make_floors(dir.path(), project);
+    std::vector<sc::Issue> issues;
+    std::string error;
+    sc::Document doc;
+    JAGE_CHECK(project.load_document("arena", doc, issues, error));
+    sc::Entity& rock = doc.create("rock", {});
+    rock.components["Transform"] = Value(Object{{"position", Value(Array{Value(24.0), Value(1.0), Value(10.0)})}});
+    rock.components["CsgBody"] = Value(Object{{"source", Value(Object{{"kind", Value("Mesh")}, {"mesh", Value("5e1fc011de000008")}})}});
+    rock.components["Collider"] = Value(Object{{"shape", Value("Csg")}});
+    const auto bind = [&error](double width) {
+        jage::csg::Mesh box;
+        JAGE_CHECK(jage::csg::Solid::box({width, 2, 4}).to_mesh(box, error) && box.submeshes.size() == 1);
+        jage::assets::MeshPrimitive primitive;
+        primitive.positions = box.positions;
+        primitive.normals = box.normals;
+        if (!box.submeshes.empty()) primitive.indices = box.submeshes[0];
+        jage::csg::bind_mesh(0x5e1fc011de000008ull, primitive);
+    };
+    CountedBakes bakes(project);
+    JAGE_CHECK(bakes.baked(doc) && !bakes.baked(doc));
+    for (const double width : {4.0, 6.0}) {
+        bind(width);
+        JAGE_CHECK(bakes.baked(doc) && !bakes.baked(doc));
+    }
 }
 
 // Bug: a bake's job made the first transform pass of a process and looked the pass's system up in no read scope. A suite of its own: no

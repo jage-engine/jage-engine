@@ -4030,6 +4030,62 @@ JAGE_TEST(session, the_first_play_of_a_scene_makes_its_navigation_tiles_beside_t
     }
 }
 
+namespace {
+// The tile sets in a project's derivation cache: each bake of a scene leaves one more.
+int tile_sets(const std::string& folder) {
+    const std::string cache = p::join(folder, "cache/derived");
+    std::vector<p::FileInfo> groups, entries;
+    (void)p::list_directory(cache, groups);
+    int found = 0;
+    for (const p::FileInfo& g : groups) {
+        entries.clear();
+        if (!g.directory || !p::list_directory(p::join(cache, g.name), entries)) continue;
+        for (const p::FileInfo& e : entries) {
+            std::vector<std::uint8_t> bytes;
+            jage::navigation::TileSet set;
+            std::string why;
+            if (!e.directory && p::read_file(p::join(p::join(cache, g.name), e.name), bytes) && jage::navigation::read_tile_set(bytes, set, why)) ++found;
+        }
+    }
+    return found;
+}
+}  // namespace
+
+// Bug: the Play after any edit baked all navigation tiles of the scene again, also after one that changes none
+JAGE_TEST(session, a_play_after_an_edit_that_no_navigation_tile_comes_from_bakes_none) {
+    const jage::test::TempDir dir("play-keeps-tiles", false);
+    make_arena(dir.path());
+    std::string error;
+    const jage::jobs::ScopedStart pool(4);
+    const jage::test::HangDeadline wait(120);
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(dir.path(), error) && s.open_scene("arena", error) != nullptr);
+    for (int i = 0; i < 5; ++i) JAGE_CHECK(app.frame(0.016f));
+    const auto play = [&] {  // the tile sets in the cache after this start
+        JAGE_CHECK(s.run("play.start", obj({{"compile", j::Value(false)}})).ok);
+        while (!s.playing() && wait.open()) JAGE_CHECK(app.frame(0.016f));
+        JAGE_CHECK(s.playing() && s.world() != nullptr && jage::navigation::has_mesh(*s.world()) && s.run("play.stop").ok);
+        for (int i = 0; i < 5; ++i) JAGE_CHECK(app.frame(0.016f));
+        const int sets = tile_sets(dir.path());
+        std::printf("    %d tile sets in the cache\n", sets);
+        return sets;
+    };
+    JAGE_CHECK(play() == 1 && play() == 1);
+    const auto set = [&s](const std::string& id, const char* type, const char* field, j::Value value) {
+        return s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value(type)}, {"field", j::Value(field)}, {"value", std::move(value)}})).ok;
+    };
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Lamp")}})).ok);
+    const std::string lamp = s.primary().str(), floor = s.active()->doc->find_name("floor")->id.str();
+    for (const char* type : {"Transform", "Light"}) JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(lamp)}, {"type", j::Value(type)}})).ok);
+    JAGE_CHECK(play() == 1);
+    JAGE_CHECK(set(lamp, "Light", "intensity", j::Value(3.0)) && set(lamp, "Transform", "position", j::Value(j::Array{j::Value(4.0), j::Value(5.0), j::Value(6.0)})) && play() == 1);
+    JAGE_CHECK(set(floor, "Transform", "position", j::Value(j::Array{j::Value(32.0), j::Value(-0.25), j::Value(32.0)})) && play() == 2);
+    s.shutdown();
+}
+
 // Bug: multiplayer play filled its worlds past the scene's listeners, so in a scene outside a streamed world the server had no navigation tiles.
 JAGE_TEST(session, multiplayer_play_opens_no_world_before_the_scenes_navigation_tiles_are_there) {
     for (const bool window : {true, false}) {

@@ -31,9 +31,9 @@ void gather_document(const scene::Document& expanded, const std::set<std::uint64
 [[nodiscard]] bool bake_unit_tiles(const streaming::BakeWorld& world, std::uint32_t unit, TileSet& out, bool& present, std::vector<MissingTile>& missing, std::string& error);
 
 // The rules both bakes' derivation keys start with; a change that gives other tiles names another number.
-inline constexpr std::string_view kBakeRules = "jage-nav-tiles 9";
+inline constexpr std::string_view kBakeRules = "jage-nav-tiles 10";
 // The tiles of a scene outside a world as a tile set's bytes, at its NavSettings singleton (`present` false without one), from its expanded
-// document: CSG built, transforms composed, collider meshes bound, through the derivation cache. False soon after `stop` is set.
+// document: CSG built, transforms composed, collider meshes bound, through the derivation cache, keyed by what the bake reads of the scene alone. False soon after `stop` is set.
 [[nodiscard]] bool bake_scene_tiles(const scene::Project& project, const scene::Document& expanded, std::vector<std::uint8_t>& bytes, bool& present, std::vector<MissingTile>& missing, std::string& error,
                                     const std::atomic<bool>* stop = nullptr);
 
