@@ -645,6 +645,54 @@ std::vector<std::string> made_pipelines() {
     for (const jage::rhi::NotedObject& o : jage::rhi::take_noted_objects()) if (o.kind == "pipeline" || o.kind == "compute pipeline") out.push_back(o.name);
     return out;
 }
+
+// A census that makes none of the pipelines it lists: a software device keeps the machine code of each, over 24 GB for a whole list.
+rn::ShaderCensus listed_alone() {
+    rn::ShaderCensus census;
+    census.list_only = true;
+    return census;
+}
+
+// A native device that names each pipeline it makes and a census's list lacks: those a start that made the list ahead would still make in play.
+class ListedDevice final : public jage::rhi::testing::ForwardingDevice {
+public:
+    ListedDevice(std::unique_ptr<jage::rhi::Device> native, jage::rhi::Capabilities caps, std::vector<std::uint8_t> list)
+        : ForwardingDevice(std::move(native), "listed"), caps_(std::move(caps)), list_(std::move(list)) {}
+    static std::unique_ptr<ListedDevice> create(std::string_view name, std::vector<std::uint8_t> list) {
+        std::unique_ptr<jage::rhi::Device> native = jage::test::try_create_native_device(name, true);
+        if (native == nullptr) return nullptr;
+        jage::rhi::Capabilities caps = native->capabilities();
+        return std::make_unique<ListedDevice>(std::move(native), std::move(caps), std::move(list));
+    }
+    const jage::rhi::Capabilities& capabilities() const noexcept override { return caps_; }
+    jage::rhi::PipelineHandle create_graphics_pipeline(const jage::rhi::GraphicsPipelineDesc& d) override {
+        return look(d.name, [&] { return ForwardingDevice::create_graphics_pipeline(d); });
+    }
+    jage::rhi::PipelineHandle create_compute_pipeline(const jage::rhi::ComputePipelineDesc& d) override {
+        return look(d.name, [&] { return ForwardingDevice::create_compute_pipeline(d); });
+    }
+    // The names since the last call.
+    std::vector<std::string> unlisted() {
+        const std::lock_guard lock(mutex_);
+        return std::exchange(unlisted_, {});
+    }
+
+private:
+    template <class Make>
+    jage::rhi::PipelineHandle look(std::string_view name, const Make& make) {
+        const std::lock_guard lock(mutex_);
+        jage::rhi::record_pipelines(true);
+        const jage::rhi::PipelineHandle made = make();
+        const std::vector<std::uint8_t> record = jage::rhi::recorded_pipelines();
+        jage::rhi::record_pipelines(false);
+        if (jage::rhi::pipeline_list_size(jage::rhi::subtract_pipeline_lists(record, list_)) != 0) unlisted_.emplace_back(name);
+        return made;
+    }
+    jage::rhi::Capabilities caps_;
+    std::vector<std::uint8_t> list_;
+    std::mutex mutex_;
+    std::vector<std::string> unlisted_;
+};
 }  // namespace
 
 // A depth reader gets the linear depth alone (no velocity target), the split draws the sky with the transparents or, writing velocity, at the end of the opaques, and no form changes a pixel.
@@ -2047,6 +2095,8 @@ JAGE_TEST(memory, an_unlocked_temporal_method_is_in_the_pack_without_a_temporal_
     JAGE_CHECK(env.renderer->render_to_image(env.world, settings, image, error) && error.empty());
     rn::ShaderCensus census;
     census.temporal_unlocked = true;
+    census.content_known = true;  // of a game that has what the frame draws, no other content's pipelines
+    census.content_components = {"Camera", "Light", "MeshRenderer"};
     JAGE_CHECK(env.renderer->census(settings, census) > 0);
     env.renderer->hold_census_form();
     jage::rhi::note_objects(true);
@@ -2090,7 +2140,7 @@ JAGE_TEST(memory, an_unlocked_temporal_method_adds_only_the_forms_its_frames_dra
 }
 
 // A project with an alpha-clipped shadow caster (layout 0 and a custom packed layout) not drawn during census frames:
-// the census lists its generic shadow caster pipelines so a fresh device replaying the list builds none in play.
+// the census lists its generic shadow caster pipelines, so a start that makes the list ahead builds none in play.
 JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_casters_entering_in_play) {
     const jage::test::QuietDevices quiet;
     namespace r = jage::rhi;
@@ -2145,20 +2195,20 @@ JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_caste
         settings.shadows = true;
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     // 2. Play run on a fresh device: replay list, then draw layout-0 and layout-1 alpha-clipped casters in a shadow cascade.
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         jage::ecs::World donor;
         rn::TestScene ts;
         JAGE_CHECK(rn::build_test_scene(renderer, donor, ts, error));
@@ -2197,17 +2247,15 @@ JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_caste
         rn::RenderSettings settings = small_settings();
         settings.shadows = true;
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         ShadowKeyErrors key_errors;
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t shadow_made = 0;
         for (const std::string& n : made) {
             if (n.starts_with("renderer-shadow")) { ++shadow_made; std::printf("    shadow pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    replayed %zu pipelines, shadow draws %u, total pipelines built in play: %zu (shadow: %zu, key errors: %d)\n", replayed, renderer.stats().shadow_draws, made.size(), shadow_made, key_errors.count);
+        std::printf("    listed %zu pipelines, shadow draws %u, total pipelines built in play: %zu (shadow: %zu, key errors: %d)\n", listed, renderer.stats().shadow_draws, made.size(), shadow_made, key_errors.count);
         if (packed_vb.valid()) dev->destroy(packed_vb);
         JAGE_CHECK(renderer.stats().shadow_draws >= 2 && shadow_made == 0 && key_errors.count == 0);
     }
@@ -2431,19 +2479,19 @@ static void check_unseen_toon(float width, bool transparent) {
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-outline-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-outline-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         const std::uint32_t mesh = renderer.meshes().add_primitive("toon-cube", rn::make_cube(1));
         rn::MaterialAsset toon;
         toon.name = "UnseenToon";
@@ -2466,17 +2514,15 @@ static void check_unseen_toon(float width, bool transparent) {
         play_world.advance_tick();
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         ShadowKeyErrors key_errors;
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t toon_made = 0;
         for (const std::string& n : made) {
             if (n == "renderer-Toon") { ++toon_made; std::printf("    outline pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    [outline] replayed %zu, draws %u, toon built in play: %zu (total: %zu, key errors: %d)\n", replayed, renderer.stats().draws, toon_made, made.size(), key_errors.count);
+        std::printf("    [outline] listed %zu, draws %u, toon built in play: %zu (total: %zu, key errors: %d)\n", listed, renderer.stats().draws, toon_made, made.size(), key_errors.count);
         JAGE_CHECK(renderer.stats().draws >= 2 && renderer.stats().outline_draws == 1 && toon_made == 0 && key_errors.count == 0);
     }
 }
@@ -2594,19 +2640,19 @@ JAGE_TEST(memory, the_census_lists_depth_normals_layers_pipelines_for_unseen_mat
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-dn-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-dn-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         rn::DecalSettings ds;
         ds.technique = rn::DecalSettings::Technique::ScreenSpace;
         ds.decal_layers = true;
@@ -2632,17 +2678,15 @@ JAGE_TEST(memory, the_census_lists_depth_normals_layers_pipelines_for_unseen_mat
         play_world.advance_tick();
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         ShadowKeyErrors key_errors;
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t dn_made = 0;
         for (const std::string& n : made) {
             if (n == "renderer-depth-normals") { ++dn_made; std::printf("    depth-normals layers pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    [depth-normals layers] replayed %zu, prepass_layers %d, dn built in play: %zu (total: %zu, key errors: %d)\n", replayed, renderer.stats().prepass_layers ? 1 : 0, dn_made, made.size(), key_errors.count);
+        std::printf("    [depth-normals layers] listed %zu, prepass_layers %d, dn built in play: %zu (total: %zu, key errors: %d)\n", listed, renderer.stats().prepass_layers ? 1 : 0, dn_made, made.size(), key_errors.count);
         JAGE_CHECK(renderer.stats().prepass_layers && dn_made == 0 && key_errors.count == 0);
     }
 }
@@ -2686,19 +2730,19 @@ JAGE_TEST(memory, the_census_lists_material_pipelines_for_secondary_mesh_layouts
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-layout-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-layout-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         const std::uint32_t lid = renderer.meshes().add_layout(make_packed_layout());
         JAGE_CHECK(lid == 1u);
         struct V { float px, py, pz, nx, ny, nz, u, v; };
@@ -2724,17 +2768,15 @@ JAGE_TEST(memory, the_census_lists_material_pipelines_for_secondary_mesh_layouts
         play_world.advance_tick();
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         ShadowKeyErrors key_errors;
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t lit_made = 0;
         for (const std::string& n : made) {
             if (n == "renderer-Lit" || n == "renderer-depth-normals") { ++lit_made; std::printf("    layout-1 pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    [layout 1] replayed %zu, draws %u, material built in play: %zu (total: %zu, key errors: %d)\n", replayed, renderer.stats().draws, lit_made, made.size(), key_errors.count);
+        std::printf("    [layout 1] listed %zu, draws %u, material built in play: %zu (total: %zu, key errors: %d)\n", listed, renderer.stats().draws, lit_made, made.size(), key_errors.count);
         if (packed_vb.valid()) dev->destroy(packed_vb);
         JAGE_CHECK(renderer.stats().draws >= 1 && lit_made == 0 && key_errors.count == 0);
     }
@@ -2839,19 +2881,19 @@ JAGE_TEST(memory, the_census_lists_skinning_pipelines) {
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
         rn::RenderSettings settings = small_settings();
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-skin-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-skin-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         const jage::assets::MeshPrimitive cube = rn::make_cube(1);
         const std::uint32_t mesh = renderer.meshes().add_primitive("skin-cube", cube);
         jage::assets::MeshBlob blob;
@@ -2877,16 +2919,14 @@ JAGE_TEST(memory, the_census_lists_skinning_pipelines) {
         play_world.advance_tick();
         rn::RenderSettings settings = small_settings();
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t skin_made = 0;
         for (const std::string& n : made) {
             if (n == "renderer-skinning" || n == "renderer-skinned-velocity") { ++skin_made; std::printf("    skinning pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    [skinning] replayed %zu, dispatches %u, skin built in play: %zu\n", replayed, renderer.skin_stats().dispatches, skin_made);
+        std::printf("    [skinning] listed %zu, dispatches %u, skin built in play: %zu\n", listed, renderer.skin_stats().dispatches, skin_made);
         JAGE_CHECK(renderer.skin_stats().dispatches >= 1 && skin_made == 0);
     }
 }
@@ -3082,19 +3122,19 @@ JAGE_TEST(memory, the_census_lists_post_feature_and_ao_pipelines) {
         renderer.add_feature(std::make_unique<rn::FullscreenFeature>(fsd));
         rn::RenderSettings settings = small_settings();
         settings.msaa = 4;
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-post-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-post-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         rn::AmbientOcclusionSettings ao;
         ao.temporal = false;
         renderer.add_feature(std::make_unique<rn::AmbientOcclusionFeature>(ao));
@@ -3114,16 +3154,14 @@ JAGE_TEST(memory, the_census_lists_post_feature_and_ao_pipelines) {
         rn::RenderSettings settings = small_settings();
         settings.msaa = 4;
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t post_made = 0;
         for (const std::string& n : made) {
             if (n.starts_with("fullscreen-") || n.starts_with("renderer-depth-pyramid-")) { ++post_made; std::printf("    post/pyramid pipeline built in play: %s\n", n.c_str()); }
         }
-        std::printf("    [post/ao] replayed %zu, feature passes %u, post/pyramid built in play: %zu\n", replayed, renderer.stats().feature_passes, post_made);
+        std::printf("    [post/ao] listed %zu, feature passes %u, post/pyramid built in play: %zu\n", listed, renderer.stats().feature_passes, post_made);
         JAGE_CHECK(renderer.stats().feature_passes >= 2 && post_made == 0);
     }
 }
@@ -3224,19 +3262,19 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
         rn::RenderSettings settings = small_settings();
         settings.msaa = census_msaa;
         settings.forward_targets = rn::ForwardTargets::Motion;
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-msaa-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-msaa-play", list);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, list);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(list);
+        JAGE_CHECK(listed > 0);
         renderer.add_feature(std::make_unique<rn::FullscreenFeature>(fsd));
         struct ClearBg { ~ClearBg() { rn::register_camera_background_source(nullptr); } } clear_bg;
         jage::ecs::World play_world;
@@ -3248,8 +3286,7 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
         rn::RenderSettings settings = small_settings();
         settings.forward_targets = rn::ForwardTargets::Motion;
         std::vector<std::uint8_t> image;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         for (const std::uint32_t play_msaa : {8u, 2u}) {
             settings.msaa = play_msaa;
             rn::register_camera_background_source([](jage::ecs::World&, jage::ecs::Entity, rn::CameraBackground& out) {
@@ -3262,8 +3299,7 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
             rn::register_camera_background_source(nullptr);
             JAGE_CHECK(renderer.render_to_image(play_world, settings, image, error) && error.empty());
         }
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         std::size_t global_made = 0;
         for (const std::string& n : made) {
             if (n == "renderer-camera-background" || n == "renderer-skybox" || n.starts_with("fullscreen-")) {
@@ -3271,8 +3307,8 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
                 std::printf("    msaa global pipeline built in play: %s\n", n.c_str());
             }
         }
-        std::printf("    [msaa-all-counts] device max_msaa %u, census_msaa %u, played 8 (eff %u) and 2, replayed %zu, global built in play: %zu\n",
-                    max_msaa, census_msaa, max_msaa, replayed, global_made);
+        std::printf("    [msaa-all-counts] device max_msaa %u, census_msaa %u, played 8 (eff %u) and 2, listed %zu, global built in play: %zu\n",
+                    max_msaa, census_msaa, max_msaa, listed, global_made);
         JAGE_CHECK(global_made == 0);
     }
 }
@@ -3506,20 +3542,20 @@ JAGE_TEST(memory, census_texture_variant_flags_match_gpu_bind_and_fallback_textu
         census_bits = rn::lit_material_bits(*rec);
         const std::uint32_t want_bits = rn::kLitNormalMap | rn::kLitMaps | rn::kLitParallax | rn::kLitDetail;
         JAGE_CHECK((census_bits & want_bits) == want_bits);
-        JAGE_CHECK(renderer.census(small_settings(), rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(small_settings(), listed_alone()) > 0);
         recorded = r::recorded_pipelines();
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-texvar-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-texvar-play", recorded);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, recorded);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(recorded);
+        JAGE_CHECK(listed > 0);
         std::vector<std::string> issues;
         const std::uint32_t mat = rn::add_material_asset(renderer.materials(), renderer.textures(), "play/normal-metal", asset, failing_load, issues, {}, {}, {}, false, resolves, false);
         const rn::GpuMaterial* rec = renderer.materials().record(mat);
@@ -3544,12 +3580,10 @@ JAGE_TEST(memory, census_texture_variant_flags_match_gpu_bind_and_fallback_textu
         play_world.advance_tick();
         std::vector<std::uint8_t> image;
         ShadowKeyErrors key_errors;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         JAGE_CHECK(renderer.render_to_image(play_world, small_settings(), image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
-        std::printf("    [texture-variant-fallback] replayed %zu, built in play: %zu, key errors: %d\n", replayed, made.size(), key_errors.count);
+        const std::vector<std::string> made = dev->unlisted();
+        std::printf("    [texture-variant-fallback] listed %zu, built in play: %zu, key errors: %d\n", listed, made.size(), key_errors.count);
         JAGE_CHECK(made.empty() && key_errors.count == 0);
     }
 }
@@ -3585,20 +3619,20 @@ JAGE_TEST(memory, set_census_material_layouts_governs_census_and_creation_checks
         const std::array<std::uint32_t, 2> both{0u, layout1};
         renderer.set_census_material_layouts(mat0, only0);
         renderer.set_census_material_layouts(mat1, both);
-        JAGE_CHECK(renderer.census(small_settings(), rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(small_settings(), listed_alone()) > 0);
         recorded = r::recorded_pipelines();
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
     {
-        std::unique_ptr<r::Device> dev = jage::test::try_create_native_device("renderer-memory-setlay-play", true);
+        const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-setlay-play", recorded);
         JAGE_CHECK(dev != nullptr);
         if (!dev) return;
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
-        const std::size_t replayed = r::replay_pipelines(*dev, recorded);
-        JAGE_CHECK(replayed > 0);
+        const std::size_t listed = r::pipeline_list_size(recorded);
+        JAGE_CHECK(listed > 0);
         const std::uint32_t layout1 = renderer.meshes().add_layout(make_packed_layout());
         JAGE_CHECK(layout1 == 1);
         rn::GpuMaterial m1{};
@@ -3628,13 +3662,11 @@ JAGE_TEST(memory, set_census_material_layouts_governs_census_and_creation_checks
         play_world.advance_tick();
         std::vector<std::uint8_t> image;
         ShadowKeyErrors key_errors;
-        r::note_objects(true);
-        (void)r::take_noted_objects();
+        (void)dev->unlisted();  // what the start made
         JAGE_CHECK(renderer.render_to_image(play_world, small_settings(), image, error) && error.empty());
-        const std::vector<std::string> made = made_pipelines();
-        r::note_objects(false);
+        const std::vector<std::string> made = dev->unlisted();
         if (vb.valid()) dev->destroy(vb);
-        std::printf("    [set-census-material-layouts] replayed %zu, built in play: %zu, key errors: %d\n", replayed, made.size(), key_errors.count);
+        std::printf("    [set-census-material-layouts] listed %zu, built in play: %zu, key errors: %d\n", listed, made.size(), key_errors.count);
         JAGE_CHECK(made.empty() && key_errors.count == 0);
     }
 }
@@ -4107,15 +4139,15 @@ JAGE_TEST(memory, skin_split_targets_memory_at_medium_and_high_across_1x_and_4x_
             rn::RenderSettings cs = small_settings();
             cs.msaa = 4;
             cs.skin_scatter = rn::SkinScatterTier::High;
-            JAGE_CHECK(cr.census(cs, rn::ShaderCensus{}) > 0);
+            JAGE_CHECK(cr.census(cs, listed_alone()) > 0);
             list = r::recorded_pipelines();
             r::record_pipelines(false);
         }
-        std::unique_ptr<r::Device> pdev = jage::test::try_create_native_device("renderer-skin-play", true);
+        const std::unique_ptr<ListedDevice> pdev = ListedDevice::create("renderer-skin-play", list);
         JAGE_CHECK(pdev != nullptr);
         rn::Renderer pr(*pdev);
         JAGE_CHECK(pr.init(error) && error.empty());
-        JAGE_CHECK(r::replay_pipelines(*pdev, list) > 0);
+        JAGE_CHECK(r::pipeline_list_size(list) > 0);
         pr.bind_mesh(6100, pr.meshes().add_primitive("mem-skin-sphere", rn::make_sphere(0.4f, 24, 16)));
         pr.materials().bind_diffusion_profile("profiles/mem-warm.diffusion.json", first, &pr.textures());
         pr.bind_material(6102, rn::add_material_asset(pr.materials(), pr.textures(), "mem-skin-warm", skin_warm, {}, issues));
@@ -4127,12 +4159,10 @@ JAGE_TEST(memory, skin_split_targets_memory_at_medium_and_high_across_1x_and_4x_
         for (const rn::DiffusionProfile* drawn : {&first, &second}) {
             pr.materials().bind_diffusion_profile("profiles/mem-warm.diffusion.json", *drawn, &pr.textures());
             world.advance_tick();
-            r::note_objects(true);
-            (void)r::take_noted_objects();
+            (void)pdev->unlisted();
             std::vector<std::uint8_t> img;
             JAGE_CHECK(pr.render_to_image(world, ps, img, error) && error.empty());
-            const std::vector<std::string> built = made_pipelines();
-            r::note_objects(false);
+            const std::vector<std::string> built = pdev->unlisted();
             const bool warm = drawn == &warm_prof;
             for (const std::string& nm : built) std::printf("      skin census built pipeline: %s\n", nm.c_str());
             std::printf("    skin census play first=%s drawn=%s pipelines_built=%zu forward_skin=%d\n", starts_warm ? "warm" : "zero", warm ? "warm" : "zero", built.size(), pr.stats().forward_skin_pass ? 1 : 0);
@@ -4309,7 +4339,10 @@ JAGE_TEST(memory, point_light_in_play_uses_gpu_cluster_cull_and_reuses_buffers) 
         std::vector<std::uint8_t> img;
         JAGE_CHECK(renderer.render_to_image(world, settings, img, error) && error.empty());
         JAGE_CHECK(!renderer.stats().cluster_cull && !renderer.stats().cluster_cpu);
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        rn::ShaderCensus census = listed_alone();
+        census.content_known = true;  // of a game that has what the frame draws, no other content's pipelines
+        census.content_components = {"Camera", "Light", "MeshRenderer"};
+        JAGE_CHECK(renderer.census(settings, census) > 0);
         list = r::recorded_pipelines();
         r::record_pipelines(false);
     }
@@ -4639,7 +4672,7 @@ JAGE_TEST(memory, a_graph_materials_second_variant_reuses_stages_and_skips_shado
         (void)renderer.materials().add("mem/terrain", ter_rec, std::string(rn::kTerrainShader), false, true);
         (void)renderer.materials().add("mem/terrain-holes", ter_rec, std::string(rn::kTerrainHolesShader), false, true);
         JAGE_CHECK(issues.empty());
-        JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
         recorded = r::recorded_pipelines();
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
