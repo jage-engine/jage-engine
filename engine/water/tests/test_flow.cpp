@@ -2725,13 +2725,15 @@ JAGE_TEST(river_views, a_half_turn_sees_the_prepared_current_in_the_first_frame)
     Rig g;
     if (!rig(g, false, 6)) return;
     g.w.destroy(g.lake);
-    const auto body = river_to_x0(g, 1, 1, 0, 6);
-    g.w.get<Transform>(body)->position = {20, 0, 22};
     wa::FlowField current{{-24, 14}, {24, 30}, 1, 1, {{2, 0, 0}}};
     current.white_water.push_back(255);
-    JAGE_CHECK(wa::set_flow_field(g.w, body, current));
+    const auto river = [&] {
+        const auto e = river_to_x0(g, 1, 1, 0, 6);
+        g.w.get<Transform>(e)->position = {20, 0, 22};
+        JAGE_CHECK(wa::set_flow_field(g.w, e, current));
+        return e;
+    };
     const jage::schema::Quat away{-0.1391731f, 0, 0, 0.9902681f}, toward{0, 0.9902681f, 0.1391731f, 0};
-    g.w.get<Transform>(g.cam)->rotation = away;
     auto setup = settings(5);
     setup.water_weather_tier = rn::WaterWeatherTier::Medium;
     std::string error;
@@ -2739,12 +2741,22 @@ JAGE_TEST(river_views, a_half_turn_sees_the_prepared_current_in_the_first_frame)
         g.w.advance_tick();
         return g.r->render_to_image(g.w, setup, image, error);
     };
+    std::vector<std::uint8_t> hidden, first, steady;
+    // the frame that first asks makes the programs here: another river asks before the turn, which is judged by its current alone
+    const auto asks = river();
+    g.w.get<Transform>(g.cam)->rotation = toward;
+    for (int i = 0; i < 5; ++i) JAGE_CHECK(draw(steady));  // a new material is bound a frame after it was made
+    const auto warmed = wa::render_stats(*g.r);
+    JAGE_CHECK(warmed.surfaces == 1 && warmed.reflection_width == kSide / 2);
+    const std::uint32_t uploads = warmed.flow_uploads;
+    g.w.destroy(asks);
+    const auto body = river();
+    g.w.get<Transform>(g.cam)->rotation = away;
     wa::SurfaceSample before, after;
     JAGE_CHECK(wa::sample_water(g.w, {0, -1, 22}, 300, 60, before) && before.surface == body);
-    std::vector<std::uint8_t> hidden, first, steady;
     for (int i = 0; i < 5; ++i) JAGE_CHECK(draw(hidden));
     const auto prepared = wa::render_stats(*g.r);
-    JAGE_CHECK(prepared.surfaces == 0 && prepared.flow_uploads == 1 && prepared.reflection_width == 0);
+    JAGE_CHECK(prepared.surfaces == 0 && prepared.flow_uploads == uploads + 1 && prepared.reflection_width == 0);
     g.w.get<Transform>(g.cam)->rotation = toward;
     jage::core::reset_frame_load_waits();
     {
@@ -2755,7 +2767,7 @@ JAGE_TEST(river_views, a_half_turn_sees_the_prepared_current_in_the_first_frame)
     std::printf("    missing reaches %u, frame load waits %llu\n", shown.surfaces == 1 ? 0u : 1u,
                 static_cast<unsigned long long>(jage::core::frame_load_waits().count));
     JAGE_CHECK(jage::core::frame_load_waits().count == 0);
-    JAGE_CHECK(shown.surfaces == 1 && shown.reflection_width == kSide / 2 && shown.flow_fields == 1 && shown.flow_uploads == 1);
+    JAGE_CHECK(shown.surfaces == 1 && shown.reflection_width == kSide / 2 && shown.flow_fields == 1 && shown.flow_uploads == uploads + 1);
     JAGE_CHECK(draw(steady) && first == steady && first != hidden);
     JAGE_CHECK(wa::sample_water(g.w, {0, -1, 22}, 300, 60, after) && before.height == after.height &&
                before.velocity.x == after.velocity.x && before.velocity.z == after.velocity.z);
@@ -2768,7 +2780,7 @@ JAGE_TEST(river_views, a_half_turn_sees_the_prepared_current_in_the_first_frame)
     JAGE_CHECK(draw(steady) && wa::render_stats(*g.r).surfaces == 1);
     current.white_water.front() = 0;
     JAGE_CHECK(wa::set_flow_field(g.w, body, current));
-    JAGE_CHECK(draw(steady) && wa::render_stats(*g.r).flow_uploads == 2);
+    JAGE_CHECK(draw(steady) && wa::render_stats(*g.r).flow_uploads == uploads + 2);
     JAGE_CHECK(draw(steady) && first.size() == steady.size());
     std::size_t brighter = 0;
     for (std::size_t i = 0; i + 2 < std::min(first.size(), steady.size()); i += 4)
