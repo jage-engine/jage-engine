@@ -657,6 +657,13 @@ int main(int argc, char** argv) {
         for (int i = 0; i < 200; ++i) jage::platform::sleep_ns(100'000'000);
         return 0;
     }
+    // told-child: tells the result 3 as its last step, then stands
+    if (argc > 1 && std::string_view(argv[1]) == "told-child") {
+        jage::platform::progress_step("works");
+        jage::platform::progress_done(3);
+        for (int i = 0; i < 600; ++i) jage::platform::sleep_ns(100'000'000);
+        return 0;
+    }
     // standing-child: one step, then its main thread and a worker stand, each in a function of its own
     if (argc > 1 && std::string_view(argv[1]) == "standing-child") {
         jage::platform::quiet_system_error_boxes(jage::platform::CrashReports::Off);

@@ -4591,14 +4591,14 @@ JAGE_TEST(reference, a_pipeline_the_backend_refuses_names_the_backends_reason) {
 namespace {
 // One graphics pipeline green over the left half, one that writes red alone over the right half, each with the driver's misses its create cost.
 struct TwoHalves {
-    bool ran = false, refused = false;
+    bool ran = false, refused = false, software = false;
     std::string backend;  // the made device's own: the suite's desc may leave the choice open
     std::uint8_t left[4] = {}, right[4] = {};
     std::uint32_t first_misses = 0, second_misses = 0;
     std::vector<std::uint8_t> list;
     std::set<std::uint64_t> made;
 };
-enum class Listing : std::uint8_t { None, Listed, Made };
+enum class Listing : std::uint8_t { None, Listed, Made, Unmade, Remade };
 TwoHalves draw_two_halves(const std::string& cache, const std::string& proven, bool refuse, Listing listing = Listing::None) {
     TwoHalves out;
     r::DeviceDesc dd = suite_desc();
@@ -4608,6 +4608,7 @@ TwoHalves draw_two_halves(const std::string& cache, const std::string& proven, b
     std::unique_ptr<r::Device> dev = r::create_device(dd);
     if (dev == nullptr) return out;
     out.backend = std::string(r::backend_name(dev->capabilities().backend));
+    out.software = dev->capabilities().software;
     std::vector<r::ShaderBinding> vb, fb;
     r::record_pipelines(true);
     std::unique_ptr<r::ShaderObject> vs = r::testing::flat_shader(*dev, r::shader_target(*dev), "vsMain", r::ShaderStage::Vertex, vb);
@@ -4646,6 +4647,7 @@ TwoHalves draw_two_halves(const std::string& cache, const std::string& proven, b
     pd.raster.cull = r::CullMode::None;
     pd.name = "left-half";
     pd.listed_only = listing != Listing::None;
+    pd.given_back = listing >= Listing::Unmade;
     const auto create = [&](std::uint32_t& misses) {
         const std::uint32_t before = dev->frame_stats().pipeline_misses;
         const r::PipelineHandle h = dev->create_graphics_pipeline(pd);
@@ -4664,11 +4666,13 @@ TwoHalves draw_two_halves(const std::string& cache, const std::string& proven, b
         jage::test::install_sink();
     }
     const r::PipelineHandle second = create(out.second_misses);
-    if (listing == Listing::Made) {
+    if (listing >= Listing::Made) {
         r::GraphicsPipelineDesc left = pd;
         left.blend[0].write_mask = r::BlendState{}.write_mask;
         left.name = "left-half";
         JAGE_CHECK(dev->make_listed(first, left) && dev->make_listed(second, pd) && dev->make_listed(second, pd));
+        for (int i = 0; listing >= Listing::Unmade && i < 2; ++i) for (const r::PipelineHandle h : {first, second}) dev->unmake_listed(h);
+        if (listing == Listing::Remade) JAGE_CHECK(dev->make_listed(first, left) && dev->make_listed(second, pd));
     }
     r::record_pipelines(false);
     out.list = r::recorded_pipelines();
@@ -4768,6 +4772,21 @@ JAGE_TEST(reference, a_listed_pipeline_has_the_list_of_a_made_one_and_draws_once
     const TwoHalves made = draw_two_halves(p::join(tmp.path(), "c"), {}, false, Listing::Made);
     JAGE_CHECK(made.ran && made.list == all.list && made.made == all.made && made.left[1] > 230 && made.right[0] > 230 && made.right[1] < 20);
     JAGE_CHECK(draw_two_halves(p::join(tmp.path(), "refused"), {}, true, Listing::Listed).refused);
+}
+
+// What a census gives back is a listed pipeline again: both lists keep it, it draws nothing, and the driver can make it a second time.
+JAGE_TEST(reference, a_pipeline_given_back_is_only_listed_again_and_stays_in_both_lists) {
+    if (!jage::test::require_native_backend("the driver's object of a listed pipeline given back", suite_desc().backend)) return;
+    if (suite_desc().backend == r::Backend::Gles) { std::printf("    gles: skipped, that device makes every pipeline\n"); return; }
+    const jage::test::TempDir tmp("given-back");
+    const TwoHalves made = draw_two_halves(p::join(tmp.path(), "a"), {}, false, Listing::Made);
+    const TwoHalves back = draw_two_halves(p::join(tmp.path(), "b"), {}, false, Listing::Unmade);
+    JAGE_CHECK(made.ran && back.ran && back.list == made.list && back.made == made.made && back.left[1] < 20 && back.right[0] < 20);
+    // the pipeline library of a software D3D12 device would keep both alive
+    std::vector<p::FileInfo> cached;
+    if (back.backend == "d3d12" && back.software) JAGE_CHECK(!p::list_directory(p::join(tmp.path(), "b"), cached) || std::ranges::none_of(cached, [](const p::FileInfo& f) { return f.name.ends_with(".bin"); }));
+    const TwoHalves again = draw_two_halves(p::join(tmp.path(), "c"), {}, false, Listing::Remade);
+    JAGE_CHECK(again.ran && again.list == made.list && again.left[1] > 230 && again.right[0] > 230 && again.right[1] < 20);
 }
 
 #if defined(__APPLE__)

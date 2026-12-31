@@ -55,6 +55,7 @@ struct ProcessResult {
     std::string watch_error;            // why the watch ended it other than at a stall (its output could not be read), empty otherwise
     bool stalled = false;               // ended by its watch: no step for the watch's stall_ms
     bool outlived_kill = false;         // still there 10 s after it was ended
+    bool ended_done = false;            // ended by its watch after progress_done: its work is whole, exit_code is what it told and no stall is counted
     std::string last_step;              // the step the child started last, empty when it wrote none
     std::int64_t last_step_ms = -1;     // when it started that step, on its own clock from its start
     std::string longest_step;           // the step that took longest until the next one, "before its first step" for the start
@@ -105,6 +106,8 @@ void set_child_deadline(std::int64_t at_ns, std::string_view stacks_file = {}, v
 void end_with_starter() noexcept;
 // The child's side of a watched run: one line per step it starts into JAGE_PROGRESS_FILE; nothing when that is not set.
 void progress_step(std::string_view step) noexcept;
+// The last step of a watched run whose files are all written: `code` is its result, whatever its own end still takes (manual 04, "Watched runs").
+void progress_done(int code) noexcept;
 // Whether progress_step writes: a caller builds a step's text only then.
 [[nodiscard]] bool progress_steps_on() noexcept;
 // The steps of one piece of work over many items: "<what>, <done> of <count>" at its start and at most twice a second, from any thread.

@@ -8266,6 +8266,7 @@ struct Host::Impl {
             note_census_memory("the project's materials");
             renderer::ShaderCensus census = renderer::shader_census_from_json(project.settings());
             census.list_only = options.census_list_only;
+            census.gives_back = true;
             census.ceiling = options.census_ceiling;
             census.forms_only = options.census_forms_only;
             // a set of a feature the content does not hold is neither asked nor listed; a built player asks what its build's list names
@@ -9110,6 +9111,10 @@ struct Host::Impl {
             if (swapchain.valid()) device->destroy_swapchain(swapchain);
             // the owner's device draws on; what the host destroyed on it goes with the owner's frames
             if (!embedded) device->wait_idle();
+            if (options.ends_process && options.shader_census && own_device != nullptr) {
+                own_device->pipeline_cache_flush();
+                (void)own_device.release();  // a software device takes minutes to free its pipelines one by one
+            }
             own_device.reset();
             device = nullptr;
         }

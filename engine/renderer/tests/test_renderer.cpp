@@ -11395,20 +11395,29 @@ public:
             const auto [first, fresh] = makers_.emplace(std::pair{d.vertex->code_hash(), d.fragment != nullptr ? d.fragment->code_hash() : 0}, std::this_thread::get_id());
             shared += !fresh;
             split += first->second != std::this_thread::get_id();
+            if (ok && live_.emplace(h.index, h.generation).second) most_live = std::max(most_live, live_.size());
         }
         return ok;
     }
+    void unmake_listed(jage::rhi::PipelineHandle h) override {
+        ForwardingDevice::unmake_listed(h);
+        const std::lock_guard lock(mutex_);
+        live_.erase({h.index, h.generation});
+    }
+    [[nodiscard]] std::size_t live() const noexcept { return live_.size(); }
     std::size_t listed = 0, early = 0;  // early: made while the census still listed
     std::atomic<std::size_t> made{0};
     std::atomic<bool> refuse{false};
     std::string refuse_cause;
     std::set<std::tuple<std::uint64_t, std::uint32_t, std::uint32_t>> fragments;
     std::size_t shared = 0, split = 0;  // pipelines of two stages another has too, and those of them another thread made
+    std::size_t most_live = 0;  // the most driver objects of listed pipelines at one time
 
 private:
     jage::rhi::Capabilities caps_;
     std::mutex mutex_;
     std::map<std::pair<std::uint64_t, std::uint64_t>, std::thread::id> makers_;
+    std::set<std::pair<std::uint32_t, std::uint32_t>> live_;
 };
 
 bool bind_skin_project(rn::Renderer& renderer, const std::string& root, std::string& error) {
@@ -11539,6 +11548,28 @@ JAGE_TEST(shaderentries, a_census_makes_its_pipelines_after_the_listing_and_name
     const std::vector<std::string>& failed = renderer.failed_pipelines();
     std::printf("    refused: %s\n", failed.empty() ? "none" : failed.front().c_str());
     JAGE_CHECK(dev.made > first && failed.size() == 1 && failed.front().starts_with("material "));
+}
+
+// Bug: a census held every pipeline the driver had made until its device ended, 40 GB on a software driver.
+JAGE_TEST(shaderentries, a_census_nothing_draws_after_gives_each_pipeline_back_once_the_driver_took_it) {
+    std::unique_ptr<jage::rhi::Device> native = jage::test::try_create_native_device("renderer-tests", true);
+    if (!jage::test::require_graphics_device(native, "renderer")) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    const jage::rhi::Capabilities caps = native->capabilities();
+    ListingDevice dev(std::move(native), caps);
+    rn::Renderer renderer(dev);
+    std::string error;
+    JAGE_CHECK(init_renderer(renderer, error));
+    rn::RenderSettings small;
+    small.width = 64; small.height = 36; small.scene_clipmap = rn::SceneClipmapTier::Off;
+    (void)renderer.create_material("given-back", rn::RuntimeMaterial("Lit"));
+    rn::ShaderCensus census = mesh_census();
+    census.gives_back = true;
+    (void)renderer.census(small, census);
+    const std::size_t made = dev.made;
+    std::printf("    %zu pipelines made, %zu live at most, %zu live after the census\n", made, dev.most_live, dev.live());
+    // eight makers, each with the one it makes and the one before
+    JAGE_CHECK(made > 16 && dev.most_live <= 16 && dev.live() == 0 && renderer.failed_pipelines().empty());
 }
 
 // Bug: a census asked its report while stages compiled alone, so one that had to end still waited for the driver to make every listed pipeline.

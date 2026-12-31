@@ -238,15 +238,18 @@ bool drain_watched(pid_t pid, int out_fd, int err_fd, const ProcessWatch& watch,
         if (!reaped && !ending && now - checked >= kTick) {
             checked = now;
             if (steps.stalled()) {
-                detail::keep_stacks(static_cast<std::uint32_t>(pid), 0, watch, out);
+                out.ended_done = steps.done().has_value();
+                out.stalled = !out.ended_done;
+                if (out.stalled) detail::keep_stacks(static_cast<std::uint32_t>(pid), 0, watch, out);
                 (void)::kill(pid, SIGKILL);
-                out.stalled = ending = true;
+                ending = true;
                 killed = monotonic_ns();
             }
         }
         if (ending && !reaped && now - killed >= kAfterKill) { out.outlived_kill = true; break; }
     }
     steps.finish(out);
+    if (out.ended_done) out.exit_code = *steps.done();
     return reaped;
 }
 }  // namespace
@@ -559,8 +562,10 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
     }
     while (!reaped && ::wait4(pid, &status, 0, &usage) < 0) { if (errno != EINTR) return false; }
     if (watch == nullptr) out.ran_ms = (monotonic_ns() - started_ns) / 1'000'000;
-    out.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-    out.signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+    if (!out.ended_done) {
+        out.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+        out.signal = WIFSIGNALED(status) ? WTERMSIG(status) : 0;
+    }
 #if defined(__APPLE__)
     out.peak_resident_bytes = static_cast<std::uint64_t>(usage.ru_maxrss);  // bytes on macOS
 #else

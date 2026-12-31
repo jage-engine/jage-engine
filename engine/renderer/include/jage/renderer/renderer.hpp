@@ -1401,6 +1401,7 @@ struct ShaderCensus {
     std::optional<std::vector<std::string>> held_groups;
     const CensusReport* report = nullptr;
     bool list_only = false;  // the pipelines are listed and no driver makes them: nothing tells whether it would take them (jage build --shaders-only, jage assets derive after a Play)
+    bool gives_back = false;  // nothing draws after this census: the driver's object of a listed pipeline goes back once it is made (manual 28, "What a census holds")
     std::uint64_t ceiling = 0;  // materials that ask for more pipelines end the census before it compiles a shader (manual 28, "The pipeline ceiling"); 0: any
     bool forms_only = false;    // the census ends there in any case: census_forms alone
 };
@@ -2993,7 +2994,7 @@ private:
     [[nodiscard]] rhi::PipelineHandle create_on_frame(const rhi::GraphicsPipelineDesc& desc, std::string_view cause);  // a refusal is kept in failed_pipelines_
     std::vector<std::string> failed_pipelines_;
     std::vector<std::shared_ptr<PipelineJob>> census_pipelines_;  // listed by the running census, the driver's objects not made yet
-    bool census_list_only_ = false;
+    bool census_list_only_ = false, census_gives_back_ = false;
     void make_listed_pipelines();  // makes them on job threads, a refusal is kept in failed_pipelines_; a list_only census drops them, an ended one the rest
     [[nodiscard]] bool census_goes_on(std::size_t ended = 0);  // asks the running census's report, which gets `ended`; its first no stands
     std::string refused_pipelines_;

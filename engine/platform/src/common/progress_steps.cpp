@@ -58,6 +58,11 @@ void progress_step(std::string_view step) noexcept {
 
 namespace {
 constexpr std::int64_t kCountedStepNs = 500'000'000;
+constexpr std::string_view kDone = "done ";
+}
+
+void progress_done(int code) noexcept {
+    if (progress_steps_on()) progress_step(std::string(kDone) + std::to_string(code));
 }
 
 CountedSteps::CountedSteps(std::string_view what, std::size_t count) : what_(what), count_(count) {
@@ -98,6 +103,8 @@ void StepWatch::take(const std::string& text, std::int64_t now) {
     (void)std::from_chars(line.data(), line.data() + tab, ms);
     last_ = last_step_ = line.substr(tab + 1);
     last_step_ms_ = ms;
+    done_.reset();
+    if (int code = 0; last_.starts_with(kDone) && std::from_chars(last_.data() + kDone.size(), last_.data() + last_.size(), code).ptr == last_.data() + last_.size()) done_ = code;
 }
 
 bool StepWatch::stalled() {

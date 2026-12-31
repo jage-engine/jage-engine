@@ -581,6 +581,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     census_report_ = census.report;
     census_settings_ = &settings;
     census_list_only_ = census.list_only;
+    census_gives_back_ = census.gives_back;
     census_stopped_ = census_over_ = false;
     census_forms_.clear();
     census_stages_ = 0;

@@ -34,6 +34,7 @@ public:
     PipelineHandle create_graphics_pipeline(const GraphicsPipelineDesc& d) override { return inner_->create_graphics_pipeline(d); }
     PipelineHandle create_compute_pipeline(const ComputePipelineDesc& d) override { return inner_->create_compute_pipeline(d); }
     bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& d) override { return inner_->make_listed(h, d); }
+    void unmake_listed(PipelineHandle h) override { inner_->unmake_listed(h); }
     void keep_ahead(PipelineHandle h) override { inner_->keep_ahead(h); }
     void keep_ahead(const ShaderDesc& desc, std::unique_ptr<ShaderObject> shader) override { inner_->keep_ahead(desc, std::move(shader)); }
     std::size_t kept_ahead() const noexcept override { return inner_->kept_ahead(); }

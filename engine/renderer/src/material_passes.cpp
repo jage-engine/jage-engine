@@ -2630,6 +2630,7 @@ r::PipelineHandle Renderer::make_pipeline(const r::GraphicsPipelineDesc& desc, s
         }
         r::GraphicsPipelineDesc listed = desc;
         listed.listed_only = true;
+        listed.given_back = census_gives_back_;
         const r::PipelineHandle p = create_on_frame(listed, cause);
         if (p.valid()) (census_pipelines_.emplace_back(PipelineJob::of(listed, cause)))->made = p;
         return p;
@@ -2668,12 +2669,18 @@ void Renderer::make_listed_pipelines() {
         return census_goes_on(begun++);
     };
     on_makers("listed-pipelines", groups.size(), [&](std::size_t i) {
+        // the one before goes after its successor is made: a driver may keep what the two share only while one of them lives
+        r::PipelineHandle held;
         for (PipelineJob* job : groups[i]) {
-            if (!goes_on()) return;
+            if (!goes_on()) break;
             const r::ObjectCause asked(job->cause);
             job->done = device_.make_listed(job->made, job->desc);
             job->refused = !job->done;
+            if (!census_gives_back_) continue;
+            if (held.valid()) device_.unmake_listed(held);
+            held = job->made;
         }
+        if (held.valid()) device_.unmake_listed(held);
     });
     for (const std::shared_ptr<PipelineJob>& job : listed) if (job->refused) failed_pipelines_.push_back(job->cause);
 }

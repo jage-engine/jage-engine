@@ -219,6 +219,7 @@ struct Options {
     bool max_speed = false;               // --max-speed: a run on the wall clock waits for nothing between frames: no Application.TargetFrameRate, no server cap (manual 26, "Frame pacing without a window")
     std::string shader_requests;          // jage play: every shader request of the run into this file (jage build's shader census reads it)
     bool shader_census = false;           // scene loads finish before the next frame, and the run ends by asking every shader the project can draw with (manual 28)
+    bool ends_process = false;            // with a shader census: the program ends through detail::end_census after this run, so the device is left to the system
     bool census_list_only = false;        // --list-only, with a shader census: the pipelines are listed, no driver makes or checks them (jage build --shaders-only)
     bool census_forms_only = false;       // --forms-only, with a shader census: no frame and no shader of the materials, the forms they ask for beside --pipeline-list
     std::uint64_t census_ceiling = 0;     // --pipeline-ceiling <n>, with a shader census: materials that ask for more pipelines end it before it compiles a shader (manual 28, "The pipeline ceiling")
@@ -846,6 +847,8 @@ void present_world(ecs::World* world) noexcept;
 [[nodiscard]] ecs::World& shown_world(ecs::World& host, std::uint64_t shown);
 // The films of the world the active host presents go on by `seconds` (GameFrame::services, once a frame).
 void advance_movies(double seconds);
+// The jage program's main, for its own command `play` alone: a shader census ends the process and leaves its device to the system.
+void set_play_ends_process() noexcept;
 // A built player's main: player.json, the command line, the run. A NativeAOT or static game passes its entry and exit.
 int main_entry(int argc, char** argv, std::string_view static_name = {}, JageModuleEntryFn entry = nullptr, JageModuleExitFn exit = nullptr, JageStartGateFn start_gate = nullptr);
 

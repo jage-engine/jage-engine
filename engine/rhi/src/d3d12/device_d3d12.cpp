@@ -624,6 +624,10 @@ public:
         return counted_pipeline(make_compute_pipeline(desc));
     }
     bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& desc) override { return make_listed_in(pipelines_, h, desc); }
+    void unmake_listed(PipelineHandle h) override {
+        ComPtr<ID3D12PipelineState> state;
+        unmake_listed_in(pipelines_, h, [&](D3DPipeline& p) { state = std::move(p.state); return state != nullptr; });
+    }
     PipelineHandle make_graphics_pipeline(const GraphicsPipelineDesc& desc);
     PipelineHandle make_compute_pipeline(const ComputePipelineDesc& desc);
     bool fill_buffer(BufferHandle h, std::uint64_t offset, std::span<const std::uint8_t> bytes) override;
@@ -2277,7 +2281,8 @@ PipelineHandle D3DDevice::make_graphics_pipeline(const GraphicsPipelineDesc& des
     if (!loaded) {
         pipeline_make_point();
         hr = device_->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&p.state));
-        if (SUCCEEDED(hr) && !refused) {
+        // a pipeline library holds a reference to each pipeline stored in it
+        if (SUCCEEDED(hr) && !refused && !(desc.given_back && caps_.software)) {
             std::lock_guard lock(cache_mutex_);
             store_missed(key, keyname, p.state.Get());
         }

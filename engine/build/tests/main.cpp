@@ -32,7 +32,7 @@ int (*ways_back)() = nullptr;
 
 namespace {
 // A census or check child in place of a player, chosen by JAGE_BUILD_TEST_CHILD: silent writes no step, stuck one, stepping a step
-// every 300 ms for 6.3 s and then the census's files; the first two then wait 120 s. "silent:<folder>" names its pid in <folder>/census.pid first.
+// every 300 ms for 6.3 s and then the census's files, told those files and its result at once; the first two and told then wait 120 s. "silent:<folder>" names its pid in <folder>/census.pid first.
 int stand_in(std::string_view mode, int argc, char** argv) {
     namespace p = jage::platform;
     p::quiet_system_error_boxes(p::CrashReports::Off);
@@ -164,13 +164,17 @@ int stand_in(std::string_view mode, int argc, char** argv) {
         for (int i = 0; i < 1200; ++i) p::sleep_ns(100'000'000);
         return 0;
     }
-    for (int i = 0; i < 21; ++i) {
+    for (int i = 0; mode != "told" && i < 21; ++i) {
         p::progress_step("frame " + std::to_string(i + 1));
         p::sleep_ns(300'000'000);
     }
     for (int i = 1; i + 1 < argc; ++i) {
         const std::string_view a = argv[i];
         if ((a == "--shader-requests" || a == "--pipeline-list" || a == "--glyph-list") && !p::write_text(argv[i + 1], "")) return 4;
+    }
+    if (mode == "told") {
+        p::progress_done(0);
+        for (int i = 0; i < 1200; ++i) p::sleep_ns(100'000'000);
     }
     return 0;
 }

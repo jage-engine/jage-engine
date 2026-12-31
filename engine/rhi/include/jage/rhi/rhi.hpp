@@ -263,6 +263,7 @@ struct GraphicsPipelineDesc {
     std::span<const std::string_view> capture_outputs;
     std::string_view name;
     bool listed_only = false;  // a census: the handle and its list record at once, the driver's object when Device::make_listed is called
+    bool given_back = false;   // it goes to Device::unmake_listed: a cache that would keep a software driver's object alive leaves it out
 };
 // What the backends set: alpha to coverage needs a fragment stage writing a first colour target.
 [[nodiscard]] constexpr bool alpha_coverage_applies(const GraphicsPipelineDesc& d) noexcept { return d.alpha_to_coverage && d.color_count > 0 && d.fragment != nullptr; }
@@ -922,6 +923,9 @@ public:
     // The driver's object of a pipeline created with `listed_only` from the same description: false when the driver refuses it (its Error says
     // why). Any thread, one call a pipeline; a backend that made the object at once has nothing left to do.
     [[nodiscard]] virtual bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& desc) { (void)desc; return h.valid(); }
+    // Gives the driver's object of make_listed back at once, for a pipeline no command list was recorded with: the handle is only listed again.
+    // Any thread; a backend that makes the object at the create keeps it.
+    virtual void unmake_listed(PipelineHandle h) { (void)h; }
     // A pipeline made ahead of its first use (replay_pipelines): the device keeps it until the first create of the same description takes it
     virtual void keep_ahead(PipelineHandle h) { destroy(h); }
     // A shader made ahead of its first use (replay_pipelines): kept until the first create_shader of the same key, entry and bindings takes it

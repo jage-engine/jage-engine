@@ -2,6 +2,7 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "jage/platform/process.hpp"
@@ -17,6 +18,8 @@ public:
     // The file as the child left it, read again: true when no step came for the watch's stall_ms.
     [[nodiscard]] bool stalled();
     [[nodiscard]] bool stalled(std::int64_t now, const std::string& text);
+    // The result the child told as its last step (progress_done).
+    [[nodiscard]] const std::optional<int>& done() const noexcept { return done_; }
     // The last step and the longest one into `out`, at the child's end.
     void finish(ProcessResult& out);
 
@@ -33,6 +36,7 @@ private:
     std::int64_t longest_ns_ = 0;
     std::string last_step_;
     std::int64_t last_step_ms_ = -1;
+    std::optional<int> done_;
 };
 
 }  // namespace jage::platform::detail

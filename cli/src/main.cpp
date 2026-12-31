@@ -14,7 +14,6 @@
 #include <vector>
 
 #ifdef JAGE_DEVELOPER_CLI
-#include "jage/player/player.hpp"
 #include "jage/shaders/compiler.hpp"
 #endif
 #include "jage/core/command.hpp"
@@ -30,6 +29,9 @@
 #include "jage/platform/crash.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
+#ifndef JAGE_PROFILE_server
+#include "jage/player/player.hpp"
+#endif
 #include "jage/scripting/host.hpp"
 
 namespace {
@@ -113,6 +115,9 @@ int dispatch(int argc, char** argv) {
         if (given[i] == "--batch-mode") jage::platform::set_batch_mode(true);  // no windows or dialogs, whichever command runs
         else if (game_arguments || !jage::jobs::take_jobs_option(given, i)) args.push_back(given[i]);
     }
+#ifndef JAGE_PROFILE_server
+    if (c->name == "play") jage::player::set_play_ends_process();
+#endif
     return jage::core::run_command(*c, args);
 }
 

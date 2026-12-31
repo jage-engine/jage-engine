@@ -81,6 +81,8 @@ void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept;
 
 // Format the JSON report shared by the built player, play and serve.
 [[nodiscard]] core::json::Value report_json(const Report& report);
+// The end of a program that ran an Options::ends_process census: its output, its last step (platform::progress_done), and no destructor.
+[[noreturn]] void end_census(int code) noexcept;
 // Usage text printed by a built player for --help / -h.
 [[nodiscard]] std::string built_player_usage();
 // Format jage-memory-1 JSON for --memory and jage memory.

@@ -306,7 +306,9 @@ bool read_left_out(std::string_view file, std::vector<std::string>& out, std::st
     return true;
 }
 
-int cmd_play(std::span<const std::string_view> args) {
+std::atomic<bool> g_play_ends_process{false};
+
+int play(std::span<const std::string_view> args, bool& ends_process) {
     startup::mark("main");
     Options o;
     o.development = true;  // jage play is a development run
@@ -419,6 +421,7 @@ int cmd_play(std::span<const std::string_view> args) {
     }
     Report r;
     if (!o.record_loads.empty()) assets::begin_load_recording();
+    o.ends_process = ends_process = g_play_ends_process.load(std::memory_order_relaxed) && o.shader_census;
     const int code = run(o, &r);
     if (!o.record_loads.empty()) {
         const auto paths = assets::end_load_recording();
@@ -472,6 +475,13 @@ int cmd_play(std::span<const std::string_view> args) {
     }
     if (!o.screenshot.empty() && !temporary.has_value()) std::printf("wrote %s\n", o.screenshot.c_str());
     return 0;
+}
+
+int cmd_play(std::span<const std::string_view> args) {
+    bool ends_process = false;
+    const int code = play(args, ends_process);
+    if (ends_process) detail::end_census(code);
+    return code;
 }
 
 // The probe: a project with a camera and a light played offscreen, pipelined and serial, the frames compared byte for byte.
@@ -648,6 +658,8 @@ bool probe_player_logos() {
 }
 
 }  // namespace
+
+void set_play_ends_process() noexcept { g_play_ends_process.store(true, std::memory_order_relaxed); }
 }  // namespace jage::player
 
 JAGE_COMMAND("play", "player", "run a project in the player window: renderer, UI, input and its C# or C++ game, captures and reference checks. See [input names](input-names.md) for --input",

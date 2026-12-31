@@ -202,6 +202,14 @@ std::string stall_text(const platform::ProcessResult& pr, std::int64_t stall_ms)
 
 bool watch_ended(const platform::ProcessResult& pr) { return pr.stalled || !pr.watch_error.empty(); }
 
+// A child that had told its result and still stood a stall limit later: its files are whole, so the build goes on with them, also when the child outlives its end.
+void note_ended_done(const std::string& run_name, const platform::ProcessResult& pr, std::int64_t stall_ms) {
+    if (!pr.ended_done) return;
+    core::emit(core::Severity::Warning, "build", run_name + " had written its results with exit code " + std::to_string(pr.exit_code) + ", still stood " + seconds(stall_ms) + " later and was ended (process " +
+                                                     std::to_string(pr.pid) + ", " + seconds(pr.ran_ms) + " after it started" +
+                                                     (pr.outlived_kill ? ", " + ended_text(pr) + ": it may still hold its files)" : ")"));
+}
+
 // What a child left: its command line, how it ended, its streams, and its steps beside them.
 void keep_run(const std::string& folder, const std::string& name, const std::string& program, const std::vector<std::string>& args, const platform::ProcessResult& pr,
               const std::string& steps_file) {
@@ -692,6 +700,7 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
             ok = false;
             break;
         }
+        note_ended_done(run_name, pr, stall_ms);
         const std::string tier_name = runs[i].tier.empty() ? std::string("default") : runs[i].tier;
         std::string forms;
         if (platform::read_text(list + ".forms", forms)) {
@@ -1044,6 +1053,7 @@ bool check_built(std::string_view executable, const std::vector<CensusRun>& runs
             ok = false;
             break;
         }
+        note_ended_done("the shader check of " + player + " playing " + describe(r), pr, stall_ms);
         if (!played[i].failure.empty()) {
             error = "the shader check of " + describe(r) + " " + played[i].failure;
             ok = false;

@@ -1004,6 +1004,10 @@ public:
         return counted_pipeline(make_compute_pipeline(desc));
     }
     bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& desc) override { return make_listed_in(pipelines_, h, desc); }
+    void unmake_listed(PipelineHandle h) override {
+        id<MTLRenderPipelineState> state = nil;
+        unmake_listed_in(pipelines_, h, [&](MetalPipeline& p) { state = p.render; p.render = nil; return state != nil; });
+    }
     PipelineHandle make_graphics_pipeline(const GraphicsPipelineDesc& desc);
     PipelineHandle make_compute_pipeline(const ComputePipelineDesc& desc);
     bool fill_buffer(BufferHandle h, std::uint64_t offset, std::span<const std::uint8_t> bytes) override {

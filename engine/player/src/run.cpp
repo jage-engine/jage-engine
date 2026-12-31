@@ -20,6 +20,7 @@
 #include "startup.hpp"
 #include "steam_gate.hpp"
 #include "jage/ar/report.hpp"
+#include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/build/android.hpp"
 #include "jage/assets/sprite_build.hpp"
@@ -2028,6 +2029,15 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
     return code;
 }
 
+void detail::end_census(int code) noexcept {
+    std::fflush(stdout);
+    std::fflush(stderr);
+    assets::DerivationCache::remove_process_hold_files();
+    scripting::clr_forget_runtime_files();
+    platform::progress_done(code);
+    platform::exit_now(code);
+}
+
 #if !defined(__ANDROID__)
 namespace {
 // stderr, and the debugger's output for a Windows player, which has no console unless --console asks for one
@@ -2145,11 +2155,13 @@ int main_entry(int argc, char** argv, std::string_view static_name, JageModuleEn
         if (gc != nullptr) (void)scripting::apply_gc_environment(*gc);
     }
     scripting::set_clr_diagnostics(o.debug);
+    o.ends_process = o.shader_census;
     Report r;
     const int code = run(o, &r);
     if (o.json) {
         platform::set_pacing_trace(0);
         std::printf("%s\n", core::json::write(detail::report_json(r)).c_str());
+        if (o.ends_process) detail::end_census(code);
         std::fflush(stdout);
         return code;
     }
@@ -2169,6 +2181,7 @@ int main_entry(int argc, char** argv, std::string_view static_name, JageModuleEn
     for (const std::string& line : platform::pacing_trace_lines()) std::printf("%s\n", line.c_str());
     platform::set_pacing_trace(0);
     if (o.validation) std::printf("validation: the layer on %u devices, %llu messages\n", r.validation_devices, static_cast<unsigned long long>(r.validation_messages));
+    if (o.ends_process) detail::end_census(code);
     std::fflush(stdout);  // the C runtime's flush when a Windows process ends is lost now and then
     return code;
 }

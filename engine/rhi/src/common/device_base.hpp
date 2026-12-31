@@ -434,6 +434,12 @@ protected:
         destroy(made);
         return true;
     }
+    // Device::unmake_listed over a backend's pipelines: `take` moves the driver's object out of the slot and answers whether there was one.
+    template <typename Pipelines, typename Take>
+    void unmake_listed_in(Pipelines& pipelines, PipelineHandle h, Take&& take) {
+        auto* p = pipelines.get(h);
+        if (p != nullptr && !p->listed && take(*p)) p->listed = true;
+    }
     // Where `backend` keeps its compiled pipelines: DeviceDesc::pipeline_cache_directory, else its folder below pipeline_cache_root().
     [[nodiscard]] std::string pipeline_cache_folder(std::string_view backend) const;
     // Destroys what was kept and never taken; a backend's destructor calls it first.

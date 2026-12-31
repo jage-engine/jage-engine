@@ -802,6 +802,11 @@ public:
         return counted_pipeline(make_compute_pipeline(desc));
     }
     bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& desc) override { return make_listed_in(pipelines_, h, desc); }
+    void unmake_listed(PipelineHandle h) override {
+        VkPipeline pipeline = VK_NULL_HANDLE;
+        unmake_listed_in(pipelines_, h, [&](VkPipelineRec& p) { pipeline = std::exchange(p.pipeline, VK_NULL_HANDLE); return pipeline != VK_NULL_HANDLE; });
+        if (pipeline != VK_NULL_HANDLE) api_.vkDestroyPipeline(device_, pipeline, nullptr);
+    }
     PipelineHandle make_graphics_pipeline(const GraphicsPipelineDesc& desc);
     PipelineHandle make_compute_pipeline(const ComputePipelineDesc& desc);
     bool fill_buffer(BufferHandle h, std::uint64_t offset, std::span<const std::uint8_t> bytes) override;

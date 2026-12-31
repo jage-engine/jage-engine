@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <functional>
 #include <unordered_set>
+#include <utility>
 
 #include "../common/device_base.hpp"
 #include "jage/platform/file.hpp"
@@ -232,6 +233,7 @@ public:
         return counted_pipeline(make_compute_pipeline(desc));
     }
     bool make_listed(PipelineHandle h, const GraphicsPipelineDesc& desc) override { return make_listed_in(pipelines_, h, desc); }
+    void unmake_listed(PipelineHandle h) override { unmake_listed_in(pipelines_, h, [](NullPipeline& p) { return std::exchange(p.made, false); }); }
     PipelineHandle make_graphics_pipeline(const GraphicsPipelineDesc& desc) {
         CompiledObject counted(desc);
         if (!check(desc.vertex != nullptr && desc.vertex->stage() == ShaderStage::Vertex, "create_graphics_pipeline: vertex shader missing or wrong stage")) return {};

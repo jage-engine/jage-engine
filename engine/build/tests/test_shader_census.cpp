@@ -1339,6 +1339,26 @@ JAGE_TEST(shader_census, a_child_that_keeps_stepping_past_the_stall_limit_is_not
     (void)jage::test::hang_guard("shader_census the stepping child's longest step, under its 5 s stall limit", static_cast<double>(steps.longest_ms), 5'000, "ms");
 }
 
+// Bug: a census or check run that had written its lists failed the build as silent while its device ended.
+JAGE_TEST(shader_census, a_child_that_told_its_result_and_does_not_end_is_ended_and_its_lists_are_taken) {
+    const jage::test::TempDir project_dir = scratch("told");
+    const std::string& project = project_dir.path();
+    std::vector<d::CensusRun> runs(1);
+    runs[0].frames = 3;
+    std::map<std::string, d::CensusRequest> requests;
+    std::vector<std::uint8_t> pipelines;
+    std::vector<std::string> misses;
+    std::string error;
+    const StandIn child("told");
+    const std::int64_t start = p::monotonic_ns();
+    JAGE_CHECK(d::run_census(project, "desktop", {}, {}, runs, p::join(project, "cache/build/shaders-test"), requests, pipelines, error));
+    JAGE_CHECK(d::check_built(p::executable_path(), runs, misses, error, p::join(project, "shader-check-failed")) && misses.empty());
+    const std::int64_t took_ms = (p::monotonic_ns() - start) / 1'000'000;
+    std::printf("    a census and a check child ended after %lld ms: %s\n", static_cast<long long>(took_ms), error.c_str());
+    (void)jage::test::hang_guard("shader_census two told children ended at their 2 s stall limit", static_cast<double>(took_ms), 60'000, "ms");
+    JAGE_CHECK(error.empty() && !p::exists(p::join(project, "cache/build/census-failed")));
+}
+
 // Parallel retarget_requests and census_entries produce byte-identical entries and shader tables to single-worker execution.
 JAGE_TEST(shader_census, parallel_retarget_and_census_entries_match_serial_byte_for_byte) {
     if (!sh::compiler_available()) return;

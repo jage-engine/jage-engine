@@ -16,6 +16,7 @@
 #include <cwchar>
 #include <initializer_list>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -309,6 +310,7 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
     const std::int64_t until = watch == nullptr ? detail::child_deadline().at_ns : 0;
     HANDLE job = watch != nullptr || tied || until != 0 ? tree_job() : nullptr;
     const std::int64_t started_ns = monotonic_ns();
+    std::optional<int> done;  // what a child told as its result before its watch ended it
     const DWORD flags = CREATE_NO_WINDOW | (own_block ? CREATE_UNICODE_ENVIRONMENT : 0u);
     const bool ok = create_child(cmd, flags, own_block ? block.data() : nullptr, cwd.empty() ? nullptr : cwd.c_str(), nul != INVALID_HANDLE_VALUE ? nul : nullptr, out_w, err_w, job, pi);
     ::CloseHandle(out_w);
@@ -364,7 +366,7 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
         bool ending = false;  // ended by the watch: a stall, or a stream nothing reads
         std::int64_t killed = 0;
         const auto end_child = [&] {
-            detail::keep_stacks(static_cast<std::uint32_t>(pi.dwProcessId), reinterpret_cast<std::intptr_t>(pi.hProcess), *watch, out);
+            if (!out.ended_done) detail::keep_stacks(static_cast<std::uint32_t>(pi.dwProcessId), reinterpret_cast<std::intptr_t>(pi.hProcess), *watch, out);
             // ended through its handle, never by name
             (void)::TerminateProcess(pi.hProcess, 1);
             if (job != nullptr) (void)::TerminateJobObject(job, 1);
@@ -378,12 +380,14 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
         for (;;) {
             if (::WaitForSingleObject(pi.hProcess, detail::StepWatch::kPollMs) != WAIT_TIMEOUT) break;
             if (!ending && steps.stalled()) {
+                out.ended_done = steps.done().has_value();
+                out.stalled = !out.ended_done;
                 end_child();
-                out.stalled = true;
             }
             if (ending && monotonic_ns() - killed >= 10'000'000'000LL) { out.outlived_kill = true; break; }
         }
         steps.finish(out);
+        if (out.ended_done) done = steps.done();
         join_drains(threads, job);
         for (HANDLE t : threads)
             if (t != nullptr) ::CloseHandle(t);
@@ -397,7 +401,7 @@ bool run_child(ProgramClass program_class, std::string_view program, std::span<c
     ::CloseHandle(pi.hThread);
     ::CloseHandle(pi.hProcess);
     if (job != nullptr) ::CloseHandle(job);
-    out.exit_code = static_cast<int>(code);
+    out.exit_code = done.value_or(static_cast<int>(code));
     out.signal = 0;
     return true;
 }

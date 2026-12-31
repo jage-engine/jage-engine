@@ -3287,6 +3287,22 @@ JAGE_TEST(process_children, a_child_that_stands_leaves_the_stacks_of_its_threads
     JAGE_CHECK(p::run_watched(p::ProgramClass::Engine, p::executable_path(), args, watch, r) && r.stalled && r.stacks_file.empty() && r.stacks_error.empty());
 }
 
+// Bug: a run whose files were all written counted as silent while its device ended, and the build failed.
+JAGE_TEST(process_children, a_child_that_told_its_result_and_stands_ends_with_that_result_and_no_stall) {
+    const jage::test::TempDir dir("platform-told");
+    const std::string_view args[] = {"told-child"};
+    const p::ProcessWatch watch{dir.child("steps.txt"), 1000, dir.child("stacks.txt")};
+    p::ProcessResult r;
+    JAGE_CHECK(p::run_watched(p::ProgramClass::Engine, p::executable_path(), args, watch, r));
+    std::printf("    ended %d, stalled %d, exit %d, signal %d after %lld ms, last step \"%s\"\n", r.ended_done, r.stalled, r.exit_code, r.signal, static_cast<long long>(r.ran_ms), r.last_step.c_str());
+    JAGE_CHECK(r.ended_done && !r.stalled && r.watch_error.empty() && r.exit_code == 3 && r.signal == 0 && r.last_step == "done 3" && !p::process_alive(r.pid));
+    JAGE_CHECK(r.stacks_file.empty() && !p::exists(watch.stacks_file));
+    // a step after the result is work again
+    p::detail::StepWatch steps(p::ProcessWatch{"", 1000}, 0);
+    JAGE_CHECK(!steps.stalled(0, "0\tdone 0\n") && steps.done() == 0);
+    JAGE_CHECK(!steps.stalled(1, "0\tdone 0\n1\tframe 2\n") && !steps.done().has_value());
+}
+
 JAGE_TEST(process_children, a_short_name_starts_what_the_full_name_does) {
 #if !defined(_WIN32)
     std::printf("    a program has one name here\n");
