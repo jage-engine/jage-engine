@@ -11489,7 +11489,8 @@ JAGE_TEST(shaderentries, metal_makes_each_reduced_skin_pipeline_with_normal_and_
             if (!q.entry.starts_with("fsLit<") || !result.ok) return;
             const bool depth = std::ranges::find(q.defines, "JAGE_FORWARD_DEPTH=1") != q.defines.end();
             const bool covered = std::ranges::find(q.defines, "JAGE_COVERED_INPUTS=1") != q.defines.end();
-            if (covered == (settings.msaa > 1) && q.defines.size() == (depth ? 1u : 0u) + (covered ? 1u : 0u))
+            const bool bare = std::ranges::find(q.defines, "JAGE_NO_CLIPMAP=1") != q.defines.end();  // the test scene has no clipmap
+            if (bare && covered == (settings.msaa > 1) && q.defines.size() == 1u + (depth ? 1u : 0u) + (covered ? 1u : 0u))
                 fragments[q.entry][depth ? 1 : 0] = result.key;
         }, .next = [](std::size_t) { return true; }};
         rn::ShaderCensus asked = mesh_census();
