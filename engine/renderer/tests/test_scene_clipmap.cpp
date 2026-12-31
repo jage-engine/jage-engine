@@ -848,6 +848,7 @@ JAGE_TEST(clipmapjobs, a_pool_with_only_the_frame_carries_a_brick_across_switchi
     if (!jage::test::require_graphics_device(h.dev, "scene clipmap")) return;
     if (rn::refusal_test::skips(*h.dev, "gi.scene_clipmap")) return;
     JAGE_CHECK(h.ok && h.settle());
+    h.renderer->set_threaded_pipelines(true, 0);  // as in a game: the programs without the lookup are made beside the frame
     const auto source = std::make_shared<HeldBrick>();
     h.renderer->add_clipmap_provider(source.get());
     jage::core::reset_frame_load_waits();
@@ -862,6 +863,7 @@ JAGE_TEST(clipmapjobs, a_pool_with_only_the_frame_carries_a_brick_across_switchi
     const auto waits = jage::core::frame_load_waits();
     std::printf("    held %d, waits %" PRIu64 " (%s), still observed %d\n", held ? 1 : 0, waits.count, waits.longest.c_str(), source->observed_now.load() ? 1 : 0);
     JAGE_CHECK(held && waits.count == 0 && !source->observed_now.load());
+    h.renderer->set_threaded_pipelines(false);
 }
 
 JAGE_TEST(clipmapjobs, the_brick_counts_of_a_walk_are_the_same_on_every_run_while_jobs_voxelise) {
