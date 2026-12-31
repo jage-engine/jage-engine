@@ -787,8 +787,8 @@ JAGE_TEST(new_project, the_default_scene_has_post_processing_volume_sky_and_a_se
         const double sx = srot->as_array()[0].as_double(), sy = srot->as_array()[1].as_double(), sz = srot->as_array()[2].as_double(), sw = srot->as_array()[3].as_double();
         // the light travels along the sun's -z axis; L points back at the sun
         const double lx = 2 * (sx * sz + sw * sy), ly = 2 * (sy * sz - sw * sx), lz = 1 - 2 * (sx * sx + sy * sy);
-        const double k = (oy + half) / ly;
-        const double shadow = window(ox - lx * k - 0.3, 0.0, oz - lz * k, 1);  // beside the top centre's shadow, away from the cube
+        const double k = 0.4 / ly;
+        const double shadow = window(ox - half * std::cos(a) - lx * k, 0.0, oz + half * std::sin(a) - lz * k, 1);  // 0.4 m up the middle of the unlit side: right of the figure's arm
         std::printf("    frame %d: top %.3f front %.3f side %.3f shadow %.3f (linear luma after the display transform)\n", frames, top, front, side, shadow);
         out = {top, front, side, shadow};
         JAGE_CHECK(top > front * 1.2 && front > side * 1.5 && shadow < front * 0.5);
@@ -848,8 +848,9 @@ JAGE_TEST(new_project, the_default_scene_has_post_processing_volume_sky_and_a_se
     jage::assets::Image img;
     JAGE_CHECK(p::read_file(shot, bytes) && jage::assets::decode_png(bytes, img, error));
     if (img.width == 320 && img.height == 180) {
-        const auto* centre = img.pixels.data() + (90 * 320 + 160) * 4;
-        JAGE_CHECK(centre[2] > centre[0] + 60);
+        const auto* shirt = img.pixels.data() + (97 * 320 + 160) * 4;  // the figure's dark back, where the cube's orange side stands without the tap
+        std::printf("    the figure's back after the tap: %u %u %u\n", shirt[0], shirt[1], shirt[2]);
+        JAGE_CHECK(shirt[0] < 60 && shirt[2] > shirt[0]);
     } else JAGE_CHECK(false);
     (void)p::remove_directory(root);
 }
