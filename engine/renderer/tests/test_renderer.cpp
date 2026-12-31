@@ -1500,12 +1500,13 @@ struct BehindTheCamera {
         world.advance_tick();
         return renderer.render_to_image(world, settings, px, error);
     }
-    // until three frames in a row found nothing to make
+    // until three frames in a row drew with the settings asked for and found nothing to make
     void settle(rn::Renderer& renderer) {
         int still = 0;
         for (const jage::test::HangDeadline limit(120.0); limit.open() && still < 3;) {
             JAGE_CHECK(draw(renderer));
-            still = renderer.off_frame_work().unfinished == 0 && renderer.world_programs().unfinished == 0 ? still + 1 : 0;
+            const bool made = renderer.off_frame_work().unfinished == 0 && renderer.world_programs().unfinished == 0;
+            still = made && !renderer.stats().held_settings ? still + 1 : 0;
         }
         JAGE_CHECK(still == 3);
     }
