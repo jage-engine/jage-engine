@@ -663,15 +663,27 @@ bool write_package_props(std::string_view project, std::string& error) {
         }
         groups += "  <ItemGroup Condition=\"" + xml(condition) + "\">\n" + items + "  </ItemGroup>\n";
     }
-    std::string text = "<Project>\n  <!-- jage writes this file from packages.lock.json for Jage.Game.targets: the references of the game's projects in source/ and tests/ and of each package's projects (manual 45). -->\n";
+    std::string text = "<Project>\n  <!-- jage writes this file from packages.lock.json for Jage.Game.targets: the references of the game's projects and of each package's projects (manual 45). -->\n";
     if (!game_items.empty() || !game_assemblies.empty() || !groups.empty()) {
-        text += "  <PropertyGroup>\n    <_JagePackagesGame>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../source'))</_JagePackagesGame>\n"
-                "    <_JagePackagesTests>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../tests'))</_JagePackagesTests>\n"
+        // the game's own projects: each below its folder except the tests project and the projects of a package that lies there too
+        const auto below = [](std::string_view path) { return "$(_JagePackagesHere.StartsWith($([System.IO.Path]::GetFullPath('" + xml(path) + "/')), StringComparison.OrdinalIgnoreCase))"; };
+        std::string own = "    <_JagePackagesHere>$(MSBuildProjectDirectory)$([System.IO.Path]::DirectorySeparatorChar)</_JagePackagesHere>\n"
+                          "    <_JagePackagesGame Condition=\"" + below("$(MSBuildThisFileDirectory)../..") + " and '$(MSBuildProjectDirectory)' != '$(_JagePackagesTests)'\">true</_JagePackagesGame>\n";
+        const std::string root = platform::resolved_path(project) + "/";
+        for (const GamePackage& p : packages) {
+            const std::string at = platform::normalize(p.location);
+            const bool inside = p.source == "path" && p.linked.empty() ? at != "." && at != ".." && !at.starts_with("../") : platform::resolved_path(p.folder).starts_with(root);
+            if (!inside || (p.project_file.empty() && p.tests.empty())) continue;
+            std::string path;
+            if (!spelled(p, "", path)) return false;
+            own += "    <_JagePackagesGame Condition=\"" + below(path) + "\">false</_JagePackagesGame>\n";
+        }
+        text += "  <PropertyGroup>\n    <_JagePackagesTests>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../../tests'))</_JagePackagesTests>\n"
                 "    <JagePackageAssemblies>" + xml(names) + "</JagePackageAssemblies>\n" +
-                (stored ? "    <JagePackageStore Condition=\"'$(JagePackageStore)' == ''\">" + xml(package_store_directory()) + "</JagePackageStore>\n" : std::string()) + properties + "  </PropertyGroup>\n";
-        if (!game_items.empty()) text += "  <ItemGroup Condition=\"'$(MSBuildProjectDirectory)' == '$(_JagePackagesGame)'\">\n" + game_items + "  </ItemGroup>\n";
+                (stored ? "    <JagePackageStore Condition=\"'$(JagePackageStore)' == ''\">" + xml(package_store_directory()) + "</JagePackageStore>\n" : std::string()) + own + properties + "  </PropertyGroup>\n";
+        if (!game_items.empty()) text += "  <ItemGroup Condition=\"'$(_JagePackagesGame)' == 'true'\">\n" + game_items + "  </ItemGroup>\n";
         if (!game_assemblies.empty())
-            text += "  <ItemGroup Condition=\"'$(MSBuildProjectDirectory)' == '$(_JagePackagesGame)' or '$(MSBuildProjectDirectory)' == '$(_JagePackagesTests)'\">\n" + game_assemblies + "  </ItemGroup>\n";
+            text += "  <ItemGroup Condition=\"'$(_JagePackagesGame)' == 'true' or '$(MSBuildProjectDirectory)' == '$(_JagePackagesTests)'\">\n" + game_assemblies + "  </ItemGroup>\n";
         text += groups;
     }
     text += "</Project>\n";
