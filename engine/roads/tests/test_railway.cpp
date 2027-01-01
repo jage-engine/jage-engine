@@ -193,6 +193,8 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         ++levels[static_cast<std::size_t>(chunk.level)];
         for (const auto& v : chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)].vertices) {
             const double z = chunk.origin.z+static_cast<double>(v.z);
+            const double x = chunk.origin.x+static_cast<double>(v.x);
+            if (x > 200 && x < 240 && v.tint == 0xff484e51) widest = std::max(widest,1.30-z);
             if (std::abs(z+1.70) < 0.0001 && v.y == 0.55f) nosing = true;
             if (std::abs(z+1.79) < 0.0001 && v.y < -0.5f) recess = true;
         }
@@ -207,7 +209,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
             if (std::abs(x-closed[0].pivot.centre.x) < 0.15 && std::abs(z-closed[0].pivot.centre.z) < 0.18 &&
                 v.y > 2.23f && v.y < 2.25f) lamp_seated = true;
         }
-        for (const auto& sleeper : chunk.sleepers) widest = std::max(widest,sleeper.width);
+        for (const auto& sleeper : chunk.sleepers) JAGE_CHECK(sleeper.width < 2.61);
         JAGE_CHECK(chunk.draws() <= chunk.batches.size()+1);
         for (const auto& batch : chunk.batches) {
             JAGE_CHECK(batch.indices.size()%3 == 0);
@@ -219,7 +221,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         JAGE_CHECK(rail_meshes(r,view,single,p) && single.size() == 1 && single.begin()->second.triangles() == chunk.triangles());
     }
     JAGE_CHECK(mast_across && lamp_seated && nosing && recess);
-    JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5);
+    JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5.5);
     const auto cast = rail_sleeper(), wood = rail_sleeper(true);
     JAGE_CHECK(cast.indices.size() > wood.indices.size() && !wood.vertices.empty());
     bool centre = false, seat = false, end = false;

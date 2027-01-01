@@ -192,10 +192,11 @@ struct Build {
                             shifted(tie,0,0,0.10),-width/2,0.214,width/2,0.214);
                 continue;
             }
-            chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
+            if (!track.wooden && (t || std::abs(track.gauge-1.435) > 0.05))
+                paint.box(Mat::concrete,0xff484e51,shifted(tie,0,0.107),width,0.214,0.235);
+            else chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
             if (distance > 21) continue;
-            for (int side : {-1,1}) {
-                const double x = side*track.head();
+            const auto fastening = [&](double x) {
                 paint.box(Mat::metal,dark,shifted(f,x,-0.177),0.21,0.01,0.19);
                 for (int n : {-1,1}) {
                     paint.box(Mat::metal,dark,shifted(f,x+n*0.087,-0.152),0.075,0.03,0.115);
@@ -205,6 +206,12 @@ struct Build {
                             paint.box(Mat::metal,rust,shifted(f,x+n*0.073,-0.133,end*0.041),0.061,0.015,0.017);
                     }
                 }
+            };
+            for (int side : {-1,1}) {
+                const double x = side*track.head();
+                fastening(x);
+                const double branch = x+2*offset;
+                if (t && std::abs(std::abs(branch)-track.head()) > 0.26) fastening(branch);
             }
         }
     }
