@@ -26,6 +26,7 @@
 #include "jage/editor/app.hpp"
 #include "jage/editor/asset_references.hpp"
 #include "jage/editor/asset_index.hpp"
+#include "jage/editor/extensions.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/audio/audio.hpp"
@@ -261,6 +262,18 @@ JAGE_TEST(project_window, a_script_another_program_adds_comes_into_the_open_fold
 }
 
 // Bug: the folder tree was always unfolded. The arrow, a double click and the arrow keys fold it, empty folders show, the state is kept.
+// A library's document in the Inspector: an asset chosen afterwards takes its place.
+JAGE_EDITOR_INSPECTOR_CONTENT("test-project-window", [](ed::Session&) { return std::uint64_t{1}; }, [](ed::Session&, ui::Element& parent) { parent.add(ui::make_element("Label")).set_name("library-document"); });
+
+JAGE_TEST(project_window, an_asset_chosen_takes_the_inspector_from_a_librarys_document) {
+    Editor e("pw-inspector", {"a1.json", "a2.json"});
+    if (!e.ok) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(ed::show_in_inspector(e.s, "test-project-window") && e.app.frame(0.016f) && e.app.frame(0.016f) && e.find("library-document") != nullptr);
+    e.press(e.row("data-asset", "a1.json"));
+    JAGE_CHECK(e.app.frame(0.016f) && e.app.frame(0.016f));
+    JAGE_CHECK(e.s.inspected_content.empty() && e.find("library-document") == nullptr && e.s.asset_selection == "a1.json");
+}
+
 JAGE_TEST(project_window, folders_fold_by_arrow_double_click_and_keys) {
     Editor e("pw-fold", {"art/rocks/big/a.json", "art/trees/b.json", "ui/c.json"});
     if (!e.ok) { JAGE_CHECK(false); return; }

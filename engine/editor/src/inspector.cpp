@@ -3037,6 +3037,7 @@ public:
         // the running game gives and takes colliders without an edit
         if (s.playing() && body_card_.valid() && (root.find("rigidbody-no-shape") != nullptr) != lacks_shape(s, body_card_)) dirty = true;
         if (s.graph_choice.serial != built_graph_ && s.inspector_lock() == nullptr) dirty = true;
+        if (content_revision(s) != built_content_) dirty = true;
         if (s.schema_work() != built_schema_build_ || s.schema_error() != built_schema_error_) dirty = true;
         if (collect_method_conditions(s)) dirty = true;
         if (ui_key_ != 0 && ui_key_ != ui_issues_key(s)) dirty = true;  // a document made, dropped, reloaded or with other issues
@@ -3115,6 +3116,11 @@ public:
     // a field that reports each key (a search) is none: what it asks for has to show
     static bool typed_in(const ui::Element& e) { return e.type() == "TextField" && e.text_edited() && e.has_pseudo(ui::Pseudo::Focus) && e.attribute("is-delayed") == "true"; }
     static bool graph_shown(const Session& s) { return s.graph_choice.shown && s.inspector_lock() == nullptr; }
+    static const InspectorContent* content_shown(const Session& s) { return s.inspected_content.empty() || s.inspector_lock() != nullptr ? nullptr : inspector_content_registry.find(s.inspected_content); }
+    static std::uint64_t content_revision(Session& s) {
+        const InspectorContent* c = content_shown(s);
+        return c != nullptr && c->revision != nullptr && c->build != nullptr ? c->revision(s) : 0;
+    }
     static std::string scene_of(const Session& s) {
         std::string key = s.active() != nullptr ? s.active()->name + "#" + std::to_string(s.active()->opened) : std::string();
         return key;
@@ -3126,6 +3132,7 @@ public:
         key += "|" + s.inspected_material + "|" + s.inspected_volume + "|" + s.inspected_texture;
         if (assets::is_texture_set_path(s.asset_selection)) key += "|set " + s.asset_selection;
         if (graph_shown(s)) key += "|graph " + std::to_string(s.graph_choice.serial);
+        if (content_shown(s) != nullptr) key += "|content " + s.inspected_content;
         for (const std::string& m : s.inspected_materials) key += "," + m;
         return key;
     }
@@ -3255,6 +3262,7 @@ public:
         built_schema_build_ = s.schema_work();
         built_schema_error_ = s.schema_error();
         built_graph_ = s.graph_choice.serial;
+        built_content_ = content_revision(s);
         ++builds_;
         numbers_written_ = waits_ = over_other_ = false;
         built_lock_ = s.inspector_lock();
@@ -3274,6 +3282,7 @@ private:
         ui_key_ = 0;
         body_card_ = {};
         bind_pickers(&s);
+        if (content_revision(s) != 0) { content_shown(s)->build(s, add_child(root, "ScrollView", "inspector-scroll", "jage-grow")); return; }
         if (graph_shown(s) && graph_settings_.build(s, root)) return;
         OpenDocument* d = s.active();
         const scene::LocalId id = s.primary();
@@ -3797,7 +3806,7 @@ private:
     std::string built_scene_, built_subject_;
     bool built_playing_ = false, over_other_ = false;  // over_other_: it stands over another object than the session's
     GraphSettings graph_settings_;
-    std::uint64_t built_graph_ = 0;
+    std::uint64_t built_graph_ = 0, built_content_ = 0;
     MaterialInspectorCache mat_cache_;
     core::Sha256 shown_set_;
     std::string watched_volume_file_;
@@ -3937,6 +3946,14 @@ void build_volume_inspector_body(Session& s, ui::Element& root, const std::strin
 }
 
 std::unique_ptr<Panel> make_inspector_panel() { return std::make_unique<InspectorPanel>(); }
+bool show_in_inspector(Session& s, std::string_view id) {
+    if (!id.empty() && inspector_content_registry.find(id) == nullptr) return false;
+    if (s.inspected_content == id) return true;
+    s.inspected_content = id;
+    s.graph_choice.shown = false;
+    s.touch("selection");
+    return true;
+}
 
 }  // namespace jage::editor
 

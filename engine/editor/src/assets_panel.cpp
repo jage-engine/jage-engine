@@ -411,6 +411,8 @@ private:
     void select_only(const std::string& key) { selection_ = {key}; primary_ = anchor_ = key; dirty = true; }
     void tell(Session& s) {
         tell_rows(s);
+        // an asset chosen takes the Inspector from a library's document
+        if (!selection_.empty() && !s.inspected_content.empty()) { s.inspected_content.clear(); s.touch("selection"); }
         // editable materials show in the Inspector, one or several; another asset leaves it
         s.asset_selections.clear();
         core::json::Array materials;

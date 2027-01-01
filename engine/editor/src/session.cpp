@@ -1728,6 +1728,7 @@ void Session::close_for_opening(Opening* next) {
     inspected_volume.clear();
     inspected_texture.clear();
     graph_choice.clear();
+    inspected_content.clear();
     expanded_volume_profiles.clear();
     folded_volume_effects.clear();
     project_dirty_ = false;
@@ -2917,8 +2918,8 @@ void Session::select(std::vector<scene::LocalId> ids, scene::LocalId primary) {
     OpenDocument* d = active();
     std::vector<scene::LocalId> kept;
     for (const scene::LocalId id : ids) if (d != nullptr && d->doc->find(id) != nullptr) kept.push_back(id);
-    const bool asset = !kept.empty() && (!inspected_material.empty() || !inspected_materials.empty() || !inspected_volume.empty() || !inspected_texture.empty() || graph_choice.shown);
-    if (!kept.empty()) { inspected_material.clear(); inspected_materials.clear(); inspected_volume.clear(); inspected_texture.clear(); graph_choice.shown = false; }  // an entity selected takes the Inspector from an asset
+    const bool asset = !kept.empty() && (!inspected_material.empty() || !inspected_materials.empty() || !inspected_volume.empty() || !inspected_texture.empty() || graph_choice.shown || !inspected_content.empty());
+    if (!kept.empty()) { inspected_material.clear(); inspected_materials.clear(); inspected_volume.clear(); inspected_texture.clear(); graph_choice.shown = false; inspected_content.clear(); }  // an entity selected takes the Inspector from an asset
     if (play_doc_) for (const auto id : kept) refresh_play_transform(id);
     const scene::LocalId next = std::find(kept.begin(), kept.end(), primary) != kept.end() ? primary : (kept.empty() ? scene::LocalId{} : kept.back());
     if (!asset && !play_doc_ && kept == selection_ && next == primary_) return;  // the same selection: no panel is built again; Play moved it, so there it is

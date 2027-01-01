@@ -4516,6 +4516,56 @@ JAGE_TEST(shell, inspector_groups_of_a_light_and_a_renderer_fold_without_an_undo
     JAGE_CHECK(f.s.run("inspector.fold", obj({{"type", j::Value("Light/Advanced")}, {"folded", j::Value(false)}})).ok && f.frames() && f.row("Light-color_temperature") != nullptr && f.steps() == steps);
 }
 
+// What a library's document shows in the Inspector: one slider and a line, both from these numbers.
+struct OwnDocument {
+    std::uint64_t revision = 0;
+    double value = 0.25;
+    const char* line = "first";
+    int builds = 0;
+};
+OwnDocument g_own;
+void build_own_document(ed::Session&, jage::ui::Element& parent) {
+    ++g_own.builds;
+    auto label = std::make_unique<jage::ui::Element>("Label");
+    label->set_name("own-line");
+    label->set_text(g_own.line);
+    parent.add(std::move(label));
+    auto slider = std::make_unique<jage::ui::Element>("Slider");
+    slider->set_name("own-slider");
+    slider->set_value(g_own.value);
+    parent.add(std::move(slider));
+}
+JAGE_EDITOR_INSPECTOR_CONTENT("test-own-document", [](ed::Session&) { return g_own.revision; }, &build_own_document);
+
+JAGE_TEST(shell, the_inspector_shows_a_librarys_document_until_an_object_is_chosen) {
+    FieldsFixture f("inspector-own-document");
+    JAGE_CHECK(f.ok);
+    if (!f.ok) return;
+    JAGE_CHECK(f.add("Light") && f.frames() && f.row("Light-color_temperature") != nullptr);
+    const auto find = [&](const char* name) { return f.doc().root().find(name); };
+    const std::vector<jage::scene::LocalId> chosen = f.s.selection();
+    g_own = {.revision = 1};
+    JAGE_CHECK(!ed::show_in_inspector(f.s, "nobody") && f.s.inspected_content.empty());
+    JAGE_CHECK(ed::show_in_inspector(f.s, "test-own-document") && f.frames());
+    // the document stands there, the object stays chosen
+    JAGE_CHECK(find("own-slider") != nullptr && find("own-slider")->value() == 0.25 && f.row("Light-color_temperature") == nullptr && f.s.selection() == chosen && f.s.primary().valid());
+    std::string error;
+    JAGE_CHECK(!f.s.lock_inspector(error) && error.find("cannot be locked") != std::string::npos);
+    // nothing is built again until its number changes
+    const int builds = g_own.builds;
+    JAGE_CHECK(f.frames() && g_own.builds == builds);
+    g_own = {.revision = 2, .value = 0.75, .line = "second", .builds = builds};
+    JAGE_CHECK(f.frames() && g_own.builds > builds && find("own-slider") != nullptr && find("own-slider")->value() == 0.75 && find("own-line")->text() == "second");
+    // the same object chosen again takes the Inspector back
+    f.s.select(chosen, chosen.back());
+    JAGE_CHECK(f.frames() && find("own-slider") == nullptr && f.row("Light-color_temperature") != nullptr && f.s.inspected_content.empty());
+    // a document that was closed shows nothing of its own
+    JAGE_CHECK(ed::show_in_inspector(f.s, "test-own-document") && f.frames() && find("own-slider") != nullptr);
+    g_own.revision = 0;
+    JAGE_CHECK(f.frames() && find("own-slider") == nullptr && f.row("Light-color_temperature") != nullptr);
+    JAGE_CHECK(f.s.lock_inspector(error));
+}
+
 JAGE_TEST(shell, inspector_keeps_the_selection_and_its_prefab_above_the_scrolling_cards) {
     FieldsFixture f("inspector-prefab");
     JAGE_CHECK(f.ok);

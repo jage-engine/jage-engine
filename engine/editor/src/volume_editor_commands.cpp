@@ -509,6 +509,7 @@ CommandResult volume_inspect_cmd(Session& s, const CommandArgs& a) {
     s.inspected_materials.clear();
     s.inspected_volume = path;
     s.graph_choice.shown = false;
+    s.inspected_content.clear();
     s.asset_selection = path;
     s.touch("selection");
     return CommandResult::success(Value(Object{{"inspected", Value(path)}}));

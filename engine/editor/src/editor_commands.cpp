@@ -2758,6 +2758,7 @@ CommandResult material_inspect(Session& s, const CommandArgs& a) {
     }
     s.inspected_volume.clear();
     s.graph_choice.shown = false;
+    s.inspected_content.clear();
     s.inspected_materials = paths;
     s.inspected_material = paths.empty() ? std::string() : paths.front();
     s.touch("selection");
@@ -3603,6 +3604,7 @@ CommandResult texture_inspect(Session& s, const CommandArgs& a) {
     s.inspected_materials.clear();
     s.inspected_volume.clear();
     s.graph_choice.shown = false;
+    s.inspected_content.clear();
     s.asset_selection = s.inspected_texture = path;
     s.inspected_texture_summary = info.find("summary")->as_string();
     s.touch("selection");

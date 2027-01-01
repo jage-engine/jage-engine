@@ -176,6 +176,7 @@ public:
         for (const std::string& key : pick().boxes) mark += "|" + key;
         if (!moved && (mark != mark_ || again_)) {
             pick().shown = pad_state() != nullptr || !pick().boxes.empty() || !pick().wire.first.empty();
+            if (pick().shown) s.inspected_content.clear();
             ++pick().serial;
             platform::wake_events();
         }
@@ -248,6 +249,7 @@ private:
     void turn(Session& s) {
         ++pick().serial;
         pick().shown = true;
+        s.inspected_content.clear();
         dirty = true;
         if (!settings_) return;
         keep_view(s);

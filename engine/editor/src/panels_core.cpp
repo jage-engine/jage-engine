@@ -422,6 +422,7 @@ private:
                 s.inspected_materials.clear();
                 s.inspected_volume.clear();
                 s.graph_choice.shown = false;
+                s.inspected_content.clear();
                 s.clear_selection();
             }
             head_ = head.document;

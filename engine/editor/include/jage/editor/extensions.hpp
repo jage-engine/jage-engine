@@ -12,6 +12,7 @@
 
 // What a library the editor does not link adds to every session, the Window menu and the debug channel (manual 14, "Extensions").
 namespace jage::replication { class Session; }
+namespace jage::ui { class Element; }
 
 namespace jage::editor {
 
@@ -76,6 +77,16 @@ struct InspectorAction {
 };
 extern core::Registry<InspectorAction> inspector_action_registry;
 
+// What the Inspector shows of a library's own document (manual 14, "Extensions"), from `show_in_inspector` until an object or an asset is chosen.
+struct InspectorContent {
+    std::string_view id;
+    std::uint64_t (*revision)(Session& session) = nullptr;  // another number builds the content again, 0: nothing to show now
+    void (*build)(Session& session, ui::Element& parent) = nullptr;
+};
+extern core::Registry<InspectorContent> inspector_content_registry;
+// Gives the Inspector to a registered content, the selection stays; an empty id gives it back. False for an unknown id.
+bool show_in_inspector(Session& session, std::string_view id);
+
 }  // namespace jage::editor
 
 #define JAGE_EDITOR_SESSION_HOOK(...) JAGE_REGISTER(::jage::editor::session_hook_registry, ::jage::editor::SessionHook{__VA_ARGS__})
@@ -84,3 +95,4 @@ extern core::Registry<InspectorAction> inspector_action_registry;
 #define JAGE_EDITOR_CHANNEL_CLASS(...) JAGE_REGISTER(::jage::editor::channel_class_registry, ::jage::editor::ChannelClassEntry{__VA_ARGS__})
 #define JAGE_EDITOR_IMAGE_SOURCE(...) JAGE_REGISTER(::jage::editor::image_source_registry, ::jage::editor::ImageSource{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_ACTION(...) JAGE_REGISTER(::jage::editor::inspector_action_registry, ::jage::editor::InspectorAction{__VA_ARGS__})
+#define JAGE_EDITOR_INSPECTOR_CONTENT(...) JAGE_REGISTER(::jage::editor::inspector_content_registry, ::jage::editor::InspectorContent{__VA_ARGS__})

@@ -897,6 +897,7 @@ public:
     std::vector<std::string> asset_selections;  // all assets currently selected in the Project window (single or multi-select)
     std::string inspected_material;  // primary material shown in the Inspector while no entity is selected (material.inspect)
     std::vector<std::string> inspected_materials;  // all materials shown together in the Inspector (multi-material edit)
+    std::string inspected_content;  // a library's content shown in the Inspector over the selection (extensions.hpp, show_in_inspector)
     std::string inspected_volume;  // volume profile shown in the Inspector while no entity is selected (volume.inspect)
     std::vector<std::string> expanded_volume_profiles;  // inline Volume profile cards opened in this session
     std::vector<std::string> folded_volume_effects;  // collapsed effect cards inside the Volume profile editor

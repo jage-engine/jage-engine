@@ -5,6 +5,7 @@
 
 #include "jage/assets/assets.hpp"
 #include "jage/editor/commands.hpp"
+#include "jage/editor/extensions.hpp"
 #include "jage/platform/file.hpp"
 
 namespace jage::editor {
@@ -93,6 +94,8 @@ InspectorScope::~InspectorScope() {
 bool Session::lock_inspector(std::string& error) {
     const WindowScope window(*this);
     if (graph_choice.shown) { error = "the Inspector shows a part of an animation graph, which cannot be locked: select an object, or name it with id"; return false; }
+    const InspectorContent* const content = inspected_content.empty() ? nullptr : inspector_content_registry.find(inspected_content);
+    if (content != nullptr && content->build != nullptr && content->revision != nullptr && content->revision(*this) != 0) { error = "the Inspector shows a part of the document of another panel, which cannot be locked: select an object, or name it with id"; return false; }
     if (primary_.valid() && active() != nullptr) return lock_inspector(active_, selection_, primary_, error);
     auto subject = std::make_shared<InspectorSubject>();
     subject->materials = !inspected_materials.empty() ? inspected_materials : inspected_material.empty() ? std::vector<std::string>{} : std::vector<std::string>{inspected_material};
