@@ -1929,6 +1929,34 @@ JAGE_TEST(packs, a_models_texture_in_its_fbm_folder_is_an_item_of_the_build) {
 }
 
 // packs.json: every shipped item in exactly one pack, no pack over the limit, regions, frozen layouts, the default layout.
+// The packed mask of a texture set ships; the maps it is made from stay at home (manual 10, "Texture sets").
+JAGE_TEST(packs, the_maps_a_texture_set_alone_reads_do_not_ship) {
+    const jage::test::TempDir dir_tmp("build-textureset", false);
+    const std::string project = make_project(p::join(dir_tmp.path(), "project"));
+    JAGE_CHECK(p::create_directories(p::join(project, "assets/Resources")));
+    for (const char* name : {"chest_BaseColor.png", "chest_Roughness.png", "chest_Metallic.png"}) JAGE_CHECK(p::write_file(p::join(project, std::string("assets/art/") + name), noise_png(5, 16)));
+    JAGE_CHECK(p::write_text(p::join(project, "assets/art/chest.textureset.json"), R"({"format": "jage-textureset", "version": 1, "name": "chest", "tool": "", "maps": [
+        {"file": "chest_BaseColor.png", "map": "color"}, {"file": "chest_Roughness.png", "map": "roughness"}, {"file": "chest_Metallic.png", "map": "metallic"}]})"));
+    jage::renderer::MaterialAsset chest;
+    chest.name = "chest";
+    chest.textures = {{"_BaseMap", "art/chest_BaseColor.png"}, {"_MetallicGlossMap", "art/chest.textureset.json"}};
+    JAGE_CHECK(p::write_text(p::join(project, "assets/Resources/chest.material.json"), j::write(chest.to_json())));
+    std::vector<b::PackItem> items;
+    std::vector<std::string> warnings;
+    std::string error;
+    JAGE_CHECK(listed_collect(project, items, warnings, error));
+    const auto ships = [&](std::string_view key) { return std::ranges::any_of(items, [&](const b::PackItem& i) { return i.key == key; }); };
+    JAGE_CHECK(ships("asset:art/chest.textureset.json") && ships("asset:art/chest_BaseColor.png"));
+    JAGE_CHECK(!ships("asset:art/chest_Roughness.png") && !ships("asset:art/chest_Metallic.png"));
+    // a map that a material reads itself ships
+    jage::renderer::MaterialAsset worn;
+    worn.name = "worn";
+    worn.textures = {{"_BaseMap", "art/chest_Roughness.png"}};
+    JAGE_CHECK(p::write_text(p::join(project, "assets/Resources/worn.material.json"), j::write(worn.to_json())));
+    items.clear();
+    JAGE_CHECK(listed_collect(project, items, warnings, error) && ships("asset:art/chest_Roughness.png") && !ships("asset:art/chest_Metallic.png"));
+}
+
 JAGE_TEST(packs, validation_names_every_broken_rule) {
     const jage::test::TempDir dir_tmp_16("build-packs", false);
     const std::string& dir = dir_tmp_16.path();

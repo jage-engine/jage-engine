@@ -83,6 +83,7 @@
 #include "jage/assets/sprite_build.hpp"
 #include "jage/assets/sprite_atlas.hpp"
 #include "jage/assets/texture.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/assets/texture_table.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/engine_part.hpp"
@@ -942,11 +943,13 @@ private:
             if (uses && target >= 0) uses->name("asset:" + r.path, "asset:" + db_.records()[static_cast<std::size_t>(target)].path);
             mark_one(target, mark, queue);
         };
-        for (const std::string& dep : r.dependencies) add(at(dep));
+        // what a picture is made from is in its derived texture: the files a texture set or an alpha_map names do not ship for it
+        if (r.kind != assets::Kind::Texture) for (const std::string& dep : r.dependencies) add(at(dep));
         if (const auto ait = members_.find(r.path); ait != members_.end()) {
             for (const std::size_t midx : ait->second) add(static_cast<long>(midx));
         }
         const std::string full = db_.checked_file(r.path);
+        if (assets::is_texture_set_path(r.path)) return;
         if (r.kind == assets::Kind::Document || r.path.ends_with(".json")) {
             if (uses && uses->document_refs.contains(full)) {
                 for (const auto target : uses->document_refs.at(full)) add(target);
@@ -1050,7 +1053,7 @@ bool compute_excluded_assets(const std::string& root, const scene::Project& p, P
                                          const std::vector<std::string>& shipped_json_files,
                                          const std::vector<std::string>& dev_excluded_json_files,
                                          const std::vector<std::string>& plain_unshipped_json_files,
-                                         ExcludedAssetsResult& out, std::string& error, GraphCollection graphs_for, std::vector<std::string>& warnings,
+                                         ExcludedAssetsResult& out, std::string& error, GraphCollection graphs_for, bool derived_textures, std::vector<std::string>& warnings,
                                          detail::LoadUses* uses = nullptr, bool recording = false) {
     out.omitted_shaders.clear();
     out.excluded_asset.assign(db.records().size(), false);
@@ -1103,7 +1106,14 @@ bool compute_excluded_assets(const std::string& root, const scene::Project& p, P
             }
         }
     }
-    const bool strip = !dev_excluded_json_files.empty() || !graphs.empty();
+    // what a picture is made from is in its derived texture: such a file ships where something else names it, or below Resources
+    std::vector<std::size_t> parts;
+    if (derived_textures)
+        for (const assets::AssetRecord& r : db.records()) {
+            if (r.kind != assets::Kind::Texture) continue;
+            for (const std::string& dep : r.dependencies) if (const long i = refs.at(dep); i >= 0 && assets::resource_key(db.records()[static_cast<std::size_t>(i)].path).empty()) parts.push_back(static_cast<std::size_t>(i));
+        }
+    const bool strip = !dev_excluded_json_files.empty() || !graphs.empty() || !parts.empty();
     const Value* recorded = !recording && build ? build->find("recorded_loads") : nullptr;
     if (!strip && !uses && !recorded) return true;
     const auto item = [&](std::size_t i) { return "asset:" + db.records()[i].path; };
@@ -1127,6 +1137,7 @@ bool compute_excluded_assets(const std::string& root, const scene::Project& p, P
     std::vector<bool> excluded_refs(db.records().size(), false);
     std::vector<bool> shipped_refs(db.records().size(), false);
     trace_json_refs(dev_excluded_json_files, excluded_refs);
+    for (const std::size_t i : parts) excluded_refs[i] = true;
     if (!uses || recording) trace_json_refs(shipped_json_files, shipped_refs);
     std::vector<std::size_t> seed_queue;
     if (uses) {
@@ -1477,7 +1488,8 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
     ExcludedAssetsResult excluded;
     if (!compute_excluded_assets(root, p, bounds, db, resolve, globals, build_profile,
                                              shipped_json_files, dev_excluded_json_files, plain_unshipped_json_files,
-                                             excluded, error, server ? GraphCollection::Ignore : GraphCollection::Pack, warnings, &c.uses)) return false;
+                                             excluded, error, server ? GraphCollection::Ignore : GraphCollection::Pack,
+                                             !server && renderer::profile_has_block_format(texture_profile), warnings, &c.uses)) return false;
     c.derived.renderer_shaders = std::move(excluded.renderer_shaders);
     const std::vector<bool>& excluded_asset = excluded.excluded_asset;
     const std::set<std::string>& excluded_paths = excluded.excluded_paths;
@@ -3838,7 +3850,7 @@ static bool shipping_paths(std::string_view project_root, std::vector<std::strin
     std::vector<std::string> warnings;
     if (!compute_excluded_assets(root, p, bounds, db, resolve, globals, "desktop",
                                              shipped_json_files, dev_excluded_json_files, plain_unshipped_json_files,
-                                             excluded, error, omitted_graphs ? GraphCollection::Play : GraphCollection::Ignore, warnings, recording, recording != nullptr)) return false;
+                                             excluded, error, omitted_graphs ? GraphCollection::Play : GraphCollection::Ignore, false, warnings, recording, recording != nullptr)) return false;
     if (recording) return true;
     if (omitted_graphs) {
         for (const auto& path : excluded.excluded_paths)

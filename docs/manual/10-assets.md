@@ -219,6 +219,8 @@ As an asset the set is a texture: the mask in JAGE's own order (red metallic, gr
 
 A file that is in this order already is used as it is, and the set packs nothing. A change of one of the maps packs the mask again.
 
+A built game ships the packed mask. It leaves out the maps that only the set reads, and an opacity map that only an `alpha_map` names: their pixels are in the derived textures.
+
 Two files that claim the same map are not guessed: the set does not import, and its error names both. A height map beside a packed file that holds a height is no such case, it is the same height with more steps.
 
 `assets::group_texture_files` makes the sets of a list of files, one for each folder, name and UV tile. `assets::green_by_height` finds the direction of green from the slopes of a height map, and `texture_set_questions` names what the set cannot decide by itself (`jage/assets/texture_set.hpp`).
