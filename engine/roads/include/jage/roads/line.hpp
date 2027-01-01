@@ -37,6 +37,7 @@ public:
 
 private:
     friend struct detail::KerbPath;
+    friend struct RailTrack;
     struct Piece {
         XZ start, direction;
         double metre, length, bend;

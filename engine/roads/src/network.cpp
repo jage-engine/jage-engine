@@ -74,7 +74,7 @@ struct Network {
         return place && std::any_of(w.points.begin(), w.points.end(), [&](const Point& p) { return p.id == place->point; });
     }
 
-    bool resolve(Way& w, bool start, const Lines& lines, Problems& problems) const {
+    bool resolve(Way& w, bool start, const Lines& lines, Kinds kinds, Problems& problems) const {
         const auto& end = start ? w.from : w.to;
         if (end.is_null() || end.find("model")) return true;
         Point anchor;
@@ -99,6 +99,22 @@ struct Network {
             const double offset = side == "left" ? s.left : side == "right" ? -s.right : 0;
             anchor.at = {s.position.x + offset * s.direction.z, s.position.z - offset * s.direction.x};
             anchor.y = s.height;
+            const auto rail = [&](const Way& way) {
+                const auto* kind = find_kind(way.kind,kinds);
+                return kind && std::any_of(kind->strips.begin(),kind->strips.end(),[](const Strip& strip) {
+                    return strip.type == "track" && strip.use == "rail";
+                });
+            };
+            if (rail(w) && rail(*ways.at(it->first)) && !w.points.empty()) {
+                for (std::size_t j = 0; j < w.points.size(); ++j) {
+                    const auto p = w.points[start ? j : w.points.size()-1-j].at;
+                    const double x = p.x-anchor.at.x, z = p.z-anchor.at.z;
+                    if (std::abs(x)+std::abs(z) < 1e-8) continue;
+                    const double sign = (x*s.direction.x+z*s.direction.z < 0) == start ? -1 : 1;
+                    anchor.dir = core::detmath::atan2(sign*s.direction.x,sign*s.direction.z)*57.29577951308232;
+                    break;
+                }
+            }
         }
         if (!w.points.empty()) {
             auto& tip = start ? w.points.front() : w.points.back();
@@ -107,6 +123,7 @@ struct Network {
                     problems.push_back({tip.id, "y", tip.id + ".y must match the height of the attached end."});
                     return false;
                 }
+                if (!tip.dir) tip.dir = anchor.dir;
                 if (!tip.y && !tip.lift) { tip.y = anchor.y; tip.lift = anchor.lift; }
                 return true;
             }
@@ -139,7 +156,7 @@ std::vector<std::string> derive(Lines& lines, Text changed, const Document& d, K
             continue;
         }
         Way way = *source;
-        if (!net.resolve(way,true,lines,problems) || !net.resolve(way,false,lines,problems)) {
+        if (!net.resolve(way,true,lines,kinds,problems) || !net.resolve(way,false,lines,kinds,problems)) {
             problems.push_back({id,"on",id + ".on needs a resolved attachment."});
             continue;
         }

@@ -504,3 +504,21 @@ Use a strip of type `track` with use `rail`, as in `railway`. An optional `overh
 On the way alone use `divertFrom`, `divertTo` for the switch at either attachment, `bufferFrom`, `bufferTo` for stops at free ends and `closed` for crossing gates. Each defaults to false. Add `"train":{"cars":6,"speed":80,"stops":[200,520],"dwell":15}` inside `rail` to start a train from this way. Give a whole count from 1 to 65536 and a nonnegative speed in km/h up to 100000000. Optional stops are increasing positive distances travelled in metres up to 100000000. Dwell is 0 to 86400 seconds, default 15.
 
 Give a stretch a `platform` with `side` equal to `left`, `right` or `both`, `distance` from the centre (0.5 to 20, default 1.7) and `height` above the boarding reference (0 to 3, default 0.55). Reversing exchanges sides and end settings. A split keeps the train on the first piece. Join pieces with matching track settings.
+
+### Railway frames
+
+`build_railway` in `jage/roads/railway.hpp` takes the merged network, kinds and ground on a worker. It keeps the old output on failure. The resulting `Railway` stores tracks in id order. `find` returns the number of tracks for a missing id. Draw each track of a pair as its own way. Snap a branch to the centre of a through way. The end takes the tangent facing its next point unless you set a direction. A split or two aligned ends at a node continue the line.
+
+`RailTrack::at` takes horizontal line metres. Its centre is at running height. Positive offsets go left. The two head centres are at plus and minus half the gauge plus half the head width. On a suspended track there is one head at zero. A bend lifts the outside head by the head spacing times speed squared in metres per second times curvature divided by 9.80665, up to the cant limit.
+
+At a change in curvature, a signed quadratic sideways correction brings the two curvatures to their mean. A cubic taper brings the offset, slope and curvature correction to zero at the outer ends. This keeps the original join and tangent. A smooth step eases the cant. The transition fits in half of each neighbouring arc and at most 0.2 radians on either side. The track levels out at its ends, switches, crossings and platforms.
+
+Crossings are found in 16 m cells with a tangent intersection refined on both lines. Lines over 0.25 m apart vertically pass separately. Tracks that cross without attachment keep separate routes.
+
+### Train travel
+
+`Railway::route` follows a service from the start of its track and records the selected legs, including any repeated circuit. Keep this route for the whole train when changing switches behind it. Build the route for the next departure with the new switches. A buffer leaves 1.25 m clear. A route or circuit must hold the whole train.
+
+`RailRoute::motion` takes absolute simulation seconds since departure. Use the same start tick, speed and stops on every peer. The distance comes from that time with the dwell periods taken out. This avoids accumulating frame rounding. The result gives travel in metres and current speed in metres per second. `Railway::car` takes a zero-based index from the front and current and previous travel. It returns the body, both bogies, front and rear coupling pins and four axle frames with contact points, wheel angle and joint counts. Each axle uses its own place on the recorded legs. Each bogie faces from its back axle to its front one. Both bogies give the body its direction and roll. The hanging car has its centre 2.6 m below the rail.
+
+The profiler zone is `roads.railway`. The suite `roads.railway` uses `engine/roads/tests/railway.network.json` with a six-car service at 80 km/h, a 150 m bend, bridge and tunnel stretches, a crossing and a separate suspended line.

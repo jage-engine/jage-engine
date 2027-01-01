@@ -1,0 +1,97 @@
+#include <cmath>
+#include <fstream>
+#include <iterator>
+
+#include "jage/roads/railway.hpp"
+#include "jage/test/test.hpp"
+
+namespace {
+using namespace jage::roads;
+double distance(RailPoint a, RailPoint b) {
+    const double x = a.x-b.x, y = a.y-b.y, z = a.z-b.z;
+    return std::sqrt(x*x+y*y+z*z);
+}
+Railway example() {
+    std::ifstream file(JAGE_RAIL_EXAMPLE);
+    const std::string text(std::istreambuf_iterator<char>{file},{});
+    Problems p;
+    Document d;
+    Railway r;
+    JAGE_CHECK(read(text,d,p));
+    JAGE_CHECK(build_railway(d,{}, {},r,p));
+    JAGE_CHECK(p.empty());
+    return r;
+}
+
+JAGE_TEST(railway, bank_gauge_and_alignment) {
+    const auto r = example();
+    if (r.tracks.size() != 3 || r.switches.size() != 1 || r.crossings.size() != 1) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(r.crossings[0].other == "road" && std::abs(r.crossings[0].metre-155) < 1e-8);
+    const auto& line = r.tracks[r.find("branch")];
+    const auto& main = r.tracks[r.find("main")];
+    JAGE_CHECK(main.platforms.size() == 1 && main.masts == 1 && main.closed);
+    JAGE_CHECK(distance(main.at(200).centre,line.at(0).centre) < 1e-8);
+    JAGE_CHECK(distance(main.at(200).forward,line.at(0).forward) < 1e-8);
+    JAGE_CHECK(std::abs(line.at(0).left.y) < 1e-12 && std::abs(line.at(100).left.y) > 0.09);
+    JAGE_CHECK(std::abs(line.at(15).left.y) < std::abs(line.at(35).left.y));
+    for (const auto& t : r.tracks) for (double m = 0; m < t.line.length(); m += 0.25) {
+        const auto row = t.at(m);
+        JAGE_CHECK(std::abs(distance(row.point(0.7175),row.point(-0.7175))-1.435) < 1e-9);
+    }
+}
+
+JAGE_TEST(railway, six_cars_run_the_same_route_at_any_frame_rate) {
+    const auto server = example(), client = example();
+    if (server.services.size() != 2 || client.services.size() != 2) { JAGE_CHECK(false); return; }
+    Problems p;
+    RailRoute route, replay;
+    if (!server.route(server.services.back(),route,p) || !client.route(client.services.back(),replay,p)) {
+        JAGE_CHECK(false);
+        return;
+    }
+    JAGE_CHECK(route.legs.size() == 2 && route.service.cars == 6);
+    JAGE_CHECK(route.motion(21).travel == 460 && route.motion(30).speed == 0 && route.motion(31).speed > 0);
+    JAGE_CHECK(route.motion(100).speed == 0);
+    std::uint64_t hits = 0;
+    for (int tick = 0; tick < 2700; ++tick) {
+        const double seconds = tick/60.;
+        const auto pos = route.motion(seconds);
+        const auto prev = route.motion(seconds-1./60);
+        for (std::size_t n = 0; n < 6; ++n) {
+            const auto car = server.car(route,n,pos.travel,prev.travel);
+            const auto draw = client.car(replay,n,replay.motion(seconds).travel,replay.motion(seconds-1./30).travel);
+            JAGE_CHECK(car.body.centre == draw.body.centre && car.body.up == draw.body.up);
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto& a = car.axles[i];
+                hits += a.joints;
+                JAGE_CHECK(a.left == draw.axles[i].left && a.right == draw.axles[i].right);
+                const auto row = server.tracks[a.track].at(a.metre);
+                JAGE_CHECK(distance(a.left,row.point(0.7535)) < 0.002 && distance(a.right,row.point(-0.7535)) < 0.002);
+            }
+        }
+    }
+    JAGE_CHECK(hits > 500);
+    for (double m : {200.,200+server.tracks[0].line.metres({"d",0}).value_or(0)}) {
+        const auto a = server.at(route,m-0.0001), b = server.at(route,m+0.0001);
+        JAGE_CHECK(distance(a.point(0.7535),b.point(0.7535)) < 0.001);
+    }
+    const auto fast = server.car(route,0,500,0);
+    JAGE_CHECK(fast.axles[0].joints >= 19);
+}
+
+JAGE_TEST(railway, switch_selects_the_line_and_a_hanging_car_rides_below) {
+    auto r = example();
+    if (r.services.size() != 2 || r.switches.empty()) { JAGE_CHECK(false); return; }
+    RailRoute route;
+    Problems p;
+    r.switches[0].divert = false;
+    JAGE_CHECK(r.route(r.services.back(),route,p) && route.legs.size() == 1);
+    JAGE_CHECK(std::abs(r.at(route,300).centre.z) < 1e-8);
+    JAGE_CHECK(r.route(r.services.front(),route,p));
+    const auto car = r.car(route,0,80,40);
+    JAGE_CHECK(car.body.centre.y < 8 && car.axles[0].left.y == 10 && car.axles[0].left == car.axles[0].right);
+    auto long_train = r.services.front();
+    long_train.cars = 300;
+    JAGE_CHECK(!r.route(long_train,route,p) && has_errors(p) && route.service.cars == 2);
+}
+}  // namespace

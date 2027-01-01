@@ -1,0 +1,17 @@
+{"format":"jage-network","version":1,"base":[],
+"ways":[
+ {"id":"main","kind":"railway","from":null,"to":null,
+  "rail":{"bufferTo":true,"overhead":true,"closed":true,"train":{"cars":6,"speed":80,"stops":[460],"dwell":10}},
+  "points":[{"id":"a","at":[0,0],"y":0,"dir":90},{"id":"b","at":[200,0],"y":0,"dir":90},{"id":"c","at":[800,0],"y":0,"dir":90}]},
+ {"id":"branch","kind":"railway","from":{"on":"main","at":"b"},"to":null,
+  "rail":{"divertFrom":true,"bufferTo":true},
+  "points":[{"id":"d","at":[350,-150],"y":0,"dir":180},{"id":"e","at":[350,-310],"y":0,"dir":180},{"id":"f","at":[350,-550],"y":0,"dir":180}]},
+ {"id":"road","kind":"lane","from":null,"to":null,"points":[{"id":"r","at":[155,-40],"y":0},{"id":"s","at":[155,40],"y":0}]},
+ {"id":"high","kind":"railway","from":null,"to":null,"rail":{"suspended":true,"train":{"cars":2,"speed":45}},
+  "points":[{"id":"u","at":[0,15],"y":10},{"id":"v","at":[600,15],"y":10}]}
+],
+"stretches":[
+ {"id":"station","on":"main","from":"a+10","to":"a+140","platform":{"side":"left","height":0.55,"distance":1.7}},
+ {"id":"under","on":"branch","from":"d","to":"d+70","as":"tunnel"},
+ {"id":"over","on":"branch","from":"e","to":"e+100","as":"bridge"}
+]}
