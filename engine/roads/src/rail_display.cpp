@@ -359,7 +359,11 @@ public:
         const auto state = detail::rail_departure(request.id);
         for (auto it = displays_.begin(); it != displays_.end();) {
             const bool mine = it->first == id;
-            if (mine ? state != nullptr : ecs::world_alive(it->second.owner)) { ++it; continue; }
+            std::uint64_t live = 0;
+            if (mine ? state != nullptr : ecs::world_live_slot(it->second.owner,&live) && live == it->first) {
+                ++it;
+                continue;
+            }
             it->second.release(renderer,mine ? &world : nullptr);
             if (!mine) {
                 std::lock_guard lock(requests_mutex);
