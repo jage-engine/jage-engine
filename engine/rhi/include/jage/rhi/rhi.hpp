@@ -715,6 +715,8 @@ struct DeviceDesc {
     std::string_view proven_pipelines;
     // Tests: a pipeline a loaded archive lists fails unless that archive serves it (Metal; D3D12 counts it a miss without this)
     bool fail_on_archive_miss = false;
+    // Tests: the Metal device keeps pipeline archives on macOS as it does on iOS (manual 08, "A Mac keeps no binary archive")
+    bool archives_on_a_mac = false;
     std::string_view name = "jage";
     TargetLimits target_limits = TargetLimits::None;
     // A lower class than the driver allows (manual 08, "Forcing a class"); None: the strongest the device meets. JAGE_RHI_DEVICE_CLASS names it too.

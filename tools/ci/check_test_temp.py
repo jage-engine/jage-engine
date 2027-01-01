@@ -42,8 +42,6 @@ PERMANENT_ALLOW: dict[str, tuple[int, str]] = {
     "engine/player/src/annotate_store.cpp": (1, "the temp folder's path, which a saved note leaves out; nothing is made there"),
     "engine/player/tests/test_annotate.cpp": (1, "looks for the temp folder's path in a saved note; nothing is made there"),
     "engine/rhi/src/common/rhi_commands.cpp": (1, "writes jage-p-<pid>-rhi-*.actual diagnostic file on reference mismatch, swept on crash"),
-    "engine/rhi/src/metal/metal_cache.cpp": (1, "names the process's temp folder in the owner note of a gpuarchiver folder; nothing is made there"),
-    "engine/rhi/tests/test_reference.cpp": (1, "compares the temp folder an owner note names; nothing is made there"),
     "engine/test/src/test.cpp": (1, "names the file that takes the stacks of a child a test limit ends; read, printed and removed at once"),
     "tools/ci/check_test_temp.py": (9, "temp leak guard and self-test patterns"),
     "tools/ci/engine_zip.py": (1, "the packer's work folder beside the zip it makes, on that volume; no test, removed on every exit"),

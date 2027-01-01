@@ -199,10 +199,12 @@ if(JAGE_CSHARP)
     add_test(NAME player.clr_diagnostics COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${_jage_testgame_project}
         -DASSEMBLY=${JAGE_BINARY_ROOT}/csharp/bin/TestGame.dll -P ${CMAKE_CURRENT_SOURCE_DIR}/clr_diagnostics.cmake)
     set_tests_properties(player.clr_diagnostics PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1")
-    # one pipeline cache for every game: a second game compiles none of the pipelines the first stored (manual 08)
-    add_test(NAME player.shared_pipeline_cache COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${_jage_testgame_project}
-        -DASSEMBLY=${JAGE_BINARY_ROOT}/csharp/bin/TestGame.dll -DOUT=${CMAKE_CURRENT_BINARY_DIR}/shared_pipeline_cache -P ${CMAKE_CURRENT_SOURCE_DIR}/shared_pipeline_cache.cmake)
-    set_tests_properties(player.shared_pipeline_cache PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1")
+    # one pipeline cache for every game: a second game compiles none of the pipelines the first stored (manual 08); a Mac keeps no archive
+    if(NOT APPLE)
+        add_test(NAME player.shared_pipeline_cache COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${_jage_testgame_project}
+            -DASSEMBLY=${JAGE_BINARY_ROOT}/csharp/bin/TestGame.dll -DOUT=${CMAKE_CURRENT_BINARY_DIR}/shared_pipeline_cache -P ${CMAKE_CURRENT_SOURCE_DIR}/shared_pipeline_cache.cmake)
+        set_tests_properties(player.shared_pipeline_cache PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1")
+    endif()
     # an element's StartingIn(500) runs at the 30th frame of a --fixed-hz 60 run: the managed frame takes the host's dt (manual 13, "Element scheduler")
     add_test(NAME player.ui_schedule COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${_jage_testgame_project}
         -DASSEMBLY=${JAGE_BINARY_ROOT}/csharp/bin/TestGame.dll -P ${CMAKE_CURRENT_SOURCE_DIR}/ui_schedule.cmake)

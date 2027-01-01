@@ -374,8 +374,7 @@ JAGE_TEST(gameview, the_first_play_makes_its_pipelines_beside_the_frames_and_kee
         std::printf("    %s: %u pipelines on the frame, %u beside it, counted %d, stored %u, hits %u\n", client ? "client" : "window", here, beside, counted, stored.stored, stored.hits);
         JAGE_CHECK(s.playing() && settled && here == 0 && beside > 0);
         if (!client) JAGE_CHECK(counted);
-        if (app.device()->capabilities().backend == r::Backend::Metal && p::file_name(app.device()->pipeline_cache_directory()) != "shader-validation")
-            JAGE_CHECK(client ? stored.stored > 0 : stored.hits > 0);
+        if (app.device()->capabilities().backend == r::Backend::Metal) JAGE_CHECK(stored.stored == 0 && stored.hits == 0);  // a Mac keeps no pipeline archive
         JAGE_CHECK(s.run("play.stop").ok);
     }
     p::set_batch_mode(batch);

@@ -86,9 +86,11 @@ set_tests_properties(rhi.pipelinecache PROPERTIES TIMEOUT 600 ENVIRONMENT "JAGE_
 # without the Metal validation layer, as shipped players run: the layer hid the archive crash at device teardown on the M1
 add_test(NAME rhi.archive COMMAND jage_rhi_tests archive)
 set_tests_properties(rhi.archive PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_RHI_REFERENCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/ref;JAGE_RHI_SHADER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders;MTL_DEBUG_LAYER=0;MTL_SHADER_VALIDATION=0")
-# Metal gpuarchiver-* cleanup on pipeline_cache_flush for owned bundles, skipped for foreign bundles
-add_test(NAME rhi.gpuarchiver COMMAND jage_rhi_tests gpuarchiver)
-set_tests_properties(rhi.gpuarchiver PROPERTIES TIMEOUT 120 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_RHI_REFERENCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/ref;JAGE_RHI_SHADER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders;MTL_DEBUG_LAYER=0;MTL_SHADER_VALIDATION=0")
+# a bundle's .jage-live lock, and that no process makes one of Metal's archiver folders
+if(APPLE)
+    add_test(NAME rhi.gpuarchiver COMMAND jage_rhi_tests gpuarchiver)
+    set_tests_properties(rhi.gpuarchiver PROPERTIES TIMEOUT 120 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};JAGE_RHI_REFERENCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/ref;JAGE_RHI_SHADER_DIR=${CMAKE_CURRENT_SOURCE_DIR}/shaders;MTL_DEBUG_LAYER=0;MTL_SHADER_VALIDATION=0")
+endif()
 # a frame of hundreds of passes on one queue: before the fix the Metal device waited forever, so the timeout is the failure
 add_test(NAME rhi.lists COMMAND jage_rhi_tests lists)
 set_tests_properties(rhi.lists PROPERTIES TIMEOUT 120 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")

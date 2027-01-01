@@ -68,7 +68,7 @@ CPP_DATA_SET_RE = re.compile(r"""(?:(?<!get_env)(?<!getenv)\(|\{)\s*"(?:XDG_DATA
 TOOL_BUNDLE_ID = "io.jage.engine"
 TEST_BUNDLE_PREFIX = "de.silentfuture.jage-test."
 GAME_BUNDLE_PREFIX = "com.jage-test-game."
-# The file the engine leaves in each gpuarchiver-* folder it takes: pid=, exe= and tmp= of its process (manual 08, "Metal's archiver folders").
+# The file an engine before 0.2.2 left in each gpuarchiver-* folder it took: pid=, exe= and tmp= of its process (manual 08, "A Mac keeps no binary archive").
 OWNER_FILE_NAME = ".jage-owner"
 LIVE_LOCK_NAME = ".jage-live"
 # The engine's folder in the user's cache.

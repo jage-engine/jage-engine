@@ -2174,7 +2174,7 @@ std::vector<PipelineArchiveEntry> list_pipeline_archives(const std::string& dir,
         std::uint64_t stamped_size = 0;
         std::string text;
         // a link, a folder, a pipe or a device is never opened; nor is a file past the bounds of one start
-        if (f->directory || f->link || out.size() >= limits.count || f->size > limits.bytes - bytes || !platform::is_regular_file(platform::join(dir, f->name)) ||
+        if (f->directory || f->link || out.size() >= limits.count || bytes >= limits.bytes || !platform::is_regular_file(platform::join(dir, f->name)) ||
             !platform::is_regular_file(keys_path) || !platform::stat(keys_path, keys_info) || keys_info.size > kPipelineKeyListBytes || !platform::read_text(keys_path, text) ||
             !parse_pipeline_keys(text, identity, stamped_size, e.hash, e.keys) || stamped_size != f->size) {
             ++ignored;
@@ -2217,7 +2217,7 @@ std::uint32_t prune_pipeline_archives(const std::string& dir, std::string_view o
     std::unordered_set<std::string> kept{std::string(own)};
     std::uint32_t removed = 0;
     for (const platform::FileInfo* a : archives) {
-        if (kept.size() < limits.count && a->size <= limits.bytes && kept_bytes <= limits.bytes - a->size && now - a->modified_ns <= limits.max_age_ns) {
+        if (kept.size() < limits.count && kept_bytes < limits.bytes && now - a->modified_ns <= limits.max_age_ns) {
             kept.insert(stem_of(a->name, extension.size()));
             kept_bytes += a->size;
             continue;

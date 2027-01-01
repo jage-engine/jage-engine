@@ -34,8 +34,5 @@ void fail_list_submits(std::uint32_t count, ListFailure kind = ListFailure::Reco
 // Each number ("60,61", counted from this call on, a refused submit not) hangs the first submit from it on that comes after the pause of the hang before;
 // a device's creation reads JAGE_METAL_HANG_AT_SUBMIT into it, for a whole process under test.
 void hang_at_submits(std::string_view numbers) noexcept;
-// Unlinks the next shared pipeline archive during load_pipeline_archives (after private staging by default, or before staging).
-void unlink_next_archive_on_load(bool before_stage = false) noexcept;
-void clear_unlink_archive_on_load() noexcept;
 
 }  // namespace jage::rhi::metal_faults

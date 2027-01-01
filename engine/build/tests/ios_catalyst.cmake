@@ -69,8 +69,8 @@ string(JSON _source GET "${_json}" shaders from_source)
 if(NOT _built EQUAL 0 OR NOT _misses EQUAL 0 OR NOT _source EQUAL 0)
     jage_test_fail("play built ${_built} objects, the pack missed ${_misses} requests, ${_source} shader objects compiled from source")
 endif()
-# Mac Catalyst keeps no binary archive (manual 08, "Mac Catalyst keeps no binary archive"): a start on a fresh pipeline cache reports no
-# failed store, stores nothing there and leaves no archiver folder (manual 08, "Metal's archiver folders")
+# A Mac keeps no binary archive, in a Mac Catalyst app neither (manual 08, "A Mac keeps no binary archive"): a start on a fresh pipeline
+# cache reports no failed store, stores nothing there and leaves no archiver folder
 execute_process(COMMAND /usr/bin/getconf DARWIN_USER_CACHE_DIR OUTPUT_VARIABLE _darwin_cache OUTPUT_STRIP_TRAILING_WHITESPACE)
 set(_bundle_cache "${_darwin_cache}/de.silentfuture.jage-test.testgame")
 set(_archiver "${_bundle_cache}/com.apple.gpuarchiver")
@@ -104,7 +104,7 @@ if(NOT _after STREQUAL "")
     jage_test_fail("the start on a fresh pipeline cache left Metal's archiver folders ${_after} in ${_archiver}")
 endif()
 message("the start on a fresh pipeline cache left no gpuarchiver folder in ${_archiver}")
-# Whether this system's Metal serves a pipeline from an archive a Mac Catalyst process stored (manual 08, "Mac Catalyst keeps no binary
+# Whether this system's Metal serves a pipeline from an archive a Mac Catalyst process stored (manual 08, "A Mac keeps no binary
 # archive"): one pipeline stored, then made from the file alone in a new process. The answer is logged and fails nothing.
 function(_archive_probe)
     set(_id "de.silentfuture.jage-test.catalyst-archive-probe")
