@@ -418,7 +418,7 @@ Change the buttons in `assets/ui/menus/main.xml` and their actions in `source/Me
 
 ## Where to go next
 
-Open this offline documentation portal at any time from **Help > Manual** in the editor. For AI assistants in a chat or code editor, the portal's footer links `llms.txt` (an index of every guide, API page and manual chapter in Markdown) and `llms-full.txt` (the complete documentation in one text), both also installed in `share/jage/docs`.
+The same documentation comes with JAGE: open it at any time, also without internet, from **Help > Manual** in the editor. For AI assistants in a chat or code editor there are `llms.txt` (an index of every guide, API page and manual chapter in Markdown) and `llms-full.txt` (the complete documentation in one text), both also installed in `share/jage/docs`.
 
 - [Bring a Blender model into your game](02-blender-models.md) puts your own 3D art into the scene.
 - [Write gameplay in C#](03-csharp-scripting.md) shows how the spinning cube works and how to write your own behaviour.
