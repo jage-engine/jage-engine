@@ -168,7 +168,7 @@ struct Build {
         for (double m = track.sleeper*0.5; m < track.line.length(); m += track.sleeper) {
             const auto f = track.at(m);
             auto* chunk = batch(f.centre);
-            if (!chunk || chunk->level != RailLevel::full || deck(i,m)) continue;
+            if (!chunk || chunk->level != RailLevel::full) continue;
             const auto* t = region(i,m);
             if (t && t->branch) continue;
             double offset = 0;
@@ -182,6 +182,10 @@ struct Build {
             }
             Painter paint{*chunk};
             const double distance = length(f.centre-view.eye);
+            if (deck(i,m)) {
+                paint.box(Mat::concrete,cement,shifted(f,0,-0.289),2*track.board_edge(),0.214,0.27);
+                continue;
+            }
             if (distance > 42) {
                 const auto mat = track.wooden ? Mat::timber : Mat::concrete;
                 paint.strip(mat,track.wooden ? 0xff202c3b : 0xff454b50,shifted(tie,0,0,-0.10),
@@ -306,19 +310,43 @@ bool Build::draw(std::size_t i, std::size_t& work) {
         }
         x = y;
     }
-    if (!rail::boards(t,[&](RailFrame a, RailFrame b) {
+    if (!rail::boards(t,[&](RailFrame a, RailFrame b, bool first, bool last) {
         if (++work > 2000000) return false;
         auto* chunk = batch(a.centre);
         if (!chunk) return true;
         Painter paint{*chunk};
         const double h = t.head();
-        paint.strip(Mat::concrete,cement,a,b,-h+0.10,0,h-0.10,0);
+        const auto panel = [&](double l, double u, bool outer) {
+            constexpr double depth = -0.182;
+            const auto seam = shifted(a,0,0,std::min(0.009,length(b.centre-a.centre)*0.3));
+            paint.strip(Mat::concrete,0xff161716,a,seam,l,0,u,0);
+            paint.strip(Mat::concrete,0xff45494b,seam,b,l,0,u,0);
+            paint.strip(Mat::concrete,0xff242625,a,b,l,depth,l,0);
+            paint.strip(Mat::concrete,0xff242625,a,b,u,0,u,depth);
+            paint.strip(Mat::concrete,0xff242625,a,b,u,depth,l,depth);
+            const auto close = [&](const RailFrame& f) {
+                paint.quad(Mat::concrete,0xff292b2e,f.point(l,0),f.point(u,0),f.point(u,depth),f.point(l,depth));
+            };
+            if (outer) {
+                const double rim = l < 0 ? l : u;
+                paint.strip(Mat::concrete,0xff1a1b1c,a,b,rim,depth,rim,-0.62);
+                const auto support = [&](RailFrame f) {
+                    paint.quad(Mat::concrete,0xff242526,f.point(l,depth),f.point(u,depth),f.point(u,-0.62),f.point(l,-0.62));
+                };
+                if (first) support(a);
+                if (last) support(b);
+            }
+            if (first) close(a);
+            if (last) close(b);
+        };
+        panel(-h+0.10,h-0.10,false);
         for (int sign : {-1,1}) {
             const double inner = sign*(h+0.04), outer = sign*t.board_edge();
-            paint.strip(Mat::concrete,cement,a,b,std::min(inner,outer),0,std::max(inner,outer),0);
+            panel(std::min(inner,outer),std::max(inner,outer),true);
             const double lip = sign*(h-0.10), rail_edge = sign*(h-0.036);
             paint.strip(Mat::metal,dark,a,b,std::min(lip,rail_edge),-0.04,std::max(lip,rail_edge),-0.04);
-            paint.strip(Mat::concrete,cement,a,b,lip,0,lip,-0.04);
+            const double foot = sign*(h+0.036);
+            paint.strip(Mat::metal,dark,a,b,std::min(foot,inner),-0.04,std::max(foot,inner),-0.04);
         }
         return true;
     })) return false;

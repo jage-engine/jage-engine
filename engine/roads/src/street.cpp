@@ -205,7 +205,7 @@ Street finish(const Junction& area, const JunctionSurface& base, const std::vect
     for (const auto& t : railway.tracks) {
         const double edge = t.board_edge();
         const auto plan = [](RailPoint p) { return XZ{p.x,p.z}; };
-        if (!rail::boards(t,[&](RailFrame a, RailFrame b) {
+        if (!rail::boards(t,[&](RailFrame a, RailFrame b, bool, bool) {
             if (w.decks.size() >= 100000) return false;
             const auto corners = std::array{plan(a.point(-edge)),plan(b.point(-edge)),plan(b.point(edge)),plan(a.point(edge))};
             w.cells(corners,4,[&](Cell& c) { c.decks.push_back(w.decks.size()); });

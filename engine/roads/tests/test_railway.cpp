@@ -41,7 +41,7 @@ JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
     const auto street = build_street(d,{}, {},p);
     JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
     const auto& t = r.tracks.front();
-    int sides = 0, grooves = 0;
+    int sides = 0, grooves = 0, foundations = 0;
     for (const auto& batch : street.batches) for (auto index : batch.indices) {
         const auto& v = batch.vertices[index];
         const double x = static_cast<double>(street.origin_x)+static_cast<double>(v.x);
@@ -54,6 +54,11 @@ JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
         }
     }
     for (const auto& [key,chunk] : meshes) {
+        const auto& concrete = chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)];
+        for (const auto& v : concrete.vertices) {
+            const double z = chunk.origin.z+static_cast<double>(v.z);
+            if (std::abs(std::abs(z)-t.board_edge()) < 0.0001 && v.y < -0.51f) foundations |= z > 0 ? 1 : 2;
+        }
         const auto& batch = chunk.batches[static_cast<std::size_t>(RailMaterial::metal)];
         for (const auto& v : batch.vertices) {
             const double x = chunk.origin.x+static_cast<double>(v.x), z = chunk.origin.z+static_cast<double>(v.z);
@@ -62,7 +67,7 @@ JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
             grooves |= z > 0 ? 1 : 2;
         }
     }
-    JAGE_CHECK(sides == 3 && grooves == 3);
+    JAGE_CHECK(sides == 3 && grooves == 3 && foundations == 3);
 }
 
 JAGE_TEST(railway, loose_ballast_is_local_and_the_crib_reaches_the_sleeper) {
@@ -195,7 +200,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
                 mast_across = true;
             }
             if (std::abs(x-closed[0].pivot.centre.x) < 0.15 && std::abs(z-closed[0].pivot.centre.z) < 0.18 &&
-                v.y > 1.64f && v.y < 1.70f) lamp_seated = true;
+                v.y > 2.23f && v.y < 2.25f) lamp_seated = true;
         }
         for (const auto& sleeper : chunk.sleepers) widest = std::max(widest,sleeper.width);
         JAGE_CHECK(chunk.draws() <= chunk.batches.size()+1);

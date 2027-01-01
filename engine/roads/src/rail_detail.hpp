@@ -37,7 +37,8 @@ inline const Value& settings(const Object& extra) {
 template<class F> bool boards(const RailTrack& track, F visit) {
     for (auto range : track.decks) {
         for (double m = range.from; m < range.to; m += 0.5) {
-            if (!visit(track.at(m),track.at(std::min(m+0.5,range.to)))) return false;
+            const double next = std::min(m+0.5,range.to);
+            if (!visit(track.at(m),track.at(next),m == range.from,next == range.to)) return false;
         }
     }
     return true;

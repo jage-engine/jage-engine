@@ -131,14 +131,46 @@ void Painter::buffer(RailFrame row, bool from) {
 
 void Painter::barrier(const RailSignal& signal, double width) {
     const auto& f = signal.pivot;
-    box(Mat::metal,steel,shifted(f,0,0.55),0.28,2.24,0.32);
-    box(Mat::metal,dark,shifted(f,0,1.86),0.74,0.45,0.15);
-    for (int side : {-1,1}) box(Mat::paint,signal.red ? red : rust,shifted(f,0.17*side,1.86,-0.082),0.2,0.21,0.035);
-    box(Mat::metal,steel,shifted(f,0,1.08,-0.20),0.20,0.23,0.22);
+    constexpr int sides = 16;
+    constexpr double turn = 6.283185307179586;
+    const auto ring = [&](int i, double r) {
+        const double a = turn*(i+0.5)/sides;
+        return std::pair{r*dm::cos(a),r*dm::sin(a)};
+    };
+    for (int i = 0; i < sides; ++i) {
+        const auto [x,z] = ring(i,0.057);
+        const auto [u,v] = ring(i+1,0.057);
+        quad(Mat::metal,steel,f.point(x,-0.61,z),f.point(x,2.24,z),f.point(u,2.24,v),f.point(u,-0.61,v));
+    }
+    box(Mat::concrete,0xff343637,shifted(f,0,-0.24),0.38,0.70,0.38);
+    box(Mat::metal,dark,shifted(f,0,2.06,-0.06),0.52,0.043,0.05);
+    for (int side : {-1,1}) {
+        const auto lens = shifted(f,side*0.17,2.06,-0.09);
+        const auto at = [&](int i, double radius, double depth) {
+            const auto [x,y] = ring(i,radius);
+            return lens.point(x,y,depth);
+        };
+        for (int i = 0; i < sides; ++i) {
+            quad(Mat::metal,dark,at(i,0.131,0),at(i+1,0.131,0),at(i+1,0.131,-0.089),at(i,0.131,-0.089));
+            quad(Mat::metal,dark,at(i,0.131,-0.089),at(i+1,0.131,-0.089),at(i+1,0.10,-0.089),at(i,0.10,-0.089));
+            if (i < sides/2)
+                quad(Mat::metal,dark,at(i,0.113,-0.089),at(i+1,0.113,-0.089),at(i+1,0.113,-0.197),at(i,0.113,-0.197));
+        }
+        for (int i = 0; i+1 < sides/2; ++i) {
+            const int j = sides-i-1;
+            const auto disk = [&](Mat mat, Colour tint, double radius, double depth) {
+                quad(mat,tint,at(i,radius,depth),at(i+1,radius,depth),at(j-1,radius,depth),at(j,radius,depth));
+            };
+            disk(Mat::metal,dark,0.131,0);
+            disk(Mat::paint,signal.red ? 0xff0307a8 : 0xff06091a,0.10,-0.089);
+        }
+    }
+    box(Mat::metal,steel,shifted(f,0,0.59,-0.15),0.23,1.08,0.19);
+    box(Mat::metal,dark,shifted(f,0,1.08,-0.24),0.17,0.17,0.07);
     const auto arm = f.left*dm::cos(signal.angle)+f.up*dm::sin(signal.angle);
-    const auto pivot = f.point(0,1.08,-0.25);
+    const auto pivot = f.point(0,1.08,-0.293);
     for (int i = 0; i < 12; ++i)
-        beam(Mat::paint,i%2 ? red : white,pivot+arm*(width*i/12),pivot+arm*(width*(i+1)/12),0.12,0.15);
+        beam(Mat::paint,i%2 ? red : white,pivot+arm*(width*i/12),pivot+arm*(width*(i+1)/12),0.055,0.093);
 }
 
 }  // namespace jage::roads::rail

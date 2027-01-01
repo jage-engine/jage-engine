@@ -558,7 +558,7 @@ In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 48 draws 
 
 ### Level crossings
 
-Pass the same mixed network and ground to `build_street` and `build_railway`. The crossing follows the running height. The street builder cuts the road, paint, kerbs and walks at the outer boards and eases their vertices to that height over 4 m. The two boards outside the rails reach 1.18 m beyond the head centres. The middle board leaves a 64 mm groove inside each head with a floor 40 mm below rail level. A crossing needs enough clear track for the deck on both sides. Draw grade-separated roads more than 0.25 m away in height.
+Pass the same mixed network and ground to `build_street` and `build_railway`. The crossing follows the running height. The street builder cuts the road, paint, kerbs and walks at the outer boards and eases their vertices to that height over 4 m. Concrete panels rest on sleepers 182 mm below the running face. The outer foundations extend 620 mm down. Each approach has a 114 mm diameter signal post, a pair of 200 mm lights with hoods and a gate drive. The two boards outside the rails reach 1.18 m beyond the head centres. The middle board leaves a 64 mm groove inside each head with a floor 40 mm below rail level. A crossing needs enough clear track for the deck on both sides. Draw grade-separated roads more than 0.25 m away in height.
 
 ### Reserve a switch
 

@@ -8,8 +8,8 @@ namespace jage::roads::rail {
 using Mat = RailMaterial;
 using Colour = std::uint32_t;
 constexpr Colour steel = 0xff696a6b, bright = 0xff97958e, rust = 0xff0c101c, dark = 0xff100f0e;
-constexpr Colour cement = 0xff817c75, gravel = 0xff363b42, yellow = 0xff2598f5, red = 0xff0710e4;
-constexpr Colour white = 0xffd5e0e5, blue = 0xff906022;
+constexpr Colour cement = 0xff817c75, gravel = 0xff363b42, yellow = 0xff0f629d, red = 0xff030775;
+constexpr Colour white = 0xff696e70, blue = 0xff906022;
 constexpr double cell_size = 128;
 
 inline RailCell cell(RailPoint point) {
