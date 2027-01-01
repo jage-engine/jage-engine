@@ -28,6 +28,7 @@ enum class Profile { Editor, Game, Server, Host, Bake };
 [[nodiscard]] std::string_view version_string() noexcept;
 // The engine's name wherever a person reads it (window titles, About, help, the docs); the command and the identifiers stay jage.
 inline constexpr std::string_view kProductName = "JAGE Engine";
+inline constexpr std::string_view kMaker = "\xC2\xA9 2026-2027 SilentFuture";  // on the start window and in About
 // "<kProductName> <version_string()>": the engine mark a game's binary carries (manual 28, "The engine mark")
 [[nodiscard]] std::string_view engine_mark() noexcept;
 // Default product version when a project omits settings.player.version: shared by Application.Version, build manifests and packagers.

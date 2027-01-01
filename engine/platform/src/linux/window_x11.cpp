@@ -1066,17 +1066,8 @@ void X11System::read_icon() {
     }
 }
 
-// Xft.dpi, where every desktop writes its scale: 96 dots are one point per pixel.
 void X11System::read_scale(std::string_view resources) {
-    constexpr std::string_view kName = "Xft.dpi:";
-    float scale = 1.0f;
-    for (std::size_t at = resources.find(kName); at != std::string_view::npos; at = resources.find(kName, at + 1)) {
-        if (at != 0 && resources[at - 1] != '\n') continue;
-        const std::string value(resources.substr(at + kName.size(), 24));
-        const long dpi = std::strtol(value.c_str(), nullptr, 10);
-        if (dpi >= 48 && dpi <= 960) scale = static_cast<float>(dpi) / 96.0f;
-        break;
-    }
+    const float scale = scale_of(resources);
     if (scale == scale_) return;
     const float before = std::exchange(scale_, scale);
     for (auto& [id, w] : windows_) {

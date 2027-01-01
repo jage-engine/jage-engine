@@ -53,6 +53,8 @@ private:
     struct PreviewAsync;
     struct PreviewPicture;
     bool take_preview(MaterialSlot& slot, PreviewPicture item);
+    // `picture`, whose key and fingerprint are set, drawn by `draw` on a job in a window and at once without one.
+    void draw_beside(MaterialSlot& slot, PreviewPicture picture, std::string_view job, std::function<void(PreviewPicture&)> draw);
     Session& session_;
     AssetThumbs thumbs_;
     std::map<std::string, ui::TextureRef> cache_;
@@ -74,7 +76,8 @@ class EditorApp {
 public:
     EditorApp(Session& session, bool headless);
     ~EditorApp();
-    [[nodiscard]] bool init(std::string& error);                 // platform, device, fonts, theme, main window
+    // platform, device, fonts, theme, main window; `starts` is told each part of it as it begins
+    [[nodiscard]] bool init(std::string& error, const std::function<void(ui::HostStart)>& starts = {});
     [[nodiscard]] bool open_project(std::string_view folder, std::string& error);
     [[nodiscard]] bool open_project_beside(std::string_view folder, std::string& error);  // in a window the project comes in a later frame
     // the session's project opened or closed, whoever did it: data path, layout, boot scene, the first open's template (manual 14)

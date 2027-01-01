@@ -8,11 +8,17 @@
 #endif
 #include <windows.h>
 
+#include <memory>
 #include <string>
+#include <string_view>
+#include <utility>
+
+#include "jage/core/version.hpp"
+#include "jage/platform/start_window.hpp"
+#include "start_picture.hpp"
 
 namespace {
 
-constexpr wchar_t kPicture[] = L"JageStartPicture";
 constexpr ULONGLONG kPatienceMs = 120'000;
 
 struct Engine {
@@ -40,93 +46,66 @@ int not_started(const Engine& engine) {
     return tell(L"JAGE cannot start " + engine.program + L".\n\nKeep JAGE.exe and the folder engine together. If the folder is there, unpack the zip once more.");
 }
 
-LRESULT CALLBACK picture_proc(HWND window, UINT message, WPARAM w, LPARAM l) {
-    if (message != WM_PAINT) return ::DefWindowProcW(window, message, w, l);
-    const auto px = [dpi = static_cast<int>(::GetDpiForWindow(window))](int points) { return ::MulDiv(points, dpi, 96); };
-    PAINTSTRUCT paint{};
-    const HDC dc = ::BeginPaint(window, &paint);
-    RECT area{};
-    (void)::GetClientRect(window, &area);
-    const int mark = px(96);
-    const HANDLE icon = ::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, mark, mark, LR_DEFAULTCOLOR);
-    if (icon != nullptr) {
-        (void)::DrawIconEx(dc, (area.right - mark) / 2, px(28), static_cast<HICON>(icon), mark, mark, 0, nullptr, DI_NORMAL);
-        (void)::DestroyIcon(static_cast<HICON>(icon));
-    }
-    const HFONT font = ::CreateFontW(-px(16), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-    const HGDIOBJ before = ::SelectObject(dc, font);
-    (void)::SetBkMode(dc, TRANSPARENT);
-    (void)::SetTextColor(dc, RGB(0xd8, 0xdc, 0xe2));
-    wchar_t text[128] = {};
-    const int length = ::GetWindowTextW(window, text, 128);
-    RECT below{px(16), px(140), area.right - px(16), area.bottom};
-    (void)::DrawTextW(dc, text, length, &below, DT_CENTER | DT_NOPREFIX);
-    (void)::SelectObject(dc, before);
-    (void)::DeleteObject(font);
-    (void)::EndPaint(window, &paint);
-    return 0;
+// The engine's own start window at the same place, drawn by the same code: the engine's takes over above it (manual 14, "The start window").
+void show_picture(const std::wstring& here) {
+    const std::wstring share = here + L"engine\\share\\jage";
+    std::string path(static_cast<std::size_t>(::WideCharToMultiByte(CP_UTF8, 0, share.data(), static_cast<int>(share.size()), nullptr, 0, nullptr, nullptr)), '\0');
+    (void)::WideCharToMultiByte(CP_UTF8, 0, share.data(), static_cast<int>(share.size()), path.data(), static_cast<int>(path.size()), nullptr, nullptr);
+    jage::platform::StartWindowDesc desc;
+    desc.title = std::string(jage::core::kProductName);
+    desc.width = jage::editor::kStartPictureWidth;
+    desc.height = jage::editor::kStartPictureHeight;
+    desc.painter = std::make_unique<jage::editor::StartPicture>(jage::editor::start_picture_files(path), std::string(jage::core::version_name()));
+    (void)jage::platform::open_start_window(std::move(desc));
+    jage::platform::set_start_window_line(jage::editor::start_line(jage::editor::StartStep::Program, {}), 0);
 }
 
-HWND show_picture(HINSTANCE self) {
-    (void)::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    WNDCLASSW kind{};
-    kind.lpfnWndProc = &picture_proc;
-    kind.hInstance = self;
-    kind.hIcon = ::LoadIconW(self, MAKEINTRESOURCEW(1));
-    kind.hCursor = ::LoadCursorW(nullptr, MAKEINTRESOURCEW(32650));  // IDC_APPSTARTING, which is a narrow string without UNICODE
-    kind.hbrBackground = ::CreateSolidBrush(RGB(0x1b, 0x1e, 0x22));
-    kind.lpszClassName = kPicture;
-    if (::RegisterClassW(&kind) == 0) return nullptr;
-    const int dpi = static_cast<int>(::GetDpiForSystem()), width = ::MulDiv(360, dpi, 96), height = ::MulDiv(200, dpi, 96);
-    const HWND picture = ::CreateWindowExW(WS_EX_APPWINDOW, kPicture, L"JAGE is starting", WS_POPUP, (::GetSystemMetrics(SM_CXSCREEN) - width) / 2,
-                                           (::GetSystemMetrics(SM_CYSCREEN) - height) / 2, width, height, nullptr, nullptr, self, nullptr);
-    if (picture == nullptr) return nullptr;
-    (void)::ShowWindow(picture, SW_SHOWNORMAL);
-    (void)::UpdateWindow(picture);
-    return picture;
-}
+struct Windows {
+    DWORD process;
+    bool start = false, other = false;  // its start window, and any window after it: the terms, a message or the editor
+};
 
-HWND first_window(DWORD process) {
-    struct Look { DWORD process; HWND found; } look{process, nullptr};
+Windows windows_of(DWORD process) {
+    Windows look{process};
     (void)::EnumWindows([](HWND window, LPARAM to) -> BOOL {
-        Look& looked = *reinterpret_cast<Look*>(to);
+        Windows& looked = *reinterpret_cast<Windows*>(to);
         DWORD owner = 0;
         (void)::GetWindowThreadProcessId(window, &owner);
         if (owner != looked.process || ::IsWindowVisible(window) == FALSE) return TRUE;
-        looked.found = window;
-        return FALSE;
+        wchar_t kind[32] = {};
+        (void)::GetClassNameW(window, kind, 32);
+        (std::wstring_view(kind) == L"JageStartWindow" ? looked.start : looked.other) = true;  // start_window_win32.cpp
+        return TRUE;
     }, reinterpret_cast<LPARAM>(&look));
-    return look.found;
+    return look;
 }
 
-int start_with_picture(HINSTANCE self, Engine& engine) {
-    const HWND picture = show_picture(self);
+int start_with_picture(const std::wstring& here, Engine& engine) {
+    show_picture(here);
     const HANDLE starter = ::CreateThread(nullptr, 0, &start_engine, &engine, 0, nullptr);
     if (starter == nullptr) (void)start_engine(&engine);
     const ULONGLONG shown = ::GetTickCount64();
     ULONGLONG since = shown;
     bool begun = false, slow = false, ended = false, late = false;
-    HWND window = nullptr;
-    while (window == nullptr && !ended && !late) {
-        (void)::MsgWaitForMultipleObjects(0, nullptr, FALSE, 100, QS_ALLINPUT);
-        for (MSG message{}; ::PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0;) (void)::DispatchMessageW(&message);
+    Windows stands{0};
+    while (!stands.other && !ended && !late) {
+        ::Sleep(20);
         const ULONGLONG now = ::GetTickCount64();
         if (!slow && now - shown > 3000) {
             slow = true;
-            (void)::SetWindowTextW(picture, L"JAGE is starting.\nThe first start can take a minute.");
-            (void)::InvalidateRect(picture, nullptr, TRUE);
+            jage::platform::set_start_window_line("Starting " + std::string(jage::core::kProductName) + ". The first start can take a minute.", 0);
         }
         if (!begun && (starter == nullptr || ::WaitForSingleObject(starter, 0) == WAIT_OBJECT_0)) {
             begun = true;
             since = now;
         }
-        if (begun && engine.runs) window = first_window(engine.started.dwProcessId);
-        ended = begun && window == nullptr && (!engine.runs || ::WaitForSingleObject(engine.started.hProcess, 0) == WAIT_OBJECT_0);
-        late = now - since > kPatienceMs;
+        if (begun && engine.runs) stands = windows_of(engine.started.dwProcessId);
+        if (stands.start) jage::platform::close_start_window();  // the engine's stands in its place; this program still waits for what comes after it
+        ended = begun && !stands.other && (!engine.runs || ::WaitForSingleObject(engine.started.hProcess, 0) == WAIT_OBJECT_0);
+        late = !stands.start && now - since > kPatienceMs;
     }
-    if (window != nullptr && ::GetForegroundWindow() == picture) (void)::SetForegroundWindow(window);
-    if (picture != nullptr) (void)::DestroyWindow(picture);
-    if (window != nullptr) return 0;
+    jage::platform::close_start_window();
+    if (stands.other) return 0;
     if (!ended) {
         const int told = tell(L"JAGE has shown no window for two minutes. It may still come.\n\nIf it does not, end jage.exe in the Task Manager and start JAGE once more.");
         if (starter != nullptr) (void)::WaitForSingleObject(starter, INFINITE);  // the end of this process would end the start with it
@@ -141,14 +120,14 @@ int start_with_picture(HINSTANCE self, Engine& engine) {
 
 }  // namespace
 
-int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR given, int) {
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR given, int) {
     std::wstring here(32768, L'\0');
     here.resize(::GetModuleFileNameW(nullptr, here.data(), static_cast<DWORD>(here.size())));
     here.resize(here.find_last_of(L'\\') + 1);
     Engine engine;
     engine.program = here + L"engine\\bin\\jage.exe";
     engine.line = L"\"" + engine.program + L"\" editor";
-    if (given == nullptr || *given == L'\0') return start_with_picture(self, engine);
+    if (given == nullptr || *given == L'\0') return start_with_picture(here, engine);
     engine.line += L" " + std::wstring(given);
     (void)start_engine(&engine);
     if (!engine.runs) return not_started(engine);

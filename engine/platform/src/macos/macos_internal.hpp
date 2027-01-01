@@ -11,6 +11,7 @@ namespace jage::platform {
 void native_wake() noexcept;
 
 inline constexpr char kQuitQuestionWindow[] = "jage.quit-question";  // the alert that asks about unsaved changes: a second quit leaves it open
+inline constexpr char kStartWindow[] = "jage.start-window";  // the picture that stands while a program starts (start_window_macos.mm)
 // Controller haptics through CoreHaptics (haptics_macos.mm).
 void macos_set_rumble(std::uint32_t index, float low, float high);
 [[nodiscard]] bool macos_haptics_available();

@@ -12,6 +12,7 @@
 #include <memory>
 #include <mutex>
 #include <span>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -297,6 +298,23 @@ JAGE_TEST(project_transition, the_start_view_and_about_in_the_help_menu_show_the
         JAGE_CHECK(about != rows.end() && ed::find_editor_command("help.about") != nullptr && ed::find_editor_command("help.about")->title == "About JAGE Engine");
         const ed::CommandResult r = s.run("help.about");
         JAGE_CHECK(r.ok && r.value.find("text") != nullptr && r.value.find("text")->as_string() == jage::core::version_lines() && app.frame(0.016f));
+        const jage::ui::Element* picture = shown(app, "about-picture");
+        JAGE_CHECK(picture != nullptr);
+        // Bug: the picture's box was empty. Without a graphics device there is no picture to look at
+        if (picture != nullptr && app.device()->capabilities().backend != jage::rhi::Backend::Null) {
+            std::vector<std::uint8_t> drawn;
+            JAGE_CHECK(app.screenshot(drawn, error));
+            const jage::ui::HostWindow& w = app.main_window();
+            const jage::ui::Rect box = picture->box().world;
+            std::set<std::uint32_t> colours;
+            for (int i = 1; i < 40; ++i)
+                for (int k = 1; k < 20; ++k) {
+                    const auto x = static_cast<std::size_t>((box.x + box.width * static_cast<float>(i) / 40) * w.dpi), y = static_cast<std::size_t>((box.y + box.height * static_cast<float>(k) / 20) * w.dpi);
+                    const std::size_t at = (y * w.width + x) * 4;
+                    if (at + 2 < drawn.size()) colours.insert(static_cast<std::uint32_t>(drawn[at]) << 16 | static_cast<std::uint32_t>(drawn[at + 1]) << 8 | drawn[at + 2]);
+                }
+            JAGE_CHECK(colours.size() > 200);
+        }
         std::string lines;
         for (int i = 0;; ++i) {
             const jage::ui::Element* line = shown(app, "about-line-" + std::to_string(i));

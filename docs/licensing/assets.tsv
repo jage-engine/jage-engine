@@ -297,6 +297,7 @@ engine/editor/tests/ref/viewport-clip.vulkan.rgba	ad20e968c57b1fa2d568445e094a22
 engine/editor/tests/ref/viewport.d3d12.rgba	f6a14faad28eb83373ca92c2352f9f86f8b40b87	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport.rgba	c2ff9e03962156ccd6357b449f45e68a316a43fc	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/viewport.vulkan.rgba	f3e9ad462ff8ee0532716c15eb3066d268be4697	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/theme/start-window.jpg	c9842ec65b4d603d1c9f62107d708e50b4566e9f	LicenseRef-JAGE-Pictures	Frame of a SilentFuture game or scene, drawn by JAGE
 engine/geo/tests/fixtures/GeodTest-short.dat.gz	c9c2e398d6e4e9edf5751c57ac5db52c4c08c54f	CC0-1.0	Test set for geodesics, https://doi.org/10.5281/zenodo.32156 (engine/geo/tests/fixtures/README.md)
 engine/platform/icon/app_icon_data.cpp	11512a1f5279bf178036babeabf3f05b4fb4ecd1	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
 engine/platform/icon/brand/jage-logo-flat-light.svg	dab87d08a40fa4c8a4dd88b249c9806291dd7076	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md

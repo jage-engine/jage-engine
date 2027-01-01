@@ -1,6 +1,7 @@
 #pragma once
 // Xlib, XInput 2 and XRandR as this layer uses them: their types as their headers define them, their functions loaded at run time.
 #include <string>
+#include <string_view>
 
 #include "jage/platform/library.hpp"
 
@@ -113,6 +114,12 @@ struct XSetWindowAttributes {
 constexpr unsigned long kCWBackPixel = 1ul << 1, kCWBorderPixel = 1ul << 3, kCWBitGravity = 1ul << 4, kCWEventMask = 1ul << 11;
 constexpr int kNorthWestGravity = 1;
 constexpr unsigned kInputOutput = 1, kInputOnly = 2;
+struct XVisual { void* ext_data; XId visualid; int c_class; unsigned long red_mask, green_mask, blue_mask; int bits_per_rgb, map_entries; };
+struct XImage {
+    int width, height, xoffset, format; char* data; int byte_order, bitmap_unit, bitmap_bit_order, bitmap_pad, depth, bytes_per_line, bits_per_pixel;
+    unsigned long red_mask, green_mask, blue_mask; char* obdata; void* functions[6];  // XInitImage fills them
+};
+constexpr int kZPixmap = 2, kLsbFirst = 0;
 struct XSizeHints {
     long flags; int x, y, width, height, min_width, min_height, max_width, max_height, width_inc, height_inc;
     struct { int x, y; } min_aspect, max_aspect;
@@ -268,7 +275,13 @@ using XIOErrorExitHandler = void (*)(XDisplay*, void*);
     X(int, XFillRectangle, (XDisplay*, XId, XGraphics, int, int, unsigned, unsigned))                                                  \
     X(int, XDrawRectangle, (XDisplay*, XId, XGraphics, int, int, unsigned, unsigned))                                                  \
     X(int, XDrawString, (XDisplay*, XId, XGraphics, int, int, const char*, int))                                                       \
-    X(int, XSetTransientForHint, (XDisplay*, XWindow, XWindow))
+    X(int, XSetTransientForHint, (XDisplay*, XWindow, XWindow))                                                                        \
+    X(XId, XCreatePixmap, (XDisplay*, XId, unsigned, unsigned, unsigned))                                                              \
+    X(int, XSetWindowBackgroundPixmap, (XDisplay*, XWindow, XId))                                                                      \
+    X(int, XInitImage, (XImage*))                                                                                                      \
+    X(int, XPutImage, (XDisplay*, XId, XGraphics, XImage*, int, int, int, int, unsigned, unsigned))                                    \
+    X(XVisual*, XDefaultVisual, (XDisplay*, int))                                                                                      \
+    X(int, XDefaultDepth, (XDisplay*, int))
 
 #define JAGE_X11_INPUT_FUNCTIONS(X)                                        \
     X(int, XIQueryVersion, (XDisplay*, int*, int*))                        \
@@ -300,6 +313,9 @@ struct Api {
     Library x11, xi, xrandr;
     std::string error;  // why libX11 cannot be used; empty when it can
 };
+
+// Xft.dpi of the server's resources as pixels per point, where every desktop writes its scale: 96 dots are one point per pixel.
+[[nodiscard]] float scale_of(std::string_view resources);
 
 // Loaded on the first call and kept; with a non-empty `error` no function may be called.
 [[nodiscard]] const Api& api();

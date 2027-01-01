@@ -739,6 +739,19 @@ A window can live in a view another program hands over instead of a window of it
 
 `power_source()` (`application.hpp`) says where the machine's power comes from: `PowerSource::Mains`, `Battery` or `Unknown` where the system does not say (a desktop without a battery answers `Mains` where the system reports it). macOS reads `IOPSGetProvidingPowerSourceType`, Windows `GetSystemPowerStatus` (`ACLineStatus`), Linux the `Mains` supplies under `/sys/class/power_supply` (`online`); other platforms answer `Unknown`. C# reads it as `Application.OnBattery`, so a game can lower its frame rate and quality on a laptop's battery.
 
+## Start window
+
+`jage/platform/start_window.hpp` shows a small picture while a program loads, before it has a graphics device, and even before `platform::init` ran. The editor and `JAGE.exe` use it (chapter 14, "The start window").
+
+- `open_start_window(desc)` opens the one start window of the process and comes back at once: false in batch mode, without a display, while one is open and on a platform without one. A thread of its own asks the caller's `StartWindowPainter` for the picture in pixels (`paint`) and shows it; the system's own calls put it on the screen, never the renderer.
+- `set_start_window_line(line, share)` gives it a new line and a share of its bar; a smaller share than before is ignored. Only the rows the painter names (`paint_line`) are drawn again. Lines that come faster than the thread draws them are left out.
+- `raise_start_window(over)` puts it back in front of a window of the same process that has just come up and is still empty. `WindowHost` calls it for its main window.
+- `release_start_window()` lets it go and comes back at once: its thread takes the window away. `close_start_window()` comes back when it is gone. Both are safe at any time. The native file dialogs, `message_box` and `fatal_message_box` close it before they open, so no question stands behind it. It closes at the end of the process too.
+- `start_window_state()` answers whether it is open and shown, when it was shown, its size, scale, line and share. `start_window_pixels` reads what it shows.
+- The window has no frame, stands in the middle of the work area of the screen a new window of the program opens on, or of the one that holds `x`, `y` with `on_screen_of`, and never takes the keyboard focus. It is no window of `create_window`: the window list, the events and `app_identity` do not count it.
+- macOS: a borderless `NSWindow` with two layers, one for the picture and one for the rows that change; the thread commits them in its own transactions, so the bar moves while the main thread loads. `open_start_window` belongs on the main thread there. Windows: a tool window without activation, with its message loop on the thread, outside the task bar. Linux: an X11 window of the splash type on a connection of its own, through XWayland in a Wayland session as every window of the engine.
+- iOS, Android, the web, the server profile and an external platform have none (`src/common/start_window_none.cpp`).
+
 ## Window subsystem
 
 The optional framework reads `display_refresh_hz(window)` from

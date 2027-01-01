@@ -8,6 +8,7 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/dialog.hpp"
+#include "jage/platform/start_window.hpp"
 #include "jage/platform/time.hpp"
 
 namespace jage::platform {
@@ -93,6 +94,7 @@ FileDialogState ask(FileDialogKind kind, const FileDialogDesc& desc, std::vector
         report_unshown(kind_name(kind), desc.title, "", core::Severity::Info);
         return FileDialogState::Cancelled;
     }
+    close_start_window();
     const FileDialogState state = native(kind, desc, out);
     record(kind_name(kind), desc.title, desc.default_name, state != FileDialogState::Unavailable);
     return state;
@@ -152,6 +154,7 @@ MessageResult message_box(const MessageBoxDesc& desc) {
     }
     if (!windowless()) {
         MessageResult result = MessageResult::Ok;
+        close_start_window();
         if (backend::native_message_box(desc, false, result)) {
             record("message", desc.title, desc.text, true, default_answer(desc));
             g_box_closed.store(monotonic_ns(), std::memory_order_relaxed);
@@ -177,6 +180,7 @@ bool fatal_message_box(std::string_view title, std::string_view text) {
         desc.text = text;
         desc.kind = MessageKind::Error;
         MessageResult unused = MessageResult::Ok;
+        close_start_window();
         if (backend::native_message_box(desc, true, unused)) {
             record("fatal", title, text, true);
             return true;

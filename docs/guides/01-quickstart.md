@@ -47,6 +47,8 @@ On Linux, extract `JAGE-<version>-linux.tar.xz` with your file manager. In a ter
 2. On Windows, open the folder `JAGE` and double-click `JAGE.exe`. If Windows says that it protected your PC, it does not know JAGE yet: choose **More info**, then **Run anyway**. The first start then shows a small window about the files by Microsoft in JAGE: read it and choose **Accept**. It does not come back.
 3. On Linux, open the folder `JAGE` and run the program `JAGE`, or open a terminal in that folder and run `./JAGE`. If it names a missing library or driver, install it with your system's package manager and start JAGE again.
 
+While JAGE loads, a small window shows a picture with the logo, the version and a bar that grows. It goes when the editor's window is there.
+
 On Linux, run `./JAGE --install-desktop` in that folder if you want JAGE and its icon in your application menu. It prints the path of the entry it creates for your account. Run it again after you moved the folder or unpacked a newer version: it replaces its own entry. Starting JAGE on its own leaves the menu alone.
 
 The editor opens with its start view: **New project** on the left, **Open project** and **Recent projects** on the right.

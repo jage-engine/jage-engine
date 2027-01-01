@@ -14,6 +14,7 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/start_window.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/text/unicode.hpp"
 #include "jage/ui/text_layout.hpp"
@@ -171,6 +172,7 @@ void WindowHost::create_surface(HostWindow& w, const std::string& title, std::ui
     desc.x = w.x; desc.y = w.y;
     w.window = platform::create_window(desc);
     if (w.window == 0) return;
+    if (windows_.empty()) platform::raise_start_window(platform::native_surface(w.window));  // the main window has no picture yet
     constexpr std::int64_t kFramedWithinNs = 2'000'000'000;
     if (desc_.fits_work_area && windows_.empty() && !platform::fit_to_work_area(w.window, width, height)) fits_until_ns_ = platform::monotonic_ns() + kFramedWithinNs;
     platform::framebuffer_size(w.window, w.width, w.height);
@@ -242,12 +244,15 @@ HostWindow* WindowHost::other_window(const HostWindow& from, float& x, float& y)
     return nullptr;
 }
 
-bool WindowHost::init(std::string& error) {
+bool WindowHost::init(std::string& error, const std::function<void(HostStart)>& starts) {
+    const auto begins = [&starts](HostStart part) { if (starts) starts(part); };
     if (!desc_.headless) {
         if (!platform::init() || !platform::has_display()) { error = "no display: use --headless"; return false; }
         platform_up_ = true;
     }
+    begins(HostStart::Device);
     if (!open_device(error)) return false;
+    begins(HostStart::Interface);
     fonts_ = std::make_shared<FontSet>();
     if (!load_chrome_fonts(*fonts_, desc_.subsystem, error, desc_.font_directory, desc_.installed_font_fallback)) return false;
     painter_ = std::make_unique<Painter>(fonts_);
@@ -257,6 +262,7 @@ bool WindowHost::init(std::string& error) {
         if (!platform::read_text(path, text)) { error = "cannot read the stylesheet " + path; return false; }
         sheets_.emplace_back(std::string(platform::file_name(path)), std::move(text));
     }
+    begins(HostStart::Window);
     auto w = std::make_unique<HostWindow>();
     if (!desc_.headless) {
         create_surface(*w, desc_.title, desc_.width, desc_.height);

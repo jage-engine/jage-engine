@@ -903,7 +903,7 @@ AppIdentity app_identity() {
                 if (rec != nullptr && rec->window != nil && rec->window.isRestorable) out.restorable_windows = true;
             }
             for (NSWindow* win in NSApp.windows) {
-                if (!win.isVisible) continue;
+                if (!win.isVisible || [win.identifier isEqualToString:@(kStartWindow)]) continue;
                 bool owned = false;
                 for (const auto& [id, rec] : g_windows) {
                     (void)id;

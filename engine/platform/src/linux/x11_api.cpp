@@ -1,5 +1,7 @@
 #include "x11_api.hpp"
 
+#include <cstdlib>
+
 namespace jage::platform::x11 {
 namespace {
 
@@ -26,6 +28,7 @@ void load(Api& a) {
     }
     (void)bind(a.x11, "XSetIOErrorExitHandler", a.XSetIOErrorExitHandler);
     (void)a.XInitThreads();  // before any other call: a Vulkan driver uses the connection from the render thread
+    (void)a.XSetErrorHandler([](XDisplay*, XErrorEvent*) { return 0; });  // Xlib's own ends the process; the window system sets its own
     a.has_input = a.xi.open("libXi.so.6", why);
 #define JAGE_X11_BIND(result, name, parameters) a.has_input = a.has_input && bind(a.xi, #name, a.name);
     JAGE_X11_INPUT_FUNCTIONS(JAGE_X11_BIND)
@@ -37,6 +40,17 @@ void load(Api& a) {
 }
 
 }  // namespace
+
+float scale_of(std::string_view resources) {
+    constexpr std::string_view kName = "Xft.dpi:";
+    for (std::size_t at = resources.find(kName); at != std::string_view::npos; at = resources.find(kName, at + 1)) {
+        if (at != 0 && resources[at - 1] != '\n') continue;
+        const std::string value(resources.substr(at + kName.size(), 24));
+        const long dpi = std::strtol(value.c_str(), nullptr, 10);
+        return dpi >= 48 && dpi <= 960 ? static_cast<float>(dpi) / 96.0f : 1.0f;
+    }
+    return 1.0f;
+}
 
 const Api& api() {
     static const Api* const a = [] {

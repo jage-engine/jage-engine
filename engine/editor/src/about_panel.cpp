@@ -1,4 +1,4 @@
-// About JAGE Engine: what jage version prints, over the layout, with a button that copies it (manual 14, "About and the version").
+// About JAGE Engine: the start window's picture over what jage version prints, with a button that copies it (manual 14, "About and the version").
 #include <algorithm>
 #include <cstddef>
 #include <memory>
@@ -8,6 +8,7 @@
 #include "jage/core/version.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/platform/window.hpp"
+#include "start_window.hpp"
 
 namespace jage::editor {
 namespace {
@@ -18,7 +19,9 @@ public:
 
     void build(Session&, ui::Element& root) override {
         const std::string text = core::version_lines();
-        add_child(root, "Label", "about-title", "jage-overlay__title", "About " + std::string(core::kProductName));
+        ui::Element& picture = add_child(root, "Image", "about-picture", "jage-about__picture");
+        picture.set_attribute("src", kStartPictureSource);
+        picture.set_attribute("aria-label", "About " + std::string(core::kProductName));
         std::size_t n = 0;
         for (std::size_t from = 0, end = 0; from <= text.size(); from = end + 1) {
             end = std::min(text.find('\n', from), text.size());

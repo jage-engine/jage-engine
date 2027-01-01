@@ -34,6 +34,7 @@
 #include "jage/jobs/jobs.hpp"
 #include "jage/scene/project.hpp"
 #include "restart.hpp"
+#include "start_window.hpp"
 #include "terms_window.hpp"
 
 namespace jage::editor {
@@ -354,6 +355,8 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
     // before the log and the crash watch: a person who quits here has started nothing
     if (const TermsEnd terms = ask_terms(terms_in_window(args)); terms == TermsEnd::Quit) return 0;
     else if (terms == TermsEnd::Accepted) e.started_at = 0;  // the time of the question is no opening time
+    EditorStart start;  // after the question about the terms, which stands alone, and before everything that takes time
+    if (persons) start.open(restarted ? &came.view : nullptr);
     if (!screenshot.empty() || layout_dump) headless = headless || !platform::has_display();
     Session& s = global_session();
     s.persons_run = persons;
@@ -395,7 +398,7 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
     s.auto_compile_schemas = !headless && !play;  // interactive opens compile C# schemas off-thread before Play
     EditorApp app(s, headless);
     std::string error;
-    if (!app.init(error)) {
+    if (!app.init(error, [&start](ui::HostStart part) { start.step(part == ui::HostStart::Device ? StartStep::Graphics : part == ui::HostStart::Interface ? StartStep::Interface : StartStep::Window); })) {
         if (!app.device_lost().empty()) return stop_on_lost_device(caller, app.device_lost(), !headless, shown_log(s));
         return start_failed(s, persons, "the editor's window did not open", error);
     }
@@ -409,6 +412,8 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
     // a window paints while its project is read; what the command line does with the project needs it at once
     const bool beside = !headless && !play && frames <= 0 && runs.empty() && shows.empty() && screenshot.empty() && !layout_dump;
     if (const int failed = open_start_project(app, s, project, persons, beside); failed != 0) return failed;
+    const scene::Project* const shown = s.project_opening() != nullptr ? s.project_opening() : s.project();
+    start.step(StartStep::Project, shown != nullptr ? shown->title() : std::string());
     bool told = !restarted;
     // the step a program that started this editor measures: from its click to the first frame of the project (manual 14, "Timed steps")
     const std::string started_step = e.created_from.empty() ? "open" : "create";
@@ -462,7 +467,7 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
     int done = 0;
     const bool interactive = frames == 0 && (!headless || attached != nullptr);
     s.restartable = interactive;
-    bool up = !restarted, back = !restarted;
+    bool up = !restarted, back = !restarted, pictured = false;
     while (true) {
         // an open editor with nothing changing blocks on the platform's events until input, a wake or its next timer
         if (interactive) if (const double wait = app.idle_wait(); wait > 0) {
@@ -486,6 +491,12 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
             jobs::run(std::move(d));
         }
         if (!up) { up = true; (void)platform::remove_file(e.restart_file); }  // the first frame is there: the starter need not watch for it
+        if (!pictured) {
+            pictured = true;
+            std::string window_line, frame_line;
+            start.shown(e.started_at, window_line, frame_line);
+            for (const std::string& line : {window_line, frame_line}) if (!line.empty()) s.log(core::Severity::Info, "editor", line);
+        }
         const bool opening = s.project_opening() != nullptr;
         if (!told && !opening) { told = true; after_open(s, came.view); }
         if (!back && told) back = finish_view(s, came.view);

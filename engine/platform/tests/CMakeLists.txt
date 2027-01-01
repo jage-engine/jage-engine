@@ -7,7 +7,7 @@ jage_apply_warnings(jage_platform_java_fake)
 add_library(jage_platform_cxx14 STATIC stl_checks_cxx14.cpp)
 set_target_properties(jage_platform_cxx14 PROPERTIES CXX_STANDARD 14)
 jage_apply_warnings(jage_platform_cxx14)
-add_executable(jage_platform_tests test_platform.cpp test_log_file.cpp test_profile_recording.cpp test_stl_checks.cpp test_path_inside.cpp test_confine.cpp test_android.cpp test_web.cpp test_ios.cpp test_ios_pacing.cpp test_linux_gamepad.cpp test_joysticks.cpp test_gamepad_backends.cpp test_input_users.cpp test_pointers.cpp test_java.cpp test_suspend.cpp test_speech.cpp test_share.cpp test_haptics.cpp test_operations.cpp test_integration.cpp test_crash.cpp test_crash_report.cpp test_crash_view.cpp test_agreed_terms.cpp test_role_folder.cpp test_udp.cpp alloc_hook.cpp main.cpp test_hosted.cpp)
+add_executable(jage_platform_tests test_platform.cpp test_start_window.cpp test_log_file.cpp test_profile_recording.cpp test_stl_checks.cpp test_path_inside.cpp test_confine.cpp test_android.cpp test_web.cpp test_ios.cpp test_ios_pacing.cpp test_linux_gamepad.cpp test_joysticks.cpp test_gamepad_backends.cpp test_input_users.cpp test_pointers.cpp test_java.cpp test_suspend.cpp test_speech.cpp test_share.cpp test_haptics.cpp test_operations.cpp test_integration.cpp test_crash.cpp test_crash_report.cpp test_crash_view.cpp test_agreed_terms.cpp test_role_folder.cpp test_udp.cpp alloc_hook.cpp main.cpp test_hosted.cpp)
 target_link_libraries(jage_platform_tests PRIVATE jage::test jage::platform jage_platform_java_fake jage_platform_cxx14)
 jage_controller_database_for_tests(jage_platform_tests)
 # the Android, iOS and Linux translation tables, Apple symbol-class rule and XInput translator (xinput_translate.hpp), tested on every host

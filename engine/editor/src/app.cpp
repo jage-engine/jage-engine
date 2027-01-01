@@ -60,6 +60,7 @@
 #include "object_brush.hpp"
 #include "scene_tool.hpp"
 #include "spline_tool.hpp"
+#include "start_window.hpp"
 #include "terrain_tool.hpp"
 
 namespace jage::editor {
@@ -157,6 +158,27 @@ bool EditorImageProvider::take_preview(MaterialSlot& slot, PreviewPicture item) 
     return true;
 }
 
+void EditorImageProvider::draw_beside(MaterialSlot& slot, PreviewPicture picture, std::string_view name, std::function<void(PreviewPicture&)> draw) {
+    if (slot.shown_fp == picture.fingerprint || slot.in_flight_fp == picture.fingerprint) return;
+    slot.in_flight_fp = picture.fingerprint;
+    if (sync_material_previews_ || !session_.saves_beside() || !jobs::started()) {  // a picture that is taken now has it
+        draw(picture);
+        take_preview(slot, std::move(picture));
+        return;
+    }
+    preview_async_->in_flight.fetch_add(1, std::memory_order_acq_rel);
+    jobs::JobDesc job;
+    job.name = name;
+    job.subsystem = "editor";
+    job.top_level = true;
+    job.background = true;
+    job.fn = [async = preview_async_, draw = std::move(draw), picture = std::move(picture)]() mutable {
+        draw(picture);
+        async->put(std::move(picture));
+    };
+    jobs::run(std::move(job));
+}
+
 void EditorImageProvider::wait_material_previews() {
     if (!preview_async_) return;
     std::unique_lock lock(preview_async_->mutex);
@@ -245,6 +267,18 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
         out = slot.ref;
         return out.key != 0;
     }
+    if (source == kStartPictureSource) {
+        PreviewPicture picture;
+        picture.key = picture.fingerprint = core::fnv1a64(source) | 1u;
+        picture.width = kAboutPixels;
+        picture.height = kAboutPixels * kStartPictureHeight / kStartPictureWidth;
+        MaterialSlot& slot = annotation_refs_[picture.key];
+        draw_beside(slot, std::move(picture), "about-picture", [](PreviewPicture& p) {
+            if (!StartPicture(editor_start_picture(), std::string(core::version_name())).paint(p.width, p.height, static_cast<float>(p.width) / static_cast<float>(kStartPictureWidth), p.rgba)) p.rgba.clear();
+        });
+        out = slot.ref;
+        return out.key != 0;
+    }
     if (source.starts_with("annotation:") || source.starts_with("annotation-packaged:")) {
         if (!session_.has_project()) return false;
         const bool packaged = source.starts_with("annotation-packaged:");
@@ -260,25 +294,7 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
         picture.key = core::fnv1a64(source) | 1u;
         picture.fingerprint = core::fnv1a64(std::to_string(file.size) + " " + std::to_string(file.modified_ns)) | 1u;
         MaterialSlot& slot = annotation_refs_[picture.key];
-        if (slot.shown_fp != picture.fingerprint && slot.in_flight_fp != picture.fingerprint) {
-            slot.in_flight_fp = picture.fingerprint;
-            if (!session_.saves_beside() || !jobs::started()) {
-                read_annotation_picture(full, picture.width, picture.height, picture.rgba);
-                take_preview(slot, std::move(picture));
-            } else {
-                preview_async_->in_flight.fetch_add(1, std::memory_order_acq_rel);
-                jobs::JobDesc job;
-                job.name = "annotation-picture";
-                job.subsystem = "editor";
-                job.top_level = true;
-                job.background = true;
-                job.fn = [async = preview_async_, full, picture = std::move(picture)]() mutable {
-                    read_annotation_picture(full, picture.width, picture.height, picture.rgba);
-                    async->put(std::move(picture));
-                };
-                jobs::run(std::move(job));
-            }
-        }
+        draw_beside(slot, std::move(picture), "annotation-picture", [full](PreviewPicture& p) { read_annotation_picture(full, p.width, p.height, p.rgba); });
         out = slot.ref;
         return out.key != 0;
     }
@@ -475,10 +491,10 @@ EditorApp::~EditorApp() {
     finish_closed_streams();
 }
 
-bool EditorApp::init(std::string& error) {
+bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)>& starts) {
     schema::set_owner_thread();
     if (theme_path_.empty()) { error = "editor theme not found (engine/editor/theme/editor.uss)"; return false; }
-    if (!host_.init(error)) return false;
+    if (!host_.init(error, starts)) return false;
     if (!headless_) {
         core::set_work_listener(&platform::wake_events);
         scene_view(session_).set_in_window(true);

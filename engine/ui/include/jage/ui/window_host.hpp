@@ -86,6 +86,9 @@ struct WindowHostHooks {
 // Roboto of `directory` (empty: the engine's font library), else with `installed_fallback` an installed font, else empty.
 [[nodiscard]] std::string chrome_font_path(std::string_view directory = {}, bool installed_fallback = true);
 
+// The parts of WindowHost::init that take time, in their order.
+enum class HostStart : std::uint8_t { Device, Interface, Window };
+
 class WindowHost {
 public:
     explicit WindowHost(WindowHostDesc desc);
@@ -93,7 +96,8 @@ public:
     WindowHost(const WindowHost&) = delete;
     WindowHost& operator=(const WindowHost&) = delete;
     // platform (with a display), device, fonts, stylesheets, the main window and its document
-    [[nodiscard]] bool init(std::string& error);
+    // `starts` is told each part as it begins
+    [[nodiscard]] bool init(std::string& error, const std::function<void(HostStart)>& starts = {});
     void set_hooks(WindowHostHooks hooks) { hooks_ = std::move(hooks); }
     [[nodiscard]] bool headless() const noexcept { return desc_.headless; }
 

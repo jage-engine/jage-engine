@@ -7,7 +7,7 @@
   --radius-sm: 3px; --radius-md: 6px; --border: 1px; --edge: 2px;
   --space-0: 0px; --space-1: 2px; --space-2: 4px; --space-3: 6px; --space-4: 8px; --space-5: 12px; --space-6: 16px; --space-n2: -4px;
   --pad-icon: 24px; --icon-inset: 3px; --foldout-indent: 20px; --thumb: 18px; --chevron: 6px; --stroke: 1.5px; --space-n1: -2px;
-  --sidebar-w: 200px; --w-animgraph-side: 236px; --w-animgraph-detail: 256px; --w-animgraph-body: 100px; --h-animgraph-body: 176px; --splitter: 4px; --w-label-min: 84px; --w-label: 160px; --w-vector: 168px; --w-slider: 120px; --w-shortcut: 80px; --w-subsystem: 72px; --w-picker: 36px; --w-bar-end: 48px; --w-bar-end-more: 72px; --w-title: 360px; --w-tooltip: 280px; --w-coach: 300px; --w-menu: 180px; --w-overlay: 560px; --h-overlay: 420px; --overlay-top: 80px; --w-detail: 300px; --w-col-type: 88px; --w-col-date: 112px; --w-col-size: 64px; --w-state: 120px; --tile: 40px; --h-picker: 160px; --h-viewport-min: 120px; --h-diagnostics: 120px; --game-long: 480px; --game-short: 270px; --h-console-detail: 200px;
+  --sidebar-w: 200px; --w-animgraph-side: 236px; --w-animgraph-detail: 256px; --w-animgraph-body: 100px; --h-animgraph-body: 176px; --splitter: 4px; --w-label-min: 84px; --w-label: 160px; --w-vector: 168px; --w-slider: 120px; --w-shortcut: 80px; --w-subsystem: 72px; --w-picker: 36px; --w-bar-end: 48px; --w-bar-end-more: 72px; --w-title: 360px; --w-tooltip: 280px; --w-coach: 300px; --w-menu: 180px; --w-overlay: 560px; --w-about: 480px; --h-about: 270px; --h-overlay: 420px; --overlay-top: 80px; --w-detail: 300px; --w-col-type: 88px; --w-col-date: 112px; --w-col-size: 64px; --w-state: 120px; --tile: 40px; --h-picker: 160px; --h-viewport-min: 120px; --h-diagnostics: 120px; --game-long: 480px; --game-short: 270px; --h-console-detail: 200px;
   --color-field: 152px; --color-hue: 16px; --material-preview: 128px; --panel-preview: 384px;
   --w-rewind-table: 560px; --w-rewind-take: 100px; --w-rewind-why: 150px; --w-rewind-figure: 54px; --h-rewind-rows: 200px; --h-rewind-view: 240px;
   --thumb-ann-w: 72px; --thumb-ann-h: 42px; --preview-ann-w: 320px; --preview-ann-h: 180px; --thumb-terrain: 36px; --thumb-paint: 72px; --w-paint-tile: 88px; --orient-top: 84px; --orient-w: 84px; --start-new: 496px; --start-open: 320px; --start-top: 48px; --card-w: 240px; --card-picture-h: 80px; --card-picture-w: 224px; --start-label: 56px;
@@ -52,6 +52,7 @@
 .jage-overlay__box--files { height: var(--h-overlay); }
 .jage-overlay__line { color: var(--fg); white-space: normal; padding: var(--space-1) var(--space-2); flex-shrink: 0; }
 .jage-overlay__title { color: var(--fg-dim); padding: var(--space-1) var(--space-2); }
+.jage-about__picture { width: var(--w-about); height: var(--h-about); align-self: center; flex-shrink: 0; margin: var(--space-1) var(--space-0); }
 .jage-overlay__field { min-height: var(--bar-h); font-size: var(--type-m); margin: var(--space-0) var(--space-0) var(--space-2) var(--space-0); flex-shrink: 0; }
 .jage-overlay__list { min-height: 0px; }
 /* the crash of an earlier run, across the top until it is dismissed */
