@@ -894,7 +894,7 @@ The editor commands `shadergraph.*` (CLI twin `jage edit shadergraph.<command> -
 |---|---|
 | `shadergraph.new` | a graph file with the Lit or Unlit stack |
 | `shadergraph.get` | the graph with nodes, resolved ports and types, port values, edges, properties, keywords, target and generation result |
-| `shadergraph.move_nodes`, `remove_nodes`, `duplicate`, `set_group` | a selection (`nodes`) in one edit |
+| `shadergraph.move_nodes`, `remove_nodes`, `duplicate`, `set_group`, `tidy` | a selection (`nodes`) in one edit; `tidy` without `nodes` orders the whole graph |
 | `shadergraph.copy_nodes`, `paste` | a fragment with the nodes, the edges among them and the properties and keywords they read; `paste` gives new ids and uses a property or keyword the graph has under the same reference |
 | `shadergraph.add_node`, `remove_node`, `move_node` | nodes (`add_node` returns the id; the ids are deterministic, so command logs replay) |
 | `shadergraph.connect`, `disconnect` | edges, checked for types and cycles |
@@ -912,7 +912,7 @@ Every edit loads the file, applies one operation from `jage/shadergraph/tools.hp
 
 The Shader Graph panel uses the shared graph canvas and per-session history (chapter 14, "Graph panels"). New Graph starts a fresh history. Undo and Redo move between saved versions of that file. Moving a node changes its saved position and leaves the generated shader unchanged.
 
-The Shader Graph panel (panel id `shadergraph`, opened with `window.show panel=shadergraph`) is the node canvas: the graph picker, New Graph, the node picker (Add Node), Undo, Redo and Generate on the toolbar; the generation result below; the canvas with every node at its position, its ports and the edges drawn between them. Dragging a node header moves the node (`shadergraph.move_node`), dragging the background pans, clicking an output port and then an input port connects them (`shadergraph.connect`). The selected node's settings (dropdowns for enums, toggles, text fields) and unconnected input values are edited below the canvas, with Disconnect for connected inputs and Remove. Every action is one of the commands above.
+The Shader Graph panel (panel id `shadergraph`, opened with `window.show panel=shadergraph`) is the node canvas: the graph picker, New Graph, the node picker (Add Node), Undo, Redo and Generate on the toolbar; the generation result below; the canvas with every node at its position, its ports and the edges drawn between them. Dragging a node header moves the node (`shadergraph.move_node`), dragging several selected ones moves them together (`shadergraph.move_nodes`), dragging the background pans, clicking an output port and then an input port connects them (`shadergraph.connect`). The selected node's settings (dropdowns for enums, toggles, text fields) and unconnected input values are edited below the canvas, with Disconnect for connected inputs and Remove. Every action is one of the commands above.
 
 ## CLI
 

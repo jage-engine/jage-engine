@@ -672,9 +672,18 @@ ScrollView { overflow: hidden; }
 .jage-graph-node { position: absolute; flex-direction: column; background-color: var(--bg-2); border-color: var(--line); border-width: var(--border); border-radius: var(--radius-sm); }
 .jage-graph-block { flex-direction: column; margin: var(--space-1) var(--space-2); background-color: var(--bg-1); border-width: var(--border); border-color: var(--line); }
 .jage-graph-group { position: absolute; border-color: var(--line); border-width: var(--border); color: var(--fg-dim); padding: var(--space-2); }
+.jage-graph-frame__title { position: absolute; color: var(--fg-dim); padding: var(--space-0) var(--space-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jage-graph-frame__title:hover { color: var(--fg-strong); }
+.jage-graph-picture { flex-shrink: 0; background-color: var(--bg-input); }
+.jage-graph-away { visibility: hidden; }
+.jage-graph-surface--far .jage-graph-socket, .jage-graph-surface--far .jage-graph-flow-slot { visibility: hidden; }
 .jage-graph-note { position: absolute; color: var(--fg); padding: var(--space-4); background-color: var(--bg-3); border-radius: var(--radius-sm); }
 .jage-graph-header { flex-direction: row; align-items: center; min-height: var(--tile); background-color: var(--bg-3); }
 .jage-graph-header .jage-graph-node__title { flex: 1 1 0px; min-width: var(--space-0); text-overflow: ellipsis; }
+.jage-graph-header .jage-graph-node__title--named { flex: 0 1 auto; flex-shrink: 1; }
+.jage-graph-node__kind { flex: 1 100 0px; min-width: var(--space-0); color: var(--fg-dim); font-size: var(--type-xs); text-align: right; padding: var(--space-0) var(--space-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jage-graph-pair { flex-direction: row; }
+.jage-graph-pair > .jage-graph-socket { flex: 1 1 auto; min-width: var(--space-0); }
 .jage-graph-flow-side { flex-direction: column; justify-content: center; flex-shrink: 0; }
 .jage-graph-flow-slot { flex-grow: 1; }
 .jage-graph-fold { width: var(--ctl-h); height: var(--ctl-h-lg); border-radius: var(--radius-sm); }

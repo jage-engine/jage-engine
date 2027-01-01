@@ -44,6 +44,7 @@ class EffectPanel final : public Panel {
         return text;
     }
     void tick(Session& s, Element& root, float dt) override {
+        canvas_.tick();
         if ((meter_time_ += static_cast<double>(dt)) < 0.2) return;
         meter_time_ = 0;
         for (const auto& id : meters_) {
@@ -304,6 +305,12 @@ class EffectPanel final : public Panel {
         if (!kind) return;
         add_child(parent, "Label", "", "jage-dim", "Group");
         value_field(parent, "vfx-group", Value(node.group), [this, &s, id](Value value) {
+            if (canvas_.selection.size() > 1) {
+                core::json::Array ops;
+                for (const auto& chosen : canvas_.selection) ops.emplace_back(Object{{"op", Value("set_group")}, {"node", Value(chosen)}, {"group", value}});
+                edit(s, "batch", {{"ops", Value(std::move(ops))}});
+                return;
+            }
             edit(s, "set_group", {{"node", Value(id)}, {"group", std::move(value)}});
         });
         for (const auto& spec : kind->settings) {
@@ -424,14 +431,12 @@ public:
         const auto* host = selected;
         if (selected) for (const auto& ctx : effect.contexts)
             if (std::find(ctx.blocks.begin(), ctx.blocks.end(), selected->id) != ctx.blocks.end()) host = effect.find_node(ctx.node);
-        float x = 20 - canvas_.pan_x, y = 20 - canvas_.pan_y;
+        const auto corner = canvas_.view.at(20, 20);
+        float x = corner.x, y = corner.y;
         if (host) { x = host->x + 270; y = host->y; }
         picker(s, bar, "", "", x, y, effect.properties.empty() ? std::string{} : effect.properties.front().id);
         if (host) picker(s, bar, host->kind, host->id, 0, 0);
-        add_child(bar, "Button", "vfxgraph-arrange", "", "Arrange").on_click = [this, &s](Element&) {
-            canvas_.reset();
-            edit(s, "arrange");
-        };
+        canvas_.tools(bar, "vfxgraph-");
         for (const std::string op : {"undo", "redo"}) {
             auto& button = add_child(bar, "Button", "vfxgraph-" + op, "", readable_label(op));
             button.set_enabled(got.value.find("can_" + op)->as_bool());
@@ -463,6 +468,11 @@ public:
             edit(s, op, std::move(params));
         }, [this] { dirty = true; });
         callbacks.remove = [this, &s] { remove_selection(s); };
+        callbacks.tidy = [this, &s](const std::vector<std::string>& nodes) {
+            core::json::Array ids;
+            for (const auto& id : nodes) ids.emplace_back(id);
+            edit(s, "tidy", {{"nodes", Value(std::move(ids))}});
+        };
         callbacks.copy = [this, &s] { selection_edit(s, "copy_nodes"); };
         callbacks.paste = [this, &s] { selection_edit(s, "paste"); };
         callbacks.duplicate = [this, &s] { selection_edit(s, "duplicate"); };

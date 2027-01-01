@@ -113,6 +113,25 @@ bool arrange(vg::Graph& effect, const vg::SubgraphResolver* resolve, std::string
     return vg::apply_edit(effect, Value(Object{{"op", Value("batch")}, {"ops", Value(std::move(moves))}}), result, error, resolve);
 }
 
+bool tidy(vg::Graph& effect, const Value* nodes, const vg::SubgraphResolver* resolve, std::string& error) {
+    std::vector<std::string> only;
+    if (nodes != nullptr && nodes->type() == core::json::Type::Array) for (const auto& id : nodes->as_array()) {
+        if (id.type() != core::json::Type::String || effect.find_node(id.as_string()) == nullptr) { error = "nodes names a node the graph does not have"; return false; }
+        only.push_back(id.as_string());
+    }
+    const auto doc = vfx_panel::project(effect, {}, resolve);
+    core::json::Array moves;
+    for (const auto& place : graph::tidy(doc, graph::estimate(doc), only)) {
+        const auto* node = effect.find_node(place.node);
+        if (node == nullptr || (node->x == place.x && node->y == place.y)) continue;
+        moves.emplace_back(Object{{"op", Value("move_node")}, {"node", Value(place.node)},
+                                  {"x", Value(static_cast<double>(place.x))}, {"y", Value(static_cast<double>(place.y))}});
+    }
+    if (moves.empty()) return true;
+    Value result;
+    return vg::apply_edit(effect, Value(Object{{"op", Value("batch")}, {"ops", Value(std::move(moves))}}), result, error, resolve);
+}
+
 struct FoldState final : CommandState {
     std::set<std::string> nodes;
     std::uint64_t revision = 0;
@@ -259,6 +278,8 @@ CommandResult command(Session& session, const CommandArgs& args, std::string_vie
     } else {
         if (op == "arrange") {
             if (!arrange(effect, &resolve, error)) return CommandResult::fail(error);
+        } else if (op == "tidy") {
+            if (!tidy(effect, args.get("nodes"), &resolve, error)) return CommandResult::fail(error);
         } else if (op == "record_bounds") {
             if (!record_bounds(effect, resolve, args.num("padding", 0.1), result, error)) return CommandResult::fail(error);
         } else if (op != "new") {
@@ -287,6 +308,8 @@ JAGE_EDITOR_COMMAND("vfxgraph.nodes", "VFX Graph Node Library", "VFX Graph", "",
 
 JAGE_VFX_COMMAND("new", "New VFX Graph", "Creates an empty particle effect", kNew, true);
 JAGE_VFX_COMMAND("arrange", "Arrange VFX Graph", "Places flow contexts from left to right with operators below", kFile, true);
+constexpr CommandParam kTidy[] = {kPath, {"nodes", "array", "Node ids, default all"}};
+JAGE_VFX_COMMAND("tidy", "Tidy Up VFX Graph", "Orders the nodes in columns along their wires, all or the given ones", kTidy, true);
 JAGE_VFX_COMMAND("get", "Inspect VFX Graph", "Reads the graph, validation issues and history state", kFile, false);
 constexpr CommandParam kCompile[] = {kPath, {"profile", "string", "Validation profile or budget row"}};
 JAGE_VFX_COMMAND("compile", "Compile VFX Graph", "Compiles the effect and returns its systems and diagnostics", kCompile, false);

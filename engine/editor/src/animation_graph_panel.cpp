@@ -28,6 +28,7 @@
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/asset_index.hpp"
 #include "jage/editor/icons.hpp"
+#include "jage/editor/graph_layout.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
@@ -228,7 +229,7 @@ private:
         view_ = pick().view;
         state = s.animation_graph_view.is_null() ? Value(Object{}) : s.animation_graph_view;
         const auto kept = [this](const char* name) { const Value* v = state.find(name); return v != nullptr && v->type() == Type::String ? v->as_string() : std::string(); };
-        pan_x_ = pan_y_ = 0;
+        look_.x = look_.y = 0;
         path_ = kept("graph");
         layer_ = 0;
         if (const Value* l = state.find("layer"); l != nullptr && l->is_number()) layer_ = static_cast<int>(l->as_int());
@@ -341,7 +342,7 @@ private:
         layer_ = 0;
         leave();
     }
-    void leave() { group_.clear(); pad_path_.clear(); node_.clear(); unpick(); armed_.clear(); pan_x_ = pan_y_ = 0; zoom_ = 1; heard_.clear(); dirty = true; }
+    void leave() { group_.clear(); pad_path_.clear(); node_.clear(); unpick(); armed_.clear(); look_ = {}; heard_.clear(); dirty = true; }
     void unpick() { pick().boxes.clear(); pick().wire = {}; pick().part = -1; }
     // an edit from elsewhere may have taken away what the panel shows
     void place_view() {
@@ -920,12 +921,13 @@ private:
     }
     void style_surface(ui::Element& surface) const {
         char css[160];
-        std::snprintf(css, sizeof css, "left: %.1fpx; top: %.1fpx; scale: %.4f %.4f;", static_cast<double>(pan_x_), static_cast<double>(pan_y_), static_cast<double>(zoom_), static_cast<double>(zoom_));
+        std::snprintf(css, sizeof css, "left: %.1fpx; top: %.1fpx; scale: %.4f %.4f;", static_cast<double>(look_.x), static_cast<double>(look_.y), static_cast<double>(look_.zoom), static_cast<double>(look_.zoom));
         surface.set_inline_style(css);
     }
     std::pair<float, float> on_surface(const ui::Element& c, float px, float py) const {
         const ui::Rect r = c.box().world;
-        return {(px - r.x - pan_x_) / zoom_, (py - r.y - pan_y_) / zoom_};
+        const auto p = look_.at(px - r.x, py - r.y);
+        return {p.x, p.y};
     }
     // All boxes in the picture, never larger than they are.
     void frame_all(ui::Element& c) {
@@ -933,17 +935,12 @@ private:
         float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
         for (const Node& n : nodes_) { x0 = std::min(x0, n.x); y0 = std::min(y0, n.y); x1 = std::max(x1, n.x + n.w); y1 = std::max(y1, n.y + n.h); }
         const ui::Rect r = c.box().world;
-        zoom_ = std::clamp(std::min((r.width - 32) / std::max(1.0f, x1 - x0), (r.height - 32) / std::max(1.0f, y1 - y0)), 0.2f, 1.0f);
-        pan_x_ = (r.width - (x0 + x1) * zoom_) / 2;
-        pan_y_ = (r.height - (y0 + y1) * zoom_) / 2;
+        look_.show({x0, y0, x1 - x0, y1 - y0}, r.width, r.height);
         place_boxes(c);
     }
     void zoom_at(ui::Element& c, float px, float py, float by) {
         const ui::Rect r = c.box().world;
-        const auto [x, y] = on_surface(c, px, py);
-        zoom_ = std::clamp(zoom_ * by, 0.2f, 2.0f);
-        pan_x_ = px - r.x - x * zoom_;
-        pan_y_ = py - r.y - y * zoom_;
+        look_.zoom_at(px - r.x, py - r.y, by);
         place_boxes(c);
     }
     std::string plays(int motion) const {
@@ -1033,10 +1030,10 @@ private:
     void paint(ui::Element& e, ui::DrawList& out) {
         const ui::Rect r = e.box().world;
         out.push_clip(r);
-        const float grid = 32 * zoom_ * (zoom_ < 0.5f ? 4.0f : 1.0f);
-        for (float x = std::fmod(pan_x_, grid); x < r.width; x += grid) if (x >= 0) out.line(r.x + x, r.y, r.x + x, r.y + r.height, 1, kGrid);
-        for (float y = std::fmod(pan_y_, grid); y < r.height; y += grid) if (y >= 0) out.line(r.x, r.y + y, r.x + r.width, r.y + y, 1, kGrid);
-        const float ox = r.x + pan_x_, oy = r.y + pan_y_, z = zoom_;
+        const float grid = 32 * look_.zoom * (look_.zoom < 0.5f ? 4.0f : 1.0f);
+        for (float x = std::fmod(look_.x, grid); x < r.width; x += grid) if (x >= 0) out.line(r.x + x, r.y, r.x + x, r.y + r.height, 1, kGrid);
+        for (float y = std::fmod(look_.y, grid); y < r.height; y += grid) if (y >= 0) out.line(r.x, r.y + y, r.x + r.width, r.y + y, 1, kGrid);
+        const float ox = r.x + look_.x, oy = r.y + look_.y, z = look_.zoom;
         for (const Wire& w : wires_) {
             const Node a = moved(nodes_[static_cast<std::size_t>(w.from)]), b = moved(nodes_[static_cast<std::size_t>(w.to)]);
             const bool on = !w.entry && pick().wire.first == a.key && pick().wire.second == b.key;
@@ -1243,7 +1240,7 @@ private:
         const Node& n = nodes_[static_cast<std::size_t>(i)];
         const ui::Rect &in = c->box().world, &from = field->parent()->box().world;
         char css[128];
-        std::snprintf(css, sizeof css, "left: %.0fpx; top: %.0fpx; width: %.0fpx;", static_cast<double>(in.x - from.x + pan_x_ + n.x * zoom_), static_cast<double>(in.y - from.y + pan_y_ + n.y * zoom_), static_cast<double>(n.w * zoom_));
+        std::snprintf(css, sizeof css, "left: %.0fpx; top: %.0fpx; width: %.0fpx;", static_cast<double>(in.x - from.x + look_.x + n.x * look_.zoom), static_cast<double>(in.y - from.y + look_.y + n.y * look_.zoom), static_cast<double>(n.w * look_.zoom));
         if (name_place_ == css) return;
         name_place_ = css;
         field->set_inline_style(css);
@@ -1269,8 +1266,8 @@ private:
         if (ev.kind == "wheel") {
             if (holds_pointer(s)) return;
             if (ev.ctrl) { zoom_at(c, ev.x, ev.y, std::exp(-ev.wheel_y * 0.01f)); return; }
-            pan_x_ -= ev.wheel_x;
-            pan_y_ -= ev.wheel_y;
+            look_.x -= ev.wheel_x;
+            look_.y -= ev.wheel_y;
             place_boxes(c);
             return;
         }
@@ -1341,8 +1338,8 @@ private:
                 hover(c, into >= 0 ? nodes_[static_cast<std::size_t>(into)].key : std::string());
                 c.mark_layout_dirty();
             } else if (panning_ && went_) {
-                pan_x_ += (x - down_x_) * zoom_;
-                pan_y_ += (y - down_y_) * zoom_;
+                look_.x += (x - down_x_) * look_.zoom;
+                look_.y += (y - down_y_) * look_.zoom;
                 place_boxes(c);
             } else if (!panning_ && drag_.empty()) {
                 const int i = node_at(x, y);
@@ -2382,7 +2379,7 @@ private:
     std::string_view part_;
     bool wiring_ = false, panning_ = false, went_ = false, puck_held_ = false;
     int dot_held_ = -1;  // a clip of the blend tree
-    float dot_x_ = 0, dot_y_ = 0, down_x_ = 0, down_y_ = 0, drag_x_ = 0, drag_y_ = 0, wire_x_ = 0, wire_y_ = 0, pan_x_ = 0, pan_y_ = 0;
+    float dot_x_ = 0, dot_y_ = 0, down_x_ = 0, down_y_ = 0, drag_x_ = 0, drag_y_ = 0, wire_x_ = 0, wire_y_ = 0;
     float low_x_ = 0, high_x_ = 1, low_y_ = 0, high_y_ = 1;
     std::map<std::string, double> tried_;  // the puck's values while nothing runs
     DoubleClick twice_;
@@ -2399,7 +2396,7 @@ private:
     bool again_ = false;
     bool settings_ = false;                // it fills the Inspector in place of the panel
     int part_held_ = -1;
-    float zoom_ = 1;
+    graph::View look_;
     bool turning_ = false, scrubbing_ = false;
     std::string heard_, heard_name_;       // a clip of the list, played alone
     std::vector<ClipRow> clips_;

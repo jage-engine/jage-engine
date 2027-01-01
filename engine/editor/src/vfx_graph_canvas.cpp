@@ -54,7 +54,7 @@ graph::Document project(const vg::Graph& effect, const std::vector<vg::Issue>& i
         card.y = n.y;
         const auto* k = vg::find_kind(n.kind);
         card.title = k ? k->title : n.kind;
-        if (!n.group.empty()) card.title = n.group + " / " + card.title;
+        card.group = n.group;
         if (const auto it = problems.find(n.id); it != problems.end()) card.issue = it->second;
         if (!k) continue;
         if (n.kind == "Property") {
@@ -100,6 +100,7 @@ graph::Document project(const vg::Graph& effect, const std::vector<vg::Issue>& i
         for (const auto& id : ctx.blocks) {
             const auto child = cards.find(id);
             if (child == cards.end() || child == host) continue;
+            if (!child->second.group.empty()) child->second.title = child->second.group + " / " + child->second.title;  // no frame inside a context
             host->second.blocks.push_back(std::move(child->second));
             cards.erase(child);
         }

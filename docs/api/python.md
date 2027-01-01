@@ -6929,6 +6929,7 @@ No fields (a tag).
 | `shadergraph_set_property` | `shadergraph.set_property` | `path` (string, required), `property` (string, required), `field` (string, required), `value` (any, required) | sets a field of a blackboard property |
 | `shadergraph_set_setting` | `shadergraph.set_setting` | `path` (string, required), `node` (string, required), `key` (string, required), `value` (any, required) | sets one of a node's settings (checked against the kind's settings) |
 | `shadergraph_set_target` | `shadergraph.set_target` | `path` (string, required), `field` (string, required), `value` (any, required) | sets a URP target option (material, surface, blend, alpha clip, render face, shadows, depth, the depth-normals prepass, unlit fog, lit fog_max, clipmap gi_albedo) |
+| `shadergraph_tidy` | `shadergraph.tidy` | `path` (string, required), `nodes` (array) | orders the nodes in columns along their wires, all or the given ones |
 | `shadergraph_undo` | `shadergraph.undo` | `path` (string, required) | restores the graph file before its last edit |
 | `shortcuts_bind` | `shortcuts.bind` | `command` (string, required), `shortcut` (string, required) | binds a keyboard shortcut to an editor command (or unbinds with empty string), refusing conflicts with the conflicting command name |
 | `shortcuts_list` | `shortcuts.list` | `query` (string), `key` (string), `modified_only` (bool) | lists every editor command with its bound shortcut, default shortcut and modified state |
@@ -7116,6 +7117,7 @@ No fields (a tag).
 | `vfxgraph_set_property` | `vfxgraph.set_property` | `path` (string, required), `property` (string, required), `field` (string, required), `value` (any, required) | name, value, range, hdr, exposed or category of a property |
 | `vfxgraph_set_setting` | `vfxgraph.set_setting` | `path` (string, required), `node` (string, required), `key` (string, required), `value` (any, required) | a setting, null removes it |
 | `vfxgraph_set_tier` | `vfxgraph.set_tier` | `path` (string, required), `row` (string, required), `node` (string, required), `key` (string, required), `value` (any, required) | a budget row's override of a system or an output, null removes it |
+| `vfxgraph_tidy` | `vfxgraph.tidy` | `path` (string, required), `nodes` (array) | Orders the nodes in columns along their wires, all or the given ones |
 | `vfxgraph_undo` | `vfxgraph.undo` | `path` (string, required) | Restores the previous version of this effect |
 | `view_2d` | `view.2d` | `on` (bool), `toggle` (bool) | switches the scene view between a flat orthographic XY view (with Rect tool, sky and ground grid off) and the earlier 3D view restored to the bit |
 | `view_animate` | `view.animate` | `on` (bool), `toggle` (bool) | lets the Scene view's clock run while editing: water, waterfalls, wind, particles and materials that read the time move; off, the view stands at time 0 and draws only on a change |

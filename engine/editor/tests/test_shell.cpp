@@ -1654,9 +1654,9 @@ JAGE_TEST(panels, a_second_graph_kind_uses_the_same_canvas_for_contexts_blocks_f
                canvas.find("seq-node-step")->box().world.height == before.height);
     canvas.on_pointer(canvas, {"down", 710, 380, 1});
     canvas.on_pointer(canvas, {"move", 730, 390, 1});
-    JAGE_CHECK(view.pan_x == 20 && view.pan_y == 10);
+    JAGE_CHECK(view.view.x == 20 && view.view.y == 10);
     canvas.on_pointer(canvas, {"cancel", 730, 390, 1});
-    JAGE_CHECK(!view.dragging() && view.pan_x == 0 && view.pan_y == 0);
+    JAGE_CHECK(!view.dragging() && view.view.x == 0 && view.view.y == 0);
 }
 
 JAGE_TEST(panels, pan_a_canvas_with_three_hundred_connected_nodes) {
@@ -1698,7 +1698,7 @@ JAGE_TEST(panels, pan_a_canvas_with_three_hundred_connected_nodes) {
     }
     std::printf("300 nodes, 285 edges: build %.3f ms, paint %.3f ms, pan plus layout and wires %.3f ms/frame, %zu vertices\n",
                 build, paint / 30, ms(pan) / 30, out.vertices().size());
-    JAGE_CHECK(view.pan_x == 60 && !out.vertices().empty());
+    JAGE_CHECK(view.view.x == 60 && !out.vertices().empty());
     canvas.on_pointer(canvas, {"up", 70, 10, 1});
 }
 

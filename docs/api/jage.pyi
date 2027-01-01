@@ -1884,6 +1884,8 @@ class Session:
         "Set Shader Graph Node Setting: sets one of a node's settings (checked against the kind's settings) (editor command shadergraph.set_setting)"
     def shadergraph_set_target(self, *, path: str, field: str, value: Any) -> dict[str, Any]:
         "Set Shader Graph Target: sets a URP target option (material, surface, blend, alpha clip, render face, shadows, depth, the depth-normals prepass, unlit fog, lit fog_max, clipmap gi_albedo) (editor command shadergraph.set_target)"
+    def shadergraph_tidy(self, *, path: str, nodes: list[Any] | None = None) -> dict[str, Any]:
+        "Tidy Up Shader Graph: orders the nodes in columns along their wires, all or the given ones (editor command shadergraph.tidy)"
     def shadergraph_undo(self, *, path: str) -> dict[str, Any]:
         "Undo Shader Graph Edit: restores the graph file before its last edit (editor command shadergraph.undo)"
     def shortcuts_bind(self, *, command: str, shortcut: str) -> dict[str, Any]:
@@ -2258,6 +2260,8 @@ class Session:
         "Set Setting in VFX Graph: a setting, null removes it (editor command vfxgraph.set_setting)"
     def vfxgraph_set_tier(self, *, path: str, row: str, node: str, key: str, value: Any) -> dict[str, Any]:
         "Set Tier in VFX Graph: a budget row's override of a system or an output, null removes it (editor command vfxgraph.set_tier)"
+    def vfxgraph_tidy(self, *, path: str, nodes: list[Any] | None = None) -> dict[str, Any]:
+        "Tidy Up VFX Graph: Orders the nodes in columns along their wires, all or the given ones (editor command vfxgraph.tidy)"
     def vfxgraph_undo(self, *, path: str) -> dict[str, Any]:
         "Undo VFX Graph Edit: Restores the previous version of this effect (editor command vfxgraph.undo)"
     def view_2d(self, *, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:

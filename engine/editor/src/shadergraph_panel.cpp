@@ -178,6 +178,49 @@ CommandResult cmd_duplicate(Session& s, const CommandArgs& a) {
         return true;
     });
 }
+std::string port_text(const Value& p) {
+    const Value* name = p.find("name");
+    const Value* type = p.find("type");
+    return (name != nullptr ? name->as_string() : std::string("?")) + (type != nullptr ? " (" + type->as_string() + ")" : std::string());
+}
+// The canvas's document of a graph as shadergraph.get describes it.
+graph::Document project(const Value& described) {
+    graph::Document doc;
+    if (const Value* edges = described.find("edges"); edges != nullptr && edges->type() == Type::Array)
+        for (const Value& e : edges->as_array())
+            doc.edges.push_back({{e.find("from_node")->as_string(), static_cast<int>(e.find("from_port")->as_int())},
+                                 {e.find("to_node")->as_string(), static_cast<int>(e.find("to_port")->as_int())}});
+    if (const Value* nodes = described.find("nodes"); nodes != nullptr && nodes->type() == Type::Array)
+        for (const Value& n : nodes->as_array()) {
+            auto& node = doc.nodes.emplace_back();
+            node.id = n.find("id")->as_string();
+            node.x = static_cast<float>(n.find("x")->as_double());
+            node.y = static_cast<float>(n.find("y")->as_double());
+            const std::string kind = n.find("kind")->as_string();
+            node.last = kind == "Block" || kind == "SubGraphOutput";
+            if (const Value* group = n.find("group"); group != nullptr) node.group = group->as_string();
+            const Value* title = n.find("title");
+            node.title = (title != nullptr ? title->as_string() : kind) + "  " + node.id;
+            if (const Value* ports = n.find("ports"); ports != nullptr && ports->type() == Type::Array)
+                for (const Value& p : ports->as_array()) {
+                    const bool output = p.find("output") != nullptr && p.find("output")->as_bool();
+                    const Value* type = p.find("type");
+                    node.ports.push_back({static_cast<int>(p.find("id")->as_int()), port_text(p), output, false, -1,
+                                          {}, {}, type ? type->as_string() : std::string{}});
+                }
+        }
+    return doc;
+}
+CommandResult cmd_tidy(Session& s, const CommandArgs& a) {
+    return edit(s, a, [&, options = options_for(s, a.str("path"), a)](sg::Graph& g, std::string& error, Value&) {
+        const auto only = node_list(a);
+        for (const auto& id : only) if (g.find_node(id) == nullptr) { error = "no node " + id; return false; }
+        const auto doc = project(sg::describe(g, options()));
+        for (const auto& place : graph::tidy(doc, graph::estimate(doc), only))
+            if (!sg::move_node(g, place.node, place.x, place.y, error)) return false;
+        return true;
+    });
+}
 CommandResult cmd_set_target(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_target(g, a.str("field"), value_or_null(a, "value"), error); }); }
 CommandResult cmd_add_property(Session& s, const CommandArgs& a) {
     return edit(s, a, [&](sg::Graph& g, std::string& error, Value& result) {
@@ -312,6 +355,7 @@ constexpr CommandParam kMoveNodes[] = {{"path", "string", "the graph file", true
 constexpr CommandParam kGroup[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}, {"group", "string", "the frame's title; empty takes the nodes out of their frame", true}};
 constexpr CommandParam kPaste[] = {{"path", "string", "the graph file", true}, {"fragment", "object", "graph fragment from shadergraph.copy_nodes", true}, {"dx", "number", "canvas offset x", false}, {"dy", "number", "canvas offset y", false}};
 constexpr CommandParam kDuplicate[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}, {"dx", "number", "canvas offset x, default 32", false}, {"dy", "number", "canvas offset y, default 32", false}};
+constexpr CommandParam kTidy[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids, default all", false}};
 constexpr CommandParam kTarget[] = {{"path", "string", "the graph file", true}, {"field", "string", "material, surface, alpha_mode, render_face, alpha_clip, cast_shadows, depth_normals, fog, fog_max, gi_albedo, receive_shadows, shadow_receiver_plane, subsurface, translucency_distance, ztest, zwrite, workflow, allow_material_override, ...", true}, {"value", "any", "the value", true}};
 constexpr CommandParam kAddProperty[] = {{"path", "string", "the graph file", true}, {"type", "string", "float, vector2, vector3, vector4, color, boolean, texture2d, texture2d_array, texture3d, cubemap, matrix2, matrix3, matrix4, sampler_state, gradient", true}, {"name", "string", "display name", true}, {"reference", "string", "shader reference (_BaseColor), default from the name", false}};
 constexpr CommandParam kProperty[] = {{"path", "string", "the graph file", true}, {"property", "string", "the property id or reference", true}};
@@ -365,16 +409,12 @@ CommandResult cmd_shader_cache(Session& session, const CommandArgs& args) {
 // ---- the panel ----------------------------------------------------------------------------------
 
 std::vector<std::string> graph_files(Session& s) { return assets_ending(s, ".shadergraph.json"); }
-std::string port_text(const Value& p) {
-    const Value* name = p.find("name");
-    const Value* type = p.find("type");
-    return (name != nullptr ? name->as_string() : std::string("?")) + (type != nullptr ? " (" + type->as_string() + ")" : std::string());
-}
 
 class ShaderGraphPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "shadergraph"; }
     bool holds_pointer(Session&) override { return canvas_.dragging(); }
+    void tick(Session&, ui::Element&, float) override { canvas_.tick(); }
     void build(Session& s, ui::Element& root) override {
         if (!s.has_project()) { add_child(root, "Label", "", "jage-hint", "No project"); return; }
         const std::vector<std::string> files = graph_files(s);
@@ -382,6 +422,7 @@ public:
         if (std::find(files.begin(), files.end(), graph_) == files.end()) graph_ = files.empty() ? std::string() : files.front();
         if (shown_ != graph_ || revision_ != s.project_revision()) {
             canvas_.reset();
+            if (revision_ != s.project_revision()) fragment_ = Value();
             material_path_.reset();
             status_.clear();
             shown_ = graph_;
@@ -418,12 +459,15 @@ public:
         add.set_selected_index(0);
         add.on_change = [this, &s, entries](ui::Element& e) {
             if (e.selected_index() == 0 || e.selected_index() > entries.size()) return;
-            after(s, s.run("shadergraph.add_node", obj({{"path", Value(graph_)}, {"kind", Value(entries[e.selected_index() - 1].kind)}, {"x", Value(static_cast<double>(-canvas_.pan_x + 40))}, {"y", Value(static_cast<double>(-canvas_.pan_y + 40))}})), [this](Session&, const Value& v) { if (const Value* node = v.find("node")) canvas_.selected = node->as_string(); });
+            after(s, s.run("shadergraph.add_node", obj({{"path", Value(graph_)}, {"kind", Value(entries[e.selected_index() - 1].kind)}, {"x", Value(static_cast<double>((40 - canvas_.view.x) / canvas_.view.zoom))}, {"y", Value(static_cast<double>((40 - canvas_.view.y) / canvas_.view.zoom))}})), [this](Session&, const Value& v) {
+                if (const Value* node = v.find("node")) { canvas_.selected = node->as_string(); canvas_.selection = {canvas_.selected}; }
+            });
         };
         ui::Element& undo = add_child(bar, "Button", "shadergraph-undo", "", "Undo");
         undo.on_click = [this, &s](ui::Element&) { history(s, "shadergraph.undo"); };
         ui::Element& redo = add_child(bar, "Button", "shadergraph-redo", "", "Redo");
         redo.on_click = [this, &s](ui::Element&) { history(s, "shadergraph.redo"); };
+        canvas_.tools(bar, "shadergraph-");
         ui::Element& gen = add_child(bar, "Button", "shadergraph-generate", "", "Generate");
         gen.on_click = [this, &s](ui::Element&) {
             when_answered(s, s.run("shadergraph.generate", obj({{"path", Value(graph_)}})), [this](Session&, const CommandResult& r) {
@@ -456,32 +500,26 @@ public:
             summary = errs != nullptr && errs->type() == Type::Array && !errs->as_array().empty() ? errs->as_array()[0].as_string() : std::string("generates");
         }
         add_child(line, "Label", "shadergraph-status", "jage-dim jage-grow", summary).set_attribute("tooltip", summary);
-        graph::Document doc;
-        if (const Value* edges = got.value.find("edges"); edges != nullptr && edges->type() == Type::Array)
-            for (const Value& e : edges->as_array())
-                doc.edges.push_back({{e.find("from_node")->as_string(), static_cast<int>(e.find("from_port")->as_int())},
-                                     {e.find("to_node")->as_string(), static_cast<int>(e.find("to_port")->as_int())}});
+        graph::Document doc = project(got.value);
+        for (const auto& node : doc.nodes) if (node.id == canvas_.selected) chosen_group_ = node.group;
         const Value* selected_node = nullptr;
         if (const Value* nodes = got.value.find("nodes"); nodes != nullptr && nodes->type() == Type::Array)
-            for (const Value& n : nodes->as_array()) {
-                auto& node = doc.nodes.emplace_back();
-                node.id = n.find("id")->as_string();
-                node.x = static_cast<float>(n.find("x")->as_double());
-                node.y = static_cast<float>(n.find("y")->as_double());
-                const Value* title = n.find("title");
-                node.title = (title != nullptr ? title->as_string() : n.find("kind")->as_string()) + "  " + node.id;
-                if (const Value* ports = n.find("ports"); ports != nullptr && ports->type() == Type::Array)
-                    for (const Value& p : ports->as_array()) {
-                        const bool output = p.find("output") != nullptr && p.find("output")->as_bool();
-                        const Value* type = p.find("type");
-                        node.ports.push_back({static_cast<int>(p.find("id")->as_int()), port_text(p), output, false, -1,
-                                              {}, {}, type ? type->as_string() : std::string{}});
-                    }
-                if (node.id == canvas_.selected) selected_node = &n;
-            }
+            for (const Value& n : nodes->as_array()) if (n.find("id")->as_string() == canvas_.selected) selected_node = &n;
         graph::Actions actions;
         actions.changed = [this] { dirty = true; };
-        actions.remove = [this, &s] { if (!canvas_.selected.empty()) remove_node(s, canvas_.selected); };
+        actions.remove = [this, &s] { remove_chosen(s); };
+        actions.copy = [this, &s] { copy(s); };
+        actions.paste = [this, &s] {
+            if (!fragment_.is_null()) added(s, s.run("shadergraph.paste", obj({{"path", Value(graph_)}, {"fragment", fragment_}, {"dx", Value(32)}, {"dy", Value(32)}})));
+        };
+        actions.duplicate = [this, &s] { if (!canvas_.selection.empty()) added(s, s.run("shadergraph.duplicate", with_nodes(canvas_.selection))); };
+        actions.tidy = [this, &s](const std::vector<std::string>& nodes) { after(s, s.run("shadergraph.tidy", with_nodes(nodes))); };
+        actions.move_nodes = [this, &s](const std::vector<std::string>& nodes, float dx, float dy) {
+            Value args = with_nodes(nodes);
+            args.set("dx", Value(static_cast<double>(dx)));
+            args.set("dy", Value(static_cast<double>(dy)));
+            after(s, s.run("shadergraph.move_nodes", args));
+        };
         actions.undo = [this, &s] { history(s, "shadergraph.undo"); };
         actions.redo = [this, &s] { history(s, "shadergraph.redo"); };
         actions.move = [this, &s](const std::string& id, float x, float y) {
@@ -542,12 +580,35 @@ private:
         cancel.on_click = [this](ui::Element&) { material_path_.reset(); status_.clear(); dirty = true; };
     }
 
+    Value with_nodes(const std::vector<std::string>& nodes) const {
+        Value args = obj({{"path", Value(graph_)}});
+        if (!nodes.empty()) args.set("nodes", id_list(nodes));
+        return args;
+    }
+    void remove_chosen(Session& s) {
+        if (canvas_.selection.size() > 1) after(s, s.run("shadergraph.remove_nodes", with_nodes(canvas_.selection)), [this](Session&, const Value&) { canvas_.selection.clear(); canvas_.selected.clear(); });
+        else if (!canvas_.selected.empty()) remove_node(s, canvas_.selected);
+    }
+    void copy(Session& s) {
+        if (canvas_.selection.empty()) return;
+        after(s, s.run("shadergraph.copy_nodes", with_nodes(canvas_.selection)), [this](Session&, const Value& v) { if (const Value* f = v.find("fragment")) fragment_ = *f; });
+    }
+    void added(Session& s, CommandResult r) {
+        after(s, std::move(r), [this](Session&, const Value& v) {
+            const Value* ids = v.find("ids");
+            if (ids == nullptr || ids->type() != Type::Array) return;
+            canvas_.selection.clear();
+            for (const Value& id : ids->as_array()) canvas_.selection.push_back(id.as_string());
+            canvas_.selected = canvas_.selection.empty() ? std::string() : canvas_.selection.front();
+        });
+    }
+
     void history(Session& s, const char* command) {
         after(s, s.run(command, obj({{"path", Value(graph_)}})));
     }
 
     void remove_node(Session& s, const std::string& id) {
-        after(s, s.run("shadergraph.remove_node", obj({{"path", Value(graph_)}, {"node", Value(id)}})), [this](Session&, const Value&) { canvas_.selected.clear(); });
+        after(s, s.run("shadergraph.remove_node", obj({{"path", Value(graph_)}, {"node", Value(id)}})), [this](Session&, const Value&) { canvas_.selected.clear(); canvas_.selection.clear(); });
     }
 
     void build_detail(Session& s, ui::Element& root, const Value& n) {
@@ -557,6 +618,16 @@ private:
         add_child(head, "Label", "", "jage-title jage-grow", n.find("kind")->as_string() + " " + nid);
         ui::Element& remove = add_child(head, "Button", "shadergraph-remove", "", "Remove");
         remove.on_click = [this, &s, nid](ui::Element&) { remove_node(s, nid); };
+        ui::Element& frame = add_child(box, "VisualElement", "", "jage-toolbar");
+        add_child(frame, "Label", "", "jage-dim", "Group");
+        ui::Element& group = add_child(frame, "TextField", "shadergraph-group", "jage-grow", chosen_group_);
+        group.set_attribute("is-delayed", "true");
+        group.set_attribute("tooltip", "The title of the frame around the selected nodes");
+        group.on_change = [this, &s, nid](ui::Element& field) {
+            Value args = with_nodes(canvas_.selection.empty() ? std::vector<std::string>{nid} : canvas_.selection);
+            args.set("group", Value(std::string(field.text())));
+            after(s, s.run("shadergraph.set_group", args));
+        };
         const sg::NodeKind* kind = sg::find_node_kind(n.find("kind")->as_string());
         const Value* settings = n.find("settings");
         if (kind != nullptr)
@@ -634,7 +705,8 @@ private:
         after(s, s.run("shadergraph.set_setting", obj({{"path", Value(graph_)}, {"node", Value(nid)}, {"key", Value(key)}, {"value", v}})));
     }
     graph::Canvas canvas_;
-    std::string graph_, shown_, status_;
+    std::string graph_, shown_, status_, chosen_group_;
+    Value fragment_;  // what Copy took
     std::optional<std::string> material_path_;
     std::uint64_t revision_ = 0;
 };
@@ -724,6 +796,7 @@ JAGE_EDITOR_COMMAND("shadergraph.copy_nodes", "Copy Shader Graph Nodes", "Shader
 JAGE_EDITOR_COMMAND("shadergraph.paste", "Paste Shader Graph Nodes", "Shader Graph", "", "adds a fragment's nodes under new ids; returns the ids", kPaste, &cmd_paste, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.duplicate", "Duplicate Shader Graph Nodes", "Shader Graph", "", "copies nodes and the edges among them in one edit; returns the ids", kDuplicate, &cmd_duplicate, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.set_group", "Group Shader Graph Nodes", "Shader Graph", "", "puts nodes into the frame of a title, or takes them out of theirs", kGroup, &cmd_set_group, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.tidy", "Tidy Up Shader Graph", "Shader Graph", "", "orders the nodes in columns along their wires, all or the given ones", kTidy, &cmd_tidy, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.set_target", "Set Shader Graph Target", "Shader Graph", "", "sets a URP target option (material, surface, blend, alpha clip, render face, shadows, depth, the depth-normals prepass, unlit fog, lit fog_max, clipmap gi_albedo)", kTarget, &cmd_set_target, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.add_property", "Add Shader Graph Property", "Shader Graph", "", "adds a blackboard property; returns its id", kAddProperty, &cmd_add_property, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.remove_property", "Remove Shader Graph Property", "Shader Graph", "", "removes a blackboard property no node reads", kProperty, &cmd_remove_property, true, false, true, None);
