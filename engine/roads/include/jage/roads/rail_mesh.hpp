@@ -25,6 +25,7 @@ struct RailChunk {
     RailPoint origin;
     std::array<StreetBatch,static_cast<std::size_t>(RailMaterial::count)> batches;
     std::vector<RailSleeper> sleepers;
+    std::vector<std::size_t> switches, gates;
     [[nodiscard]] std::size_t draws() const noexcept;
     [[nodiscard]] std::size_t triangles() const noexcept;
 };
@@ -36,6 +37,7 @@ struct RailView {
     double full = 120, strip = 600, far = 5000;
     std::optional<RailCell> only;
     std::function<bool(RailCell,RailLevel)> retain;
+    std::vector<double> blades, closures;
 };
 
 struct RailSignal {

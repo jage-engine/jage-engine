@@ -7,6 +7,7 @@
 #include <atomic>
 #include <charconv>
 #include <mutex>
+#include <set>
 
 namespace jage::roads {
 namespace {
@@ -63,6 +64,7 @@ struct Model {
 
 struct Coach {
     std::array<ecs::Entity,10> entities{};
+    const Model* shape = nullptr;
     bool visible = false;
 
     void release(ecs::World& world) {
@@ -71,6 +73,8 @@ struct Coach {
 
     void place(ecs::World& world, const Model& model, const RailCar& car, const RailPoint* previous) {
         using namespace rail;
+        if (shape && shape != &model) { release(world); entities = {}; }
+        shape = &model;
         visible = true;
         std::size_t next = 0;
         const auto place_part = [&](std::size_t index, const RailFrame& pose, double scale = 1) {
@@ -141,18 +145,29 @@ struct Fleet {
     }
 };
 
-using Levels = std::map<RailCell,RailLevel>;
+struct CellState {
+    RailLevel level;
+    std::vector<std::size_t> switches, gates;
+};
+
+struct Layout {
+    std::map<RailCell,CellState> cells;
+    std::vector<double> blades, closures;
+    std::set<ModelKey> models;
+    std::shared_ptr<const Departure> state;
+    RailPoint eye;
+};
 
 struct Delivery {
     std::atomic<bool> ready{false};
     std::map<RailCell,RailUpload> cells;
     RailUpload street;
     std::map<ModelKey,std::array<RailUpload,4>> models;
-    Levels levels;
+    Layout next;
+    bool replace_street = false;
     bool started = false;
     std::optional<RailSurfaces> tiles;
     Problems problems;
-    RailPoint eye;
     bool ok = false;
 };
 
@@ -160,12 +175,11 @@ struct Display {
     const ecs::World* owner = nullptr;
     std::uint64_t id = 0;
     std::shared_ptr<Delivery> pending;
-    std::shared_ptr<const Levels> levels;
+    std::shared_ptr<const Layout> layout;
     std::map<RailCell,RailDraws> cells;
     RailDraws street;
     Fleet fleet;
-    RailPoint eye;
-    bool loaded = false, failed = false;
+    bool failed = false;
     double shown = -1;
     std::size_t builds = 0, car_builds = 0;
 
@@ -182,34 +196,54 @@ struct Display {
     void start(std::shared_ptr<const Departure> state, RailPoint position) {
         if (!jobs::started()) return;
         pending = std::make_shared<Delivery>();
-        pending->eye = position;
+        pending->next.eye = position;
+        pending->next.state = state;
         jobs::JobDesc job;
         job.name = "railway cells";
         job.subsystem = "roads";
         job.background = job.top_level = true;
-        job.fn = [work = pending,state = std::move(state),first = !loaded,previous = levels] {
-            if (first) work->tiles.emplace();
+        job.fn = [work = pending,state = std::move(state),previous = layout] {
+            if (!previous) work->tiles.emplace();
+            auto& next = work->next;
             RailView view;
-            view.eye = work->eye;
+            view.eye = next.eye;
             const auto& r = state->railway;
+            for (const auto& sw : r.switches) view.blades.push_back(sw.blade);
+            for (const auto& t : r.tracks) view.closures.push_back(t.closed ? 1 : 0);
+            const bool same = previous && (previous->state == state ||
+                (previous->state->ground == state->ground && previous->state->layout == state->layout));
+            work->replace_street = !same;
+            std::set<RailCell> retained;
+            if (same) for (const auto& [key,cell] : previous->cells) {
+                if (cell.level == RailLevel::full && previous->eye != view.eye) continue;
+                if (std::ranges::any_of(cell.switches,[&](auto i) { return previous->blades[i] != view.blades[i]; })) continue;
+                if (std::ranges::any_of(cell.gates,[&](auto i) { return previous->closures[i] != view.closures[i]; })) continue;
+                retained.insert(key);
+            }
             view.retain = [&](RailCell key, RailLevel level) {
-                work->levels.try_emplace(key,level);
-                if (!previous || level == RailLevel::full) return false;
-                const auto it = previous->find(key);
-                return it != previous->end() && it->second == level;
+                if (!retained.contains(key)) return false;
+                const auto& old = previous->cells.at(key);
+                if (old.level != level) return false;
+                next.cells.try_emplace(key,old);
+                return true;
             };
             RailMeshes chunks;
             work->ok = rail_meshes(r,view,chunks,work->problems);
-            for (const auto& [key,chunk] : chunks)
+            next.blades = std::move(view.blades);
+            next.closures = std::move(view.closures);
+            for (auto& [key,chunk] : chunks) {
+                next.cells[key] = {chunk.level,std::move(chunk.switches),std::move(chunk.gates)};
                 if (!work->cells[key].prepare(chunk)) work->ok = false;
-            if (first) for (const auto& route : state->routes) {
-                const auto [it,added] = work->models.try_emplace(model_key(r,route));
-                if (!added) continue;
+            }
+            for (const auto& route : state->routes) {
+                const auto key = model_key(r,route);
+                if (!next.models.insert(key).second || (previous && previous->models.contains(key))) continue;
+                auto it = work->models.try_emplace(key).first;
                 const auto parts = rail_car_parts(r.tracks[route.service.start]);
                 for (std::size_t i = 0; i < parts.size(); ++i)
                     if (!it->second[i].prepare(parts[i])) work->ok = false;
             }
-            if (first && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
+            if (!same && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
                 auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
                 if (!work->street.prepare(rail_street(surface))) work->ok = false;
             }
@@ -244,23 +278,26 @@ struct Display {
                 result.cells.erase(it);
             }
             if (result.cells.empty()) {
-                if (!loaded && !materials.upload(renderer,world,std::move(result.street),street)) return;
+                if (result.replace_street && !materials.upload(renderer,world,std::move(result.street),street)) return;
                 for (auto it = cells.begin(); it != cells.end();) {
-                    if (result.levels.contains(it->first)) { ++it; continue; }
+                    if (result.next.cells.contains(it->first)) { ++it; continue; }
                     it->second.release(renderer,world);
                     it = cells.erase(it);
                 }
-                levels = std::make_shared<Levels>(std::move(result.levels));
-                eye = result.eye;
-                loaded = true;
+                layout = std::make_shared<Layout>(std::move(result.next));
                 shown = -1;
                 pending.reset();
             }
         }
-        if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 8 || std::abs(eye.z-request.eye.z) >= 8))
-            start(state,request.eye);
-        if (!loaded || shown == request.seconds) return;
+        if (!pending && (!layout || layout->state != state || std::abs(layout->eye.x-request.eye.x) >= 8 ||
+                         std::abs(layout->eye.z-request.eye.z) >= 8)) start(state,request.eye);
+        if (!layout || layout->state != state || shown == request.seconds) return;
         fleet.move(world,*state,request.eye,request.seconds);
+        for (auto it = fleet.models.begin(); it != fleet.models.end();) {
+            if (layout->models.contains(it->first)) { ++it; continue; }
+            it->second.release(renderer);
+            it = fleet.models.erase(it);
+        }
         shown = request.seconds;
     }
 };
@@ -306,7 +343,7 @@ public:
         const auto state = detail::rail_departure(request.id);
         for (auto it = displays_.begin(); it != displays_.end();) {
             const bool mine = it->first == id;
-            if (mine ? state && it->second.id == request.id : ecs::world_alive(it->second.owner)) { ++it; continue; }
+            if (mine ? state != nullptr : ecs::world_alive(it->second.owner)) { ++it; continue; }
             it->second.release(renderer,mine ? &world : nullptr);
             if (!mine) {
                 std::lock_guard lock(requests_mutex);
@@ -322,6 +359,7 @@ public:
         }
         auto& display = displays_[id];
         display.owner = &world;
+        if (display.id != request.id) display.failed = false;
         display.id = request.id;
         display.update(renderer,world,materials_,state,request);
     }

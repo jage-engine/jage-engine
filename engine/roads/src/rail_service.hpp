@@ -28,6 +28,7 @@ struct Departure {
     Railway railway;
     std::vector<RailRoute> routes;
     Document network;
+    std::string layout;
     double ground = 0;
 };
 std::shared_ptr<const Departure> rail_departure(std::uint64_t id);

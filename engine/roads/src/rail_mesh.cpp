@@ -12,10 +12,13 @@ struct Throat {
     int along, side;
     bool branch;
     double throw_distance;
+    std::size_t index;
 };
 
-bool throats(const Railway& r, std::vector<std::vector<Throat>>& regions, Problems& problems) {
-    for (const auto& sw : r.switches) {
+bool throats(const Railway& r, const RailView& view, std::vector<std::vector<Throat>>& regions, Problems& problems) {
+    for (std::size_t i = 0; i < r.switches.size(); ++i) {
+        const auto& sw = r.switches[i];
+        const double setting = i < view.blades.size() ? view.blades[i] : sw.blade;
         if (sw.continuation) continue;
         const auto& a = r.tracks[sw.main];
         const auto& b = r.tracks[sw.branch];
@@ -50,8 +53,8 @@ bool throats(const Railway& r, std::vector<std::vector<Throat>>& regions, Proble
         const double gap = 0.06/angle;
         const double lead = std::max(0.4,(project(blade).metre-sw.metre)*sw.along);
         regions[sw.main].push_back({sw.branch,sw.metre,(last.metre-sw.metre)*sw.along,
-            (cross_at.metre-sw.metre)*sw.along,gap,lead,sw.along,side,false,sw.blade});
-        regions[sw.branch].push_back({sw.main,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-sw.blade});
+            (cross_at.metre-sw.metre)*sw.along,gap,lead,sw.along,side,false,setting,i});
+        regions[sw.branch].push_back({sw.main,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-setting,i});
     }
     return true;
 }
@@ -310,6 +313,8 @@ bool Build::draw(std::size_t i, std::size_t& work) {
                 if (!fork || !fork->branch) paint.strip(Mat::ballast,gravel,a,b,-w,-0.06,w,-0.06);
             } else {
                 bed(paint,t,a,b,fork,x,y);
+                if (fork && (chunk->switches.empty() || chunk->switches.back() != fork->index))
+                    chunk->switches.push_back(fork->index);
                 rails(paint,i,x,y,a,b,fork);
                 if (t.masts) paint.beam(Mat::metal,dark,a.point(0,5.45),b.point(0,5.45),0.018,0.018);
             }
@@ -396,7 +401,7 @@ bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Proble
     Build build{r,view,{}, {}, {}};
     build.regions.resize(r.tracks.size());
     build.crossings.resize(r.tracks.size());
-    if (!throats(r,build.regions,problems)) return false;
+    if (!throats(r,view,build.regions,problems)) return false;
     auto crossings = r.crossings;
     for (const auto& c : r.crossings) if (c.diamond) {
         const auto& t = r.tracks[c.track];
@@ -411,8 +416,13 @@ bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Proble
     for (std::size_t i = 0; i < r.crossings.size(); ++i) {
         const auto& c = r.crossings[i];
         if (c.diamond) continue;
-        for (const auto& signal : rail_signals(r,i,r.tracks[c.track].closed ? 1 : 0))
-            if (auto* chunk = build.batch(signal.pivot.centre)) Painter{*chunk}.barrier(signal,c.half_width*2+0.4);
+        const double closure = c.track < view.closures.size() ? view.closures[c.track] : static_cast<double>(r.tracks[c.track].closed);
+        for (const auto& signal : rail_signals(r,i,closure)) {
+            if (auto* chunk = build.batch(signal.pivot.centre)) {
+                chunk->gates.push_back(c.track);
+                Painter{*chunk}.barrier(signal,c.half_width*2+0.4);
+            }
+        }
     }
     out = std::move(build.cells);
     return true;

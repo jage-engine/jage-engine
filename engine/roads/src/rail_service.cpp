@@ -77,6 +77,13 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     if (keep && !r.tracks.empty()) {
         state->network = d;
         state->ground = ground;
+        auto layout = d;
+        for (auto& way : layout.ways) {
+            for (auto& [key,rail] : way.extra) if (key == "rail")
+                for (Text field : {"train","closed","divertFrom","divertTo"}) rail.erase(field);
+            std::erase_if(way.extra,[](const auto& pair) { return pair.first == "rail" && pair.second.as_object().empty(); });
+        }
+        state->layout = compact(encode(layout));
         auto& table = departures();
         std::lock_guard guard(table.mutex);
         if (table.entries.size() >= 128) {

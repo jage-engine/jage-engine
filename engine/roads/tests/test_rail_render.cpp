@@ -158,14 +158,18 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
             frame();
         }
     };
+    detail::RailDisplayStats standing;
     for (int speed : {0,80}) {
         const auto id = timetable(speed);
         if (!id) { JAGE_CHECK(false); return; }
         detail::rail_view(w,id,{0,2,3},0);
         frame();
+        if (speed) JAGE_CHECK(w.entity_count() > empty);
         std::printf("rail pending %d unsettled %d entities %zu\n",stats().pending,source.unsettled(),w.entity_count()-empty);
         settle();
         const auto before = stats();
+        if (!speed) standing = before;
+        else JAGE_CHECK(before.builds == standing.builds && before.mesh == standing.mesh && before.distant == standing.distant);
         JAGE_CHECK(before.cells >= 40 && w.entity_count() > empty);
         using Clock = std::chrono::steady_clock;
         constexpr int frames = 60;
