@@ -58,8 +58,9 @@ void menu_boundary(sim::Simulation& simulation);
 [[nodiscard]] bool host_paused(const sim::Simulation& simulation);
 void host_pause(sim::Simulation& simulation, bool paused);
 [[nodiscard]] std::string menu_dump();
-bool prepare_game_window(std::string_view project, platform::WindowId window, std::uint32_t width,
-                         std::uint32_t height, std::string& error);
+// `width` and `height`: the size in points the window was made with; 0 after it where the player's own settings gave it another.
+bool prepare_game_window(std::string_view project, platform::WindowId window, std::uint32_t& width,
+                         std::uint32_t& height, std::string& error);
 bool load_game_settings(std::string& error);
 
 // Fills the service functions into the ABI table (idempotent; the static initialiser of the library calls it).

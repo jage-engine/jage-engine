@@ -30,7 +30,7 @@ std::int64_t shared(std::int64_t a, std::int64_t a_length, std::int64_t b, std::
 
 }  // namespace
 
-WindowPlace fit_window(const WindowPlace& wanted, std::span<const DisplayInfo> displays) {
+WindowPlace fit_window(const WindowPlace& wanted, std::span<const DisplayInfo> displays, bool keep_shape) {
     const double units = wanted.units > 0 ? static_cast<double>(wanted.units) : 1.0;
     const std::int64_t across = std::int64_t{wanted.left} + wanted.right, down = std::int64_t{wanted.top} + wanted.bottom;
     const std::int64_t wide = desktop_units(wanted.width, units) + across, high = desktop_units(wanted.height, units) + down;
@@ -45,22 +45,31 @@ WindowPlace fit_window(const WindowPlace& wanted, std::span<const DisplayInfo> d
     if (best == nullptr) return out;
     out.width = fit_length(wanted.width, across, best->width, units);
     out.height = fit_length(wanted.height, down, best->height, units);
+    if (keep_shape && wanted.width != 0 && wanted.height != 0) {
+        const std::uint64_t by_width = std::uint64_t{wanted.height} * out.width / wanted.width, by_height = std::uint64_t{wanted.width} * out.height / wanted.height;
+        if (by_width <= out.height) out.height = std::max<std::uint32_t>(1, static_cast<std::uint32_t>(by_width));
+        else out.width = std::max<std::uint32_t>(1, static_cast<std::uint32_t>(by_height));
+    }
     out.x = fit_edge(wanted.x, desktop_units(out.width, units) + across, best->x, best->width);
     out.y = fit_edge(wanted.y, desktop_units(out.height, units) + down, best->y, best->height);
     return out;
 }
 
-bool fit_to_work_area(WindowId id, std::uint32_t width, std::uint32_t height) {
+bool fit_to_work_area(WindowId id, std::uint32_t width, std::uint32_t height, bool keep_shape) {
     WindowPlace now;
     if (window_mode(id) != WindowMode::Windowed || !window_place(id, now)) return true;
     WindowPlace wanted = now;
-    wanted.width = width;
-    wanted.height = height;
+    if (width != 0 && height != 0) {
+        wanted.width = width;
+        wanted.height = height;
+    }
     const std::vector<DisplayInfo> shown = displays();
-    const WindowPlace fitted = fit_window(wanted, shown);
+    const WindowPlace fitted = fit_window(wanted, shown, keep_shape);
     if (fitted.width != now.width || fitted.height != now.height) set_window_size(id, fitted.width, fitted.height);
+    // an unframed window is not placed yet, and a position here would overrule its window manager's
+    if (!now.framed) return false;
     if (WindowPlace then; window_place(id, then) && (then.x != fitted.x || then.y != fitted.y)) set_window_position(id, fitted.x, fitted.y);
-    return now.framed;
+    return true;
 }
 
 }  // namespace jage::platform

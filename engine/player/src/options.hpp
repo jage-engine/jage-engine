@@ -64,6 +64,8 @@ void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept;
 [[nodiscard]] bool console_shows(core::Severity severity, std::string_view subsystem, bool game_line, std::optional<core::Severity> level) noexcept;
 // Whether somebody watches the run: a window on the wall clock that neither ends by itself nor is scripted.
 [[nodiscard]] bool watched(const Options& options) noexcept;
+// Whether the window opens inside its screen's work area, smaller where there is no room: a run somebody watches at the project's own size.
+[[nodiscard]] bool fits_work_area(const Options& options) noexcept;
 // Whether the run measures, writes pictures by frame, asks a build's shaders or has no window: what it makes is finished, a shader's check included, before it goes on.
 [[nodiscard]] bool exact_run(const Options& options) noexcept;
 // Whether the run has a window and no server role or profile.

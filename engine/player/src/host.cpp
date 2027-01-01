@@ -536,6 +536,8 @@ struct Host::Impl {
     bool real_seen = false;           // a frame gave the simulation its real time (report.shortest_frame_ns)
     std::int64_t first_frame_mono_ns = 0;  // monotonic timestamp of the first game frame
     std::int64_t shown_ns = 0;                    // when the window was shown
+    std::uint32_t fit_width = 0, fit_height = 0;  // the size to fit into the work area once the window manager has framed the window
+    bool fit_pending = false;
     bool state_noted = false;                     // the log has what the window system gave this start
     bool safe_area_simulated = false;             // --safe-insets set the bindings' screen geometry, cleared at the end
 
@@ -1089,7 +1091,10 @@ struct Host::Impl {
             window = platform::create_window(wd);
             if (window == 0) { error = "the game window did not open"; return false; }
             platform::set_surface_lost_handler(&Impl::surface_lost_fn, this);
-            if (standalone && !scripting::bindings::prepare_game_window(project_folder, window, wd.width, wd.height, error)) return false;
+            fit_width = wd.width;
+            fit_height = wd.height;
+            if (standalone && !scripting::bindings::prepare_game_window(project_folder, window, fit_width, fit_height, error)) return false;
+            if (standalone && !report.fullscreen && detail::fits_work_area(options)) fit_pending = !platform::fit_to_work_area(window, fit_width, fit_height, true);
             startup::mark("window_created");
             report.windowed = true;
             platform::framebuffer_size(window, width, height);
@@ -2428,6 +2433,7 @@ struct Host::Impl {
             startup_state = State::Loaded;
             return;
         }
+        fit_shown_window();
         std::vector<platform::Event> events;
         (void)platform::poll_events(events);
         for (const platform::Event& e : events) handle_event(e);
@@ -2807,6 +2813,7 @@ struct Host::Impl {
             release_hidden_frame(report.frames);
         }
         if (stage->logos_done()) { startup_state = State::Handover; return true; }
+        fit_shown_window();
         std::vector<platform::Event> events;
         (void)platform::poll_events(events);
         for (const platform::Event& e : events) if (!end_event(e)) handle_event(e);
@@ -6019,6 +6026,15 @@ struct Host::Impl {
                                                       kOrientations[static_cast<std::size_t>(s.orientation)]);
     }
 
+    // X11 tells what stands around a window only after its show, so the first frames ask again.
+    void fit_shown_window() {
+        constexpr std::int64_t kFramedWithinNs = 2'000'000'000;
+        if (!fit_pending || shown_ns == 0) return;
+        // without the splash the game's code ran before the show and may have sized the window
+        const bool own = report.splash;
+        if (platform::fit_to_work_area(window, own ? fit_width : 0, own ? fit_height : 0, true) || platform::monotonic_ns() - shown_ns > kFramedWithinNs) fit_pending = false;
+    }
+
     // Once the window is key in the active application, a second after its show or at the run's end: what this start reached.
     void note_window_state(bool last) {
         if (state_noted || shown_ns == 0 || (last && closed)) return;
@@ -7551,6 +7567,7 @@ struct Host::Impl {
         (void)begin_presented_frame();
         if (time_input) before_input(suspended, frame_start);
         apply_input(report.frames + 1);
+        fit_shown_window();
         std::vector<platform::Event> events;
         // offscreen this only drains the input script's injected events into a new input frame
         (void)platform::poll_events(events);

@@ -401,6 +401,15 @@ if(JAGE_CSHARP AND JAGE_PLATFORM_NAME STREQUAL "linux" AND NOT JAGE_PROFILE STRE
         ${CMAKE_CURRENT_SOURCE_DIR}/missing_driver.py ${JAGE_BINARY_ROOT}/player/testgame $<TARGET_FILE_NAME:jage_testgame_built_exe>)
     set_tests_properties(player.virtual_missing_driver PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
 endif()
+# a game's window on a screen of 1280x800 and of 1366x768 whose taskbar of 48 is left out of it (manual 26, "The window and the screen")
+if(JAGE_PLATFORM_NAME STREQUAL "linux" AND NOT JAGE_PROFILE STREQUAL "server" AND JAGE_SANITIZER STREQUAL "")
+    foreach(_screen 1280x752 1366x720)
+        string(REPLACE "x" ";" _sides ${_screen})
+        jage_python_test(NAME player.virtual_window_fit_${_screen} COMMAND ${JAGE_ROOT}/tools/ci/virtual_display.py --wm openbox --screen ${_screen} -- ${Python3_EXECUTABLE} ${JAGE_PYTHON_FLAGS}
+            ${CMAKE_CURRENT_SOURCE_DIR}/window_fit.py $<TARGET_FILE:jage> ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/particles ${_sides})
+        set_tests_properties(player.virtual_window_fit_${_screen} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 500 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
+    endforeach()
+endif()
 # the built player: its shippable folder copied outside the build tree and run there (macOS and Windows have a device)
 if(JAGE_CSHARP AND (APPLE OR WIN32) AND NOT JAGE_PROFILE STREQUAL "server")
     add_test(NAME player.built COMMAND ${CMAKE_COMMAND} -DLAYOUT=${JAGE_BINARY_ROOT}/player/testgame -DEXE=$<TARGET_FILE_NAME:jage_testgame_built_exe>

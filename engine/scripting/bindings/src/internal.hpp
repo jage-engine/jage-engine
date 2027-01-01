@@ -80,7 +80,7 @@ decltype(JageApi::framework_platform)& platform_hook();
 struct SettingHooks {
     decltype(JageApi::setting_command) command = nullptr;
     bool (*load)(std::string& error) = nullptr;
-    bool (*window)(std::string_view, platform::WindowId, std::uint32_t, std::uint32_t, std::string&) = nullptr;
+    bool (*window)(std::string_view, platform::WindowId, std::uint32_t&, std::uint32_t&, std::string&) = nullptr;
     void (*frame)(float) = nullptr;
     float (*vibration)() = nullptr;
     void (*reset)() = nullptr;

@@ -639,6 +639,17 @@ JAGE_TEST(options, the_fatal_path_never_opens_a_box_offscreen_headless_or_as_a_s
     JAGE_CHECK(!pl::detail::interactive_options(o));
 }
 
+// Only a game somebody watches at the project's own size is fitted into the work area: a named size, a picture, a test and a hosted window are exact.
+JAGE_TEST(options, a_window_is_fitted_into_the_screen_only_at_the_projects_own_size) {
+    JAGE_CHECK(pl::detail::fits_work_area({}));
+    const auto exact = [](auto&& change) { pl::Options o; change(o); return !pl::detail::fits_work_area(o); };
+    JAGE_CHECK(exact([](pl::Options& o) { o.width = 1280; o.height = 720; }));
+    JAGE_CHECK(exact([](pl::Options& o) { o.screenshot = "a.png"; }) && exact([](pl::Options& o) { o.frames = 5; }) && exact([](pl::Options& o) { o.fixed_hz = 60; }));
+    JAGE_CHECK(exact([](pl::Options& o) { o.window = false; }) && exact([](pl::Options& o) { o.high_dpi = false; }) && exact([](pl::Options& o) { o.cover_displays = true; }));
+    int view = 0;
+    JAGE_CHECK(exact([&view](pl::Options& o) { o.host_window = &view; }));
+}
+
 // Bug: a windowed run with --frames whose start failed stood in a box nobody clicked, and its caller waited for the end.
 JAGE_TEST(options, a_run_that_ends_by_itself_or_is_scripted_never_opens_the_fatal_box) {
     for (const std::string_view flag : {"--frames", "--fixed-hz", "--input", "--screenshot"}) {

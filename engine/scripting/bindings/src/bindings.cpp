@@ -269,8 +269,8 @@ detail::SettingHooks& detail::setting_hooks() {
     return hooks;
 }
 
-bool prepare_game_window(std::string_view project, platform::WindowId window, std::uint32_t width,
-                         std::uint32_t height, std::string& error) {
+bool prepare_game_window(std::string_view project, platform::WindowId window, std::uint32_t& width,
+                         std::uint32_t& height, std::string& error) {
     if (auto fn = detail::setting_hooks().window) return fn(project, window, width, height, error);
     return true;
 }

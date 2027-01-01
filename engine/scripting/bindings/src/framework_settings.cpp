@@ -40,8 +40,8 @@ void report(Event event, std::string_view key) {
     if (const auto* row = session().registry->find(key)) notify(event, jage::core::json::write_line(describe(*row)));
 }
 
-bool open_window(std::string_view project, jage::platform::WindowId window, std::uint32_t width,
-                 std::uint32_t height, std::string& error) {
+bool open_window(std::string_view project, jage::platform::WindowId window, std::uint32_t& width,
+                 std::uint32_t& height, std::string& error) {
     if (!jage::scripting::framework_enabled(std::string(project))) return true;
     jage::platform::ResolvedRoot root{std::string(project)};
     std::string path, json;
@@ -52,7 +52,11 @@ bool open_window(std::string_view project, jage::platform::WindowId window, std:
     options.window = window;
     options.width = width;
     options.height = height;
-    return StandardSettings(std::move(options)).open_window(json, error);
+    StandardSettings standard(std::move(options));
+    if (!standard.open_window(json, error)) return false;
+    const DisplayChoice chosen = standard.display();
+    if (chosen.width != 0 && (chosen.width != width || chosen.height != height)) width = height = 0;
+    return true;
 }
 
 bool load(std::string& error) {

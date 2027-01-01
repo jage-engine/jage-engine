@@ -428,6 +428,10 @@ bool detail::watched(const Options& options) noexcept {
     return options.window && !options.headless && options.frames == 0 && options.fixed_hz == 0 && options.input.empty() && options.screenshot.empty();
 }
 
+bool detail::fits_work_area(const Options& options) noexcept {
+    return watched(options) && options.width == 0 && options.height == 0 && options.high_dpi && options.host_window == nullptr && !options.cover_displays;
+}
+
 bool detail::interactive_options(const Options& options, const core::json::Value* manifest) { return watched(options) && windowed_options(options, manifest); }
 
 bool detail::windowed_options(const Options& options, const core::json::Value* manifest) {

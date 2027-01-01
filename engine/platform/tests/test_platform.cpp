@@ -4398,6 +4398,26 @@ JAGE_TEST(window, a_window_and_its_frame_fit_into_the_work_area) {
     JAGE_CHECK(w.width == 1440 && w.height == 900 && w.x == 5 && w.y == 5);
 }
 
+// Bug: a built game's window of 1280x720 was larger than a screen of 1280x800 or 1366x768 with its taskbar; smaller, its picture keeps its shape.
+JAGE_TEST(window, a_window_that_keeps_its_shape_gets_smaller_as_a_whole) {
+    const auto fitted = [](std::uint32_t width, std::uint32_t height, std::uint32_t area_width, std::uint32_t area_height) {
+        p::WindowPlace w;
+        w.x = w.y = 8;
+        w.width = width; w.height = height;
+        w.left = w.right = w.bottom = 8;
+        w.top = 31;
+        const p::DisplayInfo screen[] = {p::DisplayInfo{"a", 0, 0, area_width, area_height, 1.0f, true}};
+        w = p::fit_window(w, screen, true);
+        JAGE_CHECK(w.x >= 0 && w.y >= 0 && w.width + static_cast<std::uint32_t>(w.x) + 16 <= area_width && w.height + static_cast<std::uint32_t>(w.y) + 39 <= area_height);
+        return std::pair{w.width, w.height};
+    };
+    JAGE_CHECK(fitted(1280, 720, 1280, 752) == std::pair(1264u, 711u));
+    JAGE_CHECK(fitted(1280, 720, 1366, 720) == std::pair(1210u, 681u));
+    JAGE_CHECK(fitted(720, 1280, 1366, 720) == std::pair(383u, 681u));
+    // room enough: the asked size
+    JAGE_CHECK(fitted(1280, 720, 1920, 1032) == std::pair(1280u, 720u) && fitted(333, 217, 1366, 720) == std::pair(333u, 217u));
+}
+
 // A raise on macOS that misses names why: the caller was not the active application, the target's windows stayed in the Dock, or the wait ran out.
 JAGE_TEST(window, a_missed_raise_names_the_inactive_caller_the_minimised_target_or_the_wait) {
     namespace m = jage::platform::macos;

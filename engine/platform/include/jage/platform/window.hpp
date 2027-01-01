@@ -226,10 +226,10 @@ struct WindowPlace {
     bool framed = true;                   // false: the window manager has not said yet what it puts around the window (X11)
 };
 [[nodiscard]] bool window_place(WindowId id, WindowPlace& out);  // false: no such window, a hosted one, or a system that places no windows
-// `wanted` inside the work area of the display that shows most of it, else of the primary one: as large as asked where there is room.
-[[nodiscard]] WindowPlace fit_window(const WindowPlace& wanted, std::span<const DisplayInfo> displays);
-// Gives a framed window that content in points as fit_window has it; false: ask again once its window manager has framed it.
-[[nodiscard]] bool fit_to_work_area(WindowId id, std::uint32_t width, std::uint32_t height);
+// `wanted` as large as there is room in the work area of the display that shows most of it, else of the primary one; `keep_shape`: a smaller one keeps its width to height.
+[[nodiscard]] WindowPlace fit_window(const WindowPlace& wanted, std::span<const DisplayInfo> displays, bool keep_shape = false);
+// Gives a framed window that content in points (0: what it has) as fit_window has it; false: only its size, ask again once its window manager has framed it.
+[[nodiscard]] bool fit_to_work_area(WindowId id, std::uint32_t width, std::uint32_t height, bool keep_shape = false);
 
 // Pulls every pending event into `out` (cleared first), once per frame on the main thread; returns the count.
 std::size_t poll_events(std::vector<Event>& out);
