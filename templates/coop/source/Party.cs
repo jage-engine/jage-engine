@@ -201,6 +201,12 @@ namespace __NAME__
         uint shownCode;
         readonly ushort wanted;
         ushort discovery;
+        static readonly byte[] Nothing = new byte[1];
+        Socket? reach;
+        bool blocked;
+        float asked;
+        // Where a host asks whether the system lets this game into the local network; a test names a place it is refused.
+        public IPEndPoint Reach { get; set; } = new(IPAddress.Broadcast, 9);
 
         // discoveryPort: where hosts answer searches, 0 for --discovery-port or the engine's own.
         public LanParty(ushort discoveryPort = 0)
@@ -235,7 +241,7 @@ namespace __NAME__
                 case LobbyAction.Host: Named(() => Host()); break;
                 case LobbyAction.Find: Find(); break;
                 case LobbyAction.Join: Named(() => Join(id)); break;
-                case LobbyAction.Invite: Menus.Status(!Server.IsLiveServer() ? "invite.guest" : discovery == wanted ? "invite.lan" : "unlisted"); break;
+                case LobbyAction.Invite: Menus.Status(!Server.IsLiveServer() ? "invite.guest" : blocked ? "blocked" : discovery == wanted ? "invite.lan" : "unlisted"); break;
                 case LobbyAction.Ready: Send(new ReadyChange { ready = !LocalReady() }); break;
                 case LobbyAction.Start: Send(new RoundOrder { action = Coop.StartRound }); break;
                 case LobbyAction.Leave: Leave(); break;
@@ -339,7 +345,34 @@ namespace __NAME__
             if (!hello) hello = NetEvents.Send(Client, new Hello { name = PlayerName.Shown });
             Playing = Started();
             if (!Playing) Room();
-            if (room != 0 && Server.IsLiveServer()) Invite();
+            if (room != 0 && Server.IsLiveServer())
+            {
+                Invite();
+                if (!Playing) Reached(seconds);
+            }
+        }
+
+        // A host asks every two seconds: on a Mac the answer changes with the player's, without a network when it comes back.
+        void Reached(float seconds)
+        {
+            if (OperatingSystem.IsIOS() || (reach != null && (asked += seconds) < 2f)) return;
+            asked = 0f;
+            bool refused = blocked;
+            try
+            {
+                reach ??= new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { EnableBroadcast = true, Blocking = false };
+                reach.SendTo(Nothing, Reach);
+                refused = false;
+            }
+            catch (SocketException e) when (e.SocketErrorCode is not (SocketError.WouldBlock or SocketError.NoBufferSpaceAvailable))
+            {
+                if (!blocked) Log.Info("__NAME__", "the system lets this game send nothing into the local network: " + e.Message + " (error " + e.NativeErrorCode.ToString(CultureInfo.InvariantCulture) + ")");
+                refused = true;
+            }
+            catch (SocketException) { }
+            if (refused == blocked) return;
+            blocked = refused;
+            Menus.Status(blocked ? "blocked" : discovery != wanted ? "unlisted" : "");
         }
 
         // A player who goes back from the lobby before the host let him in no longer wants to join.
@@ -370,7 +403,7 @@ namespace __NAME__
             string address = OwnAddress() + (discovery == LanGame.DefaultDiscoveryPort ? "" : ":" + discovery.ToString(CultureInfo.InvariantCulture));
             var words = LocalizationManager.Current;
             Menus.Invitation = GameName() + "\n" + words.Localize("jage.lobby.code") + ": " + code.ToString(CultureInfo.InvariantCulture) + "\n" + words.Localize("jage.lobby.address.own") + ": " + address;
-            if (discovery != wanted) Menus.Status("unlisted");
+            if (discovery != wanted && !blocked) Menus.Status("unlisted");
         }
 
         public void Back() { if (Playing && Owner) Send(new RoundOrder { action = Coop.BackToLobby }); }
@@ -395,6 +428,9 @@ namespace __NAME__
             waiting = 0f;
             room = 0;
             shownCode = 0;
+            blocked = false;
+            reach?.Dispose();
+            reach = null;
             search?.Cancel();
             search = null;
         }

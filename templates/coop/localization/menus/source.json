@@ -206,6 +206,9 @@
     },
     "jage.lobby.game": {
       "type": "text"
+    },
+    "jage.lobby.blocked": {
+      "type": "text"
     }
   }
 }

@@ -6,6 +6,7 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Jage;
 using Jage.Collections;
 using Jage.Components;
@@ -256,6 +257,49 @@ namespace __NAME__.Tests
             using var players = host.Client.Query<CoopPlayer, NetOwner>();
             yield return Until(() => players.EntityCount == 2);
             Expect.Equal(2, players.EntityCount);
+            PlayerName.Keep("");
+            Jage.Framework.Menus.Clear();
+        }
+
+        // A host whose system refuses to send into the network reads it in the room, with the way on a Mac, until a send goes out.
+        [FrameTest]
+        public IEnumerator AHostTheSystemKeepsOffTheNetworkReadsWhereToAllowIt()
+        {
+            foreach (string language in new[] { "en", "de" })
+            {
+                using var terms = JsonDocument.Parse(File.ReadAllText("localization/menus/" + language + ".json"));
+                string way = language == "en" ? "System Settings > Privacy & Security > Local Network" : "Systemeinstellungen > Datenschutz & Sicherheit > Lokales Netzwerk";
+                foreach (string term in new[] { "empty.lan", "silent", "blocked" })
+                    Expect.True(terms.RootElement.GetProperty("terms").GetProperty("jage.lobby." + term).GetProperty("value").GetString()!.Contains(way, StringComparison.Ordinal), "{0} names no way on a Mac in {1}", term, language);
+            }
+            PlayerName.Keep("Ada");
+            // no system sends to port 0
+            using var host = new LanParty(UnusedPort()) { Reach = new IPEndPoint(IPAddress.Broadcast, 0) };
+            string Said() => Jage.Framework.Menus.Current!.Find<Jage.UI.Label>("status")!.Text;
+            string Sentence(string term) => LocalizationManager.Current.Localize("jage.lobby." + term);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double pumped = 0;
+            IEnumerator Until(Func<bool> done)
+            {
+                for (double end = clock.Elapsed.TotalSeconds + 30; !done() && clock.Elapsed.TotalSeconds < end;)
+                {
+                    double now = clock.Elapsed.TotalSeconds;
+                    host.Pump((float)(now - pumped));
+                    pumped = now;
+                    System.Threading.Thread.Sleep(1);
+                    yield return null;
+                }
+            }
+            Expect.True(host.Menus.Open(), "the lobby did not open");
+            LogExpect.Message(Jage.Testing.Severity.Info, new Regex("the system lets this game send nothing into the local network: .+ [(]error -?[0-9]+[)]"));
+            Expect.True(host.Host(), "the host did not start");
+            yield return Until(() => host.Menus.Visible && Said() == Sentence("blocked"));
+            Expect.Equal(Sentence("blocked"), Said());
+            host.Menus.Action!(Jage.Framework.LobbyAction.Invite, 0);
+            Expect.Equal(Sentence("blocked"), Said());
+            host.Reach = new IPEndPoint(IPAddress.Loopback, 9);
+            yield return Until(() => Said() != Sentence("blocked"));
+            Expect.Equal("", Said());
             PlayerName.Keep("");
             Jage.Framework.Menus.Clear();
         }

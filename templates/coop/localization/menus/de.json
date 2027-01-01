@@ -61,7 +61,7 @@
       "value": "Spiele in diesem Netzwerk werden gesucht..."
     },
     "jage.lobby.empty.lan": {
-      "value": "Kein Spiel hat geantwortet. Ist der Gastgeber im selben Netzwerk und noch in der Lobby? Du kannst auch die Adresse eintippen, die er sieht."
+      "value": "Kein Spiel hat geantwortet. Ist der Gastgeber im selben Netzwerk und noch in der Lobby? Du kannst auch die Adresse eintippen, die er sieht. Auf einem Mac erlaube das Spiel unter Systemeinstellungen > Datenschutz & Sicherheit > Lokales Netzwerk."
     },
     "jage.lobby.listed": {
       "value": "Tippe den Beitrittscode ein, den der Gastgeber sieht, und wähle Beitreten."
@@ -82,7 +82,7 @@
       "value": "Der Gastgeber nimmt gerade keinen Beitrittscode an. Warte ein paar Sekunden und versuche es noch einmal."
     },
     "jage.lobby.silent": {
-      "value": "Der Gastgeber antwortet nicht. Ist das Spiel noch offen, und sind beide Rechner im selben Netzwerk?"
+      "value": "Der Gastgeber antwortet nicht. Ist das Spiel noch offen, und sind beide Rechner im selben Netzwerk? Auf einem Mac erlaube das Spiel unter Systemeinstellungen > Datenschutz & Sicherheit > Lokales Netzwerk."
     },
     "jage.lobby.version": {
       "value": "Der Gastgeber spielt eine andere Version oder ein anderes Spiel. Ihr braucht beide dasselbe."
@@ -185,6 +185,9 @@
     },
     "jage.lobby.game": {
       "value": "Spiel von {name}"
+    },
+    "jage.lobby.blocked": {
+      "value": "Dieses Spiel kommt nicht ins lokale Netzwerk, deshalb kann kein Freund es finden oder beitreten. Ist dieser Rechner verbunden? Auf einem Mac erlaube das Spiel unter Systemeinstellungen > Datenschutz & Sicherheit > Lokales Netzwerk."
     }
   }
 }

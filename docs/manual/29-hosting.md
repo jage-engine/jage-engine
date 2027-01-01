@@ -131,7 +131,11 @@ A dedicated server takes the same three values from its command line:
 
 **The question of the system.** macOS 15 and iOS ask the player once whether the game may find devices in the local network. Write the reason they show into `player.usage.local_network` of your project settings. The question comes with the first search, the first join or the first hosted game, and what the game did at that moment may have found nothing, so offer the search again.
 
-A player who said no changes it in the system settings, under Privacy & Security, Local Network. A game started from a terminal is not asked on macOS.
+A player who said no changes it under **System Settings > Privacy & Security > Local Network**. Until then the system sends nothing of the game into the network. Searches find nothing, joins get no answer, and a game he hosts is not found.
+
+Tell the players so: the template `coop` names the way in its lobby when no game answers, and a host whose game the system keeps off the network reads it in the room.
+
+Start a finished game with a double click, so that macOS can ask. `jage play` in a terminal needs no answer. A finished game started from a terminal or over SSH is different: macOS 27.2.1 kept it off the network without a question, and macOS 27.3.1 let it in.
 
 On iOS a search also needs Apple's multicast entitlement, `com.apple.developer.networking.multicast`. Apple gives it to your developer account on request, and it comes into the game with your provisioning profile. Joining by address and code works without it.
 

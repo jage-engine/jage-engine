@@ -61,7 +61,7 @@
       "value": "Looking for games in this network..."
     },
     "jage.lobby.empty.lan": {
-      "value": "No game answered. Is the host in the same network and still in the lobby? You can also type the address the host sees."
+      "value": "No game answered. Is the host in the same network and still in the lobby? You can also type the address the host sees. On a Mac, allow the game in System Settings > Privacy & Security > Local Network."
     },
     "jage.lobby.listed": {
       "value": "Type the join code the host sees, then select Join."
@@ -82,7 +82,7 @@
       "value": "The host takes no join code right now. Wait a few seconds and try again."
     },
     "jage.lobby.silent": {
-      "value": "The host does not answer. Is the game still open, and are both computers in the same network?"
+      "value": "The host does not answer. Is the game still open, and are both computers in the same network? On a Mac, allow the game in System Settings > Privacy & Security > Local Network."
     },
     "jage.lobby.version": {
       "value": "The host plays another version, or another game. Both of you need the same one."
@@ -185,6 +185,9 @@
     },
     "jage.lobby.game": {
       "value": "{name}'s game"
+    },
+    "jage.lobby.blocked": {
+      "value": "This game does not get into the local network, so no friend can find it or join. Is this computer connected? On a Mac, allow the game in System Settings > Privacy & Security > Local Network."
     }
   }
 }
