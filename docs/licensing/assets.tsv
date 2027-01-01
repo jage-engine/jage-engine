@@ -302,10 +302,10 @@ engine/editor/tests/fixtures/gameview/assets/ui/badge.png	a2e4a023f4b16b4b31044f
 engine/editor/tests/fixtures/wood-of-version-1/assets/models/box.glb	3c91fcb6d7c3c5d0a490f9e6b815ff34ad75d474	Apache-2.0	JAGE export of the unit cube, 24 vertices and 36 indices, docs/licensing/credits.md
 engine/editor/tests/ref/gameview-portrait.d3d12.rgba	a67abe179e2f4c0d242ea1a8d3c2573b80761ba3	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview-portrait.rgba	8f6afe9a0d46b6adfe841fee8ee36a25556c5bb9	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
-engine/editor/tests/ref/gameview-portrait.vulkan.rgba	45c9b5b28d427b8e9e1d5bdb4da08ee037d0c3dc	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview-portrait.vulkan.rgba	86c6353542f0e3b391bcd8484f80a44f1a6462c9	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.d3d12.rgba	cf630ac4356b2b50fff0a5a236ef5bc921e7bf1c	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.rgba	afe378c43fe565f308499c4fa89b19a25cbc9938	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
-engine/editor/tests/ref/gameview.vulkan.rgba	3fe1b89e1884f0d2398ca4ec110031c6224f58f8	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview.vulkan.rgba	ab6a5ffc08384f462605817b72b71223fbaefa41	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/inspector-attributes.rgba	972813912e358d21bf1545a8ef6983eb77ee0354	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/profiler.rgba	16b799089d3f02191291e88f7930666ceeb334e0	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/relay0.rgba	cd35759a0afaf9b2c8cf68bda989ce1810f0512f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
