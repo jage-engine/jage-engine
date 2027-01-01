@@ -491,6 +491,148 @@ JAGE_TEST(pack_fallback, a_scene_draws_through_the_programs_with_or_without_the_
     }
 }
 
+// Bug: a change of the level asked ahead for the sun's read of the level before it, a ground program no level draws and no pack holds.
+JAGE_TEST(pack_fallback, a_change_of_the_level_asks_only_for_programs_of_the_two_levels_and_its_first_picture_keeps_every_draw) {
+    JAGE_CHECK(!sh::compiler_available());
+    auto dev = jage::test::create_native_device("level-pack-fallback");
+    if (!dev) return;
+    const PackScope scope(*dev);
+    JAGE_CHECK(scope.pack_made->complete);
+    if (!scope.pack_made->complete) return;
+    rn::RenderSettings levels[2] = {tr::detail::check_settings(kSide * 4, kSide * 4), {}};
+    levels[0].sun_visibility = levels[0].depth_normals_prepass = true;
+    levels[0].scene_clipmap = rn::SceneClipmapTier::Off;
+    levels[1] = levels[0];
+    levels[1].sun_visibility = levels[1].depth_normals_prepass = false;
+    levels[1].low_forms = true;
+    levels[1].shadow_filter = 1;
+    levels[1].terrain_stochastic = false;
+    // the ground, in its cells on the high level alone, and a Lit cube in the sun
+    struct Scene {
+        tr::detail::Stage stage;
+        tr::WorldTiles tiles;
+        std::unique_ptr<tr::TerrainRenderer> terrain;
+        bool make(rn::Renderer& r, std::string& error) {
+            jage::scene::WorldTerrain wt;
+            wt.set = true; wt.samples = 513; wt.quantum = 1.0 / 1024.0; wt.layers = {"l0", "l1"};
+            jage::scene::WorldGrid wg;
+            wg.cell = 512.0; wg.count_x = wg.count_z = 1;
+            tr::TerrainMaterial tm;
+            tm.layers = tr::synthetic_layers(2, 32);
+            tm.stochastic.enabled = true;
+            tr::RenderTile tile;
+            if (!tiles.open_function(wt, wg, &flat_ground, nullptr, error)) return false;
+            terrain = tr::TerrainRenderer::create(r, wt, wg, 1, tm, error);
+            if (terrain == nullptr || !tiles.bake(0, 0, tile, error) || !terrain->add(std::move(tile), error)) return false;
+            tr::detail::stage_view(stage, tr::detail::kClearColor, 50.0f, 2000.0f);
+            tr::detail::aim(stage, {256, 6, 290}, {256, 1, 270});
+            constexpr std::uint64_t kCube = 3593;
+            const auto cube = stage.world.create<jage::scene::Transform, rn::MeshRenderer>();
+            rn::MeshRenderer* mr = stage.world.get<rn::MeshRenderer>(cube);
+            mr->mesh.id = kCube;
+            mr->material.id = r.create_material("pack-level/lit", rn::RuntimeMaterial("Lit"));
+            r.bind_mesh(kCube, r.meshes().add_primitive("pack-level/cube", rn::make_cube(4)));
+            stage.world.get<jage::scene::Transform>(cube)->position = {256, 1, 270};
+            stage.world.advance_tick();
+            return true;
+        }
+    };
+    const jage::test::TempDir tmp("pack-level");
+    const std::string dir = tmp.child("pack"), log = tmp.child("asked.txt"), requests = tmp.child("requests.txt");
+    std::vector<p::FileInfo> files;
+    JAGE_CHECK(p::create_directories(dir) && p::list_directory(scope.pack_made->dir, files));
+    for (const p::FileInfo& file : files) JAGE_CHECK(p::copy_file(p::join(scope.pack_made->dir, file.name), p::join(dir, file.name)));
+    sh::set_precompiled_directory(dir);
+    // the programs the two levels list, and a pack of those their frames draw with
+    const auto line_of = [](const std::string& logged) { return sh::request_without_site(logged.substr(logged.find('\t', logged.find('\t') + 1) + 1)); };
+    std::set<std::string> listed, known = scope.pack_made->packed;
+    std::vector<std::string> features, missed(scope.pack_made->lit.begin(), scope.pack_made->lit.end());  // reported once, by the pack's own rounds
+    missed.insert(missed.end(), scope.pack_made->reduced.begin(), scope.pack_made->reduced.end());
+    std::string error, text;
+    bool complete = false;
+    for (int round = 0; round < 64 && !complete; ++round) {
+        for (const rn::RenderSettings& s : levels) {
+            rn::Renderer r(*dev);
+            Scene scene;
+            std::vector<std::uint8_t> px;
+            JAGE_CHECK(r.init(error) && scene.make(r, error));
+            if (round == 0) {
+                rn::ShaderCensus c;
+                c.list_only = c.content_known = c.plain_scene = c.sun_shadow = true;
+                c.content_components = {"Camera", "MeshRenderer", "Light"};
+                c.light_effects = c.penumbra_switch = c.dynamic_gi = false;
+                c.camera_msaa = 1;
+                sh::set_request_log(log);
+                (void)r.census(s, c);
+                sh::set_request_log("");
+                JAGE_CHECK(p::read_text(log, text));
+                for (const std::string& line : lines_of(text)) listed.insert(line_of(line));
+                for (const std::string& f : r.census_listed_features()) if (std::ranges::find(features, f) == features.end()) features.push_back(f);
+            }
+            r.set_listed_forms(features);
+            for (int f = 0; f < 3; ++f) JAGE_CHECK(r.render_to_image(scene.stage.world, s, px, error) && error.empty());
+            dev->wait_idle();
+        }
+        (void)p::read_text(sh::missing_requests_file(), text);
+        for (std::string& line : lines_of(text)) missed.push_back(std::move(line));
+        std::string fresh;
+        for (const std::string& line : missed) if (known.insert(line).second) fresh += line + "\n";
+        complete = fresh.empty();
+        if (complete) break;
+        const std::string_view args[] = {"shader-precompile", requests, "--cache", dir};
+        p::ProcessResult made;
+        JAGE_CHECK(p::write_text(requests, fresh) && p::run_process(p::ProgramClass::Engine, JAGE_CLI, args, made) && made.exit_code == 0);
+    }
+    JAGE_CHECK(complete && !listed.empty());
+    if (!complete) return;
+    for (const bool lowers : {true, false}) {
+        const rn::RenderSettings &from = levels[lowers ? 0 : 1], &to = levels[lowers ? 1 : 0];
+        rn::Renderer r(*dev);
+        Scene scene;
+        std::vector<std::uint8_t> px;
+        JAGE_CHECK(r.init(error) && scene.make(r, error));
+        r.set_listed_forms(features);
+        r.set_threaded_pipelines(true, 0, 0);
+        r.set_settings_wait(std::int64_t{600} * 1'000'000'000);
+        const auto frame = [&](const rn::RenderSettings& s) { JAGE_CHECK(r.render_to_image(scene.stage.world, s, px, error) && error.empty()); };
+        const auto drawn = [&] { return std::ranges::count_if(r.buckets(), [](const rn::Bucket& b) { return !b.undrawn && b.stands_for == 0xFFFFFFFFu; }); };
+        const auto ground = [&] { return std::ranges::count_if(r.buckets(), [](const rn::Bucket& b) { return b.shader == rn::kTerrainShader && !b.undrawn; }); };
+        bool rested = false;
+        int idle = 0;
+        for (const jage::test::HangDeadline limit(600); !rested && limit.open();) {
+            const std::uint64_t asked = r.threaded_jobs_asked();
+            frame(from);
+            idle = r.threaded_jobs_unfinished() == 0 && r.threaded_jobs_asked() == asked ? idle + 1 : 0;
+            rested = idle > 8;
+            p::sleep_ns(2'000'000);
+        }
+        const auto before = drawn();
+        JAGE_CHECK(rested && before == static_cast<std::ptrdiff_t>(r.buckets().size()) && ground() > 0 && r.stats().sun_visibility == from.sun_visibility);
+        const std::uint64_t misses = sh::cache_misses();
+        sh::set_request_log(log);
+        JAGE_CHECK(p::write_text(log, ""));
+        int held = 0;
+        bool ready = false;
+        for (const jage::test::HangDeadline limit(600); !ready && limit.open();) {
+            ready = r.settings_ready(scene.stage.world, to);
+            frame(ready ? to : from);
+            held += ready ? 0 : 1;
+            JAGE_CHECK(drawn() == static_cast<std::ptrdiff_t>(r.buckets().size()));
+        }
+        sh::set_request_log("");
+        const auto first = drawn();
+        std::size_t outside = 0;
+        JAGE_CHECK(p::read_text(log, text));
+        for (const std::string& line : lines_of(text)) if (!listed.contains(line_of(line))) { ++outside; std::printf("    in no level: %s\n", line_of(line).substr(0, 300).c_str()); }
+        std::printf("    %s: %d frames held, %zu stages asked and %zu of them in no level, %llu missing shaders; the first picture draws %td of %zu, %u in a former form, sun pass %d\n", lowers ? "down" : "up", held, lines_of(text).size(), outside,
+                    static_cast<unsigned long long>(sh::cache_misses() - misses), first, r.buckets().size(), r.stats().kept_forms, r.stats().sun_visibility ? 1 : 0);
+        JAGE_CHECK(ready && held > 0 && outside == 0 && sh::cache_misses() == misses);
+        JAGE_CHECK(first == before && ground() > 0 && r.stats().kept_forms == 0 && r.stats().sun_visibility == to.sun_visibility);
+        r.set_threaded_pipelines(false);
+        dev->wait_idle();
+    }
+}
+
 // Bug: a start on the wall clock asked a pack without water for the plain water surface, and a test build ends at the first shader its pack
 // lacks. Once the start is over a frame asks a pack that holds the stages, with Metal's quad guard too, whose fragment stages have keys of their own.
 JAGE_TEST(pack_fallback, a_start_has_the_plain_water_made_after_it_that_its_pack_holds_and_asks_for_none_it_lacks) {

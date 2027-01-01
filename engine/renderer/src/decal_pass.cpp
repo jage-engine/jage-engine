@@ -28,6 +28,7 @@ constexpr const char* kDBufferNames[3] = {"decal-dbuffer-albedo", "decal-dbuffer
 bool layered_dbuffer(const r::Device& dev) { return dev.capabilities().binding == r::BindingModel::TextureSlots; }
 r::Format dbuffer_format(std::uint32_t i, bool layered) { return layered ? r::Format::RGBA16Float : kDBufferFormats[i]; }
 enum class Kind : std::uint8_t { DBuffer, DBufferMesh, Emissive, EmissiveMesh, ScreenSpace, ScreenSpaceMesh };
+std::uint32_t dbuffer_targets(const DecalSettings& s) { return s.surface_data == DecalSettings::SurfaceData::Albedo ? 1u : s.surface_data == DecalSettings::SurfaceData::AlbedoNormal ? 2u : 3u; }
 void rows(const Mat4& m, float* out) { for (int row = 0; row < 3; ++row) for (int col = 0; col < 4; ++col) out[row * 4 + col] = m.at(row, col); }
 }  // namespace
 
@@ -315,6 +316,28 @@ bool Renderer::make_decal_pipeline(int kind, int targets, bool back, std::uint32
     return made;
 }
 
+// The opaques that read the decal buffers in their own entries: Lit's specialised variants and Terrain Lit.
+bool Renderer::takes_decal_buffers(std::uint32_t program, std::uint32_t variant, bool transparent) noexcept {
+    return !transparent && (((program == kLitProgram || program == kGroundSplatProgram) && (variant & kLitSpecialised) != 0) || program == kTerrainLitProgram);
+}
+
+// Automatic goes by the forms of the settings, a technique the project names stays. Without decals in the picture no surface reads the buffers.
+DecalTechnique Renderer::next_decal_technique(const RenderSettings& next) const noexcept {
+    return decal_gpu_ != nullptr && decal_gpu_->active ? decal_technique(decal_gpu_->settings, low_forms(next)) : DecalTechnique::ScreenSpace;
+}
+
+bool Renderer::decals_read_depth(const RenderSettings& s) const noexcept {
+    return decal_gpu_ != nullptr && !capturing_ && decal_gpu_->active && scene_hdr_active(s) && next_decal_technique(s) == DecalTechnique::ScreenSpace;
+}
+
+bool Renderer::decals_emit() const noexcept {
+    return std::ranges::any_of(decal_gpu_->draws, [&](const DecalGpu::Draw& d) { const GpuDecalMaterial* m = decal_materials_->record(d.material); return m != nullptr && (m->flags & kDecalEmission) != 0; });
+}
+
+bool Renderer::decals_between(const RenderSettings& s) const noexcept {
+    return decals_read_depth(s) || (decal_gpu_ != nullptr && !capturing_ && decal_gpu_->active && next_decal_technique(s) == DecalTechnique::DBuffer && decals_emit());
+}
+
 std::uint32_t Renderer::ask_decal_pipelines(const RenderSettings& next, std::uint32_t samples) {
     if (decal_gpu_ == nullptr || (!decal_gpu_->active && !decal_gpu_->queued_active)) return 0;
     DecalGpu& g = *decal_gpu_;
@@ -324,8 +347,12 @@ std::uint32_t Renderer::ask_decal_pipelines(const RenderSettings& next, std::uin
     if (g.queued_active && !ldr && ensure_screen_space_shader(device_, g, false, screen_space))
         for (const DecalGpu::Draw& d : g.queued_draws) missing += make_decal_pipeline(static_cast<int>(Kind::ScreenSpace), static_cast<int>(screen_space), d.inside, samples, false, false) ? 0u : 1u;
     if (!g.active) return missing;
-    if (g.technique == DecalTechnique::DBuffer) {
-        if (g.emissive) for (const DecalGpu::Draw& d : g.draws) missing += make_decal_pipeline(static_cast<int>(d.mesh ? Kind::EmissiveMesh : Kind::Emissive), 0, d.inside, samples, true, ldr) ? 0u : 1u;
+    if (next_decal_technique(next) == DecalTechnique::DBuffer) {
+        const bool emissive = decals_emit();
+        for (const DecalGpu::Draw& d : g.draws) {
+            missing += make_decal_pipeline(static_cast<int>(d.mesh ? Kind::DBufferMesh : Kind::DBuffer), static_cast<int>(dbuffer_targets(g.settings)), d.inside, 1, g.depth, ldr) ? 0u : 1u;
+            if (emissive) missing += make_decal_pipeline(static_cast<int>(d.mesh ? Kind::EmissiveMesh : Kind::Emissive), 0, d.inside, samples, true, ldr) ? 0u : 1u;
+        }
         return missing;
     }
     if (ldr) return missing;
@@ -442,7 +469,7 @@ void Renderer::prepare_decals(const DecalSettings& settings, DecalTechnique tech
     // every pipeline the passes bind exists before recording
     const auto ensure = [&](Kind kind, int targets, bool back, std::uint32_t samples, bool depth) { (void)make_decal_pipeline(static_cast<int>(kind), targets, back, samples, depth, g.ldr); };
     if (technique == DecalTechnique::DBuffer) {
-        g.targets = settings.surface_data == DecalSettings::SurfaceData::Albedo ? 1u : settings.surface_data == DecalSettings::SurfaceData::AlbedoNormal ? 2u : 3u;
+        g.targets = dbuffer_targets(settings);
         // the decal buffers: persistent, recreated with the camera's size or count
         const bool layered = layered_dbuffer(device_);
         for (std::uint32_t i = 0; i < 3; ++i) {
@@ -467,9 +494,7 @@ void Renderer::prepare_decals(const DecalSettings& settings, DecalTechnique tech
             ensure(d.mesh ? Kind::DBufferMesh : Kind::DBuffer, static_cast<int>(g.targets), d.inside, 1, g.depth);
             if (g.emissive) ensure(d.mesh ? Kind::EmissiveMesh : Kind::Emissive, 0, d.inside, g.samples, true);
         }
-        // The opaques that read the decal buffers in their own entries: Lit's specialised variants and Terrain Lit.
-        const std::uint32_t terrain = program_of("TerrainLit");
-        for (Bucket& b : buckets_) if (!b.transparent && (((b.program == 0 || b.program == kGroundSplatProgram) && (b.variant & kLitSpecialised) != 0) || b.program == terrain)) b.variant |= kLitDBuffer;
+        for (Bucket& b : buckets_) if (takes_decal_buffers(b.program, b.variant, b.transparent)) b.variant |= kLitDBuffer;
         stats_.dbuffer = true;
     } else {
         // the Screen Space entry's variant: the shadow kernel radius fixed where the frame's is 0 or 1, the probe blending

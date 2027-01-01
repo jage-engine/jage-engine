@@ -380,6 +380,42 @@ JAGE_TEST(relief, the_plain_ground_draws_until_the_reliefs_programs_are_made) {
     JAGE_CHECK(dev->gpu_errors() == 0u);
 }
 
+// Bug: a change of level asked ahead for the ground it drew, and the first picture had no ground where the next level draws it with another material.
+JAGE_TEST(relief, a_change_of_the_level_keeps_the_ground_whose_relief_and_cells_turn) {
+    auto dev = jage::test::create_native_device("terrain-relief-level");
+    if (!dev || !takes_relief(*dev)) return;
+    rn::RenderSettings levels[2] = {settings(true), settings(false)};
+    levels[1].terrain_stochastic = false;
+    for (const bool lowers : {true, false}) {
+        const rn::RenderSettings &from = levels[lowers ? 0 : 1], &to = levels[lowers ? 1 : 0];
+        std::string error;
+        World w(*dev);
+        JAGE_CHECK(w.open(ruts(kDepth), error, &hills, {-0.2f, -1, 0}, false, true));
+        if (!error.empty()) return;
+        Picture px;
+        JAGE_CHECK(w.draw({60, 9, 60}, {64, 4, 64}, from, px, error) && count(px, &cleared) == 0u);
+        w.rnd.set_threaded_pipelines(true, 0, 0);
+        w.rnd.set_settings_wait(std::int64_t{600} * 1'000'000'000);
+        std::uint32_t held = 0, open = 0, undrawn = 0;
+        const auto frame = [&](const rn::RenderSettings& s) {
+            JAGE_CHECK(w.rnd.render_to_image(w.stage.world, s, px, error) && error.empty());
+            open += count(px, &cleared) != 0u ? 1u : 0u;
+            for (const rn::Bucket& b : w.rnd.buckets()) undrawn += b.undrawn ? 1u : 0u;
+        };
+        bool ready = false;
+        for (const jage::test::HangDeadline limit(600); !ready && limit.open();) {
+            ready = w.rnd.settings_ready(w.stage.world, to);
+            frame(ready ? to : from);
+            held += ready ? 0u : 1u;
+        }
+        std::printf("    %s: %u frames held, %u pictures with a hole, %u draws left out\n", lowers ? "down" : "up", held, open, undrawn);
+        JAGE_CHECK(ready && held > 0u && open == 0u && undrawn == 0u && !w.rnd.stats().held_settings);
+        w.rnd.set_threaded_pipelines(false);
+        dev->wait_idle();
+    }
+    JAGE_CHECK(dev->gpu_errors() == 0u);
+}
+
 JAGE_TEST(relief, water_stands_level_in_every_hollow_and_a_deep_one_drains) {
     // a slope of 2 cm a point with two hollows of 6 cm and one of 60 cm
     constexpr std::uint32_t kSide = 64;

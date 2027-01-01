@@ -100,6 +100,29 @@ Renderer::PostProgram* Renderer::visibility_program(bool straight_edges, unsigne
     return keep_post_program(key, kSunVisibilityShader, kSunVisibilityEntry, defs, formats, 1, Blend::None, error, std::source_location::current());
 }
 
+bool Renderer::main_light_shadowed() const noexcept {
+    if (main_light_ == 0 || shadow_views_.empty()) return false;
+    const std::size_t light = (main_light_ - 1u) * std::size_t{16};
+    return light + 16 <= light_records_.size() && light_records_[light + 15] >= 0.5f;
+}
+
+// A frame without shadows places no views: there the lights that cast say what the next one has.
+bool Renderer::next_reads_visibility(const RenderSettings& settings, const RenderSettings& next, std::uint32_t samples, std::uint32_t& missing) {
+    if (capturing_ || camera_bare_ || !sun_visibility_asked(next) || !prepass_capable()) return false;
+    const auto casts = [](const ExtractedLight& l) { return l.light.kind == LightKind::Directional && l.light.shadows; };
+    const bool sun = next.sun_visibility && next.shadows && next.effects.shadows && (settings.shadows ? main_light_shadowed() : std::ranges::any_of(lights_, casts));
+    std::uint32_t clipmap = 0;
+    std::memcpy(&clipmap, camera_block_.data() + offsetof(CameraBlock, clipmap) / sizeof(float), sizeof clipmap);
+    const bool sky = samples == 1 && next.sky_visibility && clipmap != 0 && next.gi_bounce == GiBounce::Off;
+    const bool local = samples == 1 && next.local_visibility && next.shadows && local_shadow_atlas_.valid() && std::ranges::any_of(shadow_views_, [](const ShadowView& v) { return v.local(); });
+    const unsigned extra = (sky ? 1u : 0u) | (local ? 2u : 0u);
+    if (!sun && extra == 0) return false;
+    const PostProgram* program = visibility_program(next.shadow_straight_edges, extra);
+    if (program == nullptr || program->lazy.failed() || !program->error.empty()) return false;
+    if (!program_ready_off_frame(*program)) ++missing;
+    return true;
+}
+
 bool Renderer::sun_visibility_this_camera() const noexcept { return sun_visibility_ && sun_visibility_->program != nullptr; }
 
 void Renderer::sun_visibility_prepare(const RenderSettings& settings, std::uint32_t (&block)[4], std::uint32_t (&extra)[4], bool has_sky) {
@@ -112,10 +135,8 @@ void Renderer::sun_visibility_prepare(const RenderSettings& settings, std::uint3
         t.release(device_);
         return true;
     });
-    const std::size_t light = main_light_ == 0 ? 0 : (main_light_ - 1u) * std::size_t{16};
-    const bool shadowed = settings.shadows && main_light_ != 0 && !shadow_views_.empty() && light + 16 <= light_records_.size() && light_records_[light + 15] >= 0.5f;
     if (camera_bare_ || !settings.width || !settings.height || !sun_visibility_asked(settings) || !prepass_capable()) return;
-    s.sun = settings.sun_visibility && shadowed;
+    s.sun = settings.sun_visibility && settings.shadows && main_light_shadowed();
     const bool sky = block[3] == 1 && settings.sky_visibility && has_sky && settings.gi_bounce == GiBounce::Off;
     const bool local = block[3] == 1 && settings.local_visibility && settings.shadows && local_shadow_atlas_.valid() &&
                        std::any_of(shadow_views_.begin(), shadow_views_.end(), [](const ShadowView& v) { return v.local(); });
@@ -156,7 +177,7 @@ void Renderer::sun_visibility_prepare(const RenderSettings& settings, std::uint3
     extra[1] = local ? device_.bindless_index(t->texture[2]) + 1u : 0u;
     extra[2] = s.sun ? 1u : 0u;
     block[0] = device_.bindless_index(t->texture[0]);
-    block[1] = s.sun ? std::bit_cast<std::uint32_t>(light_records_[light + 15]) : 0u;
+    block[1] = s.sun ? std::bit_cast<std::uint32_t>(light_records_[(main_light_ - 1u) * std::size_t{16} + 15]) : 0u;
     block[2] = std::bit_cast<std::uint32_t>(1.0f / std::log2(1.0f + 10.0f * camera_.camera.far_plane));
 }
 

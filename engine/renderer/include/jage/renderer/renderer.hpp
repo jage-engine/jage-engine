@@ -1331,6 +1331,9 @@ public:
     // Once per camera after its shadow views are placed: the source's casters per view, `out[k]` for `views[k]`, drawn through the
     // program's own ShadowCaster stages (the terrain at the main camera's level).
     virtual void collect_shadows(Renderer& renderer, const ProceduralView& view, std::span<const ProceduralShadowView> views, std::vector<std::vector<ProceduralDraw>>& out) { (void)renderer; (void)view; (void)views; (void)out; }
+    // Appends the materials its draws of `material` take under `next` where the settings choose them (the terrain without its cells):
+    // a change of level asks for their programs ahead. Nothing appended: the draws keep `material`.
+    virtual void next_materials(std::uint32_t material, const RenderSettings& next, std::vector<std::uint32_t>& out) const { (void)material; (void)next; (void)out; }
     // The source casts up to the shadow distance whatever the instances reach (the terrain): the sun's levels are not fitted to the instances.
     [[nodiscard]] virtual bool reaches_shadow_distance(const RenderSettings& settings) const noexcept { (void)settings; return false; }
     // Something of the source's picture is still made off the frame or fades in: a view at rest draws on until it stands.
@@ -3082,9 +3085,30 @@ private:
         static FrameScale of(const RenderSettings& s) noexcept { return {s.upscaler_mode, s.render_scale, s.reference_fsr_scale, s.render_scale_filter}; }
         void apply(RenderSettings& s) const noexcept { s.upscaler_mode = mode; s.render_scale = render; s.reference_fsr_scale = reference; s.render_scale_filter = filter; }
     };
+    // What picks a program and is held for no frame: a change turns it with its first frame.
+    struct TurnedSettings {
+        bool shadows = true, sun_visibility = false, local_visibility = false, sky_visibility = false, dynamic_gi = false;
+        bool post = true, post_effects = true, auto_exposure = true, requires_depth_texture = false, requires_opaque_texture = false, rain_wetness = true, water_wet_banks = true;
+        bool terrain_layers = true, terrain_lod = true, terrain_stochastic = true, terrain_relief = false;
+        GiBounce gi_bounce = GiBounce::Off;
+        SceneClipmapTier scene_clipmap = SceneClipmapTier::High;
+        ReflectionsTier reflections = ReflectionsTier::Off;
+        FinalGather final_gather = FinalGather::Off;
+        ShadowPenumbraTier shadow_penumbra = ShadowPenumbraTier::High;
+        SkinScatterTier skin_scatter = SkinScatterTier::High;
+        WaterWeatherTier water_weather_tier = WaterWeatherTier::Auto;
+        AaTemporalQuality aa_temporal_quality = AaTemporalQuality::High;
+        ExposureMeteringMode exposure_metering = ExposureMeteringMode::Histogram;
+        float reflections_strength = 1, reflections_roughness = 0.6f, terrain_relief_distance = 48, terrain_relief_step = 0.016f;
+        std::uint32_t terrain_relief_detail = 1;
+        bool operator==(const TurnedSettings&) const = default;
+        [[nodiscard]] static TurnedSettings of(const RenderSettings& s) noexcept;
+        void apply(RenderSettings& s) const noexcept;
+    };
     struct NextSettings {
         KeyedSettings keyed;
         FrameScale scale{};
+        std::optional<TurnedSettings> turned{};  // of a change the caller commits; one set directly has them in its frames already
         std::int64_t since = 0;
         std::uint32_t missing = 0;  // of the frame that asked last
         std::uint32_t frame = 0;    // the frame that asked last
@@ -3094,13 +3118,19 @@ private:
             if (scale.mode != target.mode || scale.filter != target.filter || (scale.render < 1) != (target.render < 1)) asked = false;
             scale = target;
         }
+        void set_turned(const RenderSettings& s) noexcept {
+            const TurnedSettings target = TurnedSettings::of(s);
+            if (turned != target) asked = false;
+            turned = target;
+        }
     };
     // A view's Camera.msaa, held as the settings are.
     struct ViewSamples { std::uint32_t drawn = 0, next = 0, missing = 0, frame = 0; std::int64_t since = 0; bool asked = false; };
     // What the frame would draw with under other settings: the targets its passes would ask.
-    struct NextFrame { bool wants_depth = false, depth = false, velocity = false; };
+    struct NextFrame { bool wants_depth = false, depth = false, velocity = false, split = false; };
     std::optional<KeyedSettings> drawn_settings_;
     FrameScale drawn_scale_{};
+    std::optional<TurnedSettings> drawn_turned_;  // of the last frame
     std::optional<NextSettings> next_settings_;
     // Views that draw in turn, each with settings of its own: what the last frames drew and what other views wait for.
     struct TurnSettings { KeyedSettings keyed; std::uint32_t frame = 0; };
@@ -3120,7 +3150,16 @@ private:
     [[nodiscard]] RenderSettings hold_settings(const RenderSettings& settings);
     [[nodiscard]] RenderSettings frame_settings(ecs::World& world, const RenderSettings& asked);
     std::uint32_t hold_view_samples(const RenderSettings& settings);  // the msaa the view's camera asks; 0 with nothing to ask ahead
-    void ask_next_settings(const RenderSettings& settings, std::uint32_t camera_msaa, std::uint32_t samples, const NextFrame& frame);
+    [[nodiscard]] RenderSettings next_frame_settings(const RenderSettings& settings) const;  // this frame's with what the change turns
+    void ask_next_settings(const RenderSettings& settings, const RenderSettings& target, std::uint32_t camera_msaa, std::uint32_t samples, const NextFrame& frame);
+    // whether the frames of `next` read what a pass before them resolved; its program is asked, one in the making counts into `missing`
+    [[nodiscard]] bool next_reads_visibility(const RenderSettings& settings, const RenderSettings& next, std::uint32_t samples, std::uint32_t& missing);
+    [[nodiscard]] bool main_light_shadowed() const noexcept;  // the frame's shadow maps hold the main light's
+    [[nodiscard]] DecalTechnique next_decal_technique(const RenderSettings& next) const noexcept;  // of the decals in this frame's picture
+    [[nodiscard]] bool decals_read_depth(const RenderSettings& s) const noexcept;  // the decals in the picture draw in Screen Space under `s`
+    [[nodiscard]] bool decals_between(const RenderSettings& s) const noexcept;     // they draw between the opaques and the transparents
+    [[nodiscard]] bool decals_emit() const noexcept;                               // one of them gives light of its own
+    [[nodiscard]] static bool takes_decal_buffers(std::uint32_t program, std::uint32_t variant, bool transparent) noexcept;
     std::int64_t exchange_frame_wait(std::int64_t left_ns);  // what is left of the frame's wait for the worker
     void restart_threaded_pipelines() { set_threaded_pipelines(true, worker_wait_ns_, worker_delay_ns_); }  // after a stop within a frame
     [[nodiscard]] std::uint32_t ask_decal_pipelines(const RenderSettings& next, std::uint32_t samples);  // of the frame's decal draws; how many are not made
@@ -4740,7 +4779,7 @@ private:
     // the draws of the features that answered composites_over_water this frame
     [[nodiscard]] std::vector<PassDraw> run_features_over_water(FeatureFrame& frame, const std::vector<RendererFeature*>& features);
     [[nodiscard]] PassTargets transparent_targets(std::uint32_t samples, std::uint8_t form, bool ldr) const;  // forward-transparent's attachments
-    [[nodiscard]] bool has_features(int lo, int hi) const noexcept;
+    [[nodiscard]] bool has_features(int lo, int hi, std::string_view without = {}) const noexcept;  // `without`: a feature's name left out
     struct GradingStrip;
     using GradingView = std::tuple<std::uint64_t, std::uint64_t, std::uintptr_t>;
     std::map<GradingView, std::shared_ptr<GradingStrip>> grading_strips_;
@@ -4833,6 +4872,9 @@ private:
     struct AheadMaterial { std::uint32_t drawn = 0; bool made = false; };
     std::map<std::uint32_t, AheadMaterial> ahead_materials_;
     void warm_ahead_materials(const RenderSettings& settings, std::uint32_t lit_frame, std::uint32_t samples);
+    // the draw `b` of `old` with `material` in its place: that one's program and state, without the resolved sun's bit
+    [[nodiscard]] Bucket follower_bucket(const Bucket& b, const GpuMaterial& old, std::uint32_t material, const GpuMaterial& rec, const RenderSettings& settings, std::uint32_t lit_frame);
+    [[nodiscard]] bool follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec);  // its caster's pipeline is made, or none is needed
     std::vector<Bucket> ahead_buckets_;  // of ProceduralDraw::ahead: the warm-up asks their pipelines
     struct GroupDraw { std::uint64_t group = 0; Bucket bucket; };
     std::vector<GroupDraw> group_draws_;       // of the bound groups still held: the warm-up asks their pipelines

@@ -2641,6 +2641,29 @@ void Renderer::make_ahead(std::uint32_t material, std::uint32_t drawn) {
     ahead_materials_[material] = {drawn, std::ranges::none_of(buckets_, [&](const Bucket& b) { return b.material == drawn; })};
 }
 
+Bucket Renderer::follower_bucket(const Bucket& b, const GpuMaterial& old, std::uint32_t material, const GpuMaterial& rec, const RenderSettings& settings, std::uint32_t lit_frame) {
+    Bucket n = b;
+    const Bucket own = procedural_bucket(material, rec, settings, lit_frame);
+    n.material = material; n.shader = own.shader; n.program = own.program; n.window = own.window;
+    n.transparent = own.transparent; n.double_sided = own.double_sided;
+    n.render_state = own.render_state; n.queue = own.queue; n.record = own.record;
+    n.stencil_state = own.stencil_state; n.stencil_ref = own.stencil_ref;
+    // the bits this frame gave the drawn bucket beyond its material's, where both take the same ones
+    const bool fading = (b.variant & kLitLodFade) != 0 && b.program == kLitProgram;
+    const std::uint32_t frame_bits = without_sun_read(b.variant) & ~lit_bucket_variant(b.program, old.variant, lit_frame, settings, old, fading);
+    n.variant = lit_bucket_variant(n.program, rec.variant, lit_frame, settings, rec, fading) | (n.program == b.program || (n.program >= kMaterialPrograms && b.program >= kMaterialPrograms) ? frame_bits : 0u);
+    n.debug_group = own.debug_group;
+    return n;
+}
+
+bool Renderer::follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec) {
+    if (!program_has_shadow_stages(follower.program)) return true;
+    follower.variant = rec.variant;
+    if (b.shadow_cull == shadow_caster_cull(b.program, old)) follower.shadow_cull = shadow_caster_cull(follower.program, rec);
+    return stage_shadow_pipeline(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped).valid() ||
+           !record_stage_shadow_pending(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped);
+}
+
 // The draws of a material about to be replaced, with its follower's program and state: their pipelines are asked, nothing is drawn.
 void Renderer::warm_ahead_materials(const RenderSettings& settings, std::uint32_t lit_frame, std::uint32_t samples) {
     const bool shade_once = cutouts_shade_once(settings, samples);
@@ -2649,18 +2672,8 @@ void Renderer::warm_ahead_materials(const RenderSettings& settings, std::uint32_
         ahead.made = true;
         if (rec == nullptr || old == nullptr) continue;
         const auto follower = [&](const Bucket& b) {
-            Bucket n = b;
-            const Bucket own = procedural_bucket(material, *rec, settings, lit_frame);
-            n.material = material; n.shader = own.shader; n.program = own.program; n.window = own.window;
-            n.transparent = own.transparent; n.double_sided = own.double_sided;
-            n.render_state = own.render_state; n.queue = own.queue; n.record = own.record;
-            n.stencil_state = own.stencil_state; n.stencil_ref = own.stencil_ref;
-            // the bits this frame gave the drawn bucket beyond its material's, where both take the same ones
-            const bool fading = (b.variant & kLitLodFade) != 0 && b.program == kLitProgram;
-            const std::uint32_t frame_bits = without_sun_read(b.variant) & ~lit_bucket_variant(b.program, old->variant, lit_frame, settings, *old, fading);
-            n.variant = lit_bucket_variant(n.program, rec->variant, lit_frame, settings, *rec, fading) | (n.program == b.program || (n.program >= kMaterialPrograms && b.program >= kMaterialPrograms) ? frame_bits : 0u);
+            Bucket n = follower_bucket(b, *old, material, *rec, settings, lit_frame);
             if (prepass_wants_plane_ && takes_sun_read(n.program, n.variant, *rec, n.transparent, n.queue, materials_->depth_normals(material))) n.variant |= kLitSunRead;
-            n.debug_group = own.debug_group;
             return n;
         };
         for (const Bucket& b : buckets_) {
@@ -2675,11 +2688,7 @@ void Renderer::warm_ahead_materials(const RenderSettings& settings, std::uint32_
         }
         for (const Bucket& b : shadow_buckets_) {
             if (b.material != ahead.drawn) continue;
-            Bucket n = follower(b);
-            if (!program_has_shadow_stages(n.program)) continue;
-            n.variant = rec->variant;
-            if (b.shadow_cull == shadow_caster_cull(b.program, *old)) n.shadow_cull = shadow_caster_cull(n.program, *rec);
-            if (!stage_shadow_pipeline(n.program, n.variant, n.shadow_cull, n.layout, n.flipped).valid() && record_stage_shadow_pending(n.program, n.variant, n.shadow_cull, n.layout, n.flipped)) ahead.made = false;
+            if (!follower_casts(b, *old, follower(b), *rec)) ahead.made = false;
         }
     }
 }
@@ -4715,39 +4724,44 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     }
     if (first_after_depth > first_transparent) first_after_depth = first_transparent;
     // The camera's depth and opaque textures when a transparent draw reads them.
-    bool wants_depth = false, wants_opaque = false, water_motion = false;
+    bool water_motion = false;
     const bool low_variant = low_profile_;
+    struct Copies { bool depth = false, color = false; };
+    const auto copies_of = [&](const RenderSettings& s) {
+        Copies c;
+        if (capturing_) return c;
+        // a late opaque of the water reads the depth copied before it
+        for (std::size_t i = first_after_depth; i < first_transparent; ++i) c.depth = c.depth || program_is_water(buckets_[i].program);
+        for (std::size_t i = first_transparent; i < buckets_.size(); ++i) {
+            const GpuMaterial* rec = materials_->record(buckets_[i].material);
+            if (rec == nullptr) continue;
+            // JAGE/Water reads both whatever the pipeline asks: absorption, shore fade and refraction are its look
+            const bool water = program_is_water(buckets_[i].program), soft = !low_variant && (rec->flags & kSoftParticles) != 0, distorts = !low_variant && (rec->flags & kDistortion) != 0;
+            // shader graphs with Scene Depth or Scene Color nodes (URP's _CameraDepthTexture, _CameraOpaqueTexture)
+            const std::uint32_t needs = program_requirements(buckets_[i].program);
+            c.depth = c.depth || water || (s.requires_depth_texture && (soft || (needs & shadergraph::kNeedsSceneDepth) != 0));
+            c.color = c.color || water || (s.requires_opaque_texture && (distorts || (needs & shadergraph::kNeedsSceneColor) != 0));
+        }
+        if (!low_forms(s)) for (const ProceduralSource* src : procedural_sources_) { c.depth = c.depth || src->wants_scene_depth(); c.color = c.color || src->wants_scene_color(); }
+        return c;
+    };
+    const Copies copies = copies_of(settings);
+    bool wants_depth = copies.depth;
+    const bool wants_opaque = copies.color;
     bool low_particle_without_copy = false;
     if (!capturing_) {
-        // a late opaque of the water reads the depth copied before it
-        for (std::size_t i = first_after_depth; i < first_transparent; ++i) wants_depth = wants_depth || program_is_water(buckets_[i].program);
         for (std::size_t i = first_transparent; i < buckets_.size(); ++i) {
             const GpuMaterial* rec = materials_->record(buckets_[i].material);
             if (rec == nullptr) continue;
             if (low_variant && (((rec->flags & kSoftParticles) != 0 && settings.requires_depth_texture) ||
                                 ((rec->flags & kDistortion) != 0 && settings.requires_opaque_texture)))
                 low_particle_without_copy = true;
-            if (!low_variant && (rec->flags & kSoftParticles) != 0 && settings.requires_depth_texture) wants_depth = true;
-            if (!low_variant && (rec->flags & kDistortion) != 0 && settings.requires_opaque_texture) wants_opaque = true;
-            const std::uint32_t prog = buckets_[i].program;
-            // JAGE/Water reads both whatever the pipeline asks: absorption, shore fade and refraction are its look
-            if (program_is_water(prog)) {
-                wants_depth = true;
-                wants_opaque = true;
+            if (program_is_water(buckets_[i].program)) {
                 const auto response = temporal_response(*rec);
                 if (!water_lens_form(buckets_[i].variant) && (response == TemporalResponse::Surface || response == TemporalResponse::SurfaceReactive))
                     water_motion = true;
             }
-            // shader graphs with Scene Depth or Scene Color nodes (URP's _CameraDepthTexture, _CameraOpaqueTexture)
-            const std::uint32_t needs = program_requirements(prog);
-            if ((needs & shadergraph::kNeedsSceneDepth) != 0 && settings.requires_depth_texture) wants_depth = true;
-            if ((needs & shadergraph::kNeedsSceneColor) != 0 && settings.requires_opaque_texture) wants_opaque = true;
         }
-        if (!low_forms(settings))
-            for (const ProceduralSource* src : procedural_sources_) {
-                wants_depth = wants_depth || src->wants_scene_depth();
-                wants_opaque = wants_opaque || src->wants_scene_color();
-            }
     }
     if (low_particle_without_copy && !low_copies_warned_) {
         core::emit(core::Severity::Warning, "renderer", "the low-profile particle shaders omit soft particles and distortion even when camera copies are requested");
@@ -4765,22 +4779,30 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     }
     // The targets beside the colour, for the passes that read them: velocity (with the depth) for motion blur and the features that ask for it, the
     // linear depth alone for depth of field, the scene depth copy, the other features and the procedural depth copies; else the colour alone.
-    const bool post_reads = settings.post && settings.post_effects && camera_.camera.post_processing;
-    const bool motion_view = (settings.debug_view == kMotionDebugView || settings.debug_view == kReactiveDebugView) && !capturing_;
-    blended_motion_ = frame_temporal_ || (motion_view && frame_scene_hdr_ && temporal_capable(device_.capabilities()));
-    bool reads_velocity = (post_reads && post_.motion_blur_active()) || settings.forward_targets == ForwardTargets::Motion || motion_view || overlay_keeps_motion(settings);
-    motion_depth_ = reads_velocity || (post_reads && post_.dof_active()) || wants_depth || settings.forward_targets == ForwardTargets::Depth || exposure_wants_depth(settings);
-    bool procedural_depth = false;
-    if (!capturing_) {
-        for (const std::unique_ptr<RendererFeature>& f : features_) {
-            if (!f->in_picture() || !f->requires_motion_depth()) continue;
-            motion_depth_ = true;
-            reads_velocity = reads_velocity || f->requires_velocity();
+    const auto views_motion = [&](const RenderSettings& s) { return (s.debug_view == kMotionDebugView || s.debug_view == kReactiveDebugView) && !capturing_; };
+    blended_motion_ = frame_temporal_ || (views_motion(settings) && frame_scene_hdr_ && temporal_capable(device_.capabilities()));
+    const bool procedural_depth = !capturing_ && std::ranges::any_of(procedural_sources_, [](const ProceduralSource* src) { return src->wants_opaque_depth(); });
+    const auto targets_of = [&](const RenderSettings& s, const Copies& read) {
+        const bool post_reads = s.post && s.post_effects && camera_.camera.post_processing;
+        NextFrame t{.wants_depth = read.depth, .velocity = (post_reads && post_.motion_blur_active()) || s.forward_targets == ForwardTargets::Motion || views_motion(s) || overlay_keeps_motion(s)};
+        t.depth = t.velocity || (post_reads && post_.dof_active()) || read.depth || s.forward_targets == ForwardTargets::Depth || exposure_wants_depth(s) || procedural_depth;
+        if (!capturing_) for (const std::unique_ptr<RendererFeature>& f : features_) {
+            if (!f->in_picture() || !(f->name() == DecalFeature::kName ? decals_read_depth(s) : f->requires_motion_depth())) continue;
+            t.depth = true;
+            t.velocity = t.velocity || f->requires_velocity();
         }
-        for (const ProceduralSource* src : procedural_sources_) procedural_depth = procedural_depth || src->wants_opaque_depth();
-        motion_depth_ = motion_depth_ || procedural_depth;
-    }
-    const NextFrame next_frame{wants_depth, motion_depth_, reads_velocity};
+        // forward_split_ below, by what these settings put between the opaques and the transparents
+        t.split = s.forward_split == ForwardSplit::Always || read.depth || read.color || first_after_depth < first_transparent || procedural_depth || decals_between(s) ||
+                  ((s.final_gather != FinalGather::Off || reflections_wanted(s)) && first_transparent < buckets_.size()) || has_features(kSlotOpaques, kSlotTransparents, DecalFeature::kName);
+        return t;
+    };
+    const NextFrame targets = targets_of(settings, copies);
+    // what the change turns is read before the passes below sort the draws anew
+    std::optional<RenderSettings> next_settings;
+    NextFrame next_frame;
+    if (asked_msaa != 0) { next_settings = next_frame_settings(settings); next_frame = targets_of(*next_settings, copies_of(*next_settings)); }
+    bool reads_velocity = targets.velocity;
+    motion_depth_ = targets.depth;
     reads_velocity = reads_velocity || frame_temporal_;
     motion_depth_ = motion_depth_ || frame_temporal_;
     forward_form_ = !frame_scene_hdr_ ? kFormColor : reads_velocity ? kFormMotion : motion_depth_ ? kFormDepth : kFormColor;
@@ -5187,7 +5209,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     stats_.depth_equal_draws = stats_.coverage_draws = stats_.solid_depth_draws = 0;
     if (kept) for (std::size_t i = first_skin; i < first_after_depth; ++i) buckets_[i].depth_equal = false;
     stats_.held_settings = asked_msaa != 0;
-    if (asked_msaa != 0) ask_next_settings(settings, asked_msaa, samples, next_frame);
+    if (next_settings) ask_next_settings(settings, *next_settings, asked_msaa, samples, next_frame);
     warming_ = false;
     if (!capturing_) stats_.view_waiting = static_cast<std::uint32_t>(view_waits.size());
     asked->next("water-and-streams");

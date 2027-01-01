@@ -241,11 +241,11 @@ bool Renderer::remove_feature(std::string_view name) {
 }
 
 // A feature at value v runs after built-in steps below v and before the first at or above it: slots are (lo, hi].
-bool Renderer::has_features(int lo, int hi) const noexcept {
+bool Renderer::has_features(int lo, int hi, std::string_view without) const noexcept {
     if (capturing_) return false;  // a reflection probe capture runs no renderer features
     for (const std::unique_ptr<RendererFeature>& f : features_) {
         const int e = static_cast<int>(f->event()) + f->event_offset();
-        if (f->in_picture() && e > lo && e <= hi) return true;
+        if (f->in_picture() && e > lo && e <= hi && (without.empty() || f->name() != without)) return true;
     }
     return false;
 }

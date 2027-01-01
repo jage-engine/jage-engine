@@ -15441,6 +15441,23 @@ change of one of them waits (`held_settings.cpp`):
   camera image, decals, the temporal resolve, FXAA of
   an LDR frame, and post-processing and metering when HDR comes. They do not wait for the worker while
   asking. A draw the frame itself still leaves out holds nothing back.
+- What a draw is asked with follows from the new settings and its surface, not from the frame that asks:
+  - the read of the resolved sun, sky and lamps, where the new settings resolve them and the surface takes the read ("Sun visibility"),
+    with the plane of the depth-normals pipelines and the full-screen program of that pass;
+  - the read of the decal buffers and the decals' own pipelines: with the technique Automatic the low forms draw in Screen Space;
+  - split skin, the wet forms, the stages without a penumbra, a sun shadow or the clipmap's lookup, and the sky's map;
+  - the targets beside the colour, which a depth copy, a decal in Screen Space or the metering asks for, and with them the pass a
+    blended draw is made for.
+
+  The material itself can turn with the settings: a source of procedural draws names the one its draw takes next
+  (`ProceduralSource::next_materials`), the world terrain with and without its stochastic cells and its relief.
+
+  Settings that choose one of these without being held, `sun_visibility` for one, come with a change a caller commits (`TurnedSettings`),
+  so the asking frame takes them from the settings the caller wants, and a change that turns these alone waits for its pipelines too;
+  set directly, they are in the asking frame already.
+  The shore field and the lying snow are the world's: a draw keeps their forms.
+  Without this a change to the low forms asked for a ground that reads a resolved sun, which no level draws and no pack holds, and the
+  ground was missing from the first picture of a level that turns its stochastic sampling.
 - When all are made, the next frame draws with the new settings. The renderer makes no target of the
   new settings before that frame.
 - An upscaler change also waits for the reconstruction kernels and, for XeSS, the context for the display size and mode.
@@ -15481,8 +15498,9 @@ Tests: `renderer.memory`
 `a_change_of_samples_hdr_or_lighting_shows_the_frame_before_until_all_its_pipelines_are_made`,
 `a_cameras_msaa_changes_when_its_pipelines_are_made`, `a_held_change_is_replaced_taken_back_and_limited`,
 `a_stencil_target_that_comes_late_shows_the_frame_before_until_all_its_pipelines_are_made`,
-`views_in_turn_each_get_their_own_settings`
-and `a_quality_change_commits_when_the_worker_made_what_is_on_screen`. The material worker makes one job a frame.
+`views_in_turn_each_get_their_own_settings`, `a_change_asks_ahead_for_the_forms_its_own_settings_draw_with`
+and `a_quality_change_commits_when_the_worker_made_what_is_on_screen`, and in `terrain.render.pack_fallback`
+`a_change_of_the_level_asks_only_for_programs_of_the_two_levels_and_its_first_picture_keeps_every_draw`. The material worker makes one job a frame.
 The first case switches each available upscaler on and off at one and four samples. It compares each frame with a second
 renderer at the same jitter phase and checks the forward pass's size and samples, the history and waits on the frame thread.
 
