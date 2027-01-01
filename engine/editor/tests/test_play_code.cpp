@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "jage/core/json.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/ecs/ecs.hpp"
 #include "jage/editor/app.hpp"
@@ -2049,6 +2050,10 @@ public sealed class Tools : EditorExtension {
     s.install_console_sink();
     int questions = 0;
     s.ask_extensions = [&](const std::string&) { ++questions; return false; };
+    {
+        const jage::core::McpCallScope client;
+        JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 0);
+    }
     JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);
     JAGE_CHECK(s.run("script.build").ok && !p::exists(p::join(root, "editor/PlayCode.Editor.csproj")));
     JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);

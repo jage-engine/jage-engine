@@ -5755,7 +5755,7 @@ bool Session::trust_extensions(bool allow, std::string& error) {
 }
 
 void Session::offer_extensions() {
-    if (!extension_trust_.has_value() && ask_extensions) {
+    if (!extension_trust_.has_value() && ask_extensions && !asks_nobody()) {
         std::string error;
         if (!trust_extensions(ask_extensions(project_folder()), error)) log(core::Severity::Error, "extension", error);
     }

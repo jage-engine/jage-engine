@@ -340,7 +340,7 @@ namespace MyGame.Editor
 
 `jage script build . --editor` compiles it after the game's code. The first build writes `editor/<Name>.Editor.csproj` with a reference to the game's project; keep the file in your repository. A fault in the editor code names its file and line, and the game's own code is built all the same.
 
-**Run your tools.** The editor asks once whether to trust the tools in this project folder. Projects you create with New Project or `jage new` already have permission. Choose Tools > Trust Editor Extensions to allow them later. To turn them off, run `jage edit extension.trust --project . allow=false`. The choice lives in your preferences.
+**Run your tools.** The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. Projects you create with New Project or `jage new` already have permission. Choose Tools > Trust Editor Extensions to allow them later. To turn them off, run `jage edit extension.trust --project . allow=false`. The choice lives in your preferences.
 
 **At the command line.** For `jage editor`, `jage edit` and `jage mcp`, pass `--trust-extensions` with the project to remember Yes, or `--no-extensions` to skip them for one session. Without a window, compile first with `jage script build . --editor`.
 
