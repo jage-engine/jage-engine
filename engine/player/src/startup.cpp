@@ -302,6 +302,7 @@ core::json::Value report_json(const Report& report) {
         l.emplace_back("shader_objects", Value(static_cast<std::int64_t>(report.objects_shaders)));
         l.emplace_back("warm_objects", Value(static_cast<std::int64_t>(report.objects_warm)));
         l.emplace_back("warm_frames", Value(static_cast<std::int64_t>(report.warm_frames)));
+        l.emplace_back("warm_placed", Value(static_cast<std::int64_t>(report.warm_placed)));
         l.emplace_back("listed_pipelines", Value(static_cast<std::int64_t>(report.listed_pipelines)));
         l.emplace_back("replayed_pipelines", Value(static_cast<std::int64_t>(report.replayed_pipelines)));
         l.emplace_back("skipped_pipelines", Value(static_cast<std::int64_t>(report.skipped_pipelines)));

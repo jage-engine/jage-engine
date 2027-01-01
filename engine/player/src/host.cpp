@@ -3628,6 +3628,8 @@ struct Host::Impl {
             const std::uint64_t before = r::compiled_objects();
             const auto lock = scripting::bindings::lock_services_for_frame();
             gate();
+            // no step has run since the boot: uncomposed, every object, light and camera stands at the origin
+            if (ecs::World* shown = i == 0 ? current_presented_world() : nullptr) report.warm_placed = scene::compose_scheduled(*shown).composed;
             struct DrawsEnd { renderer::Renderer* drawn; ~DrawsEnd() { drawn->clear_draws(); } } draws_end{renderer.get()};
             rg::Graph& g = *graph;
             g.begin();

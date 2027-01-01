@@ -505,6 +505,7 @@ struct Report {
     std::vector<std::string> loading_engine_steps;  // the engine's step words as the load went through them, drawn or not
     std::uint64_t objects_shaders = 0, objects_warm = 0;  // shader objects and pipelines the renderer's start and the warm-up built
     std::uint64_t warm_frames = 0;                        // frames the warm-up drew
+    std::uint64_t warm_placed = 0;                        // transforms composed before its first frame
     std::uint64_t listed_pipelines = 0, replayed_pipelines = 0;  // pipelines of the game's list, and those of them the loader made again
     std::uint64_t glyph_user_start = 0, glyph_user_records = 0;  // the per-user glyph list read at load: its last start's number and its records
     std::uint64_t glyphs_drawn = 0;  // the glyphs the UI drew this start, written to --glyph-list

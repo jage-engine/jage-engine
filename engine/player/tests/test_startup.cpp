@@ -250,6 +250,8 @@ JAGE_TEST(startup, the_splash_is_the_first_frame_and_everything_slow_starts_afte
         JAGE_CHECK(settle != nullptr && number(s, "hidden", "released_frame") == settle->as_double() + 1 && number(s, "hidden", "built_before_ready") == 0);
         // the warm-up drew the booted world on the loader thread until a frame built nothing
         JAGE_CHECK(number(s, "loading", "warm_frames") >= 2 && number(s, "loading", "warm_frames") <= 8);
+        // with its objects where the scene puts them: no step has run before it
+        JAGE_CHECK(number(s, "loading", "warm_placed") > 0);
         JAGE_CHECK(number(s, "after_fade", "late_objects") == 0 && number(s, "fade", "frames") >= 30 && number(s, "after_fade", "frames") == 60);
         // no frame in the fade or play stalls on a late shader, pipeline, GPU wait or upload cap wait; longest_frame_ms above is printed only
         JAGE_CHECK(number(s, "play", "built_objects") == 0 && number(s, "play", "gpu_waits") == 0 &&
