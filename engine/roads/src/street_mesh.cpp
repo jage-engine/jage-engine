@@ -79,6 +79,60 @@ struct Builder {
 
     void emit(const Face& face, Detail detail, const Inlet* inlet = nullptr) {
         if (face.size() < 3 || w.full) return;
+        if (w.decks.empty()) return write_face(face,detail,inlet);
+        std::vector<XZ> loop;
+        for (const auto& p : face) loop.push_back(p.p);
+        std::vector<std::size_t> ids;
+        w.cells(loop,0,[&](const Cell& c) { ids.insert(ids.end(),c.decks.begin(),c.decks.end()); });
+        if (ids.empty()) return write_face(face,detail,inlet);
+        std::sort(ids.begin(),ids.end());
+        ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
+        std::vector<Face> parts{face};
+        for (auto id : ids) {
+            const auto& corners = w.decks[id].corners;
+            const auto count = parts.size();
+            for (std::size_t j = 0; j < count; ++j) {
+                if (parts[j].empty()) continue;
+                const auto side = [&](std::size_t k, const Point3& p) {
+                    return dot(left(corners[(k+1)%4]-corners[k]),p.p-corners[k]);
+                };
+                bool clear = false;
+                for (std::size_t k = 0; k < 4; ++k)
+                    if (std::none_of(parts[j].begin(),parts[j].end(),[&](const Point3& p) { return side(k,p) > 1e-10; }))
+                        clear = true;
+                if (clear) continue;
+                auto part = std::move(parts[j]);
+                parts[j].clear();
+                for (std::size_t k = 0; k < 4 && part.size() >= 3; ++k) {
+                    auto rest = split(part,[&](const Point3& p) { return side(k,p); });
+                    if (rest.size() >= 3) parts.push_back(std::move(rest));
+                }
+                if (parts.size() > 4096) { w.full = true; return; }
+            }
+        }
+        for (auto& f : parts) {
+            for (auto& p : f) {
+                double distance = 4, height = p.y;
+                for (auto id : w.cell(p.p).decks) {
+                    const auto& d = w.decks[id];
+                    for (std::size_t k : {0u,3u}) {
+                        const auto a = d.corners[k], b = d.corners[k == 0 ? 1 : 2];
+                        const double u = along(p.p,a,b);
+                        const double gap = length(p.p-(a+(b-a)*u));
+                        if (gap >= distance) continue;
+                        distance = gap;
+                        height = d.start+(d.end-d.start)*u;
+                    }
+                }
+                const double t = 1-distance*0.25;
+                p.y += (height-p.y)*t*t*(3-2*t);
+            }
+            write_face(f,detail,inlet);
+        }
+    }
+
+    void write_face(const Face& face, Detail detail, const Inlet* inlet) {
+        if (face.size() < 3 || w.full) return;
         Material mat = surface(source);
         if (paint(detail)) mat = Material::paint;
         if (inlet) mat = Material::iron;

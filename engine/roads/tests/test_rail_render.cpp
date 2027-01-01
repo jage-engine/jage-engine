@@ -120,7 +120,15 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
         v.world.get<rn::MeshRenderer>(entity)->material.id = id;
     };
     floor(801,190,-0.51f,640,0.16f,0.24f,0.075f);
-    floor(802,155,-0.012f,3.5f,0.19f,0.18f,0.17f);
+    auto street = build_street(d,{}, {},p);
+    JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
+    for (auto& batch : street.batches) {
+        if (batch.indices.empty()) continue;
+        RailChunk chunk;
+        chunk.origin = {static_cast<double>(street.origin_x),static_cast<double>(street.origin_y),static_cast<double>(street.origin_z)};
+        chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)] = std::move(batch);
+        JAGE_CHECK(v.materials.upload(*v.renderer,v.world,chunk,v.draws.emplace_back()));
+    }
     v.picture("rail-turnout",197,3.2f,1.3f,-17,-83);
     v.picture("rail-crossing",151,2.1f,7,-13,-27);
     v.picture("rail-platform",128,1.97f,-3,-9,98);

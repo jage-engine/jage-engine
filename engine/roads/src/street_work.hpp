@@ -67,8 +67,12 @@ struct Mask {
     XZ low, high;
     std::size_t inlet = SIZE_MAX;
 };
+struct Deck {
+    std::array<XZ,4> corners;
+    double start, end;
+};
 struct Cell {
-    std::vector<std::size_t> edges, masks;
+    std::vector<std::size_t> edges, masks, decks;
     std::vector<std::pair<std::size_t,std::size_t>> lines;
 };
 struct Work {
@@ -79,6 +83,7 @@ struct Work {
     StreetLevel level;
     Street out{};
     std::vector<Edge> edges{};
+    std::vector<Deck> decks{};
     std::vector<Mask> masks{};
     std::map<std::pair<int,int>,Cell> grid{};
     bool full = false;

@@ -24,6 +24,47 @@ Railway example() {
     return r;
 }
 
+JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
+    Document d;
+    Problems p;
+    Railway r;
+    RailMeshes meshes;
+    if (!read(R"({"format":"jage-network","version":1,"ways":[
+        {"id":"track","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[-20,0],"y":-0.4},{"id":"b","at":[20,0],"y":0.4}]},
+        {"id":"road","kind":"lane","from":null,"to":null,
+         "points":[{"id":"a","at":[0,-30],"y":-0.5},{"id":"b","at":[0,30],"y":0.7}]}]})",d,p)
+        || !build_railway(d,{}, {},r,p) || !rail_meshes(r,{},meshes,p) || r.crossings.size() != 1) {
+        JAGE_CHECK(false);
+        return;
+    }
+    const auto street = build_street(d,{}, {},p);
+    JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
+    const auto& t = r.tracks.front();
+    int sides = 0, grooves = 0;
+    for (const auto& batch : street.batches) for (auto index : batch.indices) {
+        const auto& v = batch.vertices[index];
+        const double x = static_cast<double>(street.origin_x)+static_cast<double>(v.x);
+        const double y = static_cast<double>(street.origin_y)+static_cast<double>(v.y);
+        const double z = static_cast<double>(street.origin_z)+static_cast<double>(v.z);
+        JAGE_CHECK(std::abs(z) >= t.board_edge()-0.0001);
+        if (std::abs(std::abs(z)-t.board_edge()) < 0.0001) {
+            JAGE_CHECK(std::abs(y-0.02*x) < 0.0001);
+            sides |= z > 0 ? 1 : 2;
+        }
+    }
+    for (const auto& [key,chunk] : meshes) {
+        const auto& batch = chunk.batches[static_cast<std::size_t>(RailMaterial::metal)];
+        for (const auto& v : batch.vertices) {
+            const double x = chunk.origin.x+static_cast<double>(v.x), z = chunk.origin.z+static_cast<double>(v.z);
+            if (std::abs(x) > 1 || std::abs(std::abs(z)-(t.head()-0.1)) > 0.0001) continue;
+            JAGE_CHECK(std::abs(static_cast<double>(v.y)-0.02*x+0.04) < 0.0001);
+            grooves |= z > 0 ? 1 : 2;
+        }
+    }
+    JAGE_CHECK(sides == 3 && grooves == 3);
+}
+
 JAGE_TEST(railway, bank_gauge_and_alignment) {
     const auto r = example();
     if (r.tracks.size() != 3 || r.switches.size() != 1 || r.crossings.size() != 1) { JAGE_CHECK(false); return; }

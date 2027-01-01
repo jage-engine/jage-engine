@@ -34,6 +34,14 @@ inline const Value& settings(const Object& extra) {
     static const Value empty;
     return empty;
 }
+template<class F> bool boards(const RailTrack& track, F visit) {
+    for (auto range : track.decks) {
+        for (double m = range.from; m < range.to; m += 0.5) {
+            if (!visit(track.at(m),track.at(std::min(m+0.5,range.to)))) return false;
+        }
+    }
+    return true;
+}
 bool intersections(const Document& d, Kinds kinds, const Lines& lines, Railway& result, Problems& problems);
 }  // namespace jage::roads::rail
 JAGE_FP_STRICT_END

@@ -40,9 +40,10 @@ void meet(const Span& a, const Span& b, Railway& result) {
     if (t.suspended || (diamond && result.tracks[b.track].suspended)) return;
     const auto road = b.line->at(y);
     const double half = std::max(road.left,road.right);
-    const double radius = (half+1.9*std::abs(dot(p.forward,q.forward)))/std::abs(det(p.forward,q.forward));
+    const double radius = (half+0.5+t.board_edge()*std::abs(dot(p.forward,q.forward)))/std::abs(det(p.forward,q.forward));
     t.level.push_back({x-radius,x+radius});
     if (diamond) result.tracks[b.track].level.push_back({y-radius,y+radius});
+    else t.decks.push_back({std::max(0.,x-radius),std::min(t.line.length(),x+radius)});
     result.crossings.push_back({a.track,std::string(b.id),x,y,half,q,diamond});
 }
 }  // namespace

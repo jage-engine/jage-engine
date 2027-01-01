@@ -92,12 +92,9 @@ struct Build {
     }
 
     bool deck(std::size_t i, double m) const {
-        for (const auto* c : crossings[i]) {
-            if (c->diamond) continue;
-            const auto p = r.tracks[i].at(m).centre;
-            if (std::abs(dot(p-c->road.centre,c->road.left)) < c->half_width+0.5) return true;
-        }
-        return false;
+        const auto& decks = r.tracks[i].decks;
+        const auto it = std::lower_bound(decks.begin(),decks.end(),m,[](auto d, double v) { return d.to < v; });
+        return it != decks.end() && it->from <= m;
     }
 
     void rails(Painter paint, std::size_t i, double x, double y, RailFrame a, RailFrame b, const Throat* t) const {
@@ -281,26 +278,33 @@ bool Build::draw(std::size_t i, std::size_t& work) {
         if (chunk) {
             const auto b = t.at(y);
             Painter paint{*chunk};
-            if (chunk->level == RailLevel::ribbon) {
+            if (chunk->level == RailLevel::ribbon && !boards) {
                 const double w = t.suspended ? 0.20 : t.head()+0.9;
                 if (!fork || !fork->branch) paint.strip(Mat::ballast,gravel,a,b,-w,-0.06,w,-0.06);
             } else {
                 bed(paint,t,a,b,fork);
                 rails(paint,i,x,y,a,b,fork);
                 if (t.masts) paint.beam(Mat::metal,dark,a.point(0,5.45),b.point(0,5.45),0.018,0.018);
-                if (boards) {
-                    const double h = t.head();
-                    paint.strip(Mat::concrete,cement,a,b,-h+0.10,0.003,h-0.10,0.003);
-                    for (int sign : {-1,1}) {
-                        const double inner = sign*(h+0.04), outer = sign*(h+1.18);
-                        paint.strip(Mat::concrete,cement,a,b,std::min(inner,outer),0.003,std::max(inner,outer),0.003);
-                        paint.strip(Mat::metal,dark,a,b,h*sign-0.099,-0.04,h*sign+0.099,-0.04);
-                    }
-                }
             }
         }
         x = y;
     }
+    if (!rail::boards(t,[&](RailFrame a, RailFrame b) {
+        if (++work > 2000000) return false;
+        auto* chunk = batch(a.centre);
+        if (!chunk) return true;
+        Painter paint{*chunk};
+        const double h = t.head();
+        paint.strip(Mat::concrete,cement,a,b,-h+0.10,0,h-0.10,0);
+        for (int sign : {-1,1}) {
+            const double inner = sign*(h+0.04), outer = sign*t.board_edge();
+            paint.strip(Mat::concrete,cement,a,b,std::min(inner,outer),0,std::max(inner,outer),0);
+            const double lip = sign*(h-0.10), rail_edge = sign*(h-0.036);
+            paint.strip(Mat::metal,dark,a,b,std::min(lip,rail_edge),-0.04,std::max(lip,rail_edge),-0.04);
+            paint.strip(Mat::concrete,cement,a,b,lip,0,lip,-0.04);
+        }
+        return true;
+    })) return false;
     fittings(i);
     return true;
 }

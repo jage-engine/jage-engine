@@ -1,4 +1,5 @@
 #include "street_work.hpp"
+#include "rail_detail.hpp"
 #include "jage/core/profiler.hpp"
 
 JAGE_FP_STRICT_BEGIN
@@ -189,7 +190,7 @@ void room(Work& w) {
     }
 }
 Street finish(const Junction& area, const JunctionSurface& base, const std::vector<Plan>& plans,
-              Problems& problems, StreetLevel level) {
+              Problems& problems, StreetLevel level, const Railway& railway) {
     for (const auto& fault : base.faults) {
         auto& problem = problems.emplace_back(fault.problem);
         if (fault.first >= 0 && static_cast<std::size_t>(fault.first) < area.arms.size() &&
@@ -201,6 +202,20 @@ Street finish(const Junction& area, const JunctionSurface& base, const std::vect
     if (base.triangles.empty() || plans.empty()) return {};
     Work w{area,base,plans,problems,level};
     w.index();
+    for (const auto& t : railway.tracks) {
+        const double edge = t.board_edge();
+        const auto plan = [](RailPoint p) { return XZ{p.x,p.z}; };
+        if (!rail::boards(t,[&](RailFrame a, RailFrame b) {
+            if (w.decks.size() >= 100000) return false;
+            const auto corners = std::array{plan(a.point(-edge)),plan(b.point(-edge)),plan(b.point(edge)),plan(a.point(edge))};
+            w.cells(corners,4,[&](Cell& c) { c.decks.push_back(w.decks.size()); });
+            w.decks.push_back({corners,a.centre.y,b.centre.y});
+            return true;
+        })) {
+            problems.push_back({t.id,"rail","Split the street into areas with shorter level crossings."});
+            return {};
+        }
+    }
     check_lows(w);
     refuges(w);
     room(w);
@@ -231,8 +246,15 @@ Street build_street(const Document& d, Kinds kinds, const Ground& ground, Proble
         review.feet = std::move(area.things);
         return {};
     }
+    Railway railway;
+    for (const auto& way : d.ways) {
+        const auto* kind = find_kind(way.kind,kinds);
+        if (!kind || std::none_of(kind->strips.begin(),kind->strips.end(),[](const Strip& s) { return s.use == "rail"; })) continue;
+        if (!build_railway(d,kinds,ground,railway,problems)) return {};
+        break;
+    }
     auto base = build_junction(area);
-    auto mesh = street::finish(area,base,plans,problems,level);
+    auto mesh = street::finish(area,base,plans,problems,level,railway);
     for (const auto& c : base.contacts) {
         if (c.answer != RoadAnswer::Island || c.needed <= c.width) continue;
         const auto& id = area.things[c.thing].id;
@@ -255,7 +277,7 @@ Street build_street(const Junction& area, const JunctionSurface& surface, Proble
         plans[i].lanes = {{0,a.points.front().left,false},{-a.points.front().right,0,true}};
         plans[i].waits_start = plans[i].waits_end = a.rank < 0;
     }
-    return street::finish(area,surface,plans,problems,level);
+    return street::finish(area,surface,plans,problems,level,{});
 }
 
 std::uint64_t Street::mesh_bytes() const noexcept {

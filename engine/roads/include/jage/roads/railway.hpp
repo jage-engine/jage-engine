@@ -34,7 +34,8 @@ struct RailTrack {
         double from, to;
     };
     std::vector<Transition> transitions;
-    std::vector<Level> level;
+    std::vector<Level> level, decks;
+    [[nodiscard]] double board_edge() const noexcept { return head()+1.18; }
     void prepare();
     [[nodiscard]] RailFrame at(double metre) const noexcept;
     [[nodiscard]] double head() const noexcept { return suspended ? 0 : (gauge + 0.072) * 0.5; }

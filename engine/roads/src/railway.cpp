@@ -19,13 +19,17 @@ void RailTrack::prepare() {
         const double radius = std::min({ease*0.5,a.length*0.5,b.length*0.5,0.2/std::max(std::abs(a.bend),std::abs(b.bend))});
         transitions.push_back({b.metre,a.bend,b.bend,radius});
     }
-    std::sort(level.begin(),level.end(),[](auto a, auto b) { return a.from < b.from; });
-    std::size_t count = 0;
-    for (auto range : level) {
-        if (count && range.from <= level[count-1].to) level[count-1].to = std::max(level[count-1].to,range.to);
-        else level[count++] = range;
-    }
-    level.resize(count);
+    const auto merge = [](std::vector<Level>& ranges) {
+        std::sort(ranges.begin(),ranges.end(),[](auto a, auto b) { return a.from < b.from; });
+        std::size_t count = 0;
+        for (auto range : ranges) {
+            if (count && range.from <= ranges[count-1].to) ranges[count-1].to = std::max(ranges[count-1].to,range.to);
+            else ranges[count++] = range;
+        }
+        ranges.resize(count);
+    };
+    merge(level);
+    merge(decks);
 }
 
 RailFrame RailTrack::at(double metre) const noexcept {
