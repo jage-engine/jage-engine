@@ -33,7 +33,7 @@ struct View {
         device = jage::test::create_native_device("rail",false,"railway views");
         if (!device) return false;
         renderer = std::make_unique<rn::Renderer>(*device);
-        if (!renderer->init(error) || !materials.bind(*renderer,100)) { JAGE_CHECK(false); return false; }
+        if (!renderer->init(error) || !materials.bind(*renderer,100,rail_ballast())) { JAGE_CHECK(false); return false; }
         const auto sun = world.create<Transform,rn::Light>();
         world.get<Transform>(sun)->rotation = rn::quat_from_euler_degrees(-40,47,0);
         auto& light = *world.get<rn::Light>(sun);
@@ -96,6 +96,19 @@ struct View {
             JAGE_CHECK(jage::platform::write_file(path+"/"+name+".png",jage::assets::encode_png(image)));
     }
 };
+
+JAGE_TEST(rail_views, crushed_stone_seed_and_surface_channels) {
+    const auto a = rail_ballast(), b = rail_ballast(), c = rail_ballast(92);
+    JAGE_CHECK(a.base.size() == 9 && a.mask.size() == 9 && a.normal.size() == 9);
+    JAGE_CHECK(a.base.front().pixels == b.base.front().pixels && a.base.front().pixels != c.base.front().pixels);
+    const auto varies = [](const auto& map, unsigned index) {
+        const auto& pixels = map.front().pixels;
+        for (std::size_t i = index+4; i < pixels.size(); i += 4)
+            if (pixels[i] != pixels[index]) return true;
+        return false;
+    };
+    JAGE_CHECK(varies(a.mask,1) && varies(a.mask,3) && varies(a.normal,0) && varies(a.normal,1));
+}
 
 JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     View v;

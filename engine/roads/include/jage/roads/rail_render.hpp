@@ -35,10 +35,15 @@ inline schema::Quat rail_rotation(const RailFrame& frame) {
     return renderer::rotation_of(matrix);
 }
 
+struct RailTile {
+    std::vector<assets::Image> base, normal, mask;
+};
+[[nodiscard]] RailTile rail_ballast(std::uint32_t seed = 1346789);
+
 struct RailMaterials {
     std::uint64_t first = 0, sleeper = 0;
 
-    bool bind(renderer::Renderer& renderer, std::uint64_t base) {
+    bool bind(renderer::Renderer& renderer, std::uint64_t base, const RailTile& ballast) {
         first = base;
         for (unsigned i = 0; i < static_cast<unsigned>(RailMaterial::count); ++i) {
             const auto kind = static_cast<RailMaterial>(i);
@@ -47,7 +52,15 @@ struct RailMaterials {
             m.flags = renderer::kVertexTint | renderer::kDoubleSided;
             m.metallic = kind == RailMaterial::metal ? 0.63f : 0;
             m.smoothness = kind == RailMaterial::metal ? 0.47f : kind == RailMaterial::glass ? 0.85f : 0.18f;
-            if (kind == RailMaterial::ballast || kind == RailMaterial::concrete) {
+            if (kind == RailMaterial::ballast) {
+                m.base_map = renderer.textures().add_mips(name,ballast.base);
+                m.bump_map = renderer.textures().add_mips(name+"/normal",ballast.normal);
+                m.metallic_gloss_map = renderer.textures().add_mips(name+"/mask",ballast.mask);
+                m.parallax_map = m.metallic_gloss_map;
+                m.parallax = 0.016f;
+                m.parallax_bias = 0.58f;
+                m.smoothness = 1;
+            } else if (kind == RailMaterial::concrete) {
                 const auto tiles = street_tile(StreetMaterial::asphalt);
                 m.base_map = renderer.textures().add_mips(name,tiles);
             }
@@ -76,7 +89,8 @@ struct RailMaterials {
             const auto id = renderer.create_mesh("rail/batch");
             next.meshes.push_back(id);
             auto* mesh = renderer.dynamic_mesh(id);
-            if (!mesh || !street_mesh(batch,*mesh)) {
+            if (!mesh || !street_mesh(batch,*mesh) ||
+                (i == static_cast<unsigned>(RailMaterial::ballast) && !mesh->recalculate_tangents())) {
                 next.release(renderer,world);
                 return false;
             }

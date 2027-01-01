@@ -65,6 +65,28 @@ JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
     JAGE_CHECK(sides == 3 && grooves == 3);
 }
 
+JAGE_TEST(railway, loose_ballast_is_local_and_the_crib_reaches_the_sleeper) {
+    auto r = example();
+    RailMeshes meshes;
+    RailView view;
+    view.eye = {50,2,0};
+    Problems p;
+    if (!rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
+    std::size_t loose = 0, slope = 0;
+    for (const auto& [key,chunk] : meshes) {
+        const auto& bed = chunk.batches[static_cast<std::size_t>(RailMaterial::ballast)];
+        for (const auto& v : bed.vertices) {
+            const double x = chunk.origin.x+static_cast<double>(v.x), z = chunk.origin.z+static_cast<double>(v.z);
+            if (v.tint == 0xff323d49 || v.tint == 0xff555861) {
+                JAGE_CHECK(chunk.level == RailLevel::full && std::abs(x-50) < 29);
+                if (std::abs(z) > 1.6) ++slope;
+                if (std::abs(z) < 0.7 && v.y > -0.22f) ++loose;
+            }
+        }
+    }
+    JAGE_CHECK(loose > 100 && slope > 100);
+}
+
 JAGE_TEST(railway, bank_gauge_and_alignment) {
     const auto r = example();
     if (r.tracks.size() != 3 || r.switches.size() != 1 || r.crossings.size() != 1) { JAGE_CHECK(false); return; }

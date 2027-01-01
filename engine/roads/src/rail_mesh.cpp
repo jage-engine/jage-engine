@@ -152,7 +152,7 @@ struct Build {
         }
     }
 
-    void bed(Painter paint, const RailTrack& track, const RailFrame& a, const RailFrame& b, const Throat* t) const {
+    void bed(Painter paint, const RailTrack& track, const RailFrame& a, const RailFrame& b, const Throat* t, double x, double y) const {
         if (track.suspended || (t && t->branch)) return;
         const double shoulder = track.head()+0.69;
         const auto edge = [&](const RailFrame& f, int side) {
@@ -160,10 +160,7 @@ struct Build {
             return shoulder+r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance;
         };
         const double l = edge(a,1), left_end = edge(b,1), right = edge(a,-1), right_end = edge(b,-1);
-        paint.quad(Mat::ballast,gravel,a.point(-right,-0.3),b.point(-right_end,-0.3),b.point(left_end,-0.3),a.point(l,-0.3));
-        paint.quad(Mat::ballast,gravel,a.point(l,-0.3),b.point(left_end,-0.3),b.point(left_end+0.43,-0.61),a.point(l+0.43,-0.61));
-        paint.quad(Mat::ballast,gravel,a.point(-right-0.43,-0.61),b.point(-right_end-0.43,-0.61),
-                   b.point(-right_end,-0.3),a.point(-right,-0.3));
+        paint.bed(a,b,x,y,track.head(),right,l,right_end,left_end,view.eye,track.sleeper);
     }
 
     void sleepers(std::size_t i) {
@@ -183,12 +180,6 @@ struct Build {
                 const double x = side*track.head();
                 paint.box(Mat::metal,dark,shifted(f,x,-0.17),0.25,0.022,0.20);
                 for (int n : {-1,1}) paint.box(Mat::metal,rust,shifted(f,x+n*0.093,-0.139),0.034,0.046,0.07);
-                const double jitter = dm::sin(m*189+side);
-                const auto stone = shifted(f,side*(track.head()+0.46+0.17*jitter),-0.293,0.24);
-                const double size = 0.04+0.018*jitter;
-                const auto top = stone.point(size*0.3,size*0.85);
-                paint.quad(Mat::ballast,0xff484952,stone.point(-size,0),stone.point(0,0,size),top,stone.point(0,0,-size));
-                paint.quad(Mat::ballast,0xff303336,stone.point(0,0,-size),top,stone.point(0,0,size),stone.point(size,0));
             }
         }
     }
@@ -268,6 +259,9 @@ bool Build::draw(std::size_t i, std::size_t& work) {
         });
         const auto lod = detail_at(cell(a.centre));
         double step = lod == RailLevel::ribbon ? 4 : lod == RailLevel::strip ? 1 : 0.5;
+        if (t.transitions.empty() && t.line.at(x).bend == 0 && t.line.at(x).climb == 0 &&
+            length(a.point(0,0,2)-t.at(x+2).centre) < 1e-6) step = 2;
+        if (lod == RailLevel::ribbon) step = 4;
         if (fork || boards || diamond) step = diamond ? 0.025 : 0.1;
         double y = std::min(x+step,end);
         for (const auto& f : regions[i]) {
@@ -284,7 +278,7 @@ bool Build::draw(std::size_t i, std::size_t& work) {
                 const double w = t.suspended ? 0.20 : t.head()+0.9;
                 if (!fork || !fork->branch) paint.strip(Mat::ballast,gravel,a,b,-w,-0.06,w,-0.06);
             } else {
-                bed(paint,t,a,b,fork);
+                bed(paint,t,a,b,fork,x,y);
                 rails(paint,i,x,y,a,b,fork);
                 if (t.masts) paint.beam(Mat::metal,dark,a.point(0,5.45),b.point(0,5.45),0.018,0.018);
             }

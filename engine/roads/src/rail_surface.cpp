@@ -1,0 +1,86 @@
+// source: own, manual 60 "Ballast"
+#include "jage/roads/rail_render.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace jage::roads {
+namespace {
+constexpr unsigned size = 256;
+constexpr int count = 22;
+
+std::uint32_t mix(std::uint32_t seed) {
+    seed ^= seed >> 16;
+    seed *= 0x7feb352du;
+    seed ^= seed >> 15;
+    seed *= 0x846ca68bu;
+    return seed^(seed >> 16);
+}
+float part(std::uint32_t bits, unsigned shift) {
+    return static_cast<float>((bits >> shift)&255u)/255;
+}
+std::uint8_t channel(float x) {
+    return static_cast<std::uint8_t>(std::clamp(x*255+0.5f,0.f,255.f));
+}
+struct Grain {
+    float r, g, b, height, gloss;
+};
+
+Grain stone(float u, float v, std::uint32_t seed, float dust) {
+    const int x = static_cast<int>(u), y = static_cast<int>(v);
+    float first = 8, second = 8, slope = 0;
+    std::uint32_t rock = 0;
+    for (int j = y-1; j <= y+1; ++j) for (int i = x-1; i <= x+1; ++i) {
+        const auto key = static_cast<unsigned>((i+count)%count+((j+count)%count)*count);
+        const auto bits = mix(seed+key);
+        const float dx = u-static_cast<float>(i)-0.07f-0.86f*part(bits,0);
+        const float dy = v-static_cast<float>(j)-0.07f-0.86f*part(bits,8);
+        const float d = dx*dx+dy*dy;
+        if (d < first) {
+            second = first;
+            first = d;
+            rock = mix(bits);
+            slope = dx*(part(bits,16)-0.5f)+dy*(part(bits,24)-0.5f);
+        } else second = std::min(second,d);
+    }
+    const float rim = std::clamp((second-first)*3.3f,0.f,1.f);
+    const float warm = part(rock,8)-0.5f;
+    const float facet = slope-std::abs(slope+0.15f)*0.63f;
+    const float height = (0.32f+0.37f*part(rock,16)+facet)*rim+0.09f*dust;
+    const float albedo = (0.22f+0.68f*part(rock,0)+0.3f*facet)*(0.16f+0.84f*rim)*(0.73f+0.42f*dust);
+    return {albedo*(1+0.32f*warm),albedo,albedo*(1-0.4f*warm),height,0.07f+0.26f*part(rock,24)};
+}
+}  // namespace
+
+RailTile rail_ballast(std::uint32_t seed) {
+    assets::Image base;
+    base.width = base.height = size;
+    base.srgb = false;
+    base.pixels.resize(size*size*4);
+    auto mask = base, normal = base;
+    const auto offset = [](unsigned x, unsigned y) { return ((y%size)*size+x%size)*4; };
+    for (unsigned y = 0; y < size; ++y) for (unsigned x = 0; x < size; ++x) {
+        const unsigned p = offset(x,y);
+        const auto g = stone(static_cast<float>(x)*count/size,static_cast<float>(y)*count/size,seed,part(mix(seed+p),16));
+        base.pixels[p] = channel(g.r);
+        base.pixels[p+1] = channel(g.g);
+        base.pixels[p+2] = channel(g.b);
+        base.pixels[p+3] = 255;
+        mask.pixels[p+1] = channel(g.height);
+        mask.pixels[p+3] = channel(g.gloss);
+    }
+    const auto height = [&](unsigned x, unsigned y) { return static_cast<float>(mask.pixels[offset(x,y)+1]); };
+    for (unsigned y = 0; y < size; ++y) for (unsigned x = 0; x < size; ++x) {
+        const unsigned p = offset(x,y);
+        const float u = (height(x-1,y)-height(x+1,y))*0.013f;
+        const float v = (height(x,y+1)-height(x,y-1))*0.013f;
+        const float inv = 0.5f/std::sqrt(1+u*u+v*v);
+        normal.pixels[p] = channel(0.5f+inv*u);
+        normal.pixels[p+1] = channel(0.5f+inv*v);
+        normal.pixels[p+2] = channel(0.5f+inv);
+        normal.pixels[p+3] = 255;
+    }
+    return {assets::build_mips(base,assets::TextureRole::Color,size),
+            assets::build_mips(normal,assets::TextureRole::Normal,size),
+            assets::build_mips(mask,assets::TextureRole::Data,size)};
+}
+}  // namespace jage::roads

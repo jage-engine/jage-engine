@@ -36,6 +36,7 @@ struct Delivery {
     std::atomic<bool> ready{false};
     RailMeshes cells;
     RailChunk street;
+    RailTile ballast;
     Problems problems;
     RailPoint eye;
     bool ok = false;
@@ -70,6 +71,7 @@ struct Display {
         job.subsystem = "roads";
         job.background = job.top_level = true;
         job.fn = [work = pending,state = std::move(state),first = !loaded] {
+            if (first) work->ballast = rail_ballast();
             RailView view;
             view.eye = work->eye;
             const auto& r = state->railway;
@@ -97,6 +99,10 @@ struct Display {
             auto result = std::move(pending);
             for (const auto& issue : result->problems) core::emit(core::Severity::Warning,"roads",issue.sentence);
             if (!result->ok) { failed = true; return; }
+            if (!materials.sleeper && !materials.bind(renderer,0x71a10fbc93132c00ull,result->ballast)) {
+                failed = true;
+                return;
+            }
             shown = -1;
             for (auto it = cells.begin(); it != cells.end();) {
                 if (result->cells.contains(it->first)) { ++it; continue; }
@@ -111,7 +117,7 @@ struct Display {
             eye = result->eye;
             loaded = true;
         }
-        if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 64 || std::abs(eye.z-request.eye.z) >= 64))
+        if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 8 || std::abs(eye.z-request.eye.z) >= 8))
             start(state,request.eye);
         if (!loaded || shown == request.seconds) return;
         const auto& railway = state->railway;
@@ -186,7 +192,6 @@ public:
             if (it != requests.end() && it->second.id == request.id) requests.erase(it);
             return;
         }
-        if (!materials_.sleeper && !materials_.bind(renderer,0x71a10fbc93132c00ull)) return;
         auto& display = displays_[id];
         display.owner = &world;
         display.id = request.id;

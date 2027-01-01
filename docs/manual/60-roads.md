@@ -538,9 +538,15 @@ Use `rail_train_mesh` for the neutral coaches, or put your own models at the bod
 
 On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of five free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy the shared sleeper mesh when the last cell has gone.
 
-The lit materials use vertex colours and the same aggregate tile as streets. Ordinary mesh renderers cast and receive shadows. All sleepers instance one mesh. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
+The lit materials use vertex colours and generated surface maps. Ordinary mesh renderers cast and receive shadows. All sleepers instance one mesh. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
 
 `roads.rail_views` draws a switch, a level crossing, a station and a suspended line. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.
+
+### Ballast
+
+Prepare `rail_ballast(seed)` on a worker and pass the result to `RailMaterials::bind`. The one metre tile scatters 22 rows of angular stones. Distances to two nearby seeds give the fracture edges. Each stone has a tilted face, tint and roughness. The green channel of the mask holds height for parallax, alpha holds one minus roughness. The normal comes from wrapped height differences. All three images have mip levels down to one pixel.
+
+The crib rises to just below the sleeper tops. Rust and dirt darken the centre. The shoulder varies both in width and depth. Loose fragments thin out from 12 to 26 m and give way to the same surface without extra triangles. In Play the view moves in 8 m steps to keep the nearest fragments around the eye.
 
 ### Turnout clearances
 
@@ -592,7 +598,7 @@ Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Sto
 
 On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the eye in world metres and the same simulation time as for `Sample`. One departure set supplies all trains for that world. The rail-view service belongs to the client renderer. It keeps only the reference number of the latest departure. Disposing that departure retires the draws on the next frame.
 
-The renderer requests track cells on a background job when the eye moves 64 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
+The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
 
 ### Station example
 

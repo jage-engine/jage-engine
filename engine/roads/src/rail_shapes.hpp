@@ -26,6 +26,8 @@ struct Painter {
     void beam(Mat mat, Colour colour, RailPoint a, RailPoint b, double width, double height);
     void strip(Mat mat, Colour colour, RailFrame a, RailFrame b, double x, double y, double u, double v);
     void section(RailFrame a, RailFrame b, double start, double end, double toe = 1, double heel = 1);
+    void bed(const RailFrame& a, const RailFrame& b, double x, double y, double head,
+             double right, double left, double right_end, double left_end, RailPoint eye, double pitch);
     void mast(RailFrame row, int side);
     void buffer(RailFrame row, bool from);
     void barrier(const RailSignal& signal, double width);
