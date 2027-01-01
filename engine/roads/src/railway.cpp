@@ -133,7 +133,11 @@ void connect(Railway& r, std::size_t branch, bool from, std::size_t main, double
     if (!continuation && (m <= 1e-6 || m >= a.line.length()-1e-6))
         return fail("Move the switch inside the through track.");
     r.switches.push_back({main,branch,m,along,from,divert,continuation,divert ? 1. : 0.});
-    if (!continuation) measure(r.switches.back(),a,b);
+    if (continuation) return;
+    auto& sw = r.switches.back();
+    measure(sw,a,b);
+    if (sw.separation < a.gauge+1.15 || sw.through.end <= 0)
+        problems.push_back({b.id,"on","Move "+b.id+" farther from "+a.id+" to make room for a switch."});
 }
 
 void split_bearers(Railway& r) {

@@ -102,6 +102,16 @@ with temp_dir("network-tools") as folder, isolated_git():
     assert street["problems"][0]["sentence"] == partial["problems"][0]["sentence"] == (
         "Attach branch to another track or cross the road without snapping.")
     assert json.loads((root / bad).read_bytes()) == broken
+    broken["ways"][1]["from"] = {"on": "main", "at": "b"}
+    broken["ways"][1]["points"] = [{"id": "p", "at": [220, -1], "y": 0}]
+    broken["stretches"] = broken["stretches"][:1]
+    (root / bad).write_text(json.dumps(broken), encoding="utf-8")
+    for action in ("check", "railway", "street"):
+        short = json.loads(run(engine, "network", action, bad, expected=0 if action == "street" else 1))
+        assert short["ok"] == (action == "street")
+        assert short["problems"][0]["sentence"] == "Move branch farther from main to make room for a switch."
+        if action == "railway":
+            assert len(short["tracks"]) == 2 and len(short["trains"]) == 2 and not short["switches"]
     live = len(calls)
     for command in [f"railway-open {rail_file}", "railway-control 1 0 main gates off",
                     "railway-control 1 0 branch from off", "railway-control 1 40 branch from off",

@@ -1,5 +1,6 @@
 #include "street_work.hpp"
 #include "jage/roads/line.hpp"
+#include "jage/roads/railway.hpp"
 
 #include "jage/core/detmath.hpp"
 
@@ -311,6 +312,15 @@ void check_features(const Document& d, Kinds kinds, Problems& problems, const Mo
         problems.push_back({way.id,field,way.id + "." + field + " model " + model + " edge " + edge +
             (present ? " is missing" : " has no scene to check against") +
             (end->find("points") ? ", keeping its saved row." : ", keeping its way tip."),Level::warning});
+    }
+    if (std::any_of(d.ways.begin(),d.ways.end(),[&](const Way& way) { return railway_kind(find_kind(way.kind,kinds)); })) {
+        Railway railway;
+        if (build_railway(d,kinds,[](XZ) { return 0.; },railway,problems)) {
+            for (const auto& service : railway.services) {
+                RailRoute route;
+                railway.route(service,route,problems);
+            }
+        }
     }
     const auto feature = [](const Value& s) { return s.find("kerb") || s.find("strip"); };
     if (std::none_of(d.stretches.begin(),d.stretches.end(),feature)) return;

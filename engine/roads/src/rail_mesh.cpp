@@ -15,25 +15,19 @@ struct Throat {
     std::size_t index;
 };
 
-bool throats(const Railway& r, const RailView& view, std::vector<std::vector<Throat>>& regions, Problems& problems) {
+void throats(const Railway& r, const RailView& view, std::vector<std::vector<Throat>>& regions) {
     for (std::size_t i = 0; i < r.switches.size(); ++i) {
         const auto& sw = r.switches[i];
         const double setting = i < view.blades.size() ? view.blades[i] : sw.blade;
         if (sw.continuation) continue;
-        const auto& a = r.tracks[sw.main];
         const auto& b = r.tracks[sw.branch];
         const int outward = sw.from ? 1 : -1;
         const double start = sw.from ? 0 : b.line.length();
-        if (sw.separation < a.gauge+1.15 || sw.through.end <= 0) {
-            problems.push_back({b.id,"on","Move "+b.id+" farther from "+a.id+" to make room for a switch."});
-            return false;
-        }
         regions[sw.main].push_back({sw.branch,sw.metre,sw.through.end,sw.through.frog,sw.gap,
             sw.through.lead,sw.along,sw.side,false,setting,i});
         regions[sw.branch].push_back({sw.main,start,sw.fork.end,sw.fork.frog,sw.gap,
             sw.fork.lead,outward,-sw.side*sw.along*outward,true,1-setting,i});
     }
-    return true;
 }
 
 struct Build {
@@ -388,7 +382,7 @@ bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Proble
     Build build{r,view,{}, {}, {}};
     build.regions.resize(r.tracks.size());
     build.crossings.resize(r.tracks.size());
-    if (!throats(r,view,build.regions,problems)) return false;
+    throats(r,view,build.regions);
     auto crossings = r.crossings;
     for (const auto& c : r.crossings) if (c.diamond) {
         const auto& t = r.tracks[c.track];

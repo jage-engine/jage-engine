@@ -7927,7 +7927,7 @@ JAGE_TEST(railway, two_switches_a_station_and_a_reserved_departure) {
     const auto r = call("RailDepartures",w,s,{},station);
     if (r.empty()) return;
     for (const auto& [key,value] : r) std::printf("rail %s = %s\n",key.c_str(),value.c_str());
-    for (const auto* key : {"live","partial","built","switch","stop","coupling","exit","noalloc","straight","release","audio"})
+    for (const auto* key : {"narrow","live","partial","built","switch","stop","coupling","exit","noalloc","straight","release","audio"})
         JAGE_CHECK(r.contains(key) && r.at(key) == "True");
 }
 

@@ -72,6 +72,9 @@ namespace ServicesFixture
             using var partial = Railway.Build(r.Args[0].Replace("\"on\":\"main\",\"at\":\"a+100\"", "\"on\":\"road\",\"at\":\"r+5\""));
             r.Put("partial", !partial.Ok && partial.Available && partial.Sample(0, 0, 1, 0, out _) &&
                 partial.Report.Contains("Attach loop to another track or cross the road without snapping."));
+            using var narrow = Railway.Build(r.Args[0].Replace("-4.5", "-1.0"));
+            r.Put("narrow", !narrow.Ok && narrow.Available && narrow.Trains.Length == 1 &&
+                narrow.Report.Contains("Move loop farther from main to make room for a switch."));
             var plan = new RailPlan(r.Args[0]);
             bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true)
                 && plan.SetWoodenSleepers("loop", true) && !plan.SetWoodenSleepers("missing", true);
