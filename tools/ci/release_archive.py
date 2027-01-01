@@ -240,6 +240,11 @@ def add_shaders(jage, install, work, report):
     drop(cache)
 
 
+def without_layer(install):
+    """neither the engine nor the player runtime in it holds Direct3D 12's debug layer (manual 08); a check that does not run ends the build too"""
+    run(*script("check_windows_build.py", "layer", install), quiet=True)
+
+
 def room(folder):
     free = shutil.disk_usage(folder).free / 1e9
     if free < ROOM[SYSTEM]:
@@ -289,6 +294,7 @@ def build(folder, version=""):
     if WINDOWS:
         # a crash report of the engine is read with these (manual 28, "A crash report of the engine's own programs")
         run(*script("engine_symbols.py", "collect", install, built, folder / "symbols"))
+    without_layer(install)
     person = work / "person.jageexport"
     run(jage, "engine", "pack", "--out", person, env=dict(os.environ, JAGE_EXPORT_SIGNING_KEY=seed.hex()))
     run(sys.executable, "-X", "utf8", "-I", ROOT / "tools/gates/jage_manual.py", "--check-engine", install / "share/jage/docs")

@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """The release workflow and the steps of release_archive.py that need no build (manual 01, "How a release is made"): which tags make a release and what a rehearsal
 is called, the public keys, the checksums and the text, a second run on a draft and on a published release and what has to be true before a draft is published, with
-a stand-in for GitHub's command line tool; what sign-mac.sh takes and how a repository without a signing team goes on. Of release.yml: every action is GitHub's own at a
+a stand-in for GitHub's command line tool; an engine with Direct3D 12's debug layer, which is not packed; what sign-mac.sh takes and how a repository without a signing team goes on. Of release.yml: every action is GitHub's own at a
 full commit, one job has the secrets and cannot write, another one writes and builds nothing, the order is build, sign, draft, public, and a rehearsal comes to no
 job that writes. Exit 1 with each finding."""
 import contextlib
+import inspect
 import io
 import json
 import os
@@ -233,6 +234,22 @@ def jobs_of(text):
     return {job.split(":", 1)[0]: job for job in re.split(r"(?m)^  (?=[a-z]+:$)", text[text.index("\njobs:\n"):])[1:]}
 
 
+def debug_layer(work):
+    """an engine with Direct3D 12's debug layer, or one that is not looked through, is not packed"""
+    clean, planted = work / "clean-engine", work / "planted-engine"
+    for folder in (clean, planted):
+        (folder / "player/runtime/D3D12").mkdir(parents=True)
+        (folder / "player/runtime/D3D12/D3D12Core.dll").write_bytes(b"x")
+    (planted / "player/runtime/D3D12/d3d12SDKLayers.dll").write_bytes(b"x")
+    release.without_layer(clean)
+    refusal("an engine with the debug layer", "player/runtime/D3D12/d3d12SDKLayers.dll: the debug layer never ships", release.without_layer, planted)
+    here, release.HERE = release.HERE, work
+    refusal("an engine without the check", "check_windows_build.py", release.without_layer, clean)
+    release.HERE = here
+    steps = inspect.getsource(release.build)
+    check("the engine is looked through before it is packed", 0 < steps.find("add_shaders(") < steps.find("\n    without_layer(install)\n") < steps.find('"engine", "pack"'))
+
+
 def steps_of(job):
     return re.split(r"(?m)^      - ", job)[1:]
 
@@ -355,7 +372,8 @@ def main():
         rehearsal(work)
         (work / "tree").mkdir()
         tags(work / "tree")
-        drafts(work)
+        debug_layer(work)
+        drafts(work)  # leaves stand-ins for the programs it calls
         toolchain(work, HERE / "steam-runtime")
         signing(work, next(p for p in (root / "tools/open/public/.github/sign-mac.sh", root / ".github/sign-mac.sh") if p.is_file()))
     file = next(p for p in (root / "tools/open/public/.github/workflows/release.yml", root / ".github/workflows/release.yml") if p.is_file())

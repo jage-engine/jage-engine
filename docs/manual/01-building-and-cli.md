@@ -812,10 +812,11 @@ python3 tools/ci/release_archive.py walk out     # the same, and a project made,
 - The build compiles line tables in place of the whole debug information, which takes a fraction of the space and changes no instruction. Before it starts it wants 7 GB free on Linux, 8 GB on a Mac and 10 GB on Windows. After each step it prints the seconds, the free space and the least free space of the step.
 - A Mac without a graphics device the engine draws with builds the archive too. It compiles the templates' shaders for the Mac of the engine's device table (chapter 08, "Device tables"), and the walk leaves out every picture and every built game and says so.
 - The repository variable `RELEASE_WITHOUT_MAC` with the value `true` leaves the jobs `macos` and `sign` out. The run then ends with a draft of the other files and publishes nothing. The owner puts in a Mac archive that `release_archive.py build` made on a Mac of ours and publishes the draft. The text of the release says that this file has no statement of GitHub's.
+- `build` packs no engine that holds the debug layer of Direct3D 12 (chapter 08, "The Direct3D 12 runtime"). It looks through the finished install first and ends with the path of the file it found. It also ends when it cannot look.
 - The open tree holds no list of names, so `engine_zip.py` says there that nobody read the archive for them. The owner reads the three archives of the rehearsal for them before the tag.
 - The symbols of the Windows programs stay with the run for 90 days, as `symbols-windows`. They are no part of the release (chapter 28, "A crash report of the engine's own programs").
 
-Test: `tools.release_archive` (which tags make a release, the version of a rehearsal, a tag that was moved, the keys, the checksums, the text and the files of a draft, what keeps a draft from being published, what `sign-mac.sh` refuses, and what the workflow keeps).
+Test: `tools.release_archive` (which tags make a release, the version of a rehearsal, a tag that was moved, the keys, the checksums, an engine with the debug layer of Direct3D 12, the text and the files of a draft, what keeps a draft from being published, what `sign-mac.sh` refuses, and what the workflow keeps).
 
 ### A key of one build
 

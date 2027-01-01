@@ -23,7 +23,8 @@ check_windows_build.py player <runtime> <exe> <root>...
                                                     D3D12SDKVersion equal to the DLL's own and D3D12SDKPath .\\D3D12\\;
                                                     the debug layer (d3d12SDKLayers.dll) lies beside the DLL of <exe> alone, in
                                                     the DLL's version, and nowhere in the runtime folder
-check_windows_build.py layer <folder>...           no folder holds the debug layer or a link to it: an installed engine, a game
+check_windows_build.py layer <folder>...           no folder holds the debug layer or a link to it: an installed engine, a game.
+                                                    A folder that is missing, empty or not readable is a finding: nothing is known of it
 check_windows_build.py --self-test                 that check on folders of its own
 check_windows_build.py d3d12 <build> <jage>         the manifest lists D3D12/D3D12Core.dll with the file's size and hash, the
                                                     build holds no d3d12SDKLayers.dll, and `jage verify` passes a copy of the
@@ -41,6 +42,7 @@ import struct
 import subprocess
 import sys
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from project_copy import copy_project  # noqa: E402
@@ -49,6 +51,7 @@ from test_temp import temp_dir  # noqa: E402
 MSF_MAGIC = b"Microsoft C/C++ MSF 7.00\r\n\x1aDS\x00\x00\x00"
 CORE = "D3D12/D3D12Core.dll"
 LAYER = "D3D12/d3d12SDKLayers.dll"
+NO_LAYER = "no Direct3D 12 debug layer and no link to one"
 SDK_PATH = ".\\D3D12\\"
 VC_RUNTIME = re.compile(r"^(msvcp|vcruntime|concrt|vccorlib)\d.*\.dll$|^ucrtbased\.dll$", re.IGNORECASE)
 
@@ -257,10 +260,26 @@ def shown(base, path):
     return path.relative_to(base).as_posix() if path.is_relative_to(base) else path.as_posix()
 
 
+def everything_below(folder, strict):
+    """Each file and folder below the folder, also behind a link to a folder, as the packer takes them. Strict: one that cannot be read raises."""
+    def refuse(error):
+        if strict:
+            raise error
+    seen = set()
+    for base, folders, files in os.walk(folder, onerror=refuse, followlinks=True):
+        real = os.path.realpath(base)
+        if real in seen:
+            folders.clear()
+            continue
+        seen.add(real)
+        yield from (Path(base) / name for name in folders + files)
+
+
 def layers_below(folder, kept=None):
     """One line per debug layer and per link to one below the folder, the file `kept` left out: neither ever ships."""
     name, findings = LAYER.rsplit("/", 1)[-1].lower(), []
-    for path in sorted(Path(folder).rglob("*")):
+    # beside the kept layer of the build tree, tests make and remove folders while this reads
+    for path in sorted(everything_below(folder, strict=kept is None)):
         if path == kept:
             continue
         if path.name.lower() == name:
@@ -268,6 +287,16 @@ def layers_below(folder, kept=None):
         elif path.is_symlink() and re.split(r"[\\/]", os.readlink(path))[-1].lower() == name:
             findings.append(f"{path.as_posix()} links to a debug layer, which never ships")
     return findings
+
+
+def check_shipped(folder):
+    """What keeps a folder from going out: a debug layer, and a folder nobody could look into."""
+    if not folder.is_dir():
+        return [f"{folder} is no folder"]
+    try:
+        return layers_below(folder) or ([] if any(folder.iterdir()) else [f"{folder} is empty"])
+    except OSError as error:
+        return [f"{error.filename} cannot be read: {error.strerror}"]
 
 
 def file_version(path):
@@ -294,7 +323,7 @@ def check_layer_beside(folder):
 def self_test():
     wrong = []
     with temp_dir("windows-layer") as tmp:
-        clean, planted, linked, tree = (Path(tmp) / n for n in ("clean", "planted", "linked", "tree"))
+        clean, planted, linked, tree, away = (Path(tmp) / n for n in ("clean", "planted", "linked", "tree", "away"))
         for folder in (clean, planted, linked, tree):
             (folder / "bin" / "D3D12").mkdir(parents=True)
             (folder / "bin" / CORE).write_bytes(b"\xbd\x04\xef\xfe" + struct.pack("<III", 0x10000, 1 << 16 | 621, 0))
@@ -303,14 +332,34 @@ def self_test():
         try:
             os.symlink(Path("..") / "x64" / "d3d12SDKLayers.dll", linked / "bin" / "debug.dll")
             cases.append(("a link under another name", layers_below(linked), 1))
+            away.mkdir()
+            os.symlink(planted / "bin", away / "more", target_is_directory=True)
+            os.symlink(away, away / "round", target_is_directory=True)
+            cases.append(("a layer behind a link to a folder", layers_below(away), 1))
         except OSError as refused:
-            print(f"this system makes no link here ({refused}): that case is left out")
+            print(f"this system makes no link here ({refused}): the cases of links are left out")
         layer = tree / "bin" / LAYER
         layer.write_bytes((tree / "bin" / CORE).read_bytes())
         cases += [("the layer of the runtime", check_layer_beside(tree / "bin"), 0), ("that layer where nothing may lie", layers_below(tree), 1)]
         layer.write_bytes(b"\xbd\x04\xef\xfe" + struct.pack("<III", 0x10000, 1 << 16 | 618, 0))
         cases.append(("the layer of another version", check_layer_beside(tree / "bin"), 1))
+        scan = os.scandir
+
+        def shut(path):
+            if Path(path) == clean / "bin":
+                raise PermissionError(13, "Permission denied", str(path))
+            return scan(path)
+        with mock.patch.object(os, "scandir", shut):
+            cases.append(("a folder that cannot be read", check_shipped(clean), 1))
         wrong = [f"{what}: {len(found)} findings, expected {count}: {found}" for what, found, count in cases if len(found) != count]
+        # the command line, as the scripts that make a package call it
+        (Path(tmp) / "empty").mkdir()
+        for what, folders, code, said in (("a clean folder", [clean], 0, NO_LAYER), ("a layer beside a clean folder", [clean, planted], 1, "D3D12SDKLAYERS.DLL: the debug layer never ships"),
+                                          ("a missing folder", [Path(tmp) / "gone"], 1, "gone is no folder"), ("an empty folder", [Path(tmp) / "empty"], 1, "empty is empty"), ("no folder", [], 2, "")):
+            ran = subprocess.run([sys.executable, "-X", "utf8", "-I", __file__, "layer", *map(str, folders)], capture_output=True, text=True, encoding="utf-8", timeout=120, check=False)
+            cases.append(what)
+            if ran.returncode != code or said not in ran.stdout or (code != 0) == (NO_LAYER in ran.stdout):
+                wrong.append(f"the command line over {what} ends with {ran.returncode}, expected {code}, and says {ran.stdout.strip()!r}")
     for line in wrong:
         print(f"self-test failed: {line}")
     if not wrong:
@@ -426,9 +475,8 @@ def main(argv):
     if argv[1:] == ["--self-test"]:
         return self_test()
     if len(argv) > 2 and argv[1] == "layer":
-        gone = [f"{f} is no folder" for f in argv[2:] if not Path(f).is_dir()]
-        findings = gone + [line for f in argv[2:] if Path(f).is_dir() for line in layers_below(f)]
-        print("\n".join(findings) or "no Direct3D 12 debug layer and no link to one")
+        findings = [line for f in argv[2:] for line in check_shipped(Path(f))]
+        print("\n".join(findings) or NO_LAYER)
         return 1 if findings else 0
     if len(argv) < 3 or argv[1] not in ("symbols", "paths", "runtime", "player", "d3d12") or (argv[1] in ("symbols", "d3d12") and len(argv) != 4) or (argv[1] == "runtime" and len(argv) != 3) or (argv[1] == "player" and len(argv) < 4):
         sys.stderr.write(__doc__)
