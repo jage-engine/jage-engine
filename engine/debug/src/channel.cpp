@@ -116,6 +116,7 @@ struct Channel::Client {
     std::int64_t waiting_since_ns = 0;  // the accept, then once the challenge sent: the pump writes it before it stores Waiting
     std::atomic<State> state{State::Waiting};
     std::atomic<bool> closing{false};   // the pump closed it
+    std::atomic<bool> leaving{false};   // its place is free: set before the peer reads its end, so that a peer that comes back at once finds it
     std::atomic<bool> finished{false};  // the reader no longer touches the client: joining it waits on nothing
     std::unique_ptr<Handler> handler;   // pumping thread only
     std::string client_nonce, target_nonce;  // pumping thread only: a challenge answered, the client's proof awaited
@@ -217,6 +218,7 @@ void read_client(void* arg) {
         if (c->state.load() != State::Authenticated) { const std::lock_guard lock(s.mutex); ++s.stats.dropped_unauthenticated; }
         s.log.line(LineKind::Connection, c->who() + " dropped: " + why);
     }
+    c->leaving.store(true);
     c->stream.shutdown();  // the peer reads its end now; the socket itself closes when the pump destroys the client
     c->finished.store(true);
     platform::wake_events();
@@ -233,7 +235,7 @@ void accept_clients(void* arg) {
         std::unique_lock lock(s->mutex);
         std::size_t open = 0, unauthenticated = 0;
         for (const auto& c : s->clients) {
-            if (c->finished.load()) continue;
+            if (c->leaving.load()) continue;
             ++open;
             const State state = c->state.load();
             if (state == State::Waiting || state == State::Queued) ++unauthenticated;
