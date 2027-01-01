@@ -158,8 +158,9 @@ public:
     // The layer painted under a point of the ground, also under a hole.
     [[nodiscard]] bool layer_at(const TerrainPoint& at, std::uint32_t& layer, std::string& error) const;
 
-    [[nodiscard]] bool begin_drag(const TerrainPoint& at, bool inverse, std::string& error);
-    void aim(const TerrainPoint& at);          // where the pointer is now; the next frame paints up to it
+    [[nodiscard]] bool begin_drag(const TerrainPoint& at, bool inverse, std::string& error, float width = 1);
+    // One more point of the pointer with its share of the radius; the next frame paints along all of them.
+    void aim(const TerrainPoint& at, float width = 1);
     void advance(std::uint32_t timed_dabs);    // paints up to the aim, at least `timed_dabs` dabs; frame() calls it by the clock
     [[nodiscard]] CommandResult end_drag();         // the drag as one terrain.* command, one undo step
     void lose_release();                       // the release is lost: the drag ends with what it painted, the lasso with what it drew
@@ -223,8 +224,12 @@ private:
     mutable std::unique_ptr<terrain::LiveQuads> read_;  // the files' quads under the pointer, read again after an edit
     terrain::Stroke dab_;                           // the brush's parameters as the drag began, the position of its last dab
     std::string command_;
-    std::vector<std::pair<double, double>> path_;   // every dab's centre in global samples, the first included
-    double aim_x_ = 0, aim_z_ = 0;
+    struct Dab { double x = 0, z = 0; float width = 1; };  // width: its share of the radius
+    std::vector<Dab> path_;   // every dab's centre in global samples, the first included
+    struct Aim { double x = 0, z = 0; float width = 1; };
+    Aim aim_;                       // the last point
+    std::vector<Aim> aims_;         // the points no dab has reached yet
+    float width_ = 1;               // of the last dab
     std::int64_t clock_ns_ = 0;
     std::string refusal_;
     bool warned_failed_chunk_ = false;

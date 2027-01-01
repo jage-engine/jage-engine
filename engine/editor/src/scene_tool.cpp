@@ -23,6 +23,7 @@
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/gizmo.hpp"
+#include "jage/editor/pen_width.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/physics/physics.hpp"
@@ -576,7 +577,7 @@ void SceneTools::release() {
     hovers_ = false;
 }
 
-void SceneTools::dab(Draft& d, const SurfaceHit& hit) {
+void SceneTools::dab(Draft& d, const SurfaceHit& hit, float share) {
     if (d.points.size() >= kMaxPoints) {
         if (!std::exchange(d.full, true)) s_.log(core::Severity::Warning, "editor", "one " + d.tool.info.title + " holds " + std::to_string(kMaxPoints) + " points: the stroke goes on in a new object");
         return;
@@ -602,7 +603,7 @@ void SceneTools::dab(Draft& d, const SurfaceHit& hit) {
     SceneToolPoint p;
     p.position = in.transform_point(hit.point);
     p.normal = turn_normal(d.to_world, hit.normal);
-    p.radius = brush.radius;
+    p.radius = brush.radius * share;
     p.density = brush.density;
     p.erase = stroke_erases_;
     const StrokeRun::Step step = stroke_.run.next(p.position, p.normal, p.radius);
@@ -618,18 +619,19 @@ void SceneTools::dab(Draft& d, const SurfaceHit& hit) {
     changed(d, d.points.size() - 1);
 }
 
-void SceneTools::stroke_to(Draft& d, float x, float y, float width, float height) {
+void SceneTools::stroke_to(Draft& d, float x, float y, float width, float height, float share) {
     const std::vector<std::uint64_t> skip = own_entities(d.tool.info.type, d.id);
     const float dx = x - stroke_.x, dy = y - stroke_.y;
-    const int steps = stroke_steps(s_.camera, hovers_ ? &hover_ : nullptr, brush.radius, width, height, dx, dy);
+    const int steps = stroke_steps(s_.camera, hovers_ ? &hover_ : nullptr, brush.radius * std::min(stroke_.width, share), width, height, dx, dy);
     for (int i = 1; i <= steps; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
         SurfaceHit hit;
         hovers_ = surface_at(stroke_.x + dx * t, stroke_.y + dy * t, width, height, &d, skip, hit);
-        if (hovers_) { hover_ = hit; dab(d, hit); }
+        if (hovers_) { hover_ = hit; dab(d, hit, stroke_.width + (share - stroke_.width) * t); }
     }
     stroke_.x = x;
     stroke_.y = y;
+    stroke_.width = share;
 }
 
 // The blocks around a line, slab by slab along its longest axis.
@@ -1489,7 +1491,8 @@ bool SceneTools::pointer(const ui::PointerEventRef& ev, float x, float y, float 
         stroke_ = {};
         stroke_.x = x;
         stroke_.y = y;
-        const bool erase = ev.ctrl || brush.erase, more = erase || ev.shift;
+        stroke_.width = pen_width(ev);
+        const bool erase = ev.ctrl || brush.erase || ev.eraser, more = erase || ev.shift;
         SceneHandle grabbed;
         bool grabs = false;
         if (m != nullptr && !more) {
@@ -1522,18 +1525,18 @@ bool SceneTools::pointer(const ui::PointerEventRef& ev, float x, float y, float 
         ++revision_;
         if (grabs && handle < next.points.size()) { stroke_.handle = picked_ = handle; stroke_.grabbed = grabbed; return true; }
         (void)hover(&next);
-        if (hovers_) dab(next, hover_);
+        if (hovers_) dab(next, hover_, stroke_.width);
         return true;
     }
     if (d == nullptr) {
         if (stroke_.pressed) { stroke_ = {}; return ev.kind == "up"; }  // Escape or a rebuild ended it before the release
-        hover_erases_ = ev.ctrl || brush.erase;
+        hover_erases_ = ev.ctrl || brush.erase || ev.eraser;
         return ev.kind == "move" && hover(nullptr);
     }
     if (ev.kind != "move" && ev.kind != "up") return true;
     ++revision_;
     if (stroke_.handle == kNone) {
-        stroke_to(*d, x, y, width, height);
+        stroke_to(*d, x, y, width, height, ev.kind == "up" ? stroke_.width : pen_width(ev));  // a pen that lifts presses no more
         if (ev.kind == "up") { const bool over = hovers_; release(); hovers_ = over; }
         return true;
     }

@@ -39,6 +39,8 @@ struct PointerEventRef {
     PointerType pointer_type = PointerType::Mouse;
     bool eraser = false;
     int clicks = 1;  // PointerEvent::clicks of the press
+    bool barrel = false, upper = false;  // a pen's side buttons
+    float turn = 0.0f;                   // a pen's, in radians around its own axis
 };
 
 enum class NavigationDirection : std::uint8_t { None, Left, Up, Right, Down };  // the numbers of JAGE_NAV_* (abi.h)

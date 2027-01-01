@@ -27,6 +27,7 @@
 #include "jage/platform/backend.hpp"
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/display_rate.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
 
 namespace jage::platform {
@@ -203,6 +204,7 @@ struct WindowRecord {
     CGFloat scale = 1.0;  // framebuffer pixels per point, the one the drawable was sized with
     macos::TabletTranslator tablet;
     std::vector<Event> tablet_scratch;
+    std::int64_t tablet_up_ns = 0;  // since when a contact of the pen has no button down
     bool hosted = false;    // the view lives in a host's view (WindowDesc::host); `window` stays nil, the host's window is the view's
     __weak NSView* host = nil;
     bool host_gone = false;  // WindowClose was sent for a host that let the view go
@@ -346,6 +348,17 @@ void hosted_check(WindowRecord* r, WindowId id) {
     Event ev; ev.type = EventType::WindowClose; ev.window = id;
     push(ev);
 }
+// A tablet pulled out sends no lift: a contact whose button is up for a quarter second ends where it was.
+void tablet_check(WindowRecord* r, WindowId id) {
+    if (!r->tablet.in_contact() || ([NSEvent pressedMouseButtons] & 1u) != 0) { r->tablet_up_ns = 0; return; }
+    const std::int64_t now = monotonic_ns();
+    if (r->tablet_up_ns == 0) { r->tablet_up_ns = now; return; }
+    if (now - r->tablet_up_ns < 250'000'000) return;
+    r->tablet_up_ns = 0;
+    r->tablet_scratch.clear();
+    r->tablet.lose(id, r->tablet_scratch);
+    for (const Event& ev : r->tablet_scratch) push(ev);
+}
 // A point outside the view becomes the nearest one inside and the system cursor is put there; true when it was outside.
 bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     const NSRect b = r->view.bounds;
@@ -423,6 +436,7 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     s.device_id = static_cast<std::uint32_t>(e.deviceID);
     s.pointing_device_type = static_cast<std::uint32_t>(e.pointingDeviceType);
     s.entering = e.isEnteringProximity;
+    NSEvent.mouseCoalescingEnabled = !s.entering;  // a pen's every point arrives, not the last one of each frame
     s.mods = translate_mods(e.modifierFlags);
     if (e.window != nil) {
         const NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
@@ -448,6 +462,7 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     s.tilt_x = static_cast<float>(e.tilt.x);
     s.tilt_y = static_cast<float>(e.tilt.y);
     s.button_mask = static_cast<std::uint32_t>(e.buttonMask);
+    s.turn = e.rotation;
     s.mods = translate_mods(e.modifierFlags);
     r->tablet_scratch.clear();
     r->tablet.point(s, self.windowId, r->tablet_scratch);
@@ -487,16 +502,17 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
             s.tilt_x = static_cast<float>(e.tilt.x);
             s.tilt_y = static_cast<float>(e.tilt.y);
             s.button_mask = static_cast<std::uint32_t>(e.buttonMask);
+            s.turn = e.rotation;
             if (b == MouseButton::Left) {
                 if (type == EventType::MouseDown) s.action = macos::TabletAction::Down;
                 else if (type == EventType::MouseUp) s.action = macos::TabletAction::Up;
                 else s.action = (e.type == NSEventTypeLeftMouseDragged || r->tablet.in_contact()) ? macos::TabletAction::Drag : macos::TabletAction::Hover;
             } else if (type == EventType::MouseMove) {
                 s.action = r->tablet.in_contact() ? macos::TabletAction::Drag : macos::TabletAction::Hover;
-                s.barrel_hint = true;
+                (b == MouseButton::Right ? s.barrel_hint : s.upper_hint) = true;
             } else {
                 s.action = macos::TabletAction::ButtonChange;
-                s.barrel_hint = (type == EventType::MouseDown);
+                (b == MouseButton::Right ? s.barrel_hint : s.upper_hint) = type == EventType::MouseDown;
             }
             r->tablet_scratch.clear();
             r->tablet.point(s, self.windowId, r->tablet_scratch);
@@ -1336,7 +1352,7 @@ std::size_t poll_events(std::vector<Event>& out) {
             if (e.type == NSEventTypeKeyUp && (e.modifierFlags & NSEventModifierFlagCommand) != 0 && NSApp.keyWindow != nil) [NSApp.keyWindow sendEvent:e];
             else [NSApp sendEvent:e];
         }
-        for (const auto& [id, r] : g_windows) hosted_check(r, id);
+        for (const auto& [id, r] : g_windows) { hosted_check(r, id); tablet_check(r, id); }
         apple_poll_gamepads();
     }
     return backend::drain_events(out);

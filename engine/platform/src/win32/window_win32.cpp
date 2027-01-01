@@ -73,7 +73,7 @@ static_assert(static_cast<std::uint32_t>(PT_TOUCH) == win32::kPointerTouch && st
 static_assert(static_cast<std::uint32_t>(POINTER_FLAG_INRANGE) == win32::kPointerFlagInRange && static_cast<std::uint32_t>(POINTER_FLAG_INCONTACT) == win32::kPointerFlagInContact);
 static_assert(static_cast<std::uint32_t>(TOUCH_MASK_CONTACTAREA) == win32::kTouchMaskContactArea && static_cast<std::uint32_t>(TOUCH_MASK_PRESSURE) == win32::kTouchMaskPressure);
 static_assert(static_cast<std::uint32_t>(PEN_FLAG_BARREL) == win32::kPenFlagBarrel && static_cast<std::uint32_t>(PEN_FLAG_INVERTED) == win32::kPenFlagInverted && static_cast<std::uint32_t>(PEN_FLAG_ERASER) == win32::kPenFlagEraser);
-static_assert(static_cast<std::uint32_t>(PEN_MASK_PRESSURE) == win32::kPenMaskPressure && static_cast<std::uint32_t>(PEN_MASK_TILT_X) == win32::kPenMaskTiltX && static_cast<std::uint32_t>(PEN_MASK_TILT_Y) == win32::kPenMaskTiltY);
+static_assert(static_cast<std::uint32_t>(PEN_MASK_PRESSURE) == win32::kPenMaskPressure && static_cast<std::uint32_t>(PEN_MASK_TILT_X) == win32::kPenMaskTiltX && static_cast<std::uint32_t>(PEN_MASK_TILT_Y) == win32::kPenMaskTiltY && static_cast<std::uint32_t>(PEN_MASK_ROTATION) == win32::kPenMaskTurn);
 
 std::unordered_map<WindowId, WindowRecord*> g_windows;
 std::unordered_map<HWND, WindowId> g_by_hwnd;
@@ -420,7 +420,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     POINT at = h.pointerInfo.ptPixelLocation;
                     ::ScreenToClient(hwnd, &at);
                     pkts[k] = win32::PenPacket{pointer, static_cast<float>(at.x), static_cast<float>(at.y), h.pointerInfo.pointerFlags,
-                                               h.penFlags, h.penMask, h.pressure, h.tiltX, h.tiltY, mods};
+                                               h.penFlags, h.penMask, h.pressure, h.tiltX, h.tiltY, mods, h.rotation};
                 }
                 g_pointer_translator.translate_pen(pmsg, std::span<const win32::PenPacket>(pkts, count), scale, id, g_pointer_scratch);
             }

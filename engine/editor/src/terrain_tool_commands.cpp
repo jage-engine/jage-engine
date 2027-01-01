@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "jage/editor/commands.hpp"
+#include "jage/editor/pen_width.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/time.hpp"
@@ -175,16 +176,18 @@ CommandResult drag(Session& s, const CommandArgs& a) {
     bool begun = false;
     for (const Value& p : points->as_array()) {
         from = platform::monotonic_ns();
-        if (p.type() != Type::Array || p.as_array().size() != 2 || !p.as_array()[0].is_number() || !p.as_array()[1].is_number()) { v.editing->cancel(); return CommandResult::fail("points: [[x, y], ...] in viewport points, the press first"); }
+        const bool pressed = p.type() == Type::Array && p.as_array().size() == 3 && p.as_array()[2].is_number();
+        if (p.type() != Type::Array || (p.as_array().size() != 2 && !pressed) || !p.as_array()[0].is_number() || !p.as_array()[1].is_number()) { v.editing->cancel(); return CommandResult::fail("points: [[x, y], ...] in viewport points, the press first"); }
         const bool hit = v.editing->point_at(static_cast<float>(p.as_array()[0].as_double()), static_cast<float>(p.as_array()[1].as_double()), v.width, v.height, at);
+        const float width = pressed ? pen_width(static_cast<float>(p.as_array()[2].as_double())) : 1.0f;
         if (!begun) {
             if (!hit) return CommandResult::fail("no loaded terrain under the first point");
-            if (!v.editing->begin_drag(at, inverse != nullptr && inverse->type() == Type::Bool && inverse->as_bool(), error)) return CommandResult::fail(error);
+            if (!v.editing->begin_drag(at, inverse != nullptr && inverse->type() == Type::Bool && inverse->as_bool(), error, width)) return CommandResult::fail(error);
             begun = true;
             if (frames && !draw()) { v.editing->cancel(); return CommandResult::fail(error); }
             continue;
         }
-        if (hit) v.editing->aim(at);
+        if (hit) v.editing->aim(at, width);
         v.editing->advance(static_cast<std::uint32_t>(dabs));
         if (!frames) { v.editing->settle(); continue; }  // the next point meets the ground as this one left it
         if (!draw()) { v.editing->cancel(); return CommandResult::fail(error); }
@@ -314,7 +317,7 @@ constexpr CommandParam kPickParams[] = {
     {"height", "number", "the viewport's points, default its size"},
 };
 constexpr CommandParam kDragParams[] = {
-    {"points", "array", "[[x, y], ...] in viewport points: the press, the moves, the release", true},
+    {"points", "array", "[[x, y], ...] in viewport points: the press, the moves, the release; [x, y, pressure] as a pen, pressure 0 to 1", true},
     {"dabs", "number", "the least dabs a move paints, 1 to 32, default 1; a long move paints one each quarter radius"},
     {"frames", "bool", "draws a frame after every point and answers the time from the point to its finished frame, how many frames the physics ground is behind and the release's time"},
     {"inverse", "bool", "as a drag with Shift: raise lowers and lower raises, paint takes the layer under the press, hole closes"},

@@ -174,7 +174,7 @@ private:
         bool ready = false, over = false;           // `glb` is of the wanted state; nothing of it stays
         int lingers = 0;                            // frames the preview stays once the object is in the scene
     };
-    struct Stroke { bool pressed = false; std::uint64_t draft = 0; float x = 0, y = 0; StrokeRun run; std::size_t handle = ~std::size_t{0};
+    struct Stroke { bool pressed = false; std::uint64_t draft = 0; float x = 0, y = 0, width = 1; StrokeRun run; std::size_t handle = ~std::size_t{0};
         SceneHandle grabbed; bool moved = false; };
 
     [[nodiscard]] Draft& begin(const Tool& tool, const Made* made);
@@ -185,8 +185,8 @@ private:
     [[nodiscard]] bool surface_at(float x, float y, float width, float height, const Draft* on, std::span<const std::uint64_t> skip, SurfaceHit& hit);
     void release();                                  // a press that ends without its release keeps what it painted
     static void changed(Draft& d, std::size_t from);  // its points from there on
-    void dab(Draft& d, const SurfaceHit& hit);
-    void stroke_to(Draft& d, float x, float y, float width, float height);
+    void dab(Draft& d, const SurfaceHit& hit, float share);
+    void stroke_to(Draft& d, float x, float y, float width, float height, float share);
     static void count(Draft& d, const Piece& piece, bool more);
     [[nodiscard]] static bool measure(Draft& d, std::int64_t until);  // the cells the points need; false when `until` came first
     [[nodiscard]] bool gather(Draft& d, bool wait);  // the surfaces the points need; false while some are still read

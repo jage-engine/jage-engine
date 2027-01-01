@@ -42,6 +42,7 @@
 #include "jage/editor/menus.hpp"
 #include "jage/editor/orientation_gizmo.hpp"
 #include "jage/editor/panels.hpp"
+#include "jage/editor/pen_width.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/screenshot.hpp"
 #include "jage/editor/preferences.hpp"
@@ -623,12 +624,7 @@ public:
         return road_window::state(s).drag.active || scene_gizmo_dragging(s) || stroking(s);
     }
     // A tool of the view has the held left button.
-    bool stroking(Session& s) const {
-        const TerrainEditing* t = scene_view(s).terrain_editing();
-        const ObjectBrush* brush = find_object_brush(s);
-        const TilePalette* tp = find_tile_palette(s);
-        return !field_drag_.empty() || view_tools(s).pressed() || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
-    }
+    bool stroking(Session& s) const { return !field_drag_.empty() || stroke_held(s); }
     // A streamed world with nothing around the camera and nothing on its way says so, with the way back; a second of it, so loading and a fast flight show nothing.
     void show_nothing(Session& s, ui::Element& root, float dt) {
         if ((nothing_looked_ += dt) < 0.25f) return;
@@ -2820,11 +2816,14 @@ private:
             if (!hit) return true;
             if (b.brush == terrain::Brush::Flatten && ev.shift) { (void)s.run("terrain.brush", obj({{"height", Value(static_cast<double>(at.y))}})); return true; }
             std::string error;
-            if (!editing->begin_drag(at, ev.shift, error)) s.log(core::Severity::Warning, "editor", "terrain: " + error);
+            ground_width_ = pen_width(ev);
+            if (!editing->begin_drag(at, ev.shift || ev.eraser, error, ground_width_)) s.log(core::Severity::Warning, "editor", "terrain: " + error);
             return true;
         }
         if (!editing->dragging()) return ev.kind == "move";
-        if (hit) editing->aim(at);
+        // a pen that lifts presses no more: the last place has the width before it
+        if (ev.kind != "up") ground_width_ = pen_width(ev);
+        if (hit) editing->aim(at, ground_width_);
         if (ev.kind == "up") (void)editing->end_drag();
         return true;
     }
@@ -2857,6 +2856,7 @@ private:
         return true;
     }
     float outline_x_ = 0, outline_y_ = 0;
+    float ground_width_ = 1;
     TerrainPoint outline_from_;
     // The gizmo's drag from where the press began to a window point; `live` while the pointer may still move.
     void drag_gizmo(Session& s, const ui::Rect& r, float x, float y, bool live) {
@@ -3414,5 +3414,12 @@ JAGE_EDITOR_MOUSE_ACTION("camera.pan", "Pan", "View", "Middle Mouse", "moves the
 JAGE_EDITOR_MOUSE_ACTION("camera.zoom", "Zoom", "View", "", "moves the camera to its pivot or away from it; the wheel does so without a button");
 JAGE_EDITOR_KEY_MODE("viewport/terrain", "Scene, Terrain tool");
 JAGE_EDITOR_KEY_MODE("viewport/spline", "Scene, Spline tool");
+
+bool stroke_held(Session& s) {
+    const TerrainEditing* t = scene_view(s).terrain_editing();
+    const ObjectBrush* brush = find_object_brush(s);
+    const TilePalette* tiles = find_tile_palette(s);
+    return view_tools(s).pressed() || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tiles != nullptr && tiles->dragging());
+}
 
 }  // namespace jage::editor

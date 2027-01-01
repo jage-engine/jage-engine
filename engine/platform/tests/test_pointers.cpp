@@ -6,6 +6,7 @@
 #include "macos_tablet_translate.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/inject.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/pointer.hpp"
 #include "jage/test/test.hpp"
 #include "win32_pointer_translate.hpp"
@@ -354,4 +355,57 @@ JAGE_TEST(pointers, pen_state_edges_sanitization_and_uncoalesced_pointer_events_
     });
     JAGE_CHECK(cancel_it != reset_evs.end() && cancel_it->x == 42.0f && cancel_it->y == 54.0f && cancel_it->eraser && cancel_it->barrel);
     clear_input();
+}
+
+// The pen in the mouse's place: every point goes through with its values, the mouse and a second pen stay out of a stroke, a side button
+// over the tablet is a mouse button of its own, and a tablet pulled out ends the contact where it was.
+JAGE_TEST(pointers, a_pen_stands_in_the_mouses_place_and_nothing_else_ends_its_stroke) {
+    p::PenPointer pen;
+    std::vector<p::Event> out;
+    const auto send = [&](p::EventType type, float x, std::uint32_t id = 1, bool barrel = false, p::PointerKind kind = p::PointerKind::Pen) {
+        p::Event e;
+        e.type = type;
+        e.pointer_kind = kind;
+        e.touch = id;
+        e.x = x;
+        e.pressure = 0.5f;
+        e.turn = 2;
+        e.barrel = barrel;
+        out.clear();
+        pen.take(e, false, out);
+    };
+    using T = p::EventType;
+    send(T::PenHover, 1);
+    JAGE_CHECK(out.size() == 1 && out[0].type == T::MouseMove);
+    send(T::PenHover, 1, 1, true);
+    JAGE_CHECK(out.size() == 2 && out[1].type == T::MouseDown && out[1].button == p::MouseButton::Right);
+    send(T::PenHover, 2);
+    JAGE_CHECK(out.size() == 2 && out[1].type == T::MouseUp && out[1].button == p::MouseButton::Right);
+    send(T::TouchBegan, 3);
+    JAGE_CHECK(out.size() == 1 && out[0].type == T::MouseDown && out[0].button == p::MouseButton::Left && out[0].pressure == 0.5f && out[0].turn == 2);
+    send(T::MouseMove, 90, 0, false, p::PointerKind::Mouse);
+    JAGE_CHECK(out.empty());
+    send(T::MouseUp, 90, 0, false, p::PointerKind::Mouse);
+    JAGE_CHECK(out.empty());
+    send(T::TouchMoved, 80, 2);
+    JAGE_CHECK(out.empty());
+    send(T::TouchMoved, 4, 1, true);
+    JAGE_CHECK(out.size() == 1 && out[0].type == T::MouseMove && out[0].barrel && pen.presses());
+    send(T::TouchCancelled, 4);
+    JAGE_CHECK(out.size() == 1 && out[0].type == T::TouchCancelled && !pen.presses());
+
+    namespace m = jage::platform::macos;
+    m::TabletTranslator tablet;
+    m::TabletPointSample s;
+    s.action = m::TabletAction::Down;
+    s.x = 5;
+    s.pressure = 0.5f;
+    s.turn = 450;
+    s.button_mask = 5;
+    out.clear();
+    tablet.point(s, 1, out);
+    JAGE_CHECK(out.size() == 1 && std::fabs(out[0].turn - 1.5707963f) < 1e-5f && out[0].upper && !out[0].barrel);
+    out.clear();
+    tablet.lose(1, out);
+    JAGE_CHECK(out.size() == 2 && out[0].type == T::TouchCancelled && out[0].x == 5 && out[1].type == T::PenLeave && !tablet.in_contact());
 }

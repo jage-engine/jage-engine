@@ -25,7 +25,8 @@ void TabletTranslator::forget() noexcept {
     in_proximity_ = false;
     in_contact_ = false;
     eraser_ = false;
-    barrel_ = false;
+    barrel_ = upper_ = false;
+    turn_ = 0.0f;
     device_id_ = 0;
     x_ = y_ = tilt_x_ = tilt_y_ = 0.0f;
 }
@@ -54,6 +55,8 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
             e.tilt_y = tilt_y_;
             e.eraser = eraser_;
             e.barrel = barrel_;
+            e.upper = upper_;
+            e.turn = turn_;
             e.mods = sample.mods;
             out.push_back(e);
         }
@@ -73,6 +76,8 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
         cancel.tilt_y = tilt_y_;
         cancel.eraser = eraser_;
         cancel.barrel = barrel_;
+        cancel.upper = upper_;
+        cancel.turn = turn_;
         cancel.mods = sample.mods;
         out.push_back(cancel);
     }
@@ -89,6 +94,8 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
     forget();
 }
 
+void TabletTranslator::lose(WindowId window, std::vector<Event>& out) { proximity(TabletProximitySample{}, window, out); }
+
 void TabletTranslator::point(const TabletPointSample& sample, WindowId window, std::vector<Event>& out) {
     in_proximity_ = true;
     if (sample.device_id != 0) device_id_ = sample.device_id;
@@ -98,6 +105,9 @@ void TabletTranslator::point(const TabletPointSample& sample, WindowId window, s
     // AppKit NSEvent.tilt.y is bottom-up (+1 toward top); negate to match JAGE screen +y down
     tilt_y_ = clamp_tilt(-sample.tilt_y);
     barrel_ = ((sample.button_mask & 2u) != 0) || sample.barrel_hint;
+    upper_ = ((sample.button_mask & 4u) != 0) || sample.upper_hint;
+    constexpr float kDegree = 0.0174532925f;
+    turn_ = std::isfinite(sample.turn) ? (sample.turn - 360.0f * std::floor(sample.turn / 360.0f)) * kDegree : 0.0f;
     const float pressure = clamp_pressure(sample.pressure);
 
     Event e;
@@ -110,6 +120,8 @@ void TabletTranslator::point(const TabletPointSample& sample, WindowId window, s
     e.tilt_y = tilt_y_;
     e.eraser = eraser_;
     e.barrel = barrel_;
+    e.upper = upper_;
+    e.turn = turn_;
     e.mods = sample.mods;
 
     if (sample.action == TabletAction::Down) {

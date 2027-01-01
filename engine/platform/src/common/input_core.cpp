@@ -106,6 +106,12 @@ constexpr float sanitize_radius(float v) noexcept {
 constexpr float sanitize_tilt(float v) noexcept {
     return std::isfinite(v) ? std::clamp(v, -1.0f, 1.0f) : 0.0f;
 }
+float sanitize_turn(float v) noexcept {
+    constexpr float kRound = 6.28318531f;
+    if (!std::isfinite(v)) return 0.0f;
+    const float in = std::fmod(v, kRound);
+    return in < 0.0f ? in + kRound : in;
+}
 
 constexpr std::uint32_t kPenBitInRange = 1u << 0;
 constexpr std::uint32_t kPenBitTip = 1u << 1;
@@ -516,6 +522,7 @@ void pointer_event(Core& c, const Event& e, bool observing = false) {
         p->pointer_kind = kind;
         p->eraser = mouse ? false : e.eraser;
         p->barrel = mouse ? false : e.barrel;
+        p->upper = mouse ? false : e.upper;
         p->timestamp_ns = c.input_timestamp;
         PointerState rec = *p;
         rec.delta_x = rec.delta_y = 0.0f;
@@ -544,6 +551,8 @@ void pointer_event(Core& c, const Event& e, bool observing = false) {
     p->tilt_y = mouse ? 0.0f : sanitize_tilt(e.tilt_y);
     p->eraser = mouse ? false : e.eraser;
     p->barrel = mouse ? false : e.barrel;
+    p->upper = mouse ? false : e.upper;
+    p->turn = mouse ? 0.0f : sanitize_turn(e.turn);
     PointerState rec = *p;
     rec.phase = began ? TouchPhase::Began : ended ? TouchPhase::Ended : TouchPhase::Moved;
     rec.delta_x = step_dx;
@@ -596,6 +605,8 @@ void enable_pointers(Core& c) {
         p.pointer_kind = t.pointer_kind;
         p.eraser = t.eraser;
         p.barrel = t.barrel;
+        p.upper = t.upper;
+        p.turn = t.turn;
         for (const Event& e : c.frame) {
             if (e.window == t.window && e.touch == t.id && (e.type == EventType::TouchBegan || e.type == EventType::TouchMoved)) {
                 p.x = e.x;
@@ -745,7 +756,7 @@ void apply_event(Core& c, const Event& e) {
             if (slot != nullptr) {
                 *slot = TouchPoint{e.touch, e.window, e.x, e.y, sanitize_pressure(e.pressure, 1.0f), e.indirect,
                                    sanitize_radius(e.radius), sanitize_tilt(e.tilt_x), sanitize_tilt(e.tilt_y),
-                                   e.pointer_kind, e.eraser, e.barrel};
+                                   e.pointer_kind, e.eraser, e.barrel, e.upper, sanitize_turn(e.turn)};
             }
             if (!e.indirect && e.pointer_kind == PointerKind::Touch) {
                 if (e.type == EventType::TouchBegan) touch_slot_began(c, e);
@@ -790,7 +801,8 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_state.tip = false;
         c.pen_state.id = 0;
         c.pen_state.eraser = false;
-        c.pen_state.barrel = false;
+        c.pen_state.barrel = c.pen_state.upper = false;
+        c.pen_state.turn = 0.0f;
         c.pen_state.pressure = 0.0f;
         c.pen_state.radius = 0.0f;
         c.pen_state.tilt_x = 0.0f;
@@ -806,6 +818,8 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_state.tip = false;
         c.pen_state.eraser = e.eraser;
         c.pen_state.barrel = e.barrel;
+        c.pen_state.upper = e.upper;
+        c.pen_state.turn = sanitize_turn(e.turn);
         c.pen_state.pressure = 0.0f;
         c.pen_state.radius = sanitize_radius(e.radius);
         c.pen_state.tilt_x = sanitize_tilt(e.tilt_x);
@@ -819,6 +833,8 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_state.eraser = e.eraser;
         c.pen_state.tip = !e.eraser;
         c.pen_state.barrel = e.barrel;
+        c.pen_state.upper = e.upper;
+        c.pen_state.turn = sanitize_turn(e.turn);
         c.pen_state.pressure = sanitize_pressure(e.pressure, 1.0f);
         c.pen_state.radius = sanitize_radius(e.radius);
         c.pen_state.tilt_x = sanitize_tilt(e.tilt_x);
@@ -832,6 +848,8 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_state.tip = false;
         c.pen_state.eraser = e.eraser;
         c.pen_state.barrel = e.barrel;
+        c.pen_state.upper = e.upper;
+        c.pen_state.turn = sanitize_turn(e.turn);
         c.pen_state.pressure = 0.0f;
         c.pen_state.radius = 0.0f;
         c.pen_state.tilt_x = sanitize_tilt(e.tilt_x);
@@ -842,7 +860,8 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_state.contact = false;
         c.pen_state.tip = false;
         c.pen_state.eraser = false;
-        c.pen_state.barrel = false;
+        c.pen_state.barrel = c.pen_state.upper = false;
+        c.pen_state.turn = 0.0f;
         c.pen_state.pressure = 0.0f;
         c.pen_state.radius = 0.0f;
         c.pen_state.tilt_x = 0.0f;
@@ -980,6 +999,7 @@ void blur(Core& c, const Event& e, std::vector<Event>& out) {
             u.pointer_kind = c.touch_list[i].pointer_kind;
             u.eraser = c.touch_list[i].eraser;
             u.barrel = c.touch_list[i].barrel;
+            u.upper = c.touch_list[i].upper;
             cancels.push_back(u);
         }
     take(c, e, out);  // marks what was held released and clears it
@@ -1285,6 +1305,8 @@ void end_modal_input() {
         e.pointer_kind = p.pointer_kind;
         e.eraser = p.eraser;
         e.barrel = p.barrel;
+        e.upper = p.upper;
+        e.turn = p.turn;
         e.x = p.x;
         e.y = p.y;
         e.pressure = e.radius = 0.0f;
@@ -2460,6 +2482,8 @@ void inject_pen(WindowId window, const PenInput& input) {
     e.pointer_kind = PointerKind::Pen;
     e.eraser = input.eraser;
     e.barrel = input.barrel;
+    e.upper = input.upper;
+    e.turn = sanitize_turn(input.turn);
     e.tilt_x = sanitize_tilt(input.tilt_x);
     e.tilt_y = sanitize_tilt(input.tilt_y);
     e.mods = mods_of(c.injected_keys);

@@ -82,6 +82,8 @@ struct Event {
     PointerKind pointer_kind = PointerKind::Touch;  // Touch*, Pen*, Mouse*: device family
     bool eraser = false;          // Pen*: inverted eraser end active
     bool barrel = false;          // Pen*: barrel side button held
+    bool upper = false;           // Pen*: the second side button held
+    float turn = 0.0f;            // Pen*: radians around its own axis, clockwise from above, 0 to 2 pi; 0 for a pen that does not say
     bool indirect = false;        // Touch*: a trackpad finger
     bool injected = false;        // queued by inject.hpp, not by the window system: it does not depend on the window's focus
     bool contained = false;       // injected under a ContainedInput: for the game alone, a host drops what the game does not take
@@ -365,6 +367,8 @@ struct TouchPoint {
     PointerKind pointer_kind = PointerKind::Touch;
     bool eraser = false;
     bool barrel = false;
+    bool upper = false;
+    float turn = 0.0f;
 };
 [[nodiscard]] std::span<const TouchPoint> touches() noexcept;
 
@@ -377,11 +381,13 @@ struct PenState {
     bool eraser = false;   // eraser end active (hovering or touching)
     bool contact = false;  // touching surface (tip or eraser end)
     bool barrel = false;   // barrel side button pressed
+    bool upper = false;    // the second side button pressed
     float x = 0, y = 0;
     float delta_x = 0, delta_y = 0;
     float pressure = 0.0f;
     float radius = 0.0f;
     float tilt_x = 0.0f, tilt_y = 0.0f;
+    float turn = 0.0f;     // radians around its own axis, 0 to 2 pi
 };
 [[nodiscard]] PenState pen_snapshot() noexcept;
 [[nodiscard]] bool pen_tip_pressed() noexcept;

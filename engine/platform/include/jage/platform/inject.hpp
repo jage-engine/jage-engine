@@ -29,6 +29,8 @@ struct PenInput {
     float tilt_x = 0.0f, tilt_y = 0.0f;         // -1 to 1 (+x right, +y down)
     bool eraser = false;
     bool barrel = false;
+    bool upper = false;                         // the second side button
+    float turn = 0.0f;                          // radians around its own axis, 0 to 2 pi
     bool in_range = true;                       // false emits PenLeave
 };
 void inject_pen(WindowId window, const PenInput& input);

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "jage/core/lifetime.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/ui/document.hpp"
@@ -157,6 +158,8 @@ private:
     [[nodiscard]] HostWindow* other_window(const HostWindow& from, float& x, float& y);  // the window under a drag that left `from`, the point in it
     WindowHostDesc desc_;
     WindowHostHooks hooks_;
+    void route(HostWindow& w, const platform::Event& e);  // one event in the mouse's terms
+    platform::PenPointer pen_;
     bool control_press_ = false;  // macOS: the left button went down with Control, so it stands for the right one
     bool control_held_ = false;   // macOS: and it is still down
     bool platform_up_ = false, quit_ = false, painted_ = true;

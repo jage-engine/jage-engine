@@ -4916,7 +4916,7 @@ float Session::timer_due() const noexcept {
     if (client_rows_moved_) progress = std::min(progress, static_cast<float>(std::max(0.0, 1.0 - client_rows_age_)));
     if (agent_working()) progress = std::min(progress, static_cast<float>(kAgentSeconds - agent_quiet_));
     if (std::ranges::any_of(started_editors_, [](const StartedEditor& e) { return !e.program.empty() && e.watch.listening(); })) progress = std::min(progress, 0.1f);
-    if (!autosave_due() || playing()) return progress;
+    if (!autosave_due() || playing() || stroke_held_) return progress;
     return std::min(progress, std::max(0.0f, autosave_quiet_seconds - since_edit_));
 }
 

@@ -336,7 +336,7 @@ bool TerrainEditing::ground_height(float x, float z, float& y) const {
     return true;
 }
 
-bool TerrainEditing::begin_drag(const TerrainPoint& at, bool inverse, std::string& error) {
+bool TerrainEditing::begin_drag(const TerrainPoint& at, bool inverse, std::string& error, float width) {
     corridor_follow_finish(s_);  // a river's ground written under the stroke would refuse it
     cancel();
     before_frame();  // an edit not shown yet would come over the first dabs
@@ -371,8 +371,11 @@ bool TerrainEditing::begin_drag(const TerrainPoint& at, bool inverse, std::strin
     const float strength = b.strength[static_cast<std::size_t>(brush)];
     dab_.strength = share(brush) ? std::clamp(strength, 0.0f, 1.0f) : strength / static_cast<float>(kTerrainDabsPerSecond);
     dab_.height = b.height_from_ground || brush != tr::Brush::Flatten ? at.y : b.height;
-    dab_.x = aim_x_ = grid64(to_sample_x(static_cast<double>(at.x)));
-    dab_.z = aim_z_ = grid64(to_sample_z(static_cast<double>(at.z)));
+    dab_.x = grid64(to_sample_x(static_cast<double>(at.x)));
+    dab_.z = grid64(to_sample_z(static_cast<double>(at.z)));
+    width_ = brush == tr::Brush::Ramp ? 1 : width;
+    aim_ = {dab_.x, dab_.z, width_};
+    aims_.clear();
     command_ = "terrain." + std::string(name_of(brush));
     if (terrain_quad_brush(brush)) {
         dab_.cut = !inverse;
@@ -388,15 +391,18 @@ bool TerrainEditing::begin_drag(const TerrainPoint& at, bool inverse, std::strin
     refusal_.clear();
     warned_failed_chunk_ = false;
     if (brush == tr::Brush::Ramp) return true;
-    if (!add_dab(dab_)) { error = refusal_; live_.reset(); quads_.reset(); return false; }
-    path_.emplace_back(dab_.x, dab_.z);
+    tr::Stroke first = dab_;
+    first.radius *= width_;
+    if (!add_dab(first)) { error = refusal_; live_.reset(); quads_.reset(); return false; }
+    path_.push_back({dab_.x, dab_.z, width_});
     show_live();
     return true;
 }
 
-void TerrainEditing::aim(const TerrainPoint& at) {
-    aim_x_ = grid64(to_sample_x(static_cast<double>(at.x)));
-    aim_z_ = grid64(to_sample_z(static_cast<double>(at.z)));
+void TerrainEditing::aim(const TerrainPoint& at, float width) {
+    const Aim next{grid64(to_sample_x(static_cast<double>(at.x))), grid64(to_sample_z(static_cast<double>(at.z))), width};
+    if (dragging() && dab_.brush != tr::Brush::Ramp && (next.x != aim_.x || next.z != aim_.z || next.width != aim_.width)) aims_.push_back(next);
+    aim_ = next;
     if (dragging() && dab_.brush == tr::Brush::Ramp) dab_.end_height = at.y;
 }
 
@@ -404,8 +410,8 @@ void TerrainEditing::advance(std::uint32_t timed_dabs) {
     if (!dragging()) return;
     JAGE_PROFILE_ZONE("editor.terrain.drag", "editor");
     if (dab_.brush == tr::Brush::Ramp) {
-        if (dab_.end_x == aim_x_ && dab_.end_z == aim_z_) return;
-        dab_.end_x = aim_x_; dab_.end_z = aim_z_;
+        if (dab_.end_x == aim_.x && dab_.end_z == aim_.z) return;
+        dab_.end_x = aim_.x; dab_.end_z = aim_.z;
         live_->reset();
         path_.clear();
         // the ends lie on the ground as it was, not on the ramp shown over it
@@ -414,24 +420,42 @@ void TerrainEditing::advance(std::uint32_t timed_dabs) {
         const auto sample = [](double v) { return static_cast<std::uint32_t>(std::max(0.0, std::round(v))); };
         if (live_->height(sample(dab_.end_x), sample(dab_.end_z), h, why)) dab_.end_height = h;
         refusal_.clear();
-        if ((dab_.end_x != dab_.x || dab_.end_z != dab_.z) && !failed_chunk_in_dab(dab_, refusal_) && live_->add(dab_, refusal_)) path_.emplace_back(dab_.x, dab_.z);
+        if ((dab_.end_x != dab_.x || dab_.end_z != dab_.z) && !failed_chunk_in_dab(dab_, refusal_) && live_->add(dab_, refusal_)) path_.push_back({dab_.x, dab_.z, 1});
         show_live();
         return;
     }
-    const double dx = aim_x_ - dab_.x, dz = aim_z_ - dab_.z;
-    const double step = std::max(1.0, static_cast<double>(dab_.radius) * (w_.terrain_block.samples - 1) / w_.grid.cell * 0.25);
-    const auto travelled = static_cast<std::uint32_t>(std::min(1e6, std::ceil(std::sqrt(dx * dx + dz * dz) / step)));
+    // the way through every point since the last dab, by its length: a fast circle stays round however few frames it has
+    if (aims_.empty()) aims_.push_back({dab_.x, dab_.z, width_});
+    double length = 0, x = dab_.x, z = dab_.z;
+    float least = width_;
+    for (const Aim& a : aims_) { length += std::hypot(a.x - x, a.z - z); x = a.x; z = a.z; least = std::min(least, a.width); }
+    const double step = std::max(1.0, static_cast<double>(dab_.radius * least) * (w_.terrain_block.samples - 1) / w_.grid.cell * 0.25);
+    const auto travelled = static_cast<std::uint32_t>(std::min(1e6, std::ceil(length / step)));
     const std::uint32_t n = std::min(std::max(timed_dabs, travelled), kMaxDabsPerFrame);
-    const double from_x = dab_.x, from_z = dab_.z;
+    if (n == 0) { if (width_ == aims_.back().width) aims_.clear(); return; }
+    std::size_t leg = 0;
+    Aim from{dab_.x, dab_.z, width_};
+    double before = 0, leg_length = std::hypot(aims_[0].x - from.x, aims_[0].z - from.z);
     for (std::uint32_t i = 1; i <= n && path_.size() < kMaxDabs; ++i) {
+        const double at = length * i / n;
+        while (leg + 1 < aims_.size() && (i == n || before + leg_length < at)) {
+            before += leg_length;
+            from = aims_[leg++];
+            leg_length = std::hypot(aims_[leg].x - from.x, aims_[leg].z - from.z);
+        }
+        const Aim& to = aims_[leg];
+        const double t = i == n || leg_length <= 0 ? 1 : std::clamp((at - before) / leg_length, 0.0, 1.0);
         tr::Stroke d = dab_;
-        d.x = i == n ? aim_x_ : grid64(from_x + dx * i / n);
-        d.z = i == n ? aim_z_ : grid64(from_z + dz * i / n);
+        d.x = t == 1 ? to.x : grid64(from.x + (to.x - from.x) * t);
+        d.z = t == 1 ? to.z : grid64(from.z + (to.z - from.z) * t);
+        width_ = t == 1 ? to.width : from.width + (to.width - from.width) * static_cast<float>(t);
+        d.radius = dab_.radius * width_;
         refusal_.clear();
         dab_.x = d.x; dab_.z = d.z;
-        if (add_dab(d)) path_.emplace_back(d.x, d.z);
+        if (add_dab(d)) path_.push_back({d.x, d.z, width_});
     }
-    if (n != 0) show_live();
+    aims_.clear();
+    show_live();
 }
 
 bool TerrainEditing::failed_chunk_in_dab(const tr::Stroke& dab, std::string& reason) const {
@@ -513,8 +537,9 @@ void TerrainEditing::show_live() {
 Value TerrainEditing::params() const {
     Object o;
     const auto number = [&](const char* key, double v) { o.emplace_back(key, Value(v)); };
-    number("x", path_.front().first);
-    number("z", path_.front().second);
+    number("x", path_.front().x);
+    number("z", path_.front().z);
+    if (path_.front().width != 1) number("width", static_cast<double>(path_.front().width));
     number("radius", static_cast<double>(dab_.radius));
     number("strength", static_cast<double>(dab_.strength));
     o.emplace_back("falloff", Value(std::string(kTerrainFalloffNames[static_cast<std::size_t>(dab_.falloff)])));
@@ -526,7 +551,11 @@ Value TerrainEditing::params() const {
     if (dab_.brush == tr::Brush::Hole) o.emplace_back("cut", Value(dab_.cut));
     if (path_.size() > 1) {
         Array path;
-        for (std::size_t i = 1; i < path_.size(); ++i) path.emplace_back(Value(Array{Value(path_[i].first), Value(path_[i].second)}));
+        for (std::size_t i = 1; i < path_.size(); ++i) {
+            Array at{Value(path_[i].x), Value(path_[i].z)};
+            if (path_[i].width != 1) at.emplace_back(static_cast<double>(path_[i].width));
+            path.emplace_back(std::move(at));
+        }
         o.emplace_back("path", Value(std::move(path)));
     }
     return Value(std::move(o));

@@ -5826,13 +5826,13 @@ struct SheetView {
     }
     ~SheetView() { g_sheet = {}; }
     // An event of the mouse, or of the pen with a pressure, at a place of the world.
-    void send(const char* kind, float x, float y, float z, float pressure = -1) {
+    void send(const char* kind, float x, float y, float z, float pressure = -1, bool eraser = false) {
         const jage::ui::Rect r = canvas->box().world;
         const float w[3] = {x, y, z};
         float px = 0, py = 0, depth = 0;
         JAGE_CHECK(ed::world_to_view(s.camera, r.width, r.height, w, px, py, depth));
         jage::ui::PointerEventRef ev{kind, r.x + px, r.y + py, 1};
-        if (pressure >= 0) { ev.pointer_type = jage::ui::PointerType::Pen; ev.pressure = pressure; ev.tilt_x = 0.25f; }
+        if (pressure >= 0) { ev.pointer_type = jage::ui::PointerType::Pen; ev.pressure = pressure; ev.tilt_x = 0.25f; ev.turn = 1; ev.eraser = eraser; ev.barrel = eraser; }
         canvas->on_pointer(*canvas, ev);
     }
     std::array<int, 3> pixel(float x, float y, float z) {
@@ -5896,6 +5896,21 @@ JAGE_TEST(view_tool, a_sheets_corner_is_dragged_in_the_scene_view_and_one_undo_t
     v.s.tick(1.0f / 60);
     JAGE_CHECK(p::exists(file) && v.s.active()->doc->content_hash() != hash && v.s.active()->undo->undo_count() == steps + 1);
     JAGE_CHECK(v.s.run("edit.undo").ok && !p::exists(file) && v.s.active()->doc->content_hash() == hash);
+}
+
+// Acceptance: a library's tool is told of the eraser end, the turn and the side button with every point.
+JAGE_TEST(view_tool, the_eraser_end_and_the_turn_reach_the_tool) {
+    if (!jage::test::require_native_backend("the points of a pen")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    (void)v.pixel(0, 0.5f, 0.8f);
+    v.send("down", -0.3f, 0.2f, 0.8f, 0.5f, true);
+    v.send("move", -0.2f, 0.2f, 0.8f, 0.5f, true);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.press.input.eraser && g_sheet.given.size() == 1 && g_sheet.given[0].eraser && g_sheet.given[0].barrel && g_sheet.given[0].turn == 1);
+    v.send("cancel", -0.2f, 0.2f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.releases == 1);
 }
 
 JAGE_TEST(view_tool, twelve_pen_points_of_one_frame_arrive_as_twelve_with_their_pressure) {

@@ -116,6 +116,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
         const bool barrel = (p.pen_flags & kPenFlagBarrel) != 0;
         const float tx = (p.pen_mask & kPenMaskTiltX) != 0 ? pen_tilt(p.tilt_x) : 0.0f;
         const float ty = (p.pen_mask & kPenMaskTiltY) != 0 ? pen_tilt(p.tilt_y) : 0.0f;
+        const float turn = (p.pen_mask & kPenMaskTurn) != 0 ? static_cast<float>(p.turn % 360u) * 0.0174532925f : 0.0f;
         const float pressure = (p.pen_mask & kPenMaskPressure) != 0 ? std::clamp(static_cast<float>(p.pressure) / 1024.0f, 0.0f, 1.0f) : 1.0f;
 
         if (msg == PointerMessage::Leave && last) {
@@ -131,6 +132,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 cancel.pressure = 0.0f;
                 cancel.tilt_x = tx;
                 cancel.tilt_y = ty;
+                cancel.turn = turn;
                 cancel.eraser = eraser;
                 cancel.barrel = barrel;
                 cancel.mods = p.mods;
@@ -169,6 +171,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             e.pressure = pressure;
             e.tilt_x = tx;
             e.tilt_y = ty;
+            e.turn = turn;
             e.eraser = eraser;
             e.barrel = barrel;
             e.mods = p.mods;
@@ -187,6 +190,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             e.pressure = 0.0f;
             e.tilt_x = tx;
             e.tilt_y = ty;
+            e.turn = turn;
             e.eraser = eraser;
             e.barrel = barrel;
             e.mods = p.mods;
@@ -204,6 +208,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 e.pressure = pressure;
                 e.tilt_x = tx;
                 e.tilt_y = ty;
+                e.turn = turn;
                 e.eraser = eraser;
                 e.barrel = barrel;
                 e.mods = p.mods;
@@ -219,6 +224,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 e.pressure = 0.0f;
                 e.tilt_x = tx;
                 e.tilt_y = ty;
+                e.turn = turn;
                 e.eraser = eraser;
                 e.barrel = barrel;
                 e.mods = p.mods;

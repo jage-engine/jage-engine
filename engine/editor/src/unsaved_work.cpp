@@ -350,6 +350,7 @@ void Session::autosave_step(float dt) {
     if (!autosave_due()) return;
     since_edit_ += dt;
     since_due_ += dt;
+    if (stroke_held_) return;
     if (since_edit_ >= autosave_quiet_seconds || since_due_ >= std::max(kCopyAtLatest, autosave_quiet_seconds)) { if (frame_loop && watch_in_background) { flush_non_pointer_world_rehomes(); write_copy_beside(); } else write_due_copy(); }
 }
 

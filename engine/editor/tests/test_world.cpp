@@ -10987,6 +10987,135 @@ JAGE_TEST(terrain_tool, a_release_and_the_next_press_in_one_frame_keep_two_disti
     }
 }
 
+namespace {
+// A pen over the Scene view, in parts of it, as the window system sends it.
+p::Event pen_at(const Mouse& mouse, p::EventType type, float x, float y, float pressure, bool eraser = false) {
+    p::Event e;
+    e.type = type;
+    e.pointer_kind = p::PointerKind::Pen;
+    e.touch = 7;
+    e.x = mouse.canvas.x + x * mouse.canvas.width;
+    e.y = mouse.canvas.y + y * mouse.canvas.height;
+    e.pressure = pressure;
+    e.eraser = eraser;
+    return e;
+}
+}  // namespace
+
+// Acceptance: 240 points of a pen in a second of 60 frames are one round stroke, five turns of 20 metres; one point for each frame leaves a polygon that cuts the corners by 0.7 m.
+JAGE_TEST(terrain_tool, a_fast_circle_of_the_pen_keeps_every_point_of_a_frame) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-terrain-pen", false);
+    (void)make_terrain_world(tmp.path());
+    TerrainBench bench(tmp.path());
+    if (bench.tool == nullptr || !bench.mouse) return;
+    ed::Session& s = bench.s;
+    const std::string log = p::join(tmp.path(), "session.jsonl");
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(4.0)}, {"strength", j::Value(5.0)}})).ok);
+    bench.place();
+    s.set_command_log(log);
+    const Mouse& mouse = *bench.mouse;
+    ed::TerrainPoint centre, side;
+    JAGE_CHECK(bench.tool->point_at(0.5f * mouse.canvas.width, 0.5f * mouse.canvas.height, mouse.canvas.width, mouse.canvas.height, centre));
+    JAGE_CHECK(bench.tool->point_at(0.5f * mouse.canvas.width + 100, 0.5f * mouse.canvas.height, mouse.canvas.width, mouse.canvas.height, side));
+    const float points = 100 * 20 / std::hypot(side.x - centre.x, side.z - centre.z);
+    const auto at = [&](int i, p::EventType type, float pressure) {
+        const float a = static_cast<float>(i) * 6.28318531f / 48;
+        bench.app->handle_event(pen_at(mouse, type, 0.5f + points * std::cos(a) / mouse.canvas.width, 0.5f + points * std::sin(a) / mouse.canvas.height, pressure));
+    };
+    at(0, p::EventType::TouchBegan, 0.5f);
+    for (int i = 1; i <= 240; ++i) {
+        at(i, p::EventType::TouchMoved, 0.5f);
+        if (i % 4 == 0) JAGE_CHECK(bench.app->frame(1.0f / 60));
+    }
+    at(240, p::EventType::TouchEnded, 0);
+    bench.tool->settle();
+    s.set_command_log({});
+    std::string text;
+    JAGE_CHECK(!bench.tool->dragging() && p::read_text(log, text));
+    const std::size_t path = text.find("\"path\":[");
+    JAGE_CHECK(path != std::string::npos && text.find("\"width\":0.55") != std::string::npos);
+    double off = 0;
+    int dabs = 0;
+    for (std::size_t i = path + 8; i < text.size() && text[i] != ']'; ++dabs) {  // [[x,z,width],...] in samples of the grid
+        const char* from = text.c_str() + i + 1;
+        char* end = nullptr;
+        const double x = std::strtod(from, &end), z = std::strtod(end + 1, &end);
+        const auto& w = *ed::scene_view(s).streamed();
+        const double metre = w.grid.cell / (w.terrain_block.samples - 1);
+        off = std::max(off, std::fabs(std::hypot(x * metre + w.grid.origin_x - static_cast<double>(centre.x), z * metre + w.grid.origin_z - static_cast<double>(centre.z)) - 20));
+        i = text.find(']', i) + 1;
+        if (text[i] == ',') ++i;
+    }
+    std::printf("    %d dabs, at most %.3f m off the circle\n", dabs, off);
+    JAGE_CHECK(dabs >= 240 && off < 0.25);
+}
+
+// Acceptance: the pen's eraser end lowers where its tip raises, and a tablet pulled out while it paints leaves one undo step with all it painted.
+JAGE_TEST(terrain_tool, the_eraser_end_takes_away_and_a_lost_tablet_keeps_the_stroke) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-terrain-eraser", false);
+    (void)make_terrain_world(tmp.path());
+    TerrainBench bench(tmp.path());
+    if (bench.tool == nullptr || !bench.mouse) return;
+    ed::Session& s = bench.s;
+    ed::TerrainEditing& tool = *bench.tool;
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(12.0)}, {"strength", j::Value(30.0)}})).ok);
+    bench.place();
+    const auto send = [&](p::EventType type, float x, float pressure, bool eraser) {
+        bench.app->handle_event(pen_at(*bench.mouse, type, x, 0.5f, pressure, eraser));
+        JAGE_CHECK(bench.app->frame(0.016f));
+    };
+    float before = 0, raised = 0, lowered = 0;
+    JAGE_CHECK(tool.ground_height(64.0f, 64.0f, before));
+    const std::uint64_t edits = s.edit_count();
+    send(p::EventType::TouchBegan, 0.45f, 1, false);
+    for (int i = 0; i <= 10; ++i) send(p::EventType::TouchMoved, 0.45f + 0.01f * static_cast<float>(i), 1, false);
+    JAGE_CHECK(tool.dragging());
+    // the mouse lies beside the tablet and is pushed
+    bench.mouse->post(p::EventType::MouseMove, 0.9f, 0.9f);
+    bench.mouse->post(p::EventType::MouseUp, 0.9f, 0.9f);
+    JAGE_CHECK(tool.dragging());
+    send(p::EventType::TouchCancelled, 0.55f, 0, false);
+    send(p::EventType::PenLeave, 0.55f, 0, false);
+    tool.settle();
+    JAGE_CHECK(!tool.dragging() && s.edit_count() == edits + 1 && tool.ground_height(64.0f, 64.0f, raised) && raised > before + 1);
+    send(p::EventType::TouchBegan, 0.45f, 1, true);
+    for (int i = 0; i <= 10; ++i) send(p::EventType::TouchMoved, 0.45f + 0.01f * static_cast<float>(i), 1, true);
+    send(p::EventType::TouchEnded, 0.55f, 0, true);
+    tool.settle();
+    JAGE_CHECK(s.edit_count() == edits + 2 && tool.ground_height(64.0f, 64.0f, lowered) && lowered < raised - 1);
+}
+
+// Acceptance: a due autosave and a new layout wait until the pen is up; the stroke goes on through both.
+JAGE_TEST(terrain_tool, nothing_but_the_pen_ends_a_stroke) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-terrain-waits", false);
+    (void)make_terrain_world(tmp.path());
+    TerrainBench bench(tmp.path());
+    if (bench.tool == nullptr || !bench.mouse) return;
+    ed::Session& s = bench.s;
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(12.0)}, {"strength", j::Value(30.0)}})).ok);
+    bench.place();
+    s.autosave_enabled = true;
+    s.autosave_quiet_seconds = 0;
+    JAGE_CHECK(s.run("entity.create").ok && s.autosave_due());
+    const auto send = [&](p::EventType type, float x, float pressure) {
+        bench.app->handle_event(pen_at(*bench.mouse, type, x, 0.5f, pressure));
+        JAGE_CHECK(bench.app->frame(0.016f));
+    };
+    send(p::EventType::TouchBegan, 0.45f, 1);
+    const jage::ui::Element* const canvas = bench.app->main_window().doc->root().find("viewport-canvas");
+    s.window_request = "reset";
+    for (int i = 0; i <= 10; ++i) send(p::EventType::TouchMoved, 0.45f + 0.01f * static_cast<float>(i), 1);
+    JAGE_CHECK(bench.tool->dragging() && s.stroke_held() && s.autosave_due());
+    JAGE_CHECK(bench.app->main_window().doc->root().find("viewport-canvas") == canvas);
+    send(p::EventType::TouchEnded, 0.55f, 0);
+    for (int i = 0; i < 200 && s.autosave_due(); ++i) JAGE_CHECK(bench.app->frame(0.016f));
+    JAGE_CHECK(!s.stroke_held() && !s.autosave_due());
+    s.autosave_enabled = false;
+}
+
 // Paint and hole drags over the corner of four chunks: the drawn layer and the ground follow the pointer, each drag is one undo step,
 // and the packages the view holds are the ones a bake of the files gives.
 JAGE_TEST(terrain_tool, mouse_drags_paint_layers_and_cut_holes_over_a_chunk_corner_and_undo_restores_the_files) {

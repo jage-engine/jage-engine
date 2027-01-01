@@ -2354,6 +2354,7 @@ bool EditorApp::frame(float dt) {
     GameView& game = game_view(session_);
     // headless, a Game View polls the platform as an offscreen player does, so the input game.* injects lands
     if (!headless_ || game.host() != nullptr) host_.poll_events();
+    session_.set_stroke_held(stroke_held(session_));
     sync_fly_pointer();
     if (right_click_.open && (right_click_.held += std::min(dt, kClickFrame)) > kClickSeconds) right_click_.open = false;
     // a Play whose compile ended starts here, where a pressed Play would have started: before the Game View's frame and the tick
@@ -2383,7 +2384,7 @@ bool EditorApp::frame(float dt) {
     const bool game_drawn = game.stats().renders != game_renders;
     // the asset watcher walks the assets folder: once a second, never per frame
     asset_poll_ += dt;
-    if (asset_poll_ >= kAssetPollInterval || session_.asset_walk_ended() || session_.asset_poll_requested()) {
+    if (!session_.stroke_held() && (asset_poll_ >= kAssetPollInterval || session_.asset_walk_ended() || session_.asset_poll_requested())) {
         asset_poll_ = 0;
         if (session_.walks_beside()) session_.poll_assets_in_background(); else session_.poll_assets();
     }
@@ -2468,7 +2469,7 @@ bool EditorApp::frame(float dt) {
             if (!system_menus_) rebuild_ = true;
         }
     }
-    if (check_disk_ && session_.files_running().empty() && session_.files_held_elsewhere().empty()) {
+    if (check_disk_ && !session_.stroke_held() && session_.files_running().empty() && session_.files_held_elsewhere().empty()) {
         check_disk_ = false;
         session_.check_disk(std::exchange(came_back_, false));
         session_.check_prefab_files();
@@ -2532,11 +2533,12 @@ bool EditorApp::frame(float dt) {
     const bool materials_ready = images_ != nullptr && images_->pump_material_previews();
     const bool previews_ready = materials_ready || (images_ != nullptr && images_->registered_sources_moved());
     host_.begin_pass();
+    const bool rebuild = rebuild_ && !session_.stroke_held();  // new elements would take the stroke from the pen
     std::vector<bool> window_force(host_.windows().size(), false);
     for (std::size_t wi = 0; wi < host_.windows().size(); ++wi) {
         ui::HostWindow& w = *host_.windows()[wi];
-        bool force = rebuild_ || playing || scene_stale || game_drawn || previews_ready;
-        if (rebuild_) build_window(w);
+        bool force = rebuild || playing || scene_stale || game_drawn || previews_ready;
+        if (rebuild) build_window(w);
         if (refresh_panels(w, dt)) force = true;
         window_force[wi] = force;
     }
@@ -2552,7 +2554,7 @@ bool EditorApp::frame(float dt) {
     scene_rendered_this_frame_ = false;
     end_device_frame(this);  // headless no window drew: the frame the Game View's gate opened ends here
     if (host_.device() != nullptr) host_.device()->reclaim_deferred();
-    if (rebuild_) { rebuild_ = notice_goes; session_.layout = layout_.to_json(); }
+    if (rebuild) { rebuild_ = notice_goes; session_.layout = layout_.to_json(); }
     if (!session_.playing() || session_.play_frames() == 0 || session_.play_starting()) picture_frames_ = 0;
     else if (session_.plays() != timed_plays_ && session_.play_pressed_ns() != 0) {
         if (game_drawn || ++picture_frames_ >= 4) {
@@ -2651,7 +2653,7 @@ void EditorApp::bind_questions() {
 
 double EditorApp::idle_wait() const {
     if (headless_ && (session_.play_waits_for_job() || game_view(session_).renderer_starts())) return 1.0 / 60;  // no picture says so, and a client's call ends the wait
-    if (rebuild_ || choice_ != nullptr || session_.playing() || (session_.play_starting() && !session_.play_ready()) || audition_running(session_) || !session_.window_request.empty()) return 0;
+    if ((rebuild_ && !session_.stroke_held()) || choice_ != nullptr || session_.playing() || (session_.play_starting() && !session_.play_ready()) || audition_running(session_) || !session_.window_request.empty()) return 0;
     if (session_.version() != framed_version_ || session_.console_revision() != framed_console_ || schema::registration_revision() != framed_schema_ || core::work_revision() != framed_work_) return 0;  // work, a command or schema change from outside a frame
     if (!headless_) {
         const SceneView& scene = scene_view(session_);
@@ -2680,7 +2682,7 @@ double EditorApp::idle_wait() const {
     if (!session_.running_work().empty() || !session_.files_running().empty()) status = std::min(status, 0.5);  // its seconds count, and an operation's records wait to be read
     const double look = game_view(session_).look_wait();  // the Game View's look at its documents' files (hot reload)
     const double picture = scene_view(session_).pictures_come() ? 1.0 / 60 : kIdleHeartbeat;  // no event says that the GPU has a client's picture
-    return std::min({host_.idle_wait(kIdleHeartbeat), static_cast<double>(session_.timer_due()), look, status, picture, session_.asset_pass_wait()});
+    return std::min({host_.idle_wait(kIdleHeartbeat), static_cast<double>(session_.timer_due()), look, status, picture, session_.stroke_held() ? kIdleHeartbeat : session_.asset_pass_wait()});
 }
 
 bool EditorApp::screenshot(std::vector<std::uint8_t>& out, std::string& error) {

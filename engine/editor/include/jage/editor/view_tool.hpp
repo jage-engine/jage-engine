@@ -51,7 +51,9 @@ struct ToolInput {
     float x = 0, y = 0;              // in points of the view
     float pressure = 1;              // 0 to 1; 1 for a mouse
     float tilt_x = 0, tilt_y = 0;    // -1 to 1: to the right, downwards
+    float turn = 0;                  // the pen around its own axis, in radians from 0 to 2 pi; 0 for a pen that does not say
     bool pen = false, eraser = false;
+    bool barrel = false, upper = false;  // the pen's side buttons
     bool shift = false, toggle = false;  // toggle: Ctrl, on a Mac Command as well
     bool hits = false;               // `surface` holds
     SurfaceHit surface;              // the nearest drawn surface under the point, the tool's own meshes among them

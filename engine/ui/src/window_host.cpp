@@ -64,6 +64,20 @@ std::string_view mouse_button(std::string_view part) noexcept {
     return {};
 }
 
+PointerEvent with_pen(PointerEvent p, const platform::Event& e) {
+    if (e.pointer_kind != platform::PointerKind::Pen) return p;
+    p.pointer_type = PointerType::Pen;
+    p.pressure = e.pressure;
+    p.radius = e.radius;
+    p.tilt_x = e.tilt_x;
+    p.tilt_y = e.tilt_y;
+    p.turn = e.turn;
+    p.eraser = e.eraser;
+    p.barrel = e.barrel;
+    p.upper = e.upper;
+    return p;
+}
+
 PointerButton pointer_button(platform::MouseButton b) { return b == platform::MouseButton::Left ? PointerButton::Left : b == platform::MouseButton::Right ? PointerButton::Right : PointerButton::Middle; }
 
 }  // namespace
@@ -390,7 +404,15 @@ void WindowHost::handle_event(const platform::Event& e) {
     if (e.type == platform::EventType::Quit) quit_ = true;
 }
 
+// A pen does in the windows what the mouse does; whoever takes a pen's own events, as a running game does, has them first.
 void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
+    if (platform::pen_event(e) && !pen_.presses() && hooks_.event && hooks_.event(&target, e)) return;
+    std::vector<platform::Event> events;
+    pen_.take(e, platform::cursor_captured(e.window), events);
+    for (const platform::Event& event : events) route(target, event);
+}
+
+void WindowHost::route(HostWindow& target, const platform::Event& e) {
     HostWindow* w = &target;
 #if defined(__APPLE__)
     // Control and a click are the right button on a Mac
@@ -430,8 +452,9 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
         case platform::EventType::WindowFocus: doc.window_focus(); sync_cursor(*w); break;
         case platform::EventType::MouseLeave: doc.pointer_leave(); sync_cursor(*w); break;
         case platform::EventType::MouseEnter: sync_cursor(*w); break;
+        case platform::EventType::TouchCancelled: if (e.pointer_kind == platform::PointerKind::Pen) doc.pointer_cancel(0); break;  // a pen that was lost: the drag keeps what it did
         case platform::EventType::MouseMove:
-            doc.pointer_move(PointerEvent{sx, sy, PointerButton::None, 0, 0, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt});
+            doc.pointer_move(with_pen(PointerEvent{sx, sy, PointerButton::None, 0, 0, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt}, e));
             if (const DragData* data = doc.drag().data(); data != nullptr && windows_.size() > 1) {
                 // a drag that left its window goes on in the one under it
                 float x = sx, y = sy;
@@ -465,7 +488,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
             break;
         }
         case platform::EventType::FileDragLeave: doc.drag().leave(); break;
-        case platform::EventType::MouseDown: doc.pointer_down(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt}); sync_cursor(*w); break;
+        case platform::EventType::MouseDown: doc.pointer_down(with_pen(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt}, e)); sync_cursor(*w); break;
         case platform::EventType::MouseUp:
             if (button == PointerButton::Left) w->files_out.clear();  // released before the system got them
             if (const DragData* data = doc.drag().data(); data != nullptr && button == PointerButton::Left && windows_.size() > 1) {
@@ -479,7 +502,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
                     break;
                 }
             }
-            doc.pointer_up(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt});
+            doc.pointer_up(with_pen(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt}, e));
             sync_cursor(*w);
             break;
         case platform::EventType::MouseScroll: { float mx, my; platform::mouse_position(w->window, mx, my); doc.pointer_wheel(PointerEvent{mx, my, PointerButton::None, e.x * 20, e.y * 20, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt}); break; }

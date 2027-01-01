@@ -2839,6 +2839,20 @@ Window, Terrain (`window.show panel=terrain`, `engine/editor/src/terrain_panel.h
 
 Tests: `editor.terrain_tool` paints and cuts with mouse events over the corner of four chunks, compares the drawn colour and the ground during the drag, the files after undo and every resident chunk's package with one baked from the files; `editor.terrain_panel` clicks through the Layers and Moved Objects pages, `editor.world` `cells_whose_cover_does_not_grow_on_a_painted_layer_are_named_in_the_terrain_panel` reads the Plants page, and builds a table of 219 layers; `terrain.surface_edit` holds a stroke of many dabs against its dabs one after another; `terrain.render.edited_twin` holds a surface map written in place against a tile added with it.
 
+### The pen of every brush
+
+A pen draws in the Scene view with every brush: the ground, Paint Objects, the tools of a game and those of a library (`jage/editor/pen_width.hpp`).
+
+- **Pressure is width.** The lightest touch paints with a tenth of the brush's radius, full pressure with all of it, and between two points the width goes from one to the other. A mouse always paints with the whole radius. A library's tool gets the pressure itself (`ToolInput::pressure`) and decides what it does.
+- **The eraser end takes away.** It is Shift on the ground (raise lowers, paint takes the layer the stroke begins on, hole closes) and in Paint Objects it erases.
+- **Every point counts.** The ground is painted along the way through all points since the last frame, so a fast circle is round at any frame rate.
+- **Only the pen ends its stroke.** While a tool of the Scene view has the pen or the button (`stroke_held`), the autosave's copy, files that changed on the disk, among them a finished bake and a new texture, and a new window layout wait for the lift. They are asked for in `EditorApp::frame` and `Session::autosave_step`. A command another program sends runs at once and leaves the stroke alone.
+- **A tablet pulled out** ends the stroke as the lift does: one undo step with all that was painted.
+
+A stroke of the ground is its `terrain.*` command: `width` is the first dab's share of the radius and a third number in `path` that of each further one. `terrain.drag` takes `[x, y, pressure]`.
+
+Tests: `editor.terrain_tool` `a_fast_circle_of_the_pen_keeps_every_point_of_a_frame`, `the_eraser_end_takes_away_and_a_lost_tablet_keeps_the_stroke` and `nothing_but_the_pen_ends_a_stroke`; `editor.view_tool` `the_eraser_end_and_the_turn_reach_the_tool`; `platform.pointers`.
+
 ### Commands of the tool
 
 `terrain.cursor` answers the terrain under a viewport point. `terrain.drag` makes the drag of the mouse from a list of viewport points through the same functions; with `frames=true` it draws a frame after each point and answers the time from a point to its finished frame (`event_to_frame_ms`), the worst frame with its painting and drawing apart, how many frames the physics ground is behind, and the release's time (`release_ms`: the edit, the command with its files, the packages and the far terrain).

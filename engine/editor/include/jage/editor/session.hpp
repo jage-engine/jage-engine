@@ -662,6 +662,9 @@ public:
     // Defers streamed-world re-homing while a drag gesture is in progress; flush runs it once on the same undo step.
     void set_defer_world_rehome(bool defer) noexcept { defer_world_rehome_ = defer; }
     [[nodiscard]] bool defer_world_rehome() const noexcept { return defer_world_rehome_; }
+    // A hand paints or drags in the Scene view: the autosave's copy, files that changed on the disk and a new layout wait for its end.
+    void set_stroke_held(bool held) noexcept { stroke_held_ = held; }
+    [[nodiscard]] bool stroke_held() const noexcept { return stroke_held_; }
     void set_pointer_drag_active(bool active) noexcept { pointer_drag_active_ = active; }
     [[nodiscard]] bool pointer_drag_active() const noexcept { return pointer_drag_active_; }
     [[nodiscard]] bool has_deferred_world_rehome() const noexcept { return deferred_rehomes_.contains(side_); }
@@ -1417,6 +1420,7 @@ private:
     struct RecoveredRehome { std::string document; std::vector<scene::LocalId> roots; };
     bool defer_world_rehome_ = false;
     bool pointer_drag_active_ = false;
+    bool stroke_held_ = false;
     std::map<std::string, DeferredRehome> deferred_rehomes_;
     std::map<std::uint64_t, DeferredRehome> redo_rehomes_;
     std::vector<std::weak_ptr<std::string>> seats_away_;  // each living client's Seat::away, the document it stands in while away

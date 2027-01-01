@@ -23,6 +23,8 @@ struct PointerState {
     PointerKind pointer_kind = PointerKind::Touch;
     bool eraser = false;
     bool barrel = false;
+    bool upper = false;
+    float turn = 0.0f;
     bool tap = false;  // primary_pointer only: it lifted in this poll as a tap
 };
 // A tap: the primary touch lifts within this time of landing and never left this distance, in points, around where it landed.

@@ -36,7 +36,10 @@ ToolInput input_of(const ui::PointerEventRef& ev, float x, float y) {
     in.pressure = ev.pointer_type == ui::PointerType::Mouse ? 1 : ev.pressure;
     in.tilt_x = ev.tilt_x;
     in.tilt_y = ev.tilt_y;
+    in.turn = ev.turn;
     in.eraser = ev.eraser;
+    in.barrel = ev.barrel;
+    in.upper = ev.upper;
     in.shift = ev.shift;
     in.toggle = ev.ctrl;
     return in;
@@ -314,7 +317,7 @@ bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float w
     }
     if (ev.kind != "move") return false;
     if (held_ != nullptr) {
-        if (in.x == last_.x && in.y == last_.y && in.pressure == last_.pressure && in.tilt_x == last_.tilt_x && in.tilt_y == last_.tilt_y) return true;
+        if (in.x == last_.x && in.y == last_.y && in.pressure == last_.pressure && in.tilt_x == last_.tilt_x && in.tilt_y == last_.tilt_y && in.turn == last_.turn && in.barrel == last_.barrel && in.upper == last_.upper) return true;
         events_.push_back({.input = in, .camera = s_.camera});
         last_ = in;
         return true;

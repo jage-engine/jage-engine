@@ -360,13 +360,18 @@ CommandResult stroke(Session& session, const CommandArgs& args, tr::Brush brush)
             s.stamp.heights.push_back(static_cast<float>(v.as_double()));
         }
     }
-    std::vector<std::pair<double, double>> path;
+    struct Dab { double x = 0, z = 0; float width = 1; };
+    std::vector<Dab> path;
+    float width = 1;  // of the first dab
+    if (!real(args, "width", width, false, error) || !(width > 0 && width <= 1)) return CommandResult::fail(error.empty() ? "width: above 0, at most 1" : error);
     if (const Value* p = args.get("path"); p != nullptr) {
         if (s.polygon.active()) return CommandResult::fail("pass either region or path, not both");
         if (p->type() != Type::Array || p->as_array().size() > 65536) return CommandResult::fail("path: up to 65536 [x, z] points in global samples");
         for (const Value& v : p->as_array()) {
-            if (v.type() != Type::Array || v.as_array().size() != 2 || !v.as_array()[0].is_number() || !v.as_array()[1].is_number()) return CommandResult::fail("path: up to 65536 [x, z] points in global samples");
-            path.emplace_back(v.as_array()[0].as_double(), v.as_array()[1].as_double());
+            const bool wide = v.type() == Type::Array && v.as_array().size() == 3 && v.as_array()[2].is_number();
+            if (v.type() != Type::Array || (v.as_array().size() != 2 && !wide) || !v.as_array()[0].is_number() || !v.as_array()[1].is_number()) return CommandResult::fail("path: up to 65536 [x, z] or [x, z, width] points in global samples");
+            path.push_back({v.as_array()[0].as_double(), v.as_array()[1].as_double(), wide ? static_cast<float>(v.as_array()[2].as_double()) : 1.0f});
+            if (!(path.back().width > 0 && path.back().width <= 1)) return CommandResult::fail("path: a point's width is a share of the radius, above 0 and at most 1");
         }
     }
     std::uint64_t passes = 1;
@@ -376,13 +381,16 @@ CommandResult stroke(Session& session, const CommandArgs& args, tr::Brush brush)
         edit = std::move(drag->second);
         drag.reset();
     } else if (path.empty() && passes == 1) {
+        s.radius *= width;
         if (!tr::prepare_stroke(at.directory, at.doc().terrain(), at.doc().grid(), s, edit, error, at.root.get())) return CommandResult::fail(error);
     } else {
-        path.insert(path.begin(), {s.x, s.z});
+        path.insert(path.begin(), Dab{s.x, s.z, width});
+        const float radius = s.radius;
         const auto dabs = [&](auto& live) {
             for (std::uint64_t pass = 0; pass < passes; ++pass)
-                for (const auto& [x, z] : path) {
-                    s.x = x; s.z = z;
+                for (const Dab& d : path) {
+                    s.x = d.x; s.z = d.z;
+                    s.radius = radius * d.width;
                     if (!live.add(s, error)) return false;
                 }
             return live.finish(edit, error);
@@ -705,7 +713,8 @@ constexpr CommandParam kBrush[] = {
     {"region", "object", "{outline: [[x, z], ...], holes?: [[[x, z], ...]], falloff_in?: m, falloff_out?: m} in global samples and metres"},
     {"strength", "number", "default 1; metres for raise, lower and noise; [0, 1] blend for smooth, flatten, ramp and stamp; restore clears where positive"},
     {"falloff", "string", "constant, linear or smooth (default); restore clears samples with positive falloff"},
-    {"path", "array", "further dabs of the stroke, [[x, z], ...] in global samples, each over the heights the one before it left; one undo step"},
+    {"path", "array", "further dabs of the stroke, [[x, z], ...] in global samples, each over the heights the one before it left; a third number is the dab's share of the radius, as a pen pressed it; one undo step"},
+    {"width", "number", "the first dab's share of the radius, above 0 and at most 1, default 1"},
 };
 constexpr CommandParam kFlatten[] = {
     kBrush[0], kBrush[1], kBrush[2], kBrush[3], kBrush[4], kBrush[5], kBrush[6],

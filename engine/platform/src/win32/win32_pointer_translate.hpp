@@ -20,6 +20,7 @@ constexpr std::uint32_t kPenFlagBarrel = 0x00000001u;
 constexpr std::uint32_t kPenFlagInverted = 0x00000002u;
 constexpr std::uint32_t kPenFlagEraser = 0x00000004u;
 constexpr std::uint32_t kPenMaskPressure = 0x00000001u;
+constexpr std::uint32_t kPenMaskTurn = 0x00000002u;
 constexpr std::uint32_t kPenMaskTiltX = 0x00000004u;
 constexpr std::uint32_t kPenMaskTiltY = 0x00000008u;
 
@@ -48,6 +49,7 @@ struct PenPacket {
     std::uint32_t pressure = 0;              // 0 to 1024 when kPenMaskPressure is set
     std::int32_t tilt_x = 0, tilt_y = 0;     // degrees -90 to +90 (+x right, +y down)
     Modifiers mods;
+    std::uint32_t turn = 0;                  // degrees 0 to 359 when kPenMaskTurn is set
 };
 
 // Tracks held touch fingers and active pen hover/contact across WM_POINTER* packets (oldest to newest).

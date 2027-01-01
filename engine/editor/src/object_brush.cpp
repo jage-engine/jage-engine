@@ -13,6 +13,7 @@
 #include "jage/ecs/stable_id.hpp"
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/extensions.hpp"
+#include "jage/editor/pen_width.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/thread.hpp"
@@ -1017,10 +1018,10 @@ void ObjectBrush::frame(renderer::Renderer& renderer) {
 
 // ---- the pointer ---------------------------------------------------------------------------------------------------------------
 
-ObjectBrush::Ray ObjectBrush::ray_at(float x, float y, float width, float height) const {
+ObjectBrush::Ray ObjectBrush::ray_at(float x, float y, float width, float height, float share) const {
     float eye[3], dir[3];
     view_ray(s_.camera, width, height, x, y, eye, dir);
-    return {{eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, settings.radius};
+    return {{eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, settings.radius * share};
 }
 
 bool ObjectBrush::surface_on(const ObjectBrushSettings& with, const Ray& ray, SurfaceHit& hit, bool wait) {
@@ -1086,12 +1087,12 @@ void ObjectBrush::follow_rays(Work& w, bool whole) {
     }
 }
 
-void ObjectBrush::stroke_to(Work& w, float x, float y, float width, float height) {
+void ObjectBrush::stroke_to(Work& w, float x, float y, float width, float height, float share) {
     const float dx = x - at_x_, dy = y - at_y_;
-    const int steps = stroke_steps(s_.camera, hovers_ ? &hover_ : nullptr, settings.radius, width, height, dx, dy);
+    const int steps = stroke_steps(s_.camera, hovers_ ? &hover_ : nullptr, settings.radius * std::min(share_, share), width, height, dx, dy);
     for (int i = 1; i <= steps; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(steps);
-        const Ray ray = ray_at(at_x_ + dx * t, at_y_ + dy * t, width, height);
+        const Ray ray = ray_at(at_x_ + dx * t, at_y_ + dy * t, width, height, share_ + (share - share_) * t);
         SurfaceHit hit;
         hovers_ = surface_on(w.with, ray, hit);
         if (hovers_) hover_ = hit;
@@ -1099,6 +1100,7 @@ void ObjectBrush::stroke_to(Work& w, float x, float y, float width, float height
     }
     at_x_ = x;
     at_y_ = y;
+    share_ = share;
 }
 
 void ObjectBrush::release() {
@@ -1131,7 +1133,7 @@ bool ObjectBrush::pointer(const ui::PointerEventRef& ev, float x, float y, float
         (void)hover();
         said_.clear();
         brush::Op op;
-        op.mode = ev.shift ? brush::Mode::Erase : settings.mode;
+        op.mode = ev.shift || ev.eraser ? brush::Mode::Erase : settings.mode;
         op.density = op.mode == brush::Mode::Thin ? settings.keep : settings.density;
         op.soft = settings.soft;
         op.only = with->find(settings.only) >= 0 ? settings.only : std::string();
@@ -1142,17 +1144,18 @@ bool ObjectBrush::pointer(const ui::PointerEventRef& ev, float x, float y, float
         pressed_ = next.number;
         at_x_ = x;
         at_y_ = y;
-        look_along(next, ray_at(x, y, width, height), hovers_ ? &hover_ : nullptr);
+        share_ = pen_width(ev);
+        look_along(next, ray_at(x, y, width, height, share_), hovers_ ? &hover_ : nullptr);
         return true;
     }
     if (w == nullptr) {
         if (std::exchange(pressed_, 0) != 0) return ev.kind == "up";  // Escape ended it before the release
-        erases_ = ev.shift;
+        erases_ = ev.shift || ev.eraser;
         return ev.kind == "move" && hover();
     }
     if (ev.kind != "move" && ev.kind != "up") return true;
     ++revision_;
-    stroke_to(*w, x, y, width, height);
+    stroke_to(*w, x, y, width, height, ev.kind == "up" ? share_ : pen_width(ev));  // a pen that lifts presses no more
     if (ev.kind == "up") release();
     return true;
 }

@@ -35,8 +35,10 @@ struct TabletPointSample {
     float tilt_x = 0.0f;            // AppKit NSEvent.tilt.x: -1 left to +1 right
     float tilt_y = 0.0f;            // AppKit NSEvent.tilt.y: bottom-up (+1 top, -1 bottom); negated to screen +y down
     std::uint32_t button_mask = 0;  // bit 0 tip, bit 1 lower side (barrel), bit 2 upper side
+    float turn = 0.0f;              // AppKit NSEvent.rotation, degrees
     bool has_pressure = true;       // false when initial mouseDown carried proximity subtype only
     bool barrel_hint = false;       // secondary button state from rightMouseDown/Up
+    bool upper_hint = false;        // the same from otherMouseDown/Up
     Modifiers mods;
 };
 
@@ -45,6 +47,8 @@ class TabletTranslator {
 public:
     void proximity(const TabletProximitySample& sample, WindowId window, std::vector<Event>& out);
     void point(const TabletPointSample& sample, WindowId window, std::vector<Event>& out);
+    // The tablet went without a last word: the contact ends where it was, and the pen is gone.
+    void lose(WindowId window, std::vector<Event>& out);
     [[nodiscard]] bool in_proximity() const noexcept { return in_proximity_; }
     [[nodiscard]] bool in_contact() const noexcept { return in_contact_; }
     [[nodiscard]] bool is_eraser() const noexcept { return eraser_; }
@@ -55,7 +59,8 @@ private:
     bool in_proximity_ = false;
     bool in_contact_ = false;
     bool eraser_ = false;
-    bool barrel_ = false;
+    bool barrel_ = false, upper_ = false;
+    float turn_ = 0.0f;
     std::uint32_t device_id_ = 0;
     float x_ = 0.0f, y_ = 0.0f;
     float tilt_x_ = 0.0f, tilt_y_ = 0.0f;

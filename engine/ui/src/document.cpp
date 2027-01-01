@@ -1619,6 +1619,9 @@ PointerEventRef make_pointer_ref(std::string_view kind, const PointerEvent& e, i
     r.pointer_type = e.pointer_type;
     r.eraser = e.eraser;
     r.clicks = e.clicks;
+    r.barrel = e.barrel;
+    r.upper = e.upper;
+    r.turn = e.turn;
     return r;
 }
 }  // namespace

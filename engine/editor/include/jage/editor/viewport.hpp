@@ -749,6 +749,8 @@ private:
     std::uint64_t edit_tile_dim_hash_ = 0;
 };
 
+// A tool of the Scene view has the pen or the held left button: nothing but the hand ends what it does.
+[[nodiscard]] bool stroke_held(Session& s);
 [[nodiscard]] SceneView& scene_view(Session& s);  // the session's, made on first use
 void finish_closed_streams();                     // before the device goes: waits for the streams that still end on it
 void step_closed_streams();                       // once a frame: the next stream that has ended goes, its databases on a job

@@ -292,10 +292,10 @@ private:
     [[nodiscard]] brush::Dab dab_at(const schema::Vec3& at, const schema::Vec3& normal, float radius, bool joined, bool open_sky);
     void add_dab(Work& w, const brush::Dab& with, bool replaces);
     void dab(Work& w, const SurfaceHit& hit, float radius);
-    void stroke_to(Work& w, float x, float y, float width, float height);
+    void stroke_to(Work& w, float x, float y, float width, float height, float share);
     void look_along(Work& w, const Ray& ray, const SurfaceHit* hit);  // a dab where it meets the ground, later when that is still on its way; null: it met nothing
     void follow_rays(Work& w, bool whole);
-    [[nodiscard]] Ray ray_at(float x, float y, float width, float height) const;
+    [[nodiscard]] Ray ray_at(float x, float y, float width, float height, float share = 1) const;
     [[nodiscard]] bool surface_on(const ObjectBrushSettings& with, const Ray& ray, SurfaceHit& hit, bool wait = false);
     void release();
     [[nodiscard]] CommandResult answer_later(Work& w);
@@ -333,7 +333,7 @@ private:
     // Strokes an undo took back before they were in a scene, for a redo.
     struct Taken { Wish wish; std::vector<brush::Dab> dabs; std::deque<Ray> rays; std::uint64_t since = 0; std::size_t steps = 0; bool stays = false; };
     std::vector<Taken> taken_;
-    float at_x_ = 0, at_y_ = 0;
+    float at_x_ = 0, at_y_ = 0, share_ = 1;  // the last point, and its share of the radius
     SurfaceHit hover_;
     bool hovers_ = false, erases_ = false;
     struct Known { bool leaves = false, ours = false; Under under; };
