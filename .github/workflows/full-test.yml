@@ -15,7 +15,7 @@ concurrency:
 
 env:
   # both as in build.yml
-  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
+  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.|^animation\.crowdgpu$
   LEFT_OUT: ^core\.module_dirs$
   # these machines are shared: a time bound is printed there and turns nothing red
   JAGE_TIMING_ASSERT: 0
@@ -46,7 +46,7 @@ jobs:
           - { preset: linux-ubsan, part: the rest, only: '.', not: *both }
           - { preset: linux-noexcept, part: shaders and renderer, only: *both, not: *none }
           - { preset: linux-noexcept, part: the rest, only: '.', not: *both }
-          - { preset: linux-clang, part: renderer a to l, only: '^renderer\.[a-l]', not: '^renderer\.gistart$' }
+          - { preset: linux-clang, part: renderer a to l, only: '^renderer\.[a-l]|^animation\.crowdgpu$', not: '^renderer\.gistart$' }
           - { preset: linux-clang, part: 'renderer m, render graph and devices', only: '^(renderer\.m|(rendergraph|rhi|vegetation|roads|ar)\.)', not: '^renderer\.memory_[45]$' }
           - { preset: linux-clang, part: renderer n to r and builds of games, only: '^(renderer\.[n-r]|(build|services)\.)', not: *none }
           - { preset: linux-clang, part: renderer s to z, only: '^renderer\.[s-z]', not: *none }

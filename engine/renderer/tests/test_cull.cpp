@@ -3270,6 +3270,72 @@ JAGE_TEST(cullgpu, a_sway_edited_in_place_widens_the_culling_box_in_its_frame) {
     }
 }
 
+// A mesh another crowd group left keeps nothing of it: sun, lamp and spot shadows, the depth culling and the picture are those of meshes of their own.
+JAGE_TEST(cullgpu, a_mesh_handed_to_another_crowd_group_draws_and_casts_as_one_of_its_own) {
+    Bench b;
+    if (!b.ready(false)) return;
+    constexpr std::uint64_t kBody = 7930;
+    jage::assets::MeshBlob blob;
+    jage::assets::MeshPrimitive& body = blob.lods.emplace_back().mesh;
+    body = rn::make_cube(0.5f);
+    body.joints.assign(body.positions.size() * 4, 0);
+    body.weights.assign(body.positions.size() * 4, 0.0f);
+    for (std::size_t v = 0; v < body.positions.size(); ++v) body.weights[v * 4] = 1;
+    const std::uint32_t mesh = b.r->meshes().add_primitive("handed/body", body);
+    const auto wears = [&](jage::schema::Vec3 at) {
+        const jage::ecs::Entity e = b.add(at, mesh, b.ts.materials[0], kBody);
+        JAGE_CHECK(b.world.add(e, jage::ecs::type_id<rn::SkinnedMesh>()));
+        return e;
+    };
+    // the one that leaves its mesh stands raised by the lamp, the one that takes it comes from behind the wall into the spot's light
+    const jage::ecs::Entity leaves = wears({-2.2f, 0.25f, 1}), takes = wears({0, 0.25f, 1}), stays = wears({0.5f, 0.25f, 1});
+    const jage::ecs::Entity wall = b.add({0, 1.2f, 3}, b.ts.mesh_cube, b.ts.materials[0], 7935);
+    b.world.get<jage::scene::Transform>(wall)->scale = {1.6f, 1.6f, 0.2f};
+    const jage::assets::Mat4 bind[1] = {};
+    JAGE_CHECK(b.r->bind_skin(kBody, blob, bind));
+    std::unordered_map<std::uint64_t, std::uint64_t> poses, shares;
+    b.r->set_pose_source([&](const jage::ecs::World&, jage::ecs::Entity e, std::uint64_t, std::span<rn::Mat4> bones) {
+        const std::uint64_t pose = poses[e.id()];
+        for (rn::Mat4& bone : bones) bone = rn::Mat4::translation(pose == 3 ? 2.2f : 0.0f, pose == 1 ? 1.0f : 0.0f, 0);
+        return !bones.empty();
+    });
+    b.r->set_presentation_source([&](const jage::ecs::World&) { return rn::Renderer::PresentedFrame{nullptr, &shares}; });
+    std::string error;
+    for (const rn::CullStage stage : {rn::CullStage::Cpu, rn::CullStage::Gpu}) {
+        const bool gpu = stage == rn::CullStage::Gpu;
+        if (gpu && !rn::gpu_cull_capable(b.dev->capabilities())) { std::printf("    the device has no GPU cull stage: its leg is skipped\n"); continue; }
+        rn::RenderSettings cached = b.settings;
+        cached.cull_stage = stage;
+        cached.sun_shadow_cache = cached.local_shadow_cache = true;
+        cached.occlusion = gpu ? rn::Occlusion::On : rn::Occlusion::Off;
+        rn::RenderSettings plain = cached;
+        plain.local_shadow_cache = false;
+        plain.occlusion = rn::Occlusion::Off;
+        std::vector<std::uint8_t> before, handed, next, own;
+        poses = {{leaves.id(), 1}, {takes.id(), 2}, {stays.id(), 2}};
+        shares = poses;
+        for (std::uint32_t f = 0; f < b.r->still_frames() + 4; ++f) { b.world.advance_tick(); JAGE_CHECK(b.r->render_to_image(b.world, cached, before, error)); }
+        const bool culls = b.r->stats().occlusion;
+        poses = {{leaves.id(), 2}, {takes.id(), 3}, {stays.id(), 2}};
+        shares = poses;
+        b.world.advance_tick();
+        JAGE_CHECK(b.r->render_to_image(b.world, cached, handed, error));
+        const rn::Renderer::SkinStats skin = b.r->skin_stats();
+        b.world.advance_tick();
+        JAGE_CHECK(b.r->render_to_image(b.world, cached, next, error));
+        // Skin each member alone and redraw both sun grids without depth culling.
+        shares.clear();
+        b.world.advance_tick();
+        b.r->empty_sun_shadow_cache();
+        JAGE_CHECK(b.r->render_to_image(b.world, plain, own, error));
+        JAGE_CHECK(b.r->stats().sun_shadow_views_cached == 0);
+        std::printf("    %s stage, depth culling %s: %u meshes made at the hand-on, %zu pixels apart from meshes of their own in its frame, %zu in the next, %zu before\n", gpu ? "GPU" : "CPU", culls ? "on" : "off", skin.made,
+                    pixels_apart(handed, own), pixels_apart(next, own), pixels_apart(before, own));
+        JAGE_CHECK(skin.instances == 2 && skin.shared == 1 && skin.made == 0 && culls == (gpu && rn::occlusion_capable(b.dev->capabilities())));
+        JAGE_CHECK(pixels_apart(before, own) > 100 && pixels_apart(handed, own) == 0 && pixels_apart(next, own) == 0);
+    }
+}
+
 // Two poses, each shared by a group: the member that changes groups changes the mesh it draws, and no chunk and no binding.
 JAGE_TEST(cullgpu, a_crowd_member_that_changes_groups_draws_the_new_groups_pose) {
     std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("cull-tests", true);
@@ -3303,20 +3369,31 @@ JAGE_TEST(cullgpu, a_crowd_member_that_changes_groups_draws_the_new_groups_pose)
     }
     world.advance_tick();
     renderer.set_pose_source([&](const jage::ecs::World&, jage::ecs::Entity e, std::uint64_t, std::span<rn::Mat4> bones) {
-        for (rn::Mat4& bone : bones) bone = rn::Mat4::translation(shares.at(e.id()) == 1 ? 0.3f : -0.3f, 0, 0);
-        return !bones.empty();
+        const auto group = shares.find(e.id());
+        for (rn::Mat4& bone : bones) bone = rn::Mat4::translation(group != shares.end() && group->second == 1 ? 0.3f : -0.3f, 0, 0);
+        return !bones.empty() && group != shares.end();
     });
     renderer.set_presentation_source([&](const jage::ecs::World&) { return rn::Renderer::PresentedFrame{nullptr, &shares}; });
     const rn::RenderSettings settings = rn::test_scene_settings();
-    std::vector<std::uint8_t> first, moved, all;
+    std::vector<std::uint8_t> first, moved, all, rests;
     for (int f = 0; f < 4; ++f) JAGE_CHECK(renderer.render_to_image(world, settings, first, error));
     std::printf("    %u of %u instances share a group's vertices, a held pose compares %u\n", renderer.skin_stats().shared, renderer.stats().instances, renderer.stats().cull_compared);
     JAGE_CHECK(renderer.skin_stats().shared == 2 && renderer.stats().cull_compared == 0);
     shares[member.id()] = 2;
     JAGE_CHECK(renderer.render_to_image(world, settings, moved, error));
+    const std::uint32_t compared = renderer.stats().cull_compared;
+    std::printf("    a change of group compares %u instances\n", compared);
+    JAGE_CHECK(compared == 2);  // the member's two primitives
     renderer.bind_impostor(Compares::kNobody, 0);
     JAGE_CHECK(renderer.render_to_image(world, settings, all, error));
     JAGE_CHECK(pixels_apart(first, all) > 0 && pixels_apart(moved, all) == 0);
+    // without a pose it draws its own mesh again, which no list of the frame names
+    shares.erase(member.id());
+    JAGE_CHECK(renderer.render_to_image(world, settings, rests, error));
+    JAGE_CHECK(renderer.stats().cull_compared == 2);
+    renderer.bind_impostor(Compares::kNobody, 0);
+    JAGE_CHECK(renderer.render_to_image(world, settings, all, error));
+    JAGE_CHECK(pixels_apart(moved, all) > 0 && pixels_apart(rests, all) == 0);
 }
 
 namespace {

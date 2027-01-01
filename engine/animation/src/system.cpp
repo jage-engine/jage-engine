@@ -1,5 +1,6 @@
 #include "jage/animation/system.hpp"
 
+#include "crowd_groups.hpp"
 #include "foot_placement.hpp"
 #include "internal.hpp"
 #include "jage/animation/constraint.hpp"
@@ -459,6 +460,8 @@ struct WorldState {
     std::unordered_map<std::uint64_t, float> gaps;           // by motor: how far under its Transform its picture stands
     std::unordered_map<std::uint64_t, float> lying;          // by character with bodies: the share of that it takes
     std::vector<std::pair<ecs::Entity, float>> lowered;       // the entities `worlds` holds for that alone, with their gap
+    CrowdGroups crowds;
+    std::vector<CrowdGroups::Member> crowd_members;  // this frame's
     FrameTable<std::uint64_t> shares;
     FrameTable<std::uint32_t> skin_limits;
     struct CrowdCost { std::int64_t cost = 0; bool estimated = false; };
@@ -2313,17 +2316,20 @@ void write_value(void* base, const Instance::Target& t, float v) {
     }
 }
 
-std::uint32_t crowd_buckets(const Library& l, const Clip& c) {
-    return std::clamp<std::uint32_t>(static_cast<std::uint32_t>(jage::core::saturate_cast<long>(std::round(static_cast<double>(c.duration) * static_cast<double>(l.budget.crowd_pose_rate)))), 1u, 4096u);
-}
-std::uint64_t share_key(Library& l, const CrowdMember& m) {
+// What a crowd member plays, for its group; false without a clip and an avatar.
+bool crowd_member(Library& l, std::uint64_t entity, const CrowdMember& m, CrowdGroups::Member& out) {
     std::string error;
-    const Clip* c = m.clip.id != 0 ? clip_of(l, m.clip.id, error) : nullptr;
-    if (c == nullptr || m.avatar.id == 0) return 0;
-    const std::uint32_t buckets = crowd_buckets(l, *c);
-    const std::uint64_t bucket = phase_bucket(m.phase, buckets);
-    const std::uint64_t k = (m.clip.id * 0x9E3779B97F4A7C15ull) ^ (m.avatar.id * 0xC2B2AE3D27D4EB4Full) ^ (bucket * 0x165667B19E3779F9ull);
-    return k == 0 ? 1 : k;
+    const Clip* c = m.clip.id != 0 && m.avatar.id != 0 ? clip_of(l, m.clip.id, error) : nullptr;
+    if (c == nullptr) return false;
+    const long poses = jage::core::saturate_cast<long>(std::round(static_cast<double>(c->duration) * static_cast<double>(l.budget.crowd_pose_rate)));
+    out = {entity, m.clip.id, m.avatar.id, m.phase, std::clamp<std::uint32_t>(static_cast<std::uint32_t>(poses), 1u, kMostPoses)};
+    return true;
+}
+// The pose a member shows: its group's, before it has one the middle of its phase bucket.
+CrowdGroups::Shown crowd_pose(const WorldState* ws, const CrowdGroups::Member& m) {
+    CrowdGroups::Shown out;
+    if (ws == nullptr || !ws->crowds.shown(m, out)) out = {crowd_key(m.clip, m.avatar, phase_bucket(m.phase, m.poses)), bucket_middle(m.phase, m.poses)};
+    return out;
 }
 
 // the warp targets of an animator and its mover's Transform before the tick moves anything
@@ -4883,33 +4889,35 @@ AnimationLodTier limits(const AnimationLod& lod, Tier tier) {
 void reserve_crowds(ecs::World& w, Library& l, WorldState& ws, const AnimationBudget* budget, const LodProjector& project) {
     ws.shares.begin();
     ws.crowd_costs.clear();
+    ws.crowd_members.clear();
     for (ecs::ChunkView& v : ws.queries->crowd.chunks()) {
         const auto members = v.get_read<CrowdMember>();
-        for (std::uint32_t r = 0; r < v.count; ++r) {
-            if (!v.enabled(r)) continue;
-            const auto e = v.entities()[r];
-            const auto key = share_key(l, members[r]);
-            if (key == 0) continue;
-            ws.shares.set(e.id(), key);
-            if (!budget) continue;
-            const auto* lod = w.get_read<AnimationLod>(e);
-            if (lod && !focused(w, e, *budget)) {
-                const auto p = project_bounds(project, l, *lod, world_bone_of(scene::world_of(w, e)));
-                auto& history = ws.crowd_tiers[e.id()];
-                history.tier = tier_for(*budget, p, history.tier);
-                history.frame = ws.frame;
-                const auto cap = limits(*lod, history.tier).influences;
-                if (cap) ws.skin_limits.set(e.id(), std::min(cap, 8u));
-            }
-            auto& bucket = ws.crowd_costs[key];
-            if (lod && lod->cost_us) bucket.cost = std::max<std::int64_t>(bucket.cost, lod->cost_us);
-            else if (!bucket.estimated) {
-                std::string error;
-                const auto* avatar = avatar_of(l, members[r].avatar.id, error);
-                const auto estimate = avatar ? 1 + static_cast<std::int64_t>((avatar->skeleton.size() + 15) / 16) : 1;
-                bucket.cost = std::max(bucket.cost, estimate);
-                bucket.estimated = true;
-            }
+        for (std::uint32_t r = 0; r < v.count; ++r)
+            if (CrowdGroups::Member m; v.enabled(r) && crowd_member(l, v.entities()[r].id(), members[r], m)) ws.crowd_members.push_back(m);
+    }
+    ws.crowds.seat(ws.crowd_members);
+    for (const CrowdGroups::Member& m : ws.crowd_members) {
+        const auto e = ecs::Entity::from_id(m.id);
+        const std::uint64_t key = crowd_pose(&ws, m).key;
+        ws.shares.set(m.id, key);
+        if (!budget) continue;
+        const auto* lod = w.get_read<AnimationLod>(e);
+        if (lod && !focused(w, e, *budget)) {
+            const auto p = project_bounds(project, l, *lod, world_bone_of(scene::world_of(w, e)));
+            auto& history = ws.crowd_tiers[e.id()];
+            history.tier = tier_for(*budget, p, history.tier);
+            history.frame = ws.frame;
+            const auto cap = limits(*lod, history.tier).influences;
+            if (cap) ws.skin_limits.set(e.id(), std::min(cap, 8u));
+        }
+        auto& bucket = ws.crowd_costs[key];
+        if (lod && lod->cost_us) bucket.cost = std::max<std::int64_t>(bucket.cost, lod->cost_us);
+        else if (!bucket.estimated) {
+            std::string error;
+            const auto* avatar = avatar_of(l, m.avatar, error);
+            const auto estimate = avatar ? 1 + static_cast<std::int64_t>((avatar->skeleton.size() + 15) / 16) : 1;
+            bucket.cost = std::max(bucket.cost, estimate);
+            bucket.estimated = true;
         }
     }
     ws.shares.end();
@@ -5847,19 +5855,23 @@ std::uint64_t crowd_share_key(const ecs::World& w, ecs::Entity e) {
     if (m == nullptr) return 0;
     Library& l = lib();
     const std::lock_guard lock(l.mutex);
-    return share_key(l, *m);
+    CrowdGroups::Member member;
+    if (!crowd_member(l, e.id(), *m, member)) return 0;
+    const auto wi = l.worlds.find(w.id());
+    return crowd_pose(wi != l.worlds.end() ? &wi->second : nullptr, member).key;
 }
 
 bool model_bones(const ecs::World& w, ecs::Entity skinned, std::uint64_t mesh, std::span<Mat4> out) {
     Library& l = lib();
     const std::lock_guard lock(l.mutex);
     const auto wi = l.worlds.find(w.id());
-    // a crowd member: its group's pose, sampled once per frame at the bucket's middle
+    // a crowd member: its group's pose, sampled once per frame
     if (const auto* m = w.get_read<CrowdMember>(skinned)) {
-        const std::uint64_t key = share_key(l, *m);
-        if (key == 0) return false;
+        CrowdGroups::Member member;
+        if (!crowd_member(l, skinned.id(), *m, member)) return false;
+        const CrowdGroups::Shown group = crowd_pose(wi != l.worlds.end() ? &wi->second : nullptr, member);
         const std::uint64_t frame = wi != l.worlds.end() ? wi->second.frame : 0;
-        CrowdPose& cp = l.crowd[key ^ (w.id() * 0x94D049BB133111EBull)];
+        CrowdPose& cp = l.crowd[group.key ^ (w.id() * 0x94D049BB133111EBull)];
         if (cp.frame != frame || cp.model.empty()) {
             std::string error;
             const Clip* clip = clip_of(l, m->clip.id, error);
@@ -5867,10 +5879,8 @@ bool model_bones(const ecs::World& w, ecs::Entity skinned, std::uint64_t mesh, s
             if (clip == nullptr || avatar == nullptr) return false;
             auto bit = l.crowd_bindings.find({m->clip.id, m->avatar.id});
             if (bit == l.crowd_bindings.end()) bit = l.crowd_bindings.emplace(std::make_pair(m->clip.id, m->avatar.id), bind_clip(*clip, avatar->skeleton)).first;
-            const std::uint32_t buckets = crowd_buckets(l, *clip);
-            const float bucket = static_cast<float>(phase_bucket(m->phase, buckets));
             cp.local = avatar->skeleton.rest;
-            sample(*clip, bit->second, (bucket + 0.5f) / static_cast<float>(buckets) * clip->duration, cp.local);
+            sample(*clip, bit->second, static_cast<float>(fraction_of(group.phase)) * clip->duration, cp.local);
             avatar->skeleton.to_model(cp.local, cp.pose);
             cp.model.resize(cp.pose.size());
             for (std::size_t b = 0; b < cp.pose.size(); ++b) cp.model[b] = matrix(cp.pose[b]);

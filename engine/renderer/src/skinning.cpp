@@ -194,6 +194,7 @@ struct Renderer::Skinning {
         bool written[2] = {false, false};
         bool aside = false;  // its newest vertices were made for a camera rendered on request: the next pass writes over them
         std::uint64_t source = 0, frame = 0, shown = 0;  // its last pass, and the last one of a whole frame
+        std::uint64_t group = 0;             // the crowd group that has it
     };
     using Dispatch = SkinDispatch;
     struct VelocityDraw { std::uint32_t mesh = 0; r::BufferHandle previous; bool has_previous = false; VelocityRecord record{}; };
@@ -216,6 +217,13 @@ struct Renderer::Skinning {
     std::vector<Mat4> bones;
     struct Shared { std::uint64_t key = 0; schema::Vec3 lo{}, hi{}; std::uint32_t mesh = 0; r::BufferHandle vertices; };
     std::unordered_map<std::uint64_t, Shared> shared;  // this frame's crowd groups by share key and mesh
+    std::unordered_map<std::uint64_t, std::uint64_t> groups;             // the instance each crowd group has
+    struct Idle { std::uint64_t frame = 0, name = 0; };
+    std::unordered_map<std::uint64_t, std::vector<Idle>> idle;           // of each mesh, the crowd instances no group draws in this frame, the last used at the back
+    std::vector<std::size_t> late;                                       // the frame's rows whose crowd group has no instance yet
+    std::uint64_t named = 0;                                             // the crowd instances made so far
+    void find_idle();
+    std::uint64_t crowd_instance(std::uint64_t group, std::uint64_t mesh);
     // The vertices a part drew in a frame, its own or its crowd group's; neither writes them again in the next one.
     struct Drawn { r::BufferHandle vertices; std::uint64_t source = 0, frame = 0; std::uint32_t lod = 0; };
     std::unordered_map<std::uint64_t, Drawn> drawn;
@@ -225,6 +233,29 @@ struct Renderer::Skinning {
     std::uint64_t frame = 0, shown = 0;  // the passes, and those of a whole frame
     r::OffFrameBuild build;
 };
+
+void Renderer::Skinning::find_idle() {
+    idle.clear();
+    for (const auto& [name, inst] : instances) if (inst.group != 0 && inst.frame != frame) idle[inst.source].push_back({inst.frame, name});
+    for (auto& row : idle) std::sort(row.second.begin(), row.second.end(), [](const Idle& a, const Idle& b) { return a.frame != b.frame ? a.frame < b.frame : a.name < b.name; });
+}
+
+// The instance of a crowd group: its own, else one of the same mesh that another group left, else a new one. Its name, mesh and buffers stay with it.
+std::uint64_t Renderer::Skinning::crowd_instance(std::uint64_t group, std::uint64_t mesh) {
+    const auto [has, first] = groups.try_emplace(group, 0u);
+    if (!first) return has->second;
+    std::vector<Idle>& left = idle[mesh];
+    if (left.empty()) {
+        // every number once, scattered over the 51 bits below the crowd's
+        has->second = ((++named * 0x9E3779B97F4A7C15ull) & 0x0007FFFFFFFFFFFFull) | 0x0008000000000000ull;
+    } else {
+        has->second = left.back().name;
+        left.pop_back();
+        groups.erase(instances[has->second].group);
+    }
+    instances[has->second].group = group;
+    return has->second;
+}
 
 void Renderer::bind_cloth(PreparedCloth asset) {
     if (!skinning_) skinning_.reset(new Skinning());
@@ -619,7 +650,7 @@ bool ground_under(const ecs::World& world, ClothGroundRay ray, const ClothSurfac
 
 void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& settings, PixelRect frame_rect, std::uint64_t only_target) {
     skin_pose_hash_ = 0;
-    if (cull_) cull_->cloth_rows.clear();
+    if (cull_) { cull_->cloth_rows.clear(); cull_->skin_rows.clear(); }
     for (const ExtractedInstance& e : extracted_) {
         if (!e.skinned || !world.has<SkinnedMesh>(e.entity) || e.primitive != 0 || e.drawn || !mesh_binding_.contains(e.mesh_key) || has_skin(e.mesh_key)) continue;
         if (const auto it = await_.find(e.mesh_key); it != await_.end() && it->second.state == Await::Awaited) continue;  // its skin is being read
@@ -648,9 +679,12 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     sk.palette.clear();
     sk.shared.clear();
     ensure_skinning_pipelines();
-    const auto draw_as = [this](ExtractedInstance& e, std::uint64_t key) { e.mesh_key = key; sign_row(e, key); };
+    const auto draw_as = [this](ExtractedInstance& e, std::uint64_t key, std::uint32_t mesh) {
+        e.mesh_key = key;
+        if (cull_) cull_->skin_rows.push_back({static_cast<std::uint32_t>(&e - extracted_.data()), mesh});
+    };
     if (!sk.build.done()) {
-        for (ExtractedInstance& e : extracted_) if (e.skinned && sk.sources.contains(e.mesh_key)) draw_as(e, 0);
+        for (ExtractedInstance& e : extracted_) if (e.skinned && sk.sources.contains(e.mesh_key)) draw_as(e, 0, 0);
         return;
     }
     if (sk.failed && sk.cloth_sources.empty()) return;
@@ -847,7 +881,13 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     }
     std::uint64_t cloth_hash = 0, poses = 0;
     const bool shapes = std::ranges::any_of(sk.sources, [](const auto& row) { return !row.second.lods.front().shapes.empty(); });
-    for (ExtractedInstance& e : extracted_) {
+    sk.late.clear();
+    const std::size_t rows = extracted_.size();
+    for (std::size_t n = 0; n < rows + sk.late.size(); ++n) {
+        // the crowd groups without an instance come last: they take those the others left
+        const bool late = n >= rows;
+        if (n == rows) sk.find_idle();
+        ExtractedInstance& e = extracted_[late ? sk.late[n - rows] : n];
         if (!e.skinned && !e.cloth && !shapes) continue;
         const auto src_it = sk.sources.find(e.mesh_key);
         const bool shaped = src_it != sk.sources.end() && !src_it->second.lods.front().shapes.empty();
@@ -867,7 +907,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         // an extra material's pass draws the vertices its primitive has this frame
         if (request != sk.instances.end() && request->second.frame == sk.frame && request->second.mesh != 0) {
             if (!cloth) e.skinned = true;
-            draw_as(e, kSkinKeyBit | (part & ~0xFFF0000000000000ull));
+            draw_as(e, kSkinKeyBit | (part & ~0xFFF0000000000000ull), request->second.mesh);
             continue;
         }
         auto influences = quality(*sm, src);
@@ -910,8 +950,13 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         if (group != 0) {
             if (const auto it = sk.shared.find(group); it != sk.shared.end()) {
                 crowd_motion(e, part, it->second);
-                draw_as(e, it->second.key);
+                draw_as(e, it->second.key, it->second.mesh);
                 ++sk.stats.shared;
+                sk.palette.resize(begin);
+                continue;
+            }
+            if (!late && !sk.groups.contains(group)) {
+                sk.late.push_back(n);
                 sk.palette.resize(begin);
                 continue;
             }
@@ -923,9 +968,6 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
             }
             lod = 0;  // a group skins its first LOD everywhere: its members stand at many distances
         } else if (!shaped && !cloth) lod = pick();
-        // a primitive's owner key shares the 52 bits with the crowd groups' (bit 51 set): a collision is a 2^-52 chance
-        const std::uint64_t owner = group != 0 ? (group | 0x0008000000000000ull) : part;
-        const std::uint64_t key = kSkinKeyBit | (owner & ~0xFFF0000000000000ull);
         const std::size_t joints = rigged ? src.inverse_bind.size() : 0;
         if (!rigged) sk.bones.clear();
         const bool posed = !cloth && rigged && pose(e, *sm, joints, e.world.inverse());
@@ -956,6 +998,9 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
             const bool shadows = settings.shadows && e.shadow_casting_mode != ShadowCastingMode::Off;
             if (!shadows && !in_view(e, lo, hi)) { sk.palette.resize(begin); ++sk.stats.offscreen; continue; }
         }
+        // a primitive's owner key shares the 52 bits with the crowd instances' (bit 51 set): a collision is a 2^-52 chance
+        const std::uint64_t owner = group != 0 ? sk.crowd_instance(group, e.mesh_key) : part;
+        const std::uint64_t key = kSkinKeyBit | (owner & ~0xFFF0000000000000ull);
         Skinning::Instance& inst = sk.instances[owner];
         r::BufferHandle out;
         bool unchanged = false;
@@ -1014,6 +1059,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
                 bd.name = "skinned-vertices";
                 inst.out[0] = device_.create_buffer(bd);
                 inst.out[1] = device_.create_buffer(bd);
+                ++sk.stats.made;
                 inst.capacity = src.lods[0].vertex_count;
                 inst.written[0] = inst.written[1] = false;
                 inst.lod = 0xFFFFFFFFu;
@@ -1039,7 +1085,11 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
         inst.frame = sk.frame;
         if (only_target == 0) { inst.aside = false; inst.shown = sk.shown; }
         inst.morphed = morph != 0;
-        if (auto [it, made] = mesh_binding_.try_emplace(key, inst.mesh); made || it->second != inst.mesh) { it->second = inst.mesh; ++binding_serial_; }
+        if (auto [it, made] = mesh_binding_.try_emplace(key, inst.mesh); made || it->second != inst.mesh) {
+            it->second = inst.mesh;
+            ++binding_serial_;
+            ++indexed_bindings_;  // the row names its mesh itself
+        }
         if (group != 0) {
             const auto& made = sk.shared[group] = Skinning::Shared{key, lo, hi, inst.mesh, out};
             crowd_motion(e, part, made);
@@ -1056,7 +1106,7 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
             }
         }
         inst.written[inst.parity] = true;
-        draw_as(e, key);
+        draw_as(e, key, inst.mesh);
         ++sk.stats.instances;
         sk.stats.vertices += count;
         sk.stats.joints += static_cast<std::uint32_t>(joints);
@@ -1066,11 +1116,14 @@ void Renderer::prepare_skinning(ecs::World& world, const RenderSettings& setting
     // what nothing draws gives its buffers back: by whole frames if one drew it, since the next frame's motion reads them, else by passes
     for (auto it = sk.instances.begin(); it != sk.instances.end();) {
         const auto& instance = it->second;
-        const std::uint64_t kept = instance.cloth ? 120u : 3u;
+        const std::uint64_t kept = instance.cloth || instance.group != 0 ? 120u : 3u;
         if (instance.frame + kept >= sk.frame || (instance.shown != 0 && instance.shown + kept >= sk.shown)) { ++it; continue; }
+        if (instance.group != 0) sk.groups.erase(instance.group);
         for (r::BufferHandle& b : it->second.out) if (b.valid()) device_.destroy(b);
         if (it->second.mesh != 0) meshes_->release(it->second.mesh);
-        binding_serial_ += mesh_binding_.erase(kSkinKeyBit | (it->first & ~0xFFF0000000000000ull));
+        const std::size_t unbound = mesh_binding_.erase(kSkinKeyBit | (it->first & ~0xFFF0000000000000ull));
+        binding_serial_ += unbound;
+        indexed_bindings_ += unbound;
         it = sk.instances.erase(it);
     }
     // timestamps only while a profiler consumer or time_skinning reads them; untimed, no slot holds a pool and no time is kept

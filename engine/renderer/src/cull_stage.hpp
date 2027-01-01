@@ -741,6 +741,8 @@ struct Renderer::CullState : ShadowObserver {
     std::uint32_t material_reads = 0, group_compares = 0;
     void forget_users(std::uint32_t slot);
     std::vector<std::uint32_t> cloth_rows;     // the frame's rows whose cloth says in each frame whether it stepped
+    std::vector<std::array<std::uint32_t, 2>> skin_rows;  // the frame's rows that draw a skinned mesh, and that mesh
+    SlotMarks skin_slots, skin_before;         // their slots, and those of the frame before
     bool rebuild = true, all_records = true;
     std::uint64_t signature = 0, sync_signature = 0, census_serial = 0;
     std::uint32_t rebuilds = 0, placed = 0;    // tables made whole, slots placed in them, so far

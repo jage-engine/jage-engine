@@ -3,7 +3,7 @@
 # server profile runs tier A; the renderer reads poses through Renderer::set_pose_source.
 add_library(jage_animation STATIC src/pose.cpp src/skeleton.cpp src/clip.cpp src/graph.cpp src/movement.cpp src/gait.cpp src/gait_run.cpp src/posture.cpp src/body_skin.cpp src/reaction.cpp src/animator.cpp src/avatar.cpp
     src/modifiers.cpp src/motion_matching.cpp src/components.cpp src/system.cpp src/parts.cpp src/commands.cpp src/probes.cpp src/abi_anim.cpp src/project_assets.cpp src/warp.cpp
-    src/constraint.cpp src/ik.cpp src/interaction.cpp src/record.cpp src/full_body_ik.cpp src/distance.cpp src/hands.cpp src/traversal.cpp src/twist.cpp src/contacts.cpp src/clip_solve.cpp)
+    src/constraint.cpp src/ik.cpp src/interaction.cpp src/record.cpp src/full_body_ik.cpp src/distance.cpp src/hands.cpp src/traversal.cpp src/twist.cpp src/contacts.cpp src/clip_solve.cpp src/crowd_groups.cpp)
 add_library(jage::animation ALIAS jage_animation)
 include(JageHandcraft)
 target_include_directories(jage_animation PUBLIC include)

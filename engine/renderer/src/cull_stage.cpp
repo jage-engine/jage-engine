@@ -170,7 +170,7 @@ std::uint64_t Renderer::CullState::list_bytes() const noexcept {
     const auto sum = [](const auto&... lists) { return (std::uint64_t{0} + ... + core::held_bytes(lists)); };
     std::uint64_t bytes = sum(records, sources, written, upload, tables, slot_kind, slot_member, parts, part_owner, cpu_slots, camera_places, shadow_order, camera.owners, camera.word_key, camera.regions, shadow.owners,
                               shadow.word_key, shadow.regions, groups, group_rows, range_groups, range_cells, range_free_slots, slot_cell, decide, slot_out, group_words, group_info, group_casters, group_cell_slots.words, group_marks.words, seat_marks.words, missing_key, unions, frame, bits, alone_bits, camera_fades, shadow_fades, counted, kinds, gpu_buckets, gpu_order, shadow_changes, camera_changes, free_kinds, free_camera, free_shadow, shadow_key_kinds,
-                              picks, pick_changes, movers.words, reach_marks.words, shadow_movers, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows);
+                              picks, pick_changes, movers.words, reach_marks.words, shadow_movers, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows, skin_rows, skin_slots.words, skin_before.words);
     bytes += sum(decisions.chunks, decisions.previous, decisions.chunk_of, decisions.work, decisions.bits);
     for (const auto& ch : decisions.chunks) bytes += sum(ch.histogram, ch.positions);
     bytes += sum(camera.changed, shadow.changed, sort_groups, sort_users, free_sort_groups);
@@ -1225,6 +1225,17 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     rebound_meshes_.clear();
     rebound_materials_.clear();
     c.group_moves.clear();
+    // a row that draws another skinned mesh than the tables hold, and one that drew a skinned mesh in the last frame alone
+    c.skin_slots.words.assign((slots + 63) / 64, 0);
+    for (const auto& [row, mesh] : c.skin_rows) {
+        if (row >= n || slot_of_[row] >= slots) continue;
+        c.skin_slots.set(slot_of_[row]);
+        if (!whole && c.sources[slot_of_[row]].mesh != mesh) ranges.push_back({row, row + 1});
+    }
+    for (std::size_t w = 0; w < c.skin_before.words.size(); ++w)
+        for (std::uint64_t left = c.skin_before.words[w] & ~(w < c.skin_slots.words.size() ? c.skin_slots.words[w] : 0ull); left != 0; left &= left - 1)
+            indexed(static_cast<std::uint32_t>(w * 64 + static_cast<std::size_t>(std::countr_zero(left))));
+    std::swap(c.skin_before, c.skin_slots);
 
     // Each slot contributes three independent inputs: table keys, the instance source and bucket order.
     const std::size_t old_materials = c.material_seen.size();

@@ -2188,8 +2188,8 @@ public:
     using PresentationSource = std::function<PresentedFrame(const ecs::World& world)>;
     void set_presentation_source(PresentationSource source) { presentation_source_ = std::move(source); }
     // gpu_ns: the skinning pass of the last frame whose timestamps resolved while timing runs, gpu_measured with it (false and 0 untimed);
-    // timed_*: every resolved frame since the start
-    struct SkinStats { std::uint32_t instances = 0, vertices = 0, joints = 0, dispatches = 0, offscreen = 0, shared = 0; std::int64_t cpu_ns = 0, gpu_ns = 0; bool gpu_measured = false; std::uint64_t timed_frames = 0, timed_vertices = 0, timed_gpu_ns = 0; std::uint32_t moving = 0; };  // moving: the parts with the last frame's vertices to move from
+    // timed_*: every resolved frame since the start; made: the instances that got buffers of their own in this frame
+    struct SkinStats { std::uint32_t instances = 0, vertices = 0, joints = 0, dispatches = 0, offscreen = 0, shared = 0, made = 0; std::int64_t cpu_ns = 0, gpu_ns = 0; bool gpu_measured = false; std::uint64_t timed_frames = 0, timed_vertices = 0, timed_gpu_ns = 0; std::uint32_t moving = 0; };  // moving: the parts with the last frame's vertices to move from
     [[nodiscard]] SkinStats skin_stats() const noexcept;
     // Times the skinning pass also without a profiler consumer (jage play's GPU time options, chapter 26).
     void time_skinning(bool always) noexcept { skin_timing_ = always; }
@@ -4063,7 +4063,7 @@ private:
     std::map<std::pair<std::uint32_t, std::uint64_t>, DerivedMaterial> derived_materials_;
     std::vector<std::string> free_derived_keys_;
     std::uint64_t next_derived_ = 0;
-    std::uint64_t row_signature_ = 0;  // the frame's rows whose material or mesh no binding tells: a property block's, a skinned mesh's
+    std::uint64_t row_signature_ = 0;  // the frame's rows whose material no binding tells: a property block's
     void sign_row(const ExtractedInstance& e, std::uint64_t draws) noexcept { row_signature_ = core::hash_combine(core::hash_combine(row_signature_, core::hash_combine(e.entity.id(), e.part)), draws); }
     struct GraphInstanceOverride { std::uint32_t slot = 0, slots = 0; std::uint64_t version = 0, base_revision = 0, pass = 0; };  // pass: the resolve pass that wrote its words, or the next one when written between two
     std::uint64_t resolve_pass_ = 0;

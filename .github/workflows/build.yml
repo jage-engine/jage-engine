@@ -20,7 +20,7 @@ concurrency:
 
 env:
   # the groups whose tests draw or build whole games: full-test.yml runs them
-  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
+  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.|^animation\.crowdgpu$
   # core.module_dirs builds the whole engine a second time, which needs more disk than these machines have
   LEFT_OUT: ^core\.module_dirs$
   # the tests of our scripts and pages: full-test.yml runs them as well

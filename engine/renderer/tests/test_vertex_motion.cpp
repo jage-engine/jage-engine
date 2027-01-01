@@ -377,3 +377,62 @@ JAGE_TEST(vertexmotion, a_walking_crowd_member_writes_its_pose_and_its_walk_and_
         if (frame == 3) JAGE_CHECK(s.largest() <= kStill);
     }
 }
+
+// Two groups take the meshes two others left in far apart poses: the vectors are the wearers' own, those of the scene in which both meshes are new.
+JAGE_TEST(vertexmotion, a_mesh_handed_to_another_crowd_group_moves_from_its_new_wearers_last_pose) {
+    const jage::test::QuietDevices quiet;
+    struct Picture { std::vector<float> motion; std::vector<std::uint8_t> image; std::uint32_t made = 0; bool drawn = false; };
+    const std::array<std::array<float, 2>, 6> poses{{{0, 0}, {0.9f, 0.7f}, {-0.5f, 0}, {0.5f, 0.1f}, {0.2f, -0.2f}, {-0.9f, -0.6f}}};
+    constexpr float kTakes = -1.0f, kComes = 1.5f, kFoot = -0.5f;
+    const auto play = [&](bool hands_on) {
+        Picture out;
+        Scene s;
+        if (!s.open("vertex-motion-hand-on")) return out;
+        jage::assets::MeshBlob blob;
+        blob.lods.emplace_back().mesh = card(0.3f, 1.0f, 2, 8, true);
+        const jage::assets::Mat4 bind[1] = {};
+        s.renderer->bind_mesh(43, s.renderer->meshes().add_primitive("motion/crowd", blob.lods.front().mesh));
+        JAGE_CHECK(s.renderer->bind_skin(43, blob, bind));
+        s.renderer->bind_material(44, s.renderer->materials().default_material());
+        std::unordered_map<std::uint64_t, std::uint64_t> shares;
+        s.renderer->set_pose_source([&](const ecs::World&, ecs::Entity e, std::uint64_t, std::span<rn::Mat4> bones) {
+            const auto at = poses[static_cast<std::size_t>(shares[e.id()])];
+            for (rn::Mat4& bone : bones) bone = rn::Mat4::translation(at[0], at[1], 0);
+            return true;
+        });
+        s.renderer->set_presentation_source([&](const ecs::World&) { return rn::Renderer::PresentedFrame{nullptr, &shares}; });
+        const auto member = [&](float x, std::uint64_t group) {
+            const ecs::Entity e = s.place(43, 44);
+            JAGE_CHECK(s.world.add(e, ecs::type_id<rn::SkinnedMesh>()));
+            s.world.get<rn::SkinnedMesh>(e)->update_when_offscreen = true;
+            s.at(e).position = {x, kFoot, 0};
+            shares[e.id()] = group;
+            return e;
+        };
+        // beside the view: the last wearer of the second group, and the two that leave the first and the fifth
+        (void)member(60, 2);
+        const ecs::Entity takes = member(kTakes, 2);
+        const std::array<ecs::Entity, 2> leave{hands_on ? member(70, 1) : ecs::Entity{}, hands_on ? member(80, 5) : ecs::Entity{}};
+        if (!s.draw(0) || !s.draw(0.1)) return out;
+        for (const ecs::Entity e : leave) if (e.valid()) shares[e.id()] = 2;
+        shares[takes.id()] = 3;
+        (void)member(kComes, 4);
+        out.drawn = s.draw(0.2);
+        out.motion = s.motion;
+        out.image = s.image;
+        out.made = s.renderer->skin_stats().made;
+        return out;
+    };
+    const Picture handed = play(true), fresh = play(false);
+    if (!handed.drawn || !fresh.drawn) return;
+    float most = 0;
+    for (std::size_t i = 0; i < handed.motion.size(); ++i) most = std::max(most, std::fabs(handed.motion[i] - fresh.motion[i]));
+    const std::size_t taker = Scene::pixel(kTakes + poses[3][0], kFoot + poses[3][1] + 0.5f) * 2, comer = Scene::pixel(kComes + poses[4][0], kFoot + poses[4][1] + 0.5f) * 2;
+    const float across = (poses[3][0] - poses[2][0]) * Scene::metre(), along = -(poses[3][1] - poses[2][1]) * Scene::metre();
+    std::printf("    %u meshes made with a hand-on, %u without; the vectors at most %.4f pixels apart; the taker %.2f, %.2f of %.2f, %.2f; the newcomer %.4f, %.4f\n", handed.made, fresh.made, static_cast<double>(most),
+                static_cast<double>(handed.motion[taker]), static_cast<double>(handed.motion[taker + 1]), static_cast<double>(across), static_cast<double>(along), static_cast<double>(handed.motion[comer]), static_cast<double>(handed.motion[comer + 1]));
+    JAGE_CHECK(handed.made == 0 && fresh.made == 2);
+    JAGE_CHECK(most == 0 && handed.image == fresh.image);
+    JAGE_CHECK(std::fabs(handed.motion[taker] - across) < 0.05f && std::fabs(handed.motion[taker + 1] - along) < 0.05f);
+    JAGE_CHECK(std::fabs(handed.motion[comer]) <= kStill && std::fabs(handed.motion[comer + 1]) <= kStill);
+}

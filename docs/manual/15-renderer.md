@@ -1766,8 +1766,7 @@ indexes. A changed sync signature still compares every instance once. It covers
 
 - a decal or impostor binding, the release of script objects, the impostor switch and quad,
 - the far-field cells with their frames, which name each static instance's cell;
-- the rows whose material or mesh no binding tells: the material and the graph override a property
-  block resolves to, the mesh a skinned renderer draws this frame.
+- the material and graph override resolved by a property block.
 
 An LOD group that comes or leaves is none of these: it reaches its own members through their list
 (section "Range cells", "Groups that come and leave").
@@ -1789,7 +1788,11 @@ its binding, so it is such a mesh and compares no instance
 another entry, and its own renderers are compared. A cloth says in each frame whether it stepped
 (`ExtractedInstance::skinned`), which the source reads and no signature holds, because a cloth that steps
 in every second frame would compare every instance in every frame: `prepare_skinning` names the frame's
-cloth rows, and a row whose flag differs from its slot's source is compared alone. Whatever
+cloth rows, and a row whose flag differs from its slot's source is compared alone. It names the rows
+that draw a skinned mesh and that mesh in the same way (`CullState::skin_rows`): a row that draws
+another mesh than its slot's source is compared alone, and so is one that drew a skinned mesh in the
+last frame and draws none in this one. A character that comes into view, a crowd member that changes its group and a
+skinned instance made or released so compare no other renderer. Whatever
 `Renderer::cull_source` reads belongs in the signature, unless a written chunk or such a list of rows
 tells it. Every key (camera: material, mesh, LOD, outline, fading, flipped; shadow: program, clip, cull, flipped, mesh,
 LOD, material, each also keyed by the store range) owns a region of whole bit words, one bit per position a renderer can take in it;
@@ -4790,6 +4793,8 @@ An entity with a `MeshRenderer` and a `SkinnedMesh` draws its mesh skinned on th
 `Renderer::posed_skin` answers the same form on the CPU for one part of the mesh: the joints with their inverse bind within and the weights of the shape keys, and `PosedSkin::apply` gives its vertices. The editor asks it for the rays of its tools (chapter 14, "Tools of a library"); nothing calls it in a frame of a game.
 
 The frame can also carry a skin influence limit from the animator (`PresentedFrame::skin_limits`, chapter 32). A skinned mesh takes the nearest limit on itself or an ancestor. The limit can only lower the number of influences. Both shader paths use the same count and normalise the kept weights. The count is part of the shared GPU skin key, so two crowd members at different qualities cannot take each other's vertices. A solved cloth primitive uses its own CPU vertices and skips the GPU limit and crowd sharing.
+
+**Instances of a crowd.** A crowd group has one skinned instance for each of its meshes: two vertex buffers, a runtime mesh and a key of its own. The instance outlives the group. `prepare_skinning` first draws the groups that have an instance; a group without one then takes an instance of the same mesh that no group draws in this frame, the last used first, and only when there is none a new one is made (`SkinStats::made`). An instance no group takes is released after 120 frames, as a cloth is. A handed-on instance keeps nothing of its former wearers. Its vertices are written in the frame it is taken, in the one of its two buffers the last frame did not draw. The motion of a member comes from the buffer the member itself drew in the last frame (`Skinning::Drawn`, by member), and is its body's alone when it drew none. Both shadow caches hold a skinned caster as always moving and never in a static tile, the occlusion test's history is a stamp of the store slot, and the box in the cull tables is the one of this frame's pose. The writes run on the graphics queue behind a barrier that waits for every earlier read of the buffer, the last frame's included. A member that changes its group therefore costs its own place in the cull tables and nothing of another renderer's (chapter 32, "Crowds"; tests `crowdgpu.a_change_of_group_takes_the_member_alone_out_of_its_place`, `cullgpu.a_crowd_member_that_changes_groups_draws_the_new_groups_pose`, `cullgpu.a_mesh_handed_to_another_crowd_group_draws_and_casts_as_one_of_its_own`, `vertexmotion.a_mesh_handed_to_another_crowd_group_moves_from_its_new_wearers_last_pose`).
 
 ### Cloth vertices
 
@@ -11627,8 +11632,8 @@ switch.
   in the clear colour check.
 - To compare a moving caster with a fresh drawing of the same shadows, call
   `empty_sun_shadow_cache()` before drawing the reference. Turning the cache off
-  also removes the moving grid. The door in `renderer.portals` checks that the
-  reference reused no sun views.
+  also removes the moving grid. The crowd handover in `renderer.cullgpu` and the
+  door in `renderer.portals` check that the reference reused no sun views.
 - Scrolling. When the camera crosses a level's texel grid across the light by fewer texels than the
   tile, the level's kept depths move by whole texels (`ShadowView::scroll`, `scroll_x` and `scroll_y`:
   the new texel c holds the old texel c plus the step) and only the strips that enter draw:

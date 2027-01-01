@@ -137,7 +137,7 @@ struct Presented {
 [[nodiscard]] Presented presented(const ecs::World& world);
 // Where an animator's body is drawn: its world matrix, lower by the gap a CharacterMotor at it or above it keeps to the ground.
 [[nodiscard]] Mat4 drawn_world(const ecs::World& world, ecs::Entity entity);
-// The share key of a crowd member (clip, avatar and phase bucket), 0 for any other entity: the renderer's ShareSource.
+// The share key of a crowd member: the group whose pose it shows, which it keeps wherever its phase goes. 0 for any other entity.
 [[nodiscard]] std::uint64_t crowd_share_key(const ecs::World& world, ecs::Entity entity);
 // The rig an Animator on `root` poses in entity mode: the entities below it with a Transform, parent first, named by `name_of`.
 void collect_entity_rig(const ecs::World& world, ecs::Entity root, const NameOf& name_of, Skeleton& rig, std::vector<ecs::Entity>& bones);
