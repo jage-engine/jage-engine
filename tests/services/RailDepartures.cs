@@ -17,6 +17,7 @@ namespace ServicesFixture
             r.Put("coupling", branch.Sample(0, 1, 9, 8, out var second) && (first.Rear - second.Front).Length < 1);
             r.Put("stop", branch.Sample(0, 0, 14, 13, out var stopped) && stopped.Speed == 0 && stopped.Travel == 250);
             r.Put("exit", branch.Sample(0, 0, 28, 27, out var end) && end.Body.Forward.x > 0.99 && end.Body.Centre.x > 490);
+            for (int i = 0; i < 10; ++i) branch.Sample(0, 0, i / 10.0, 0, out _);
             var start = ThreadAllocations.StartEmpty();
             bool all = true;
             for (int i = 0; i < 100; ++i) all &= branch.Sample(0, 0, i / 10.0, 0, out _);

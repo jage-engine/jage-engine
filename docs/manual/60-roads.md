@@ -571,7 +571,7 @@ In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars,
 
 Keep the resulting `Railway` while the trains run. Each tick call `Sample(train, car, seconds, previousSeconds, out var pose)` with zero-based indices and times from the same start tick. Speed here is in metres per second. Axles are ordered from the front. `Track` indexes the tracks in the report. Release the departure with `Dispose`; up to 128 can be open at once.
 
-The roads service operation `railway` accepts `seconds` and `ground`. A snapshot with `keep` true retains the prepared departure until `rail-release` with its handle. The managed sample uses a caller buffer and a compact JSON array of handle, train, car and two times. The sample and view read decimal fields with the same portable number reader as the network. Fixed rows let the native and managed sides exchange doubles without building a document each frame. `services.railway` runs the two switches and station in `engine/roads/tests/station.network.json`, including a new departure with the switches straight.
+The roads service operation `railway` accepts `seconds` and `ground`. A snapshot with `keep` true retains the prepared departure until `rail-release` with its handle. The managed sample formats numbers directly into a caller buffer and a compact JSON array of handle, train, car and two times. The sample and view read decimal fields with the same portable number reader as the network. Fixed rows let the native and managed sides exchange doubles without building a document each frame. `services.railway` runs the two switches and station in `engine/roads/tests/station.network.json`, including a new departure with the switches straight.
 
 ### Wheel sound
 

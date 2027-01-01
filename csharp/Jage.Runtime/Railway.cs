@@ -110,6 +110,26 @@ namespace Jage
             handle = 0;
         }
 
+        private ref struct Request(Span<byte> buffer)
+        {
+            private readonly Span<byte> data = buffer;
+            private int count;
+
+            public void Add<T>(T number) where T : struct, IUtf8SpanFormattable
+            {
+                data[count] = count == 0 ? (byte)'[' : (byte)',';
+                ++count;
+                number.TryFormat(data[count..], out int written, default, CultureInfo.InvariantCulture);
+                count += written;
+            }
+
+            public uint Finish()
+            {
+                data[count] = (byte)']';
+                return (uint)count + 1;
+            }
+        }
+
 #if JAGE_ENGINE_SERVICES
         /// <summary>Show the departure in the presented world and stream cells around the eye. Call every frame.</summary>
         public unsafe bool Show(World world, Vec3d eye, double seconds)
@@ -117,10 +137,15 @@ namespace Jage
             if (!Ok || !Engine.Attached) return false;
             Span<byte> query = stackalloc byte[256];
             Span<byte> reply = stackalloc byte[8];
-            if (!System.Text.Unicode.Utf8.TryWrite(query, CultureInfo.InvariantCulture,
-                $"[{handle},{eye.x:R},{eye.y:R},{eye.z:R},{seconds:R}]", out int size)) return false;
+            var fields = new Request(query);
+            fields.Add(handle);
+            fields.Add(eye.x);
+            fields.Add(eye.y);
+            fields.Add(eye.z);
+            fields.Add(seconds);
+            uint size = fields.Finish();
             fixed (byte* service = "rail-view"u8, input = query, output = reply)
-                return Engine.Api->module_request(world.Checked, service, 9, input, (uint)size, output, 8) == 4 && reply[0] == 't';
+                return Engine.Api->module_request(world.Checked, service, 9, input, size, output, 8) == 4 && reply[0] == 't';
         }
 #endif
 
@@ -144,11 +169,16 @@ namespace Jage
                 !(previous >= 0 && previous <= seconds && seconds <= 1e10)) return false;
             Span<byte> query = stackalloc byte[256];
             Span<byte> reply = stackalloc byte[4096];
-            if (!System.Text.Unicode.Utf8.TryWrite(query, CultureInfo.InvariantCulture, $"[{handle},{train},{car},{seconds:R},{previous:R}]", out int size))
-                return false;
+            var fields = new Request(query);
+            fields.Add(handle);
+            fields.Add(train);
+            fields.Add(car);
+            fields.Add(seconds);
+            fields.Add(previous);
+            uint size = fields.Finish();
             uint n;
             fixed (byte* service = "roads"u8, input = query, output = reply)
-                n = Engine.Api->module_request(null, service, 5, input, (uint)size, output, (uint)reply.Length);
+                n = Engine.Api->module_request(null, service, 5, input, size, output, (uint)reply.Length);
             if (n <= 2 || n > reply.Length || reply[0] != '[') return false;
             result = new Row(reply[..(int)n]).Car();
             return true;
