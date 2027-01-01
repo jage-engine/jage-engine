@@ -64,7 +64,7 @@ def outputs(found: list[str], out: str) -> str:
             name = m.group(1) if m and m.group(1) in names else ""
         if name:
             blocks.setdefault(name, []).append(line)
-    return "\n".join(line for block in blocks.values() for line in (block if len(block) <= 61 else [block[0], *block[-60:]]))
+    return "\n".join(line for block in blocks.values() for line in (block if len(block) <= 61 else [block[0], *[line for line in block[1:-60] if "FAIL" in line], *block[-60:]]))
 
 
 def report(found: list[str]) -> None:

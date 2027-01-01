@@ -1381,7 +1381,9 @@ def _test_runner_caches(root: pathlib.Path) -> None:
 
     # Bug: a primary older than a week went while the shards beside it stayed, so Metal opened a store without its first file.
     with open(shared_store, "rb"):  # a process younger than the folder cannot have made it
-        assert not mac or open_files(root) == {os.getpid(): [shared_store]}
+        # a process that ends while lsof looks leaves the list without an answer
+        seen = next((held for held in (open_files(root) for _ in range(20)) if held is not None), None) if mac else None
+        assert not mac or seen == {os.getpid(): [shared_store]}, seen
         out = sweep("--runner-caches")
     assert re.search(r"^runner caches: com\.apple\.gpuarchiver: 1 archive folders older than 7 days removed, 3\.0 MiB freed, [0-9.]+ GiB free on the disk afterwards$", out, re.M), out
     assert re.search(r"^runner caches: io\.jage\.engine: 0 overflow files and 1 folders removed, 0\.0 MiB freed, [0-9.]+ GiB free on the disk afterwards$", out, re.M), out
