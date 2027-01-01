@@ -779,7 +779,13 @@ struct Renderer::CullState : ShadowObserver {
     std::vector<std::uint8_t> camera_cpu;      // per camera key: the CPU places it on the GPU path (transparent, or a renderer that reaches one)
     std::vector<std::uint8_t> camera_fading, shadow_clip_static;  // per key: a fading key; a clip key a member's material reaches without a fade
     std::vector<std::uint32_t> camera_flags, shadow_flags;  // per key: kKeyImpostor, kKeyHlod, kKeyDepth
-    std::vector<std::uint32_t> part_head, part_next, part_owner;  // per primitive 0 slot its first placed part, per part the next and its primitive 0
+    struct Parts {
+        std::uint32_t head = cull::kNone, cpu = 0;  // on slot zero: first part and number of parts on the CPU
+        std::uint32_t prev = cull::kNone, next = cull::kNone;
+    };
+    std::vector<Parts> parts;
+    std::vector<std::uint32_t> part_owner;  // primitive zero for camera jobs, kNone while unplaced
+    std::int64_t part_visits = 0;
     std::vector<std::uint32_t> cpu_slots;      // the slots of the CPU's kinds
     std::vector<std::uint64_t> camera_places;  // per key on the CPU its place among draws of one depth: the first slot that draws it, then its level and variant
     bool cpu_dirty = true;
@@ -916,7 +922,7 @@ struct Renderer::CullState : ShadowObserver {
     void move_owner(bool on_camera, std::uint32_t key, std::uint32_t slot, std::uint32_t pos);
     void shorten(bool on_camera, CullRegion& g, std::uint32_t words);
     template <class Row> void order_positions(Row& row_of);
-    void make_cpu(std::uint32_t kind);
+    void make_cpu(std::uint32_t slot);
     void drop_key(bool on_camera, std::uint32_t key);
     void drop_kind(std::uint32_t kind);
     void drop_material(std::uint32_t material);  // the kinds that name a material slot, with their keys; no slot is placed with one

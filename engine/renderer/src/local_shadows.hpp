@@ -13,6 +13,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "jage/core/hash.hpp"
 #include "jage/renderer/math.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/schema/types.hpp"
@@ -159,7 +160,11 @@ public:
             return entity * 0x9E3779B97F4A7C15ull ^ ((static_cast<std::uint64_t>(part) << 32) | primitive);
         }
     };
-    struct CasterHash { std::size_t operator()(const CasterKey& key) const noexcept { return static_cast<std::size_t>(key.digest()); } };
+    struct CasterHash {
+        std::size_t operator()(const CasterKey& key) const noexcept {
+            return static_cast<std::size_t>(core::hash_combine(key.digest(), key.part));
+        }
+    };
     // Per cull slot its caster as this camera last saw it: known with its key and layers, placed once its range cell was in.
     struct Caster {
         CasterKey key{};

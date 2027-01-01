@@ -674,6 +674,9 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                     ++stats.withheld;
                     continue;
                 }
+                // the row of slot 0, which the other slots count back to; a hidden one leaves each its own
+                constexpr std::size_t kNoPart = ~std::size_t{0};
+                std::size_t first_part = kNoPart;
                 if (wait == Wait::Keep) {
                     // the previous assets with this frame's transform and flags, until every new id is settled
                     const Mat4 at = ltws != nullptr ? ltws[row].value : scene::world_matrix(world, ents[row]);
@@ -693,6 +696,8 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                         x.stable = stables != nullptr ? stables[row].value : 0;
                         x.skinned = skinned;
                         x.cloth = cloth;
+                        if (x.part == 0) first_part = c.instances.size();
+                        x.part_offset = first_part == kNoPart ? 0u : static_cast<std::uint32_t>(c.instances.size() - first_part);
                         c.instances.push_back(x);
                     }
                     c.kept.push_back(ents[row].id());
@@ -725,6 +730,7 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                 if (stables != nullptr) inst.stable = stables[row].value;
                 inst.skinned = skinned;
                 inst.cloth = cloth;
+                first_part = left_out(0) ? kNoPart : c.instances.size();
                 if (left_out(0)) c.part_gone = true;
                 else c.instances.push_back(inst);
                 // slot i draws primitive i in materials[i]; a primitive past the list or with an empty entry draws nothing, a slot past
@@ -743,6 +749,7 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                     x.impostor_fraction = 0;
                     if (x.material_key == 0) { ++quiet.empty; if (s < prims) quiet.silent.push_back(s); continue; }
                     if (left_out(s)) continue;
+                    x.part_offset = first_part == kNoPart ? 0u : static_cast<std::uint32_t>(c.instances.size() - first_part);
                     c.instances.push_back(x);
                 }
                 for (std::uint32_t s = slots; s < prims; ++s) quiet.silent.push_back(s);

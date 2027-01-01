@@ -1747,6 +1747,17 @@ before the next owner takes it. Changes that reach the same row several ways com
 When the number of primitives of a bound mesh changes, the extractor remakes the chunks that
 name that mesh. Unchanged primitive counts need no chunk rebuild.
 
+For a renderer with several materials, `ExtractedInstance::part_offset` counts rows back to
+slot zero. Empty materials leave gaps in the material indices but none in this distance.
+Even a job starting halfway through the renderer finds its LOD source in one step.
+The cull stage links each placed part both ways so removing it needs no search. Slot zero
+counts the parts whose camera lists the CPU makes. The first such part brings the other
+parts onto the CPU in one walk. Further parts read the count. The links, count and owner for camera jobs take
+five 32-bit words per store slot on the CPU, two more than before.
+The profiler counter `cull-part-visits` counts links, unlinks and visits to siblings while
+updating the tables. The test `scene.placing_changing_and_removing_material_slots_visit_the_parts_linearly`
+leaves a gap, changes the last material to glass and removes every extra material.
+
 The material store queues each revised slot once. The cull stage checks the changed and appended
 slots for the inputs to the keys (flags and shader), source (handle, shader and sway reach) and
 bucket order. A changed graph shader reaches its materials by shader. The profiler counter
@@ -11734,7 +11745,12 @@ switch.
   tier. A caster is known by its entity, part and primitive; `Cache::moving_keys` stores a 64-bit
   digest of them (`CasterKey::digest`): a caster leaving a level in the frame another one with the
   same digest enters it leaves the moving tile as it was, while the pose history compares the three
-  values themselves; a drawn caster (`draw_mesh`) by these and
+  values themselves. A caster keeps its history by store slot. When a slot changes hands,
+  the lookup for displaced casters mixes the material slot into the low bits of the hash.
+  The digest alone puts the slot in the upper 32 bits, so a table indexed by a low-bit mask
+  would put every pass over the last primitive in one bucket. The test
+  `shadows.a_renderer_releasing_many_casters_takes_linear_bucket_probes` counts comparisons
+  for 100, 1000 and 40000 slots with that mask. A drawn caster (`draw_mesh`) is known by its digest and
   its index among the frame's instances, so an instance added or removed before it draws its levels'
   moving tiles once more; an indirect draw by what it draws: its parameters (mesh, submesh, material,
   layers, casting mode, property block, bounds), its buffer, its world and its commands with their

@@ -35,11 +35,13 @@
 #include "../../rhi/src/vulkan/vulkan_faults.hpp"
 #endif
 #include "mesh_census.hpp"
+#include "../src/cull_stage.hpp"
 #include "../src/quality_matrix.hpp"
 #include "../src/local_shadows.hpp"
 #include "jage/build/metal_library.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/core/profiler.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/ecs/hierarchy.hpp"
 #include "jage/jobs/jobs.hpp"
@@ -92,6 +94,7 @@
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/weather/weather.hpp"
+#include "jage/test/jage_store_range.hpp"
 #include "../../rhi/tests/forwarding_device.hpp"
 
 namespace {
@@ -3064,6 +3067,61 @@ JAGE_TEST(scene, a_material_bound_after_the_record_was_written_reaches_the_recor
     JAGE_CHECK(named >= cubes.size() && stale == 0);
 }
 
+JAGE_TEST(scene, placing_changing_and_removing_material_slots_visit_the_parts_linearly) {
+    Shared& sh = shared<kScene>();
+    if (!jage::test::require_graphics_device(sh.renderer, "renderer")) return;
+    rn::Renderer& renderer = *sh.renderer;
+    std::string error;
+    jage::ecs::World world;
+    rn::TestScene ts;
+    const bool built = rn::build_test_scene(renderer, world, ts, error);
+    JAGE_CHECK(built);
+    if (!built) return;
+    const auto plane = ts.entities[0];
+    const auto glass = world.get_read<rn::MeshRenderer>(ts.entities[7])->material;
+    world.get<jage::scene::Transform>(plane)->position = {0, 0.2f, -2};
+    world.get<jage::scene::Transform>(plane)->scale = {0.002f, 0.002f, 0.002f};
+    constexpr std::uint32_t kSlots = 4096;
+    auto* mr = world.get<rn::MeshRenderer>(plane);
+    for (std::uint32_t i = 0; i < kSlots; ++i) mr->materials.push_back(mr->material);
+    mr->materials[1].id = 0;
+    const auto settings = rn::test_scene_settings();
+    std::vector<std::uint8_t> image;
+    auto frame = [&](const char* step, std::uint32_t expected, bool transparent) {
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_image(world, settings, image, error));
+        const auto visits = jage::core::latest_value("cull-part-visits", true);
+        std::uint32_t drawn = 0;
+        for (const rn::Bucket& b : renderer.buckets())
+            for (std::uint32_t i = 0; i < b.instance_count; ++i) if (renderer.drawn_entity(b, i) == plane.id()) ++drawn;
+        const auto& cull = rn::StoreRangeTest::cull(renderer);
+        std::uint32_t linked = 0, cpu = 0, counted = 0;
+        for (std::size_t i = 0; i < cull.sources.size(); ++i) {
+            const auto& source = cull.sources[i];
+            if (source.entity != plane.id() || source.part0 >= cull.sources.size()) continue;
+            const auto& root = cull.sources[source.part0];
+            if (root.entity == plane.id() && root.part == 0) ++linked;
+            if (source.part == 0) counted = cull.parts[source.part0].cpu;
+            if ((cull.records[i].flags & rn::cull::kCpuList) != 0) ++cpu;
+        }
+        std::printf("    %s: %u parts drawn, %u linked to slot zero, %u CPU, %lld part visits, %u casters visited\n",
+                    step, drawn, linked, cpu, static_cast<long long>(visits), renderer.stats().casters_visited);
+        JAGE_CHECK(drawn == expected && linked == expected);
+        JAGE_CHECK(cpu == counted && cpu == (transparent ? expected : 0u));
+        JAGE_CHECK(visits >= 0 && visits <= 4 * kSlots);
+        return visits;
+    };
+    const auto placed = frame("place", kSlots - 1, false);
+    JAGE_CHECK(placed >= kSlots - 1);
+    world.get<rn::MeshRenderer>(plane)->materials[kSlots - 1] = glass;
+    const auto changed = frame("last slot transparent", kSlots - 1, true);
+    JAGE_CHECK(changed >= kSlots - 1);
+    mr = world.get<rn::MeshRenderer>(plane);
+    for (std::uint32_t i = 2; i < kSlots; ++i) mr->materials[i].id = 0;
+    const auto removed = frame("remove", 1, false);
+    JAGE_CHECK(removed >= kSlots - 2);
+}
+
 // Finding a part's primitive 0 is linear in a renderer's material slots: one renderer of 40000 slots costs a frame what 40000 renderers do.
 JAGE_TEST(scene, a_renderer_with_many_material_slots_costs_what_as_many_renderers_cost) {
     Shared& sh = shared<kScene>();
@@ -3090,13 +3148,22 @@ JAGE_TEST(scene, a_renderer_with_many_material_slots_costs_what_as_many_renderer
         world.advance_tick();
         const rn::RenderSettings settings = rn::test_scene_settings();
         std::vector<std::uint8_t> img;
-        JAGE_CHECK(renderer.render_to_image(world, settings, img, error) && renderer.render_to_image(world, settings, img, error));
+        JAGE_CHECK(renderer.render_to_image(world, settings, img, error));
+        const auto visits = jage::core::latest_value("cull-part-visits", true);
+        std::printf("    %d renderers, %d slots: %lld part visits on entry\n", one ? 1 : kSlots, kSlots, static_cast<long long>(visits));
+        JAGE_CHECK(visits >= kSlots && visits <= 4 * kSlots);
+        JAGE_CHECK(renderer.render_to_image(world, settings, img, error));
         double best = 1e9;
         for (int f = 0; f < 3; ++f) {
             const auto t0 = std::chrono::steady_clock::now();
             JAGE_CHECK(renderer.render_to_image(world, settings, img, error));
             best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
         }
+        const auto device = sh.device->frame_stats();
+        const auto& stats = renderer.stats();
+        std::printf("    %d renderers, %d slots: %u device draws, %u command lists, %llu store bytes, %u caster visits\n",
+                    one ? 1 : kSlots, kSlots, device.draws, device.command_lists, static_cast<unsigned long long>(stats.store_bytes), stats.casters_visited);
+        JAGE_CHECK(stats.casters_visited < kSlots && stats.store_bytes == 0);
         // the camera's entries as the cull stage made them, the GPU stage's read back (manual 15, "Cull stage")
         std::uint64_t entries = 0;
         std::vector<std::uint32_t> lists;

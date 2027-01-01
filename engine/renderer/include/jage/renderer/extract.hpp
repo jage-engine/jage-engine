@@ -41,6 +41,7 @@ struct ExtractedInstance {
     bool lod_fade_animate = false;
     std::uint64_t impostor_key = 0;  // impostor_key() of the entity's Impostor component (0: none)
     float impostor_fraction = 0;     // Impostor::screen_fraction
+    std::uint32_t part_offset = 0;   // rows back to slot zero, excluding empty materials
     std::uint64_t override_block = 0;  // MaterialOverride::block (0: none)
     std::uint64_t lod_group = 0;       // LodMember::group: the entity of the instance's LOD group (0: none)
     std::uint32_t lod_level = 0;       // LodMember::level

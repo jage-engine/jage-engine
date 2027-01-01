@@ -14,6 +14,7 @@
 #include <tuple>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 
 #include "jage/core/detmath.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -167,7 +168,7 @@ void Renderer::CullState::forget_users(std::uint32_t slot) {
 
 std::uint64_t Renderer::CullState::list_bytes() const noexcept {
     const auto sum = [](const auto&... lists) { return (std::uint64_t{0} + ... + core::held_bytes(lists)); };
-    std::uint64_t bytes = sum(records, sources, written, upload, tables, slot_kind, slot_member, part_head, part_next, part_owner, cpu_slots, camera_places, shadow_order, camera.owners, camera.word_key, camera.regions, shadow.owners,
+    std::uint64_t bytes = sum(records, sources, written, upload, tables, slot_kind, slot_member, parts, part_owner, cpu_slots, camera_places, shadow_order, camera.owners, camera.word_key, camera.regions, shadow.owners,
                               shadow.word_key, shadow.regions, groups, group_rows, range_groups, range_cells, range_free_slots, slot_cell, decide, slot_out, group_words, group_info, group_casters, group_cell_slots.words, group_marks.words, seat_marks.words, missing_key, unions, frame, bits, alone_bits, camera_fades, shadow_fades, counted, kinds, gpu_buckets, gpu_order, shadow_changes, camera_changes, free_kinds, free_camera, free_shadow, shadow_key_kinds,
                               picks, pick_changes, movers.words, reach_marks.words, shadow_movers, caster_marks.words, pick_marks.words, pick_framed.words, material_seen, addresses, cloth_rows);
     bytes += sum(decisions.chunks, decisions.previous, decisions.chunk_of, decisions.work, decisions.bits);
@@ -483,23 +484,36 @@ void Renderer::CullState::drop_mesh(std::uint32_t mesh) {
 
 // A kind whose camera keys go to the CPU on the GPU path takes the kinds of those keys and of its renderers' parts along.
 void Renderer::CullState::make_cpu(std::uint32_t first) {
-    std::vector<std::uint32_t> queue{first};
+    std::vector<std::uint32_t> queue;
+    const auto enqueue = [&](std::uint32_t kind) {
+        if (kind == kNone || kinds[kind].cpu || kinds[kind].members.empty()) return;
+        kinds[kind].cpu = true;
+        queue.push_back(kind);
+    };
+    const auto add_part = [&](std::uint32_t slot) {
+        const std::uint32_t p0 = part_owner[slot];
+        if (parts[p0].cpu++ != 0) return;
+        for (std::uint32_t s = parts[p0].head; s != kNone; s = parts[s].next) {
+            ++part_visits;
+            enqueue(slot_kind[s]);
+        }
+    };
+    const std::uint32_t first_kind = slot_kind[first];
+    if (kinds[first_kind].cpu) add_part(first);
+    else enqueue(first_kind);
     while (!queue.empty()) {
         const std::uint32_t k = queue.back();
         queue.pop_back();
-        if (kinds[k].cpu) continue;
-        kinds[k].cpu = true;
         cpu_dirty = true;
         for (const auto& m : kinds[k].camera_mult) {
             if (camera_cpu[m.first] != 0) continue;
             camera_cpu[m.first] = 1;
             camera_changes.push_back(m.first);
-            for (const std::uint32_t other : camera_key_kinds[m.first]) if (!kinds[other].cpu && !kinds[other].members.empty()) queue.push_back(other);
+            for (const std::uint32_t other : camera_key_kinds[m.first]) enqueue(other);
         }
         for (const std::uint32_t slot : kinds[k].members) {
             if ((records[slot].flags & (cull::kCamera | cull::kCpuList)) == cull::kCamera) { records[slot].flags |= cull::kCpuList; touch(slot); }
-            const std::uint32_t p0 = sources[slot].part0 < sources.size() ? sources[slot].part0 : slot;
-            for (std::uint32_t s = p0 < part_head.size() ? part_head[p0] : kNone; s != kNone; s = part_next[s]) if (slot_kind[s] != kNone && !kinds[slot_kind[s]].cpu) queue.push_back(slot_kind[s]);
+            add_part(slot);
         }
     }
 }
@@ -838,8 +852,11 @@ void Renderer::cull_place(std::uint32_t slot, std::uint32_t k) {
     const std::uint32_t p0 = s.part0 < slots ? s.part0 : slot;
     if (p0 != slot) c.decisions.remap = true;
     c.part_owner[slot] = p0;
-    c.part_next[slot] = c.part_head[p0];
-    c.part_head[p0] = slot;
+    ++c.part_visits;
+    auto& owner = c.parts[p0];
+    auto& part = c.parts[slot];
+    part.next = std::exchange(owner.head, slot);
+    if (part.next != kNone) c.parts[part.next].prev = slot;
     const GpuMesh* mesh = s.mesh != 0 ? meshes_->mesh(s.mesh) : nullptr;
     if (mesh != nullptr) {
         r.lod = cull_lod_table(s.mesh);
@@ -903,10 +920,8 @@ void Renderer::cull_place(std::uint32_t slot, std::uint32_t k) {
         c.dirty[CullState::kRTables].mark(r.shadow_table, kind.levels * 2);
     }
     // the CPU closure: a kind that reaches a CPU key, or a renderer with a part there
-    bool cpu = kind.cpu || std::any_of(kind.camera_mult.begin(), kind.camera_mult.end(), [&](const auto& m) { return c.camera_cpu[m.first] != 0; });
-    const auto parts = [&](const auto& visit) { for (std::uint32_t other = c.part_head[p0]; other != kNone; other = c.part_next[other]) if (c.slot_kind[other] != kNone) visit(c.slot_kind[other]); };
-    parts([&](std::uint32_t other) { cpu = cpu || c.kinds[other].cpu; });
-    if (cpu) parts([&](std::uint32_t other) { if (!c.kinds[other].cpu) c.make_cpu(other); });
+    if (kind.cpu || owner.cpu != 0 || std::any_of(kind.camera_mult.begin(), kind.camera_mult.end(), [&](const auto& m) { return c.camera_cpu[m.first] != 0; }))
+        c.make_cpu(slot);
 }
 
 // A slot out of the tables: its positions and blocks freed, its kind left; the kinds stay for the next slot of the same kind.
@@ -916,15 +931,20 @@ void Renderer::cull_unplace(std::uint32_t slot) {
     if (slot >= c.records.size()) return;
     cull::Record& r = c.records[slot];
     c.animate_remove(slot);
+    const std::uint32_t k = c.slot_kind[slot];
     const std::uint32_t p0 = c.part_owner[slot];
     if (p0 != kNone) {
         if (p0 != slot) c.decisions.remap = true;
-        std::uint32_t* at = &c.part_head[p0];
-        while (*at != kNone && *at != slot) at = &c.part_next[*at];
-        if (*at == slot) *at = c.part_next[slot];
-        c.part_owner[slot] = c.part_next[slot] = kNone;
+        c.part_owner[slot] = kNone;
+        ++c.part_visits;
+        auto& owner = c.parts[p0];
+        auto& part = c.parts[slot];
+        if (part.prev == kNone) owner.head = part.next;
+        else c.parts[part.prev].next = part.next;
+        if (part.next != kNone) c.parts[part.next].prev = part.prev;
+        part.prev = part.next = kNone;
+        if (k != kNone && c.kinds[k].cpu) --owner.cpu;
     }
-    const std::uint32_t k = slot < c.slot_kind.size() ? c.slot_kind[slot] : kNone;
     if (k != kNone) {
         if (r.group != kNone) c.key_ranges_dirty = true;
         CullKind& kind = c.kinds[k];
@@ -956,7 +976,7 @@ void Renderer::cull_unplace(std::uint32_t slot) {
         if (kind.cpu) {
             c.cpu_dirty = true;
             // it was one of the links that hold a share together: the last of its kind, or a part beside others
-            c.share_loose = c.share_loose || kind.members.empty() || (p0 != kNone && c.part_head[p0] != kNone);
+            c.share_loose = c.share_loose || kind.members.empty() || (p0 != kNone && c.parts[p0].head != kNone);
         }
         c.slot_kind[slot] = kNone;
     }
@@ -973,12 +993,16 @@ void Renderer::cull_share() {
     c.share_loose = false;
     std::vector<std::uint32_t> held;
     for (std::uint32_t k = 0; k < c.kinds.size(); ++k) if (std::exchange(c.kinds[k].cpu, false)) held.push_back(k);
+    for (const std::uint32_t k : held) {
+        for (const std::uint32_t slot : c.kinds[k].members) c.parts[c.part_owner[slot]].cpu = 0;
+    }
     const std::vector<std::uint8_t> was = c.camera_cpu;
     for (std::uint32_t k = 0; k < c.camera_keys.size(); ++k) c.camera_cpu[k] = c.camera_keys[k].mesh != 0 && c.camera_keys[k].outline == 0 && materials_->transparent(c.camera_keys[k].material) ? 1 : 0;
     const std::vector<std::uint8_t> own = c.camera_cpu;
     for (const std::uint32_t k : held) {
         const CullKind& kind = c.kinds[k];
-        if (!kind.members.empty() && std::any_of(kind.camera_mult.begin(), kind.camera_mult.end(), [&](const auto& m) { return own[m.first] != 0; })) c.make_cpu(k);
+        if (!kind.cpu && !kind.members.empty() && std::any_of(kind.camera_mult.begin(), kind.camera_mult.end(), [&](const auto& m) { return own[m.first] != 0; }))
+            c.make_cpu(kind.members.front());
     }
     for (const std::uint32_t k : held) {
         if (c.kinds[k].cpu) continue;
@@ -1002,7 +1026,8 @@ void Renderer::cull_rebuild(const RenderSettings& settings) {
     c.sort_users.assign(1, 0); c.free_sort_groups.clear();
     c.sort_groups.assign(1, CullSortGroup{}); c.sort_group_ids.clear(); c.sort_group_ids.emplace(CullSortGroup{}, 0u);
     c.camera_key_kinds.clear(); c.shadow_key_kinds.clear(); c.camera_cpu.clear(); c.camera_fading.clear(); c.shadow_clip_static.clear(); c.camera_flags.clear(); c.shadow_flags.clear();
-    c.part_head.assign(slots, kNone); c.part_next.assign(slots, kNone); c.part_owner.assign(slots, kNone);
+    c.parts.assign(slots, CullState::Parts{});
+    c.part_owner.assign(slots, kNone);
     c.animate_slots.clear(); c.cpu_slots.clear();
     c.camera = CullSegment{}; c.shadow = CullSegment{};
     c.key_ranges_dirty = c.key_ranges_all = c.casters_dirty = true;
@@ -1112,7 +1137,8 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
         for (std::size_t s = c.slot_kind.size(); s < slots; ++s) { c.records[s].part0 = c.records[s].group = c.records[s].cell = c.records[s].camera_table = c.records[s].shadow_table = c.records[s].animate = c.records[s].lod = c.records[s].room = kNone; }
         c.slot_kind.resize(slots, kNone);
         c.slot_member.resize(slots, 0);
-        c.part_head.resize(slots, kNone); c.part_next.resize(slots, kNone); c.part_owner.resize(slots, kNone);
+        c.parts.resize(slots);
+        c.part_owner.resize(slots, kNone);
     }
     c.upload.resize((slots + 63) / 64, 0);
     c.written.resize((slots + 63) / 64, 0);
@@ -1266,20 +1292,9 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
         for (std::size_t ci = first; ci < last; ++ci) {
             CullState::SyncChunk& ch = chunks[ci];
             ch.missed.clear(); ch.rebound.clear(); ch.rematerial.clear(); ch.changed.clear(); ch.sources.clear(); ch.foreign_local.clear();
-            std::size_t prev_p0 = kNone;
             for (std::uint32_t i = chunk_ranges[ci][0]; i < chunk_ranges[ci][1]; ++i) {
                 const ExtractedInstance& e = extracted_[i];
-                // a part takes its neighbour's primitive 0; only a range's first part walks back, once
-                std::size_t p0 = i;
-                if (e.group_impostor) {
-                    // a draw of its own, whatever the entity's renderer draws
-                } else if (e.part != 0 && i > chunk_ranges[ci][0] && extracted_[i - 1].entity.id() == e.entity.id() && prev_p0 != kNone) {
-                    p0 = extracted_[prev_p0].part == 0 && extracted_[prev_p0].entity.id() == e.entity.id() ? prev_p0 : i;
-                } else if (e.part != 0) {
-                    while (p0 > 0 && extracted_[p0].part != 0 && extracted_[p0 - 1].entity.id() == e.entity.id()) --p0;
-                    if (extracted_[p0].part != 0) p0 = i;
-                }
-                prev_p0 = p0;
+                const std::uint32_t p0 = e.part_offset <= i ? i - e.part_offset : i;
                 const std::uint32_t slot = slot_of_[i];
                 const auto mb = mesh_binding_.find(e.mesh_key);
                 const std::uint32_t mesh = mb != mesh_binding_.end() ? mb->second : 0u;
@@ -1309,7 +1324,10 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
     // the parts of a renderer whose primitive 0 changed follow it (their levels are its)
     const auto place_again = [&](std::uint32_t slot, bool first_part) {
         replace.push_back(slot);
-        if (first_part) for (std::uint32_t part = c.part_head[slot]; part != kNone; part = c.part_next[part]) replace.push_back(part);
+        if (first_part) for (std::uint32_t part = c.parts[slot].head; part != kNone; part = c.parts[part].next) {
+            ++c.part_visits;
+            replace.push_back(part);
+        }
     };
     if (!c.rebuild) for (const MeshHandle h : remade) {
         const CullState::Mesh& mesh = c.meshes.find(h)->second;
@@ -1467,6 +1485,7 @@ void Renderer::cull_begin(const RenderSettings& settings, const Mat4& view_proje
         core::counter("cull-sort-groups", "renderer", static_cast<std::int64_t>(c.sort_group_ids.size()));
         core::counter("cull-placed", "renderer", c.placed);
         core::counter("cull-records-made", "renderer", static_cast<std::int64_t>(c.records_made));
+        core::counter("cull-part-visits", "renderer", std::exchange(c.part_visits, 0));
     }
     for (const auto& range : ranges) for (std::uint32_t row = range[0]; row < range[1]; ++row) {
         const auto slot = slot_of_[row];
@@ -2836,7 +2855,7 @@ void Renderer::cull_update_picks() {
     }
     // the parts of a primitive 0 pick by its record
     c.pick_marks.each([&](std::uint32_t slot) {
-        for (std::uint32_t part = slot < c.part_head.size() ? c.part_head[slot] : kNone; part != kNone; part = c.part_next[part]) c.pick_marks.set(part);
+        for (std::uint32_t part = slot < c.parts.size() ? c.parts[slot].head : kNone; part != kNone; part = c.parts[part].next) c.pick_marks.set(part);
     });
     const auto levels = [&](const cull::Record& r) { return r.lod < c.tables.size() ? c.tables[r.lod] : 0u; };
     std::uint32_t decided = 0;
@@ -3211,7 +3230,9 @@ void Renderer::cull_reset() {
     c.material_seen.clear();
     c.slot_kind.clear();
     c.slot_member.clear();
-    c.part_head.clear(); c.part_next.clear(); c.part_owner.clear();
+    c.parts.clear();
+    c.part_owner.clear();
+    c.part_visits = 0;
     c.missing.clear();
     c.missing_key.clear();
     c.group_index.clear();

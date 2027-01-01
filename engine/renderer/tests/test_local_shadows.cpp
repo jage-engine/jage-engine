@@ -652,6 +652,22 @@ JAGE_TEST(shadows, a_box_moved_while_a_mirror_rests_casts_from_its_new_place_in_
     JAGE_CHECK(!image.empty() && image == cached && before != cached);
 }
 
+JAGE_TEST(shadows, a_renderer_releasing_many_casters_takes_linear_bucket_probes) {
+    for (const std::uint32_t count : {100u, 1000u, 40000u}) {
+        // Count key comparisons for one successful lookup per slot in a power-of-two table.
+        std::vector<std::uint32_t> lengths(std::bit_ceil(count));
+        std::uint64_t probes = 0;
+        for (std::uint32_t part = 0; part < count; ++part) {
+            const ls::Cache::CasterKey key{17, part, 0};
+            const auto bucket = ls::Cache::CasterHash{}(key) & (lengths.size() - 1);
+            probes += ++lengths[bucket];
+        }
+        std::printf("    %u slots of one primitive: %llu bucket probes, longest chain %u\n", count,
+                    static_cast<unsigned long long>(probes), *std::max_element(lengths.begin(), lengths.end()));
+        JAGE_CHECK(probes <= 2u * count);
+    }
+}
+
 JAGE_TEST(shadows, local_tiles_keep_their_place_and_released_buddies_merge) {
     ls::TileAllocator a;
     a.reset(1024);
