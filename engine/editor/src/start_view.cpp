@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "jage/assets/image.hpp"
+#include "jage/core/version.hpp"
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/extensions.hpp"
@@ -184,6 +185,7 @@ void StartView::build(Session& s, ui::Element& root) {
         add_child(entry, "Label", "", "jage-start__path", recent[i].folder).set_picking(false);
         entry.on_click = [this, folder = recent[i].folder](ui::Element&) { recent_ = folder; request_ = Request::OpenRecent; };
     }
+    add_child(page, "Label", "start-version", "jage-start__version", std::string(core::kProductName) + " " + std::string(core::version_name()));
     if (!busy) return;
     columns.set_enabled(false);
     for (const char* name : {"start-create", "start-choose", "start-open"})

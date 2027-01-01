@@ -323,7 +323,8 @@ The editor writes a log. Choose **Help > Show Logs** to open its folder.
 
 1. After a crash, start JAGE once and choose **Help > Show Logs**.
 2. Copy `editor-prev.log` to another folder before you start JAGE again. Each start replaces it.
-3. Send the copy to [support@jage.io](mailto:support@jage.io). Write what you did last, and whether you use macOS, Windows or Linux.
+3. Choose **Help > About JAGE Engine** and select **Copy**. That copies your version and your system. On macOS, press Cmd+K, type `About JAGE Engine` and press Enter instead.
+4. Send the log and the copied lines to [support@jage.io](mailto:support@jage.io). Write what you did last.
 
 The log names folders of your computer and lines your game printed. Read it before you send it.
 

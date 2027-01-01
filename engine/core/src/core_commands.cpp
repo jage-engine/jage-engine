@@ -24,14 +24,7 @@ bool has_flag(std::span<const std::string_view> args, std::string_view name) {
 }
 
 int cmd_version(std::span<const std::string_view>) {
-    std::printf("%.*s %.*s (%.*s profile)\n", static_cast<int>(jage::core::kProductName.size()), jage::core::kProductName.data(), static_cast<int>(jage::core::version_string().size()),
-                jage::core::version_string().data(), static_cast<int>(jage::core::profile_name().size()),
-                jage::core::profile_name().data());
-    const std::string_view platform = jage::core::build_platform(), compiler = jage::core::build_compiler();
-    std::printf("build %.*s %.*s\n", static_cast<int>(platform.size()), platform.data(), static_cast<int>(compiler.size()), compiler.data());
-    for (const jage::core::ModuleIdentity& m : jage::core::modules())
-        std::printf("module %.*s %.*s+%.*s\n", static_cast<int>(m.name.size()), m.name.data(), static_cast<int>(m.version.size()), m.version.data(),
-                    static_cast<int>(m.commit.size()), m.commit.data());
+    std::printf("%s\n", jage::core::version_lines().c_str());
     return 0;
 }
 

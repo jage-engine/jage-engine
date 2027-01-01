@@ -1312,6 +1312,8 @@ class Session:
         "Pick Light Gizmo Handle: returns the selected light gizmo handle under a Scene view point in points (editor command gizmo.light.pick)"
     def gizmo_pick(self, *, x: float, y: float, width: float | None = None, height: float | None = None, tolerance: float | None = None) -> dict[str, Any]:
         "Pick Gizmo Handle: the handle under a viewport point, the active tool's first, then a selected audio zone's or audio portal's or the audition listener's, with the gizmo's origin on screen and world size (editor command gizmo.pick)"
+    def help_about(self) -> dict[str, Any]:
+        "About JAGE Engine: shows the engine's name, version and build with a button that copies them, the lines jage version prints; text in the answer holds them (editor command help.about)"
     def help_commands(self) -> dict[str, Any]:
         "All Commands: lists every editor command with its shortcut and, for one that changes something, whether Undo takes it back and what comes back or why not (editor command help.commands)"
     def help_licences(self) -> dict[str, Any]:

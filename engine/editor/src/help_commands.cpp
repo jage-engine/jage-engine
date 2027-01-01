@@ -14,6 +14,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/markdown.hpp"
+#include "jage/core/version.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/launch.hpp"
@@ -228,6 +229,13 @@ CommandResult help_licences(Session& s, const CommandArgs&) {
     return CommandResult::success(Value(Object{{"page", Value(page)}, {"opened", Value(open)}}));
 }
 
+// The window shows it in its next frame; the answer holds the same text for a caller without one.
+CommandResult help_about(Session& s, const CommandArgs&) {
+    s.window_request = "about";
+    s.touch("window");
+    return CommandResult::success(Value(Object{{"name", Value(std::string(core::kProductName))}, {"version", Value(std::string(core::version_name()))}, {"text", Value(core::version_lines())}}));
+}
+
 }  // namespace
 
 std::span<const HelpEntry> help_menu_entries() noexcept { return kHelpMenu; }
@@ -242,6 +250,7 @@ std::string manual_pages_folder() {
 JAGE_COMMAND("manual", "editor", "the documentation portal as static offline HTML pages: html converts the reference chapters of --source, the guides of --guides, the API pages of --api and the C# API of each --csharp XML documentation file into one site with a sidebar, search and an index for launchers, whose chapters --public titles Manual instead of Engine reference, with a copy of the Markdown or, with --markdown, links to the folder relative to --out that holds it; list names this engine's guides and chapters",
              "html --source <dir> [--guides <dir>] [--api <dir>] [--csharp <xml>]... [--public] [--markdown <dir>] --out <dir> | list [--json]", &jage::editor::cmd_manual, None,
              {.paths = "source guides api csharp markdown out", .flags = "public json"});
+JAGE_EDITOR_COMMAND("help.about", "About JAGE Engine", "Help", "", "shows the engine's name, version and build with a button that copies them, the lines jage version prints; text in the answer holds them", jage::editor::kNone, &jage::editor::help_about, false, false, false, None);
 JAGE_EDITOR_COMMAND("help.logs", "Show Logs", "Help", "", "shows the editor's log in the file manager and names its files: this start's log and the one of the start before, which has the end of an editor that crashed; under JAGE_BATCH=1 and for an MCP caller it only names them", {}, &jage::editor::help_logs, false, false, false, None);
 JAGE_EDITOR_COMMAND("help.licences", "Third-Party Licences", "Help", "", "opens the licence texts of the software in this engine, the text jage notices prints; under JAGE_BATCH=1 it only returns the file", jage::editor::kNone, &jage::editor::help_licences, false, false, false, None);
 JAGE_EDITOR_COMMAND("help.manual", "Manual", "Help", "", "opens the documentation's home, a chapter or a guide in the system's browser; under JAGE_BATCH=1 it only returns the page", jage::editor::kHelpManual, &jage::editor::help_manual, false, false, false, None);

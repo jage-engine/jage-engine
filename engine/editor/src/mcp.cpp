@@ -328,6 +328,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"gizmo.light.drag", ChannelClass::Open, "", ""},
     {"gizmo.light.pick", ChannelClass::Open, "", ""},
     {"gizmo.pick", ChannelClass::Open, "", ""},
+    {"help.about", ChannelClass::Open, "", ""},
     {"help.commands", ChannelClass::Open, "", ""},
     {"help.licences", ChannelClass::Full, "", "opens a text of the engine outside the project in the system's viewer"},
     {"help.logs", ChannelClass::Full, "", "names the editor's log files outside the project"},

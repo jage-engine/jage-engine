@@ -78,6 +78,7 @@ std::unique_ptr<Panel> make_vfx_graph_panel();
 std::unique_ptr<Panel> make_shadergraph_panel();  // shadergraph_panel.cpp
 std::unique_ptr<Panel> make_build_panel();  // build_panel.cpp
 std::unique_ptr<Panel> make_packages_panel();  // packages_panel.cpp
+std::unique_ptr<Panel> make_about_panel();  // about_panel.cpp
 std::unique_ptr<Panel> make_world_audit_panel();
 std::unique_ptr<Panel> make_annotations_panel();  // annotations_panel.cpp
 std::unique_ptr<Panel> make_sprite_slicer_panel();
@@ -3066,6 +3067,7 @@ std::unique_ptr<Panel> make_panel(std::string_view id) {
     if (auto p = make_animation_panel(id)) return p;
     if (id == "palette" || id == "picker") return make_overlay_panel(id);
     if (id == "files") return make_files_panel();
+    if (id == "about") return make_about_panel();
     if (auto p = make_registered_panel(id)) return p;
     return make_core_panel(id);
 }

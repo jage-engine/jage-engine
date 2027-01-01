@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -42,6 +43,17 @@ Version version() noexcept { return Version{JAGE_VERSION_MAJOR, JAGE_VERSION_MIN
 std::string_view version_name() noexcept { return JAGE_VERSION_NAME; }
 
 std::string_view version_string() noexcept { return JAGE_VERSION_NAME "+" JAGE_BUILD_COMMIT; }
+
+std::string version_lines() {
+    const auto text = [](std::initializer_list<std::string_view> parts) {
+        std::string out;
+        for (const std::string_view p : parts) out += p;
+        return out;
+    };
+    std::string out = text({kProductName, " ", version_string(), " (", profile_name(), " profile)\nbuild ", build_platform(), " ", build_compiler()});
+    for (const ModuleIdentity& m : modules()) out += text({"\nmodule ", m.name, " ", m.version, "+", m.commit});
+    return out;
+}
 
 #define JAGE_ENGINE_MARK "JAGE Engine " JAGE_VERSION_NAME "+" JAGE_BUILD_COMMIT
 static_assert(std::string_view(JAGE_ENGINE_MARK).starts_with(kProductName));

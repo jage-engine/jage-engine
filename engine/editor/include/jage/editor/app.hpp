@@ -143,7 +143,7 @@ private:
     [[nodiscard]] bool install_system_menus();      // macOS: the same menus in the system's menu bar
     void list_tools();
     void choose(std::string_view command, const core::json::Value& params);
-    void open_overlay(std::string_view id, core::json::Value state);  // "palette" or "picker"
+    void open_overlay(std::string_view id, core::json::Value state);  // "palette", "picker", "files" or "about"
     void close_overlay();
     void build_overlay(ui::Element& root);
     void focus_overlay();

@@ -1273,7 +1273,7 @@ bool EditorApp::install_system_menus() {
     const auto convert = [](auto&& self, std::vector<ui::MenuItem> items) -> std::vector<platform::MenuBarItem> {
         std::vector<platform::MenuBarItem> out;
         for (ui::MenuItem& m : items) {
-            if (m.name == "window.quit" || m.name == "prefs.open") continue;
+            if (m.name == "window.quit" || m.name == "prefs.open" || m.name == "help.about") continue;
             if (m.separator && (out.empty() || out.back().separator)) continue;
             platform::MenuBarItem b;
             b.title = std::move(m.text);
@@ -1410,6 +1410,7 @@ void EditorApp::build_overlay(ui::Element& root) {
 void EditorApp::focus_overlay() {
     if (overlay_.empty()) return;
     ui::Document& doc = *host_.main_window().doc;
+    if (overlay_ == "about") { doc.focus(doc.root().find("about-copy")); return; }
     std::string_view name = overlay_ == "palette" ? "palette-search" : "picker-field";
     if (overlay_ == "files") {
         if (doc.focused() != nullptr && std::string_view(doc.focused()->name()).starts_with("files-")) return;
@@ -2193,6 +2194,7 @@ bool EditorApp::frame(float dt) {
             (void)show_panel("inspector");
         } else if (op == "show") (void)show_panel(arg);
         else if (op == "palette") (void)show_palette(arg);
+        else if (op == "about") open_overlay("about", {});
         else if (op == "menu") (void)open_menu(arg);
         else if (op == "undock") (void)undock_panel(arg);
         else if (op == "close") { (void)layout_.close(arg); session_.layout = layout_.to_json(); rebuild_ = true; }

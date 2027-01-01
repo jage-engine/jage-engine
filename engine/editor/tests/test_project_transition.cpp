@@ -56,6 +56,9 @@
 #include "jage/ui/glyph_sets.hpp"
 #include "jage/ui/text_layout.hpp"
 #include "thread_reads.hpp"
+#if defined(JAGE_TEST_SEND_QUIT)
+#include "pasteboard_apple.hpp"
+#endif
 
 namespace {
 namespace ed = jage::editor;
@@ -273,6 +276,52 @@ JAGE_TEST(project_transition, a_project_that_does_not_open_at_a_persons_start_sa
 }
 
 // Bug: a person who started the editor without a project got empty panels and a line that asked for a terminal command.
+// Bug: only the Mac's application menu named the version; Windows and Linux showed it nowhere in the editor.
+JAGE_TEST(project_transition, the_start_view_and_about_in_the_help_menu_show_the_engines_version) {
+    const jage::test::TempDir dir("about", false);
+    std::string before, error;
+    const bool had = p::get_env("JAGE_EDITOR_STATE", before);
+    JAGE_CHECK(p::set_env("JAGE_EDITOR_STATE", p::join(dir.path(), "editor-state.json")));
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.persons_run = s.start_view = true;
+        ed::EditorApp app(s, true);
+        const bool started = app.init(error) && app.frame(0.016f);
+        JAGE_CHECK(started);
+        if (!started) return;
+        const jage::ui::Element* version = shown(app, "start-version");
+        JAGE_CHECK(version != nullptr && version->text() == "JAGE Engine " + std::string(jage::core::version_name()));
+        const auto rows = ed::menu_rows();
+        const auto about = std::ranges::find_if(rows, [](const ed::MenuRow& m) { return m.menu == "Help" && m.command == "help.about"; });
+        JAGE_CHECK(about != rows.end() && ed::find_editor_command("help.about") != nullptr && ed::find_editor_command("help.about")->title == "About JAGE Engine");
+        const ed::CommandResult r = s.run("help.about");
+        JAGE_CHECK(r.ok && r.value.find("text") != nullptr && r.value.find("text")->as_string() == jage::core::version_lines() && app.frame(0.016f));
+        std::string lines;
+        for (int i = 0;; ++i) {
+            const jage::ui::Element* line = shown(app, "about-line-" + std::to_string(i));
+            if (line == nullptr) break;
+            lines += (i == 0 ? "" : "\n") + line->text();
+        }
+        JAGE_CHECK(lines == jage::core::version_lines() && lines.starts_with("JAGE Engine " + std::string(jage::core::version_string())));
+        jage::ui::Element* copy = shown(app, "about-copy");
+        JAGE_CHECK(copy != nullptr && copy->on_click);
+#if defined(JAGE_TEST_SEND_QUIT)
+        if (copy != nullptr && copy->on_click) {
+            const ed::tests::KeptPasteboard kept;
+            std::string copied;
+            copy->on_click(*copy);
+            JAGE_CHECK(copy->text() == "Copied" && p::clipboard_text(copied) && copied == lines);
+        }
+#endif
+        jage::ui::Element* close = shown(app, "about-close");
+        JAGE_CHECK(close != nullptr && close->on_click);
+        if (close != nullptr && close->on_click) close->on_click(*close);
+        JAGE_CHECK(app.frame(0.016f) && shown(app, "about-copy") == nullptr);
+    }
+    JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
+}
+
 JAGE_TEST(project_transition, the_start_view_makes_opens_and_lists_projects_while_none_is_open) {
     const jage::test::TempDir dir("start-view", false);
     const std::string place = p::join(dir.path(), "Meine Spiele \xc3\xbc");

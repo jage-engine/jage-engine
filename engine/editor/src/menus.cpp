@@ -283,6 +283,8 @@ constexpr MenuRow kRows[] = {
     {"Help", "tour.skip"},
     {"Help", ""},
     {"Help", "help.licences"},
+    {"Help", ""},
+    {"Help", "help.about"},
 };
 
 // The Window menu's groups; a panel no group names joins the last.

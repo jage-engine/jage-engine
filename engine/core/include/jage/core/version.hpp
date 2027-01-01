@@ -73,5 +73,7 @@ void set_game_identity(GameIdentity identity);
 
 [[nodiscard]] std::string_view build_platform() noexcept;
 [[nodiscard]] std::string_view build_compiler() noexcept;
+// What `jage version` prints, without the last line's end: the engine and its profile, the build, then one line for each module.
+[[nodiscard]] std::string version_lines();
 
 }  // namespace jage::core
