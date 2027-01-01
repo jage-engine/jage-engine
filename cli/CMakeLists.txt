@@ -184,6 +184,7 @@ if(JAGE_BUILD_TESTS)
     # jage jobs: the pool size and its inputs, --jobs over JAGE_JOBS, invalid values, the "--" cutoff, jage jobs tick (manual 05, "Pool size")
     add_test(NAME cli.jobs_option COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -P ${CMAKE_CURRENT_SOURCE_DIR}/jobs_option.cmake)
     # a bare -- ends the options: a value that is literally -h or --help is passed after it
+    add_test(NAME cli.version_option COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -P ${CMAKE_CURRENT_SOURCE_DIR}/version_option.cmake)
     add_test(NAME cli.double_dash COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/double-dash -P ${CMAKE_CURRENT_SOURCE_DIR}/double_dash.cmake)
     add_test(NAME cli.confined_child COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DWORK=${CMAKE_CURRENT_BINARY_DIR}/confined-child -P ${CMAKE_CURRENT_SOURCE_DIR}/confined_child.cmake)
     if(NOT JAGE_PROFILE STREQUAL "server")

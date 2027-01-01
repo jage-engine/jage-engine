@@ -1,0 +1,6 @@
+# cli.version_option: `jage --version` prints what `jage version` prints and ends with 0 (cmake -DJAGE=<jage> -P version_option.cmake)
+execute_process(COMMAND "${JAGE}" version OUTPUT_VARIABLE _word COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${JAGE}" --version OUTPUT_VARIABLE _option ERROR_VARIABLE _err RESULT_VARIABLE _rc)
+if(NOT _rc EQUAL 0 OR NOT _option STREQUAL _word)
+    message(FATAL_ERROR "jage --version: exit ${_rc}\n${_option}${_err}")
+endif()

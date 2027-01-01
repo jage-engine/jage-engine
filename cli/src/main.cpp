@@ -74,7 +74,8 @@ int dispatch(int argc, char** argv) {
         say_terms_before("help");
         return jage::core::find_command("help")->fn({});
     }
-    const jage::core::Command* c = jage::core::find_command(argv[1]);
+    const std::string_view word = argv[1];
+    const jage::core::Command* c = jage::core::find_command(word == "--version" ? "version" : word);
     if (c == nullptr) {
         jage::core::emit(jage::core::Severity::Error, "cli", "unknown command");
         jage::core::find_command("help")->fn({});
