@@ -236,4 +236,4 @@ The 2 ms of the decision hold by 20 times on the Mac, by 5 times on the Linux te
 
 `jobs.steal` runs 26 000 jobs on 8 workers and checks that each ran exactly once while the main thread's deque grows past its first 256 slots (the first parents hold the seven other workers until all 4 000 are queued, so the array doubles at least four times, which `Stats::grown` counts), the others steal from it, 2 000 jobs spawn one child each (the owner's pop and a steal race for the last job) and four threads outside the pool push at the same time; it also asserts that steals happened.
 
-The tests run under the thread sanitizer in CI (`macos-tsan` in `nightly-macos.yml` and `linux-tsan` in `nightly.yml`, both every night).
+The tests run under the thread sanitizer in CI (`linux-tsan` in `full-test.yml`).

@@ -5,7 +5,7 @@ set -euo pipefail
 JOB=$(hostname)
 LABEL="jage-tsan=${GITHUB_REPOSITORY:-jage}"
 NAME="jage-tsan-$JOB"
-# the tests' scratch in memory, as in the linux jobs of nightly.yml (manual 01, "Temp folders")
+# the tests' scratch in memory, as in the linux jobs of full-test.yml (manual 01, "Temp folders")
 SCRATCH=/scratch:rw,exec,nosuid,size=12g
 # siblings of cancelled jobs: their job container is gone or they outlived the 170 minute bound
 now=$(date +%s)

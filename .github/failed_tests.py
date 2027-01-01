@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Names every test that failed, with what it said, at the end of the log and on a page: failed_tests.py <build folder>
 
-The page is the file FAILED_TESTS_PAGE names, which the night collects from its jobs, else the summary page of the run."""
+The page is the file FAILED_TESTS_PAGE names, which full-test.yml collects from its jobs, else the summary page of the run."""
 import json
 import os
 import pathlib

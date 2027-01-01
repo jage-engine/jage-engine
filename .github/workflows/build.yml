@@ -1,26 +1,32 @@
 name: build
 
-# A push and a pull request build the engine on three systems and run the tests that draw nothing. The tests that draw or build whole
-# games run at night, with the sanitizers and the second Windows compiler (nightly.yml).
+# A pull request builds the engine on three systems and tests its core: Linux every part that draws nothing, macOS and Windows the
+# parts that differ by system. full-test.yml holds the rest and is started by hand, before a version at the latest.
+# The job `ready` is what main asks for: GitHub takes a commit onto main only when it is green for that very commit.
 on:
-  push:
-    branches: [main]
   pull_request:
+  # keeps the compiled objects of main, which every pull request starts from
+  schedule:
+    - cron: '40 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: build-${{ github.ref }}-${{ github.event_name }}
-  # on main a run goes on to its end and the next push waits; a third push takes the place of the one that waits, so the newest is tested
+  # a newer push to a pull request ends the older run
+  group: build-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  # the groups whose tests draw or build whole games: nightly.yml runs them
+  # the groups whose tests draw or build whole games: full-test.yml runs them
   DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
   # core.module_dirs builds the whole engine a second time, which needs more disk than these machines have
   LEFT_OUT: ^core\.module_dirs$
+  # the tests of our scripts and pages: full-test.yml runs them as well
+  TOOLS: ^(tools\.|framework\.evidence$)
+  # the parts that differ by system
+  BY_SYSTEM: ^(core|platform|jobs|ecs|scripting|net|audio|persist)\.
   # these machines are shared: a time bound is printed there and turns nothing red
   JAGE_TIMING_ASSERT: 0
   CCACHE_DIR: ${{ github.workspace }}/.ccache
@@ -31,15 +37,39 @@ jobs:
     if: &public github.event.repository.visibility != 'private'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      code: ${{ steps.changed.outputs.code }}
+      pages: ${{ steps.changed.outputs.pages }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: text, manual and conventions
+        if: github.event_name != 'schedule'
         run: bash .github/linux.sh checks
+      # pages alone are built on Linux, whose tests read them; a text outside docs needs no build
+      - name: what has changed
+        id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=true pages=true
+          if [[ $GITHUB_EVENT_NAME == pull_request ]]; then
+            if git diff --quiet HEAD^1 HEAD -- . ':(exclude)*.md' ':(exclude)docs/api'; then code=false; fi
+            if git diff --quiet HEAD^1 HEAD -- docs; then pages=false; fi
+          elif [[ $GITHUB_EVENT_NAME == schedule ]]; then
+            kept=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=ccache-Linux-$GITHUB_SHA" --jq .total_count)
+            if [[ $kept != 0 ]]; then code=false pages=false; fi
+          fi
+          printf 'code=%s\npages=%s\n' "$code" "$pages" | tee -a "$GITHUB_OUTPUT"
 
   linux:
-    if: *public
+    needs: checks
+    if: needs.checks.outputs.code == 'true' || needs.checks.outputs.pages == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
@@ -48,7 +78,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - &objects
-        name: compiled objects of the last push to main
+        name: compiled objects of main
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -57,33 +87,27 @@ jobs:
       - name: build
         id: build
         run: bash .github/linux.sh build
-      # before the tests, so that a failed test or a broken build costs the next run nothing; the 10 GB of a repository hold what main compiled last
+      # main alone keeps them: what a pull request keeps no other one can read, and a repository has 10 GB
       - name: keep the compiled objects
-        if: ${{ !cancelled() && github.event_name == 'push' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ runner.os }}-${{ github.sha }}
       - name: test
-        run: bash .github/linux.sh test -E "$DRAWING|$LEFT_OUT"
+        if: github.event_name != 'schedule'
+        run: bash .github/linux.sh test -E "$DRAWING|$TOOLS|$LEFT_OUT"
       - &failures
         name: the tests that failed
         if: failure()
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/failed_tests.py build
       - name: floating point and generated pages
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && github.event_name != 'schedule' && steps.build.outcome == 'success' }}
         run: bash .github/linux.sh gates
 
   macos:
-    if: *public
-    name: macos, ${{ matrix.half }} half of the tests
-    # each half builds from the same kept objects and runs its own tests; `only` and `not` split them without a gap
-    strategy: &halves
-      fail-fast: false
-      matrix:
-        include:
-          - { half: first, only: '^(scripting|streaming|tools)\.', not: '^$' }
-          - { half: second, only: '.', not: '^(scripting|streaming|tools)\.' }
+    needs: checks
+    if: needs.checks.outputs.code == 'true'
     # the Xcode the releases are built with (release.yml)
     runs-on: xcode-27
     timeout-minutes: 350
@@ -92,8 +116,6 @@ jobs:
       CMAKE_BUILD_PARALLEL_LEVEL: 3
       # Apple's compiler driver has the same bytes in every Xcode, so its version tells objects apart
       JAGE_CCACHE_COMPILERCHECK: version
-      ONLY: ${{ matrix.only }}
-      NOT: ${{ matrix.not }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -114,30 +136,28 @@ jobs:
           ccache --show-stats
           # what this build did not ask for goes, so the kept objects stay those of one build
           ccache --evict-older-than "${SECONDS}s"
-      - &keep_half
+      - &keep
         name: keep the compiled objects
-        if: ${{ !cancelled() && github.event_name == 'push' && matrix.half == 'first' }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ccache-${{ runner.os }}-${{ github.sha }}
       - name: test
+        if: github.event_name != 'schedule'
         env:
           # the virtual machine's graphics device is below the engine's floor
           JAGE_RHI_NO_NATIVE_DEVICE: 1
-        run: ctest --preset macos-clang --no-tests=error -j 3 --output-junit "$PWD/build/tests.xml" -R "$ONLY" -E "$NOT|$DRAWING|$LEFT_OUT"
+        run: ctest --preset macos-clang --no-tests=error -j 3 --output-junit "$PWD/build/tests.xml" -R "$BY_SYSTEM" -E "$LEFT_OUT"
       - *failures
 
   windows:
-    if: *public
-    name: windows, ${{ matrix.half }} half of the tests
-    strategy: *halves
+    needs: checks
+    if: needs.checks.outputs.code == 'true'
     # the machine of release.yml: the software graphics device of Windows Server 2022 stops at Shader Model 6.2
     runs-on: windows-2025
     timeout-minutes: 350
     env:
-      ONLY: ${{ matrix.only }}
-      NOT: ${{ matrix.not }}
       # sccache, as ccache keeps nothing that clang-cl compiles with options behind /clang:, which the engine's path maps are
       SCCACHE_DIR: ${{ github.workspace }}/.ccache
       SCCACHE_CACHE_SIZE: 3G
@@ -173,11 +193,26 @@ jobs:
           sccache --stop-server || true
           find "$SCCACHE_DIR" -type f ! -newer "$RUNNER_TEMP/build-started" -delete
           du -sh "$SCCACHE_DIR"
-      - *keep_half
+      - *keep
       - name: test
+        if: github.event_name != 'schedule'
         shell: cmd
         run: |
           call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
           set "PATH=%LLVM%;%PATH%"
-          ctest --preset windows-clangcl --no-tests=error -j 4 --output-junit "%CD%\build\tests.xml" -R "%ONLY%" -E "%NOT%|%DRAWING%|%LEFT_OUT%"
+          ctest --preset windows-clangcl --no-tests=error -j 4 --output-junit "%CD%\build\tests.xml" -R "%BY_SYSTEM%" -E "%LEFT_OUT%"
       - *failures
+
+  # one name for main to ask for: a part that a change does not need is skipped, one that failed or was ended is not
+  ready:
+    needs: [checks, linux, macos, windows]
+    if: ${{ always() && github.event.repository.visibility != 'private' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: every part is green
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          [[ ! $RESULTS =~ failure|cancelled ]]

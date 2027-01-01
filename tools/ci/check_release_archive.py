@@ -381,7 +381,7 @@ def main():
     findings.extend(f"{file.name}: {f}" for f in workflow(text, secrets_in="sign") + order(text))
     check("the Windows compiler comes at one version, checked by its hash", re.search(r"clang\+llvm-\d+\.\d+\.\d+-x86_64-pc-windows-msvc\n(?s:.*?)\b[0-9a-f]{64}  llvm\.tar\.zst\" \| sha256sum -c -\n", text))
     check("each system starts its engine, and no job makes a project or a game", len(re.findall(r"release_archive\.py start out", text)) == 3 and "walk" not in text)
-    for name in ("build.yml", "nightly.yml"):
+    for name in ("build.yml", "full-test.yml"):
         findings.extend(f"{name}: {f}" for f in workflow(file.with_name(name).read_text(encoding="utf-8"), ()))
     environment, upload = "    environment: release-signing\n", "        with:\n          name: archive-macos\n"
     publish = "      # the last step" + text.split("      # the last step")[1]

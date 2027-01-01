@@ -79,9 +79,9 @@ python3 tools/gates/precision_policy.py
 python3 tools/gates/docs_current.py build/macos-clang/cli/jage
 ```
 
-GitHub then builds your pull request on Linux, macOS and Windows and runs the tests that draw nothing. When a test fails, the summary page of the run names it with what it said. A maintainer reads your change and merges it into `main` when everything is green.
+GitHub then builds your pull request on Linux, macOS and Windows and runs the tests of the engine's core. When a test fails, the summary page of the run names it with what it said. A maintainer reads your change and puts it on `main` once everything is green. GitHub refuses a commit there that is not.
 
-Every night GitHub runs the rest on `main`: the tests that draw or build whole games, the sanitizers, the fuzz tests and the second Windows compiler. What turns red there is repaired before other work. The manual says [what runs when](docs/manual/01-building-and-cli.md#how-a-change-gets-in).
+Before each version GitHub runs the rest: the tests that draw or build whole games, the sanitizers, the fuzz tests and the second Windows compiler. What turns red there is repaired before the version goes out. The manual says [what runs when](docs/manual/01-building-and-cli.md#how-a-change-gets-in).
 
 What we look at:
 

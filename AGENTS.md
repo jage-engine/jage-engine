@@ -43,10 +43,10 @@ ctest --preset macos-clang -R '^physics\.'
 
 ## What runs on GitHub
 
-- `.github/workflows/build.yml` runs for a pull request and for each push to `main`: the source checks, a build on Linux, macOS and Windows and the tests that draw nothing.
-- `nightly.yml` runs every night after `main` moved: the tests that draw or build whole games, the builds without exceptions, the sanitizers, the fuzz tests, MSVC and two builds that must be equal. If you touched one of these, run its tests before you send the change, as the pull request does not.
+- `.github/workflows/build.yml` runs for a pull request: the source checks, a build on Linux, macOS and Windows and the tests of the engine's core. `main` takes a commit only when the job `ready` is green for it.
+- `full-test.yml` is started by hand, before a version at the latest: the tests that draw or build whole games, the builds without exceptions, the sanitizers, the fuzz tests, MSVC and two builds that must be equal. If you touched one of these, run its tests before you send the change, as the pull request does not.
 - `release.yml` makes the archives of a version from a tag.
-- A new group of tests that draws gets its name into `DRAWING` in both workflows and into a part of the night. The ctest `tools.night` fails when a test is in no part.
+- A new group of tests that draws gets its name into `DRAWING` in both workflows and into a part of `full-test.yml`. The ctest `tools.full_test` fails when a test is in no part.
 - The manual says how a change gets in and what each job does (manual 01, "CI").
 
 ## Rules for every change

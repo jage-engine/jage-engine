@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The parts of .github/workflows run every test once (manual 01, "CI"): check_night.py <ctest> <build tree>.
+"""The parts of .github/workflows run every test once (manual 01, "CI"): check_full_test.py <ctest> <build tree>.
 
-Every test of the build tree is in exactly one part of each preset the two workflows split: the tests that draw in the night's parts of
-linux-clang, the others in every push. Exit 1 names a test that is in no part or in two."""
+Every test of the build tree is in exactly one part of each preset full-test.yml splits; linux-clang has the tests that draw alone, as
+build.yml runs the others on `next`. Exit 1 names a test that is in no part or in two."""
 import json
 import pathlib
 import re
@@ -43,15 +43,14 @@ def gaps(tests, parts, wanted):
     return said
 
 
-def check(build, night, tests):
-    said = [f"{name} is not the same in build.yml and nightly.yml" for name in ("DRAWING", "LEFT_OUT") if setting(build, name) != setting(night, name)]
+def check(build, full, tests):
+    said = [f"{name} is not the same in build.yml and full-test.yml" for name in ("DRAWING", "LEFT_OUT") if setting(build, name) != setting(full, name)]
     drawing, left_out = setting(build, "DRAWING"), setting(build, "LEFT_OUT")
     groups = {}
-    for text in (build, night):
-        for row in rows(text):
-            groups.setdefault(row.get("preset", "build.yml"), []).append((row["only"], f"{row['not']}|{left_out}" + ("" if row["job"] == "linux" else f"|{drawing}")))
-    if "linux-clang" not in groups or "build.yml" not in groups:
-        return [*said, f"the workflows split {sorted(groups)}"]
+    for row in rows(full):
+        groups.setdefault(row["preset"], []).append((row["only"], f"{row['not']}|{left_out}" + ("" if row["job"] == "linux" else f"|{drawing}")))
+    if "linux-clang" not in groups:
+        return [*said, f"full-test.yml splits {sorted(groups)}"]
     for preset, parts in groups.items():
         linux = preset.startswith("linux-")
         draws = preset == "linux-clang"
@@ -60,15 +59,15 @@ def check(build, night, tests):
 
 
 def main():
-    build, night = ((WORKFLOWS / name).read_text(encoding="utf-8") for name in ("build.yml", "nightly.yml"))
+    build, full = ((WORKFLOWS / name).read_text(encoding="utf-8") for name in ("build.yml", "full-test.yml"))
     if sys.argv[1:] == ["--names"]:
         tests = sys.stdin.read().split()
     else:
         listed = subprocess.run([sys.argv[1], "--show-only=json-v1"], cwd=sys.argv[2], capture_output=True, check=True, encoding="utf-8").stdout
         tests = [test["name"] for test in json.loads(listed)["tests"]]
-    said = check(build, night, tests)
-    first = next(row["only"] for row in rows(night) if row.get("preset") == "linux-clang")
-    for what, changed in (("a part that is gone", night.replace(first, "^none$")), ("a part that runs twice", night.replace(first, "."))):
+    said = check(build, full, tests)
+    first = next(row["only"] for row in rows(full) if row.get("preset") == "linux-clang")
+    for what, changed in (("a part that is gone", full.replace(first, "^none$")), ("a part that runs twice", full.replace(first, "."))):
         if check(build, changed, tests) == said:
             said.append(f"{what} is not found")
     print("\n".join(said[:60]) or f"the parts run each of {len(tests)} tests once")

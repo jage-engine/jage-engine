@@ -1,22 +1,20 @@
-name: nightly
+name: full test
 
-# Once a day, when main has moved since the last green night: the tests that draw or build whole games, the build without exceptions, the
-# sanitizers, the fuzz tests, the second Windows compiler and two builds that must be equal. A start by hand runs whether main moved or not.
-# No machine here has a screen, and only Linux has a graphics device, Mesa's in software: macOS and Windows leave DRAWING out, as build.yml does.
+# Started by hand, before a version and after a change to what it covers: the tests that draw or build whole games, the build without
+# exceptions, the sanitizers, the fuzz tests, the second Windows compiler and two builds that must be equal. build.yml runs with every push.
+# No machine here has a screen, and only Linux has a graphics device, Mesa's in software: macOS and Windows leave DRAWING out.
 on:
-  schedule:
-    - cron: '30 1 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: nightly
+  group: full-test
   cancel-in-progress: false
 
 env:
-  # both as in build.yml, which runs all the others with every push
+  # both as in build.yml
   DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
   LEFT_OUT: ^core\.module_dirs$
   # these machines are shared: a time bound is printed there and turns nothing red
@@ -26,36 +24,15 @@ env:
   CCACHE_DIR: ${{ github.workspace }}/.ccache
 
 jobs:
-  moved:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-    outputs:
-      run: ${{ steps.moved.outputs.run }}
-    steps:
-      - id: moved
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          visibility=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)
-          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // "none"')
-          run=true
-          if [[ $visibility == private || ($GITHUB_EVENT_NAME == schedule && $green == "$GITHUB_SHA") ]]; then run=false; fi
-          echo "main $GITHUB_SHA, last green night $green, run $run" | tee -a "$GITHUB_STEP_SUMMARY"
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
   # Every preset but linux-clang runs all its tests, without a graphics device, and then those of `gl` with Mesa's OpenGL ES. linux-clang runs
-  # the tests of DRAWING. tools/ci/check_night.py fails when a test is in no part of a preset or in two.
+  # the tests of DRAWING. tools/ci/check_full_test.py fails when a test is in no part of a preset or in two.
   linux:
     name: ${{ matrix.preset }}, ${{ matrix.part }}
-    needs: moved
-    if: &wanted needs.moved.outputs.run == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     strategy:
       fail-fast: false
-      # of the 20 machines the repository has at once, a push in the night finds some free
+      # of the 20 machines the repository has at once, a push finds some free
       max-parallel: 10
       matrix:
         include:
@@ -93,7 +70,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      # the night keeps no objects of its own: they would push those of build.yml out of the 10 GB a repository has
+      # this run keeps no objects of its own: they would push those of build.yml out of the 10 GB a repository has
       - &objects
         name: compiled objects of the last push to main
         if: env.PRESET == 'linux-clang'
@@ -127,15 +104,13 @@ jobs:
           retention-days: 7
 
   fuzz:
-    needs: moved
-    if: *wanted
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
       PRESET: linux-fuzz
     steps:
       - *checkout
-      - name: inputs the last nights found
+      - name: inputs the last runs found
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/fuzz-corpus
@@ -155,8 +130,6 @@ jobs:
       - *page
 
   double:
-    needs: moved
-    if: *wanted
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     env:
@@ -168,8 +141,6 @@ jobs:
         run: bash .github/linux.sh double
 
   macos:
-    needs: moved
-    if: *wanted
     runs-on: xcode-27
     timeout-minutes: 350
     env:
@@ -193,8 +164,6 @@ jobs:
 
   windows:
     name: ${{ matrix.preset }}${{ matrix.part && ', ' }}${{ matrix.part }}
-    needs: moved
-    if: *wanted
     runs-on: windows-2025
     timeout-minutes: 350
     strategy:
@@ -235,7 +204,7 @@ jobs:
       - *page
 
   summary:
-    needs: [moved, linux, fuzz, double, macos, windows]
+    needs: [linux, fuzz, double, macos, windows]
     if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10

@@ -832,48 +832,50 @@ Test: `build.build_key`, an engine with such a key that takes its own folder and
 
 ### How a change gets in
 
-The engine is developed in this repository. A change begins as an issue when it is large, and always ends as a commit on `main`.
+The engine is developed in this repository. A change begins as an issue when it is large, and always ends as a commit on `main`, which holds tested commits alone.
 
 1. An invited contributor makes a branch, builds the engine and changes code, test and manual in one commit.
 2. The contributor runs the tests of the part and the checks below, and opens a pull request.
-3. `build.yml` builds the pull request on Linux, macOS and Windows and runs its tests.
-4. A maintainer reads the change and merges it once `build.yml` is green. `build.yml` then runs on `main` as well.
-5. The next night runs what `build.yml` leaves out. A test it finds red is repaired before new work.
+3. `build.yml` builds the pull request on Linux, macOS and Windows and tests the engine's core.
+4. A maintainer reads the change and, once the job `ready` is green, pushes that very commit to `main`. Its author, its time and
+   its checks stay as they are, and GitHub marks the pull request as merged. When `main` has moved, the change is rebased and built again.
+5. Before a version `full-test.yml` runs what `build.yml` leaves out. A test it finds red is repaired before the version goes out.
 
 | When | Workflow | What runs |
 |---|---|---|
-| a pull request, a push to `main` | `build.yml` | the source checks, a build on three systems and the tests that draw nothing |
-| every night after `main` moved | `nightly.yml` | the tests that draw or build whole games, the sanitizers, the fuzz tests, MSVC, two equal builds |
+| a pull request | `build.yml` | the source checks, a build on three systems and the tests of the core |
+| daily, when `main` has moved | `build.yml` | the builds alone, which keep their compiled objects |
+| by hand, before a version | `full-test.yml` | the tests that draw or build whole games, the sanitizers, the fuzz tests, MSVC, two equal builds |
 | a tag `v*` | `release.yml` | the archives of a version ("How a release is made") |
 
 Everything runs on GitHub's own machines. They have no graphics card and no screen. If your change is about what
 a graphics card draws or about a window, run its tests on your machine and say so in the pull request.
 
-### Each push
+### Each pull request
 
-`.github/workflows/build.yml` checks pushes to `main` and pull requests. A run on `main` is never
-cut off by the next push. That push waits, and a third one takes its place, so the newest is tested.
-In a pull request a newer push ends the older run.
+`.github/workflows/build.yml` checks pull requests. A newer push to one ends the older run. A rule of
+`main` asks for the job `ready`: GitHub refuses a commit for which it is not green, also from us.
 
-The `checks` job runs the five source checks below. Beside it Linux, macOS and Windows build with
-`linux-clang`, `macos-clang` and `windows-clangcl`. Each runs CTest with the workflow's `DRAWING`
-groups excluded. Those groups include the editor, CLI and player as well as rendering and game builds.
-macOS and Windows have two jobs each, which build the same and run one half of the tests. When
-tests fail, the step `the tests that failed` names each of them with what it said. The same list
-stands on the summary page of the run.
+The `checks` job runs the five source checks below and looks at what has changed. A change to the
+pages in `docs` alone goes on to Linux, a text elsewhere needs no build. For any other change, once
+the checks are green, Linux, macOS and Windows build with `linux-clang`, `macos-clang` and
+`windows-clangcl`. Linux then runs every test that neither draws nor
+builds a game (the workflow's `DRAWING` groups) nor checks our own scripts and pages (`TOOLS`). macOS
+and Windows run the parts that differ by system (`BY_SYSTEM`): core, platform, jobs, ECS, scripting,
+network, audio and saved games. When tests fail, the step `the tests that failed` names each of them
+with what it said. The same list stands on the summary page of the run.
 
-A push to `main` keeps its compiled objects for the next run, also when a test fails. They are kept
-before the tests start and hold the objects of one build. A change to a header that everything
-includes still compiles everything.
+Each build starts from the compiled objects of `main`. A daily run keeps them when `main` has moved. A
+change to a header that everything includes still compiles everything.
 
 macOS and Windows build on the machine and with the compiler of the release. The machines are shared,
 so `JAGE_TIMING_ASSERT=0` lets a test print its time bounds without failing on them.
 Linux checks the floating-point policy and generated documentation against the build.
 
-### The night
+### The full test
 
-`.github/workflows/nightly.yml` runs once a day at 01:30 UTC and by hand with **Run workflow**. Its first
-job compares `main` with the last night that was green and ends the run when nothing has moved.
+`.github/workflows/full-test.yml` starts by hand with **Run workflow**: before a version, and after a
+change to something only it tests.
 
 | Job | What it runs |
 |---|---|
@@ -886,15 +888,15 @@ job compares `main` with the last night that was green and ends the run when not
 | `windows-msvc` and `windows-clangcl-asan`, the second in two parts | the tests of the preset without the `DRAWING` groups |
 
 The sanitizer parts and `linux-noexcept` run without a graphics device. Only the OpenGL ES tests named in a
-row's `gl` draw there, once Mesa is installed after the other tests. No machine of the night has a screen or
+row's `gl` draw there, once Mesa is installed after the other tests. No machine of it has a screen or
 a graphics card, so tests that need one run on a machine of your own.
 
-Each part builds for itself and ends within 350 minutes. The ctest `tools.night` fails when a test is in
+Each part builds for itself and ends within 350 minutes. The ctest `tools.full_test` fails when a test is in
 no part of a preset or in two. When a part grows too long, split its row in two. `linux-clang` takes
 the compiled objects the last push kept. The other presets compile everything, as their objects would
 push those of `build.yml` out of the cache.
 
-After a red night the job `summary` writes one page with the jobs and the tests that failed. It opens no
+After a red run the job `summary` writes one page with the jobs and the tests that failed. It opens no
 issue. Of a fuzz harness it names the kind of failure and not the input, because the page is public. Run
 the harness with `--only` on your machine to find the input, and report it as `SECURITY.md` says.
 
