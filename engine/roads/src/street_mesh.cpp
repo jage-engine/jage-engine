@@ -76,6 +76,7 @@ struct Builder {
     StreetStyle style;
     double turn;
     std::size_t& total;
+    XZ grate_axis{1,0};
 
     void emit(const Face& face, Detail detail, const Inlet* inlet = nullptr) {
         if (face.size() < 3 || w.full) return;
@@ -176,7 +177,11 @@ struct Builder {
             const std::uint32_t tint = channel(base[0]) | (channel(base[1]) << 8) | (channel(base[2]) << 16) | 0xff000000u;
             XZ uv = local;
             if (mat == Material::walk || mat == Material::parking) uv = local*(1/(style.slab*2));
-            if (inlet) uv = (p.p-inlet->at)*(1/inlet->width)+XZ{0.5,0.5};
+            if (inlet) {
+                const auto offset = (p.p-inlet->at)*(1/inlet->width);
+                uv = inlet->cover ? offset : XZ{dot(offset,grate_axis),dot(offset,left(grate_axis))};
+                uv = uv+XZ{0.5,0.5};
+            }
             batch.vertices.push_back({small(local.x),small(p.y-static_cast<double>(w.out.origin_y)),small(local.z),
                                       small(uv.x),small(uv.z),wear,tint});
         }
@@ -184,8 +189,9 @@ struct Builder {
 
     void iron(const Face& f, const Mask& mask) {
         auto& inlet = w.out.inlets[mask.inlet];
-        // A fan of planes meets the road at the rim and shares one recessed centre.
         const auto& loop = mask.loop;
+        const bool grate = mask.detail == Detail::grate;
+        if (grate) grate_axis = unit(loop[1]-loop[0]);
         for (std::size_t i = 0; i < loop.size(); ++i) {
             const XZ a = loop[i]-inlet.at, b = loop[(i+1)%loop.size()]-inlet.at;
             auto part = f;
@@ -193,8 +199,22 @@ struct Builder {
             split(part,[&](const Point3& p) { return dot(left(b),inlet.at-p.p); });
             if (part.size() < 3) continue;
             const XZ n = left(b-a);
+            const auto radius = [&](const Point3& p) { return dot(n,p.p-inlet.at)/dot(n,a); };
+            if (grate) {
+                auto centre = split(part,[&](const Point3& p) { return radius(p)-0.86; });
+                const auto seat = [&](Point3& p) {
+                    const auto on = inlet.at+grate_axis*dot(p.p-inlet.at,grate_axis);
+                    p.y = w.kerb(on).y-style.depth-style.sink;
+                    if (length(p.p-inlet.at) < 1e-6) inlet.height = p.y;
+                };
+                for (auto& p : centre) seat(p);
+                for (auto& p : part) if (radius(p) < 0.860001) seat(p);
+                emit(centre,mask.detail,&inlet);
+                emit(part,Detail::gutter);
+                continue;
+            }
             for (auto& p : part) {
-                p.y -= style.sink*std::clamp(1-dot(n,p.p-inlet.at)/dot(n,a),0.0,1.0);
+                p.y -= style.sink*std::clamp(1-radius(p),0.0,1.0);
                 if (length(p.p-inlet.at) < 1e-6) inlet.height = p.y;
             }
             emit(part,mask.detail,&inlet);
