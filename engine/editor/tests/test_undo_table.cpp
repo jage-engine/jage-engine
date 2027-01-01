@@ -86,11 +86,10 @@ struct Game {
 };
 }  // namespace
 
-JAGE_EDITOR_UNDO_ANSWER("yard.sweep", false, "the dust is gone");
-
-JAGE_TEST(commands, a_librarys_command_answers_for_undo_beside_its_registration) {
+JAGE_TEST(commands, a_librarys_command_answers_for_undo_in_its_registration) {
     ed::EditorCommand sweep, rake;
     sweep.name = "yard.sweep";
+    sweep.undo = ed::UndoAnswer{false, "the dust is gone"};
     rake.name = "yard.rake";
     const auto answer = ed::undo_answer(sweep);
     JAGE_CHECK(answer && !answer->undone && answer->note == "the dust is gone");

@@ -52,14 +52,6 @@ struct ChannelClassEntry {
 };
 extern core::Registry<ChannelClassEntry> channel_class_registry;
 
-// What Undo does with a library's recorded command (manual 14, "What an undo takes back"), registered beside the command; the editor's own are in its table.
-struct UndoAnswerEntry {
-    std::string_view command;
-    bool undone = false;
-    std::string_view note;  // undone: what comes back; else why no undo takes it back
-};
-extern core::Registry<UndoAnswerEntry> undo_answer_registry;
-
 // An Image src "<scheme>:...", one picture per source text; `revision` returns at once and starts newer work off the frame
 // (`wait` finishes it first), `render` copies the ready picture out; both on the frame thread (manual 14, "Extensions").
 struct ImageSource {
@@ -81,6 +73,5 @@ extern core::Registry<InspectorAction> inspector_action_registry;
 #define JAGE_EDITOR_SESSION_HOOK(...) JAGE_REGISTER(::jage::editor::session_hook_registry, ::jage::editor::SessionHook{__VA_ARGS__})
 #define JAGE_EDITOR_PANEL(...) JAGE_REGISTER(::jage::editor::panel_registry, ::jage::editor::PanelEntry{__VA_ARGS__})
 #define JAGE_EDITOR_CHANNEL_CLASS(...) JAGE_REGISTER(::jage::editor::channel_class_registry, ::jage::editor::ChannelClassEntry{__VA_ARGS__})
-#define JAGE_EDITOR_UNDO_ANSWER(...) JAGE_REGISTER(::jage::editor::undo_answer_registry, ::jage::editor::UndoAnswerEntry{__VA_ARGS__})
 #define JAGE_EDITOR_IMAGE_SOURCE(...) JAGE_REGISTER(::jage::editor::image_source_registry, ::jage::editor::ImageSource{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_ACTION(...) JAGE_REGISTER(::jage::editor::inspector_action_registry, ::jage::editor::InspectorAction{__VA_ARGS__})

@@ -5,7 +5,6 @@
 #include <iterator>
 
 #include "jage/editor/commands.hpp"
-#include "jage/editor/extensions.hpp"
 
 namespace jage::editor {
 namespace {
@@ -474,12 +473,9 @@ constexpr Row kRows[] = {
 static_assert(std::ranges::is_sorted(kRows, {}, &Row::name), "the rows stand in the order of their names");
 }  // namespace
 
-constinit core::Registry<UndoAnswerEntry> undo_answer_registry{"editor undo answers", "editor", [](const UndoAnswerEntry& e) noexcept { return e.command; }};
-
 std::optional<UndoAnswer> undo_answer(const EditorCommand& command) noexcept {
     if (command.undo) return command.undo;
     if (const Row* const row = std::ranges::find(kRows, command.name, &Row::name); row != std::end(kRows)) return UndoAnswer{row->undone, row->note};
-    if (const UndoAnswerEntry* const e = undo_answer_registry.find(command.name)) return UndoAnswer{e->undone, e->note};
     return {};
 }
 
