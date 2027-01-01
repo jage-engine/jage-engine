@@ -489,3 +489,18 @@ The origin is in whole metres. Each nonempty batch takes one indexed draw. Use `
 `Jage.Roads.Street(network, surveys)` takes the file texts. The service operation is `street`. The terminal and MCP `cli.network` use `street <file.network.json>`. The result includes `ways`, `ok`, `problems`, `triangles`, `draws`, `meshBytes` and `inlets` with `at` in x, y, z order, `width` and `cover`.
 
 `roads.street` builds the 200 m example by twelve edits, bakes navigation for a chair 0.8 m wide with a 0.03 m climb and prints the near cost over 1 km. `roads.street_sets` uses the 300 town sets of the junction suite. `roads.street_views` renders at 1920 by 1080 and writes PNGs when `JAGE_ROADS_PICTURES` names an existing folder. `roads.street_motion` compares the last sixteen of 200 frames with sixteen subpixel samples per frame, still and walking, using the pan bounds of chapter 15. `roads.street_cost` reports median GPU pass times with 2 km in view for all batches and for stone and paint alone. The target for the latter is 0.5 ms at 1080p.
+
+### Track settings in the network file
+
+Use a strip of type `track` with use `rail`, as in `railway`. An optional `overhead` strip before or after it reserves room for masts on the left or right. Set defaults in the kind's `rail` object and override them in the way's `rail` object. Distances are in metres.
+
+| Field | Default | Range and meaning |
+| --- | --- | --- |
+| gauge | 1.435 | 0.5 to 3 between the inner faces |
+| cant, ease | 0.15, 30 | 0 to 0.3 of height difference, 1 to 500 of transition |
+| sleeper, joint | 0.6, 25 | 0.3 to 1.5 between sleepers, 0 to 1000 between joints, zero for welded rail |
+| suspended, overhead | false, from strips | Hang below one rail, add a contact wire |
+
+On the way alone use `divertFrom`, `divertTo` for the switch at either attachment, `bufferFrom`, `bufferTo` for stops at free ends and `closed` for crossing gates. Each defaults to false. Add `"train":{"cars":6,"speed":80,"stops":[200,520],"dwell":15}` inside `rail` to start a train from this way. Give a whole count from 1 to 65536 and a nonnegative speed in km/h up to 100000000. Optional stops are increasing positive distances travelled in metres up to 100000000. Dwell is 0 to 86400 seconds, default 15.
+
+Give a stretch a `platform` with `side` equal to `left`, `right` or `both`, `distance` from the centre (0.5 to 20, default 1.7) and `height` above the boarding reference (0 to 3, default 0.55). Reversing exchanges sides and end settings. A split keeps the train on the first piece. Join pieces with matching track settings.

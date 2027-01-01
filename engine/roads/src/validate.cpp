@@ -123,7 +123,7 @@ void way(const Fields& f, Document& out, Kinds kinds, std::unordered_set<Text>& 
     const auto before = f.problems.size();
     const auto& v = f.v;
     Way w;
-    survey_fields(f,{"id","name","kind","from","to","points","barrier"},
+    survey_fields(f,{"id","name","kind","from","to","points","barrier","rail"},
                   {"source","record","layer","oneway","lanes","kerbs","checks","disagreements","corrected"},w.extra);
     if (v.find("kerbs") && !array(get(v,"kerbs"))) f.bad("kerbs","a list");
     const auto& kerbs = get(v,"kerbs").as_array();
@@ -135,6 +135,7 @@ void way(const Fields& f, Document& out, Kinds kinds, std::unordered_set<Text>& 
                  number(get(edge,"year"),1,9999),"a side, interval, source, year and state");
         if (f.problems.size() != before_edge) break;
     }
+    rail_field(f,w.extra,false);
     barrier_field(f,&w.extra);
     w.id = f.id;
     w.kind = str(v, "kind");
@@ -244,10 +245,17 @@ void item(Text key, const Fields& f, Kinds kinds) {
         position(f);
         f.choice("as", {"junction","roundabout"});
     } else if (key == "stretches") {
-        f.unknown({"id","on","from","to","as","set","kerb","strip"});
+        f.unknown({"id","on","from","to","as","set","kerb","strip","platform"});
         f.expect("on", identifier(str(v,"on")), "a way id");
         for (Text k : {"from","to"}) f.expect(k, parse_place(str(v,k)).has_value(), "a point and signed metres");
         f.choice("as", {"ground","bridge","tunnel","wall"});
+        if (const auto* platform = v.find("platform")) {
+            const Fields edge{*platform,f.id,f.problems,"platform."};
+            edge.unknown({"side","height","distance"});
+            edge.choice("side",{"left","right","both"},true);
+            edge.range("height",0,3);
+            edge.range("distance",0.5,20);
+        }
         if (const auto* kerb = v.find("kerb")) {
             if (!object(*kerb)) f.bad("kerb","a side, height and optional run");
             else {

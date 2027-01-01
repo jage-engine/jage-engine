@@ -245,6 +245,13 @@ void areas(Value& root, Text id, Text target, Text end, Text new_end, bool rever
 void reverse_way(Value& root, Value& w) {
     const auto id = str(w,"id");
     std::swap(*w.find("from"), *w.find("to"));
+    if (auto* rail = w.find("rail")) {
+        for (const std::string prefix : {"divert","buffer"}) {
+            const Value a = get(*rail,prefix+"From"), b = get(*rail,prefix+"To");
+            assign(*rail,prefix+"From",b);
+            assign(*rail,prefix+"To",a);
+        }
+    }
     for (Text key : {"from","to"}) {
         auto* end = w.find(key);
         if (!end->find("model") || !end->find("points")) continue;
@@ -271,6 +278,8 @@ void reverse_way(Value& root, Value& w) {
             flip("from");
             flip("to");
             std::swap(*ref.find("from"),*ref.find("to"));
+            if (auto* edge = ref.find("platform"); edge && str(*edge,"side") != "both")
+                edge->set("side",str(*edge,"side") == "left" ? "right" : "left");
             if (auto* kerb = ref.find("kerb"))
                 kerb->set("side",str(*kerb,"side") == "left" ? "right" : "left");
             if (auto* strip = ref.find("strip")) {
@@ -316,6 +325,10 @@ bool split(Value& root, Value& w, const Value& op, const Lines& lines) {
     Value tail = w;
     tail.set("points",Array(mid,points.end()));
     points.erase(mid+1,points.end());
+    if (auto* rail = w.find("rail")) {
+        for (Text field : {"bufferTo","divertTo"}) rail->erase(field);
+        for (Text field : {"bufferFrom","divertFrom","train"}) tail.find("rail")->erase(field);
+    }
     tail.set("id",next);
     tail.set("from",Object{{"on",id},{"at",at}});
     w.set("to",nullptr);
@@ -369,6 +382,18 @@ bool join(Value& root, Value& w, const Value& op) {
     auto& points = w.find("points")->as_array();
     const auto& tail = get(*other,"points").as_array();
     if (points.empty() || tail.empty() || compact(get(points.back(),"at")) != compact(get(tail.front(),"at"))) return false;
+    if (other->find("rail") || w.find("rail")) {
+        Value head = get(w,"rail"), end = get(*other,"rail");
+        for (Text field : {"bufferTo","divertTo"}) {
+            assign(head,field,get(end,field));
+            end.erase(field);
+        }
+        Value shared = head;
+        for (Text field : {"bufferFrom","divertFrom","train"}) shared.erase(field);
+        for (Text field : {"bufferTo","divertTo"}) shared.erase(field);
+        if (compact(shared) != compact(end)) return false;
+        w.set("rail",std::move(head));
+    }
     const auto before = str(tail.front(),"id"), after = str(points.back(),"id");
     points.insert(points.end(),tail.begin()+1,tail.end());
     w.set("to",get(*other,"to"));

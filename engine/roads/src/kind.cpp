@@ -29,7 +29,7 @@ std::vector<Strip> section(const Value& v, Text id, Problems& problems, Text pre
         const Fields f{x,std::string(id),problems,std::string(prefix) + "strips[" + std::to_string(strips.size()) + "]."};
         Strip s;
         f.unknown({"type","width","height","use","direction"},&s.extra);
-        f.choice("type",{"lane","kerb","pavement","verge","ditch","track"},true);
+        f.choice("type",{"lane","kerb","pavement","verge","ditch","track","overhead"},true);
         s.type = str(x,"type");
         f.range("width",0.001,10000,true);
         f.range("height",-100,100,s.type == "kerb");
@@ -87,6 +87,46 @@ const Kind* find_kind(Text name, Kinds kinds) {
     return nullptr;
 }
 
+void detail::rail_field(const Fields& parent, Object& extra, bool kind) {
+    const auto* rail = parent.v.find("rail");
+    if (!rail) return;
+    if (!object(*rail)) return parent.bad("rail","an object with track settings");
+    extra.emplace_back("rail",*rail);
+    const Fields f{*rail,parent.id,parent.problems,"rail."};
+    f.unknown({"gauge","cant","ease","joint","sleeper","suspended","overhead","closed",
+               "divertFrom","divertTo","bufferFrom","bufferTo","train"});
+    f.range("gauge",0.5,3);
+    f.range("cant",0,0.3);
+    f.range("ease",1,500);
+    f.range("joint",0,1000);
+    f.range("sleeper",0.3,1.5);
+    for (Text key : {"suspended","overhead","closed","divertFrom","divertTo","bufferFrom","bufferTo"})
+        if (const auto* flag = rail->find(key)) f.expect(key,flag->type() == Type::Bool,"true or false");
+    if (kind) {
+        for (Text key : {"closed","divertFrom","divertTo","bufferFrom","bufferTo","train"})
+            if (rail->find(key)) f.bad(key,"a setting on the way alone");
+    } else if (const auto* train = rail->find("train")) {
+        if (!object(*train)) return f.bad("train","an object with cars and speed");
+        const Fields t{*train,f.id,f.problems,"rail.train."};
+        t.unknown({"cars","speed","dwell","stops"});
+        const auto& count = get(*train,"cars");
+        t.expect("cars",count.type() == Type::Int && number(count,1,65536),"a whole count from 1 to 65536");
+        t.range("speed",0,1e8,true);
+        t.range("dwell",0,86400);
+        if (const auto* stops = train->find("stops")) {
+            t.expect("stops",array(*stops),"a list of distances");
+            double previous = 0;
+            for (const auto& stop : stops->as_array()) {
+                if (!number(stop) || stop.as_double() <= previous) {
+                    t.bad("stops","increasing distances above 0 up to 100000000 m");
+                    break;
+                }
+                previous = stop.as_double();
+            }
+        }
+    }
+}
+
 void detail::overrides(const Value& v, Text id, Problems& problems) {
     const Fields f{v,std::string(id),problems,"set."};
     f.unknown({"strips","fall","maxClimb","rounding","speed","minRadius","corner","cut","fill","wall","bridge","tunnel",
@@ -119,7 +159,8 @@ bool read_kind(Text text, Kind& kind, Problems& problems) {
     const Fields f{v,kind_name(k.name) ? k.name : "kind",problems};
     f.expect("name",kind_name(k.name),"a kind name");
     f.unknown({"format","version","name","strips","fall","maxClimb","rounding","speed","minRadius","corner","cut","fill","wall","bridge","tunnel",
-               "barrier","street"},&k.extra);
+               "barrier","street","rail"},&k.extra);
+    rail_field(f,k.extra,true);
     barrier_field(f,&k.extra);
     if (const auto* style = v.find("street")) {
         StreetStyle defaults;

@@ -51,6 +51,7 @@ struct Fields {
     void unknown(Names names, Object* extra = nullptr) const;
 };
 
+void rail_field(const Fields& f, Object& extra, bool kind);
 void barrier_field(const Fields& f, Object* extra = nullptr);
 
 inline bool failed(const Problems& problems, std::size_t start) {
