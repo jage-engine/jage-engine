@@ -66,6 +66,7 @@ guides/09-cutscenes.md
 guides/10-paint-a-forest.md
 guides/11-draw-roads.md
 guides/12-coding-agents.md
+guides/13-lay-a-railway-line.md
 api/cli.md
 api/components.md
 api/contract.md

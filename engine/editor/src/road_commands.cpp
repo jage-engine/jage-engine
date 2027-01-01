@@ -442,6 +442,18 @@ bool pixels(Session& s, std::string_view, std::uint32_t& width, std::uint32_t& h
 }
 JAGE_EDITOR_IMAGE_SOURCE("roadplan",&revision,&pixels);
 
+CommandResult operate(Session& s, const CommandArgs& a) {
+    std::uint64_t id = 0;
+    std::string error;
+    if (!a.whole("handle",0,1,kMaxWholeArg,id,error)) return CommandResult::fail(error);
+    if (!a.get("on") || a.get("on")->type() != core::json::Type::Bool) return CommandResult::fail("Give a boolean on setting.");
+    roads::Problems problems;
+    auto reply = roads::control_railway(id,a.str("way"),a.str("field"),a.flag("on"),a.num("seconds",-1),problems);
+    if (!problems.empty()) return CommandResult::fail(problems.front().sentence);
+    s.touch("roads");
+    return CommandResult::success(std::move(reply));
+}
+
 CommandResult train_preview(Session& s, const CommandArgs& a) {
     auto& st = state(s);
     if (!st.drawing) return CommandResult::fail("Open a network in Roads");
@@ -495,12 +507,15 @@ constexpr CommandParam open_args[] = {{"file","string","Hand file below roads/",
 constexpr CommandParam edit_args[] = {{"file","string","Hand file below roads/"},{"edit","object","Network operation (manual 60)"},{"create","bool","Start a new file"}};
 constexpr CommandParam photo_args[] = {{"file","string","Picture below the project"},{"corners","array","North-west and south-east x,z in metres"},
                                        {"show","bool","Show the photograph"},{"strength","number","Opacity from 0 to 1"}};
+constexpr CommandParam control_args[] = {{"handle","number","Railway handle in Play",true},{"way","string","Track id",true},
+    {"field","string","from, to or gates",true},{"on","bool","Divert or close",true},{"seconds","number","Simulation time",true}};
 constexpr CommandParam preview_args[] = {{"seconds","number","Time after departure in simulation seconds",true}};
 constexpr CommandParam view_args[] = {{"top","bool","Show the top view, toggle if absent"}};
 constexpr CommandParam next_args[] = {{"index","number","Zero-based review row, next if absent"}};
 JAGE_EDITOR_COMMAND("roads.open","Open Road Network","Tools","","Read a network and its surveys",open_args,&network,true,false,false,None);
 JAGE_EDITOR_COMMAND("roads.edit","Edit Road Network","Tools","","Apply a road operation as one file step",edit_args,&network,true,false,true,None);
 JAGE_EDITOR_COMMAND("roads.photograph","Road Photograph","Tools","","Place a photograph in the road view",photo_args,&photograph,true,false,false,None);
+JAGE_EDITOR_COMMAND("roads.control","Operate Railway","Tools","","Set a switch or crossing in Play",control_args,&operate,true,false,false,None);
 JAGE_EDITOR_COMMAND("roads.train","Preview Train","Tools","","Set the railway preview time",preview_args,&train_preview,true,false,false,None);
 JAGE_EDITOR_COMMAND("roads.top","Road Top View","View","Cmd+Shift+T","Toggle between the scene and road plan",view_args,&view,true,false,false,None);
 JAGE_EDITOR_COMMAND("roads.next","Next Road Check","Tools","Cmd+Shift+J","Show a survey or street check from above",next_args,&next,true,false,false,None);

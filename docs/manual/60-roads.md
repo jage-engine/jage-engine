@@ -570,7 +570,14 @@ For the frame check run the six cars on the branch and the three cars on the pas
 
 Run `jage network railway roads/station.network.json 12` to see the trains after 12 simulation seconds. Omit the time to start at zero. MCP `cli.network` takes the same arguments after `network`. Look under `tracks`, `switches`, `crossings` and `trains`. Each train reports its starting way, path, distance travelled, speed in km/h and leading body pose.
 
-In one MCP session call `cli.network` with `railway-open roads/station.network.json`. Use the returned handle in commands such as `railway-control 1 14 main gates off` and `railway-control 1 28 loop from off`. The fields are `from`, `to` and `gates`. On means diverted or closed. The reply gives the current blade position from zero to one. A throw takes 0.8 s end to end. Finish with `railway-close 1`. Handles belong to the process that opened them. Separate terminal invocations use the file form below.
+In Play use the editor command `roads.control` with `handle` from `Railway.Handle`, `way`, `field`, `seconds` and `on`. The fields are `from`, `to` and `gates`. On means diverted or closed. The reply gives the current blade position from zero to one. A throw takes 0.8 s end to end.
+
+For a file run `jage network railway-control roads/station.network.json controls.json` or pass the same arguments to MCP `cli.network`. Each call prepares one departure, applies the array in order without rebuilding the line, and returns the positions under `controls`. The original file stays unchanged. For example, open the gates and then set the first switch straight after the train passes.
+
+```json
+[{"way":"main","field":"gates","seconds":14,"on":false},
+ {"way":"loop","field":"from","seconds":28,"on":false}]
+```
 
 On an existing C# departure call `CloseCrossings("main", false)` or `SetSwitch("loop", true, false, 28)`. Check the return value and read `ControlReport` on refusal. These operations use the roads service `rail-control`. They preserve train routes and check switch reservations at the given time. Send the same commands in time order on all peers. `RailPlan` still sets the route of a new departure.
 

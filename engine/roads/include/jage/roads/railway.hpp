@@ -121,6 +121,7 @@ struct Railway {
     [[nodiscard]] RailCar car(const RailRoute& route, std::size_t car, double travel, double previous) const noexcept;
 };
 
+core::json::Value control_railway(std::uint64_t id, std::string_view way, std::string_view field, bool on, double seconds, Problems& problems);
 bool build_railway(const Document& document, Kinds kinds, const Ground& ground, Railway& out, Problems& problems);
 
 }  // namespace jage::roads

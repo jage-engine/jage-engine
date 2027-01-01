@@ -112,16 +112,16 @@ with temp_dir("network-tools") as folder, isolated_git():
         assert short["problems"][0]["sentence"] == "Move branch farther from main to make room for a switch."
         if action == "railway":
             assert len(short["tracks"]) == 2 and len(short["trains"]) == 2 and not short["switches"]
-    live = len(calls)
-    for command in [f"railway-open {rail_file}", "railway-control 1 0 main gates off",
-                    "railway-control 1 0 branch from off", "railway-control 1 40 branch from off",
-                    "railway-control 1 40.4 branch from off", "railway-close 1"]:
-        calls.append(("tools/call", {"name": "cli.network", "arguments": {"args": command}}))
+    controls = [{"way": "main", "field": "gates", "on": False, "seconds": 0},
+                {"way": "branch", "field": "from", "on": False, "seconds": 40},
+                {"way": "branch", "field": "from", "on": False, "seconds": 40.4}]
+    (root / "controls.json").write_text(json.dumps(controls), encoding="utf-8")
+    args = f"railway-control {rail_file} controls.json"
+    terminal[len(calls)] = live = json.loads(run(engine, "network", *args.split()))
+    assert live["ok"] and len(live["controls"]) == 3 and abs(live["controls"][2]["position"] - 0.5) < 1e-8
+    calls.append(("tools/call", {"name": "cli.network", "arguments": {"args": args}}))
     stream = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) + "\n" for i, (m, p) in enumerate(calls))
     answers = {m["id"]: m["result"] for m in map(json.loads, run(engine, "mcp", "--allow", str(root), body=stream).splitlines())}
-    replies = [json.loads(json.loads(answers[live + i]["content"][0]["text"])["output"]) for i in range(6)]
-    assert replies[0]["handle"] == 1 and replies[1]["ok"] and not replies[2]["ok"]
-    assert replies[3]["ok"] and abs(replies[4]["position"] - 0.5) < 1e-8 and replies[5]["ok"]
     for i in terminal:
         reply = json.loads(answers[i]["content"][0]["text"])
         assert reply["exit_code"] == 0 and json.loads(reply["output"]) == terminal[i]

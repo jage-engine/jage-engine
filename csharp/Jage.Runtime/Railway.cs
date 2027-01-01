@@ -118,7 +118,7 @@ namespace Jage
             return new Railway(Roads.Request(request.ToJsonString()));
         }
 
-        /// <summary>The process-local departure number for network railway-control.</summary>
+        /// <summary>The process-local departure number for roads.control in Play.</summary>
         public ulong Handle => handle;
         public string ControlReport { get; private set; } = "";
 

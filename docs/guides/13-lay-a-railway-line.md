@@ -77,10 +77,10 @@ public sealed class Station : ISystem
 }
 ```
 
-Use `line.CloseCrossings("main", false)` to open the gates after the train passes. Once the rear has cleared the first switch, `line.SetSwitch("loop", true, false, seconds)` sets that switch straight. Read `line.ControlReport` if it returns false. Use the actual way ids from your file.
+Use `line.CloseCrossings("main", false)` to open the gates after the train passes. Once the rear has cleared the first switch, `line.SetSwitch("loop", true, false, seconds)` sets that switch straight. Read `line.ControlReport` if it returns false. Use the actual way ids from your file. The editor command `roads.control` takes the same settings together with `line.Handle`. For a sequence in the terminal use `jage network railway-control`, described in the [command reference](../api/cli.md).
 
 Press **Play**. Look for the bogies turning before the body, listen for a joint every 25 m and watch the train leave after its five-second wait. For network play, take the elapsed time from the shared simulation tick. For a large network prepare the departure on a worker before showing it.
 
 To hang a train from a single rail, draw a separate line and set **Suspended**. Give the points enough height for the underside of each car and everything that passes below. Add your own supports as models and place their feet with **Pillar Row**.
 
-See [Road networks](../manual/60-roads.md#railway-commands-and-scripts) for the controls in C# and [Your first game](../manual/39-first-game.md#build-the-app) for a local build.
+See [Draw and shape roads](../manual/60-roads.md#draw-and-shape-roads) for more ways to move points and [Your first game](../manual/39-first-game.md#build-the-app) for a local build.

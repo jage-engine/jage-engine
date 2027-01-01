@@ -1203,6 +1203,8 @@ JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
     JAGE_CHECK(ui.frame() && ui.frame());
     const auto& st = rw::state(ui.g.session);
     JAGE_CHECK(st.rail_seconds == 7 && st.drawing->rail_checks.empty());
+    auto stale = ui.g.session.run("roads.control",Object{{"handle",999999},{"way","line"},{"field","gates"},{"on",false},{"seconds",7}});
+    JAGE_CHECK(!stale.ok && stale.error.find("handle") != std::string::npos);
     const auto& groups = st.drawing->paths.at("line").rails;
     JAGE_CHECK(groups.size() > 5);
     for (const auto& group : groups) {
