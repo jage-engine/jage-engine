@@ -457,6 +457,10 @@ struct Builder {
         switch (r.list) {
             case MenuList::None: {
                 if (r.command == "launcher.open" && launcher_program().empty()) return;
+                if (r.command == "extension.trust" && s.extensions_trusted()) {
+                    out.push_back(item(r.command, Value(Object{{"allow", Value(false)}}), "Turn Off Editor Extensions"));
+                    return;
+                }
                 const Value params = r.command == "view.snap" ? Value(Object{{"enabled", Value(!s.snap.enabled)}})
                                    : (r.command == "view.2d" || r.command == "view.game_pixels") ? Value(Object{{"toggle", Value(true)}})
                                    : parsed(r.params);

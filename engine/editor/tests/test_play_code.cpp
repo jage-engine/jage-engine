@@ -2109,7 +2109,19 @@ public sealed class Tools : EditorExtension {
         JAGE_CHECK(s.refresh_edit_schemas_from_disk(&error) && s.edit_schemas().size() == 1 && units() == 1 && starts() == i + 1);
     }
     JAGE_CHECK(console_count(s, "was not collected") == 0 && console_count(s, "not ready") == 51);
-    JAGE_CHECK(s.run("extension.trust", obj({{"allow", j::Value(false)}})).ok && !s.extensions_allowed() && console_count(s, "tools stopped") == 51);
+    const auto choice = [&](std::string_view title) {
+        bool ran = false;
+        const auto choose = [&](std::string_view name, const j::Value& params) { ran = s.run(name, params).ok; };
+        for (const auto& item : ed::menu_items(s, ed::DockLayout{}, "Tools", choose)) {
+            if (item.name != "extension.trust") continue;
+            if (item.text != title || !item.enabled || !item.run) return false;
+            if (s.extensions_trusted()) item.run(); else return true;
+            return ran;
+        }
+        return false;
+    };
+    JAGE_CHECK(choice("Turn Off Editor Extensions") && !s.extensions_allowed() && console_count(s, "tools stopped") == 51);
+    JAGE_CHECK(choice("Trust Editor Extensions"));
     JAGE_CHECK(s.open_project(root, error) && questions == 1 && !s.extensions_allowed());
     s.shutdown();
 }

@@ -1058,7 +1058,8 @@ public:
     bool no_extensions = false;
     bool trust_on_open = false;
     std::function<bool(const std::string& folder)> ask_extensions;
-    [[nodiscard]] bool extensions_allowed() const noexcept { return extension_trust_ == true && !no_extensions && project_code_open(); }
+    [[nodiscard]] bool extensions_trusted() const noexcept { return extension_trust_ == true; }
+    [[nodiscard]] bool extensions_allowed() const noexcept { return extensions_trusted() && !no_extensions && project_code_open(); }
     [[nodiscard]] static bool remember_extensions(std::string_view folder, bool allow, bool only_if_unset = false);
     bool trust_extensions(bool allow, std::string& error);
     [[nodiscard]] std::string_view extension_build_reason() const;

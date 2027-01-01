@@ -1347,7 +1347,7 @@ void Session::Opening::read(bool batch, bool beside) {
     if (const auto* off = preferences.find("extensions_off"); off && off->type() == core::json::Type::Array)
         for (const auto& name : off->as_array()) if (name.type() == core::json::Type::String) extensions_off.push_back(name);
     const std::string root(project->folder());
-    if (extensions) trust = extension_choice(root);
+    if (types) trust = extension_choice(root);
     if (watches) scripts = script_files(root, extensions, editor_present, source_present);
     else if (extensions) editor_present = scripting::project_has_editor_code(root);
     if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr);
