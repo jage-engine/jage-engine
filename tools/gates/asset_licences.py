@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the staged files of JAGE Indie against docs/licensing/assets.tsv."""
+"""Check the staged files of JAGE against docs/licensing/assets.tsv."""
 import pathlib
 import subprocess
 import sys
