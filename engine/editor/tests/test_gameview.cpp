@@ -3294,7 +3294,7 @@ JAGE_TEST(gameview, select_hits_the_screen_document_in_target_pixels_without_foc
     JAGE_CHECK(e.s.primary().str() == pr.hud && !e.view().focused());
     jage::ui::DrawList draw;
     canvas->on_paint(*canvas, draw, {20, 10, 800, 800});
-    JAGE_CHECK(draw.draw_count() == 2 && draw.batches().back().texture == 0);
+    JAGE_CHECK(draw.draw_count() == 1 && draw.batches()[0].texture != 0 && draw.vertices().back().mode != static_cast<std::uint32_t>(jage::ui::DrawMode::Image));  // the picture, the outline over it
     canvas->on_pointer(*canvas, {"down", pl.x + 5, pl.y - 5, 1});
     JAGE_CHECK(e.s.primary().str() == pr.hud);
     JAGE_CHECK(e.s.run("game.configure", obj({{"select", j::Value(false)}})).ok && e.s.run("game.focus", obj({{"on", j::Value(true)}})).ok);

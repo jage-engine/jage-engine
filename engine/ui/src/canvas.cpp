@@ -188,15 +188,22 @@ DrawBatch& DrawList::batch_for(std::uint64_t texture) JAGE_LIFETIMEBOUND {
     const std::uint32_t rcount = clips_.empty() ? 0u : clips_.back().rounded_count;
     const RoundedClip none[2] = {};
     const RoundedClip* rclips = clips_.empty() ? none : clips_.back().rounded;
-    if (!batches_.empty() && batches_.back().texture == texture && same_clips(batches_.back(), s, rcount, rclips)) return batches_.back();
+    if (!batches_.empty() && batches_.back().index_count != 0 && same_clips(batches_.back(), s, rcount, rclips)) {
+        DrawBatch& last = batches_.back();
+        if (texture == 0) last.untextured = true;
+        else if (last.texture == 0) last.texture = texture;
+        if (texture == 0 || last.texture == texture) return last;
+    }
     if (!batches_.empty() && batches_.back().index_count == 0) {
         batches_.back().texture = texture; batches_.back().scissor = s;
+        batches_.back().untextured = texture == 0;
         batches_.back().rounded_clip_count = rcount;
         batches_.back().rounded_clips[0] = rclips[0]; batches_.back().rounded_clips[1] = rclips[1];
         return batches_.back();
     }
     DrawBatch b;
     b.texture = texture;
+    b.untextured = texture == 0;
     b.scissor = s;
     b.rounded_clip_count = rcount;
     b.rounded_clips[0] = rclips[0];

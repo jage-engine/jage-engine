@@ -82,6 +82,8 @@ ui::CanvasRenderer& Menu::canvas_for(rhi::Device& device, rhi::Format format) {
     auto& canvas = canvases_[format];
     if (!canvas) {
         canvas = std::make_unique<ui::CanvasRenderer>(device, format);
+        for (const auto& [other, made] : canvases_)
+            if (made && made != canvas) { canvas->share_textures(made->shared_textures()); break; }
         canvas->register_fonts(*fonts_);
     }
     return *canvas;

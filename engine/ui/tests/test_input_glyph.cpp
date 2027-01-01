@@ -627,9 +627,11 @@ JAGE_TEST(input_glyph, measure_honours_definite_and_stretched_height_and_separat
     std::vector<QuadBox> quads;
     const auto& verts = dl.vertices();
     const auto& idxs = dl.indices();
+    // The two keycaps share the letter page's batch with A, + and D.
+    JAGE_CHECK(dl.draw_count() == 1 && dl.batches().front().untextured && dl.batches().front().texture != 0 && idxs.size() == 5 * 6);
     for (const ui::DrawBatch& b : dl.batches()) {
-        if (b.texture == 0) continue;
         for (std::uint32_t i = 0; i + 5 < b.index_count; i += 6) {
+            if (verts[idxs[b.first_index + i]].mode != static_cast<std::uint32_t>(ui::DrawMode::Text)) continue;
             float x0 = 1e30f, x1 = -1e30f, y0 = 1e30f, y1 = -1e30f;
             for (std::uint32_t k = 0; k < 6; ++k) {
                 const ui::CanvasVertex& v = verts[idxs[b.first_index + i + k]];

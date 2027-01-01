@@ -130,9 +130,9 @@ void CanvasRenderer::census_pipelines(Device& device) {
 CanvasRenderer::CanvasRenderer(Device& device, Format target_format) : dev_(device), format_(target_format), images_(std::make_shared<DeviceTextures>(device)) { (void)build(); }
 
 CanvasRenderer::~CanvasRenderer() {
-    for (auto& [k, t] : textures_) dev_.destroy(t);
     for (auto& [k, g] : gradient_ramps_) dev_.destroy(g.texture);
     if (white_.valid()) dev_.destroy(white_);
+    if (clear_.valid()) dev_.destroy(clear_);
     if (error_texture_.valid()) dev_.destroy(error_texture_);
     for (auto& [key, p] : pool_) dev_.destroy(p.texture);
     if (resolve_.valid()) dev_.destroy(resolve_);
@@ -159,6 +159,9 @@ bool CanvasRenderer::build() {
     td.name = "ui-white";
     td.upload_state = ResourceState::ShaderRead;  // sampled with no transition
     white_ = dev_.create_texture(td, white);
+    const std::uint8_t nothing[4] = {0, 0, 0, 0};
+    td.name = "ui-clear";
+    clear_ = dev_.create_texture(td, nothing);
     const std::uint8_t magenta[4] = {255, 0, 255, 255};
     td.name = "ui-error";
     error_texture_ = dev_.create_texture(td, magenta);
@@ -294,20 +297,7 @@ void CanvasRenderer::register_fonts(FontSet& fonts) {
 
 void CanvasRenderer::sync_fonts() {
     for (FontSet* set : font_sets_) {
-        for (std::size_t i = 0; i < set->count(); ++i) {
-            FontFace& f = set->face(i);
-            if (f.atlas.width != 0 && !textures_.contains(f.texture_key)) {
-                TextureDesc td;
-                td.width = f.atlas.width; td.height = f.atlas.height;
-                td.format = Format::R8Unorm;
-                td.usage = TextureUsage::Sampled | TextureUsage::Bindless | TextureUsage::CopyDest;
-                td.name = "ui-font-atlas";
-                td.upload_state = ResourceState::ShaderRead;
-                jage::rhi::note_object("font atlas", f.family);
-                textures_[f.texture_key] = dev_.create_texture(td, f.atlas.pixels);
-                f.texture = static_cast<std::uint32_t>(i + 1);
-            }
-        }
+        images_->take_atlases(*set);
         images_->sync_glyphs(*set);  // the pages live in the device's UI textures, one texture a page for every canvas
     }
 }
@@ -396,7 +386,6 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         if (!t.valid()) t = images_->glyph_page(b.texture);
         if (!t.valid()) {
             if (const auto it = gradient_ramps_.find(b.texture); it != gradient_ramps_.end()) t = it->second.texture;
-            else if (const auto atlas = textures_.find(b.texture); atlas != textures_.end()) t = atlas->second;
             else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && dev_.alive(ex->second)) t = ex->second;
         }
         if (t.valid() && std::find(used_.begin(), used_.end(), t) == used_.end()) used_.push_back(t);
@@ -423,11 +412,10 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         std::uint32_t flags = 0;
         if (b.texture != 0) {
             if (const TextureHandle image = images_->image(b.texture); image.valid()) tex = image;
-            else if (images_->pending(b.texture)) { ++skipped_images_; continue; }
+            else if (images_->pending(b.texture)) { ++skipped_images_; if (!b.untextured) continue; tex = clear_; }
             else if (const TextureHandle page = images_->glyph_page(b.texture); page.valid()) tex = page;
             else if (const auto gi = gradient_ramps_.find(b.texture); gi != gradient_ramps_.end()) { gi->second.used = frames_; tex = gi->second.texture; }
-            else if (const auto it = textures_.find(b.texture); it != textures_.end()) tex = it->second;
-            else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && !ex->second.valid()) { ++skipped_images_; continue; }
+            else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && !ex->second.valid()) { ++skipped_images_; if (!b.untextured) continue; tex = clear_; }
             else if (ex != externals_.end() && dev_.alive(ex->second)) {
                 tex = ex->second;
                 const TextureDesc d = dev_.texture_desc(tex);

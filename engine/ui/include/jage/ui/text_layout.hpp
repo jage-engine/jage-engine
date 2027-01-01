@@ -160,7 +160,6 @@ public:
     std::string family;               // "Roboto", "NotoNaskhArabic"
     std::vector<std::string> languages;  // lower-case BCP 47 prefixes the face serves ("ja", "zh-hant"): it leads for Han text of that language
     assets::FontAtlas atlas;          // SDF atlas header (pixel_size, radius, metrics) and the prebuilt glyphs, by code point
-    std::uint32_t texture = 0;        // renderer-owned handle cache (0: not uploaded)
     std::uint64_t texture_key = 0;    // the renderer's key for the prebuilt atlas
     std::uint32_t id = 0;             // 1 + the index in the set; keys of the dynamic pages derive from it
     std::unordered_map<std::uint64_t, float> kerning_index;  // atlas.kerning by key, built by FontSet::add; the first entry of a key wins

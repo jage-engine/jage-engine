@@ -24,7 +24,7 @@ public:
     ~CanvasRenderer();
     [[nodiscard]] bool valid() const noexcept { return pipeline_.valid() && (resolve_.valid() || !stores_linear(format_)); }
     [[nodiscard]] const std::string& error() const noexcept JAGE_LIFETIMEBOUND { return error_; }
-    // Uploads the atlases of a font set (once per face) and registers them under their keys; the set is remembered for sync_fonts.
+    // Remembers a font set for sync_fonts and hands its pages and prebuilt atlases to the device's UI textures, one texture each for every canvas.
     void register_fonts(FontSet& fonts);
     // Hands the glyph pages that changed since to the device's UI textures (rectangle copies): call it after painting and before recording.
     void sync_fonts();
@@ -79,9 +79,9 @@ private:
     std::map<std::array<std::uint32_t, 4>, Pooled> pool_;  // width, height, format, 0 the panel in display encoding / 1 the target's copy
     std::uint64_t frames_ = 0;
     rhi::SamplerHandle sampler_;
-    rhi::TextureHandle white_, error_texture_;  // key 0's texture; a key no texture is known under (magenta)
+    rhi::TextureHandle white_, clear_, error_texture_;  // key 0's texture; an image on its way in a batch with plain quads; a key no texture is known under (magenta)
     std::set<std::uint64_t> warned_keys_;       // the unknown keys already reported
-    std::map<std::uint64_t, rhi::TextureHandle> textures_, externals_;  // prebuilt font atlases; others' textures
+    std::map<std::uint64_t, rhi::TextureHandle> externals_;  // others' textures
     std::map<std::uint64_t, Pooled> gradient_ramps_;  // cached 256x1 RGBA8 gradient ramps
     std::shared_ptr<DeviceTextures> images_;
     std::size_t skipped_images_ = 0;

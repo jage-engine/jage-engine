@@ -46,6 +46,7 @@ struct RoundedClip {
 };
 struct DrawBatch {
     std::uint64_t texture = 0;
+    bool untextured = false;  // some of its quads sample no texture: they show while the texture is still on its way
     Scissor scissor;
     std::uint32_t rounded_clip_count = 0;
     RoundedClip rounded_clips[2];
@@ -119,6 +120,7 @@ public:
 
 private:
     void text_glyphs(std::span<const GlyphQuad> glyphs, const FontSet& fonts, float x, float y, const Color& color, float font_size, float outline, const Color& outline_color, bool shadow, const Color& shadow_color, float shadow_dx, float shadow_dy, float pixels_per_unit);
+    // key 0 (nothing sampled) joins the running batch whatever its texture; a batch without a texture takes the first one asked for
     DrawBatch& batch_for(std::uint64_t texture) JAGE_LIFETIMEBOUND;
     [[nodiscard]] bool clips_out(float x0, float y0, float x1, float y1) const noexcept;
     void quad(const CanvasVertex& a, const CanvasVertex& b, const CanvasVertex& c, const CanvasVertex& d, std::uint64_t texture, bool split_bd = false);

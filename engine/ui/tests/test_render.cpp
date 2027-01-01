@@ -193,10 +193,12 @@ JAGE_TEST(canvas, draw_list_batches_clip_and_nine_slice) {
     JAGE_CHECK(list.batches().size() == 1 && list.triangle_count() == 12);  // 2 rects + 4 border strips, one batch
     ui::TextureRef tex{42, 30, 30};
     list.image(ui::Rect{0, 0, 30, 30}, tex, ui::Color::rgba(1, 1, 1, 1));
-    JAGE_CHECK(list.batches().size() == 2 && list.batches()[1].texture == 42);
+    JAGE_CHECK(list.batches().size() == 1 && list.batches()[0].texture == 42 && list.batches()[0].untextured);  // the plain quads take the image's batch
     const float slice[4] = {10, 10, 10, 10};
     list.image_sliced(ui::Rect{0, 0, 100, 50}, tex, ui::Color::rgba(1, 1, 1, 1), slice);
-    JAGE_CHECK(list.batches().size() == 2 && list.batches()[1].index_count == 6 * 10);  // the same texture batch grows
+    JAGE_CHECK(list.batches().size() == 1 && list.batches()[0].index_count == 6 * 16);  // and it grows
+    list.image(ui::Rect{0, 0, 30, 30}, ui::TextureRef{43, 30, 30}, ui::Color::rgba(1, 1, 1, 1));
+    JAGE_CHECK(list.batches().size() == 2 && list.batches()[1].texture == 43 && !list.batches()[1].untextured);  // another texture is another draw
     list.push_clip(ui::Rect{5, 5, 10, 10});
     list.push_clip(ui::Rect{0, 0, 8, 100});
     list.rect(ui::Rect{0, 0, 50, 50}, ui::Color::rgba(1, 1, 1, 1));
@@ -210,7 +212,7 @@ JAGE_TEST(canvas, draw_list_batches_clip_and_nine_slice) {
     list.polygon(tri, ui::Color::rgba(1, 1, 1, 1));
     JAGE_CHECK(list.triangle_count() >= 2);
     list.polyline(tri, 2, ui::Color::rgba(1, 1, 1, 1), true);
-    JAGE_CHECK(list.draw_count() == 4 || list.draw_count() == 5);
+    JAGE_CHECK(list.draw_count() == 4);
     list.clear();
     JAGE_CHECK(list.vertices().empty() && list.batches().empty());
 }
@@ -3596,6 +3598,7 @@ std::vector<Rgba> rasterize(const ui::DrawList& list, const ui::FontSet& fonts, 
         for (std::uint32_t i = b.first_index; i + 6 <= b.first_index + b.index_count; i += 6) {
             const ui::CanvasVertex& a = list.vertices()[list.indices()[i]];
             const ui::CanvasVertex& c = list.vertices()[list.indices()[i + 2]];
+            if (a.mode != static_cast<std::uint32_t>(ui::DrawMode::Image)) continue;  // a plain quad in the page's batch
             const int x0 = static_cast<int>(std::lround(a.x * scale)), y0 = static_cast<int>(std::lround(a.y * scale)), x1 = static_cast<int>(std::lround(c.x * scale)), y1 = static_cast<int>(std::lround(c.y * scale));
             const int u0 = static_cast<int>(std::lround(a.u * static_cast<float>(page->width))), v0 = static_cast<int>(std::lround(a.v * static_cast<float>(page->height)));
             for (int y = y0; y < y1; ++y) for (int x = x0; x < x1; ++x) {
@@ -4572,6 +4575,60 @@ JAGE_TEST(render, a_picture_draws_from_the_shared_textures_of_its_device) {
     dev->wait_idle();
 }
 
+// Two canvases of a device and its font set: one texture a letter page and a prebuilt atlas, each letter copied once.
+JAGE_TEST(render, two_canvases_upload_a_letter_page_once) {
+    rhi::DeviceDesc dd;
+    dd.name = "ui-tests";
+    std::unique_ptr<rhi::Device> dev = jage::test::create_native_device(dd, "the device's letter pages");
+    if (dev == nullptr) return;
+    jage::assets::FontAtlas atlas;
+    atlas.width = 8; atlas.height = 8;
+    atlas.pixel_size = 8; atlas.radius = 2;
+    atlas.ascender = 6; atlas.descender = -2;
+    atlas.glyphs = {{'I', 1, 0, 0, 8, 8, 0, 6, 8}};
+    atlas.pixels.assign(64, 200);
+    const std::shared_ptr<ui::FontSet> fonts = load_fonts();
+    const std::size_t prebuilt = fonts->add("Prebuilt", std::move(atlas));
+    {
+        ui::CanvasRenderer screen(*dev, rhi::Format::BGRA8Unorm), linear(*dev, rhi::Format::RGBA16Float);
+        linear.share_textures(screen.shared_textures());
+        screen.register_fonts(*fonts);
+        linear.register_fonts(*fonts);
+        ui::TextStyle st;
+        st.font_family = "Roboto";
+        st.font_size = 20;
+        (void)settled_layout("Sign", st, *fonts);
+        screen.sync_fonts();
+        linear.sync_fonts();
+        screen.textures().settle();
+        const ui::DeviceTextures::GlyphUploads& u = screen.textures().glyph_uploads();
+        std::printf("    two canvases: %llu pages made, %llu letters copied, %llu atlases made\n", static_cast<unsigned long long>(u.pages_with_data + u.pages_cleared),
+                    static_cast<unsigned long long>(u.rectangles), static_cast<unsigned long long>(u.atlases));
+        JAGE_CHECK(u.pages_with_data + u.pages_cleared == 1 && u.rectangles == 4 && u.atlases == 1);
+        JAGE_CHECK(linear.textures().glyph_page(fonts->face(prebuilt).texture_key).valid());
+        dev->wait_idle();
+    }
+    dev->wait_idle();
+}
+
+// Three backings with their texts are one draw: the plain quads take the letter page's batch.
+JAGE_TEST(canvas, solid_quads_join_the_current_batch) {
+    const std::shared_ptr<ui::FontSet> fonts = load_fonts();
+    ui::TextStyle st;
+    st.font_family = "Roboto";
+    st.font_size = 16;
+    const ui::TextBlock text = settled_layout("Open", st, *fonts);
+    const ui::Color white = ui::Color::rgba(1, 1, 1, 1);
+    const float radii[4] = {3, 3, 3, 3};
+    ui::DrawList list;
+    for (int i = 0; i < 3; ++i) {
+        list.rect(ui::Rect{0, 20.0f * static_cast<float>(i), 60, 18}, ui::Color::rgba(0, 0, 0, 0.5f), i == 1 ? radii : nullptr);
+        list.text(text, *fonts, 4, 20.0f * static_cast<float>(i), white, st.font_size);
+    }
+    JAGE_CHECK(!text.glyphs.empty() && list.batches().size() == 1 && list.batches()[0].texture != 0 && list.batches()[0].untextured);
+    JAGE_CHECK(list.triangle_count() == 2 * (3 + 3 * text.glyphs.size()));
+}
+
 // A derived page and a glyph placed on it before the device's next sync: the page's band holds the glyph, its rectangle is not copied again.
 JAGE_TEST(render, a_rectangle_already_in_a_derived_pages_band_is_not_copied_again) {
     rhi::DeviceDesc dd;
@@ -4942,15 +4999,14 @@ TextPlacementMeasure measure_text_placement(const std::shared_ptr<ui::FontSet>& 
     out.blk_h = blk.height;
     out.glyph_y = blk.glyphs.empty() ? 0.0f : blk.glyphs[0].y;
     for (const ui::DrawBatch& b : list.batches()) {
-        if (b.index_count == 0) continue;
-        const std::uint32_t vi = list.indices()[b.first_index];
-        const ui::CanvasVertex& v = list.vertices()[vi];
-        if (v.mode == static_cast<std::uint32_t>(ui::DrawMode::Text) || v.mode == static_cast<std::uint32_t>(ui::DrawMode::Image)) {
+        for (std::uint32_t i = 0; i < b.index_count && !out.found_text_batch; ++i) {  // plain quads may lead the batch
+            const ui::CanvasVertex& v = list.vertices()[list.indices()[b.first_index + i]];
+            if (v.mode != static_cast<std::uint32_t>(ui::DrawMode::Text) && v.mode != static_cast<std::uint32_t>(ui::DrawMode::Image)) continue;
             out.got_y = v.y;
             out.text_scissor = b.scissor;
             out.found_text_batch = true;
-            break;
         }
+        if (out.found_text_batch) break;
     }
     return out;
 }

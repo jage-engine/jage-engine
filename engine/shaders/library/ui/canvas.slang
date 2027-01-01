@@ -2,6 +2,7 @@
 import bindless;
 import derivatives;
 #include "bindless_ops.slang"
+#include "sdf_text.slang"
 
 // flags: 1 the texture stores linear colour (encoded at sampling into the canvas's display encoding), 2 premultiplied alpha
 // c0_rect holds clear in fsResolve; c0_*/c1_* hold up to two active rounded elliptical clips in fsMain
@@ -271,24 +272,10 @@ float4 fsMain(VSOut i) : SV_Target {
         float aa = fine_width(d) * 0.7;
         if (i.params.z > 0.0 && i.params.w > 0.0) c.a *= 1.0 - smoothstep(-aa, aa, d);
     } else if (i.mode == 2) {
-        // SDF text: the atlas stores (distance / radius) * 0.5 + 0.5; params.x = layout pixels per unit distance
-        float d = sample_bindless(gPush.texture, gPush.sampler, i.uv).r;
-        float dist = (d - 0.5) * 2.0 * i.params.x;  // signed distance in layout pixels, positive inside
-        // sides.xy: distance units per texture coordinate; the ramp spans 1.5 target pixels at every scale, also on a stroke's centre line
-        float2 du = fine_ddx(i.uv) * i.sides.xy, dv = fine_ddy(i.uv) * i.sides.xy;
-        float width = max(sqrt((dot(du, du) + dot(dv, dv)) * 0.5) * i.params.x, 1e-5) * 0.75;
-        float edge = dist + i.params.y;
-        if (i.params.z > 0.5) {
-            // Leave room for the ramp before the field saturates in the atlas padding.
-            float rim = min(i.params.w, max(0.0, i.params.x - i.params.y - width));
-            float outer = smoothstep(-width, width, edge + rim);
-            if (i.params.z > 1.5) {
-                float face = smoothstep(-width, width, edge);
-                float4 ink = float4(c.rgb, 1.0) * (c.a * face) + i.radii * (outer - face);
-                return ink * clipped_alpha(i.canvas_pos, 1.0);
-            }
-            c.a *= outer * 0.8;  // shadow
-        } else c.a *= smoothstep(-width, width, edge);
+        float field = sample_bindless(gPush.texture, gPush.sampler, i.uv).r;
+        SdfCover cover = sdf_text_coverage(field, i.uv, i.sides.xy, i.params);
+        if (i.params.z > 1.5) return sdf_text_ink(c, i.radii, cover) * clipped_alpha(i.canvas_pos, 1.0);
+        c.a *= i.params.z > 0.5 ? cover.shape * 0.8 : cover.face;  // a shadow, or the face alone
     } else if (i.mode == 3 || i.mode == 4) {
         float d = rounded_box_corners(i.uv, float2(i.params.x, i.params.y), i.radii);
         float aa = fine_width(d) * 0.7;

@@ -385,10 +385,14 @@ JAGE_TEST(layout_depth, draw_list_batches_shadows_and_deduplicates_gradient_ramp
     ui::Painter painter(fonts);
     ui::DrawList dl;
     painter.paint(doc, dl);
-    // All 3 tiles (3 shadows + 3 rounded rects = 6 quads) share texture 0 -> 1 batch;
-    // all 3 identical gradient boxes share 1 deduplicated 256x1 ramp -> 1 batch; total 2 batches!
+    // The three shadows and three tiles sample nothing and join the three gradients on their one ramp.
     JAGE_CHECK(dl.gradient_ramps().size() == 1);
-    JAGE_CHECK(dl.draw_count() == 2);
+    JAGE_CHECK(dl.draw_count() == 1);
+    if (dl.draw_count() == 1 && dl.gradient_ramps().size() == 1) {
+        const ui::DrawBatch& batch = dl.batches().front();
+        JAGE_CHECK(batch.untextured && batch.index_count == 9 * 6);
+        JAGE_CHECK(batch.texture != 0 && batch.texture == dl.gradient_ramps().front().key);
+    }
 }
 
 JAGE_TEST(layout_depth, grid_lines_and_spans_clamp_to_the_largest_template) {

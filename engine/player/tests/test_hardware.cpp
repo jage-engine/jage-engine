@@ -511,4 +511,5 @@ JAGE_TEST(hardware_menu, the_menu_reuses_only_a_canvas_of_the_attachment_format)
     JAGE_CHECK(hdr != sdr);
     JAGE_CHECK(&menu.canvas_for(*device, r::Format::RGBA16Float) == hdr);
     JAGE_CHECK(&menu.canvas_for(*device, r::Format::BGRA8Unorm) == sdr);
+    JAGE_CHECK(&hdr->textures() == &sdr->textures());  // one letter page for both
 }

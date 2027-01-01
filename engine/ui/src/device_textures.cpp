@@ -26,6 +26,7 @@ DeviceTextures::~DeviceTextures() {
     for (const auto& [key, rq] : requests_) uploads_.cancel(rq.ticket);
     for (const auto& [key, t] : shown_) if (device_.alive(t)) device_.destroy(t);
     for (const auto& [key, p] : pages_) if (device_.alive(p.texture)) device_.destroy(p.texture);
+    for (const auto& [key, t] : atlases_) if (device_.alive(t)) device_.destroy(t);
     for (const rhi::TextureHandle t : gone_) if (device_.alive(t)) device_.destroy(t);
 }
 
@@ -277,7 +278,26 @@ void DeviceTextures::sync_glyphs(const FontSet& fonts) {
 
 rhi::TextureHandle DeviceTextures::glyph_page(std::uint64_t key) const noexcept {
     const auto it = pages_.find(key);
-    return it != pages_.end() ? it->second.texture : rhi::TextureHandle{};
+    if (it != pages_.end()) return it->second.texture;
+    const auto atlas = atlases_.find(key);
+    return atlas != atlases_.end() ? atlas->second : rhi::TextureHandle{};
+}
+
+void DeviceTextures::take_atlases(const FontSet& fonts) {
+    for (std::size_t i = 0; i < fonts.count(); ++i) {
+        const FontFace& f = fonts.face(i);
+        if (f.atlas.width == 0 || atlases_.contains(f.texture_key)) continue;
+        rhi::TextureDesc td;
+        td.width = f.atlas.width;
+        td.height = f.atlas.height;
+        td.format = rhi::Format::R8Unorm;
+        td.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::Bindless | rhi::TextureUsage::CopyDest;
+        td.name = "ui-font-atlas";
+        td.upload_state = rhi::ResourceState::ShaderRead;
+        rhi::note_object("font atlas", f.family);
+        atlases_.emplace(f.texture_key, device_.create_texture(td, f.atlas.pixels));
+        ++glyph_uploads_.atlases;
+    }
 }
 
 bool DeviceTextures::glyphs_pending() const noexcept {

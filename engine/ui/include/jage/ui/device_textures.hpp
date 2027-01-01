@@ -107,6 +107,8 @@ public:
     void sync_glyphs(const FontSet& fonts);
     // At load, never on a frame: the pages the set holds now created with their pixels; a set already seen is left as it is.
     void take_glyphs_at_load(const FontSet& fonts);
+    // A set's prebuilt atlases, each created with its pixels once for every canvas and asked for like a page (`glyph_page`).
+    void take_atlases(const FontSet& fonts);
     [[nodiscard]] bool glyphs_pending() const noexcept;
     [[nodiscard]] rhi::TextureHandle glyph_page(std::uint64_t key) const noexcept;
     struct GlyphUploads {
@@ -115,6 +117,7 @@ public:
         std::uint64_t bands = 0;            // band copies of whole pages (pages that came after load)
         std::uint64_t pages_cleared = 0;    // pages created empty and cleared ahead of their first rectangle
         std::uint64_t rectangles = 0, bytes = 0;  // glyph rectangles asked for and their bytes
+        std::uint64_t atlases = 0;          // prebuilt atlases created with their pixels
     };
     [[nodiscard]] const GlyphUploads& glyph_uploads() const noexcept { return glyph_uploads_; }
 
@@ -132,6 +135,7 @@ private:
     void glyphs_recorded();
     std::map<std::uint64_t, GlyphSet> glyph_sets_;  // by set serial
     std::map<std::uint64_t, PageTexture> pages_;    // by page key
+    std::map<std::uint64_t, rhi::TextureHandle> atlases_;  // by face key
     std::vector<rhi::TextureHandle> to_clear_;
     std::vector<rhi::TextureHandle> gone_;  // pages of a face that went, destroyed once no copy is on its way
     GlyphUploads glyph_uploads_;
