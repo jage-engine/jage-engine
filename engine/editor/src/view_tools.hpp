@@ -28,6 +28,9 @@ public:
     void choose(const ViewTool& tool);
 
     bool pointer(const ui::PointerEventRef& ev, float x, float y, float width, float height);  // true when a tool took it
+    [[nodiscard]] bool takes_right(const ui::PointerEventRef& press) const;  // the chosen tool asked for this press of the right button
+    [[nodiscard]] int held_button() const noexcept { return held_ != nullptr && hand_ == ToolButton::Right ? 2 : 1; }  // as ui::PointerEventRef counts
+    [[nodiscard]] ToolButton button() const noexcept { return button_; }  // of the drag the tool is in
     bool escape();                                            // true when a drag was taken back
     bool key(platform::Key key, bool shift);
     void paint(ui::DrawList& out, const ui::Rect& r);
@@ -82,6 +85,7 @@ private:
     std::map<std::string_view, Shown> shown_;                 // by tool
     const ViewTool* pressed_ = nullptr;                       // took the press; its drag runs
     const ViewTool* held_ = nullptr;                          // the hand still holds the button for it
+    ToolButton hand_ = ToolButton::None, button_ = ToolButton::None;  // of held_; of the drag that is delivered
     bool grabs_ = false, delivering_ = false;
     SceneHandle grabbed_;
     std::int64_t hot_ = -1;

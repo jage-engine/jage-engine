@@ -46,6 +46,8 @@ struct ToolPicture {
     std::vector<SceneHandle> handles;  // for the hand while the tool is the chosen one
 };
 
+enum class ToolButton : std::uint8_t { None, Left, Right };
+
 // One point the mouse or the pen gave: every one counts, also several between two frames.
 struct ToolInput {
     float x = 0, y = 0;              // in points of the view
@@ -55,6 +57,7 @@ struct ToolInput {
     bool pen = false, eraser = false;
     bool barrel = false, upper = false;  // the pen's side buttons
     bool shift = false, toggle = false;  // toggle: Ctrl, on a Mac Command as well
+    ToolButton button = ToolButton::None;  // the one the drag holds; None for a pointer that holds none
     bool hits = false;               // `surface` holds
     SurfaceHit surface;              // the nearest drawn surface under the point, the tool's own meshes among them
     MeshPlace place;                 // and where it lies in its mesh
@@ -86,8 +89,13 @@ struct ViewTool {
     bool (*key)(Session& session, platform::Key key, bool shift) = nullptr;  // true: the tool took it
     // A pointer with no button down, as for a brush's ring: once a frame at most, when its place or what is under it changed. Null: it left, or another tool was chosen.
     void (*hover)(Session& session, const ToolInput* input) = nullptr;
+    // The right button pressed with Shift or Ctrl held is this tool's too: press, drag and release hear of it as of the left one. Refused, or without this, it is the camera's.
+    bool right_button = false;
 };
 extern core::Registry<ViewTool> view_tool_registry;
+
+// The button of the drag that runs, from its press to the end of its release or cancel; None without one.
+[[nodiscard]] ToolButton tool_button(Session& session);
 
 // The ray through a point of a view `width` by `height` points large, against the scene and the tool's own meshes.
 // Without `wait` it is for a pointer that moves: false while a mesh is read, and a figure in motion stands as a job last posed it.

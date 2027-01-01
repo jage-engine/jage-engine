@@ -5984,6 +5984,71 @@ JAGE_TEST(view_tool, a_pointer_that_holds_no_button_is_told_once_a_frame_and_whe
     JAGE_CHECK(g_sheet.hovers == 3 && !g_sheet.over);
 }
 
+// A tool that asks for the right button and turns the neutral light with it.
+namespace {
+struct Lamp {
+    bool on = false;
+    int presses = 0;
+    float from = 0;
+    std::vector<ed::ToolInput> given;
+    ed::ToolButton released = ed::ToolButton::None;
+};
+Lamp g_lamp;
+JAGE_EDITOR_VIEW_TOOL(.id = "test.lamp", .title = "Test Lamp", .offered = [](const ed::Session&) { return g_lamp.on; },
+                      .press = [](ed::Session&, const ed::ToolPress& press) { ++g_lamp.presses; g_lamp.from = press.input.x; return press.input.button == ed::ToolButton::Right; },
+                      .drag = [](ed::Session& s, const ed::ToolDrag& drag) {
+                          g_lamp.given.insert(g_lamp.given.end(), drag.inputs.begin(), drag.inputs.end());
+                          const float by = drag.inputs.back().x - std::exchange(g_lamp.from, drag.inputs.back().x);
+                          JAGE_CHECK(s.run("view.light", obj({{"turn", j::Value(static_cast<double>(s.view_neutral_light.turn + by / 2))}})).ok);
+                      },
+                      .release = [](ed::Session& s) { g_lamp.released = ed::tool_button(s); }, .right_button = true);
+}  // namespace
+
+// Acceptance: the right button with Shift reaches a tool that asks for it with every point and its name, and is the camera's for any other tool and without the key.
+JAGE_TEST(view_tool, the_right_button_with_shift_is_the_tools_that_asks_for_it_and_turns_the_neutral_light) {
+    if (!jage::test::require_native_backend("the right button in the Scene view")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    (void)v.pixel(0, 0.5f, 0.8f);
+    const auto send = [&](const char* kind, float x, bool shift, int button = 2) {
+        const jage::ui::Rect r = v.canvas->box().world;
+        jage::ui::PointerEventRef ev{kind, r.x + x, r.y + 200, button};
+        ev.shift = shift;
+        v.canvas->on_pointer(*v.canvas, ev);
+    };
+    const ed::FlyKeys& fly = ed::scene_view(v.s).fly;
+    const j::Value points = json("[[300, 200], [320, 200], [340, 200]]");
+    send("down", 300, true);
+    JAGE_CHECK(fly.active && g_sheet.presses == 0);
+    send("up", 300, true);
+    JAGE_CHECK(!fly.active && !v.s.run("tool.drag", obj({{"points", points}, {"button", j::Value("right")}, {"shift", j::Value(true)}})).ok);
+    g_lamp = {};
+    g_lamp.on = true;
+    JAGE_CHECK(v.s.run("tool.scene", obj({{"tool", j::Value("test.lamp")}})).ok && v.s.run("view.light", obj({{"light", j::Value("neutral")}})).ok);
+    (void)v.pixel(0, 0.5f, 0.8f);
+    const std::size_t steps = v.s.active()->undo->undo_count();
+    const float yaw = v.s.camera.yaw;
+    send("down", 300, true);
+    JAGE_CHECK(!fly.active && !fly.menu_press && g_lamp.presses == 1 && ed::scene_view(v.s).drag_held);
+    for (const float x : {310.0f, 320.0f, 330.0f}) send("move", x, false);  // the key is let go, the button is not
+    send("down", 330, false, 1);
+    send("up", 330, false, 1);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_lamp.presses == 1 && g_lamp.given.size() == 3 && std::ranges::all_of(g_lamp.given, [](const ed::ToolInput& in) { return in.button == ed::ToolButton::Right; }));
+    JAGE_CHECK(v.s.view_neutral_light.turn == 15 && v.s.camera.yaw == yaw && g_lamp.released == ed::ToolButton::None);
+    send("up", 330, false);
+    JAGE_CHECK(g_lamp.released == ed::ToolButton::Right && !ed::scene_view(v.s).drag_held && ed::tool_button(v.s) == ed::ToolButton::None && v.s.active()->undo->undo_count() == steps);
+    // without the key the camera has it
+    send("down", 300, false);
+    JAGE_CHECK(fly.active && g_lamp.presses == 1);
+    send("up", 300, false);
+    // and by command
+    const ed::CommandResult dragged = v.s.run("tool.drag", obj({{"points", points}, {"button", j::Value("right")}, {"shift", j::Value(true)}}));
+    JAGE_CHECK(dragged.ok && dragged.value.find("taken")->as_bool() && dragged.value.find("steps")->as_int() == 0 && v.s.view_neutral_light.turn == 35);
+    JAGE_CHECK(!v.s.run("tool.drag", obj({{"points", points}, {"button", j::Value("right")}})).ok);
+    g_lamp = {};
+}
+
 JAGE_TEST(view_tool, twelve_pen_points_of_one_frame_arrive_as_twelve_with_their_pressure) {
     if (!jage::test::require_native_backend("the points of a pen")) return;
     SheetView v;

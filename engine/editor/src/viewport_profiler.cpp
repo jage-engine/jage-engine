@@ -2507,7 +2507,7 @@ private:
         }
         // another button changes nothing in a stroke: no camera, no menu, and the tool gets its release
         const bool strokes = !drag_ && stroking(s);
-        if ((ev.kind == "down" || ev.kind == "up") && ev.button != 1 && strokes) return;
+        if ((ev.kind == "down" || ev.kind == "up") && ev.button != view_tools(s).held_button() && strokes) return;
         if (ev.kind == "up" && (ev.button == 1 || !scene_gizmo_dragging(s))) view.drag_held = false;  // another button leaves a held light handle
         if (ev.kind == "cancel") {
             (void)viewport_annotate_state(s).desk.draft.marks.cancel_drag();
@@ -2571,9 +2571,9 @@ private:
             }
         }
         if (ev.kind == "down" && ev.button == 1 && eyedropper_click(s, "scene", static_cast<double>((ev.x - r.x) * view.scale()), static_cast<double>((ev.y - r.y) * view.scale()))) { e.mark_layout_dirty(); return; }
-        // the camera's press goes before the tools'; a gizmo handle under it goes before the camera's
+        // the camera's press goes before the tools', but for the right button a tool asked for; a gizmo handle under it goes before the camera's
         if (ev.kind == "down") camera_ = strokes ? CameraDrag::None : camera_of(pointer_action(s, id(), s.tool, ev));
-        const bool to_tools = !drag_ && ev.kind != "wheel" && (ev.kind != "down" || camera_ == CameraDrag::None);
+        const bool to_tools = !drag_ && ev.kind != "wheel" && (ev.kind != "down" || camera_ == CameraDrag::None || view_tools(s).takes_right(ev));
         if (s.tool == "terrain" && (ev.kind != "down" || to_tools) && pointer_terrain(s, e, ev, r)) return;
         if (s.tool == "spline" && to_tools && spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         if (to_tools && scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }

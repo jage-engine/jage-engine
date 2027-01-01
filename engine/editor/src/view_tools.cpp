@@ -183,7 +183,8 @@ ViewTools::Asked ViewTools::press(Event& at, bool wait) {
     }
     if (!to.on_handle && !surface(&tool, at.camera, width_, height_, to.input, wait, true)) return Asked::Waits;
     Session::EditMark began = s_.edit_mark();
-    if (tool.press == nullptr || !tool.press(s_, to)) return Asked::Refused;
+    button_ = to.input.button;
+    if (tool.press == nullptr || !tool.press(s_, to)) { button_ = ToolButton::None; return Asked::Refused; }
     pressed_ = &tool;
     grabs_ = to.on_handle;
     began_ = std::move(began);
@@ -250,6 +251,7 @@ void ViewTools::end() {
     if (tool == nullptr) return;
     const Session::EditMark began = std::exchange(began_, {});
     if (tool->release != nullptr) tool->release(s_);
+    button_ = ToolButton::None;
     if (steps_made(s_, began) > 1) s_.join_own(began);
     ++revision_;
 }
@@ -268,6 +270,7 @@ void ViewTools::drop() {
     if (tool == nullptr) return;
     const Session::EditMark began = std::exchange(began_, {});
     if (tool->cancel != nullptr) tool->cancel(s_);
+    button_ = ToolButton::None;
     s_.take_back(began);
 }
 
@@ -305,6 +308,11 @@ void ViewTools::hover() {
     over_->hover(s_, &told_);
 }
 
+bool ViewTools::takes_right(const ui::PointerEventRef& press) const {
+    const ViewTool* const tool = press.kind == "down" && press.button == 2 && (press.shift || press.ctrl) && !press.alt ? active() : nullptr;
+    return tool != nullptr && tool->right_button;
+}
+
 bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float width, float height) {
     settle();
     const ViewTool* const tool = active();
@@ -315,13 +323,15 @@ bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float w
         events_.push_back({.kind = Event::Kind::Release});
         return true;
     }
-    const ToolInput in = input_of(ev, x, y);
+    ToolInput in = input_of(ev, x, y);
     over_ = tool;
     over_at_ = in;
     over_width_ = width;
     over_height_ = height;
     if (ev.kind == "down") {
-        if (ev.button != 1 || ev.alt) return held_ != nullptr;
+        const ToolButton pressed = ev.button == 1 && !ev.alt ? ToolButton::Left : takes_right(ev) ? ToolButton::Right : ToolButton::None;
+        if (pressed == ToolButton::None || (held_ != nullptr && pressed != hand_)) return held_ != nullptr;  // one drag at a time
+        in.button = hand_ = pressed;
         if (held_ != nullptr) events_.push_back({.kind = Event::Kind::Release});
         events_.push_back({.kind = Event::Kind::Press, .input = in, .camera = s_.camera, .tool = tool, .width = width, .height = height});
         held_ = tool;
@@ -332,7 +342,7 @@ bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float w
     }
     if (ev.kind == "up") {
         if (held_ == nullptr) return false;
-        if (ev.button != 1) return true;
+        if (ev.button != held_button()) return true;
         // a pen that lifts presses no more: the last place has the pressure before it
         if (in.x != last_.x || in.y != last_.y) { ToolInput end = last_; end.x = in.x; end.y = in.y; events_.push_back({.input = end, .camera = s_.camera}); }
         events_.push_back({.kind = Event::Kind::Release});
@@ -343,6 +353,7 @@ bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float w
     }
     if (ev.kind != "move") return false;
     if (held_ != nullptr) {
+        in.button = hand_;
         if (in.x == last_.x && in.y == last_.y && in.pressure == last_.pressure && in.tilt_x == last_.tilt_x && in.tilt_y == last_.tilt_y && in.turn == last_.turn && in.barrel == last_.barrel && in.upper == last_.upper) return true;
         events_.push_back({.input = in, .camera = s_.camera});
         last_ = in;
@@ -379,6 +390,7 @@ bool ViewTools::stroke(std::span<const ToolInput> inputs, float width, float hei
     finish();
     events_.push_back({.kind = Event::Kind::Press, .input = inputs.front(), .camera = s_.camera, .tool = tool, .width = width, .height = height});
     held_ = tool;
+    hand_ = inputs.front().button;
     if (deliver(true) == Asked::Refused) return false;
     for (const ToolInput& in : inputs.subspan(1)) events_.push_back({.input = in, .camera = s_.camera});
     if (cancel) { (void)deliver(true); drop(); }
@@ -509,6 +521,11 @@ ViewTools& view_tools(Session& s) {
 }
 ViewTools* find_view_tools(Session& s) { return static_cast<ViewTools*>(s.command_state("editor.view_tools").get()); }
 
+ToolButton tool_button(Session& session) {
+    const ViewTools* const tools = find_view_tools(session);
+    return tools != nullptr ? tools->button() : ToolButton::None;
+}
+
 bool tool_surface(Session& session, const ViewTool& tool, float width, float height, ToolInput& input, bool wait) {
     return view_tools(session).surface(&tool, session.camera, width, height, input, wait, false);
 }
@@ -579,6 +596,10 @@ CommandResult tool_drag(Session& s, const CommandArgs& a) {
     if (tool == nullptr) return CommandResult::fail("no tool of a library is chosen; tool.scene lists and chooses them");
     const Value* const points = a.get("points");
     if (points == nullptr || points->type() != core::json::Type::Array || points->as_array().empty()) return CommandResult::fail("points: [[x, y], ...] in points of the view, the first presses");
+    const std::string button = a.str("button", "left");
+    if (button != "left" && button != "right") return CommandResult::fail("button is left or right");
+    if (button == "right" && !tool->right_button) return CommandResult::fail(std::string(tool->title) + " leaves the right button to the camera");
+    if (button == "right" && !a.flag("shift") && !a.flag("ctrl")) return CommandResult::fail("the right button is a tool's with shift or ctrl held, the camera's without");
     std::string error;
     float width = 0, height = 0;
     if (!read_size(s, a, width, height, error)) return CommandResult::fail(error);
@@ -588,6 +609,7 @@ CommandResult tool_drag(Session& s, const CommandArgs& a) {
         if (!read_input(v, in)) return CommandResult::fail("points: " + std::to_string(inputs.size() - 1) + " is no [x, y], [x, y, pressure] or {x, y, pressure, tilt_x, tilt_y, eraser}; pressure is 0 to 1, a tilt -1 to 1");
         in.shift = a.flag("shift");
         in.toggle = a.flag("ctrl");
+        in.button = button == "right" ? ToolButton::Right : ToolButton::Left;
     }
     const Session::EditMark began = s.edit_mark();
     const bool taken = tools.stroke(inputs, width, height, a.flag("cancel"));
@@ -611,6 +633,7 @@ CommandResult view_surface(Session& s, const CommandArgs& a) {
 
 constexpr CommandParam kDrag[] = {{"points", "array", "[[x, y], ...] in points of the view from its upper left corner, [x, y, pressure], or objects with x, y, pressure, tilt_x, tilt_y and eraser; the first presses", true},
                                   {"shift", "bool", "with Shift held", false}, {"ctrl", "bool", "with Ctrl or Command held", false},
+                                  {"button", "string", "left (the default) or right, which a tool may take with shift or ctrl", false},
                                   {"cancel", "bool", "Escape in place of the release: the drag is taken back", false},
                                   {"width", "number", "the view's width in points (as it was last drawn, else 1280)", false}, {"height", "number", "its height (as it was last drawn, else 720)", false}};
 constexpr CommandParam kSurface[] = {{"x", "number", "points from the view's left edge (its middle)", false}, {"y", "number", "points from its upper edge (its middle)", false},
