@@ -91,7 +91,8 @@ jobs:
 
   sign:
     needs: [plan, macos]
-    runs-on: xcode-27
+    # it builds nothing, and GitHub has more of these machines free than of those with Xcode 27
+    runs-on: macos-26
     timeout-minutes: 150
     # its secrets are for runs on main and on the tags v* alone
     environment: release-signing
