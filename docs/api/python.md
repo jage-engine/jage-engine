@@ -5343,7 +5343,7 @@ Struct, version 1, 120 bytes, hash `0x996f758992865235`.
 
 ### `UrpSurfaceMaterial`
 
-Struct, version 1, 240 bytes, hash `0x4ecfc199ab5ea5bc`.
+Struct, version 1, 248 bytes, hash `0x4ecfc199ab5ea5bc`.
 
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
@@ -5368,43 +5368,46 @@ Struct, version 1, 240 bytes, hash `0x4ecfc199ab5ea5bc`.
 | `_EnvironmentReflections` | `bool` | bool | 94 | Lit, Complex Lit: glossy environment reflections |
 | `_ReceiveShadows` | `bool` | bool | 95 | receives shadows (_RECEIVE_SHADOWS_OFF when off) |
 | `_Parallax` | `float` | float32 | 96 | Lit, Complex Lit: height map scale (_ParallaxMap; URP's slider 0.005 to 0.08); range 0 to 0.08 |
-| `_FlipBackNormals` | `bool` | bool | 154 | Lit family, double sided: a back face shades with the flipped normal (the default); off keeps the front normal |
-| `_AlphaGradient` | `bool` | bool | 155 | Lit family: the alpha is multiplied by a gradient along v of uv channel 0 (a glow that fades with height); transparent surfaces show it |
-| `_AlphaAtV0` | `float` | float32 | 156 | _AlphaGradient: the gradient's value at v 0 (the top of the texture space); range 0 to 1 |
-| `_AlphaAtV1` | `float` | float32 | 160 | _AlphaGradient: the gradient's value at v 1; range 0 to 1 |
-| `_AlphaGradientScale` | `float` | float32 | 164 | _AlphaGradient: the gradient's scale, the product clamped to 0 to 1; range 0 to 10 |
+| `_FlipBackNormals` | `bool` | bool | 166 | Lit family, double sided: a back face shades with the flipped normal (the default); off keeps the front normal |
+| `_AlphaGradient` | `bool` | bool | 167 | Lit family: the alpha is multiplied by a gradient along v of uv channel 0 (a glow that fades with height); transparent surfaces show it |
+| `_AlphaAtV0` | `float` | float32 | 168 | _AlphaGradient: the gradient's value at v 0 (the top of the texture space); range 0 to 1 |
+| `_AlphaAtV1` | `float` | float32 | 172 | _AlphaGradient: the gradient's value at v 1; range 0 to 1 |
+| `_AlphaGradientScale` | `float` | float32 | 176 | _AlphaGradient: the gradient's scale, the product clamped to 0 to 1; range 0 to 10 |
 | `_ParallaxBias` | `float` | float32 | 100 | Lit, Complex Lit: the bias added to the view's z in the parallax step (1 keeps the offset within the height); range 0 to 2 |
-| `_DetailAlbedoMapScale` | `float` | float32 | 104 | Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1); range 0 to 2 |
-| `_DetailNormalMapScale` | `float` | float32 | 108 | Lit, Complex Lit: detail normal strength; range 0 to 2 |
-| `_DetailAlbedoMap_ST` | `Vec4` | {x, y, z, w: float32} | 112 | Lit, Complex Lit: detail maps tiling and offset (on top of _BaseMap_ST) |
-| `_ClearCoat` | `bool` | bool | 128 | Complex Lit: clear coat (_CLEARCOAT, _CLEARCOATMAP with a map) |
-| `_ClearCoatMask` | `float` | float32 | 132 | Complex Lit: clear coat amount (times the map's red channel); range 0 to 1 |
-| `_ClearCoatSmoothness` | `float` | float32 | 136 | Complex Lit: clear coat smoothness (times the map's green channel); range 0 to 1 |
-| `_ToonSteps` | `float` | float32 | 140 | Toon: lighting ramp steps (0: 3); range 0 to 16 |
-| `_OutlineWidth` | `float` | float32 | 144 | Toon: inverted hull outline width in object units (0: none); range 0 to 1 |
-| `_VertexTint` | `bool` | bool | 148 | Lit family: the vertex colour tints the albedo, lerp(1, colour.rgb, colour.a) (a palette material) |
-| `_DepthNormals` | `bool` | bool | 150 | Lit family: draws in the depth-normals prepass; off keeps it out, so ambient occlusion and decals do not see it |
-| `_UserValueFade` | `bool` | bool | 149 | Lit family: the renderer's user value dissolves it in a 4 x 4 dither in every pass, bit 31 fading, bits 0 to 7 the share shown |
-| `_WorldGrade` | `bool` | bool | 153 | Lit family: the colour takes the grade of the globals _HcGroundGrade (rendering layer 8) or _HcTrackGrade (layer 9) when its z is on: luma towards the colour by y, times x |
-| `_GroundSplat` | `bool` | bool | 152 | Lit: the albedo is the ground painted from four global layers (_PtSandMap, _PtGrassMap, _PtJungleMap, _PtRockMap with their colours) by the vertex's splat weights in uv channel 3, drawn by Lit/GroundSplat |
-| `_WaterlineShadow` | `bool` | bool | 151 | Lit family: a surface below the water plane (world y under -0.05) takes the main light's shadow where the view ray crosses y 0, none with the camera below it |
-| `_WindSway` | `float` | float32 | 168 | Lit family: metres the top of the mesh sways on the GPU in every pass, times speed / (speed + 10) of the wind in m/s (manual 15, "Wind sway"); 0 keeps it still; range 0 to 10 |
-| `_WindFrequency` | `float` | float32 | 172 | _WindSway: the sway's cycles per second; range 0 to 4 |
-| `_WindHeight` | `float` | float32 | 176 | _WindSway: the height above the object's pivot, in object units, at which the sway is whole; it grows with the square of the height, nothing below the pivot moves; range 0.001 to 1000 |
-| `_Stochastic` | `StochasticSampling` | StochasticSampling | 180 | Lit family and Lit/GroundSplat: the base, normal, metallic-gloss, occlusion and emission maps (the ground's layers) read through Voronoi cells against visible tiling (manual 15, "Stochastic sampling") |
-| `stencil_compare` | `StencilCompare` | uint8 | 196 | stencil comparison function; disabled turns stencil off |
-| `stencil_ref` | `int` | uint8 | 197 | stencil reference value (0 to 255); range 0 to 255 |
-| `stencil_read_mask` | `int` | uint8 | 198 | stencil read mask (0 to 255); range 0 to 255 |
-| `stencil_write_mask` | `int` | uint8 | 199 | stencil write mask (0 to 255); range 0 to 255 |
-| `stencil_pass` | `StencilOp` | uint8 | 200 | stencil operation when stencil and depth pass |
-| `stencil_fail` | `StencilOp` | uint8 | 201 | stencil operation when stencil fails |
-| `stencil_depth_fail` | `StencilOp` | uint8 | 202 | stencil operation when stencil passes and depth fails |
-| `skin` | `bool` | bool | 203 | Lit: subsurface scattering, transmission and two-lobe skin specular (manual 15, "Skin shading") |
-| `diffusion_profile` | `str` | uint64 (string hash) | 208 | diffusion profile asset path (profiles/<name>.diffusion.json) |
-| `thickness_map` | `str` | uint64 (string hash) | 216 | thickness texture path for backlit transmission (red channel; 1 without a map) |
-| `skin_lobe_sharp` | `float` | float32 | 224 | roughness multiplier of skin sharp specular lobe; range 0.05 to 4 |
-| `skin_lobe_broad` | `float` | float32 | 228 | roughness multiplier of skin broad specular lobe; range 0.05 to 4 |
-| `skin_lobe_mix` | `float` | float32 | 232 | share of skin sharp specular lobe (1 minus it is the broad lobe share); range 0 to 1 |
+| `_ParallaxSurface` | `float` | float32 | 104 | Lit, Complex Lit: the height that lies on the mesh; what is higher comes forward, what is lower sinks in; range 0 to 1 |
+| `_ParallaxRatio` | `float` | float32 | 108 | Lit, Complex Lit: the width of the texture's tile divided by its height, so a long tile shifts by the same metres both ways; min 0 |
+| `_HeightFromMask` | `bool` | bool | 112 | Lit, Complex Lit: the height is the blue channel of _MetallicGlossMap and _ParallaxMap is not read (metallic workflow) |
+| `_DetailAlbedoMapScale` | `float` | float32 | 116 | Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1); range 0 to 2 |
+| `_DetailNormalMapScale` | `float` | float32 | 120 | Lit, Complex Lit: detail normal strength; range 0 to 2 |
+| `_DetailAlbedoMap_ST` | `Vec4` | {x, y, z, w: float32} | 124 | Lit, Complex Lit: detail maps tiling and offset (on top of _BaseMap_ST) |
+| `_ClearCoat` | `bool` | bool | 140 | Complex Lit: clear coat (_CLEARCOAT, _CLEARCOATMAP with a map) |
+| `_ClearCoatMask` | `float` | float32 | 144 | Complex Lit: clear coat amount (times the map's red channel); range 0 to 1 |
+| `_ClearCoatSmoothness` | `float` | float32 | 148 | Complex Lit: clear coat smoothness (times the map's green channel); range 0 to 1 |
+| `_ToonSteps` | `float` | float32 | 152 | Toon: lighting ramp steps (0: 3); range 0 to 16 |
+| `_OutlineWidth` | `float` | float32 | 156 | Toon: inverted hull outline width in object units (0: none); range 0 to 1 |
+| `_VertexTint` | `bool` | bool | 160 | Lit family: the vertex colour tints the albedo, lerp(1, colour.rgb, colour.a) (a palette material) |
+| `_DepthNormals` | `bool` | bool | 162 | Lit family: draws in the depth-normals prepass; off keeps it out, so ambient occlusion and decals do not see it |
+| `_UserValueFade` | `bool` | bool | 161 | Lit family: the renderer's user value dissolves it in a 4 x 4 dither in every pass, bit 31 fading, bits 0 to 7 the share shown |
+| `_WorldGrade` | `bool` | bool | 165 | Lit family: the colour takes the grade of the globals _HcGroundGrade (rendering layer 8) or _HcTrackGrade (layer 9) when its z is on: luma towards the colour by y, times x |
+| `_GroundSplat` | `bool` | bool | 164 | Lit: the albedo is the ground painted from four global layers (_PtSandMap, _PtGrassMap, _PtJungleMap, _PtRockMap with their colours) by the vertex's splat weights in uv channel 3, drawn by Lit/GroundSplat |
+| `_WaterlineShadow` | `bool` | bool | 163 | Lit family: a surface below the water plane (world y under -0.05) takes the main light's shadow where the view ray crosses y 0, none with the camera below it |
+| `_WindSway` | `float` | float32 | 180 | Lit family: metres the top of the mesh sways on the GPU in every pass, times speed / (speed + 10) of the wind in m/s (manual 15, "Wind sway"); 0 keeps it still; range 0 to 10 |
+| `_WindFrequency` | `float` | float32 | 184 | _WindSway: the sway's cycles per second; range 0 to 4 |
+| `_WindHeight` | `float` | float32 | 188 | _WindSway: the height above the object's pivot, in object units, at which the sway is whole; it grows with the square of the height, nothing below the pivot moves; range 0.001 to 1000 |
+| `_Stochastic` | `StochasticSampling` | StochasticSampling | 192 | Lit family and Lit/GroundSplat: the base, normal, metallic-gloss, occlusion and emission maps (the ground's layers) read through Voronoi cells against visible tiling (manual 15, "Stochastic sampling") |
+| `stencil_compare` | `StencilCompare` | uint8 | 208 | stencil comparison function; disabled turns stencil off |
+| `stencil_ref` | `int` | uint8 | 209 | stencil reference value (0 to 255); range 0 to 255 |
+| `stencil_read_mask` | `int` | uint8 | 210 | stencil read mask (0 to 255); range 0 to 255 |
+| `stencil_write_mask` | `int` | uint8 | 211 | stencil write mask (0 to 255); range 0 to 255 |
+| `stencil_pass` | `StencilOp` | uint8 | 212 | stencil operation when stencil and depth pass |
+| `stencil_fail` | `StencilOp` | uint8 | 213 | stencil operation when stencil fails |
+| `stencil_depth_fail` | `StencilOp` | uint8 | 214 | stencil operation when stencil passes and depth fails |
+| `skin` | `bool` | bool | 215 | Lit: subsurface scattering, transmission and two-lobe skin specular (manual 15, "Skin shading") |
+| `diffusion_profile` | `str` | uint64 (string hash) | 216 | diffusion profile asset path (profiles/<name>.diffusion.json) |
+| `thickness_map` | `str` | uint64 (string hash) | 224 | thickness texture path for backlit transmission (red channel; 1 without a map) |
+| `skin_lobe_sharp` | `float` | float32 | 232 | roughness multiplier of skin sharp specular lobe; range 0.05 to 4 |
+| `skin_lobe_broad` | `float` | float32 | 236 | roughness multiplier of skin broad specular lobe; range 0.05 to 4 |
+| `skin_lobe_mix` | `float` | float32 | 240 | share of skin sharp specular lobe (1 minus it is the broad lobe share); range 0 to 1 |
 
 ### `UrpTerrainLayer`
 
@@ -6339,6 +6342,7 @@ No fields (a tag).
 | `texture_decode_bench` | `jage texture-decode-bench` | measure single-core CPU decode time of ASTC and ETC2/EAC textures |
 | `texture_derive` | `jage texture-derive` | derive a GPU texture (mips plus block compression) from an image through the cache |
 | `texture_draw` | `jage texture-draw` | list the draw-into-texture API |
+| `textureset` | `jage textureset` | make one material of the pictures a painting program wrote: import packs their mask and puts the material on an object's slots, show prints what a set holds, set changes a field of it, script prints what makes a painting program write JAGE's maps |
 | `timing_calm` | `jage timing-calm` | wait for a calm machine by the rule of a timing bound's second measurement and print the wait: a script's bound runs it before measuring again |
 | `tool` | `jage tool` | list or run a game's and its packages' [Tool] methods headless, without a world, as the editor's Tools menu does |
 | `tts` | `jage tts` | speak a text with the system's own voices, list the installed voices, or print the speech service's state |
@@ -6485,7 +6489,7 @@ No fields (a tag).
 | `asset_duplicate` | `asset.duplicate` | `paths` (array), `path` (string), `to` (string) | copies assets and folders beside themselves under a numbered name, or into another folder, with their import settings and ids of their own |
 | `asset_export` | `asset.export` | `paths` (array), `path` (string), `to` (string, required) | copies assets and folders whole into a folder outside the project, as a drag from the Project window into Finder or Explorer does; the project keeps its own |
 | `asset_folder_new` | `asset.folder.new` | `folder` (string), `name` (string) | makes a folder below assets/ |
-| `asset_import` | `asset.import` | `files` (array, required), `folder` (string), `overwrite` (bool), `rename` (bool) | copies files and folders into a folder below assets/ and imports them, a model with the textures it names |
+| `asset_import` | `asset.import` | `files` (array, required), `folder` (string), `overwrite` (bool), `rename` (bool), `sets` (bool) | copies files and folders into a folder below assets/ and imports them, a model with the textures it names; pictures that belong together by name become a texture set and its material (sets=false: no) |
 | `asset_list` | `asset.list` | `folder` (string), `query` (string), `sort` (string), `descending` (bool) | lists a folder's folders and assets, or a search over all assets, in the Project window's order |
 | `asset_move` | `asset.move` | `paths` (array), `path` (string), `to` (string, required), `force` (bool) | moves assets and folders into a folder; ids and import settings stay, references by path in JSON files, markup and stylesheets follow |
 | `asset_new_id` | `asset.new_id` | `path` (string), `documents` (array), `look` (bool) | gives one of two files that share an id a new one, its sub-assets with it, and moves the chosen documents to it in one undo step; the others mean the file that keeps the old id (a merge of two renames of one file leaves two such files) |
@@ -7030,6 +7034,10 @@ No fields (a tag).
 | `tile_rect` | `tile.rect` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `tile` (number), `turn` (number), `stamp` (object) | fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step |
 | `tile_set_new` | `tile.set.new` | `name` (string), `path` (string), `from_sheet` (string), `tiles` (array), `columns` (number), `solid` (bool), `overwrite` (bool) | creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step |
 | `tile_stamp_save` | `tile.stamp.save` | `tileset` (string), `name` (string), `stamp` (object) | appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step |
+| `textureset_import` | `textureset.import` | `files` (array, required), `folder` (string), `on` (string), `slot` (number), `take` (array), `green` (string), `tool` (string), `overwrite` (bool), `rename` (bool) | makes one material of the pictures that belong together by name (or of a .textureset.json), packs their mask, finds the direction of green and puts the material on the slots of an object that have its name, as one undo step |
+| `textureset_script` | `textureset.script` | `tool` (string, required), `folder` (string) | the script or command line that makes another program write its maps into a folder of the project, named and packed as JAGE reads them, and the same as a table for that program's export window |
+| `textureset_set` | `textureset.set` | `path` (string, required), `file` (string), `field` (string, required), `value` (any) | changes a field of a texture set or of one of its maps; its materials and the import settings of its pictures follow in the same undo step |
+| `textureset_show` | `textureset.show` | `path` (string, required) | what a texture set holds: its maps, where each channel of its mask comes from, what it waits for and its materials |
 | `tool_drag` | `tool.drag` | `points` (array, required), `shift` (bool), `toggle` (bool), `cancel` (bool), `width` (number), `height` (number) | a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) |
 | `tool_get` | `tool.get` |  | the active tool, the handle position and the handle space |
 | `tool_hand` | `tool.hand` |  | a left drag in the viewport pans the camera; clicks do not select |

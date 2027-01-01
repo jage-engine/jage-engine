@@ -18402,14 +18402,14 @@ namespace Jage.Components
         public readonly Jage.FromJson FromJson => default;
     }
 
-    /// <summary>The UrpSurfaceMaterial schema type. Schema version 1, 240 bytes.</summary>
-    [StructLayout(LayoutKind.Explicit, Size = 240)]
+    /// <summary>The UrpSurfaceMaterial schema type. Schema version 1, 248 bytes.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 248)]
     [Jage.Schema("UrpSurfaceMaterial", Version = 1, Hash = 0x4ecfc199ab5ea5bcUL)]
-    [Jage.NewDefaults("_BaseColor", "default", "new() { r = 1f, g = 1f, b = 1f, a = 1f }", "_EmissionColor", "default", "new() { a = 1f }", "_SpecColor", "default", "new() { r = 0.2f, g = 0.2f, b = 0.2f, a = 1f }", "_Smoothness", "0", "0.15f", "_OcclusionStrength", "0", "1f", "_BumpScale", "0", "1f", "_Cutoff", "0", "0.5f", "_WorkflowMode", "WorkflowMode.specular", "WorkflowMode.metallic", "_BlendModePreserveSpecular", "false", "true", "_Cull", "RenderFace.both", "RenderFace.front", "_BaseMap_ST", "default", "new() { x = 1f, y = 1f }", "_SpecularHighlights", "false", "true", "_EnvironmentReflections", "false", "true", "_ReceiveShadows", "false", "true", "_Parallax", "0", "0.005f", "_FlipBackNormals", "false", "true", "_AlphaAtV0", "0", "1f", "_AlphaAtV1", "0", "1f", "_AlphaGradientScale", "0", "1f", "_ParallaxBias", "0", "1f", "_DetailAlbedoMapScale", "0", "1f", "_DetailNormalMapScale", "0", "1f", "_DetailAlbedoMap_ST", "default", "new() { x = 1f, y = 1f }", "_DepthNormals", "false", "true", "_WindFrequency", "0", "0.4f", "_WindHeight", "0", "1f", "_Stochastic.band", "0", "0.15f", "_Stochastic.jitter", "0", "0.85f", "_Stochastic.scale", "0", "1f", "stencil_read_mask", "0", "255", "stencil_write_mask", "0", "255", "skin_lobe_sharp", "0", "0.75f", "skin_lobe_broad", "0", "1.25f", "skin_lobe_mix", "0", "0.15f")]
+    [Jage.NewDefaults("_BaseColor", "default", "new() { r = 1f, g = 1f, b = 1f, a = 1f }", "_EmissionColor", "default", "new() { a = 1f }", "_SpecColor", "default", "new() { r = 0.2f, g = 0.2f, b = 0.2f, a = 1f }", "_Smoothness", "0", "0.15f", "_OcclusionStrength", "0", "1f", "_BumpScale", "0", "1f", "_Cutoff", "0", "0.5f", "_WorkflowMode", "WorkflowMode.specular", "WorkflowMode.metallic", "_BlendModePreserveSpecular", "false", "true", "_Cull", "RenderFace.both", "RenderFace.front", "_BaseMap_ST", "default", "new() { x = 1f, y = 1f }", "_SpecularHighlights", "false", "true", "_EnvironmentReflections", "false", "true", "_ReceiveShadows", "false", "true", "_Parallax", "0", "0.005f", "_FlipBackNormals", "false", "true", "_AlphaAtV0", "0", "1f", "_AlphaAtV1", "0", "1f", "_AlphaGradientScale", "0", "1f", "_ParallaxBias", "0", "1f", "_ParallaxSurface", "0", "0.5f", "_ParallaxRatio", "0", "1f", "_DetailAlbedoMapScale", "0", "1f", "_DetailNormalMapScale", "0", "1f", "_DetailAlbedoMap_ST", "default", "new() { x = 1f, y = 1f }", "_DepthNormals", "false", "true", "_WindFrequency", "0", "0.4f", "_WindHeight", "0", "1f", "_Stochastic.band", "0", "0.15f", "_Stochastic.jitter", "0", "0.85f", "_Stochastic.scale", "0", "1f", "stencil_read_mask", "0", "255", "stencil_write_mask", "0", "255", "skin_lobe_sharp", "0", "0.75f", "skin_lobe_broad", "0", "1.25f", "skin_lobe_mix", "0", "0.15f")]
     public partial struct UrpSurfaceMaterial : Jage.ISchemaType
     {
         public static ulong TypeHash => 0x4ecfc199ab5ea5bcUL;
-        public static ulong LayoutHash => 0xec59dd4fe984f5b1UL;
+        public static ulong LayoutHash => 0x91c19e5b9d2d261aUL;
         /// <summary>base colour (linear), every shader</summary>
         [FieldOffset(0)] public Jage.Color _BaseColor;
         /// <summary>emission (HDR, linear); Lit, Complex Lit, Simple Lit, Baked Lit, Unlit</summary>
@@ -18453,79 +18453,85 @@ namespace Jage.Components
         /// <summary>Lit, Complex Lit: height map scale (_ParallaxMap; URP's slider 0.005 to 0.08)</summary>
         [FieldOffset(96)] [Jage.Range(0, 0.08)] public float _Parallax;
         /// <summary>Lit family, double sided: a back face shades with the flipped normal (the default); off keeps the front normal</summary>
-        [FieldOffset(154)] public bool _FlipBackNormals;
+        [FieldOffset(166)] public bool _FlipBackNormals;
         /// <summary>Lit family: the alpha is multiplied by a gradient along v of uv channel 0 (a glow that fades with height); transparent surfaces show it</summary>
-        [FieldOffset(155)] public bool _AlphaGradient;
+        [FieldOffset(167)] public bool _AlphaGradient;
         /// <summary>_AlphaGradient: the gradient's value at v 0 (the top of the texture space)</summary>
-        [FieldOffset(156)] [Jage.Range(0, 1)] public float _AlphaAtV0;
+        [FieldOffset(168)] [Jage.Range(0, 1)] public float _AlphaAtV0;
         /// <summary>_AlphaGradient: the gradient's value at v 1</summary>
-        [FieldOffset(160)] [Jage.Range(0, 1)] public float _AlphaAtV1;
+        [FieldOffset(172)] [Jage.Range(0, 1)] public float _AlphaAtV1;
         /// <summary>_AlphaGradient: the gradient's scale, the product clamped to 0 to 1</summary>
-        [FieldOffset(164)] [Jage.Range(0, 10)] public float _AlphaGradientScale;
+        [FieldOffset(176)] [Jage.Range(0, 10)] public float _AlphaGradientScale;
         /// <summary>Lit, Complex Lit: the bias added to the view's z in the parallax step (1 keeps the offset within the height)</summary>
         [FieldOffset(100)] [Jage.Range(0, 2)] public float _ParallaxBias;
+        /// <summary>Lit, Complex Lit: the height that lies on the mesh; what is higher comes forward, what is lower sinks in</summary>
+        [FieldOffset(104)] [Jage.Range(0, 1)] public float _ParallaxSurface;
+        /// <summary>Lit, Complex Lit: the width of the texture's tile divided by its height, so a long tile shifts by the same metres both ways</summary>
+        [FieldOffset(108)] [Jage.Min(0)] public float _ParallaxRatio;
+        /// <summary>Lit, Complex Lit: the height is the blue channel of _MetallicGlossMap and _ParallaxMap is not read (metallic workflow)</summary>
+        [FieldOffset(112)] public bool _HeightFromMask;
         /// <summary>Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1)</summary>
-        [FieldOffset(104)] [Jage.Range(0, 2)] public float _DetailAlbedoMapScale;
+        [FieldOffset(116)] [Jage.Range(0, 2)] public float _DetailAlbedoMapScale;
         /// <summary>Lit, Complex Lit: detail normal strength</summary>
-        [FieldOffset(108)] [Jage.Range(0, 2)] public float _DetailNormalMapScale;
+        [FieldOffset(120)] [Jage.Range(0, 2)] public float _DetailNormalMapScale;
         /// <summary>Lit, Complex Lit: detail maps tiling and offset (on top of _BaseMap_ST)</summary>
-        [FieldOffset(112)] public Jage.Vec4 _DetailAlbedoMap_ST;
+        [FieldOffset(124)] public Jage.Vec4 _DetailAlbedoMap_ST;
         /// <summary>Complex Lit: clear coat (_CLEARCOAT, _CLEARCOATMAP with a map)</summary>
-        [FieldOffset(128)] public bool _ClearCoat;
+        [FieldOffset(140)] public bool _ClearCoat;
         /// <summary>Complex Lit: clear coat amount (times the map's red channel)</summary>
-        [FieldOffset(132)] [Jage.Range(0, 1)] public float _ClearCoatMask;
+        [FieldOffset(144)] [Jage.Range(0, 1)] public float _ClearCoatMask;
         /// <summary>Complex Lit: clear coat smoothness (times the map's green channel)</summary>
-        [FieldOffset(136)] [Jage.Range(0, 1)] public float _ClearCoatSmoothness;
+        [FieldOffset(148)] [Jage.Range(0, 1)] public float _ClearCoatSmoothness;
         /// <summary>Toon: lighting ramp steps (0: 3)</summary>
-        [FieldOffset(140)] [Jage.Range(0, 16)] public float _ToonSteps;
+        [FieldOffset(152)] [Jage.Range(0, 16)] public float _ToonSteps;
         /// <summary>Toon: inverted hull outline width in object units (0: none)</summary>
-        [FieldOffset(144)] [Jage.Range(0, 1)] public float _OutlineWidth;
+        [FieldOffset(156)] [Jage.Range(0, 1)] public float _OutlineWidth;
         /// <summary>Lit family: the vertex colour tints the albedo, lerp(1, colour.rgb, colour.a) (a palette material)</summary>
-        [FieldOffset(148)] public bool _VertexTint;
+        [FieldOffset(160)] public bool _VertexTint;
         /// <summary>Lit family: draws in the depth-normals prepass; off keeps it out, so ambient occlusion and decals do not see it</summary>
-        [FieldOffset(150)] public bool _DepthNormals;
+        [FieldOffset(162)] public bool _DepthNormals;
         /// <summary>Lit family: the renderer's user value dissolves it in a 4 x 4 dither in every pass, bit 31 fading, bits 0 to 7 the share shown</summary>
-        [FieldOffset(149)] public bool _UserValueFade;
+        [FieldOffset(161)] public bool _UserValueFade;
         /// <summary>Lit family: the colour takes the grade of the globals _HcGroundGrade (rendering layer 8) or _HcTrackGrade (layer 9) when its z is on: luma towards the colour by y, times x</summary>
-        [FieldOffset(153)] public bool _WorldGrade;
+        [FieldOffset(165)] public bool _WorldGrade;
         /// <summary>Lit: the albedo is the ground painted from four global layers (_PtSandMap, _PtGrassMap, _PtJungleMap, _PtRockMap with their colours) by the vertex's splat weights in uv channel 3, drawn by Lit/GroundSplat</summary>
-        [FieldOffset(152)] public bool _GroundSplat;
+        [FieldOffset(164)] public bool _GroundSplat;
         /// <summary>Lit family: a surface below the water plane (world y under -0.05) takes the main light's shadow where the view ray crosses y 0, none with the camera below it</summary>
-        [FieldOffset(151)] public bool _WaterlineShadow;
+        [FieldOffset(163)] public bool _WaterlineShadow;
         /// <summary>Lit family: metres the top of the mesh sways on the GPU in every pass, times speed / (speed + 10) of the wind in m/s (manual 15, "Wind sway"); 0 keeps it still</summary>
-        [FieldOffset(168)] [Jage.Range(0, 10)] public float _WindSway;
+        [FieldOffset(180)] [Jage.Range(0, 10)] public float _WindSway;
         /// <summary>_WindSway: the sway's cycles per second</summary>
-        [FieldOffset(172)] [Jage.Range(0, 4)] public float _WindFrequency;
+        [FieldOffset(184)] [Jage.Range(0, 4)] public float _WindFrequency;
         /// <summary>_WindSway: the height above the object's pivot, in object units, at which the sway is whole; it grows with the square of the height, nothing below the pivot moves</summary>
-        [FieldOffset(176)] [Jage.Range(0.001, 1000)] public float _WindHeight;
+        [FieldOffset(188)] [Jage.Range(0.001, 1000)] public float _WindHeight;
         /// <summary>Lit family and Lit/GroundSplat: the base, normal, metallic-gloss, occlusion and emission maps (the ground's layers) read through Voronoi cells against visible tiling (manual 15, "Stochastic sampling")</summary>
-        [FieldOffset(180)] public StochasticSampling _Stochastic;
+        [FieldOffset(192)] public StochasticSampling _Stochastic;
         /// <summary>stencil comparison function; disabled turns stencil off</summary>
-        [FieldOffset(196)] public StencilCompare stencil_compare;
+        [FieldOffset(208)] public StencilCompare stencil_compare;
         /// <summary>stencil reference value (0 to 255)</summary>
-        [FieldOffset(197)] [Jage.Range(0, 255)] public byte stencil_ref;
+        [FieldOffset(209)] [Jage.Range(0, 255)] public byte stencil_ref;
         /// <summary>stencil read mask (0 to 255)</summary>
-        [FieldOffset(198)] [Jage.Range(0, 255)] public byte stencil_read_mask;
+        [FieldOffset(210)] [Jage.Range(0, 255)] public byte stencil_read_mask;
         /// <summary>stencil write mask (0 to 255)</summary>
-        [FieldOffset(199)] [Jage.Range(0, 255)] public byte stencil_write_mask;
+        [FieldOffset(211)] [Jage.Range(0, 255)] public byte stencil_write_mask;
         /// <summary>stencil operation when stencil and depth pass</summary>
-        [FieldOffset(200)] public StencilOp stencil_pass;
+        [FieldOffset(212)] public StencilOp stencil_pass;
         /// <summary>stencil operation when stencil fails</summary>
-        [FieldOffset(201)] public StencilOp stencil_fail;
+        [FieldOffset(213)] public StencilOp stencil_fail;
         /// <summary>stencil operation when stencil passes and depth fails</summary>
-        [FieldOffset(202)] public StencilOp stencil_depth_fail;
+        [FieldOffset(214)] public StencilOp stencil_depth_fail;
         /// <summary>Lit: subsurface scattering, transmission and two-lobe skin specular (manual 15, "Skin shading")</summary>
-        [FieldOffset(203)] public bool skin;
+        [FieldOffset(215)] public bool skin;
         /// <summary>diffusion profile asset path (profiles/&lt;name&gt;.diffusion.json)</summary>
-        [FieldOffset(208)] public Jage.StringId diffusion_profile;
+        [FieldOffset(216)] public Jage.StringId diffusion_profile;
         /// <summary>thickness texture path for backlit transmission (red channel; 1 without a map)</summary>
-        [FieldOffset(216)] public Jage.StringId thickness_map;
+        [FieldOffset(224)] public Jage.StringId thickness_map;
         /// <summary>roughness multiplier of skin sharp specular lobe</summary>
-        [FieldOffset(224)] [Jage.Range(0.05, 4)] public float skin_lobe_sharp;
+        [FieldOffset(232)] [Jage.Range(0.05, 4)] public float skin_lobe_sharp;
         /// <summary>roughness multiplier of skin broad specular lobe</summary>
-        [FieldOffset(228)] [Jage.Range(0.05, 4)] public float skin_lobe_broad;
+        [FieldOffset(236)] [Jage.Range(0.05, 4)] public float skin_lobe_broad;
         /// <summary>share of skin sharp specular lobe (1 minus it is the broad lobe share)</summary>
-        [FieldOffset(232)] [Jage.Range(0, 1)] public float skin_lobe_mix;
+        [FieldOffset(240)] [Jage.Range(0, 1)] public float skin_lobe_mix;
         /// <summary>Every field at its registered default; default(UrpSurfaceMaterial) and the elements of a new array are all 0.</summary>
         public UrpSurfaceMaterial()
         {
@@ -18550,6 +18556,8 @@ namespace Jage.Components
             _AlphaAtV1 = 1f;
             _AlphaGradientScale = 1f;
             _ParallaxBias = 1f;
+            _ParallaxSurface = 0.5f;
+            _ParallaxRatio = 1f;
             _DetailAlbedoMapScale = 1f;
             _DetailNormalMapScale = 1f;
             _DetailAlbedoMap_ST = new() { x = 1f, y = 1f };
@@ -21066,7 +21074,7 @@ namespace Jage.Native
             0x0cd3075491c7561eUL, 0x43256e8d8688f99eUL,
             0x72c979359ef93ff6UL, 0x4501b7b7e03d72adUL,
             0x996f758992865235UL, 0xe2dad330f56cf727UL,
-            0x4ecfc199ab5ea5bcUL, 0xec59dd4fe984f5b1UL,
+            0x4ecfc199ab5ea5bcUL, 0x91c19e5b9d2d261aUL,
             0xbc0c4c6395cee98cUL, 0x37953fb153958369UL,
             0x6a8aba510cdff57aUL, 0x0cff5ad35b156065UL,
             0x072ec4f36cc513ddUL, 0xd4380efeb4e76b50UL,

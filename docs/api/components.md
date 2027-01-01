@@ -5783,7 +5783,7 @@ Version 1, 120 bytes.
 
 ### UrpSurfaceMaterial
 
-Version 1, 240 bytes.
+Version 1, 248 bytes.
 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
@@ -5814,6 +5814,9 @@ Version 1, 240 bytes.
 | _AlphaAtV1 | f32 | `1.0` | min 0 max 1  |  | _AlphaGradient: the gradient's value at v 1 |
 | _AlphaGradientScale | f32 | `1.0` | min 0 max 10  |  | _AlphaGradient: the gradient's scale, the product clamped to 0 to 1 |
 | _ParallaxBias | f32 | `1.0` | min 0 max 2  |  | Lit, Complex Lit: the bias added to the view's z in the parallax step (1 keeps the offset within the height) |
+| _ParallaxSurface | f32 | `0.5` | min 0 max 1  |  | Lit, Complex Lit: the height that lies on the mesh; what is higher comes forward, what is lower sinks in |
+| _ParallaxRatio | f32 | `1.0` | min 0  |  | Lit, Complex Lit: the width of the texture's tile divided by its height, so a long tile shifts by the same metres both ways |
+| _HeightFromMask | bool | `false` |  |  | Lit, Complex Lit: the height is the blue channel of _MetallicGlossMap and _ParallaxMap is not read (metallic workflow) |
 | _DetailAlbedoMapScale | f32 | `1.0` | min 0 max 2  |  | Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1) |
 | _DetailNormalMapScale | f32 | `1.0` | min 0 max 2  |  | Lit, Complex Lit: detail normal strength |
 | _DetailAlbedoMap_ST | vec4 | `[   1.0,   1.0,   0.0,   0.0 ]` |  |  | Lit, Complex Lit: detail maps tiling and offset (on top of _BaseMap_ST) |

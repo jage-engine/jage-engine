@@ -687,6 +687,9 @@ def texture_derive(*args: str) -> CliResult:
 def texture_draw(*args: str) -> CliResult:
     "list the draw-into-texture API (CLI: jage texture-draw api [--json])"
 
+def textureset(*args: str) -> CliResult:
+    "make one material of the pictures a painting program wrote: import packs their mask and puts the material on an object's slots, show prints what a set holds, set changes a field of it, script prints what makes a painting program write JAGE's maps (CLI: jage textureset import --project <folder> [--scene <name>] [--on <entity>] [--slot N] [--folder <folder below assets>] [--tool <name>] [--green up|down] [--take <file>]... [--overwrite | --rename] <file>... | show --project <folder> <set> | set --project <folder> [--file <map's file>] <set> <field> <value> | script --tool <id> --project <folder> [--folder <folder below assets>] | script [--tool <id>] --table)"
+
 def timing_calm(*args: str) -> CliResult:
     "wait for a calm machine by the rule of a timing bound's second measurement and print the wait: a script's bound runs it before measuring again (CLI: jage timing-calm)"
 
@@ -996,8 +999,8 @@ class Session:
         "Export Assets: copies assets and folders whole into a folder outside the project, as a drag from the Project window into Finder or Explorer does; the project keeps its own (editor command asset.export)"
     def asset_folder_new(self, *, folder: str | None = None, name: str | None = None) -> dict[str, Any]:
         "New Folder: makes a folder below assets/ (editor command asset.folder.new)"
-    def asset_import(self, *, files: list[Any], folder: str | None = None, overwrite: bool | None = None, rename: bool | None = None) -> dict[str, Any]:
-        "Import Files: copies files and folders into a folder below assets/ and imports them, a model with the textures it names (editor command asset.import)"
+    def asset_import(self, *, files: list[Any], folder: str | None = None, overwrite: bool | None = None, rename: bool | None = None, sets: bool | None = None) -> dict[str, Any]:
+        "Import Files: copies files and folders into a folder below assets/ and imports them, a model with the textures it names; pictures that belong together by name become a texture set and its material (sets=false: no) (editor command asset.import)"
     def asset_list(self, *, folder: str | None = None, query: str | None = None, sort: str | None = None, descending: bool | None = None) -> dict[str, Any]:
         "List Assets: lists a folder's folders and assets, or a search over all assets, in the Project window's order (editor command asset.list)"
     def asset_move(self, *, paths: list[Any] | None = None, path: str | None = None, to: str, force: bool | None = None) -> dict[str, Any]:
@@ -2086,6 +2089,14 @@ class Session:
         "New Tile Set: creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step (editor command tile.set.new)"
     def tile_stamp_save(self, *, tileset: str | None = None, name: str | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
         "Save Tile Stamp: appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step (editor command tile.stamp.save)"
+    def textureset_import(self, *, files: list[Any], folder: str | None = None, on: str | None = None, slot: float | None = None, take: list[Any] | None = None, green: str | None = None, tool: str | None = None, overwrite: bool | None = None, rename: bool | None = None) -> dict[str, Any]:
+        "Bring In Texture Set: makes one material of the pictures that belong together by name (or of a .textureset.json), packs their mask, finds the direction of green and puts the material on the slots of an object that have its name, as one undo step (editor command textureset.import)"
+    def textureset_script(self, *, tool: str, folder: str | None = None) -> dict[str, Any]:
+        "Export Script for a Painting Program: the script or command line that makes another program write its maps into a folder of the project, named and packed as JAGE reads them, and the same as a table for that program's export window (editor command textureset.script)"
+    def textureset_set(self, *, path: str, file: str | None = None, field: str, value: Any | None = None) -> dict[str, Any]:
+        "Set Texture Set Field: changes a field of a texture set or of one of its maps; its materials and the import settings of its pictures follow in the same undo step (editor command textureset.set)"
+    def textureset_show(self, *, path: str) -> dict[str, Any]:
+        "Show Texture Set: what a texture set holds: its maps, where each channel of its mask comes from, what it waits for and its materials (editor command textureset.show)"
     def tool_drag(self, *, points: list[Any], shift: bool | None = None, toggle: bool | None = None, cancel: bool | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
         "Drag with the Scene View Tool: a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) (editor command tool.drag)"
     def tool_get(self) -> dict[str, Any]:
@@ -12842,7 +12853,7 @@ class UrpSurfaceMaterial:
     is_component: ClassVar[bool]
     internal: ClassVar[bool]
     dtype: ClassVar[numpy.dtype[Any]]
-    def __init__(self, *, _BaseColor: Color | None = None, _EmissionColor: Color | None = None, _SpecColor: Color | None = None, _Metallic: float | None = None, _Smoothness: float | None = None, _OcclusionStrength: float | None = None, _BumpScale: float | None = None, _Cutoff: float | None = None, _AlphaClip: bool | None = None, _AlphaToMask: bool | None = None, _WorkflowMode: WorkflowMode | None = None, _Surface: SurfaceType | None = None, _Blend: BlendMode | None = None, _BlendModePreserveSpecular: bool | None = None, _Cull: RenderFace | None = None, _BaseMap_ST: Vec4 | None = None, _SmoothnessTextureChannel: SmoothnessChannel | None = None, _SpecularHighlights: bool | None = None, _EnvironmentReflections: bool | None = None, _ReceiveShadows: bool | None = None, _Parallax: float | None = None, _FlipBackNormals: bool | None = None, _AlphaGradient: bool | None = None, _AlphaAtV0: float | None = None, _AlphaAtV1: float | None = None, _AlphaGradientScale: float | None = None, _ParallaxBias: float | None = None, _DetailAlbedoMapScale: float | None = None, _DetailNormalMapScale: float | None = None, _DetailAlbedoMap_ST: Vec4 | None = None, _ClearCoat: bool | None = None, _ClearCoatMask: float | None = None, _ClearCoatSmoothness: float | None = None, _ToonSteps: float | None = None, _OutlineWidth: float | None = None, _VertexTint: bool | None = None, _DepthNormals: bool | None = None, _UserValueFade: bool | None = None, _WorldGrade: bool | None = None, _GroundSplat: bool | None = None, _WaterlineShadow: bool | None = None, _WindSway: float | None = None, _WindFrequency: float | None = None, _WindHeight: float | None = None, _Stochastic: StochasticSampling | None = None, stencil_compare: StencilCompare | None = None, stencil_ref: int | None = None, stencil_read_mask: int | None = None, stencil_write_mask: int | None = None, stencil_pass: StencilOp | None = None, stencil_fail: StencilOp | None = None, stencil_depth_fail: StencilOp | None = None, skin: bool | None = None, diffusion_profile: str | None = None, thickness_map: str | None = None, skin_lobe_sharp: float | None = None, skin_lobe_broad: float | None = None, skin_lobe_mix: float | None = None) -> None: ...
+    def __init__(self, *, _BaseColor: Color | None = None, _EmissionColor: Color | None = None, _SpecColor: Color | None = None, _Metallic: float | None = None, _Smoothness: float | None = None, _OcclusionStrength: float | None = None, _BumpScale: float | None = None, _Cutoff: float | None = None, _AlphaClip: bool | None = None, _AlphaToMask: bool | None = None, _WorkflowMode: WorkflowMode | None = None, _Surface: SurfaceType | None = None, _Blend: BlendMode | None = None, _BlendModePreserveSpecular: bool | None = None, _Cull: RenderFace | None = None, _BaseMap_ST: Vec4 | None = None, _SmoothnessTextureChannel: SmoothnessChannel | None = None, _SpecularHighlights: bool | None = None, _EnvironmentReflections: bool | None = None, _ReceiveShadows: bool | None = None, _Parallax: float | None = None, _FlipBackNormals: bool | None = None, _AlphaGradient: bool | None = None, _AlphaAtV0: float | None = None, _AlphaAtV1: float | None = None, _AlphaGradientScale: float | None = None, _ParallaxBias: float | None = None, _ParallaxSurface: float | None = None, _ParallaxRatio: float | None = None, _HeightFromMask: bool | None = None, _DetailAlbedoMapScale: float | None = None, _DetailNormalMapScale: float | None = None, _DetailAlbedoMap_ST: Vec4 | None = None, _ClearCoat: bool | None = None, _ClearCoatMask: float | None = None, _ClearCoatSmoothness: float | None = None, _ToonSteps: float | None = None, _OutlineWidth: float | None = None, _VertexTint: bool | None = None, _DepthNormals: bool | None = None, _UserValueFade: bool | None = None, _WorldGrade: bool | None = None, _GroundSplat: bool | None = None, _WaterlineShadow: bool | None = None, _WindSway: float | None = None, _WindFrequency: float | None = None, _WindHeight: float | None = None, _Stochastic: StochasticSampling | None = None, stencil_compare: StencilCompare | None = None, stencil_ref: int | None = None, stencil_read_mask: int | None = None, stencil_write_mask: int | None = None, stencil_pass: StencilOp | None = None, stencil_fail: StencilOp | None = None, stencil_depth_fail: StencilOp | None = None, skin: bool | None = None, diffusion_profile: str | None = None, thickness_map: str | None = None, skin_lobe_sharp: float | None = None, skin_lobe_broad: float | None = None, skin_lobe_mix: float | None = None) -> None: ...
     _BaseColor: Color
     _EmissionColor: Color
     _SpecColor: Color
@@ -12870,6 +12881,9 @@ class UrpSurfaceMaterial:
     _AlphaAtV1: float
     _AlphaGradientScale: float
     _ParallaxBias: float
+    _ParallaxSurface: float
+    _ParallaxRatio: float
+    _HeightFromMask: bool
     _DetailAlbedoMapScale: float
     _DetailNormalMapScale: float
     _DetailAlbedoMap_ST: Vec4
