@@ -1,0 +1,41 @@
+using Jage;
+
+namespace RailTrip
+{
+    public sealed class Station : ISystem
+    {
+        private Railway? line;
+        private RailWheelSound? wheels;
+        private double previous;
+
+        public void Declare(SystemBuilder b) => b.Name("Station").Group(SystemGroup.Presentation);
+
+        public void OnCreate(World world)
+        {
+            line = Railway.Build("""$NETWORK""");
+            if (!line.Ok) { Log.Error("Station", line.Report); return; }
+            wheels = new RailWheelSound();
+            wheels.Play();
+        }
+
+        public void OnUpdate(ref SystemContext ctx)
+        {
+            if (line == null || !line.Ok) return;
+            double seconds = ctx.ElapsedTime * 2;
+            if (!line.Show(ctx.World, new Vec3d(236, 7, 9), seconds) ||
+                !line.Sample(0, 0, seconds, previous, out var car))
+            {
+                Log.Error("Station", "Railway display or sample failed");
+                return;
+            }
+            wheels?.Update(in car);
+            previous = seconds;
+        }
+
+        public void OnDestroy()
+        {
+            wheels?.Dispose();
+            line?.Dispose();
+        }
+    }
+}

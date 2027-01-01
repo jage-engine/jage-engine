@@ -1,0 +1,76 @@
+"""Draw the station by command, run it offscreen and build a local player in a new folder."""
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("jage", type=Path)
+    parser.add_argument("folder", type=Path)
+    args = parser.parse_args()
+    engine = args.jage.resolve()
+    root = args.folder.resolve()
+    root.mkdir(exist_ok=False, parents=True)
+    game = root / "RailTrip"
+
+    def run(*command):
+        print(engine, *command, flush=True)
+        return subprocess.run([engine, *command], cwd=root, check=True, stdout=subprocess.PIPE,
+                              text=True, encoding="utf-8").stdout
+
+    run("new", "RailTrip", "--folder", game)
+    roads = game / "roads"
+    roads.mkdir(exist_ok=True)
+    network = roads / "station.network.json"
+    save(network, {"format": "jage-network", "version": 1, "ways": []})
+    station = json.loads(Path(__file__).with_name("station.network.json").read_bytes())
+    edits = [{"op": "add", "list": key, "value": row} for key in ("ways", "stretches") for row in station[key]]
+    save(root / "draw.json", edits)
+    report = json.loads(run("network", "railway", network, "14", "draw.json"))
+    assert report["ok"] and len(report["switches"]) == 2 and len(report["crossings"]) == 1
+    assert report["trains"][0]["travel"] == 250 and report["trains"][0]["speed"] == 0
+    assert report["trains"][0]["path"] == ["main", "loop", "main"]
+    save(network, report["hand"])
+    save(root / "station.json", report)
+    scene = game / "scenes/main"
+    header = json.loads((scene / "scene.json").read_bytes())
+    header["objects"] = ["aaaaab", "aaaaac", "aaaaaf", "aaaaah"]
+    save(scene / "scene.json", header)
+    for name in header["objects"]:
+        path = scene / "objects" / (name + ".json")
+        obj = json.loads(path.read_bytes())
+        if obj["name"] == "Ground":
+            obj["components"]["Transform"]["position"] = [275, -0.61, 0]
+        if obj["name"] == "Camera":
+            transform = obj["components"]["Transform"]
+            transform["position"] = [236, 7, 9]
+            pitch, yaw = math.radians(-13), math.radians(-53)
+            c, s = math.cos(pitch / 2), math.sin(pitch / 2)
+            transform["rotation"] = [s * math.cos(yaw / 2), c * math.sin(yaw / 2), -s * math.sin(yaw / 2), c * math.cos(yaw / 2)]
+        save(path, obj)
+    source = game / "source/Game.cs"
+    code = source.read_text(encoding="utf-8")
+    start = code.index("game.Add(new SpinSystem());")
+    end = code.index("game.Add(new CreditsSystem());") + len("game.Add(new CreditsSystem());")
+    source.write_text(code[:start] + "game.Add(new Station());" + code[end:], encoding="utf-8")
+    system = Path(__file__).with_name("Station.cs.in").read_text(encoding="utf-8")
+    (game / "source/Station.cs").write_text(system.replace("$NETWORK", json.dumps(report["hand"])), encoding="utf-8")
+    print(run("script", "build", game))
+    print(run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
+              "--size", "1280x720", "--screenshot", root / "station.png", "--fail-on", "error"))
+    assert (root / "station.png").stat().st_size > 10000
+    platform = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
+    print(run("build", game, "--platform", platform, "--out", root / "build", "--development", "--coreclr"))
+    print("Station complete", flush=True)
+
+
+if __name__ == "__main__":
+    main()

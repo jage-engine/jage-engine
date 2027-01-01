@@ -592,3 +592,7 @@ Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Sto
 On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the eye in world metres and the same simulation time as for `Sample`. One departure set supplies all trains for that world. The rail-view service belongs to the client renderer. It keeps only the reference number of the latest departure. Disposing that departure retires the draws on the next frame.
 
 The renderer requests track cells on a background job when the eye moves 64 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
+
+### Station example
+
+Follow [Lay a railway line](../guides/13-lay-a-railway-line.md) for two switches and a stop. In a source build run `python3 engine/roads/tests/rail_game.py build/macos-clang/cli/jage build/macos-clang/rail-trip` with a new output directory. It creates a 3D project, draws the line from network edits, embeds the checked hand file in a presentation system, runs seven seconds of offscreen Play at twice normal train speed and builds a development player. The picture is `station.png` in that directory.
