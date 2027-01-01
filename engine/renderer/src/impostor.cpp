@@ -177,7 +177,7 @@ assets::ImpostorSurface impostor_surface(const GpuMaterial& r, bool double_sided
     s.normal_sampler = maps.normal_sampler; s.parallax_sampler = maps.parallax_sampler; s.emission_sampler = maps.emission_sampler;
     s.detail_albedo_sampler = maps.detail_albedo_sampler; s.detail_normal_sampler = maps.detail_normal_sampler; s.detail_mask_sampler = maps.detail_mask_sampler;
     for (int i = 0; i < 9; ++i) s.mips[i] = maps.mips[i];
-    s.metallic = r.metallic; s.smoothness = r.smoothness; s.occlusion_strength = r.occlusion_strength; s.normal_scale = r.normal_scale; s.parallax = r.parallax; s.parallax_bias = r.parallax_bias;
+    s.metallic = r.metallic; s.smoothness = r.smoothness; s.occlusion_strength = r.occlusion_strength; s.normal_scale = r.normal_scale; s.parallax = r.parallax; s.parallax_channel = (r.features & GpuMaterial::kFeatureParallaxMask) != 0 ? 2 : 1; s.parallax_bias = r.parallax_bias;
     s.alpha_clip = (r.flags & kAlphaClip) != 0;
     s.cutoff = r.alpha_cutoff;
     s.double_sided = double_sided || (r.flags & kDoubleSided) != 0;
@@ -278,6 +278,7 @@ bool impostor_surface(const MaterialAsset& asset, const MaterialTextureLoader& l
     if (present[6] || present[7]) { record.flags |= kDetail; if (record.detail_albedo_scale != 1.0f) record.flags |= kDetailScaled; }  // as add_material_asset sets them
     const assets::Image** slots[9] = {&maps.base, &maps.metallic_gloss, &maps.occlusion, &maps.normal, &maps.parallax, &maps.emission, &maps.detail_albedo, &maps.detail_normal, &maps.detail_mask};
     for (int i = 0; i < 9; ++i) if (present[i]) *slots[i] = &images[i];
+    if ((record.features & GpuMaterial::kFeatureParallaxMask) != 0) { maps.parallax = maps.metallic_gloss; maps.parallax_sampler = maps.metallic_gloss_sampler; maps.srgb[4] = maps.srgb[1]; maps.mips[4] = maps.mips[1]; }
     out = impostor_surface(record, asset.double_sided(), maps, &issues);
     return true;
 }

@@ -631,8 +631,10 @@ void PropertyBlock::apply(GpuMaterial& r, TextureStore& textures, std::vector<st
                     const TextureMean normal = textures.mean(index);
                     r.stochastic_lean = stochastic_normal_word(index != 0 && normal.known ? normal.rgba : kStochasticFlatNormal);
                 }
-                if (name == "_ParallaxMap") {
-                    const rhi::Format fmt = index != 0 ? textures.format(*t) : rhi::Format::Unknown;
+                const bool from_mask = (r.features & GpuMaterial::kFeatureParallaxMask) != 0;
+                if (from_mask && (name == "_ParallaxMap" || name == "_MetallicGlossMap")) { r.parallax_map = r.metallic_gloss_map; r.parallax_sampler = r.metallic_gloss_sampler; }
+                if (name == "_ParallaxMap" || (from_mask && name == "_MetallicGlossMap")) {
+                    const rhi::Format fmt = r.parallax_map == 0 ? rhi::Format::Unknown : from_mask ? textures.format(textures.key_of(r.parallax_map)) : textures.format(*t);
                     if (texture_format_channels(fmt) == 1) r.features |= GpuMaterial::kFeatureParallaxRed;
                     else r.features &= ~GpuMaterial::kFeatureParallaxRed;
                 }

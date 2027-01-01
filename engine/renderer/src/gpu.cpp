@@ -4787,9 +4787,11 @@ std::uint32_t add_material_asset(MaterialStore& materials, TextureStore& texture
         record.holes_sampler = textures.material_sampler(holes_s, "TerrainData holes");
     } else {
         // each map with its own texture's sampler state
+        bool mask_loaded = false;
         for (const MaterialTextureSlot& s : kMaterialTextureSlots) {
             if (s.family != family || s.map == nullptr || !slot_in_use(s, asset, record.flags)) continue;
             std::uint32_t map = texture(s);
+            if (s.map == &GpuMaterial::metallic_gloss_map) mask_loaded = map != 0;
             if (map == 0) map = stand_in(s);
             record.*(s.map) = map;
             record.*(s.sampler) = sampler(s);
@@ -4798,6 +4800,11 @@ std::uint32_t add_material_asset(MaterialStore& materials, TextureStore& texture
         const bool blends_premultiplied = (record.flags & kTransparent) != 0 && (family == MaterialFamily::Particles ? asset.particle.blend : asset.surface.blend) == BlendMode::Premultiply;
         if (const auto bm = asset.textures.find("_BaseMap"); record.base_map != 0 && !blends_premultiplied && bm != asset.textures.end() && textures.premultiplied(bm->second)) record.features |= GpuMaterial::kFeatureBaseMapPremultiplied;
         if (family == MaterialFamily::Surface) {
+            if ((record.features & GpuMaterial::kFeatureParallaxMask) != 0) {
+                // the white stand-in of a missing mask would be a raised height
+                record.parallax_map = record.metallic_gloss_map == 0 || mask_loaded ? record.metallic_gloss_map : textures.fallback_mid_grey();
+                record.parallax_sampler = record.metallic_gloss_sampler;
+            }
             if (record.parallax_map != 0 && texture_format_channels(textures.format(textures.key_of(record.parallax_map))) == 1)
                 record.features |= GpuMaterial::kFeatureParallaxRed;
             if (record.detail_albedo_map != 0 || record.detail_normal_map != 0) { record.flags |= kDetail; if (record.detail_albedo_scale != 1.0f) record.flags |= kDetailScaled; }  // a detail map switches the detail layer on

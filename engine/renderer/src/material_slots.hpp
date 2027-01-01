@@ -45,7 +45,7 @@ inline constexpr MaterialTextureSlot kMaterialTextureSlots[] = {
      .holds = "tangent space normal, scaled by `_BumpScale`", .channels = "RG the normal's x and y, 0.5 is zero, green points up; the shader rebuilds z",
      .without = "the mesh's own normal", .role = assets::TextureRole::Normal, .stand_in = SlotStandIn::FlatNormal, .map = &GpuMaterial::bump_map, .sampler = &GpuMaterial::bump_sampler},
     {.name = "_MetallicGlossMap", .family = MaterialFamily::Surface, .shaders = {"Lit", "ComplexLit", "Toon", "Flat"},
-     .holds = "metallic and smoothness, with `_WorkflowMode` `metallic`", .channels = "R metallic, in place of `_Metallic`; A smoothness, times `_Smoothness`; G and B are not read",
+     .holds = "metallic and smoothness, with `_WorkflowMode` `metallic`", .channels = "R metallic, in place of `_Metallic`; A smoothness, times `_Smoothness`; B the height with `_HeightFromMask`; G is not read",
      .without = "`_Metallic` and `_Smoothness`", .use = SlotUse::MetallicWorkflow, .stand_in = SlotStandIn::White, .map = &GpuMaterial::metallic_gloss_map, .sampler = &GpuMaterial::metallic_gloss_sampler},
     {.name = "_SpecGlossMap", .family = MaterialFamily::Surface, .shaders = {"Lit", "ComplexLit", "SimpleLit"},
      .holds = "specular colour and smoothness, with `_WorkflowMode` `specular` or in SimpleLit",

@@ -16753,6 +16753,18 @@ of a vanishing input width. Tests include
 `urpshadersgpu.a_clear_coat_over_metallic_above_one_shades_as_metallic_one`
 and `shadergraphrender.ztest_clear_coat_global_properties_and_global_keywords`.
 
+#### Height from the mask
+
+Lit, Complex Lit, Toon and Flat read the height of the parallax step from `_ParallaxMap`: its green channel, or the one channel of a picture that has no other. With `_HeightFromMask` on they read the blue channel of `_MetallicGlossMap` instead, the height of JAGE's own mask order (red metallic, green occlusion, blue height, alpha smoothness), so a texture set needs no height map in memory beside its mask. `_ParallaxMap` is then not read.
+
+The switch is `SurfaceMaterialProperties::height_from_mask`, off by default, and it works in the metallic workflow only: a specular map holds a colour in its blue.
+
+The record's `parallax_map` and `parallax_sampler` are then those of the metallic map, and `GpuMaterial::kFeatureParallaxMask` tells the shader the channel. The impostor bake (`ImpostorSurface::parallax_channel`) and the relief of the terrain read the same channel.
+
+A mask whose file is missing counts as the level surface. A new mask in a `PropertyBlock` brings its height along. Green is not read from `_MetallicGlossMap`: a material that takes its occlusion from the mask names the same file in `_OcclusionMap`.
+
+Pinned by `urpshadersgpu.lit_values_detail_modulate_premultiply_parallax_and_simple_lit_alpha` (the same picture as a height map of its own), the one-channel override test of `runtime` and `impostor.the_bake_reads_material_inputs_and_names_what_it_drops`.
+
 #### Parallax bias
 
 Lit's one-step parallax (`_PARALLAXMAP`), the impostor bake's twin and the shader graph's Parallax

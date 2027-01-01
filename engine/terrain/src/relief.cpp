@@ -328,7 +328,8 @@ bool ReliefPatches::build(renderer::Renderer& rnd, const scene::WorldTerrain& t,
         r[10] = bits(d.ends ? d.cuts.back().along : 0.0f); r[11] = bits(std::clamp(d.water, 0.0f, 1.0f));
         r[12] = bits(m->base_color[0]); r[13] = bits(m->base_color[1]); r[14] = bits(m->base_color[2]); r[15] = bits(m->metallic);
         r[16] = bits(m->smoothness); r[17] = bits(m->normal_scale); r[18] = bits(m->occlusion_strength);
-        r[20] = ((m->features & renderer::GpuMaterial::kFeatureParallaxRed) != 0 ? 1u : 0u) | ((m->flags & renderer::kAlphaClip) != 0 ? 2u : 0u);
+        r[20] = ((m->features & renderer::GpuMaterial::kFeatureParallaxRed) != 0 ? 1u : 0u) | ((m->flags & renderer::kAlphaClip) != 0 ? 2u : 0u) |
+            ((m->features & renderer::GpuMaterial::kFeatureParallaxMask) != 0 ? 4u : 0u);
         records.insert(records.end(), r, r + kPatchWords);
         // of the images the heights read the height map alone, and the colour's alpha where it cuts the patch out
         const auto mips = [&](std::uint32_t map) { return rnd.textures().mip_count(rnd.textures().key_of(map)); };

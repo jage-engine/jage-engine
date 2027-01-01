@@ -282,7 +282,7 @@ float4 patch_sample(uint map, uint s, float2 uv, float2 dx, float2 dy) {
 float patch_height(PatchRecord rec, PatchRead r) {
     if (rec.height_map == 0u) return 0.0;
     float4 t = patch_sample(rec.height_map, rec.layer_sampler, r.uv, r.dx, r.dy);
-    return (((rec.flags & 1u) != 0u ? t.r : t.g) - rec.level) * rec.depth;
+    return (((rec.flags & 1u) != 0u ? t.r : (rec.flags & 4u) != 0u ? t.b : t.g) - rec.level) * rec.depth;
 }
 
 // The list of the pieces over a place, `count` of them from `first`

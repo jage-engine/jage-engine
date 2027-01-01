@@ -1674,6 +1674,27 @@ JAGE_TEST(urpshadersgpu, lit_values_detail_modulate_premultiply_parallax_and_sim
     for (std::size_t i = 0; i < a.size(); ++i) if (std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])) > 2) ++moved;
     if (moved <= 100) std::printf("    raised parallax moved %zu\n", moved);
     JAGE_CHECK(moved > 100);
+    // the height in the mask's blue moves the surface as a map of its own does; without the switch the blue is not read
+    jage::assets::Image ramp, mask;
+    ramp.width = ramp.height = mask.width = mask.height = 32;
+    for (std::uint32_t y = 0; y < 32; ++y) for (std::uint32_t x = 0; x < 32; ++x) {
+        const auto h = static_cast<std::uint8_t>(x * 4 + y * 3);
+        ramp.pixels.insert(ramp.pixels.end(), {h, h, h, 255});
+        mask.pixels.insert(mask.pixels.end(), {40, 255, h, 180});
+    }
+    images["lv-ramp"] = ramp;
+    images["lv-height-mask"] = mask;
+    rn::MaterialAsset masked = plain;
+    masked.surface.parallax = 0.08f;
+    masked.textures["_MetallicGlossMap"] = "lv-height-mask";
+    std::vector<std::uint8_t> flat, own, blue;
+    render_oblique(masked, flat);
+    rn::MaterialAsset with_map = masked;
+    with_map.textures["_ParallaxMap"] = "lv-ramp";
+    render_oblique(with_map, own);
+    masked.surface.height_from_mask = true;
+    render_oblique(masked, blue);
+    JAGE_CHECK(!own.empty() && own == blue && flat != own);
     // Simple Lit with the smoothness in the base alpha keeps albedo alpha times _BaseColor's alpha: clipped at 0.2
     rn::MaterialAsset simple;
     simple.shader = "SimpleLit";

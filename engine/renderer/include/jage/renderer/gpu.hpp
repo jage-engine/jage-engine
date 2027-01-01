@@ -928,6 +928,7 @@ struct GpuMaterial {
     static constexpr std::uint32_t kFeatureNoWet = 1u << 27;           // the rain leaves the material dry (manual 38, "Wetness"), read in the shader as well
     static constexpr std::uint32_t kFeatureNoPuddles = 1u << 28;       // the rain's film alone, no puddle: for what moves
     static constexpr std::uint32_t kFeatureLeaf = 1u << 29;            // shader graph: subsurface "leaf", read by the renderer only (manual 15, "Cutouts in a soft sun shadow")
+    static constexpr std::uint32_t kFeatureParallaxMask = 1u << 30;        // Lit: parallax_map is the metallic map, the height its blue (_HeightFromMask)
     static constexpr std::uint32_t kFeatureNoDepthNormals = 1u << 31;  // read by the renderer only: the material stays out of the depth-normals prepass
     std::uint32_t render_state = 0;  // blend factors, depth write, cull (make_render_state); 0: from the transparent and double-sided flags
     // particles: soft fade and camera fade as near and 1 / (far - near); color_add_sub_diff has no reader

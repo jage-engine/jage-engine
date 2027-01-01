@@ -1247,6 +1247,13 @@ JAGE_TEST(runtime, a_float_height_map_uses_red_in_materials_and_overrides) {
     block.set_texture("_ParallaxMap", "pair");
     block.apply(instance, textures, issues);
     JAGE_CHECK(issues.empty() && instance.parallax_map && !red(instance));
+    // with the height in the mask another mask brings its height along, and a height map of its own is not read
+    rn::GpuMaterial masked{};
+    masked.features = rn::GpuMaterial::kFeatureParallaxMask;
+    block.set_texture("_MetallicGlossMap", "pair");
+    block.set_texture("_ParallaxMap", "height");
+    block.apply(masked, textures, issues);
+    JAGE_CHECK(issues.empty() && masked.metallic_gloss_map == textures.find("pair") && masked.parallax_map == masked.metallic_gloss_map && !red(masked));
 }
 
 JAGE_TEST(runtime, packed_storage_survives_the_first_draw_and_uploads_only_the_block) {

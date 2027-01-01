@@ -62,6 +62,7 @@ struct SurfaceMaterialProperties {
     bool receive_shadows = true;
     float parallax = 0.005f;
     float parallax_bias = 1;  // manual 15, "Parallax bias": 1 keeps Welsh's limit at every angle
+    bool height_from_mask = false;  // the height is the blue of _MetallicGlossMap, _ParallaxMap is not read
     float detail_albedo_scale = 1;
     float detail_normal_scale = 1;
     schema::Vec4 detail_albedo_map_st{1, 1, 0, 0};

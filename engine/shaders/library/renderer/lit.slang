@@ -333,7 +333,7 @@ float2 parallax_uv<let V : uint>(LitFrag i, Material m) {
         float3 to_eye = normalize(gCamera.position.xyz - i.world_position);
         float3 view_ts = float3(dot(i.tangent.xyz, to_eye), dot(bitangent, to_eye), dot(i.normal, to_eye)) * frame_scale;
         float4 hsample = sample_material(m.parallax_map, m.parallax_sampler, i.uv);
-        float height = (m.features & kFeatureParallaxRed) != 0u ? hsample.r : hsample.g;
+        float height = (m.features & kFeatureParallaxRed) != 0u ? hsample.r : (m.features & kFeatureParallaxMask) != 0u ? hsample.b : hsample.g;
         height = height * m.parallax - m.parallax * 0.5;
         float3 slope = normalize(view_ts);
         slope.z += m.parallax_bias;

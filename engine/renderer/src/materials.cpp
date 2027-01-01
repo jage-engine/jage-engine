@@ -84,6 +84,7 @@ JAGE_STRUCT_IMPL(UrpSurfaceMaterial, 1) {
     b.field("_AlphaAtV1", &T::alpha_at_v1).range(0, 1).doc("_AlphaGradient: the gradient's value at v 1");
     b.field("_AlphaGradientScale", &T::alpha_gradient_scale).range(0, 10).doc("_AlphaGradient: the gradient's scale, the product clamped to 0 to 1");
     b.field("_ParallaxBias", &T::parallax_bias).range(0, 2).doc("Lit, Complex Lit: the bias added to the view's z in the parallax step (1 keeps the offset within the height)");
+    b.field("_HeightFromMask", &T::height_from_mask).doc("Lit, Complex Lit: the height is the blue channel of _MetallicGlossMap and _ParallaxMap is not read (metallic workflow)");
     b.field("_DetailAlbedoMapScale", &T::detail_albedo_scale).range(0, 2).doc("Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1)");
     b.field("_DetailNormalMapScale", &T::detail_normal_scale).range(0, 2).doc("Lit, Complex Lit: detail normal strength");
     b.field("_DetailAlbedoMap_ST", &T::detail_albedo_map_st).doc("Lit, Complex Lit: detail maps tiling and offset (on top of _BaseMap_ST)");
@@ -370,7 +371,8 @@ std::uint32_t material_texture_variant_flags(const MaterialAsset& asset, const M
     const bool detail = has_ref(texture_slot("_DetailAlbedoMap")) || has_ref(texture_slot("_DetailNormalMap"));
     if (detail) bits |= kLitDetail;
     if (has_ref(texture_slot("_BumpMap")) || (detail && has_ref(texture_slot("_DetailNormalMap")))) bits |= kLitNormalMap;
-    if (has_ref(texture_slot("_ParallaxMap"))) bits |= kLitParallax;
+    const bool from_mask = asset.surface.height_from_mask && !specular_map && (sflags & (kUnlit | kBakedLit)) == 0;
+    if (has_ref(from_mask ? texture_slot("_MetallicGlossMap") : texture_slot("_ParallaxMap"))) bits |= kLitParallax;
     if ((sflags & (kUnlit | kBakedLit)) == 0) {
         if (has_ref(specular_map ? texture_slot("_SpecGlossMap") : texture_slot("_MetallicGlossMap")) || ((sflags & kSimpleLit) == 0 && has_ref(texture_slot("_OcclusionMap")))) bits |= kLitMaps;
     }
@@ -694,6 +696,7 @@ GpuMaterial MaterialAsset::record() const {
         if (shader == "ComplexLit" && p.clear_coat) m.flags |= kClearCoat;
         if (shader == "SimpleLit") simple_smoothness(p.smoothness_channel, transparent);
         m.tiling_offset[0] = p.base_map_st.x; m.tiling_offset[1] = p.base_map_st.y; m.tiling_offset[2] = p.base_map_st.z; m.tiling_offset[3] = p.base_map_st.w;
+        if (p.height_from_mask && (m.flags & (kSpecularWorkflow | kSimpleLit | kUnlit | kBakedLit)) == 0) m.features |= GpuMaterial::kFeatureParallaxMask;
         m.parallax = p.parallax; m.parallax_bias = p.parallax_bias; m.detail_albedo_scale = p.detail_albedo_scale; m.detail_normal_scale = p.detail_normal_scale;
         m.detail_tiling_offset[0] = p.detail_albedo_map_st.x; m.detail_tiling_offset[1] = p.detail_albedo_map_st.y; m.detail_tiling_offset[2] = p.detail_albedo_map_st.z; m.detail_tiling_offset[3] = p.detail_albedo_map_st.w;
         m.clear_coat_mask = p.clear_coat_mask; m.clear_coat_smoothness = p.clear_coat_smoothness;

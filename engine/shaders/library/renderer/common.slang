@@ -256,7 +256,7 @@ public static const uint kFlagAlphaPremultiply = 1u << 10, kFlagAlphaModulate = 
 public static const uint kFlagFlipbookBlending = 1u << 17, kFlagSoftParticles = 1u << 18, kFlagCameraFading = 1u << 19, kFlagDistortion = 1u << 20, kFlagHeightBlend = 1u << 21, kFlagMaskMap = 1u << 22, kFlagTerrainHoles = 1u << 23, kFlagParticle = 1u << 24, kFlagTerrain = 1u << 25, kFlagSpecularColor = 1u << 26;
 public static const uint kFlagVertexTint = 1u << 29, kFlagUserValueFade = 1u << 30, kFlagWaterlineShadow = 1u << 31;
 // Material::features bits of the Lit family (GpuMaterial::kFeature* in gpu.hpp)
-public static const uint kFeatureKeepBackNormals = 1u << 4, kFeatureAlphaGradient = 1u << 5, kFeatureBaseMapPremultiplied = 1u << 6, kFeatureParallaxRed = 1u << 7, kFeatureAlphaToCoverage = 1u << 8, kFeatureAdditiveBlend = 1u << 9, kFeatureSpecularOff = 1u << 10, kFeatureSixWaySmoke = 1u << 25, kFeatureNoSnow = 1u << 26, kFeatureNoWet = 1u << 27, kFeatureNoPuddles = 1u << 28, kFeatureNoDepthNormals = 1u << 31;
+public static const uint kFeatureKeepBackNormals = 1u << 4, kFeatureAlphaGradient = 1u << 5, kFeatureBaseMapPremultiplied = 1u << 6, kFeatureParallaxRed = 1u << 7, kFeatureAlphaToCoverage = 1u << 8, kFeatureAdditiveBlend = 1u << 9, kFeatureSpecularOff = 1u << 10, kFeatureSixWaySmoke = 1u << 25, kFeatureNoSnow = 1u << 26, kFeatureNoWet = 1u << 27, kFeatureNoPuddles = 1u << 28, kFeatureParallaxMask = 1u << 30, kFeatureNoDepthNormals = 1u << 31;
 
 // A base map sample as straight colour: a premultiplied one (a render texture) divided by its filtered alpha
 // Divide premultiplied RGB by alpha (source: own, manual 15 "Runtime textures")
