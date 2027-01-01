@@ -161,6 +161,8 @@ public:
     // Client: the connection switched in place to the server of `token` over the link connect_udp takes for it (ClientReplication::begin_switch). With `from`,
     // the old server's tick the travelling body is of (ZoneHandover::tick), the own body runs on; a simulator goes along, or `path` names one.
     bool switch_server(std::span<const std::uint8_t> token, std::string& error, NetTick from = {}, const net::SimPath* path = nullptr);
+    // The same to a named endpoint, as ZoneHandover carries it: a wss://, ws:// or https:// one over a web session, any other over UDP to the token's own addresses.
+    bool switch_server(std::string_view endpoint, std::span<const std::uint8_t> token, std::string& error, NetTick from = {});
     // The same over `inner` behind a network simulator, as connect_simulated.
     bool switch_simulated(std::span<const std::uint8_t> token, std::unique_ptr<net::Link> inner, const net::SimProfile& outgoing, const net::SimProfile& incoming,
                           std::uint64_t seed, const net::Address& server, std::string& error, NetTick from = {});
@@ -244,6 +246,7 @@ private:
     bool connect_link(std::span<const std::uint8_t> token, const net::ConnectToken& parsed, std::unique_ptr<net::Link> link,
                       const net::Address& server, net::SimulatedLink* sim = nullptr);
     [[nodiscard]] std::unique_ptr<net::Link> behind_simulator(std::unique_ptr<net::Link> inner, const net::SimPath& path, net::SimulatedLink*& sim);
+    bool web_connect(bool sent, const jage::net::WebEndpoint& to, std::string& error);
     bool switch_link(std::span<const std::uint8_t> token, const net::ConnectToken& parsed, std::unique_ptr<net::Link> link, const net::Address& server, net::SimulatedLink* sim,
                      std::string& error, NetTick from);
     net::RelayLink* relay_ = nullptr;

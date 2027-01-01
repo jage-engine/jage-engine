@@ -10,6 +10,8 @@
 #include "jage/platform/time.hpp"
 #include "jage/replication/sea.hpp"
 #include "jage/replication/session.hpp"
+#include "jage/scripting/abi.h"
+#include "jage/scripting/scripting.hpp"
 #include "jage/test/network.hpp"
 #include "jage/test/test.hpp"
 
@@ -92,6 +94,108 @@ JAGE_TEST(web, one_world_over_udp_websocket_and_webtransport) {
 
     const auto next = ticket(server.listen_address(), 200);
     check(!clients[1]->switch_server(next, error) && error.find("web session") != std::string::npos, "a web session does not switch servers with a UDP ticket");
+}
+
+// A client over each kind of web session moves to the next server's web endpoint on the same connection, and a refused switch moves nothing.
+JAGE_TEST(web, a_web_client_switches_to_the_next_servers_web_endpoint) {
+    SeaRules rules;
+    rules.npcs = 4;
+    std::string error;
+    std::vector<std::unique_ptr<Session>> servers, clients;
+    for (const char* name : {"first", "second"}) {
+        SessionOptions so;
+        so.role = NetRole::Server;
+        so.name = name;
+        so.web.websocket = so.web.webtransport = std::uint16_t{0};
+        so.web.options.hosts = {"localhost", "127.0.0.1"};
+        so.web.options.origins = {"*"};
+        servers.push_back(std::make_unique<Session>(so));
+        install_sea(*servers.back(), rules);
+        check(servers.back()->listen(net::Address::ipv4(127, 0, 0, 1, 0), error) && servers.back()->web_endpoints().size() == 2, "a server listens: " + error);
+    }
+    Session &first = *servers[0], &second = *servers[1];
+    if (second.web_endpoints().size() != 2) return;
+    for (std::size_t i = 0; i < 2; ++i) {
+        SessionOptions co;
+        co.role = NetRole::Client;
+        co.name = i == 0 ? "websocket" : "webtransport";
+        clients.push_back(std::make_unique<Session>(co));
+        install_sea(*clients.back(), rules);
+        check(clients.back()->connect_web(first.web_endpoints()[i], ticket(first.listen_address(), 400 + i), error), co.name + " starts its connect: " + error);
+    }
+    const auto stand_ins = [](Session& c) {
+        jage::ecs::Query q(c.world(), jage::ecs::QueryDesc{{jage::ecs::type_id<NetStandIn>()}, {}, {}, {}, false});
+        return q.entity_count();
+    };
+    const auto plays_on = [&](Session& server) {
+        return server.transport_server()->client_count() == 2 && std::ranges::all_of(clients, [&](const auto& c) {
+            return c->client()->synchronised() && stand_ins(*c) == 0 && sea_digest(*c).ghosts == rules.npcs + 2;
+        });
+    };
+    const auto run_until = [&](Session& server) {
+        for (const std::int64_t end = platform::monotonic_ns() + jage::test::kNetworkBudgetNs; platform::monotonic_ns() < end && !plays_on(server);) {
+            for (auto& s : servers) s->update();
+            for (auto& c : clients) c->update();
+            platform::sleep_ns(1'000'000);
+        }
+        return plays_on(server);
+    };
+    check(run_until(first), "both play on the first server");
+    for (std::size_t i = 0; i < 2; ++i) {
+        Session& c = *clients[i];
+        const jage::ecs::Entity connection = c.client()->connection();
+        const auto token = ticket(second.listen_address(), 500 + i);
+        check(!c.switch_server("https://", token, error) && !error.empty() && !c.switch_server("udp://127.0.0.1:1", token, error) && error.find("web session") != std::string::npos,
+              c.name() + ": an endpoint that reads as none, and one that is no web endpoint, are refused");
+        check(c.transport_client()->state() == net::ClientState::Connected && stand_ins(c) == 0, c.name() + " plays on where it was");
+        check(c.switch_server(second.web_endpoints()[i], token, error), c.name() + " switches: " + error);
+        check(c.client()->connection() == connection && stand_ins(c) == 1, c.name() + " keeps its connection, and its ship stands in");
+    }
+    check(run_until(second), "both play on the second server");
+    for (const auto& c : clients) check(c->client()->stats().switches == 1 && jage::net::is_web_address(c->transport_client()->server_address()), c->name() + " switched once, web session to web session");
+}
+
+// A game's own switch: the call takes the next server's web endpoint behind the token, as the handover event carries both.
+JAGE_TEST(web, a_games_switch_takes_the_web_endpoint_behind_the_token) {
+    std::string error;
+    SeaRules rules;
+    rules.npcs = 2;
+    std::vector<std::unique_ptr<Session>> servers;
+    for (const char* name : {"first", "second"}) {
+        SessionOptions so;
+        so.role = NetRole::Server;
+        so.name = name;
+        so.web.websocket = std::uint16_t{0};
+        so.web.options.hosts = {"localhost", "127.0.0.1"};
+        so.web.options.origins = {"*"};
+        servers.push_back(std::make_unique<Session>(so));
+        install_sea(*servers.back(), rules);
+        check(servers.back()->listen(net::Address::ipv4(127, 0, 0, 1, 0), error) && servers.back()->web_endpoints().size() == 1, "a server listens: " + error);
+    }
+    const JageApi& api = jage::scripting::api();
+    JageSim* sim = api.net_world_create(2, "web.game", 8, 30);
+    JageWorld* world = sim != nullptr ? api.sim_world(sim) : nullptr;
+    Session* client = world != nullptr ? session_of(jage::scripting::world_of(world)) : nullptr;
+    check(client != nullptr, "the game has a client world");
+    if (client == nullptr || servers[1]->web_endpoints().size() != 1) return;
+    install_sea(*client, rules);
+    const auto plays_on = [&](Session& server) {
+        for (const std::int64_t end = platform::monotonic_ns() + jage::test::kNetworkBudgetNs; platform::monotonic_ns() < end;) {
+            for (auto& s : servers) s->update();
+            client->update();
+            if (server.transport_server()->client_count() == 1 && client->client()->synchronised()) return true;
+            platform::sleep_ns(1'000'000);
+        }
+        return false;
+    };
+    check(client->connect_web(servers[0]->web_endpoints()[0], ticket(servers[0]->listen_address(), 410), error) && plays_on(*servers[0]), "it plays on the first server: " + error);
+    const auto token = ticket(servers[1]->listen_address(), 411);
+    std::vector<std::uint8_t> both(token.begin(), token.end());
+    const auto go = [&](std::size_t length) { return api.net_switch_server_from(world, both.data(), static_cast<std::uint32_t>(length), 0); };
+    check(go(token.size()) == 0 && go(token.size() - 1) == 0 && client->transport_client()->state() == net::ClientState::Connected, "the token alone, and a part of one, lead a page nowhere");
+    for (const char c : servers[1]->web_endpoints()[0]) both.push_back(static_cast<std::uint8_t>(c));
+    check(go(both.size()) == 1 && plays_on(*servers[1]) && net::is_web_address(client->transport_client()->server_address()), "the endpoint behind it leads to the second server");
+    api.net_world_destroy(sim);
 }
 
 // A client that joined the server of its own process over WebSocket stands with it: a thread that spoke for the client alone would count the

@@ -20021,7 +20021,7 @@ namespace Jage.Components
         public static ulong LayoutHash => 0x546660bac41bf67cUL;
         /// <summary>how the handover started: 0 the border, 1 teleport, 2 departure, 3 resurrection</summary>
         [FieldOffset(0)] public byte kind;
-        /// <summary>15 not_synced, 16 refused (the service's code in service), 17 backend</summary>
+        /// <summary>15 not_synced, 16 refused (the service's code in service), 17 backend, 21 no_web_endpoint</summary>
         [FieldOffset(2)] public ushort code;
         /// <summary>the destination it was meant for</summary>
         [FieldOffset(8)] public Jage.DynamicBuffer<NetByte> zone;

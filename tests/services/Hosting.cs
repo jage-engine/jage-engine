@@ -212,8 +212,10 @@ namespace ServicesFixture
             bool InGame()
             {
                 var clock = System.Diagnostics.Stopwatch.StartNew();
-                while (!Jage.Sessions.IsJoined(client) && clock.Elapsed.TotalSeconds < 60) { NetWorlds.Update(now += 33_333_334); System.Threading.Thread.Sleep(1); }
-                return Jage.Sessions.IsJoined(client) && client.GetSingleton<NetConnection>().state == NetLinkState.Connected;
+                // a switch keeps the client in game while its new connection comes up
+                bool Plays() => Jage.Sessions.IsJoined(client) && client.GetSingleton<NetConnection>().state == NetLinkState.Connected;
+                while (!Plays() && clock.Elapsed.TotalSeconds < 60) { NetWorlds.Update(now += 33_333_334); System.Threading.Thread.Sleep(1); }
+                return Plays();
             }
             var up = new SimProfile { LatencyMs = 80, Loss = 0.03 };
             var down = new SimProfile { LatencyMs = 60 };
@@ -223,6 +225,11 @@ namespace ServicesFixture
             r.Put("switch", second != null && NetWorlds.SwitchServer(client, Convert.FromBase64String(second), up, down, 10));
             r.Put("line", NetWorlds.SimulatedLinkStatistics(client, out _, out _));
             r.Put("refused", second != null && !NetWorlds.SwitchServer(client, Convert.FromBase64String(second), new SimProfile { Loss = 2 }, down, 10));
+            // by the endpoint a handover names: one that is no web endpoint goes by the token, one nobody can read and a token of another length go nowhere
+            string? third = Jage.Sessions.IssueTicket(to, new NetTicket { account = 5, character = 5 });
+            byte[] back = Convert.FromBase64String(third ?? "");
+            r.Put("unread", !NetWorlds.SwitchServer(client, "https://", back) && !NetWorlds.SwitchServer(client, "wss://play.example/jage", new byte[1023]) && InGame());
+            r.Put("endpoint", NetWorlds.SwitchServer(client, to, back, 0) && InGame());
             NetWorlds.Destroy(client);
             NetWorlds.Destroy(west);
             NetWorlds.Destroy(east);

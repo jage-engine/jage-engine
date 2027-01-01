@@ -309,7 +309,7 @@ a handover of the owner's body ended without a grant: the body plays on in this 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
 | kind | u8 | `0` |  |  | how the handover started: 0 the border, 1 teleport, 2 departure, 3 resurrection |
-| code | u16 | `0` |  |  | 15 not_synced, 16 refused (the service's code in service), 17 backend |
+| code | u16 | `0` |  |  | 15 not_synced, 16 refused (the service's code in service), 17 backend, 21 no_web_endpoint |
 | zone | buffer of struct NetByte | `[]` |  |  | the destination it was meant for |
 | service | buffer of struct NetByte | `[]` |  |  | the service's error code, empty without one |
 

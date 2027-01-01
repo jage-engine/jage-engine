@@ -10838,7 +10838,7 @@ JAGE_TEST(sessions, a_ticketed_join_and_a_switch_run_behind_the_network_simulato
     p::set_batch_mode(batch);
     JAGE_CHECK(p::unset_env("JAGE_TOKEN_KEY"));
     if (r.empty()) return;
-    for (const char* step : {"join", "counts", "changed", "switch", "line", "refused"}) jage::test::check(r.at(step) == "True", std::string(step) + " answers true");
+    for (const char* step : {"join", "counts", "changed", "switch", "line", "refused", "unread", "endpoint"}) jage::test::check(r.at(step) == "True", std::string(step) + " answers true");
 }
 
 JAGE_SCRIPT_SERVICE("mute", "answers nothing", [](sc::TextOutput, JageWorld*, const char*, std::uint32_t) -> std::uint32_t { return 0; });

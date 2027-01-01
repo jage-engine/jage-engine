@@ -307,6 +307,13 @@ namespace Jage
             fixed (byte* t = token) return Engine.Api->net_switch_server_from(client.Checked, t, (uint)token.Length, from) != 0;
         }
 
+        /// <summary>The same to the endpoint the handover names (ZoneHandover.Endpoint): wss:// or https:// goes over a web session, which a page needs; any other endpoint is UDP to the token's own addresses.</summary>
+        public static bool SwitchServer(World client, string endpoint, ReadOnlySpan<byte> token, uint from = 0)
+        {
+            byte[] both = [.. token, .. System.Text.Encoding.UTF8.GetBytes(endpoint)];
+            return token.Length == 1024 && SwitchServer(client, both, from);
+        }
+
         public static void Disconnect(World client) => Engine.Api->net_disconnect(client.Checked);
         /// <summary>The server learns the reason (VersionMismatch, NotApproved ...).</summary>
         public static bool Disconnect(World client, NetDisconnectReason reason) => Engine.Attached && client.Handle != null && Engine.Api->net_close(client.Checked, (uint)reason) != 0;

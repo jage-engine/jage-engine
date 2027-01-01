@@ -5903,7 +5903,7 @@ Event, version 1, 168 bytes, hash `0x20b46c660fb5d7bc`.
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
 | `kind` | `int` | uint8 | 0 | how the handover started: 0 the border, 1 teleport, 2 departure, 3 resurrection |
-| `code` | `int` | uint16 | 2 | 15 not_synced, 16 refused (the service's code in service), 17 backend |
+| `code` | `int` | uint16 | 2 | 15 not_synced, 16 refused (the service's code in service), 17 backend, 21 no_web_endpoint |
 | `zone` | `list[NetByte]` | none (buffer) | 8 | the destination it was meant for |
 | `service` | `list[NetByte]` | none (buffer) | 88 | the service's error code, empty without one |
 

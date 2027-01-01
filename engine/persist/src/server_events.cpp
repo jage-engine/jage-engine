@@ -28,9 +28,10 @@ void follow_handover_events(ecs::World&, const sim::Tick&, void* user) {
         const std::vector<std::uint8_t> b = payload_bytes(h->bytes);
         if (b.size() < net::kConnectTokenBytes) continue;
         const std::vector<std::uint8_t> token(b.begin(), b.begin() + net::kConnectTokenBytes);
-        core::emit(core::Severity::Info, "persist", "handed over to " + std::string(b.begin() + net::kConnectTokenBytes, b.end()) + ": reconnecting");
+        const std::string endpoint(b.begin() + net::kConnectTokenBytes, b.end());
+        core::emit(core::Severity::Info, "persist", "handed over to " + endpoint + ": reconnecting");
         std::string error;
-        if (!s->switch_server(token, error, replication::NetTick{h->tick})) core::emit(core::Severity::Error, "persist", "the handover's connect failed: " + error);
+        if (!s->switch_server(endpoint, token, error, replication::NetTick{h->tick})) core::emit(core::Severity::Error, "persist", "the handover's connect failed: " + error);
         return;
     }
 }
@@ -119,6 +120,7 @@ std::string_view zone_handover_code_name(ZoneHandoverCode code) noexcept {
     case ZoneHandoverCode::Cancelled: return "cancelled";
     case ZoneHandoverCode::CarriedState: return "carried_state";
     case ZoneHandoverCode::Forbidden: return "forbidden";
+    case ZoneHandoverCode::NoWebEndpoint: return "no_web_endpoint";
     }
     return "unknown";
 }
@@ -242,7 +244,7 @@ JAGE_EVENT_IMPL(ZoneHandoverRefused, 1) {
     b.route(jage::schema::EventRoute::ServerToOwner);
     b.doc("a handover of the owner's body ended without a grant: the body plays on in this zone");
     JAGE_FIELD(kind).doc("how the handover started: 0 the border, 1 teleport, 2 departure, 3 resurrection");
-    JAGE_FIELD(code).doc("15 not_synced, 16 refused (the service's code in service), 17 backend");
+    JAGE_FIELD(code).doc("15 not_synced, 16 refused (the service's code in service), 17 backend, 21 no_web_endpoint");
     JAGE_FIELD(zone).doc("the destination it was meant for");
     JAGE_FIELD(service).doc("the service's error code, empty without one");
 }

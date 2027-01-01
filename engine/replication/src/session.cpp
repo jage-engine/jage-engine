@@ -722,21 +722,46 @@ bool Session::connect_udp(std::span<const std::uint8_t> token, std::string& erro
     return true;
 }
 
+namespace {
+// The link to a web endpoint, which waits as long for its server as the ticket says.
+std::unique_ptr<net::Link> web_link_for(std::string_view endpoint, const net::ConnectToken& ticket, jage::net::WebEndpoint& to, std::string& error) {
+    if (!jage::net::parse_web_endpoint(endpoint, to, error)) return nullptr;
+    const int timeout_ms = std::clamp(static_cast<int>(std::min<std::uint32_t>(ticket.timeout_seconds, 60)), 1, 60) * 1000;
+    return jage::net::open_web_link(to, timeout_ms, error);
+}
+}  // namespace
+
+bool Session::web_connect(bool sent, const jage::net::WebEndpoint& to, std::string& error) {
+    if (!sent) {
+        if (error.empty()) error = "the transport refused the connect";
+        return false;
+    }
+    if (to.host == "localhost" || to.host == "::1" || to.host.starts_with("127.")) web_peer_port_ = to.port;
+    watch_transport();
+    return true;
+}
+
 bool Session::connect_web(std::string_view endpoint, std::span<const std::uint8_t> token, std::string& error) {
     if (!may_connect(error)) return false;
     net::ConnectToken parsed;
     jage::net::WebEndpoint to;
-    if (!check_ticket(token, parsed, error) || !jage::net::parse_web_endpoint(endpoint, to, error)) return false;
-    const int timeout_ms = std::clamp(static_cast<int>(std::min<std::uint32_t>(parsed.timeout_seconds, 60)), 1, 60) * 1000;
-    std::unique_ptr<net::Link> link = jage::net::open_web_link(to, timeout_ms, error);
+    if (!check_ticket(token, parsed, error)) return false;
+    std::unique_ptr<net::Link> link = web_link_for(endpoint, parsed, to, error);
     if (link == nullptr || !read_pending_close(error)) return false;
-    if (connect_link(token, parsed, std::move(link), to.server_address())) {
-        if (to.host == "localhost" || to.host == "::1" || to.host.starts_with("127.")) web_peer_port_ = to.port;
-        watch_transport();
-        return true;
+    return web_connect(connect_link(token, parsed, std::move(link), to.server_address()), to, error);
+}
+
+bool Session::switch_server(std::string_view endpoint, std::span<const std::uint8_t> token, std::string& error, NetTick from) {
+    if (!jage::net::is_web_endpoint(endpoint)) return switch_server(token, error, from);
+    if (client_ == nullptr) {
+        error = "not a client";
+        return false;
     }
-    error = "the transport refused the connect";
-    return false;
+    net::ConnectToken parsed;
+    jage::net::WebEndpoint to;
+    if (!check_ticket(token, parsed, error)) return false;
+    std::unique_ptr<net::Link> link = web_link_for(endpoint, parsed, to, error);
+    return link != nullptr && web_connect(switch_link(token, parsed, std::move(link), to.server_address(), nullptr, error, from), to, error);
 }
 
 bool Session::switch_server(std::span<const std::uint8_t> token, std::string& error, NetTick from, const net::SimPath* path) {
@@ -745,7 +770,7 @@ bool Session::switch_server(std::span<const std::uint8_t> token, std::string& er
         return false;
     }
     if (transport_client_ != nullptr && jage::net::is_web_address(transport_client_->server_address())) {
-        error = "the connection is a web session and the ticket names the next server's UDP address alone";
+        error = "the connection is a web session and no web endpoint of the next server is named, only the UDP address of its ticket";
         return false;
     }
     net::ConnectToken parsed;

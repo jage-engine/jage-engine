@@ -63,7 +63,7 @@ struct GmEdit {
 // How a handover started: by where the body stands, or by game code (manual 33, "Handover on the client").
 enum class ZoneHandoverKind : std::uint8_t { Border = 0, Teleport = 1, Departure = 2, Resurrection = 3 };
 [[nodiscard]] std::string_view zone_handover_kind_name(ZoneHandoverKind kind) noexcept;
-// How a handover ended: ok, or why its body stayed. An event to a client carries NotSynced to Cancelled.
+// How a handover ended: ok, or why its body stayed. An event to a client carries NotSynced to Cancelled, or NoWebEndpoint.
 enum class ZoneHandoverCode : std::uint16_t {
     Ok = 0,
     BadRequest = 1,       // a pose that is not finite, a rotation that is no unit quaternion, kind Border or unknown
@@ -86,6 +86,7 @@ enum class ZoneHandoverCode : std::uint16_t {
     Cancelled = 18,  // the body went during the try
     Forbidden = 19,  // the caller may not hand characters over
     CarriedState = 20,    // the state of the travelling body could not be carried
+    NoWebEndpoint = 21,   // the player is in a browser and the other server names no endpoint for pages
 };
 [[nodiscard]] std::string_view zone_handover_code_name(ZoneHandoverCode code) noexcept;
 

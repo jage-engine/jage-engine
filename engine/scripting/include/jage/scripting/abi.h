@@ -2505,7 +2505,7 @@ typedef int32_t (*JagePlatformFn)(uint32_t operation, const char* key, uint32_t 
     X(uint32_t, terrain_layer_mask, (uint32_t index, float* rgba, float* depth), "presentation only, world layer index to four linear mask means or constants and material blend depth, returns 0 absent, 1 constants, 2 mask")
 /* A switch in place on which the own body runs on (manual 27, "Switching servers"), appended at the end of JageApi. */
 #define JAGE_ABI_NET_BORDER(X) \
-    X(int32_t, net_switch_server_from, (JageWorld* world, const uint8_t* token, uint32_t length, uint32_t from), "net_switch_server with the old server's tick the travelling body is of (ZoneHandover.tick): the own body is predicted on through the gap and its commands after that tick go to the next server; 0 is net_switch_server")
+    X(int32_t, net_switch_server_from, (JageWorld* world, const uint8_t* token, uint32_t length, uint32_t from), "net_switch_server with the old server's tick the travelling body is of (ZoneHandover.tick): the own body is predicted on through the gap and its commands after that tick go to the next server; 0 is net_switch_server. The next server's endpoint may stand behind the token's 1024 bytes")
 
 /* Where a client draws its ghosts (manual 27, "Between two steps"), appended at the end of JageApi. */
 #define JAGE_ABI_NET_DRAW(X) \

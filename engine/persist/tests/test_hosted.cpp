@@ -9,11 +9,13 @@
 #include "jage/build/publish.hpp"
 #include "jage/persist/hosted_world.hpp"
 #include "jage/persist/kv.hpp"
+#include "jage/persist/server_events.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/replication/session.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/sim/sim.hpp"
+#include "jage/test/network.hpp"
 #include "jage/test/project.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
@@ -211,4 +213,60 @@ JAGE_TEST(hosted, texts_name_the_server_by_the_first_word_of_its_label) {
     HostedWorldConfig c = streamed_config(root);
     c.world = "nowhere";
     check(!r.open(std::move(c), project, platform::join(root, "store"), error) && error == "the server's project has no document nowhere", "a missing document: " + error);
+}
+
+JAGE_TEST(hosted, a_client_follows_a_handover_to_the_web_endpoint_it_names) {
+    namespace net = jage::net;
+    const auto ticket = [](const replication::Session& server, std::uint64_t client_id) {
+        std::array<std::uint8_t, net::kConnectTokenBytes> token{};
+        const net::Address at = server.listen_address();
+        net::TokenRequest r;
+        r.client_id = client_id;
+        r.now_unix = static_cast<std::uint64_t>(platform::wall_ns() / 1'000'000'000);
+        r.expire_seconds = r.timeout_seconds = jage::test::kNetworkBudgetSeconds;
+        r.servers = std::span<const net::Address>(&at, 1);
+        r.key_id = replication::kLocalKeyId;
+        check(net::issue_connect_token(replication::local_token_key(), r, token), "a ticket is issued");
+        return token;
+    };
+    std::string error;
+    std::vector<std::unique_ptr<replication::Session>> servers;
+    for (const char* name : {"west", "east"}) {
+        replication::SessionOptions so;
+        so.role = replication::NetRole::Server;
+        so.name = name;
+        so.web.websocket = std::uint16_t{0};
+        so.web.options.hosts = {"*"};
+        so.web.options.origins = {"*"};
+        servers.push_back(std::make_unique<replication::Session>(so));
+        check(servers.back()->listen(net::Address::ipv4(127, 0, 0, 1, 0), error) && servers.back()->web_endpoints().size() == 1, "a server listens: " + error);
+    }
+    replication::Session &west = *servers[0], &east = *servers[1];
+    replication::SessionOptions co;
+    co.role = replication::NetRole::Client;
+    replication::Session client(co);
+    follow_handovers(client);
+    check(client.connect_web(west.web_endpoints().front(), ticket(west, 600), error), "the client connects: " + error);
+    client.world().add(client.client()->connection(), ecs::type_id<replication::NetInGame>());
+    const auto joins = [&](replication::Session& server) {
+        const auto in = [&] { return server.transport_server()->client_count() == 1 && client.transport_client()->state() == net::ClientState::Connected && client.client()->synchronised(); };
+        for (const std::int64_t end = platform::monotonic_ns() + jage::test::kNetworkBudgetNs; platform::monotonic_ns() < end && !in();) {
+            west.update();
+            east.update();
+            client.update();
+            platform::sleep_ns(1'000'000);
+        }
+        return in();
+    };
+    check(joins(west), "it plays on the first server");
+    const ecs::Entity connection = client.client()->connection();
+    ZoneHandover grant;
+    const auto token = ticket(east, 601);
+    std::vector<std::uint8_t> both(token.begin(), token.end());
+    for (const char c : east.web_endpoints().front()) both.push_back(static_cast<std::uint8_t>(c));
+    set_payload(grant.bytes, both);
+    ecs::Entity there;
+    for (std::int32_t id = 1; id < 8 && !there.valid(); ++id) there = west.server()->connection(id);
+    check(there.valid() && west.server()->send(grant, there, true), "the grant is sent");
+    check(joins(east) && client.client()->connection() == connection && jage::net::is_web_address(client.transport_client()->server_address()), "it plays on the second server, on the same connection and over a web session");
 }

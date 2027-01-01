@@ -3336,7 +3336,7 @@ namespace Jage.Native
         public delegate* unmanaged<ulong, uint> material_programs;
         /// <summary>presentation only: the shaders and pipelines asked for up to the last frame that are not made yet</summary>
         public delegate* unmanaged<uint> programs_in_making;
-        /// <summary>net_switch_server with the old server's tick the travelling body is of (ZoneHandover.tick): the own body is predicted on through the gap and its commands after that tick go to the next server; 0 is net_switch_server</summary>
+        /// <summary>net_switch_server with the old server's tick the travelling body is of (ZoneHandover.tick): the own body is predicted on through the gap and its commands after that tick go to the next server; 0 is net_switch_server. The next server's endpoint may stand behind the token's 1024 bytes</summary>
         public delegate* unmanaged<JageWorld*, byte*, uint, uint, int> net_switch_server_from;
         /// <summary>server: lag compensation in double world coordinates at a tick and fraction; hit_data[4] is distance and world point</summary>
         public delegate* unmanaged<JageWorld*, uint, float, double*, double*, double, ulong, ulong*, double*, uint*, int> net_lag_raycast_world;

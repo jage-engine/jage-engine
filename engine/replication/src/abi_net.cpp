@@ -508,11 +508,13 @@ std::int32_t net_switch_server_from(JageWorld* w, const std::uint8_t* token, std
     Session* s = session(w);
     if (s == nullptr || s->client() == nullptr) return 0;
     s->client()->clear_version_refusal();
-    if (token == nullptr || n != net::kConnectTokenBytes) return 0;
-    const std::span<const std::uint8_t> bytes(token, n);
-    const bool anchored = s->targets_in_process_server(bytes) && anchor_unstepped_clock();
+    // the next server's endpoint may stand behind the token, as ZoneHandover carries both
+    if (token == nullptr || n < net::kConnectTokenBytes) return 0;
+    const std::span<const std::uint8_t> bytes(token, net::kConnectTokenBytes);
+    const std::string_view to(reinterpret_cast<const char*>(token) + net::kConnectTokenBytes, n - net::kConnectTokenBytes);
+    const bool anchored = !jage::net::is_web_endpoint(to) && s->targets_in_process_server(bytes) && anchor_unstepped_clock();
     std::string error;
-    if (s->switch_server(bytes, error, NetTick{from})) return 1;
+    if (s->switch_server(to, bytes, error, NetTick{from})) return 1;
     if (anchored) release_connect_anchor();
     core::emit(core::Severity::Error, "replication", "the switch of " + s->name() + " was refused: " + error);
     return 0;
