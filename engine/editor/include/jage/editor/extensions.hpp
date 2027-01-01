@@ -41,6 +41,13 @@ struct PanelEntry {
 extern core::Registry<PanelEntry> panel_registry;
 [[nodiscard]] std::unique_ptr<Panel> make_registered_panel(std::string_view id);
 
+// A layout a library brings, listed under Window > Layouts; one a person saves under its title takes its place.
+struct LayoutEntry {
+    std::string_view id, title;  // `layout.load` takes both
+    std::string_view layout;     // JSON as `layout.save` writes it
+};
+extern core::Registry<LayoutEntry> layout_registry;
+
 // The server session of multiplayer play, null while none plays.
 [[nodiscard]] replication::Session* play_server_session(Session& session);
 
@@ -72,6 +79,7 @@ extern core::Registry<InspectorAction> inspector_action_registry;
 
 #define JAGE_EDITOR_SESSION_HOOK(...) JAGE_REGISTER(::jage::editor::session_hook_registry, ::jage::editor::SessionHook{__VA_ARGS__})
 #define JAGE_EDITOR_PANEL(...) JAGE_REGISTER(::jage::editor::panel_registry, ::jage::editor::PanelEntry{__VA_ARGS__})
+#define JAGE_EDITOR_LAYOUT(...) JAGE_REGISTER(::jage::editor::layout_registry, ::jage::editor::LayoutEntry{__VA_ARGS__})
 #define JAGE_EDITOR_CHANNEL_CLASS(...) JAGE_REGISTER(::jage::editor::channel_class_registry, ::jage::editor::ChannelClassEntry{__VA_ARGS__})
 #define JAGE_EDITOR_IMAGE_SOURCE(...) JAGE_REGISTER(::jage::editor::image_source_registry, ::jage::editor::ImageSource{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_ACTION(...) JAGE_REGISTER(::jage::editor::inspector_action_registry, ::jage::editor::InspectorAction{__VA_ARGS__})

@@ -1,8 +1,10 @@
 // Docking UX tests: live tab drop preview, persistent floating windows, maximise, named layouts, and optional Retina stills.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "jage/assets/image.hpp"
@@ -10,6 +12,7 @@
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/docking.hpp"
+#include "jage/editor/extensions.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/editor/session.hpp"
@@ -315,6 +318,31 @@ JAGE_TEST(docking, panel_maximise_and_reopen_closed_panel) {
 }
 
 // Named layouts in Window > Layouts, layout.save/load/reset, panel.maximise, MCP/CLI twins, and optional 2880x1800 stills.
+namespace {
+constexpr std::string_view kBench = R"({"version": 1, "root": {"id": 1, "split": "horizontal", "ratio": 0.5, "first": {"id": 2, "tabs": ["viewport"], "active": 0}, "second": {"id": 3, "tabs": ["console"], "active": 0}}, "floating": []})";
+}
+JAGE_EDITOR_LAYOUT(.id = "test.bench", .title = "Test Bench", .layout = kBench);
+
+JAGE_TEST(docking, a_library_brings_a_layout) {
+    jage::test::TempDir temp("library-layout", false);
+    const ScopedEnv env_layouts("JAGE_EDITOR_LAYOUTS", p::join(temp.path(), "editor-layouts.json"));
+    ed::Session s;
+    const auto names = [&] {
+        std::vector<std::string> out;
+        for (const jage::ui::MenuItem& row : ed::menu_items(s, ed::DockLayout{}, "Window/Layouts", {})) out.push_back(row.text);
+        return out;
+    };
+    const std::vector<std::string> rows = names();
+    JAGE_CHECK(std::count(rows.begin(), rows.end(), "Test Bench") == 1);
+    JAGE_CHECK(s.run("layout.load", obj({{"name", j::Value("test.bench")}})).ok && s.active_layout == "Test Bench");
+    ed::DockLayout bench;
+    JAGE_CHECK(bench.from_json(s.layout) && bench.panels() == (std::vector<std::string>{"viewport", "console"}));
+    // a layout saved under its title takes its place, and the menu has the title once
+    JAGE_CHECK(s.run("layout.reset").ok && s.run("layout.save", obj({{"name", j::Value("Test Bench")}})).ok && s.run("layout.load", obj({{"name", j::Value("Test Bench")}})).ok);
+    const std::vector<std::string> saved = names();
+    JAGE_CHECK(bench.from_json(s.layout) && bench.panels().size() > 2 && std::count(saved.begin(), saved.end(), "Test Bench") == 1);
+}
+
 JAGE_TEST(docking, named_layouts_menus_mcp_cli_and_optional_stills) {
     const jage::test::TempDir temp("dock-layouts");
     const std::string layouts_path = p::join(temp.path(), "editor-layouts.json");

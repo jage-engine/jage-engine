@@ -2,6 +2,7 @@
 #include "edit_step.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/docking.hpp"
+#include "jage/editor/extensions.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/confine.hpp"
 #include "jage/platform/file.hpp"
@@ -12,6 +13,9 @@
 #include <memory>
 
 namespace jage::editor {
+
+constinit core::Registry<LayoutEntry> layout_registry{"editor layouts", "editor", [](const LayoutEntry& l) noexcept { return l.id; }};
+
 namespace {
 using core::json::Array;
 using core::json::Object;
@@ -75,7 +79,9 @@ void step_layout(Session& s, std::string title, const Value& before, std::string
 
 Array layout_names_array() {
     Array arr;
-    for (const std::string& n : saved_layout_names()) arr.emplace_back(n);
+    const std::vector<std::string> saved = saved_layout_names();
+    for (const std::string& n : saved) arr.emplace_back(n);
+    for (const LayoutEntry& l : layout_registry.all()) if (std::find(saved.begin(), saved.end(), l.title) == saved.end()) arr.emplace_back(std::string(l.title));
     return arr;
 }
 
@@ -114,15 +120,19 @@ CommandResult cmd_layout_save(Session& s, const CommandArgs& a) {
 }
 
 CommandResult cmd_layout_load(Session& s, const CommandArgs& a) {
-    const std::string name = trim_copy(a.str("name"));
+    std::string name = trim_copy(a.str("name"));
     if (name.empty()) return CommandResult::fail("name is required");
+    const auto& brought = layout_registry.all();
+    const auto library = std::find_if(brought.begin(), brought.end(), [&](const LayoutEntry& l) { return l.id == name || l.title == name; });
+    if (library != brought.end()) name = std::string(library->title);
     Value loaded;
     if (name == "Default") {
         DockLayout def;
         loaded = def.to_json();
     } else {
         std::string error;
-        if (!load_named_layout(name, loaded, error)) return CommandResult::fail(error);
+        core::json::ParseError wrong;
+        if (!load_named_layout(name, loaded, error) && (library == brought.end() || !core::json::parse(library->layout, loaded, wrong))) return CommandResult::fail(error);
         DockLayout check(s);
         if (!check.from_json(loaded)) return CommandResult::fail("saved layout '" + name + "' is malformed");
         loaded = check.to_json();

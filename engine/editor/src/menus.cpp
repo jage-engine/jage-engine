@@ -634,6 +634,12 @@ struct Builder {
                     out.push_back(item(r.command, Value(Object{{"name", Value(name)}}), name, name));
                     out.back().checked = s.active_layout == name;
                 }
+                for (const LayoutEntry& l : layout_registry.all()) {
+                    const std::string title(l.title);
+                    if (std::any_of(out.begin(), out.end(), [&](const ui::MenuItem& row) { return row.text == title; })) continue;
+                    out.push_back(item(r.command, Value(Object{{"name", Value(title)}}), title, title));
+                    out.back().checked = s.active_layout == title;
+                }
                 break;
         }
     }
