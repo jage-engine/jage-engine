@@ -87,7 +87,8 @@ esac
         for folder in runner.iterdir():
             shutil.rmtree(folder)
         (game / "project.json").write_text(json.dumps({"name": "Game", "settings": {"player": {"version": "1.0.0"}}, **({"engine": engine} if engine else {})}, indent=2))
-        r = run("bash", game / "tools/install_jage.sh", *args, HOME=str(home), RUNNER_TEMP=str(runner), PATH=f"{shims}:{env['PATH']}")
+        r = run("bash", game / "tools/install_jage.sh", *args, HOME=str(home), RUNNER_TEMP=str(runner), PATH=f"{shims}:{env['PATH']}",
+                JAGE_USER_CACHE_DIR=str(home / "jage-cache"), JAGE_USER_DATA_DIR=str(home / "jage-data"))
         check(r.returncode == code, f"install_jage.sh {' '.join(args)} for {engine}: exit {r.returncode}, expected {code}\n{r.stdout}{r.stderr}")
         check(code == 0 or (r.stdout == "" and r.stderr.startswith("install_jage: ") and r.stderr.count("\n") == 1), f"the refusal of {engine} is not one sentence: {r.stdout}{r.stderr}")
         check(sorted(p.name for p in kept.parent.iterdir()) == ([kept.name] if kept.exists() else []) if kept.parent.exists() else True, "the script left a file beside the kept archive")
