@@ -48,8 +48,9 @@ constexpr std::uint32_t kDecalEntryBits = 7u, kDecalStraightEdges = 8u;
 // The renderer feature "Decal": DBuffer runs at AfterRenderingPrePasses, Screen Space at AfterRenderingOpaques.
 class DecalFeature final : public RendererFeature {
 public:
+    static constexpr std::string_view kName = "Decal";
     explicit DecalFeature(DecalSettings s);
-    [[nodiscard]] std::string_view name() const noexcept override { return "Decal"; }
+    [[nodiscard]] std::string_view name() const noexcept override { return kName; }
     [[nodiscard]] bool wanted_by(const RenderSettings& settings) const noexcept override { return settings.effects.decals; }
     [[nodiscard]] bool needs_renderers() const noexcept override { return true; }
     [[nodiscard]] RenderPassEvent event() const noexcept override;

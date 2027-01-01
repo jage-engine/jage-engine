@@ -6,6 +6,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -220,6 +221,7 @@ struct TerrainRenderer::Impl final : renderer::ProceduralSource, renderer::Terra
     [[nodiscard]] detail::ReliefState& relief_state() { if (relief == nullptr) relief = std::make_unique<detail::ReliefState>(); return *relief; }
     [[nodiscard]] bool relief_wanted(const renderer::RenderSettings& s) const noexcept;
     [[nodiscard]] bool relief_asked(const renderer::RenderSettings& s) const noexcept;   // by the world and the settings, whatever the device can
+    [[nodiscard]] std::optional<std::size_t> relief_form(const renderer::RenderSettings& s) const noexcept;  // of ReliefState::forms, none for the plain ground
     bool relief_told = false;  // that the device cannot
     [[nodiscard]] bool relief_make(bool flat, std::string& error);           // the mesh and the materials, once
     [[nodiscard]] detail::ReliefField* relief_field(const renderer::ProceduralView& v, std::vector<renderer::ProceduralDraw>& out);  // this camera's, its tiles of the frame listed; null: the plain ground
@@ -241,6 +243,7 @@ struct TerrainRenderer::Impl final : renderer::ProceduralSource, renderer::Terra
     void record(renderer::Renderer& renderer, const renderer::ProceduralView& v, std::vector<rendergraph::ResourceUse>& reads) override {
         (void)renderer; (void)v; (void)reads;
     }
+    void next_materials(std::uint32_t present, const renderer::RenderSettings& next, std::vector<std::uint32_t>& out) const override;
     [[nodiscard]] bool reaches_shadow_distance(const renderer::RenderSettings& s) const noexcept override {
         return !orphaned && s.terrain && stats.resident != 0;
     }
