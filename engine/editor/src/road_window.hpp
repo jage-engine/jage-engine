@@ -55,7 +55,17 @@ struct Trace {
     std::vector<XZ> points;
     bool broken = false;
 };
+enum class RailInk { head, sleeper, route, platform, open, closed };
+struct RailStroke {
+    XZ a, b;
+    RailInk ink;
+};
+struct RailStrokes {
+    XZ low{1e20,1e20}, high{-1e20,-1e20};
+    std::vector<RailStroke> lines;
+};
 struct Path {
+    std::vector<RailStrokes> rails;
     std::vector<roads::Sample> samples;
     std::vector<double> ground;
     std::vector<std::uint32_t> triangles;

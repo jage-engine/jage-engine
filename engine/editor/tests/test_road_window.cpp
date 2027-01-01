@@ -1203,6 +1203,13 @@ JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
     JAGE_CHECK(ui.frame() && ui.frame());
     const auto& st = rw::state(ui.g.session);
     JAGE_CHECK(st.rail_seconds == 7 && st.drawing->rail_checks.empty());
+    const auto& groups = st.drawing->paths.at("line").rails;
+    JAGE_CHECK(groups.size() > 5);
+    for (const auto& group : groups) {
+        JAGE_CHECK(!group.lines.empty() && group.lines.size() <= 64);
+        for (const auto& stroke : group.lines)
+            JAGE_CHECK(stroke.a.x >= group.low.x && stroke.b.x <= group.high.x);
+    }
     if (st.drawing->routes.size() != 1) { JAGE_CHECK(false); return; }
     const auto& route = st.drawing->routes.front();
     JAGE_CHECK(route.service.cars == 3 && route.motion(7).travel == 100 && route.motion(7).speed == 0);

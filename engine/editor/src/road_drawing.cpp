@@ -55,6 +55,51 @@ void Drawing::rebuild(const roads::Ground& below) {
             const auto j = i*2;
             if (i) path.triangles.insert(path.triangles.end(),{j-2,j-1,j,j,j-1,j+1});
         }
+        const auto index = railway.find(id);
+        if (index >= railway.tracks.size()) continue;
+        const auto& t = railway.tracks[index];
+        const auto at = [&](double m, double side) {
+            const auto v = t.at(m).point(side);
+            return XZ{v.x,v.z};
+        };
+        const auto segment = [&](XZ a, XZ b, RailInk ink) {
+            if (path.rails.empty() || path.rails.back().lines.size() == 64) path.rails.emplace_back();
+            auto& group = path.rails.back();
+            group.lines.push_back({a,b,ink});
+            for (auto v : {a,b}) {
+                group.low.x = std::min(group.low.x,v.x);
+                group.low.z = std::min(group.low.z,v.z);
+                group.high.x = std::max(group.high.x,v.x);
+                group.high.z = std::max(group.high.z,v.z);
+            }
+        };
+        const auto stroke = [&](double start, double end, double side, RailInk ink) {
+            auto a = at(start,side);
+            const double step = std::max(2.,(end-start)/4096);
+            for (double m = start; m < end; m += step) {
+                const auto b = at(std::min(m+step,end),side);
+                segment(a,b,ink);
+                a = b;
+            }
+        };
+        if (!t.suspended) {
+            const double spacing = t.sleeper*std::max(1.,std::ceil(t.line.length()/(4096*t.sleeper)));
+            for (double m = 0; m < t.line.length(); m += spacing)
+                segment(at(m,-t.head()-0.45),at(m,t.head()+0.45),RailInk::sleeper);
+        }
+        stroke(0,t.line.length(),t.head(),RailInk::head);
+        if (!t.suspended) stroke(0,t.line.length(),-t.head(),RailInk::head);
+        for (const auto& platform : t.platforms) stroke(platform.from,platform.to,platform.side*platform.distance,RailInk::platform);
+        for (const auto& sw : railway.switches) {
+            if (sw.continuation) continue;
+            if (sw.main == index && !sw.divert) {
+                const double b = std::clamp(sw.metre+sw.along*18,0.,t.line.length());
+                stroke(std::min(sw.metre,b),std::max(sw.metre,b),0,RailInk::route);
+            }
+            if (sw.branch == index && sw.divert)
+                stroke(sw.from ? 0 : std::max(0.,t.line.length()-18),sw.from ? std::min(18.,t.line.length()) : t.line.length(),0,RailInk::route);
+        }
+        for (const auto& deck : t.decks) stroke(deck.from,deck.to,0,t.closed ? RailInk::closed : RailInk::open);
     }
 }
 
@@ -144,40 +189,26 @@ void paint_paths(const State& st, const Element& e, ui::DrawList& out, const Rec
             right = b;
         }
         out.mesh(vertices,path.triangles,0);
-        const auto index = d.railway.find(id);
-        if (index >= d.railway.tracks.size()) continue;
-        const auto& t = d.railway.tracks[index];
-        const auto at = [&](double m, double side) {
-            const auto v = t.at(m).point(side);
-            return screen({v.x,v.z});
+        const auto visible = [&](XZ a, XZ b) {
+            return std::max(a.x,b.x) >= r.x && std::min(a.x,b.x) <= r.x+r.width &&
+                   std::max(a.z,b.z) >= r.y && std::min(a.z,b.z) <= r.y+r.height;
         };
-        const auto stroke = [&](double start, double end, double side, float width, ui::Color ink) {
-            auto a = at(start,side);
-            const double step = std::max(2.,(end-start)/4096);
-            for (double m = start; m < end; m += step) {
-                const auto b = at(std::min(m+step,end),side);
-                line(out,a,b,width,ink);
-                a = b;
+        for (const auto& group : path.rails) {
+            if (!visible(screen(group.low),screen(group.high))) continue;
+            for (const auto& stroke : group.lines) {
+                if (stroke.ink == RailInk::sleeper && st.map.zoom < 3) continue;
+                const auto a = screen(stroke.a), b = screen(stroke.b);
+                if (!visible(a,b)) continue;
+                switch (stroke.ink) {
+                case RailInk::sleeper: line(out,a,b,1,edge); break;
+                case RailInk::head: line(out,a,b,1.5f,fg); break;
+                case RailInk::route: line(out,a,b,3,fill); break;
+                case RailInk::platform: line(out,a,b,4,fill); break;
+                case RailInk::open: line(out,a,b,4,edge); break;
+                case RailInk::closed: line(out,a,b,4,cut); break;
+                }
             }
-        };
-        if (!t.suspended && st.map.zoom >= 3) {
-            const double spacing = t.sleeper*std::max(1.,std::ceil(t.line.length()/(4096*t.sleeper)));
-            for (double m = 0; m < t.line.length(); m += spacing)
-                line(out,at(m,-t.head()-0.45),at(m,t.head()+0.45),1,edge);
         }
-        stroke(0,t.line.length(),t.head(),1.5f,fg);
-        if (!t.suspended) stroke(0,t.line.length(),-t.head(),1.5f,fg);
-        for (const auto& platform : t.platforms) stroke(platform.from,platform.to,platform.side*platform.distance,4,fill);
-        for (const auto& sw : d.railway.switches) {
-            if (sw.continuation) continue;
-            if (sw.main == index && !sw.divert) {
-                const double b = std::clamp(sw.metre+sw.along*18,0.,t.line.length());
-                stroke(std::min(sw.metre,b),std::max(sw.metre,b),0,3,fill);
-            }
-            if (sw.branch == index && sw.divert)
-                stroke(sw.from ? 0 : std::max(0.,t.line.length()-18),sw.from ? std::min(18.,t.line.length()) : t.line.length(),0,3,fill);
-        }
-        for (const auto& deck : t.decks) stroke(deck.from,deck.to,0,4,t.closed ? cut : edge);
     }
     for (const auto& route : d.routes) {
         const auto m = route.motion(st.rail_seconds);

@@ -600,7 +600,7 @@ The mono generator in chapter 30 reads only the speed and accumulated joint coun
 
 Choose **Draw** and **Railway**. With road snapping on, click a through track to attach the end of a new branch. Roads snap to other roads and tracks to other tracks. A road crossing the track at running height gets a level crossing.
 
-Use **Move** to select a track. The **Railway** card controls gauge, cant limit, transition, sleeper and joint distances, wire, suspension and gates. At free ends choose a buffer. At attached ends choose whether to divert. A green stroke marks the selected route. For a platform choose **From** and **To** on the Section card and a side under **Platform**. Set its height and offset. Choose **None** to remove it.
+Use **Move** to select a track. The **Railway** card controls gauge, cant limit, transition, sleeper and joint distances, wire, suspension and gates. At free ends choose a buffer. At attached ends choose whether to divert. A green stroke marks the selected route. The drawing job prepares groups of up to 64 strokes for rails, platforms, switches, decks and sleepers. A repaint skips groups and strokes outside the view. For a platform choose **From** and **To** on the Section card and a side under **Platform**. Set its height and offset. Choose **None** to remove it.
 
 Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Stops (m)** as a list like `[120,350]` and **Dwell (s)**. Type a time in **Preview (s)** to see every car at that second. The first car uses the selection colour. This control runs `roads.train` with `seconds`. The time belongs to the view. Edits to the timetable go through `roads.edit` and undo with the network.
 
