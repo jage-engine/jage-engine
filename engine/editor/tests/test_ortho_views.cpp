@@ -476,6 +476,12 @@ JAGE_TEST(ortho_views, gpu_grid_planes_picking_snapping_drop_and_twins) {
     JAGE_CHECK(ed::world_to_view(s.camera, 480.0f, 320.0f, blue_pt, sx, sy, sd));
     const ed::CommandResult pick = s.run("viewport.pick", obj({{"x", num(sx)}, {"y", num(sy)}, {"width", j::Value(480)}, {"height", j::Value(320)}, {"mode", j::Value("replace")}}));
     JAGE_CHECK(pick.ok && s.primary() == blue);
+    // The marker test adds one percent and five centimetres to the id pass's distance to the top face.
+    const float limit = (sd - 0.5f) * 1.01f + 0.05f;
+    const std::array<float, 3> markers[]{{sx, sy, limit - 0.01f}, {sx, sy, limit + 0.01f}};
+    std::vector<bool> hidden;
+    ed::scene_view(s).covered(markers, hidden);
+    JAGE_CHECK(hidden.size() == 2 && !hidden[0] && hidden[1]);
 
     // 3. World-grid snapping via move gizmo drag in Front orthographic view.
     JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(1.5)}, {"z", j::Value(10.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(0.0)}, {"focus", j::Value(10.0)}})).ok);

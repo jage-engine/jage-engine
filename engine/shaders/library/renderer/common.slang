@@ -110,7 +110,7 @@ public struct CameraData {
     public float4 water_tilt;      // xy the surface's slope along x and z at the camera, z the lens map's bindless index (0 none), w half its side in metres
     public uint4 gather;           // result, sampler, bounce direction texture, flags (bit 0: vertex bounce)
     public uint4 reflections;      // x the traced reflections' bindless index (kNoReflections none), y 1 where the prepass writes its marks (prepass_mark), for the reflections or the final gather, z their depth and length, w source pixels a texel
-    public uint4 reflections_glass; // the transparents' twin of x and z (kNoReflections none), zw 0
+    public uint4 reflections_glass; // the transparents' twin of x and z (kNoReflections none), w marks an already forward projection
     public float4 fog_plane;       // a mirrored camera's mirror (xyz its normal, w its offset): the fog starts behind it; 0 none
     public float4 prev_time;       // the last frame's time, sin_time and cos_time; all zero without a last frame or where no motion is written
     public float4 prev_sin_time;

@@ -2636,6 +2636,22 @@ JAGE_TEST(rain_drops, heavy_rain_is_many_faint_streaks_near_and_finer_ones_far) 
         return look(40, s.width / 2 - 40);
     };
     const Seen near = wall_at(16), far = wall_at(120);
+    std::string dir;
+    namespace pf = jage::platform;
+    if (pf::get_env("JAGE_RAIN_PICTURES", dir) && !dir.empty()) {
+        jage::assets::Image image;
+        image.width = s.width;
+        image.height = s.height;
+        std::string error;
+        JAGE_CHECK(rig.rnd->render_to_image(w, s, image.pixels, error));
+        JAGE_CHECK(pf::create_directories(dir) && pf::write_file(pf::join(dir, "rain.png"), jage::assets::encode_png(image)));
+    }
+    auto& lens = *w.get<rn::Camera>(st.camera);
+    const float saved_near = lens.near_plane;
+    lens.near_plane = 0.02f;
+    const Seen close_clip = wall_at(120);
+    lens.near_plane = saved_near;
+    JAGE_CHECK(close_clip.covered > 1.15 * near.covered && close_clip.mean > near.mean);
     // the even sky, the sun behind the camera: before its glow a drop throws light out of the way
     w.get<wk::Sky>(st.sky)->sun_azimuth += 180;
     const Seen sky = look(s.width / 2 + 40, s.width - 40);

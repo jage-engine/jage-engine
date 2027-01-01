@@ -49,7 +49,7 @@ struct CameraBlock {
     float water_medium[4], water_glow[4], water_scatter[4], water_tilt[4];  // the water the camera is in (common.slang, water_under.slang)
     std::uint32_t gather[4];  // the cell bounce's direction texture and flags (common.slang)
     std::uint32_t reflections[4];  // the traced reflections' result, the prepass marks (common.slang)
-    std::uint32_t reflections_glass[4];  // the transparents' result
+    std::uint32_t reflections_glass[4];  // the transparents' result, w marks an already forward projection
     float fog_plane[4];  // a mirrored camera's mirror, where its fog starts
     float prev_time[4], prev_sin_time[4], prev_cos_time[4];  // the last frame's time rows (common.slang)
     float snow[4], snow_wind[4], snow_place[4];  // the lying snow (common.slang, snow.slang)

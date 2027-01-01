@@ -2,6 +2,7 @@
 import bindless;
 import common;
 
+#include "camera_depth.slang"
 struct ClearPush { float4 colour; };  // the forward pass' clear value
 ConstantBuffer<ClearPush> gPush;
 
@@ -15,7 +16,7 @@ struct ClearOut {
 // Clip triangle from vertex index (source: own, manual 15 "Lights in the fog")
 [shader("vertex")]
 float4 vsClear(uint id : SV_VertexID) : SV_Position {
-    return float4(float2((id << 1) & 2, id & 2) * 2.0 - 1.0, 1.0, 1.0);
+    return float4(float2((id << 1) & 2, id & 2) * 2.0 - 1.0, camera_sky(kCameraReversed), 1.0);
 }
 // source: own, manual 15 "Lights in the fog"
 [shader("fragment")]

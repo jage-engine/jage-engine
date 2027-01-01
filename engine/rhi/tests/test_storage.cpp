@@ -786,10 +786,11 @@ JAGE_TEST(reference, storage_new_formats_and_a_depth_view_read_back_what_was_wri
 }
 
 // The four depths of a pixel resolve to the farthest: a pixel half covered by the near quad keeps the depth behind it.
-JAGE_TEST(reference, a_multisampled_depth_resolves_to_the_farthest_sample) {
+namespace {
+void check_depth_resolve(bool minimum) {
     std::unique_ptr<r::Device> dev = storage_suite_device();
     if (!dev) return;
-    const bool resolves = dev->capabilities().depth_resolve_farthest && r::supported_samples(dev->capabilities(), 4) == 4;
+    const bool resolves = (minimum ? dev->capabilities().depth_resolve_min : dev->capabilities().depth_resolve_farthest) && r::supported_samples(dev->capabilities(), 4) == 4;
     if (dev->capabilities().backend == r::Backend::Metal) JAGE_CHECK(resolves);
     if (!resolves) {
         const bool d3d12 = dev->capabilities().backend == r::Backend::D3D12;
@@ -863,6 +864,7 @@ JAGE_TEST(reference, a_multisampled_depth_resolves_to_the_farthest_sample) {
     rp.depth.texture = samples;
     rp.depth.store = r::StoreOp::DontCare;
     rp.depth.resolve = farthest;
+    rp.depth.resolve_mode = minimum ? r::DepthResolve::Minimum : r::DepthResolve::Farthest;
     cl->begin_render_pass(rp);
     cl->set_pipeline(draw);
     cl->set_viewport(r::Viewport{0, 0, kSize, kSize, 0, 1});
@@ -893,8 +895,8 @@ JAGE_TEST(reference, a_multisampled_depth_resolves_to_the_farthest_sample) {
     std::vector<float> got(kSize * kSize * 4);
     std::memcpy(got.data(), dev->map(back), ob.size);
     dev->unmap(back);
-    std::printf("    a row of farthest depths: %.2f %.2f %.2f %.2f\n", static_cast<double>(got[0]), static_cast<double>(got[4]), static_cast<double>(got[8]), static_cast<double>(got[12]));
-    for (std::uint32_t i = 0; i < kSize * kSize; ++i) JAGE_CHECK(got[i * 4] == (i % kSize < 2 ? 0.25f : 0.75f));
+    std::printf("    a row of resolved depths: %.2f %.2f %.2f %.2f\n", static_cast<double>(got[0]), static_cast<double>(got[4]), static_cast<double>(got[8]), static_cast<double>(got[12]));
+    for (std::uint32_t i = 0; i < kSize * kSize; ++i) JAGE_CHECK(got[i * 4] == (i % kSize < (minimum ? 3u : 2u) ? 0.25f : 0.75f));
     dev->destroy_command_list(cl);
     for (const r::TextureHandle t : {samples, farthest, uints}) dev->destroy(t);
     for (const r::BufferHandle b : {vb, out, back}) dev->destroy(b);
@@ -902,6 +904,11 @@ JAGE_TEST(reference, a_multisampled_depth_resolves_to_the_farthest_sample) {
     dev->destroy(draw);
     dev->wait_idle();
 }
+
+}  // namespace
+
+JAGE_TEST(reference, a_multisampled_depth_resolves_to_the_farthest_sample) { check_depth_resolve(false); }
+JAGE_TEST(reference, a_minimum_depth_resolve_keeps_the_nearest_sample_of_a_partial_pixel) { check_depth_resolve(true); }
 
 // A bindless index read after its texture's deferred release names nothing: zeros, not the texels the freed texture held (manual 08, "Released indices").
 // In rhi.lists, which runs without Metal's layers: its shader validation answers a read through a freed id with zeros by itself.

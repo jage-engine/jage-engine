@@ -18,7 +18,7 @@
 #include "jage/platform/process.hpp"
 #include "jage/rendergraph/graph.hpp"
 #include "jage/renderer/components.hpp"
-#include "jage/renderer/depth_pyramid.hpp"
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/renderer/hlod.hpp"
 #include "jage/renderer/math.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -213,6 +213,34 @@ private:
 };
 }  // namespace
 
+JAGE_TEST(occlusiongpu, camera_depth_keeps_the_same_clipping_planes_and_compare_meanings) {
+    using C = jage::rhi::CompareOp;
+    for (const bool rev : {false, true}) {
+        const rn::CameraDepth depth{rev};
+        JAGE_CHECK(depth.nearer() == (rev ? C::Greater : C::Less));
+        JAGE_CHECK(depth.nearer_equal() == (rev ? C::GreaterEqual : C::LessEqual));
+        JAGE_CHECK(depth.compare(C::Greater) == (rev ? C::Less : C::Greater));
+        JAGE_CHECK(depth.compare(C::GreaterEqual) == (rev ? C::LessEqual : C::GreaterEqual));
+        for (const auto op : {C::Equal, C::NotEqual, C::Always, C::Never}) JAGE_CHECK(depth.compare(op) == op);
+        JAGE_CHECK(depth.bias(1.0f) == (rev ? -1.0f : 1.0f));
+        JAGE_CHECK(depth.bias(-2.0f) == (rev ? 2.0f : -2.0f));
+        JAGE_CHECK(depth.bias(-0.5f) == (rev ? 0.5f : -0.5f));
+        JAGE_CHECK(depth.farthest() == (rev ? jage::rhi::DepthResolve::Minimum : jage::rhi::DepthResolve::Farthest));
+        for (const bool ortho : {false, true}) {
+            constexpr float n = 0.02f, f = 1000;
+            const auto base = ortho ? rn::Mat4::orthographic(3, 2, n, f) : rn::Mat4::perspective(0.7f, 1.5f, n, f);
+            const auto p = depth.projection(base, n, f, ortho);
+            JAGE_CHECK(std::fabs(depth.at_distance(p, static_cast<double>(n)) - (1 - depth.clear())) < 1e-6f);
+            JAGE_CHECK(std::fabs(depth.at_distance(p, static_cast<double>(f)) - depth.clear()) < 1e-6f);
+            if (!rev) JAGE_CHECK(std::memcmp(base.m, p.m, sizeof base.m) == 0);
+            if (rev && !ortho) JAGE_CHECK(depth.at_distance(p, 39.996) > depth.at_distance(p, 40.0));
+            const auto reflected = depth.oblique(base);
+            const auto a = base.transform({1, 2, -3, 1}), b = reflected.transform({1, 2, -3, 1});
+            JAGE_CHECK(a.x == b.x && a.y == b.y && a.w == b.w && std::fabs(b.z - (rev ? a.w - a.z : a.z)) < 1e-6f);
+        }
+    }
+}
+
 // One mesh at one transform has one depth to the bit in the depth-normals prepass, the occlusion prepass and the forward pass of every Lit variant.
 JAGE_TEST(occlusiongpu, the_prepasses_and_the_forward_pass_of_every_variant_write_byte_equal_depth) {
     const jage::test::QuietDevices quiet;
@@ -247,9 +275,10 @@ JAGE_TEST(occlusiongpu, the_prepasses_and_the_forward_pass_of_every_variant_writ
     const ecs::TypeId camera_types[] = {ecs::type_id<jage::scene::Transform>(), ecs::type_id<rn::Camera>()};
     const ecs::Entity camera = world.create(camera_types);
     rn::Camera* c = world.get<rn::Camera>(camera);
-    c->fov = 60; c->msaa = 1; c->near_plane = 0.1f; c->far_plane = 400; c->clear_flags = rn::CameraClearFlags::SolidColor;
+    c->fov = 60; c->msaa = 1; c->near_plane = 0.02f; c->far_plane = 400; c->clear_flags = rn::CameraClearFlags::SolidColor;
     world.get<jage::scene::Transform>(camera)->position = {431.1f, 12.4f, -760.7f};
     world.get<jage::scene::Transform>(camera)->rotation = rn::quat_from_euler_degrees(-3, 7, 2);
+    const auto clear = std::bit_cast<std::uint32_t>(rn::camera_depth(*dev).clear());
     std::vector<std::uint32_t> first;
     const auto apart = [](const std::vector<std::uint32_t>& a, const std::vector<std::uint32_t>& b) {
         if (a.size() != b.size() || a.empty()) return a.size() + 1;
@@ -273,7 +302,7 @@ JAGE_TEST(occlusiongpu, the_prepasses_and_the_forward_pass_of_every_variant_writ
         JAGE_CHECK(depths.copied[0] && depths.copied[2]);
         const std::vector<std::uint32_t> prepass = depths.bits(0), forward = depths.bits(2);
         if (v == 0) first = forward;
-        const auto covered = static_cast<std::size_t>(std::count_if(forward.begin(), forward.end(), [](std::uint32_t b) { return b != 0x3F800000u; }));
+        const auto covered = static_cast<std::size_t>(std::count_if(forward.begin(), forward.end(), [clear](std::uint32_t b) { return b != clear; }));
         const std::size_t by_prepass = apart(prepass, forward), by_variant = apart(first, forward);
         std::printf("    %s: %zu pixels covered; apart from the forward depth: %zu in the depth-normals prepass, %zu in the first variant", kVariants[v].name, covered, by_prepass, by_variant);
         JAGE_CHECK(covered > 20000 && by_prepass == 0 && by_variant == 0);
@@ -480,11 +509,11 @@ JAGE_TEST(occlusiongpu, frames_are_byte_equal_with_occlusion_on_and_off_without_
     const jage::test::QuietDevices quiet;
     jage::rhi::DeviceDesc dd;
     dd.name = "occlusion-tests";
-    dd.capabilities_off = {"depth_resolve_farthest"};
+    dd.capabilities_off = {"depth_resolve_farthest", "depth_resolve_min"};
     std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device(dd);
     if (!jage::test::require_graphics_device(dev, "occlusion culling")) return;
     if (rn::refusal_test::skips(*dev, "culling.occlusion")) return;
-    JAGE_CHECK(!dev->capabilities().depth_resolve_farthest);
+    JAGE_CHECK(!rn::camera_depth(*dev).can_resolve(dev->capabilities()));
     std::string error;
     Scene on, off;
     JAGE_CHECK(on.build(*dev, 4, error) && off.build(*dev, 4, error));

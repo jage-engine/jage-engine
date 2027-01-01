@@ -48,6 +48,7 @@ constexpr Flag kFlags[] = {
     {"software", &Capabilities::software, Role::Decides},
     {"sampler_lod_bias", &Capabilities::sampler_lod_bias, Role::Decides},
     {"storage_textures", &Capabilities::storage_textures, Role::Decides},
+    {"depth_resolve_min", &Capabilities::depth_resolve_min, Role::Decides},
     {"depth_resolve_farthest", &Capabilities::depth_resolve_farthest, Role::Decides},
     {"wireframe_fill", &Capabilities::wireframe_fill, Role::Decides},
     {"fragment_storage_textures", &Capabilities::fragment_storage_textures, Role::Decides},

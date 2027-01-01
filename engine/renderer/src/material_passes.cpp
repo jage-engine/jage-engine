@@ -19,6 +19,7 @@
 #include <unordered_map>
 #include <utility>
 
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
@@ -1508,6 +1509,7 @@ r::PipelineHandle Renderer::pipeline(const PipelineKey& key) {
     pd.samples = key.samples;
     pd.alpha_to_coverage = rs.alpha_to_coverage && key.samples > 1 && !key.outline && key.depth_equal != kEqualShade;
     if (key.depth_equal == kEqualShade) { pd.depth.write = false; pd.depth.compare = r::CompareOp::Equal; }
+    pd.depth.compare = camera_depth(device_).compare(pd.depth.compare);
     if (rs.blend && !key.outline) {
         // the material's blend factors, colour and alpha apart
         pd.blend[0].enabled = true;
@@ -1744,6 +1746,7 @@ r::PipelineHandle Renderer::depth_normals_pipeline(std::uint32_t program, std::u
     pd.depth_format = r::Format::D32Float;
     pd.depth.test = true;
     pd.depth.write = true;
+    pd.depth.compare = camera_depth(device_).nearer();
     pd.samples = 1;
     pd.name = "renderer-depth-normals";
     const r::PipelineHandle p = make_pipeline(pd, cause, pending_depth_normals_[key], census_running_ ? std::string_view(census_material_group(program)) : std::string_view());

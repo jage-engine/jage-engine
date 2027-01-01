@@ -1655,6 +1655,42 @@ std::string find_or_add_sg_block(jage::shadergraph::Graph& g, std::string_view d
 }
 }  // namespace
 
+JAGE_TEST(impostorgpu, a_graph_bakes_forward_screen_depth_into_the_blue_channel) {
+    Shared& sh = shared();
+    if (!jage::test::require_graphics_device(sh.renderer, "impostor capture")) return;
+    namespace sg = jage::shadergraph;
+    namespace json = jage::core::json;
+    constexpr auto key = "capture-screen-depth";
+    sg::Graph g = sg::new_graph(key, sg::TargetMaterial::Lit);
+    std::string error, pos, screen;
+    const auto color = find_or_add_sg_block(g, "SurfaceDescription.BaseColor", error);
+    JAGE_CHECK(sg::add_node(g, "Position", 0, 0, json::Value(json::Object{{"space", json::Value("view")}}), pos, error));
+    json::Object transform{{"from", json::Value("view")}, {"to", json::Value("screen")}, {"conversion", json::Value("position")}};
+    JAGE_CHECK(sg::add_node(g, "Transform", 0, 0, json::Value(std::move(transform)), screen, error));
+    JAGE_CHECK(sg::connect(g, pos, 0, screen, 0, error) && sg::connect(g, screen, 1, color, 0, error));
+    std::vector<std::string> issues;
+    rn::ImpostorCapturePart part;
+    part.mesh = make_capture_box(key, -0.6f, -0.8f, -0.6f, 0.6f, 0.8f, 0.6f);
+    part.material = rn::add_graph_material(sh.renderer->materials(), sh.renderer->textures(), key, g, key, sg::default_material(g, key, key), {}, sg::GenerateOptions{}, issues);
+    JAGE_CHECK(part.material != 0xFFFFFFFFu);
+    a::ImpostorSettings s;
+    s.frames = 4; s.frame_size = 64; s.supersample = 1;
+    a::ImpostorBlob blob;
+    JAGE_CHECK(sh.renderer->capture_impostor(std::span<const rn::ImpostorCapturePart>(&part, 1), s, blob, error));
+    JAGE_CHECK(blob.albedo.size() == 4 * blob.depth.size());
+    std::size_t checked = 0, wrong = 0;
+    for (std::size_t i = 0; i < blob.depth.size() && i < blob.albedo.size() / 4; ++i) {
+        if (blob.depth[i] == 0) continue;
+        // The atlas encodes distance towards the eye in diameters. The projection spans three radii.
+        const float offset = (static_cast<float>(blob.depth[i]) - 128.0f) / 254.0f;
+        if (std::abs(offset) < 0.125f) continue;
+        const int expected = a::linear_to_srgb8(0.5f - offset * (2.0f / 3.0f));
+        if (std::abs(static_cast<int>(blob.albedo[4 * i + 2]) - expected) > 2) ++wrong;
+        ++checked;
+    }
+    JAGE_CHECK(checked > 0 && wrong == 0);
+}
+
 // A Lit-equivalent shader graph captures the same atlas channels as the CPU Lit bake (within 2 levels on all but 0.1%).
 JAGE_TEST(impostorgpu, a_graph_equal_to_lit_captures_the_cpu_bakes_atlas) {
     Shared& sh = shared();

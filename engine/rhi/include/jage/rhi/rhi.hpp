@@ -412,15 +412,15 @@ struct ColorAttachment {
     StoreOp store = StoreOp::Store;
     float clear[4] = {0, 0, 0, 1};
 };
-// How a depth resolve makes one depth of a pixel's samples: the farthest, the largest value (depth is not reversed).
-enum class DepthResolve : std::uint8_t { Farthest };
+// How a depth resolve makes one depth of a pixel's samples: Farthest takes the largest value, Minimum the smallest.
+enum class DepthResolve : std::uint8_t { Farthest, Minimum };
 struct DepthAttachment {
     TextureHandle texture;
     LoadOp load = LoadOp::Clear;
     StoreOp store = StoreOp::Store;
     float clear_depth = 1.0f;
     std::uint8_t clear_stencil = 0;
-    TextureHandle resolve{};  // optional single-sample depth target of the same format (in DepthWrite), where Capabilities::depth_resolve_farthest is true
+    TextureHandle resolve{};  // optional single-sample depth target of the same format (in DepthWrite), where the device supports resolve_mode
     DepthResolve resolve_mode = DepthResolve::Farthest;
 };
 // A Transient texture is made without bytes and attached without Load and Store (manual 08, "Transient attachments").
@@ -617,6 +617,7 @@ struct Capabilities {
     bool sampler_lod_bias = true;
     // Textures at parameter slots, read and written by compute shaders, and written by fragment shaders (Vulkan: fragmentStoresAndAtomics).
     bool storage_textures = true;
+    bool depth_resolve_min = false;
     bool depth_resolve_farthest = false;  // DepthAttachment::resolve (manual 08, "Depth resolve")
     bool wireframe_fill = false;  // RasterState::wireframe draws triangle edges in hardware; false uses the barycentric shader path
     bool fragment_storage_textures = true;

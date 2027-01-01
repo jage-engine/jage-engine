@@ -721,6 +721,10 @@ JAGE_TEST(view_modes, wireframe_edges_and_barycentric_fallback_on_known_triangle
     JAGE_CHECK(p::create_directories(p::join(dir, "assets/models")));
     a::Model model;
     model.meshes = {make_triangle("SingleTri")};
+    // A slope makes the wire need both the constant bias and the slope bias towards the viewer.
+    auto& face = model.meshes.front().primitives.front();
+    face.positions[0].z = face.bounds_min.z = -0.6f;
+    face.positions[1].z = face.bounds_max.z = 0.6f;
     model.materials = {make_material("TriMat", {0.8f, 0.2f, 0.2f, 1.0f}, 0.0f, 0.5f)};
     JAGE_CHECK(p::write_file(p::join(dir, "assets/models/tri.glb"), a::save_glb(model)));
 
@@ -754,7 +758,7 @@ JAGE_TEST(view_modes, wireframe_edges_and_barycentric_fallback_on_known_triangle
     view.set_size(kW, kH);
 
     // Midpoints of the three triangle edges and the centroid inside the triangle.
-    const float edges[3][3] = {{0.0f, -0.9f, 0.0f}, {-0.6f, 0.1f, 0.0f}, {0.6f, 0.1f, 0.0f}};
+    const float edges[3][3] = {{0.0f, -0.9f, 0.0f}, {-0.6f, 0.1f, -0.3f}, {0.6f, 0.1f, 0.3f}};
     int ex[3]{}, ey[3]{}, ix = 0, iy = 0;
     for (int k = 0; k < 3; ++k) JAGE_CHECK(project_px(s, kW, kH, edges[k][0], edges[k][1], edges[k][2], ex[k], ey[k]));
     JAGE_CHECK(project_px(s, kW, kH, 0.0f, -0.2f, 0.0f, ix, iy));

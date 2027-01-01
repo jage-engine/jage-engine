@@ -20,13 +20,13 @@ struct TargetInfo {
     Target target;
     core::ShaderCode code;
     std::string_view name, file_suffix, slang_target, slang_profile, graphics, reference_suffix;
-    bool native_handles, vulkan_layout, spirv_to_metal, uav_slot_offset, spirv_to_glsl_es, indexed_slots;
+    bool native_handles, vulkan_layout, spirv_to_metal, uav_slot_offset, spirv_to_glsl_es, indexed_slots, camera_depth_reversed;
     std::string_view limitation;
 };
 
 inline constexpr TargetInfo kTargets[] = {
-#define JAGE_SHADER_TARGET(id, value, code, code_value, name, suffix, slang, profile, graphics, reference, native, vulkan, cross, uav, es, indexed, limitation) \
-    {Target::id, core::ShaderCode::code, name, suffix, #slang, profile, graphics, reference, native, vulkan, cross, uav, es, indexed, limitation},
+#define JAGE_SHADER_TARGET(id, value, code, code_value, name, suffix, slang, profile, graphics, reference, native, vulkan, cross, uav, es, indexed, reversed, limitation) \
+    {Target::id, core::ShaderCode::code, name, suffix, #slang, profile, graphics, reference, native, vulkan, cross, uav, es, indexed, reversed, limitation},
 #define JAGE_SHADER_VARIANT JAGE_SHADER_TARGET
 #include "jage/core/shader_targets.inc"
 #undef JAGE_SHADER_VARIANT

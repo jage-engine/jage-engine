@@ -1,4 +1,5 @@
 // source: funkhouser2000, hable2010, hill-aces-fit, khronos-pbr-neutral, w3c2026, own, manual 15 "Frame"
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/core/profile_stream.hpp"
 #include "light2d.hpp"
 #include "jage/core/detmath.hpp"
@@ -3401,7 +3402,7 @@ void Renderer::fill_camera_block(const RenderSettings& settings, std::uint32_t s
         // a reference frame keeps the last frame camera frame's: the history it reads
         frame_prev_view_projection_ = has_prev_camera_ && motion() ? prev_view_projection_ : vp;
         frame_previous_jitter_ = has_prev_camera_ && motion() ? prev_jitter_ : frame_jitter_;
-        if (!has_prev_camera_ || !motion()) frame_prev_raster_view_projection_ = raster_vp;
+        if (!has_prev_camera_ || !motion()) frame_prev_raster_view_projection_ = frame_jittered_ ? with_jitter(projection, frame_jitter_.ndc) * view : vp;
         else frame_prev_raster_view_projection_ = prev_jittered_ ? with_jitter(prev_view_projection_, prev_jitter_.ndc) : prev_view_projection_;
     }
     std::memcpy(cb.prev_view_projection, frame_prev_view_projection_.m, 64);
@@ -3467,6 +3468,7 @@ std::vector<float> Renderer::target_camera_block(const Mat4& view_projection, st
     cb.probe_atlas = device_.bindless_index(probe_atlas_tex_);
     for (std::uint32_t& d : cb.decal_dbuffer) d = 0xFFFFFFFFu;
     cb.gather[0] = cb.reflections[0] = cb.reflections_glass[0] = cb.overhead_map[0] = 0xFFFFFFFFu;
+    cb.reflections_glass[3] = 1u;  // the caller supplied a forward matrix for a draw without a depth attachment
     std::memcpy(cb.time, frame_shader_time_.time, 16);
     std::memcpy(cb.sin_time, frame_shader_time_.sin_time, 16);
     std::memcpy(cb.cos_time, frame_shader_time_.cos_time, 16);
@@ -5825,6 +5827,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             p.colors.push_back(ap);
         }
         p.depth.texture = zbuffer;
+        p.depth.clear_depth = camera_depth(device_).clear();
         p.depth.store = with_zbuffer || prepass_fills_depth ? r::StoreOp::Store : r::StoreOp::DontCare;  // decal meshes test against it in the decal buffer pass
         p.reads = {rg::ResourceUse{indirect_id, rg::Access::IndirectArgument}};
         for (const rg::ResourceUse& u : procedural_reads_) p.reads.push_back(u);  // this frame's procedural vertices and draw arguments
@@ -5891,6 +5894,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             an.texture = glass_normals_; ad.texture = glass_depth_;
             gp.colors = {an, ad};
             gp.depth.texture = graph.create_texture(zd);
+            gp.depth.clear_depth = camera_depth(device_).clear();
             gp.depth.store = r::StoreOp::DontCare;
             gp.reads = {rg::ResourceUse{indirect_id, rg::Access::IndirectArgument}};
             for (const rg::ResourceUse& u : procedural_reads_) gp.reads.push_back(u);
@@ -6134,6 +6138,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             p.colors.push_back(asc);
         }
         p.depth.texture = depth;
+        p.depth.clear_depth = camera_depth(device_).clear();
         p.depth.load = clear && !prepass_fills_depth ? r::LoadOp::Clear : r::LoadOp::Load;
         p.depth.store = (final && !keep_depth_for_overlay) ? r::StoreOp::DontCare : r::StoreOp::Store;
         p.reads = {rg::ResourceUse{clusters_id, rg::Access::ShaderRead}, rg::ResourceUse{indirect_id, rg::Access::IndirectArgument}, rg::ResourceUse{cluster_probes_id, rg::Access::ShaderRead}, rg::ResourceUse{probe_atlas_id, rg::Access::ShaderRead}};

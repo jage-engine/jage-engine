@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstring>
 
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -126,7 +127,10 @@ void Renderer::begin_jitter(const RenderSettings& settings, const Mat4& projecti
     else if (reference) frame_jitter_ = fixed_jitter(settings.reference_offset_pixels[0], settings.reference_offset_pixels[1], settings.width, settings.height);
     frame_jittered_ = frame_temporal_ || reference;
     raster_projection_ = frame_jittered_ ? with_jitter(projection, frame_jitter_.ndc) : projection;
-    if (planar_clip_) raster_projection_ = oblique_projection(projection, *planar_clip_);
+    const auto depth = camera_depth(device_);
+    const auto& lens = camera_.camera;
+    raster_projection_ = planar_clip_ ? depth.oblique(oblique_projection(projection, *planar_clip_))
+                                      : depth.projection(raster_projection_, lens.near_plane, lens.far_plane, lens.orthographic);
     cull_projection_ = frame_jittered_ ? padded_projection(projection, settings.width, settings.height, 1.0f) : projection;
     if (history()) {
         stats_.upscaler = UpscalerBackend::None;

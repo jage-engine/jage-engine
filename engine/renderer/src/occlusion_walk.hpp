@@ -18,7 +18,7 @@ enum FrameWord : std::uint32_t {
     kFHistory = 24, kFListA = 25, kFListB = 26, kFListC = 27, kFArgsB = 28, kFCounts = 29, kFNear = 30, kFFar = 31, kFPyramid = 32, kFOccluderPixels = 32 + 68,
     kFOrigin = 105, kFTileX = 108, kFTileY = 109, kFMaxLevel = 110, kFSliceZ = 112, kFWords = 140,
 };
-inline constexpr std::uint32_t kFlagCut = 1, kFlagCulledList = 2, kFlagOrtho = 4;
+inline constexpr std::uint32_t kFlagCut = 1, kFlagCulledList = 2, kFlagOrtho = 4, kFlagReversed = 8;
 inline constexpr std::uint32_t kBucketWords = 8, kFromArgs = 0x80000000u, kBucketOccluder = 1, kBucketTested = 2, kCountWords = 4, kArgWords = 5;
 inline constexpr std::uint32_t kStepEntries = 128, kBlock = 128, kGroupRow = 16384;
 inline constexpr std::uint32_t kMostBuffers = 8;  // a kernel binds no more: the least a browser gives a stage

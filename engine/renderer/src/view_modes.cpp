@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "camera_block.hpp"
+#include "jage/renderer/camera_depth.hpp"
 #include "shader_internal.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -53,7 +54,7 @@ r::CullMode cull_mode_of(std::uint32_t cull) noexcept {
 }
 
 // What a mode's pipelines share whichever vertex stage draws the bucket.
-r::GraphicsPipelineDesc view_desc(const ViewKey& key) {
+r::GraphicsPipelineDesc view_desc(const ViewKey& key, CameraDepth order) {
     r::GraphicsPipelineDesc pd;
     pd.color_count = 1;
     pd.color_formats[0] = key.color;
@@ -75,10 +76,10 @@ r::GraphicsPipelineDesc view_desc(const ViewKey& key) {
     pd.depth_format = key.depth;
     pd.depth.test = true;
     pd.depth.write = false;
-    pd.depth.compare = r::CompareOp::LessEqual;
+    pd.depth.compare = order.nearer_equal();
     pd.raster.wireframe = key.lines;
-    pd.raster.depth_bias = -2;
-    pd.raster.slope_bias = key.program == kNoProgram ? -2.0f : key.lines ? -1.0f : -0.5f;  // through the lit draw's own stage a fill lies on that draw's surface, a line up to half a pixel beside it
+    pd.raster.depth_bias = order.bias(-2.0f);
+    pd.raster.slope_bias = order.bias(key.program == kNoProgram ? -2.0f : key.lines ? -1.0f : -0.5f);  // through the lit draw's own stage a fill lies on that draw's surface, a line up to half a pixel beside it
     pd.blend[0].enabled = shaded || !key.lines;
     pd.blend[0].src_color = r::BlendFactor::SrcAlpha;
     pd.blend[0].dst_color = pd.blend[0].dst_alpha = r::BlendFactor::OneMinusSrcAlpha;
@@ -339,7 +340,7 @@ void Renderer::add_overdraw_counts(rg::Graph& graph, rg::BufferId indirect, cons
             const auto pipe = st.pipeline(*this, key, [&](std::shared_ptr<PipelineJob>& job) {
                 ViewKey additive = key;
                 additive.kind = ViewKind::Overdraw;
-                auto pd = view_desc(additive);
+                auto pd = view_desc(additive, camera_depth(device_));
                 pd.depth_format = r::Format::D32Float;
                 pd.color_count = 2;
                 pd.color_formats[1] = r::Format::R32Float;
@@ -404,6 +405,7 @@ void Renderer::add_overdraw_counts(rg::Graph& graph, rg::BufferId indirect, cons
         td.usage = r::TextureUsage::DepthStencil;
         td.name = "count-depth";
         p.depth.texture = graph.create_texture(td);
+        p.depth.clear_depth = camera_depth(device_).clear();
         p.depth.load = r::LoadOp::Clear;
         p.reads = {rg::ResourceUse{indirect, rg::Access::IndirectArgument}};
         for (const auto& u : procedural_reads_) p.reads.push_back(u);
@@ -504,7 +506,7 @@ void Renderer::add_view_mode_pass(rg::Graph& graph, rg::TextureId color, rg::Tex
         pipe = st.pipeline(*this, key, [&](std::shared_ptr<PipelineJob>& job) {
             const std::string cause = "view mode " + std::string(kind_name(kind)) + (plain ? " in the plain form of material " : " of material ") + b.shader + " program " + std::to_string(program) + " variant " + std::to_string(variant) + " layout " + std::to_string(b.layout);
             const r::ObjectCause asked(cause);
-            return make_material_vertex_pipeline(program, variant, key.cull, b.layout, fragment, view_desc(key), cause, job);
+            return make_material_vertex_pipeline(program, variant, key.cull, b.layout, fragment, view_desc(key, camera_depth(device_)), cause, job);
         });
         if (pipe.valid()) return Drawn::Ready;
         if (!st.pending.contains(key)) return Drawn::Refused;
@@ -518,7 +520,7 @@ void Renderer::add_view_mode_pass(rg::Graph& graph, rg::TextureId color, rg::Tex
         pipe = st.pipeline(*this, key, [&](std::shared_ptr<PipelineJob>& job) {
             static constexpr r::VertexBufferLayout kBaryBuffers[] = {{sizeof(BaryVertex), false, false}};
             static constexpr r::VertexAttribute kBaryAttrs[] = {{0, r::VertexFormat::Float3, 0, 0, "POSITION", 0}, {1, r::VertexFormat::Float3, 12, 0, "TEXCOORD", 0}};
-            r::GraphicsPipelineDesc pd = view_desc(key);
+            r::GraphicsPipelineDesc pd = view_desc(key, camera_depth(device_));
             pd.vertex = st.vs_bary->object.get();
             pd.fragment = (overdraw ? st.fs_overdraw : shaded_wire ? st.fs_bary_overlay : st.fs_bary)->object.get();
             pd.vertex_buffers = kBaryBuffers;
@@ -538,7 +540,7 @@ void Renderer::add_view_mode_pass(rg::Graph& graph, rg::TextureId color, rg::Tex
         pipe = st.pipeline(*this, key, [&](std::shared_ptr<PipelineJob>& job) {
             static constexpr r::VertexAttribute kMeshAttrs[] = {{0, r::VertexFormat::Float3, 0, 0, "POSITION", 0}, {1, r::VertexFormat::Float2, 48, 0, "TEXCOORD", 1}};
             const VertexInput input = vertex_input(kMeshAttrs, 0, b.layout);
-            r::GraphicsPipelineDesc pd = view_desc(key);
+            r::GraphicsPipelineDesc pd = view_desc(key, camera_depth(device_));
             pd.vertex = st.vs_mesh->object.get();
             pd.fragment = fragment->object.get();
             pd.vertex_buffers = input.buffers;

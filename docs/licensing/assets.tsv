@@ -480,17 +480,17 @@ engine/renderer/tests/ref/stochastic-ground-80m.vulkan.rgba	9230220ac9cd4518758b
 engine/renderer/tests/ref/taa_jitter.f32	ce95a368fec322a064ccd3182eb6dcb6a77738c4	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-evening-low.d3d12.rgba	34baaea0f3ec1055a87b1a7deb5a68c83b5825dd	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-evening-low.gles.rgba	95ae53be8d5623763029fb8f376f80ca5188a52f	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/test-scene-evening-low.rgba	580316676583252423aac89fadb852ef56143e7e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening-low.rgba	0cdc4c794e3b921142b6f60a5d2d77d7717d7534	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-evening.d3d12.rgba	65e7a3ed34082a34ca11824b9e6bc89b9b89def1	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-evening.gles.rgba	584307ea6da4e55d825ceea0ba9a07f10237749e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/test-scene-evening.rgba	6e5c6582aeb62f6906aee7f6121f899e116c5cfa	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-evening.rgba	10c71305706254afea33d5007a4efb8542d9b033	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-evening.vulkan.rgba	50154ecbc506839e43fde311a144aa6572796d95	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-low.d3d12.rgba	2c3dd2013213c41757092b94987c29595c6cf656	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene-low.gles.rgba	926b2a58a6c713270791b14ee6142415c258f896	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/test-scene-low.rgba	bccca28b2b981a7b6de3a0fbce6272db171047a8	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene-low.rgba	87a5fe552cf568f356709f9d1a3d14a7aaf9b200	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene.d3d12.rgba	c6dbc6b213c95c850b0e146fc5d8b8a1a89a381e	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene.gles.rgba	07e8a8d0de66df5a6bec1b09c03589790ff87bee	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
-engine/renderer/tests/ref/test-scene.rgba	2b97b3a509d00d62c321a4a827a188fd3d2ed844	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
+engine/renderer/tests/ref/test-scene.rgba	f76b068204aca40f998d43ffd4b1ecd732e98e1d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene.vulkan.rgba	da130b390d6ddbee05221e8bbe62508be5ec692d	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/test-scene.webgpu.rgba	8945f8491e3368e5c161029674698b8e1e339abd	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
 engine/renderer/tests/ref/texture-draw-brush.rgba	fe5b0061e5f0cc16ff51617d41f3058a17d94a97	Apache-2.0	JAGE renderer test output, engine/renderer/tests and tools/ci/check_references.py
@@ -531,11 +531,11 @@ engine/rhi/tests/ref/etc2-rgba8-srgb.rgba	343f8d16ff74145778b69eb9281c559ac9067a
 engine/rhi/tests/ref/etc2-rgba8-unorm.rgba	1458d1d9af823d22802d34f6db316bd78d937b81	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
 engine/rhi/tests/ref/textured.rgba	97bff5758157108c75c579104fda48733a1ce5ef	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
 engine/rhi/tests/ref/triangle.rgba	6eda348eec2a8e67a5c3679f258e580b424ae4df	Apache-2.0	JAGE rhi test output, engine/rhi/tests and tools/ci/check_references.py
-engine/rhi/tests/web/shaders/0c941b08032b61ef.bin	ffdc31cb091a635ec5f848dde1501cb21244987f	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
-engine/rhi/tests/web/shaders/1fc0c60ceacdab38.bin	d336351528aa0a114df3bafdee96157ff0f69db4	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
-engine/rhi/tests/web/shaders/857bc69469149f7d.bin	4664ea585bb2195bd2335a21ac8cf062efab5510	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
-engine/rhi/tests/web/shaders/d59ce4629d84949b.bin	a73c629f5c1be5c18992c2290d97e2b86c2b40d6	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
-engine/rhi/tests/web/shaders/d9c05b6119d8c39e.bin	ecdfa950384dd291ad0ad9c28904025cd508f397	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/2366a024befe56b3.bin	ffdc31cb091a635ec5f848dde1501cb21244987f	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/734bb8e4af253449.bin	a73c629f5c1be5c18992c2290d97e2b86c2b40d6	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/95fc180d9a34dbbb.bin	ecdfa950384dd291ad0ad9c28904025cd508f397	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/d4cafde03c54da16.bin	d336351528aa0a114df3bafdee96157ff0f69db4	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
+engine/rhi/tests/web/shaders/e57457428e5d4927.bin	4664ea585bb2195bd2335a21ac8cf062efab5510	Apache-2.0	JAGE compiled web shaders for rhi.reference_webgpu, engine/rhi/tests/web
 engine/shaders/tests/dxil/indexed.dxil	1808eb58a428646c9a0cd1612b29a697d65a86eb	Apache-2.0	JAGE compiled indexed.slang for shaders.indexable, engine/shaders/tests/dxil
 engine/shaders/tests/dxil/unrolled.dxil	d4060076cabe84ec41acc4a907b362106b5276fb	Apache-2.0	JAGE compiled unrolled.slang for shaders.indexable, engine/shaders/tests/dxil
 engine/terrain/tests/ref/terrain-combined-unorm-hook.rgba	bc7785c25636d089c28615199ceb7525cda6b7fd	Apache-2.0	JAGE terrain test output, engine/terrain/tests and tools/ci/check_references.py

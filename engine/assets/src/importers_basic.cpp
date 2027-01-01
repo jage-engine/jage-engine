@@ -1,5 +1,6 @@
 // Importers for documents and sources: JSON is validated and copied; C++ and C# sources are listed.
 #include <algorithm>
+#include <cstddef>
 #include <mutex>
 #include <span>
 
@@ -18,6 +19,67 @@ void register_vector_importer();
 void register_vox_importer();
 void register_light_profile_importer();
 namespace {
+
+constexpr std::string_view kDepthWarning =
+    "camera-depth-order: raw camera depth runs from 1 to 0 on reversed targets and 0 to 1 on OpenGL ES. "
+    "Compare eye distances or use the camera_depth.slang helpers. Shader graph depth nodes keep near 0 and far 1.";
+
+char lower_ascii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c; }
+
+bool suffix(std::string_view path, std::string_view ext) {
+    return path.size() >= ext.size() && std::equal(ext.begin(), ext.end(), path.end() - static_cast<std::ptrdiff_t>(ext.size()),
+                                                 [](char a, char b) { return a == lower_ascii(b); });
+}
+
+bool shader_source(std::string_view path) { return suffix(path, ".slang") || suffix(path, ".hlsl"); }
+bool graph_source(std::string_view path) { return suffix(path, ".shadergraph.json") || suffix(path, ".shadersubgraph.json") || suffix(path, ".graph"); }
+
+// Look for a raw depth comparison in one statement, excluding comments and strings.
+bool compares_camera_depth(std::string_view source) {
+    std::string statement;
+    const auto compares = [&] {
+        if (statement.find_first_of("<>") == std::string::npos && !statement.contains("==") && !statement.contains("!=") &&
+            !statement.contains("min(") && !statement.contains("max(") && !statement.contains("step(")) return false;
+        for (const auto* name : {"rawdepth", "devicedepth", "cameradepth", "depthbuffer", "position.z", "positioncs.z", "pos.z", "clip.z", "ndc.z"})
+            if (statement.contains(name)) return true;
+        return statement.contains("depth.load(") || statement.contains("depth.sample");
+    };
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        const char c = source[i];
+        if (c == '<' && (statement.ends_with("texture2d") || statement.ends_with("texture2darray") ||
+                         statement.ends_with("texture2dms") || statement.ends_with("texture2dmsarray"))) {
+            const auto end = source.find_first_of("><;{}", i + 1);
+            if (end != std::string_view::npos && source[end] == '>') { i = end; continue; }
+        }
+        if (c == '/' && i + 1 < source.size() && (source[i + 1] == '/' || source[i + 1] == '*')) {
+            const bool block = source[i + 1] == '*';
+            i = source.find(block ? "*/" : "\n", i + 2);
+            if (i == std::string_view::npos) break;
+            if (block) ++i;
+        } else if (c == '"') {
+            while (++i < source.size() && source[i] != '"') if (source[i] == '\\' && i + 1 < source.size()) ++i;
+        } else if (c == ';' || c == '{' || c == '}') {
+            if (compares()) return true;
+            statement.clear();
+        } else if (c != '_' && c != ' ' && c != '\t' && c != '\r' && c != '\n') {
+            statement += lower_ascii(c);
+        }
+    }
+    return compares();
+}
+
+bool graph_compares_depth(const core::json::Value& v) {
+    using core::json::Type;
+    if (v.type() == Type::Array) {
+        for (const auto& child : v.as_array()) if (graph_compares_depth(child)) return true;
+    } else if (v.type() == Type::Object) {
+        for (const auto& [key, child] : v.as_object()) {
+            if (key == "body" && child.type() == Type::String && compares_camera_depth(child.as_string())) return true;
+            if (graph_compares_depth(child)) return true;
+        }
+    }
+    return false;
+}
 
 void keep_warnings(core::json::Object& meta, const ImportOutput& out) {
     if (out.warnings.empty()) return;
@@ -44,6 +106,7 @@ void import_document(const ImportInput& in, ImportOutput& out) {
     core::json::Object meta;
     if (const core::json::Value* t = v.find("type")) meta.emplace_back("type", *t);
     if (const MaterialFileCheck check = is_material_path(in.relative) ? registered_material_file_check() : nullptr; check != nullptr) check(v, in, out);
+    if (graph_source(in.relative) && graph_compares_depth(v)) out.warnings.emplace_back(kDepthWarning);
     keep_warnings(meta, out);
     out.metadata = core::json::Value(std::move(meta));
 }
@@ -55,6 +118,10 @@ void import_source(const ImportInput& in, ImportOutput& out) {
     std::size_t lines = 0;
     for (const std::uint8_t c : in.bytes) if (c == '\n') ++lines;
     meta.emplace_back("lines", core::json::Value(static_cast<std::int64_t>(lines)));
+    if (shader_source(in.relative) && !in.bytes.empty() && compares_camera_depth({reinterpret_cast<const char*>(in.bytes.data()), in.bytes.size()})) {
+        out.warnings.emplace_back(kDepthWarning);
+        keep_warnings(meta, out);
+    }
     out.metadata = core::json::Value(std::move(meta));
 }
 
@@ -81,9 +148,11 @@ void register_basic_importers() {
     std::call_once(once, [] {
         const std::size_t first = importers().size();
         Importer document{"document", {".json", ".jage", ".scene", ".prefab", ".material", ".graph"}, 1, Kind::Document, &import_document};
-        document.path_key_version = [](std::string_view path) { return is_material_path(path) ? material_file_check_version() : 0u; };
+        document.path_key_version = [](std::string_view path) { return is_material_path(path) ? material_file_check_version() : graph_source(path) ? 1u : 0u; };
         register_importer(std::move(document));
-        register_importer(Importer{"source", {".cpp", ".hpp", ".h", ".cs", ".slang", ".hlsl"}, 1, Kind::Source, &import_source});
+        Importer source{"source", {".cpp", ".hpp", ".h", ".cs", ".slang", ".hlsl"}, 1, Kind::Source, &import_source};
+        source.path_key_version = [](std::string_view path) { return shader_source(path) ? 1u : 0u; };
+        register_importer(std::move(source));
         register_importer(Importer{"buffer", {".bin", ".mtl"}, 1, Kind::Other, &import_buffer});
         // raw data a game reads whole (Unity's TextAsset files), UI stylesheets and markup: tracked like buffers
         const auto ui_text = [](Importer importer) {

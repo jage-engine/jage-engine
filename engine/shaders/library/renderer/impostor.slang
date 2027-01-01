@@ -10,6 +10,7 @@ import derivatives;
 import common;
 import lighting;
 import terrain_sample;
+#include "camera_depth.slang"
 #ifdef JAGE_SNOW
 import snow;
 #endif
@@ -904,7 +905,7 @@ void camera_ray(float3 world_point, out float3 o, out float3 d, out bool ortho) 
 // source: own, manual 15 "Impostors"
 float impostor_device_depth(float view_depth, float quad_z) {
     float4x4 p = gCamera.projection;
-    return max((p[2][3] - p[2][2] * view_depth) / (p[3][3] - p[3][2] * view_depth), quad_z);
+    return camera_farther(camera_project(p, view_depth), quad_z, kCameraReversed);
 }
 
 #define IMPOSTOR_KERNEL(V) ((V & kLitPcf0) != 0u ? 0 : (V & kLitPcf1) != 0u ? 1 : -1)
@@ -918,7 +919,7 @@ struct ImpostorOut {
 #elif defined(JAGE_FORWARD_DEPTH)
     float depth : SV_Target1;
 #endif
-    float z : JAGE_DEPTH_BEHIND;
+    float z : CAMERA_DEPTH_BEHIND;
 };
 
 // source: own, manual 15 "Impostors"
@@ -1084,7 +1085,7 @@ struct ImpostorDepthNormalsOut {
     float4 layers : SV_Target2;  // the instance's rendering layers, when a feature asks for them (decal layers, lit.slang)
 #endif
     PREPASS_PLANE_TARGET
-    float z : JAGE_DEPTH_BEHIND;
+    float z : CAMERA_DEPTH_BEHIND;
 };
 // source: own, manual 15 "Impostors"
 [shader("fragment")]

@@ -78,7 +78,7 @@ struct Lens {
     float scale_x = 1, scale_y = 1, offset_x = 0, offset_y = 0;
     friend bool operator==(const Lens&, const Lens&) = default;
 };
-[[nodiscard]] Mat4 projection(const Lens& lens, float near_plane, float far_plane) noexcept;  // the renderer's 0..1 depth
+[[nodiscard]] Mat4 projection(const Lens& lens, float near_plane, float far_plane) noexcept;  // public clip depth, near 0 and far 1
 [[nodiscard]] Lens lens_from_gl(std::span<const float, 16> gl) noexcept;  // ARCore's column-major OpenGL matrix
 [[nodiscard]] float vertical_fov_degrees(const Lens& lens) noexcept;
 

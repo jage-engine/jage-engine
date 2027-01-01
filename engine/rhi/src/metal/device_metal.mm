@@ -1507,6 +1507,7 @@ bool MetalDevice::init() {
     caps_.draw_count = true;
     caps_.wireframe_fill = true;
     caps_.depth_resolve_farthest = [device_ supportsFamily:MTLGPUFamilyApple3] || [device_ supportsFamily:MTLGPUFamilyMac2];
+    caps_.depth_resolve_min = caps_.depth_resolve_farthest;
     for (int q = 0; q < 3; ++q) {
         // a frame records every pass of a batch before its submit: room for that many live buffers (the default is 64)
         queues_[q] = [device_ newCommandQueueWithMaxCommandBufferCount:kMaxLiveCommandBuffers];
@@ -3058,9 +3059,10 @@ void MetalCommandList::begin_render_pass(const RenderPassDesc& desc) {
             rp.depthAttachment.clearDepth = static_cast<double>(desc.depth.clear_depth);
             if (desc.depth.resolve.valid()) {
                 const MetalTexture* r = device_.textures_.get(desc.depth.resolve);
-                if (!device_.chk(device_.caps_.depth_resolve_farthest && r != nullptr && r->texture != nil && t->desc.samples > 1 && r->desc.samples == 1 && r->desc.format == t->desc.format, "begin_render_pass: the depth resolve needs the capability, a multisampled depth attachment and a live single-sample target of its format")) return;
+                const bool minimum = desc.depth.resolve_mode == DepthResolve::Minimum;
+                if (!device_.chk((minimum ? device_.caps_.depth_resolve_min : device_.caps_.depth_resolve_farthest) && r != nullptr && r->texture != nil && t->desc.samples > 1 && r->desc.samples == 1 && r->desc.format == t->desc.format, "begin_render_pass: the depth resolve needs the capability, a multisampled depth attachment and a live single-sample target of its format")) return;
                 rp.depthAttachment.resolveTexture = r->texture;
-                rp.depthAttachment.depthResolveFilter = MTLMultisampleDepthResolveFilterMax;
+                rp.depthAttachment.depthResolveFilter = minimum ? MTLMultisampleDepthResolveFilterMin : MTLMultisampleDepthResolveFilterMax;
                 rp.depthAttachment.storeAction = desc.depth.store == StoreOp::Store ? MTLStoreActionStoreAndMultisampleResolve : MTLStoreActionMultisampleResolve;
             }
             if (t->desc.format == Format::D32FloatS8) {

@@ -1991,6 +1991,37 @@ JAGE_TEST(importers, the_basic_importers_register_once_from_two_threads) {
     JAGE_CHECK(a::importer_for("x.json") != nullptr && a::importer_for("x.json")->name == "document");
 }
 
+JAGE_TEST(database, raw_camera_depth_comparisons_have_a_named_import_warning) {
+    a::register_basic_importers();
+    const jage::test::TempDir dir("depth-order");
+    const auto check = [&](std::string_view path, std::string_view source, bool warn, bool keyed) {
+        const auto* importer = a::importer_for(path);
+        JAGE_CHECK(importer != nullptr);
+        if (importer == nullptr) return;
+        a::ImportInput in;
+        in.relative = path;
+        in.bytes = {reinterpret_cast<const std::uint8_t*>(source.data()), source.size()};
+        in.intermediate_dir = dir.path();
+        a::ImportOutput out;
+        importer->fn(in, out);
+        JAGE_CHECK(out.error.empty());
+        JAGE_CHECK((a::import_key_version(*importer, nullptr, path) != 0u) == keyed);
+        JAGE_CHECK((out.metadata.find("warnings") != nullptr) == warn);
+        if (warn) JAGE_CHECK(out.warnings.size() == 1 && out.warnings.front().starts_with("camera-depth-order:"));
+        else JAGE_CHECK(out.warnings.empty());
+    };
+    check("surface.slang", "if (raw_depth >= 1.0) discard; return min(deviceDepth, z);", true, true);
+    check("hit.hlsl", "return 0.1 < i.position.z;", true, true);
+    check("decl.hlsl", "Texture2D<float> cameraDepth;", false, true);
+    check("ms.slang", "Texture2DMS <float, 4> camera_depth;", false, true);
+    check("sample.hlsl", "Texture2D<float> cameraDepth; return cameraDepth.Load(p) < z;", true, true);
+    check("lens.shadergraph.json", R"({"nodes":[{"settings":{"body":"Out = cameraDepth.Load(p) > z;"}}]})", true, true);
+    check("mask.shadersubgraph.json", R"({"nodes":[{"kind":"SceneDepth","mode":"raw"}]})", false, true);
+    check("fade.slang", "/*rawDepth > z*/ return eyeDepth < fade; // position.z <= x", false, true);
+    check("range.cs", "return rawDepth < z;", false, false);
+    check("data.json", R"({"body":"Out = rawDepth < z;"})", false, false);
+}
+
 JAGE_TEST(database, concurrent_first_lookups_index_once_without_racing) {
     TempProject tp("db-lookup-threads");
     std::string entries;

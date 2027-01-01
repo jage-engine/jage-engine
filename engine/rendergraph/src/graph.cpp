@@ -1148,6 +1148,7 @@ void Graph::execute() {
                     rp.depth.load = p.desc.depth.load;
                     rp.depth.store = p.desc.depth.store;
                     rp.depth.clear_depth = p.desc.depth.clear_depth;
+                    rp.depth.resolve_mode = p.desc.depth.resolve_mode;
                     if (p.desc.depth.resolve.valid()) rp.depth.resolve = g.resources[p.desc.depth.resolve.index].th;
                 }
                 if (stamps.pool.valid()) { rp.timestamps = stamps.pool; rp.timestamp_begin = stamps.begin; rp.timestamp_end = stamps.end; }

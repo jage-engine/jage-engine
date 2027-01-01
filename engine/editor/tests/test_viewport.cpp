@@ -7956,6 +7956,7 @@ void why_box(const std::string& fault) {
     const auto* proof = result.value.find("proof");
     JAGE_CHECK(result.ok && result.value.find("state") && result.value.find("state")->as_string() == "ok");
     JAGE_CHECK(proof && proof->find("pixels") && proof->find("pixels")->as_int() > 0 && proof->find("x")->as_int() < kW && proof->find("y")->as_int() < kH);
+    JAGE_CHECK(proof && proof->find("alone") && proof->find("pixels") && proof->find("alone")->as_int() >= proof->find("pixels")->as_int());
     if (!fault.empty() && fault != "camera.outside") {
         JAGE_CHECK(s.run("edit.undo").ok);
         const auto again = ask();

@@ -1,5 +1,6 @@
 // The water renderer (manual 37, "Rendering"): the ocean's FFT cascades per quality tier, the ocean grid, lakes and rivers drawn
 // with JAGE/Water, and the water depth pre-pass; every renderer draws it.
+#include "jage/renderer/camera_depth.hpp"
 #include "fall_render.hpp"
 #include "flow_asset.hpp"
 #include "flow_shear.hpp"
@@ -1042,7 +1043,7 @@ public:
             pd.raster.cull = r::CullMode::None;
             pd.depth.test = true;
             pd.depth.write = true;
-            pd.depth.compare = r::CompareOp::Less;
+            pd.depth.compare = rn::camera_depth(dev).nearer();
             pd.color_count = 1;
             pd.color_formats[0] = r::Format::R32Float;
             pd.depth_format = r::Format::D32Float;
@@ -1085,6 +1086,7 @@ public:
         for (Shader* s : {&evolve_, &fft_, &unpack_, &downsample_}) if (s->pipeline.valid()) dev.destroy(s->pipeline);
         destroy_mode_sum(dev, mode_sum_);
         if (depth_pipeline_.valid()) dev.destroy(depth_pipeline_);
+        if (lens_pipeline_.valid()) dev.destroy(lens_pipeline_);
         if (depth_normal_pipeline_.valid()) dev.destroy(depth_normal_pipeline_);
         if (depth_normal_low_pipeline_.valid()) dev.destroy(depth_normal_low_pipeline_);
         for (const FrontForms* f : {&dry_forms_, &sided_forms_}) for (const r::PipelineHandle p : f->pipelines) if (p.valid()) dev.destroy(p);
@@ -1470,6 +1472,7 @@ private:
     struct FrontForms { Shader vs, fs[3]; r::PipelineHandle pipelines[3]; bool tried = false, ready = false; };
     bool ensure_forms(FrontForms& forms, std::span<const OceanStage, 4> stages, const std::array<const char*, 3>& names, std::string_view failure);
     FrontForms dry_forms_, sided_forms_;
+    r::PipelineHandle lens_pipeline_;
     // the camera's lens and the body of water it is in (manual 37, "Underwater")
     struct Lens { rn::WaterLens at = rn::WaterLens::Air; std::uint64_t body = 0; float height = 0, slope[2] = {0, 0}, half = 0; };
     void ensure_lens_map(Front& f);
@@ -2451,7 +2454,7 @@ bool WaterSource::ensure_reflection_pipelines() {
         pd.raster.cull = r::CullMode::None;
         pd.depth.test = true;
         pd.depth.write = true;
-        pd.depth.compare = r::CompareOp::Less;
+        pd.depth.compare = rn::camera_depth(dev).nearer();
         pd.color_count = 2;
         pd.color_formats[0] = r::Format::R32Float;
         pd.color_formats[1] = r::Format::RGBA16Float;
@@ -2503,7 +2506,7 @@ bool WaterSource::ensure_forms(FrontForms& forms, std::span<const OceanStage, 4>
         pd.raster.cull = r::CullMode::None;
         pd.depth.test = true;
         pd.depth.write = true;
-        pd.depth.compare = r::CompareOp::Less;
+        pd.depth.compare = rn::camera_depth(dev).nearer();
         pd.color_count = k == 0 ? 1u : 2u;
         pd.color_formats[0] = r::Format::R32Float;
         if (k > 0) pd.color_formats[1] = r::Format::RGBA16Float;
@@ -2512,6 +2515,12 @@ bool WaterSource::ensure_forms(FrontForms& forms, std::span<const OceanStage, 4>
         pd.name = names[k];
         forms.pipelines[k] = dev.create_graphics_pipeline(pd);
         forms.ready = forms.pipelines[k].valid();
+        if (k == 0 && &forms == &sided_forms_ && rn::camera_depth(dev).reversed) {
+            pd.depth.compare = r::CompareOp::Less;  // the top-down lens map has its own projection
+            pd.name = "water-lens-map";
+            lens_pipeline_ = dev.create_graphics_pipeline(pd);
+            forms.ready = forms.ready && lens_pipeline_.valid();
+        }
     }
     if (!forms.ready) core::emit(core::Severity::Error, "water", std::string(failure) + (error.empty() ? std::string("no pipeline") : error));
     return forms.ready;
@@ -4119,6 +4128,7 @@ void WaterSource::record(rn::Renderer& rnd, const rn::ProceduralView& view, std:
         p.colors.push_back(na);
     }
     p.depth.texture = zbuffer;
+    p.depth.clear_depth = rn::camera_depth(rnd.device()).clear();
     p.depth.store = r::StoreOp::DontCare;  // the depth test's own buffer: nothing reads it after the pass
     p.side_effects = true;
     const std::vector<DepthDraw> draws = depth_draws_;
@@ -4216,7 +4226,7 @@ void WaterSource::record(rn::Renderer& rnd, const rn::ProceduralView& view, std:
         m.depth.store = r::StoreOp::DontCare;
         m.side_effects = true;
         base.cascade = 0;
-        m.execute = into(&sided_forms_.vs, &sided_forms_.fs[0], sided_forms_.pipelines[0], above, kLensMap, kLensMap, base);
+        m.execute = into(&sided_forms_.vs, &sided_forms_.fs[0], lens_pipeline_.valid() ? lens_pipeline_ : sided_forms_.pipelines[0], above, kLensMap, kLensMap, base);
         (void)g.add_pass(std::move(m));
         reads.push_back({map, rg::Access::ShaderRead});
         g.export_resource(map, r::ResourceState::ShaderRead);

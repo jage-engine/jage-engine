@@ -12,6 +12,7 @@ import sample_share;
 import skin;
 import shore_surf;
 import water_under;
+#include "camera_depth.slang"
 #ifdef JAGE_SNOW
 import snow;
 #endif
@@ -72,7 +73,7 @@ public static float3 sg_absolute_camera_position = float3(0, 0, 0);  // in Absol
 public static float3 sg_render_origin = float3(0, 0, 0);             // World space is relative to it, Absolute World adds it
 public static float4 sg_screen_params = float4(1, 1, 2, 2);        // width, height, 1 + 1 / width, 1 + 1 / height
 public static float4 sg_projection_params = float4(1, 0.1, 1000, 0.001);  // 1 (JAGE's projection is not flipped), near, far, 1 / far
-public static float4 sg_depth_params = float4(0, 0, 0, 0);       // JAGE's depth is not reversed: 1 - far / near, far / near, x / far, y / far
+public static float4 sg_depth_params = float4(0, 0, 0, 0);       // graph depth runs near to far: 1 - far / near, far / near, x / far, y / far
 public static float4 sg_ortho_params = float4(0, 0, 0, 0);    // orthographic width, height, unused, 1 when orthographic
 public static float4 sg_time_parameters = float4(0, 0, 0, 0);      // t, sin t, cos t
 public static float4 sg_time = float4(0, 0, 0, 0);                // t / 20, t, 2t, 3t
@@ -182,11 +183,12 @@ public static SGTerrainSurface sg_terrain = (SGTerrainSurface)0;
 // source: unity2022, own, manual 21 "Graph runtime inputs"
 public void sg_begin_camera() {
     sg_matrix_world_to_view = gCamera.view;
-    sg_matrix_view_to_clip = gCamera.projection;
-    sg_matrix_world_to_clip = gCamera.view_projection;
+    bool rev = kCameraReversed && gCamera.reflections_glass.w == 0u;
+    sg_matrix_view_to_clip = camera_graph_projection(gCamera.projection, rev);
+    sg_matrix_world_to_clip = camera_graph_projection(gCamera.view_projection, rev);
     sg_matrix_view_to_world = inverse_affine(gCamera.view);
-    sg_matrix_clip_to_view = inverse4(gCamera.projection);
-    sg_matrix_clip_to_world = inverse4(gCamera.view_projection);
+    sg_matrix_clip_to_view = inverse4(sg_matrix_view_to_clip);
+    sg_matrix_clip_to_world = inverse4(sg_matrix_world_to_clip);
     sg_camera_position = gCamera.position.xyz;
     sg_absolute_camera_position = gCamera.position.xyz + gCamera.world_origin.xyz;
     sg_render_origin = gCamera.world_origin.xyz;
@@ -961,7 +963,7 @@ public float sg_sample_scene_depth(float2 uv) {
         && all(abs(at * gCamera.viewport.xy - sg_fragment_pixel) < 0.5))
         eye = depth_behind(sg_fragment_pixel, sg_fragment_depth, eye);
 #endif
-    float device = (1.0 / eye - sg_depth_params.w) / sg_depth_params.z;
+    float device = camera_graph_depth(eye, sg_depth_params);
     return copy ? device : 1.0;
 #endif
 }

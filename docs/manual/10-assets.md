@@ -43,6 +43,15 @@ Name a plant's meshes `Fern_LOD0`, `Fern_LOD1`, `Fern_LOD2` and `Fern_LOD3` from
 
 The import log and `jage assets scan` list the sets. Choose one on the plant row in the Inspector, or use `jage edit vegetation.levels` as in [chapter 48](48-vegetation.md). For separate files beside one another with these endings and the same extension, choose the first mesh in one of the files.
 
+### Check a shader depth warning
+
+`camera-depth-order` flags a comparison that appears to use raw camera depth in a Slang or HLSL file
+or the body of a graph's custom function. Check whether a larger value really means farther away.
+Use eye distances in metres or the helpers in `camera_depth.slang` (chapter 15).
+
+Scene Depth and Scene Depth Difference in a graph keep their usual order. The check looks for names
+such as `rawDepth`, `deviceDepth` and `position.z` in a comparison. It cannot follow every alias.
+
 ### Resolve a missing asset
 
 ```text

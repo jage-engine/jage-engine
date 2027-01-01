@@ -146,6 +146,7 @@ void fill_capture_camera(CameraBlock& cam, const assets::Vec3& centre, float rad
     cam.fog_sky_view = r::kInvalidBindless;
     cam.contact_shadows = ContactShadowCameraBlock{};
     cam.gather[0] = cam.reflections[0] = cam.reflections_glass[0] = r::kInvalidBindless;
+    cam.reflections_glass[3] = 1u;  // the bake supplies a forward orthographic projection
 }
 
 }  // namespace

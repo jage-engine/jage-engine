@@ -1,4 +1,5 @@
 // The scene view: the edited scene through the engine's renderer, the id pass, the display pass, picking and the view commands.
+#include "jage/renderer/camera_depth.hpp"
 #include "held_prefabs.hpp"
 #include "rewind_desk.hpp"
 #include "jage/editor/edit_systems.hpp"
@@ -2364,7 +2365,7 @@ r::PipelineHandle IdPrograms::pipeline(renderer::Renderer* renderer, std::uint32
         pd.attributes = {&m.attribute, 1};
         pd.vertex_buffers = {&m.buffer, 1};
         pd.raster.cull = r::CullMode::None;
-        pd.depth.test = true; pd.depth.write = true; pd.depth.compare = r::CompareOp::Less;
+        pd.depth.test = true; pd.depth.write = true; pd.depth.compare = renderer::camera_depth(*device_).nearer();
         pd.color_count = 3;
         pd.color_formats[0] = r::Format::R32Uint; pd.color_formats[1] = r::Format::R8Unorm; pd.color_formats[2] = r::Format::R32Float;
         pd.depth_format = stencil_target ? r::Format::D32FloatS8 : r::Format::D32Float;
@@ -3737,7 +3738,14 @@ void IdPass::record(renderer::FeatureFrame& f, std::span<const std::uint64_t> ou
     zd.format = stencil ? r::Format::D32FloatS8 : r::Format::D32Float;
     zd.usage = r::TextureUsage::DepthStencil;
     zd.name = "editor-viewport-z";
-    const rg::TextureId z = g.create_texture(zd);
+    const auto order = renderer::camera_depth(*device_);
+    const auto id_depth = [&] {
+        rg::PassDepth depth;
+        depth.texture = g.create_texture(zd);
+        depth.clear_depth = order.clear();
+        depth.store = r::StoreOp::DontCare;
+        return depth;
+    };
     rg::PassDesc p;
     p.name = "editor-viewport-ids";
     rg::PassAttachment a;
@@ -3750,18 +3758,18 @@ void IdPass::record(renderer::FeatureFrame& f, std::span<const std::uint64_t> ou
     rg::PassAttachment d = a;
     d.texture = depth_;
     p.colors = {a, m, d};
-    p.depth.texture = z;
-    p.depth.store = r::StoreOp::DontCare;
+    p.depth = id_depth();
     if (ground.valid()) p.reads.push_back(rg::ResourceUse{ground, rg::Access::ShaderRead});
     p.side_effects = true;
     IdPush push{};
-    const scene::Mat4 vp = rr.frame_projection() * f.view;  // without the temporal method's jitter
+    const auto& lens = f.camera.camera;
+    const scene::Mat4 vp = order.projection(rr.frame_projection(), lens.near_plane, lens.far_plane, lens.orthographic) * f.view;  // without the temporal method's jitter
     std::memcpy(push.view_projection, vp.m, sizeof push.view_projection);
     push.record_step = rr.store_record_step();
     push.selected = static_cast<std::uint32_t>(id_slots_.size());
     push.ground_scale[0] = ground_scale[0]; push.ground_scale[1] = ground_scale[1];
-    push.ortho_near = f.camera.camera.orthographic ? f.camera.camera.near_plane : 0.0f;
-    push.ortho_span = f.camera.camera.orthographic ? f.camera.camera.far_plane - f.camera.camera.near_plane : 0.0f;
+    push.ortho_near = lens.orthographic ? (order.reversed ? lens.far_plane : lens.near_plane) : 0.0f;
+    push.ortho_span = lens.orthographic ? order.bias(lens.far_plane - lens.near_plane) : 0.0f;
     const std::uint32_t w = width_, h = height_;
     const std::array<std::array<std::uint32_t, 2>, 2> slots{programs_->slots(false), programs_->slots(true)};
     const auto shared = std::make_shared<const std::vector<Draw>>(std::move(draws));
@@ -3821,8 +3829,7 @@ void IdPass::record(renderer::FeatureFrame& f, std::span<const std::uint64_t> ou
             one.colors[1].texture = g.create_texture(md);
             single.format = r::Format::R32Float;
             one.colors[2].texture = g.create_texture(single);
-            one.depth.texture = g.create_texture(zd);
-            one.depth.store = r::StoreOp::DontCare;
+            one.depth = id_depth();
             if (ground.valid()) one.reads.push_back(rg::ResourceUse{ground, rg::Access::ShaderRead});
             auto ask = push;
             ask.selected = static_cast<std::uint32_t>(wanted.size());
@@ -3847,8 +3854,7 @@ void IdPass::record(renderer::FeatureFrame& f, std::span<const std::uint64_t> ou
     q.colors = colors;
     q.colors[1].texture = g.create_texture(md);
     q.colors[2].texture = g.create_texture(dd);
-    q.depth.texture = g.create_texture(zd);
-    q.depth.store = r::StoreOp::DontCare;
+    q.depth = id_depth();
     if (ground.valid()) q.reads.push_back(rg::ResourceUse{ground, rg::Access::ShaderRead});
     q.side_effects = true;
     push.selected = static_cast<std::uint32_t>(locked_slots.size());

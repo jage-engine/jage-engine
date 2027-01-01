@@ -610,7 +610,7 @@ void add_input_nodes(std::vector<NodeKind>& k) {
         NodeKind n = kind("Camera", "Camera", "Input/Scene", "the camera's position, direction, projection and planes");
         n.ports = {out_port(0, "Position", V::Vector3), out_port(1, "Direction", V::Vector3), out_port(2, "Orthographic", V::Float), out_port(3, "Near Plane", V::Float), out_port(4, "Far Plane", V::Float), out_port(5, "Z Buffer Sign", V::Float), out_port(6, "Width", V::Float), out_port(7, "Height", V::Float)};
         n.variable = [](const Node&, int port) -> std::string {
-            // position, forward, orthographic flag, near and far planes, the z buffer sign (1: JAGE's depth is not reversed) and the orthographic size
+            // position, forward, orthographic flag, near and far planes, the z buffer sign (1: graph depth runs from near to far) and the orthographic size
             static const char* const values[] = {"sg_camera_position", "sg_view_forward()", "sg_ortho_params.w", "sg_projection_params.y", "sg_projection_params.z", "1.0", "sg_ortho_params.x", "sg_ortho_params.y"};
             return port >= 0 && port < 8 ? values[port] : "sg_camera_position";
         };

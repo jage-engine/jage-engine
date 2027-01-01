@@ -3,6 +3,7 @@
 import bindless;
 #include "bindless_ops.slang"
 
+#include "camera_depth.slang"
 struct PlainPush { uint normals; uint depth; uint view; float beyond; float4 clip; };  // beyond: depths nothing drew; clip: the projection's rows z and w over the view's z
 ConstantBuffer<PlainPush> gPush;
 
@@ -19,7 +20,7 @@ PlainOut plain_surface(float2 pixel, out float eye_depth) {
     PlainOut o;
     o.color = float4(gPush.view == 2u ? n * 0.5 + 0.5 : float3(0.4, 0.4, 0.4) * shade, 1.0);
     float z = -eye_depth * 1.001;  // behind the surface itself, which passes in front once its program is made
-    o.depth = saturate((gPush.clip.x * z + gPush.clip.y) / (gPush.clip.z * z + gPush.clip.w));
+    o.depth = camera_project_rows(gPush.clip, z);
     return o;
 }
 

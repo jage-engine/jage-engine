@@ -7,6 +7,7 @@ import snow;
 #include "bindless_ops.slang"
 
 // One decal of a draw: a projector's box or a decal mesh (GpuDecal in decals.hpp)
+#include "camera_depth.slang"
 struct DecalInstance {
     float4 box_to_world[3];   // rows of the box (mesh: object) to world matrix
     float4 world_to_box[3];   // rows of its inverse
@@ -236,7 +237,7 @@ DecalMeshVOut vsDecalMesh(float3 position : POSITION, float3 normal : NORMAL, fl
     if ((m.flags & kDecalViewBias) != 0u) world += normalize(gCamera.position.xyz - world) * m.view_bias;
     DecalMeshVOut o;
     o.position = mul(gCamera.view_projection, float4(world, 1.0));
-    if ((m.flags & kDecalViewBias) == 0u) o.position.z += m.depth_bias;
+    if ((m.flags & kDecalViewBias) == 0u) o.position.z += camera_bias(m.depth_bias, kCameraReversed);
     // the normal through the inverse transpose: the inverse's columns
     float3x3 inv = float3x3(d.world_to_box[0].xyz, d.world_to_box[1].xyz, d.world_to_box[2].xyz);
     o.normal = normalize(mul(transpose(inv), normal));

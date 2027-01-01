@@ -7,6 +7,7 @@
 import bindless;
 import bindless_array;
 import sprite_grid;
+#include "camera_depth.slang"
 
 ByteAddressBuffer gStore;           // the draw's instance window (manual 15, "Instance store")
 StructuredBuffer<uint> gSelected;   // the selected entities' store slots, ascending
@@ -57,7 +58,7 @@ IdVaryings vsIds(float3 position : POSITION, uint instance_id : SV_InstanceID) {
     o.position = mul(gPush.view_projection, float4(mul(store_world(step * 16u), float4(position, 1.0)).xyz, 1.0));
     o.id = record ? slot + 1u : 0u;
     o.selected = record && selected_slot(slot) ? 1u : 0u;
-    o.depth = gPush.ortho_span > 0.0 ? gPush.ortho_near + o.position.z * gPush.ortho_span : o.position.w;
+    o.depth = camera_pick_distance(o.position, gPush.ortho_near, gPush.ortho_span);
     if ((gPush.mask & 2u) != 0u && o.selected != 0u) o.position = float4(2.0, 2.0, 2.0, 1.0);  // outside the view
     if ((gPush.mask & 4u) != 0u && o.selected == 0u) o.position = float4(2.0, 2.0, 2.0, 1.0);
     return o;
@@ -129,7 +130,7 @@ IdSpriteVaryings vsIdsSprite(float3 position : POSITION, uint instance_id : SV_I
     o.position = mul(gPush.view_projection, float4(mul(store_world(step * 16u), float4(local, 0.0, 1.0)).xyz, 1.0));
     o.id = record ? slot + 1u : 0u;
     o.selected = record && selected_slot(slot) ? 1u : 0u;
-    o.depth = gPush.ortho_span > 0.0 ? gPush.ortho_near + o.position.z * gPush.ortho_span : o.position.w;
+    o.depth = camera_pick_distance(o.position, gPush.ortho_near, gPush.ortho_span);
     if ((gPush.mask & 2u) != 0u && o.selected != 0u) o.position = float4(2.0, 2.0, 2.0, 1.0);  // outside the view
     if ((gPush.mask & 4u) != 0u && o.selected == 0u) o.position = float4(2.0, 2.0, 2.0, 1.0);
     o.cell = cell;

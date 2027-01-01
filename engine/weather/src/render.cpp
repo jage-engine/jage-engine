@@ -1,5 +1,6 @@
 // The sky and weather renderer (manual 38, "Rendering"): the physical sky, the sun's light, the fog, both cloud tiers and the rain,
 // drawn by every renderer.
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/weather/render.hpp"
 #include "jage/weather/gusts.hpp"
 #include "jage/weather/rain.hpp"
@@ -1357,7 +1358,7 @@ r::PipelineHandle CloudFeature::over_water_pipeline(rn::Renderer& r, const rn::P
     for (std::uint32_t k = 1; k < t.count; ++k) pd.blend[k].write_mask = 0;
     pd.depth_format = t.depth;
     pd.depth.test = true;
-    pd.depth.compare = r::CompareOp::LessEqual;
+    pd.depth.compare = rn::camera_depth(r.device()).nearer_equal();
     pd.depth.write = false;
     pd.samples = t.samples;
     pd.name = "weather-clouds-over-water";
@@ -2429,7 +2430,7 @@ r::PipelineHandle RainFeature::pipeline(r::Device& dev, RainDraw what) {
                 pd.depth.compare = r::CompareOp::Always;
             } else if (what == RainDraw::Sheets || plain) {
                 pd.depth.test = true;
-                pd.depth.compare = r::CompareOp::LessEqual;
+                pd.depth.compare = rn::camera_depth(dev).nearer_equal();
             } else if (what == RainDraw::Drops) {
                 pd.topology = r::PrimitiveTopology::TriangleStrip;
             }
@@ -2509,8 +2510,11 @@ void RainFeature::record(rn::FeatureFrame& f) {
     const bool uneven = !s.cloud_field && (s.ground != nullptr || s.outside.cloud_spread > 0);
     const float under = here.cloud_altitude + (uneven ? cloud_base_at(over, rx, rz) - cloud_base_at(even, rx, rz) : 0.0f), band = std::max(1.0f, 0.25f * s.outside.cloud_thickness);
     const std::span<const RainImpacts::Splash> splashes = s.rain_hits && splash_pipe.valid() ? std::span<const RainImpacts::Splash>(s.impacts.splashes()) : std::span<const RainImpacts::Splash>{};
-    // a reconstructed picture has no jitter
-    const rn::Mat4 vp = (f.temporal ? f.cull_projection : f.projection) * f.view;
+    // The reconstructed view has no jitter, and its culling projection still has forward depth.
+    const auto depth_order = rn::camera_depth(dev);
+    const auto& lens = f.camera.camera;
+    const rn::Mat4 projection = f.temporal ? depth_order.projection(f.cull_projection, lens.near_plane, lens.far_plane, lens.orthographic) : f.projection;
+    const rn::Mat4 vp = projection * f.view;
     RainParams p{};
     std::memcpy(p.view_projection, vp.m, 64);
     set4(p.camera, cam.position.x, cam.position.y, cam.position.z, lamp_near_drops(f.renderer, cam.position) ? 1.0f : 0.0f);
@@ -2564,17 +2568,17 @@ void RainFeature::record(rn::FeatureFrame& f) {
     set4(p.target, static_cast<float>(f.width), static_cast<float>(f.height), 1.0f / static_cast<float>(f.width), 1.0f / static_cast<float>(f.height));
     const r::TextureDesc depth_size = f.graph.texture_desc(f.linear_depth);
     set4(p.lens, static_cast<float>(f.height) * 0.5f * f.projection.m[5], static_cast<float>(depth_size.width) / static_cast<float>(f.width), f.camera.camera.far_plane, static_cast<float>(depth_size.height) / static_cast<float>(f.height));
-    // Bound the difference between projected z and a * w over all the sheet corners, including roundoff.
-    const float slope = -(f.temporal ? f.cull_projection : f.projection).m[10];
-    float upper = vp.m[14] - slope * vp.m[15];
+    // Bound z - slope * w towards the far plane over all sheet corners, including roundoff.
+    const float slope = -projection.m[10];
+    float bound = vp.m[14] - slope * vp.m[15];
     const float coords[4] = {cam.position.x, cam.position.y, cam.position.z, 1};
     for (int k = 0; k < 4; ++k) {
         const float span = k == 3 ? 1.0f : std::abs(coords[k]) + 2.0f * kSheetReach;
         const float z = vp.m[4 * k + 2], w = slope * vp.m[4 * k + 3];
-        if (k != 3) upper += span * std::abs(z - w);
-        upper += span * (std::abs(z) + std::abs(w)) * (16 * std::numeric_limits<float>::epsilon());
+        if (k != 3) bound += depth_order.bias(span * std::abs(z - w));
+        bound += depth_order.bias(span * (std::abs(z) + std::abs(w)) * (16 * std::numeric_limits<float>::epsilon()));
     }
-    set4(p.zones, static_cast<float>(s.zone_count), glow ? 1.0f : 0.0f, slope, upper);
+    set4(p.zones, static_cast<float>(s.zone_count), glow ? 1.0f : 0.0f, slope, bound);
     for (std::uint32_t i = 0; i < s.zone_count; ++i) p.zone[i] = s.zone_records[i];
     const rg::BufferId params = f.renderer.frame_constants(f.graph, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&p), sizeof p), "weather-rain-params");
     std::vector<rg::BufferId> blocks;
@@ -2632,6 +2636,7 @@ void RainFeature::record(rn::FeatureFrame& f) {
         td.usage = r::TextureUsage::DepthStencil;
         td.name = "weather-rain-depth";
         pass.depth.texture = f.graph.create_texture(td);
+        pass.depth.clear_depth = depth_order.clear();
         pass.depth.store = r::StoreOp::DontCare;
     }
     const rg::TextureId scene_depth = f.linear_depth;

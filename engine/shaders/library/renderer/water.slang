@@ -11,6 +11,7 @@ import water_dry;
 import shore_surf;
 import water_under;
 import rain_rings;
+#include "camera_depth.slang"
 #include "instance_id.slang"
 #include "records_ops.slang"
 #include "water_light.slang"
@@ -114,7 +115,7 @@ VSOut vsMain(float3 position : POSITION, float3 normal : NORMAL, float4 tangent 
     if (uv1.x > 1.5) {
         // a triangle over the picture, in front of everything (the medium, the line across the lens)
         o = (VSOut)0;
-        o.position = float4(position.xy, 0.0, 1.0);
+        o.position = float4(position.xy, camera_near(kCameraReversed), 1.0);
         o.clip_now = o.clip_prev = float4(0.0, 0.0, 0.0, 1.0);
         o.material = inst.material;
         return o;

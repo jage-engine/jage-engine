@@ -8,6 +8,7 @@
 #include <cstring>
 #include <numbers>
 
+#include "jage/renderer/camera_depth.hpp"
 #include "shader_internal.hpp"
 #include "jage/rhi/webgpu.hpp"
 #include "jage/assets/image.hpp"
@@ -295,7 +296,7 @@ r::PipelineHandle Renderer::skybox_pipeline(std::uint32_t samples, std::uint8_t 
     pd.depth_format = scene_depth_format();
     pd.depth.test = true;
     pd.depth.write = false;
-    pd.depth.compare = r::CompareOp::LessEqual;  // the far plane passes where no opaque wrote depth
+    pd.depth.compare = camera_depth(device_).nearer_equal();  // the far plane passes where no opaque wrote depth
     pd.samples = samples;
     pd.name = clear ? "renderer-clear-fog" : ldr ? "renderer-skybox-ldr" : "renderer-skybox";
     // off the frame (manual 15, "Pipelines off the frame"): the sky is drawn from the frame whose warm-up finds it made

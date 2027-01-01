@@ -3,6 +3,7 @@ import bindless;
 import common;
 import sky;
 
+#include "camera_depth.slang"
 ConstantBuffer<SkyParams> gSky;
 
 struct SkyOut {
@@ -49,7 +50,7 @@ float3 view_ray(float2 clip) {
 SkyVSOut vsSky(uint id : SV_VertexID) {
     SkyVSOut o;
     float2 clip = float2((id << 1) & 2, id & 2) * 2.0 - 1.0;
-    o.position = float4(clip, 1.0, 1.0);
+    o.position = float4(clip, camera_sky(kCameraReversed), 1.0);
     o.ray = view_ray(clip);
     return o;
 }

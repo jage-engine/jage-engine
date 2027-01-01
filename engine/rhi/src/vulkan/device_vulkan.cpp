@@ -1839,6 +1839,7 @@ bool VulkanDevice::create_descriptor_heap() {
     p2.pNext = &p12;
     api_.vkGetPhysicalDeviceProperties2(physical_, &p2);
     caps_.depth_resolve_farthest = (p12.supportedDepthResolveModes & VK_RESOLVE_MODE_MAX_BIT) != 0;
+    caps_.depth_resolve_min = (p12.supportedDepthResolveModes & VK_RESOLVE_MODE_MIN_BIT) != 0;
     const auto info_end = std::find(p12.driverInfo, p12.driverInfo + VK_MAX_DRIVER_INFO_SIZE, '\0');
     const std::string_view info(p12.driverInfo, static_cast<std::size_t>(info_end - p12.driverInfo));
     if (!info.empty()) caps_.driver_version = std::string(info) + " [" + caps_.driver_version + "]";
@@ -5468,11 +5469,12 @@ void VulkanCommandList::begin_render_pass(const RenderPassDesc& desc) {
         if (with_stencil) stencil = depth;
         if (desc.depth.resolve.valid()) {
             VkTextureRec* r = device_.textures_.get(desc.depth.resolve);
-            if (!device_.chk(device_.caps_.depth_resolve_farthest && !with_stencil && r != nullptr && r->image != VK_NULL_HANDLE && t->desc.samples > 1 && r->desc.samples == 1 && r->desc.format == t->desc.format, "begin_render_pass: the depth resolve needs the capability, a multisampled depth attachment without stencil and a live single-sample target of its format")) return;
+            const bool minimum = desc.depth.resolve_mode == DepthResolve::Minimum;
+            if (!device_.chk((minimum ? device_.caps_.depth_resolve_min : device_.caps_.depth_resolve_farthest) && !with_stencil && r != nullptr && r->image != VK_NULL_HANDLE && t->desc.samples > 1 && r->desc.samples == 1 && r->desc.format == t->desc.format, "begin_render_pass: the depth resolve needs the capability, a multisampled depth attachment without stencil and a live single-sample target of its format")) return;
             depth.resolveImageView = device_.attachment_view(*r, 0, 0);
             if (depth.resolveImageView == VK_NULL_HANDLE) return;
             depth.resolveImageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-            depth.resolveMode = VK_RESOLVE_MODE_MAX_BIT;
+            depth.resolveMode = minimum ? VK_RESOLVE_MODE_MIN_BIT : VK_RESOLVE_MODE_MAX_BIT;
         }
         width = std::min(width, t->desc.width);
         height = std::min(height, t->desc.height);

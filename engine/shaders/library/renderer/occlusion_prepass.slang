@@ -2,10 +2,11 @@
 // The occlusion prepass and its culled view (manual 15): fragments that read nothing but their position.
 
 // The occlusion prepass: the farthest depth the fragment's plane reaches inside its pixel, so every sample it covers holds a bound of its depth.
+#include "camera_depth.slang"
 [shader("fragment")]
 float fsOccluder(float4 position : SV_Position) : SV_Target {
     float z = position.z;
-    return z + 0.5 * (abs(ddx(z)) + abs(ddy(z)));
+    return camera_occluder_bound(z, 0.5 * (abs(ddx(z)) + abs(ddy(z))), kCameraReversed);
 }
 
 // The culled-instances view: an occluded instance drawn through everything in one flat colour.

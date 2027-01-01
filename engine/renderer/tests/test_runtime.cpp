@@ -64,6 +64,7 @@
 #include "../src/render_texture_faults.hpp"
 #include "../src/shader_internal.hpp"
 #include "../src/shape_palette.hpp"
+#include "probe_reader.hpp"
 
 #if defined(__APPLE__)
 #include "../../rhi/src/metal/metal_faults.hpp"
@@ -8102,6 +8103,151 @@ JAGE_TEST(runtime, a_secondary_camera_sees_the_same_far_from_the_world_origin) {
     for (std::size_t i = 0; i < std::min(here.size(), there.size()); ++i) differ += std::fabs(here[i] - there[i]) > 8.0f / 255.0f ? 1 : 0;
     std::printf("    %zu of %zu values differ 1100 m out\n", differ, here.size());
     JAGE_CHECK(differ < here.size() / 50);
+}
+
+JAGE_TEST(runtime, four_millimetres_of_depth_survive_a_moving_close_near_plane) {
+    namespace r = jage::rhi;
+    using jage::scene::Transform;
+    auto dev = jage::test::try_create_native_device("poster-depth", true);
+    if (!jage::test::require_graphics_device(dev, "poster depth")) return;
+    if (dev->capabilities().backend == jage::rhi::Backend::Gles) {
+        std::printf("poster depth requires zero-to-one clip space\n");
+        return;
+    }
+    if (!jage::jobs::started()) jage::jobs::start();
+    rn::link_renderer_components();
+    jage::scene::link_builtin_components();
+    rn::Renderer renderer(*dev);
+    std::string error;
+    if (!renderer.init(error)) { JAGE_CHECK(false); return; }
+    jage::ecs::World world;
+    const auto box = [&](std::uint64_t id, const char* name, jage::assets::Vec3 size, bool red) {
+        const jage::ecs::TypeId types[]{jage::ecs::type_id<Transform>(), jage::ecs::type_id<rn::MeshRenderer>()};
+        const auto e = world.create(types);
+        auto* mesh = world.get<rn::MeshRenderer>(e);
+        mesh->mesh.id = id;
+        mesh->material.id = id + 10;
+        rn::GpuMaterial mat;
+        mat.flags = rn::kUnlit;
+        mat.base_color[0] = red ? 1.0f : 0.3f;
+        mat.base_color[1] = mat.base_color[2] = red ? 0.0f : 0.3f;
+        renderer.bind_mesh(id, renderer.meshes().add_primitive(name, jage::assets::scaled_primitive(rn::make_cube(1), size, {})));
+        renderer.bind_material(id + 10, renderer.materials().add(name, mat, "Unlit", false, false));
+        return e;
+    };
+    const auto board = box(101, "depth/board", {3, 2, 0.1f}, false);
+    const auto poster = box(102, "depth/poster", {2.8f, 1.8f, 0.004f}, true);
+    const jage::ecs::TypeId ct[]{jage::ecs::type_id<Transform>(), jage::ecs::type_id<rn::Camera>()};
+    const auto camera = world.create(ct);
+    const sc::Quat yaw{0, 0.10626814f, 0, 0.9943375f};
+    world.get<Transform>(camera)->rotation = yaw;
+    rn::Camera lens;
+    lens.fov = 6;
+    lens.far_plane = 1000;
+    lens.clear_flags = rn::CameraClearFlags::SolidColor;
+    rn::RenderSettings settings;
+    settings.width = 160;
+    settings.height = 90;
+    settings.post = settings.shadows = false;
+    settings.contact_shadows = rn::ContactShadowsTier::Off;
+    settings.reflection_probe_blending = true;
+    r::TextureDesc td;
+    td.width = settings.width;
+    td.height = settings.height;
+    td.format = r::Format::RGBA16Float;
+    td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::Sampled | r::TextureUsage::CopySource;
+    td.name = "poster-second-camera";
+    const auto target = dev->create_texture(td);
+    JAGE_CHECK(target.valid());
+    if (!target.valid()) return;
+    r::ResourceState state = r::ResourceState::Common;
+    rn::ExtractedCamera second{};
+    second.valid = true;
+    second.entity = 42;
+    const sc::Vec2 places[]{{0, 0}, {1387, -604}, {1300, 1700}, {2400, -700}, {4000, 0}, {12000, 0}, {0, 20000}};
+    const auto four = r::supported_samples(dev->capabilities(), 4);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        lens.msaa = settings.msaa = mode == 2 ? four : 1u;
+        settings.depth_normals_prepass = mode != 0;
+        const bool capture = mode == 2;
+        jage::ecs::Entity probe{};
+        if (capture) {
+            const jage::ecs::TypeId pt[]{jage::ecs::type_id<Transform>(), jage::ecs::type_id<rn::ReflectionProbe>()};
+            probe = world.create(pt);
+            auto& pr = *world.get<rn::ReflectionProbe>(probe);
+            pr.type = rn::ReflectionProbeType::Realtime;
+            pr.refresh_mode = rn::ReflectionProbeRefreshMode::EveryFrame;
+            pr.time_slicing = rn::ReflectionProbeTimeSlicing::NoTimeSlicing;
+            pr.resolution = 128;
+            pr.clear_flags = rn::ReflectionProbeClearFlags::SolidColor;
+        }
+        for (const float near_distance : {0.02f, 0.04f, 0.2f}) {
+            lens.near_plane = near_distance;
+            *world.get<rn::Camera>(camera) = lens;
+            if (capture) world.get<rn::ReflectionProbe>(probe)->near_clip = near_distance;
+            std::array<std::vector<std::uint8_t>, 21> originals, previews;
+            std::array<std::vector<std::uint32_t>, 21> interior;
+            std::array<std::array<std::array<float, 3>, 3>, 21> probe_reference{};
+            for (const auto place : places) {
+                world.get<Transform>(board)->position = {place.x, 1.5f, place.y};
+                world.get<Transform>(poster)->position = {place.x, 1.5f, place.y + 0.052f};
+                for (std::size_t step = 0; step < originals.size(); step += near_distance < 0.1f ? 1u : 5u) {
+                    const float x = 8.0f + static_cast<float>(step) * 0.001f;
+                    const auto local = rn::Mat4::trs({x, 2, 37}, yaw, {1, 1, 1});
+                    auto& reference = originals[step];
+                    auto& preview = previews[step];
+                    const sc::Vec3 eye{place.x + x, 2, place.y + 37};
+                    world.get<Transform>(camera)->position = eye;
+                    if (capture) world.get<Transform>(probe)->position = eye;
+                    world.advance_tick();
+                    std::vector<std::uint8_t> image, bytes;
+                    JAGE_CHECK(renderer.render_to_image(world, settings, image, error));
+                    JAGE_CHECK(renderer.stats().depth_normals == settings.depth_normals_prepass);
+                    if (capture) {
+                        rn::ReflectionProbeReadback result;
+                        const bool ok = renderer.stats().probe_faces == 6 && renderer.read_reflection_probe(probe.id(), result) && result.has_content;
+                        JAGE_CHECK(ok);
+                        if (ok) {
+                            for (std::size_t sample = 0; sample < probe_reference[step].size(); ++sample) {
+                                const float dx = static_cast<float>(sample) * 0.5f - 0.5f;
+                                const auto rgb = rn::test::chain_texel(result, dx - x, -0.5f, -36.946f);
+                                auto& original = probe_reference[step][sample];
+                                if (place.x == 0 && place.y == 0) original = rgb;
+                                JAGE_CHECK(rgb == original && rgb[0] > 0.9f && rgb[1] < 0.05f && rgb[2] < 0.05f);
+                            }
+                        }
+                    }
+                    second.camera = lens;
+                    second.world = rn::Mat4::trs(eye, yaw, {1, 1, 1});
+                    dev->begin_frame();
+                    JAGE_CHECK(renderer.render_secondary_camera(world, second, target, state, td.width, td.height, settings));
+                    dev->end_frame();
+                    JAGE_CHECK(texture_bytes(*dev, target, td.width, td.height, 8, bytes));
+                    if (image.size() != td.width * td.height * 4 || bytes.size() != image.size() * 2) { JAGE_CHECK(false); continue; }
+                    if (place.x == 0 && place.y == 0) { reference = image; preview = bytes; }
+                    if (reference.empty()) continue;
+                    // Intersect pixel centres with the poster in the untranslated scene, leaving a pixel for sample coverage.
+                    auto& pixels = interior[step];
+                    if (pixels.empty()) for (std::uint32_t j = 0; j < td.height; ++j) for (std::uint32_t i = 0; i < td.width; ++i) {
+                        const auto ray = rn::screen_point_to_ray(lens, local, td.width, td.height, {static_cast<float>(i) + 0.5f, static_cast<float>(j) + 0.5f});
+                        const float t = (0.054f - ray.origin.z) / ray.direction.z;
+                        if (std::fabs(ray.origin.x + t * ray.direction.x) > 1.35f || std::fabs(ray.origin.y + t * ray.direction.y - 1.5f) > 0.85f) continue;
+                        pixels.push_back((j * td.width + i) * 4);
+                    }
+                    unsigned missed = 0;
+                    for (const auto at : pixels) {
+                        std::uint16_t rgb[3];
+                        std::memcpy(rgb, bytes.data() + at * 2, sizeof rgb);
+                        if (image[at] <= image[at + 1] + 100 || half_to_float(rgb[0]) < 0.9f || half_to_float(rgb[1]) > 0.05f ||
+                            std::memcmp(&image[at], &reference[at], 3) != 0 || std::memcmp(&bytes[at * 2], &preview[at * 2], sizeof rgb) != 0) ++missed;
+                    }
+                    if (missed != 0) std::printf("    %.0f %.0f near %.3f step %zu samples %u prepass %d: %u of %zu poster pixels lost\n", double(place.x), double(place.y), double(near_distance), step, settings.msaa, int(settings.depth_normals_prepass), missed, pixels.size());
+                    JAGE_CHECK(pixels.size() > 1500 && missed == 0);
+                }
+            }
+        }
+    }
+    dev->destroy(target);
 }
 
 JAGE_TEST(runtime, pixel_camera_resolves_sub_viewports_and_odd_reference_sizes) {

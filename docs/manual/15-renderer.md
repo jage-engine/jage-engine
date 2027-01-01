@@ -4,6 +4,20 @@
 
 The renderer turns a camera view into the image a player sees. Use two matching captures to separate lighting problems from shadows and exposure.
 
+### Choose the near plane
+
+The near plane cuts off anything closer to the camera. Set it just close enough to keep the nearest
+part of the picture, such as a hand or an instrument panel. A value of `0.02` means two centimetres.
+
+On Vulkan, Metal, D3D12 and WebGPU a close near plane costs next to nothing in the distance. A thin
+sign on a wall stays whole at forty metres with a near plane of two centimetres, and it does so
+several kilometres from the world's zero point too.
+
+On OpenGL ES each step closer makes distant surfaces harder to tell apart. Half the near plane needs
+twice the gap between two surfaces, and a greater distance needs a wider gap too. If a thin sign
+flickers or vanishes there, move it farther off its wall. You can also raise the near plane as far
+as the nearest objects allow.
+
 ### Render the same view twice
 
 From the 3D game template, render the main scene once with its usual settings and once without shadows.
@@ -963,8 +977,41 @@ mask travels in the instance record and the light record, the shader tests it pe
 
 ### Depth
 
-The forward pass tests the scene's `D32Float` buffer (`LessEqual` in graph and water pipelines and in every opaque pipeline of one sample, `Less` in the built-in programs' multisampled and transparent pipelines), clip depth 0 at the near plane and 1 at
-the far plane (`camera_projection`, `Mat4::perspective`; not reversed). The depth-normals prepass (`RenderSettings::depth_normals_prepass`, quality key `prepass.depth_normals`) is on by default in the `medium` and `high` quality tiers (off in `low` unless a feature such as ambient occlusion or screen-space decals asks for it), shared across ambient occlusion, screen-space contact shadows and decals.
+`camera_depth.hpp` pairs a camera's raster projection with its compare, clear, bias and resolve.
+`camera_depth.slang` carries the same order in shaders. The prepass and forward colour attachments that
+hold eye distance always store metres, as do the copies used by decals, particles, water, fog and contact shadows.
+The camera occlusion pyramid instead holds raster depth. Its two planes store the numerical minimum and maximum.
+The camera selects the plane that gives the farthest sample. A shadow view always uses the maximum.
+Test `renderer.occlusiongpu` checks the clipping planes, depth states and the matching depth of the three geometry passes.
+Impostor bakes and draws with a caller's material projection supply forward matrices directly.
+They set `reflections_glass.w` so graph nodes use those matrices unchanged. Test `renderer.impostorgpu`
+compares the graph's projected depth in the baked colour with the atlas's independent view distance.
+
+The camera uses finite reversed depth on the Vulkan, Metal, D3D12 and WebGPU shader targets.
+Near maps to 1 and far to 0. OpenGL ES keeps near 0 and far 1 because its clip space remaps depth.
+At 40 m with a 0.02 m near plane and a 1000 m far plane, a forward `D32Float` step costs about 4.77 mm.
+The reversed step is about 0.0023 mm. A forward depth is also one minus a small number: the clip row of
+`z` and that of `w` round apart, by an amount that changes with the camera's place, and that hides or
+swaps two near faces even at a 0.2 m near plane. The reversed depth is the small number itself, so the
+same rounding moves it by its own last digits. Test `renderer.runtime`
+`four_millimetres_of_depth_survive_a_moving_close_near_plane` holds a poster 4 mm before its board at
+seven places up to 20 km and three near planes, with and without the prepass, at four samples, in a
+second camera and in a probe. The order changes neither the metres of the scene nor the precision of world positions.
+In the four Metal test scene views, the depth comparison at pixel (106, 98) now shows the checkerboard at the edge of the gold sphere.
+A perspective camera builds the small coefficient `near / (far - near)` directly. A planar mirror first
+applies its oblique clip to the forward projection, then reverses it. Orthographic cameras (including 2D),
+secondary cameras and reflection probes share the target's convention. Shadow maps, overhead maps,
+the water lens map and bakes keep their own forward depth. Temporal history and culling use forward matrices.
+
+The names of depth tests below are the material's forward comparisons. The renderer maps `LessEqual`
+to `GreaterEqual` and `Less` to `Greater` on reversed targets, and vice versa. Equality and stencil tests stay put.
+Graph, water and one-sample opaque pipelines accept equal depth. Built-in multisampled and transparent
+pipelines use the strict test. A feature drawing against `FeatureFrame::depth` uses its raster `projection`
+and `camera_depth(frame.renderer.device())` for the clear, comparison and bias. Public camera math
+(`camera_projection`, `Mat4::perspective`), AR matrices and shader graph depth nodes keep near 0 and far 1.
+The import warning `camera-depth-order` identifies comparisons in custom shader source (chapter 10).
+
+The depth-normals prepass (`RenderSettings::depth_normals_prepass`, quality key `prepass.depth_normals`) is on by default in the `medium` and `high` quality tiers (off in `low` unless a feature such as ambient occlusion or screen-space decals asks for it), shared across ambient occlusion, screen-space contact shadows and decals.
 
 **The prepass fills the scene's depth.** Where the frame draws one sample, the scene's depth is `D32Float`, the prepass runs and the backend is one where the two pipelines' depths are proven equal (`prepass_depth_proven`: Metal and D3D12, by the tests below; Vulkan, the OpenGL ES device and a platform's external device keep the prepass's own buffer), the prepass writes the scene's depth buffer and the forward passes load it instead of clearing (`RenderStats::prepass_fills_depth`): a fragment behind what the prepass drew fails the depth test before its shader runs, so the forward shader runs once for a pixel the prepass covered, whatever the draw order. An opaque bucket's forward pipeline of one sample tests `LessEqual` whatever its program (`Renderer::pipeline`), so a fragment at exactly the depth the prepass wrote for it passes; with `Less` every surface the prepass drew would be missing from the forward pass. With the prepass's own buffer the same pipelines draw, so both forms resolve two surfaces at one depth the same way, to the one drawn last. The two passes agree on every vertex's depth to the last bit because a bucket's depth-normals pipeline is made with the vertex stage of its forward pipeline (`depth_normals_pipeline` and `pipeline` both take `MaterialStages::vs`), fed the same camera block and instance records. Every vertex stage also declares its position invariant (chapter 07, "Invariant positions"); a backend fills only once its run of the two tests below is green.
 
@@ -2379,7 +2426,7 @@ in flight, and the CPU and the GPU stage list the same entries in the same order
 or fixed-count draw), is no impostor (its quad faces the camera past its mesh's box) and no outline,
 and its depth test hides what lies behind (`ztest` default, Less, Equal or LessEqual; not `Always`). A
 tested bucket is an occluder bucket when it is opaque (before the first transparent), writes depth with
-LessEqual and no blending, its program is Lit, TerrainLit, ground splat or a far-field proxy (none of
+the material comparison LessEqual and no blending, its program is Lit, TerrainLit, ground splat or a far-field proxy (none of
 them moves a vertex past its box or discards), and its material has no alpha clip, terrain holes or
 user-value dissolve, and no stencil test that can reject a fragment (a state that only writes, compare
 `Always`, may occlude; so may every surface while the scene depth has no stencil). It is one only in a frame that draws it:
@@ -2411,13 +2458,13 @@ uses mesh occluders alone.
 
 **Prepass and pyramid** (`occlusion-prepass`): phase A's draws with the forward pipeline's own vertex
 stage and inputs (`material_vertex_pipeline`) at the forward pass's sample count. With several samples
-and `Capabilities::depth_resolve_farthest` (chapter 08, "Depth resolve") the pass writes depth alone,
+and a farthest resolve (`depth_resolve_min` for reversed, `depth_resolve_farthest` for forward, chapter 08) the pass writes depth alone,
 without a fragment stage, and the device resolves it to the farthest sample of each pixel; the samples
 are not stored, and the pyramid reads the resolved depth. A sample no occluder covers keeps the clear
-value 1, so the resolved depth is never nearer than what the forward pass draws there.
+value of the far plane, so the resolved depth is never nearer than what the forward pass draws there.
 At one sample, or without the capability, `fsOccluder` draws into
-an `R32Float` target cleared to 1 (depth test LessEqual on a depth target that is not stored).
-`fsOccluder` writes `z + 0.5 (|ddx z| + |ddy z|)`: depth is linear in a triangle's screen plane, so this
+an `R32Float` target cleared to the far plane (the depth test accepts equal depth).
+`fsOccluder` moves `z` towards far by `0.5 (|ddx z| + |ddy z|)`: depth is linear in a triangle's screen plane, so this
 bounds the triangle's depth at every sample of the pixel. `add_depth_pyramid(..., samples)` then
 builds the depth pyramid (section "Depth pyramid") from it; its level 0 is the farthest sample of each
 texel (`csFromSamples`, the multisampled read of chapter 07's `bindless_ms.slang`). Tests `occlusiongpu`
@@ -2452,7 +2499,7 @@ pass spans alone do not measure their effect on the whole GPU frame.
 **Phase B** (`occlusion-test`, `csTest`): every entry of a tested bucket against the pyramid. A box is
 culled when its nearest clip depth lies `kDepthMargin` (2^-20, 16 ulps at depth 1) past the farthest
 occluder depth over its footprint: its eight corners are projected (a corner with `w <= 0` or a clip
-depth below 0, a box across the near plane, always passes), the window rectangle of their extent
+depth beyond the near plane towards the eye always keeps the box), the window rectangle of their extent
 (rows down from the top on every backend) is grown by a pixel on each side, and the level is the
 first where it spans at most two texels per axis. The drawn entries go to phase B's lists in order
 and stamp their slots; the forward pass draws those lists (`camera_draw_base`, `draw_camera_bucket`,
@@ -10436,14 +10483,15 @@ them by the weights. The frame uv is clamped inside the frame by half a texel of
 sampler takes (the footprint from the gradients, rounded up to the mip's power of two), so the
 bilinear footprint of a coarse mip never reaches the neighbour frame (`renderer.impostorgpu` checks
 from 6, 24 and 60 m). The reconstructed surface point gives the depth the fragment writes, the linear
-depth and velocity targets and the position the lighting uses. The written depth is conservative
-(`SV_DepthGreaterEqual`; Slang emits Metal's `depth(greater)`, HLSL's `SV_DepthGreaterEqual` for
-D3D12, GLSL's `depth_greater`, the GLSL backends' input, and SPIR-V's `DepthGreater` execution mode, which
-`shaders.targets` checks in the compiled code of every impostor fragment entry together with the
-centroid position input of the HLSL, and on Windows compiles to DXIL with its validator; the WGSL target refuses the entries): the surface
-lies behind the quad's plane along the ray, so the depth only grows and the hardware keeps early depth
-rejection of the quad. D3D12's validator requires the position input of a shader that writes
-`SV_DepthGreaterEqual` to be linear_noperspective_centroid (or _sample): the impostor's `SV_Position`
+depth and velocity targets and the position the lighting uses. The written depth is conservative: the surface
+lies behind the quad's plane along the ray, so the depth moves one way only and the hardware keeps early depth
+rejection of the quad. In a camera's pass with reversed depth it only falls (`SV_DepthLessEqual`: Metal's
+`depth(less)`, SPIR-V's `DepthLess`), in a shadow map and on the forward targets it only grows
+(`SV_DepthGreaterEqual`: `depth(greater)`, `DepthGreater`, GLSL's `depth_greater`). `shaders.targets`
+checks the direction in the compiled code of every impostor fragment entry together with the
+centroid position input of the HLSL, and on Windows compiles to DXIL with its validator; the WGSL target refuses the
+entries. D3D12's validator requires the position input of a shader that writes a
+conservative depth to be linear_noperspective_centroid (or _sample): the impostor's `SV_Position`
 is declared `centroid`, which dxc turns into exactly that; Metal's `[[position]]` and SPIR-V's
 FragCoord take no qualifier. Without MSAA the centroid is the pixel centre. The lighting is Lit's: `init_brdf` in either the specular workflow (preserving native `specular_color.yzw` F0 when `kLitSpecular` is set) or the metallic
 workflow, the cluster loop and Lit's global illumination (`shade_clustered`, `global_illumination`),

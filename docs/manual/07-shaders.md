@@ -137,7 +137,7 @@ Tests: `editor.shader_editor` starts the pinned `slangd` over its pipes on a pro
 
 ## Target table
 
-`engine/core/include/jage/core/shader_targets.inc` is the single target list. Each row declares its stable cache id, RHI code kind, canonical name, file suffix, Slang target and profile, graphics name, reference suffix and compiler rules. Which shader target a client build retargets its census to is not a row's: it is the exporter's census trait (chapter 28, "Exporters"). `shaders::targets()` and `target_info()` expose constexpr metadata; `parse_target()` serves request lines, the CLI and shader graph tooling. The platform descriptor validates `SHADER_TARGET` against these same rows. Adding a target adds one row, with no registration or function pointer. `JAGE_SHADER_VARIANT` reuses a code kind: Metal through SPIRV-Cross returns Metal text. Existing target ids, code ids, cache keys and reference suffixes keep their values.
+`engine/core/include/jage/core/shader_targets.inc` is the single target list. Each row declares its stable cache id, RHI code kind, canonical name, file suffix, Slang target and profile, graphics name, reference suffix and compiler rules. The camera depth order belongs to the target. An external device selects it through `Capabilities::shader_code`. The renderer reads the same row as the compiler, which sets `JAGE_REVERSED_CAMERA_DEPTH` to 1 for reversed targets and 0 for the others. The target row in the cache key carries that choice. Which shader target a client build retargets its census to is not a row's: it is the exporter's census trait (chapter 28, "Exporters"). `shaders::targets()` and `target_info()` expose constexpr metadata; `parse_target()` serves request lines, the CLI and shader graph tooling. The platform descriptor validates `SHADER_TARGET` against these same rows. Adding a target adds one row, with no registration or function pointer. `JAGE_SHADER_VARIANT` reuses a code kind: Metal through SPIRV-Cross returns Metal text. Existing target ids, code ids, cache keys and reference suffixes keep their values.
 
 | Target | File suffix | Slang target | Slang profile | RHI code | Reference suffix |
 |---|---|---|---|---|---|
@@ -207,7 +207,7 @@ list of `key_inputs` (a pack's `key-inputs.json`, chapter 28 "Precompiled shader
 | `platform library` | the texts of the profile's platform library | a profile that has one |
 | `entry`, `stage`, `target`, `debug info`, `optimize` | the request | every target |
 | `profile rules` | the profile's two rules that change a result: how the handle table is read, and how severe a non-uniform index is | every target |
-| `target row` | Slang's target, the shader model or profile and the six rules of the target's row in `shader_targets.inc` | `dxil`; another target only once its row differs from the one its keys were made with (`kUnkeyedRows`) |
+| `target row` | Slang's target, the shader model or profile and the compiler rules of the target's row in `shader_targets.inc` | `dxil` and reversed camera targets, any other target once its row differs from the one its keys were made with (`kUnkeyedRows`) |
 | `dxc` | `JAGE_DXC_VERSION` | `dxil` |
 | `vulkan`, `metal-fragment`, `metal-via-spirv`, `glsl-es`, `glsl-es-indexed`, `wgsl` | what that target's code is, a text the engine raises with it | that target, for Metal the fragment stages |
 | `define <name>`, `disabled warning <number>` | the defines, the engine's own included, and the Slang warnings turned off | every target |

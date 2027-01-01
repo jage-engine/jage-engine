@@ -2,6 +2,7 @@
 // the same test over the receivers' atlas serves the shadow views, and the froxels the camera reaches build it.
 #define JAGE_PRECISE_FLOAT 1
 
+#include "camera_depth.slang"
 ByteAddressBuffer gOccFrame;
 ByteAddressBuffer gOccBuckets;
 ByteAddressBuffer gOccSourceArgs;
@@ -22,7 +23,7 @@ static const uint kFMatrix = 0u, kFWidth = 16u, kFHeight = 17u, kFFlags = 18u, k
 static const uint kFMargin = 23u, kFHistory = 24u, kFListA = 25u, kFListB = 26u, kFListC = 27u, kFArgsB = 28u, kFCounts = 29u, kFNear = 30u, kFFar = 31u, kFPyramid = 32u, kFOccluderPixels = 100u;
 static const uint kFOrigin = 105u, kFTileX = 108u, kFTileY = 109u, kFMaxLevel = 110u, kFSliceZ = 112u;
 static const uint kFroxelsX = 32u, kFroxelsY = 18u, kFroxelsZ = 24u;
-static const uint kFlagCut = 1u, kFlagCulledList = 2u, kFlagOrtho = 4u;
+static const uint kFlagCut = 1u, kFlagCulledList = 2u, kFlagOrtho = 4u, kFlagReversed = 8u;
 // bucket words: first entry, count (or the GPU argument | kFromArgs), its place in the lists, flags, index count, first index, base vertex, first slot
 static const uint kBucketWords = 8u, kFromArgs = 0x80000000u, kBucketOccluder = 1u, kBucketTested = 2u;
 static const uint kVisibleIndex = 0x1FFFFFFFu;
@@ -52,10 +53,11 @@ void load_view(uint tid) {
     if (tid == 0u) sLevels = min(gOccFrame.Load((kFPyramid + 64u) * 4u), F(kFMaxLevel) + 1u);
     GroupMemoryBarrierWithGroupSync();
 }
+bool occ_reversed() { return kCameraReversed && (F(kFFlags) & kFlagReversed) != 0u; }  // source: own, manual 15 "Depth"
 // source: own, manual 15 "Occlusion culling"
-uint pyramid_max_at(uint level, uint2 p) {
+uint pyramid_far_at(uint level, uint2 p) {
     uint tiles_x = sLevel[level].w;
-    return sLevel[level].y + ((p.y >> 3u) * tiles_x + (p.x >> 3u)) * 64u + (p.y & 7u) * 8u + (p.x & 7u);
+    return camera_far_plane(sLevel[level].xy, occ_reversed()) + ((p.y >> 3u) * tiles_x + (p.x >> 3u)) * 64u + (p.y & 7u) * 8u + (p.x & 7u);
 }
 
 groupshared uint gFlags[128];
@@ -193,9 +195,9 @@ float farthest_over(int2 a, int2 b) {
     if (level >= sLevels) level = sLevels - 1u;
     uint2 tile = uint2(F(kFTileX), F(kFTileY));
     uint2 ta = (uint2(a) + tile) >> level, tb = (uint2(b) + tile) >> level;
-    float farthest = -3.0e38;
+    float farthest = camera_far_seed(occ_reversed());
     for (uint y = ta.y; y <= tb.y; ++y)
-        for (uint x = ta.x; x <= tb.x; ++x) farthest = max(farthest, asfloat(gOccPyramid.Load(pyramid_max_at(level, uint2(x, y)) * 4u)));
+        for (uint x = ta.x; x <= tb.x; ++x) farthest = camera_farther(farthest, asfloat(gOccPyramid.Load(pyramid_far_at(level, uint2(x, y)) * 4u)), occ_reversed());
     return farthest;
 }
 
@@ -203,7 +205,7 @@ float farthest_over(int2 a, int2 b) {
 // source: rakos2010-hiz, own, manual 15 "Occlusion culling"
 bool occluded(float3 lo, float3 hi) {
     float2 smin = float2(3.0e38, 3.0e38), smax = float2(-3.0e38, -3.0e38);
-    float zmin = 3.0e38;
+    float zmin = camera_near_seed(occ_reversed());
     lo -= float3(sOrigin[0], sOrigin[1], sOrigin[2]);
     hi -= float3(sOrigin[0], sOrigin[1], sOrigin[2]);
     for (uint c = 0u; c < 8u; ++c) {
@@ -211,11 +213,11 @@ bool occluded(float3 lo, float3 hi) {
         float4 clip = float4(((sMatrix[0] * p.x + sMatrix[4] * p.y) + sMatrix[8] * p.z) + sMatrix[12], ((sMatrix[1] * p.x + sMatrix[5] * p.y) + sMatrix[9] * p.z) + sMatrix[13],
                              ((sMatrix[2] * p.x + sMatrix[6] * p.y) + sMatrix[10] * p.z) + sMatrix[14], ((sMatrix[3] * p.x + sMatrix[7] * p.y) + sMatrix[11] * p.z) + sMatrix[15]);
         // a corner at or before the near plane: the box reaches the camera
-        if (!(clip.w > 0.0) || !(clip.z >= 0.0)) return false;
+        if (!(clip.w > 0.0) || !camera_inside_near(clip, occ_reversed())) return false;
         float3 ndc = clip.xyz / clip.w;
         smin = min(smin, ndc.xy);
         smax = max(smax, ndc.xy);
-        zmin = min(zmin, ndc.z);
+        zmin = camera_nearer(zmin, ndc.z, occ_reversed());
     }
     float width = float(F(kFWidth)), height = float(F(kFHeight));
     // window rows run down from the top: y = (1 - ndc.y) / 2 * height
@@ -223,7 +225,7 @@ bool occluded(float3 lo, float3 hi) {
     float y0 = floor((0.5 - smax.y * 0.5) * height) - 1.0, y1 = floor((0.5 - smin.y * 0.5) * height) + 1.0;
     if (!(x1 >= 0.0) || !(y1 >= 0.0) || !(x0 <= width - 1.0) || !(y0 <= height - 1.0)) return false;
     int2 a = int2(int(max(x0, 0.0)), int(max(y0, 0.0))), b = int2(int(min(x1, width - 1.0)), int(min(y1, height - 1.0)));
-    return zmin - FF(kFMargin) > farthest_over(a, b);
+    return camera_behind(zmin, farthest_over(a, b), FF(kFMargin), occ_reversed());
 }
 
 // The vegetation pass header supplies block count, work size, word count, boxes and mask (manual 48).
@@ -385,6 +387,6 @@ void csFroxels(uint3 gid : SV_GroupID, uint3 tid : SV_GroupThreadID) {
     a = max(a, int2(0, 0));
     b = min(b, int2(width - 1, height - 1));
     float farthest = farthest_over(a, b);
-    bool reached = FF(kFSliceZ + k) - FF(kFMargin) <= farthest;
-    gOccFroxels.Store(f * 4u, reached ? asuint(max(farthest, 1.0e-30)) : 0u);
+    bool reached = camera_reached(FF(kFSliceZ + k), farthest, FF(kFMargin), occ_reversed());
+    gOccFroxels.Store(f * 4u, reached ? camera_reach_word(farthest, occ_reversed()) : 0u);
 }

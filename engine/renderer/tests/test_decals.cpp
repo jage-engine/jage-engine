@@ -131,13 +131,13 @@ struct Rig {
         renderer.bind_decal_material(world.get<rn::DecalProjector>(e)->material.id, material);
         return e;
     }
-    jage::ecs::Entity camera(bool ortho, const jage::schema::Vec3& pos, float size_or_fov) {
+    jage::ecs::Entity camera(bool ortho, const jage::schema::Vec3& pos, float size_or_fov, float near_plane = 0.05f) {
         const jage::ecs::TypeId types[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Camera>()};
         const jage::ecs::Entity e = world.create(types);
         world.get<jage::scene::Transform>(e)->position = pos;
         world.get<jage::scene::Transform>(e)->rotation = rn::quat_from_euler_degrees(-90, 0, 0);  // looking down: screen up is -z, right is +x
         rn::Camera* c = world.get<rn::Camera>(e);
-        c->orthographic = ortho; c->ortho_size = size_or_fov; c->fov = size_or_fov; c->msaa = 1; c->near_plane = 0.05f; c->far_plane = 100;
+        c->orthographic = ortho; c->ortho_size = size_or_fov; c->fov = size_or_fov; c->msaa = 1; c->near_plane = near_plane; c->far_plane = 100;
         c->clear_flags = rn::CameraClearFlags::SolidColor; c->clear_color = {0, 0, 0, 1};
         return e;
     }
@@ -874,19 +874,24 @@ JAGE_TEST(decalsgpu, normals_maos_emission_meshes_and_their_bias) {
         JAGE_CHECK(linear_at(img2, 64, 32, 32)[1] < linear_at(img2, 64, 4, 32)[1] * 0.9f);
     }
     // decal meshes: a quad 5 cm under the receiver draws only through a view bias of 6 cm, above it always
-    struct MeshCase { float height; bool view_bias; rn::DecalSettings::Technique technique; bool covered; };
+    struct MeshCase { float height; bool view_bias; rn::DecalSettings::Technique technique; bool covered; float bias = 0; };
     const MeshCase cases[] = {{0.002f, false, rn::DecalSettings::Technique::DBuffer, true}, {-0.05f, false, rn::DecalSettings::Technique::DBuffer, false},
                               {-0.05f, true, rn::DecalSettings::Technique::DBuffer, true}, {0.002f, false, rn::DecalSettings::Technique::ScreenSpace, true},
-                              {-0.05f, false, rn::DecalSettings::Technique::ScreenSpace, false}, {-0.05f, true, rn::DecalSettings::Technique::ScreenSpace, true}};
+                              {-0.05f, false, rn::DecalSettings::Technique::ScreenSpace, false}, {-0.05f, true, rn::DecalSettings::Technique::ScreenSpace, true},
+                              {-0.004f, false, rn::DecalSettings::Technique::DBuffer, true, -0.00005f},
+                              {-0.004f, false, rn::DecalSettings::Technique::ScreenSpace, true, -0.00005f},
+                              {0.004f, false, rn::DecalSettings::Technique::DBuffer, false, 0.00005f},
+                              {0.004f, false, rn::DecalSettings::Technique::ScreenSpace, false, 0.00005f}};
     for (const MeshCase& c : cases) {
         rn::Renderer& renderer = sh.renderer("");
         Rig rig(renderer);
         rig.images["red"] = solid(255, 0, 0, 255);
         (void)rig.receiver({0, 0, 0}, {}, rig.plane, rig.surface("unlit", unlit_white()));
         rn::MaterialAsset sticker = decal_of("red");
+        sticker.decal.mesh_depth_bias = c.bias;
         if (c.view_bias) { sticker.decal.mesh_bias_type = rn::DecalMeshBiasType::ViewBias; sticker.decal.mesh_view_bias = 0.06f; }
         (void)rig.receiver({0, c.height, 0}, {}, rig.quad, rig.decal("sticker", sticker), 1, true);
-        rig.camera(false, {0, 3, 0}, 20);
+        rig.camera(false, {0, 3, 0}, 20, c.bias == 0 ? 0.05f : 0.02f);
         rn::DecalSettings s;
         s.technique = c.technique;
         renderer.add_feature(std::make_unique<rn::DecalFeature>(s));

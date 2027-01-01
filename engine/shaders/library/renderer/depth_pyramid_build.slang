@@ -6,6 +6,7 @@ import bindless_ms;
 import depth_pyramid;
 #include "bindless_ops.slang"
 
+#include "camera_depth.slang"
 RWStructuredBuffer<float> gPyramid;
 ConstantBuffer<DepthPyramidInfo> gInfo;
 struct BuildPush { uint source; uint level; uint pad0; uint pad1; };
@@ -129,7 +130,7 @@ void csFromSamples(uint3 gid : SV_GroupID, uint index : SV_GroupIndex) {
                 nz = min(nz, z);
                 fz = max(fz, z);
             }
-            gPyramid[pyramid_min_index(gInfo, 0u, q)] = fz;
+            gPyramid[pyramid_min_index(gInfo, 0u, q)] = camera_farthest_sample(nz, fz, kCameraReversed);
             lo = min(lo, nz);
             hi = max(hi, fz);
         } else if (in_tiles(q, size0)) {

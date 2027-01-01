@@ -3,6 +3,7 @@
 #define JAGE_PRECISE_FLOAT 1
 #include "instance_id.slang"
 
+#include "camera_depth.slang"
 ByteAddressBuffer gOccFroxels;
 ByteAddressBuffer gOccReceivers;
 
@@ -46,7 +47,7 @@ VSOut vsReceivers(uint vid : SV_VertexID, uint iid : SV_JageInstance) {
     float d_near = R(kRSlices + k), d_far = R(kRSlices + k + kChunkSlices);
     for (uint s = k; s < k + kChunkSlices; ++s) {
         float z0 = R(kRSliceZ + s), z1 = R(kRSliceZ + s + 1u);
-        if (!((z1 - z) * (z1 - z0) > 0.0)) continue;
+        if (!camera_slice_ends_past(z0, z1, z)) continue;
         // the distance is convex in the raster depth, so the slice's chord bounds it from above without an inversion near depth 1
         float t = saturate((z - z0) / (z1 - z0));
         float d0 = R(kRSlices + s), d1 = R(kRSlices + s + 1u);

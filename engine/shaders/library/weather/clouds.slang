@@ -16,6 +16,7 @@ import jage_shafts;
 import rain_clouds;
 import weather_zone;
 #include "bindless_ops.slang"
+#include "camera_depth.slang"
 
 // the forms of the march (manual 38): 0 leaves the land and the spread, or the second layer, out of it
 #ifndef JAGE_CLOUD_LAND
@@ -2290,6 +2291,6 @@ OverWaterOut fsCompositeOverWater(FullOut i) {
     if (!water_at(pixel)) d = clamp(own, gCloud.camera.w, 0.99 * volume_depth(pixel));
     float4 clip = mul(gCloud.projection, float4(ndc.x * length(gCloud.right.xyz) * d, ndc.y * length(gCloud.up.xyz) * d, -d, 1.0));
     o.color = composited(pixel);
-    o.depth = saturate(clip.z / clip.w);
+    o.depth = camera_clip_depth(clip);
     return o;
 }

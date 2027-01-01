@@ -1,5 +1,6 @@
 // The mist (manual 38): maps from above, the volume a haze is read from, a body of fog's march and history, the composite.
 // source: own, manual 38 "Mist"
+#include "camera_depth.slang"
 #if !JAGE_BINDLESS_SLOTS  // a texture slots device draws no mist
 import bindless;
 import sky_clouds;
@@ -765,7 +766,7 @@ OverWaterOut fsCompositeOverWater(FullOut i) {
     float d = max(gMist.camera.w * 1.01, min(1.0, bindless_load(gPush.water, int3(pixel, 0)).r));
     float4 clip = mul(gMist.projection, float4(ndc.x * length(gMist.right.xyz) * d, ndc.y * length(gMist.up.xyz) * d, -d, 1.0));
     o.color = composited(pixel);
-    o.depth = saturate(clip.z / clip.w);
+    o.depth = camera_clip_depth(clip);
     return o;
 }
 #endif

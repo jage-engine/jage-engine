@@ -57,7 +57,7 @@ namespace Jage
             return true;
         }
 
-        /// <summary>The frame's projection, column-major with clip depth 0..1 as the renderer's; false without a session.</summary>
+        /// <summary>The frame's projection, column-major with clip depth 0 at near and 1 at far. Returns false without a session.</summary>
         public static bool TryProjection(World world, float nearPlane, float farPlane, out Mat4 projection)
         {
             projection = default;

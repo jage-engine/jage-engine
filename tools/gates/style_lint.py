@@ -946,6 +946,24 @@ def unity_file(path):
         return UNITY_YAML in f.read(64)
 
 
+# Camera hardware depth, distinct from distances in metres and the lights' depth maps.
+CAMERA_Z = r"\b(?:raw_?depth|device_?depth|camera_?depth|(?:clip|ndc|position)\.z|zmin|zmax)\b"
+CAMERA_TEST = re.compile(rf"{CAMERA_Z}\s*(?:[<>]|[!=]=)|(?:[<>]=?|[!=]=)\s*{CAMERA_Z}|\b(?:min|max)\(\s*{CAMERA_Z}", re.I)
+LIGHT_NDC = {"lighting.slang", "skin.slang", "fog_lights.slang", "light_shafts.slang", "mist.slang"}
+
+
+def raw_camera_test(name, line):
+    if name == "camera_depth.slang":
+        return False
+    if name in LIGHT_NDC:
+        line = line.replace("ndc.z > 1.0", "").replace("ndc.z <= stored", "")
+    if name == "occlusion_receivers.slang":
+        line = line.replace("clip.z >= 0.0", "").replace("max(clip.z, 0.0)", "")
+    if name == "impostor.slang":
+        line = line.replace("max(clip.z / clip.w, i.position.z)", "")
+    return CAMERA_TEST.search(line) is not None
+
+
 def scan(base, engine):
     out = direct_byte_counts(base)
     if engine:
@@ -966,6 +984,10 @@ def scan(base, engine):
     # the engine's rule covers engine/; another program's tree (--root) has its sources wherever it keeps them
     for p in source_files(base / "engine" if (base / "engine").is_dir() and not nested(base / "engine", base) else base, base):
         if p.suffix not in COMMENT_BLOCK_EXTS or p.relative_to(base).as_posix() in COMMENT_BLOCK_KEPT: continue
+        if p.suffix == ".slang" and "tests" not in p.relative_to(base).parts:
+            for n, line in enumerate(code_only(p.read_text(encoding="utf-8", errors="replace")).splitlines(), 1):
+                if raw_camera_test(p.name, line):
+                    out.append(f"{p.relative_to(base).as_posix()}:{n}: compare camera depth through camera_depth.slang")
         for first, last in long_comment_blocks(p.read_text(encoding="utf-8", errors="replace")):
             out.append(f"{p.relative_to(base).as_posix()}:{first}-{last}: comment block of {last - first + 1} lines (limit {COMMENT_BLOCK_MAX_LINES})")
     out += time_bound_findings(base)
@@ -1341,6 +1363,10 @@ EDITOR_WRITE_ALLOWED_RAW = """void ok_and_bad(Project* project) {
 
 
 def self_test():
+    assert raw_camera_test("pass.slang", "if (deviceDepth < limit) discard;")
+    assert raw_camera_test("pass.slang", "return min(clip.z, z);")
+    assert not raw_camera_test("pass.slang", "return camera_nearer(clip.z, z, rev);")
+    assert not raw_camera_test("pass.slang", "if (eye_depth > 40.0) discard;")
     dash = chr(0x2013)
     with temp_dir("style-lint") as tmp:
         base = pathlib.Path(tmp)

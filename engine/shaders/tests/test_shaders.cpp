@@ -414,11 +414,15 @@ JAGE_TEST(compile, a_dxil_key_holds_the_dxc_release_and_the_shader_model_and_eve
         std::string error;
         JAGE_CHECK(sh::key_inputs(req, now, error) && sh::key_inputs(req, later, error, "9.99.9999"));
         const bool dxil = target.target == sh::Target::Dxil;
+        const bool reversed = dxil || target.target == sh::Target::Hlsl || target.target == sh::Target::Spirv || target.target == sh::Target::Metal ||
+                              target.target == sh::Target::MetalViaSpirv || target.target == sh::Target::Wgsl;
+        JAGE_CHECK(target.camera_depth_reversed == reversed);
         const auto holds = [&](const sh::KeyInputs& k, std::string_view name, std::string_view value) { return std::ranges::any_of(k.inputs, [&](const sh::KeyInput& i) { return i.name == name && i.value == value; }); };
+        JAGE_CHECK(holds(now, "define JAGE_REVERSED_CAMERA_DEPTH", reversed ? "1" : "0"));
         const bool own = now.key == key_of_the_caches(req, source, now);
         std::printf("    %-16s %s, another DXC %s, the caches' key %s\n", std::string(target.name).c_str(), sh::key_hex(now.key).c_str(), sh::key_hex(later.key).c_str(), own ? "stays" : "is another");
-        JAGE_CHECK((later.key != now.key) == dxil && own == !dxil);
-        JAGE_CHECK(holds(now, "dxc", sh::dxc_version()) == dxil && holds(later, "dxc", "9.99.9999") == dxil && holds(now, "target row", "SLANG_DXIL sm_6_6 000100") == dxil);
+        JAGE_CHECK((later.key != now.key) == dxil && own == !(dxil || target.camera_depth_reversed));
+        JAGE_CHECK(holds(now, "dxc", sh::dxc_version()) == dxil && holds(later, "dxc", "9.99.9999") == dxil && holds(now, "target row", target.camera_depth_reversed ? "SLANG_DXIL sm_6_6 000100 reversed-camera-depth" : "SLANG_DXIL sm_6_6 000100") == dxil);
     }
 }
 
@@ -3439,19 +3443,23 @@ JAGE_TEST(targets, impostor_fragment_entries_write_conservative_depth_on_every_t
             if (!r.ok) std::printf("    %s %s: %s\n", sh::target_name(target).data(), entry, r.diagnostics.c_str());
             JAGE_CHECK(r.ok);
             if (!r.ok || target == sh::Target::Dxil) continue;
+            // a camera's quad lies in front of the surface: a smaller depth on a reversed target; a light's map runs forward
+            const bool less = sh::target_info(target).camera_depth_reversed && !std::string_view(entry).starts_with("fsImpostorShadow");
             bool conservative = false;
             if (target == sh::Target::Spirv) {
-                // OpExecutionMode (16) with DepthGreater (14)
+                // OpExecutionMode (16) with DepthGreater (14) or DepthLess (15)
                 for (std::size_t i = 5 * 4; i + 12 <= r.code.size();) {
                     std::uint32_t w0 = 0, mode = 0;
                     std::memcpy(&w0, r.code.data() + i, 4);
                     const std::uint32_t words = w0 >> 16;
-                    if ((w0 & 0xFFFFu) == 16u && words >= 3) { std::memcpy(&mode, r.code.data() + i + 8, 4); conservative = conservative || mode == 14u; }
+                    if ((w0 & 0xFFFFu) == 16u && words >= 3) { std::memcpy(&mode, r.code.data() + i + 8, 4); conservative = conservative || mode == (less ? 15u : 14u); }
                     i += static_cast<std::size_t>(std::max(words, 1u)) * 4;
                 }
             } else {
                 const std::string text(r.code.begin(), r.code.end());
-                const char* marker = target == sh::Target::Metal ? "depth(greater)" : target == sh::Target::Hlsl ? "SV_DepthGreaterEqual" : "depth_greater";
+                const char* marker = target == sh::Target::Metal ? (less ? "depth(less)" : "depth(greater)")
+                                   : target == sh::Target::Hlsl  ? (less ? "SV_DepthLessEqual" : "SV_DepthGreaterEqual")
+                                                                 : (less ? "depth_less" : "depth_greater");
                 conservative = text.find(marker) != std::string::npos;
                 if (target == sh::Target::Hlsl) {
                     // D3D12 needs the position input centroid: "centroid float4 <name> : SV_Position"
@@ -3460,7 +3468,7 @@ JAGE_TEST(targets, impostor_fragment_entries_write_conservative_depth_on_every_t
                     JAGE_CHECK(pos != std::string::npos && text.substr(line + 1, pos - line - 1).find("centroid") != std::string::npos);
                 }
             }
-            std::printf("    %s %s: %s\n", sh::target_name(target).data(), entry, conservative ? "conservative depth" : "no conservative depth");
+            std::printf("    %s %s: %s\n", sh::target_name(target).data(), entry, !conservative ? "no conservative depth" : less ? "conservative depth, less" : "conservative depth, greater");
             JAGE_CHECK(conservative);
         }
     }

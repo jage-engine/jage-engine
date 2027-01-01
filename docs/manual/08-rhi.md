@@ -968,7 +968,9 @@ runs").
 ## Depth resolve
 
 `DepthAttachment::resolve` names a single-sample depth texture of the attachment's format, in the `DepthWrite` state. At the end of
-the pass it holds the farthest sample of each pixel (`DepthResolve::Farthest`, the largest value: depth is not reversed). The
+the pass it holds the largest sample of each pixel by default (`DepthResolve::Farthest`). Set
+`DepthAttachment::resolve_mode` to `DepthResolve::Minimum` for the smallest sample if
+`Capabilities::depth_resolve_min` is set. Metal supports both together. Vulkan reports the two modes independently. The
 multisampled attachment needs no `StoreOp::Store` for it. `Capabilities::depth_resolve_farthest` says whether the device can:
 
 - Metal: Apple GPU family 3 and later and family Mac 2 (`MTLMultisampleDepthResolveFilterMax`).
@@ -977,7 +979,8 @@ multisampled attachment needs no `StoreOp::Store` for it. `Capabilities::depth_r
 - Vulkan: where `supportedDepthResolveModes` holds the maximum mode; many mobile GPUs offer sample zero only. A format with stencil is refused.
 - OpenGL ES and the null device: no.
 
-The render graph passes it on as `PassDepth::resolve`. Test `rhi.reference` `a_multisampled_depth_resolves_to_the_farthest_sample`.
+The render graph passes on `PassDepth::resolve` and `resolve_mode`. The two `rhi.reference` depth resolve tests
+check the column a quad covers in part. Only the maximum keeps the farther of its two values.
 
 ## Transient attachments
 
@@ -1562,6 +1565,11 @@ A camera declares its named shadow, environment, probe and fog textures independ
 **The canvas.** `create_swapchain` makes the surface of the canvas `SwapchainDesc::surface.layer_or_hwnd` names as a CSS selector, `#canvas` (`webgpu::kDefaultCanvas`) when none; it configures BGRA8 (RGBA8 when asked), FIFO, opaque. `acquire_image` takes the surface's texture of this frame, and the browser shows the canvas when the presenter's task ends, so `present` does nothing.
 
 **Tests.** `rhi.reference_webgpu` (web build, `engine/rhi/tests/web/reference_webgpu.cpp`): the page asks for the device, drives the six reference cases through `start_reference` and `finish_reference` from its own frame callback (`emscripten_set_timeout`) and compares each with its file of `engine/rhi/tests/ref`, inside one level on all but 0.25 % of the pixels (the software adapter of headless Chrome covers six and eight pixels at the tips of the depth and blend cases otherwise; the compute case exactly); then checks the eight-target rule of section "Pipelines" above, the units rule of section "Bindings" (`units`: with `textured.slang`'s 13 2D units and a declared cube, which counts for nothing, 14 declared 2D reads and 13 beside a window texture are each refused with their one error, 12 beside it draw; before the rule both drew with a texture left out and no error), the kind of a bound texture (`texture_kinds`: a plain 2D texture where the shader reads an array is one error in four dispatches and all four are skipped, an array runs; section "The kind of a bound texture") and that the browser counted no validation error (`webgpu::Stats::uncaptured_errors`); headless Chrome 159 on Linux x86-64, 2026-12-18: 7 of 7, 3 s on an idle host and 43 s at load 24. The page carries no shader compiler: its WGSL is the cache in `engine/rhi/tests/web/shaders`, compiled on a host from `engine/rhi/tests/web/requests.txt` with `jage shader-precompile engine/rhi/tests/web/requests.txt --cache engine/rhi/tests/web/shaders`; `rhi.webgpu_shaders` (desktop) fails with that command when a shader source changed the keys, and a page run prints the requests it missed between `jage-missing-begin` and `jage-missing-end`. Safari 27.2 and Firefox 162.0.1 on a Mac ran the device's start, a compute dispatch with its read-back and a canvas pass from a worker with the canvas transferred and from the main thread alike.
+
+Target settings such as the camera depth order also enter the cache key. When a key
+changes, run the precompile command above, remove the entries that
+`rhi.webgpu_shaders` reports as stale and update the five paths and blob IDs in
+`docs/licensing/assets.tsv`. Run the check again before building the web page.
 
 ## Read-back implementation
 

@@ -224,7 +224,7 @@ JAGE_TEST(precompiled, a_recorded_entry_tells_whether_this_engine_still_makes_it
         }
         // Bug: a dxil key from before the target's row stood in it passed for a current one, and the updated player missed every shader of the pack.
         const auto row = std::ranges::find(record.inputs, std::string_view("target row"), &sh::KeyInput::name);
-        JAGE_CHECK((row != record.inputs.end()) == (target.target == sh::Target::Dxil));
+        JAGE_CHECK((row != record.inputs.end()) == (target.target == sh::Target::Dxil || target.camera_depth_reversed));
         if (row == record.inputs.end()) continue;
         record.inputs.erase(row);
         JAGE_CHECK(!sh::key_versions_current(record, differs) && differs.starts_with("target row: none in the pack, "));

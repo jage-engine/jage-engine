@@ -16,6 +16,7 @@
 #include <tuple>
 #include <utility>
 
+#include "jage/renderer/camera_depth.hpp"
 #include "cull_stage.hpp"
 #include "occlusion_walk.hpp"
 #include "shader_internal.hpp"
@@ -419,7 +420,7 @@ void Renderer::occlusion_ensure_built() {
 
 
 // The prepass writes depth alone and the device resolves its samples to the farthest.
-bool Renderer::occlusion_resolves(std::uint32_t samples) const noexcept { return samples > 1 && device_.capabilities().depth_resolve_farthest; }
+bool Renderer::occlusion_resolves(std::uint32_t samples) const noexcept { return samples > 1 && camera_depth(device_).can_resolve(device_.capabilities()); }
 
 r::PipelineHandle Renderer::occlusion_pipeline(const OcclusionKey& key) {
     if (!occlusion_) return {};
@@ -453,7 +454,7 @@ r::PipelineHandle Renderer::occlusion_pipeline(const OcclusionKey& key) {
         pd.depth_format = r::Format::D32Float;
         pd.depth.test = true;
         pd.depth.write = true;
-        pd.depth.compare = r::CompareOp::LessEqual;
+        pd.depth.compare = camera_depth(device_).nearer_equal();
         pd.name = "renderer-occlusion-prepass";
     }
     pd.raster.front = key.flipped ? r::FrontFace::Clockwise : r::FrontFace::CounterClockwise;
@@ -791,7 +792,7 @@ void Renderer::occlusion_submit(rg::Graph& graph, std::uint32_t samples, r::Buff
     for (std::uint32_t i = 0; i < 16; ++i) frame[kFMatrix + i] = fbits(vp.m[i]);
     frame[kFWidth] = o.width;
     frame[kFHeight] = o.height;
-    frame[kFFlags] = (o.cut ? kFlagCut : 0u) | (o.culled_list ? kFlagCulledList : 0u) | (camera_.camera.orthographic ? kFlagOrtho : 0u);
+    frame[kFFlags] = (o.cut ? kFlagCut : 0u) | (o.culled_list ? kFlagCulledList : 0u) | (camera_.camera.orthographic ? kFlagOrtho : 0u) | (camera_depth(device_).reversed ? kFlagReversed : 0u);
     frame[kFRecordStep] = store_record_step();
     frame[kFStamp] = cam.stamp;
     frame[kFLastStamp] = last;
@@ -811,8 +812,7 @@ void Renderer::occlusion_submit(rg::Graph& graph, std::uint32_t samples, r::Buff
         const std::array<double, kOcclusionFroxelsZ + 1> d = froxel_slices(camera_.camera.near_plane, camera_.camera.far_plane, camera_.camera.orthographic);
         const D4 p = d4(raster_projection_);
         for (std::uint32_t k = 0; k <= kOcclusionFroxelsZ; ++k) {
-            const double z = p.at(2, 2) * -d[k] + p.at(2, 3), w = p.at(3, 2) * -d[k] + p.at(3, 3);
-            frame[kFSliceZ + k] = fbits(static_cast<float>(w != 0 ? z / w : 0.0));
+            frame[kFSliceZ + k] = fbits(CameraDepth::at_distance(p, d[k]));
         }
     }
     std::memcpy(frame.data() + kFPyramid, &info, sizeof info);
@@ -960,10 +960,11 @@ void Renderer::occlusion_submit(rg::Graph& graph, std::uint32_t samples, r::Buff
         a.texture = occluder_depth;
         a.load = r::LoadOp::Clear;
         a.store = r::StoreOp::Store;
-        a.clear[0] = a.clear[1] = a.clear[2] = a.clear[3] = 1;
-        if (resolves) p.depth.resolve = occluder_depth;
+        a.clear[0] = a.clear[1] = a.clear[2] = a.clear[3] = camera_depth(device_).clear();
+        if (resolves) { p.depth.resolve = occluder_depth; p.depth.resolve_mode = camera_depth(device_).farthest(); }
         else p.colors = {a};
         p.depth.texture = zbuffer;
+        p.depth.clear_depth = camera_depth(device_).clear();
         p.depth.load = r::LoadOp::Clear;
         p.depth.store = keeps_depth ? r::StoreOp::Store : r::StoreOp::DontCare;
         p.execute = [this, materials](rg::PassContext& ctx) {
@@ -1112,8 +1113,7 @@ void Renderer::occlusion_shadow_submit(rg::Graph& graph) {
         const std::array<double, kOcclusionFroxelsZ + 1> d = froxel_slices(camera_.camera.near_plane, camera_.camera.far_plane, camera_.camera.orthographic);
         for (std::uint32_t k = 0; k <= kOcclusionFroxelsZ; ++k) {
             words[kRSlices + k] = fbits(static_cast<float>(d[k]));
-            const double z = p.at(2, 2) * -d[k] + p.at(2, 3), w = p.at(3, 2) * -d[k] + p.at(3, 3);
-            words[kRSliceZ + k] = fbits(static_cast<float>(w != 0 ? z / w : 0.0));
+            words[kRSliceZ + k] = fbits(CameraDepth::at_distance(p, d[k]));
         }
         // one camera pixel in the window, which a reference frame's offset moves the froxels by at most
         words[kRPixel] = fbits(2.0f / static_cast<float>(std::max(o.width, 1u)));
@@ -1383,9 +1383,10 @@ void Renderer::occlusion_depth_normals_submit(rg::Graph& graph, r::BufferHandle 
         a.texture = occluder_depth;
         a.load = r::LoadOp::Clear;
         a.store = r::StoreOp::Store;
-        a.clear[0] = a.clear[1] = a.clear[2] = a.clear[3] = 1;
+        a.clear[0] = a.clear[1] = a.clear[2] = a.clear[3] = camera_depth(device_).clear();
         p.colors = {a};
         p.depth.texture = zbuffer;
+        p.depth.clear_depth = camera_depth(device_).clear();
         p.depth.load = r::LoadOp::Clear;
         p.depth.store = r::StoreOp::DontCare;
         p.execute = [this, materials](rg::PassContext& ctx) {

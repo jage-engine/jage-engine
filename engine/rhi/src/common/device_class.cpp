@@ -449,6 +449,7 @@ bool capability_present(const Capabilities& c, std::string_view name, bool& know
     if (name == "storage_buffers_graphics") return c.storage_buffers_graphics;
     if (name == "indirect_draws") return c.indirect_draws;
     if (name == "draw_count") return c.draw_count;
+    if (name == "depth_resolve_min") return c.depth_resolve_min;
     if (name == "depth_resolve_farthest") return c.depth_resolve_farthest;
     if (name == "base_instance") return c.base_instance;
     if (name == "hdr_targets") return c.hdr_targets;
@@ -468,7 +469,9 @@ bool capability_present(const Capabilities& c, std::string_view name, bool& know
 bool turn_capability_off(Capabilities& c, std::string_view name) noexcept {
     bool* flag = name == "compute" ? &c.compute : name == "compute_buffers" ? &c.compute_buffers : name == "storage_textures" ? &c.storage_textures
                : name == "fragment_storage_textures" ? &c.fragment_storage_textures : name == "storage_buffers_graphics" ? &c.storage_buffers_graphics
-               : name == "indirect_draws" ? &c.indirect_draws : name == "draw_count" ? &c.draw_count : name == "depth_resolve_farthest" ? &c.depth_resolve_farthest : name == "base_instance" ? &c.base_instance
+               : name == "indirect_draws" ? &c.indirect_draws : name == "draw_count" ? &c.draw_count
+               : name == "depth_resolve_min" ? &c.depth_resolve_min
+               : name == "depth_resolve_farthest" ? &c.depth_resolve_farthest : name == "base_instance" ? &c.base_instance
                : name == "hdr_targets" ? &c.hdr_targets : name == "vertex_capture" ? &c.vertex_capture : name == "texture_gather" ? &c.texture_gather
                : name == "independent_blend" ? &c.independent_blend : name == "non_uniform_textures" ? &c.non_uniform_textures
                : name == "program_binaries" ? &c.program_binaries : name == "link_worker" ? &c.link_worker : name == "async_compute" ? &c.async_compute : name == "timestamps" ? &c.timestamps : nullptr;

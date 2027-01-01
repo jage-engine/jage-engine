@@ -2118,6 +2118,8 @@ The reply holds `state` (choose, cause, pending or ok), `summary`, `findings` an
 
 The play world supplies component values. The saved document and its prefab values supply them while editing. Asset and service reads that find a busy publisher return pending. A frame loop asks for a redraw and returns. A command without a frame loop can drive its own offscreen view. A visible result counts the object's ID pixels where its own silhouette and the full ID image agree, before picking locks are applied. The comparison uses the ID pass's coverage rules, including its sprite cutoff. It does not measure colour contribution after blending or post-processing. Audio, navigation, physics, the renderer, scripting and UI each register their checks from their own sources. The editor target compiles them, so the server profile leaves the picture check out. The headless suite is `editor.object_why`.
 
+For visibility, `proof.alone` counts the pixels the object covers on its own. The silhouette, full view and picking pass each start with a fresh depth buffer cleared to the camera's far plane (chapter 15, "Depth"). An object behind another can have a positive `alone` count and zero visible `pixels`.
+
 The sound tests check the cause again after Undo while the same mixer is present. They redo the edit and check the voice and its output in Play. Stopping Play removes the game's buses, including any muted bus that explained the silence.
 
 ## The entity menu

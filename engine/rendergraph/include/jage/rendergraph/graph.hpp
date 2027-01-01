@@ -38,7 +38,8 @@ struct PassDepth {
     rhi::StoreOp store = rhi::StoreOp::Store;
     float clear_depth = 1.0f;
     bool read_only = false;
-    TextureId resolve{};  // optional: the single-sample depth texture the farthest samples resolve into (rhi::DepthAttachment::resolve)
+    TextureId resolve{};  // rhi::DepthAttachment::resolve
+    rhi::DepthResolve resolve_mode = rhi::DepthResolve::Farthest;
 };
 
 class Graph;

@@ -1,4 +1,5 @@
 // The mist (manual 38, "Mist"): the maps from above, the volume a haze is read from, the march through a body of fog, its history and the composite.
+#include "jage/renderer/camera_depth.hpp"
 #include "mist.hpp"
 
 #include <algorithm>
@@ -554,7 +555,7 @@ r::PipelineHandle MistFeature::over_water_pipeline(rn::Renderer& renderer, const
     for (std::uint32_t k = 1; k < t.count; ++k) pd.blend[k].write_mask = 0;
     pd.depth_format = t.depth;
     pd.depth.test = true;
-    pd.depth.compare = r::CompareOp::LessEqual;
+    pd.depth.compare = rn::camera_depth(renderer.device()).nearer_equal();
     pd.depth.write = false;
     pd.samples = t.samples;
     pd.name = "weather-mist-over-water";

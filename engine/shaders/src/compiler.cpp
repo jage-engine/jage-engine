@@ -123,6 +123,7 @@ static_assert(std::size(kUnkeyedRows) == targets().size(), "a new target's row i
 std::string target_row(const TargetInfo& t) {
     std::string row = std::string(t.slang_target) + " " + std::string(t.slang_profile) + " ";
     for (const bool rule : {t.native_handles, t.vulkan_layout, t.spirv_to_metal, t.uav_slot_offset, t.spirv_to_glsl_es, t.indexed_slots}) row += rule ? '1' : '0';
+    if (t.camera_depth_reversed) row += " reversed-camera-depth";
     return row;
 }
 
@@ -147,6 +148,7 @@ std::vector<std::string> effective_defines(const CompileRequest& req, Target tar
     d.push_back(std::string("JAGE_SLOT_SEPARATE=") + (rules.bindless_table == BindlessTable::Slots && target == Target::Wgsl ? "1" : "0"));
     d.push_back(std::string("JAGE_TARGET_WGSL=") + (target == Target::Wgsl ? "1" : "0"));
     d.push_back(std::string("JAGE_GLSL_ES_COMPUTE=") + (target_info(target).spirv_to_glsl_es && req.stage == Stage::Compute ? "1" : "0"));
+    d.emplace_back(target_info(target).camera_depth_reversed ? "JAGE_REVERSED_CAMERA_DEPTH=1" : "JAGE_REVERSED_CAMERA_DEPTH=0");
     d.push_back(std::string("JAGE_SLOT_INDEXED=") + (target_info(target).indexed_slots ? "1" : "0"));
     return d;
 }

@@ -7,6 +7,7 @@ import camera_rain;
 import sky_clouds;
 import weather_zone;
 #include "bindless_ops.slang"
+#include "camera_depth.slang"
 #include "records_ops.slang"
 
 struct RainParams {
@@ -417,7 +418,7 @@ RainDepthOut fsRainDepth(float4 position : SV_Position) {
     float scene = scene_depth(position.xy);
     RainDepthOut o;
     o.color = float4(0.0, 0.0, 0.0, 0.0);
-    o.depth = saturate(gRain.zones.z + gRain.zones.w / max(scene, 0.001) + 1e-5);
+    o.depth = saturate(gRain.zones.z + gRain.zones.w / max(scene, 0.001) + camera_bias(1e-5, kCameraReversed));
     return o;
 }
 

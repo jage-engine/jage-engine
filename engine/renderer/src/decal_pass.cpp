@@ -7,6 +7,7 @@
 #include <cstring>
 #include <tuple>
 
+#include "jage/renderer/camera_depth.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/time.hpp"
@@ -129,7 +130,7 @@ void Renderer::clear_decal_pipelines() {
 
 namespace {
 // The pipeline of a decal pass; `depth`: whether the pass has a depth buffer (the emissive passes always do).
-r::GraphicsPipelineDesc decal_pipeline_desc(const Renderer::Shader& vs, const Renderer::Shader& fs, Kind kind, int targets, bool back_faces, std::uint32_t samples, bool depth, r::Format scene_depth_format, bool ldr, bool layered) {
+r::GraphicsPipelineDesc decal_pipeline_desc(CameraDepth order, const Renderer::Shader& vs, const Renderer::Shader& fs, Kind kind, int targets, bool back_faces, std::uint32_t samples, bool depth, r::Format scene_depth_format, bool ldr, bool layered) {
     r::GraphicsPipelineDesc pd;
     pd.vertex = vs.object.get();
     pd.fragment = fs.object.get();
@@ -163,7 +164,7 @@ r::GraphicsPipelineDesc decal_pipeline_desc(const Renderer::Shader& vs, const Re
         pd.depth_format = (kind == Kind::DBuffer || kind == Kind::DBufferMesh) ? r::Format::D32Float : scene_depth_format;
         pd.depth.test = mesh;
         pd.depth.write = false;
-        pd.depth.compare = r::CompareOp::LessEqual;
+        pd.depth.compare = order.nearer_equal();
     }
     pd.name = screen_space ? "renderer-decal-screen-space" : kind == Kind::Emissive || kind == Kind::EmissiveMesh ? "renderer-decal-emissive" : "renderer-decal-dbuffer";
     return pd;
@@ -195,7 +196,7 @@ void ensure_decal_pipeline_with(r::Device& dev, DecalState& g, Kind kind, int ta
                      : kind == Kind::EmissiveMesh ? (ldr ? g.fs_emissive_mesh_ldr.get() : g.fs_emissive_mesh.get())
                      : kind == Kind::ScreenSpaceMesh ? g.fs_screen_space_mesh[static_cast<std::uint32_t>(targets)].get() : g.fs_screen_space[static_cast<std::uint32_t>(targets)].get();
     if (vs == nullptr || fs == nullptr) return;
-    const r::GraphicsPipelineDesc pd = decal_pipeline_desc(*vs, *fs, kind, targets, back, samples, depth, scene_depth_format, ldr, layered_dbuffer(dev));
+    const r::GraphicsPipelineDesc pd = decal_pipeline_desc(camera_depth(dev), *vs, *fs, kind, targets, back, samples, depth, scene_depth_format, ldr, layered_dbuffer(dev));
     g.pipelines[key] = make(key, pd);
 }
 
