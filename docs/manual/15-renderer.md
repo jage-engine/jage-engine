@@ -3673,9 +3673,24 @@ the first part. They have the job workers' stack size and an upload batch each, 
   the next ones in the queue (`platform::read_ahead_files`; the packs join the parts of a block into few reads,
   chapter 28, "Load blocks"). The part then finds its bytes in the system's file cache or on their way. How far
   ahead is found like the number of loaders: at first a few files for each, then as many bytes as bring more a
-  second, and no more than half of what is free. The model files and material documents of the assets that
-  stand in the stream's queue are asked for the same way. A project on disk has no blocks, and nothing is
-  asked for.
+  second, and no more than half of what is free. Small files count by their bytes: on any number of loaders up
+  to 64 of them, 8 MiB in all, go in one ask (`LoaderThreads::ask`). The model files and material documents of
+  the assets that stand in the stream's queue are asked for the same way. A project on disk has no blocks, and
+  nothing is asked for.
+- The pictures of a chunk lie side by side in the pack, but they become known one material's document at a time.
+  So they wait in the queue for each other (`LoaderThreads::Gather`, one for a chunk, and `Coming`, one for each
+  asset that is still to be read). The first two go at once. A later ask goes when as many of the chunk's reads
+  ended since the last one as are left, or when 64 files wait, so each holds about half of what was open: 24
+  pictures need seven asks at most, however many loaders there are and whatever else the processor does. From the
+  third ask on no other loader takes what an ask holds before it has left.
+- A loader passes a picture that waits and takes the next part. Behind it may only be finer levels, or nothing:
+  then it sleeps while a document is being read, a loader is about to read one or an ask holds them, never for a
+  time. A document counts until it shows a sky, a terrain or a graph, which take longer. A `Hurry` and the end of
+  the threads let every picture go, `first` lets its own.
+- A picture that several chunks want goes with the first of them that asks, and one that a scene, a prefab or a
+  script wants too waits for nothing. A stream that closes lets go what it gathered.
+- A mesh waits for no other file: its own is known once its model is read. With `loading.detail` `coarse` the
+  pictures come level by level and nothing is gathered.
 - A thread submits a part's copies when the part's work ends, before it takes the next part: a finished part never
   waits for the decode of another one.
 - `pace(Beside)` runs them at low priority while a person sees the frames, `pace(Covered)` at the normal
@@ -3687,7 +3702,9 @@ the first part. They have the job workers' stack size and an upload batch each, 
 
 Tests `renderer.streamedassets`: `a_part_somebody_waits_for_goes_ahead_of_the_queue`,
 `as_many_loaders_work_as_give_the_most`, `assets_are_read_side_by_side`,
-`loader_threads_make_textures_that_hold_their_images`.
+`loader_threads_make_textures_that_hold_their_images`,
+`the_files_a_chunks_documents_name_are_asked_for_in_few_calls`, `a_chunks_files_wait_only_while_a_document_is_read`,
+`no_loader_reads_alone_what_an_ask_on_its_way_holds`, `small_files_go_in_one_ask_however_few_loaders_there_are`.
 
 #### Other kinds on the loader threads
 

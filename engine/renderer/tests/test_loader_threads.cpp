@@ -1,10 +1,12 @@
 // The loader threads and the texture store's hand-over: whose turn it is, and what a loaded texture holds.
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <condition_variable>
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -12,6 +14,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "../src/loader_threads.hpp"
@@ -54,15 +57,60 @@ struct Gate {
 struct AskedTree final : jage::platform::MountedTree {
     mutable std::mutex mutex;
     mutable std::vector<std::vector<std::string>> calls;
+    std::uint64_t each = 1;  // a file's bytes
+    void stop_at(Gate* gate) { const std::lock_guard lock(mutex); stop = gate; }  // where the next ask stands until it opens
+    std::vector<std::vector<std::string>> names() const { const std::lock_guard lock(mutex); return calls; }
+    bool reached(std::size_t n) const {
+        for (const jage::test::HangDeadline deadline; names().size() < n && deadline.open();) jage::platform::sleep_ns(200'000);
+        return names().size() == n;
+    }
     bool read(std::string_view, std::vector<std::uint8_t>&) const override { return false; }
     bool stat(std::string_view, jage::platform::FileInfo&) const override { return false; }
     bool list(std::string_view, std::vector<jage::platform::FileInfo>&) const override { return false; }
-    std::size_t read_ahead_files(std::span<const std::string> paths, std::uint64_t, std::span<std::uint64_t> asked) const override {
-        const std::lock_guard lock(mutex);
-        calls.emplace_back(paths.begin(), paths.end());
-        std::ranges::fill(asked, std::uint64_t{1});
-        return paths.size();
+    std::size_t read_ahead_files(std::span<const std::string> paths, std::uint64_t limit, std::span<std::uint64_t> asked) const override {
+        std::unique_lock lock(mutex);
+        std::size_t through = 0;
+        for (std::uint64_t bytes = 0; through < paths.size() && (bytes == 0 || bytes + each <= limit); ++through) bytes += asked[through] = each;
+        const std::span<const std::string> gone = paths.first(through);
+        calls.emplace_back(gone.begin(), gone.end());
+        Gate* const gate = stop;
+        lock.unlock();
+        if (gate != nullptr) gate->pass();
+        return through;
     }
+private:
+    Gate* stop = nullptr;
+};
+using Loaders = rn::LoaderThreads;
+// Every loader but `left` stands until the gate opens, which it has to do before the loaders go.
+struct Holders {
+    Gate gate;
+    std::vector<int> parts;
+    std::atomic<std::size_t> held{0};
+    bool hold(Loaders& loaders, std::size_t left) {
+        parts.resize(loaders.queue_width() - left);
+        for (int& p : parts) loaders.run(&p, [this](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { held.fetch_add(1); gate.pass(); });
+        for (const jage::test::HangDeadline deadline; held.load() != parts.size() && deadline.open();) jage::platform::sleep_ns(200'000);
+        return held.load() == parts.size();
+    }
+};
+// The parts of a test, each with the name of its file or without one. The loaders go first and run what is left.
+struct Parts {
+    Parts(r::Device& device, std::string folder) : root(std::move(folder)), loaders(device) {}
+    ~Parts() { others.gate.let(); }
+    void queue(std::size_t i, const char* name, Loaders::Gathers of = {}) {
+        std::vector<std::string> files;
+        if (name != nullptr) files.push_back(jage::platform::join(root, name));
+        loaders.run(&ran[i], [this, i](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { ran[i] = true; }, std::move(files), {}, nullptr, std::move(of));
+    }
+    bool runs(std::size_t i) const {
+        for (const jage::test::HangDeadline deadline; !ran[i] && deadline.open();) jage::platform::sleep_ns(200'000);
+        return ran[i];
+    }
+    const std::string root;
+    std::array<std::atomic<bool>, 14> ran{};
+    Holders others;
+    Loaders loaders;
 };
 }  // namespace
 
@@ -192,6 +240,169 @@ JAGE_TEST(streamedassets, what_waits_for_a_loader_is_asked_of_the_packs_in_one_c
     jage::platform::unmount(dir.path());
     std::printf("    %zu files in %zu calls\n", files.size(), tree->calls.size());
     JAGE_CHECK(ran.load() == static_cast<int>(files.size()) && tree->calls.size() == 1 && tree->calls.front() == files);
+}
+
+// With one loader at work, which finds each picture alone in the queue: two go at once, then each ask takes what half of the open documents named.
+JAGE_TEST(streamedassets, the_files_a_chunks_documents_name_are_asked_for_in_few_calls) {
+    const std::unique_ptr<r::Device> device = jage::test::try_create_native_device("loader-gathers", true);
+    if (!jage::test::require_graphics_device(device, "the loader threads")) return;
+    const jage::test::TempDir dir("loader-gathers");
+    const auto tree = std::make_shared<AskedTree>();
+    jage::platform::mount(dir.path(), tree);
+    constexpr std::size_t kDocuments = 24;
+    std::vector<int> pictures(kDocuments);
+    std::vector<Loaders::Coming> documents(kDocuments);
+    std::function<void(std::size_t)> read_document;
+    std::atomic<std::size_t> ran{0};
+    Holders others;
+    {
+        Loaders loaders(*device);
+        JAGE_CHECK(others.hold(loaders, 1));
+        const auto chunk = std::make_shared<Loaders::Gather>();
+        for (Loaders::Coming& d : documents) d.join(loaders, chunk);
+        read_document = [&, chunk](std::size_t i) {
+            documents[i].begin();
+            loaders.run(&pictures[i], [&](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { ran.fetch_add(1); }, {jage::platform::join(dir.path(), "picture_" + std::to_string(i))}, {}, nullptr, {chunk});
+            if (i + 1 != kDocuments) loaders.run(&documents, [&, i](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { read_document(i + 1); });
+            documents[i].end();
+        };
+        loaders.run(&documents, [&](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { read_document(0); });
+        for (const jage::test::HangDeadline deadline; ran.load() != kDocuments && deadline.open();) jage::platform::sleep_ns(200'000);
+        others.gate.let();
+    }
+    jage::platform::unmount(dir.path());
+    std::vector<std::size_t> sizes;
+    for (const std::vector<std::string>& c : tree->calls) sizes.push_back(c.size());
+    std::printf("    %zu files in %zu calls\n", kDocuments, sizes.size());
+    JAGE_CHECK(ran.load() == kDocuments && sizes == (std::vector<std::size_t>{1, 1, 11, 6, 3, 1, 1}));
+}
+
+// A chunk's files wait while a document is being read or is next and no longer, and not for somebody who waits or for another chunk.
+JAGE_TEST(streamedassets, a_chunks_files_wait_only_while_a_document_is_read) {
+    const std::unique_ptr<r::Device> device = jage::test::try_create_native_device("loader-waits", true);
+    if (!jage::test::require_graphics_device(device, "the loader threads")) return;
+    const jage::test::TempDir dir("loader-waits");
+    const auto tree = std::make_shared<AskedTree>();
+    jage::platform::mount(dir.path(), tree);
+    {
+        Parts parts(*device, dir.path());
+        Loaders& loaders = parts.loaders;
+        JAGE_CHECK(parts.others.hold(loaders, 1));
+        const auto chunk = std::make_shared<Loaders::Gather>(), other = std::make_shared<Loaders::Gather>();
+        std::vector<Loaders::Coming> documents(12);
+        for (Loaders::Coming& d : documents) d.join(loaders, chunk);
+        Loaders::Coming late, turn(loaders);
+        late.join(loaders, other);
+        documents[0].begin();
+        parts.queue(0, "first", {chunk});
+        JAGE_CHECK(parts.runs(0));
+        parts.queue(1, "second", {chunk});
+        JAGE_CHECK(parts.runs(1));
+        parts.queue(2, "third", {chunk});
+        parts.queue(3, nullptr);  // passes the one that waits
+        JAGE_CHECK(parts.runs(3) && !parts.ran[2]);
+        parts.queue(4, "fourth", {chunk});
+        turn.begin();
+        documents[0].rest();
+        parts.queue(5, nullptr);
+        JAGE_CHECK(parts.runs(5) && !parts.ran[2]);  // a loader is about to read the next one
+        turn.end();                                  // others are to come, and none is being read
+        JAGE_CHECK(parts.runs(2) && parts.runs(4));
+        documents[1].begin();
+        parts.queue(6, "for a waiter", {chunk});
+        parts.queue(7, "in a hurry", {chunk});
+        loaders.first(&parts.ran[6]);
+        JAGE_CHECK(parts.runs(6) && !parts.ran[7]);
+        {
+            const Loaders::Hurry hurry(loaders);
+            JAGE_CHECK(parts.runs(7));
+        }
+        parts.queue(8, "of two chunks", {chunk});
+        parts.queue(9, "another chunk's", {other});
+        loaders.also(&parts.ran[8], {chunk});
+        JAGE_CHECK(parts.runs(9) && !parts.ran[8]);
+        loaders.also(&parts.ran[8], {other});
+        JAGE_CHECK(parts.runs(8));
+        parts.queue(10, "a scene's too", {chunk});
+        loaders.also(&parts.ran[10], {});
+        JAGE_CHECK(parts.runs(10));
+        parts.queue(11, "let go", {chunk});
+        loaders.open({chunk});
+        JAGE_CHECK(parts.runs(11));
+        parts.queue(12, "last", {chunk});
+        parts.queue(13, nullptr);
+        JAGE_CHECK(parts.runs(13) && !parts.ran[12]);
+        documents.clear();  // nobody wants the others any more
+        JAGE_CHECK(parts.runs(12));
+        const std::vector<std::vector<std::string>> calls = tree->names();
+        JAGE_CHECK(calls.size() == 10 && calls[2] == (std::vector<std::string>{"third", "fourth"}));
+    }
+    jage::platform::unmount(dir.path());
+}
+
+// A loader that stands in its ask holds up neither a chunk's first pictures nor other parts, and no other one reads alone what the ask holds.
+JAGE_TEST(streamedassets, no_loader_reads_alone_what_an_ask_on_its_way_holds) {
+    const std::unique_ptr<r::Device> device = jage::test::try_create_native_device("loader-asking", true);
+    if (!jage::test::require_graphics_device(device, "the loader threads")) return;
+    const jage::test::TempDir dir("loader-asking");
+    const auto tree = std::make_shared<AskedTree>();
+    jage::platform::mount(dir.path(), tree);
+    Gate one, two;
+    {
+        Parts parts(*device, dir.path());
+        Loaders& loaders = parts.loaders;
+        JAGE_CHECK(parts.others.hold(loaders, 2));
+        const auto chunk = std::make_shared<Loaders::Gather>();
+        std::vector<Loaders::Coming> documents(12);
+        for (Loaders::Coming& d : documents) d.join(loaders, chunk);
+        documents[0].begin();
+        tree->stop_at(&one);
+        parts.queue(0, "first", {chunk});
+        JAGE_CHECK(tree->reached(1));
+        tree->stop_at(nullptr);
+        parts.queue(1, "second", {chunk});
+        JAGE_CHECK(parts.runs(0) && parts.runs(1));
+        parts.queue(2, "third", {chunk});
+        parts.queue(3, nullptr);
+        JAGE_CHECK(parts.runs(3) && !parts.ran[2]);
+        tree->stop_at(&two);
+        parts.queue(4, "fourth", {chunk});
+        documents[0].rest();
+        JAGE_CHECK(tree->reached(3));
+        tree->stop_at(nullptr);
+        one.let();  // the other free loader
+        parts.queue(5, "fifth", {chunk});
+        parts.queue(6, nullptr);
+        JAGE_CHECK(parts.runs(5) && parts.runs(6) && !parts.ran[2] && !parts.ran[4]);
+        two.let();
+        JAGE_CHECK(parts.runs(2) && parts.runs(4));
+        JAGE_CHECK(tree->names() == (std::vector<std::vector<std::string>>{{"first"}, {"second"}, {"third", "fourth"}, {"fifth"}}));
+    }
+    jage::platform::unmount(dir.path());
+}
+
+// How much one ask holds: small files as on many threads, large ones by the number and the bytes it is given, what it may hold anyway in one call.
+JAGE_TEST(streamedassets, small_files_go_in_one_ask_however_few_loaders_there_are) {
+    const jage::test::TempDir dir("loader-small");
+    const auto tree = std::make_shared<AskedTree>();
+    jage::platform::mount(dir.path(), tree);
+    std::vector<std::string> files;
+    for (int i = 0; i < 40; ++i) files.push_back(jage::platform::join(dir.path(), "file_" + std::to_string(i)));
+    std::vector<std::uint64_t> asked(files.size());
+    constexpr std::uint64_t kAny = std::numeric_limits<std::uint64_t>::max(), kMiB = 1ull << 20;
+    const auto through = [&](std::uint64_t each, Loaders::Ahead most, std::size_t calls) {
+        tree->each = each;
+        tree->calls.clear();
+        const std::size_t n = Loaders::ask(files, most, asked);
+        JAGE_CHECK(tree->calls.size() == calls);
+        return n;
+    };
+    JAGE_CHECK(through(kMiB / 10, {kAny, 2}, 1) == 40);
+    JAGE_CHECK(through(20 * kMiB, {kAny, 3}, 2) == 3);
+    JAGE_CHECK(through(20 * kMiB, {50 * kMiB, 8}, 2) == 2);
+    JAGE_CHECK(through(20 * kMiB, {0, 8}, 1) == 1);
+    JAGE_CHECK(through(kMiB, {kAny, 40}, 1) == 40);
+    jage::platform::unmount(dir.path());
 }
 
 // A finished part's copies are on their way before its thread takes the next part; a frame thread's wait for an open one is counted.

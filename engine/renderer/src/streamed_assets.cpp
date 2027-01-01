@@ -386,6 +386,9 @@ struct Entry {
     Kind kind = Kind::Unknown;       // the reader's until its read ends
     bool holds_document = false;     // of kind ExtraDoc, settled where it is made: what another thread may ask during the read
     std::uint64_t reservation = 0;
+    LoaderThreads::Coming coming;     // its read, for the chunks that want it: under the mutex while it is queued, then the reader's
+    LoaderThreads::Gathers gathers;   // theirs, set under the mutex where a loader takes it: its pictures are asked for with them
+    std::atomic<bool> hastened{false};  // another one wants it since: its pictures wait for no others
     bool pooled = false;
     bool light = false;               // holds nothing on the CPU while it waits: loader threads finish all its parts
     std::atomic<std::uint32_t> open_parts{0};  // its textures not loaded yet, and one while they are asked for
@@ -681,10 +684,17 @@ struct StreamedAssets::Impl {
     std::deque<std::shared_ptr<ChunkPlan>> plans;
     std::map<std::uint32_t, std::shared_ptr<ChunkPlan>> planning;
 
+    // Under the mutex: one more wants an asset that is being read or loaded. Nobody waits for the rest of the chunk that came first with it.
+    void wanted_beside(Entry& e) {
+        if (is_bound(e.stage) || e.gathers.empty() || e.hastened.exchange(true)) return;
+        loaders.open(e.gathers);
+    }
+
     void admit(std::uint32_t chunk, HeadRequest request, LoadSet set) {
         auto& list = chunks[chunk];
         list = std::move(request.ids);
         if (renderer.coarse_loading()) head_requests.push_back({list, std::move(request.groups)});
+        const auto gather = std::make_shared<LoaderThreads::Gather>();
         for (const std::uint64_t id : list) {
             if (core::is_script_local_id(id)) continue;
             std::unique_ptr<Entry>& e = entries[id];
@@ -698,6 +708,8 @@ struct StreamedAssets::Impl {
                 reread(e, false);
                 ++c.requested;
             }
+            if (e->stage == Stage::Queued) e->coming.join(loaders, gather);
+            else wanted_beside(*e);
             request_detail(*e, set);
             ++e->refs;
             ++e->chunk_refs;
@@ -845,7 +857,7 @@ struct StreamedAssets::Impl {
     std::size_t loads = 0;                 // under the mutex: parts and reads of this stream the loaders have not ended
     // under the mutex: loaders sent to the queue, of them those with an asset in hand, and what they read that no loader makes whole
     std::size_t readers = 0, reading = 0;
-    struct Decode { Entry* e = nullptr; std::shared_ptr<assets::Database> source; };
+    struct Decode { Entry* e = nullptr; std::shared_ptr<assets::Database> source; LoaderThreads::Coming coming; };
     std::deque<Decode> to_decode;
     bool heading = false;                  // under the mutex: heads are read, and assets after them
     std::vector<std::uint64_t> room_waits;  // under the mutex: assets whose model file finds no room until another read ended
@@ -894,6 +906,9 @@ struct StreamedAssets::Impl {
             stop = true;
             // the textures of materials that will not be bound any more go with the next sweep
             for (const Entry* e : uploads) if (e->loaded()) renderer.drop_streamed_textures(e->touched);
+            // nobody reads these any more, and what was gathered with them does not wait for it
+            for (auto& [id, e] : entries) if (e != nullptr && e->stage == Stage::Queued) e->coming.end();
+            for (Decode& d : to_decode) d.coming.end();
         }
         renderer.hold_textures(this, nullptr);
         wake.notify_all();
@@ -1348,20 +1363,20 @@ struct StreamedAssets::Impl {
         if (const auto it = first_asked.find(id); it != first_asked.end()) {
             first_bytes -= it->second;
             first_asked.erase(it);
-            if (first_bytes > most.bytes / 2 || first_asked.size() > most.files / 2) return due;
+            if (first_bytes > most.bytes / 2 || first_asked.size() > most.reach() / 2) return due;
         } else {
             due.push_back(id);
         }
         if (!read_queued()) { first_asked.clear(); first_bytes = 0; }  // of ids nobody wanted any more
         for (const std::deque<std::uint64_t>* q : {&held_reads, &nearest_reads, &awaited_reads, &reads})
             for (const std::uint64_t next : *q) {
-                if (due.size() >= most.files) return due;
+                if (due.size() >= most.reach()) return due;
                 if (!first_asked.contains(next)) due.push_back(next);
             }
         return due;
     }
     // One at a time: a build's packs hold together what a scene reads together (platform::read_ahead_files).
-    void ask_first_files(const assets::Database& source, std::uint64_t id, const std::vector<std::uint64_t>& due, std::uint64_t most) {
+    void ask_first_files(const assets::Database& source, std::uint64_t id, const std::vector<std::uint64_t>& due, LoaderThreads::Ahead most) {
         std::vector<std::string> files;
         std::unordered_set<std::string> seen;
         for (const std::uint64_t next : due) {
@@ -1371,8 +1386,8 @@ struct StreamedAssets::Impl {
             files.push_back(seen.insert(file).second ? std::move(file) : std::string());  // the meshes of a model come from one file
         }
         std::vector<std::uint64_t> asked(files.size());
-        const std::uint64_t before = [&] { const std::lock_guard lock(mutex); return std::min(first_bytes, most); }();
-        const std::size_t through = platform::read_ahead_files(files, most - before, asked);
+        const std::uint64_t before = [&] { const std::lock_guard lock(mutex); return std::min(first_bytes, most.bytes); }();
+        const std::size_t through = LoaderThreads::ask(files, {most.bytes - before, most.files}, asked);
         const std::lock_guard lock(mutex);
         asking_first = false;
         for (std::size_t i = 0; i < through; ++i) if (due[i] != id && first_asked.emplace(due[i], asked[i]).second) first_bytes += asked[i];
@@ -1464,6 +1479,7 @@ struct StreamedAssets::Impl {
         LoaderThreads::Ahead ahead;
         bool world_material = false;
         std::uint64_t model = 0;  // the record whose file it reads first: `model_waits` has a row for it
+        LoaderThreads::Coming coming;  // the asset's, once it is read
     };
 
     // Under the mutex: whether an asset may be read now. Without room for more, one goes when nothing else is read or on its way.
@@ -1485,7 +1501,9 @@ struct StreamedAssets::Impl {
     // Outside the mutex. A reader stands behind the parts that are queued: what is read already is finished before more is read.
     void run_readers(std::size_t count) {
         for (std::size_t i = 0; i < count; ++i) {
-            loaders.run(&readers, [this](LoadUploads::Batch*, LoadUploads::Wait) { read_turn(); });
+            const auto turn = std::make_shared<LoaderThreads::Coming>(loaders);
+            turn->begin();
+            loaders.run(&readers, [this, turn](LoadUploads::Batch*, LoadUploads::Wait) { read_turn(*turn); });
             if (hurried_now.load(std::memory_order_relaxed)) loaders.first(&readers);
         }
     }
@@ -1499,6 +1517,7 @@ struct StreamedAssets::Impl {
             if (it->second->refs == 0 && !it->second->scene_owned) { forget(it); continue; }
             r.e = it->second.get();
             r.e->stage = Stage::Reading;
+            if (!r.e->scene_owned && r.e->refs == r.e->chunk_refs) r.e->gathers = r.e->coming.of();
             if (packed && !asking_first) r.first_files = first_files_due(id, r.ahead);
             asking_first = asking_first || !r.first_files.empty();
             r.world_material = world_materials.contains(id);
@@ -1532,9 +1551,16 @@ struct StreamedAssets::Impl {
         return true;
     }
 
+    // Whether it is a material's document: short, and it names pictures.
+    [[nodiscard]] static bool names_pictures(const assets::Database& source, std::uint64_t id) {
+        const auto rec = source.find(assets::AssetId{id});
+        return rec != nullptr && rec->kind == assets::Kind::Document && rec->path.ends_with(".material.json");
+    }
+
     // A loader's turn at the queue: one asset, read and handed on. It comes again, behind the parts queued by then, while more are due.
-    void read_turn() {
+    void read_turn(LoaderThreads::Coming& turn) {
         if (space.look(0) == LoadRoom::Answer::Ask) space.ask(0);
+        LoaderThreads::Coming coming;
         for (;;) {
             Read r;
             r.ahead = loaders.ahead();
@@ -1543,10 +1569,14 @@ struct StreamedAssets::Impl {
                 if (!take_read(r)) break;
             }
             park_read();
-            if (!r.first_files.empty()) ask_first_files(*r.source, r.e->id, r.first_files, r.ahead.bytes);
+            if (!r.first_files.empty()) ask_first_files(*r.source, r.e->id, r.first_files, r.ahead);
             const bool passed = put_after_held(*r.e, *r.source) || wait_for_model(r);
             if (passed) continue;
+            if (names_pictures(*r.source, r.e->id)) r.e->coming.begin();
+            else r.e->coming.end();
+            turn.end();
             read_one(r);
+            coming = std::move(r.coming);
             {
                 const std::lock_guard lock(mutex);
                 --reading;
@@ -1567,6 +1597,7 @@ struct StreamedAssets::Impl {
             if (lanes) more = send_readers();
         }
         run_readers(more);
+        coming.end();  // after the next turn stands in the queue, which counts from then on
         {
             const std::lock_guard lock(mutex);
             --loads;
@@ -1592,6 +1623,7 @@ struct StreamedAssets::Impl {
                 ok = synchronous = true;
             } else {
                 ok = read(*e, *d, r.profile, r.keywords, synchronous);
+                r.coming = std::move(e->coming);  // what follows hands the asset to others
                 if (ok && synchronous && e->kind != Kind::DefaultMaterial) {
                     d->report_missing(id, assets::AssetRequester::component_field("", "streamed", "MeshRenderer", "material"));
                     e->expected = d->expected_path(id);
@@ -1648,7 +1680,8 @@ struct StreamedAssets::Impl {
             if (e->light) start_decode(*e, d);
             else {
                 const std::lock_guard lock(mutex);
-                to_decode.push_back({e, d});
+                if (stop) r.coming.end();  // nobody decodes it any more
+                to_decode.push_back({e, d, std::move(r.coming)});
             }
         }
         for (const std::uint64_t gid : completed_groups) renderer.bound_entity_group(gid);
@@ -1747,6 +1780,7 @@ struct StreamedAssets::Impl {
                 m.wake.wait(lock, [&] {
                     if (m.stop || !m.plans.empty() || !m.retired.empty() || m.beside == Beside::Refresh || m.models_done() || m.next_decode() != m.to_decode.end()) return true;
                     if (!m.head_requests.empty() && m.read_queued()) return true;
+                    for (Decode& held : m.to_decode) held.coming.rest();  // it waits for room, which a picture that is queued may have to give
                     return (more = m.send_readers()) != 0;
                 });
                 if (m.stop) return;
@@ -2559,6 +2593,7 @@ struct StreamedAssets::Impl {
                     return true;
                 }
                 e.kind = Kind::Skybox;
+                e.coming.end();  // its pictures are read here and now: no other one waits for that
                 for (auto& [prop, key] : e.skybox.textures) {
                     PreparedSkyboxTex st;
                     st.prop = prop;
@@ -2587,6 +2622,7 @@ struct StreamedAssets::Impl {
             if (mkind == MaterialJsonKind::None) { read_foreign(e, rec->path); return true; }
             if (mkind == MaterialJsonKind::Graph) {
                 e.kind = Kind::GraphMaterial;
+                e.coming.end();  // as a sky's: a graph takes its time
                 const auto kw_lookup = [&gkw](std::string_view name, int fallback) {
                     const auto it = gkw.find(name);
                     return it != gkw.end() ? it->second : fallback;
@@ -2648,6 +2684,7 @@ struct StreamedAssets::Impl {
                 return true;
             }
             if (f == MaterialFamily::Terrain) {
+                e.coming.end();  // as a sky's
                 bool has_holes_array = false;
                 if (table_view.state == assets::TextureTableState::Ready && table_view.table != nullptr) {
                     if (const auto mit = table_view.table->terrain_arrays.find(rec->path); mit != table_view.table->terrain_arrays.end()) {
@@ -3249,14 +3286,17 @@ struct StreamedAssets::Impl {
         for (const Texture& t : e.textures) {
             if (t.read == nullptr || !t.read->to_load) continue;
             load_once(e, source, t.read, [this, wide, source, pooled = e.pooled](TextureRead& r, assets::Database&, LoadUploads::Batch* batch, LoadUploads::Wait wait) { load_texture(r, source, wide, pooled, batch, wait); },
-                      t.read->cached && !renderer.coarse_loading() ? entry_files(*source, {&t.read->cache_key, 1}) : std::vector<std::string>{});
+                      t.read->cached && !renderer.coarse_loading() ? entry_files(*source, {&t.read->cache_key, 1}) : std::vector<std::string>{}, e.gathers);
+            if (e.hastened.load()) loaders.also(t.read.get(), {});
         }
         part_loaded(e, source);
     }
 
     // What several entries may wait for, by the first one's `work`; one more open part of `e`.
-    template <class Shared, class Work> void load_once(Entry& e, const std::shared_ptr<assets::Database>& source, const std::shared_ptr<Shared>& what, Work work, std::vector<std::string> files = {}) {
+    template <class Shared, class Work> void load_once(Entry& e, const std::shared_ptr<assets::Database>& source, const std::shared_ptr<Shared>& what, Work work, std::vector<std::string> files = {}, const LoaderThreads::Gathers& of = {}) {
+        bool first = false;
         std::call_once(what->load.once, [&] {
+            first = true;
             {
                 const std::lock_guard lock(mutex);
                 ++loads;
@@ -3271,8 +3311,9 @@ struct StreamedAssets::Impl {
                 --loads;
                 moved.notify_all();
                 wake.notify_one();
-            }, std::move(files));
+            }, std::move(files), {}, nullptr, of);
         });
+        if (!first && !what->load.ended()) loaders.also(what.get(), of);
         if (hurried_now.load(std::memory_order_relaxed)) loaders.first(what.get());
         e.open_parts.fetch_add(1, std::memory_order_relaxed);
         what->load.when_ended([this, &e, source] { part_loaded(e, source); });
@@ -4988,6 +5029,7 @@ bool StreamedAssets::want_prefab_document(std::uint64_t group_id, std::string_vi
                 }
             }
             if (!is_bound(e->stage)) {
+                m.wanted_beside(*e);
                 ++e->refs;
                 e->prefab_groups.push_back(group_id);
                 grp.asset_ids.push_back(id);
@@ -5071,6 +5113,7 @@ void StreamedAssets::want_assets(std::span<const std::uint64_t> ids) {
                 answered.emplace_back(id, e->stage == Stage::Bound);
                 continue;
             }
+            m.wanted_beside(*e);
             e->awaited = true;
             ++e->refs;
             ++m.c.assets_pending;
@@ -5208,6 +5251,7 @@ void StreamedAssets::queue_ahead(std::uint64_t group, std::span<const std::uint6
                 else if (!held) ++g->failed;
                 continue;
             }
+            m.wanted_beside(*e);
             e->scene_owned = true;
             e->skin_probe.store(true, std::memory_order_relaxed);
             ++e->refs;

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <string>
@@ -369,13 +370,40 @@ JAGE_TEST(streaming, the_streamer_of_a_built_game_reads_a_chunks_blocks_in_few_r
         JAGE_CHECK(sa.start(error));
         std::vector<std::uint64_t> ids = report.materials;
         ids.insert(ids.end(), report.meshes.begin(), report.meshes.end());
+        std::ranges::sort(ids);  // as a chunk's package holds them
+        std::int64_t first_ns = 0;
+        const std::int64_t began = p::monotonic_ns();
         sa.want(1, ids);
-        for (const jage::test::HangDeadline deadline; !sa.ready(1) && deadline.open(); p::sleep_ns(200'000)) sa.upload();
+        for (const jage::test::HangDeadline deadline; !sa.ready(1) && deadline.open(); p::sleep_ns(50'000)) {
+            sa.upload();
+            if (first_ns == 0 && sa.counters().textures_loaded != 0) first_ns = p::monotonic_ns() - began;
+        }
+        const double stands_ms = static_cast<double>(p::monotonic_ns() - began) / 1e6;
         const rn::StreamedAssetCounters c = sa.counters();
         JAGE_CHECK(sa.ready(1) && c.failed == 0 && c.bound == ids.size());
-        std::printf("    %zu assets and %llu pictures in %zu reads\n", ids.size(), static_cast<unsigned long long>(c.textures_read), asked.size());
-        // the chunk's own files together, each picture at most once more: a read of its own for every part would be 50
-        JAGE_CHECK(c.textures_read == kPictures && !asked.empty() && asked.size() <= kPictures + 3);
+        std::vector<b::StartRead> streamed;
+        { const std::lock_guard lock(mutex); streamed = std::exchange(asked, {}); }
+        const std::size_t reads = streamed.size();
+        std::uint64_t bytes = 0;
+        for (const b::StartRead& r : streamed) bytes += r.size;
+        std::printf("    %zu assets and %llu pictures in %zu reads of %llu KiB, the first picture after %.2f ms, the chunk after %.2f ms\n", ids.size(),
+                    static_cast<unsigned long long>(c.textures_read), reads, static_cast<unsigned long long>(bytes >> 10), static_cast<double>(first_ns) / 1e6, stands_ms);
+        // two pictures at once and then by halves, each ask in one or two reads: one for every part would be 50
+        JAGE_CHECK(c.textures_read == kPictures && reads != 0 && reads <= kPictures * 2 / 3);
+        // the documents and the model's file went in one ask: the reads of one call with all of them are among these
+        a::Database db(mounted);
+        JAGE_CHECK(db.open());
+        std::vector<std::string> files;
+        for (const std::uint64_t id : ids) {
+            std::shared_ptr<const a::AssetRecord> rec = db.find(a::AssetId{id});
+            if (rec == nullptr) rec = db.find_subasset_owner(a::AssetId{id});
+            if (rec != nullptr) files.push_back(db.checked_file(rec->path));
+        }
+        std::vector<std::uint64_t> sizes(files.size());
+        JAGE_CHECK(files.size() == ids.size() && p::read_ahead_files(files, std::uint64_t{8} << 20, sizes) == files.size());
+        std::vector<b::StartRead> together;
+        { const std::lock_guard lock(mutex); together = std::exchange(asked, {}); }
+        JAGE_CHECK(!together.empty() && std::ranges::all_of(together, [&](const b::StartRead& read) { return std::ranges::find(streamed, read) != streamed.end(); }));
         if (jobs_here) jage::jobs::stop();
     }
     b::detail::set_read_ahead_hook(nullptr);

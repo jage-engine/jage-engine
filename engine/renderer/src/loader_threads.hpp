@@ -1,6 +1,7 @@
 #pragma once
 // The loader threads of a renderer: each finishes parts beside the frame, with an upload batch of its own (manual 15, "Loader threads").
 // source: own, manual 15 "Loader threads"
+#include <algorithm>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -9,8 +10,10 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "jage/core/sha256.hpp"
@@ -61,8 +64,35 @@ public:
             return priority != other.priority || height > 2 * other.height || other.height > 2 * height;
         }
     };
-    // Any thread. Ordinary parts in arrival order, then finer levels by the view that wants them.
-    void run(const void* part, Work work, std::vector<std::string> files = {}, std::optional<Detail> detail = {}, const std::atomic<bool>* wanted = nullptr);
+    // The reads of one chunk, whose documents name files that are asked for together. Under the loaders' mutex once a loader read one of them.
+    struct Gather {
+        std::size_t left = 0, ended = 0;  // still to come, and ended since its files were last asked for
+        std::size_t files = 0;            // those that wait in the queue
+        std::uint32_t asks = 0;
+    };
+    using Gathers = std::vector<std::shared_ptr<Gather>>;
+    // One of these reads, of every chunk that wants it: from its place in the stream's queue to its end or until nobody wants it any more.
+    class Coming {
+    public:
+        Coming() = default;
+        explicit Coming(LoaderThreads& loaders) : loaders_(&loaders) {}
+        Coming(Coming&& o) noexcept : loaders_(std::exchange(o.loaders_, nullptr)), of_(std::move(o.of_)), begun_(std::exchange(o.begun_, false)) {}
+        Coming& operator=(Coming&& o) noexcept;
+        ~Coming() { end(); }
+        void join(LoaderThreads& loaders, std::shared_ptr<Gather> of) { loaders_ = &loaders; ++of->left; of_.push_back(std::move(of)); }
+        [[nodiscard]] const Gathers& of() const noexcept { return of_; }
+        void begin();  // a document that names files is being read, or a loader is about to take one: parts may sleep for its files
+        void rest();   // it has to wait itself, and no part sleeps for it
+        void end();
+    private:
+        LoaderThreads* loaders_ = nullptr;
+        Gathers of_;
+        bool begun_ = false;
+    };
+    // Any thread. Ordinary parts in arrival order, then finer levels by the view that wants them. With `of`, files wait for more of these chunks'.
+    void run(const void* part, Work work, std::vector<std::string> files = {}, std::optional<Detail> detail = {}, const std::atomic<bool>* wanted = nullptr, Gathers of = {});
+    void also(const void* part, const Gathers& of);  // another asset waits for a queued part: its files wait no longer than that one's would
+    void open(const Gathers& of);                    // what these chunks gathered goes now
     // The frame collects changes from the mesh and texture stores before taking the queue lock.
     void rank(const void* part, Detail detail) { ranks_[part] = detail; }
     void apply_ranks();
@@ -70,8 +100,15 @@ public:
     void first(const void* part);
     [[nodiscard]] std::size_t queue_width();  // no inline work on a frame
     [[nodiscard]] std::size_t width();        // how many work at once now, 0 without a thread
-    struct Ahead { std::uint64_t bytes = 0, files = 0; };
+    static constexpr std::uint64_t kTogether = 64, kSmallBytes = 8ull << 20;  // files of one ask on any number of loaders, and their bytes
+    static constexpr std::uint32_t kAtOnce = 2;  // reads of a chunk that wait for nothing: a loader the system stops does not hold up its first picture
+    struct Ahead {
+        std::uint64_t bytes = 0, files = 0;
+        [[nodiscard]] std::uint64_t reach() const { return std::max(files, kTogether); }
+    };
     [[nodiscard]] Ahead ahead();              // how much is asked of the disk before a part reads it
+    // platform::read_ahead_files for so much: more files than `most.files` only while they are small.
+    static std::size_t ask(std::span<const std::string> files, Ahead most, std::span<std::uint64_t> asked);
     [[nodiscard]] const std::shared_ptr<LoadRoom>& room() const noexcept { return room_; }  // what bounds the bytes of everything that loads
     void pace(Pace p);
     [[nodiscard]] LoadUploads* uploads() const noexcept { return uploads_.get(); }  // null on a device whose objects belong to its own thread
@@ -102,6 +139,9 @@ private:
         std::uint64_t folder_time = 0;
         std::optional<Detail> detail;
         const std::atomic<bool>* wanted = nullptr;
+        Gathers of;                      // until its files are asked for
+        bool out = false;                // an ask for its files has not returned yet
+        bool going = false;              // and no other loader takes it before
     };
     struct Lane {
         LoaderThreads* owner = nullptr;
@@ -110,12 +150,16 @@ private:
     };
     static void lane_main(void* arg);
     [[nodiscard]] bool part_due() const;  // under the mutex
+    [[nodiscard]] static bool due(const Gather& of);   // under the mutex: what it gathered waits no longer
+    [[nodiscard]] bool waits(const Item& item) const;  // under the mutex: for more files of its chunks, or for the ask that holds it
+    void let_go(Item& item);                           // under the mutex: it waits no longer
+    [[nodiscard]] std::size_t next() const;            // under the mutex: the part for a free loader, the queue's size without one
     static void run_item(Item& item, LoadUploads::Batch* batch);
     std::unordered_map<const void*, Detail> ranks_;
     static bool before(const Item& a, const Item& b);
     void insert(Item item);              // under the mutex
     void start_lanes();                  // under the mutex
-    void ask_ahead(std::unique_lock<std::mutex>& lock);  // lets go of the mutex while it asks
+    bool ask_ahead(std::unique_lock<std::mutex>& lock, std::size_t taken);  // lets go of the mutex while it asks; false: it asked for nothing
     void submit(LoadUploads::Batch& batch);
 
     const std::shared_ptr<LoadRoom> room_;
@@ -129,6 +173,8 @@ private:
     std::size_t working_ = 0;
     std::uint64_t serial_ = 0, ahead_ = 0;  // asked for and its part not finished
     std::size_t not_asked_ = 0;             // files of the queue
+    std::size_t waiting_ = 0;               // of them, those of parts with `of`
+    std::size_t documents_ = 0;             // that are being read, and the loaders about to take one
     bool asking_ = false;
     std::uint32_t hurries_ = 0;
     Pace pace_ = Pace::Beside;
