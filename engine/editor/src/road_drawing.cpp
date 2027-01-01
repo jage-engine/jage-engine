@@ -190,8 +190,8 @@ void paint_paths(const State& st, const Element& e, ui::DrawList& out, const Rec
         }
         out.mesh(vertices,path.triangles,0);
         const auto visible = [&](XZ a, XZ b) {
-            return std::max(a.x,b.x) >= r.x && std::min(a.x,b.x) <= r.x+r.width &&
-                   std::max(a.z,b.z) >= r.y && std::min(a.z,b.z) <= r.y+r.height;
+            return std::max(a.x,b.x) >= static_cast<double>(r.x) && std::min(a.x,b.x) <= static_cast<double>(r.x+r.width) &&
+                   std::max(a.z,b.z) >= static_cast<double>(r.y) && std::min(a.z,b.z) <= static_cast<double>(r.y+r.height);
         };
         for (const auto& group : path.rails) {
             if (!visible(screen(group.low),screen(group.high))) continue;
