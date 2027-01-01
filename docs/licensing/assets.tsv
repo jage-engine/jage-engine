@@ -306,7 +306,7 @@ engine/editor/tests/ref/gameview-portrait.vulkan.rgba	86c6353542f0e3b391bcd8484f
 engine/editor/tests/ref/gameview.d3d12.rgba	cf630ac4356b2b50fff0a5a236ef5bc921e7bf1c	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.rgba	afe378c43fe565f308499c4fa89b19a25cbc9938	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.vulkan.rgba	ab6a5ffc08384f462605817b72b71223fbaefa41	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
-engine/editor/tests/ref/inspector-attributes.rgba	972813912e358d21bf1545a8ef6983eb77ee0354	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
+engine/editor/tests/ref/inspector-attributes.rgba	1a531e127bd0316e2ecdf5a154103a0b3bd73353	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/profiler.rgba	16b799089d3f02191291e88f7930666ceeb334e0	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/relay0.rgba	cd35759a0afaf9b2c8cf68bda989ce1810f0512f	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/relay1.rgba	d702d38d9942873979117220aa6068ba077240fa	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
