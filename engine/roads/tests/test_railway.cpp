@@ -83,7 +83,7 @@ JAGE_TEST(railway, loose_ballast_is_local_and_the_crib_reaches_the_sleeper) {
         for (const auto& v : bed.vertices) {
             const double x = chunk.origin.x+static_cast<double>(v.x), z = chunk.origin.z+static_cast<double>(v.z);
             if (v.tint == 0xff323d49 || v.tint == 0xff555861) {
-                JAGE_CHECK(chunk.level == RailLevel::full && std::abs(x-50) < 29);
+                JAGE_CHECK(chunk.level == RailLevel::full && std::abs(x-50) < 22);
                 if (std::abs(z) > 1.6) ++slope;
                 if (std::abs(z) < 0.7 && v.y > -0.22f) ++loose;
             }

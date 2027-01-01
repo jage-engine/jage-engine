@@ -66,9 +66,9 @@ void Painter::bed(const RailFrame& a, const RailFrame& b, double x, double y, do
     for (std::uint32_t i = 0; i+1 < from.size(); ++i) {
         const auto j = first+2*i;
         batch.indices.insert(batch.indices.end(),{j,j+1,j+3,j,j+3,j+2});
-        if (chunk.level != RailLevel::full || distance >= 26) continue;
+        if (chunk.level != RailLevel::full || distance >= 19) continue;
         const bool flank = i == 0 || i == 5;
-        const double density = (flank ? 30 : 14)*smooth((26-distance)/14);
+        const double density = (flank ? 30 : 14)*smooth((19-distance)/9);
         const auto side = from[i+1].p-from[i].p;
         const int n = static_cast<int>(density*length(side)*(y-x)+rng.next());
         for (int k = 0; k < n; ++k) {

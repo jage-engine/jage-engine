@@ -65,8 +65,8 @@ inline RailChunk rail_street(const Street& surface) {
             return Point{v.x,v.y,v.z};
         };
         for (std::size_t k = 0; k < batch.indices.size(); k += 3) {
-            for (std::size_t i = 0; i < 3; ++i) {
-                const auto a = point(k+i), b = point(k+(i+1)%3);
+            for (std::size_t j = 0; j < 3; ++j) {
+                const auto a = point(k+j), b = point(k+(j+1)%3);
                 if (a != b) ++edges[std::minmax(a,b)];
             }
         }
@@ -102,7 +102,7 @@ struct RailMaterials {
             if (kind == RailMaterial::ballast) {
                 m.base_map = renderer.textures().add_mips(name,ballast.base);
                 m.bump_map = renderer.textures().add_mips(name+"/normal",ballast.normal);
-                m.flags |= renderer::kSmoothnessAlbedoAlpha;
+                m.flags = renderer::kVertexTint | renderer::kSmoothnessAlbedoAlpha;
                 m.smoothness = 1;
             } else if (kind == RailMaterial::concrete) m.base_map = renderer.textures().add_mips(name,tiles.concrete);
             else if (kind == RailMaterial::timber) m.base_map = renderer.textures().add_mips(name,tiles.timber);

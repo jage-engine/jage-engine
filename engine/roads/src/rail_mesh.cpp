@@ -186,20 +186,20 @@ struct Build {
                 paint.box(Mat::concrete,cement,shifted(f,0,-0.289),2*track.board_edge()-0.12,0.214,0.27);
                 continue;
             }
-            if (distance > 42) {
+            if (distance > 36 && !t) {
                 const auto mat = track.wooden ? Mat::timber : Mat::concrete;
                 paint.strip(mat,track.wooden ? 0xff202c3b : 0xff454b50,shifted(tie,0,0,-0.10),
                             shifted(tie,0,0,0.10),-width/2,0.214,width/2,0.214);
                 continue;
             }
             chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
-            if (distance > 31) continue;
+            if (distance > 21) continue;
             for (int side : {-1,1}) {
                 const double x = side*track.head();
                 paint.box(Mat::metal,dark,shifted(f,x,-0.177),0.21,0.01,0.19);
                 for (int n : {-1,1}) {
                     paint.box(Mat::metal,dark,shifted(f,x+n*0.087,-0.152),0.075,0.03,0.115);
-                    if (distance < 16) {
+                    if (distance < 12) {
                         paint.box(Mat::metal,rust,shifted(f,x+n*0.10,-0.13),0.037,0.024,0.037);
                         for (int end : {-1,1})
                             paint.box(Mat::metal,rust,shifted(f,x+n*0.073,-0.133,end*0.041),0.061,0.015,0.017);
@@ -279,9 +279,11 @@ bool Build::draw(std::size_t i, std::size_t& work) {
         });
         const auto lod = detail_at(cell(a.centre));
         double step = lod == RailLevel::ribbon ? 4 : lod == RailLevel::strip ? 1 : 0.5;
+        const double straight = lod == RailLevel::ribbon ? 32 : lod == RailLevel::strip ? 8 : 2;
         if (t.transitions.empty() && t.line.at(x).bend == 0 && t.line.at(x).climb == 0 &&
-            length(a.point(0,0,2)-t.at(x+2).centre) < 1e-6) step = 2;
-        if (lod == RailLevel::ribbon) step = 4;
+            length(a.point(0,0,straight)-t.at(x+straight).centre) < 1e-6) step = straight;
+        const auto next = std::upper_bound(t.decks.begin(),t.decks.end(),x,[](double v, auto d) { return v < d.from; });
+        if (next != t.decks.end()) step = std::min(step,next->from-x);
         if (fork || boards || diamond) step = diamond ? 0.025 : 0.1;
         double y = std::min(x+step,end);
         for (const auto& f : regions[i]) {
