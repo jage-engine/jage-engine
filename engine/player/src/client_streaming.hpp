@@ -82,6 +82,7 @@ public:
     // How long the start waits for another process's pack of the world; an editor's embedded host waits 0.
     void set_pack_wait_seconds(double seconds);
     void set_follows_models(bool follows) noexcept;
+    void set_watches_project(bool watches) noexcept;
     // Before start(), without waits: someone sees the start and can say start_anyway, so no time ends it and a start that stands still
     // names what is missing (manual 26, "The ground of the first step").
     void set_asks(bool asks);

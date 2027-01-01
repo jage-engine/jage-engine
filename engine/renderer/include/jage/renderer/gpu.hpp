@@ -514,6 +514,7 @@ public:
     [[nodiscard]] std::size_t material_sampler_count() const noexcept { return material_samplers_.size(); }  // states in the cache (refused ones included)
     [[nodiscard]] std::uint64_t refused_samplers() const noexcept { return refused_; }  // states the device refused, since the store was made
     [[nodiscard]] std::size_t count() const noexcept { return textures_.size(); }
+    [[nodiscard]] std::size_t view_count() const noexcept { return key_by_index_.size(); }  // bindless views with a key
     // Top mips a chain bound from now on leaves out (the texture mip limit); bound chains follow through stage_mip_limit.
     void set_mip_limit(std::uint32_t levels) noexcept { mip_limit_ = levels; }
     [[nodiscard]] std::uint32_t mip_limit() const noexcept { return mip_limit_; }

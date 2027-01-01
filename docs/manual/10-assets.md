@@ -130,6 +130,19 @@ If a tool of your own writes the file, swap two corners of every triangle wherev
 
 A material that is drawn from both sides, such as leaves, gives no such message.
 
+### Replace a picture while you work
+
+Save the new picture over the old file, or export the model that holds it again. Its size may change. The open scene and
+the Game view show it as soon as its import has ended, also in Play, and keep the old picture until then. Camera,
+selection and a running preview stay. The same goes for an import setting of a picture, such as Max Size or Filter Mode.
+
+Materials keep naming the same file, so nothing has to be assigned again. Other imports that still run hold nothing back.
+
+If the picture stays as it was, look in the Console: an import that failed says `import failed` with the file and the
+reason. Correct the file and save it again.
+
+Without an editor, `jage play --watch` does the same for the running game.
+
 ### What JAGE makes from your files
 
 At the first start JAGE makes its own version of your textures, models and sounds, and keeps it in the folder `cache/derived` of your project. The next start finds everything there and makes nothing again. Keep the folder out of version control. When you delete it, the next start makes it anew.

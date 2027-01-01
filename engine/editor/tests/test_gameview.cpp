@@ -18,6 +18,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/assets/model.hpp"
+#include "jage/assets/model_material.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/json.hpp"
@@ -2220,6 +2221,241 @@ JAGE_TEST(gameview, a_sky_that_comes_late_lights_the_game_view_as_the_scene_view
         const std::array<float, 28> shown = light(*scene.renderer());
         std::printf("    %s: the sky's light off the Scene view's by %.4f, without the sky by %.4f\n", window ? "window" : "headless", static_cast<double>(apart(game, shown)), static_cast<double>(apart(before, shown)));
         JAGE_CHECK(apart(game, shown) < 0.02f && apart(before, shown) > 0.1f);
+    }
+}
+
+namespace {
+enum class NamedBy { Material, Model, Global };
+
+// mesh_project's panel under a camera before it, unlit in one picture: the one inside its model, or a file that a material or a shader global names.
+struct PicturedPanel {
+    jage::test::TempDir dir{"changed-picture", false};
+    NamedBy by;
+    std::string source, file, texture, error;
+    bool ok;
+
+    explicit PicturedPanel(NamedBy names) : by(names), source(names == NamedBy::Model ? "models/panel.glb" : "paint.png"), file(p::join(dir.path(), "assets/" + source)) {
+        texture = by == NamedBy::Model ? a::model_texture_reference(source, a::ModelTextureRole::Color, "embedded:0") : source;
+        ok = make();
+        if (!ok) std::printf("    %s: %s\n", source.c_str(), error.c_str());
+    }
+    // one channel full, the others empty
+    bool paint(std::uint32_t size, std::size_t channel) const {
+        a::Image image;
+        image.width = image.height = size;
+        image.srgb = true;
+        image.format = a::PixelFormat::RGBA8;
+        image.pixels.resize(std::size_t{size} * size * 4);
+        for (std::size_t i = 0; i < image.pixels.size(); i += 4) image.pixels[i + channel] = image.pixels[i + 3] = 255;
+        if (by != NamedBy::Model) return p::write_file(file, a::encode_png(image));
+        a::Model model;
+        model.meshes = {a::MeshData{"Panel", {quad()}}};
+        a::MaterialData material;
+        material.name = "Red";
+        material.unlit = material.double_sided = true;
+        material.base_color_texture.image = "embedded:0";
+        model.materials = {material};
+        model.images = {"embedded:0"};
+        model.embedded_images = {a::encode_png(image)};
+        return p::write_file(file, a::save_glb(model));
+    }
+
+private:
+    bool make() {
+        std::string mesh;
+        if (!(by == NamedBy::Global ? tint_project(dir.path(), true, error) : mesh_project(dir.path(), mesh, error)) || !paint(8, 0)) return false;
+        if (by == NamedBy::Material && !p::write_text(p::join(dir.path(), "assets/paint.material.json"),
+                                      R"({"format": "jage-material", "version": 2, "name": "paint", "shader": "Unlit", "properties": {"_Cull": "both"}, "textures": {"_BaseMap": "paint.png"}})")) return false;
+        a::Database db(dir.path());
+        if (!db.open()) return false;
+        db.scan();
+        if (by == NamedBy::Global) {
+            const auto picture = db.find_path(source);
+            return picture != nullptr && db.save() &&
+                   p::write_text(p::join(dir.path(), "shader-globals.json"), R"({"format": "jage-shader-globals", "version": 1, "globals": {"_TestMap": {"texture": ")" + picture->id.str() + R"("}}})");
+        }
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        if (!db.save() || !doc.load(p::join(dir.path(), "scenes/main"), issues)) return false;
+        if (by == NamedBy::Material) {
+            const auto material = db.find_path("paint.material.json");
+            if (material == nullptr) return false;
+            doc.find(doc.find_name("Panel")->id)->components.at("MeshRenderer").set("material", j::Value(material->id.str()));
+        }
+        doc.find(doc.find_name("Camera")->id)->components["Transform"] = obj({{"position", j::Value(j::Array{j::Value(0), j::Value(0), j::Value(2)})}});
+        return doc.save(p::join(dir.path(), "scenes/main"), issues);
+    }
+};
+
+// The panel open in one view of an editor whose session runs as a window's does: no frame waits for a read.
+struct PaintedView {
+    const PicturedPanel& panel;
+    bool game;
+    Editor e;
+    ed::SceneView& scene;
+
+    PaintedView(const PicturedPanel& shown, bool in_game) : panel(shown), game(in_game), e(shown.dir.path(), false, true, in_game ? "game" : "viewport"), scene(ed::scene_view(e.s)) {
+        if (!e.ok) return;
+        e.s.install_console_sink();
+        scene.use_device(e.app->device());
+        scene.set_size(320, 200);
+        JAGE_CHECK(e.s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);
+        JAGE_CHECK(e.s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(0.0)}, {"z", j::Value(2.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(0.0)}, {"fov", j::Value(60.0)}})).ok);
+    }
+    jage::renderer::Renderer* renderer() { return !game ? scene.renderer() : e.view().host() != nullptr ? e.view().host()->renderer() : nullptr; }
+    std::uint64_t binds() { return game ? e.view().stats().binds : scene.stats().scene_binds; }
+    bool step() { return game ? e.frames(1) : e.painted(1); }
+    bool until(const auto& test) {
+        for (const jage::test::HangDeadline deadline; deadline.open(); p::sleep_ns(1'000'000)) {
+            if (!step()) return false;
+            if (test()) return true;
+        }
+        return false;
+    }
+    // the channel the view's middle shows alone; -1 without one
+    int colour() {
+        std::vector<std::uint8_t> pixels;
+        std::string error;
+        std::uint32_t width = scene.width(), height = scene.height();
+        if (!(game ? e.view().render_now(error, &pixels, &width, &height, false) : scene.read_display(pixels, error, false)) || pixels.empty()) return -2;
+        const std::uint8_t* c = at(pixels, width, width / 2, height / 2);
+        for (int i = 0; i < 3; ++i) if (c[i] > c[(i + 1) % 3] + 80 && c[i] > c[(i + 2) % 3] + 80) return i;
+        return -1;
+    }
+    bool shows(std::uint32_t size, int channel) { return renderer() != nullptr && renderer()->textures().size(panel.texture)[0] == size && colour() == channel; }
+    // another content and another size in the file, until its import has ended
+    bool change(std::uint32_t size, std::size_t channel) {
+        const auto before = e.s.assets()->find_path(panel.source);
+        return before != nullptr && panel.paint(size, channel) && until([&] {
+            e.s.poll_assets();
+            const auto now = e.s.assets()->find_path(panel.source);
+            return now != nullptr && now->imported && !now->in_flight && now->intermediate_dir != before->intermediate_dir;
+        });
+    }
+};
+
+// A change of the picture reaches the view with everything else of it as it was; the old one draws until the new one is there.
+void changes_in_place(PaintedView& v, std::uint32_t size, int from, int to) {
+    const jage::scene::Entity* const panel = v.e.s.active() != nullptr ? v.e.s.active()->doc->find_name("Panel") : nullptr;
+    JAGE_CHECK(panel != nullptr);
+    if (panel == nullptr) return;
+    v.e.s.select({panel->id}, panel->id);
+    // a play draws every frame and binds its documents again when the last of them is in
+    const bool plays = v.e.s.playing();
+    JAGE_CHECK(plays || v.until([&] { return !(v.game ? v.e.view().stale() : v.scene.stale()); }));
+    const jage::renderer::Renderer* const renderer = v.renderer();
+    const std::uint64_t binds = v.binds();
+    const ed::Camera camera = v.e.s.window_camera();
+    const std::vector<jage::scene::LocalId> selection = v.e.s.selection();
+    {
+        const HeldReads held;
+        JAGE_CHECK(v.change(size, static_cast<std::size_t>(to)) && v.step() && v.colour() == from);
+    }
+    const bool shown = v.until([&] { return v.shows(size, to); });
+    JAGE_CHECK(shown);
+    if (!shown && v.renderer() != nullptr) {
+        const auto wait = v.game && v.e.view().host() != nullptr ? v.e.view().host()->replaced_assets() : jage::player::Host::ReplacedAssets{};
+        std::printf("    the texture is %u wide, %llu replaced, %llu on their way, the view is %s\n", v.renderer()->textures().size(v.panel.texture)[0], static_cast<unsigned long long>(wait.replaced), static_cast<unsigned long long>(wait.replacing),
+                    (v.game ? v.e.view().stale() : v.scene.stale()) ? "to be drawn" : "at rest");
+    }
+    std::printf("    %s, %s view: %u pixels wide in channel %d, renderer %s, %llu bindings more\n", v.panel.source.c_str(), v.game ? "Game" : "Scene", size, v.colour(),
+                v.renderer() == renderer ? "kept" : "replaced", static_cast<unsigned long long>(v.binds() - binds));
+    JAGE_CHECK(v.renderer() == renderer && (plays || v.binds() == binds));
+    const ed::Camera& now = v.e.s.window_camera();
+    JAGE_CHECK(camera.x == now.x && camera.y == now.y && camera.z == now.z && camera.yaw == now.yaw && camera.pitch == now.pitch && camera.fov == now.fov);
+    JAGE_CHECK(!selection.empty() && selection == v.e.s.selection());
+}
+
+std::atomic<bool> other_imports{false}, other_waits{false};
+
+// An import that runs until `other_waits` goes.
+void register_slow_importer() {
+    a::Importer slow;
+    slow.name = "slow_import";
+    slow.extensions = {".slow_import"};
+    slow.fn = [](const a::ImportInput&, a::ImportOutput& out) {
+        other_imports = true;
+        for (const jage::test::HangDeadline deadline; other_waits && deadline.open();) p::sleep_ns(1'000'000);
+        other_imports = false;
+        out.kind = a::Kind::Other;
+    };
+    a::register_importer(std::move(slow));
+}
+}  // namespace
+
+// Bug: a changed picture gave the Scene view a fresh renderer, and with it every pipeline and history of the scene again.
+JAGE_TEST(world, a_changed_picture_shows_on_the_renderer_that_is_there) {
+    if (!jage::test::require_native_backend("the Scene view")) return;
+    for (const NamedBy by : {NamedBy::Material, NamedBy::Model, NamedBy::Global}) {
+        const PicturedPanel panel(by);
+        JAGE_CHECK(panel.ok);
+        if (!panel.ok) return;
+        PaintedView v(panel, false);
+        JAGE_CHECK(v.e.ok && v.until([&] { return v.shows(8, 0); }));
+        if (!v.e.ok || v.renderer() == nullptr) return;
+        changes_in_place(v, 16, 0, 1);
+        if (by != NamedBy::Material) continue;
+        // a file that does not import leaves the picture and says so
+        const jage::renderer::Renderer* const renderer = v.renderer();
+        JAGE_CHECK(p::write_text(panel.file, "no picture"));
+        JAGE_CHECK(v.until([&] {
+            v.e.s.poll_assets();
+            return std::ranges::any_of(v.e.s.console(), [](const ed::ConsoleEntry& line) { return line.message.find("import failed: paint.png") != std::string::npos; });
+        }));
+        JAGE_CHECK(v.e.painted(4) && v.shows(16, 1) && v.renderer() == renderer);
+    }
+}
+
+// A finished picture shows while another import still runs. Bug: once that one had ended, the view took a fresh renderer for the picture.
+JAGE_TEST(world, a_finished_picture_shows_while_another_import_runs) {
+    if (!jage::test::require_native_backend("the Scene view")) return;
+    const PicturedPanel panel(NamedBy::Material);
+    JAGE_CHECK(panel.ok);
+    if (!panel.ok) return;
+    register_slow_importer();
+    PaintedView v(panel, false);
+    JAGE_CHECK(v.e.ok && v.until([&] { return v.shows(8, 0); }));
+    if (!v.e.ok || v.renderer() == nullptr) return;
+    const jage::renderer::Renderer* const renderer = v.renderer();
+    struct Release { ~Release() { other_waits = false; } } release;
+    other_waits = true;
+    JAGE_CHECK(p::write_text(p::join(panel.dir.path(), "assets/busy.slow_import"), "busy"));
+    JAGE_CHECK(v.until([&] { v.e.s.poll_assets(); return other_imports.load(); }));
+    JAGE_CHECK(v.change(16, 1) && v.until([&] { return v.shows(16, 1); }));
+    JAGE_CHECK(other_imports && v.e.s.assets()->in_flight() > 0 && v.renderer() == renderer);
+    other_waits = false;
+    JAGE_CHECK(v.until([&] { v.e.s.poll_assets(); return v.e.s.assets()->in_flight() == 0 && !v.scene.stale(); }));
+    JAGE_CHECK(v.renderer() == renderer && v.shows(16, 1));
+}
+
+// Bug: in a scene without a streamed world a shader global kept its old picture in the Game view, and another name of a picture its old sampler.
+JAGE_TEST(gameview, a_changed_picture_shows_on_the_renderer_that_is_there_in_edit_and_play) {
+    if (!jage::test::require_native_backend("the Game View")) return;
+    for (const NamedBy by : {NamedBy::Material, NamedBy::Model, NamedBy::Global}) {
+        const PicturedPanel panel(by);
+        JAGE_CHECK(panel.ok);
+        if (!panel.ok) return;
+        PaintedView v(panel, true);
+        JAGE_CHECK(v.e.ok && v.until([&] { return v.shows(8, 0); }));
+        if (!v.e.ok || v.renderer() == nullptr) return;
+        changes_in_place(v, 16, 0, 1);
+        if (by == NamedBy::Material) {
+            // another sampler and another format, in every name the picture has
+            const jage::renderer::Renderer* const renderer = v.renderer();
+            const auto set = [&](const char* field, j::Value value) { return v.e.s.run("asset.settings.set", obj({{"path", j::Value(panel.source)}, {"field", j::Value(field)}, {"value", std::move(value)}})).ok; };
+            const auto& textures = v.renderer()->textures();
+            JAGE_CHECK(v.renderer()->textures().add_alias("paint-copy", panel.texture) && set("filter_mode", j::Value("point")));
+            JAGE_CHECK(v.until([&] { return v.renderer() != renderer || textures.sampler_settings("paint-copy").filter == a::TextureFilter::Point; }) && v.renderer() == renderer);
+            if (v.renderer() != renderer) return;
+            const jage::rhi::Format before = textures.format(panel.texture);
+            JAGE_CHECK(set("srgb", j::Value(false)) && v.until([&] { return v.renderer() != renderer || textures.format(panel.texture) != before; }) && v.renderer() == renderer);
+            if (v.renderer() != renderer) return;
+            JAGE_CHECK(!jage::rhi::format_is_srgb(textures.format(panel.texture)) && textures.find("paint-copy") == textures.find(panel.texture));
+            JAGE_CHECK(set("srgb", j::Value(true)) && v.until([&] { return v.renderer() != renderer || textures.format(panel.texture) == before; }) && v.renderer() == renderer);
+        }
+        JAGE_CHECK(v.e.s.run("play.start", obj({{"compile", j::Value(false)}})).ok && v.until([&] { return v.e.s.playing() && v.shows(16, 1); }));
+        changes_in_place(v, 32, 1, 2);
+        JAGE_CHECK(v.e.s.run("play.stop").ok);
     }
 }
 

@@ -113,9 +113,11 @@ public:
     // A project edit can open the database here. A live release passes the fetch thread's database.
     [[nodiscard]] bool refresh(std::string& error);
     [[nodiscard]] bool refresh(std::shared_ptr<assets::Database> fresh, std::string& error);
-    // Before `start`: a refresh also replaces what the scenes bound of the changed files beside this streamer: skies, volume profiles with
-    // their pictures, probes, cookies, sprite pages, materials and a caller's textures. One streamer of a renderer does it.
-    void set_follows_scenes(bool on);
+    // A refresh also replaces what the scenes bound of the changed files beside this streamer: skies, volume profiles with their pictures,
+    // probes, cookies, materials, a caller's textures and, unless the caller swaps them itself, sprite pages. One streamer of a renderer does it.
+    void set_follows_scenes(bool on, bool sprite_pages = true);
+    // For a loose project nobody else imports: the reader looks for changed files itself, imports them and takes each published index over.
+    void watch_project();
     // Whether a refresh then replaces all that is bound of the changed assets: false for a mesh or a material that a caller bound itself.
     // `ids` and `names` (texture_store_names of the files) are sorted.
     [[nodiscard]] bool replaces(std::span<const std::uint64_t> ids, std::span<const Renderer::StoreName> names) const;

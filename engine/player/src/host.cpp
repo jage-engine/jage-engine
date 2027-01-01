@@ -4539,8 +4539,9 @@ struct Host::Impl {
         configure_vfx();
         times.lap("renderer");
         std::string bind_error;
-        // an embedded host's documents are scenes its owner may release (another document shown); an attached host's stay
-        const auto owner = embedded ? renderer::Renderer::AssetOwner::Scenes : renderer::Renderer::AssetOwner::Caller;
+        // an embedded host's documents are scenes its owner may release (another document shown); an attached host's stay. Those of a run
+        // that watches its project are scenes too, for a changed file replaces nothing that a caller holds
+        const auto owner = embedded || watches_project() ? renderer::Renderer::AssetOwner::Scenes : renderer::Renderer::AssetOwner::Caller;
         // an embedded host's streamer awaits the document's meshes and materials, so it starts before the binding
         if (embedded && !start_streaming(error)) return false;
         times.lap("asset database");
@@ -6582,7 +6583,8 @@ struct Host::Impl {
                 if (embedded && frames_wait()) client_stream->set_pack_wait_seconds(0);  // a start beside the frames waits for the pack that runs
                 client_stream->set_waits(frames_wait());
                 client_stream->set_asks(embedded);
-                client_stream->set_follows_models(embedded);
+                client_stream->set_follows_models(embedded || watches_project());
+                client_stream->set_watches_project(watches_project());
                 if (options.built_player && waits_for_loads())
                     core::emit(core::Severity::Warning, "player", "this run of a built game compares pictures by frame number, so its frames wait for loading; on the wall clock no frame does (manual 05)");
                 client_stream->set_read_delay_ns(static_cast<std::int64_t>(options.stream_read_delay_ms) * 1'000'000);
@@ -6607,12 +6609,16 @@ struct Host::Impl {
         return true;
     }
 
+    // A loose project under --watch: no editor tells this run what changed.
+    [[nodiscard]] bool watches_project() const { return !embedded && options.watch && !options.built_player && options.manifest.empty() && !options.recapture_mode; }
+
     // The streamer that reads what no streamed world brings: a run without one has its own, and one whose world did not start.
     void start_prefab_assets() {
         if (!renderer || options.headless || options.server || project.folder().empty()) return;
         if (!client_stream && !prefab_assets) {
             prefab_assets = std::make_unique<renderer::StreamedAssets>(*renderer, project);
-            if (embedded) follow_models(*prefab_assets);
+            prefab_assets->set_follows_scenes(embedded || watches_project());
+            if (embedded || watches_project()) follow_models(*prefab_assets);
             std::string serr;
             if (!(embedded ? prefab_assets->start_beside(serr) : prefab_assets->start(serr))) {
                 core::emit(core::Severity::Warning, "player", "async prefab streamer did not start: " + serr);
@@ -6621,6 +6627,7 @@ struct Host::Impl {
             }
         }
         if (!client_stream && !prefab_assets) return;
+        if (watches_project() && prefab_assets) prefab_assets->watch_project();
         const auto lock = scripting::bindings::lock_services();
         bind_streamer();
         // Assets named by code follow the same load policy as prefabs.

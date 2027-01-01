@@ -111,6 +111,7 @@ struct ViewportStats {
     std::uint64_t held_frames = 0;        // frames not shown because an object's stand-in surface was still made (manual 14, "Scene view")
     std::uint32_t passes = 0;             // of the last frame, the ones its graph left out not counted
     std::uint64_t asset_releases = 0;     // releases of scene assets the shown world no longer names, asked of the renderer
+    std::uint64_t scene_binds = 0;        // times a whole document was bound since the view was made
 };
 
 struct ShapePreview {
@@ -561,14 +562,17 @@ private:
     std::unique_ptr<renderer::RenderSettings> settings_;
     std::string project_;            // the project the renderer's bindings belong to
     std::uint64_t imports_ = 0;      // the imports they were read from (imports_stamp)
-    std::map<std::uint64_t, std::uint64_t> import_dirs_;  // and each one's intermediate directory
+    // An asset's import as the view draws it: hashes of its intermediate directory and of the settings it ran under.
+    struct Import { std::uint64_t directory = 0, settings = 0; bool operator==(const Import&) const = default; };
+    using Imports = std::map<std::uint64_t, Import>;
+    Imports import_dirs_;            // and each of them
     std::string world_name_;  // the open streamed world, opened again when the renderer is replaced
     std::unique_ptr<StreamedWorldOptions> world_options_;
     bool reopen_world_ = false;
     mutable std::uint64_t imports_seen_ = 0, imports_version_ = ~std::uint64_t{0};
     [[nodiscard]] std::uint64_t imports_stamp() const;
-    [[nodiscard]] std::map<std::uint64_t, std::uint64_t> import_dirs() const;
-    [[nodiscard]] bool only_unbound_changed(const std::map<std::uint64_t, std::uint64_t>& now) const;
+    [[nodiscard]] Imports import_dirs() const;
+    [[nodiscard]] bool keeps_bindings(const Imports& now) const;
     std::string renderer_error_;     // a renderer that could not start says why once
     std::string bind_error_;         // the last asset binding's issues, logged when they change
     std::string plain_lamps_asked_;  // the project and platform a document with shaped lamps was last checked for

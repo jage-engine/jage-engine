@@ -1254,10 +1254,15 @@ bool GameView::render_now(std::string& error, std::vector<std::uint8_t>* capture
     bool made_late = arriving_;
     bool ok = frame();
     // what the frame awaited binds first: the frame read back shows the picture a synchronous binding drew
-    if (ok && settle && (loading_ > 0 || impostors_of(host_.get()).bound != impostors) && !s_.in_window()) {
+    const auto waits = [this] {
+        if (loading_ > 0 || host_ == nullptr) return loading_ > 0;
+        const player::Host::ReplacedAssets a = host_->replaced_assets();
+        return a.replacing != 0 || a.replaced != replaced_drawn_;
+    };
+    if (ok && settle && !s_.in_window() && (waits() || impostors_of(host_.get()).bound != impostors)) {
         const std::int64_t until = platform::monotonic_ns() + kSettleNs;
         // the frame after the last one that waited draws what arrived, and may name assets of its own
-        for (bool waited = true; ok && waited && platform::monotonic_ns() < until;) { waited = loading_ > 0; ok = frame(); waited = waited || loading_ > 0; }
+        for (bool waited = true; ok && waited && platform::monotonic_ns() < until;) { waited = waits(); ok = frame(); waited = waited || waits(); }
         if (ok && loading_ > 0) s_.log(core::Severity::Warning, "game", std::to_string(loading_) + " assets still loading after " + std::to_string(kSettleNs / 1'000'000'000) + " s: the frame shows them missing");
     }
     // and the picture stands at the brightness it is metered at; the game's clock waits

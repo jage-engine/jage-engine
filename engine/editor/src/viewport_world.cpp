@@ -1251,6 +1251,8 @@ renderer::ViewEffects shown_effects(const ViewEffectSet& on, bool effect_preview
 void SceneView::route_awaits() {
     if (renderer_ == nullptr) return;
     renderer::StreamedAssets* a = stream_ != nullptr && stream_->assets != nullptr ? stream_->assets.get() : awaits_.get();
+    // one streamer of the renderer replaces what the scenes bound; the view swaps its sprite pages itself
+    if (awaits_ != nullptr) awaits_->set_follows_scenes(a == awaits_.get(), false);
     if (a != nullptr) renderer_->set_asset_awaiter([a](std::span<const std::uint64_t> ids) { a->want_assets(ids); }, [a](renderer::AwaitedDocument&& d) { a->want_document(std::move(d)); });
     else renderer_->set_asset_awaiter({});
     renderer_->set_await_assets(a != nullptr);
@@ -1318,53 +1320,59 @@ void SceneView::rest_unseen() {
     asleep_ = true;
 }
 
-// The imports the frame draws from (models, textures, fonts, vector art) as the database holds them: id and intermediate directory.
-std::map<std::uint64_t, std::uint64_t> SceneView::import_dirs() const {
-    std::map<std::uint64_t, std::uint64_t> out;
+// The imports the frame draws from (models, textures, fonts, vector art) as the database holds them. One that runs or failed stands as
+// the view drew it last.
+SceneView::Imports SceneView::import_dirs() const {
+    Imports out;
     Session& s = const_cast<Session&>(s_);
     if (s.assets() == nullptr) return out;
+    const bool drew = project_ == s.project_folder();
     const auto lock = s.asset_lock();
-    for (const assets::AssetRecord& r : s.assets()->records())
-        if (r.imported && (r.kind == assets::Kind::Model || r.kind == assets::Kind::Texture || r.kind == assets::Kind::Font || r.kind == assets::Kind::Vector)) out[r.id.value] = core::fnv1a64(r.intermediate_dir);
+    for (const assets::AssetRecord& r : s.assets()->records()) {
+        if (r.kind != assets::Kind::Model && r.kind != assets::Kind::Texture && r.kind != assets::Kind::Font && r.kind != assets::Kind::Vector) continue;
+        if (r.imported && !r.in_flight) out[r.id.value] = {core::fnv1a64(r.intermediate_dir), core::fnv1a64(r.import_settings)};
+        else if (const auto it = import_dirs_.find(r.id.value); drew && it != import_dirs_.end()) out.insert(*it);
+    }
     return out;
 }
 
-// A stamp of import_dirs, held while an import runs.
+// A stamp of import_dirs: each import that ends changes it, whatever else still runs.
 std::uint64_t SceneView::imports_stamp() const {
     if (imports_version_ == s_.version()) return imports_seen_;
-    Session& s = const_cast<Session&>(s_);
-    if (s.assets() != nullptr) {
-        const auto lock = s.asset_lock();
-        if (s.assets()->in_flight() > 0) return imports_seen_;
-    }
-    std::uint64_t k = 1469598103934665603ull;
-    for (const auto& [id, dir] : import_dirs()) k = (k ^ id ^ dir) * 1099511628211ull;
+    std::uint64_t k = 0;
+    for (const auto& [id, import] : import_dirs()) k = core::hash_combine(core::hash_combine(core::hash_combine(k, id), import.directory), import.settings);
     imports_version_ = s_.version();
     imports_seen_ = k;
     return k;
 }
 
-// Whether every import that changed since the renderer was made is one it does not draw from: a new or unbound asset, or a sprite
-// page, which swaps itself in at a frame start; only a change of a bound model, texture, font or vector asset needs new bindings.
-bool SceneView::only_unbound_changed(const std::map<std::uint64_t, std::uint64_t>& now) const {
+// Whether the renderer stays with every import that changed since it was made: pictures and models whose settings stand are replaced in
+// place, sprite pages swap in at a frame start. Another setting of a bound model, a font or vector art needs new bindings.
+bool SceneView::keeps_bindings(const Imports& now) const {
     if (renderer_ == nullptr || s_.assets() == nullptr) return false;
     Session& s = const_cast<Session&>(s_);
     const auto lock = s.asset_lock();
     // an open streamed world replaces in place all that is bound of its project's files
-    if (showing_stream()) {
-        std::vector<std::uint64_t> ids;
-        std::vector<std::string> paths;
-        for (const auto& [id, dir] : now) {
-            if (const auto it = import_dirs_.find(id); it != import_dirs_.end() && it->second == dir) continue;
-            const auto r = s.assets()->find(assets::AssetId{id});
-            if (r == nullptr) continue;
-            ids.push_back(id);
-            for (const assets::SubAsset& sub : r->subassets) ids.push_back(sub.id.value);
-            paths.push_back(r->path);
-        }
-        std::ranges::sort(ids);
-        return stream_->assets->replaces(ids, renderer::texture_store_names(*s.assets()->manifest_snapshot(), paths));
+    const bool world = showing_stream();
+    const renderer::StreamedAssets* const reader = world ? stream_->assets.get() : awaits_.get();
+    std::vector<std::uint64_t> ids;
+    std::vector<std::string> paths;
+    std::vector<std::uint64_t> others;
+    for (const auto& [id, import] : now) {
+        const auto before = import_dirs_.find(id);
+        if (before != import_dirs_.end() && before->second == import) continue;
+        const auto r = s.assets()->find(assets::AssetId{id});
+        if (r == nullptr) continue;
+        const bool in_place = world || r->kind == assets::Kind::Texture ||
+                              (r->kind == assets::Kind::Model && (before == import_dirs_.end() || before->second.settings == import.settings));
+        if (!in_place || reader == nullptr) { others.push_back(id); continue; }
+        ids.push_back(id);
+        for (const assets::SubAsset& sub : r->subassets) ids.push_back(sub.id.value);
+        paths.push_back(r->path);
     }
+    std::ranges::sort(ids);
+    if (!ids.empty() && !reader->replaces(ids, renderer::texture_store_names(*s.assets()->manifest_snapshot(), paths))) return false;
+    if (others.empty()) return true;
     std::set<std::uint64_t> paged;
     for (const std::uint64_t page : renderer_->asset_sprite_pages()) {
         paged.insert(page);
@@ -1404,9 +1412,7 @@ bool SceneView::only_unbound_changed(const std::map<std::uint64_t, std::uint64_t
         if (drawn(*r)) return true;
         return r->kind == assets::Kind::Texture && (model_images.contains(r->path) || renderer_->textures().find(r->path) != 0);
     };
-    for (const auto& [id, dir] : now) if (const auto it = import_dirs_.find(id); (it == import_dirs_.end() || it->second != dir) && needs_rebind(id)) return false;
-    for (const auto& [id, dir] : import_dirs_) if (!now.contains(id) && needs_rebind(id)) return false;
-    return true;
+    return std::ranges::none_of(others, needs_rebind);
 }
 
 namespace {
@@ -1508,10 +1514,10 @@ bool SceneView::ensure_renderer(std::string& error, bool wait) {
     if (!s_.has_project()) { error = "no project open"; return false; }
     const std::uint64_t imports = imports_stamp();
     if (renderer_ != nullptr && starting_ == nullptr && project_ == s_.project_folder() && imports != imports_) {
-        std::map<std::uint64_t, std::uint64_t> now = import_dirs();
-        if (only_unbound_changed(now)) { imports_ = imports; import_dirs_ = std::move(now); }
+        Imports now = import_dirs();
+        if (keeps_bindings(now)) { imports_ = imports; import_dirs_ = std::move(now); }
     }
-    // a re-import (another import setting, a changed source) draws from a fresh renderer, as a reopened scene does; the old one draws until it is made
+    // an import the streamer does not replace in place draws from a fresh renderer, as a reopened scene does; the old one draws until it is made
     if (renderer_ != nullptr && project_ == s_.project_folder() && imports != imports_ && in_window_ && !wait) {
         next_renderer().begin("Prepare the scene view");
         if (!starting_->done()) return true;
@@ -1588,6 +1594,7 @@ bool SceneView::ensure_renderer(std::string& error, bool wait) {
     // a document's meshes and materials bind off the frame: the extract awaits them, this streamer reads and uploads them
     (void)s_.publish_assets(assets_seen_);
     awaits_ = std::make_unique<renderer::StreamedAssets>(*renderer_, *s_.project());
+    awaits_->set_follows_scenes(true, false);
     awaits_->set_impostor_grid(*settings_);
     // before the start: the streamer hands it the database it opens
     if (s_.in_window()) renderer_->set_impostors_beside(std::make_shared<renderer::ImpostorsBeside>(*renderer_, *s_.project()));
@@ -2387,6 +2394,7 @@ void SceneView::apply_flipped(const scene::Document* doc) {
 void SceneView::bind_assets(const scene::Document& doc, bool again) {
     if (s_.assets() == nullptr || renderer_ == nullptr) return;
     std::string err;
+    ++stats_.scene_binds;
     const renderer::BindReads reads = settling_ ? renderer::BindReads::All : s_.playing() && !again ? renderer::BindReads::LeaveDrawn : renderer::BindReads::LeaveAwaited;
     {
         const auto lock = s_.asset_lock();
@@ -3529,7 +3537,13 @@ bool SceneView::render_now(std::string& error, bool settle, bool wait) {
     const std::int64_t until = platform::monotonic_ns() + kAwaitSettleNs;
     // a world that still streams changes its light with every chunk: there one metering is enough
     const auto dark = [this] { return renderer_->stats().exposure_unmetered || (renderer_->stats().exposure_waits && !arriving_); };
-    while (ok && (loading_ > 0 || documents_due() || !stencil_known_ || rendered_.impostors != impostor_work().bound || renderer_->reflection_probes_due() || dark() || (!s_.playing() && edit_tile_stats_.pending > 0)) && platform::monotonic_ns() < until) ok = frame();
+    // a changed asset is read again, or no frame drew it yet
+    const auto replacing = [this] {
+        if (awaits_ == nullptr) return false;
+        const renderer::StreamedAssetCounters c = awaits_->counters();
+        return c.replacing != 0 || c.replaced != replaced_drawn_;
+    };
+    while (ok && (loading_ > 0 || replacing() || documents_due() || !stencil_known_ || rendered_.impostors != impostor_work().bound || renderer_->reflection_probes_due() || dark() || (!s_.playing() && edit_tile_stats_.pending > 0)) && platform::monotonic_ns() < until) ok = frame();
     if (ok && loading_ > 0) s_.log(core::Severity::Warning, "viewport", std::to_string(loading_) + " assets still loading after " + std::to_string(kAwaitSettleNs / 1'000'000'000) + " s: the frame shows them missing");
     return ok;
 }

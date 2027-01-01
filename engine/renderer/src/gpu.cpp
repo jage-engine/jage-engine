@@ -2181,8 +2181,9 @@ bool TextureStore::remove(std::string_view key) {
 
 std::vector<std::string> TextureStore::set_aside(std::string_view key, std::string_view aside) {
     std::vector<std::string> aliases;
-    auto moved = descs_.extract(descs_.find(key));
-    if (moved.empty()) return aliases;
+    const auto at = descs_.find(key);
+    if (at == descs_.end()) return aliases;
+    auto moved = descs_.extract(at);
     const std::string to(aside);
     forget_chain(key);
     moved.key() = to;

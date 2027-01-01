@@ -545,7 +545,11 @@ Changes changes_between(const assets::Database* old, const assets::Database& fre
             const core::json::Value* t = r->metadata.find("textures");
             if (t == nullptr || t->type() != core::json::Type::Array) continue;
             for (const core::json::Value& x : t->as_array())
-                if (const core::json::Value* f = x.find("file"); f != nullptr && f->type() == core::json::Type::String && textures.contains(f->as_string())) { add(*r); break; }
+                if (const core::json::Value* f = x.find("file"); f != nullptr && f->type() == core::json::Type::String && textures.contains(f->as_string())) {
+                    out.paths.push_back(r->path);
+                    for (const assets::SubAsset& sub : r->subassets) if (sub.name.starts_with("material:")) out.ids.push_back(sub.id.value);
+                    break;
+                }
         }
     if (old != nullptr)
         for (const assets::AssetRecord& r : old->records()) if (fresh.find(r.id) == nullptr) add(r);
@@ -622,6 +626,16 @@ std::string resolve_manifest_path(const assets::Manifest& manifest, const std::s
 bool read_texture_import(const assets::Manifest& manifest, const std::string& path, MaterialTextureImport& out) {
     const assets::ManifestEntry* me = manifest.find_path(path);
     return me != nullptr && texture_import_from_settings(assets::texture_effective_settings(&me->settings), out);
+}
+
+// A model's map as a scene binds it: the settings of the picture file its import found, a normal map by the slot of the model that names it.
+bool read_model_map_import(assets::Database& source, const assets::Manifest& manifest, const std::string& reference, MaterialTextureImport& out) {
+    std::string model, image;
+    assets::ModelTextureRole role = assets::ModelTextureRole::Color;
+    if (!assets::parse_model_texture_reference(reference, model, role, image)) return false;
+    if (const std::string file = assets::model_texture_file(source, reference); !file.empty()) (void)read_texture_import(manifest, file, out);
+    out.normal_map = role == assets::ModelTextureRole::Normal;
+    return true;
 }
 
 bool compute_mesh_bounds(std::span<const assets::MeshPrimitive> prims, schema::Vec3& lo, schema::Vec3& hi) noexcept {
@@ -787,6 +801,7 @@ struct StreamedAssets::Impl {
     std::shared_ptr<const GraphGuidMap> next_hurry_guids;
     std::uint64_t generation = 0, hurry_generation = 0, next_hurry_generation = 0;
     bool reopen = false;                        // under the mutex: a refresh came during the first opening, which begins again
+    bool refresh_again = false;                 // under the mutex: one came while a changed index opened, which is opened once more after `poll`
     // under the mutex: whether a build's packs answer the project, and what was asked of them for the assets read next
     bool packed = false, asking_first = false;
     std::unordered_map<std::uint64_t, std::uint64_t> first_asked;  // by asset, its bytes of `first_bytes`
@@ -849,7 +864,8 @@ struct StreamedAssets::Impl {
     struct SpriteRead { std::uint64_t generation = 0; std::weak_ptr<SpritePage> page; };
     std::map<std::uint64_t, SpriteRead> sprite_reads;  // under the mutex: sprite pages read, by page id
     // under the mutex: what `take` leaves to the next upload step, which may ask the renderer what is bound
-    bool follows_scenes = false, adopting = false;
+    bool follows_scenes = false, follows_pages = true, adopting = false;
+    bool watches = false;                            // under the mutex: the reader looks for changed files of the project itself
     Changes scene_changes, prefab_changes;          // for what the scenes bound; the same again for the prefabs read meanwhile
     std::vector<std::uint64_t> environment_changed;  // bound Environment entries to read again
     LoaderThreads& loaders;                // the renderer's
@@ -1752,6 +1768,43 @@ struct StreamedAssets::Impl {
         heading = false;
     }
 
+    // The project's files as `watch_project` follows them.
+    struct ProjectWatch {
+        std::unique_ptr<assets::Database> files;
+        platform::FileInfo index{};
+        std::int64_t due_ns = 0;
+    };
+    // The reader's, outside the mutex: whether an index lies there that was not read yet. Looking takes a fifth of the time at most.
+    [[nodiscard]] static bool look_for_changes(ProjectWatch& w, const scene::Project& of) {
+        constexpr std::int64_t kLeastPauseNs = 250'000'000;
+        const std::int64_t began = platform::monotonic_ns();
+        if (w.files == nullptr) {
+            w.files = std::make_unique<assets::Database>(of.resolved_root());
+            if (!w.files->open()) w.files.reset();
+        }
+        bool fresh = false;
+        if (w.files != nullptr) {
+            // an editor with the project open imports for everybody: its index is read, nothing is written beside it
+            platform::FileLock owner;
+            bool busy = false;
+            const bool imports = owner.acquire(platform::join(w.files->cache_dir(), "editor.lock"), &busy) || !busy;
+            if (imports && w.files->poll() != 0 && !w.files->save_index()) core::emit(core::Severity::Warning, "assets", "the index of the changed assets was not written");
+            for (const assets::ChangeEvent& e : w.files->take_events()) {
+                if (e.type != assets::ChangeEvent::Failed) continue;
+                const auto r = w.files->find(e.id);
+                core::emit(core::Severity::Warning, "assets", "import failed: " + e.path + (r != nullptr && !r->error.empty() ? ": " + r->error : std::string()));
+            }
+            platform::FileInfo now{};
+            if (platform::stat(platform::join(w.files->cache_dir(), "index.json"), now)) {
+                fresh = now.modified_ns != w.index.modified_ns || now.changed_ns != w.index.changed_ns || now.size != w.index.size;
+                w.index = now;
+            }
+        }
+        const std::int64_t ended = platform::monotonic_ns();
+        w.due_ns = ended + std::max(kLeastPauseNs, 4 * (ended - began));
+        return fresh;
+    }
+
     // Hands the queue to the loaders and does what none of them may: plans, a changed index, what is freed, decodes that wait for room.
     static void reader_main(void* arg) {
         Impl& m = *static_cast<Impl*>(arg);
@@ -1771,6 +1824,7 @@ struct StreamedAssets::Impl {
             const std::lock_guard lock(m.mutex);
             m.packed = packs;
         }
+        ProjectWatch watch;
         for (;;) {
             std::shared_ptr<assets::Database> d;
             assets::KeptModels::Models done_models;  // freed after the lock, as `d`
@@ -1778,16 +1832,29 @@ struct StreamedAssets::Impl {
             std::size_t more = 0;
             {
                 std::unique_lock lock(m.mutex);
-                m.wake.wait(lock, [&] {
+                const auto has_work = [&] {
                     if (m.stop || !m.plans.empty() || !m.retired.empty() || m.beside == Beside::Refresh || m.models_done() || m.next_decode() != m.to_decode.end()) return true;
                     if (!m.head_requests.empty() && m.read_queued()) return true;
                     for (Decode& held : m.to_decode) held.coming.rest();  // it waits for room, which a picture that is queued may have to give
                     return (more = m.send_readers()) != 0;
-                });
+                };
+                bool work = false;
+                while (!(work = has_work()) && !(m.watches && platform::monotonic_ns() >= watch.due_ns)) {
+                    if (m.watches) m.wake.wait_for(lock, std::chrono::nanoseconds(std::max<std::int64_t>(1, watch.due_ns - platform::monotonic_ns())));
+                    else m.wake.wait(lock);
+                }
                 if (m.stop) return;
                 if (more != 0) {
                     lock.unlock();
                     m.run_readers(more);
+                    continue;
+                }
+                if (!work) {
+                    lock.unlock();
+                    const bool fresh = look_for_changes(watch, *m.project);
+                    lock.lock();
+                    if (fresh && m.beside == Beside::None) m.beside = Beside::Refresh;
+                    else if (fresh) watch.index = {};  // the next look finds it new again
                     continue;
                 }
                 if (!m.plans.empty()) {
@@ -1832,7 +1899,9 @@ struct StreamedAssets::Impl {
                     std::shared_ptr<const GraphGuidMap> guids;
                     if (ok) m.open_callers(callers, guids);
                     lock.lock();
-                    if (m.beside == Beside::Refresh) { lock.unlock(); continue; }  // changed again meanwhile
+                    // changed again meanwhile: what this index has shows first, so imports that follow each other hold nothing back
+                    m.refresh_again = ok && m.beside == Beside::Refresh;
+                    if (!ok && m.beside == Beside::Refresh) { lock.unlock(); continue; }
                     m.arrived_changes = std::move(changes);
                     m.arrived.callers = std::move(callers);
                     m.arrived.guids = std::move(guids);
@@ -2726,6 +2795,9 @@ struct StreamedAssets::Impl {
                         }
                     }
                 }
+                // the arrays hold the layers' pictures: a changed one brings the material again
+                for (const auto& [property, reference] : e.material.textures)
+                    if (std::string path = resolve_manifest_path(*manifest, reference); !path.empty()) e.uses.emplace_back("", std::move(path));
                 for (const MaterialTextureSlot& slot : kMaterialTextureSlots) {
                     if (slot.family != f || slot.count != SlotCount::One) continue;  // the layers' maps are the arrays above
                     const std::string property(slot.name);
@@ -2749,11 +2821,7 @@ struct StreamedAssets::Impl {
                 t.property = property;
                 const std::string path = reference.find('#') == std::string::npos ? resolve_manifest_path(*manifest, reference) : std::string();
                 if (!path.empty()) t.has_import = read_texture_import(*manifest, path, t.import);
-                if (reference.find('#') != std::string::npos) {
-                    std::string mp, mi;
-                    assets::ModelTextureRole mr = assets::ModelTextureRole::Color;
-                    if (assets::parse_model_texture_reference(reference, mp, mr, mi) && mr == assets::ModelTextureRole::Normal) t.import.normal_map = true;
-                }
+                if (reference.find('#') != std::string::npos) t.has_import = read_model_map_import(source, *manifest, reference, t.import);
                 t.spec = resolve_material_texture_spec(f, property, t.has_import ? &t.import : nullptr);
                 prepare_texture_read(source, *manifest, table_view, profile, rec->path, nullptr, e, t);
                 e.textures.push_back(std::move(t));
@@ -2815,10 +2883,8 @@ struct StreamedAssets::Impl {
                 Texture t;
                 t.key = reference;
                 t.property = property;
-                std::string mp, mi;
-                assets::ModelTextureRole mr = assets::ModelTextureRole::Color;
-                if (assets::parse_model_texture_reference(reference, mp, mr, mi) && mr == assets::ModelTextureRole::Normal) t.import.normal_map = true;
-                t.spec = resolve_material_texture_spec(MaterialFamily::Surface, property, nullptr);
+                t.has_import = read_model_map_import(source, *manifest, reference, t.import);
+                t.spec = resolve_material_texture_spec(MaterialFamily::Surface, property, t.has_import ? &t.import : nullptr);
                 prepare_texture_read(source, *manifest, table_view, profile, e.model_mat_label, e.held_model, e, t);
                 e.textures.push_back(std::move(t));
             }
@@ -4239,7 +4305,11 @@ struct StreamedAssets::Impl {
             now.aliases.clear();
         }
         if (!replaced && aliases.empty()) return;
-        for (const std::string& alias : aliases) (void)renderer.textures().add_alias(alias, key);
+        for (const std::string& alias : aliases) {
+            (void)renderer.textures().add_alias(alias, key);
+            // it kept the sampler of the texture before
+            if (renderer.textures().has_sampler_settings(key)) renderer.textures().set_sampler_settings(alias, renderer.textures().sampler_settings(key));
+        }
         renderer.texture_replaced(key);
         for (const std::string& alias : aliases) renderer.texture_replaced(alias);
     }
@@ -4330,8 +4400,9 @@ struct StreamedAssets::Impl {
         std::set<std::uint64_t> pages;
         for (const Renderer::BoundAsset& b : bound) {
             const SpriteBinding* const sprite = renderer.sprite_binding(b.id);
-            if (sprite != nullptr || renderer.sprite_page_block(b.id) != 0) pages.insert(sprite != nullptr ? sprite->page : b.id);
-            else if (b.parts == 0) adopt_bound(b.id);
+            if (sprite != nullptr || renderer.sprite_page_block(b.id) != 0) {
+                if (follows_pages) pages.insert(sprite != nullptr ? sprite->page : b.id);
+            } else if (b.parts == 0) adopt_bound(b.id);
             if (b.parts != 0) want_parts(b, true);
         }
         for (const std::uint64_t page : pages) adopt_page(page);
@@ -4574,6 +4645,7 @@ bool StreamedAssets::poll(std::string& error) {
     std::unique_ptr<assets::Database> callers;
     std::shared_ptr<const GraphGuidMap> guids;
     Changes changes;
+    bool again = false;
     {
         const std::lock_guard lock(m.mutex);
         switch (m.beside) {
@@ -4594,9 +4666,15 @@ bool StreamedAssets::poll(std::string& error) {
             case Impl::Beside::Refreshing: return true;
         }
         m.beside = Impl::Beside::None;
+        again = std::exchange(m.refresh_again, false);
     }
     if (fresh == nullptr) return true;
     m.take(std::move(fresh), changes);
+    if (again) {
+        const std::lock_guard lock(m.mutex);
+        m.beside = Impl::Beside::Refresh;
+        m.wake.notify_all();
+    }
     m.next_hurry_db = std::move(callers);
     m.next_hurry_guids = std::move(guids);
     m.next_hurry_generation = m.db_generation();
@@ -4663,6 +4741,9 @@ std::vector<Renderer::StoreName> texture_store_names(const assets::Manifest& man
         if (entry == nullptr) continue;
         out.push_back({hex16(id), id});
         if (!entry->legacy_id.empty()) out.push_back({"guid:" + entry->legacy_id, id});
+        // a material may name a picture by a part of it, or by a former id
+        for (const assets::SubAsset& part : entry->subassets) out.push_back({hex16(part.id.value), id});
+        for (const assets::SubAssetAlias& alias : entry->aliases) out.push_back({hex16(alias.id.value), id});
     }
     std::ranges::sort(out, {}, &Renderer::StoreName::key);
     return out;
@@ -4679,7 +4760,17 @@ bool StreamedAssets::replaces(std::span<const std::uint64_t> ids, std::span<cons
     return !impl_->renderer.bound_for_caller(ids, names);
 }
 
-void StreamedAssets::set_follows_scenes(bool on) { impl_->follows_scenes = on; }
+void StreamedAssets::set_follows_scenes(bool on, bool sprite_pages) {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->follows_scenes = on;
+    impl_->follows_pages = sprite_pages;
+}
+
+void StreamedAssets::watch_project() {
+    const std::lock_guard lock(impl_->mutex);
+    impl_->watches = true;
+    impl_->wake.notify_all();
+}
 
 void StreamedAssets::set_model_reader(ModelReader reader) { impl_->model_reader = std::move(reader); }
 

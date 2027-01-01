@@ -1683,7 +1683,8 @@ struct ChangedFiles {
     Env& env;
     rn::StreamedAssets sa{*env.renderer, env.project};
     std::string error;
-    explicit ChangedFiles(Env& e) : env(e) {
+    explicit ChangedFiles(Env& e, const std::string& profile = {}) : env(e) {
+        sa.set_texture_profile(profile);
         JAGE_CHECK(sa.start(error));
         sa.want(1, env.report.materials);
         std::vector<std::uint64_t> bytes;
@@ -1791,6 +1792,118 @@ JAGE_TEST(streamedassets, a_renamed_picture_is_followed_by_what_reads_it) {
     f.take();
     std::printf("    %llu materials bound again after a change of the renamed picture\n", static_cast<unsigned long long>(f.sa.counters().replaced - before));
     JAGE_CHECK(f.sa.counters().replaced - before == 1 && f.holds(picture->id.str()));
+}
+
+namespace {
+bool write_grey(const std::string& file, std::uint32_t size, std::uint8_t grey) {
+    jage::assets::Image img;
+    img.width = img.height = size;
+    img.format = jage::assets::PixelFormat::RGBA8;
+    img.pixels.resize(std::size_t{size} * size * 4, grey);
+    return jage::platform::write_file(file, jage::assets::encode_png(img));
+}
+}  // namespace
+
+// A picture changed again and again, each time in another size: its key keeps one view and one mip chain, and the device one texture.
+JAGE_TEST(streamedassets, a_hundred_picture_changes_keep_one_view_and_one_mip_chain_per_key) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    auto& store = env.renderer->textures();
+    const std::string picture = "streaming/texture_0.png";
+    jage::assets::Database db(std::string(env.project.folder()));
+    JAGE_CHECK(db.open());
+    const auto change = [&](std::uint32_t i) {
+        const std::uint32_t size = i % 2 == 0 ? 64 : 32;
+        if (!write_grey(f.file("texture_0.png"), size, static_cast<std::uint8_t>(i))) return false;
+        db.scan(jage::assets::ScanMode::Verify);
+        const std::uint32_t old = store.find(picture);
+        if (!db.save() || !f.sa.refresh(f.error)) return false;
+        for (const jage::test::HangDeadline deadline; (f.sa.counters().replacing != 0 || !store.head_whole(picture)) && deadline.open(); jage::platform::sleep_ns(200'000)) f.sa.upload();
+        return f.sa.counters().replacing == 0 && store.find(picture) != 0 && store.find(picture) != old && store.size(picture)[0] == size;
+    };
+    const auto counts = [&] {
+        for (std::uint32_t n = 0; n < env.device->frames_in_flight() + 2; ++n) { env.device->begin_frame(); store.tick(); env.device->end_frame(); }
+        const jage::rhi::MemoryTotals gpu = env.device->memory_totals();
+        return std::array<std::uint64_t, 6>{store.count(), store.view_count(), store.image_bytes(), store.mip_limit_stats().chains, gpu.textures, gpu.texture_bytes};
+    };
+    JAGE_CHECK(change(0) && store.add_alias("copy", picture));
+    const auto before = counts();
+    const std::uint32_t mips = store.mip_count(picture);
+    for (std::uint32_t i = 1; i <= 100; ++i) {
+        if (!change(i)) { std::printf("    change %u: %s\n", i, f.error.c_str()); JAGE_CHECK(false); return; }
+        JAGE_CHECK(store.find("copy") == store.find(picture) && store.size("copy") == store.size(picture));
+    }
+    const auto after = counts();
+    for (const auto& c : {before, after})
+        std::printf("    %llu textures, %llu views, %llu image bytes, %llu chains; on the device %llu textures of %llu bytes\n",
+                    static_cast<unsigned long long>(c[0]), static_cast<unsigned long long>(c[1]), static_cast<unsigned long long>(c[2]),
+                    static_cast<unsigned long long>(c[3]), static_cast<unsigned long long>(c[4]), static_cast<unsigned long long>(c[5]));
+    JAGE_CHECK(after == before && mips > 1 && store.mip_count(picture) == mips && env.device->gpu_errors() == 0);
+    // the limit finds the chain of the last change
+    store.stage_mip_limit(1);
+    store.wait_mip_limit();
+    JAGE_CHECK(store.mip_limit_read());
+    env.renderer->submit_texture_uploads();
+    store.wait_mip_limit();
+    JAGE_CHECK(store.mip_limit_ready() && store.commit_mip_limit() >= 1);
+    JAGE_CHECK(store.mip_count(picture) == mips - 1 && store.find("copy") == store.find(picture));
+}
+
+// Every picture changed at once: what is made of them and not handed over yet stays within the memory that is free, and with none free they
+// still come, one after the other.
+JAGE_TEST(streamedassets, a_batch_of_picture_changes_holds_no_more_than_is_free) {
+    Env env(false, std::string(JAGE_ASSET_FIXTURES) + "/gray.png");
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env, "raw");
+    const std::size_t count = env.report.materials.size();
+    const auto& store = env.renderer->textures();
+    constexpr std::uint32_t kSize = 1024;
+    std::uint64_t most = 0, replaced = 0, uploaded = 0;
+    const auto change = [&](std::uint64_t free, std::uint8_t grey) {
+        for (std::size_t i = 0; i < count; ++i) JAGE_CHECK(write_grey(f.file("texture_" + std::to_string(i) + ".png"), kSize, static_cast<std::uint8_t>(grey + i)));
+        const jage::test::FreeMemory room(free);
+        const rn::StreamedAssetCounters before = f.sa.counters();
+        most = 0;
+        f.scan();
+        for (const jage::test::HangDeadline deadline; f.sa.counters().replacing != 0 && deadline.open(); jage::platform::sleep_ns(200'000)) {
+            f.sa.upload();
+            const rn::StreamedAssetCounters c = f.sa.counters();
+            most = std::max(most, c.copies_in_flight + c.prefab_prepared_bytes);
+        }
+        const rn::StreamedAssetCounters c = f.sa.counters();
+        replaced = c.replaced - before.replaced;
+        uploaded = c.loaded_bytes - before.loaded_bytes;
+        std::printf("    %.0f MB free: %llu of %zu materials, %.1f MB held at most of %.1f MB\n", static_cast<double>(free) / 1e6, static_cast<unsigned long long>(replaced), count,
+                    static_cast<double>(most) / 1e6, static_cast<double>(uploaded) / 1e6);
+        JAGE_CHECK(c.replacing == 0 && c.failed == 0 && replaced >= count);
+        for (std::size_t i = 0; i < count; ++i) JAGE_CHECK(store.size("streaming/texture_" + std::to_string(i) + ".png")[0] == kSize);
+    };
+    constexpr std::uint64_t kFree = std::uint64_t{64} << 20;
+    change(kFree, 100);
+    JAGE_CHECK(uploaded >= 3 * kFree && most <= 2 * kFree);
+    change(0, 180);
+    JAGE_CHECK(uploaded >= 3 * kFree && most * 4 < uploaded && env.device->gpu_errors() == 0);
+}
+
+// A loose project without an editor: the reader finds the changed file, imports it and brings it, and no frame waits for that.
+JAGE_TEST(streamedassets, a_watched_project_takes_a_changed_picture_over_without_an_editor) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    auto& store = env.renderer->textures();
+    const std::string picture = "streaming/texture_0.png";
+    const std::uint32_t old = store.find(picture);
+    f.sa.watch_project();
+    JAGE_CHECK(old != 0 && write_grey(f.file("texture_0.png"), 64, 250));
+    const std::uint64_t waits = jage::core::frame_load_waits().count;
+    for (const jage::test::HangDeadline deadline; store.find(picture) == old && deadline.open(); jage::platform::sleep_ns(1'000'000)) {
+        const jage::core::FrameThread frame("watch");
+        JAGE_CHECK(f.sa.poll(f.error));
+        f.sa.upload(rn::FrameTime::of_frame(16'666'667, 0));
+    }
+    JAGE_CHECK(store.find(picture) != 0 && store.find(picture) != old && store.size(picture)[0] == 64);
+    JAGE_CHECK(jage::core::frame_load_waits().count == waits);
 }
 
 // Every material and picture changed at once: a step that replaces several looks for unread textures once, and none stays behind.

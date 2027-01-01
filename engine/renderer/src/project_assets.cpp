@@ -1549,6 +1549,9 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
                 ok = false;
             }
             renderer.textures().set_touch_log(nullptr);
+            // a terrain's layers lie in arrays under the material's key: their files say which material a changed picture is in
+            if (asset.family() == MaterialFamily::Terrain)
+                for (const auto& [property, picture] : asset.textures) if (!picture.empty()) touched.read.push_back(picture);
             renderer.own_asset_textures(matid, touched, owner);
         }
         renderer.own_asset(matid, owner, {key});

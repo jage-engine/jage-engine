@@ -199,7 +199,7 @@ struct ClientStreaming::Impl {
     persist::ZoneRefusalCode refusal{};
     std::string refusal_text;
     std::int64_t read_delay_ns = 0;          // the slow reader after the spawn hold
-    bool follows_models = false;
+    bool follows_models = false, watches_project = false;
     double pack_wait_s = 600;                // for another process's pack of the world
     double hold_run_s = 0;                   // --spawn-hold; 0: the project's or the default
     double hold_limit_s = kSpawnHoldDefaultSeconds;
@@ -1615,6 +1615,7 @@ bool ClientStreaming::Impl::take_start(ecs::World& world, std::string& error) {
     m.assets->set_follows_scenes(m.follows_models);
     m.assets->set_world_materials(*m.index_);
     if (!m.assets->start(std::move(ready.databases), error)) return false;
+    if (m.watches_project) m.assets->watch_project();
     if (m.waits) m.profile.late = streaming::LatePolicy::Wait;
     return true;
 }
@@ -1805,6 +1806,7 @@ void ClientStreaming::set_read_delay_ns(std::int64_t ns) { impl_->read_delay_ns 
 void ClientStreaming::set_spawn_hold_seconds(double seconds) { impl_->hold_run_s = seconds; }
 void ClientStreaming::set_pack_wait_seconds(double seconds) { impl_->pack_wait_s = seconds; }
 void ClientStreaming::set_follows_models(bool follows) noexcept { impl_->follows_models = follows; }
+void ClientStreaming::set_watches_project(bool watches) noexcept { impl_->watches_project = watches; }
 
 void follow_models(renderer::StreamedAssets& assets) {
     assets.set_model_reader([](const renderer::StreamedAssets::ReloadedMesh& changed) { return animation::read_model_reload(changed.folder, changed.model, changed.mesh, changed.joints); });

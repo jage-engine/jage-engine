@@ -184,7 +184,7 @@ struct Options {
     std::string simulate_fatal;
     double simulate_fatal_after = 0;
     bool development = false;             // a development run (jage play, a development build): Application.IsDebugBuild
-    bool watch = false;                   // --watch: rebind changed project particle assets (and enable UI hot reload) during loose play
+    bool watch = false;                   // --watch: changed pictures, models and particle assets show in the running game (and the UI reloads), of a loose project
     bool development_flag_set = false;    // --development was passed on the command line (refused on signed built players)
     std::string annotate_hotkey;          // --annotate-hotkey <shortcut|none>; empty: project setting or F9
     std::string annotate_dir;             // --annotate-dir <dir>; empty: project annotations root or packaged user-data inbox
