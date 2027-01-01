@@ -430,12 +430,14 @@ def self_test():
         log = os.path.join(tmp, "load.log")
         fast = ["in%02d" % i for i in range(40)]
         corpus = corpus_of(tmp, fast)
-        assert bound_corpus(fake, corpus, 30, log)["removed"] == 0 and sorted(os.listdir(corpus)) == fast, "a pass that ends in time keeps all"
-        load = bound_corpus(fake, corpus, 0.8, log)
+        whole = bound_corpus(fake, corpus, 60, log)
+        assert whole["removed"] == 0 and sorted(os.listdir(corpus)) == fast, "a pass that ends in time keeps all"
+        pace = whole["seconds"]  # a slow machine sleeps longer than it is asked to
+        load = bound_corpus(fake, corpus, 0.6 * pace, log)
         kept = sorted(os.listdir(corpus))
         assert load["removed"] > 0 and load["cut"] is None and len(kept) + load["removed"] == 40, (load, kept)
         corpus = corpus_of(tmp, ["slow0"] + fast)
-        load = bound_corpus(fake, corpus, 1.0, log)
+        load = bound_corpus(fake, corpus, 0.8 * pace, log)
         kept = sorted(os.listdir(corpus))
         assert "slow0" not in kept and len(kept) >= 10, ("the slowest input goes first, the fast ones it held up stay", load, kept)
         corpus = corpus_of(tmp, fast[:3] + ["hang0"] + fast[3:])

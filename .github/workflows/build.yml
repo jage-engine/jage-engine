@@ -92,6 +92,9 @@ jobs:
           cmake --preset macos-clang -DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF -DCMAKE_C_FLAGS_RELWITHDEBINFO="$flags" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="$flags"
           cmake --build --preset macos-clang
       - name: test
+        env:
+          # the virtual machine's graphics device is below the engine's floor
+          JAGE_RHI_NO_NATIVE_DEVICE: 1
         run: ctest --preset macos-clang -E "$DRAWING|$LEFT_OUT"
 
   windows:

@@ -102,6 +102,7 @@ def main() -> int:
     found, out = failures_without_device(sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]))
     if found:
         report(found)
+        print("\n".join(line for line in out.splitlines() if line.lstrip().startswith("FAIL")))
         print(out[-6000:])
         return 1
     print("player tests without a graphics device: each passes, skips or is declared in needs-device.txt")
