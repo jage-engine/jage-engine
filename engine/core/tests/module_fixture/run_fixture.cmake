@@ -271,7 +271,7 @@ if(MODE STREQUAL "module_dirs")
     endforeach()
     if(APPLE_HOST)
         run(${jage} build "${git_work}/game" --platform macos --server --out "${git_work}/built")
-        list(APPEND starts "${git_work}/built/jage-player")
+        list(APPEND starts "${git_work}/built/FixtureDrift")
     endif()
     foreach(player ${starts})
         execute_process(COMMAND ${CMAKE_COMMAND} -E env JAGE_BATCH=1 "HOME=${git_work}/home" "JAGE_USER_CACHE_DIR=${git_work}/home/cache" "JAGE_USER_DATA_DIR=${git_work}/home/data" ${player} --headless --batch-mode --frames 10 --fixed-hz 60 TIMEOUT 120

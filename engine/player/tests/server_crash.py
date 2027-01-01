@@ -16,6 +16,7 @@ import unittest
 
 root = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(root / "tools/ci"))
+from built_game import built_game  # noqa: E402
 from graphics_device import device_declared, no_device  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
 
@@ -125,8 +126,7 @@ class ServerCrash(unittest.TestCase):
                             JAGE_REPORT_ZONE="crash-zone", JAGE_REPORT_EU="1")
 
     def executable(self, name):
-        app = next((self.home / name).glob("*.app"), None)
-        return app / "Contents/MacOS" / app.stem if app else self.home / name / "jage-player"
+        return built_game(self.home / name)[1]
 
     def play(self, name="server", fault=0, flags=(), frames=120):
         env = dict(self.run_env)
@@ -170,7 +170,7 @@ class ServerCrash(unittest.TestCase):
         self.assertGreater(event["thread"]["id"], 0)
         self.assertTrue(2 <= len(event["frames"]) <= 64 and 1 <= len(event["modules"]) <= 24)
         top = event["frames"][0]
-        self.assertEqual(event["modules"][top["module"]]["name"], "jage-player")
+        self.assertEqual(event["modules"][top["module"]]["name"], self.executable("server").name)
         self.assertRegex(event["modules"][top["module"]]["id"], r"^[0-9a-f]{32,64}$")
         self.assertIn("deliberate_native_fault", symbolise(self.executable("server"), int(top["offset"], 16)))
 

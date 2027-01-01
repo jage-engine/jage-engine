@@ -640,7 +640,7 @@ void signing_findings(const DoctorScope& s, const SigningProbe& probe, std::vect
             continue;
         }
         if (p.kind == codesign::Kind::WindowsImage) {
-            out.push_back(make(id, Severity::Ok, "jage build signs no Windows game; sign jage-player.exe with your own tools", "manual 28, \"Platform signatures\""));
+            out.push_back(make(id, Severity::Ok, "jage build signs no Windows game; sign the built game's .exe with your own tools", "manual 28, \"Platform signatures\""));
             continue;
         }
         if (p.kind == codesign::Kind::AppleBundle) {

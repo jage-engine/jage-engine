@@ -28,6 +28,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "ci"))
+from built_game import built_game  # noqa: E402
 from child_stop import start_child, stop_children  # noqa: E402
 from project_copy import copy_project  # noqa: E402
 import shader_seed  # noqa: E402
@@ -149,11 +150,8 @@ def wait_for(process, log, pattern, what):
 
 
 def layout_of(out):
-    apps = [n for n in os.listdir(out) if n.endswith(".app")]
-    if apps:
-        name = apps[0][:-4]
-        return os.path.join(out, apps[0], "Contents", "Resources"), os.path.join(out, apps[0], "Contents", "MacOS", name)
-    return out, os.path.join(out, "jage-player.exe" if os.name == "nt" else "jage-player")
+    layout, program = built_game(out)
+    return str(layout), str(program)
 
 
 def manifest_code(out):

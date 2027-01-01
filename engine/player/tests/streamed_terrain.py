@@ -16,6 +16,7 @@ import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "ci"))
+from built_game import built_game  # noqa: E402
 from project_copy import copy_project  # noqa: E402
 import shader_seed  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
@@ -105,13 +106,7 @@ def write_quad_glb(path):
 
 
 def find_built_player(out_dir):
-    for root, _, files in os.walk(out_dir):
-        for fn in files:
-            if fn in ("jage-player", "jage-player.exe", "JAGE Test Game", "JAGE Test Game.exe"):
-                p = os.path.join(root, fn)
-                if os.access(p, os.X_OK):
-                    return p
-    raise RuntimeError(f"built player executable not found under {out_dir}")
+    return str(built_game(out_dir)[1])
 
 
 def chmod_tree(path, writable):

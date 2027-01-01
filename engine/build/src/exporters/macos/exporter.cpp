@@ -143,7 +143,7 @@ public:
         if (rel == kSaverProgram) return false;  // the screensaver's program, which only the .saver carries
         const bool exe = rel == "jage-player" || rel == "jage-player.exe";
         const bool code = bundle_ && rel.find('/') == std::string_view::npos && (exe || rel.ends_with(".dylib"));
-        f.path = code ? "../MacOS/" + (exe ? app_name_ : std::string(rel)) : std::string(rel);
+        f.path = code ? "../MacOS/" + (exe ? app_name_ : std::string(rel)) : exe ? app_program_file(app_.name, "macos") : std::string(rel);
         f.executable = exe;
         // with an identity every Mach-O of the bundle is signed: listed with its bytes before the signature
         f.code_signed = bundle_ && (exe || (identity_ && macho_source(platform::join(in_.runtime, std::string(rel)))));

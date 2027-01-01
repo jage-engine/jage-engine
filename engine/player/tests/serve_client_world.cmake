@@ -1,6 +1,7 @@
 # player.serve_client_world: a project whose client streams its world (streaming.client.world) is served by jage serve and by its built
 # server, each with one Info line that it does not stream that world, while a headless jage play client still refuses it (manual 26, "Streamed worlds")
-# (cmake -DJAGE=<jage> -DPLATFORM=<platform> -DEXE_SUFFIX=<suffix> -DOUT=<dir> -P). The servers' HOME and APPDATA lie in OUT, so their player.log in the role folder server does.
+# (cmake -DJAGE=<jage> -DPLATFORM=<platform> -DOUT=<dir> -P). The servers' HOME and APPDATA lie in OUT, so their player.log in the role folder server does.
+include("${CMAKE_CURRENT_LIST_DIR}/../../build/tests/layout.cmake")
 file(REMOVE_RECURSE "${OUT}")
 file(MAKE_DIRECTORY "${OUT}/home")
 set(_p "${OUT}/project")
@@ -46,12 +47,13 @@ run("${JAGE}" build "${_p}" --platform "${PLATFORM}" --out "${OUT}/server" --ser
 if(NOT _rc EQUAL 0)
     message(FATAL_ERROR "jage build --server: exit ${_rc}\n${_out}")
 endif()
-run(${_env} "${OUT}/server/jage-player${EXE_SUFFIX}" --server --batch-mode --frames 30 --fixed-hz 60)
+jage_layout_of("${OUT}/server" _server_layout _server)
+run(${_env} "${_server}" --server --batch-mode --frames 30 --fixed-hz 60)
 if(NOT _rc EQUAL 0 OR NOT _out MATCHES "played 30 frames on none at 0x0")
     message(FATAL_ERROR "the built server did not serve the project whose client streams its world: exit ${_rc}\n${_out}")
 endif()
 expect_info("the built server")
-run(${_env} "${OUT}/server/jage-player${EXE_SUFFIX}" --batch-mode --frames 30 --fixed-hz 60)
+run(${_env} "${_server}" --batch-mode --frames 30 --fixed-hz 60)
 if(NOT _rc EQUAL 0 OR NOT _out MATCHES "played 30 frames on none at 0x0")
     message(FATAL_ERROR "the built server started without --server did not serve the project whose client streams its world: exit ${_rc}\n${_out}")
 endif()

@@ -28,6 +28,7 @@ import zipfile
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from built_game import built_game  # noqa: E402
 import test_temp  # noqa: E402
 import unpack_zip  # noqa: E402
 
@@ -318,7 +319,7 @@ def main():
             step("build", jage, "build", "FirstGame", "--platform", platform, "--out", "out")
             if not any((work / "out").rglob("NotoSansJP-Regular.otf")):
                 fail("the build for Japanese ships no NotoSansJP-Regular.otf")
-            player = work / "out" / "FirstGame.app" / "Contents" / "MacOS" / "FirstGame" if MACOS else work / "out" / ("jage-player" + EXE)
+            player = built_game(work / "out")[1]
             step("the built game", str(player), mode, "--batch-mode", "--frames", "6", "--fixed-hz", "60", "--size", "640x360", holds="played 6 frames")
             if drawn:  # the rigs are components the player links, so the built game counts, not only jage play
                 follows("game played", jage, "play", "FirstGame")
@@ -326,13 +327,13 @@ def main():
                 step("new coop", jage, "new", "CoopGame", "--template", "coop", "--folder", str(work / "CoopGame"))
                 step("build coop", jage, "build", "CoopGame", "--platform", platform, "--out", "coop", "--development", "--coreclr")
                 follows("coop played", jage, "play", "CoopGame")
-                follows("coop built", str(work / "coop" / "CoopGame.app" / "Contents" / "MacOS" / "CoopGame" if MACOS else work / "coop" / "jage-player.exe"))
+                follows("coop built", str(built_game(work / "coop")[1]))
         step("server build", jage, "build", "FirstGame", "--platform", platform, "--server", "--out", "server")
-        step("the built server", str(work / "server" / ("jage-player" + EXE)), "--headless", "--batch-mode", "--frames", "6", "--fixed-hz", "60", holds="played 6 frames")
+        step("the built server", str(built_game(work / "server")[1]), "--headless", "--batch-mode", "--frames", "6", "--fixed-hz", "60", holds="played 6 frames")
         if not blind:
             step("new project for a release", jage, "new", "MyGame", "--template", "game", "--folder", str(work / "MyGame"))
             step("release build", jage, "build", "MyGame", "--platform", platform, "--release", "--out", "release")
-            released = work / "release" / "MyGame.app" / "Contents" / "MacOS" / "MyGame" if MACOS else work / "release" / ("jage-player" + EXE)
+            released = built_game(work / "release")[1]
             step("the release", str(released), mode, "--batch-mode", "--frames", "6", "--fixed-hz", "60", "--size", "640x360", holds="played 6 frames")
             step("verify the release", jage, "verify", "release")
             keys = sorted((work / "home").rglob("release-keys/*.key"))

@@ -245,7 +245,7 @@ To check the result, run `jage doctor --platform macos`, `jage doctor --platform
 
 ![The Build panel after a build: the buttons Build and Build & Run, the folder the build went to and the button Show in Finder](pictures/01/build.png)
 
-The build writes into the folder `builds/<platform>` of your project. On macOS you find `Glimmer.app` in `builds/macos`. On Windows you find the player `jage-player.exe` in `builds/windows`. On Linux run `./builds/linux/jage-player` from your project folder.
+The build writes into the folder `builds/<platform>` of your project. On macOS you find `Glimmer.app` in `builds/macos`. On Windows you find `Glimmer.exe` in `builds/windows`. On Linux run `./builds/linux/Glimmer` from your project folder. The program has the name of your game, and on Windows and Linux it needs the files beside it: give the whole folder away.
 
 You can run the same build from a terminal in the project folder.
 

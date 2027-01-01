@@ -40,6 +40,9 @@ constexpr std::string_view kUsage[] = {"camera", "local_network", "microphone", 
 constexpr std::string_view kCategoryPrefix = "public.app-category.";
 constexpr std::uint32_t kIcnsSizes[] = {16, 32, 64, 128, 256, 512, 1024};
 constexpr std::uint32_t kIconSourceSize = 1024;
+constexpr std::size_t kLongestFileName = 200;  // in bytes: a file system takes 255, and a build adds an extension
+// the folders a build writes beside its program
+constexpr std::string_view kLayoutNames[] = {"cache", "content", "csharp", "dotnet", "fonts", "game", "icons", "modules", "packs", "shader-dependencies", "shaders", "worlds"};
 
 bool string_of(const Value* player, std::string_view key, std::string& out, std::string& error) {
     out.clear();
@@ -416,9 +419,26 @@ std::string app_file_name(std::string_view name) {
     while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
     const std::size_t first = out.find_first_not_of(" .");
     out.erase(0, first == std::string::npos ? out.size() : first);
+    if (out.size() > kLongestFileName) {
+        std::size_t end = kLongestFileName;
+        while (end > 0 && (static_cast<unsigned char>(out[end]) & 0xC0) == 0x80) --end;  // never inside a character
+        out.resize(end);
+        while (!out.empty() && (out.back() == ' ' || out.back() == '.')) out.pop_back();
+    }
+    // Windows keeps these names for devices, with any extension and with a superscript 1, 2 or 3 as well
+    const std::string stem = lower(std::string_view(out).substr(0, out.find('.')));
+    const std::string_view number = std::string_view(stem).substr(std::min<std::size_t>(stem.size(), 3));
+    const bool numbered = (stem.starts_with("com") || stem.starts_with("lpt")) &&
+                          ((number.size() == 1 && number[0] >= '1' && number[0] <= '9') || number == "\xC2\xB9" || number == "\xC2\xB2" || number == "\xC2\xB3");
+    if (numbered || stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") out.insert(stem.size(), "_");
     return out.empty() ? std::string("Game") : out;
 }
 
+std::string app_program_file(std::string_view name, std::string_view platform) {
+    const std::string file = app_file_name(name);
+    if (platform == "windows") return file + ".exe";
+    return std::ranges::find(kLayoutNames, lower(file)) == std::end(kLayoutNames) ? file : file + ".bin";
+}
 
 bool app_icon_source_pngs(std::string_view project, std::string_view key, std::string_view noun, std::string_view path, std::uint32_t minimum, std::span<const std::uint32_t> sizes,
                           std::vector<assets::IconPng>& pngs, std::string& error) {

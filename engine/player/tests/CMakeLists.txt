@@ -30,11 +30,11 @@ set_tests_properties(player.output_paths PROPERTIES TIMEOUT 120)
 # jage serve --json emits one JSON report object without the served/issue text lines (manual 26, "jage serve")
 add_test(NAME player.serve_json COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${_jage_testgame_project} -P ${CMAKE_CURRENT_SOURCE_DIR}/serve_json.cmake)
 # a project whose client streams its world is served by jage serve and its built server, which do not stream it (manual 26, "Streamed worlds")
-add_test(NAME player.serve_client_world COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPLATFORM=${JAGE_PLATFORM_NAME} -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+add_test(NAME player.serve_client_world COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPLATFORM=${JAGE_PLATFORM_NAME}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/serve-client-world -P ${CMAKE_CURRENT_SOURCE_DIR}/serve_client_world.cmake)
 set_tests_properties(player.serve_client_world PROPERTIES TIMEOUT 600)
 # a server build is the dedicated server with or without --server, a client build is unchanged (manual 28, "A build")
-add_test(NAME player.server_role COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPLATFORM=${JAGE_PLATFORM_NAME} -DWINDOWED=${JAGE_PLATFORM_WINDOWED} -DEXE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}
+add_test(NAME player.server_role COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPLATFORM=${JAGE_PLATFORM_NAME} -DWINDOWED=${JAGE_PLATFORM_WINDOWED}
     -DOUT=${CMAKE_CURRENT_BINARY_DIR}/server-role -DJAGE_ROOT=${JAGE_ROOT} -P ${CMAKE_CURRENT_SOURCE_DIR}/server_role.cmake)
 set_tests_properties(player.server_role PROPERTIES TIMEOUT 1500 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};CI=1" LABELS no-sanitizer)
 if(JAGE_CSHARP AND NOT JAGE_PROFILE STREQUAL "server")
@@ -527,7 +527,7 @@ add_test(NAME player.steam_gate COMMAND jage_player_unit_tests steam_gate)
 set_tests_properties(player.steam_gate PROPERTIES TIMEOUT 120)
 if(NOT JAGE_PROFILE STREQUAL "server" AND NOT ANDROID AND NOT JAGE_IOS)
     jage_python_test(NAME player.steam_refusal COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/steam_refusal.py
-        $<TARGET_FILE:jage> ${JAGE_BINARY_ROOT}/player/runtime ${JAGE_PLATFORM_NAME} ${JAGE_PLATFORM_RUNTIME_IDENTIFIER} "${CMAKE_EXECUTABLE_SUFFIX}" $<TARGET_FILE:jage_test_steam_api>)
+        $<TARGET_FILE:jage> ${JAGE_BINARY_ROOT}/player/runtime ${JAGE_PLATFORM_NAME} ${JAGE_PLATFORM_RUNTIME_IDENTIFIER} $<TARGET_FILE:jage_test_steam_api>)
     if(JAGE_SANITIZER STREQUAL "")
         set_tests_properties(player.steam_refusal PROPERTIES TIMEOUT 300 ENVIRONMENT "CI=1;JAGE_BATCH=1")
     else()

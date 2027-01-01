@@ -5909,6 +5909,18 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
         if (listed.contains(f.path) || job->reserved(f.path)) { error = "layout-extras/" + f.path + " is a file the build writes itself"; return false; }
         listed.insert(f.path);
     }
+    // the program has the game's name, so a folder of the project may have it too; a file system may take both for one
+    const auto folded = [](std::string path) {
+        for (char& c : path) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        return path;
+    };
+    const bool taken = std::ranges::any_of(files, [&](const OutFile& f) { return !f.executable && f.path == player_path; });
+    if (const std::string program = folded(in_out(player_path)); !player_path.empty())
+        for (const std::string& path : listed)
+            if (const std::string other = folded(path); other.starts_with(program + "/") || (other == program && (taken || path != in_out(player_path)))) {
+                error = "the game's program is " + player_executable + ", and the build holds " + path + " under the same name: rename that one in the project, or give the game another player.product_name";
+                return false;
+            }
     {
         std::vector<std::string> step_changed;
         std::string step_err;
@@ -7004,6 +7016,9 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
     std::set<std::string, std::less<>> staged_paths;
     ShaderFiles new_shaders;
     const std::string product = detail::string_or_empty(*ident, "product");
+    // the program keeps its name: the game's, or the player's in a folder of an older engine
+    std::string program = app_program_file(product, plat);
+    if (!old_runtime_hashes.contains(program)) program = plat == "windows" ? "jage-player.exe" : "jage-player";
     std::size_t players = 0;
     for (const auto& [rel, source] : runtime_files) {
         if (rel == "runtime.json" || rel == "runtime-notices.json" || (!has_il && (rel.starts_with("dotnet/") || rel.starts_with("csharp/")))) continue;
@@ -7026,7 +7041,7 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
             continue;
         }
         sr.executable = rel == "jage-player" || rel == "jage-player.exe";
-        sr.path = plat == "macos" && bundle && rel.find('/') == std::string::npos && (sr.executable || rel.ends_with(".dylib")) ? "../MacOS/" + (sr.executable ? app_name : rel) : rel;
+        sr.path = plat == "macos" && bundle && rel.find('/') == std::string::npos && (sr.executable || rel.ends_with(".dylib")) ? "../MacOS/" + (sr.executable ? app_name : rel) : sr.executable ? program : rel;
         if (other_paths.contains(sr.path)) { error = "runtime file " + sr.path + " collides with a file of the game"; return false; }
         if (!staged_paths.insert(sr.path).second) continue;
         if (!server && is_native_image(sr.bytes)) {

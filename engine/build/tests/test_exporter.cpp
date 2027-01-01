@@ -1,18 +1,23 @@
 // The exporter interface of `jage build` (manual 28, "Exporters"): an invented platform registered from outside the engine builds through it.
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "elf_needs.hpp"
 #include "exporters/windows_runtime.hpp"
 #include "exporting_pe.hpp"
+#include "program_identity.hpp"
 #include "listed_build.hpp"
 #include "runtime_files.hpp"
+#include "jage/assets/app_icon.hpp"
+#include "jage/assets/image.hpp"
 #include "jage/build/app.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/exporter.hpp"
 #include "jage/core/command.hpp"
+#include "jage/platform/app_icon.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/scene/project.hpp"
@@ -487,10 +492,11 @@ JAGE_TEST(hosts, a_windows_game_carries_the_direct3d_runtime_only_where_it_also_
     exporting_pe::Bytes next = player;
     next.back() = 1;
     const std::string newer = make_runtime(p::join(dir, "newer"), next);
+    const std::string program = b::app_program_file("Exported", "windows");
     const auto carries = [&](const std::string& out, bool expected) {
         exporting_pe::Bytes built;
         std::string notices, manifest;
-        JAGE_CHECK(p::read_file(p::join(out, "jage-player.exe"), built) && p::read_text(p::join(out, "THIRD_PARTY_NOTICES.txt"), notices) && p::read_text(p::join(out, "manifest.json"), manifest));
+        JAGE_CHECK(p::read_file(p::join(out, program), built) && p::read_text(p::join(out, "THIRD_PARTY_NOTICES.txt"), notices) && p::read_text(p::join(out, "manifest.json"), manifest));
         const auto names = exporting_pe::exported(built);
         return p::exists(p::join(out, b::detail::kDirect3DRuntime)) == expected && p::exists(p::join(out, "D3D12")) == expected && has(manifest, "D3D12Core.dll") == expected && has(notices, "D3D12Core.dll") == expected &&
                names.contains("D3D12SDKPath") == expected && names.contains("D3D12SDKVersion") == expected && names.contains("NvOptimusEnablement");
@@ -539,6 +545,96 @@ JAGE_TEST(hosts, a_windows_game_carries_the_direct3d_runtime_only_where_it_also_
     JAGE_CHECK(!listed_build(o, r, error) && has(error, "jage-player.exe: its table of exported names does not read"));
 }
 
+// A Windows game has the game's name, its icon and its version, written on every host; a folder built before keeps no second program.
+JAGE_TEST(hosts, a_windows_game_has_the_games_name_its_icon_and_its_version) {
+    const jage::test::TempDir dir_tmp("hosts-windows-identity", false);
+    const std::string& dir = dir_tmp.path();
+    const std::string project = make_project(p::join(dir, "project"));
+    const auto make_runtime = [&](const std::string& root, std::string_view engine) {
+        JAGE_CHECK(p::create_directories(root) && p::write_text(p::join(root, "runtime.json"), "{\"platform\": \"windows\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\"}\n"));
+        JAGE_CHECK(p::write_text(p::join(root, "runtime-notices.json"), R"({"version": 1, "platform": "windows", "entries": [{"name": "Fixture", "feature": "", "text": "fixture licence\n"}]})"));
+        JAGE_CHECK(p::write_file(p::join(root, "jage-player.exe"), exporting_pe::engine_program(engine)));
+        return root;
+    };
+    b::BuildOptions o;
+    o.project = project;
+    o.platform = "windows";
+    o.out = p::join(dir, "out");
+    o.runtime = make_runtime(p::join(dir, "runtime"), "0.2.1+abc");
+    b::BuildResult r;
+    std::string error;
+    const auto built = [&](std::string_view file) {
+        exporting_pe::Bytes program;
+        std::string manifest;
+        const bool ok = listed_build(o, r, error);
+        if (!ok) std::printf("    %s\n", error.c_str());
+        JAGE_CHECK(ok && r.executable == p::join(o.out, file) && p::read_file(r.executable, program) && p::read_text(p::join(o.out, "manifest.json"), manifest) && has(manifest, "\"" + std::string(file) + "\"") && exporting_pe::fault(program).empty());
+        return program;
+    };
+    // nothing set: the project's name, version 1.0 and the engine's icon
+    exporting_pe::Shown shown = exporting_pe::shown(built("Exported.exe"));
+    JAGE_CHECK(shown.texts["ProductName"] == "Exported" && shown.texts["CompanyName"].empty() && shown.texts["ProductVersion"] == "1.0" && !shown.texts.contains("LegalCopyright") && shown.texts["Comments"] == "JAGE Engine 0.2.1+abc");
+    JAGE_CHECK(shown.icons.size() == std::size(b::detail::kProgramIconSizes));
+    for (const p::AppIconImage& image : p::app_icon_images()) if (image.size <= 256) JAGE_CHECK(std::ranges::equal(shown.icons[image.size], image.png));
+    // the folder of an engine that named every program jage-player.exe: the next build leaves no second program
+    std::string manifest;
+    JAGE_CHECK(p::read_text(p::join(o.out, "manifest.json"), manifest));
+    manifest.replace(manifest.find("Exported.exe"), 12, "jage-player.exe");
+    const std::string signature = b::SigningKey::development().sign_hex(std::span(reinterpret_cast<const std::uint8_t*>(manifest.data()), manifest.size())) + "\n";
+    JAGE_CHECK(p::rename(p::join(o.out, "Exported.exe"), p::join(o.out, "jage-player.exe")) && p::write_text(p::join(o.out, "manifest.json"), manifest) && p::write_text(p::join(o.out, "manifest.sig"), signature));
+    // everything set: the project's icon in every size, and the name without what Windows refuses in a file
+    jage::assets::Image icon;
+    icon.width = icon.height = 1024;
+    icon.pixels.resize(1024 * 1024 * 4, 200);
+    jage::scene::Project pr;
+    JAGE_CHECK(p::write_file(p::join(project, "icon.png"), jage::assets::encode_png(icon)) && pr.open(project, error));
+    const std::pair<const char*, const char*> fields[] = {{"product_name", "F\xC3\xA4hre: Nord/S\xC3\xBC" "d?"}, {"company_name", "Mole & Co"}, {"version", "2.5.1"}, {"copyright", "\xC2\xA9 2027 Mole & Co"}, {"icon", "icon.png"}};
+    for (const auto& [field, value] : fields) JAGE_CHECK(b::set_app_setting(pr.settings(), field, j::Value(value), error));
+    JAGE_CHECK(pr.save(error));
+    const std::string file = "F\xC3\xA4hre NordS\xC3\xBC" "d";
+    const exporting_pe::Bytes program = built(file + ".exe");
+    JAGE_CHECK(!p::exists(p::join(o.out, "jage-player.exe")) && !p::exists(p::join(o.out, "Exported.exe")) && r.removed.empty());
+    shown = exporting_pe::shown(program);
+    JAGE_CHECK(shown.texts["ProductName"] == "F\xC3\xA4hre: Nord/S\xC3\xBC" "d?" && shown.texts["FileDescription"] == shown.texts["ProductName"] && shown.texts["CompanyName"] == "Mole & Co" && shown.texts["ProductVersion"] == "2.5.1" &&
+               shown.texts["LegalCopyright"] == "\xC2\xA9 2027 Mole & Co" && shown.texts["OriginalFilename"] == file + ".exe" && shown.numbers[0] == 2 && shown.numbers[1] == 5 && shown.numbers[2] == 1);
+    b::AppSettings app;
+    std::vector<jage::assets::IconPng> icons;
+    JAGE_CHECK(b::read_app_settings(pr.settings(), "x", app, error) && b::app_icon_pngs(project, app, b::detail::kProgramIconSizes, icons, error) && shown.icons.size() == icons.size());
+    for (const jage::assets::IconPng& i : icons) JAGE_CHECK(shown.icons[i.size] == i.png);
+    // the same bytes in another folder; the screensaver's program shows the same
+    const std::string out = std::exchange(o.out, p::join(dir, "again"));
+    JAGE_CHECK(built(file + ".exe") == program);
+    o.out = p::join(dir, "saver");
+    o.exporter_options = {{"screensaver", "on"}};
+    exporting_pe::Shown saver = exporting_pe::shown(built(file + ".scr"));
+    JAGE_CHECK(saver.icons == shown.icons && saver.texts["ProductName"] == shown.texts["ProductName"] && saver.texts["OriginalFilename"] == file + ".scr");
+    // an engine update gives the program a new engine and leaves it the game's name, icon and texts
+    b::RuntimeUpdateReport report;
+    exporting_pe::Bytes updated;
+    JAGE_CHECK(b::update_build_runtime(out, make_runtime(p::join(dir, "newer"), "0.2.2+def"), p::join(dir, "updated"), b::SigningKey::development(), report, error) && p::read_file(p::join(dir, "updated/" + file + ".exe"), updated));
+    exporting_pe::Shown after = exporting_pe::shown(updated);
+    JAGE_CHECK(after.texts["Comments"] == "JAGE Engine 0.2.2+def" && after.icons == shown.icons && !p::exists(p::join(dir, "updated/jage-player.exe")));
+    after.texts["Comments"] = shown.texts["Comments"];
+    JAGE_CHECK(after.texts == shown.texts && exporting_pe::fault(updated).empty());
+    // and the identity of its runtime is the one a new build with that engine has
+    const auto runtime_of = [&](const std::string& folder) {
+        std::string text;
+        j::Value m;
+        j::ParseError parse_error;
+        JAGE_CHECK(p::read_text(p::join(folder, "manifest.json"), text) && j::parse(text, m, parse_error));
+        return m.find("identity")->find("runtime")->as_string();
+    };
+    o.exporter_options.clear();
+    const std::string runtime = std::exchange(o.runtime, p::join(dir, "newer"));
+    o.out = p::join(dir, "fresh");
+    JAGE_CHECK(built(file + ".exe") == updated && runtime_of(o.out) == runtime_of(p::join(dir, "updated")) && runtime_of(o.out) != runtime_of(out));
+    o.runtime = runtime;
+    // a player that is signed already stays as it is
+    exporting_pe::Bytes sealed = exporting_pe::engine_program("0.2.1+abc");
+    exporting_pe::put<std::uint32_t>(sealed, exporting_pe::kDirectory + 36, 8);
+    JAGE_CHECK(p::write_file(p::join(o.runtime, "jage-player.exe"), sealed) && !listed_build(o, r, error) && has(error, "jage-player.exe: it is signed already"));
+}
+
 // The C library's link files lie in the engine's runtime for the build's linker: no file of them reaches a built game, on any host.
 JAGE_TEST(hosts, the_sysroot_of_a_linux_runtime_stays_out_of_the_game) {
     const jage::test::TempDir dir_tmp("hosts-sysroot", false);
@@ -558,6 +654,6 @@ JAGE_TEST(hosts, the_sysroot_of_a_linux_runtime_stays_out_of_the_game) {
     std::string error;
     const bool built = listed_build(o, r, error);
     if (!built) std::printf("    %s\n", error.c_str());
-    JAGE_CHECK(built && p::exists(p::join(o.out, "jage-player")) && !p::exists(p::join(o.out, "sysroot")));
+    JAGE_CHECK(built && p::exists(p::join(o.out, b::app_program_file("Exported", "linux"))) && !p::exists(p::join(o.out, "sysroot")));
     for (const b::BuildFile& f : r.files) JAGE_CHECK(!has(f.path, "sysroot") && !has(f.path, "libc.so"));
 }
