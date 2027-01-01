@@ -1890,7 +1890,7 @@ jage textureset import --project Game --scene main --on 0000000000000012 crate_B
 jage textureset set --project Game --file crate_Normal.png props/crate.textureset.json green up
 ```
 
-Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field, the script of the Inspector), `cli.texture_export` (the script runs against a stand-in of the program's interface that refuses every field the maker's manual does not name, and its files become sets).
+Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field, the script of the Inspector), `cli.texture_export` (the script runs against a stand-in of the program's interface that refuses every field the maker's manual does not name, and its files become sets), `cli.texture_export_blender` (the Blender script against a stand-in whose bake reads the node tree: the channels of every file, two materials mixed, UV tiles, a material on two objects, what cannot be baked), `tools.blender_texture_set` (Blender bakes a painted cube without a window, the set goes on the cube and colours it in a rendered picture; skipped without a Blender or a graphics device).
 
 ## File transactions
 

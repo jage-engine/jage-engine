@@ -35,3 +35,7 @@ endif()
 # without a Blender the command fails with a named reason, never silently
 add_test(NAME tools.blender_open_without_blender COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DPROJECT=${JAGE_BINARY_ROOT}/blender-missing-project
     -DFIXTURE=${JAGE_ROOT}/engine/assets/tests/fixtures/model/scene.glb -P ${CMAKE_CURRENT_SOURCE_DIR}/open_without_blender.cmake)
+# the script of `jage textureset script --tool blender` bakes a painted cube without a window, and the engine shows the set on it
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+jage_python_test(NAME tools.blender_texture_set COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test_texture_set.py $<TARGET_FILE:jage> "${JAGE_BLENDER}")
+set_tests_properties(tools.blender_texture_set PROPERTIES ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR};PYTHONDONTWRITEBYTECODE=1")

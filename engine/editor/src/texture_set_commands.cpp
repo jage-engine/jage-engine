@@ -259,7 +259,7 @@ void ask_next(Session& s, const std::shared_ptr<Asking>& all) {
     }
 }
 
-constexpr CommandParam kScript[] = {{"tool", "string", "the program that is to write the maps: substance-painter", true},
+constexpr CommandParam kScript[] = {{"tool", "string", "the program that is to write the maps: substance-painter or blender", true},
                                     {"folder", "string", "the folder the maps go into, relative to assets/ (default: the assets folder itself)", false}};
 CommandResult textureset_script(Session& s, const CommandArgs& a) {
     if (s.assets() == nullptr) return CommandResult::fail("no asset database");
