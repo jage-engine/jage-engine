@@ -181,7 +181,15 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     v.picture("rail-crossing",151,2.1f,7,-13,-27);
     refresh({128,1.97,-3});
     v.picture("rail-platform",128,1.97f,-3,-9,98);
+    refresh({47,2,24});
     v.picture("rail-suspended",47,2,24,24,53);
+    using jage::core::json::Object;
+    if (!edit(d,Object{{"op","set"},{"on","main"},{"set",Object{{"rail",Object{{"wooden",true}}}}}},p)) {
+        JAGE_CHECK(false);
+        return;
+    }
+    refresh({175,1.3,1.2});
+    v.picture("rail-timber",175,1.3f,1.2f,-27,-67);
 }
 
 JAGE_TEST(rail_views, five_kilometres_at_1080p) {

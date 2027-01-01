@@ -540,7 +540,7 @@ On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` onc
 
 The lit materials use vertex colours and generated surface maps. Ordinary mesh renderers cast and receive shadows. Sleepers share one mesh per material. At normal gauge the cast sleeper is 2.6 m long and up to 0.30 m wide. Its 175 mm middle rises to 214 mm seats between 234 mm shoulders. Timber is level across the top. Seeded stains and pores cover the concrete. Along the timber the seed makes fibres and splits. Sleeper ends vary a few millimetres and some sleepers turn end for end. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
 
-`roads.rail_views` draws a switch, a level crossing, a station and a suspended line. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.
+`roads.rail_views` draws a switch, a level crossing, a station, a suspended line and timber track. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.
 
 ### Ballast
 
