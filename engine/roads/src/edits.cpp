@@ -384,6 +384,8 @@ bool join(Value& root, Value& w, const Value& op) {
     if (points.empty() || tail.empty() || compact(get(points.back(),"at")) != compact(get(tail.front(),"at"))) return false;
     if (other->find("rail") || w.find("rail")) {
         Value head = get(w,"rail"), end = get(*other,"rail");
+        if (head.is_null()) head = Object{};
+        if (end.is_null()) end = Object{};
         for (Text field : {"bufferTo","divertTo"}) {
             assign(head,field,get(end,field));
             end.erase(field);

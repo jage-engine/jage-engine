@@ -27,6 +27,20 @@ Railway example() {
     return r;
 }
 
+JAGE_TEST(railway, join_preserves_the_starting_train_without_requiring_settings_on_the_tail) {
+    Document d;
+    Problems p;
+    Railway r;
+    if (!read(R"({"format":"jage-network","version":1,"ways":[
+        {"id":"one","kind":"railway","from":null,"to":null,"rail":{"bufferFrom":true,"train":{"cars":1,"speed":30}},
+         "points":[{"id":"a","at":[0,0],"y":0},{"id":"b","at":[50,0],"y":0}]},
+        {"id":"two","kind":"railway","from":null,"to":null,
+         "points":[{"id":"c","at":[50,0],"y":0},{"id":"d","at":[100,0],"y":0}]}]})",d,p)) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(edit(d,jage::core::json::Object{{"op","join"},{"on","one"},{"with","two"}},p));
+    JAGE_CHECK(build_railway(d,{}, {},r,p) && p.empty() && r.tracks.size() == 1 && r.services.size() == 1 &&
+               r.tracks[0].buffer_from && r.tracks[0].line.length() == 100);
+}
+
 JAGE_TEST(railway, one_bad_attachment_keeps_the_street_crossing_and_other_departures) {
     Document d;
     Problems p;
