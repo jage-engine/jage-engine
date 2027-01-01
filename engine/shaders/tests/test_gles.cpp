@@ -58,6 +58,8 @@ constexpr NoGlForm kNoGlForm[] = {
     {"renderer/scene_clipmap_bounce_filter.slang", "*", "the scene clipmap writes 3D textures by compute"},
     {"renderer/scene_clipmap_direct.slang", "*", "the scene clipmap writes 3D textures by compute"},
     {"renderer/scene_clipmap_distance.slang", "*", "the scene clipmap writes 3D textures by compute: off on GL, whose graphics form reads no clipmap"},
+    {"renderer/scene_clipmap_fade.slang", "*", "the scene clipmap writes 3D textures by compute"},
+    {"renderer/scene_clipmap_fade_keep.slang", "*", "the scene clipmap writes 3D textures by compute"},
     {"renderer/scene_clipmap_filter.slang", "*", "the scene clipmap writes 3D textures by compute"},
     {"renderer/scene_clipmap_gather.slang", "*", "the scene clipmap writes 3D textures by compute"},
     {"renderer/scene_clipmap_keep.slang", "*", "the scene clipmap writes 3D textures by compute"},

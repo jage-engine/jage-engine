@@ -44,7 +44,8 @@ constexpr std::uint32_t kMaxJobsPerFrame = 256;
 constexpr std::uint32_t kEventSets = 2;            // ray sets the mean of a cell outside an event's set counts at most when it is marked
 constexpr std::uint32_t kSlabRounds = 3;           // rounds of what scrolled in below the coarsest level: its first light is the next level's, which has settled
 constexpr double kCreepSpan = 8;                   // degrees, or 5 percent each, of a creeping light one mean spans at most
-constexpr std::uint64_t kGatheredBytes = 512 * 12;  // a brick's cells at three words, before they are the raw pair
+constexpr std::uint64_t kGatheredBytes = 512 * 16;  // a brick's cells at four words, before they are the raw pair and its parts
+constexpr std::uint64_t kFadedBytes = 512 * 28;     // a fading brick's at seven, both means, the parts and the direct light
 constexpr double kCreep = 0.05, kCreepTurn = 0.0174532925199433;  // a step of sun or sky up to these, 5 percent or 1 degree, joins the cells' mean
 constexpr std::uint64_t kProviderTriangles = 1024;        // what a provider's brick counts as
 constexpr std::int32_t kNearCells = 3;                    // cells beside a surface that a reader of the surface takes, with the two rings its cells are averaged over
@@ -63,13 +64,23 @@ constexpr std::int32_t kFirstPartRim = 3;                 // cells beside the on
 constexpr std::uint32_t kLightPart = 1u << 24;            // a brick's word: cells outside the lit box store that they hold no light
 constexpr std::uint32_t kLightDirectOnly = 1u << 25;      // a brick's word: what the cells' bounce textures hold is another place's
 constexpr std::uint32_t kLightUnfiltered = 1u << 26;      // a brick's word: its filter waits (Level::part_unfiltered)
+constexpr std::uint32_t kLightSteady = 1u << 27;          // a brick's word: cells with direct light keep their mean while the others' is replaced
+constexpr std::uint8_t kSteadySets = 8;                   // ray sets that mean counts at least (scene_clipmap_gather.slang)
+constexpr std::uint32_t kFadeLamps = 1u << 24;            // a fading brick's word: lamps that went out light its cells
+constexpr std::size_t kFadeWords = 8;                     // words a fading brick: level and flags, its first cell, the sun's and the sky's factor, the first lamp that went out, the factor of cells no light meets
+constexpr double kFadeMost = 256;                         // times the sun's or the sky's share of a cell may rise in one step
+constexpr std::uint32_t kFadeJoins = 8;                   // frames a running fade takes further lamps in
+constexpr std::int32_t kLampRays = 8192;                  // rays a frame a level that find the bricks its switched lamps light, half of them for one lamp at most
+constexpr double kLampRaysPerFace = 10;                   // of them that meet a brick's face at the end of the lamp's range: fewer miss the bricks a wall or a ceiling cuts
+constexpr std::uint32_t kFlickerRest = 60;                // frames without a turn of its brightness after which a lamp no longer flickers
+constexpr std::uint8_t kFlickerTurns = 3;                 // turns that close together and it flickers
 constexpr std::uint32_t kRestFrames = 60;          // a dynamic source still this long is voxelised again
 constexpr const char* kShaders[] = {"scene_clipmap_scatter.slang", "scene_clipmap_distance.slang", "scene_clipmap_reach.slang", "scene_clipmap_trace.slang", "scene_clipmap_filter.slang", "scene_clipmap_direct.slang",
-                                    "scene_clipmap_gather.slang", "scene_clipmap_keep.slang", "scene_clipmap_bounce_filter.slang", "scene_clipmap_probe.slang"};
-constexpr const char* kEntries[] = {"csScatter", "csDistance", "csReach", "csTrace", "csFilter", "csDirect", "csGather", "csKeep", "csBounceFilter", "csProbe"};
-constexpr int kPasses = 10;
-constexpr int kDirectPass = 5, kGatherPass = 6, kKeepPass = 7, kBounceFilterPass = 8, kProbePass = 9;
-constexpr int kLightFirstPass = 5, kLightPasses = 4;
+                                    "scene_clipmap_gather.slang", "scene_clipmap_keep.slang", "scene_clipmap_bounce_filter.slang", "scene_clipmap_fade.slang", "scene_clipmap_fade_keep.slang", "scene_clipmap_probe.slang"};
+constexpr const char* kEntries[] = {"csScatter", "csDistance", "csReach", "csTrace", "csFilter", "csDirect", "csGather", "csKeep", "csBounceFilter", "csFade", "csFadeKeep", "csProbe"};
+constexpr int kPasses = 12;
+constexpr int kDirectPass = 5, kGatherPass = 6, kKeepPass = 7, kBounceFilterPass = 8, kFadePass = 9, kFadeKeepPass = 10, kProbePass = 11;
+constexpr int kLightFirstPass = 5, kLightPasses = 6;
 
 std::int32_t imod(std::int32_t a, std::int32_t n) noexcept { const std::int32_t m = a % n; return m < 0 ? m + n : m; }
 std::int64_t floor_div64(std::int64_t a, std::int64_t b) noexcept { return a >= 0 ? a / b : -((-a + b - 1) / b); }
@@ -404,8 +415,8 @@ std::uint64_t scene_clipmap_gpu_bytes(SceneClipmapTier tier, bool light) noexcep
     const std::uint64_t n = p.voxels, c = n / 2, l = p.levels, depth_v = n * l, depth_c = c * l;
     const std::uint64_t occ = (n / 16) * n * depth_v * 4, sdf = (n / 8) * n * depth_v * 4;
     const std::uint64_t attr = c * c * depth_c * 16, reach = c * c * depth_c * 8, mask = c * (p.rays / 32) * c * depth_c * 4, sky = c * c * depth_c * 8;
-    // the direct light and the raw and published bounce pairs: 8 + 2 * (8 + 4) bytes a cell
-    const std::uint64_t lit = light ? c * c * depth_c * 32 : 0;
+    // the direct light, the raw and published bounce pairs and the bounce's parts: 8 + 2 * (8 + 4) + 4 bytes a cell
+    const std::uint64_t lit = light ? c * c * depth_c * 36 : 0;
     return occ + sdf + attr + reach + mask + 2 * sky + lit;
 }
 
@@ -414,7 +425,7 @@ std::uint64_t scene_clipmap_budget_bytes(SceneClipmapTier tier) noexcept {
     switch (tier) {
         case SceneClipmapTier::Off: return 0;
         case SceneClipmapTier::Low: return 14 * kMiB;
-        case SceneClipmapTier::Medium: return 68 * kMiB;
+        case SceneClipmapTier::Medium: return 72 * kMiB;
         case SceneClipmapTier::High: return 96 * kMiB;
     }
     return 0;
@@ -678,6 +689,7 @@ struct BrickResult {
     std::vector<std::uint16_t> indices;  // empty when cells holds the dense array or zero surface cells
     std::vector<ClipmapCellAttr> cells;
 };
+using SolidRows = std::array<std::uint16_t, kClipmapBrick * kClipmapBrick>;
 struct BrickEntry {
     std::shared_ptr<BrickResult> result;  // the newest job's, released once empty or uploaded into the window
     std::uint32_t generation = 0, result_generation = 0;
@@ -694,6 +706,11 @@ struct BrickEntry {
     std::uint32_t lit_frame = 0;     // the frame that lit it last
     ClipmapRaySets rays;             // the mean its cells keep
     double light_moved = 0;          // Impl::light_moved as it was lit last
+    float sun_of = 0, sky_of = 0;    // the sun and the sky its cells' bounce stands for, luminance
+    bool steady = false;             // kLightSteady until its mean holds kSteadySets
+    std::uint8_t steady_turn = 0;    // the turn of the ray set such a mean takes, which goes on while the others' stands
+    bool twice = false;              // both sets of a lamp that leapt hold it: its `renew` counts the rounds of each
+    std::shared_ptr<const SolidRows> solid;  // the voxels it holds; null where it holds none
     bool shown = false;              // it was resident in its window before: its next upload is changed geometry
     bool changed = false;            // a change of geometry waits for its upload
     bool rested = false;             // only a box that left or came to rest waits: its set is the moving boxes' or was marked when it stopped
@@ -985,8 +1002,8 @@ struct SceneClipmap::Impl {
     Family light_family{kLightFirstPass, kLightPasses, "scene_clipmap_light", "gi.bounce off", false, {}, {}};
     Family probe_family{kProbePass, 1, "scene_clipmap_probe", "no rays traced", false, {}, {}};
     bool catch_up = false, tool_catch_up = false;
-    enum Tex { Occ, Sdf, Attr, Reach, Mask, Sky, SkyRaw, Direct, BounceRaw, BounceDirRaw, Bounce, BounceDir, TexCount };
-    static constexpr Tex kLightTex[] = {Direct, BounceRaw, BounceDirRaw, Bounce, BounceDir};
+    enum Tex { Occ, Sdf, Attr, Reach, Mask, Sky, SkyRaw, Direct, BounceRaw, BounceDirRaw, Bounce, BounceDir, BounceParts, TexCount };
+    static constexpr Tex kLightTex[] = {Direct, BounceRaw, BounceDirRaw, Bounce, BounceDir, BounceParts};
     r::TextureHandle tex[TexCount];
     r::ResourceState state[TexCount]{};
     SceneClipmapTier tier = SceneClipmapTier::Off;
@@ -1058,7 +1075,14 @@ struct SceneClipmap::Impl {
     std::uint32_t probe_traced = 0;
     // the walk's queues, the lights as their sets were last marked, and what this frame changed
     ClipmapLightWalk walk;
-    std::map<std::uint64_t, ClipmapLight> marked_lights;
+    // a lamp as its set was marked last and as the bounce of the cells stands for it, and how its brightness turned lately
+    struct MarkedLight {
+        ClipmapLight light, stands;
+        std::uint32_t turned = 0;  // the frame of the last turn
+        std::uint8_t turns = 0;
+        bool rises = false;
+    };
+    std::map<std::uint64_t, MarkedLight> marked_lights;
     bool geometry_changed = false;
     std::vector<BrickKey> changed_bricks;
     std::vector<BrickKey> entered_bricks;  // uploaded into a built level's window for the first time since they entered it
@@ -1067,6 +1091,18 @@ struct SceneClipmap::Impl {
     std::uint32_t light_marked_moving = 0, light_marked_scrolled = 0;
     std::vector<DynamicBox> arrived;  // the boxes that reached their place in the frame before
     std::uint64_t event_serial = 0;
+    // light that changed at once: the bricks whose bounce is scaled to what is left of it before the walk goes on, and the lamps that went out
+    struct Fade { BrickKey key; bool lamps = false; std::uint32_t first = 0; float unlit = 1; };
+    std::vector<Fade> fades;
+    std::size_t faded = 0;
+    bool fade_all = false, sun_turned = false;  // every brick's waits; the sun came from elsewhere since
+    std::uint32_t fade_started = 0, fade_next = 0;  // the frame the list began and the first one of the next list
+    std::vector<ClipmapLight> gone;            // the light each lamp took with it
+    std::vector<std::uint32_t> fade_bricks;    // this frame's, kFadeWords each
+    float sun_now = 0, sky_now = 0;  // this frame's sun and sky, luminance
+    bool twice_lit = false;          // bricks carry BrickEntry::twice
+    std::vector<std::array<double, 3>> eyes;      // the camera, then every other one that draws
+    std::vector<std::array<double, 6>> told;      // world boxes a game says the light changed in
     ClipmapWalkShares light_shares;
     std::uint32_t light_marked = 0;
     std::vector<std::uint32_t> light_bricks;  // this frame's bricks for the light passes: level and first cell, window-relative
@@ -1130,6 +1166,10 @@ struct SceneClipmap::Impl {
         lit = held = {};
         walk.clear();
         marked_lights.clear();
+        fades.clear();
+        faded = 0;
+        fade_all = sun_turned = twice_lit = false;
+        gone.clear();
         arrived.clear();
         light_was_on = false;
     }
@@ -1230,6 +1270,7 @@ struct SceneClipmap::Impl {
             {BounceDirRaw, r::Format::RGBA8Unorm, cc, cc, cc * l, base, "clipmap-bounce-dir-traced"},
             {Bounce, r::Format::RGBA16Float, cc, cc, cc * l, base | r::TextureUsage::Bindless, "clipmap-bounce"},
             {BounceDir, r::Format::RGBA8Unorm, cc, cc, cc * l, base | r::TextureUsage::Bindless, "clipmap-bounce-dir"},
+            {BounceParts, r::Format::R32Uint, cc, cc, cc * l, base, "clipmap-bounce-parts"},
         };
         for (const Spec& s : specs) {
             if ((s.t >= Direct) != light) continue;
@@ -2255,6 +2296,7 @@ struct SceneClipmap::Impl {
                 e.surface_cells = 0;
                 e.albedo_sum = 0;
                 e.surface = false;
+                e.solid.reset();
             } else {
                 if (!e.result) { e.ready = false; ++pending; return; }
                 put_brick(key, *e.result);
@@ -2274,6 +2316,7 @@ struct SceneClipmap::Impl {
                     ++e.surface_cells;
                     e.albedo_sum += (a.albedo & 255u) + ((a.albedo >> 8) & 255u) + ((a.albedo >> 16) & 255u);
                 }
+                e.solid = std::make_shared<const SolidRows>(e.result->rows);
                 e.surface = !e.result->empty && std::any_of(e.result->rows.begin(), e.result->rows.end(), [](std::uint16_t row) { return row != 0xFFFFu; });
                 e.ready = true;
                 e.empty = false;
@@ -2340,7 +2383,7 @@ struct SceneClipmap::Impl {
             if (e.touched != frame) { it = bricks.erase(it); continue; }
             const bool done = !e.result || e.result->ready.load(std::memory_order_acquire);
             const bool this_frame = e.result && e.result_frame == frame;
-            cpu += sizeof(BrickEntry);
+            cpu += sizeof(BrickEntry) + (e.solid ? sizeof(SolidRows) : 0);
             if (e.result) cpu += sizeof(BrickResult) + (!done || this_frame ? 0 : e.result->indices.size() * sizeof(std::uint16_t) + e.result->cells.size() * sizeof(ClipmapCellAttr));
             ++it;
         }
@@ -2714,6 +2757,8 @@ struct SceneClipmap::Impl {
         light_bricks.clear();
         filter_bricks.clear();
         light_again.clear();
+        fade_bricks.clear();
+        if (fades.empty()) gone.clear();
         lit = held = {};
         bool lit_whole = true;
         light_shares = {};
@@ -2721,6 +2766,9 @@ struct SceneClipmap::Impl {
         if (!light_on) {
             walk.clear();
             marked_lights.clear();
+            fades.clear();
+            faded = 0;
+            fade_all = false;
         } else {
             const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick);
             const bool dark = relit || (levels[top].part_in && !complete[top] && (levels[top].part_held.empty() || light_jumped || light_forced || parts_made[top].whole));
@@ -2770,6 +2818,7 @@ struct SceneClipmap::Impl {
                         if (!light_was_on || light_jumped || light_forced || !e.part_lit) {
                             e.rays.renew = static_cast<std::uint8_t>(kClipmapLightWalks);
                             e.rays.blend = 0;
+                            e.twice = false;
                         }
                 walk.owe_walks(kClipmapLightWalks + params.refine_walks);
             }
@@ -2780,6 +2829,14 @@ struct SceneClipmap::Impl {
             if (!d_distance.empty() || !d_reach.empty() || d_trace.size() != air_traces) walk.owe_walks(params.refine_walks);
             // the frame's share in eighths of a brick: a brick without a surface near it costs one, its cells only store that they hold nothing
             std::int64_t left = static_cast<std::int64_t>(params.light_bricks) * boost * 8;
+            fade_all = fade_all || (light_was_on && light_jumped);
+            if (fade_all && fades_take()) {
+                double albedo = 0;
+                fade_out(listed(active, active, eyes, albedo));
+                fade_all = false;
+            }
+            measure_light();
+            take_fades(left);
             if (first_light) for (std::uint32_t l = 0; l < params.levels; ++l) if (levels[l].part_in && (!complete[l] || relit)) light_first_part(l, dark, part_takes[l], active);
             left -= static_cast<std::int64_t>(light_bricks.size() / 4) * 8;
             for (const std::vector<std::uint32_t>& again : light_again) left -= static_cast<std::int64_t>(again.size() / 4) * 8;
@@ -2793,7 +2850,10 @@ struct SceneClipmap::Impl {
                 const double moved = light_moved - e.light_moved;
                 e.rays.take(moved * kClipmapMeanSets > kCreepSpan ? static_cast<std::uint32_t>(kCreepSpan / moved) : kClipmapMeanSets);
                 e.light_moved = light_moved;
-                light_bricks.insert(light_bricks.end(), {key.level | (static_cast<std::uint32_t>(e.rays.turn) << 8) | (static_cast<std::uint32_t>(e.rays.sets) << 16), static_cast<std::uint32_t>(rel.x / 2), static_cast<std::uint32_t>(rel.y / 2), static_cast<std::uint32_t>(rel.z / 2)});
+                stands_for_now(e);
+                e.steady = e.steady && e.rays.sets < kSteadySets;
+                if (e.steady) e.steady_turn = static_cast<std::uint8_t>((e.steady_turn + 1u) % kClipmapTurns);
+                light_bricks.insert(light_bricks.end(), {key.level | (static_cast<std::uint32_t>(e.rays.turn) << 8) | (static_cast<std::uint32_t>(e.rays.sets) << 16) | (e.steady ? kLightSteady | (static_cast<std::uint32_t>(e.steady_turn) << 12) : 0u), static_cast<std::uint32_t>(rel.x / 2), static_cast<std::uint32_t>(rel.y / 2), static_cast<std::uint32_t>(rel.z / 2)});
                 e.lit = true;
                 e.lit_frame = frame;
                 return true;
@@ -2817,12 +2877,17 @@ struct SceneClipmap::Impl {
                 if (levels[wb.level].built && !traced_whole(wb.level, wb.brick)) return ClipmapWalkState::Wait;
                 return (it->second.lit || it->second.part_lit) && it->second.lit_frame == frame ? ClipmapWalkState::Skip : ClipmapWalkState::Take;
             };
-            const auto walk_order = [&](std::vector<ClipmapWalkBrick>& out) { double albedo = 0; out = listed(active, active, camera, albedo); };
+            const auto walk_order = [&](std::vector<ClipmapWalkBrick>& out) { double albedo = 0; out = listed(active, active, eyes, albedo); };
             std::vector<ClipmapWalkBrick> taken;
             light_shares = walk.take(static_cast<std::uint32_t>(std::max<std::int64_t>(left, 0) / 8), brick_state, walk_order, taken);
             for (const ClipmapWalkBrick& wb : taken) {
                 const auto it = bricks.find(BrickKey{wb.level, wb.brick});
                 if (it != bricks.end()) (void)take_brick(it->first, it->second);
+            }
+            // a brick due in both sets in one frame is lit once; what it then still owes would replace its mean in the background's walks
+            if (twice_lit && walk.sets_owing(ClipmapWalkQueue::Arrived) + walk.sets_owing(ClipmapWalkQueue::Events) == 0) {
+                for (auto& [key, e] : bricks) if (std::exchange(e.twice, false)) e.rays.renew = 0;
+                twice_lit = false;
             }
             st.light_active = walk.background_bricks();
             for (std::size_t i = 0; i < light_bricks.size(); i += 4)
@@ -2831,6 +2896,7 @@ struct SceneClipmap::Impl {
         light_was_on = light_on;
         light_changed = light_jumped = false;
         light_forced = false;
+        told.clear();
         st.light_bricks = static_cast<std::uint32_t>(light_bricks.size() / 4);
         st.light_lights = static_cast<std::uint32_t>(lights.size());
         st.light_walks_owed = walk.walks_owed();
@@ -2859,7 +2925,7 @@ struct SceneClipmap::Impl {
             if (!(lv.origin == wanted_origin(l))) ++st.windows_moving;
         }
         st.box_waves = box_waves;
-        st.settled = !owed && pending == 0 && tasks == 0 && !boxes_moved && st.windows_moving == 0 && resting == 0 && fading == 0 && !st.comes && !light_waits && walk.idle() && lit_whole;
+        st.settled = !owed && pending == 0 && tasks == 0 && !boxes_moved && st.windows_moving == 0 && resting == 0 && fading == 0 && !st.comes && !light_waits && walk.idle() && fades.empty() && !fade_all && std::none_of(marked_lights.begin(), marked_lights.end(), [](const auto& l) { return l.second.turns >= kFlickerTurns; }) && lit_whole;
         st.cells_traced = cells_traced;
         st.valid = valid;
     }
@@ -2983,6 +3049,7 @@ struct SceneClipmap::Impl {
             }
             e.rays.renew = static_cast<std::uint8_t>(rounds);
             e.light_moved = light_moved;
+            stands_for_now(e);
             e.lit_frame = frame;
             e.part_lit = true;
         };
@@ -3043,6 +3110,7 @@ struct SceneClipmap::Impl {
             part_word(w.level, w.at, e, e.rays.sets, 0, light_bricks);
             if (last) e.rays.sets = kFirstPartKept;
             e.light_moved = light_moved;
+            stands_for_now(e);
             e.lit_frame = frame;
         }
         return static_cast<std::int64_t>(waits.size());
@@ -3063,26 +3131,33 @@ struct SceneClipmap::Impl {
         m.widen();
         return m;
     }
-    // the resident active bricks of a set in the walk's order from a place on, and the mean albedo of their surface cells
-    template <class Place> [[nodiscard]] std::vector<ClipmapWalkBrick> listed(const BrickMask& set, const BrickMask& active, const Place& place, double& albedo) const {
+    // the resident active bricks of a set in the walk's order from the nearest of some places on, and the mean albedo of their surface cells
+    [[nodiscard]] std::vector<ClipmapWalkBrick> listed(const BrickMask& set, const BrickMask& active, std::span<const std::array<double, 3>> places, double& albedo) const {
         std::vector<ClipmapWalkBrick> out;
         std::uint64_t sum = 0, cells = 0;
         for (std::uint32_t l = 0; l < set.levels; ++l) {
-            const double size = scene_clipmap_voxel_size(l) * kClipmapBrick;
-            const ClipmapInt3 eye{jage::core::saturate_cast<std::int32_t>(std::floor(place[0] / size)), jage::core::saturate_cast<std::int32_t>(std::floor(place[1] / size)),
-                                  jage::core::saturate_cast<std::int32_t>(std::floor(place[2] / size))};
             for (std::int32_t z = 0; z < set.nb; ++z) for (std::int32_t y = 0; y < set.nb; ++y) for (std::int32_t x = 0; x < set.nb; ++x) {
                 const ClipmapInt3 at{set.b0[l].x + x, set.b0[l].y + y, set.b0[l].z + z};
                 if (!set.get(l, at) || !active.get(l, at)) continue;
                 const auto it = bricks.find(BrickKey{l, at});
                 if (it == bricks.end() || !it->second.resident) continue;
-                out.push_back({l, at, std::max({std::abs(at.x - eye.x), std::abs(at.y - eye.y), std::abs(at.z - eye.z)})});
+                out.push_back({l, at, bricks_from(l, at, places)});
                 sum += it->second.albedo_sum;
                 cells += it->second.surface_cells;
             }
         }
         albedo = cells > 0 ? static_cast<double>(sum) / (static_cast<double>(cells) * 765.0) : 0.0;
         return out;
+    }
+    // the Chebyshev distance of a brick from that of the nearest place
+    [[nodiscard]] static std::int32_t bricks_from(std::uint32_t l, const ClipmapInt3& at, std::span<const std::array<double, 3>> places) {
+        const double size = scene_clipmap_voxel_size(l) * kClipmapBrick;
+        std::int32_t least = std::numeric_limits<std::int32_t>::max();
+        for (const std::array<double, 3>& p : places) {
+            const auto brick = [&](std::size_t k) { return core::saturate_cast<std::int32_t>(std::floor(p[k] / size)); };
+            least = std::min(least, std::max({std::abs(at.x - brick(0)), std::abs(at.y - brick(1)), std::abs(at.z - brick(2))}));
+        }
+        return least;
     }
     // the bricks a world box meets on every level
     void add_world_box(BrickMask& m, const double lo[3], const double hi[3]) const {
@@ -3102,6 +3177,55 @@ struct SceneClipmap::Impl {
                 double d2 = 0;
                 for (std::size_t k = 0; k < 3; ++k) { const double d = std::max({lo[k] - centre[k], centre[k] - (lo[k] + size), 0.0}); d2 += d * d; }
                 if (d2 < radius * radius) m.bits[m.at(l, x, y, z)] = 1;
+            }
+        }
+    }
+    // the bricks a lamp's light crosses up to the first surface on each of at most `most` rays a level, and what lies round one on a coarser level
+    void add_lit_by(BrickMask& m, const ClipmapLight& lamp, std::int32_t most_ways) const {
+        const std::int32_t side = static_cast<std::int32_t>(kClipmapBrick);
+        std::vector<const SolidRows*> solid(static_cast<std::size_t>(m.nb * m.nb * m.nb));
+        for (std::uint32_t l = 0; l < m.levels; ++l) {
+            for (std::int32_t z = 0; z < m.nb; ++z) for (std::int32_t y = 0; y < m.nb; ++y) for (std::int32_t x = 0; x < m.nb; ++x) {
+                const ClipmapInt3 at{m.b0[l].x + x, m.b0[l].y + y, m.b0[l].z + z};
+                const auto it = bricks.find(BrickKey{l, at});
+                solid[m.at(0, x, y, z)] = it != bricks.end() ? it->second.solid.get() : nullptr;
+                if (l > 0) for (std::int32_t k = 0; k < 8 && !m.get(l, at); ++k) if (m.get(l - 1, {at.x * 2 + (k & 1), at.y * 2 + (k >> 1 & 1), at.z * 2 + (k >> 2)})) m.bits[m.at(l, x, y, z)] = 1;
+            }
+            const double v = scene_clipmap_voxel_size(l), range = static_cast<double>(lamp.range) / v;
+            std::array<double, 3> from{};
+            double out2 = 0;
+            for (std::size_t k = 0; k < 3; ++k) {
+                from[k] = lamp.position[k] / v - static_cast<double>((k == 0 ? m.b0[l].x : k == 1 ? m.b0[l].y : m.b0[l].z) * side);
+                const double out = std::max({-from[k], from[k] - static_cast<double>(m.nb * side), 0.0});
+                out2 += out * out;
+            }
+            if (out2 >= range * range) continue;
+            const double faces = 12.566370614359172 * (range / side) * (range / side);
+            const std::int32_t ways = std::clamp(core::saturate_cast<std::int32_t>(std::ceil(kLampRaysPerFace * faces)), 64, most_ways);
+            for (std::int32_t r = 0; r < ways; ++r) {
+                const double y = 1.0 - (2.0 * r + 1.0) / ways, flat = std::sqrt(std::max(1.0 - y * y, 0.0)), turn = 2.399963229728653 * r;
+                const std::array<double, 3> d{flat * core::detmath::cos(turn), y, flat * core::detmath::sin(turn)};
+                if (static_cast<double>(lamp.cos_outer) > -1.5 && d[0] * static_cast<double>(lamp.axis[0]) + d[1] * static_cast<double>(lamp.axis[1]) + d[2] * static_cast<double>(lamp.axis[2]) < static_cast<double>(lamp.cos_outer)) continue;
+                const double most = std::max({std::fabs(d[0]), std::fabs(d[1]), std::fabs(d[2])});
+                bool open = false, inside = false;
+                std::size_t last = solid.size();
+                for (std::int32_t step = 0; static_cast<double>(step) < range * most; ++step) {
+                    std::array<std::int32_t, 3> p{};
+                    bool in = true;
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        p[k] = core::saturate_cast<std::int32_t>(std::floor(from[k] + d[k] / most * step));
+                        in = in && p[k] >= 0 && p[k] < m.nb * side;
+                    }
+                    if (!in && inside) break;
+                    if (!in) continue;
+                    inside = true;
+                    const std::size_t at = m.at(0, p[0] / side, p[1] / side, p[2] / side);
+                    if (at != last) { m.bits[m.at(l, p[0] / side, p[1] / side, p[2] / side)] = 1; last = at; }
+                    const bool full = solid[at] != nullptr && ((*solid[at])[static_cast<std::size_t>(p[1] % side + p[2] % side * side)] >> (p[0] % side) & 1) != 0;
+                    // a coarse voxel may hold the lamp and the ceiling it hangs from
+                    if (full && (open || step > 2)) break;
+                    open = open || !full;
+                }
             }
         }
     }
@@ -3175,6 +3299,15 @@ struct SceneClipmap::Impl {
         const Box3 mine{{key.b.x * b, key.b.y * b, key.b.z * b}, {(key.b.x + 1) * b, (key.b.y + 1) * b, (key.b.z + 1) * b}};
         return mine.clipped(window_voxels(key.level - 1)).volume() == mine.volume();
     }
+    // whether a surface may read the brick's cells: some of it lies outside the box a finer level shows
+    [[nodiscard]] bool read_by_surfaces(const BrickKey& key) const {
+        if (key.level == 0 || !levels[key.level - 1].built) return true;
+        const std::array<double, 6>& sh = shown[key.level - 1];
+        const std::int32_t at[3] = {key.b.x, key.b.y, key.b.z};
+        constexpr double side = 2.0 * kClipmapCellsPerBrick;  // in the finer level's cells
+        for (std::size_t k = 0; k < 3; ++k) if (at[k] * side < sh[k] + 1.0 || (at[k] + 1) * side > sh[k + 3] - 1.0) return true;
+        return false;
+    }
     [[nodiscard]] static ClipmapEventBound bound_of(const std::vector<std::array<double, 6>>& world_boxes, double margin) {
         ClipmapEventBound out;
         if (world_boxes.empty()) return out;
@@ -3185,9 +3318,10 @@ struct SceneClipmap::Impl {
         out.radius = 0.5 * std::sqrt(d2) + margin;
         return out;
     }
-    void mark_set(ClipmapWalkQueue queue, std::uint64_t id, const BrickMask& set, const BrickMask& active, const ClipmapEventBound& bound, std::uint32_t replacing = 0, bool from_middle = false, std::uint32_t most = 16, bool keep_mean = false) {
+    void mark_set(ClipmapWalkQueue queue, std::uint64_t id, const BrickMask& set, const BrickMask& active, const ClipmapEventBound& bound, std::uint32_t replacing = 0, bool from_middle = false, std::uint32_t most = 16, bool keep_mean = false, double of_whole = -1) {
         double albedo = 0;
-        std::vector<ClipmapWalkBrick> list = from_middle ? listed(set, active, bound.centre, albedo) : listed(set, active, camera, albedo);
+        std::vector<ClipmapWalkBrick> list = listed(set, active, from_middle ? std::span(&bound.centre, 1) : std::span(eyes), albedo);
+        if (of_whole >= 0) albedo = of_whole;  // the rounds of the set it is a part of
         const bool event = queue == ClipmapWalkQueue::Events || queue == ClipmapWalkQueue::Arrived;
         (event ? light_marked : queue == ClipmapWalkQueue::Moving ? light_marked_moving : light_marked_scrolled) += static_cast<std::uint32_t>(list.size());
         if (event && !keep_mean && !list.empty()) {
@@ -3245,12 +3379,71 @@ struct SceneClipmap::Impl {
         }
         return most > 0 ? off / (kCreep * most) : 0.0;
     }
+    // Whether a leap may have its fade now: with the list that runs in its first frames, or as a new one.
+    [[nodiscard]] bool fades_take() const noexcept { return fades.empty() ? frame >= fade_next : frame - fade_started < kFadeJoins; }
+    void measure_light() noexcept {
+        const std::array<float, 28> sky = clipmap_sky_radiance_sh(last_sky);
+        sun_now = has_sun ? light_luminance(sun_color[0], sun_color[1], sun_color[2]) : 0.0f;
+        sky_now = std::max(light_luminance(sky[3], sky[7], sky[11]), 0.0f);
+    }
+    [[nodiscard]] static float light_luminance(float red, float green, float blue) noexcept { return static_cast<float>(0.2126 * static_cast<double>(red) + 0.7152 * static_cast<double>(green) + 0.0722 * static_cast<double>(blue)); }
+    // A lamp of `gone` that went out: what it leaves of the light it alone gave, and where other lamps reach.
+    struct FadeLamp { std::uint32_t at; float leaves; const BrickMask& others; };
+    // the bounce of these bricks is scaled to what is left of its light before the walk goes on
+    void fade_out(const std::vector<ClipmapWalkBrick>& list, const FadeLamp* lamp = nullptr) {
+        if (fades.empty()) fade_started = frame;
+        std::map<BrickKey, Fade> all;
+        for (std::size_t i = faded; i < fades.size(); ++i) all.emplace(fades[i].key, fades[i]);
+        for (const ClipmapWalkBrick& wb : list) {
+            Fade& f = all.try_emplace(BrickKey{wb.level, wb.brick}, Fade{BrickKey{wb.level, wb.brick}}).first->second;
+            if (lamp == nullptr) continue;
+            f.first = f.lamps ? std::min(f.first, lamp->at) : lamp->at;
+            f.lamps = true;
+            if (!lamp->others.get(wb.level, wb.brick)) f.unlit = std::min(f.unlit, lamp->leaves);
+        }
+        std::vector<ClipmapWalkBrick> order;
+        for (const auto& [key, f] : all) order.push_back({key.level, key.b, bricks_from(key.level, key.b, eyes)});
+        std::sort(order.begin(), order.end(), clipmap_walk_before);
+        fades.clear();
+        faded = 0;
+        for (const ClipmapWalkBrick& wb : order) fades.push_back(all.at(BrickKey{wb.level, wb.brick}));
+    }
+    // this frame's part of them, an eighth of a brick's gather each
+    void take_fades(std::int64_t& left) {
+        const std::int32_t b = static_cast<std::int32_t>(kClipmapBrick);
+        if (fades.empty()) return;
+        for (; faded < fades.size() && left > 0; ++faded) {
+            const Fade& f = fades[faded];
+            const auto it = bricks.find(f.key);
+            const ClipmapInt3 rel{f.key.b.x * b - levels[f.key.level].origin.x, f.key.b.y * b - levels[f.key.level].origin.y, f.key.b.z * b - levels[f.key.level].origin.z};
+            if (it == bricks.end() || !it->second.resident || !(it->second.lit || it->second.part_lit) || rel.x < 0 || rel.y < 0 || rel.z < 0 || rel.x >= n() || rel.y >= n() || rel.z >= n()) continue;
+            BrickEntry& e = it->second;
+            const auto share = [](float& of, float now, double most) {
+                const double by = of > 0 ? std::min(static_cast<double>(now) / static_cast<double>(of), most) : 1.0;
+                of = of > 0 && most > 1 ? static_cast<float>(static_cast<double>(of) * by) : now;
+                return static_cast<float>(by);
+            };
+            // light of a sun that stood elsewhere is no light to raise
+            const float by_sun = share(e.sun_of, sun_now, sun_turned ? 1.0 : kFadeMost), by_sky = share(e.sky_of, sky_now, kFadeMost);
+            if (!f.lamps && by_sun == 1.0f && by_sky == 1.0f) continue;
+            fade_bricks.insert(fade_bricks.end(), {f.key.level | (f.lamps ? kFadeLamps : 0u), static_cast<std::uint32_t>(rel.x / 2), static_cast<std::uint32_t>(rel.y / 2), static_cast<std::uint32_t>(rel.z / 2),
+                                                   std::bit_cast<std::uint32_t>(by_sun), std::bit_cast<std::uint32_t>(by_sky), f.first, std::bit_cast<std::uint32_t>(f.unlit)});
+            --left;
+        }
+        // the walk waits for the end of the list and goes on as long as it waited before the next one begins
+        if (faded < fades.size()) { left = 0; return; }
+        fade_next = frame + 1 + (frame - fade_started);
+        fades.clear();
+        faded = 0;
+        sun_turned = sun_turned && fade_all;
+    }
+    void stands_for_now(BrickEntry& e) const noexcept { e.sun_of = sun_now; e.sky_of = sky_now; }
     // whether a light came, went or changed since the last call
     bool remember_lights() {
         bool changed = marked_lights.size() != lights.size();
-        for (const ClipmapLight& c : lights) if (const auto it = marked_lights.find(c.entity); it == marked_lights.end() || light_differs(it->second, c)) changed = true;
+        for (const ClipmapLight& c : lights) if (const auto it = marked_lights.find(c.entity); it == marked_lights.end() || light_differs(it->second.light, c)) changed = true;
         marked_lights.clear();
-        for (const ClipmapLight& c : lights) marked_lights[c.entity] = c;
+        for (const ClipmapLight& c : lights) marked_lights[c.entity] = {c, c};
         return changed;
     }
     // whether a light differs from the state its set was last marked with: where it is and shines, or its colour by more than 2 percent
@@ -3260,27 +3453,113 @@ struct SceneClipmap::Impl {
         for (std::size_t k = 0; k < 3; ++k) if (std::fabs(a.colour[k] - b.colour[k]) > fraction * most) return true;
         return false;
     }
+    [[nodiscard]] static float brightness(const ClipmapLight& c) noexcept { return std::max({c.colour[0], c.colour[1], c.colour[2]}); }
+    // Lamps that came, went or changed mark the bricks their range meets, where each is and where it was. One that leaps scales the bounce
+    // it leaves behind and lights the bricks its own rays meet first; one that flickers owes the background's walks alone until it rests.
+    void mark_lamps(const BrickMask& active) {
+        struct Leap { ClipmapLight was, now; bool elsewhere; };
+        std::vector<Leap> leaps;
+        const auto unlit = [](ClipmapLight c) { c.colour = {}; return c; };
+        const bool take = fades_take();
+        // a lamp that left the list stays known without light until it can no longer be one that flickers
+        std::vector<ClipmapLight> states = lights;
+        for (const auto& [entity, m] : marked_lights) if (std::none_of(lights.begin(), lights.end(), [&](const ClipmapLight& c) { return c.entity == entity; })) states.push_back(unlit(m.light));
+        for (const ClipmapLight& c : states) {
+            const auto [it, fresh] = marked_lights.try_emplace(c.entity);
+            MarkedLight& m = it->second;
+            if (fresh) m.light = m.stands = unlit(c);
+            const bool rests = m.turns >= kFlickerTurns && frame - m.turned > kFlickerRest;
+            if (rests) m.turns = 0;
+            else if (!light_differs(m.light, c)) continue;
+            const bool moved = light_differs(unlit(m.light), unlit(c));
+            const float was = brightness(m.light), now = brightness(c);
+            if (!rests && now != was && (m.turns == 0 || m.rises != now > was)) {
+                m.turns = m.turns > 0 && frame - m.turned <= kFlickerRest ? static_cast<std::uint8_t>(std::min(m.turns + 1, std::int32_t{kFlickerTurns})) : std::uint8_t{1};
+                m.turned = frame;
+                m.rises = now > was;
+            }
+            const bool flickers = m.turns >= kFlickerTurns;
+            if (flickers && !moved) {
+                if (now > brightness(m.stands)) m.stands = c;
+                m.light = c;
+                walk.owe_walks(params.refine_walks);
+                continue;
+            }
+            double d2 = 0;
+            for (std::size_t k = 0; k < 3; ++k) d2 += (c.position[k] - m.stands.position[k]) * (c.position[k] - m.stands.position[k]);
+            const double far = 0.25 * static_cast<double>(std::max(c.range, m.stands.range));
+            const bool elsewhere = d2 > far * far;
+            const float most = std::max(now, brightness(m.stands));
+            // a step past kCreep twice over is a leap; a smaller one keeps the mean instead of tracing the same directions on every visit
+            bool leap = elsewhere;
+            for (std::size_t k = 0; k < 3; ++k) leap = leap || (!flickers && std::fabs(c.colour[k] - m.stands.colour[k]) > static_cast<float>(2 * kCreep) * most);
+            if (leap && !take && now < brightness(m.stands)) continue;  // once the fade that runs is over
+            if (leap) { leaps.push_back({m.stands, c, elsewhere}); m.light = m.stands = c; continue; }
+            BrickMask set = window_mask();
+            add_sphere(set, c.position, static_cast<double>(c.range));
+            add_sphere(set, m.light.position, static_cast<double>(m.light.range));
+            mark_set(ClipmapWalkQueue::Events, c.entity, set, active, {c.position, static_cast<double>(c.range)}, 0, false, 16, !moved && !rests);
+            m.light = c;
+            if (moved) m.stands = c;
+        }
+        std::erase_if(marked_lights, [&](const auto& l) {
+            return brightness(l.second.light) <= 0 && l.second.turns < kFlickerTurns && frame - l.second.turned > kFlickerRest && std::none_of(lights.begin(), lights.end(), [&](const ClipmapLight& c) { return c.entity == l.first; });
+        });
+        const std::int32_t ways = leaps.empty() ? 0 : std::min(kLampRays / static_cast<std::int32_t>(std::min<std::size_t>(leaps.size(), 64)), kLampRays / 2);
+        for (const Leap& leap : leaps) {
+            const ClipmapLight& c = leap.now;
+            const float was = brightness(leap.was), lost = was > 0 ? leap.elsewhere ? 1.0f : std::clamp(1.0f - brightness(c) / was, 0.0f, 1.0f) : 0.0f;
+            BrickMask set = window_mask(), near = window_mask();
+            add_sphere(set, c.position, static_cast<double>(c.range));
+            add_sphere(set, leap.was.position, static_cast<double>(leap.was.range));
+            if (was > 0) add_lit_by(near, leap.was, ways);
+            if (brightness(c) > 0 && (was <= 0 || leap.elsewhere)) add_lit_by(near, c, ways);
+            double albedo = 0, part = 0;
+            // where the lamp's own light did not reach, cells another lamp or the sun lights keep their mean
+            const std::vector<ClipmapWalkBrick> whole = listed(set, active, eyes, albedo);
+            if (lost > 0) for (const ClipmapWalkBrick& wb : whole) if (!near.get(wb.level, wb.brick)) { BrickEntry& e = bricks.at(BrickKey{wb.level, wb.brick}); e.steady_turn = e.steady ? e.steady_turn : e.rays.turn; e.steady = true; }
+            if (lost > 0) {
+                gone.push_back(leap.was);
+                for (float& v : gone.back().colour) v *= lost;
+                // light the lamp sent round a corner goes with it where no other lamp reaches, and everywhere once no lamp is left
+                BrickMask others = window_mask();
+                bool last = true;
+                for (const ClipmapLight& o : lights) {
+                    if (brightness(o) <= 0 || (o.entity == c.entity && !leap.elsewhere)) continue;
+                    last = false;
+                    add_sphere(others, o.position, static_cast<double>(o.range));
+                }
+                const FadeLamp lamp{static_cast<std::uint32_t>(gone.size() - 1), 1.0f - lost, others};
+                fade_out(listed(near, active, eyes, part), &lamp);
+                std::vector<ClipmapWalkBrick> round = last ? listed(active, active, eyes, part) : whole;
+                std::erase_if(round, [&](const ClipmapWalkBrick& wb) { return near.get(wb.level, wb.brick) || others.get(wb.level, wb.brick); });
+                fade_out(round, &lamp);
+            }
+            // without the coarse bricks no surface reads
+            for (std::uint32_t l = 1; l < near.levels; ++l) for (std::int32_t z = 0; z < near.nb; ++z) for (std::int32_t y = 0; y < near.nb; ++y) for (std::int32_t x = 0; x < near.nb; ++x)
+                if (near.bits[near.at(l, x, y, z)] != 0 && !read_by_surfaces({l, {near.b0[l].x + x, near.b0[l].y + y, near.b0[l].z + z}})) near.bits[near.at(l, x, y, z)] = 0;
+            const ClipmapEventBound bound{c.position, static_cast<double>(c.range)};
+            mark_set(ClipmapWalkQueue::Arrived, c.entity, near, active, bound, 0, false, 16, false, albedo);
+            mark_set(ClipmapWalkQueue::Events, c.entity, set, active, bound);
+            // a brick of the first set lies in the second as well: both times its ray sets replace the mean
+            for (const ClipmapWalkBrick& wb : listed(near, active, eyes, part)) {
+                BrickEntry& e = bricks.at(BrickKey{wb.level, wb.brick});
+                e.rays.renew = static_cast<std::uint8_t>(std::min(e.rays.renew * 2, 32));
+                e.twice = twice_lit = true;
+            }
+        }
+    }
     // this frame's local changes as sets of the walk
     void mark_events(const BrickMask& active, const std::vector<DynamicBox>& moved, const std::vector<DynamicBox>& rested) {
         const double brick0 = scene_clipmap_voxel_size(0) * kClipmapBrick;
-        // lights: a light that came, went or changed marks the bricks its range meets, where it is and where it was
-        for (const ClipmapLight& c : lights) {
-            const auto it = marked_lights.find(c.entity);
-            if (it != marked_lights.end() && !light_differs(it->second, c)) continue;
+        mark_lamps(active);
+        // what a game says changed is lit first, and its light replaces what the cells held
+        if (!told.empty()) {
             BrickMask set = window_mask();
-            add_sphere(set, c.position, static_cast<double>(c.range));
-            if (it != marked_lights.end()) add_sphere(set, it->second.position, static_cast<double>(it->second.range));
-            // A small flicker keeps the mean instead of tracing the same directions on every visit.
-            const bool flicker = it != marked_lights.end() && !light_differs(it->second, c, static_cast<float>(2 * kCreep));
-            mark_set(ClipmapWalkQueue::Events, c.entity, set, active, {c.position, static_cast<double>(c.range)}, 0, false, 16, flicker);
-            marked_lights[c.entity] = c;
-        }
-        for (auto it = marked_lights.begin(); it != marked_lights.end();) {
-            if (std::any_of(lights.begin(), lights.end(), [&](const ClipmapLight& c) { return c.entity == it->first; })) { ++it; continue; }
-            BrickMask set = window_mask();
-            add_sphere(set, it->second.position, static_cast<double>(it->second.range));
-            mark_set(ClipmapWalkQueue::Events, it->first, set, active, {it->second.position, static_cast<double>(it->second.range)});
-            it = marked_lights.erase(it);
+            for (const std::array<double, 6>& box : told) add_world_box(set, box.data(), box.data() + 3);
+            set.widen();
+            // the same box told again goes on with its set
+            mark_set(ClipmapWalkQueue::Arrived, (std::uint64_t{3} << 62) | (core::xxh64(told.data(), told.size() * sizeof told.front(), 0) >> 2), set, active, bound_of(told, brick0));
         }
         const auto world_of = [](const DynamicBox& db) { return std::array<double, 6>{db.world_lo[0], db.world_lo[1], db.world_lo[2], db.world_hi[0], db.world_hi[1], db.world_hi[2]}; };
         // geometry at rest: the bricks uploaded with changed content, and the boxes that came to rest
@@ -3425,11 +3704,16 @@ ClipmapLightWork SceneClipmap::last_light() const {
         for (std::size_t i = 0; i + 3 < words.size(); i += 4) {
             const ClipmapInt3 o = impl_->window_cells(words[i] & 255u).lo;
             const auto at = [&](std::size_t k, std::int32_t from) { return clipmap_floor_div(static_cast<std::int32_t>(words[i + k]) + from, cb); };
-            out.push_back({words[i] & 255u, {at(1, o.x), at(2, o.y), at(3, o.z)}, (words[i] & kLightPart) != 0u});
+            out.push_back({words[i] & 255u, {at(1, o.x), at(2, o.y), at(3, o.z)}, (words[i] & kLightPart) != 0u, static_cast<std::uint8_t>(words[i] >> 8 & 15u), static_cast<std::uint8_t>(words[i] >> 16), (words[i] & kLightSteady) != 0u, static_cast<std::uint8_t>(words[i] >> 12 & 15u)});
         }
         return out;
     };
-    return {bricks(impl_->light_bricks), bricks(impl_->filter_bricks)};
+    ClipmapLightWork out{bricks(impl_->light_bricks), bricks(impl_->filter_bricks), {}, impl_->gone};
+    for (std::size_t i = 0; i + kFadeWords <= impl_->fade_bricks.size(); i += kFadeWords) {
+        const std::uint32_t* w = &impl_->fade_bricks[i];
+        out.faded.push_back({bricks({w[0], w[1], w[2], w[3]}).front(), std::bit_cast<float>(w[4]), std::bit_cast<float>(w[5]), (w[0] & kFadeLamps) != 0u, w[6]});
+    }
+    return out;
 }
 
 class JageBorrowedProvider final : public ClipmapProvider {
@@ -3478,7 +3762,7 @@ void Renderer::remove_clipmap_provider(ClipmapProvider* provider) {
     });
 }
 
-void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings, bool draws_wait) {
+void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, std::span<const ExtractedCamera> cameras, const RenderSettings& settings, bool draws_wait) {
     JAGE_PROFILE_ZONE("renderer.clipmap_observe", "renderer");
     const auto t0 = std::chrono::steady_clock::now();
     Impl& m = *impl_;
@@ -3522,6 +3806,11 @@ void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance
     }
     st.levels = m.params.levels;
     m.camera = {static_cast<double>(camera_world.m[12]), static_cast<double>(camera_world.m[13]), static_cast<double>(camera_world.m[14])};
+    m.eyes.assign(1, m.camera);
+    for (const ExtractedCamera& c : cameras) {
+        const std::array<double, 3> at{static_cast<double>(c.world.m[12]), static_cast<double>(c.world.m[13]), static_cast<double>(c.world.m[14])};
+        if (at != m.camera) m.eyes.push_back(at);
+    }
     m.ahead = {-static_cast<double>(camera_world.m[8]), -static_cast<double>(camera_world.m[9]), -static_cast<double>(camera_world.m[10])};
     const double long_as = std::hypot(m.ahead[0], m.ahead[1], m.ahead[2]);  // a parent's scale lies in it
     for (double& v : m.ahead) v = long_as > 0 ? v / long_as : 0.0;
@@ -3563,8 +3852,10 @@ void SceneClipmap::observe(Renderer& renderer, std::span<const ExtractedInstance
     const std::uint64_t light_hash = core::xxh64(&m.snow, sizeof m.snow, core::xxh64(m.fog_layer, sizeof m.fog_layer, sun_hash));
     if (light_hash != m.light_hash) {
         m.light_hash = light_hash;
+        const bool turned = m.has_sun && m.last_sun[0] * m.sun_dir[0] + m.last_sun[1] * m.sun_dir[1] + m.last_sun[2] * m.sun_dir[2] < 0.985f && (m.last_sun[0] != 0 || m.last_sun[1] != 0 || m.last_sun[2] != 0);  // by 10 degrees
         const double sun_moved = m.sun_step(), snow_moved = m.snow_step();
         m.move_light(std::max(sun_moved, snow_moved));
+        m.sun_turned = m.sun_turned || turned;
     }
     m.light_on = settings.gi_bounce != GiBounce::Off || renderer.reflections_light_field(settings);
     if (m.light_on && !m.light_family.build.done()) {
@@ -3659,7 +3950,7 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
         probe_ready = false;
         if (m.probe_family.build.done() && !m.probe_family.ok) m.probe_queue.clear();
     }
-    if (m.upload_count == 0 && m.d_distance.empty() && m.d_reach.empty() && m.d_trace.empty() && m.d_forget.empty() && m.light_bricks.empty() && !probe_ready) return;
+    if (m.upload_count == 0 && m.d_distance.empty() && m.d_reach.empty() && m.d_trace.empty() && m.d_forget.empty() && m.light_bricks.empty() && m.fade_bricks.empty() && !probe_ready) return;
     m.import_frame(renderer, graph);
     const rg::BufferId frame = m.g_frame;
     rg::TextureId t[Impl::TexCount];
@@ -3820,19 +4111,80 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
         (void)graph.add_pass(std::move(fd));
         dispatches += static_cast<std::uint32_t>(grown.size());
     }
+    const auto upload_words = [&renderer](const std::vector<std::uint32_t>& w, const char* name) { return renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(w.data()), w.size() * 4), r::BufferUsage::Storage, name); };
+    const auto upload_lights = [&](const std::vector<ClipmapLight>& list, const char* name) {
+        std::vector<float> words(std::max<std::size_t>(list.size(), 1) * 16, 0.0f);
+        for (std::size_t i = 0; i < list.size(); ++i) {
+            float* w = &words[i * 16];
+            const ClipmapLight& c = list[i];
+            for (std::size_t k = 0; k < 3; ++k) { w[k] = static_cast<float>(c.position[k] - m.anchor[k]); w[4 + k] = c.colour[k]; w[8 + k] = c.axis[k]; }
+            w[3] = c.range; w[11] = c.cos_outer; w[12] = c.cos_inner;
+        }
+        return renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(words.data()), words.size() * 4), r::BufferUsage::Storage, name);
+    };
+    if (!m.fade_bricks.empty()) {
+        // before the direct light is made anew, which tells what the lamps that went out gave; it loses their share here
+        JAGE_PROFILE_ZONE("renderer.clipmap_fade", "renderer");
+        const std::uint32_t count = static_cast<std::uint32_t>(m.fade_bricks.size() / kFadeWords), out = static_cast<std::uint32_t>(m.gone.size());
+        const r::BufferHandle words = upload_words(m.fade_bricks, "clipmap-fade-bricks"), lights = upload_lights(m.gone, "clipmap-lights-out");
+        r::BufferDesc wd;
+        const std::uint32_t most = 8 * m.params.light_bricks;  // what a frame's budget can hold, so the buffer is kept
+        wd.size = static_cast<std::uint64_t>((count + most - 1) / most) * most * kFadedBytes;
+        wd.usage = r::BufferUsage::Storage;
+        wd.name = "clipmap-faded";
+        const rg::BufferId faded = graph.create_buffer(wd);
+        rg::PassDesc pd;
+        pd.name = "clipmap-fade";
+        pd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}};
+        for (const Impl::Tex read : {Impl::Sdf, Impl::Reach, Impl::Direct, Impl::BounceRaw, Impl::Bounce, Impl::BounceParts}) { used[read] = true; pd.reads.push_back(rg::ResourceUse{t[read], rg::Access::ShaderRead}); }
+        pd.writes = {rg::ResourceUse{faded, rg::Access::ShaderWrite}};
+        pd.side_effects = true;
+        const rg::TextureId sdf = t[Impl::Sdf], reach = t[Impl::Reach], direct = t[Impl::Direct], raw = t[Impl::BounceRaw], bounce = t[Impl::Bounce], parts = t[Impl::BounceParts];
+        pd.execute = [im, frame, words, lights, boxes, sdf, reach, direct, raw, bounce, parts, faded, count, out, push](rg::PassContext& ctx) {
+            const Renderer::Shader& s = im->stage[kFadePass];
+            ctx.list.set_pipeline(im->pipeline[kFadePass]);
+            ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gFadeBricks"), words, 0);
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gLights"), lights, 0);
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gBoxes"), boxes, 0);
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gSdf"), ctx.texture(sdf), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gReach"), ctx.texture(reach), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gDirect"), ctx.texture(direct), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounce"), ctx.texture(bounce), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gParts"), ctx.texture(parts), r::TextureRange{});
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gFaded"), ctx.buffer(faded), 0);
+            push(ctx.list, out, Box3{}, count);
+            ctx.list.dispatch(count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
+        };
+        (void)graph.add_pass(std::move(pd));
+        rg::PassDesc kd;
+        kd.name = "clipmap-fade-keep";
+        kd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{faded, rg::Access::ShaderRead}};
+        kd.writes = {rg::ResourceUse{raw, rg::Access::ShaderWrite}, rg::ResourceUse{bounce, rg::Access::ShaderWrite}, rg::ResourceUse{parts, rg::Access::ShaderWrite}, rg::ResourceUse{direct, rg::Access::ShaderWrite}};
+        kd.side_effects = true;
+        kd.execute = [im, frame, words, faded, raw, bounce, parts, direct, count, push](rg::PassContext& ctx) {
+            const Renderer::Shader& s = im->stage[kFadeKeepPass];
+            ctx.list.set_pipeline(im->pipeline[kFadeKeepPass]);
+            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gDirectOut"), ctx.texture(direct), r::TextureRange{});
+            ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gFadeBricks"), words, 0);
+            ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gFaded"), ctx.buffer(faded), 0);
+            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceRawOut"), ctx.texture(raw), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(bounce), r::TextureRange{});
+            ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gPartsOut"), ctx.texture(parts), r::TextureRange{});
+            push(ctx.list, 0, Box3{}, count);
+            ctx.list.dispatch(count * 2, 2, 2);
+        };
+        (void)graph.add_pass(std::move(kd));
+        dispatches += 2;
+    }
     if (!m.light_bricks.empty()) {
         JAGE_PROFILE_ZONE("renderer.clipmap_light", "renderer");
         used[Impl::Sdf] = true;
         const std::uint32_t lit_now = static_cast<std::uint32_t>(m.light_bricks.size() / 4);
-        const r::BufferHandle lit = renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(m.light_bricks.data()), m.light_bricks.size() * 4), r::BufferUsage::Storage, "clipmap-light-bricks");
-        std::vector<float> light_words(std::max<std::size_t>(m.lights.size(), 1) * 16, 0.0f);
-        for (std::size_t i = 0; i < m.lights.size(); ++i) {
-            float* w = &light_words[i * 16];
-            const ClipmapLight& c = m.lights[i];
-            for (std::size_t k = 0; k < 3; ++k) { w[k] = static_cast<float>(c.position[k] - m.anchor[k]); w[4 + k] = c.colour[k]; w[8 + k] = c.axis[k]; }
-            w[3] = c.range; w[11] = c.cos_outer; w[12] = c.cos_inner;
-        }
-        const r::BufferHandle lights = renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(light_words.data()), light_words.size() * 4), r::BufferUsage::Storage, "clipmap-lights");
+        const r::BufferHandle lit = upload_words(m.light_bricks, "clipmap-light-bricks");
+        const r::BufferHandle lights = upload_lights(m.lights, "clipmap-lights");
         rg::PassDesc pd;
         pd.name = "clipmap-direct";
         pd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Sdf], rg::Access::ShaderRead}, rg::ResourceUse{t[Impl::Reach], rg::Access::ShaderRead}};
@@ -3860,15 +4212,15 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
             wd.usage = r::BufferUsage::Storage;
             wd.name = "clipmap-gathered";
             const rg::BufferId gathered = graph.create_buffer(wd);
-            used[Impl::Attr] = used[Impl::Direct] = used[Impl::BounceRaw] = used[Impl::BounceDirRaw] = used[Impl::Bounce] = used[Impl::BounceDir] = true;
+            used[Impl::Attr] = used[Impl::Direct] = used[Impl::BounceRaw] = used[Impl::BounceDirRaw] = used[Impl::Bounce] = used[Impl::BounceDir] = used[Impl::BounceParts] = true;
             rg::PassDesc gd;
             gd.name = "clipmap-gather";
             gd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}};
-            for (const Impl::Tex read : {Impl::Sdf, Impl::Attr, Impl::Reach, Impl::Sky, Impl::Direct, Impl::BounceRaw, Impl::BounceDirRaw, Impl::Bounce, Impl::BounceDir}) gd.reads.push_back(rg::ResourceUse{t[read], rg::Access::ShaderRead});
+            for (const Impl::Tex read : {Impl::Sdf, Impl::Attr, Impl::Reach, Impl::Sky, Impl::Direct, Impl::BounceRaw, Impl::BounceDirRaw, Impl::Bounce, Impl::BounceDir, Impl::BounceParts}) gd.reads.push_back(rg::ResourceUse{t[read], rg::Access::ShaderRead});
             gd.writes = {rg::ResourceUse{gathered, rg::Access::ShaderWrite}};
             gd.side_effects = true;
-            const rg::TextureId attr = t[Impl::Attr], raw = t[Impl::BounceRaw], raw_dir = t[Impl::BounceDirRaw], bounce = t[Impl::Bounce], bounce_dir = t[Impl::BounceDir];
-            gd.execute = [im, frame, words, boxes, sdf, attr, raw, raw_dir, gathered, count, push](rg::PassContext& ctx) {
+            const rg::TextureId attr = t[Impl::Attr], raw = t[Impl::BounceRaw], raw_dir = t[Impl::BounceDirRaw], bounce = t[Impl::Bounce], bounce_dir = t[Impl::BounceDir], parts = t[Impl::BounceParts];
+            gd.execute = [im, frame, words, boxes, sdf, attr, raw, raw_dir, parts, gathered, count, push](rg::PassContext& ctx) {
                 const Renderer::Shader& s = im->stage[kGatherPass];
                 ctx.list.set_pipeline(im->pipeline[kGatherPass]);
                 ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
@@ -3878,6 +4230,7 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
                 ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gAttr"), ctx.texture(attr), r::TextureRange{});
                 ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceRaw"), ctx.texture(raw), r::TextureRange{});
                 ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gBounceDirRaw"), ctx.texture(raw_dir), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::Texture, s.slot("gParts"), ctx.texture(parts), r::TextureRange{});
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
                 push(ctx.list, 0, Box3{}, count);
                 ctx.list.dispatch(count * kClipmapCellsPerBrick, kClipmapCellsPerBrick, kClipmapCellsPerBrick);  // a group a cell
@@ -3886,9 +4239,9 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
             rg::PassDesc kd;
             kd.name = "clipmap-keep";
             kd.reads = {rg::ResourceUse{frame, rg::Access::ShaderRead}, rg::ResourceUse{gathered, rg::Access::ShaderRead}};
-            kd.writes = {rg::ResourceUse{raw, rg::Access::ShaderWrite}, rg::ResourceUse{raw_dir, rg::Access::ShaderWrite}};
+            kd.writes = {rg::ResourceUse{raw, rg::Access::ShaderWrite}, rg::ResourceUse{raw_dir, rg::Access::ShaderWrite}, rg::ResourceUse{parts, rg::Access::ShaderWrite}};
             kd.side_effects = true;
-            kd.execute = [im, frame, words, gathered, raw, raw_dir, count, push](rg::PassContext& ctx) {
+            kd.execute = [im, frame, words, gathered, raw, raw_dir, parts, count, push](rg::PassContext& ctx) {
                 const Renderer::Shader& s = im->stage[kKeepPass];
                 ctx.list.set_pipeline(im->pipeline[kKeepPass]);
                 ctx.list.set_parameter_buffer(r::BindingKind::ConstantBuffer, s.slot("gFrame"), ctx.buffer(frame), 0);
@@ -3896,6 +4249,7 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, s.slot("gGathered"), ctx.buffer(gathered), 0);
                 ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceOut"), ctx.texture(raw), r::TextureRange{});
                 ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gBounceDirOut"), ctx.texture(raw_dir), r::TextureRange{});
+                ctx.list.set_parameter_texture(r::BindingKind::StorageTexture, s.slot("gPartsOut"), ctx.texture(parts), r::TextureRange{});
                 push(ctx.list, 0, Box3{}, count);
                 ctx.list.dispatch(count * 2, 2, 2);  // eight groups of 4 x 4 x 4 cells a brick
             };
@@ -3923,11 +4277,10 @@ void SceneClipmap::record(Renderer& renderer, rg::Graph& graph, std::vector<rg::
             (void)graph.add_pass(std::move(bd));
             ++dispatches;
         };
-        const auto upload = [&renderer](const std::vector<std::uint32_t>& w) { return renderer.upload_frame_buffer(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(w.data()), w.size() * 4), r::BufferUsage::Storage, "clipmap-light-bricks"); };
-        gather(lit, lit_now, m.filter_bricks.empty() || m.filter_bricks == m.light_bricks ? lit : upload(m.filter_bricks), static_cast<std::uint32_t>(m.filter_bricks.size() / 4));
+        gather(lit, lit_now, m.filter_bricks.empty() || m.filter_bricks == m.light_bricks ? lit : upload_words(m.filter_bricks, "clipmap-light-bricks"), static_cast<std::uint32_t>(m.filter_bricks.size() / 4));
         for (const std::vector<std::uint32_t>& again : m.light_again) {
             if (again.empty()) continue;
-            const r::BufferHandle words = upload(again);
+            const r::BufferHandle words = upload_words(again, "clipmap-light-bricks");
             gather(words, static_cast<std::uint32_t>(again.size() / 4), words, static_cast<std::uint32_t>(again.size() / 4));
         }
         ++dispatches;
@@ -4035,6 +4388,19 @@ bool SceneClipmap::first_part_comes() const noexcept {
 bool Renderer::sky_light_comes() const noexcept { return scene_clipmap_ != nullptr && scene_clipmap_->stats().comes; }
 bool Renderer::sky_light_fades() const noexcept { return scene_clipmap_ != nullptr && scene_clipmap_->stats().fades; }
 bool Renderer::sky_light_settled() const noexcept { return scene_clipmap_ == nullptr || (scene_clipmap_->tier() == SceneClipmapTier::Off ? !scene_clipmap_->stats().comes : scene_clipmap_->stats().settled); }
+
+void Renderer::refresh_lighting() {
+    const std::lock_guard lock(lighting_told_mutex_);
+    lighting_told_all_ = true;
+}
+void Renderer::refresh_lighting(const std::array<double, 6>& box) {
+    for (std::size_t k = 0; k < 3; ++k) if (!std::isfinite(box[k]) || !std::isfinite(box[k + 3]) || box[k] > box[k + 3]) {
+        core::emit(core::Severity::Warning, "renderer", "refresh_lighting needs a finite box, its least corner before its greatest");
+        return;
+    }
+    const std::lock_guard lock(lighting_told_mutex_);
+    if (std::find(lighting_told_.begin(), lighting_told_.end(), box) == lighting_told_.end()) lighting_told_.push_back(box);
+}
 
 SceneClipmap::TraceInput SceneClipmap::trace_input(Renderer& renderer, rg::Graph& graph, std::vector<rg::ResourceUse>& reads) {
     Impl& m = *impl_;
@@ -4353,6 +4719,8 @@ bool SceneClipmap::light_digest(std::uint64_t& out, std::string& error) {
 }
 
 void SceneClipmap::owe_light_walks() noexcept { impl_->light_forced = true; }
+
+void SceneClipmap::refresh_lighting(const std::array<double, 6>& box) { impl_->told.push_back(box); }
 
 std::array<std::int32_t, 6> clipmap_light_box(const std::array<std::int32_t, 6>& last, const std::array<std::int32_t, 6>& window, const std::function<bool(const ClipmapInt3&)>& lit) {
     std::array<std::int32_t, 6> box{};

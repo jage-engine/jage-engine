@@ -205,6 +205,16 @@ jage edit probe.capture --project . --scene main id=<probe>
 
 While the Scene view shows Neutral Light it draws no reflections. The card then says that the capture waits for the scene's own light.
 
+### Refreshing the bounced light
+
+With dynamic GI on, the light that walls and floors pass on follows your changes by itself. To have it made anew at once, choose **Tools > Refresh Lighting**. The Scene view and the Game view start with what stands nearest to their cameras. On the command line you can name an area by two of its corners, in metres:
+
+```sh
+jage edit view.refresh_lighting --project . --scene main from='[0,0,0]' to='[6,3,5]'
+```
+
+Your game has the same call, `Application.RefreshLighting` (chapter 15, "The light changes at once").
+
 ### Inspector attributes
 
 Attributes in C# arrange the fields of your component in the Inspector. They change how you edit a value, never how the game runs.

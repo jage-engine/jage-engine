@@ -86,6 +86,18 @@ Shadows of a point or spot light cost time. Turn `shadows` off on a small light 
 > [!TIP]
 > Each selected light draws as a marker in the Scene view. Select the marker or the row in the Hierarchy and the Inspector shows the light.
 
+### Turn a lamp off while the game runs
+
+Write `world.Get<Light>(lamp).intensity = 0` in a system and the lamp is out in the same frame. In a scene with `dynamic_gi` on in its `Environment`, the light that walls and floors pass on follows by itself within about a second.
+
+A room behind an open door, where the lamp's light arrived only round the corner, takes longer. Name it once in the moment of the change, by its centre and its size, and it goes first:
+
+```csharp
+Application.RefreshLighting(new Bounds(new Vec3(4, 1.5f, 0), new Vec3(5, 3, 6)));
+```
+
+To try the same in the editor, choose **Tools > Refresh Lighting**.
+
 ## Step 4: Give the world a sky and a time of day
 
 The template already has a sky. The `Environment` in `scenes/main/scene.json` uses the material `JAGE/PhysicalSky`, which draws a physical sky from the position of the sun. You add a `Sky` component when the sun should move through a day, or when you want the clouds and the mist of a `Weather`.

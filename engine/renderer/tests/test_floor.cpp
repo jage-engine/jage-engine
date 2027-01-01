@@ -916,6 +916,7 @@ JAGE_TEST(floor, floor_gl31_compute_needs_fit_es31_minimums_and_glsl_es_310) {
         {"scene_clipmap", "renderer/scene_clipmap_direct.slang", "csDirect"},
         {"scene_clipmap", "renderer/scene_clipmap_keep.slang", "csKeep"},
         {"scene_clipmap", "renderer/scene_clipmap_bounce_filter.slang", "csBounceFilter"},
+        {"scene_clipmap", "renderer/scene_clipmap_fade_keep.slang", "csFadeKeep"},
         {"water/ocean", "water/ocean.slang", "csEvolve"},
         {"water/ocean", "water/ocean.slang", "csFftLines"},
         {"water/ocean", "water/ocean.slang", "csUnpack"},

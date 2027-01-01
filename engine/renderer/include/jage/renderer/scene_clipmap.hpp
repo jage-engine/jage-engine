@@ -23,6 +23,7 @@ class Renderer;
 struct RenderSettings;
 struct ExtractedInstance;
 struct ExtractedLight;
+struct ExtractedCamera;
 struct MeshGeometry;
 struct GpuMaterial;
 class TextureStore;
@@ -264,8 +265,20 @@ struct ClipmapLightWork {
         std::uint32_t level = 0;
         ClipmapInt3 at;
         bool part = false;  // of a first part: its cells that were not traced hold no light afterwards
+        std::uint8_t turn = 0, sets = 0;  // the ray set its cells gathered and the sets their mean then holds, 1 when it replaced the mean
+        bool steady = false;              // cells with direct light kept their mean all the same, from the set `steady_turn`
+        std::uint8_t steady_turn = 0;
+    };
+    // A brick whose bounce was scaled to what is left of its light: the sun's and the sky's factor, and the lamps of `gone` from `first` on where `lamps` is set.
+    struct Fade {
+        Brick brick;
+        float sun = 1, sky = 1;
+        bool lamps = false;
+        std::uint32_t first = 0;
     };
     std::vector<Brick> gathered, filtered;
+    std::vector<Fade> faded;
+    std::vector<ClipmapLight> gone;  // the light each lamp that went out took with it
 };
 
 // A ray of SceneClipmap::trace_rays: its origin in the world and its direction (any length but zero).
@@ -290,7 +303,7 @@ public:
     SceneClipmap(const SceneClipmap&) = delete;
     SceneClipmap& operator=(const SceneClipmap&) = delete;
     // Once per frame on the render thread before the instances move to the render origin: the static set, the windows, the jobs.
-    void observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, const RenderSettings& settings, bool draws_wait = false);
+    void observe(Renderer& renderer, std::span<const ExtractedInstance> instances, std::span<const ExtractedLight> lights, std::uint64_t sun_entity, const Mat4& camera_world, std::span<const ExtractedCamera> cameras, const RenderSettings& settings, bool draws_wait = false);
     // Once per frame: the GPU passes; `reads` gets what the forward pass reads of them.
     void record(Renderer& renderer, rendergraph::Graph& graph, std::vector<rendergraph::ResourceUse>& reads);
     // The cells hold the light of the sun, the lamps and their bounce.
@@ -353,6 +366,8 @@ public:
     [[nodiscard]] bool light_digest(std::uint64_t& out, std::string& error);
     // The next frame owes the light walk its full walks again, as a change of the sun does (`jage clipmap cost`).
     void owe_light_walks() noexcept;
+    // The light changed inside a world box (its least corner, then its greatest): its cells are lit first and their new light replaces the old. Renderer::refresh_lighting.
+    void refresh_lighting(const std::array<double, 6>& box);
     // Queues rays (1 to kClipmapProbeRays; they replace queued rays and unread results) for the next frame that records the clipmap, after its light passes.
     [[nodiscard]] bool trace_rays(std::span<const ClipmapRay> rays, std::string& error);
     // The results of the rays the last such frame traced, in the rays' order, after the frames in flight finished; read once.

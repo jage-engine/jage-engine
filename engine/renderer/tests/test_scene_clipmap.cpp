@@ -422,11 +422,11 @@ JAGE_TEST(clipmap, tiers_parse_and_the_profiles_pick_theirs) {
     rn::SceneClipmapTier t = rn::SceneClipmapTier::Off;
     JAGE_CHECK(rn::parse_scene_clipmap_tier("medium", t) && t == rn::SceneClipmapTier::Medium && !rn::parse_scene_clipmap_tier("ultra", t));
     JAGE_CHECK(rn::scene_clipmap_gpu_bytes(rn::SceneClipmapTier::Off) == 0);
-    // the light textures: 32 bytes a cell, 4, 13.5 and 32 MiB, which gi.bounce off does not make
+    // the light textures: 36 bytes a cell, 4.5, 15.19 and 36 MiB, which gi.bounce off does not make
     const std::uint64_t cells[3] = {32, 48, 64};
     const rn::SceneClipmapTier all[3] = {rn::SceneClipmapTier::Low, rn::SceneClipmapTier::Medium, rn::SceneClipmapTier::High};
-    for (std::size_t k = 0; k < 3; ++k) JAGE_CHECK(rn::scene_clipmap_gpu_bytes(all[k]) - rn::scene_clipmap_gpu_bytes(all[k], false) == cells[k] * cells[k] * cells[k] * 4 * 32);
-    JAGE_CHECK(rn::scene_clipmap_gpu_bytes(rn::SceneClipmapTier::High) == 86ull << 20 && rn::scene_clipmap_gpu_bytes(rn::SceneClipmapTier::High, false) == 54ull << 20);
+    for (std::size_t k = 0; k < 3; ++k) JAGE_CHECK(rn::scene_clipmap_gpu_bytes(all[k]) - rn::scene_clipmap_gpu_bytes(all[k], false) == cells[k] * cells[k] * cells[k] * 4 * 36);
+    JAGE_CHECK(rn::scene_clipmap_gpu_bytes(rn::SceneClipmapTier::High) == 90ull << 20 && rn::scene_clipmap_gpu_bytes(rn::SceneClipmapTier::High, false) == 54ull << 20);
     rn::GiBounce bounce = rn::GiBounce::Pixel;
     JAGE_CHECK(rn::parse_gi_bounce("off", bounce) && bounce == rn::GiBounce::Off && rn::parse_gi_bounce("pixel", bounce) && bounce == rn::GiBounce::Pixel && rn::parse_gi_bounce("vertex", bounce) && rn::gi_bounce_name(bounce) == "vertex");
     JAGE_CHECK(rn::gi_bounce_name(rn::GiBounce::Pixel) == "pixel" && rn::RenderSettings{}.gi_bounce == rn::GiBounce::Off);
@@ -2365,7 +2365,7 @@ JAGE_TEST(clipmapgpu, the_light_passes_run_only_with_gi_bounce_pixel_and_leave_t
     const rn::SceneClipmapTierParams params = rn::scene_clipmap_tier_params(first.tier);
     std::printf("    first frame of pixel: %u bricks lit (%u for the first time), %u walks owed, %u light textures\n", first.light_bricks, first.light_first, first.light_walks_owed, light_textures());
     JAGE_CHECK(first.light_bricks > 0 && first.light_bricks <= params.light_bricks * 8 && first.light_first == first.light_bricks && first.light_walks_owed >= rn::kClipmapLightWalks && !first.settled);
-    JAGE_CHECK(light_textures() == 5 && first.gpu_bytes == rn::scene_clipmap_gpu_bytes(first.tier, true));
+    JAGE_CHECK(light_textures() == 6 && first.gpu_bytes == rn::scene_clipmap_gpu_bytes(first.tier, true));
     std::uint32_t frames = 0;
     JAGE_CHECK(rn::settle_clipmap(*h.renderer, h.world, lit, 1800, frames, h.error));
     h.world.advance_tick();
@@ -4480,8 +4480,8 @@ JAGE_TEST(clipmapgpu, an_event_lights_its_set_for_its_rounds_then_nothing_and_of
             const rn::SceneClipmapStats st = h.renderer->scene_clipmap()->stats();
             if (frames == 0) {
                 set = st.light_marked; rounds = st.light_rounds;
-                // the gather's bound of the set: the lamp's place and range
-                JAGE_CHECK(st.light_events == 1 && st.event_bound_count == 1 && st.event_bounds[0][1] == 2.5 && st.event_bounds[0][3] == 6.0 && st.light_walks_owed >= rn::kClipmapEventWalks);
+                // what the lamp's own rays meet, then all in its range; the gather's bound of both: the lamp's place and range
+                JAGE_CHECK(st.light_events == 2 && st.event_bound_count == 1 && st.event_bounds[0][1] == 2.5 && st.event_bounds[0][3] == 6.0 && st.light_walks_owed >= rn::kClipmapEventWalks);
             }
             JAGE_CHECK(st.light_bricks <= share && st.light_shares[0] == 0);
             events += st.light_shares[1];
@@ -4491,7 +4491,7 @@ JAGE_TEST(clipmapgpu, an_event_lights_its_set_for_its_rounds_then_nothing_and_of
         }
         std::printf("    tier %s: a set of %u bricks, %u rounds: %u event bricks and %u of the background's %u in %u frames\n", std::string(rn::scene_clipmap_tier_name(tier)).c_str(), set, rounds, events,
                     background, active, frames + 1);
-        JAGE_CHECK(set > 0 && rounds >= 4 && events == set * rounds && background > active && background <= (rn::scene_clipmap_tier_params(tier).refine_walks + 1) * active && frames < 3000);
+        JAGE_CHECK(set > 0 && rounds >= 4 && events <= set * rounds && background > active && background <= (rn::scene_clipmap_tier_params(tier).refine_walks + 1) * active && frames < 3000);
         h.world.advance_tick();
         JAGE_CHECK(h.renderer->render_to_image(h.world, h.settings, img, h.error));
         const rn::SceneClipmapStats still = h.renderer->scene_clipmap()->stats();
@@ -4512,6 +4512,13 @@ JAGE_TEST(clipmapgpu, an_event_lights_its_set_for_its_rounds_then_nothing_and_of
             const double bound = tier == rn::SceneClipmapTier::Low ? 0.06 : 0.03;
             JAGE_CHECK(apart <= bound && apart_first <= bound && off[i] >= 0 && off[i] < 0.5 * again[i]);
         }
+        // a small step up marks the range alone; a brick due in both sets in one frame is lit once, so the count lies between that set's rounds and those of both
+        h.world.get<rn::Light>(h.scene.lights[0])->intensity *= 1.05f;
+        h.world.advance_tick();
+        JAGE_CHECK(h.renderer->render_to_image(h.world, h.settings, img, h.error));
+        const std::uint32_t range = h.renderer->scene_clipmap()->stats().light_marked;
+        std::printf("      %u bricks in the lamp's range\n", range);
+        JAGE_CHECK(range > 0 && range < set && events >= range * rounds);
     }
 }
 

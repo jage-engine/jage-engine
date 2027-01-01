@@ -74,9 +74,35 @@ float luma(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 // Four normalized bytes (source: own, manual 15 "Scene clipmap")
 float4 pack_bytes(uint bits) { return float4(float(bits & 255u), float((bits >> 8u) & 255u), float((bits >> 16u) & 255u), float(bits >> 24u)) / 255.0; }
 
-// the first of a cell's three words among the pairs the frame's bricks gathered
+// the first of a cell's four words among the pairs the frame's bricks gathered
 // source: own, manual 15 "Scene clipmap"
-uint gathered_at(uint brick, uint3 local) { return (brick * 512u + local.z * 64u + local.y * 8u + local.x) * 3u; }
+uint gathered_at(uint brick, uint3 local) { return (brick * 512u + local.z * 64u + local.y * 8u + local.x) * 4u; }
+// the first of a cell's seven words among those of the bricks that fade
+// source: own, manual 15 "Scene clipmap"
+uint faded_at(uint brick, uint3 local) { return (brick * 512u + local.z * 64u + local.y * 8u + local.x) * 7u; }
+
+// The shares of a cell's bounce that came from the sun and from the sky; the rest is that of lamps and of what glows, none below a ten-thousandth.
+// source: own, manual 15 "Scene clipmap"
+uint pack_parts(float2 share) {
+    const uint sky = uint(saturate(share.y) * 65535.0 + 0.5), sun = uint(saturate(share.x) * 65535.0 + 0.5);
+    return (1.0 - share.x - share.y < 1e-4 ? 65535u - sky : min(sun, 65535u - sky)) | (sky << 16u);
+}
+// source: own, manual 15 "Scene clipmap"
+float2 parts_of(uint packed) { return float2(float(packed & 0xffffu), float(packed >> 16u)) / 65535.0; }
+
+// a half that is neither negative nor infinite; GLSL ES 3.10 has no 16-bit conversion here. Below 2^-14 it counts steps of 2^-24, whose
+// bits as a float a GPU reads as zero (source: khronos-data-format)
+float from_half(uint h) { return h < 1024u ? float(h) / 16777216.0 : asfloat((h << 13u) + (112u << 23u)); }
+// four of them
+// source: own, manual 15 "Scene clipmap"
+float4 from_halves(uint a, uint b) { return float4(from_half(a & 0xffffu), from_half(a >> 16u), from_half(b & 0xffffu), from_half(b >> 16u)); }
+
+// whether a cell's reach bits hold the neighbour one step `d` away
+// source: own, manual 15 "Scene clipmap"
+bool reaches(uint bits, int3 d) {
+    const int k = (d.z + 1) * 9 + (d.y + 1) * 3 + d.x + 1;
+    return ((bits >> uint(k > 13 ? k - 1 : k)) & 1u) != 0u;
+}
 
 // one of the cube's 48 symmetries per absolute cell: rays stay integer and neighbouring cells sample apart
 // source: teschner2003, amd2024, own, manual 15 "Scene clipmap"

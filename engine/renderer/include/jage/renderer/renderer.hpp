@@ -1771,6 +1771,9 @@ public:
     [[nodiscard]] bool sky_light_comes() const noexcept;
     [[nodiscard]] bool sky_light_fades() const noexcept;
     [[nodiscard]] bool sky_light_settled() const noexcept;
+    // The light changed at once, everywhere or in a world box (its least corner, then its greatest): the next frame lights those cells first. Any thread.
+    void refresh_lighting();
+    void refresh_lighting(const std::array<double, 6>& box);
     // The weather renderer's presentation of the frame's sun, sky and fog (manual 38): set from ProceduralSource::begin_frame, applied
     // to the extracted lights right after the extraction and to the environment of every camera; the world is never written.
     void set_frame_override(FrameOverride frame) { frame_override_ = std::move(frame); }
@@ -3702,6 +3705,9 @@ private:
     std::atomic<bool> probes_come_{false};
     std::atomic<bool> probes_settle_{false}, probes_lack_{false}, probes_due_{false};
     struct SceneArrivals { std::vector<local_shadows::Box> entered, coming, ground; };
+    std::mutex lighting_told_mutex_;         // of these two: what refresh_lighting was told since the last frame
+    std::vector<std::array<double, 6>> lighting_told_;
+    bool lighting_told_all_ = false;
     mutable std::mutex probe_mutex_;         // of what other threads tell and ask: the arrivals, the renders asked for, the captures
     static void ensure_renderer_ecs_hooks();
     static void ecs_destroy_bridge(ecs::World& world, ecs::Entity entity);

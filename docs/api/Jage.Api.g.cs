@@ -6,7 +6,7 @@ namespace Jage.Native
     public static class Abi
     {
         public const uint Version = 3;
-        public const ulong Layout = 0x92318f127a71f083UL;
+        public const ulong Layout = 0xb4b6b43d3b7f3727UL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
@@ -3414,5 +3414,7 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, ulong, byte*, uint, void> ui_world_text_set;
         /// <summary>width and height of a WorldText in metres before the Transform</summary>
         public delegate* unmanaged<void*, uint, byte*, uint, float*, void> ui_world_text_measure;
+        /// <summary>presentation only: the light changed at once, in a world box (six doubles, its least corner, then its greatest) or everywhere when null: the cells of the bounced light there are lit first and their new light replaces the old</summary>
+        public delegate* unmanaged<double*, void> render_refresh_lighting;
     }
 }

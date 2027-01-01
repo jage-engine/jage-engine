@@ -2263,6 +2263,8 @@ class Session:
         "Toggle Tool Handle Position: the gizmo at the primary's pivot or the selection's centre (editor command view.pivot)"
     def view_projection(self, *, mode: str | None = None, toggle: bool | None = None, orthographic: bool | None = None) -> dict[str, Any]:
         "Toggle Perspective / Orthographic: toggles the scene view between perspective and orthographic projection, keeping the framing at the orbit pivot (editor command view.projection)"
+    def view_refresh_lighting(self, *, from_: list[Any] | None = None, to: list[Any] | None = None) -> dict[str, Any]:
+        "Refresh Lighting: says that the light changed at once, everywhere or in an area: the bounced light there is made anew first, in the Scene view and the Game view; C# Application.RefreshLighting (editor command view.refresh_lighting)"
     def view_right(self) -> dict[str, Any]:
         "Right View: aligns the scene view to the orthographic right (+X toward -X) plane (editor command view.right)"
     def view_scale(self, *, scale: str | None = None) -> dict[str, Any]:

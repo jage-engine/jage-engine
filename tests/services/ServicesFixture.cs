@@ -2015,6 +2015,9 @@ namespace ServicesFixture
             r.Put("lighting", $"{Application.LightingSettled} {Application.IsHidden}");
             Application.WaitForLighting(0);
             r.Put("released", !Application.IsHidden);
+            // the light changed at once: everywhere, and in an area
+            Application.RefreshLighting();
+            Application.RefreshLighting(new Bounds(new Vec3(0, 1, 0), new Vec3(4, 3, 4)));
             // JAGE's xorshift stream from seed 5 (the seed mixed, no step dropped), its NextUInt, and the streams of two indices
             var rng = new Rng(5);
             var first = rng.State;

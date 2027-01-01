@@ -1,5 +1,6 @@
-// probe.capture: a Realtime reflection probe drawn again now (manual 14, "Capturing a reflection probe").
+// probe.capture: a Realtime reflection probe drawn again now (manual 14, "Capturing a reflection probe"); view.refresh_lighting: bounced light lit anew.
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <utility>
@@ -100,6 +101,33 @@ CommandResult probe_capture(Session& s, const CommandArgs& a) {
     return CommandResult::success(Value(std::move(o)));
 }
 
+// The renderers of the Scene view and of the Game view, each with cells of its own, hear that the light changed.
+CommandResult refresh_lighting(Session& s, const CommandArgs& a) {
+    std::array<double, 6> box{};
+    const Value *from = a.get("from"), *to = a.get("to");
+    if ((from == nullptr) != (to == nullptr)) return CommandResult::fail("an area needs both corners, from and to");
+    if (from != nullptr) {
+        for (const Value* corner : {from, to}) if (corner->type() != Type::Array || corner->as_array().size() != 3 || !std::ranges::all_of(corner->as_array(), [](const Value& v) { return v.is_number() && std::isfinite(v.as_double()); })) return CommandResult::fail("from and to are three numbers each, in metres");
+        for (std::size_t k = 0; k < 3; ++k) {
+            const double p = from->as_array()[k].as_double(), q = to->as_array()[k].as_double();
+            box[k] = std::min(p, q);
+            box[k + 3] = std::max(p, q);
+        }
+    }
+    std::uint64_t views = 0;
+    player::Host* const host = game_view(s).host();
+    renderer::Renderer* const drawing[] = {scene_view(s).renderer(), host != nullptr ? host->renderer() : nullptr};
+    for (renderer::Renderer* r : drawing) {
+        if (r == nullptr) continue;
+        if (from != nullptr) r->refresh_lighting(box);
+        else r->refresh_lighting();
+        ++views;
+    }
+    if (views == 0) return CommandResult::fail("no view has drawn the scene yet");
+    scene_view(s).redraw();
+    return CommandResult::success(Value(Object{{"views", Value(views)}}));
+}
+
 bool capture_action(Session&, std::string_view entity, const Value& value, Value& out) {
     if (!realtime(value)) return false;
     out = Value(Object{{"id", Value(std::string(entity))}});
@@ -166,6 +194,8 @@ constexpr CommandParam kTrilight[] = {
     {"below", "array", "Linear RGB or RGBA ground colour. Omit to use Below on the component."},
 };
 
+constexpr CommandParam kRefresh[] = {{"from", "array", "one corner of the area the light changed in, [x, y, z] in metres; without an area the whole scene", false},
+                                     {"to", "array", "the corner across from it", false}};
 constexpr CommandParam kCapture[] = {{"id", "string", "local id of the probe ('primary' or none: the selection's primary)", false},
                                      {"capture", "bool", "false only reads when it was last captured (default true)", false}};
 }  // namespace
@@ -189,4 +219,5 @@ JAGE_EDITOR_COMMAND("ambient.trilight", "Apply Trilight", "Scene", "", "Fill the
 JAGE_EDITOR_INSPECTOR_ACTION("AmbientVolume", "volume-trilight", "Apply Trilight", "ambient.trilight", &trilight_action<jage::renderer::AmbientVolume>);
 JAGE_EDITOR_INSPECTOR_ACTION("RendererAmbient", "renderer-trilight", "Apply Trilight", "ambient.trilight", &trilight_action<jage::renderer::RendererAmbient>);
 JAGE_EDITOR_COMMAND("probe.capture", "Capture Reflection Probe", "Scene", "", "draws a Realtime reflection probe again with what stands around it now, one cube a frame, and answers when it was last captured", kCapture, &probe_capture, true, true, false, None);
+JAGE_EDITOR_COMMAND("view.refresh_lighting", "Refresh Lighting", "View", "", "says that the light changed at once, everywhere or in an area: the bounced light there is made anew first, in the Scene view and the Game view; C# Application.RefreshLighting", kRefresh, &refresh_lighting, true, true, false, None);
 JAGE_EDITOR_INSPECTOR_ACTION("ReflectionProbe", "probe-capture", "Capture", "probe.capture", &capture_action);

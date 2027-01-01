@@ -7084,6 +7084,7 @@ No fields (a tag).
 | `view_overlays` | `view.overlays` | `enabled` (bool), `toggle` (bool) | the scene view's grid and selection outline on or off; off, a frame shows only what the game's renderer draws |
 | `view_pivot` | `view.pivot` | `mode` (string), `toggle` (bool) | the gizmo at the primary's pivot or the selection's centre |
 | `view_projection` | `view.projection` | `mode` (string), `toggle` (bool), `orthographic` (bool) | toggles the scene view between perspective and orthographic projection, keeping the framing at the orbit pivot |
+| `view_refresh_lighting` | `view.refresh_lighting` | `from` (array), `to` (array) | says that the light changed at once, everywhere or in an area: the bounced light there is made anew first, in the Scene view and the Game view; C# Application.RefreshLighting |
 | `view_right` | `view.right` |  | aligns the scene view to the orthographic right (+X toward -X) plane |
 | `view_scale` | `view.scale` | `scale` (string) | the share of its pixels the Scene view's scene draws at: auto keeps it within 3840 x 2160 pixels and goes lower while frames stay over 33 ms; the outline, the grid, gizmos and picking stay at the view's size |
 | `view_screenshot` | `view.screenshot` | `view` (string) | saves the Scene view or the Game View as it shows now as a PNG in the pictures folder under JAGE and the project's name, without grid, outlines and icons unless view.screenshot_options asks for them, and copies it to the clipboard |

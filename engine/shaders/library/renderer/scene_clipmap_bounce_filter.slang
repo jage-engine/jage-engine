@@ -17,11 +17,6 @@ JAGE_IMAGE_FORMAT("rgba8") WTexture3D<float4> gBounceDirOut;
 int3 cell_texel(ClipmapLevelGpu l, int3 cell, int c) {
     return int3(wrap_mod(cell.x + l.wrap.x / 2, c), wrap_mod(cell.y + l.wrap.y / 2, c), l.wrap.w + wrap_mod(cell.z + l.wrap.z / 2, c));
 }
-// whether a cell's reach bits hold the neighbour one step `d` away
-bool reaches(uint bits, int3 d) {
-    const int k = (d.z + 1) * 9 + (d.y + 1) * 3 + d.x + 1;
-    return ((bits >> uint(k > 13 ? k - 1 : k)) & 1u) != 0u;
-}
 
 // the front a raw mean's alpha names: the distance field's central difference at the cell's origin, zero where every ray counted
 int3 front_of(float code) {

@@ -2459,6 +2459,8 @@ JAGE_TEST(vulkan, clipmap_bounce_needs_no_integer_dot_product_feature) {
     check("renderer/scene_clipmap_gather.slang", "csGather");
     check("renderer/scene_clipmap_keep.slang", "csKeep");
     check("renderer/scene_clipmap_bounce_filter.slang", "csBounceFilter");
+    check("renderer/scene_clipmap_fade.slang", "csFade");
+    check("renderer/scene_clipmap_fade_keep.slang", "csFadeKeep");
 }
 
 // Acceptance: every engine entry is valid SPIR-V 1.3 in the layout with Metal's push block size (through the user's cache).

@@ -2367,6 +2367,15 @@ std::uint32_t programs_in_making() {
     return r != nullptr ? static_cast<std::uint32_t>(std::min<std::uint64_t>(r->programs_in_making(), 0x7FFFFFFFu)) : 0u;
 }
 
+void render_refresh_lighting(const double* box) {
+    renderer::Renderer* r = staged();
+    if (r == nullptr) return;
+    if (box == nullptr) { r->refresh_lighting(); return; }
+    std::array<double, 6> told{};
+    std::copy(box, box + told.size(), told.begin());
+    r->refresh_lighting(told);
+}
+
 std::uint32_t terrain_contact(double x, double z, std::uint8_t* layers, float* weights) {
     // The source and tile locks protect CPU paint during streaming without flushing staged draws.
     const renderer::Renderer* r = staged();
@@ -3948,6 +3957,7 @@ void fill_render(JageApi& t) {
     t.terrain_relief = serialized<&terrain_relief>();
     t.material_programs = serialized<&material_programs>();
     t.programs_in_making = serialized<&programs_in_making>();
+    t.render_refresh_lighting = serialized<&render_refresh_lighting>();
     t.particles_control = serialized<&particles_control>();
     t.particles_state = serialized<&particles_state>();
     t.particles_stop = serialized<&particles_stop>();

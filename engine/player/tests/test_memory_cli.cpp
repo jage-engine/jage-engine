@@ -678,7 +678,7 @@ JAGE_TEST(memory_cli, zones_report_includes_player_memory_report_zone) {
 
 JAGE_TEST(memory_cli, dynamic_gi_budget_adder_and_memory_report_fields_are_enforced) {
     JAGE_CHECK(pl::clipmap_budget_bytes("low") == 14 * kMiB);
-    JAGE_CHECK(pl::clipmap_budget_bytes("medium") == 68 * kMiB);
+    JAGE_CHECK(pl::clipmap_budget_bytes("medium") == 72 * kMiB);
     JAGE_CHECK(pl::clipmap_budget_bytes("high") == 96 * kMiB);
     JAGE_CHECK(pl::clipmap_budget_bytes("ultra") == 0);
     for (const std::string_view tier : {"low", "medium", "high"}) {
@@ -719,8 +719,8 @@ JAGE_TEST(memory_cli, dynamic_gi_budget_adder_and_memory_report_fields_are_enfor
     const p::ProcessResult r_gi_pass = run_jage({"memory", "--report", gi_pass_file, "--check"});
     const p::ProcessResult r_gi_over = run_jage({"memory", "--report", gi_over_file, "--check"});
     JAGE_CHECK(r_no_gi.exit_code == 1 && r_no_gi.stdout_text.find("FAIL:") != std::string::npos);
-    JAGE_CHECK(r_gi_pass.exit_code == 0 && r_gi_pass.stdout_text.find("+ 68 MiB GI") != std::string::npos);
-    JAGE_CHECK(r_gi_over.exit_code == 1 && r_gi_over.stdout_text.find("+ 68 MiB GI") != std::string::npos);
+    JAGE_CHECK(r_gi_pass.exit_code == 0 && r_gi_pass.stdout_text.find("+ 72 MiB GI") != std::string::npos);
+    JAGE_CHECK(r_gi_over.exit_code == 1 && r_gi_over.stdout_text.find("+ 72 MiB GI") != std::string::npos);
     const std::uint64_t base_low = pl::memory_budget("low", 1280, 720, false).total;
     const std::uint64_t gi_low = pl::memory_budget("low", 1280, 720, true).total;
     const std::string gi_low_file = tmp.child("gi-low.json");

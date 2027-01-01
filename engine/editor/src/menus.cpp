@@ -260,6 +260,7 @@ constexpr MenuRow kRows[] = {
     {"Tools", "impostor.bake"},
     {"Tools", "hlod.bake"},
     {"Tools", "probe.capture"},
+    {"Tools", "view.refresh_lighting"},
     {"Tools", "scene.validate"},
     {"Tools", "world.fit_bounds"},
     {"Tools", ""},

@@ -248,6 +248,11 @@ bool same_side(uint level, int3 free, uint reach) {
     return false;
 }
 
+#if JAGE_CLIPMAP_PARTS
+Texture3D<uint> gParts;                      // per cell the shares of its bounce (parts_of)
+static float2 sParts = float2(0.0, 0.0);     // the luminance of the last hit's radiance that came from the sun and from the sky
+#endif
+
 // source: ramamoorthi2001, pharr2023-transmittance, own, manual 15 "Scene clipmap"
 float3 surface_radiance(uint level, int3 cf, float3 n, float3 albedo, float3 emitted) {
     float3 lit = float3(0.0, 0.0, 0.0);
@@ -264,6 +269,9 @@ float3 surface_radiance(uint level, int3 cf, float3 n, float3 albedo, float3 emi
             }
             lit += gFrame.sun_color.rgb * saturate(dot(n, gFrame.sun_dir.xyz)) * transmission;
         }
+#if JAGE_CLIPMAP_PARTS
+        sParts.x = luma(albedo * lit);
+#endif
         const float3 towards = octahedral_unit(float2(float((code >> 1u) & 31u), float((code >> 6u) & 31u)) / 31.0);
         lit += direct.rgb * saturate(dot(n, towards));
     }
@@ -274,6 +282,10 @@ float3 surface_radiance(uint level, int3 cf, float3 n, float3 albedo, float3 emi
     }
     float3 bounce = float3(0.0, 0.0, 0.0);
     if (JAGE_CLIPMAP_BOUNCE && gFrame.tex.w != 0u && lit_cell) bounce = bounce_irradiance(level, cf, n);
+#if JAGE_CLIPMAP_PARTS
+    const float3 least = min(albedo, float3(0.9, 0.9, 0.9));
+    sParts += parts_of(gParts.Load(int4(march_cell_texel(level, cf), 0))) * luma(least * bounce) + float2(0.0, luma(least * sky));
+#endif
     return albedo * lit + min(albedo, float3(0.9, 0.9, 0.9)) * (sky + bounce) + emitted;
 }
 
@@ -289,7 +301,11 @@ float3 box_radiance(uint b, float3 point, float3 n) {
         const uint reach = march_reach(level, cell);
         if ((reach & (1u << 31u)) != 0u && (reach & (1u << 29u)) == 0u) return surface_radiance(level, cell, n, albedo, emitted);
     }
-    return emitted + min(albedo, float3(0.9, 0.9, 0.9)) * sky_irradiance(n);
+    const float3 sky = min(albedo, float3(0.9, 0.9, 0.9)) * sky_irradiance(n);
+#if JAGE_CLIPMAP_PARTS
+    sParts.y = luma(sky);
+#endif
+    return emitted + sky;
 }
 
 // the nearest box a ray of unit direction enters before `limit` metres (all when negative); with `cellSize` the boxes near a cell alone,

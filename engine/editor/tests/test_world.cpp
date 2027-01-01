@@ -6101,6 +6101,22 @@ JAGE_TEST(world, both_ambient_cards_apply_trilight_as_one_undoable_command) {
     JAGE_CHECK(changed.find("c0") && changed.find("c0")->as_array()[0].as_double() == 1);
 }
 
+JAGE_TEST(world, the_lighting_command_takes_an_area_by_two_corners_or_the_whole_scene) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-refresh-lighting", false);
+    std::string error;
+    JAGE_CHECK(sc::Project::create(tmp.child("project"), "Lighting", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(tmp.child("project"), error) && s.open_scene("main", error) != nullptr);
+    ed::scene_view(s).set_size(kW, kH);
+    settle(s);
+    const ed::CommandResult all = s.run("view.refresh_lighting"), area = s.run("view.refresh_lighting", json(R"({"from":[6,3,5],"to":[0,0,0]})"));
+    JAGE_CHECK(all.ok && all.value.find("views")->as_uint() >= 1 && area.ok && ed::scene_view(s).stale());
+    JAGE_CHECK(!s.run("view.refresh_lighting", json(R"({"from":[0,0,0]})")).ok && !s.run("view.refresh_lighting", json(R"({"from":[0,0],"to":[1,1,1]})")).ok);
+    s.shutdown();
+}
+
 JAGE_TEST(world, a_probe_is_captured_by_its_command_and_after_a_move_and_the_inspector_says_when) {
     if (!jage::test::require_native_backend("editor world rendering")) return;
     const jage::test::TempDir tmp("editor-probe-capture", false);

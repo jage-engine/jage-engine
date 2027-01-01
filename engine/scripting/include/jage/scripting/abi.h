@@ -1169,11 +1169,16 @@ typedef struct JageSuspendState JageSuspendState;
     JAGE_ABI_AUDIO_RESIDENT(X) \
     JAGE_ABI_WATER_WRITE(X) \
     JAGE_ABI_LAN(X) \
-    JAGE_ABI_WORLD_TEXT(X)
+    JAGE_ABI_WORLD_TEXT(X) \
+    JAGE_ABI_LIGHTING(X)
 
 #define JAGE_ABI_WORLD_TEXT(X) \
     X(void, ui_world_text_set, (JageWorld* world, uint64_t entity, const char* text, uint32_t length), "sets the displayed text without changing the saved WorldText component") \
     X(void, ui_world_text_measure, (const void* component, uint32_t size, const char* text, uint32_t length, float* wh), "width and height of a WorldText in metres before the Transform")
+
+/* Light that changed at once (manual 15, "The light changes at once"), appended at the end of JageApi. */
+#define JAGE_ABI_LIGHTING(X) \
+    X(void, render_refresh_lighting, (const double* box), "presentation only: the light changed at once, in a world box (six doubles, its least corner, then its greatest) or everywhere when null: the cells of the bounced light there are lit first and their new light replaces the old")
 
 /* Play in the local network (manual 29), appended at the end of JageApi. */
 #define JAGE_ABI_LAN(X) \

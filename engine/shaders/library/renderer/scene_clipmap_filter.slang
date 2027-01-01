@@ -17,13 +17,6 @@ static const float kTap[3] = {1.0, 0.7, 0.25};
 uint3 cell_texel(ClipmapLevelGpu l, int3 cell, int c) {
     return uint3(uint(wrap_mod(cell.x + l.wrap.x / 2, c)), uint(wrap_mod(cell.y + l.wrap.y / 2, c)), uint(l.wrap.w + wrap_mod(cell.z + l.wrap.z / 2, c)));
 }
-// whether a cell's reach bits hold the neighbour one step `d` away
-// source: own, manual 15 "Scene clipmap"
-bool reaches(uint bits, int3 d) {
-    const int k = (d.z + 1) * 9 + (d.y + 1) * 3 + d.x + 1;
-    return ((bits >> uint(k > 13 ? k - 1 : k)) & 1u) != 0u;
-}
-
 // source: own, manual 15 "Scene clipmap"
 [shader("compute")]
 [numthreads(4, 4, 4)]

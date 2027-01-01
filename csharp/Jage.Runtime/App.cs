@@ -466,6 +466,20 @@ namespace Jage
         /// <summary>Call under a loading screen, splash hold or game cover before releasing it. Keep the cover through the first draw after release and until the light settles, for at most maxFrames draws (0 cancels, 900 maximum). Check IsHidden before opening your own picture. Never blocks the calling thread.</summary>
         public static void WaitForLighting(int maxFrames = 120) => Set(Abi.JAGE_APP_WAIT_FOR_LIGHTING, Math.Clamp(maxFrames, 0, 900));
 
+        /// <summary>Say that the light changed at once, and that the light which walls, floors and ceilings pass on has to be made anew now, in the whole scene. The engine sees by itself when a lamp, the sun, the sky or a material changes; call this when your game changes many things together, once at the change and not in every frame. Does nothing without dynamic GI.</summary>
+        public static void RefreshLighting() { if (Engine.Attached) Engine.Api->render_refresh_lighting(null); }
+
+        /// <summary>The same for an area, which goes first while the rest of the scene keeps its light: a room round the corner of a lamp that went out, where only light that walls passed on had arrived.</summary>
+        public static void RefreshLighting(Bounds area) => RefreshLighting((Vec3d)area.Min, (Vec3d)area.Max);
+
+        /// <summary>The same between two corners in double precision, for places far from the world's origin.</summary>
+        public static void RefreshLighting(Vec3d from, Vec3d to)
+        {
+            if (!Engine.Attached) return;
+            double* box = stackalloc double[6] { Math.Min(from.x, to.x), Math.Min(from.y, to.y), Math.Min(from.z, to.z), Math.Max(from.x, to.x), Math.Max(from.y, to.y), Math.Max(from.z, to.z) };
+            Engine.Api->render_refresh_lighting(box);
+        }
+
         /// <summary>The loading screen's bar, 0 to 1, while the game builds its world behind it; a negative value takes the bar away again. At the start it fills what the engine's own steps left of the bar. Reads -1 while the game has not set it.</summary>
         public static float LoadingProgress
         {

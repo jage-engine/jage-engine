@@ -348,6 +348,32 @@ to cancel the wait. The game keeps running. With your own cover, call `EndCover(
 keep drawing it while `Application.IsHidden` stays true. At the limit the picture can
 open while the light still changes.
 
+### The light changes at once
+
+Light that walls, floors and ceilings pass on to each other follows by itself when a lamp goes out, when a fuse blows or when noon turns into night from one frame to the next. Most of the old light is gone in the next frames, and the rest settles within about a second. A slow day and a lamp that fades need nothing from you either.
+
+What stands near a camera comes first. Every camera that draws counts, also one that draws into a texture.
+
+While a lamp flickers, the light it passes on stays calm at one level. It follows once the lamp has been steady for a second.
+
+A room that the lamp itself did not reach takes longer, for example one behind an open door, where light arrived only round the corner. If the player can see such a room, name it once in the moment of the change, and its light is made anew first:
+
+```csharp
+Application.RefreshLighting(new Bounds(roomCenter, roomSize));
+```
+
+The rest of the scene keeps its light meanwhile. Pass two `Vec3d` corners instead of `Bounds` for a place far from the world's origin. Without an area the whole scene is lit anew, for example when your game changes many things at once. Do not call it in every frame: each call starts the work again.
+
+In the editor, choose **Tools > Refresh Lighting** for the Scene view and the Game view, or name an area on the command line:
+
+```sh
+jage edit view.refresh_lighting --project . --scene main from='[0,0,0]' to='[6,3,5]'
+```
+
+Without `dynamic_gi` the call does nothing.
+
+### Scenes without dynamic GI
+
 In a scene without `dynamic_gi` the engine keeps no such model. A surface then gets sky light by the way it faces: all of it when it faces up, a little over half when it is upright, and about an eighth when it faces down. A mirror shows the whole sky straight up, half of it at the horizon and none of it straight down.
 
 This holds for every `ambient_mode`, `Flat` and `Trilight` too, so a ball in the air under `Flat` light is bright on top and dark underneath. Nothing is measured: a floor under a roof is as bright as one in the open, and a closed room is not dark. A scene with rooms wants `dynamic_gi`.
@@ -4999,7 +5025,7 @@ ship with `Camera.post_processing` and `Camera.dithering` on, a global `Volume` 
 intensity 0.25, scatter 0.65, high-quality filtering), an `Environment` singleton naming
 `assets/materials/default-sky.skybox.json` (`JAGE/PhysicalSky`, skybox ambient at `ambient_intensity` 4,
 skybox reflection and `dynamic_gi` `true`, adding the scene clipmap's per-tier memory budget of `+14 MiB`
-low, `+68 MiB` medium, `+96 MiB` high, chapter 26 "Memory budget"; set `dynamic_gi` to `false` to switch
+low, `+72 MiB` medium, `+96 MiB` high, chapter 26 "Memory budget"; set `dynamic_gi` to `false` to switch
 it off), a 100 000 lux sun, a 0.5 grey ground material and a `Fixed` exposure at
 EV100 15 with no compensation. Bloom compares the brightest exposed channel with the threshold in linear light.
 At threshold 1 the channel starts to contribute above 0.75, contributes 5/81 at 1,
@@ -7635,8 +7661,8 @@ and meshes without CPU positions are always dynamic. The CPU positions and indic
 for every mesh in every tier, off included, so a tier can be switched on at runtime: 12 bytes a vertex and 4 an index (`jage-dev clipmap measure`
 prints them as `mesh copies`; the acceptance scenes share one cube, 0.4 KiB).
 
-**GPU passes.** Five compute passes run in the frame graph before the forward pass, three more for
-the cells' light with `gi.bounce` active and one for the rays a tool asks for (both below), each only on the
+**GPU passes.** Five compute passes run in the frame graph before the forward pass, four more for
+the cells' light with `gi.bounce` active, two when light leaps and one for the rays a tool asks for (all below), each only on the
 regions that changed: `clipmap-scatter` writes the bricks that finished into the occupancy (one bit a
 voxel, R32Uint) and cell textures (RGBA32Uint), `clipmap-distance` derives a Chebyshev distance field
 of four bits a voxel (0 solid, 1 to 4 the distance, 5 nothing within 4), `clipmap-reach` picks each
@@ -7958,11 +7984,11 @@ within one row (it may end one row past it, as a part never takes less than a ro
 **The cell light field and `gi.bounce`.** The cells carry light when `RenderSettings::gi_bounce`
 (project and profile key `"gi_bounce"`, quality key `gi.bounce`) is `pixel` or `vertex`: direct light, the bounce
 light gathered from it, and that gather filtered. A bare render settings record starts
-at `off`, the clipmap without light: no light pass is recorded, the five light textures do not exist
+at `off`, the clipmap without light: no light pass is recorded, the six light textures do not exist
 (`SceneClipmapStats::gpu_bytes` and `scene_clipmap_gpu_bytes(tier, false)` leave them out), the frame
 block names no light texture (index 0), and a hit reads sky light and emission alone, in debug view 17
 as well (`clipmapgpu.the_light_passes_run_only_with_gi_bounce_pixel_and_leave_the_digest`: no compute
-encoder, no light texture, 54.00 MiB at high; with `pixel` five textures and 86.00 MiB; off again
+encoder, no light texture, 54.00 MiB at high; with `pixel` six textures and 90.00 MiB; off again
 frees them). Under `pixel` the forward pass adds the cells' filtered irradiance over pi to the
 visible sky. The two share the same eight taps, front and reach tests and level blend. Only a
 valid, lit cell contributes bounce. Its mean is weighted by its direction against the surface normal.
@@ -8185,12 +8211,14 @@ cell's own symmetry: the light arrives as fast as with one set and does not flic
 replace are a brick's first, the 16 walks after a change of all light, the rounds of an event's set, and
 every set of the boxes that move while one of them emits. An event leaves the bricks outside its set a mean
 worth two sets at most and their turns begin anew, so its light reaches them soon; it does so once while its
-set runs, so a lamp that flickers does not hold them there. Every other set joins:
+set runs, so a lamp that moves does not hold them there. Every other set joins:
 
 - the background's walks once the light is in (`SceneClipmapTierParams::refine_walks`, 16 at low, 8 at
   medium and high), the moving boxes' set and the bricks around a scrolled slab;
-- a lamp whose colour times intensity changed by at most 10 percent of the larger value without a move, a turn or a change of range or cone.
+- a lamp whose colour times intensity lies within 10 percent of the state the cells' bounce stands for, without a move, a turn or a change of range or cone.
   Its set still runs, but a flicker no longer keeps tracing the same rays at every visit.
+- a lamp that flickers ("Light that leaps" below), which marks no set at all.
+- after a lamp went out, the cells its own rays did not meet, as long as another lamp or the sun lights them ("Light that leaps").
 - the walks after sun, sky or fog layer moved by at most 1 degree and 5 percent, or the lying snow's amount
   by 0.05; another snow line, slope or wind counts as a jump, whose sets replace
   (`clipmapgpu.snow_on_a_settled_scene_ends_on_a_fresh_renderers_bounce`). Such steps are summed up
@@ -8198,8 +8226,8 @@ set runs, so a lamp that flickers does not hold them there. Every other set join
   sun in time lapse shortens it until every set replaces.
 
 A cell whose front changed starts over. The gather reads the raw pair it replaces, and no pass reads a
-texture it writes: it leaves its pairs in the frame's buffer `clipmap-gathered` (12 bytes a cell of the
-frame's bricks: 36, 96 and 192 KiB at low, medium and high), and `clipmap-keep` (`scene_clipmap_keep.slang`
+texture it writes: it leaves its pairs and the bounce's parts in the frame's buffer `clipmap-gathered` (16 bytes a cell of the
+frame's bricks: 48, 128 and 256 KiB at low, medium and high), and `clipmap-keep` (`scene_clipmap_keep.slang`
 `csKeep`) stores them (`clipmapgpu.the_bounce_along_a_plain_wall_of_a_closed_room_settles_without_blotches`,
 `gi.a_bricks_ray_sets_replace_while_light_travels_then_join_its_mean`).
 
@@ -8277,28 +8305,28 @@ surface sample blended in (2026-12-28):
 The settled 640 x 360 float RGBA images of `bleed`, `two-walls` and `cliff` had the same
 hash with both methods in every tier.
 
-**The light walk.** The four passes run over the frame's list of bricks in one dispatch each
-(`clipmap-direct`, `clipmap-gather`, `clipmap-keep`, `clipmap-bounce-filter`, in that order), 6, 16 or 32 bricks a
+**The light walk.** Four passes run over the frame's list of bricks in one dispatch each
+(`clipmap-direct`, `clipmap-gather`, `clipmap-keep`, `clipmap-bounce-filter`, in that order; two more before them where light leaps, below), 6, 16 or 32 bricks a
 frame (four times that until the coarsest level is built, eight times while `settle_clipmap` catches
 up). Only active bricks are walked, those with a resident surface or beside one, in the order level,
-Chebyshev distance from the camera's brick, coordinate; a set of geometry at rest counts the distance from its own middle. Which bricks a frame takes is decided on the
+Chebyshev distance from the brick of the nearest camera that draws (the frame's own and every one with a render target), coordinate; a set of geometry at rest counts the distance from its own middle. Which bricks a frame takes is decided on the
 CPU in integers by `ClipmapLightWalk` (`scene_clipmap_walk.hpp`), four queues and a background that share the frame:
 
 | Queue | Its sets | Its share of `b` bricks |
 |---|---|---|
 | moving | one set of the boxes that moved this frame, where each is and where it was | all but the background's brick; `floor(b / 4)` while an event set owes rounds or a change of all light owes its walks |
-| arrived | a set a frame of geometry at rest that came, went or changed: its bricks and their neighbours | first of the events' share `e`, what the moving boxes left less the background's brick; it leaves `floor(e / 4)` to each of the next two that owes rounds |
+| arrived | a set a frame of geometry at rest that came, went or changed: its bricks and their neighbours; the bricks the rays of a lamp that leaps meet; a box a game named (`Renderer::refresh_lighting`) | first of the events' share `e`, what the moving boxes left less the background's brick; it leaves `floor(e / 4)` to each of the next two that owes rounds |
 | events | a set a light; a set a frame of what such geometry shadows | what the other two of `e` leave |
 | scrolled | the bricks a window scrolled in | half of what the arrived ones left while an event set owes rounds, else all of it |
 | background | a cursor over every active brick, its order frozen when a walk starts; after a scroll also over those round the camera | the rest, one brick at least while it owes a walk |
 
-A share a queue does not use goes to the others of `e`, to the background and at the end back to the moving boxes. A lamp that flickers
+A share a queue does not use goes to the others of `e`, to the background and at the end back to the moving boxes. A lamp that moves
 marks its set in every frame and so always owes rounds: without its own half what a walk brings in would wait for the lamp to stand still. Of the scrolled sets the one with the fewest rounds behind it goes first. A local change
 marks an event set, the active bricks whose light it can change, on every level:
 
 - **A light** of the list that came, went, moved, changed its cone or its colour times intensity by
   more than 2 percent of the larger value since its set was last marked: the bricks its range meets,
-  at its old place as well.
+  at its old place as well. One that leaps marks a second set before it, and one that flickers none ("Light that leaps" below).
 - **Geometry at rest**, when a brick arrives again in its place: its bricks and their 26 neighbours in one set, lit round after round before the other, which is what it shadows (the sun's prism behind it across
   the window and, for each light whose range it meets, the bricks of that range inside the cone
   from the light through it, both one brick wider) and the 26 neighbours of those. The finest level that holds the change gives its place: a brick of
@@ -8391,6 +8419,118 @@ hold those bricks; the box that was voxelised is also no box that moved, so the 
 marked either (`clipmapgpu.a_door_voxelised_where_it_rests_marks_no_set_of_moving_boxes`: the door
 alone, the moving set marked in the 60 frames of the swing and in none after).
 
+**Light that leaps.** A walk brings new light in, but it takes the old one out only slowly: a ray reads the bounce of the
+cell it hits, so the light of a lamp that went out goes round among the cells, weaker by the albedo at every walk, and every
+mean on the way takes some of it along. In a corridor beside a lit room the old light still stood at 6.3, 5.9 and 4.1 times the settled light 60 frames after its lamp went out (low, medium, high), and in a room with a window at 69, 75
+and 45 times after noon turned to night. So where light leaps, the bounce of the
+cells is first scaled to what is left of it, and the walk has only the difference to bring.
+
+*The parts.* A cell keeps which share of its raw mean came from the sun and which from the sky, 16 bits each in
+`clipmap-bounce-parts` (R32Uint); the rest is the light of lamps and of what glows. A ray takes them along: of the hit's radiance the
+sun's direct light, the sky's term, and its bounce by the shares of the cell that holds it (`JAGE_CLIPMAP_PARTS` in
+`scene_clipmap_march.slang`, for the gather alone). They join the mean with the weight of their set.
+
+*The fade.* `clipmap-fade` (`scene_clipmap_fade.slang` `csFade`) scales both pairs of a cell by
+`sun * f_sun + sky * f_sky + lamps * left` and its shares with them, and `clipmap-fade-keep` (`csFadeKeep`) stores them from the frame's buffer
+`clipmap-faded` (28 bytes a cell), both before `clipmap-direct`. Two things start one:
+
+- **The sun or the sky leaps**, more than 5 percent or 1 degree in a frame: every lit active brick. `f_sun` and `f_sky` are the new luminance over the one the
+  brick's bounce stands for (`BrickEntry::sun_of`, `sky_of`), 256 at most. A sun that comes from more than 10 degrees away from its place scales nothing up:
+  where it shone tells nothing of where it shines now.
+- **A lamp leaps**: it goes out or loses more than 10 percent of its brightness, or it stands more than a quarter of its range from where it was. Its bricks are those its own rays meet up to the first
+  surface, found on the processor in the voxels the bricks keep (`add_lit_by`): on each level as many rays as put ten through a brick's face at the end of the lamp's range, 64 to 4096, and
+  8192 for all lamps that leap in a frame. Fewer miss a brick that a wall or a ceiling cuts, and a brick that is missed keeps its light and feeds its neighbours with it. And `left` is
+  the share of a cell's direct light that the lamp does not take with it, with the visibility of the direct pass (`scene_clipmap_lamps.slang`). A cell
+  without direct light takes the share of the brightest neighbour it reaches, from which its light came. The same pass takes the lamp out of the cell's own direct light, so no ray and no picture meets the old light from then on. What is
+  left there is a difference of two rounded values and keeps the old mean direction, until the walk, which makes the direct light of every brick it takes anew, comes to these bricks first.
+  Light the lamp sent round a corner lies in bricks its rays do not meet. Where no other lamp's range reaches, it can only be this lamp's and goes with it: a cell
+  there without any direct light keeps what the lamp keeps of its brightness, nothing once it is out. Once no lamp is left at all, that holds for every active brick,
+  also beyond the lamp's range. So a closed room whose only lamp goes out ends at exactly nothing. The walk alone never gets there: it ends after a number of rounds, and what
+  it has left by then, 0.2 to 0.6 percent of the lit room (the second table below), would stay for good, which an eye that adapts to the dark shows as a room that still has light.
+
+A brick's fade costs an eighth of a brick of the walk, and the walk waits until the list has ended: 6 frames at low and 5 at
+medium and high for every active brick of a street and the sky that follows its sun (288, 690 and 1150 bricks), so no frame has more of the walk's work than before. No brick gets
+work besides the two, and the walk goes on in the frame in which the last brick fades, or in the next where the fade fills that one. Further leaps join a list in its first 8 frames. After a list
+the walk goes on for as many frames as it waited before the next one begins, so light that leaps in every frame leaves the walk half of them.
+
+*The sky comes a little later.* The sky's probe is read back from the graphics card, so after a change of hour it comes some frames after the sun, and a sky that is baked over several frames comes in over 16 more. Its
+leap joins the list that runs, or starts the next one.
+
+*What the walk does first.* The bricks a leaping lamp's rays meet are a set of the arrived queue, before the set of its range. In the
+bricks of its range that its rays did not meet, a cell that another lamp or the sun lights keeps its mean (`kLightSteady`, 8 sets at most) and goes on with its next ray sets: a lit
+room beside a corridor whose lamp goes out would otherwise flicker with every set that replaces its mean.
+A brick of both sets that is due in both in one frame is lit once. What its `renew` still counts is dropped when the sets have ended, or the background's first walks would replace its mean instead of
+joining it: a lamp switched off and on again would leave a floor corner up to 11 percent off.
+The order of every list counts the distance from the nearest camera that draws.
+
+*A lamp that flickers.* Three turns between brighter and darker, each within 60 frames of the last (`kFlickerTurns`, `kFlickerRest`), and it marks no set and starts no fade: the cells keep
+their mean, which the background's walks carry on. 60 frames after its last turn it counts as one leap from the brightest state it had. Until then `SceneClipmapStats::settled` stays false.
+
+*What a game says.* `Renderer::refresh_lighting` (any thread) waits for the next frame. With a box, the bricks it meets and their neighbours are a set of the arrived queue whose ray sets replace
+the mean; the same box told again goes on with its set. Without one it is `SceneClipmap::owe_light_walks`, the walks after a change of all light. A box that is not finite or has its corners the wrong way round is refused with a Warning. C#
+`Application.RefreshLighting`, ABI row 983 `render_refresh_lighting`, editor command `view.refresh_lighting`.
+
+*Where it ends.* A cell cannot tell one lamp's bounce from another's, nor from that of what glows. What a lamp sent round a corner is not scaled where another lamp's range reaches, and neither is the
+light of a sun that now stands elsewhere: there the walk alone replaces it. The light of something that glows is taken along with the lamp's, and the walk brings it back.
+
+The mean light of the picture over its settled light, by the frame after the change (2027-01-01, Mac mini M5 Pro, Metal, `GiBounce::Pixel` without the final gather; "before" is the same program without the fade and what follows from it):
+
+| Change, and what the camera sees | Tier | 1 | 4 | 8 | 15 | 30 | 60 | 120 | 60, before |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A corridor's lamp goes out, a room beside it stays lit (10.5 to 11.9 times the settled light until then) | Low | 0.00 | 0.11 | 0.20 | 0.52 | 0.78 | 1.00 | 1.07 | 6.28 |
+| | Medium | 0.05 | 0.42 | 0.69 | 0.81 | 0.97 | 1.02 | 1.02 | 5.88 |
+| | High | 0.16 | 0.63 | 0.82 | 0.94 | 1.00 | 1.00 | 1.00 | 4.13 |
+| Noon to night in one frame, a room with a window (197 times until then) | Low | 151 | 1.10 | 1.09 | 1.09 | 1.06 | 1.03 | 1.00 | 68.8 |
+| | Medium | 82 | 1.09 | 1.07 | 1.06 | 1.06 | 1.04 | 1.02 | 75.4 |
+| | High | 73 | 1.08 | 1.05 | 1.05 | 1.05 | 1.03 | 1.01 | 45.1 |
+
+So at 60 frames a second the corridor has its settled light within 8 percent after half a second at medium, a quarter at high and about three quarters at low. The room has it
+within 10 percent after a tenth of a second at every tier, and within 5 percent after a second.
+
+*What one sees.* A lamp's share of a cell's bounce cannot be told from that of another lamp, so the fade also takes the light a lit room sends into the corridor, and the walk brings it back: for the first frames the corridor is darker than it will be. At medium and high
+that is over in a few frames. At low the far end, 7.4 m from the camera, is black for about a tenth of a second before its light comes in, and the first ray sets leave soft patches on a plain wall until the mean has taken more of them. Low then stands up to 7 percent
+too bright between frames 90 and 240 and within 5 percent from about frame 400. At nightfall no frame is more than 2 percent darker than the settled light. The corridor has less than half of its settled light until frame 3 at high, 5 at medium and 11 at low (0.05, 0.08 and 0.18 s). That stays as it is: a floor under the fade would leave light where there should be none.
+
+The lit room beside the corridor moves from its old mean to its new one, 4 to 5 percent lower, and stays within 3 percent of that span at low and 2 at medium and high.
+
+A closed room with a nook round a corner, no sky and one lamp, which goes out: the mean light of the picture, in percent of the lit room (same machine and day, 128 x 128, fixed exposure; the same figures with the final gather and, at high, with reflections).
+"Now" the picture is 0 from the fourth frame on, the first one read, at every tier, as in the same room that never had a lamp, and every cell is 0 by frame 4 at medium and high and by frame 15 at low:
+
+| Tier, before | 4 | 15 | 60 | 120 | 480 | 1200, settled |
+|---|---:|---:|---:|---:|---:|---:|
+| Low | 84 | 84 | 58 | 26 | 0.72 | 0.56 |
+| Medium | 70 | 70 | 20 | 3.4 | 0.20 | 0.20 |
+| High | 69 | 49 | 6.8 | 0.58 | 0.31 | 0.31 |
+
+With an eye that adapts, the picture of that room stood at 47, 6 and 14 of 255 at low, medium and high 480 frames after its lamp went out, and it is black now.
+
+No frame gathers more than before: 6, 16 and 32 bricks at low, medium and high, of which a fade takes an eighth each, so a frame of a
+list holds up to 48, 128 and 256 fading bricks and no gather. The parts cost 4 bytes a cell in the cells' textures and 4 in `clipmap-gathered`; `clipmap-faded` is there only in
+the frames of a list (672 KiB, 1.75 and 3.5 MiB).
+
+On the card (Mac mini M5 Pro, 1920 x 1080, base and this form in turn while the walk runs) the clipmap's passes cost 0.001, 0.004 and 0.014 ms more at low, medium and high, and the whole frame shows no rise. A frame of
+a sun's fade takes 0.014, 0.026 and 0.041 ms, less than a frame of the walk (0.175, 0.559 and 1.172 ms). The processor spends 0.29, 0.46 and 0.70 ms in the frame a lamp goes out.
+
+*What a lamp that goes out costs.* The clipmap's passes in the frames after the corridor's lamp went out, in ms on the card, median and dearest of 8 times at each tier (same machine and size):
+
+| Tier | Frame 1 | Frame 2 | Frame 3 | A frame of the walk, frames 21 to 60 |
+|---|---|---|---|---|
+| Low | 0.04, 0.05 (48 bricks fade) | 0.19, 0.24 (13 fade, 4 lit) | 0.20, 0.27 (6 lit) | 0.22, 0.40 |
+| Medium | 0.46, 0.51 (75 fade, 6 lit) | 0.95, 1.06 (16 lit) | 0.83, 0.92 (16 lit) | 0.76, 1.11 |
+| High | 1.27, 1.38 (88 fade, 21 lit) | 1.92, 2.25 (32 lit) | 0.73, 1.49 (32 lit) | 0.93, 2.24 |
+
+So a frame that fades costs less than the walk's dearest, and after it a frame holds the walk's bricks alone. That is why the walk brings the new direct light: made anew besides it, in the frame they fade in, that of the 53 bricks
+the lamp met took the first frame at low to 1.44 ms, and to 4.75 at the most.
+
+Tests: `clipmap.a_lamp_that_goes_out_fades_what_it_lit_and_lights_it_first_within_the_budget`,
+`clipmap.a_lamp_that_goes_out_gives_a_frame_no_work_besides_the_fade_and_the_walk_that_goes_on_when_it_ends`,
+`clipmap.a_lamp_that_flickers_marks_no_set_and_counts_as_a_leap_when_it_rests`,
+`clipmap.a_sun_that_goes_down_fades_every_lit_brick_from_each_eye_outward_within_the_budget`,
+`clipmap.a_told_change_lights_its_box_first_and_without_a_box_everything_again` and, on a graphics card,
+`gigpu.a_frame_that_only_fades_takes_the_light_from_the_cells`,
+`gigpu.a_closed_room_whose_only_lamp_goes_out_keeps_no_light_even_round_a_corner` and
+`gigpu.the_bounced_light_follows_a_lamp_that_goes_out_and_a_sun_that_goes_down_within_60_frames`.
+
 **Lit before read.** A brick that enters a window (a first build, a scroll) holds in its texels what
 the toroidal window left there, so the frame lights such bricks before the walk goes on, the ones
 without a surface near them at an eighth of a brick's share, since their cells only store that they
@@ -8432,7 +8572,7 @@ without it. The light is a function of the frames rendered, since cells are lit 
 `SceneClipmap::light_digest` hashes the direct light and the published pair inside the light boxes and
 is compared only between runs of the same frames with the same brick arrivals
 (`clipmapgpu.two_runs_of_the_same_frames_give_the_same_light_digest`: two renderers, 212 frames each).
-`SceneClipmap::owe_light_walks` owes the walks again as a change of the sun does.
+`SceneClipmap::owe_light_walks` owes the walks again as a change of the sun does. `SceneClipmap::last_light` names the frame's bricks: gathered, filtered, and faded with their factors.
 
 **Cost of the light walk.** `jage-dev clipmap cost street --size 1920x1080 --bounce pixel` owes the walks
 again every measured frame, so each of its frames lights the tier's bricks. GPU ms of the four light
@@ -8551,14 +8691,14 @@ rate, never the 12.5 cm voxel of level 0, so the thinnest wall that holds is the
 
 | Tier | Voxels a side | Level 0 / level 3 window | Rays a cell, rounds | Boxes | A frame: bricks / voxels distanced / cells reached / cells traced | Refresh | GPU memory, `gi.bounce` off / pixel | CPU memory (street) |
 |---|---|---|---|---|---|---|---|---|
-| low | 64 | 8 m / 64 m | 32, 8 | 16 | 16 / 32768 / 4096 / 1024 | 2048 frames | 6.25 / 10.25 MiB | 0.63 MiB |
-| medium | 96 | 12 m / 96 m | 64, 8 | 32 | 32 / 49152 / 6144 / 1024 | 1024 frames | 22.78 / 36.28 MiB | 0.83 MiB |
-| high | 128 | 16 m / 128 m | 64, 8 | 64 | 64 / 65536 / 8192 / 1280 | 1024 frames | 54.00 / 86.00 MiB | 0.99 MiB |
+| low | 64 | 8 m / 64 m | 32, 8 | 16 | 16 / 32768 / 4096 / 1024 | 2048 frames | 6.25 / 10.75 MiB | 0.63 MiB |
+| medium | 96 | 12 m / 96 m | 64, 8 | 32 | 32 / 49152 / 6144 / 1024 | 1024 frames | 22.78 / 37.97 MiB | 0.83 MiB |
+| high | 128 | 16 m / 128 m | 64, 8 | 64 | 64 / 65536 / 8192 / 1280 | 1024 frames | 54.00 / 90.00 MiB | 0.99 MiB |
 
-The light textures are 32 bytes a cell (4.00, 13.50 and 32.00 MiB): `clipmap-direct` 8, the raw and
-the published bounce pair 12 each. The bytes are the textures' texels; Metal rounds the medium tier's
+The light textures are 36 bytes a cell (4.50, 15.19 and 36.00 MiB): `clipmap-direct` 8, the raw and
+the published bounce pair 12 each, the parts of the bounce 4. The bytes are the textures' texels; Metal rounds the medium tier's
 48-cell textures up and holds 61.84 MiB for its 34.59 with the light, which the budget adder of
-chapter 26 covers (14, 68 and 96 MiB).
+chapter 26 covers (14, 72 and 96 MiB).
 The light's values are `light_bricks` (6, 16, 32 bricks a frame), `light_list` (16, 32, 64 lights)
 and `cell_lights` (2, 4, 8 lights a cell) for low, medium and high.
 The per-frame values are `SceneClipmapTierParams` (`bricks_per_frame`, `distance_per_frame`,
@@ -8949,11 +9089,11 @@ memory and whether the clipmap settled; the viewport repaints until it has. The 
 `clipmap-gpu-bytes`, `clipmap-bricks-uploaded`, `clipmap-bricks-pending`, `clipmap-triangles`, `clipmap-cells-traced`,
 `clipmap-cells-reached`, `clipmap-voxels-distanced`,
 `clipmap-boxes` and `clipmap-cpu-ns`, the zone `renderer.clipmap_observe` and the passes'
-GPU times show its work. The shader census asks the view's fullscreen stages and the ten compute entries
+GPU times show its work. The shader census asks the view's fullscreen stages and the twelve compute entries
 (`scene_clipmap_scatter.slang` `csScatter`, `scene_clipmap_distance.slang` `csDistance`,
 `scene_clipmap_reach.slang` `csReach`, `scene_clipmap_trace.slang` `csTrace`,
 `scene_clipmap_filter.slang` `csFilter`, `scene_clipmap_direct.slang` `csDirect`, `scene_clipmap_gather.slang` `csGather`,
-`scene_clipmap_keep.slang` `csKeep`, `scene_clipmap_bounce_filter.slang` `csBounceFilter`, `scene_clipmap_probe.slang` `csProbe`; the gather binds the most: four parameter textures, four buffers and the bindless tables); the lit variants are
+`scene_clipmap_keep.slang` `csKeep`, `scene_clipmap_bounce_filter.slang` `csBounceFilter`, `scene_clipmap_fade.slang` `csFade`, `scene_clipmap_fade_keep.slang` `csFadeKeep`, `scene_clipmap_probe.slang` `csProbe`; the gather and the fade bind the most: five parameter textures, four buffers and the bindless tables); the lit variants are
 unchanged in number, the lookup is a uniform branch on the camera block.
 
 **Ambient without dynamic GI.** The scene's ambient light (skybox, gradient or colour) is

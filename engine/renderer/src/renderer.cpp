@@ -3925,10 +3925,19 @@ PixelRect Renderer::begin_frame(ecs::World& world, const RenderSettings& setting
     std::erase_if(retired_clipmaps_, [](const auto& clipmap) { return !clipmap->busy(); });
     const bool clipmap_active = settings.scene_clipmap != SceneClipmapTier::Off && dynamic_gi_on(settings);
     if (clipmap_active && !scene_clipmap_capable(device_.capabilities())) log_refusal("gi.scene_clipmap");
+    std::vector<std::array<double, 6>> told;
+    bool told_all = false;
+    {
+        const std::lock_guard lock(lighting_told_mutex_);
+        told.swap(lighting_told_);
+        told_all = std::exchange(lighting_told_all_, false);
+    }
     if (clipmap_active) {
         if (!scene_clipmap_) scene_clipmap_ = std::make_unique<SceneClipmap>(device_);
+        if (told_all) scene_clipmap_->owe_light_walks();
+        else for (const std::array<double, 6>& box : told) scene_clipmap_->refresh_lighting(box);
         // it starts when no draw is left in the form without its lookup, so every draw shows its shade come in
-        scene_clipmap_->observe(*this, extracted_, lights_, sun_entity_, camera_.world, settings, pipeline_maker_ != nullptr && (passes_no_clipmap_ || kept_no_clipmap_));
+        scene_clipmap_->observe(*this, extracted_, lights_, sun_entity_, camera_.world, extractor_.cameras, settings, pipeline_maker_ != nullptr && (passes_no_clipmap_ || kept_no_clipmap_));
     } else if (scene_clipmap_) {
         if (core::on_frame_thread() && scene_clipmap_->busy()) {
             scene_clipmap_->release_windows();

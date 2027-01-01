@@ -802,6 +802,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"view.overlays", ChannelClass::Open, "", ""},
     {"view.pivot", ChannelClass::Open, "", ""},
     {"view.projection", ChannelClass::Open, "", ""},
+    {"view.refresh_lighting", ChannelClass::Open, "", ""},
     {"view.right", ChannelClass::Open, "", ""},
     {"view.scale", ChannelClass::Open, "", ""},
     {"view.screenshot", ChannelClass::Open, "", ""},
