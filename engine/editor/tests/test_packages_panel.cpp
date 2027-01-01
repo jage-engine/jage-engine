@@ -16,6 +16,7 @@
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/scripting/host.hpp"
@@ -167,6 +168,13 @@ JAGE_TEST(panels, a_project_with_a_file_of_a_missing_tool_module_opens_and_plays
         const j::Value& coat = files->as_array()[0];
         JAGE_CHECK(coat.find("type")->as_string() == "Sewing pattern" && coat.find("module") != nullptr && coat.find("module")->as_string() == "tailor" && !coat.find("module_held")->as_bool());
     }
+    // dragged onto an object the file stands for the texture set beside it; without one it is no texture set
+    jage::ui::DragData drag;
+    drag.type = "assets";
+    drag.items = {"wear/coat.pattern.json"};
+    JAGE_CHECK(ed::texture_set_drop(s, drag).empty());
+    JAGE_CHECK(write(p::join(w.game, "assets/wear/coat.textureset.json"), R"({"format":"jage-textureset","version":1,"name":"coat","maps":[]})") && s.run("asset.scan").ok);
+    JAGE_CHECK(ed::texture_set_drop(s, drag) == std::vector<std::string>{"assets/wear/coat.textureset.json"});
     JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("here")}})).ok && s.save_all(error));
     const auto before = lines();
     const ed::CommandResult played = s.run("play.start", obj({{"compile", j::Value(false)}}));

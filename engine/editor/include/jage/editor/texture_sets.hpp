@@ -102,7 +102,7 @@ struct TextureSetStep {
 [[nodiscard]] std::map<std::string, assets::NormalGreen> known_greens(const Session& s);
 [[nodiscard]] bool keep_green(Session& s, const std::string& tool, assets::NormalGreen green, std::string& error);
 
-// What of a payload makes a texture set on an object: pictures or set files of the project (assets/...) or from outside; empty when it holds anything else.
+// What of a payload makes a texture set on an object: pictures or set files of the project (assets/...) or from outside, or a tool's file beside whose name its set stands; empty when it holds anything else.
 [[nodiscard]] std::vector<std::string> texture_set_drop(Session& s, const ui::DragData& data);
 // A program that JAGE makes write its maps: what is started there, and the table for its export window.
 struct TextureTool {

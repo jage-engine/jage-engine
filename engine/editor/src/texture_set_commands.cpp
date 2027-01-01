@@ -371,6 +371,13 @@ std::vector<std::string> texture_set_drop(Session& s, const ui::DragData& data) 
     const bool outside = data.type == "files";
     const AssetIndex* index = outside || s.assets() == nullptr ? nullptr : &asset_index_shown(s);
     for (const std::string& item : data.items) {
+        // a file of a tool stands for the set its maps are named in, beside it under the same name
+        if (const std::uint32_t at = index != nullptr ? index->item(item) : AssetIndex::kNone; at != AssetIndex::kNone && !index->items()[at].module.empty()) {
+            const std::string set = item.substr(0, item.find('.', item.rfind('/') + 1)) + ".textureset.json";
+            if (index->item(set) == AssetIndex::kNone) return {};
+            out.push_back("assets/" + set);
+            continue;
+        }
         bool picture = assets::is_texture_set_path(item);
         if (!picture && outside) { const assets::Importer* importer = assets::importer_for(item); picture = importer != nullptr && importer->kind == assets::Kind::Texture; }
         if (!picture && index != nullptr) { const std::uint32_t at = index->item(item); picture = at != AssetIndex::kNone && index->items()[at].kind == assets::Kind::Texture; }
