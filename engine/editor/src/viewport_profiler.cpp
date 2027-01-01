@@ -282,7 +282,7 @@ public:
                     {
                         ui::MenuItem preset_item;
                         preset_item.name = "zoom-2d-preset";
-                        preset_item.text = "Preset (" + std::to_string(std::max(1, static_cast<int>(std::lround(gpc.base_scale)))) + "x)";
+                        preset_item.text = "Preset (" + std::to_string(std::max(1, core::saturate_cast<int>(std::round(gpc.base_scale)))) + "x)";
                         preset_item.checked = s.view_game_pixels_zoom == 0;
                         preset_item.run = [&s] { (void)s.run("view.game_pixels", obj({{"zoom", Value(0.0)}})); };
                         items.push_back(std::move(preset_item));
@@ -2612,7 +2612,7 @@ private:
                         const float old_scale = (2.0f * gp0.view_camera.ortho_size) / h;
                         const float wx = gp0.view_camera.x + (px - r.width * 0.5f) * old_scale;
                         const float wy = gp0.view_camera.y + (h * 0.5f - py) * old_scale;
-                        const int cur_mult = std::max(1, static_cast<int>(std::lround(gp0.scale)));
+                        const int cur_mult = std::max(1, core::saturate_cast<int>(std::round(gp0.scale)));
                         const int next_mult = std::clamp(cur_mult + (ev.wheel_y > 0 ? 1 : -1), 1, 16);
                         s.view_game_pixels_zoom = next_mult;
                         const GamePixelsCamera gp1 = game_pixels_camera(s, px_w, px_h);

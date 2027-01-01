@@ -326,9 +326,9 @@ Scene2DCameraInfo scene_2d_camera_info(const Session& s) {
         if (const Value* v = c2->second.find("pixels_per_unit"); v != nullptr && v->is_number() && v->as_double() > 0.0)
             out.ppu = std::clamp(static_cast<float>(v->as_double()), 0.01f, 65536.0f);
         if (const Value* v = c2->second.find("reference_width"); v != nullptr && v->is_number() && v->as_double() >= 1.0)
-            out.ref_w = std::clamp(static_cast<std::uint32_t>(std::llround(v->as_double())), 1u, 16384u);
+            out.ref_w = std::clamp(core::saturate_cast<std::uint32_t>(std::round(v->as_double())), 1u, 16384u);
         if (const Value* v = c2->second.find("reference_height"); v != nullptr && v->is_number() && v->as_double() >= 1.0)
-            out.ref_h = std::clamp(static_cast<std::uint32_t>(std::llround(v->as_double())), 1u, 16384u);
+            out.ref_h = std::clamp(core::saturate_cast<std::uint32_t>(std::round(v->as_double())), 1u, 16384u);
         if (const Value* v = c2->second.find("integer_scale"); v != nullptr && v->type() == Type::Bool)
             out.integer_scale = v->as_bool();
         if (const Value* v = c2->second.find("pixel_snap"); v != nullptr && v->type() == Type::Bool)
@@ -544,8 +544,8 @@ bool resolve_game_pixels_preset_size(Session& s, std::uint32_t view_w, std::uint
         std::uint32_t pw = 1280, ph = 720;
         if (s.has_project() && s.project()->settings().type() == Type::Object) {
             if (const Value* pl = s.project()->settings().find("player"); pl != nullptr && pl->type() == Type::Object) {
-                if (const Value* w = pl->find("default_width"); w != nullptr && w->is_number() && w->as_double() >= 8.0) pw = static_cast<std::uint32_t>(std::llround(w->as_double()));
-                if (const Value* h = pl->find("default_height"); h != nullptr && h->is_number() && h->as_double() >= 8.0) ph = static_cast<std::uint32_t>(std::llround(h->as_double()));
+                if (const Value* w = pl->find("default_width"); w != nullptr && w->is_number() && w->as_double() >= 8.0) pw = core::saturate_cast<std::uint32_t>(std::round(w->as_double()));
+                if (const Value* h = pl->find("default_height"); h != nullptr && h->is_number() && h->as_double() >= 8.0) ph = core::saturate_cast<std::uint32_t>(std::round(h->as_double()));
             }
         }
         return {pw, ph};
@@ -570,8 +570,8 @@ bool resolve_game_pixels_preset_size(Session& s, std::uint32_t view_w, std::uint
         double w = static_cast<double>(fallback_w), h = static_cast<double>(fallback_h);
         if (w / std::max(1.0, h) > ratio) w = h * ratio;
         else h = w / ratio;
-        out_w = std::clamp(static_cast<std::uint32_t>(std::llround(w)), 8u, 8192u);
-        out_h = std::clamp(static_cast<std::uint32_t>(std::llround(h)), 8u, 8192u);
+        out_w = std::clamp(core::saturate_cast<std::uint32_t>(std::round(w)), 8u, 8192u);
+        out_h = std::clamp(core::saturate_cast<std::uint32_t>(std::round(h)), 8u, 8192u);
         return true;
     }
     out_w = fallback_w; out_h = fallback_h;
@@ -649,29 +649,28 @@ void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view)
     const auto to_sx = [&](float wx) { return view.x + view.width * 0.5f + (wx - ec.x) / world_per_pt; };
     const auto to_sy = [&](float wy) { return view.y + view.height * 0.5f - (wy - ec.y) / world_per_pt; };
 
+    const auto grid_lines = [](float lo, float hi, auto draw) {
+        const std::int64_t first = core::saturate_cast<int>(std::floor(lo));
+        const std::int64_t last = core::saturate_cast<int>(std::ceil(hi));
+        if (last <= first || last - first > 512) return;
+        for (auto line = first; line <= last; ++line) draw(static_cast<int>(line));
+    };
+
     // 1. Pixel grid when an artwork pixel is at least 8 screen points wide.
     const float pts_per_px = 1.0f / std::max(1e-6f, world_per_pt * cam.ppu);
     if (pts_per_px >= 8.0f) {
         const float alpha = std::clamp((pts_per_px - 8.0f) / 16.0f, 0.0f, 1.0f) * 0.10f + 0.06f;
         const ui::Color minor = ui::Color::rgba(1.0f, 1.0f, 1.0f, alpha);
         const ui::Color major = ui::Color::rgba(1.0f, 1.0f, 1.0f, std::min(0.32f, alpha * 2.2f));
-        const int ppu_i = std::max(1, static_cast<int>(std::lround(cam.ppu)));
-        const int ix0 = static_cast<int>(std::floor(x_lo * cam.ppu));
-        const int ix1 = static_cast<int>(std::ceil(x_hi * cam.ppu));
-        const int iy0 = static_cast<int>(std::floor(y_lo * cam.ppu));
-        const int iy1 = static_cast<int>(std::ceil(y_hi * cam.ppu));
-        if (ix1 - ix0 <= 512) {
-            for (int ix = ix0; ix <= ix1; ++ix) {
-                const float sx = to_sx(static_cast<float>(ix) / cam.ppu);
-                out.line(sx, view.y, sx, view.y + view.height, 1.0f, (ix % ppu_i == 0) ? major : minor);
-            }
-        }
-        if (iy1 - iy0 <= 512) {
-            for (int iy = iy0; iy <= iy1; ++iy) {
-                const float sy = to_sy(static_cast<float>(iy) / cam.ppu);
-                out.line(view.x, sy, view.x + view.width, sy, 1.0f, (iy % ppu_i == 0) ? major : minor);
-            }
-        }
+        const int ppu_i = std::max(1, core::saturate_cast<int>(std::round(cam.ppu)));
+        grid_lines(x_lo * cam.ppu, x_hi * cam.ppu, [&](int ix) {
+            const float sx = to_sx(static_cast<float>(ix) / cam.ppu);
+            out.line(sx, view.y, sx, view.y + view.height, 1.0f, (ix % ppu_i == 0) ? major : minor);
+        });
+        grid_lines(y_lo * cam.ppu, y_hi * cam.ppu, [&](int iy) {
+            const float sy = to_sy(static_cast<float>(iy) / cam.ppu);
+            out.line(view.x, sy, view.x + view.width, sy, 1.0f, (iy % ppu_i == 0) ? major : minor);
+        });
     }
 
     // 2. Cell grid of the chosen TileLayer2D.
@@ -682,22 +681,14 @@ void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view)
         if (pts_per_cell >= 6.0f) {
             const ui::Color cell_col = ui::Color::rgba(0.35f, 0.78f, 0.98f, 0.28f);
             const ui::Color chunk_col = ui::Color::rgba(0.35f, 0.78f, 0.98f, 0.55f);
-            const int cx0 = static_cast<int>(std::floor((x_lo - tile_origin[0]) / cell_size));
-            const int cx1 = static_cast<int>(std::ceil((x_hi - tile_origin[0]) / cell_size));
-            const int cy0 = static_cast<int>(std::floor((y_lo - tile_origin[1]) / cell_size));
-            const int cy1 = static_cast<int>(std::ceil((y_hi - tile_origin[1]) / cell_size));
-            if (cx1 - cx0 <= 512) {
-                for (int cx = cx0; cx <= cx1; ++cx) {
-                    const float sx = to_sx(tile_origin[0] + static_cast<float>(cx) * cell_size);
-                    out.line(sx, view.y, sx, view.y + view.height, (cx % 16 == 0) ? 1.5f : 1.0f, (cx % 16 == 0) ? chunk_col : cell_col);
-                }
-            }
-            if (cy1 - cy0 <= 512) {
-                for (int cy = cy0; cy <= cy1; ++cy) {
-                    const float sy = to_sy(tile_origin[1] + static_cast<float>(cy) * cell_size);
-                    out.line(view.x, sy, view.x + view.width, sy, (cy % 16 == 0) ? 1.5f : 1.0f, (cy % 16 == 0) ? chunk_col : cell_col);
-                }
-            }
+            grid_lines((x_lo - tile_origin[0]) / cell_size, (x_hi - tile_origin[0]) / cell_size, [&](int cx) {
+                const float sx = to_sx(tile_origin[0] + static_cast<float>(cx) * cell_size);
+                out.line(sx, view.y, sx, view.y + view.height, (cx % 16 == 0) ? 1.5f : 1.0f, (cx % 16 == 0) ? chunk_col : cell_col);
+            });
+            grid_lines((y_lo - tile_origin[1]) / cell_size, (y_hi - tile_origin[1]) / cell_size, [&](int cy) {
+                const float sy = to_sy(tile_origin[1] + static_cast<float>(cy) * cell_size);
+                out.line(view.x, sy, view.x + view.width, sy, (cy % 16 == 0) ? 1.5f : 1.0f, (cy % 16 == 0) ? chunk_col : cell_col);
+            });
         }
     }
 

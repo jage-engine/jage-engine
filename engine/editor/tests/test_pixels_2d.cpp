@@ -177,6 +177,15 @@ JAGE_TEST(pixels_2d, pixel_and_cell_snapping_at_16_32_100_ppu_under_moved_parent
     ed::paint_scene_2d_overlay(s, dl_cells, view_rect);
     JAGE_CHECK(dl_cells.draw_count() > 0);
 
+    const ed::Camera saved = s.camera;
+    s.camera.x = 1.0e10f;
+    s.camera.y = -1.0e10f;
+    s.camera.ortho_size = 1;
+    jage::ui::DrawList distant;
+    ed::paint_scene_2d_overlay(s, distant, view_rect);
+    JAGE_CHECK(distant.draw_count() == 0);
+    s.camera = saved;
+
     // Cell snap drag puts sprite on origin + k * cell_size.
     JAGE_CHECK(s.run("view.snap", obj({{"pixel", j::Value(false)}, {"cell", j::Value(true)}})).ok);
     JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(root_sp.str())})}})).ok);
@@ -503,6 +512,7 @@ JAGE_TEST(pixels_2d, view_snap_and_game_pixels_cli_and_mcp_twins) {
 
     const std::string gp_mcp = mcp.handle(R"({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"view.game_pixels","arguments":{"on":true,"preset":"1280x720"}}})");
     JAGE_CHECK(gp_mcp.find("\"isError\":true") == std::string::npos && s.view_game_pixels && s.view_game_pixels_preset == "1280x720");
+    JAGE_CHECK(!s.run("view.game_pixels", obj({{"zoom", j::Value(1.0e100)}})).ok && s.view_game_pixels_zoom == 0);
 
     const std::string gp_bad = mcp.handle(R"({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"view.game_pixels","arguments":{"preset":"NoSuchPreset"}}})");
     JAGE_CHECK(gp_bad.find("\"isError\":true") != std::string::npos);

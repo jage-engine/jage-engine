@@ -5488,7 +5488,7 @@ CommandResult view_focus(Session& s, const CommandArgs& a) {
             if (info.has_camera) {
                 const double vh = static_cast<double>(std::max<std::uint32_t>(1, view.height()));
                 const double raw_scale = vh / std::max(1e-4, 2.0 * static_cast<double>(target_ortho) * static_cast<double>(info.ppu));
-                s.view_game_pixels_zoom = std::clamp(static_cast<int>(std::floor(raw_scale)), 1, 16);
+                s.view_game_pixels_zoom = std::clamp(core::saturate_cast<int>(std::floor(raw_scale)), 1, 16);
             }
         }
     }
@@ -5578,7 +5578,7 @@ CommandResult view_game_pixels(Session& s, const CommandArgs& a) {
         const Value* zv = a.get("zoom");
         if (!zv->is_number() || !std::isfinite(zv->as_double())) return CommandResult::fail("zoom is a whole number from 0 (preset) to 16");
         const double zd = zv->as_double();
-        const int zi = static_cast<int>(std::llround(zd));
+        const int zi = core::saturate_cast<int>(std::round(zd));
         if (std::fabs(zd - static_cast<double>(zi)) > 1e-6 || zi < 0 || zi > 16) return CommandResult::fail("zoom is a whole number from 0 (preset) to 16");
         zoom = zi;
     }
