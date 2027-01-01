@@ -1484,7 +1484,7 @@ JAGE_TEST(options, log_option_and_built_player_usage) {
     idx = 0;
     JAGE_CHECK(!pl::detail::parse_option(empty, idx, opts, consumed, error) && error.find("--log") != std::string::npos);
     const std::string usage = pl::detail::built_player_usage();
-    JAGE_CHECK(usage.find("usage: jage-player") != std::string::npos && usage.find("--help") != std::string::npos && usage.find("--log <file>") != std::string::npos);
+    JAGE_CHECK(usage.starts_with("usage: " + std::string(p::file_name(p::executable_path())) + " [options]") && usage.find("--help") != std::string::npos && usage.find("--log <file>") != std::string::npos);
 }
 
 JAGE_TEST(options, validate_output_options_checks_paths_before_run) {
