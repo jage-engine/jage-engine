@@ -1240,7 +1240,11 @@ struct Host::Impl {
         }
         own_device = r::create_device(dd);
         device = own_device.get();
-        if (!device || device->capabilities().backend == r::Backend::Null) { error = r::no_native_device_message(); return false; }
+        if (!device || device->capabilities().backend == r::Backend::Null) {
+            error = r::no_native_device_message();
+            report.device_refusal = r::device_refusal();  // on the thread that asked for the device
+            return false;
+        }
         report.backend = std::string(r::backend_name(device->capabilities().backend));
         surface_format = target_format = player::target_format(*device);
         startup::mark("device_created");
@@ -2371,7 +2375,11 @@ struct Host::Impl {
             scripting::bindings::set_hidden(true);
             const std::uint32_t vsync = static_cast<std::uint32_t>(std::max(0, platform::vsync_count()));
             stage->set_validation(options.validation);
-            if (!stage->open(window, width, height, options.fixed_hz, vsync, !frames_wait() && !pictures_by_frame(), error)) { error = "the splash did not start: " + error; return false; }
+            if (!stage->open(window, width, height, options.fixed_hz, vsync, !frames_wait() && !pictures_by_frame(), error)) {
+                error = "the splash did not start: " + error;
+                report.device_refusal = stage->refusal();
+                return false;
+            }
             report.splash = true;
             if (window != 0) show_game_window();
         } else if (!open_window(error)) {

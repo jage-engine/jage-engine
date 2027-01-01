@@ -435,6 +435,41 @@ JAGE_TEST(panels, a_csharp_game_for_another_system_is_a_test_build_and_the_panel
     }
 }
 
+// The developer's choice for Windows 10 stands in the Windows part with one line for its state; the switch writes the project's setting.
+JAGE_TEST(panels, the_build_panel_shows_the_choice_for_windows_10) {
+    const jage::test::TempDir tmp("panel-windows-10", false);
+    const std::string root = p::join(tmp.path(), "project");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "panel", error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root, error));
+    std::unique_ptr<ed::Panel> panel = ed::make_panel("build");
+    auto doc = std::make_unique<jage::ui::Document>();
+    const auto shown = [&](std::string_view platform) {
+        panel->build(s, doc->root());
+        jage::ui::Element* choice = doc->root().find("build-platform");
+        const std::string choices = choice->attribute("choices"), before = choices.substr(0, choices.find(platform));
+        choice->set_selected_index(static_cast<std::size_t>(std::count(before.begin(), before.end(), ',')));
+        choice->on_change(*choice);
+        doc = std::make_unique<jage::ui::Document>();
+        panel->build(s, doc->root());
+        return doc->root().find("build-windows-10");
+    };
+    JAGE_CHECK(shown("macos") == nullptr && doc->root().find("build-windows-10-state") == nullptr);
+    jage::ui::Element* toggle = shown("windows");
+    JAGE_CHECK(toggle != nullptr && !toggle->checked() && doc->root().find("build-option-windows-10") == nullptr);
+    if (toggle == nullptr) return;
+    JAGE_CHECK(text_of(doc->root(), "build-windows-10-state") == "Runs on Windows 11. No file of Microsoft in the game.");
+    toggle->set_checked(true);
+    toggle->on_change(*toggle);
+    const j::Value* player = s.project()->settings().find("player");
+    JAGE_CHECK(player != nullptr && player->find("windows_10") != nullptr && player->find("windows_10")->as_bool());
+    toggle = shown("windows");
+    JAGE_CHECK(toggle != nullptr && toggle->checked() && text_of(doc->root(), "build-windows-10-state") == "Also runs on Windows 10 from version 1909. The game carries Microsoft's D3D12Core.dll; its line goes into your store's terms.");
+    JAGE_CHECK(s.run("app.set", j::Value(j::Object{{"field", j::Value("windows_10")}, {"value", j::Value("false")}})).ok && !shown("windows")->checked());
+}
+
 JAGE_TEST(panels, the_build_panel_offers_the_listing_for_a_refusal_only) {
     const jage::test::TempDir dir_tmp("build-panel-listing", false);
     const std::string root = p::join(dir_tmp.path(), "project");

@@ -1,5 +1,6 @@
 // jage build: items, packs, runtime and code files, the signed manifest; and the mounted content of a built game (manual 28).
 #include "jage/build/build.hpp"
+#include "exporters/windows_runtime.hpp"
 #include "project_revision.hpp"
 #include "jage/assets/texture.hpp"
 #include "jage/assets/model.hpp"
@@ -6958,6 +6959,8 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
         // an upscaler's library only where the build chose it
         if (rel == "libxess.dll" && !old_runtime_hashes.contains(rel)) continue;
         if (rel == kSaverProgram) continue;
+        // Windows' own Direct3D 12 where the build brought none
+        if (rel == detail::kDirect3DRuntime && !old_runtime_hashes.contains(rel)) continue;
         // nor a shader source where the build left them out
         if (!shader_pack && !has_sources && engine_shader(rel) && (shader_source(rel) || rel.starts_with("shader-dependencies/"))) continue;
         StagedRuntime sr;
@@ -6982,6 +6985,7 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
         if (plat == "macos" && bundle) sr.code_signed = sr.executable || (bundle_signed_all && macho_bytes(sr.bytes));
         if (plat == "windows" && sr.executable && !product.empty() && !name_program(sr.bytes, product))
             report.warnings.push_back(sr.path + " has no version resource for the game's name, so Windows shows its file name");
+        if (plat == "windows" && sr.executable && !old_runtime_hashes.contains(detail::kDirect3DRuntime) && !detail::use_system_direct3d(sr.bytes, error)) { error = source + ": " + error; return false; }
         if (sr.executable) {
             ++players;
             if (release && baked_key.empty() && !write_player_key(sr.bytes, key.public_hex(), error)) { error = "the player " + source + " takes no release key: " + error; return false; }

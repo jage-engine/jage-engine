@@ -47,7 +47,7 @@ if(JAGE_CSHARP AND JAGE_CSHARP_AOT AND NOT JAGE_PROFILE STREQUAL "server")
 endif()
 set_source_files_properties(src/exporters/linux.cpp PROPERTIES COMPILE_DEFINITIONS "JAGE_LLD_VERSION_TEXT=\"${JAGE_LLD_VERSION}\"")
 # the exporters of `jage build` (manual 28, "Exporters"): every platform-specific step of the build lives in its folder
-target_sources(jage_build PRIVATE src/exporters/builtin.cpp src/exporters/web.cpp src/web_commands.cpp src/exporters/windows.cpp src/exporters/linux.cpp src/exporters/desktop_launch.cpp src/elf_needs.cpp
+target_sources(jage_build PRIVATE src/exporters/builtin.cpp src/exporters/web.cpp src/web_commands.cpp src/exporters/windows.cpp src/exporters/windows_runtime.cpp src/exporters/linux.cpp src/exporters/desktop_launch.cpp src/elf_needs.cpp
     src/exporters/macos/exporter.cpp src/exporters/macos/bundle.cpp src/exporters/macos/seal.cpp src/exporters/macos/metal_library.cpp src/start_set.cpp
     src/exporters/android/exporter.cpp src/exporters/android/apk.cpp src/exporters/android/apk_tree.cpp src/exporters/android/bundle.cpp src/exporters/android/tool_pins.cpp
     src/exporters/ios/exporter.cpp src/exporters/ios/plist.cpp src/exporters/ios/launch_assets.cpp src/exporters/ios/signing.cpp src/exporters/ios/deploy.cpp)

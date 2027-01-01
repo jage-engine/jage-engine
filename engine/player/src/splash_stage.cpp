@@ -147,7 +147,11 @@ bool SplashStage::open(platform::WindowId window, std::uint32_t width, std::uint
     dd.validation = validation_;
     dd.pipeline_cache_directory = cache_;
     device_ = r::create_device(dd);
-    if (!device_ || device_->capabilities().backend == r::Backend::Null) { error = r::no_native_device_message(); return false; }
+    if (!device_ || device_->capabilities().backend == r::Backend::Null) {
+        error = r::no_native_device_message();
+        refusal_ = r::device_refusal();
+        return false;
+    }
     on_d3d12_software_ = device_->capabilities().backend == r::Backend::D3D12 && device_->capabilities().software;
     startup::mark("splash_device_created");
     format_ = target_format(*device_);

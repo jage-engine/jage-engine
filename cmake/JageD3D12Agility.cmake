@@ -64,6 +64,6 @@ foreach(_part CORE LAYER)
     set(JAGE_D3D12_${_part} "${_file}")
 endforeach()
 jage_third_party_notice(NAME "DirectX 12 Agility SDK runtime (D3D12Core.dll)" VERSION ${JAGE_D3D12_AGILITY_VERSION} LICENSE "Microsoft Software License Terms: Microsoft DirectX"
-    URL https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/${JAGE_D3D12_AGILITY_VERSION} USE "Windows games, the editor and jage.exe: D3D12\\D3D12Core.dll beside the executable"
-    RUNTIME_PLATFORM windows FILES "${_jage_agility_dir}/LICENSE.txt")
+    URL https://www.nuget.org/packages/Microsoft.Direct3D.D3D12/${JAGE_D3D12_AGILITY_VERSION} USE "the editor, jage.exe and the Windows games that also run on Windows 10: D3D12\\D3D12Core.dll beside the executable"
+    RUNTIME_PLATFORM windows RUNTIME_FILE D3D12/D3D12Core.dll FILES "${_jage_agility_dir}/LICENSE.txt")
 jage_agreed_terms(TITLE "DirectX 12" FILE directx-12.txt TEXT "${_jage_agility_dir}/LICENSE.txt" COVERS D3D12Core.dll)

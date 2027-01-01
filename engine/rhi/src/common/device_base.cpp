@@ -1,4 +1,5 @@
 #include "device_base.hpp"
+#include "device_refusal.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -877,11 +878,22 @@ bool native_devices_hidden() noexcept {
 
 namespace {
 constinit thread_local std::optional<std::string> t_native_failure;
+constinit thread_local std::optional<DeviceRefusal> t_native_refusal;
 }  // namespace
 
-void note_native_device_failure(std::string reason) {
+void note_native_device_failure(std::string reason, DeviceRefusal person) {
     if (reason.empty()) t_native_failure.reset();
     else t_native_failure = std::move(reason);
+    if (person.empty()) t_native_refusal.reset();
+    else t_native_refusal = std::move(person);
+}
+
+DeviceRefusal device_refusal() {
+    if (native_devices_hidden() || native_backend() == Backend::External) return {};
+#if defined(JAGE_RHI_VULKAN)
+    if constexpr (core::platform_descriptor::kName == "linux") return vulkan_refusal(vulkan_start_facts());
+#endif
+    return t_native_refusal ? *t_native_refusal : DeviceRefusal{};
 }
 
 std::string no_native_device_message() {

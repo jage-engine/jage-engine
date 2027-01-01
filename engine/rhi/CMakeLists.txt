@@ -1,7 +1,7 @@
 # jage::rhi - the render hardware interface (manual 08): null backend everywhere, Metal on
 # Apple, D3D12 on Windows, Vulkan and OpenGL ES on Linux and Android; an external platform's backend (JAGE_PLATFORM_DIR,
 # cmake/JageExternalPlatform.cmake) compiles in here and registers through its RHI_REGISTER function.
-set(JAGE_RHI_SOURCES src/common/device_base.cpp src/common/pipeline_list.cpp src/common/gpu_failure_log.cpp src/common/gpu_hang_guard.cpp src/null/device_null.cpp src/common/reference.cpp src/common/rhi_commands.cpp src/common/driver_floor_probe.cpp src/common/external_image.cpp src/common/frame_uploads.cpp src/common/staging_pages.cpp src/common/device_class.cpp src/common/device_table.cpp src/common/metal_set.cpp)
+set(JAGE_RHI_SOURCES src/common/device_base.cpp src/common/device_refusal.cpp src/common/pipeline_list.cpp src/common/gpu_failure_log.cpp src/common/gpu_hang_guard.cpp src/null/device_null.cpp src/common/reference.cpp src/common/rhi_commands.cpp src/common/driver_floor_probe.cpp src/common/external_image.cpp src/common/frame_uploads.cpp src/common/staging_pages.cpp src/common/device_class.cpp src/common/device_table.cpp src/common/metal_set.cpp)
 # the engine's driver list, compiled in as text (manual 08, "Driver list"); tools/ci/check_driver_list.py checks its rows
 file(READ "${JAGE_ROOT}/engine/rhi/data/android_drivers.json" JAGE_ANDROID_DRIVERS)
 configure_file("${JAGE_ROOT}/engine/rhi/src/common/android_drivers.cpp.in" "${JAGE_BINARY_ROOT}/engine/rhi/android_drivers.cpp" @ONLY)

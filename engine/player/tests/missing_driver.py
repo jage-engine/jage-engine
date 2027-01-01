@@ -43,9 +43,11 @@ def main() -> int:
             if "player.log" in files:
                 with open(os.path.join(root, "player.log"), encoding="utf-8") as f:
                     log = f.read()
-        wanted = "no native graphics device (Vulkan) on this machine: no installed Vulkan driver finds a graphics card. Install the current driver"
-        if player.returncode != 3 or wanted not in log:
-            print(f"exit {player.returncode}, not 3 with the missing driver named in the log\n{out}\n{log}")
+        wanted = ("No Vulkan driver on this computer finds a graphics card, and the game needs one with Vulkan 1.3.", "Kein Vulkan-Treiber auf diesem Computer findet eine Grafikkarte, und das Spiel braucht eine mit Vulkan 1.3.",
+                  "Error code 3 / Fehlercode 3.", "no native graphics device (Vulkan) on this machine: no installed Vulkan driver finds a graphics card. Install the current driver")
+        missing = [line for line in wanted if line not in log]
+        if player.returncode != 3 or missing:
+            print(f"exit {player.returncode}, not 3, or the log lacks {missing}\n{out}\n{log}")
             return 1
         print("the box named the missing driver and the player ended with exit code 3")
     return 0

@@ -1217,6 +1217,12 @@ private:
 [[nodiscard]] bool native_devices_hidden() noexcept;
 // "no native graphics device (<the platform's backends>) on this machine", naming the switch when it is the cause and on Linux what is missing: what a player says
 [[nodiscard]] std::string no_native_device_message();
+// The same for the person in front of a game: what the computer has, what the game needs and what to do. Empty where the cause is none a person can change.
+struct DeviceRefusal {
+    std::string english, german;
+    [[nodiscard]] bool empty() const noexcept { return english.empty(); }
+};
+[[nodiscard]] DeviceRefusal device_refusal();
 [[nodiscard]] std::string device_absence();  // why this thread's last native device was not made and what helps: what `jage test-scene` says
 [[nodiscard]] Backend native_backend() noexcept;            // a native external backend, else Metal on Apple, D3D12 on Windows, Vulkan elsewhere
 

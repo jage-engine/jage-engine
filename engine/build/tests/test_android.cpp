@@ -117,7 +117,7 @@ JAGE_TEST(android, the_manifest_names_the_shell_its_library_and_the_sdk_levels) 
     JAGE_CHECK(has(m, "<meta-data android:name=\"android.app.lib_name\" android:value=\"jage_player\"/>") && has(m, "android.intent.action.MAIN") && has(m, "android.intent.category.LAUNCHER"));
     // the window's background is the splash's colour; a development build is debuggable
     JAGE_CHECK(has(a::theme_xml(s), "<color name=\"jage_background\">#FF0080FF</color>") && has(a::theme_xml(s), "@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen"));
-    JAGE_CHECK(a::read_apk_settings(parse("{}"), app, 0, true, s, error) && s.version_code == 1 && has(a::manifest_xml(s), "android:debuggable=\"true\"") && has(a::theme_xml(s), "#FF231F20"));
+    JAGE_CHECK(a::read_apk_settings(parse("{}"), app, 0, true, s, error) && s.version_code == 1 && has(a::manifest_xml(s), "android:debuggable=\"true\"") && has(a::theme_xml(s), "#FF05070A"));
     // Android 12 and newer: the system's starting window is the splash colour without an icon, so the start reads as one picture
     const std::string v31 = a::theme_v31_xml(s);
     JAGE_CHECK(has(v31, "<item name=\"android:windowSplashScreenBackground\">@color/jage_background</item>") && has(v31, "<item name=\"android:windowSplashScreenAnimatedIcon\">@android:color/transparent</item>"));
@@ -2042,13 +2042,13 @@ JAGE_TEST(android, an_asset_pack_manifest_names_the_split_and_install_time_deliv
                has(m, "<dist:fusing dist:include=\"true\"/>") && has(m, "xmlns:dist=\"http://schemas.android.com/apk/distribution\""));
 }
 
-// Acceptance: player.android_bundle and player.android_asset_packs are booleans, off unless set, written into the app's settings only when on.
+// Acceptance: player.android_bundle, player.android_asset_packs and player.windows_10 are booleans, off unless set, written into the app's settings only when on.
 JAGE_TEST(android, the_bundle_switch_and_the_project_key_are_booleans) {
     j::Value settings = parse("{}");
     b::AppSettings app;
     std::string error;
     const auto fields = b::app_setting_fields();
-    for (const std::string_view key : {"android_bundle", "android_asset_packs"}) {
+    for (const std::string_view key : {"android_bundle", "android_asset_packs", "windows_10"}) {
         JAGE_CHECK(std::find(fields.begin(), fields.end(), key) != fields.end());
         JAGE_CHECK(!b::set_app_setting(settings, key, j::Value("yes"), error) && has(error, "takes a boolean"));
         JAGE_CHECK(!b::read_app_settings(parse(std::string(R"({"player": {")") + std::string(key) + R"(": 1}})"), "Game", app, error) && has(error, "player." + std::string(key) + " is not a boolean"));
@@ -2057,6 +2057,8 @@ JAGE_TEST(android, the_bundle_switch_and_the_project_key_are_booleans) {
     JAGE_CHECK(b::set_app_setting(settings, "android_bundle", j::Value(true), error) && b::set_app_setting(settings, "android_asset_packs", j::Value(true), error));
     JAGE_CHECK(b::read_app_settings(settings, "Game", app, error) && app.android_bundle && app.android_asset_packs && b::app_settings_json(app).find("android_asset_packs")->as_bool());
     JAGE_CHECK(b::set_app_setting(settings, "android_bundle", j::Value(), error) && settings.find("player")->find("android_bundle") == nullptr);
+    JAGE_CHECK(!app.windows_10 && b::app_settings_json(app).find("windows_10") == nullptr && b::set_app_setting(settings, "windows_10", j::Value(true), error));
+    JAGE_CHECK(b::read_app_settings(settings, "Game", app, error) && app.windows_10 && b::app_settings_json(app).find("windows_10")->as_bool());
 }
 
 // Acceptance: without bundletool, or with another file, the build names the pinned release and how to get it; a relative name is resolved against the

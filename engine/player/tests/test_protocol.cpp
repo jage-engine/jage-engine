@@ -20,6 +20,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/backend.hpp"
+#include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/inject.hpp"
 #include "jage/platform/process.hpp"
@@ -665,6 +666,34 @@ JAGE_TEST(options, a_run_that_ends_by_itself_or_is_scripted_never_opens_the_fata
     scripted.input = "input.json";
     JAGE_CHECK(pl::detail::interactive_options(watched));
     for (const pl::Options* o : {&frames, &stepped, &scripted}) JAGE_CHECK(!pl::detail::interactive_options(*o) && !pl::detail::interactive_argv({}, o));
+}
+
+// A start without a graphics device says first what a person can do, in both languages, and the technical line last: in the box of a watched run, and in the log alone where nobody sits.
+JAGE_TEST(options, a_start_without_a_graphics_device_says_what_a_person_can_do) {
+    namespace p = jage::platform;
+    struct Said {
+        std::string text;
+        static void sink(const jage::core::Diagnostic& d, void* u) { if (d.subsystem == "FatalExit") static_cast<Said*>(u)->text = d.message; }
+    } said;
+    void* before_user = nullptr;
+    const jage::core::DiagnosticSink before = jage::core::diagnostic_sink(&before_user);
+    jage::core::set_diagnostic_sink(&Said::sink, &said);
+    const bool batch = p::batch_mode();
+    const jage::rhi::DeviceRefusal refusal{"You have Windows 10, the game needs Windows 11.", "Du hast Windows 10, das Spiel braucht Windows 11."};
+    const std::string expected = "You have Windows 10, the game needs Windows 11.\n\nDu hast Windows 10, das Spiel braucht Windows 11.\n\nError code 3 / Fehlercode 3. Log / Protokoll: run.log\n\nno native graphics device: build 19045";
+    p::clear_dialog_answers();
+    for (const auto& [interactive, batched] : {std::pair{false, false}, std::pair{true, true}, std::pair{true, false}}) {
+        const bool watched = interactive && !batched;
+        said.text.clear();
+        p::set_batch_mode(batched);
+        p::queue_dialog_answer({true, {}, p::MessageResult::Ok});
+        JAGE_CHECK(pl::fatal_no_device(refusal, "no native graphics device: build 19045", 3, interactive, "run.log") == 3);
+        JAGE_CHECK(said.text == expected && p::dialog_answers_pending() == (watched ? 0u : 1u));
+        if (watched) JAGE_CHECK(p::last_dialog().kind == "fatal" && p::last_dialog().text == expected);
+        p::clear_dialog_answers();
+    }
+    p::set_batch_mode(batch);
+    jage::core::set_diagnostic_sink(before, before_user);
 }
 
 // A server build's manifest names its role; the fatal exit counts it as a server, as it counts the server profile.

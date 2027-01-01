@@ -48,6 +48,7 @@ struct AppSettings {
     bool speech = false;          // player.speech: the Android shell carries the system text-to-speech class and its service query (manual 04, "Text to speech")
     bool share = false;           // player.share: the Android shell carries the gallery and share sheet classes (manual 04, "Gallery and share sheet")
     bool haptics = false;         // player.haptics: the Android shell carries the vibrator class and VIBRATE, the iOS bundle JageHaptics (manual 04, "Device haptics")
+    bool windows_10 = false;      // player.windows_10: a Windows game carries Microsoft's Direct3D 12 runtime and also runs on Windows 10 (manual 28, "Windows: what a build ships")
     std::string ios_bundle_id;    // player.ios.bundle_id: an iOS bundle's CFBundleIdentifier; empty: `identifier` (manual 28, "iOS")
     std::vector<std::string> orientations;  // player.orientations: portrait, portrait-upside-down, landscape-left, landscape-right; empty: both landscapes
     float drawable_scale = 1.0f;  // player.drawable_scale: iOS renders the frame at this share of the display's pixels per point, 0.25 to 1 (manual 04, "Drawable scale")
@@ -64,7 +65,7 @@ struct AppSettings {
 // The one field of them the player reads at its start, on its own: an error in another field leaves it readable. 2 s when unset.
 [[nodiscard]] bool read_suspend_save_seconds(const core::json::Value& project_settings, float& seconds, bool& set, std::string& error);
 [[nodiscard]] core::json::Value app_settings_json(const AppSettings& settings);
-// The fields `set_app_setting` takes: product_name, company_name, version, bundle_identifier, category, copyright, icon, usage.<what>, android_package, orientation, android_kiosk, android_bundle, android_asset_packs, android_test_only, android_former_activity, android_admin_receiver, android_data_folder, android_ar, android_icon_foreground, android_icon_background, android_icon_monochrome, android_abis, ios_ar, keep_screen_on, android_fullscreen, android_edge_touches, speech, share, haptics, ios.bundle_id, orientations, drawable_scale, suspend_save_seconds.
+// The fields `set_app_setting` takes: product_name, company_name, version, bundle_identifier, category, copyright, icon, usage.<what>, android_package, orientation, android_kiosk, android_bundle, android_asset_packs, windows_10, android_test_only, android_former_activity, android_admin_receiver, android_data_folder, android_ar, android_icon_foreground, android_icon_background, android_icon_monochrome, android_abis, ios_ar, keep_screen_on, android_fullscreen, android_edge_touches, speech, share, haptics, ios.bundle_id, orientations, drawable_scale, suspend_save_seconds.
 [[nodiscard]] std::span<const std::string_view> app_setting_fields() noexcept;
 // Sets one field of project.json "player" (text, or the type read_app_settings takes: a number for drawable_scale and suspend_save_seconds); null removes it, and an error changes nothing.
 [[nodiscard]] bool set_app_setting(core::json::Value& project_settings, std::string_view field, const core::json::Value& value, std::string& error);

@@ -59,6 +59,8 @@ public:
     // Main thread: the images, the own device, the swapchain of `window` (0: an offscreen target) and the first frame. `beside`: a stage no
     // store holds is compiled beside the frames, which draw the background colour until then.
     [[nodiscard]] bool open(platform::WindowId window, std::uint32_t width, std::uint32_t height, std::uint32_t fixed_hz, std::uint32_t vsync, bool beside, std::string& error);
+    // Why open() got no graphics device, for a person; empty for every other failure.
+    [[nodiscard]] const rhi::DeviceRefusal& refusal() const noexcept { return refusal_; }
     // Main thread, the first frame out: the loading pass of the own device, so the frame that shows it first builds nothing.
     void prepare_loading(bool beside);  // beside: on the lazy pipelines' worker, the frames go on without the start's lines until they are made
     // Main thread, before a frame: the bar (below 0: none) and the status line the loading screen shows from now on.
@@ -147,6 +149,7 @@ private:
     rhi::SwapchainHandle swapchain_;
     platform::WindowId window_ = 0;
     std::uint32_t vsync_ = 1;
+    rhi::DeviceRefusal refusal_;
     rhi::Format format_ = rhi::Format::Unknown;  // target_format of the splash's device
     rhi::TextureHandle offscreen_;
     rhi::ResourceState offscreen_state_ = rhi::ResourceState::Common;

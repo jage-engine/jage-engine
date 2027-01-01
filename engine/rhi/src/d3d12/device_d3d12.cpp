@@ -20,6 +20,7 @@
 #include <iterator>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -28,6 +29,7 @@
 #include <vector>
 
 #include "../common/device_base.hpp"
+#include "../common/device_refusal.hpp"
 #include "d3d12_adapter.hpp"
 #include "d3d12_runtime.hpp"
 #include "d3d12_faults.hpp"
@@ -1260,38 +1262,50 @@ bool brings_runtime() {
     return exe != nullptr && GetProcAddress(exe, "D3D12SDKVersion") != nullptr;
 }
 
-// What keeps the runtime this executable ships in D3D12\ from it; empty when nothing does or it ships none.
-std::string shipped_runtime_shortfall() {
-    const HMODULE exe = GetModuleHandleW(nullptr);
-    if (exe == nullptr || !brings_runtime()) return {};
+// JAGE_D3D12_START_AS=<build>.<revision>,<shader model>: the start answers as that Windows with a card of that shader model (manual 26)
+struct StartAs {
+    unsigned build = 0, revision = 0, major = 0, minor = 0;
+    [[nodiscard]] std::uint32_t shader_model() const noexcept { return major << 4 | minor; }
+};
+std::optional<StartAs> start_as() {
+    StartAs as;
+    std::string text;
+    if (!platform::get_fault_switch("JAGE_D3D12_START_AS", text) || std::sscanf(text.c_str(), "%u.%u,%u.%u", &as.build, &as.revision, &as.major, &as.minor) != 4) return std::nullopt;
+    return as;
+}
+
+// What this Windows and this program's folder say; the card's part is the caller's.
+Direct3DFacts program_facts() {
+    Direct3DFacts facts;
     const wchar_t* key = L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
     wchar_t build[32] = {};
     DWORD build_bytes = sizeof build, revision = 0, revision_bytes = sizeof revision;
     if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"CurrentBuildNumber", RRF_RT_REG_SZ, nullptr, build, &build_bytes) == ERROR_SUCCESS &&
         RegGetValueW(HKEY_LOCAL_MACHINE, key, L"UBR", RRF_RT_REG_DWORD, nullptr, &revision, &revision_bytes) == ERROR_SUCCESS) {
-        std::string why = d3d12_runtime::loader_shortfall(static_cast<std::uint32_t>(std::wcstoul(build, nullptr, 10)), revision);
-        if (!why.empty()) return why;
+        facts.build = static_cast<std::uint32_t>(std::wcstoul(build, nullptr, 10));
+        facts.revision = revision;
     }
+    if (const auto as = start_as()) { facts.build = as->build; facts.revision = as->revision; }
+    facts.own_runtime = brings_runtime();
+    if (!facts.own_runtime) return facts;
     std::vector<wchar_t> path(32768);
-    const DWORD n = GetModuleFileNameW(exe, path.data(), static_cast<DWORD>(path.size()));
-    if (n == 0 || n >= path.size()) return {};
+    const DWORD n = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (n == 0 || n >= path.size()) return facts;
     std::wstring file(path.data(), n);
     file.erase(file.find_last_of(L"\\/") + 1);
     file += L"D3D12\\D3D12Core.dll";
-    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES)
-        return utf8(file) + " is missing: the game's folder is incomplete; install it again or let its store verify its files";
-    return {};
+    if (GetFileAttributesW(file.c_str()) == INVALID_FILE_ATTRIBUTES) facts.missing_file = utf8(file);
+    return facts;
 }
 
-// "6.5" for the highest shader model the device answers, "none" when it answers none
-std::string highest_shader_model(ID3D12Device* device) {
+// 0x65 for 6.5, the highest shader model the device answers; 0 when it answers none
+std::uint32_t highest_shader_model(ID3D12Device* device) {
     for (const auto model : {D3D_SHADER_MODEL_6_6, D3D_SHADER_MODEL_6_5, D3D_SHADER_MODEL_6_4, D3D_SHADER_MODEL_6_3,
                              D3D_SHADER_MODEL_6_2, D3D_SHADER_MODEL_6_1, D3D_SHADER_MODEL_6_0, D3D_SHADER_MODEL_5_1}) {
         D3D12_FEATURE_DATA_SHADER_MODEL sm{model};
-        if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)))
-            return std::to_string(static_cast<int>(sm.HighestShaderModel) >> 4) + "." + std::to_string(static_cast<int>(sm.HighestShaderModel) & 0xf);
+        if (SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm))) return static_cast<std::uint32_t>(sm.HighestShaderModel);
     }
-    return "none";
+    return 0;
 }
 }  // namespace
 
@@ -1336,6 +1350,24 @@ bool D3DDevice::init() {
     bool hardware_failed = false;
     bool given_up = false;
     std::string lost_by;
+    // the start ends here: the technical line for the log, and the text for a person where the machine is the cause
+    const auto refuse = [&](core::Severity severity, std::string why, bool machine = true) {
+        Direct3DFacts facts = program_facts();
+        facts.card = hardware_failed ? failed_hardware_name : caps_.software ? std::string() : caps_.device_name;
+        if (hardware_failed) facts.card_error = hresult_text(failed_hardware_hr);
+        if (device_ != nullptr) {
+            const auto as = start_as();
+            facts.shader_model = as ? as->shader_model() : highest_shader_model(device_.Get());
+            D3D12_FEATURE_DATA_D3D12_OPTIONS options{};
+            (void)device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &options, sizeof options);
+            facts.binding_tier = static_cast<std::uint32_t>(options.ResourceBindingTier);
+        }
+        if (std::string program = direct3d_program_shortfall(facts); !program.empty()) why = std::move(program);
+        why += " (" + direct3d_facts_text(facts) + ")";
+        core::emit(severity, "rhi", why);
+        note_native_device_failure(why, machine ? direct3d_refusal(facts) : DeviceRefusal{});
+        return false;
+    };
     const auto make_device = [&](IDXGIAdapter1* on, const DXGI_ADAPTER_DESC1* desc) -> HRESULT {
         if (desc != nullptr && left_adapters().contains(desc->AdapterLuid, &lost_by)) {
             given_up = true;
@@ -1416,33 +1448,20 @@ bool D3DDevice::init() {
         }
     }
     if (device_ == nullptr) {
-        std::string why = shipped_runtime_shortfall();
-        if (why.empty()) {
-            if (hardware_failed) why = "D3D12 hardware adapter '" + failed_hardware_name + "' failed D3D12CreateDevice (" + hresult_text(failed_hardware_hr) + "). ";
-            if (given_up) why += d3d12_runtime::given_up_text(lost_by);
-            else why += !allow_software && !software ? "no hardware D3D12 device at feature level 12_0; software fallback is refused. Update the graphics driver or use a graphics card with Direct3D 12" : "no D3D12 device at feature level 12_0";
-        }
-        core::emit(core::Severity::Warning, "rhi", why);
-        note_native_device_failure(why);
-        return false;
+        std::string why;
+        if (hardware_failed) why = "D3D12 hardware adapter '" + failed_hardware_name + "' failed D3D12CreateDevice (" + hresult_text(failed_hardware_hr) + "). ";
+        if (given_up) why += d3d12_runtime::given_up_text(lost_by);
+        else why += !allow_software && !software ? "no hardware D3D12 device at feature level 12_0; software fallback is refused. Update the graphics driver or use a graphics card with Direct3D 12" : "no D3D12 device at feature level 12_0";
+        return refuse(core::Severity::Warning, std::move(why), !given_up);
     }
     D3D12_FEATURE_DATA_SHADER_MODEL sm{D3D_SHADER_MODEL_6_6};
-    if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)) || sm.HighestShaderModel < D3D_SHADER_MODEL_6_6) {
-        std::string why = shipped_runtime_shortfall();
-        if (why.empty()) why = caps_.device_name + " reports Shader Model " + highest_shader_model(device_.Get()) +
-            ", and Shader Model 6.6 is needed. Update the graphics driver or use a compatible graphics card.";
-        core::emit(core::Severity::Error, "rhi", why);
-        note_native_device_failure(why);
-        return false;
-    }
+    const auto as = start_as();
+    if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &sm, sizeof sm)) || sm.HighestShaderModel < D3D_SHADER_MODEL_6_6 || (as && as->shader_model() < 0x66))
+        return refuse(core::Severity::Error, caps_.device_name + " lacks Shader Model 6.6. Update the graphics driver or use a compatible graphics card");
     D3D12_FEATURE_DATA_D3D12_OPTIONS opts{};
     (void)device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &opts, sizeof opts);
-    if (opts.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_3) {
-        const std::string why = caps_.device_name + " offers resource binding tier " + std::to_string(static_cast<int>(opts.ResourceBindingTier)) + ". This game requires tier 3.";
-        core::emit(core::Severity::Error, "rhi", why);
-        note_native_device_failure(why);
-        return false;
-    }
+    if (opts.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_3)
+        return refuse(core::Severity::Error, caps_.device_name + " lacks resource binding tier 3. Update the graphics driver or use a compatible graphics card");
     D3D12_FEATURE_DATA_D3D12_OPTIONS3 opts3{};
     (void)device_->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS3, &opts3, sizeof opts3);
     D3D12_FEATURE_DATA_D3D12_OPTIONS5 opts5{};

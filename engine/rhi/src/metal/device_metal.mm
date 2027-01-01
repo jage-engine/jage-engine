@@ -43,6 +43,7 @@
 #include <vector>
 
 #include "../common/device_base.hpp"
+#include "../common/device_refusal.hpp"
 #include "../common/external_image.hpp"
 #include "../common/gpu_failure_log.hpp"
 #include "../common/gpu_hang_guard.hpp"
@@ -51,6 +52,7 @@
 #include "metal_faults.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/core/platform_descriptor.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
@@ -1466,7 +1468,13 @@ bool MetalDevice::init() {
     bundle_cache_dir_ = jage_owned_bundle_cache_dir();
     acquire_process_live_lock(bundle_cache_dir_);
     device_ = MTLCreateSystemDefaultDevice();
-    if (device_ == nil) { core::emit(core::Severity::Warning, "rhi", "no Metal device"); return false; }
+    note_native_device_failure({});
+    constexpr bool mac = core::platform_descriptor::kName == "macos";
+    if (device_ == nil) {
+        core::emit(core::Severity::Warning, "rhi", "no Metal device");
+        note_native_device_failure("the system gives no Metal device", metal_refusal({}, mac));
+        return false;
+    }
     // the floor (manual 08, "The Metal floor"): every feature the device lacks named in one error
     std::string missing;
     const auto lacks = [&](std::string_view feature) { missing += (missing.empty() ? "" : ", ") + std::string(feature); };
@@ -1479,7 +1487,9 @@ bool MetalDevice::init() {
     residency_ = [device_ newResidencySetWithDescriptor:rd error:&err];
     if (residency_ == nil) lacks("residency sets");
     if (!missing.empty()) {
-        core::emit(core::Severity::Error, "rhi", "the Metal device " + std::string([device_.name UTF8String]) + " is below the engine's floor (Metal 3, argument buffers tier 2, residency sets; manual 08, \"The Metal floor\"): it lacks " + missing);
+        const std::string card = [device_.name UTF8String];
+        core::emit(core::Severity::Error, "rhi", "the Metal device " + card + " is below the engine's floor (Metal 3, argument buffers tier 2, residency sets; manual 08, \"The Metal floor\"): it lacks " + missing);
+        note_native_device_failure(card + " lacks " + missing, metal_refusal(card, mac));
         return false;
     }
     caps_.async_copy = true;

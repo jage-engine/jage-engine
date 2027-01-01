@@ -33,6 +33,7 @@
 
 #include "../common/block_allocator.hpp"
 #include "../common/device_base.hpp"
+#include "../common/device_refusal.hpp"
 #include "../common/external_image.hpp"
 #include "device_vulkan.hpp"
 #include "vulkan_faults.hpp"
@@ -6069,12 +6070,23 @@ bool vulkan_device_facts(DeviceFacts& out, bool allow_software, FactsProbe level
     return found;
 }
 
-std::string vulkan_absence_text() {
-    if (loader_entry() == nullptr) return "the Vulkan loader (libvulkan.so.1) is not installed";
+VulkanFacts vulkan_start_facts() {
+    VulkanFacts out;
+    out.loader = loader_entry() != nullptr;
     DeviceFacts f;
-    if (!vulkan_device_facts(f, true, FactsProbe::Minimal)) return "no installed Vulkan driver finds a graphics card";
-    if (f.vulkan_api < kApiVersion) return f.device_name + " has a driver with Vulkan " + std::to_string(f.vulkan_api >> 22) + "." + std::to_string((f.vulkan_api >> 12) & 0x3FFu) + ", the game needs 1.3";
-    return "the driver of " + f.device_name + " refused the device, the log names the reason";
+    if (!out.loader || !vulkan_device_facts(f, true, FactsProbe::Minimal)) return out;
+    out.device = true;
+    out.card = f.device_name;
+    out.api = (f.vulkan_api >> 22) << 8 | ((f.vulkan_api >> 12) & 0x3FFu);
+    return out;
+}
+
+std::string vulkan_absence_text() {
+    const VulkanFacts f = vulkan_start_facts();
+    if (!f.loader) return "the Vulkan loader (libvulkan.so.1) is not installed";
+    if (!f.device) return "no installed Vulkan driver finds a graphics card";
+    if (f.api < 0x0103) return f.card + " has a driver with Vulkan " + std::to_string(f.api >> 8) + "." + std::to_string(f.api & 0xFFu) + ", the game needs 1.3";
+    return "the driver of " + f.card + " refused the device, the log names the reason";
 }
 
 namespace vulkan_faults {

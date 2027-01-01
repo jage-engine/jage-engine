@@ -1443,7 +1443,7 @@ JAGE_TEST(panels, splash_commands_inspector_and_game_view) {
     JAGE_CHECK(s.run("app.set", obj({{"field", j::Value("share")}, {"value", j::Value("null")}})).ok);
     JAGE_CHECK(s.run("app.set", obj({{"field", j::Value("haptics")}, {"value", j::Value("true")}})).ok && s.run("app.get").value.find("haptics")->as_bool());
     JAGE_CHECK(s.run("app.set", obj({{"field", j::Value("haptics")}, {"value", j::Value("null")}})).ok);
-    for (const char* field : {"android_bundle", "android_asset_packs"}) {
+    for (const char* field : {"android_bundle", "android_asset_packs", "windows_10"}) {
         JAGE_CHECK(s.run("app.set", obj({{"field", j::Value(field)}, {"value", j::Value("true")}})).ok && s.run("app.get").value.find(field)->as_bool());
         JAGE_CHECK(s.run("app.set", obj({{"field", j::Value(field)}, {"value", j::Value("null")}})).ok && s.run("app.get").value.find(field) == nullptr);
     }

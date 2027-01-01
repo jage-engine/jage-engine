@@ -1,14 +1,22 @@
-// The Windows exporter: a plain folder with jage-player.exe, or <Name>.scr for a screensaver; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
+// The Windows exporter: a plain folder with jage-player.exe, or <Name>.scr for a screensaver; Microsoft's Direct3D 12 runtime only for a game that wants Windows 10; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
+#include <algorithm>
+#include <optional>
+
 #include "builtin.hpp"
 #include "desktop_launch.hpp"
 #include "jage/build/app.hpp"
 #include "jage/build/engine_mark.hpp"
+#include "jage/platform/application.hpp"
 #include "jage/platform/file.hpp"
+#include "windows_runtime.hpp"
 
 namespace jage::build {
 namespace {
 
-constexpr ExporterOption kOptions[] = {{"screensaver", ""}, {"launch", "", true}, {"launch-timeout", "seconds", true, core::OptionKind::Value}};
+constexpr ExporterChoice kWindows10{"windows_10", "Also run on Windows 10",
+                                   "Also runs on Windows 10 from version 1909. The game carries Microsoft's D3D12Core.dll; its line goes into your store's terms.",
+                                   "Runs on Windows 11. No file of Microsoft in the game."};
+constexpr ExporterOption kOptions[] = {{"screensaver", ""}, {"windows-10", "on|off", false, core::OptionKind::Value, &kWindows10}, {"launch", "", true}, {"launch-timeout", "seconds", true, core::OptionKind::Value}};
 
 class WindowsJob final : public ExportJob {
 public:
@@ -16,15 +24,26 @@ public:
         const BuildOptions& o = *in_.options;
         for (const auto& [k, v] : o.exporter_options) if (k == "screensaver" && !v.empty()) screensaver_ = true;
         if (screensaver_ && o.server) { error = "--screensaver names a client's program, and a server build has none"; return false; }
+        for (const auto& [k, v] : o.exporter_options) {
+            if (k != "windows-10" || v.empty()) continue;
+            if (v != "on" && v != "off") { error = "--windows-10 takes on or off"; return false; }
+            said_ = v == "on";
+        }
+        if (o.server && said_.value_or(false)) { error = "--windows-10 on brings a client's Direct3D 12 runtime, and a server build draws nothing"; return false; }
         return detail::desktop_check_launch_options(o, "windows", error);
     }
-    bool open(const core::json::Value&, const AppSettings& app, std::string&) override {
+    bool prepare_shaders(bool plays, std::string_view, BuildResult&, std::string&) override { plays_ = plays; return true; }
+    bool open(const core::json::Value&, const AppSettings& app, std::string& error) override {
         name_ = app.name;
-        return true;
+        windows_10_ = !in_.options->server && said_.value_or(app.windows_10);
+        // the build plays the finished game once to check its shaders
+        if (!plays_ || windows_10_ || detail::system_direct3d_draws(platform::os_version())) return true;
+        error = "this computer has Windows 10, where the finished game would not start and its check could not run. Build it on Windows 11, or switch on \"Also run on Windows 10\" in the Build window (--windows-10 on)";
+        return false;
     }
     // a screensaver's program is <Name>.scr, which Windows starts with /s, /p and /c (manual 28, "Screensavers")
     bool runtime_file(std::string_view rel, LayoutFile& f) const override {
-        if (!ExportJob::runtime_file(rel, f)) return false;
+        if (!ExportJob::runtime_file(rel, f) || (rel == detail::kDirect3DRuntime && !windows_10_)) return false;
         if (screensaver_ && rel == "jage-player.exe") f.path = saver_file();
         return true;
     }
@@ -35,10 +54,13 @@ public:
             if (!f.executable) continue;
             std::vector<std::uint8_t> bytes;
             if (!platform::read_file(f.source, bytes)) { error = "cannot read " + f.source; return false; }
-            if (!name_program(bytes, name_)) { result.warnings.push_back(f.path + " has no version resource for the game's name, so Windows shows its file name"); continue; }
+            if (!name_program(bytes, name_)) result.warnings.push_back(f.path + " has no version resource for the game's name, so Windows shows its file name");
+            if (!windows_10_ && !detail::use_system_direct3d(bytes, error)) { error = f.source + ": " + error; return false; }
             f.bytes = std::move(bytes);
             f.source.clear();
         }
+        if (std::ranges::any_of(files, [](const LayoutFile& f) { return f.path == detail::kDirect3DRuntime; }))
+            result.notes.emplace_back("This game carries D3D12Core.dll by Microsoft for Windows 10. Put the line of the manual, \"Give a Windows game to others\", into the terms of your store or download page.");
         return true;
     }
     bool finish_layout(BuildResult& result, const WriteChanged& write, std::string& error) override {
@@ -49,6 +71,9 @@ public:
 private:
     std::string saver_file() const { return app_file_name(name_) + ".scr"; }
     bool screensaver_ = false;
+    bool plays_ = false;
+    bool windows_10_ = false;
+    std::optional<bool> said_;  // --windows-10, which goes before the project's setting
     std::string name_;
 };
 

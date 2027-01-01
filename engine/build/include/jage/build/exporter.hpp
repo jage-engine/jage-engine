@@ -30,12 +30,18 @@ struct Store;
 struct VerifyReport;
 class Exporter;
 
+// A choice of the developer that is an application setting (app_setting_fields, a boolean) and an option, on or off, for one build:
+// the Build window shows it as a switch over the setting with one line for the state it is in.
+struct ExporterChoice {
+    std::string_view setting, label, when_on, when_off;
+};
 // An option of one exporter's builds: `--<name> <value>` on the command line, kept in BuildOptions::exporter_options.
 struct ExporterOption {
     std::string_view name;   // without the dashes
     std::string_view value;  // what it takes, for the usage; empty: a switch without a value, kept as "on"
     bool after_build = false;  // read by the step `jage build` runs after the build (--install, --launch), which the editor's build does not run
     core::OptionKind kind = core::OptionKind::Unknown;
+    const ExporterChoice* choice = nullptr;  // the setting it overrides for one build
 };
 // Options an exporter refuses before the value after them is read (a password on the command line), with the reason.
 struct RefusedOptions {

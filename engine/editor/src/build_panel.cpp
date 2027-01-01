@@ -468,7 +468,7 @@ CommandResult app_set(Session& s, const CommandArgs& a) {
     if (a.str("field").empty() || value == nullptr) return CommandResult::fail("app.set needs field and value");
     Value boolean;
     const std::string field = a.str("field");
-    if ((field == "android_kiosk" || field == "android_test_only" || field == "keep_screen_on" || field == "android_fullscreen" || field == "android_edge_touches" || field == "speech" || field == "share" || field == "haptics" || field == "android_bundle" || field == "android_asset_packs") && value->type() == core::json::Type::String) {
+    if ((field == "android_kiosk" || field == "android_test_only" || field == "keep_screen_on" || field == "android_fullscreen" || field == "android_edge_touches" || field == "speech" || field == "share" || field == "haptics" || field == "android_bundle" || field == "android_asset_packs" || field == "windows_10") && value->type() == core::json::Type::String) {
         core::json::ParseError parse_error;
         if (!core::json::parse(value->as_string(), boolean, parse_error) || (!boolean.is_null() && boolean.type() != core::json::Type::Bool)) return CommandResult::fail(field + " takes true, false or null");
         value = &boolean;
@@ -621,8 +621,8 @@ CommandResult export_remove(Session& s, const CommandArgs& a) {
 }
 
 constexpr CommandParam kAppGet[] = {{"", "", "", false}};
-constexpr CommandParam kAppSet[] = {{"field", "string", "product_name, company_name, version, bundle_identifier, category, copyright, icon, usage.camera, usage.local_network, usage.microphone, usage.photo_library, usage.photo_album, android_package, orientation, android_kiosk, android_test_only, android_former_activity, android_admin_receiver, android_data_folder, android_ar, android_icon_foreground, android_icon_background, android_icon_monochrome, android_bundle, android_asset_packs, ios_ar, keep_screen_on, android_fullscreen, android_edge_touches, speech, share, haptics, ios.bundle_id, orientations, drawable_scale or suspend_save_seconds", true},
-                                    {"value", "any", "text for the other fields (android_ar and ios_ar required or optional, android_icon_foreground, android_icon_background and android_icon_monochrome a path of an image or SVG below the project, the background also a colour such as #1A73E8, android_former_activity the full class name of an earlier release's activity, android_admin_receiver the full class name of a kiosk's admin receiver, android_data_folder the folder of the saves below the app's files, ios.bundle_id the iOS app's own bundle identifier, such as com.example.game, without which it has the one of bundle_identifier); android_kiosk, android_test_only, android_bundle (a store bundle beside the APK), android_asset_packs (its packs in install-time asset packs), keep_screen_on, android_fullscreen, android_edge_touches, speech, share and haptics take true or false; orientations a list of one or more of portrait, portrait-upside-down, landscape-left and landscape-right; drawable_scale a number from 0.25 to 1, suspend_save_seconds one from 0.1 to 30 (JSON text in MCP); null removes a setting, as does empty text for a text setting", true}};
+constexpr CommandParam kAppSet[] = {{"field", "string", "product_name, company_name, version, bundle_identifier, category, copyright, icon, usage.camera, usage.local_network, usage.microphone, usage.photo_library, usage.photo_album, android_package, orientation, android_kiosk, android_test_only, android_former_activity, android_admin_receiver, android_data_folder, android_ar, android_icon_foreground, android_icon_background, android_icon_monochrome, android_bundle, android_asset_packs, windows_10, ios_ar, keep_screen_on, android_fullscreen, android_edge_touches, speech, share, haptics, ios.bundle_id, orientations, drawable_scale or suspend_save_seconds", true},
+                                    {"value", "any", "text for the other fields (android_ar and ios_ar required or optional, android_icon_foreground, android_icon_background and android_icon_monochrome a path of an image or SVG below the project, the background also a colour such as #1A73E8, android_former_activity the full class name of an earlier release's activity, android_admin_receiver the full class name of a kiosk's admin receiver, android_data_folder the folder of the saves below the app's files, ios.bundle_id the iOS app's own bundle identifier, such as com.example.game, without which it has the one of bundle_identifier); android_kiosk, android_test_only, android_bundle (a store bundle beside the APK), android_asset_packs (its packs in install-time asset packs), windows_10 (a Windows game with Microsoft's Direct3D 12 runtime, for Windows 10 too), keep_screen_on, android_fullscreen, android_edge_touches, speech, share and haptics take true or false; orientations a list of one or more of portrait, portrait-upside-down, landscape-left and landscape-right; drawable_scale a number from 0.25 to 1, suspend_save_seconds one from 0.1 to 30 (JSON text in MCP); null removes a setting, as does empty text for a text setting", true}};
 constexpr CommandParam kTexturesByPath[] = {{"profile", "string", "project profile name (empty for the project default)"}, {"value", "any", "auto, all, none, an array or comma-separated list of folder prefixes below assets/, or null to clear"}};
 constexpr CommandParam kScenes[] = {{"boot", "string", "the scene the built game starts with; it always ships"}, {"ship", "array", "the scenes a build ships, as [\"main\", \"forest\"] or main,forest; the others stay out of the build, the boot and persistent scenes always ship"}, {"development", "array", "additional scenes included only in --development builds, as [\"greybox\", \"art_gym\"] or greybox,art_gym; never the boot or a persistent scene"}};
 constexpr CommandParam kLayout[] = {{"storefront", "string", "the public steam or epic layout selected from project.json"}, {"platform", "string", "a platform of jage build (its exporters' names); the editor's platform by default"}, {"out", "string", "the build folder; builds/<platform> with a subfolder per storefront by default"}, {"shipped", "string", "the last shipped build's chunk index; the build folder name plus .shipped.json by default"}, {"development", "bool", "include development-only scenes and development packs in the layout"}};
@@ -789,6 +789,7 @@ public:
             for (const build::ExporterOption& o : e->options()) {
                 // the editor's build runs no step after it: an option of that step has no field here
                 if (o.after_build) continue;
+                if (o.choice != nullptr) { show_choice(s, root, bar, *o.choice); continue; }
                 const std::string name(o.name);
                 ui::Element& field = add_child(bar, "TextField", "build-option-" + name, "", options_[name]);
                 field.set_attribute("placeholder", o.value.empty() ? name + ": true or false" : name + " <" + std::string(o.value) + ">");
@@ -1210,6 +1211,18 @@ private:
             if (device) args.emplace_back("device", Value(to));
             run_now(s, std::move(args), device ? to : std::string(), device && to.empty() ? missing : std::string());
         };
+    }
+    // a choice of the developer: the project's setting as a switch, and one line for the state it is in
+    void show_choice(Session& s, ui::Element& root, ui::Element& bar, const build::ExporterChoice& choice) {
+        const Value* player = s.project()->settings().find("player");
+        const Value* set = player != nullptr ? player->find(choice.setting) : nullptr;
+        const bool on = set != nullptr && set->type() == core::json::Type::Bool && set->as_bool();
+        std::string name = "build-" + std::string(choice.setting);
+        std::ranges::replace(name, '_', '-');
+        ui::Element& toggle = add_child(bar, "Toggle", name, "", std::string(choice.label));
+        toggle.set_checked(on);
+        toggle.on_change = [&s, this, setting = std::string(choice.setting)](ui::Element& e) { act(s, "app.set", Value(Object{{"field", Value(setting)}, {"value", Value(e.checked())}})); };
+        add_child(root, "Label", name + "-state", "jage-hint", std::string(on ? choice.when_on : choice.when_off));
     }
     void show_desktop_run(Session& s, ui::Element& bar, bool building_now) {
         std::string why;

@@ -27,7 +27,7 @@ using core::json::Type;
 using core::json::Value;
 
 constexpr std::string_view kFields[] = {"product_name", "company_name", "version", "bundle_identifier", "category", "copyright", "icon",
-                                        "usage.camera", "usage.local_network", "usage.microphone", "usage.photo_library", "usage.photo_album", "android_package", "orientation", "android_kiosk", "android_bundle", "android_asset_packs", "android_test_only", "android_former_activity", "android_admin_receiver", "android_data_folder", "android_ar", "android_icon_foreground", "android_icon_background", "android_icon_monochrome", "android_abis", "ios_ar", "keep_screen_on", "android_fullscreen", "android_edge_touches", "speech", "share", "haptics",
+                                        "usage.camera", "usage.local_network", "usage.microphone", "usage.photo_library", "usage.photo_album", "android_package", "orientation", "android_kiosk", "android_bundle", "android_asset_packs", "windows_10", "android_test_only", "android_former_activity", "android_admin_receiver", "android_data_folder", "android_ar", "android_icon_foreground", "android_icon_background", "android_icon_monochrome", "android_abis", "ios_ar", "keep_screen_on", "android_fullscreen", "android_edge_touches", "speech", "share", "haptics",
                                         "ios.bundle_id", "orientations", "drawable_scale", "suspend_save_seconds"};
 // the other members of settings.player: the host, the code build and the exporters read them
 constexpr std::string_view kPlayerKeys[] = {"application_identifiers", "default_width", "default_height", "fullscreen", "vsync", "run_in_background", "system_failure", "crash_records", "hardware_test_endpoint", "hardware_test_target_fps", "frame_rate_policy", "late_input", "quit_grace_seconds",
@@ -192,7 +192,7 @@ bool read_app_settings(const Value& project_settings, std::string_view project_n
         if (kiosk->type() != Type::Bool) { error = "player.android_kiosk is not a boolean"; return false; }
         out.android_kiosk = kiosk->as_bool();
     }
-    for (const auto& [key, field] : {std::pair<std::string_view, bool*>{"android_bundle", &out.android_bundle}, {"android_asset_packs", &out.android_asset_packs}}) {
+    for (const auto& [key, field] : {std::pair<std::string_view, bool*>{"android_bundle", &out.android_bundle}, {"android_asset_packs", &out.android_asset_packs}, {"windows_10", &out.windows_10}}) {
         const Value* v = player != nullptr ? player->find(key) : nullptr;
         if (v == nullptr || v->is_null()) continue;
         if (v->type() != Type::Bool) { error = "player." + std::string(key) + " is not a boolean"; return false; }
@@ -329,6 +329,7 @@ Value app_settings_json(const AppSettings& s) {
     if (!s.ios_ar.empty()) out.set("ios_ar", Value(s.ios_ar));
     if (s.android_bundle) out.set("android_bundle", Value(true));
     if (s.android_asset_packs) out.set("android_asset_packs", Value(true));
+    if (s.windows_10) out.set("windows_10", Value(true));
     const std::pair<std::string_view, const std::string*> names[] = {{"android_former_activity", &s.android_former_activity}, {"android_admin_receiver", &s.android_admin_receiver}, {"android_data_folder", &s.android_data_folder}};
     for (const auto& [key, name] : names)
         if (!name->empty()) out.set(key, Value(*name));
@@ -373,7 +374,7 @@ bool set_app_setting(Value& project_settings, std::string_view field, const Valu
         for (const std::string_view f : kFields) error += " " + std::string(f);
         return false;
     }
-    const bool boolean = field == "android_kiosk" || field == "android_bundle" || field == "android_asset_packs" || field == "android_test_only" || field == "keep_screen_on" || field == "android_fullscreen" || field == "android_edge_touches" || field == "speech" || field == "share" || field == "haptics";
+    const bool boolean = field == "android_kiosk" || field == "android_bundle" || field == "android_asset_packs" || field == "windows_10" || field == "android_test_only" || field == "keep_screen_on" || field == "android_fullscreen" || field == "android_edge_touches" || field == "speech" || field == "share" || field == "haptics";
     const bool list = field == "orientations" || field == "android_abis";
     const bool number = field == "drawable_scale" || field == "suspend_save_seconds";
     if (!value.is_null() && (number ? !value.is_number() : value.type() != (boolean ? Type::Bool : list ? Type::Array : Type::String))) {

@@ -4,8 +4,11 @@
 #include <vector>
 
 #include "elf_needs.hpp"
+#include "exporters/windows_runtime.hpp"
+#include "exporting_pe.hpp"
 #include "listed_build.hpp"
 #include "runtime_files.hpp"
+#include "jage/build/app.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/exporter.hpp"
@@ -465,6 +468,75 @@ JAGE_TEST(hosts, an_elf_image_tells_the_c_library_it_needs) {
     JAGE_CHECK(needs.glibc >= 2017 && needs.glibc < 2100 && std::find(needs.libraries.begin(), needs.libraries.end(), "libc.so.6") != needs.libraries.end());
     for (std::size_t size = 64; size < self.size(); size = size * 2 + 7) (void)b::detail::read_elf_needs(std::span<const std::uint8_t>(self.data(), size), needs);
 #endif
+}
+
+// The developer's choice for Windows 10, by the project's setting or by the option for one build, and an engine update that keeps what the build chose.
+JAGE_TEST(hosts, a_windows_game_carries_the_direct3d_runtime_only_where_it_also_runs_on_windows_10) {
+    const jage::test::TempDir dir_tmp("hosts-windows-10", false);
+    const std::string& dir = dir_tmp.path();
+    const std::string project = make_project(p::join(dir, "project"));
+    const auto make_runtime = [&](const std::string& root, const exporting_pe::Bytes& player) {
+        JAGE_CHECK(p::create_directories(p::join(root, "D3D12")) && p::write_text(p::join(root, b::detail::kDirect3DRuntime), "stand-in runtime of " + root));
+        JAGE_CHECK(p::write_text(p::join(root, "runtime.json"), "{\"platform\": \"windows\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\"}\n"));
+        JAGE_CHECK(p::write_text(p::join(root, "runtime-notices.json"), R"({"version": 1, "platform": "windows", "entries": [{"name": "Fixture", "feature": "", "text": "fixture licence\n"}, {"name": "DirectX 12", "feature": "", "file": "D3D12/D3D12Core.dll", "text": "the licence of D3D12Core.dll\n"}]})"));
+        JAGE_CHECK(p::write_file(p::join(root, "jage-player.exe"), player));
+        return root;
+    };
+    const exporting_pe::Bytes player = exporting_pe::program({{"D3D12SDKPath", 0}, {"D3D12SDKVersion", 1}, {"NvOptimusEnablement", 2}});
+    const std::string runtime = make_runtime(p::join(dir, "runtime"), player);
+    exporting_pe::Bytes next = player;
+    next.back() = 1;
+    const std::string newer = make_runtime(p::join(dir, "newer"), next);
+    const auto carries = [&](const std::string& out, bool expected) {
+        exporting_pe::Bytes built;
+        std::string notices, manifest;
+        JAGE_CHECK(p::read_file(p::join(out, "jage-player.exe"), built) && p::read_text(p::join(out, "THIRD_PARTY_NOTICES.txt"), notices) && p::read_text(p::join(out, "manifest.json"), manifest));
+        const auto names = exporting_pe::exported(built);
+        return p::exists(p::join(out, b::detail::kDirect3DRuntime)) == expected && p::exists(p::join(out, "D3D12")) == expected && has(manifest, "D3D12Core.dll") == expected && has(notices, "D3D12Core.dll") == expected &&
+               names.contains("D3D12SDKPath") == expected && names.contains("D3D12SDKVersion") == expected && names.contains("NvOptimusEnablement");
+    };
+    b::BuildOptions o;
+    o.project = project;
+    o.platform = "windows";
+    o.out = p::join(dir, "out");
+    o.runtime = runtime;
+    std::string error;
+    const auto builds = [&](bool setting, const char* option, bool expected) {
+        jage::scene::Project pr;
+        JAGE_CHECK(pr.open(project, error) && b::set_app_setting(pr.settings(), "windows_10", setting ? j::Value(true) : j::Value(), error) && pr.save(error));
+        o.exporter_options.clear();
+        if (option != nullptr) o.exporter_options.emplace_back("windows-10", option);
+        b::BuildResult r;
+        const bool built = listed_build(o, r, error);
+        if (!built) std::printf("    %s\n", error.c_str());
+        const auto said = std::ranges::count_if(r.notes, [](const std::string& n) { return has(n, "D3D12Core.dll by Microsoft") && has(n, "Give a Windows game to others"); });
+        JAGE_CHECK(built && carries(o.out, expected) && said == (expected ? 1 : 0) && std::ranges::none_of(r.warnings, [](const std::string& w) { return has(w, "D3D12"); }));
+    };
+    builds(false, nullptr, false);
+    builds(true, nullptr, true);
+    builds(true, "off", false);
+    builds(false, "on", true);
+    // an update of the engine leaves the choice of the build as it is
+    b::RuntimeUpdateReport report;
+    const std::string updated = p::join(dir, "updated");
+    JAGE_CHECK(b::update_build_runtime(o.out, newer, updated, b::SigningKey::development(), report, error) && carries(updated, true));
+    builds(false, nullptr, false);
+    const std::string updated_without = p::join(dir, "updated-without");
+    JAGE_CHECK(b::update_build_runtime(o.out, newer, updated_without, b::SigningKey::development(), report, error) && carries(updated_without, false));
+    // neither a third answer nor a server, which draws nothing
+    b::BuildResult r;
+    o.exporter_options = {{"windows-10", "maybe"}};
+    JAGE_CHECK(!listed_build(o, r, error) && error == "--windows-10 takes on or off");
+    o.exporter_options = {{"windows-10", "on"}};
+    o.server = true;
+    JAGE_CHECK(!listed_build(o, r, error) && has(error, "a server build draws nothing"));
+    // a player whose table does not read ends the build
+    exporting_pe::Bytes broken = player;
+    exporting_pe::put<std::uint32_t>(broken, exporting_pe::kRaw + 32, 0x7FFFFFF0u);
+    o.exporter_options.clear();
+    o.server = false;
+    o.runtime = make_runtime(p::join(dir, "broken"), broken);
+    JAGE_CHECK(!listed_build(o, r, error) && has(error, "jage-player.exe: its table of exported names does not read"));
 }
 
 // The C library's link files lie in the engine's runtime for the build's linker: no file of them reaches a built game, on any host.

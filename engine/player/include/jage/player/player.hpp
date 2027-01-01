@@ -450,6 +450,7 @@ struct Report {
     bool start_refused_show_box = false;  // whether the refusal asked for the engine's fatal message box
     std::string start_refused_title;
     std::string start_refused_text;
+    rhi::DeviceRefusal device_refusal;     // and for a person where no graphics device was made; empty for any other failure
     std::string device_lost;               // the graphics device was lost during the run: why (rhi::Device::lost_reason)
     std::string gpu_pause_line;            // the card stopped answering and drawing waited for it: how often and how long (rhi::pauses_text)
     std::uint64_t images_pending_at_release = 0, image_held_frames = 0;  // UI images pending when the release came, and frames it waited for them
@@ -824,6 +825,8 @@ void set_named_code(const NamedCode& code);
 [[nodiscard]] bool fatal_box_allowed(bool interactive);
 // The fatal exit (English and German, code, log path) to stderr and the log; a native box only where fatal_box_allowed says so. `log` empty: the player's log.
 int fatal_exit(std::string_view what, std::string_view detail, int code, bool interactive, std::string_view log = {});
+// The fatal exit of a start without a graphics device: what the computer has, what the game needs and what helps, in English and German, and `detail` as the last line.
+int fatal_no_device(const rhi::DeviceRefusal& refusal, std::string_view detail, int code, bool interactive, std::string_view log = {});
 // The same exit for a run that ended after its start ("stopped" instead of "could not start").
 int fatal_stop(std::string_view what, std::string_view detail, int code, bool interactive, std::string_view log = {});
 // What `jage play` and a built player run: start, frames, the screenshot, the fatal path when the start fails.

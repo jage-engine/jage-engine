@@ -692,8 +692,8 @@ struct SwapchainPlan {
 void register_build_backends();
 [[nodiscard]] std::string_view external_reference_suffix() noexcept;
 
-// The calling thread's last device failure, cleared at the next attempt.
-void note_native_device_failure(std::string reason);
+// The calling thread's last device failure, cleared at the next attempt; `person` is what device_refusal() answers for it.
+void note_native_device_failure(std::string reason, DeviceRefusal person = {});
 
 // Factory entry points of the backends compiled into this binary.
 std::unique_ptr<Device> create_null_device(const DeviceDesc& desc);

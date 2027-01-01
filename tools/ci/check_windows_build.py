@@ -26,11 +26,16 @@ check_windows_build.py player <runtime> <exe> <root>...
 check_windows_build.py layer <folder>...           no folder holds the debug layer or a link to it: an installed engine, a game.
                                                     A folder that is missing, empty or not readable is a finding: nothing is known of it
 check_windows_build.py --self-test                 that check on folders of its own
-check_windows_build.py d3d12 <build> <jage>         the manifest lists D3D12/D3D12Core.dll with the file's size and hash, the
-                                                    build holds no d3d12SDKLayers.dll, and `jage verify` passes a copy of the
-                                                    build, fails one whose DLL differs in a byte and one without the DLL,
-                                                    naming D3D12/D3D12Core.dll each time; `jage build info` reads the
-                                                    engine from jage-player.exe's version resource
+check_windows_build.py d3d12 <build> <windows 10 build> <jage>
+                                                    <build> holds no D3D12 folder, its manifest and its notices name none,
+                                                    jage-player.exe exports neither D3D12SDKVersion nor D3D12SDKPath, and
+                                                    `jage verify` passes it. In <windows 10 build>, made with
+                                                    --windows-10 on, the manifest lists D3D12/D3D12Core.dll with the file's
+                                                    size and hash, and `jage verify` passes a copy of the build, fails one
+                                                    whose DLL differs in a byte and one without the DLL, naming
+                                                    D3D12/D3D12Core.dll each time. Neither holds d3d12SDKLayers.dll, and
+                                                    `jage build info` reads the engine from jage-player.exe's version
+                                                    resource in both
 Prints one line per finding and exits 1 when there is one, else one summary line and 0.
 """
 
@@ -53,6 +58,8 @@ CORE = "D3D12/D3D12Core.dll"
 LAYER = "D3D12/d3d12SDKLayers.dll"
 NO_LAYER = "no Direct3D 12 debug layer and no link to one"
 SDK_PATH = ".\\D3D12\\"
+SDK_EXPORTS = ("D3D12SDKVersion", "D3D12SDKPath")
+NOTICE = "DirectX 12 Agility SDK runtime (D3D12Core.dll)"
 VC_RUNTIME = re.compile(r"^(msvcp|vcruntime|concrt|vccorlib)\d.*\.dll$|^ucrtbased\.dll$", re.IGNORECASE)
 
 # an optional part of Windows: a load-time import of one keeps the process from starting where it is missing
@@ -320,6 +327,27 @@ def check_layer_beside(folder):
     return findings
 
 
+def small_program(names):
+    """A Windows program of one section whose export table has these names."""
+    head = bytearray(0x200)
+    head[:2] = b"MZ"
+    struct.pack_into("<I", head, 0x3C, 0x80)
+    struct.pack_into("<4sHHIIIHH", head, 0x80, b"PE\0\0", 0x8664, 1, 0, 0, 0, 240, 0x22)
+    struct.pack_into("<H", head, 0x98, 0x20B)
+    struct.pack_into("<III", head, 0x98 + 108, 16, 0x1000, 0x200)
+    struct.pack_into("<8sIIII", head, 0x98 + 240, b".rdata", 0x1000, 0x1000, 0x400, 0x200)
+    body = bytearray(0x400)
+    struct.pack_into("<IIIIII", body, 16, 1, len(names), len(names), 0x1040, 0x1080, 0x10C0)
+    at = 0x100
+    for i, name in enumerate(names):
+        struct.pack_into("<I", body, 0x40 + 4 * i, 0x1300 + 8 * i)
+        struct.pack_into("<I", body, 0x80 + 4 * i, 0x1000 + at)
+        struct.pack_into("<H", body, 0xC0 + 2 * i, i)
+        body[at:at + len(name) + 1] = name.encode() + b"\0"
+        at += len(name) + 1
+    return bytes(head + body)
+
+
 def self_test():
     wrong = []
     with temp_dir("windows-layer") as tmp:
@@ -351,6 +379,19 @@ def self_test():
             return scan(path)
         with mock.patch.object(os, "scandir", shut):
             cases.append(("a folder that cannot be read", check_shipped(clean), 1))
+        game = Path(tmp) / "game"
+        game.mkdir()
+        (game / "jage-player.exe").write_bytes(small_program(["NvOptimusEnablement"]))
+        (game / "manifest.json").write_text('{"files": [{"path": "jage-player.exe"}]}', encoding="utf-8")
+        (game / "THIRD_PARTY_NOTICES.txt").write_text("Third-party software in JAGE and in the games built with it\n", encoding="utf-8")
+        cases.append(("a game without the runtime", check_no_d3d12(game), 0))
+        (game / "jage-player.exe").write_bytes(small_program(["D3D12SDKPath", "D3D12SDKVersion", "NvOptimusEnablement"]))
+        cases.append(("its player with both names", check_no_d3d12(game), 2))
+        (game / CORE).parent.mkdir()
+        (game / CORE).write_bytes(b"x")
+        (game / "manifest.json").write_text(json.dumps({"files": [{"path": CORE}]}), encoding="utf-8")
+        (game / "THIRD_PARTY_NOTICES.txt").write_text(NOTICE, encoding="utf-8")
+        cases.append(("the whole runtime where none belongs", check_no_d3d12(game), 6))
         wrong = [f"{what}: {len(found)} findings, expected {count}: {found}" for what, found, count in cases if len(found) != count]
         # the command line, as the scripts that make a package call it
         (Path(tmp) / "empty").mkdir()
@@ -363,7 +404,7 @@ def self_test():
     for line in wrong:
         print(f"self-test failed: {line}")
     if not wrong:
-        print(f"the debug layer is found by name and by link, and accepted beside the build tree's own runtime alone ({len(cases)} cases)")
+        print(f"the debug layer is found by name and by link, and accepted beside the build tree's own runtime alone; a game's Direct3D 12 runtime is found by file, manifest, notice and export ({len(cases)} cases)")
     return 1 if wrong else 0
 
 
@@ -394,16 +435,36 @@ def check_d3d12_beside(base, exes, tree_exes=()):
     return findings
 
 
-def check_d3d12_build(build, jage):
-    """The manifest lists the runtime and `jage verify` checks it: an intact copy passes, a changed or a missing DLL fails by name."""
-    files = {f["path"]: f for f in json.loads((build / "manifest.json").read_text(encoding="utf-8"))["files"]}
-    core = build / CORE
-    entry = files.get(CORE)
-    findings = check_d3d12_beside(build, [build / "jage-player.exe"])
+def manifest_files(build):
+    return {f["path"]: f for f in json.loads((build / "manifest.json").read_text(encoding="utf-8"))["files"]}
+
+
+def notices_of(build):
     notices = build / "THIRD_PARTY_NOTICES.txt"
-    if not notices.is_file() or "DirectX 12 Agility SDK runtime (D3D12Core.dll)" not in notices.read_text(encoding="utf-8"):
-        findings.append(f"THIRD_PARTY_NOTICES.txt lacks the notice for {CORE}")
-    elif any(other in notices.read_text(encoding="utf-8") for other in ("for Android (", "for iOS (", "ARCore SDK")):
+    return notices.read_text(encoding="utf-8") if notices.is_file() else ""
+
+
+def verify(jage, build):
+    run = subprocess.run([str(jage), "verify", str(build)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
+    return run.returncode, (run.stdout + run.stderr).strip()
+
+
+def check_no_d3d12(build):
+    """A game without the setting: no file of the runtime, no name of it in the manifest, the notices and the player's exports."""
+    findings = [f"{shown(build, p)}: a game for Windows 11 carries no Direct3D 12 runtime" for p in sorted(build.rglob("*")) if "d3d12" in p.name.lower()]
+    findings += [f"manifest.json lists {path}" for path in manifest_files(build) if "d3d12" in path.lower()]
+    notices = notices_of(build)
+    if "Third-party software in JAGE" not in notices or "D3D12Core.dll" in notices:
+        findings.append("THIRD_PARTY_NOTICES.txt is missing or names D3D12Core.dll, which the build does not carry")
+    player = build / "jage-player.exe"
+    exported = Image(player).exports() if player.is_file() else dict.fromkeys(SDK_EXPORTS)
+    return findings + [f"{player.name} is missing or exports {name}, so Windows looks for a runtime beside it" for name in SDK_EXPORTS if name in exported]
+
+
+def check_marks(build, jage):
+    """The engine and the game's name in the player's version resource, and no software of another platform in the notices."""
+    findings = []
+    if any(other in notices_of(build) for other in ("for Android (", "for iOS (", "ARCore SDK")):
         findings.append("THIRD_PARTY_NOTICES.txt names software of another platform")
     info = subprocess.run([str(jage), "build", "info", str(build), "--json"], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
     marks = json.loads(info.stdout)["marks"] if info.returncode == 0 else []
@@ -415,6 +476,19 @@ def check_d3d12_build(build, jage):
                               env=dict(os.environ, JAGE_PLAYER=str(build / "jage-player.exe")), capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
         if said.stdout.strip() != product:
             findings.append(f"Windows describes jage-player.exe as {said.stdout.strip()!r}, not as {product!r}: {said.stderr.strip()}")
+    return findings
+
+
+def check_d3d12_builds(plain, build, jage):
+    """Both answers to "Also run on Windows 10"; `jage verify` passes each, and fails a changed or a missing DLL by name."""
+    findings = check_no_d3d12(plain) + check_marks(plain, jage)
+    code, said = verify(jage, plain)
+    if code != 0:
+        findings.append(f"jage verify fails {plain} (exit {code}): {said[-600:]}")
+    core, entry = build / CORE, manifest_files(build).get(CORE)
+    findings += check_d3d12_beside(build, [build / "jage-player.exe"]) + check_marks(build, jage)
+    if NOTICE not in notices_of(build):
+        findings.append(f"THIRD_PARTY_NOTICES.txt lacks the notice for {CORE}")
     if entry is None:
         findings.append(f"manifest.json lists no {CORE}")
     elif core.is_file():
@@ -432,13 +506,12 @@ def check_d3d12_build(build, jage):
         changed[len(changed) // 2] ^= 0xFF
         for case, prepare in (("intact", lambda: None), ("changed", lambda: target.write_bytes(bytes(changed))), ("missing", target.unlink)):
             prepare()
-            run = subprocess.run([jage, "verify", str(copy)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=900, check=False)
-            said = (run.stdout + run.stderr).strip()
-            if case == "intact" and run.returncode != 0:
-                findings.append(f"jage verify fails the intact copy (exit {run.returncode}): {said[-600:]}")
-            elif case != "intact" and (run.returncode == 0 or CORE not in said.replace("\\", "/")):
-                findings.append(f"jage verify of the copy with the {case} {CORE} exits {run.returncode} and says: {said[-600:]}")
-    return findings, f"manifest.json lists {CORE} with its size and hash; jage verify passes the intact copy and fails the changed and the missing DLL by name"
+            code, said = verify(jage, copy)
+            if case == "intact" and code != 0:
+                findings.append(f"jage verify fails the intact copy (exit {code}): {said[-600:]}")
+            elif case != "intact" and (code == 0 or CORE not in said.replace("\\", "/")):
+                findings.append(f"jage verify of the copy with the {case} {CORE} exits {code} and says: {said[-600:]}")
+    return findings, f"without the setting no file, manifest line, notice or export names a Direct3D 12 runtime and jage verify passes; with it manifest.json lists {CORE} with its size and hash; jage verify passes the intact copy and fails the changed and the missing DLL by name"
 
 
 def check_player(runtime, exes, roots):
@@ -478,7 +551,7 @@ def main(argv):
         findings = [line for f in argv[2:] for line in check_shipped(Path(f))]
         print("\n".join(findings) or NO_LAYER)
         return 1 if findings else 0
-    if len(argv) < 3 or argv[1] not in ("symbols", "paths", "runtime", "player", "d3d12") or (argv[1] in ("symbols", "d3d12") and len(argv) != 4) or (argv[1] == "runtime" and len(argv) != 3) or (argv[1] == "player" and len(argv) < 4):
+    if len(argv) < 3 or argv[1] not in ("symbols", "paths", "runtime", "player", "d3d12") or (argv[1] == "symbols" and len(argv) != 4) or (argv[1] == "d3d12" and len(argv) != 5) or (argv[1] == "runtime" and len(argv) != 3) or (argv[1] == "player" and len(argv) < 4):
         sys.stderr.write(__doc__)
         return 2
     build = Path(argv[2])
@@ -492,13 +565,14 @@ def main(argv):
         if not findings:
             print(summary)
         return 1 if findings else 0
-    if not (build / "manifest.json").is_file():
-        print(f"{build} holds no manifest.json: build.player writes it")
-        return 1
+    for made in (build, Path(argv[3])) if argv[1] == "d3d12" else (build,):
+        if not (made / "manifest.json").is_file():
+            print(f"{made} holds no manifest.json: build.player writes it")
+            return 1
     if argv[1] == "symbols":
         findings, summary = check_symbols(build, Path(argv[3]))
     elif argv[1] == "d3d12":
-        findings, summary = check_d3d12_build(build, argv[3])
+        findings, summary = check_d3d12_builds(build, Path(argv[3]), argv[4])
     elif argv[1] == "paths":
         findings, summary = check_paths(build, images(build), argv[3:])
     else:

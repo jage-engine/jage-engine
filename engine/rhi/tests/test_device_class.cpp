@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "../src/common/device_base.hpp"
+#include "../src/common/device_refusal.hpp"
 #include "../src/d3d12/d3d12_runtime.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
@@ -1202,4 +1203,70 @@ JAGE_TEST(device_class, a_windows_too_old_for_the_shipped_d3d12_runtime_names_th
         r::note_native_device_failure({});
         JAGE_CHECK(r::no_native_device_message() == before);
     }
+}
+
+// What a person reads where a Windows game gets no device: one case for the machine's facts, in English and German, and the facts in one line for the log.
+JAGE_TEST(device_class, a_refused_direct3d_start_names_what_the_computer_has_and_what_the_game_needs) {
+    using Case = r::Direct3DCase;
+    const auto facts = [](std::uint32_t build, std::uint32_t revision, bool own, std::string_view card, std::uint32_t model, std::uint32_t tier) {
+        r::Direct3DFacts f;
+        f.build = build;
+        f.revision = revision;
+        f.own_runtime = own;
+        f.card = card;
+        f.shader_model = model;
+        f.binding_tier = tier;
+        return f;
+    };
+    const std::string card = "NVIDIA GeForce GTX 1070";
+    r::Direct3DFacts gone = facts(26100, 4061, true, card, 0, 0), refused = facts(26100, 4061, false, "Intel(R) HD Graphics 4000", 0, 0), both = facts(18362, 1, true, card, 0x65, 3);
+    gone.missing_file = "C:\\Games\\Tide\\D3D12\\D3D12Core.dll";
+    both.missing_file = gone.missing_file;
+    refused.card_error = "DXGI_ERROR_UNSUPPORTED (0x887A0004)";
+    const struct { r::Direct3DFacts facts; Case what; std::string_view english, german, log; } rows[] = {
+        {facts(19045, 6216, false, card, 0x65, 3), Case::OldWindows, "You have Windows 10, the game needs Windows 11.", "Du hast Windows 10, das Spiel braucht Windows 11.", "Windows build 19045.6216, no Direct3D 12 runtime with the program, NVIDIA GeForce GTX 1070, Shader Model 6.5 of 6.6, resource binding tier 3 of 3"},
+        {facts(20348, 1, false, "", 0, 0), Case::OldWindows, "You have Windows Server 2022, the game needs Windows 11.", "Du hast Windows Server 2022", "no graphics card"},
+        {facts(18363, 1000, true, card, 0x65, 3), Case::MissingUpdates, "Your Windows 10 lacks updates the game needs.", "Deinem Windows 10 fehlen Updates", "build 18363.1000"},
+        {both, Case::MissingUpdates, "Windows Update", "Windows Update", "is missing"},
+        {gone, Case::MissingFile, "A file of the game is missing: D3D12\\D3D12Core.dll. Install the game again", "Eine Datei des Spiels fehlt: D3D12\\D3D12Core.dll. Installiere das Spiel neu", "C:\\Games\\Tide\\D3D12\\D3D12Core.dll is missing"},
+        {facts(26100, 4061, false, card, 0x65, 3), Case::OldCard, "You have NVIDIA GeForce GTX 1070, the game needs a card with DirectX 12 and Shader Model 6.6. Install all Windows updates and the newest driver", "Installiere alle Windows-Updates und den neuesten Treiber", "Shader Model 6.5 of 6.6"},
+        {facts(19045, 6216, true, card, 0x66, 2), Case::OldCard, "Install the newest driver from the card's maker. If the game still does not start then, the card is too old for it.", "Startet das Spiel auch dann nicht, ist die Karte zu alt", "resource binding tier 2 of 3"},
+        {refused, Case::OldCard, "You have Intel(R) HD Graphics 4000", "neuesten Treiber", "Intel(R) HD Graphics 4000 gives no device at feature level 12_0 (DXGI_ERROR_UNSUPPORTED (0x887A0004))"},
+        {facts(26100, 4061, false, "", 0, 0), Case::NoCard, "shows no graphics card with DirectX 12, and the game needs one", "zeigt keine Grafikkarte mit DirectX 12, und das Spiel braucht eine", "no graphics card"},
+        {facts(0, 0, false, "", 0, 0), Case::NoCard, "graphics card", "Grafikkarte", "Windows build unknown"},
+    };
+    for (const auto& row : rows) {
+        const r::DeviceRefusal said = r::direct3d_refusal(row.facts);
+        const std::string log = r::direct3d_facts_text(row.facts), program = r::direct3d_program_shortfall(row.facts);
+        const bool right = r::direct3d_case(row.facts) == row.what && said.english.find(row.english) != std::string::npos && said.german.find(row.german) != std::string::npos && (log.find(row.log) != std::string::npos || program.find(row.log) != std::string::npos);
+        if (!right) std::printf("    %s\n    %s\n    %s\n    %s\n", said.english.c_str(), said.german.c_str(), log.c_str(), program.c_str());
+        JAGE_CHECK(right);
+        // the cause in plain words: no number of an error and no build number in what a person reads first
+        JAGE_CHECK(said.english.find("0x") == std::string::npos && said.english.find("19045") == std::string::npos && said.english.find("tier") == std::string::npos);
+        JAGE_CHECK(program.empty() == (row.what == Case::OldCard || row.what == Case::NoCard));
+    }
+}
+
+JAGE_TEST(device_class, a_refused_vulkan_or_metal_start_names_what_the_computer_has_and_what_the_game_needs) {
+    const struct { r::VulkanFacts facts; std::string_view english, german; } rows[] = {
+        {{}, "Vulkan is not installed on this computer, and the game needs Vulkan 1.3", "ist Vulkan nicht installiert, und das Spiel braucht Vulkan 1.3"},
+        {{true, false, "", 0}, "No Vulkan driver on this computer finds a graphics card", "Kein Vulkan-Treiber auf diesem Computer findet eine Grafikkarte"},
+        {{true, true, "Intel HD 520", 0x0102}, "You have Intel HD 520 with Vulkan 1.2, the game needs Vulkan 1.3", "Du hast Intel HD 520 mit Vulkan 1.2, das Spiel braucht Vulkan 1.3"},
+        {{true, true, "AMD Radeon", 0x0103}, "The driver of your graphics card refuses this game. You have AMD Radeon", "lehnt dieses Spiel ab. Du hast AMD Radeon"},
+    };
+    for (const auto& row : rows) {
+        const r::DeviceRefusal said = r::vulkan_refusal(row.facts);
+        JAGE_CHECK(said.english.find(row.english) != std::string::npos && said.german.find(row.german) != std::string::npos);
+        JAGE_CHECK(said.english.find("mesa-vulkan-drivers") != std::string::npos && said.german.find("mesa-vulkan-drivers") != std::string::npos);
+    }
+    JAGE_CHECK(r::metal_refusal("", true).english == "This Mac offers no Metal graphics, and the game needs Metal 3: a Mac with an M1 chip or newer.");
+    JAGE_CHECK(r::metal_refusal("", false).german == "Dieses Gerät bietet keine Metal-Grafik, und das Spiel braucht Metal 3: ein iPhone oder iPad mit A14-Chip oder neuer.");
+    JAGE_CHECK(r::metal_refusal("Apple A12 GPU", false).english == "The graphics of this device are too old for this game. You have Apple A12 GPU, the game needs Metal 3: an iPhone or iPad with an A14 chip or newer.");
+    JAGE_CHECK(r::metal_refusal("Intel Iris", true).german == "Die Grafik dieses Macs ist zu alt für dieses Spiel. Du hast Intel Iris, das Spiel braucht Metal 3: einen Mac mit M1-Chip oder neuer.");
+    // the text of a failure stands for the thread's last start and goes with the next one
+    if (r::native_devices_hidden() || r::native_backend() == r::Backend::Vulkan) return;
+    r::note_native_device_failure("a reason", {"English", "Deutsch"});
+    JAGE_CHECK(r::device_refusal().english == "English" && r::device_refusal().german == "Deutsch");
+    r::note_native_device_failure({});
+    JAGE_CHECK(r::device_refusal().empty());
 }

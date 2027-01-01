@@ -497,22 +497,30 @@ bool fatal_box_allowed(bool interactive) {
 }
 
 namespace {
+int fatal_say(const std::string& text, int code, bool interactive) {
+    core::emit(core::Severity::Error, "FatalExit", text);
+    if (fatal_box_allowed(interactive)) {
+        (void)platform::fatal_message_box(platform::application_name(), text);
+        halt_on_mobile();
+    }
+    return code;
+}
 int fatal_end(std::string_view english, std::string_view german, std::string_view what, std::string_view detail, int code, bool interactive, std::string_view log_file) {
     const std::string name = platform::application_name();
     const std::string log = log_file.empty() ? log_path() : std::string(log_file);
     const std::string text = name + " " + std::string(english) + ": " + std::string(what) + ".\n\n" + std::string(detail) + "\n\nError code " + std::to_string(code) + ". The log is at " + log +
                              ".\n\n" + name + " " + std::string(german) + ". Fehlercode " + std::to_string(code) + ", das Protokoll liegt unter " + log + ".";
-    core::emit(core::Severity::Error, "FatalExit", text);
-    if (fatal_box_allowed(interactive)) {
-        (void)platform::fatal_message_box(name, text);
-        halt_on_mobile();
-    }
-    return code;
+    return fatal_say(text, code, interactive);
 }
 }  // namespace
 
 int fatal_exit(std::string_view what, std::string_view detail, int code, bool interactive, std::string_view log) {
     return fatal_end("could not start", "konnte nicht starten", what, detail, code, interactive, log);
+}
+
+int fatal_no_device(const rhi::DeviceRefusal& refusal, std::string_view detail, int code, bool interactive, std::string_view log) {
+    const std::string number = std::to_string(code);
+    return fatal_say(refusal.english + "\n\n" + refusal.german + "\n\nError code " + number + " / Fehlercode " + number + ". Log / Protokoll: " + (log.empty() ? log_path() : std::string(log)) + "\n\n" + std::string(detail), code, interactive);
 }
 
 int fatal_stop(std::string_view what, std::string_view detail, int code, bool interactive, std::string_view log) {
@@ -1901,6 +1909,10 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
         Host host(opts);
         if (external_bench != nullptr) detail::attach_bench(host, external_bench);
         std::string error;
+        const auto start_failed = [&](std::string_view what, const std::string& why) {
+            const rhi::DeviceRefusal& refusal = host.report().device_refusal;
+            return refusal.empty() ? fatal_exit(what, why, 3, interactive) : fatal_no_device(refusal, why, 3, interactive);
+        };
         if (!host.start(error)) {
             if (steam_session.handed_over) {
                 error.clear();
@@ -1923,7 +1935,7 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
                 code = 2;
             } else {
                 out_error = error;
-                code = external_bench != nullptr ? 1 : fatal_exit(product.empty() ? "the project did not open" : "the game did not start", error, 3, interactive);
+                code = external_bench != nullptr ? 1 : start_failed(product.empty() ? "the project did not open" : "the game did not start", error);
             }
         } else {
             code = host.run();
@@ -1937,7 +1949,7 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
                 out_error = host.report().failure;
                 // a compile error and a refused option end jage play as before the window opened: their lines and exit 2, no box
                 if (host.report().code_failed || (host.report().option_refused && options.development)) code = 2;
-                else code = external_bench != nullptr ? 1 : fatal_exit("the game did not start", host.report().failure, 3, interactive);
+                else code = external_bench != nullptr ? 1 : start_failed("the game did not start", host.report().failure);
             }
             if (!host.report().device_lost.empty()) {
                 out_error = host.report().device_lost;

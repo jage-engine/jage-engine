@@ -2,6 +2,8 @@
 #include <string>
 #include <vector>
 
+#include "exporters/windows_runtime.hpp"
+#include "exporting_pe.hpp"
 #include "player_key_fixture.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/engine_mark.hpp"
@@ -144,6 +146,49 @@ JAGE_TEST(engine_mark, a_windows_player_is_described_by_the_games_name) {
     Bytes none = elf(true, "JAGE Engine 1.2.3+abc");
     JAGE_CHECK(!b::name_program(none, "Tide"));
     for (std::size_t cut = 0; cut < engine.size(); ++cut) { Bytes part(engine.begin(), engine.begin() + static_cast<std::ptrdiff_t>(cut)); (void)b::name_program(part, "Tide"); }
+}
+
+// A player that names no runtime of its own gets the Direct3D 12 of Windows; every other export stays where it was.
+JAGE_TEST(engine_mark, a_windows_player_loses_the_names_of_the_direct3d_runtime_alone) {
+    namespace pe = exporting_pe;
+    using Names = std::vector<std::pair<std::string, std::uint16_t>>;
+    std::string error;
+    const auto stripped = [&](const Names& names) {
+        pe::Bytes f = pe::program(names);
+        const std::size_t size = f.size();
+        JAGE_CHECK(b::detail::use_system_direct3d(f, error) && f.size() == size);
+        return f;
+    };
+    // the two alone: no name, no address and no table is left
+    const pe::Bytes alone = stripped({{"D3D12SDKPath", 0}, {"D3D12SDKVersion", 1}});
+    JAGE_CHECK(pe::exported(pe::program({{"D3D12SDKPath", 0}, {"D3D12SDKVersion", 1}})).size() == 2 && pe::exported(alone).empty());
+    JAGE_CHECK(pe::get<std::uint64_t>(alone, pe::kDirectory) == 0 && pe::get<std::uint32_t>(alone, pe::kRaw + 24) == 0 && pe::get<std::uint64_t>(alone, pe::kRaw + 0x40) == 0);
+    // among others, one of them under an address the runtime's path has too
+    const Names among = {{"AmdPowerXpressRequestHighPerformance", 2}, {"D3D12SDKPath", 0}, {"D3D12SDKVersion", 3}, {"D3D12SDKVersionText", 0}, {"NvOptimusEnablement", 1}};
+    std::map<std::string, std::uint32_t> others = pe::exported(pe::program(among));
+    JAGE_CHECK(others.size() == 5 && others.erase("D3D12SDKPath") == 1 && others.erase("D3D12SDKVersion") == 1);
+    const pe::Bytes rest = stripped(among);
+    JAGE_CHECK(pe::exported(rest) == others && pe::get<std::uint32_t>(rest, pe::kRaw + 0x40 + 3 * 4) == 0 && pe::get<std::uint32_t>(rest, pe::kRaw + 20) == 4);
+    // none of them, no table, and a file that is no Windows program: not a byte changes
+    JAGE_CHECK(stripped({{"NvOptimusEnablement", 0}}) == pe::program({{"NvOptimusEnablement", 0}}) && stripped({}) == pe::program({}));
+    pe::Bytes other = {'s', 't', 'a', 'n', 'd', '-', 'i', 'n'};
+    JAGE_CHECK(b::detail::use_system_direct3d(other, error) && other == pe::Bytes({'s', 't', 'a', 'n', 'd', '-', 'i', 'n'}));
+    // a table that does not read is refused in one sentence, and nothing is changed
+    const pe::Bytes whole = pe::program(among);
+    for (const std::size_t field : {std::size_t{20}, std::size_t{24}, std::size_t{28}, std::size_t{32}, std::size_t{36}}) {
+        pe::Bytes broken = whole;
+        pe::put<std::uint32_t>(broken, pe::kRaw + field, field == 20 ? 0u : 0x7FFFFFF0u);
+        const pe::Bytes before = broken;
+        error.clear();
+        JAGE_CHECK(!b::detail::use_system_direct3d(broken, error) && broken == before && error.find("exported names does not read") != std::string::npos);
+    }
+    for (std::size_t cut = 2; cut < whole.size(); ++cut) {
+        pe::Bytes part(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(cut));
+        const pe::Bytes before = part;
+        JAGE_CHECK(!b::detail::use_system_direct3d(part, error) && part == before);
+    }
+    JAGE_CHECK(!b::detail::system_direct3d_draws("Windows 10.0.19045") && b::detail::system_direct3d_draws("Windows 10.0.20348") && b::detail::system_direct3d_draws("Windows 10.0.22000"));
+    JAGE_CHECK(b::detail::system_direct3d_draws("macOS 27.2.1") && b::detail::system_direct3d_draws(""));
 }
 
 // A folder lists each file with a mark, a package its entries; the identity comes from the build's manifest.

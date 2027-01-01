@@ -405,7 +405,7 @@ Every third-party target built from source on any preset or platform is STRICT a
 | `cmake/JageQuic.cmake` | `jage_ngtcp2`, `jage_picotls` | all | integer transport and cryptography only |
 | `cmake/JagePython.cmake` | `nanobind` (its library target, `nanobind-static-abi3` for the stable-ABI module) | the `*-wheel` presets and every configure that finds CPython 3.12 with its stable-ABI library (`JAGE_PYTHON=auto`: the Linux container finds one) | the binding glue of the Python module, no float arithmetic on results |
 | `engine/platform/CMakeLists.txt` (the NDK's `native_app_glue`) | `jage_android_glue` | `android-arm64` | the native activity's event loop, no float results |
-| `cmake/JageD3D12Agility.cmake` | none (prebuilt x64 D3D12Core.dll) | Windows desktop with D3D12 | the pinned DLL ships with the engine and client, its debug layer stays in the build tree, rendering follows the selected runtime (chapter 08) |
+| `cmake/JageD3D12Agility.cmake` | none (prebuilt x64 D3D12Core.dll) | Windows desktop with D3D12 | the pinned DLL ships with the engine and with a game that also runs on Windows 10, its debug layer stays in the build tree, rendering follows the selected runtime (chapter 08) |
 | `cmake/JageFidelityFx.cmake` | none (FSR 3.1.6 shader headers) | all | Slang compiles them into the FSR passes. The headers enter the shader keys. |
 | `cmake/JageXess.cmake` | none (XeSS 3.0.2 headers and prebuilt DLL) | Windows clients | D3D12 reconstruction. The WARP image pins the DP4a path. |
 | `cmake/JageSlang.cmake` | none: the prebuilt compiler, one pinned version on every platform | all with `JAGE_SHADER_COMPILER` | shader bytecode, the same compiler bits everywhere |
