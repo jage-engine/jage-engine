@@ -8,6 +8,7 @@
 #include "jage/core/json.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
+#include "jage/editor/gizmos.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/editor/scene_gizmos.hpp"
@@ -669,4 +670,39 @@ JAGE_TEST(scene_gizmos, the_buttons_of_the_camera_preview_act_on_the_selected_ca
     JAGE_CHECK(s.primary() == cam && near(s.camera.x, 4.0));
     press("viewport-camera-preview-close");
     JAGE_CHECK(s.primary() == cam && !ed::camera_preview_visible(s) && app.frame(0.016f) && app.main_window().doc->root().find("viewport-camera-preview") == nullptr);
+}
+
+JAGE_TEST(scene_gizmos, a_drawer_counts_overflow_and_writes_shapes_and_text_into_the_given_storage) {
+    ed::GizmoPrimitive small[1];
+    ed::GizmoWriter w{small, nullptr, 1};
+    w.row = 2;
+    w.width = 1.5f;
+    w.pickable = 1;
+    w.box({}, {1, 2, 3});
+    w.label({}, "lamp");
+    JAGE_CHECK(!w.fits() && w.count == 13 && w.used == 4);
+    JAGE_CHECK(small[0].row == 2 && small[0].width == 1.5f && small[0].pickable == 1 && small[0].b.x == 1);
+    std::vector<ed::GizmoPrimitive> shapes(4096);
+    char text[4];
+    w = {shapes.data(), text, 4096, 4};
+    w.label({}, "lamp");
+    w.icon({}, ed::GizmoIcon::Camera);
+    JAGE_CHECK(shapes[0].size == 4 && std::string_view(text, 4) == "lamp" && shapes[1].first == 4);
+    const ed::GizmoWriter::Point corners[8] = {};
+    for (const auto fill : {ed::GizmoFill::Wire, ed::GizmoFill::Solid}) {
+        w.count = 0;
+        w.box({}, {1, 2, 3}, fill);
+        w.frustum(corners, fill);
+        JAGE_CHECK(w.count == 24);
+        w.sphere({}, 1, fill);
+        w.capsule({}, {0, 1, 0}, 1, fill);
+        w.cylinder({}, {1, 0, 0}, 1, fill);
+        w.cone({}, {0, 0, 1}, 1, fill);
+        w.arc({}, {0, 1, 0}, {0, 0, 1}, 0, 1, fill);
+        JAGE_CHECK(w.mesh(corners, std::array<std::uint32_t, 3>{0, 1, 2}, fill));
+        const auto count = w.count;
+        JAGE_CHECK(w.fits() && count > 200 && !w.mesh(corners, std::array<std::uint32_t, 3>{0, 1, 8}, fill) && w.count == count);
+        for (std::size_t i = 0; i < count; ++i)
+            JAGE_CHECK(shapes[i].kind == (fill == ed::GizmoFill::Wire ? ed::GizmoKind::Line : ed::GizmoKind::Triangle));
+    }
 }
