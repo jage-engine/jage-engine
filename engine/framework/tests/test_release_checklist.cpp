@@ -1,5 +1,6 @@
 #include "jage/framework/release_checklist.hpp"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -211,6 +212,22 @@ JAGE_TEST(release_checklist, complete_fixture_passes_and_missing_or_invalid_evid
         JAGE_CHECK(p::write_text(not_drawn, R"({"profile":"editor","build_profile":"desktop","probes":[{"subsystem":"renderer","name":"frame","ok":false,"ns":1,"not_drawn":"no graphics device"}],"ran":1,"failed":0,"not_drawn":1})"));
         opt.scene_reports[0].report_path = not_drawn;
         JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && !rep.ok && !rep.failures.empty() && rep.failures[0].find("renderer/frame drew nothing") != std::string::npos);
+
+        // A probe an installed engine skipped for want of its test data blocks nothing and is counted; a skipped framework probe proves nothing.
+        const std::string skipped = tmp.child("scene-skipped.json");
+        constexpr std::string_view kSkipped = R"({"subsystem":"rhi","name":"reference-set","ok":false,"ns":1,"skipped":"an installed engine does not hold it"})";
+        const auto with_framework = [&](std::string_view controls) {
+            return R"({"profile":"editor","build_profile":"desktop","probes":[)" + std::string(kSkipped) + R"(,{"subsystem":"framework","name":"controls","ns":1,)" + std::string(controls) +
+                   R"(},{"subsystem":"framework","name":"menu-stack","ok":true,"ns":1}],"ran":3,"failed":0,"not_drawn":0,"skipped":1})";
+        };
+        JAGE_CHECK(p::write_text(skipped, with_framework(R"("ok":true)")));
+        opt.scene_reports = {ReleaseSceneReportRef{"windows", "desktop", skipped}};
+        JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && rep.ok);
+        JAGE_CHECK(std::any_of(rep.checks.begin(), rep.checks.end(), [](const ReleaseChecklistItem& i) { return i.detail.find("(3 probes, 1 skipped)") != std::string::npos; }));
+        JAGE_CHECK(p::write_text(skipped, with_framework(R"("ok":false,"not_drawn":"no graphics device","skipped":"an installed engine does not hold it")")));
+        JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && !rep.ok && !rep.failures.empty() && rep.failures[0].find("framework/controls drew nothing") != std::string::npos);
+        JAGE_CHECK(p::write_text(skipped, with_framework(R"("ok":false,"skipped":"an installed engine does not hold it")")));
+        JAGE_CHECK(evaluate_release_checklist(opt, rep, err) && !rep.ok && !rep.failures.empty() && rep.failures[0].find("required framework probes") != std::string::npos);
 
         // Missing probes array must fail rather than silently skipping framework probe checks.
         const std::string no_results = tmp.child("scene-no-results.json");

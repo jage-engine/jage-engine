@@ -4,6 +4,7 @@
 #include <string>
 
 #include "jage/core/command.hpp"
+#include "jage/core/diagnostics.hpp"
 #include "jage/core/probes.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
@@ -312,17 +313,27 @@ int cmd_graph_test(std::span<const std::string_view> args) {
 }
 
 bool probe_test_graph() {
+    const std::string file = platform::join(reference_dir(), "graph.rgba");
+    if (!platform::exists(file)) return core::probe_lacks("the stored picture graph.rgba", "there is no file " + file);
+    const auto fail = [](const std::string& what) {
+        core::emit(core::Severity::Error, "rendergraph", "test-graph: " + what);
+        return false;
+    };
     r::DeviceDesc dd;
     dd.validation = true;
     std::unique_ptr<r::Device> dev = r::create_device(dd);
-    if (dev == nullptr) return false;
+    if (dev == nullptr) return fail("no device was made");
     const TestGraphResult res = run_test_graph(*dev, true);
+    if (!res.compiled) return fail("the graph did not compile: " + res.error);
     // 7 transients declared, debug-target culled -> 6 alive, post-depth aliases shadow -> 5 physical
-    if (!res.compiled || res.data.culled_count != 1 || res.data.transient_count != 6 || res.data.physical_count != 5 || res.data.batches.size() != 3) return false;
+    if (res.data.culled_count != 1 || res.data.transient_count != 6 || res.data.physical_count != 5 || res.data.batches.size() != 3)
+        return fail("culled " + std::to_string(res.data.culled_count) + ", transient " + std::to_string(res.data.transient_count) + " on " + std::to_string(res.data.physical_count) + " physical, batches " +
+                    std::to_string(res.data.batches.size()) + ", expected 1, 6 on 5 and 3");
     if (dev->capabilities().backend == r::Backend::Null) return true;
     std::vector<std::uint8_t> ref;
-    if (!platform::read_file(platform::join(reference_dir(), "graph.rgba"), ref)) return false;
-    return r::compare_reference(res.image, ref, 1) == 0;
+    if (!platform::read_file(file, ref)) return fail("cannot read " + file);
+    if (const std::size_t differ = r::compare_reference(res.image, ref, 1); differ != 0) return fail(std::to_string(differ) + " bytes of the picture differ from graph.rgba");
+    return true;
 }
 
 }  // namespace

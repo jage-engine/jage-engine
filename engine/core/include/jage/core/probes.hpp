@@ -38,11 +38,17 @@ struct ProbeRun {
     std::int64_t ns = 0;  // the probe's wall time on the calling thread's clock, whatever the jobs it ran recorded
     std::vector<ProbeMetric> metrics;
     std::string not_drawn;  // why the probe got no graphics device, empty when it asked for none or got each one
+    std::string skipped;    // the test data the probe needs and an installed engine does not hold, empty when it ran
 };
 [[nodiscard]] ProbeRun run_probe(const Probe& p);  // resets the profiler, runs the probe in a "probe" zone and times it
 // A graphics device the running probe asked for was not made; its first reason counts, outside run_probe none does. Any thread.
 void note_not_drawn(std::string_view reason);
 [[nodiscard]] std::string running_probe();  // "<subsystem>/<name>", empty outside run_probe
+// Whether this program is an installed engine, which holds no test data; the build library says so at the program's start, a build tree until then.
+void set_installed_engine(bool installed) noexcept;
+[[nodiscard]] bool installed_engine() noexcept;
+// The running probe's test data is not there and it returns this answer: true in an installed engine, where it is skipped; false in a build tree, with an error that says `cure`.
+[[nodiscard]] bool probe_lacks(std::string_view data, std::string_view cure);
 // True while a probe is executing inside run_probe (jage test-scene).
 [[nodiscard]] bool in_test_scene() noexcept;
 

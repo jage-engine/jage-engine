@@ -140,6 +140,12 @@ if(JAGE_BUILD_TESTS)
     add_test(NAME cli.probes_not_drawn COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DREFERENCES=${JAGE_ROOT}/engine/rhi/tests/ref ${_jage_without_layer}
              -DWORK=${CMAKE_CURRENT_BINARY_DIR}/probes-not-drawn -P ${CMAKE_CURRENT_SOURCE_DIR}/probes_not_drawn.cmake)
     set_tests_properties(cli.probes_not_drawn PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
+    # the same absent test data is a skipped probe in the program an install takes and a failure in the build tree's
+    if(TARGET jage_installed)
+        add_test(NAME cli.probes_skipped COMMAND ${CMAKE_COMMAND} -DJAGE=$<TARGET_FILE:jage> -DINSTALLED=$<TARGET_FILE:jage_installed> -DREFERENCES=${JAGE_ROOT}/engine/rhi/tests/ref
+                 -DWORK=${CMAKE_CURRENT_BINARY_DIR}/probes-skipped -P ${CMAKE_CURRENT_SOURCE_DIR}/probes_skipped.cmake)
+        set_tests_properties(cli.probes_skipped PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
+    endif()
     add_test(NAME cli.docs COMMAND jage docs --out ${JAGE_BINARY_ROOT})
     # every command answers --help and -h with its usage and does nothing else, in the CLI and as an MCP tool (manual 02, `jage/core/command.hpp`)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)

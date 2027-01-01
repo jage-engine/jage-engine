@@ -29,7 +29,7 @@ function(step_in dir name)
         set(_limit TIMEOUT ${STEP_TIMEOUT})
     endif()
     execute_process(COMMAND ${CMAKE_COMMAND} -E env --unset=JAGE_DOTNET_ROOT --unset=DOTNET_ROOT --unset=JAGE_SHADER_LIBRARY --unset=JAGE_SHADER_DEPENDENCIES --unset=JAGE_FONT_LIBRARY --unset=JAGE_RUNTIME_ASSEMBLY
-            --unset=JAGE_TESTING_ASSEMBLY --unset=JAGE_WATER_DATA --unset=JAGE_ROOT JAGE_BATCH=1 "HOME=${_work}/home" "JAGE_SHADER_CACHE=${_work}/shader-cache" "JAGE_NATIVE_CACHE=${_work}/native-cache" ${ARGN}
+            --unset=JAGE_TESTING_ASSEMBLY --unset=JAGE_WATER_DATA --unset=JAGE_RHI_REFERENCE_DIR --unset=JAGE_GRAPH_REFERENCE_DIR --unset=JAGE_SCRIPTING_DIR --unset=JAGE_ROOT JAGE_BATCH=1 "HOME=${_work}/home" "JAGE_SHADER_CACHE=${_work}/shader-cache" "JAGE_NATIVE_CACHE=${_work}/native-cache" ${ARGN}
         WORKING_DIRECTORY "${dir}" ${_limit} OUTPUT_VARIABLE _out ERROR_VARIABLE _err RESULT_VARIABLE _rc)
     if(NOT _rc EQUAL 0)
         fail("${name} failed with exit ${_rc}:\n${_out}${_err}")

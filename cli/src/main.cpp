@@ -20,6 +20,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/engine_part.hpp"
 #include "jage/core/mcp_caller.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/core/version.hpp"
 #include "jage/platform/entry.hpp"
 #include "jage/jobs/jobs.hpp"
@@ -145,6 +146,7 @@ void prepare_process_clr_env(int argc, char** argv) {
 int main(int argc, char** argv) {
     const jage::platform::EntryArguments entry_arguments(argc, argv);
 #ifdef JAGE_DEVELOPER_CLI
+    jage::core::set_installed_engine(false);  // no install takes this program, with a release key compiled in or without
     if (argc > 1 && std::string_view(argv[1]) == "play-built") {
         jage::shaders::withhold_compiler();  // the build ships no shader source: its pack answers, as for its own player
         return jage::player::main_entry(argc - 1, argv + 1);

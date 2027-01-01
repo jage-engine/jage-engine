@@ -47,6 +47,11 @@ bool draws_nothing() {
     jage::core::note_not_drawn("the second reason");
     return true;
 }
+bool lacks_its_data() { return jage::core::probe_lacks("the stored picture", "build the target pictures"); }
+std::string g_last_error;
+void keep_errors(const jage::core::Diagnostic& d, void*) {
+    if (d.severity == jage::core::Severity::Error) g_last_error = std::string(d.subsystem) + ": " + std::string(d.message);
+}
 }  // namespace
 
 JAGE_TEST(test_scene, a_probe_that_runs_jobs_reports_at_least_the_time_it_slept) {
@@ -82,6 +87,27 @@ JAGE_TEST(test_scene, a_probe_that_got_no_graphics_device_names_the_first_reason
     JAGE_CHECK(g_probe_inside == "test/undrawn" && jage::core::running_probe().empty());
     const jage::core::ProbeRun next = jage::core::run_probe(jage::core::Probe{"next", "test", &records_nothing});
     JAGE_CHECK(next.ok && next.not_drawn.empty());
+}
+
+// The same absent test data: an installed engine ships none, so the probe is skipped; in a build tree the build left it out.
+JAGE_TEST(test_scene, a_probe_without_its_test_data_is_skipped_in_an_installed_engine_and_fails_in_a_build_tree) {
+    const jage::core::Probe probe{"compares", "test", &lacks_its_data};
+    JAGE_CHECK(!jage::core::installed_engine());
+    void* before_user = nullptr;
+    const jage::core::DiagnosticSink before = jage::core::diagnostic_sink(&before_user);
+    jage::core::replace_diagnostic_sink(&keep_errors, nullptr);
+    const std::uint64_t errors = jage::core::errors_emitted();
+    const jage::core::ProbeRun built = jage::core::run_probe(probe);
+    JAGE_CHECK(!built.ok && built.skipped.empty() && jage::core::errors_emitted() == errors + 1);
+    JAGE_CHECK(g_last_error == "test: compares: this build tree lacks the stored picture: build the target pictures");
+    jage::core::set_installed_engine(true);
+    const jage::core::ProbeRun installed = jage::core::run_probe(probe);
+    JAGE_CHECK(jage::core::probe_lacks("the stored picture", ""));
+    const jage::core::ProbeRun next = jage::core::run_probe(jage::core::Probe{"next", "test", &records_nothing});
+    jage::core::set_installed_engine(false);
+    jage::core::replace_diagnostic_sink(before, before_user);
+    JAGE_CHECK(installed.ok && installed.skipped == "an installed engine does not hold the stored picture" && jage::core::errors_emitted() == errors + 1);
+    JAGE_CHECK(next.ok && next.skipped.empty());
 }
 
 // A failing probe always leaves an error line: its own, or the runner's naming the silent probe, never both.

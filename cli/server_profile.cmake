@@ -83,9 +83,9 @@ if(gpu)
     message(FATAL_ERROR "the server binary links a GPU library: ${gpu}")
 endif()
 execute_process(COMMAND ${jage} test-scene --headless --report ${BINARY_DIR}/test-scene.json OUTPUT_VARIABLE scene RESULT_VARIABLE rc)
-if(NOT rc EQUAL 0 OR NOT scene MATCHES "ok   sim/frame-rates" OR NOT scene MATCHES "ok   sim/snapshot-continues"
+if(NOT rc EQUAL 0 OR scene MATCHES "SKIPPED" OR NOT scene MATCHES "ok   sim/frame-rates" OR NOT scene MATCHES "ok   sim/snapshot-continues"
    OR NOT scene MATCHES "ok   character/third-person" OR NOT scene MATCHES "ok   water/dry_project" OR NOT scene MATCHES "ok   water/shore_surf")
-    message(FATAL_ERROR "the server binary's headless test scene failed (${rc}):\n${scene}")
+    message(FATAL_ERROR "the server binary's headless test scene failed or skipped a probe (${rc}):\n${scene}")
 endif()
 # a command that needs the build library says so in the server binary, which links persist without it
 execute_process(COMMAND ${jage} content release --base ${BINARY_DIR} --cache ${BINARY_DIR}/release-cache OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE rc)

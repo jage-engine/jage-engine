@@ -1545,11 +1545,11 @@ bool probe_zones_render() {
 // the world stage (manual 38, "The world stage"): two builds place the same entities, the forest and the room's lights stand, and a
 // small horizon frame with the layer clouds is the same bits twice
 bool probe_world_stage() {
+    if (!world_stage_available()) return core::probe_lacks("the world stage", "jage-dev test-scene links it");
     r::DeviceDesc dd;
     dd.name = "world-stage-probe";
     std::unique_ptr<r::Device> dev = r::create_device(dd);
     if (!dev || dev->capabilities().backend == r::Backend::Null) return true;  // no GPU: nothing draws
-    if (!world_stage_available()) { core::emit(core::Severity::Error, "weather", "the world stage is not linked"); return false; }
     rn::Renderer rnd(*dev);
     std::string error;
     if (!rnd.init(error)) { core::emit(core::Severity::Error, "weather", "renderer: " + error); return false; }

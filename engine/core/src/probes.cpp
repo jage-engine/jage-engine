@@ -15,9 +15,11 @@ namespace jage::core {
 namespace {
 constinit thread_local std::vector<ProbeMetric>* g_active_metrics = nullptr;
 std::atomic<int> g_test_scene_depth{0};
+constinit std::atomic<bool> g_installed_engine{false};
 
 struct Running {
-    std::string probe, not_drawn;
+    std::string probe, not_drawn, skipped;
+    std::string_view subsystem;
 };
 std::mutex g_running_mutex;
 Running& running() {
@@ -65,6 +67,24 @@ std::string running_probe() {
     return running().probe;
 }
 
+void set_installed_engine(bool installed) noexcept { g_installed_engine.store(installed, std::memory_order_relaxed); }
+bool installed_engine() noexcept { return g_installed_engine.load(std::memory_order_relaxed); }
+
+bool probe_lacks(std::string_view data, std::string_view cure) {
+    const bool installed = installed_engine();
+    std::string probe;
+    std::string_view subsystem;
+    {
+        const std::lock_guard lock(g_running_mutex);
+        Running& r = running();
+        probe = r.probe;
+        subsystem = r.subsystem;
+        if (installed && !probe.empty() && r.skipped.empty()) r.skipped = "an installed engine does not hold " + std::string(data);
+    }
+    if (!installed) emit(Severity::Error, subsystem.empty() ? std::string_view("core") : subsystem, probe.substr(probe.find('/') + 1) + ": this build tree lacks " + std::string(data) + ": " + std::string(cure));
+    return installed;
+}
+
 bool in_test_scene() noexcept { return g_test_scene_depth.load(std::memory_order_relaxed) > 0; }
 
 ProbeRun run_probe(const Probe& p) {
@@ -73,7 +93,7 @@ ProbeRun run_probe(const Probe& p) {
     ProbeRun run;
     std::vector<ProbeMetric>* const prev_metrics = g_active_metrics;
     g_active_metrics = &run.metrics;
-    Running outer = set_running({std::string(p.subsystem) + "/" + std::string(p.name), {}});
+    Running outer = set_running({.probe = std::string(p.subsystem) + "/" + std::string(p.name), .not_drawn = {}, .skipped = {}, .subsystem = p.subsystem});
     const Nanoseconds start = now();
     {
         JAGE_PROFILE_ZONE("probe", "test-scene");
@@ -88,7 +108,9 @@ ProbeRun run_probe(const Probe& p) {
     }
     run.ns = now() - start;
     g_active_metrics = prev_metrics;
-    run.not_drawn = set_running(std::move(outer)).not_drawn;
+    Running ended = set_running(std::move(outer));
+    run.not_drawn = std::move(ended.not_drawn);
+    if (run.ok) run.skipped = std::move(ended.skipped);
     return run;
 }
 

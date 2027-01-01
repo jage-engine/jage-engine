@@ -11,6 +11,7 @@
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/core/platform_descriptor.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/build/pack.hpp"
 #include "jage/platform/process.hpp"
 
@@ -134,6 +135,11 @@ bool engine_in_build_tree() {
     return false;
 #endif
 }
+
+namespace {
+// `jage test-scene` skips a probe for want of test data in an installed engine alone
+[[maybe_unused]] const bool g_kind_said = (core::set_installed_engine(!engine_in_build_tree()), true);
+}  // namespace
 
 std::string test_tool_pins() {
     std::string file;

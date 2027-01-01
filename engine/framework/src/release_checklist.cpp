@@ -344,7 +344,7 @@ ReleaseChecklistItem check_profile_scene_gate(const ReleaseChecklistOptions& opt
         return item;
     }
 
-    std::size_t total_probes = 0;
+    std::size_t total_probes = 0, skipped_probes = 0;
     for (const ReleaseSceneReportRef& ref : opt.scene_reports) {
         if (!item.evidence.empty()) item.evidence += ",";
         item.evidence += ref.report_path;
@@ -395,13 +395,15 @@ ReleaseChecklistItem check_profile_scene_gate(const ReleaseChecklistOptions& opt
             const Value* eto_v = entry.find("timed_out");
             const bool eok = eok_v != nullptr && eok_v->type() == Type::Bool && eok_v->as_bool();
             const bool eto = eto_v != nullptr && eto_v->type() == Type::Bool && eto_v->as_bool();
-            if (!eok || eto) {
+            const bool skipped = !str_field(entry, "skipped").empty() && str_field(entry, "not_drawn").empty();  // an installed engine has no test data for it
+            if ((!eok && !skipped) || eto) {
                 item.status = "fail";
                 item.detail = "test-scene probe " + std::string(sub) + "/" + std::string(name) + (eto ? " timed out" : !str_field(entry, "not_drawn").empty() ? " drew nothing" : " failed") + " for " + ref.platform;
                 return item;
             }
-            if (sub == "framework" && name == "controls") saw_controls = true;
-            if (sub == "framework" && name == "menu-stack") saw_menu_stack = true;
+            if (skipped) ++skipped_probes;
+            if (eok && sub == "framework" && name == "controls") saw_controls = true;
+            if (eok && sub == "framework" && name == "menu-stack") saw_menu_stack = true;
         }
         if (!saw_controls || !saw_menu_stack) {
             item.status = "fail";
@@ -413,7 +415,7 @@ ReleaseChecklistItem check_profile_scene_gate(const ReleaseChecklistOptions& opt
 
     item.status = "pass";
     item.detail = std::to_string(opt.scene_reports.size()) + " platform report(s) passed for profile " + opt.profile +
-                  " (" + std::to_string(total_probes) + " probes)";
+                  " (" + std::to_string(total_probes) + " probes" + (skipped_probes == 0 ? std::string() : ", " + std::to_string(skipped_probes) + " skipped") + ")";
     return item;
 }
 

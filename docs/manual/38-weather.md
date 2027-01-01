@@ -1656,17 +1656,17 @@ jage weather cycle [--stage boxes|world] [--quality auto|low|medium|high] [--hou
 
 `sky`: two runs of the weather probe give one hash (a Clear to Storm transition every 45 steps with its staircase and gusts, the atmosphere's tables, the noon sky view, the sun every three hours), the noon sun puts 60000 to 110000 lux on the ground, and the setting sun's transmittance is red (red over blue above 2).
 
-`sky_render` (`jage test-scene --headless`): the noon zenith is blue and bright, the sunset horizon red, two frames of one moment are the same bits (a failure names the differing pixels and whether a further frame equals the first or the second, and keeps the frames when `JAGE_PROBE_FAILURE_DIR` is set; a GPU error counted by the device fails the probe first, chapter 08, "Probe failures"), the sun's light points at the sun; skipped without a native GPU.
+`sky_render` (`jage test-scene --headless`): the noon zenith is blue and bright, the sunset horizon red, two frames of one moment are the same bits (a failure names the differing pixels and whether a further frame equals the first or the second, and keeps the frames when `JAGE_PROBE_FAILURE_DIR` is set; a GPU error counted by the device fails the probe first, chapter 08, "Probe failures"), the sun's light points at the sun; not drawn without a native GPU.
 
 `fog_layer`: a layer of 0.0039 per m and 150 m under a haze of 0.0002 builds its tables and sky view to the same bits twice, is 900 to 1050 m of visibility at 2 m, its column and span within 0.1 percent of a 1 m march, keeps three quarters of the clear day's light on the ground at 10:00, and the sun's transmittance and the zenith at 1000 m within 0.5 and 5 percent of the clear day's (the bounds of `weather.fog_layer`). `weather.fog_layer` also asks the column from sea level for 100,000 directions from 0.01 to 90 degrees (above 0 and falling as the direction rises, within twice `erfcx`'s error) and for the sun and the moon at 24,000 hours of a day (above 0 from the horizon up, 0 below it).
 
-`cloud_tiers` (`jage test-scene --headless`): the Overcast stage at 64 x 36 draws the layer at Low with Auto, the march at quarter resolution at Low with a volumetric Weather and at Medium, and at half resolution at High; skipped without a native GPU.
+`cloud_tiers` (`jage test-scene --headless`): the Overcast stage at 64 x 36 draws the layer at Low with Auto, the march at quarter resolution at Low with a volumetric Weather and at Medium, and at half resolution at High; not drawn without a native GPU.
 
-`world-stage` (`jage-dev test-scene --headless`): two builds of the world stage place the same entities (hash and count), the forest has at least 300 trees and the room its 16 lamps, and a 64 x 36 horizon frame with the layer clouds is the same bits twice; skipped without a native GPU.
+`world-stage` (`jage-dev test-scene --headless`): two builds of the world stage place the same entities (hash and count), the forest has at least 300 trees and the room its 16 lamps, and a 64 x 36 horizon frame with the layer clouds is the same bits twice; not drawn without a native GPU. `jage` does not link the stage: an installed engine skips the probe, and the build tree's `jage` fails it (chapter 04, "jage test-scene").
 
 `weather_zones`: four zones in a row resolve to one hash twice over 1024 points, each zone's values hold inside it, the world's between them, and the wind rises monotonically across each blend.
 
-`weather_zones_render` (`jage test-scene --headless`): a fog bank ahead, rain around the camera and an overcast's footprint over a clear world: the frame reads its three zones and the rain, two frames of one moment are the same bits (a failure is worded as the sky probe's, chapter 08, "Probe failures"), and the bank changes over a fifth of the picture; skipped without a native GPU.
+`weather_zones_render` (`jage test-scene --headless`): a fog bank ahead, rain around the camera and an overcast's footprint over a clear world: the frame reads its three zones and the rain, two frames of one moment are the same bits (a failure is worded as the sky probe's, chapter 08, "Probe failures"), and the bank changes over a fifth of the picture; not drawn without a native GPU.
 
 ## Profiler
 

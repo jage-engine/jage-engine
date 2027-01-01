@@ -85,7 +85,7 @@ std::string write_scene_report(const std::string& path, const std::string& platf
                                const std::string& engine = "", const std::string& build_profile = "desktop",
                                bool ok = true, bool timed_out = false, std::int64_t ran = 2, std::int64_t failed = -1,
                                const std::string& tag = "", const std::string& source_revision = "",
-                               bool mismatch_probe_len = false, const std::string& backend = "metal", const std::string& not_drawn = "") {
+                               bool mismatch_probe_len = false, const std::string& backend = "metal", const std::string& not_drawn = "", const std::string& skipped = "") {
     const std::int64_t fail_count = failed >= 0 ? failed : (ok && !timed_out ? 0 : 1);
     j::Array probes;
     if (ran > 0) {
@@ -100,11 +100,12 @@ std::string write_scene_report(const std::string& path, const std::string& platf
         j::Object second{
             {"subsystem", j::Value("renderer")},
             {"name", j::Value("frame")},
-            {"ok", j::Value(ok && !timed_out && not_drawn.empty())},
+            {"ok", j::Value(ok && !timed_out && not_drawn.empty() && skipped.empty())},
             {"ns", j::Value(std::int64_t{2000})},
         };
         if (timed_out) second.emplace_back("timed_out", j::Value(true));
         if (!not_drawn.empty()) second.emplace_back("not_drawn", j::Value(not_drawn));
+        if (!skipped.empty()) second.emplace_back("skipped", j::Value(skipped));
         probes.emplace_back(std::move(second));
     }
     j::Object doc{
@@ -262,6 +263,18 @@ JAGE_TEST(release_gate, cryptographic_signing_profile_and_game_repo_revisions) {
         const std::string eng = std::string("1.2.0+") + kRevShort;
         in.scene_reports[1].report_path = write_scene_report(p::join(root, "not-drawn/win.json"), "windows", kRevShort, eng, "desktop", true, false, 2, 0, "", "", false, "d3d12", "no debug layer");
         JAGE_CHECK(!b::validate_release_gate(in, rep, err) && err.find("renderer/frame (drew nothing)") != std::string::npos);
+    }
+    // A probe an installed engine skipped for want of its test data blocks no release and is counted; one that drew nothing or ran out of its time does, whatever else it says.
+    {
+        b::ReleaseGateInput in = make_valid_set(p::join(root, "skipped"), rel_key);
+        const std::string eng = std::string("1.2.0+") + kRevShort;
+        const std::string why = "an installed engine does not hold the stored reference";
+        in.scene_reports[1].report_path = write_scene_report(p::join(root, "skipped/win.json"), "windows", kRevShort, eng, "desktop", true, false, 2, 0, "", "", false, "d3d12", "", why);
+        JAGE_CHECK(b::validate_release_gate(in, rep, err) && rep.depots.size() == 3 && rep.depots[0].probes_skipped == 0 && rep.depots[2].platform == "windows" && rep.depots[2].probes_skipped == 1);
+        in.scene_reports[1].report_path = write_scene_report(p::join(root, "skipped/undrawn.json"), "windows", kRevShort, eng, "desktop", true, false, 2, 0, "", "", false, "d3d12", "no device", why);
+        JAGE_CHECK(!b::validate_release_gate(in, rep, err) && err.find("renderer/frame (drew nothing)") != std::string::npos);
+        in.scene_reports[1].report_path = write_scene_report(p::join(root, "skipped/late.json"), "windows", kRevShort, eng, "desktop", true, true, 2, 0, "", "", false, "d3d12", "", why);
+        JAGE_CHECK(!b::validate_release_gate(in, rep, err) && err.find("renderer/frame (timed out)") != std::string::npos);
     }
     // Missing backend (e.g. a --subsystem core report) and the null backend are refused.
     {

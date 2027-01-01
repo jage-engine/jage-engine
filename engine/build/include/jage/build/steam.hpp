@@ -54,6 +54,7 @@ struct ReleaseDepotEvidence {
     std::string signing_key;
     std::int64_t probes_ran = 0;
     std::int64_t probes_failed = 0;
+    std::int64_t probes_skipped = 0;  // an installed engine has no test data for them
 };
 
 struct ReleaseGateReport {

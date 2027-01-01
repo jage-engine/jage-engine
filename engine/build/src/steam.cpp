@@ -114,7 +114,7 @@ std::string manifest_path_for(const std::string& build_dir) {
 
 bool validate_scene_report_file(const ReleaseSceneEvidence& ev, std::string_view expected_tag, std::string_view expected_game_rev,
                                 std::string_view expected_engine_rev, std::string_view expected_profile,
-                                std::int64_t& ran_out, std::int64_t& failed_out, std::string& error) {
+                                ReleaseDepotEvidence& evidence, std::string& error) {
     const std::string label_ctx = "test-scene report for " + ev.platform + " (" + std::string(expected_profile) + ")";
     Value doc;
     if (!read_json_object(ev.report_path, doc, error, label_ctx)) return false;
@@ -144,7 +144,9 @@ bool validate_scene_report_file(const ReleaseSceneEvidence& ev, std::string_view
         const Value* timed_out = pr.find("timed_out");
         const bool is_ok = ok != nullptr && ok->type() == Type::Bool && ok->as_bool();
         const bool is_timeout = timed_out != nullptr && timed_out->type() == Type::Bool && timed_out->as_bool();
-        if (!is_ok || is_timeout) {
+        const bool is_skipped = !string_field(pr, "skipped").empty() && string_field(pr, "not_drawn").empty();
+        if (is_skipped) ++evidence.probes_skipped;
+        if ((!is_ok && !is_skipped) || is_timeout) {
             const std::string_view sub = string_field(pr, "subsystem");
             const std::string_view name = string_field(pr, "name");
             std::string label = sub.empty() ? std::string(name) : (std::string(sub) + "/" + std::string(name));
@@ -227,8 +229,8 @@ bool validate_scene_report_file(const ReleaseSceneEvidence& ev, std::string_view
         error = label_ctx + " is tagged \"" + std::string(rtag) + "\", expected \"" + std::string(expected_tag) + "\"";
         return false;
     }
-    ran_out = ran->as_int();
-    failed_out = failed->as_int();
+    evidence.probes_ran = ran->as_int();
+    evidence.probes_failed = failed->as_int();
     return true;
 }
 
@@ -438,13 +440,13 @@ bool validate_release_gate(const ReleaseGateInput& input, ReleaseGateReport& out
             return false;
         }
         report_used[rit->second] = true;
-        std::int64_t probes_ran = 0, probes_failed = 0;
+        ReleaseDepotEvidence evidence;
         const std::string& expected_eng = norm_engine_rev.empty() ? engine_commit : norm_engine_rev;
-        if (!validate_scene_report_file(input.scene_reports[rit->second], input.tag, norm_rev, expected_eng, prof, probes_ran, probes_failed, error)) return false;
+        if (!validate_scene_report_file(input.scene_reports[rit->second], input.tag, norm_rev, expected_eng, prof, evidence, error)) return false;
 
         out.depots.push_back(ReleaseDepotEvidence{
             d.platform, d.depot_id, std::string(prof), std::string(build_id), std::string(engine), engine_commit,
-            depot_src_rev, verified_key, probes_ran, probes_failed,
+            depot_src_rev, verified_key, evidence.probes_ran, evidence.probes_failed, evidence.probes_skipped,
         });
     }
     for (std::size_t i = 0; i < report_used.size(); ++i) {
@@ -534,6 +536,7 @@ Value release_gate_json(const ReleaseGateReport& report) {
             {"signing_key", Value(d.signing_key)},
             {"probes_ran", Value(d.probes_ran)},
             {"probes_failed", Value(d.probes_failed)},
+            {"probes_skipped", Value(d.probes_skipped)},
         });
     }
     Object root{

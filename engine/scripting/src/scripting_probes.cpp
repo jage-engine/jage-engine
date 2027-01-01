@@ -21,7 +21,8 @@ bool probe_abi() { return report(api().layout == kAbiLayout && api().size == siz
 bool probe_cpp_reload() {
     RunOptions o;
     o.module = find_script_file(platform::shared_library_name("jage_testgame"));
-    if (o.module.empty()) return report(false, "the C++ test game is not built next to this binary");
+    const std::string rebuilt = find_script_file(platform::shared_library_name("jage_testgame_v2"));
+    if (o.module.empty() || rebuilt.empty()) return core::probe_lacks("the C++ test game", "build the targets jage_testgame and jage_testgame_v2");
     o.steps = 120;
     const RunResult plain = run_game(o);
     o.reload_at = 61;
@@ -34,7 +35,7 @@ bool probe_cpp_reload() {
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(o.module, bytes) || !platform::write_file(copy, bytes)) return report(false, "cannot copy the C++ test game");
     o.module = copy;
-    o.reload_from = find_script_file(platform::shared_library_name("jage_testgame_v2"));
+    o.reload_from = rebuilt;
     const RunResult migrated = run_game(o);
     return report(migrated.ok && migrated.entities == plain.entities && migrated.hash != plain.hash, "the layout-changing reload failed: " + migrated.error);
 }
@@ -45,10 +46,11 @@ bool probe_csharp() {
     RunOptions o;
     o.steps = 120;
     o.module = find_script_file(platform::shared_library_name("jage_testgame"));
+    const std::string assembly = find_script_file("TestGame.dll");
+    if (o.module.empty() || assembly.empty()) return core::probe_lacks("the C# and the C++ test game", "build the targets jage_csharp and jage_testgame");
     const RunResult cpp = run_game(o);
     o.module.clear();
-    o.assembly = find_script_file("TestGame.dll");
-    if (o.assembly.empty()) return report(false, "the C# test game is not built (target jage_csharp)");
+    o.assembly = assembly;
     const RunResult cs = run_game(o);
     o.reload_at = 61;
     const RunResult reloaded = run_game(o);

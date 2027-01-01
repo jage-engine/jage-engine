@@ -2671,7 +2671,7 @@ A push installs the [pinned tool](01-building-and-cli.md#publishing-tool) on dem
 ## CI and the release pipeline
 
 - Run `tools/gates/patch_gate.sh` to check that building the test game twice gives a zero delta and to check patch budgets.
-- Run `jage release verify` before upload. Verify that every depot has the tagged revision, release profile and a passing probe report for its own platform, with every probe drawn. Check the framework checklist as well when `settings.framework` is enabled.
+- Run `jage release verify` before upload. Verify that every depot has the tagged revision, release profile and a passing probe report for its own platform, with every probe drawn; one an installed engine skipped for want of its test data is no failure. Check the framework checklist as well when `settings.framework` is enabled.
 - Archive each platform's symbols beside the build. Rebase the macOS build on macOS before signing. Keep the game libraries and manifest of the last successful upload as the base for code patches. A preview or failed upload leaves that base unchanged.
 - `jage release steam --app <id> --depot <platform>=<depot id>=<build dir>... --out <dir> [--branch <beta branch>] [--output <BuildOutput>] [--upload]` (MCP twin `cli.release`) writes `app_build_<app>.vdf` (`Preview` 1 unless `--upload`, `SetLive` only with a branch, `BuildOutput`, one line per depot) and `depot_build_<depot>.vdf` per platform (the build folder as `ContentRoot`, everything mapped recursively, `*.pdb`, `*.dSYM`, `*.debug` and the folder's marker and lock `.jage-build*` excluded), the description being the product, version and each platform's build id, never a time.
 

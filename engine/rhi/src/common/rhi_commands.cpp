@@ -481,19 +481,26 @@ int cmd_rhi_pipelines(std::span<const std::string_view> args) {
 }
 
 bool probe_reference_set() {
+    const std::string dir = reference_dir();
+    const auto stored = [](const ReferenceCase& c) { return std::string(c.name) + (c.compute ? ".bin" : ".rgba"); };
+    for (const ReferenceCase& c : reference_cases())
+        if (const std::string file = platform::join(dir, stored(c)); !platform::exists(file)) return core::probe_lacks("the stored reference " + stored(c), "there is no file " + file);
+    const auto fail = [](const std::string& what) {
+        core::emit(core::Severity::Error, "rhi", "reference-set: " + what);
+        return false;
+    };
     DeviceDesc dd;
     dd.validation = true;
     std::unique_ptr<Device> dev = create_device(dd);
-    if (dev == nullptr) return false;
+    if (dev == nullptr) return fail("no device was made");
     const bool raster = dev->capabilities().backend != Backend::Null;
-    const std::string dir = reference_dir();
     for (const ReferenceCase& c : reference_cases()) {
         if (c.needs_raster && !raster) continue;
         std::vector<std::uint8_t> out, ref;
         std::string error;
-        if (!render_reference(*dev, c, out, error)) return false;
-        if (!platform::read_file(platform::join(dir, std::string(c.name) + (c.compute ? ".bin" : ".rgba")), ref)) return false;
-        if (compare_reference(out, ref, 1) != 0) return false;
+        if (!render_reference(*dev, c, out, error)) return fail(std::string(c.name) + " was not drawn: " + error);
+        if (!platform::read_file(platform::join(dir, stored(c)), ref)) return fail("cannot read " + stored(c) + " in " + dir);
+        if (const std::size_t differ = compare_reference(out, ref, 1); differ != 0) return fail(std::to_string(differ) + " bytes differ from " + stored(c));
     }
     return true;
 }
