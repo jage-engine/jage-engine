@@ -92,6 +92,8 @@ public:
     [[nodiscard]] Step next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded, bool calm = false);
     [[nodiscard]] Choice choice() const { return {tiers_[index_].tier, scale_}; }
     [[nodiscard]] bool possible() const { return index_ < tiers_.size() && (index_ > 0 || (!tiers_[index_].fixed && scale_ > kLowestScale)); }
+    // the tier a next lowering can come to; empty where choice() has the lowest
+    [[nodiscard]] std::string_view below() const { return index_ > 0 && index_ < tiers_.size() ? std::string_view(tiers_[index_ - 1].tier) : std::string_view(); }
     // whether choice() draws at another scale than its tier does by itself
     [[nodiscard]] bool scaled() const { return std::abs(scale_ - tiers_[index_].scale) > kSame; }
     [[nodiscard]] double first_ms() const { return first_ms_; }  // with what the game started with

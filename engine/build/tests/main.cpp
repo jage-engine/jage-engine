@@ -14,6 +14,7 @@
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/rhi/rhi.hpp"
 #include "jage/shaders/compiler.hpp"
 #include "jage/test/test.hpp"
 
@@ -101,16 +102,23 @@ int stand_in(std::string_view mode, int argc, char** argv) {
         return p::write_text(list, "") ? 0 : 4;
     }
     // one census run by its tier: "a" plays alone, with "meet" the runs "b" and "c" wait for each other, "refused" ends with exit 7, "killed" by SIGKILL
-    if (mode == "runs" || mode == "meet") {
+    if (mode == "runs" || mode == "meet" || mode == "tiers") {
         bool confined = false;
         if (std::string refusal; !p::adopt_confinement(confined, refusal)) return 9;
-        std::string cache, tier, log, left_out;
+        std::string cache, tier, log, left_out, list;
         for (int i = 1; i + 1 < argc; ++i) {
             const std::string_view a = argv[i];
             if (a == "--tier") tier = argv[i + 1];
             if (a == "--shader-requests") log = argv[i + 1];
             if (a == "--left-out" && !p::read_text(argv[i + 1], left_out)) return 4;
+            if (a == "--pipeline-list") list = argv[i + 1];
             if ((a == "--pipeline-list" || a == "--glyph-list") && !p::write_text(argv[i + 1], "")) return 4;
+        }
+        // with "tiers" two compute pipelines a run, the second of "a" the first of "b"
+        if (mode == "tiers") {
+            std::string bytes(jage::rhi::pipeline_list_format());
+            for (int k = 0; k < 2; ++k) bytes += std::string("\x09\0\0\0C", 5) + static_cast<char>((tier == "a" ? 1 : 2) + k) + std::string(7, '\0');
+            if (!p::write_text(list, bytes)) return 4;
         }
         // as a player does: the game's role folder, and the preferences it finds there
         p::set_application_name("jage-census-test");

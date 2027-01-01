@@ -22,7 +22,7 @@ namespace jage::rhi {
 namespace {
 
 constexpr std::string_view kMagic = "SFPIPE04";
-constexpr std::uint8_t kShader = 'S', kGraphics = 'G', kCompute = 'C', kFeature = 'F';
+constexpr std::uint8_t kShader = 'S', kGraphics = 'G', kCompute = 'C', kFeature = 'F', kTier = 'T';
 constexpr std::size_t kMaxCaptureOutputs = 64;
 using Record = std::vector<std::uint8_t>;  // a tag and what it describes, little-endian
 
@@ -275,6 +275,21 @@ Record feature_record(std::string_view name) {
     w.str(name);
     return std::move(w.out);
 }
+// a quality tier and the hashes of the pipeline records its runs made, in order
+Record tier_record(std::string_view tier, const std::set<std::uint64_t>& pipelines) {
+    Writer w;
+    w.u8(kTier);
+    w.str(tier);
+    for (const std::uint64_t hash : pipelines) w.u64(hash);
+    return std::move(w.out);
+}
+std::string_view read_tier(const Record& rec, std::set<std::uint64_t>& pipelines) {
+    Reader r{rec, 1};
+    const std::string_view tier = r.view();
+    for (std::uint64_t hash = r.u64(); r.ok; hash = r.u64()) pipelines.insert(hash);
+    return tier;
+}
+bool is_pipeline(const Record& rec) noexcept { return rec[0] == kGraphics || rec[0] == kCompute; }
 std::vector<std::uint8_t> write_without(const std::set<Record>& records, const std::map<Record, std::string>& groups, std::span<const std::string> left_out) {
     std::set<Record> kept;
     for (const Record& rec : records) {
@@ -337,6 +352,76 @@ bool pipeline_list_features(std::span<const std::uint8_t> list, std::vector<std:
         else features.push_back(std::move(name));
     }
     return known;
+}
+std::vector<std::uint8_t> pipeline_list_with_tier(std::span<const std::uint8_t> list, std::string_view tier, std::span<const std::uint8_t> made) {
+    std::set<Record> records, of_tier;
+    read_list(list, records);
+    read_list(made, of_tier);
+    std::set<std::uint64_t> hashes;
+    std::erase_if(records, [&](const Record& rec) {
+        std::set<std::uint64_t> known;
+        if (rec[0] != kTier || read_tier(rec, known) != tier) return false;
+        hashes.merge(known);
+        return true;
+    });
+    for (const Record& rec : of_tier)
+        if (is_pipeline(rec)) hashes.insert(record_hash(rec));
+    records.insert(tier_record(tier, hashes));
+    return write_list(records);
+}
+std::vector<std::uint8_t> pipeline_list_beside(std::span<const std::uint8_t> own, std::span<const std::uint8_t> built) {
+    std::set<Record> records, of_build, out;
+    read_list(own, records);
+    read_list(built, of_build);
+    std::set<std::string, std::less<>> tiers;
+    std::set<std::uint64_t> listed;
+    for (const Record& rec : of_build) {
+        std::set<std::uint64_t> known;
+        if (rec[0] == kTier) tiers.emplace(read_tier(rec, known));
+        else if (is_pipeline(rec)) listed.insert(record_hash(rec));
+    }
+    for (const Record& rec : records) {
+        std::set<std::uint64_t> known;
+        const std::string_view tier = rec[0] == kTier ? read_tier(rec, known) : std::string_view{};
+        if (!tiers.contains(tier)) { out.insert(rec); continue; }
+        std::erase_if(known, [&](std::uint64_t hash) { return listed.contains(hash); });
+        out.insert(tier_record(tier, known));
+    }
+    return write_list(out);
+}
+std::vector<std::uint8_t> pipeline_list_of_tier(std::span<const std::uint8_t> list, std::string_view tier) {
+    std::set<Record> records;
+    read_list(list, records);
+    std::set<std::uint64_t> own, others;
+    bool named = false;
+    for (const Record& rec : records) {
+        std::set<std::uint64_t> known;
+        if (rec[0] != kTier) continue;
+        const bool is_own = read_tier(rec, known) == tier;
+        named = named || is_own;
+        (is_own ? own : others).merge(known);
+    }
+    if (!named) return write_list(records);
+    std::set<Record> left_out;
+    for (const Record& rec : records) {
+        if (!is_pipeline(rec)) continue;
+        if (const std::uint64_t hash = record_hash(rec); others.contains(hash) && !own.contains(hash)) left_out.insert(rec);
+    }
+    if (left_out.empty()) return write_list(records);
+    std::set<std::uint64_t> asked, dropped;
+    for (const Record& rec : records) {
+        if (!is_pipeline(rec)) continue;
+        std::set<std::uint64_t>& keys = left_out.contains(rec) ? dropped : asked;
+        Reader r{rec, 1};
+        keys.insert(r.u64());
+        if (rec[0] == kGraphics) keys.insert(r.u64());
+    }
+    std::erase_if(records, [&](const Record& rec) {
+        if (rec[0] != kShader) return left_out.contains(rec);
+        const std::uint64_t key = Reader{rec, 1}.u64();
+        return dropped.contains(key) && !asked.contains(key);
+    });
+    return write_list(records);
 }
 
 struct PipelineRecording::Data {
@@ -580,7 +665,7 @@ std::vector<std::uint8_t> subtract_pipeline_lists(std::span<const std::uint8_t> 
     read_list(list, records);
     read_list(made, done);
     for (const Record& r : done)
-        if (r[0] != kShader) records.erase(r);
+        if (r[0] != kShader && r[0] != kTier) records.erase(r);
     // a shader the start made stays only where a pipeline still to make asks for it
     std::set<std::uint64_t> asked;
     for (const Record& r : records) {
@@ -681,6 +766,7 @@ std::vector<std::uint8_t> retarget_pipeline_list(std::span<const std::uint8_t> l
                                                  std::span<const std::pair<Format, Format>> formats) {
     std::set<Record> in, out;
     read_list(list, in);
+    std::map<std::uint64_t, std::uint64_t> renamed;  // a pipeline record's hash here and there
     const auto put_key = [](Record& rec, std::size_t at, std::uint64_t key) { for (int i = 0; i < 8; ++i) rec[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(key >> (8 * i)); };
     for (const Record& rec : in) {
         if (rec[0] == kFeature) { out.insert(rec); continue; }
@@ -721,7 +807,16 @@ std::vector<std::uint8_t> retarget_pipeline_list(std::span<const std::uint8_t> l
             for (const std::size_t at : colors)
                 for (const auto& [from, to] : formats)
                     if (copy[at] == static_cast<std::uint8_t>(from)) { copy[at] = static_cast<std::uint8_t>(to); break; }
+        renamed.emplace(record_hash(rec), record_hash(copy));
         out.insert(std::move(copy));
+    }
+    for (const Record& rec : in) {
+        if (rec[0] != kTier) continue;
+        std::set<std::uint64_t> here, there;
+        const std::string_view tier = read_tier(rec, here);
+        for (const std::uint64_t hash : here)
+            if (const auto it = renamed.find(hash); it != renamed.end()) there.insert(it->second);
+        out.insert(tier_record(tier, there));
     }
     return write_list(out);
 }
@@ -822,7 +917,8 @@ std::uint64_t by_key_of(const Record& rec) {
 }
 }  // namespace
 
-std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel, ReplayPart part) {
+std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel, const ParallelFor& parallel, ReplayPart part,
+                             std::vector<std::uint8_t>* came_to) {
     std::set<Record> records;
     read_list(list, records);
     const DroppedUnsupported lacking = drop_unsupported(records, device.capabilities());
@@ -866,7 +962,9 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         std::vector<std::string> capture_names;
         std::vector<std::string_view> capture_views;
         GraphicsPipelineDesc graphics;
+        const Record* record = nullptr;
         bool ahead = false;  // made and kept ahead, or kept ahead already
+        bool tried = false;
     };
     auto index_of = [&](std::uint64_t key) -> std::size_t {
         const auto it = by_key.find(key);
@@ -878,6 +976,7 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         Reader r{rec, 1};
         if (rec[0] == kCompute) {
             Pipeline p;
+            p.record = &rec;
             p.compute = true;
             p.first_key = r.u64();
             p.first = index_of(p.first_key);
@@ -888,6 +987,7 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
         if (rec[0] != kGraphics) continue;
         const std::uint64_t vertex = r.u64(), fragment = r.u64();
         Pipeline p;
+        p.record = &rec;
         p.attributes.resize(std::min<std::uint32_t>(r.u32(), 64));
         for (VertexAttribute& a : p.attributes) {
             a.location = r.u32();
@@ -987,6 +1087,7 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
     run(pipelines.size(), [&](std::size_t i) {
         Pipeline& p = pipelines[i];
         if (cancelled()) return;
+        p.tried = true;
         const ShaderObject* first = shaders[p.first].object.get();
         const ShaderObject* second = p.second != SIZE_MAX ? shaders[p.second].object.get() : nullptr;
         if (p.compute) {
@@ -1018,6 +1119,16 @@ std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list,
     });
     std::size_t made = 0;
     for (const Pipeline& p : pipelines) made += p.ahead ? 1 : 0;
+    if (came_to != nullptr) {
+        std::set<Record> tried;
+        for (const Pipeline& p : pipelines) {
+            if (!p.tried) continue;
+            tried.insert(*p.record);
+            tried.insert(*shaders[p.first].record);
+            if (p.second != SIZE_MAX) tried.insert(*shaders[p.second].record);
+        }
+        *came_to = write_list(tried);
+    }
     if (part != ReplayPart::Shaders && !cancelled()) {
         // each listed pipeline left unmade, by its stages' entries and why
         const auto stage = [&](std::uint64_t key) {

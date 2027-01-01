@@ -320,7 +320,7 @@ private:
 [[nodiscard]] std::vector<std::uint8_t> recorded_pipelines_without(std::span<const std::string> groups);
 [[nodiscard]] std::vector<std::uint8_t> merge_pipeline_lists(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b);
 [[nodiscard]] std::size_t pipeline_list_size(std::span<const std::uint8_t> list);  // its pipelines
-// `list` without the pipelines `made` holds too: what a replay still has to make. A shader `made` holds stays only where a pipeline left asks for it.
+// `list` without the pipelines `made` holds too: what a replay still has to make. A shader `made` holds stays only where a pipeline left asks for it, and the tiers stay named.
 [[nodiscard]] std::vector<std::uint8_t> subtract_pipeline_lists(std::span<const std::uint8_t> list, std::span<const std::uint8_t> made);
 [[nodiscard]] bool is_pipeline_list(std::span<const std::uint8_t> bytes) noexcept;  // starts with the list's magic
 [[nodiscard]] std::string_view pipeline_list_format() noexcept;  // the magic this engine writes and reads: "SFPIPE04"
@@ -681,11 +681,18 @@ enum class ReplayPart : std::uint8_t { Everything, Shaders, Pipelines };
 // A census list's features (manual 26, "Prewarm"): the groups of the renderer's own pipelines the game turns on, as records of the list.
 [[nodiscard]] std::vector<std::uint8_t> pipeline_list_with_features(std::span<const std::uint8_t> list, std::span<const std::string> features);
 [[nodiscard]] bool pipeline_list_features(std::span<const std::uint8_t> list, std::vector<std::string>& features);  // false: the list names none
+// A list's quality tiers (manual 08, "Pipeline lists: the tiers"): `list` with a record that `tier` drew the pipelines of `made`, beside those it was said to draw.
+[[nodiscard]] std::vector<std::uint8_t> pipeline_list_with_tier(std::span<const std::uint8_t> list, std::string_view tier, std::span<const std::uint8_t> made);
+// `list` without the pipelines only other tiers drew and the shaders only those ask for; the whole list where it does not name `tier`.
+[[nodiscard]] std::vector<std::uint8_t> pipeline_list_of_tier(std::span<const std::uint8_t> list, std::string_view tier);
+// The list a start wrote itself, to merge with the build's: whose a pipeline of the build's list is, that list alone says.
+[[nodiscard]] std::vector<std::uint8_t> pipeline_list_beside(std::span<const std::uint8_t> own, std::span<const std::uint8_t> built);
 // While recording: the graphics pipelines a device made or took from DeviceDesc::proven_pipelines, none only described: hashes of their records, sorted.
 [[nodiscard]] std::set<std::uint64_t> made_graphics_pipelines();
 void record_described_pipelines();  // while recording: the described pipelines enter the recording, made or not (a census lists them)
+// `came_to`: the pipelines it tried before a cancel, with their shaders.
 [[nodiscard]] std::size_t replay_pipelines(Device& device, std::span<const std::uint8_t> list, const std::atomic<bool>* cancel = nullptr, const ParallelFor& parallel = {},
-                                           ReplayPart part = ReplayPart::Everything);
+                                           ReplayPart part = ReplayPart::Everything, std::vector<std::uint8_t>* came_to = nullptr);
 // `list` without the graphics pipelines of a sample count `caps` lacks and the shaders only they ask for; a replay leaves the same out, counted in one Info.
 [[nodiscard]] std::vector<std::uint8_t> supported_pipeline_list(std::span<const std::uint8_t> list, const Capabilities& caps);
 

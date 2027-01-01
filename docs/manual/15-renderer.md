@@ -18542,10 +18542,10 @@ their replays are cancelled and parked, so the main thread never waits for a com
 
 1. Replay. The request's pipeline list replays on a job with `rhi::replay_pipelines`, so the
    driver's compiles leave the frame path. A fixed-rate run, the hardware test and a run that never
-   has the renderer's worker pass the whole list (chapter 26, "Loading
-   screen"; the player merges the build's `cache/pipelines.list` with its own, reads both once,
+   has the renderer's worker pass what the asked tier has in the list (chapter 26, "The tiers of the
+   list"; the player merges the build's `cache/pipelines.list` with its own, reads both once,
    and keeps the merged list). Every other run, `jage play` and `--no-prewarm` too, passes the renderer's own passes nobody has made
-   yet, since the worker makes the materials of step 2, and
+   yet, since the worker makes the materials of step 2 and in a shipped game the thread beside play the asked tier's list, and
    no list where only `render_scale` changes. The worker starts with the start's first frame: a change
    asked before it, in a system's `OnCreate` or first update, is requested in the next frame. It asks with
    `beside`: step 2 then begins while the

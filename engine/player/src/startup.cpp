@@ -303,6 +303,7 @@ core::json::Value report_json(const Report& report) {
         l.emplace_back("warm_objects", Value(static_cast<std::int64_t>(report.objects_warm)));
         l.emplace_back("warm_frames", Value(static_cast<std::int64_t>(report.warm_frames)));
         l.emplace_back("warm_placed", Value(static_cast<std::int64_t>(report.warm_placed)));
+        l.emplace_back("listed_tier", Value(report.listed_tier));
         l.emplace_back("listed_pipelines", Value(static_cast<std::int64_t>(report.listed_pipelines)));
         l.emplace_back("replayed_pipelines", Value(static_cast<std::int64_t>(report.replayed_pipelines)));
         l.emplace_back("skipped_pipelines", Value(static_cast<std::int64_t>(report.skipped_pipelines)));
@@ -364,12 +365,14 @@ core::json::Value report_json(const Report& report) {
     sh.emplace_back("pipelines", Value(static_cast<std::int64_t>(report.pipelines_made)));
     sh.emplace_back("pipeline_ms", Value(ms(report.pipeline_ns)));
     sh.emplace_back("replay_ms", Value(ms(report.replay_ns)));
+    sh.emplace_back("listed_tier", Value(report.listed_tier));
     sh.emplace_back("listed_pipelines", Value(static_cast<std::int64_t>(report.listed_pipelines)));
     sh.emplace_back("skipped_pipelines", Value(static_cast<std::int64_t>(report.skipped_pipelines)));
     sh.emplace_back("replayed_pipelines", Value(static_cast<std::int64_t>(report.replayed_pipelines)));
     sh.emplace_back("unmade_pipelines", Value(static_cast<std::int64_t>(report.unmade_pipelines)));
     sh.emplace_back("replay_in_play", Value(report.replay_in_play));
     sh.emplace_back("replay_pauses", Value(static_cast<std::int64_t>(report.replay_pauses)));
+    sh.emplace_back("other_tier_pipelines", Value(static_cast<std::int64_t>(report.other_tier_pipelines)));
     sh.emplace_back("pack_misses", Value(static_cast<std::int64_t>(report.pack_misses)));
     sh.emplace_back("threaded_pipelines", Value(static_cast<std::int64_t>(report.threaded_pipelines)));
     sh.emplace_back("threaded_pipelines_late", Value(static_cast<std::int64_t>(report.threaded_pipelines_late)));

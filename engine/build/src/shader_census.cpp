@@ -752,6 +752,8 @@ bool run_census(std::string_view project, std::string_view profile, const std::v
             r.add(status, std::string(l.substr(t2 + 1)));
         }
     }
+    if (ok)
+        for (const auto& [tier, list_bytes] : per_tier) pipelines = rhi::pipeline_list_with_tier(pipelines, tier, list_bytes);
     if (ok && tier_pipelines != nullptr) {
         tier_pipelines->clear();
         for (const auto& [tier, list_bytes] : per_tier) {

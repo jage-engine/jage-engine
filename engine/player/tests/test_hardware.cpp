@@ -289,6 +289,13 @@ private:
     double at_ = 1000;
 };
 // The first start on that chip, whose frame takes `fixed` ms and `pixels` ms at the full size; returns what it draws with in the end and the time that takes.
+JAGE_TEST(hardware_stats, the_next_tier_a_check_can_come_to_is_the_one_below_its_choice) {
+    using Start = hw::FirstStart;
+    const std::vector<Start::Choice> tiers{{"low", 0.75}, {"medium", 1}, {"high", 1}};
+    JAGE_CHECK(Start(tiers, {"high", 1}, 16).below() == "medium" && Start(tiers, {"medium", 1}, 16).below() == "low");
+    JAGE_CHECK(Start(tiers, {"low", 0.75}, 16).below().empty() && Start(tiers, {"absent", 1}, 16).below().empty());
+}
+
 struct Started { hw::FirstStart::Choice choice; double ms = 0; int lowered = 0; };
 Started first_start_on(double fixed, double pixels, double early, double budget) {
     hw::FirstStart f({{"low", 0.75}, {"medium", 1}, {"high", 1}}, {"high", 1}, budget);

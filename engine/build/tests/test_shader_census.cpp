@@ -1250,6 +1250,29 @@ JAGE_TEST(shader_census, a_confined_builds_players_write_their_census_below_the_
     JAGE_CHECK(requests.size() == 3 && p::list_directory(p::join(project, "cache/build"), left) && left.size() == 1 && left[0].name == "shaders-test");
 }
 
+JAGE_TEST(shader_census, the_list_of_a_census_names_the_pipelines_of_each_tier) {
+    const jage::test::TempDir project_dir = scratch("tiers");
+    const std::string& project = project_dir.path();
+    std::vector<d::CensusRun> runs(2);
+    runs[0].frames = runs[1].frames = 1;
+    runs[0].tier = "a";
+    runs[1].tier = "b";
+    std::map<std::string, d::CensusRequest> requests;
+    std::vector<std::uint8_t> pipelines;
+    std::vector<jage::build::TierPipelineCount> counts;
+    std::string error;
+    const StandIn child("tiers", "120");
+    JAGE_CHECK(d::run_census(project, "desktop", {}, {}, runs, p::join(project, "shaders"), requests, pipelines, error, jage::rhi::TargetLimits::None, {}, nullptr, &counts));
+    if (!error.empty()) std::printf("    %s\n", error.c_str());
+    const auto keys = [&](std::string_view tier) {
+        std::vector<std::uint64_t> out;
+        for (const jage::rhi::ListedPipeline& listed : jage::rhi::describe_pipeline_list(jage::rhi::pipeline_list_of_tier(pipelines, tier))) out.push_back(listed.first_key);
+        return out;
+    };
+    JAGE_CHECK(counts.size() == 2 && counts[0].pipelines == 2 && counts[1].pipelines == 2 && jage::rhi::pipeline_list_size(pipelines) == 3);
+    JAGE_CHECK(keys("a") == std::vector<std::uint64_t>({1, 2}) && keys("b") == std::vector<std::uint64_t>({2, 3}));
+}
+
 // Bug: a census run read the whole project, development scenes and all; the build names what it leaves out to every run, and to none when that is nothing.
 JAGE_TEST(shader_census, a_census_run_gets_the_list_of_what_the_build_leaves_out) {
     const jage::test::TempDir project_dir = scratch("left-out");

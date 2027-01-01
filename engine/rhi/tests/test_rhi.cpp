@@ -384,6 +384,60 @@ JAGE_TEST(null, a_retargeted_list_takes_the_other_keys_and_the_frame_format) {
     JAGE_CHECK(r::pipeline_list_size(r::retarget_pipeline_list(list, find)) == 0);
 }
 
+// What each quality tier drew stands in the list: a tier's part has its pipelines, those no tier drew and the shaders they use.
+JAGE_TEST(null, a_list_gives_the_pipelines_of_one_tier_and_keeps_the_tiers_through_a_merge_and_a_retarget) {
+    auto dev = null_device();
+    r::record_pipelines(true);
+    const std::uint8_t code[4] = {1, 2, 3, 4};
+    std::vector<std::unique_ptr<r::ShaderObject>> stages;
+    std::map<std::uint64_t, r::RetargetedShader> other;
+    for (std::uint64_t i = 0; i < 4; ++i) {
+        r::ShaderDesc sd;
+        sd.code = code;
+        sd.stage = i == 0 ? r::ShaderStage::Vertex : r::ShaderStage::Fragment;
+        sd.code_hash = 0x5111'0000'0000'0010ull + i;
+        sd.name = "tier-stage";
+        other[sd.code_hash].key = 0x5222'0000'0000'0010ull + i;
+        stages.push_back(dev->create_shader(sd));
+        JAGE_CHECK(stages.back() != nullptr);
+    }
+    // a pipeline of the vertex stage with fragment stage `i`, and the recording so far
+    const auto drawn = [&](std::size_t i, r::Format format) {
+        r::GraphicsPipelineDesc pd;
+        pd.vertex = stages[0].get();
+        pd.fragment = stages[i].get();
+        pd.color_formats[0] = format;
+        pd.name = "tier";
+        const r::PipelineHandle h = dev->create_graphics_pipeline(pd);
+        JAGE_CHECK(h.valid());
+        dev->destroy(h);
+        return r::recorded_pipelines();
+    };
+    const std::vector<std::uint8_t> shared = drawn(1, r::Format::RGBA8Unorm), low = drawn(2, r::Format::RGBA8Unorm), three = drawn(3, r::Format::BGRA8Unorm), all = drawn(1, r::Format::RGBA16Float);
+    r::record_pipelines(false);
+    const std::vector<std::uint8_t> high = r::merge_pipeline_lists(r::subtract_pipeline_lists(three, low), shared);
+    const std::vector<std::uint8_t> list = r::merge_pipeline_lists(r::pipeline_list_with_tier(all, "low", low), r::pipeline_list_with_tier(all, "high", high));
+    const auto stages_of = [](const std::vector<std::uint8_t>& l) {
+        std::set<std::uint64_t> keys;
+        for (const r::ListedPipeline& p : r::describe_pipeline_list(l)) keys.insert(p.second_key & 0xF);
+        return keys;
+    };
+    const std::vector<std::uint8_t> at_low = r::pipeline_list_of_tier(list, "low"), at_high = r::pipeline_list_of_tier(list, "high");
+    std::printf("    %zu pipelines, %zu at low, %zu at high, %zu bytes and %zu without the tiers\n", r::pipeline_list_size(list), r::pipeline_list_size(at_low), r::pipeline_list_size(at_high), list.size(), all.size());
+    // the shared one, the tier's own and the one no tier drew
+    JAGE_CHECK(r::pipeline_list_size(list) == 4 && r::pipeline_list_size(at_low) == 3 && r::pipeline_list_size(at_high) == 3);
+    JAGE_CHECK(stages_of(at_low) == std::set<std::uint64_t>({1, 2}) && stages_of(at_high) == std::set<std::uint64_t>({1, 3}));
+    // the other tier's shader goes with its pipeline
+    JAGE_CHECK(list.size() - at_low.size() > all.size() - three.size() && at_low.size() < list.size());
+    JAGE_CHECK(r::pipeline_list_of_tier(list, "ultra") == list && r::pipeline_list_of_tier(all, "low") == all);
+    // a second record of a tier adds to what it drew
+    JAGE_CHECK(r::pipeline_list_size(r::pipeline_list_of_tier(r::pipeline_list_with_tier(list, "low", three), "low")) == 4);
+    const auto find = [&other](std::uint64_t k) { const auto it = other.find(k); return it != other.end() ? &it->second : nullptr; };
+    const std::pair<r::Format, r::Format> formats[] = {{r::Format::BGRA8Unorm, r::Format::RGBA8Unorm}};
+    const std::vector<std::uint8_t> there = r::retarget_pipeline_list(list, find, formats);
+    JAGE_CHECK(r::pipeline_list_size(there) == 4 && stages_of(r::pipeline_list_of_tier(there, "low")) == std::set<std::uint64_t>({1, 2}) && stages_of(r::pipeline_list_of_tier(there, "high")) == std::set<std::uint64_t>({1, 3}));
+}
+
 JAGE_TEST(null, swapchain_vsync_count_is_kept_changed_and_capped) {
     auto dev = null_device();
     r::SwapchainDesc sd;

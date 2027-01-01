@@ -55,6 +55,7 @@
 #include "options.hpp"
 #include "ui_hold.hpp"
 #include "render_thread.hpp"
+#include "replay_order.hpp"
 #include "replay_pause.hpp"
 #include "bench_host.hpp"
 #include "ride.hpp"
@@ -664,6 +665,8 @@ struct Host::Impl {
     bool replay_started = false;
     std::atomic<bool> replay_cancel{false};
     detail::ReplayPause replay_pause;
+    detail::ReplayOrder replay_order;
+    detail::ReplayTier below_tier;  // what the first start's check may lower the picture to
     struct MemoryNote { std::string tier; std::uint32_t width = 0, height = 0; bool dynamic_gi = false, due = false; } memory_note;  // taken at the first frame of play
     static constexpr std::int64_t kReplayStoreNs = 5'000'000'000;  // the replay beside play stores the pipeline cache this often
     bool load_ok = false;
@@ -2982,7 +2985,7 @@ struct Host::Impl {
             ok = stage->prepare_fade(*device, render_settings.output_mode != r::OutputMode::SDR, e);
             if (ok) {
                 report.replay_in_play = replay_in_play();
-                if (options.prewarm) replay_lists(load_cancel, true, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
+                if (options.prewarm) replay_lists(load_cancel, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
                 warm_up();
                 // a player the system ends never destroys its device: what the start compiled is stored here
                 device->pipeline_cache_flush();
@@ -2991,7 +2994,7 @@ struct Host::Impl {
         } else if (ok && options.prewarm && device) {
             // without the splash as behind it: a shipped start makes the shader objects here and the pipelines beside play
             report.replay_in_play = replay_in_play();
-            replay_lists(load_cancel, true, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
+            replay_lists(load_cancel, report.replay_in_play ? r::ReplayPart::Shaders : r::ReplayPart::Everything);
             if (report.replay_in_play && renderer && !load_cancel.load()) renderer->warm_cluster_pipelines();
             if (options.pipeline_list.empty()) r::record_pipelines(false);  // no list of this start is saved
         }
@@ -3047,10 +3050,10 @@ struct Host::Impl {
         return local_list;
     }
 
-    void read_local_list(std::vector<std::uint8_t>& last) {
+    void read_local_list(std::vector<std::uint8_t>& last, std::span<const std::uint8_t> built) {
         const platform::EngineRootAccess own_folder(platform::EngineRoot::Loading, platform::parent_path(list_file()), platform::EngineFolderOnly{});
         const auto& file = list_file();
-        if (!file.empty()) (void)platform::read_file(file, last);
+        if (!file.empty() && platform::read_file(file, last)) last = r::pipeline_list_beside(last, built);
     }
     // A shipped player's start on the wall clock: the frames make what they draw, the list waits for play (manual 26, "Prewarm").
     bool replay_in_play() const { return options.prewarm && !waits_for_loads() && shipped_shaders(); }
@@ -3059,6 +3062,7 @@ struct Host::Impl {
         if (!device) { scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true); return; }
         replay_cancel.store(false);
         replay_pause.begin();
+        replay_order.begin();
         tell_replay(true);
         replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) { static_cast<Impl*>(self)->replay_beside_play(); }, this, replay_thread);
         if (!replay_started) {
@@ -3066,35 +3070,97 @@ struct Host::Impl {
             scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true);
         }
     }
+    static detail::ReplayTier replay_tier_of(const renderer::QualityResolution& res, std::string name) {
+        return {std::move(name), {res.settings.reflections, res.settings.reflections_transparent}};
+    }
     // What the replay thread stands back for: the programs of what is drawn, those a change of tier waits for, and of what the world holds out of view.
     void tell_replay(bool drew_world) {
+        if (!hardware_flight) {
+            const std::string_view below = first_start ? first_start->below() : std::string_view();
+            if (below != below_tier.name) below_tier = below.empty() ? detail::ReplayTier{} : replay_tier_of(quality->resolve_change(std::string(below), Value(core::json::Object{})), std::string(below));
+            const bool changing = quality_change.pending() && !change_tier.empty();
+            replay_order.want(changing ? replay_tier_of(change_resolution, change_tier) : detail::ReplayTier{quality_tier, {render_settings.reflections, render_settings.reflections_transparent}}, below_tier);
+        }
         if (!renderer) return;
         r::LazyWork drawn = program_work();
         drawn.asked += quality_change.stats().requests;
         drawn.unfinished += quality_change.replays() ? 1u : 0u;
         replay_pause.play_asked(drawn, renderer->world_programs(), drew_world);
     }
-    // The replay thread: one pipeline after the other at low priority, none of it counted as play's; then the cache is stored.
+    // The replay thread: one pipeline after the other at low priority, none of it counted as play's, each tier's list once and then the cache stored.
     void replay_beside_play() {
         platform::set_current_thread_name("jage-pipelines");
         (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
         const r::UncountedCompiles beside_play;
-        replay_lists(replay_cancel, false, r::ReplayPart::Pipelines);
-        report.replay_pauses = replay_pause.pauses();
-        device->pipeline_cache_flush();
-        if (!replay_cancel.load()) {
-            const r::PipelineCacheStats c = device->pipeline_cache_stats();
-            scripting::bindings::finish_pipeline_replay(report.replay_ns, report.replayed_pipelines, c.hits, c.misses);
-            startup::mark("pipelines_replayed");
+        const std::int64_t start = platform::monotonic_ns();
+        std::int64_t stored = start;
+        // the cache is stored every few seconds, so a short session keeps what was made
+        const auto step = [&] {
+            if (!replay_cancel.load() && platform::monotonic_ns() - stored >= kReplayStoreNs) {
+                device->pipeline_cache_flush();
+                stored = platform::monotonic_ns();
+            }
+            return !replay_cancel.load() && replay_pause.pass();
+        };
+        std::vector<std::uint8_t> built, last;
+        read_lists(built, last);
+        const std::vector<std::uint8_t> every = r::merge_pipeline_lists(built, last), described = own_pipelines(every);
+        std::size_t made = 0;
+        {
+            // the renderer's own pipelines first: play makes each at its first use, so the sooner they wait ahead the better
+            const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
+            made += r::replay_pipelines(*device, r::subtract_pipeline_lists(r::merge_pipeline_lists(described, recorded), recorded), &replay_cancel,
+                                        [&](std::size_t count, const std::function<void(std::size_t)>& body) { for (std::size_t i = 0; i < count && step(); ++i) body(i); }, r::ReplayPart::Pipelines);
         }
+        // what the device's start and the boot made already would be made again and kept for a create that never comes; one snapshot decides and counts it
+        const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
+        std::vector<std::uint8_t> left = r::subtract_pipeline_lists(every, r::merge_pipeline_lists(recorded, described));
+        bool told = false, again = false;
+        while (!replay_cancel.load()) {
+            const std::optional<detail::ReplayTier> tier = replay_order.next();
+            if (!tier) {
+                if (r::pipeline_list_size(left) == 0 || !replay_order.rest()) break;
+                continue;
+            }
+            // what play made of another tier since
+            if (std::exchange(again, true)) left = r::subtract_pipeline_lists(left, r::recorded_pipelines());
+            const std::size_t before = made, makeable = r::pipeline_list_size(detail::pipelines_of_tier(*device, *tier, left));
+            const bool whole = detail::replay_tier(*device, replay_order, *tier, step, left, made);
+            if (told) report.other_tier_pipelines += made - before;
+            else {
+                const std::vector<std::uint8_t> listed = detail::pipelines_of_tier(*device, *tier, every);
+                report.listed_tier = tier->name;
+                report.listed_pipelines = r::pipeline_list_size(listed);
+                report.skipped_pipelines = report.listed_pipelines - r::pipeline_list_size(r::subtract_pipeline_lists(listed, recorded));
+                report.replayed_pipelines = made;
+                report.unmade_pipelines = makeable - std::min(made - before, makeable);
+                report.replay_ns = platform::monotonic_ns() - start;
+            }
+            if (!whole) continue;
+            replay_order.done(*tier);
+            note_indexed_failure();
+            if (told && made == before) continue;
+            device->pipeline_cache_flush();
+            stored = platform::monotonic_ns();
+            const bool first = !std::exchange(told, true);
+            if (first) {
+                const r::PipelineCacheStats c = device->pipeline_cache_stats();
+                scripting::bindings::finish_pipeline_replay(report.replay_ns, report.replayed_pipelines, c.hits, c.misses);
+                startup::mark("pipelines_replayed");
+            }
+            platform::release_free_heap();
+            if (first) note_memory_in_play();
+        }
+        report.replay_pauses = replay_pause.pauses();
+        if (replay_cancel.load()) device->pipeline_cache_flush();
         note_indexed_failure();
         platform::release_free_heap();
-        if (!replay_cancel.load()) note_memory_in_play();
     }
     void join_replay() {
         if (!replay_started) return;
         replay_cancel.store(true);
         replay_pause.end();
+        replay_order.end();
         platform::join_thread(replay_thread);
         replay_started = false;
     }
@@ -3113,15 +3179,19 @@ struct Host::Impl {
         return r::described_pipelines_without(unnamed, unmade_on);
     }
 
-    // Every listed pipeline made once, so a game frame that asks for one finds it in the device's archive and the driver's cache.
-    void replay_lists(const std::atomic<bool>& cancel, bool across_job_pool, r::ReplayPart part) {
-        const std::int64_t start = platform::monotonic_ns();
-        std::vector<std::uint8_t> built, last;
+    void read_lists(std::vector<std::uint8_t>& built, std::vector<std::uint8_t>& last) {
         (void)platform::read_file(platform::join(project_folder, built_list()), built);
         note_built_list(built);
-        read_local_list(last);
+        read_local_list(last, built);
+    }
+
+    // The loader: every pipeline the running tier lists made once, so a game frame that asks for one finds it in the device's archive and the driver's cache.
+    void replay_lists(const std::atomic<bool>& cancel, r::ReplayPart part) {
+        const std::int64_t start = platform::monotonic_ns();
+        std::vector<std::uint8_t> built, last;
+        read_lists(built, last);
         // the counts are of what this device takes; the replay gets the whole list and tells what it left out
-        const std::vector<std::uint8_t> every = replay_settings.pipelines(built, last);
+        const std::vector<std::uint8_t> every = r::pipeline_list_of_tier(replay_settings.pipelines(built, last), quality_tier);
         const std::vector<std::uint8_t> listed = r::supported_pipeline_list(every, device->capabilities());
         const std::size_t listed_count = r::pipeline_list_size(listed);
         // the shaders and pipelines across the job pool, which the loader holds the main thread of
@@ -3137,36 +3207,19 @@ struct Host::Impl {
             jobs::parallel_for(std::move(pf));
             jobs::wait(done);
         };
-        // beside play: one after the other and behind play's own, the cache stored every few seconds so a short session keeps what was made
-        std::int64_t stored = start;
-        const r::ParallelFor in_steps = [&](std::size_t count, const std::function<void(std::size_t)>& body) {
-            for (std::size_t i = 0; i < count && !cancel.load() && replay_pause.pass(); ++i) {
-                body(i);
-                if (platform::monotonic_ns() - stored < kReplayStoreNs) continue;
-                device->pipeline_cache_flush();
-                stored = platform::monotonic_ns();
-            }
-        };
-        const r::ParallelFor parallel = part == r::ReplayPart::Pipelines ? in_steps : across_job_pool && jobs::started() ? across_jobs : r::ParallelFor{};
-        std::size_t made = 0;
-        const std::vector<std::uint8_t> described = own_pipelines(every);
-        if (part == r::ReplayPart::Pipelines) {
-            // the renderer's own pipelines first: play makes each at its first use, so the sooner they wait ahead the better
-            const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
-            made += r::replay_pipelines(*device, r::subtract_pipeline_lists(r::merge_pipeline_lists(described, recorded), recorded), &cancel, parallel, part);
-        }
+        const r::ParallelFor parallel = jobs::started() ? across_jobs : r::ParallelFor{};
         // what the device's start and the boot made already would be made again and kept for a create that never comes; one snapshot decides and counts it
         const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
-        const std::vector<std::uint8_t> to_make = r::subtract_pipeline_lists(every, part == r::ReplayPart::Pipelines ? r::merge_pipeline_lists(recorded, described) : recorded);
+        const std::vector<std::uint8_t> to_make = r::subtract_pipeline_lists(every, recorded);
         const std::size_t skipped = listed_count - r::pipeline_list_size(r::subtract_pipeline_lists(listed, recorded));
-        const std::size_t from_list = r::replay_pipelines(*device, to_make, &cancel, parallel, part);
-        made += from_list;
+        const std::size_t made = r::replay_pipelines(*device, to_make, &cancel, parallel, part);
         if (part == r::ReplayPart::Shaders) return;
+        report.listed_tier = quality_tier;
         report.listed_pipelines = listed_count;
         report.skipped_pipelines = skipped;
         report.replayed_pipelines = made;
         const std::size_t makeable = r::pipeline_list_size(r::supported_pipeline_list(to_make, device->capabilities()));
-        report.unmade_pipelines = makeable - std::min(from_list, makeable);
+        report.unmade_pipelines = makeable - std::min(made, makeable);
         report.replay_ns = platform::monotonic_ns() - start;
     }
     // What the start compiled until its first game frame, for the startup report.
@@ -3606,7 +3659,7 @@ struct Host::Impl {
     void write_list() {
         if (list_written || !report.splash) return;
         list_written = true;
-        const std::vector<std::uint8_t> list = r::recorded_pipelines();
+        const std::vector<std::uint8_t> made = r::recorded_pipelines(), list = r::pipeline_list_with_tier(made, quality_tier, made);
         r::record_pipelines(false);
         const auto& file = list_file();
         if (file.empty()) return;
@@ -5004,18 +5057,18 @@ struct Host::Impl {
     // A measured or fixed-step run makes a change's whole list before it draws, and so does one without the renderer's worker.
     bool list_before_change() const { return options.fixed_hz != 0 || options.hardware_test || hardware_flight || !renderer || !(renderer->threaded_pipelines() || worker_makes_programs()); }
 
-    // What a change makes on a job before its hidden frame. The renderer's worker makes the materials on screen and the start's list runs beside
-    // play, so that leaves its own passes nobody made yet, and for another size none.
+    // What a change makes on a job before its hidden frame. The renderer's worker makes the materials on screen and the thread beside play the
+    // asked tier's list, so that leaves its own passes nobody made yet, and for another size none.
     std::vector<std::uint8_t> change_pipelines() {
         if (!list_before_change() && change_of_size()) return {};
         if (change_list.empty()) {
-            // the build's list and this machine's, read once: the pipelines every tier and profile drew
+            // the build's list and this machine's, read once
             std::vector<std::uint8_t> built, last;
             (void)platform::read_file(platform::join(project_folder, built_list()), built);
-            read_local_list(last);
+            read_local_list(last, built);
             change_list = r::merge_pipeline_lists(built, last);
         }
-        if (list_before_change()) return change_list;
+        if (list_before_change()) return r::pipeline_list_of_tier(change_list, change_resolution.tier);
         const std::vector<std::uint8_t> made = r::recorded_pipelines();
         std::vector<std::uint8_t> own = r::subtract_pipeline_lists(r::merge_pipeline_lists(own_pipelines(change_list, device), made), made);
         return r::pipeline_list_size(own) != 0 ? own : std::vector<std::uint8_t>{};

@@ -646,7 +646,7 @@ int cmd_build(std::span<const std::string_view> args) {
         if (r.pipelines != 0) {
             std::string tiers;
             for (const TierPipelineCount& tp : r.tier_pipelines) tiers += (tiers.empty() ? "" : ", ") + tp.tier + "=" + std::to_string(tp.pipelines);
-            std::printf("  pipelines: %" PRIu64 " listed (%" PRIu64 " B%s%s, ceiling %" PRIu64 "), the census runs' own, each made by the player's start or its loader before its first frame\n",
+            std::printf("  pipelines: %" PRIu64 " listed (%" PRIu64 " B%s%s, ceiling %" PRIu64 "), the census runs' own, of which a start of the game makes its tier's\n",
                         r.pipelines, r.pipeline_list_bytes, tiers.empty() ? "" : "; per tier: ", tiers.c_str(), r.max_pipelines_per_tier);
         }
         if (!r.material_variants.empty()) {
