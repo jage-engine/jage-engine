@@ -7,7 +7,9 @@
 #include <string>
 #include <vector>
 
+#include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
+#include "jage/assets/sprite.hpp"
 #include "jage/assets/texture.hpp"
 #include "jage/assets/texture_table.hpp"
 #include "jage/core/command.hpp"
@@ -793,6 +795,72 @@ JAGE_TEST(mips, deterministic_bytes_pinned) {
     const std::string hex = jage::core::sha256(all).hex();
     if (hex != kPinnedMipHash) std::printf("    mip chain hash %s\n", hex.c_str());
     JAGE_CHECK(hex == kPinnedMipHash);
+}
+
+// Pixel art: a smaller level takes the colour most of its four texels have, the darker one on a tie, so no colour comes that was not there.
+JAGE_TEST(mips, pixel_art_levels_hold_the_most_frequent_colour_and_no_new_one) {
+    using Texel = std::array<std::uint8_t, 4>;
+    const auto at = [](const a::Image& m, std::size_t i) { Texel t{}; std::copy_n(m.pixels.begin() + static_cast<std::ptrdiff_t>(i * 4), 4, t.begin()); return t; };
+    a::MipSettings s;
+    s.pixels = true;
+
+    // ten colours: every level holds those only, which the filter does not
+    const std::array<Texel, 10> ten{{{200, 20, 20, 255}, {20, 180, 20, 255}, {20, 20, 180, 255}, {240, 240, 250, 255}, {10, 12, 14, 255},
+                                     {230, 200, 30, 255}, {30, 200, 220, 255}, {190, 40, 200, 255}, {120, 120, 120, 255}, {250, 130, 10, 128}}};
+    std::vector<Texel> px;
+    for (std::uint32_t y = 0; y < 40; ++y)
+        for (std::uint32_t x = 0; x < 40; ++x) px.push_back(ten[(x / 3 + 7 * (y / 3)) % ten.size()]);
+    const a::Image picture = texels(40, 40, true, px);
+    const auto only_ten = [&](const std::vector<a::Image>& chain) {
+        for (const a::Image& m : chain)
+            for (std::size_t i = 0; i < m.pixels.size() / 4; ++i)
+                if (std::find(ten.begin(), ten.end(), at(m, i)) == ten.end()) return false;
+        return true;
+    };
+    const std::vector<a::Image> kept = a::build_mips(picture, a::TextureRole::Color, 0, s);
+    JAGE_CHECK(kept.size() == 6 && kept.back().width == 1 && only_ten(kept));
+    JAGE_CHECK(!only_ten(a::build_mips(picture, a::TextureRole::Color, 0)));
+    const std::vector<a::Image> small = a::build_mips(picture, a::TextureRole::Color, 10, s);
+    JAGE_CHECK(small.front().width == 10 && only_ten(small));
+
+    // the majority wins over the darker colour, two against two and four against each other take the darker
+    const Texel red = ten[0], blue = ten[2], dark = ten[4], light = ten[3];
+    const std::vector<a::Image> mips = a::build_mips(texels(4, 4, true, {light, light, dark, light, light, dark, light, dark, blue, blue, red, red, blue, red, red, red}), a::TextureRole::Color, 0, s);
+    JAGE_CHECK(mips.size() == 3);
+    if (mips.size() != 3) return;
+    JAGE_CHECK(at(mips[1], 0) == light && at(mips[1], 1) == dark && at(mips[1], 2) == blue && at(mips[1], 3) == red);
+    JAGE_CHECK(at(mips[2], 0) == dark);
+    // wherever the two stand, and with equal sums the one whose bytes come first
+    const Texel green = ten[1];
+    for (const auto& [first, second, wins] : {std::array<Texel, 3>{dark, light, dark}, std::array<Texel, 3>{light, dark, dark}, std::array<Texel, 3>{blue, green, blue}, std::array<Texel, 3>{green, blue, blue}}) {
+        JAGE_CHECK(at(a::build_mips(texels(2, 2, true, {first, second, second, first}), a::TextureRole::Color, 0, s).back(), 0) == wins);
+        JAGE_CHECK(at(a::build_mips(texels(2, 2, true, {first, first, second, second}), a::TextureRole::Color, 0, s).back(), 0) == wins);
+    }
+
+    // the setting is a field of the manifest, refuses other types and is written only when on
+    jage::core::json::Object o;
+    a::write_mip_settings(s, o);
+    a::MipSettings back;
+    std::string error;
+    JAGE_CHECK(o.size() == 1 && o.front().first == "mip_pixels" && a::parse_mip_settings(jage::core::json::Value(std::move(o)), back, error) && back == s);
+    const auto project = [](jage::core::json::Value v) {
+        using jage::core::json::Object;
+        using jage::core::json::Value;
+        return Value(Object{{"sprites", Value(Object{{"new_pictures", Value(Object{{"mip_pixels", std::move(v)}})}})}});
+    };
+    JAGE_CHECK(!a::new_picture_settings(project(jage::core::json::Value(true)), error).is_null());
+    JAGE_CHECK(a::new_picture_settings(project(jage::core::json::Value(std::string("yes"))), error).is_null() && error.find("mip_pixels") != std::string::npos);
+
+    // the switch alone gives a picture other keys; every other picture keeps the ones it had
+    a::TextureTarget plain, pixel;
+    pixel.mips.pixels = true;
+    JAGE_CHECK(a::texture_derivation_key({}, plain) != a::texture_derivation_key({}, pixel));
+    a::register_basic_importers();
+    const a::Importer* png = a::importer_for("a.png");
+    JAGE_CHECK(png != nullptr);
+    if (png == nullptr) return;
+    const jage::core::json::Value on(jage::core::json::Object{{"mip_pixels", jage::core::json::Value(true)}}), off(jage::core::json::Object{{"mip_pixels", jage::core::json::Value(false)}}), none(jage::core::json::Object{});
+    JAGE_CHECK(a::import_key_version(*png, &none) == 0 && a::import_key_version(*png, &off) == 0 && a::import_key_version(*png, &on) != 0);
 }
 
 namespace {

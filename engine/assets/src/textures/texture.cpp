@@ -623,6 +623,7 @@ core::Sha256 texture_derivation_key(const core::Sha256& intermediate_hash, const
     k.input("mip_fade", m.fade_out ? (static_cast<std::uint64_t>(m.fade_start) << 8 | m.fade_end) + 1 : 0);
     k.input("mip_renormalize", static_cast<std::uint64_t>(m.renormalize ? 1 : 0));
     k.input("mip_alpha_transparency", static_cast<std::uint64_t>(m.alpha_transparency ? 1 : 0));
+    if (m.pixels) k.input("mip_pixels", std::uint64_t{1});  // absent without it: existing keys stay valid
     k.input("mip_edges", static_cast<std::uint64_t>(m.edge_u) << 4 | static_cast<std::uint64_t>(m.edge_v));
     k.input("max_size", static_cast<std::uint64_t>(target.max_size));
     if (target.rgb_normal) k.input("rgb_normal", std::uint64_t{1});

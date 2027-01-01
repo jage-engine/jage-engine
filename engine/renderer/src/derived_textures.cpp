@@ -976,6 +976,7 @@ core::Sha256 terrain_slice_key(const TerrainSlicePlan& p, const core::Sha256& sr
     s.update(std::span<const std::uint8_t>(mflags));
     s.update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&p.mips.alpha_cutoff), sizeof(float)));
     if (p.mips.coverage_channel != assets::MipSettings{}.coverage_channel) s.update("/coverage" + std::to_string(p.mips.coverage_channel));
+    if (p.mips.pixels) s.update("/pixels");
     s.update(std::span<const std::uint8_t>(src_hash.bytes));
     return s.finish();
 }

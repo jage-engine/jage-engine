@@ -47,6 +47,7 @@ struct MipSettings {
     bool alpha_transparency = false;    // alpha is coverage: colour filtered weighted by alpha
     // the filter's edges, the sampler's wrap modes (import keys "wrap_u", "wrap_v"); Replicate Border clamps
     TextureWrap edge_u = TextureWrap::Repeat, edge_v = TextureWrap::Repeat;
+    bool pixels = false;                // pixel art: a smaller level picks one of four texels and filters nothing
     bool operator==(const MipSettings&) const = default;
 };
 // The settings from an asset's import settings (keys in manual chapter 10); false with `error` on a wrong type or value.

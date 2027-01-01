@@ -262,6 +262,62 @@ void renormalise(Level& l) {
     }
 }
 
+// A texel's red, green and blue added as whole numbers; a float channel counts in steps of 1/4096.
+std::int64_t brightness(const std::uint8_t* texel, PixelFormat format) noexcept {
+    std::int64_t sum = 0;
+    for (std::size_t c = 0; c < 3; ++c) {
+        if (format == PixelFormat::RGBA8) {
+            sum += texel[c];
+        } else if (format == PixelFormat::RGBA16) {
+            std::uint16_t v;
+            std::memcpy(&v, texel + 2 * c, sizeof v);
+            sum += v;
+        } else {
+            float v;
+            std::memcpy(&v, texel + 4 * c, sizeof v);
+            sum += core::saturate_cast<std::int32_t>(static_cast<double>(v) * 4096.0);
+        }
+    }
+    return sum;
+}
+
+// The next level of pixel art: of each four texels the most frequent one, so no colour appears that was not there.
+Image pixel_level(const Image& from) {
+    const std::size_t size = from.bytes_per_pixel();
+    Image to;
+    to.width = std::max(1u, from.width / 2);
+    to.height = std::max(1u, from.height / 2);
+    to.format = from.format;
+    to.srgb = from.srgb;
+    to.channels = from.channels;
+    to.pixels.resize(std::size_t{to.width} * to.height * size);
+    // the darker texel first, equal ones by their bytes: the choice never depends on a texel's place
+    const auto darker = [&](const std::uint8_t* a, const std::uint8_t* b) {
+        const std::int64_t x = brightness(a, from.format), y = brightness(b, from.format);
+        return x != y ? x < y : std::memcmp(a, b, size) < 0;
+    };
+    const auto at = [&](std::uint32_t x, std::uint32_t y) { return from.pixels.data() + (std::size_t{y} * from.width + x) * size; };
+    for (std::uint32_t y = 0; y < to.height; ++y) {
+        const std::uint32_t y0 = std::min(2 * y, from.height - 1), y1 = std::min(2 * y + 1, from.height - 1);
+        for (std::uint32_t x = 0; x < to.width; ++x) {
+            const std::uint32_t x0 = std::min(2 * x, from.width - 1), x1 = std::min(2 * x + 1, from.width - 1);
+            const std::uint8_t* const four[] = {at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)};
+            const std::uint8_t* best = nullptr;
+            int most = 0;
+            for (const std::uint8_t* one : four) {
+                int same = 0;
+                for (const std::uint8_t* other : four) same += std::memcmp(one, other, size) == 0 ? 1 : 0;
+                if (same > most || (same == most && darker(one, best))) {
+                    best = one;
+                    most = same;
+                }
+            }
+            std::memcpy(to.pixels.data() + (std::size_t{y} * to.width + x) * size, best, size);
+        }
+    }
+    return to;
+}
+
 }  // namespace
 
 double alpha_coverage(const Image& img, float cutoff, std::uint8_t channel) noexcept {
@@ -288,6 +344,16 @@ std::vector<Image> build_mips(const Image& base, TextureRole role, std::uint32_t
     std::vector<Image> mips;
     if (base.width == 0 || base.height == 0) return mips;
     g_mip_builds[static_cast<std::size_t>(g_mip_cause)].fetch_add(1, std::memory_order_relaxed);
+    if (s.pixels) {  // every level holds texels of the one above: no filter and none of its options
+        Image top = base;
+        while (max_size != 0 && (top.width > max_size || top.height > max_size)) top = pixel_level(top);
+        mips.push_back(std::move(top));
+        while (s.enabled && (mips.back().width > 1 || mips.back().height > 1)) {
+            mips.push_back(pixel_level(mips.back()));
+            if (g_mip_cause == MipBuildCause::Derivation) note_derivation_work();
+        }
+        return mips;
+    }
     const bool ldr = base.format != PixelFormat::RGBA32F;
     Level cur = decode_level(base);
     bool clamped = false;
@@ -333,7 +399,7 @@ bool parse_mip_settings(const core::json::Value& v, MipSettings& out, std::strin
         if (!texture_keys::whole_number(*x, 15, field)) { error = std::string(key) + " must be a mip level 0..15"; return false; }
         return true;
     };
-    if (!boolean(texture_keys::mipmaps, out.enabled) || !boolean(texture_keys::mip_preserve_coverage, out.preserve_coverage) || !boolean(texture_keys::mip_border, out.border) || !boolean(texture_keys::mip_fade, out.fade_out) || !boolean(texture_keys::mip_renormalize, out.renormalize) || !boolean(texture_keys::alpha_is_transparency, out.alpha_transparency)) return false;
+    if (!boolean(texture_keys::mipmaps, out.enabled) || !boolean(texture_keys::mip_preserve_coverage, out.preserve_coverage) || !boolean(texture_keys::mip_border, out.border) || !boolean(texture_keys::mip_fade, out.fade_out) || !boolean(texture_keys::mip_renormalize, out.renormalize) || !boolean(texture_keys::alpha_is_transparency, out.alpha_transparency) || !boolean(texture_keys::mip_pixels, out.pixels)) return false;
     if (!level(texture_keys::mip_fade_start, out.fade_start) || !level(texture_keys::mip_fade_end, out.fade_end)) return false;
     // the filter's edges follow the sampler's wrap modes
     SamplerSettings edges;
@@ -355,7 +421,7 @@ bool parse_mip_settings(const core::json::Value& v, MipSettings& out, std::strin
 
 void write_mip_settings(const MipSettings& s, core::json::Object& o, bool include_defaults) {
     const MipSettings d;
-    const std::string_view keys[] = {"mipmaps", "mip_preserve_coverage", "alpha_cutoff", "coverage_channel", "mip_border", "mip_fade", "mip_fade_start", "mip_fade_end", "mip_renormalize", "alpha_is_transparency"};
+    const std::string_view keys[] = {"mipmaps", "mip_preserve_coverage", "alpha_cutoff", "coverage_channel", "mip_border", "mip_fade", "mip_fade_start", "mip_fade_end", "mip_renormalize", "alpha_is_transparency", "mip_pixels"};
     std::erase_if(o, [&](const auto& kv) { return std::find(std::begin(keys), std::end(keys), kv.first) != std::end(keys); });
     if (include_defaults || s.enabled != d.enabled) o.emplace_back("mipmaps", core::json::Value(s.enabled));
     if (include_defaults || s.preserve_coverage != d.preserve_coverage) o.emplace_back("mip_preserve_coverage", core::json::Value(s.preserve_coverage));
@@ -367,6 +433,7 @@ void write_mip_settings(const MipSettings& s, core::json::Object& o, bool includ
     if (include_defaults || s.fade_end != d.fade_end) o.emplace_back("mip_fade_end", core::json::Value(static_cast<std::int64_t>(s.fade_end)));
     if (include_defaults || s.renormalize != d.renormalize) o.emplace_back("mip_renormalize", core::json::Value(s.renormalize));
     if (include_defaults || s.alpha_transparency != d.alpha_transparency) o.emplace_back("alpha_is_transparency", core::json::Value(s.alpha_transparency));
+    if (include_defaults || s.pixels != d.pixels) o.emplace_back("mip_pixels", core::json::Value(s.pixels));
 }
 
 }  // namespace jage::assets

@@ -31,12 +31,13 @@ namespace {
 
 // A bit for each setting that an earlier importer took and this one checks: its assets import again.
 std::uint32_t texture_key_version(const core::json::Value* settings) noexcept {
-    constexpr std::uint32_t kMalformedSrgb = 1u << 31, kSixFaces = 1u << 30;
-    static_assert(kSpriteTableVersion < kSixFaces);
+    constexpr std::uint32_t kMalformedSrgb = 1u << 31, kSixFaces = 1u << 30, kPixelMips = 1u << 29;
+    static_assert(kSpriteTableVersion < kPixelMips);
     const auto* srgb = settings ? settings->find(texture_keys::srgb) : nullptr;
     const auto* cube = settings ? settings->find(texture_keys::cube_mapping) : nullptr;
     const bool full = cube && cube->type() == core::json::Type::String && cube->as_string() == cube_mapping_name(CubeMapping::FullCubemap);
-    return sprite_key_version(settings) | (srgb && srgb->type() != core::json::Type::Bool ? kMalformedSrgb : 0u) | (full ? kSixFaces : 0u);
+    const auto* pixels = settings ? settings->find(texture_keys::mip_pixels) : nullptr;
+    return sprite_key_version(settings) | (srgb && srgb->type() != core::json::Type::Bool ? kMalformedSrgb : 0u) | (full ? kSixFaces : 0u) | (pixels && pixels->as_bool() ? kPixelMips : 0u);
 }
 
 std::string file_stem(std::string_view relative) {
