@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstring>
 #include <map>
 
 #include "jage/animation/clip.hpp"
@@ -145,6 +146,103 @@ std::shared_ptr<const ModelInputs> ProjectAssets::model_inputs(const std::string
     return seen.inputs;
 }
 
+namespace {
+constexpr std::string_view kRigMagic = "JAGERIG1";
+
+void put_u32(std::vector<std::uint8_t>& out, std::size_t v) { for (int i = 0; i < 4; ++i) out.push_back(static_cast<std::uint8_t>(v >> (8 * i))); }
+
+// The hashes the keys of a model's takes are made of, then the model without its geometry, its images and its takes' curves.
+std::vector<std::uint8_t> write_rig(const ModelInputs& in, const assets::Model& m) {
+    std::vector<std::uint8_t> out(kRigMagic.begin(), kRigMagic.end());
+    out.insert(out.end(), in.source.bytes.begin(), in.source.bytes.end());
+    put_u32(out, in.beside.size());
+    for (const auto& [name, hash] : in.beside) {
+        put_u32(out, name.size());
+        out.insert(out.end(), name.begin(), name.end());
+        out.insert(out.end(), hash.bytes.begin(), hash.bytes.end());
+    }
+    assets::Model rig;
+    rig.nodes = m.nodes;
+    rig.roots = m.roots;
+    rig.skins = m.skins;
+    for (const assets::MeshData& mesh : m.meshes) rig.meshes.push_back(assets::MeshData{mesh.name, std::vector<assets::MeshPrimitive>(mesh.primitives.empty() ? 0 : 1)});
+    for (const assets::ClipData& c : m.clips) {
+        assets::ClipData& take = rig.clips.emplace_back();
+        take.name = c.name;
+        take.duration = c.duration;
+    }
+    const std::vector<std::uint8_t> model = assets::serialize_model(rig);
+    out.insert(out.end(), model.begin(), model.end());
+    return out;
+}
+
+bool read_rig(std::span<const std::uint8_t> bytes, ModelInputs& out) {
+    std::size_t at = kRigMagic.size();
+    if (bytes.size() < at || std::memcmp(bytes.data(), kRigMagic.data(), at) != 0) return false;
+    const auto take = [&](void* to, std::size_t n) {
+        if (n > bytes.size() - at) return false;
+        if (n != 0) std::memcpy(to, bytes.data() + at, n);
+        at += n;
+        return true;
+    };
+    const auto count = [&](std::size_t& n) {
+        std::uint8_t b[4];
+        if (!take(b, 4)) return false;
+        n = std::size_t{b[0]} | std::size_t{b[1]} << 8 | std::size_t{b[2]} << 16 | std::size_t{b[3]} << 24;
+        return n <= bytes.size() - at;
+    };
+    std::size_t files = 0;
+    if (!take(out.source.bytes.data(), out.source.bytes.size()) || !count(files)) return false;
+    for (std::size_t i = 0; i < files; ++i) {
+        std::size_t n = 0;
+        if (!count(n)) return false;
+        auto& [name, hash] = out.beside.emplace_back();
+        name.resize(n);
+        if (!take(name.data(), n) || !take(hash.bytes.data(), hash.bytes.size())) return false;
+    }
+    auto model = std::make_shared<assets::Model>();
+    if (!assets::deserialize_model(bytes.subspan(at), *model)) return false;
+    out.rig = std::move(model);
+    return true;
+}
+}  // namespace
+
+// A package's rig of the model; true without `out.rig` where the folder holds none and the source answers.
+bool ProjectAssets::baked_rig(const std::string& path, ModelInputs& out, std::vector<FileStamp>& stamps, std::string& error) const {
+    const assets::ManifestEntry* e = opened_ && !platform::read_only_root(folder_).empty() ? manifest_.find_path(path) : nullptr;
+    if (e == nullptr) return true;
+    const std::string full = platform::join(folder_, model_rig_path(e->id.value));
+    platform::FileInfo fi;
+    if (!platform::stat_with_change_time(full, fi)) return true;
+    std::vector<std::uint8_t> bytes;
+    if (!platform::read_file(full, bytes) || !read_rig(bytes, out)) { error = "the package's rig of " + path + " is unreadable"; return false; }
+    stamps.push_back(FileStamp{full, fi.size, fi.modified_ns, true, core::sha256(bytes), false, fi.changed_ns});
+    return true;
+}
+
+bool ProjectAssets::rig(const std::string& path, std::string& derived_file, std::string& error) {
+    const Ask ask(this);
+    const std::shared_ptr<const ModelInputs> in = model_inputs(path, error);
+    if (in == nullptr) return false;
+    assets::DerivationKey key;
+    key.input("inputs", in->digest);
+    key.input("encoder", "jage-model-rig");
+    key.input("version", std::uint64_t{1});
+    key.input("importer", static_cast<std::uint64_t>(assets::kModelImporterVersion));
+    const core::Sha256 derivation = key.finish();
+    derived_file = cache_.path_of(derivation);
+    std::vector<std::uint8_t> bytes;
+    const bool ok = cache_.derive(derivation, [&](std::vector<std::uint8_t>& produced) {
+        const assets::Model* m = model(path, *in, error);
+        if (m != nullptr) produced = write_rig(*in, *m);
+        return m != nullptr;
+    }, bytes);
+    ModelInputs back;
+    if (ok && read_rig(bytes, back)) return true;
+    if (error.empty()) error = "the rig of " + path + " does not derive";
+    return false;
+}
+
 bool ProjectAssets::read_inputs(const std::string& path, ModelInputs& out, std::vector<FileStamp>& stamps, std::string& error) {
     stamps.clear();
     StampClock clock(folder_);
@@ -156,28 +254,30 @@ bool ProjectAssets::read_inputs(const std::string& path, ModelInputs& out, std::
         stamps.push_back(FileStamp{full, fi.size, fi.modified_ns, settled, hash, false, fi.changed_ns});
         return true;
     };
-    std::string source;
-    if (!file(path, source, error)) return false;
     fresh_ = {};
-    if (!read_and_stamp(source, fresh_.bytes, fresh_.hash)) { error = "cannot read " + path; return false; }
-    out.source = fresh_.hash;
+    if (!baked_rig(path, out, stamps, error)) return false;
+    std::string source;
+    if (out.rig == nullptr) {
+        if (!file(path, source, error)) return false;
+        if (!read_and_stamp(source, fresh_.bytes, fresh_.hash)) { error = "cannot read " + path; return false; }
+        out.source = fresh_.hash;
+        // a glTF's buffers, as its loader picks them; an FBX reads nothing beside it, an OBJ no file that holds a skeleton or a clip
+        std::vector<std::string> files;
+        if (!is_fbx_source(fresh_.bytes) && !assets::is_obj_path(path) && !assets::gltf_buffer_files(fresh_.bytes, files, error)) { error = path + ": " + error; return false; }
+        const std::string_view dir = platform::parent_path(path);
+        for (const std::string& f : files) {
+            std::vector<std::uint8_t> bytes;
+            std::string beside;
+            core::Sha256 buf_hash;
+            if (!file(dir.empty() ? f : std::string(dir) + "/" + f, beside, error)) { error = f + " beside " + path + ": " + error; return false; }
+            if (!read_and_stamp(beside, bytes, buf_hash)) { error = "cannot read " + f + " beside " + path; return false; }
+            out.beside.emplace_back(f, buf_hash);
+        }
+    }
     core::Sha256Stream all;
     const auto add = [&all](const core::Sha256& hash) { all.update(std::span<const std::uint8_t>(hash.bytes.data(), hash.bytes.size())); };
     add(out.source);
-    // a glTF's buffers, as its loader picks them; an FBX reads nothing beside it, an OBJ no file that holds a skeleton or a clip
-    std::vector<std::string> files;
-    if (!is_fbx_source(fresh_.bytes) && !assets::is_obj_path(path) && !assets::gltf_buffer_files(fresh_.bytes, files, error)) { error = path + ": " + error; return false; }
-    const std::string_view dir = platform::parent_path(path);
-    for (const std::string& f : files) {
-        std::vector<std::uint8_t> bytes;
-        std::string beside;
-        core::Sha256 buf_hash;
-        if (!file(dir.empty() ? f : std::string(dir) + "/" + f, beside, error)) { error = f + " beside " + path + ": " + error; return false; }
-        if (!read_and_stamp(beside, bytes, buf_hash)) { error = "cannot read " + f + " beside " + path; return false; }
-        out.beside.emplace_back(f, buf_hash);
-        all.update(std::string_view(f));
-        add(buf_hash);
-    }
+    for (const auto& [name, hash] : out.beside) { all.update(std::string_view(name)); add(hash); }
     // the import settings of the folders and of the entry change what the import makes of the same bytes
     std::vector<FileStamp> folder_files;
     for (const std::string& f : assets::model_settings_files(path)) {
@@ -208,6 +308,11 @@ const assets::Model* ProjectAssets::model(const std::string& path, const ModelIn
     // the model kept is the one of these bytes: a changed source or buffer loads it again
     Seen& seen = seen_[path];
     if (seen.model != nullptr && seen.model_of == in.digest) return seen.model.get();
+    if (in.rig != nullptr) {
+        seen.model = in.rig;
+        seen.model_of = in.digest;
+        return seen.model.get();
+    }
     const std::shared_ptr<ModelFiles::File> kept = files_->of(path);
     const std::unique_lock reading = lock_to_read(*kept, path);
     if (kept->model == nullptr || kept->model_of != in.digest) {
@@ -297,12 +402,12 @@ bool ProjectAssets::clips(const std::string& path, std::vector<Clip>& out, Skele
     const assets::Model* m = in != nullptr ? model(path, *in, error) : nullptr;
     if (m == nullptr) return false;
     const auto asks = [&](const std::string& take) { return assets::contacts_of_take(in->settings, take) != assets::ModelContacts::Off; };
-    if (std::ranges::none_of(m->clips, [&](const assets::ClipData& c) { return asks(c.name); })) return clips_of_model(*m, out, rig, error);
+    if (in->rig == nullptr && std::ranges::none_of(m->clips, [&](const assets::ClipData& c) { return asks(c.name); })) return clips_of_model(*m, out, rig, error);
     const assets::ManifestEntry* e = opened_ ? manifest_.find_path(path) : nullptr;
     for (std::size_t i = 0; i < m->clips.size(); ++i) {
         // a take whose contacts take work comes from the derivation play samples, where the manifest knows it
         const std::string& name = m->clips[i].name;
-        const bool known = e != nullptr && asks(name) && std::ranges::any_of(e->subassets, [&](const assets::SubAsset& s) { return s.name == "clip:" + name; }) && std::ranges::none_of(m->clips.begin(), m->clips.begin() + static_cast<std::ptrdiff_t>(i), [&](const assets::ClipData& c) { return c.name == name; });
+        const bool known = in->rig != nullptr || (e != nullptr && asks(name) && std::ranges::any_of(e->subassets, [&](const assets::SubAsset& s) { return s.name == "clip:" + name; }) && std::ranges::none_of(m->clips.begin(), m->clips.begin() + static_cast<std::ptrdiff_t>(i), [&](const assets::ClipData& c) { return c.name == name; }));
         Clip clip;
         if (known ? !derived_clip(path, name, *in, {}, clip, error, nullptr) : !take_of(*m, i, in->settings, clip, error)) return false;
         out.push_back(std::move(clip));
@@ -347,6 +452,7 @@ bool ProjectAssets::derived_clip(const std::string& path, const std::string& nam
     const bool ok = cache_.derive(derivation, [&](std::vector<std::uint8_t>& produced) {
         g_clip_compressions.fetch_add(1, std::memory_order_relaxed);
         if (!name.empty()) {
+            if (in.rig != nullptr) { error = "the package holds no take " + name + " of " + path; return false; }
             const assets::Model* m = model(path, in, error);
             if (m == nullptr) return false;
             const auto it = std::ranges::find(m->clips, name, &assets::ClipData::name);
@@ -504,7 +610,9 @@ void project_takes_of(std::string_view project, std::span<const ProjectTake> tak
     }
 }
 
-bool derive_model_clips(std::string_view project_folder, std::string_view model_path, std::vector<std::string>& files, std::string& error) {
+std::string model_rig_path(std::uint64_t model) { return "cache/motion/" + assets::AssetId{model}.str() + ".rig"; }
+
+bool derive_model_clips(std::string_view project_folder, std::string_view model_path, std::vector<std::string>& files, std::string& error, std::string* rig) {
     detail::ProjectAssets project{std::string(project_folder)};
     assets::Manifest manifest;
     if (std::string file; !project.opened() || !assets::manifest_file(project.root(), file, error) || !manifest.load(file)) { error = "the asset manifest did not open" + (error.empty() ? std::string() : ": " + error); return false; }
@@ -518,7 +626,7 @@ bool derive_model_clips(std::string_view project_folder, std::string_view model_
         if (!project.clip(s.id.value, clip, error, &file)) { error = s.name + " of " + std::string(model_path) + ": " + error; return false; }
         files.push_back(std::move(file));
     }
-    return true;
+    return rig == nullptr || project.rig(std::string(model_path), *rig, error);
 }
 
 bool derive_motion(std::string_view project_folder, std::span<const MotionId> ids, const std::function<bool(std::size_t index, bool derived, const std::string& failure)>& ended, std::string& error) {

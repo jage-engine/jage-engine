@@ -141,6 +141,8 @@ public:
 
 // A solid from a JSON tree (manual 34, "Trees"): primitives, mesh files, union, subtract, intersect, hull and trim nodes.
 [[nodiscard]] bool solid_from_json(const core::json::Value& node, Solid& out, std::string& error);
+// The model files the trees of a JSON document open by path (their "mesh" nodes), for `jage build`; a tree may stand below any member, a document with a "format" has none.
+void tree_mesh_files(const core::json::Value& document, std::vector<std::string>& out);
 
 [[nodiscard]] const char* manifold_version() noexcept;
 

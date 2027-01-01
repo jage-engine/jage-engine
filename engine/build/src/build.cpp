@@ -64,6 +64,7 @@
 #include "jage/renderer/project_assets.hpp"
 #include "jage/animation/clip.hpp"
 #include "jage/animation/tools.hpp"
+#include "jage/csg/csg.hpp"
 #include "jage/audio/audio.hpp"
 #include "jage/audio/voice_over.hpp"
 #include "jage/assets/assets.hpp"
@@ -1607,6 +1608,35 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
         }
         if (r.kind == assets::Kind::Texture && !assets::resource_key(r.path).empty()) keep_texture_source.insert(r.path);
     }
+    // the models whose own file something opens by its path, and what does: a csg tree's mesh, or the project says so
+    std::map<std::string, std::string, std::less<>> model_readers;
+    for (std::size_t i = 0; i < db.records().size(); ++i) {
+        if (excluded_asset[i]) continue;
+        const assets::AssetRecord& r = db.records()[i];
+        if (r.kind == assets::Kind::Model) {
+            const assets::ManifestEntry* me = db.manifest().find(r.id);
+            const Value* k = me != nullptr ? me->settings.find("keep_source") : nullptr;
+            if (k != nullptr && k->type() != Type::Bool) { error = "assets/" + r.path + ": keep_source is not a boolean"; return false; }
+            if (k != nullptr && k->as_bool()) model_readers.insert_or_assign(r.path, "keep_source in its settings");
+            continue;
+        }
+        if (!r.path.ends_with(".json")) continue;
+        std::string text;
+        Value v;
+        core::json::ParseError ignored;
+        if (!platform::read_text(db.checked_file(r.path), text) || text.find("\"mesh\"") == std::string::npos || !core::json::parse(text, v, ignored)) continue;
+        std::vector<std::string> meshes;
+        csg::tree_mesh_files(v, meshes);
+        for (const std::string& file : meshes) {
+            if (file.find('.') == std::string::npos) continue;  // an id opens no file
+            std::string path = platform::normalize(file);
+            if (path.starts_with("assets/")) path.erase(0, 7);
+            long at = resolve(path);
+            if (at < 0) at = resolve(platform::normalize(platform::join(std::string(platform::parent_path(r.path)), file)));
+            if (at >= 0 && db.records()[static_cast<std::size_t>(at)].kind == assets::Kind::Model)
+                model_readers.try_emplace(db.records()[static_cast<std::size_t>(at)].path, "the csg tree assets/" + r.path);
+        }
+    }
     if (!server) {
         std::set<std::string> terrain_layer_jsons;
         auto add_terrain_layers_json = [&](const Value& settings) {
@@ -1838,16 +1868,25 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
                 for (assets::ModelTextureMap& map : assets::derive_model_textures(db, r, warnings))
                     model_maps.push_back(PendingModelMap{c.items.size(), r.path, relative_to(root, db.derivations().path_of(map.key)), std::move(map.image), map.role});
             }
-            // the animation system reads a model with skins or clips from its source (and the buffers beside it) and its clips derived
+            if (const auto reader = model_readers.find(r.path); reader != model_readers.end()) {
+                std::vector<std::string> own{"assets/" + r.path};
+                for (const std::string& dep : r.dependencies) if (model_buffers.contains(dep)) own.push_back("assets/" + dep);
+                std::uint64_t bytes = 0;
+                for (const std::string& f : own) {
+                    platform::FileInfo fi;
+                    if (platform::stat(platform::join(root, f), fi)) bytes += fi.size;
+                    derived.insert(f);
+                }
+                if (stats != nullptr) stats->model_sources.push_back({r.path, reader->second, bytes});
+            }
+            // the animation system reads a model with skins or clips as its rig and its clips derived: its source and the buffers beside it stay behind
             const Value* skins = r.metadata.find("skins");
             const Value* clips = r.metadata.find("clips");
             if ((skins != nullptr && skins->as_int() > 0) || (clips != nullptr && clips->as_int() > 0)) {
-                derived.insert("assets/" + r.path);
-                for (const std::string& dep : r.dependencies) if (model_buffers.contains(dep)) derived.insert("assets/" + dep);
                 for (const std::string& f : assets::model_settings_files(r.path)) if (platform::exists(platform::join(db.assets_dir(), f))) derived.insert("assets/" + f);
                 std::vector<std::string> clip_files;
-                std::string cerr;
-                if (!animation::derive_model_clips(root, r.path, clip_files, cerr)) {
+                std::string cerr, rig_file;
+                if (!animation::derive_model_clips(root, r.path, clip_files, cerr, &rig_file)) {
                     error = "clips of assets/" + r.path + " do not derive: " + cerr;
                     return false;
                 }
@@ -1856,6 +1895,9 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
                     c.note_derivation(clip_rel, "model_clip", "assets/" + r.path);
                     derived.insert(clip_rel);
                 }
+                it.files.push_back(animation::model_rig_path(r.id.value));
+                it.sources.push_back(relative_to(root, rig_file));
+                c.note_derivation(it.files.back(), "model_clip", "assets/" + r.path);
             }
             it.files.insert(it.files.end(), derived.begin(), derived.end());
             it.sources.insert(it.sources.end(), derived.begin(), derived.end());

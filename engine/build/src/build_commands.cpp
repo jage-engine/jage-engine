@@ -518,6 +518,9 @@ int cmd_build(std::span<const std::string_view> args) {
         for (const std::string& w : r.warnings) warnings.emplace_back(w);
         out.emplace_back("warnings", Value(std::move(warnings)));
         out.emplace_back("clips_derived", Value(static_cast<std::int64_t>(r.clips_derived)));
+        Array model_sources;
+        for (const BuildResult::ModelSource& m : r.model_sources) model_sources.emplace_back(Object{{"path", Value(m.path)}, {"reader", Value(m.reader)}, {"bytes", Value(m.bytes)}});
+        out.emplace_back("model_sources", Value(std::move(model_sources)));
         if (!r.texture_profile.empty()) {
             core::json::Object t;
             t.emplace_back("profile", Value(r.texture_profile));
@@ -577,6 +580,8 @@ int cmd_build(std::span<const std::string_view> args) {
                     r.build_id.substr(0, 12).c_str(), mib(by_class[0]).c_str(), mib(by_class[1]).c_str(), mib(by_class[2]).c_str(), r.packs.size(), r.imports_run, r.meshes_derived, r.clips_derived);
         for (const PackReport& p : r.packs)
             std::printf("  pack %s: %s, %" PRIu64 " packages, %s plain, %s padding%s%s%s\n", p.file.c_str(), mib(p.size).c_str(), p.packages, mib(p.plain).c_str(), mib(p.padding).c_str(), p.encrypted ? ", encrypted" : "", p.mod_visible ? ", mod-visible" : "", p.reused ? ", unchanged" : "");
+        for (const BuildResult::ModelSource& m : r.model_sources)
+            std::printf("  model assets/%s ships its own file too, %s: %s\n", m.path.c_str(), mib(m.bytes).c_str(), m.reader.c_str());
         std::string defaults;
         for (const auto& [k, v] : r.renderer_defaults) {
             const std::string value = core::json::write_line(v);

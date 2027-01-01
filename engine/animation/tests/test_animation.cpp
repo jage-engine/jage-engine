@@ -784,6 +784,51 @@ JAGE_TEST(clips, a_built_game_reads_a_model_file_once_for_all_its_takes) {
     JAGE_CHECK(tree->reads() == 1 && built[2] == 0);
 }
 
+// A package holds a model's rig and its takes, not its source: a start reads, hashes and parses no model file and plays the same.
+JAGE_TEST(clips, a_built_game_starts_without_the_source_of_its_takes) {
+    namespace p = jage::platform;
+    const jage::test::TempDir dir = takes_project("takes-rig");
+    const std::string& root = dir.path();
+    (void)start_of(root);
+    const auto look = [&](std::vector<std::uint8_t>& takes, an::Skeleton& rig) {
+        an::detail::ProjectAssets assets(root);
+        an::PoseDatabase table;
+        an::Clip first;
+        std::string error;
+        JAGE_CHECK(assets.pose_database(kTableA, table, error) && assets.clip_rig(take_id(0), rig, error) && assets.take("body.glb", "", first, error));
+        for (const an::Clip& c : table.clips) { const auto bytes = an::serialize_clip(c); takes.insert(takes.end(), bytes.begin(), bytes.end()); }
+        const auto bytes = an::serialize_clip(first);
+        takes.insert(takes.end(), bytes.begin(), bytes.end());
+    };
+    std::vector<std::uint8_t> of_source, of_rig;
+    an::Skeleton source_rig, rig;
+    look(of_source, source_rig);
+    std::vector<std::string> files;
+    std::string error, rig_file;
+    JAGE_CHECK(an::derive_model_clips(root, "body.glb", files, error, &rig_file) && files.size() == static_cast<std::size_t>(kTakes));
+    std::vector<std::uint8_t> bytes;
+    const std::string ships = p::join(root, an::model_rig_path(0xc11b0000000000a9ull));
+    JAGE_CHECK(p::read_file(rig_file, bytes) && p::create_directories(std::string(p::parent_path(ships))) && p::write_file(ships, bytes));
+    const auto tree = std::make_shared<TakesMount>(root);
+    p::mount(root, tree);
+    const Counts with_source = start_of(root);
+    const int reads = tree->reads();
+    // a mounted folder is read only
+    p::unmount(root);
+    JAGE_CHECK(p::remove_file(p::join(root, "assets/body.glb")));
+    p::mount(root, tree);
+    const SourceCounts before;
+    const Counts built = start_of(root);
+    look(of_rig, rig);
+    an::Clip lost;
+    an::detail::ProjectAssets assets(root);
+    JAGE_CHECK(!assets.take("body.glb", "NoTake", lost, error) && error.find("holds no take NoTake") != std::string::npos);
+    p::unmount(root);
+    std::printf("    the built game read its model file %d times with the source beside it, %llu times without\n", reads, static_cast<unsigned long long>(before.now()[0]));
+    JAGE_CHECK(reads == 0 && with_source[2] == 0 && built[2] == 0 && before.now()[0] == 0 && before.now()[1] == 0);
+    JAGE_CHECK(!of_source.empty() && of_rig == of_source && rig.names == source_rig.names && rig.parents == source_rig.parents);
+}
+
 // One read a start keeps what the stamps tell: a file written again is read again, whatever its size and time, and a missing one is asked for again.
 JAGE_TEST(clips, a_model_file_written_again_is_read_again_for_its_takes) {
     namespace p = jage::platform;

@@ -1639,9 +1639,13 @@ JAGE_TEST(mount, the_player_reads_its_content_through_the_verified_mount) {
         JAGE_CHECK(ext != nullptr && jage::assets::load_model_material(db, jage::assets::AssetId::sub(ext->id, "material:Transformed"), mm, error) && mm.model_path == "art/ext_materials.gltf" && mm.index == 0);
         JAGE_CHECK(jage::assets::load_model_texture(db, jage::assets::model_texture_reference(mm.model_path, jage::assets::ModelTextureRole::MetallicRoughness, jage::assets::metallic_roughness_source(mm.material)), mr, error) && mr.width > 0);
         JAGE_CHECK(db.derivations().hits() == 2 && db.derivations().misses() == 0);
-        // the animation system reads an animated model from its source and its clips derived: both ship
+        // the animation system reads an animated model as its rig and its clips derived: both ship, its source does not
         std::vector<std::string> clip_files;
-        JAGE_CHECK(p::exists(p::join(root, "assets/art/scene.fbx")) && jage::animation::derive_model_clips(root, "art/scene.fbx", clip_files, error));
+        const auto animated = db.find_path("art/scene.fbx");
+        const std::uint64_t sources = jage::animation::model_sources_read(), made = jage::animation::clip_compressions();
+        JAGE_CHECK(animated != nullptr && !p::exists(p::join(root, "assets/art/scene.fbx")) && p::exists(p::join(root, jage::animation::model_rig_path(animated->id.value))));
+        JAGE_CHECK(jage::animation::derive_model_clips(root, "art/scene.fbx", clip_files, error));
+        JAGE_CHECK(jage::animation::model_sources_read() == sources && jage::animation::clip_compressions() == made);
         JAGE_CHECK(clip_files.size() == 1);
         for (const std::string& f : clip_files) JAGE_CHECK(p::exists(f));
     }
@@ -1678,6 +1682,37 @@ JAGE_TEST(mount, the_player_reads_its_content_through_the_verified_mount) {
     const std::string named = "packs/art.jagepack does not match the manifest: chunk " + std::to_string(chunk) + " at byte " + std::to_string(chunk * b::kVerifyChunk) + " ";
     JAGE_CHECK(!tampered.read("assets/art/crate.material.json", bytes, error) && error.find(named) != std::string::npos);
     (void)p::remove_directory(dir);
+}
+
+// A model's own file ships where something opens it by its path: a csg tree's mesh, or keep_source in its settings; the build's report names it once.
+JAGE_TEST(mount, a_model_file_something_opens_by_path_ships_beside_its_rig) {
+    const jage::test::TempDir dir("build-model-file");
+    const std::string runtime = make_runtime(dir.child("runtime")), project = make_project(dir.child("project"));
+    JAGE_CHECK(p::write_text(p::join(project, "assets/art/gate.json"), R"({"gates": [{"cut": {"subtract": [{"box": [4, 4, 4]}, {"hull": {"mesh": "assets/art/scene.fbx"}}]}}]})"));
+    // a game's own table of models is no tree: what it names is drawn from the import
+    JAGE_CHECK(p::write_text(p::join(project, "assets/art/rocks.json"), R"({"rocks": [{"mesh": "art/ext_materials.gltf"}]})"));
+    const auto has = [&](const std::string& out, const std::string& file) {
+        b::Content c;
+        std::string error;
+        std::vector<std::uint8_t> shipped, own;
+        JAGE_CHECK(c.open(out, key_of(out), error));
+        return c.read("assets/" + file, shipped, error) && p::read_file(p::join(project, "assets/" + file), own) && shipped == own;
+    };
+    const std::string first = dir.child("first"), second = dir.child("second");
+    const b::BuildResult tree = build(project, runtime, first);
+    for (const auto& m : tree.model_sources) std::printf("    assets/%s, %llu bytes: %s\n", m.path.c_str(), static_cast<unsigned long long>(m.bytes), m.reader.c_str());
+    JAGE_CHECK(has(first, "art/scene.fbx") && !has(first, "art/ext_materials.gltf"));
+    JAGE_CHECK(tree.model_sources.size() == 1 && tree.model_sources[0].path == "art/scene.fbx" && tree.model_sources[0].bytes > 0 && tree.model_sources[0].reader == "the csg tree assets/art/gate.json");
+    // the tree gone, the project says it for the other model
+    jage::assets::Manifest listed;
+    JAGE_CHECK(p::write_text(p::join(project, "assets/art/gate.json"), R"({"gates": []})") && listed.load(p::join(project, "assets.manifest.json")));
+    const auto* other = listed.find_path("art/ext_materials.gltf");
+    JAGE_CHECK(other != nullptr);
+    if (other == nullptr) return;
+    listed.find(other->id)->settings = parse(R"({"keep_source": true})");
+    JAGE_CHECK(listed.save());
+    const b::BuildResult said = build(project, runtime, second);
+    JAGE_CHECK(!has(second, "art/scene.fbx") && has(second, "art/ext_materials.gltf") && said.model_sources.size() == 1 && said.model_sources[0].reader == "keep_source in its settings");
 }
 
 // A scene whose prefab instance climbs out of the project: the build's document derivation refuses it and names the refusal.

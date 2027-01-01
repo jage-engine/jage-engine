@@ -43,6 +43,7 @@ struct ModelInputs {
     core::Sha256 digest;  // the source, the files beside it and the import settings of its folders and its entry
     assets::ModelImportSettings settings;
     std::string settings_text;
+    std::shared_ptr<const assets::Model> rig;  // a built game's model: its nodes, skins and names, no geometry and no curves
 };
 // A project's model files as they were read last, for every reader of the project: one reads, hashes and parses a file, the others wait for it.
 class ModelFiles {
@@ -90,6 +91,8 @@ public:
     [[nodiscard]] bool clips(const std::string& path, std::vector<Clip>& out, Skeleton* rig, std::string& error);
     // one take of a model by its name, a clip document with none
     [[nodiscard]] bool take(const std::string& path, const std::string& name, Clip& out, std::string& error);
+    // a model's rig as a package holds it, through the derivation cache
+    [[nodiscard]] bool rig(const std::string& path, std::string& derived_file, std::string& error);
     [[nodiscard]] bool pose_database(std::uint64_t id, PoseDatabase& out, std::string& error, std::string* derived_file = nullptr);
     [[nodiscard]] std::uint64_t derivation_misses() const noexcept { return cache_.misses(); }
     [[nodiscard]] std::string describe(std::uint64_t id) const;  // "<path> <sub-asset name>" for messages
@@ -112,6 +115,7 @@ private:
     [[nodiscard]] bool still(std::vector<FileStamp>& stamps);
     [[nodiscard]] std::shared_ptr<const ModelInputs> model_inputs(const std::string& path, std::string& error);
     [[nodiscard]] bool read_inputs(const std::string& path, ModelInputs& out, std::vector<FileStamp>& stamps, std::string& error);
+    [[nodiscard]] bool baked_rig(const std::string& path, ModelInputs& out, std::vector<FileStamp>& stamps, std::string& error) const;
     const assets::Model* model(const std::string& path, const ModelInputs& in, std::string& error) JAGE_LIFETIMEBOUND;
     [[nodiscard]] bool derived_clip(const std::string& path, const std::string& name, const ModelInputs& in, std::span<const std::uint8_t> document, Clip& out, std::string& error, std::string* derived_file);
     [[nodiscard]] bool document_clip(const std::string& path, Clip& out, std::string& error, std::string* derived_file);

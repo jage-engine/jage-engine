@@ -2175,6 +2175,47 @@ JAGE_TEST(assets, reading_an_empty_file_leaves_the_destination_untouched) {
     sc::bindings::reset();
 }
 
+// A package holds a model as its import: a script that reads the model's own file hears once which setting ships it, and reads a file that ships.
+JAGE_TEST(assets, a_model_file_a_package_lacks_answers_its_read_with_an_error_naming_keep_source) {
+    struct Package final : p::MountedTree {
+        std::map<std::string, std::string, std::less<>> files;
+        bool read(std::string_view rel, std::vector<std::uint8_t>& out) const override {
+            const auto it = files.find(rel);
+            if (it == files.end()) return false;
+            out.assign(it->second.begin(), it->second.end());
+            return true;
+        }
+        bool stat(std::string_view rel, p::FileInfo& out) const override {
+            out = p::FileInfo{};
+            out.directory = rel.empty() || rel == "assets" || rel == "assets/art";
+            const auto it = files.find(rel);
+            if (it != files.end()) out.size = it->second.size();
+            return out.directory || it != files.end();
+        }
+        bool list(std::string_view, std::vector<p::FileInfo>&) const override { return false; }
+    };
+    jage::assets::register_basic_importers();
+    const auto tree = std::make_shared<Package>();
+    tree->files["assets.manifest.json"] = R"({"version":1,"default_licence":"proprietary","entries":[{"id":"00000000000013a1","path":"art/left.glb","licence":"proprietary"},{"id":"00000000000013a2","path":"art/kept.glb","licence":"proprietary"}]})";
+    tree->files["assets/art/kept.glb"] = "glTF";
+    const jage::test::TempDir dir("services-model-file", false);
+    p::mount(dir.path(), tree);
+    static int told = 0;
+    told = 0;
+    void* before_user = nullptr;
+    const jage::core::DiagnosticSink before = jage::core::diagnostic_sink(&before_user);
+    jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void*) { if (d.severity == jage::core::Severity::Error && d.message.find("assets/art/left.glb") != std::string_view::npos && d.message.find("keep_source") != std::string_view::npos) ++told; }, nullptr);
+    sc::bindings::reset();
+    sc::bindings::bind_project(dir.path());
+    std::uint8_t probe[8] = {};
+    const std::uint64_t left = sc::api().asset_read(0x13a1, probe, sizeof probe), again = sc::api().asset_size(0x13a1), kept = sc::api().asset_read(0x13a2, probe, sizeof probe);
+    jage::core::set_diagnostic_sink(before, before_user);
+    sc::bindings::bind_project({});
+    sc::bindings::reset();
+    p::unmount(dir.path());
+    JAGE_CHECK(left == 0 && again == 0 && told == 1 && kept == 4 && probe[0] == 'g');
+}
+
 JAGE_TEST(assets, assets_by_guid_and_resources_key_are_the_manifest_entries) {
     const jage::test::TempDir root_dir("services-assets", false);
     const std::string& root = root_dir.path();
