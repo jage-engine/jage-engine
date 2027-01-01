@@ -1874,22 +1874,23 @@ The pictures of a painting program become one material when they are dropped (`j
 - **The repeats.** When the set says how large its `tile` is, the material repeats as often as the surface needs: the metres one unit of u and of v spans (the median over the part's triangles, with the object's scale) divided by the tile. Without `tile` they stay 1. An object whose surface needs other repeats than the set's material has gets a material of its own, `<name> 2.material.json`, and the first object keeps its look.
 - **Questions.** Two files that claim the same map are not guessed. The set file is written, no material is made, and a box names both files. The direction of green comes from the name, else from the slopes of the height map, else from the project's answer for the program, else a box asks. The answer stands in `project.json` under `texture_sets.green` by the set's `tool`, sets that name no program under `other`. The answer joins the undo step of the drop; the project keeps what it learned about the program.
 - **Again.** Pictures that come again with `overwrite` keep the set and the material as they were changed by hand. A value of the material is set together with the map that needs it and never again.
-- **The Inspector** shows the fields of the set that is selected in the Project window, and so do the window's details: the name, the program, what each file holds, green, the channels of a packed file, tile, depth, second reading and the point filter. Every change is a `textureset.set`; the materials of the set and the import settings of its pictures follow in the same step.
+- **The Inspector** shows the fields of the set that is selected in the Project window, and so do the window's details: the name, the program, what each file holds, green, the channels of a packed file, tile, depth, second reading and the point filter. Every change is a `textureset.set`; the materials of the set and the import settings of its pictures follow in the same step. Below them, **Copy Export Script** puts the script for the chosen program on the clipboard, with the set's folder in it, and **Show Folder** opens that folder.
 
 | Command | What it does |
 |---|---|
 | `textureset.import` | `files` on disk or as `assets/<path>`, `folder`, `on` and `slot` for the object, `take` for the file that holds a claimed map, `green` `up` or `down`, `tool`, `overwrite`, `rename`. The answer lists the `sets` with `material`, `slots`, `repeats`, `notes` and `questions` |
 | `textureset.show` | the fields of a set, where each channel of its mask comes from, missing files, open questions and its materials |
 | `textureset.set` | one field of the set, or with `file` one of a map: `map` (`none` takes the file out), `channels`, `green`, `name` |
+| `textureset.script` | `tool` and `folder` below `assets/`: the `script` that makes that program write JAGE's maps into the folder, the `file` it is saved as, and the same as a `table` for its export window. Nothing is written |
 
-On the command line these are `jage textureset import`, `show` and `set` with `--project <folder>`; MCP has them under the names of the commands.
+On the command line these are `jage textureset import`, `show`, `set` and `script` with `--project <folder>`; MCP has them under the names of the commands.
 
 ```sh
 jage textureset import --project Game --scene main --on 0000000000000012 crate_BaseColor.png crate_Normal.png crate_Roughness.png --green down
 jage textureset set --project Game --file crate_Normal.png props/crate.textureset.json green up
 ```
 
-Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field).
+Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field, the script of the Inspector), `cli.texture_export` (the script runs against a stand-in of the program's interface that refuses every field the maker's manual does not name, and its files become sets).
 
 ## File transactions
 

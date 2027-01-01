@@ -19,10 +19,15 @@
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/renderer/gpu.hpp"
 #include "jage/scene/commands.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
+#include "jage/ui/element.hpp"
+#if defined(JAGE_TEST_SEND_QUIT)
+#include "pasteboard_apple.hpp"
+#endif
 
 namespace {
 namespace a = jage::assets;
@@ -251,4 +256,25 @@ JAGE_TEST(texture_set_editor, a_changed_field_reaches_the_pictures_and_the_mater
     JAGE_CHECK(!set("", "gloss", j::Value(1)).ok);
     const ed::CommandResult shown = g.run("textureset.show", {{"path", j::Value("crate.textureset.json")}});
     JAGE_CHECK(shown.ok && shown.value.find("mask")->as_array().at(1).find("file")->as_string() == "crate_AmbientOcclusion.png" && shown.value.find("materials")->as_array().size() == 1);
+}
+
+JAGE_TEST(texture_set_editor, the_inspector_of_a_set_gives_the_export_script_of_its_program) {
+    Game g("texture-set-script");
+    JAGE_CHECK(p::create_directories(p::join(g.root(), "assets/maps")) && g.run("asset.scan", {}).ok);
+    JAGE_CHECK(g.run("textureset.import", {{"files", list({g.paint("crate_BaseColor.png", colour()), g.paint("crate_Normal_OpenGL.png", normal(true))})}, {"folder", j::Value("maps")}, {"tool", j::Value("Substance 3D Painter")}}).ok);
+    jage::ui::Element root("VisualElement");
+    ed::build_texture_set_fields(g.s, root, "maps/crate.textureset.json", [] {});
+    jage::ui::Element *copy = root.find("texture-set-script"), *show = root.find("texture-set-folder"), *program = root.find("texture-set-script-tool");
+    JAGE_CHECK(copy != nullptr && copy->on_click && show != nullptr && show->on_click && program != nullptr && ed::texture_tools()[program->selected_index()].title == "Substance 3D Painter");
+    const ed::CommandResult r = g.run("textureset.script", {{"tool", j::Value("substance-painter")}, {"folder", j::Value("maps")}});
+    JAGE_CHECK(r.ok && r.value.find("script")->as_string().find("FOLDER = " + j::write(j::Value(r.value.find("folder")->as_string()))) != std::string::npos && p::is_directory(r.value.find("folder")->as_string()));
+#if defined(JAGE_TEST_SEND_QUIT)
+    if (copy != nullptr && copy->on_click) {
+        const ed::tests::KeptPasteboard kept;
+        std::string copied;
+        copy->on_click(*copy);
+        JAGE_CHECK(p::clipboard_text(copied) && copied == r.value.find("script")->as_string());
+    }
+#endif
+    JAGE_CHECK(!g.s.run("textureset.script", j::Value(j::Object{{"tool", j::Value("substance-painter")}, {"folder", j::Value("nowhere")}})).ok);
 }

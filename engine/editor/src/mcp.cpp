@@ -694,6 +694,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"texture.inspect", ChannelClass::Open, "", ""},
     {"texture.material.api", ChannelClass::Open, "", ""},
     {"textureset.import", ChannelClass::Full, "", "copies the files it is given wherever they are on disk"},
+    {"textureset.script", ChannelClass::Checked, "", ""},
     {"textureset.set", ChannelClass::Checked, "", ""},
     {"textureset.show", ChannelClass::Checked, "", ""},
     {"tile.erase", ChannelClass::Open, "", ""},

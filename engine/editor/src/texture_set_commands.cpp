@@ -259,9 +259,43 @@ void ask_next(Session& s, const std::shared_ptr<Asking>& all) {
     }
 }
 
+constexpr CommandParam kScript[] = {{"tool", "string", "the program that is to write the maps: substance-painter", true},
+                                    {"folder", "string", "the folder the maps go into, relative to assets/ (default: the assets folder itself)", false}};
+CommandResult textureset_script(Session& s, const CommandArgs& a) {
+    if (s.assets() == nullptr) return CommandResult::fail("no asset database");
+    const TextureTool* tool = find_texture_tool(a.str("tool"));
+    if (tool == nullptr) return CommandResult::fail("tool is one of " + texture_tool_ids());
+    std::string folder = a.str("folder"), full = s.assets()->assets_dir(), error;
+    while (folder.ends_with('/')) folder.pop_back();
+    if (!folder.empty() && !s.assets()->file(folder, full, error)) return CommandResult::fail(error);
+    if (!platform::is_directory(full)) return CommandResult::fail("no folder assets/" + folder);
+    return CommandResult::success(Value(Object{{"tool", Value(std::string(tool->id))}, {"title", Value(std::string(tool->title))}, {"file", Value(std::string(tool->file))}, {"folder", Value(full)},
+                                               {"script", Value(tool->script(full))}, {"table", Value(tool->table())}}));
+}
+
 int textureset_usage() { std::fputs(core::usage_text(*core::find_command("textureset")).c_str(), stdout); return 2; }
+// Prints the script itself, so it can go straight into a file.
+int cmd_script(std::span<const std::string_view> args) {
+    std::string project, folder, id;
+    bool table = false;
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (args[i] == "--table") { table = true; continue; }
+        if (i + 1 >= args.size() || (args[i] != "--project" && args[i] != "--folder" && args[i] != "--tool")) return textureset_usage();
+        const std::string_view key = args[i];
+        (key == "--project" ? project : key == "--folder" ? folder : id) = std::string(args[++i]);
+    }
+    if (id.empty() || (project.empty() && !table)) return textureset_usage();
+    const TextureTool* tool = find_texture_tool(id);
+    if (tool == nullptr) { std::fprintf(stderr, "jage textureset: --tool is one of %s\n", texture_tool_ids().c_str()); return 2; }
+    if (table) { std::fputs(tool->table().c_str(), stdout); return 0; }
+    const std::string full = platform::absolute_path(platform::join(project, folder.empty() ? "assets" : "assets/" + folder));
+    if (!platform::is_directory(full)) { std::fprintf(stderr, "jage textureset: no folder %s\n", full.c_str()); return 1; }
+    std::fputs(tool->script(full).c_str(), stdout);
+    return 0;
+}
 // The command line's short way to the editor's commands.
 int cmd_textureset(std::span<const std::string_view> args) {
+    if (!args.empty() && args[0] == "script") return cmd_script(args.subspan(1));
     if (args.empty() || (args[0] != "import" && args[0] != "show" && args[0] != "set")) return textureset_usage();
     const std::string verb(args[0]);
     std::vector<std::string> given{"textureset." + verb}, plain;
@@ -303,6 +337,7 @@ int cmd_textureset(std::span<const std::string_view> args) {
 JAGE_EDITOR_COMMAND("textureset.import", "Bring In Texture Set", "Asset", "", "makes one material of the pictures that belong together by name (or of a .textureset.json), packs their mask, finds the direction of green and puts the material on the slots of an object that have its name, as one undo step", kImport, &textureset_import, true, false, true, None);
 JAGE_EDITOR_COMMAND("textureset.show", "Show Texture Set", "Asset", "", "what a texture set holds: its maps, where each channel of its mask comes from, what it waits for and its materials", kShow, &textureset_show, true, false, false, None);
 JAGE_EDITOR_COMMAND("textureset.set", "Set Texture Set Field", "Asset", "", "changes a field of a texture set or of one of its maps; its materials and the import settings of its pictures follow in the same undo step", kSet, &textureset_set, true, false, true, None);
+JAGE_EDITOR_COMMAND("textureset.script", "Export Script for a Painting Program", "Asset", "", "the script or command line that makes another program write its maps into a folder of the project, named and packed as JAGE reads them, and the same as a table for that program's export window", kScript, &textureset_script, true, false, false, None);
 }  // namespace
 
 std::map<std::string, NormalGreen> known_greens(const Session& s) {
@@ -368,6 +403,6 @@ void ask_texture_sets(Session& s, const Value& answer, Value args) {
 
 }  // namespace jage::editor
 
-JAGE_COMMAND("textureset", "editor", "make one material of the pictures a painting program wrote: import packs their mask and puts the material on an object's slots, show prints what a set holds, set changes a field of it",
-             "import --project <folder> [--scene <name>] [--on <entity>] [--slot N] [--folder <folder below assets>] [--tool <name>] [--green up|down] [--take <file>]... [--overwrite | --rename] <file>... | show --project <folder> <set> | set --project <folder> [--file <map's file>] <set> <field> <value>", &jage::editor::cmd_textureset, None,
-             {.values = "scene on slot folder tool green take file", .paths = "project", .flags = "overwrite rename"});
+JAGE_COMMAND("textureset", "editor", "make one material of the pictures a painting program wrote: import packs their mask and puts the material on an object's slots, show prints what a set holds, set changes a field of it, script prints what makes a painting program write JAGE's maps",
+             "import --project <folder> [--scene <name>] [--on <entity>] [--slot N] [--folder <folder below assets>] [--tool <name>] [--green up|down] [--take <file>]... [--overwrite | --rename] <file>... | show --project <folder> <set> | set --project <folder> [--file <map's file>] <set> <field> <value> | script --tool <id> --project <folder> [--folder <folder below assets>] | script --tool <id> --table", &jage::editor::cmd_textureset, None,
+             {.values = "scene on slot folder tool green take file", .paths = "project", .flags = "overwrite rename table"});

@@ -4,6 +4,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -92,6 +93,18 @@ struct TextureSetStep {
 
 // What of a payload makes a texture set on an object: pictures or set files of the project (assets/...) or from outside; empty when it holds anything else.
 [[nodiscard]] std::vector<std::string> texture_set_drop(Session& s, const ui::DragData& data);
+// A program that JAGE makes write its maps: what is started there, and the table for its export window.
+struct TextureTool {
+    std::string_view id, title;
+    std::string_view file;                        // the name the script is saved under; empty: it is run in a shell
+    std::string (*script)(const std::string& folder);  // `folder`: where the maps go, an absolute path
+    std::string (*table)();                       // Markdown
+};
+[[nodiscard]] std::span<const TextureTool> texture_tools() noexcept;
+[[nodiscard]] const TextureTool* find_texture_tool(std::string_view id) noexcept;
+[[nodiscard]] std::string texture_tool_ids();                                   // with commas between them
+[[nodiscard]] std::size_t texture_tool_of(std::string_view program) noexcept;  // the tool a set's `tool` names; 0 when it names none
+
 // The fields of the set at `path`; `changed` runs when one was written.
 void build_texture_set_fields(Session& s, ui::Element& parent, const std::string& path, const std::function<void()>& changed);
 // The window's way to textureset.import: a name that is taken, rivals of one map and an unknown direction of green are asked in a box.

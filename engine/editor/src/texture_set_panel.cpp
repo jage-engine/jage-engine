@@ -11,6 +11,7 @@
 #include "jage/editor/session.hpp"
 #include "jage/editor/texture_sets.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/window.hpp"
 #include "jage/ui/element.hpp"
 
 namespace jage::editor {
@@ -96,6 +97,28 @@ void build_texture_set_fields(Session& s, ui::Element& parent, const std::string
     ui::Element& make = add_child(box, "Button", "texture-set-make", "", "Make Material");
     make.set_attribute("tooltip", "Makes the set's material, or brings it up to date, and asks what the set does not say");
     make.on_click = [&s, path, changed](ui::Element&) { bring_in_on(s, {"assets/" + path}, {}, 0); changed(); };
+    const std::string folder(platform::parent_path(path));
+    ui::Element& out = add_child(box, "VisualElement", "", "jage-row");
+    ui::Element& program = add_child(out, "Dropdown", "texture-set-script-tool", "jage-grow");
+    std::string titles;
+    for (const TextureTool& t : texture_tools()) titles += (titles.empty() ? "" : ",") + std::string(t.title);
+    program.set_attribute("choices", titles);
+    program.set_selected_index(texture_tool_of(set.tool));
+    ui::Element& copy = add_child(out, "Button", "texture-set-script", "", "Copy Export Script");
+    copy.set_attribute("tooltip", "Copies what makes the program write its maps into this folder, named and packed as JAGE reads them");
+    copy.on_click = [&s, &program, folder](ui::Element&) {
+        const std::size_t at = program.selected_index();
+        if (at >= texture_tools().size()) return;
+        when_answered(s, s.run("textureset.script", Value(Object{{"tool", Value(std::string(texture_tools()[at].id))}, {"folder", Value(folder)}})), [](Session& in, const CommandResult& r) {
+            if (!r.ok) { in.log(core::Severity::Warning, "assets", "textureset.script: " + r.error); return; }
+            const std::string file = r.value.find("file")->as_string(), title = r.value.find("title")->as_string();
+            platform::set_clipboard_text(r.value.find("script")->as_string());
+            in.log(core::Severity::Info, "assets", "The export for " + title + " is on the clipboard: " + (file.empty() ? "paste it into a terminal" : "save it as " + file + ", its first lines say where"));
+        });
+    };
+    ui::Element& show = add_child(out, "Button", "texture-set-folder", "", "Show Folder");
+    show.set_attribute("tooltip", "Shows the folder the maps of this set lie in");
+    show.on_click = [&s, folder](ui::Element&) { (void)s.run("asset.reveal", Value(Object{{"path", Value(folder)}})); };
 }
 
 }  // namespace jage::editor
