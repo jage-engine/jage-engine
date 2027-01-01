@@ -75,5 +75,7 @@ public:
 
 // The pixels of an 8-bit RGBA PNG without interlacing, as app_icon.hpp embeds them; false for any other file.
 [[nodiscard]] bool decode_icon_png(std::span<const std::uint8_t> png, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba);
+// The PNGs of a window's icon up to `largest` pixels: a built game's own, which its build lays into icons/hicolor of the program's `folder`, else the engine's.
+[[nodiscard]] std::vector<std::vector<std::uint8_t>> window_icon_pngs(std::string_view folder, std::uint32_t largest);
 
 }  // namespace jage::platform::linux_desktop
