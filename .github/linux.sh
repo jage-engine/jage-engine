@@ -34,7 +34,8 @@ if [[ ${RUNNER_ENVIRONMENT:-} == github-hosted ]]; then
 fi
 "${admin[@]}" apt-get update -qq
 "${admin[@]}" apt-get install -y -qq clang lld ninja-build ccache python3-dev python3-venv python3-numpy python3-mypy \
-    glslang-tools libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers vulkan-validationlayers
+    glslang-tools libegl1 libgles2 libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers vulkan-validationlayers \
+    xclip x11-xserver-utils
 "${admin[@]}" apt-get clean
 bin=$(tools/ci/cmake.sh)
 export PATH="$bin:$PATH"

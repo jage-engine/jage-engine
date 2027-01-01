@@ -662,7 +662,7 @@ JAGE_TEST(bench_compare, one_record_given_twice_is_one_run) {
 JAGE_TEST(bench_compare, every_records_hardware_is_compared_with_the_baseline) {
     const jage::test::TempDir dir = baselines("bench-hardware");
     std::vector<core::BenchFile> r = records({10.2, 10.2, 10.2});
-    for (std::size_t i = 1; i < r.size(); ++i) at(r[i].value, {"machine", "cores"}) = Value(std::int64_t{4});
+    for (std::size_t i = 1; i < r.size(); ++i) at(r[i].value, {"machine", "cores"}) = Value(std::int64_t{999});
     JAGE_CHECK(core::compare_bench_records(gate(), dir.path(), "", r, true).code == 2);
 }
 
