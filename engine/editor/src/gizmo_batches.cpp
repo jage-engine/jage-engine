@@ -10,7 +10,9 @@
 #include <numbers>
 #include <unordered_map>
 
+#include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/editor/preferences.hpp"
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/scene_gizmos.hpp"
 #include "jage/scene/transform.hpp"
@@ -135,6 +137,8 @@ struct ChunkBatch : GizmoBatch {
                 if (p.row >= input.count || p.pickable > 1 || p.kind > GizmoKind::Diamond || !std::isfinite(p.width) || p.width <= 0 ||
                     !std::isfinite(squared(p.a) + squared(p.b) + squared(p.c)) ||
                     (p.kind == GizmoKind::Label && (p.first > w.used || p.size > w.used - p.first || p.size == 0)) ||
+                    (p.kind == GizmoKind::Label && !core::valid_utf8(label(p))) ||
+                    ((p.kind == GizmoKind::Diamond || p.kind == GizmoKind::Marker) && (p.b.x < 0 || p.b.y < p.b.x)) ||
                     (p.kind == GizmoKind::Icon && (p.first == 0 || p.first > static_cast<std::uint32_t>(GizmoIcon::Effect)))) return false;
             }
             bounds();
@@ -261,7 +265,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     auto& frame = state.frame;
     frame.camera = from ? *from : effective_scene_camera(s, width, height);
     frame.drawn.clear();
-    frame.outline = false;
+    frame.outline = nullptr;
     ++state.serial;
     OpenDocument* active = s.active();
     const auto* doc = s.playing() ? s.play_document() : active ? active->doc.get() : nullptr;
@@ -309,7 +313,14 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
         }
         batch.bounds();
     }
-    frame.outline = s.overlays && !s.selection().empty();
+    if (s.overlays && !s.selection().empty()) {
+        const auto color = user_preferences(s).selection_outline;
+        for (auto it = state.fixed.primitives.rbegin(); it != state.fixed.primitives.rend() && it->kind == GizmoKind::Outline; ++it) {
+            if (!(state.fixed.instances[it->row].flags & GizmoVisible)) continue;
+            it->rgba = pack(ui::Color::rgba(color[0], color[1], color[2], 1));
+            frame.outline = &*it;
+        }
+    }
     auto& live = state.live;
     live.clear();
     live.drawer = "Preview";
@@ -365,7 +376,7 @@ void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bo
             if (p.kind == GizmoKind::Icon) badges.push_back({&p, x, y, z, selected});
             else if (p.kind == GizmoKind::Label) {
                 if (x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height)
-                    labels.push_back({std::string(batch->label(p)), x-rect.x, y-rect.y});
+                    labels.push_back({std::string(batch->label(p)), x-rect.x, y-rect.y, false, batch->drawer == "Preview" ? std::nullopt : std::optional{p.rgba}});
             } else if (p.kind == GizmoKind::Line) {
                 if (project(p.b, bx, by, z)) out.line(x, y, bx, by, p.width, color);
             } else if (p.kind == GizmoKind::Triangle) {

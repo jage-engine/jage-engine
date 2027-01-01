@@ -2934,7 +2934,9 @@ bool SceneView::draw_in_frame(std::string& error) {
         params.forward[0] = fw[0]; params.forward[1] = fw[1]; params.forward[2] = fw[2]; params.forward[3] = mask_.valid() && gizmos && (gizmos->outline || picked_) ? 1.0f : 0.0f;
         params.ground[0] = ground_scale_[0]; params.ground[1] = ground_scale_[1]; params.ground[2] = ground_.valid() && overlays_shown() ? 1.0f : 0.0f;
         const UserPreferences& prefs = user_preferences(s_);
-        params.outline[0] = prefs.selection_outline[0]; params.outline[1] = prefs.selection_outline[1]; params.outline[2] = prefs.selection_outline[2]; params.outline[3] = std::max(1.0f, std::round(2.0f * scale_));
+        params.outline[0] = prefs.selection_outline[0]; params.outline[1] = prefs.selection_outline[1]; params.outline[2] = prefs.selection_outline[2];
+        const float outline = gizmos && gizmos->outline ? gizmos->outline->width : 2;
+        params.outline[3] = std::max(1.0f, std::round(outline * scale_));
         params.grid[0] = 0.22f; params.grid[1] = 0.45f; params.grid[2] = (overlays_shown() && !s_.camera.mode_2d) ? 1.0f : 0.0f; params.grid[3] = scale_;  // lines a point wide at any scale
         params.grid_color[0] = prefs.grid[0]; params.grid_color[1] = prefs.grid[1]; params.grid_color[2] = prefs.grid[2]; params.grid_color[3] = 1.0f;
         // with snapping on the grid is the move step's, its coarse lines ten of them; a metre without
@@ -4727,19 +4729,18 @@ namespace {
 struct Reached { float from_middle = 0; scene::LocalId id; std::array<float, 3> at{}; };
 std::vector<Reached> reached_markers(Session& s, float width, float height, float x, float y, float w, float h, float tolerance) {
     std::vector<Reached> out;
-    if (!scene_gizmo_icons_visible(s)) return out;
-    OpenDocument* d = s.active();
-    if (d == nullptr) return out;
-    const ShownEntities& shown = shown_entities(s, *d->doc);
-    const Camera cam = effective_scene_camera(s, width, height);
-    for (const scene::LocalId id : d->doc->all()) {
-        const scene::Entity* e = d->doc->find(id);
-        if (e == nullptr) continue;
-        const bool has_icon = scene_gizmo_icon_kind(*e) != ComponentIconKind::None;
-        if ((shown.ids.contains(id.value) && !has_icon) || mark_of(s.edit_marks.hidden, *d->doc, id) != Mark::None || mark_of(s.edit_marks.locked, *d->doc, id) != Mark::None) continue;
-        float p[3], sx, sy, depth;
-        entity_position(s, *d->doc, id, p);
-        if (!world_to_view(cam, width, height, p, sx, sy, depth)) continue;
+    if (!scene_gizmo_icons_visible(s) || !s.active()) return out;
+    const auto& frame = collect_gizmos(s, width, height);
+    for (const auto* batch : frame.drawn) for (const auto& primitive : batch->primitives) {
+        const bool has_icon = primitive.kind == GizmoKind::Icon;
+        if (!has_icon && (primitive.kind != GizmoKind::Marker || primitive.b.z != 0)) continue;
+        const auto& row = batch->instances[primitive.row];
+        const auto id = row.id;
+        if (!id.valid() || !row.visible || !primitive.pickable || (row.flags & GizmoLocked)) continue;
+        const auto position = row.world.transform_point(primitive.a);
+        const float p[] = {position.x, position.y, position.z};
+        float sx, sy, depth;
+        if (!world_to_view(frame.camera, width, height, p, sx, sy, depth)) continue;
         const float tol = has_icon ? std::max(tolerance, 12.0f) : tolerance;
         const float dx = std::max({x - tol - sx, sx - (x + w + tol), 0.0f}), dy = std::max({y - tol - sy, sy - (y + h + tol), 0.0f});
         if (dx > 0 || dy > 0) continue;

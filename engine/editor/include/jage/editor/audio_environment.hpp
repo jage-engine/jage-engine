@@ -56,7 +56,7 @@ struct AudioOverlay { std::vector<AudioOverlayLine> lines; std::vector<AudioOver
 // The overlay's layers while it is on, and the selected zone's or portal's drawing always: shape, blend shell, a Collider zone's
 // collider, its name; rooms with their slot, portals with their front and openness, the audition sources' paths to the listener.
 void audio_overlay(Session& s, AudioOverlay& out);
-struct PlacedLabel { std::string text; float x = 0, y = 0; bool mix = false; };
+struct PlacedLabel { std::string text; float x = 0, y = 0; bool mix = false; std::optional<std::uint32_t> tint{}; };
 // Draws the overlay into the viewport rect `r` (points); the labels' points go into `placed` for the view's name tags.
 void paint_audio_overlay(Session& s, const AudioOverlay& overlay, ui::DrawList& out, const ui::Rect& r, std::vector<PlacedLabel>* placed);
 

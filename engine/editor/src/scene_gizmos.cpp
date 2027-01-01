@@ -181,16 +181,8 @@ bool locked(const Session& s, const scene::Document& doc, scene::LocalId id) {
 
 // Projects world points through world_to_view so both perspective and orthographic Scene views align with picking and dragging.
 struct ScreenProjector {
-    GizmoRecorder* recorder = nullptr;
     ui::Rect r;
     Camera cam;
-    float rt[3] = {1, 0, 0}, up[3] = {0, 1, 0}, fw[3] = {0, 0, -1}, eye[3] = {0, 0, 0};
-
-    ScreenProjector(const ui::Rect& rect, const Camera& camera) noexcept : r(rect), cam(camera) {
-        camera_axes(cam, rt, up, fw);
-        camera_render_eye(cam, eye);
-    }
-
     bool project(V3 p, float& sx, float& sy, float& depth) const noexcept {
         const float w[3] = {p.x, p.y, p.z};
         if (!world_to_view(cam, r.width, r.height, w, sx, sy, depth)) return false;
@@ -198,76 +190,54 @@ struct ScreenProjector {
         sy += r.y;
         return true;
     }
-
-    bool segment(V3 a, V3 b, float& ax, float& ay, float& bx, float& by) const noexcept {
-        const float d0 = (a.x - eye[0]) * fw[0] + (a.y - eye[1]) * fw[1] + (a.z - eye[2]) * fw[2];
-        const float d1 = (b.x - eye[0]) * fw[0] + (b.y - eye[1]) * fw[1] + (b.z - eye[2]) * fw[2];
-        constexpr float kNear = 0.06f;
-        if (d0 <= kNear && d1 <= kNear) return false;
-        V3 p0 = a, p1 = b;
-        if (d0 <= kNear) {
-            const float t = (kNear - d0) / (d1 - d0);
-            p0 = a + (b - a) * t;
-        } else if (d1 <= kNear) {
-            const float t = (kNear - d1) / (d0 - d1);
-            p1 = b + (a - b) * t;
-        }
-        float z0 = 0, z1 = 0;
-        return project(p0, ax, ay, z0) && project(p1, bx, by, z1);
-    }
 };
 
-void draw_segment(ui::DrawList& out, const ScreenProjector& pr, V3 a, V3 b, float width, ui::Color c) {
-    float ax, ay, bx, by;
-    if (pr.recorder) {
-        pr.recorder->add(GizmoKind::Line, {a.x,a.y,a.z}, {b.x,b.y,b.z}, {}, width, c);
-        return;
-    }
-    if (pr.segment(a, b, ax, ay, bx, by)) out.line(ax, ay, bx, by, width, c);
+void draw_segment(GizmoRecorder& out, V3 a, V3 b, float width, ui::Color c) {
+    out.add(GizmoKind::Line, {a.x,a.y,a.z}, {b.x,b.y,b.z}, {}, width, c);
 }
 
-void draw_circle_3d(ui::DrawList& out, const ScreenProjector& pr, V3 center, V3 u, V3 v, float radius, int segments, float width, ui::Color c) {
+void draw_circle_3d(GizmoRecorder& out, V3 center, V3 u, V3 v, float radius, int segments, float width, ui::Color c) {
     if (radius <= 1e-4f || segments < 4) return;
     V3 prev = center + u * radius;
     for (int i = 1; i <= segments; ++i) {
         const float a = kTwoPi * static_cast<float>(i) / static_cast<float>(segments);
         const V3 cur = center + u * (std::cos(a) * radius) + v * (std::sin(a) * radius);
-        draw_segment(out, pr, prev, cur, width, c);
+        draw_segment(out, prev, cur, width, c);
         prev = cur;
     }
 }
 
-void draw_arc_3d(ui::DrawList& out, const ScreenProjector& pr, V3 center, V3 axis_a, V3 axis_b, float radius, float a0, float a1, int segments, float width, ui::Color c) {
+void draw_arc_3d(GizmoRecorder& out, V3 center, V3 axis_a, V3 axis_b, float radius, float a0, float a1, int segments, float width, ui::Color c) {
     if (radius <= 1e-4f || segments < 2) return;
     V3 prev = center + axis_a * (std::cos(a0) * radius) + axis_b * (std::sin(a0) * radius);
     for (int i = 1; i <= segments; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(segments);
         const float a = a0 + (a1 - a0) * t;
         const V3 cur = center + axis_a * (std::cos(a) * radius) + axis_b * (std::sin(a) * radius);
-        draw_segment(out, pr, prev, cur, width, c);
+        draw_segment(out, prev, cur, width, c);
         prev = cur;
     }
 }
 
-void draw_arrow_3d(ui::DrawList& out, const ScreenProjector& pr, V3 from, V3 to, V3 side_a, V3 side_b, float head_len, float width, ui::Color c) {
-    draw_segment(out, pr, from, to, width, c);
+void draw_arrow_3d(GizmoRecorder& out, V3 from, V3 to, V3 side_a, V3 side_b, float head_len, float width, ui::Color c) {
+    draw_segment(out, from, to, width, c);
     const V3 dir = normalize(to - from);
     const V3 base = to - dir * head_len;
     const float wing = head_len * 0.42f;
-    draw_segment(out, pr, to, base + side_a * wing, width, c);
-    draw_segment(out, pr, to, base - side_a * wing, width, c);
-    draw_segment(out, pr, to, base + side_b * wing, width * 0.85f, c);
-    draw_segment(out, pr, to, base - side_b * wing, width * 0.85f, c);
+    draw_segment(out, to, base + side_a * wing, width, c);
+    draw_segment(out, to, base - side_a * wing, width, c);
+    draw_segment(out, to, base + side_b * wing, width * 0.85f, c);
+    draw_segment(out, to, base - side_b * wing, width * 0.85f, c);
 }
 
-void draw_box_3d(ui::DrawList& out, const ScreenProjector& pr, V3 center, V3 rx, V3 ry, V3 rz, V3 half, float width, ui::Color c) {
+void draw_box_3d(GizmoRecorder& out, V3 center, V3 rx, V3 ry, V3 rz, V3 half, float width, ui::Color c) {
     const V3 x = rx * half.x, y = ry * half.y, z = rz * half.z;
     const V3 p[8] = {
         center - x - y - z, center + x - y - z, center + x + y - z, center - x + y - z,
         center - x - y + z, center + x - y + z, center + x + y + z, center - x + y + z,
     };
     constexpr int kEdges[12][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 0}, {4, 5}, {5, 6}, {6, 7}, {7, 4}, {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-    for (const auto& e : kEdges) draw_segment(out, pr, p[e[0]], p[e[1]], width, c);
+    for (const auto& e : kEdges) draw_segment(out, p[e[0]], p[e[1]], width, c);
 }
 
 void draw_screen_circle(ui::DrawList& out, float cx, float cy, float radius, int segs, ui::Color fill, bool filled, float stroke_w = 1.4f) {
@@ -439,7 +409,10 @@ void collect_light_handles(const LightData& light, const FrameBasis& b, std::vec
     }
 }
 
-void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const Value& light_val) {
+void paint_light_gizmo(Session& s, GizmoRecorder& out, const Camera& camera, scene::LocalId id, const scene::Document& doc, const Value& light_val) {
+    float rt[3], up[3], fw[3], eye[3];
+    camera_axes(camera, rt, up, fw);
+    camera_render_eye(camera, eye);
     const LightData light = parse_light(light_val);
     const FrameBasis b = basis_of(document_matrix(s, doc, id));
     const ui::Color base = light_tint(light.color);
@@ -447,59 +420,59 @@ void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr,
     const ui::Color soft = ui::Color::rgba(base.r, base.g, base.b, 0.48f);
 
     if (light.kind == ParsedLightKind::Point) {
-        draw_circle_3d(out, pr, b.origin, b.right, b.up, light.range, 56, 1.5f, wire);
-        draw_circle_3d(out, pr, b.origin, b.right, b.forward, light.range, 56, 1.5f, wire);
-        draw_circle_3d(out, pr, b.origin, b.up, b.forward, light.range, 56, 1.5f, wire);
-        const V3 to_cam = pr.cam.orthographic ? V3{-pr.fw[0], -pr.fw[1], -pr.fw[2]} : normalize(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin, {0, 0, 1});
+        draw_circle_3d(out, b.origin, b.right, b.up, light.range, 56, 1.5f, wire);
+        draw_circle_3d(out, b.origin, b.right, b.forward, light.range, 56, 1.5f, wire);
+        draw_circle_3d(out, b.origin, b.up, b.forward, light.range, 56, 1.5f, wire);
+        const V3 to_cam = camera.orthographic ? V3{-fw[0], -fw[1], -fw[2]} : normalize(V3{eye[0], eye[1], eye[2]} - b.origin, {0, 0, 1});
         const V3 ref = std::fabs(to_cam.y) < 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
         const V3 su = normalize(cross(ref, to_cam), {1, 0, 0});
         const V3 sv = normalize(cross(to_cam, su), {0, 1, 0});
-        draw_circle_3d(out, pr, b.origin, su, sv, light.range, 56, 1.1f, soft);
+        draw_circle_3d(out, b.origin, su, sv, light.range, 56, 1.1f, soft);
         if (light.source_radius > 0.005f) {
-            draw_circle_3d(out, pr, b.origin, su, sv, light.source_radius, 32, 1.2f, soft);
+            draw_circle_3d(out, b.origin, su, sv, light.source_radius, 32, 1.2f, soft);
         }
     } else if (light.kind == ParsedLightKind::Spot) {
         const float half_outer = light.spot_angle * kPi / 360.0f;
         const float cos_o = std::cos(half_outer), sin_o = std::sin(half_outer);
         const V3 outer_c = b.origin + b.forward * (light.range * cos_o);
         const float outer_r = light.range * sin_o;
-        draw_circle_3d(out, pr, outer_c, b.right, b.up, outer_r, 56, 1.7f, wire);
+        draw_circle_3d(out, outer_c, b.right, b.up, outer_r, 56, 1.7f, wire);
         for (const V3 rim : {outer_c + b.right * outer_r, outer_c - b.right * outer_r, outer_c + b.up * outer_r, outer_c - b.up * outer_r}) {
-            draw_segment(out, pr, b.origin, rim, 1.5f, wire);
+            draw_segment(out, b.origin, rim, 1.5f, wire);
         }
-        draw_arc_3d(out, pr, b.origin, b.forward, b.right, light.range, -half_outer, half_outer, 28, 1.2f, soft);
-        draw_arc_3d(out, pr, b.origin, b.forward, b.up, light.range, -half_outer, half_outer, 28, 1.2f, soft);
-        draw_segment(out, pr, b.origin, b.origin + b.forward * light.range, 1.1f, soft);
+        draw_arc_3d(out, b.origin, b.forward, b.right, light.range, -half_outer, half_outer, 28, 1.2f, soft);
+        draw_arc_3d(out, b.origin, b.forward, b.up, light.range, -half_outer, half_outer, 28, 1.2f, soft);
+        draw_segment(out, b.origin, b.origin + b.forward * light.range, 1.1f, soft);
         if (light.spot_blend > 0.005f && light.spot_blend < 0.995f) {
             const float half_inner = half_outer * (1.0f - light.spot_blend);
             const V3 inner_c = b.origin + b.forward * (light.range * std::cos(half_inner));
             const float inner_r = light.range * std::sin(half_inner);
-            draw_circle_3d(out, pr, inner_c, b.right, b.up, inner_r, 44, 1.3f, soft);
+            draw_circle_3d(out, inner_c, b.right, b.up, inner_r, 44, 1.3f, soft);
             for (const V3 rim : {inner_c + b.right * inner_r, inner_c - b.right * inner_r, inner_c + b.up * inner_r, inner_c - b.up * inner_r}) {
-                draw_segment(out, pr, b.origin, rim, 1.0f, soft);
+                draw_segment(out, b.origin, rim, 1.0f, soft);
             }
         }
     } else if (light.kind == ParsedLightKind::Directional) {
-        const float dist = pr.cam.orthographic ? std::max(1.5f, pr.cam.ortho_size * 2.0f) : std::max(1.5f, length(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin));
+        const float dist = camera.orthographic ? std::max(1.5f, camera.ortho_size * 2.0f) : std::max(1.5f, length(V3{eye[0], eye[1], eye[2]} - b.origin));
         const float ring_r = std::clamp(dist * 0.08f, 0.35f, 1.8f);
         const float ray_len = std::clamp(dist * 0.32f, 1.4f, 6.0f);
-        draw_circle_3d(out, pr, b.origin, b.right, b.up, ring_r, 36, 1.6f, wire);
-        draw_arrow_3d(out, pr, b.origin, b.origin + b.forward * (ray_len * 1.15f), b.right, b.up, ray_len * 0.14f, 1.8f, wire);
+        draw_circle_3d(out, b.origin, b.right, b.up, ring_r, 36, 1.6f, wire);
+        draw_arrow_3d(out, b.origin, b.origin + b.forward * (ray_len * 1.15f), b.right, b.up, ray_len * 0.14f, 1.8f, wire);
         for (int i = 0; i < 8; ++i) {
             const float a = kTwoPi * static_cast<float>(i) / 8.0f;
             const V3 start = b.origin + b.right * (std::cos(a) * ring_r) + b.up * (std::sin(a) * ring_r);
-            draw_arrow_3d(out, pr, start, start + b.forward * ray_len, b.right, b.up, ray_len * 0.10f, 1.3f, soft);
+            draw_arrow_3d(out, start, start + b.forward * ray_len, b.right, b.up, ray_len * 0.10f, 1.3f, soft);
         }
         if (light.source_angle > 0.05f) {
             const float spread = std::tan(light.source_angle * kPi / 360.0f) * ray_len;
-            draw_circle_3d(out, pr, b.origin + b.forward * ray_len, b.right, b.up, ring_r + spread, 36, 1.0f, soft);
+            draw_circle_3d(out, b.origin + b.forward * ray_len, b.right, b.up, ring_r + spread, 36, 1.0f, soft);
         }
     }
 
 
 }
 
-void paint_camera_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const Value& cam_val) {
+void paint_camera_gizmo(Session& s, GizmoRecorder& out, scene::LocalId id, const scene::Document& doc, const Value& cam_val) {
     const FrameBasis b = basis_of(document_matrix(s, doc, id));
     const bool ortho = json_bool(cam_val, "orthographic", false);
     const float fov = std::clamp(json_float(cam_val, "fov", 60.0f), 1.0f, 179.0f);
@@ -529,9 +502,9 @@ void paint_camera_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr
     const ui::Color far_col = ui::Color::rgba(0.76f, 0.82f, 0.92f, 0.62f);
 
     for (int i = 0; i < 4; ++i) {
-        draw_segment(out, pr, nc[i], nc[(i + 1) % 4], 1.7f, near_col);
-        draw_segment(out, pr, fc[i], fc[(i + 1) % 4], 1.4f, far_col);
-        draw_segment(out, pr, nc[i], fc[i], 1.5f, edge_col);
+        draw_segment(out, nc[i], nc[(i + 1) % 4], 1.7f, near_col);
+        draw_segment(out, fc[i], fc[(i + 1) % 4], 1.4f, far_col);
+        draw_segment(out, nc[i], fc[i], 1.5f, edge_col);
     }
 
     // Compact reference frame and filled top up-triangle so camera orientation and roll read cleanly.
@@ -540,38 +513,34 @@ void paint_camera_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr
         V3 rc[4];
         slice(ref_d, rc);
         const ui::Color mid_col = ui::Color::rgba(0.70f, 0.82f, 0.96f, 0.36f);
-        for (int i = 0; i < 4; ++i) draw_segment(out, pr, rc[i], rc[(i + 1) % 4], 1.1f, mid_col);
+        for (int i = 0; i < 4; ++i) draw_segment(out, rc[i], rc[(i + 1) % 4], 1.1f, mid_col);
         const float top_w = length(rc[2] - rc[3]) * 0.24f;
         const float tri_h = top_w * 0.62f;
         const V3 top_mid = (rc[2] + rc[3]) * 0.5f;
         const V3 t0 = top_mid - b.right * (top_w * 0.5f) + b.up * (tri_h * 0.16f);
         const V3 t1 = top_mid + b.right * (top_w * 0.5f) + b.up * (tri_h * 0.16f);
         const V3 t2 = top_mid + b.up * (tri_h * 1.16f);
-        float p0x, p0y, p1x, p1y, p2x, p2y, d0, d1, d2;
-        if (pr.recorder) {
-            pr.recorder->add(GizmoKind::Triangle, {t0.x,t0.y,t0.z}, {t1.x,t1.y,t1.z}, {t2.x,t2.y,t2.z}, 1, ui::Color::rgba(0.42f,0.78f,1,0.26f));
-        } else if (pr.project(t0, p0x, p0y, d0) && pr.project(t1, p1x, p1y, d1) && pr.project(t2, p2x, p2y, d2)) {
-            const float tri[6] = {p0x, p0y, p1x, p1y, p2x, p2y};
-            out.polygon(tri, ui::Color::rgba(0.42f, 0.78f, 1.0f, 0.26f));
-        }
-        draw_segment(out, pr, t0, t1, 1.6f, near_col);
-        draw_segment(out, pr, t1, t2, 1.6f, near_col);
-        draw_segment(out, pr, t2, t0, 1.6f, near_col);
+        out.add(GizmoKind::Triangle, {t0.x,t0.y,t0.z}, {t1.x,t1.y,t1.z}, {t2.x,t2.y,t2.z}, 1, ui::Color::rgba(0.42f,0.78f,1,0.26f));
+        draw_segment(out, t0, t1, 1.6f, near_col);
+        draw_segment(out, t1, t2, 1.6f, near_col);
+        draw_segment(out, t2, t0, 1.6f, near_col);
     }
 }
 
-void paint_probe_or_decal_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const scene::Entity& ent) {
+void paint_probe_or_decal_gizmo(Session& s, GizmoRecorder& out, scene::LocalId id, const scene::Document& doc, const scene::Entity& ent) {
     const FrameBasis b = basis_of(document_matrix(s, doc, id));
     if (const auto rp = ent.components.find("ReflectionProbe"); rp != ent.components.end()) {
+        out.begin(id, "ReflectionProbe");
         const V3 size = json_vec3(rp->second, "box_size", {10.0f, 10.0f, 10.0f});
         const V3 offset = json_vec3(rp->second, "box_offset", {0.0f, 0.0f, 0.0f});
         const V3 center = b.origin + b.right * offset.x + b.up * offset.y - b.forward * offset.z;
-        draw_box_3d(out, pr, center, b.right, b.up, b.forward, {size.x * 0.5f, size.y * 0.5f, size.z * 0.5f}, 1.4f, ui::Color::rgba(0.62f, 0.82f, 0.98f, 0.78f));
+        draw_box_3d(out, center, b.right, b.up, b.forward, {size.x * 0.5f, size.y * 0.5f, size.z * 0.5f}, 1.4f, ui::Color::rgba(0.62f, 0.82f, 0.98f, 0.78f));
     }
     if (const auto dp = ent.components.find("DecalProjector"); dp != ent.components.end()) {
+        out.begin(id, "DecalProjector");
         const V3 size = json_vec3(dp->second, "size", {2.0f, 2.0f, 1.0f});
-        draw_box_3d(out, pr, b.origin, b.right, b.up, b.forward, {size.x * 0.5f, size.y * 0.5f, size.z * 0.5f}, 1.4f, ui::Color::rgba(0.84f, 0.58f, 0.98f, 0.82f));
-        draw_arrow_3d(out, pr, b.origin, b.origin + b.forward * (size.z * 0.5f), b.right, b.up, 0.18f, 1.4f, ui::Color::rgba(0.84f, 0.58f, 0.98f, 0.90f));
+        draw_box_3d(out, b.origin, b.right, b.up, b.forward, {size.x * 0.5f, size.y * 0.5f, size.z * 0.5f}, 1.4f, ui::Color::rgba(0.84f, 0.58f, 0.98f, 0.82f));
+        draw_arrow_3d(out, b.origin, b.origin + b.forward * (size.z * 0.5f), b.right, b.up, 0.18f, 1.4f, ui::Color::rgba(0.84f, 0.58f, 0.98f, 0.90f));
     }
 }
 
@@ -954,22 +923,18 @@ void record_components(GizmoRecorder& r, bool wires, const Camera& camera) {
         }
         return;
     }
-    ui::DrawList unused;
-    ScreenProjector pr({}, camera);
-    pr.recorder = &r;
     for (const auto id : s.selection()) {
         const auto* ent = doc.find(id);
         if (!ent || concealed(s, doc, id)) continue;
         if (const auto it = ent->components.find("Light"); it != ent->components.end()) {
             r.begin(id, "Light");
-            paint_light_gizmo(s, unused, pr, id, doc, it->second);
+            paint_light_gizmo(s, r, camera, id, doc, it->second);
         }
         if (const auto it = ent->components.find("Camera"); it != ent->components.end()) {
             r.begin(id, "Camera");
-            paint_camera_gizmo(s, unused, pr, id, doc, it->second);
+            paint_camera_gizmo(s, r, id, doc, it->second);
         }
-        r.begin(id, ent->components.contains("ReflectionProbe") ? "ReflectionProbe" : "DecalProjector");
-        paint_probe_or_decal_gizmo(s, unused, pr, id, doc, *ent);
+        paint_probe_or_decal_gizmo(s, r, id, doc, *ent);
     }
 }
 

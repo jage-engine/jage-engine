@@ -43,6 +43,13 @@ struct GizmoRecorder {
     scene::LocalId id{};
     std::string_view type{};
     std::uint32_t row = UINT32_MAX;
+    bool follows_camera = false;
+    void line(const float a[3], const float b[3], float width, ui::Color color, bool) {
+        add(GizmoKind::Line, {a[0],a[1],a[2]}, {b[0],b[1],b[2]}, {}, width, color);
+    }
+    void point(const float at[3], GizmoKind kind, float reach, float low, float high, ui::Color color, bool) {
+        add(kind, {at[0],at[1],at[2]}, {low,high,1}, {}, reach, color);
+    }
     void begin(scene::LocalId owner, std::string_view component);
     void add(GizmoKind kind, schema::Vec3 a, schema::Vec3 b, schema::Vec3 c, float width, ui::Color color,
              std::uint32_t first = 0, std::uint32_t size = 0);
@@ -53,7 +60,7 @@ struct GizmoBatches {
     std::vector<GizmoBatch*> drawn;
     AudioOverlay audio;
     std::uint64_t rebuilds = 0;
-    bool outline = false;
+    const GizmoPrimitive* outline = nullptr;
 };
 
 const GizmoBatches& collect_gizmos(Session& s, float width, float height, const Camera* from = nullptr);

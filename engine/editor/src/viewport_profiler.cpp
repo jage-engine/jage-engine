@@ -137,54 +137,18 @@ struct Projector {
     }
 };
 
-// One aid in world space: a line, or a figure at a point whose size follows its depth (reach / depth between low and high).
-struct WorldAid {
-    enum class Kind : std::uint8_t { Line, Dot, Marker, Diamond };  // Marker: a dot with the selection's frame; Diamond: an outline
-};
-
-// Where the panel's editing aids go: into the frame against its depth, the part behind it faint; what is selected, and everything
-// without a graphics backend, over the image.
+// Navigation, terrain and tool previews that belong to the panel.
 struct Aids {
     static constexpr float kHiddenLine = 0.15f;
     ui::DrawList& out;
     const Projector& pr;
     float scale = 1;                          // pixels per point
     std::vector<OverlayMark>* marks = nullptr;  // null without a graphics backend
-    GizmoRecorder* recorder = nullptr;
-    bool* follows_camera = nullptr;             // set by an aid that stands where the camera is
-    void begin(scene::LocalId id, std::string_view type) { if (recorder) recorder->begin(id, type); }
     void line(const float a[3], const float b[3], float width, const ui::Color& c, bool selected) {
-        if (recorder) {
-            recorder->add(GizmoKind::Line, {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {}, width, c);
-            return;
-        }
         float ax, ay, az, bx, by, bz;
         if (!pr.segment(a[0], a[1], a[2], b[0], b[1], b[2], ax, ay, az, bx, by, bz)) return;
         if (marks == nullptr || selected) out.line(ax, ay, bx, by, width, c);
         else mark(ax, ay, az, bx, by, bz, width, c, kHiddenLine);
-    }
-    void point(const float at[3], WorldAid::Kind figure, float reach, float low, float high, const ui::Color& c, bool selected) {
-        if (recorder) {
-            recorder->add(figure == WorldAid::Kind::Diamond ? GizmoKind::Diamond : GizmoKind::Marker,
-                          {at[0], at[1], at[2]}, {low, high, 1}, {}, reach, c);
-            return;
-        }
-        float px, py, pz;
-        if (!pr.project(at[0], at[1], at[2], px, py, pz)) return;
-        const float denom = pr.cam.orthographic ? std::max(0.5f, pr.cam.ortho_size * 2.0f) : pz;
-        const float size = std::clamp(reach / denom, low, high);
-        if (figure == WorldAid::Kind::Diamond) {
-            const float corner[4][2] = {{px - size, py}, {px, py - size}, {px + size, py}, {px, py + size}};
-            for (int i = 0; i < 4; ++i) {
-                const float* from = corner[i];
-                const float* to = corner[(i + 1) % 4];
-                if (marks == nullptr || selected) out.line(from[0], from[1], to[0], to[1], 1.5f, c);
-                else mark(from[0], from[1], pz, to[0], to[1], pz, 1.5f, c, kHiddenLine);
-            }
-            return;
-        }
-        dot(px, py, pz, size, c, selected);
-        if (figure == WorldAid::Kind::Marker && selected) { const float w[4] = {2, 2, 2, 2}; out.border(ui::Rect{px - size, py - size, size * 2, size * 2}, ui::Color::rgba(1, 0.75f, 0.2f, 0.8f), w, nullptr); }
     }
     void dot(float px, float py, float depth, float size, const ui::Color& c, bool selected) {
         const float radii[4] = {size / 2, size / 2, size / 2, size / 2};
@@ -778,7 +742,7 @@ public:
         if (canvas != nullptr && (audition_running(s) || std::exchange(audio_seen_, s.version()) != s.version())) canvas->mark_paint_dirty();
         ui::Element* tags = root.find("viewport-zone-tags");
         if (tags == nullptr) return;
-        const bool same = zone_tags_.size() == shown_tags_.size() && std::equal(zone_tags_.begin(), zone_tags_.end(), shown_tags_.begin(), [](const PlacedLabel& a, const PlacedLabel& b) { return a.text == b.text && a.x == b.x && a.y == b.y && a.mix == b.mix; });
+        const bool same = zone_tags_.size() == shown_tags_.size() && std::equal(zone_tags_.begin(), zone_tags_.end(), shown_tags_.begin(), [](const PlacedLabel& a, const PlacedLabel& b) { return a.text == b.text && a.x == b.x && a.y == b.y && a.mix == b.mix && a.tint == b.tint; });
         if (same) return;
         if (tags->child_count() != zone_tags_.size()) {
             tags->clear_children();
@@ -789,6 +753,11 @@ public:
             ui::Element& tag = *tags->child(i);
             if (tag.has_class("jage-audio-mix") != zone_tags_[i].mix)
                 tag.set_attribute("class", zone_tags_[i].mix ? "jage-zone-tag jage-audio-mix" : "jage-zone-tag");
+            if (zone_tags_[i].tint) {
+                const auto tint = *zone_tags_[i].tint;
+                std::snprintf(at, sizeof at, "#%02x%02x%02x%02x", tint & 255u, (tint >> 8) & 255u, (tint >> 16) & 255u, tint >> 24);
+                tag.set_inline_property("color", at);
+            } else tag.remove_inline_property("color");
             if (tag.text() != zone_tags_[i].text) tag.set_text(zone_tags_[i].text);
             std::snprintf(at, sizeof at, "%.0fpx", static_cast<double>(zone_tags_[i].x) + 6);
             tag.set_inline_property("left", at);
@@ -1539,7 +1508,7 @@ private:
             }
         }
     }
-    static void paint_camera_rigs(Session& session, Aids& aids, const scene::Document& doc) {
+    static void paint_camera_rigs(Session& session, GizmoRecorder& aids, const scene::Document& doc) {
         const auto color = ui::Color::rgba(0.35f, 0.9f, 0.95f, 1);
         const auto line_to = [&](const float origin[3], const Value* reference) {
             if (!reference || reference->type() != core::json::Type::String) return;
@@ -1548,7 +1517,7 @@ private:
             float end[3];
             entity_position(session, doc, target, end);
             aids.line(origin, end, 2, color, true);
-            aids.point(end, WorldAid::Kind::Diamond, 28, 4, 8, color, true);
+            aids.point(end, GizmoKind::Diamond, 28, 4, 8, color, true);
         };
         for (const scene::LocalId id : session.selection()) {
             const scene::Entity* entity = doc.find(id);
@@ -1601,7 +1570,7 @@ private:
         }
     }
     // The selected crouch and climb volumes (manual 35): the box, and for a climb the way up its face with an arrow into the wall.
-    static void paint_character_volumes(Session& session, Aids& aids, const scene::Document& doc) {
+    static void paint_character_volumes(Session& session, GizmoRecorder& aids, const scene::Document& doc) {
         for (const scene::LocalId id : session.selection()) {
             const scene::Entity* entity = doc.find(id);
             if (!entity) continue;
@@ -1646,7 +1615,7 @@ private:
         }
     }
     // The selected joints (manual 35): the line between the two points, the axis of body B's frame with a slider's way, a hinge's range as a fan.
-    static void paint_joints(Session& session, Aids& aids, const scene::Document& doc) {
+    static void paint_joints(Session& session, GizmoRecorder& aids, const scene::Document& doc) {
         using Point = std::array<float, 3>;
         const auto color = ui::Color::rgba(1.0f, 0.55f, 0.85f, 1);
         for (const scene::LocalId id : session.selection()) {
@@ -1719,7 +1688,7 @@ private:
     }
     // Splines (manual 36, "Editor"): each curve as a polyline in the world, its rotation-minimising frames as short axes (right red, up green, tangent blue)
     // and its control points as squares; the selected spline is drawn opaque.
-    static void paint_splines(Session& s, Aids& aids, const scene::Document& doc) {
+    static void paint_splines(Session& s, GizmoRecorder& aids, const scene::Document& doc) {
         constexpr std::size_t kMaxSplines = 64, kMaxPoints = 1024;
         constexpr int kMaxSegments = 512;
         std::size_t drawn = 0;
@@ -1816,12 +1785,12 @@ private:
             }
             for (std::size_t i = 0; i < world.size(); ++i) {
                 const float at[3] = {static_cast<float>(world[i].x), static_cast<float>(world[i].y), static_cast<float>(world[i].z)};
-                aids.point(at, WorldAid::Kind::Dot, 70.0f, 4.0f, 12.0f, selected ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : ui::Color::rgba(0.8f, 0.5f, 0.95f, 0.8f), selected);
+                aids.point(at, GizmoKind::Marker, 70.0f, 4.0f, 12.0f, selected ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : ui::Color::rgba(0.8f, 0.5f, 0.95f, 0.8f), selected);
             }
         }
     }
     // AR routes (manual 40, "Track and stations"): map markers, station rings, windows and target lines.
-    static void paint_ar(Session& s, Aids& aids, const scene::Document& doc) {
+    static void paint_ar(Session& s, GizmoRecorder& aids, const scene::Document& doc) {
         constexpr std::size_t kMaxStations = 512;
         auto line3 = [&](spline::Vec3d a, spline::Vec3d b, float width, ui::Color c) {
             const float p[3] = {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z)}, q[3] = {static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z)};
@@ -2042,7 +2011,7 @@ private:
     }
     // Water (manual 37, "Editor"): lakes' surfaces, the sea level around the camera, buoyancy points as diamonds and weather zones
     // (manual 38); the selection opaque.
-    static void paint_water(Session& s, Aids& aids, const scene::Document& doc) {
+    static void paint_water(Session& s, GizmoRecorder& aids, const scene::Document& doc) {
         auto floats = [](const Value* v, float* o, std::size_t n) {
             if (v == nullptr || v->type() != core::json::Type::Array || v->as_array().size() < n) return;
             for (std::size_t i = 0; i < n; ++i) if (v->as_array()[i].is_number()) o[i] = static_cast<float>(v->as_array()[i].as_double());
@@ -2078,7 +2047,7 @@ private:
                 }
             }
             if (water && e->components.contains("Ocean")) {
-                if (aids.follows_camera != nullptr) *aids.follows_camera = true;
+                aids.follows_camera = true;
                 const float y = m.at(1, 3), cx = std::round(s.camera.x / 10) * 10, cz = std::round(s.camera.z / 10) * 10;
                 for (const float r : {25.0f, 100.0f}) {
                     const float c[4][3] = {{cx - r, y, cz - r}, {cx + r, y, cz - r}, {cx + r, y, cz + r}, {cx - r, y, cz + r}};
@@ -2095,7 +2064,7 @@ private:
                     float local[3] = {0, 0, 0}, w[3];
                     floats(p.find("position"), local, 3);
                     at(m, local[0], local[1], local[2], w);
-                    aids.point(w, WorldAid::Kind::Diamond, 50.0f, 2.5f, 8.0f, ui::Color::rgba(0.2f, 0.9f, 0.95f, alpha), selected);
+                    aids.point(w, GizmoKind::Diamond, 50.0f, 2.5f, 8.0f, ui::Color::rgba(0.2f, 0.9f, 0.95f, alpha), selected);
                 }
             }
         }
@@ -2176,7 +2145,7 @@ private:
         }
     }
     // Occlusion cells as orange boxes and portals as their apertures, open green and shut red (manual 15, "Cells and portals").
-    static void paint_cells(Session& s, Aids& aids, const scene::Document& doc) {
+    static void paint_cells(Session& s, GizmoRecorder& aids, const scene::Document& doc) {
         auto number = [](const Value& v, std::size_t i, float fallback) {
             return v.type() == core::json::Type::Array && v.as_array().size() > i && v.as_array()[i].is_number() ? static_cast<float>(v.as_array()[i].as_double()) : fallback;
         };
@@ -2228,7 +2197,7 @@ private:
     }
     // Colliders as wireframes (manual 35, "Editor"): the primitive shapes from the document while editing, every shape physics
     // built while playing; triggers in cyan, the selection opaque.
-    static void paint_colliders(Session& s, Aids& aids, const scene::Document& doc) {
+    static void paint_colliders(Session& s, GizmoRecorder& aids, const scene::Document& doc) {
         constexpr std::size_t kMaxEdges = 60000;
         std::size_t edges = 0;
         bool chosen = false;
@@ -2386,7 +2355,7 @@ private:
         if (m.target) square(m.to, 8, ui::Color::rgba(0.35f, 0.9f, 0.45f, 1));
     }
     // Subtract and intersect brushes as wireframes, the selected brush in the accent.
-    static void paint_csg_brushes(Session& s, Aids& aids) {
+    static void paint_csg_brushes(Session& s, GizmoRecorder& aids) {
         const scene::Document* doc = s.active() != nullptr ? s.active()->doc.get() : nullptr;
         for (const CsgPreviewBrush& b : csg_preview(s).brushes) {
             if (doc != nullptr && concealed(s, *doc, b.brush)) continue;
@@ -2402,18 +2371,16 @@ private:
     }
 public:
     static void record(GizmoRecorder& r, bool* follows) {
-        ui::DrawList unused;
-        const Projector pr{0, 0, 0, 0, r.s.camera};
-        Aids aids{unused, pr, 1, nullptr, &r, follows};
-        if (!follows) { paint_csg_brushes(r.s, aids); return; }
-        paint_colliders(r.s, aids, r.doc);
-        paint_cells(r.s, aids, r.doc);
-        paint_splines(r.s, aids, r.doc);
-        paint_ar(r.s, aids, r.doc);
-        paint_water(r.s, aids, r.doc);
-        paint_camera_rigs(r.s, aids, r.doc);
-        paint_character_volumes(r.s, aids, r.doc);
-        paint_joints(r.s, aids, r.doc);
+        if (!follows) { paint_csg_brushes(r.s, r); return; }
+        paint_colliders(r.s, r, r.doc);
+        paint_cells(r.s, r, r.doc);
+        paint_splines(r.s, r, r.doc);
+        paint_ar(r.s, r, r.doc);
+        paint_water(r.s, r, r.doc);
+        paint_camera_rigs(r.s, r, r.doc);
+        paint_character_volumes(r.s, r, r.doc);
+        paint_joints(r.s, r, r.doc);
+        *follows = r.follows_camera;
     }
 private:
     // The last plain click that picked: its point, the view it was made in, and what it selected.

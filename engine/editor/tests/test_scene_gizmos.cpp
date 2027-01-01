@@ -10,6 +10,7 @@
 #include "jage/editor/commands.hpp"
 #include "gizmo_batches.hpp"
 #include "jage/editor/edit_mirror.hpp"
+#include "jage/editor/edit_marks.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/test/timing.hpp"
 #include "jage/editor/gizmos.hpp"
@@ -896,4 +897,43 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
         }
     }
     JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+}
+
+JAGE_TEST(scene_gizmos, list_names_the_built_in_owners_and_follows_helper_visibility_and_locks) {
+    GizmoFixture f("owners");
+    auto& s = f.s;
+    const auto camera = f.add_entity("Observer", {-2, 1, 0});
+    f.add_comp(camera, "Camera");
+    const auto zone = f.add_entity("Room", {2, 1, 0});
+    f.add_comp(zone, "AudioZone");
+    const auto box = f.add_entity("Bounds", {0, 0, 0});
+    f.add_comp(box, "Collider");
+    const auto curve = s.run("spline.add", obj({{"name", j::Value("Path")}, {"points", j::Value(j::Array{vec({0,0,0}),vec({1,1,1}),vec({2,1,2})})}}));
+    JAGE_CHECK(curve.ok && curve.value.find("created"));
+    if (!curve.ok || !curve.value.find("created")) return;
+    const auto path = sc::LocalId::parse(curve.value.find("created")->as_string());
+    const auto count = [&](sc::LocalId owner, const char* type, const char* kind, bool pickable = true) {
+        const auto result = s.run("gizmo.list", obj({{"entity", j::Value(owner.str())}, {"type", j::Value(type)}}));
+        JAGE_CHECK(result.ok && result.value.find("primitives"));
+        std::size_t n = 0;
+        if (result.ok) for (const auto& item : result.value.find("primitives")->as_array()) {
+            JAGE_CHECK(item.find("type")->as_string() == type && item.find("entity")->as_string() == owner.str());
+            if (item.find("kind")->as_string() != kind) continue;
+            JAGE_CHECK(item.find("pickable")->as_bool() == pickable);
+            ++n;
+        }
+        return n;
+    };
+    f.select(zone);
+    JAGE_CHECK(count(zone, "AudioZone", "label") == 1 && count(zone, "AudioZone", "line") > 0);
+    f.select(camera);
+    JAGE_CHECK(count(camera, "Camera", "icon") == 1 && count(camera, "Camera", "line") >= 12);
+    JAGE_CHECK(s.run("view.helpers", obj({{"show", j::Value("all")}, {"kind", j::Value("splines")}, {"on", j::Value(true)}})).ok);
+    JAGE_CHECK(count(path, "Spline", "line") > 0);
+    JAGE_CHECK(s.run("view.helpers", obj({{"kind", j::Value("colliders")}, {"on", j::Value(true)}})).ok);
+    JAGE_CHECK(count(box, "Collider", "line") == 12);
+    ed::set_locked(s, box, true);
+    JAGE_CHECK(count(box, "Collider", "line", false) == 12);
+    ed::set_hidden(s, box, true);
+    JAGE_CHECK(count(box, "Collider", "line") == 0);
 }
