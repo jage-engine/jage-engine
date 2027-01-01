@@ -540,6 +540,14 @@ JAGE_TEST(shader_census, an_entry_keeps_the_census_key_and_a_shader_that_does_no
         JAGE_CHECK(r.ok && sh::make_request_index(row, expected, error));
         JAGE_CHECK(d::census_entries({{sh::key_hex(r.key), d::CensusRequest{"ok", sh::request_line(made_there)}}}, base, cache, false, entries, warnings, error, nullptr, nullptr, census, &index));
         JAGE_CHECK(!index.empty() && index == expected);
+        // the player names its cache as the system does: a folder given through a link or by a short name of Windows is the same folder
+        const jage::test::TempDir link_dir = scratch("entries-link");
+        const std::string linked = p::join(link_dir.path(), "game");
+        JAGE_CHECK(p::create_directories(link_dir.path()) && p::create_directory_link(base, linked));
+        made_there.source_path = p::join(p::resolved_path(census), name);
+        JAGE_CHECK(d::census_entries({{sh::key_hex(r.key), d::CensusRequest{"ok", sh::request_line(made_there)}}}, linked, p::join(linked, cache.substr(base.size() + 1)), false, entries, warnings, error,
+                                     nullptr, nullptr, p::join(linked, "census"), &index));
+        JAGE_CHECK(!index.empty() && index == expected && p::remove_link(linked));
     }
     // a line that lost a field of the key compiles under another key: an error that names both, never an entry the player cannot find
     const std::string older = line.substr(0, line.rfind('\t'));

@@ -1,6 +1,7 @@
 #include "request_index.hpp"
 
 #include <algorithm>
+#include <array>
 #include <mutex>
 #include <span>
 #include <tuple>
@@ -30,7 +31,7 @@ std::string normalized(std::string_view path) {
     return n;
 }
 
-std::string index_path(const std::string& path, const BuildRoots* physical) {
+std::string index_path(const std::string& path, std::span<const BuildRoots> physical) {
     const std::string n = normalized(path);
     const auto under = [&](const std::string& base, std::string_view tag) -> std::string {
         if (base.empty()) return {};
@@ -41,19 +42,19 @@ std::string index_path(const std::string& path, const BuildRoots* physical) {
         return {};
     };
     if (auto rel = under(engine_library_path(), "lib:"); !rel.empty()) return rel;
-    if (physical) if (auto rel = under(physical->library, "lib:"); !rel.empty()) return rel;
+    for (const BuildRoots& roots : physical) if (auto rel = under(roots.library, "lib:"); !rel.empty()) return rel;
     if (auto rel = under(dependency_library_path(), "dep:"); !rel.empty()) return rel;
-    if (physical) if (auto rel = under(physical->dependencies, "dep:"); !rel.empty()) return rel;
+    for (const BuildRoots& roots : physical) if (auto rel = under(roots.dependencies, "dep:"); !rel.empty()) return rel;
     if (auto rel = under(cache_directory(), "cache:"); !rel.empty()) return rel;
-    if (physical)
-        for (const std::string* folder : {&physical->cache, &physical->generated, &physical->generated_as_written})
+    for (const BuildRoots& roots : physical)
+        for (const std::string* folder : {&roots.cache, &roots.generated, &roots.generated_as_written})
             if (auto rel = under(*folder, "cache:"); !rel.empty()) return rel;
     if (auto rel = under(project_root(), "project:"); !rel.empty()) return rel;
-    if (physical) if (auto rel = under(physical->project, "project:"); !rel.empty()) return rel;
+    for (const BuildRoots& roots : physical) if (auto rel = under(roots.project, "project:"); !rel.empty()) return rel;
     return {};
 }
 
-std::uint64_t declaration(const std::string& path, std::string_view entry, const BuildRoots* physical = nullptr) {
+std::uint64_t declaration(const std::string& path, std::string_view entry, std::span<const BuildRoots> physical = {}) {
     return core::fnv1a64(index_path(path, physical) + '\n' + std::string(entry.substr(0, entry.find('<'))));
 }
 
@@ -63,7 +64,7 @@ Digest digest_of(const std::string& identity) {
     return d;
 }
 
-std::string identity(const CompileRequest& req, const BuildRoots* physical = nullptr) {
+std::string identity(const CompileRequest& req, std::span<const BuildRoots> physical = {}) {
     std::string text;
     const auto add = [&](std::string_view field) { text += std::to_string(field.size()) + ":"; text += field; };
     const std::string source = index_path(req.source_path, physical);
@@ -128,32 +129,35 @@ bool make_request_index(std::span<const PackedRequest> requests, std::vector<std
     bytes.clear();
     RequestIndex out;
     // The census resolves project paths on disk, including generated stages in a cache below the project.
-    const auto canonical = [](const std::string& root) { return root.empty() ? std::string{} : platform::canonical_path(root); };
-    const BuildRoots physical{canonical(engine_library_path()), canonical(dependency_library_path()), canonical(cache_directory()), canonical(project_root()),
-                              canonical(std::string(generated)), std::string(generated)};
+    const auto roots = [&](std::string (*form)(std::string_view)) {
+        const auto of = [form](const std::string& root) { return root.empty() ? std::string{} : form(root); };
+        return BuildRoots{of(engine_library_path()), of(dependency_library_path()), of(cache_directory()), of(project_root()), of(std::string(generated)), std::string(generated)};
+    };
+    // Windows: the full path keeps a mapped drive and short folder names, the resolved one names the folder on the disk
+    const std::array<BuildRoots, 2> physical{roots(platform::canonical_path), roots(platform::resolved_path)};
     std::set<std::tuple<std::string, std::string, std::vector<std::string>>> scanned;
     const auto rooted = [&](const std::string& path) {
-        if (!index_path(path, &physical).empty()) return true;
+        if (!index_path(path, physical).empty()) return true;
         error = "shader request path outside the library, dependency, cache and project roots: " + path;
         return false;
     };
     for (const auto& [req, key] : requests) {
         if (!rooted(req.source_path)) return false;
         for (const auto& path : req.search_paths) if (!rooted(path)) return false;
-        const auto [it, inserted] = out.keys.emplace(digest_of(identity(req, &physical)), key);
+        const auto [it, inserted] = out.keys.emplace(digest_of(identity(req, physical)), key);
         if (!inserted && it->second != key) {
             error = "the pack has two different shader keys for " + std::string(platform::file_name(req.source_path)) + " " + req.entry;
             return false;
         }
-        out.declarations.insert(declaration(req.source_path, req.entry, &physical));
+        out.declarations.insert(declaration(req.source_path, req.entry, physical));
         if (!scanned.emplace(req.source_path, req.profile, req.search_paths).second) continue;
         std::set<std::string> names;
         if (!detail::collect_entry_names(req, names)) {
             error = "cannot read shader declarations from " + req.source_path;
             return false;
         }
-        out.declarations.insert(declaration(req.source_path, "", &physical));
-        for (const auto& name : names) out.declarations.insert(declaration(req.source_path, name, &physical));
+        out.declarations.insert(declaration(req.source_path, "", physical));
+        for (const auto& name : names) out.declarations.insert(declaration(req.source_path, name, physical));
     }
     bytes.insert(bytes.end(), kHeader.begin(), kHeader.end());
     append(bytes, out.keys.size());
