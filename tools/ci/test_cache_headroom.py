@@ -101,54 +101,6 @@ def _run_cache_cli(
     )
 
 
-def _extract_nightly_j_block(nightly_script: pathlib.Path) -> str:
-    lines = nightly_script.read_text(encoding="utf-8").splitlines()
-    start = None
-    end = None
-    for i, line in enumerate(lines):
-        if start is None and line.strip() == "CACHE_CHECK_ARGS=()":
-            start = i
-        elif start is not None and line.strip() == "fi":
-            end = i
-            break
-    if start is None or end is None:
-        return ""
-    return "\n".join(lines[start : end + 1])
-
-
-def _parse_nightly_j_args(block: str, ctest_args: list[str]) -> list[str]:
-    snippet = block + '\nfor x in ${CACHE_CHECK_ARGS[@]+"${CACHE_CHECK_ARGS[@]}"}; do printf "%s\\n" "$x"; done\n'
-    res = subprocess.run(
-        ["bash", "-c", snippet, "_", *ctest_args],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    if res.returncode != 0:
-        return [f"__bash_error__:{res.returncode}:{res.stdout.strip()}"]
-    return [line for line in res.stdout.splitlines() if line]
-
-
-def _check_nightly_args(failures: list[str], want_j3: list[str]) -> None:
-    nightly = SCRIPT_DIR / "nightly-test.sh"
-    if not nightly.is_file() and not (SCRIPT_DIR.parent / "internal").is_dir():
-        return
-    j_block = _extract_nightly_j_block(nightly)
-    if not j_block:
-        failures.append("could not locate CACHE_CHECK_ARGS block in nightly-test.sh")
-    else:
-        got_j3_split = _parse_nightly_j_args(j_block, ["-R", "^renderer\\.", "-j", "3"])
-        got_j3_joined = _parse_nightly_j_args(j_block, ["-j3"])
-        got_j1 = _parse_nightly_j_args(j_block, ["-j", "1"])
-        got_none = _parse_nightly_j_args(j_block, [])
-        if got_j3_split != want_j3 or got_j3_joined != want_j3 or got_j1 != [] or got_none != []:
-            failures.append(
-                f"nightly-test.sh -j parsing mismatch: split={got_j3_split} joined={got_j3_joined} j1={got_j1} none={got_none}"
-            )
-
-
 def _sweep_args(root: pathlib.Path, darwin_dir: pathlib.Path, *extra: str) -> list[str]:
     return [
         "--sweep",
@@ -356,10 +308,9 @@ def run_cases(script: pathlib.Path) -> list[str]:
             if r_bad.returncode == 0 or not guard_errs or guard_marker.exists():
                 failures.append(f"CLI guard did not short-circuit {bad_args}: rc={r_bad.returncode} errs={guard_errs} ran={guard_marker.exists()}")
 
-        # 9. Parallel -j N bounds: nightly-test.sh parses -j 3 into --unvalidated-warm-mib 384 --unvalidated-cap-mib 640;
-        #    flagless --sweep (S = 256 MiB) + --check with those flags accepts +384 MiB from S and rejects +385 MiB.
+        # 9. Parallel test bounds: a flagless --sweep (S = 256 MiB), then --check with --unvalidated-warm-mib 384 and
+        #    --unvalidated-cap-mib 640 accepts +384 MiB from S and rejects +385 MiB.
         j3 = ["--unvalidated-warm-mib", "384", "--unvalidated-cap-mib", "640"]
-        _check_nightly_args(failures, j3)
         mib = 1024 * 1024
         d8 = root / "parallel-j3"
         snap8 = root / "snap8.json"

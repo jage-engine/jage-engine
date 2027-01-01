@@ -375,8 +375,8 @@ def main():
         debug_layer(work)
         drafts(work)  # leaves stand-ins for the programs it calls
         toolchain(work, HERE / "steam-runtime")
-        signing(work, next(p for p in (root / "tools/open/public/.github/sign-mac.sh", root / ".github/sign-mac.sh") if p.is_file()))
-    file = next(p for p in (root / "tools/open/public/.github/workflows/release.yml", root / ".github/workflows/release.yml") if p.is_file())
+        signing(work, root / ".github/sign-mac.sh")
+    file = root / ".github/workflows/release.yml"
     text = file.read_text(encoding="utf-8")
     findings.extend(f"{file.name}: {f}" for f in workflow(text, secrets_in="sign") + order(text))
     check("the Windows compiler comes at one version, checked by its hash", re.search(r"clang\+llvm-\d+\.\d+\.\d+-x86_64-pc-windows-msvc\n(?s:.*?)\b[0-9a-f]{64}  llvm\.tar\.zst\" \| sha256sum -c -\n", text))

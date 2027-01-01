@@ -244,8 +244,37 @@ def encoding_self_test(root, bare_flags=()):
     return f"the bare line exited {bare.returncode} for another reason: {bare.stderr.decode('utf-8', 'replace').strip()[-200:]}", ""
 
 
+def install_findings(root):
+    """Where a workflow, or a script beside one, installs Linux build tools: CMake comes from tools/ci/cmake.sh, never from the distribution."""
+    files = sorted((root / ".github" / "workflows").glob("*.yml")) + sorted((root / ".github").glob("*.sh")) + [root / "tools" / "ci" / "linux-tsan.sh"]
+    findings = []
+    for f in files:
+        text = f.read_text(encoding="utf-8")
+        installs = [line.strip() for line in text.splitlines() if "apt-get install" in line or re.match(r"\s*packages\+?=\(", line)]
+        for line in installs:
+            if re.search(r"(^|[\s(])cmake([\s)]|$)", line):
+                findings.append(f"{f.name}: installs the distribution's cmake: {line}")
+        # every Ninja install has its cmake.sh, script-mode calls have no Ninja
+        toolchains = sum(1 for line in installs if re.search(r"[\s(]ninja-build([\s)]|$)", line))
+        setups = sum(1 for line in text.splitlines() if "tools/ci/cmake.sh" in line)
+        if setups < toolchains:
+            findings.append(f"{f.name}: {toolchains} Linux build tool installs (ninja-build) but {setups} calls of tools/ci/cmake.sh")
+    return findings
+
+
 def self_test():
     root = pathlib.Path(__file__).resolve().parents[2]
+    with temp_dir("check-cmake") as tmp:
+        tree = pathlib.Path(tmp)
+        for name, text in ((".github/workflows/a.yml", "      - run: sudo apt-get install -y cmake\n"), (".github/b.sh", "packages=(clang ninja-build)\n"),
+                           (".github/c.sh", "apt-get install -y ninja-build\nbin=$(tools/ci/cmake.sh)\n"), ("tools/ci/linux-tsan.sh", "true\n")):
+            (tree / name).parent.mkdir(parents=True, exist_ok=True)
+            (tree / name).write_text(text, encoding="utf-8")
+        got = install_findings(tree)
+    want = ["a.yml: installs the distribution's cmake: - run: sudo apt-get install -y cmake", "b.sh: 1 Linux build tool installs (ninja-build) but 0 calls of tools/ci/cmake.sh"]
+    if got != want:
+        print(f"self-test failed: the installs of the workflows and their scripts are {got}, not {want}")
+        return 1
     with temp_dir("check-cmake") as tmp:
         f = pathlib.Path(tmp) / "CMakeLists.txt"
         f.write_text('''add_test(NAME a COMMAND Python3::Interpreter x.py)
@@ -349,19 +378,7 @@ add_test(NAME g COMMAND jage_core_tests geo)
 if len(sys.argv) > 1 and sys.argv[1] == "--self-test":
     sys.exit(self_test())
 root = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else pathlib.Path(__file__).resolve().parents[2]
-files = sorted((root / ".forgejo" / "workflows").glob("*.yml")) + [root / "tools" / "ci" / "linux-tsan.sh"]
-findings = []
-for f in files:
-    text = f.read_text(encoding="utf-8")
-    installs = [line.strip() for line in text.splitlines() if "apt-get install" in line]
-    for line in installs:
-        if re.search(r"(^|\s)cmake(\s|$)", line):
-            findings.append(f"{f.name}: installs the distribution's cmake: {line}")
-    # every Ninja install has its cmake.sh, script-mode calls have no Ninja; the Android job's cross compiler comes with the NDK, its host jage's Clang from apt
-    toolchains = sum(1 for line in installs if re.search(r"\sninja-build(\s|$)", line))
-    setups = sum(1 for line in text.splitlines() if "tools/ci/cmake.sh" in line)
-    if setups < toolchains:
-        findings.append(f"{f.name}: {toolchains} Linux build tool installs (ninja-build) but {setups} calls of tools/ci/cmake.sh")
+findings = install_findings(root)
 for base in ("engine", "cli", "tests"):
     for f in sorted((root / base).rglob("*")):
         if f.name != "CMakeLists.txt" and f.suffix != ".cmake" or "fixture" in f.relative_to(root).as_posix():

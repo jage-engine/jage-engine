@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""Verify the framework release checklist integration in .forgejo/workflows/release.yml and
-run UI evidence export + gating for framework-enabled games using check_ui_evidence."""
+"""Export and judge the UI evidence of a framework-enabled game before its release, using check_ui_evidence (manual 51)."""
 import argparse
 import json
 import os
 import pathlib
-import re
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -99,92 +97,6 @@ def export_project_ui_evidence(jage_exe, project_dir, out_dir, report_path, prof
     return (0 if status == "pass" else 1), report
 
 
-def split_jobs(text):
-    jobs = {}
-    current = None
-    lines = []
-    in_jobs = False
-    for line in text.splitlines():
-        if re.match(r"^jobs:\s*$", line):
-            in_jobs = True
-            continue
-        if not in_jobs:
-            continue
-        m = re.match(r"^  ([a-zA-Z0-9_-]+):\s*$", line)
-        if m:
-            if current is not None:
-                jobs[current] = "\n".join(lines)
-            current = m.group(1)
-            lines = [line]
-        elif current is not None:
-            lines.append(line)
-    if current is not None:
-        jobs[current] = "\n".join(lines)
-    return jobs
-
-
-def check_workflow_text(text):
-    findings = []
-    jobs = split_jobs(text)
-
-    vt = jobs.get("verify-tag", "")
-    if not vt:
-        findings.append("release.yml must define verify-tag")
-    else:
-        if "framework_enabled: ${{ steps.resolve.outputs.framework_enabled }}" not in vt:
-            findings.append("verify-tag must expose framework_enabled output")
-        if "FRAMEWORK_ENABLED=" not in vt or "settings" not in vt or "framework" not in vt:
-            findings.append("verify-tag must detect settings.framework from tagged project.json")
-
-    bm = jobs.get("build-macos", "")
-    if not bm:
-        findings.append("release.yml must define build-macos")
-    else:
-        if bm.count("needs.verify-tag.outputs.framework_enabled == 'true'") < 2:
-            findings.append("build-macos must gate both framework check and artifact upload behind framework_enabled == 'true'")
-        if "jage menu validate" not in bm:
-            findings.append("build-macos must run jage menu validate for framework-enabled games")
-        if "check_framework_release.py --export-ui-evidence" not in bm:
-            findings.append("build-macos must run check_framework_release.py --export-ui-evidence for framework-enabled games")
-        if "name: release-framework-evidence" not in bm:
-            findings.append("build-macos must upload release-framework-evidence when framework_enabled is true")
-        if "tar --no-xattrs -cf build/ship/project.tar -C build/ship project\n" in bm:
-            findings.append("build-macos must pack only checklist input files into project.tar, not the entire staged project")
-
-    up = jobs.get("upload", "")
-    if not up:
-        findings.append("release.yml must define upload")
-    else:
-        if "FRAMEWORK_ENABLED: ${{ needs.verify-tag.outputs.framework_enabled }}" not in up:
-            findings.append("upload must receive FRAMEWORK_ENABLED from verify-tag")
-        if 'if [ "$FRAMEWORK_ENABLED" = "true" ]; then' not in up:
-            findings.append("upload must only enforce framework checklist when FRAMEWORK_ENABLED is true")
-        if "incoming/release-framework-evidence/ui-evidence-report.json" not in up:
-            findings.append("upload must require ui-evidence-report.json when framework is enabled")
-        if "jage release verify" not in up or "--release-gate-report" not in up or "--require-release-gate" not in up:
-            findings.append("upload must run jage release verify and pass --release-gate-report --require-release-gate to framework-release check")
-        if "jage framework-release check" not in up:
-            findings.append("upload must run jage framework-release check for framework-enabled games")
-        if "--framework-enabled --framework-checklist" not in up:
-            findings.append("upload must pass --framework-enabled --framework-checklist into jage release")
-
-    return findings
-
-
-def verify_repo(repo_root):
-    wf = repo_root / ".forgejo" / "workflows" / "release.yml"
-    if not wf.is_file():
-        print("FAIL: missing " + str(wf))
-        return 1
-    findings = check_workflow_text(wf.read_text(encoding="utf-8"))
-    if findings:
-        for f in findings:
-            print("FAIL: " + f)
-        return 1
-    print("framework_release_checklist: ok")
-    return 0
-
-
 def verify_real_jage(jage_exe, repo_root):
     """Run check_framework_release against the real jage binary on a framework template and a non-framework template."""
     with temp_dir("jage-fw-release-real") as tmp:
@@ -208,22 +120,6 @@ def verify_real_jage(jage_exe, repo_root):
 
 
 def self_test():
-    repo_root = pathlib.Path(__file__).resolve().parents[2]
-    wf_text = (repo_root / ".forgejo" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    if check_workflow_text(wf_text):
-        raise RuntimeError("self-test: current release.yml failed: " + str(check_workflow_text(wf_text)))
-
-    for label, old, new in [
-        ("missing framework_enabled output", "framework_enabled: ${{ steps.resolve.outputs.framework_enabled }}", ""),
-        ("missing conditional guard", "needs.verify-tag.outputs.framework_enabled == 'true'", "true"),
-        ("missing framework-release check", "jage framework-release check", "true"),
-        ("missing release-gate-report", "--require-release-gate", ""),
-        ("missing --framework-checklist", "--framework-enabled --framework-checklist", "--profile desktop"),
-    ]:
-        mutated = wf_text.replace(old, new, 1)
-        if not check_workflow_text(mutated):
-            raise RuntimeError("self-test: failed to catch " + label)
-
     with temp_dir("jage-fw-release-selftest") as tmp:
         mock_jage = tmp / "mock_jage.py"
         mock_jage.write_text(
@@ -292,8 +188,8 @@ def self_test():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify framework release checklist workflow and export project UI evidence.")
-    parser.add_argument("root", nargs="?", default=".", help="Repository root for workflow verification")
+    parser = argparse.ArgumentParser(description="Export and judge the UI evidence of a framework-enabled game.")
+    parser.add_argument("root", nargs="?", default=".", help="Repository root for --verify-real-jage")
     parser.add_argument("--self-test", action="store_true", help="Run structural and UI evidence self-tests")
     parser.add_argument("--verify-real-jage", action="store_true", help="Run UI evidence export against a real jage binary on templates")
     parser.add_argument("--export-ui-evidence", action="store_true", help="Export and evaluate UI evidence for one project")
@@ -326,7 +222,7 @@ def main():
             tag=args.tag, revision=args.revision,
         )
         return rc
-    return verify_repo(pathlib.Path(args.root).resolve())
+    parser.error("one of --self-test, --verify-real-jage or --export-ui-evidence")
 
 
 if __name__ == "__main__":

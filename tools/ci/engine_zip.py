@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """The engine as the one archive a person unpacks and starts (manual 01, "The engine as one zip"), made from the full package of this system.
 Linux: engine_zip.py [--release] --linux-launcher <file> <full engine archive> <folder> prints the path of JAGE-<version>-linux.tar.xz.
-The engine and its signed manifest stay together. The names check reads the unpacked folder. On macOS and Windows the tool makes a zip:
+The engine and its signed manifest stay together. On macOS and Windows the tool makes a zip:
 Unpacks the archive, lets its own engine write the application (jage engine app) and packs that: JAGE-<version>-macos.zip holds JAGE.app, JAGE-<version>-windows.zip
 the folder JAGE with JAGE.exe. The version is the one share/jage/engine.json names without its commit. JAGE.app is sealed ad hoc as io.jage.engine, since a release
 engine refuses its own app without a seal; the zip is unpacked again and a seal that does not verify removes it. A release signs what it holds anew.
 With --export-feed the unpacked engine also installs the macOS export package of that folder feed, or the zip is removed.
 A zip without the licence texts of the software in it fails, and so does a Windows zip
 with a file by Microsoft that no text of share/jage/licences covers, which the first start asks about (manual 28, "Files by Microsoft").
-Every name in the zip is read (tools/gates/internal_names.py --package): a new name of ours removes it and fails; --release, for the zip that is given out, also
-refuses the names a ticket still owes. The open tree holds no lists of names, so there the read is left out, says so and is made before the release is published. JAGE_ZIP_RELEASE=1 stands for --release where a job calls this. Beside the zip lies <zip>.sha256, as shasum -c reads it.
-With --release the archive itself stays too, for a direct install: JAGE-<version>-<system>.jageexport and its .sha256, held to the same names.
+Beside the zip lies <zip>.sha256, as shasum -c reads it. With --release, or JAGE_ZIP_RELEASE=1 where a job calls this, the archive itself stays too,
+for a direct install: JAGE-<version>-<system>.jageexport and its .sha256.
 Usage: engine_zip.py [--release] [--export-feed <folder>] <full engine archive> <folder>    prints the zip's path. Exit 1 with the reason."""
 import hashlib
 import json
@@ -168,15 +167,8 @@ def check_seal(zipped, export_feed=None):
             fail(f"the engine in {zipped.name} installs no export package, so the zip was removed: {done.stdout}{done.stderr}")
 
 
-def give_out(made, release, unpacked=None):
-    """writes <file>.sha256 beside a file a person gets; one with a name of ours in it is removed and ends the job"""
-    tools = pathlib.Path(__file__).resolve().parents[1]
-    scan = [sys.executable, "-X", "utf8", "-I", str(tools / "gates/internal_names.py"), "--package", str(unpacked or made)] + (["--release"] if release else [])
-    if not (tools / "internal").is_dir():
-        print(f"{made.name}: the lists of names are not in this tree, so nobody read the archive for them", file=sys.stderr)
-    elif subprocess.run(scan, stdout=sys.stderr).returncode != 0:
-        made.unlink()
-        fail(f"{made.name} carries a name of ours, listed above, and was removed")
+def give_out(made):
+    """writes <file>.sha256 beside a file a person gets"""
     sha = hashlib.sha256()
     with made.open("rb") as source:
         while block := source.read(1 << 20):
@@ -228,7 +220,7 @@ def main():
             if lacking := missing_notice(checked):
                 made.unlink()
                 fail(f"the Linux archive lacks licence texts and was removed: {lacking}")
-            give_out(made, release, checked)
+            give_out(made)
             print(made)
             return 0
         done = subprocess.run([str(engine / "bin" / ("jage" + EXE)), "engine", "app", "--out", str(work)], capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -258,10 +250,10 @@ def main():
         fail(f"the zip lacks texts its first start asks about and was removed: {lacking}")
     if MACOS:
         check_seal(zipped, export_feed)
-    give_out(zipped, release)
+    give_out(zipped)
     if release:
         shutil.copyfile(archive, package)
-        give_out(package, release)
+        give_out(package)
     print(zipped)
     return 0
 

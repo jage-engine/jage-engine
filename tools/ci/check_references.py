@@ -35,7 +35,7 @@ The folders and files come from the tree: every directory named `ref`, its subfo
   - a test source under engine/*/tests that writes into a reference folder;
   - a named file that does not exist, has a backend's file beside it, or whose group has no reason or no test; a template folder
     (`templates/<id>/` with template.json) whose template.png no group names or that has none;
-  - a workflow file under .forgejo/workflows that uses the hand-only reference-writing mode (`--write-references`, `--write-ref-command` or `JAGE_WRITE_REFERENCES`).
+  - a workflow under .github/workflows, or a script in .github, that writes references (`--write-ref`, `--write-reference` or `JAGE_WRITE_REFERENCES`).
 Usage: check_references.py [--backend <name>]... [--groups <file>] [repository root]; --list-tests prints the reference test suites;
 --self-test proves each finding on a tree of its own. --backend adds an external backend suffix (enforcing `<stem>.<name><ext>` for
 every own stem unless named in `no_<name>`, and `<name>_own` on shared stems). --groups reads the table of another program's tree from
@@ -255,7 +255,7 @@ SKIP_DIRS = {"build", ".git", "node_modules", "cache", ".claude", "_deps"}
 # a test source writes a reference when it writes through a reference folder's macro or variable
 TEST_WRITES = re.compile(r"(write_file|write_text|create_directories)\(.*(_REFS|REFERENCE_DIR)|write_file\(\s*(ref_file|ref_path|reference_file|reference)\s*,")
 # reference writing is by hand only and never from a workflow
-WORKFLOW_WRITES = re.compile(r"--write-references|--write-ref-command|\bJAGE_WRITE_REFERENCES\b")
+WORKFLOW_WRITES = re.compile(r"--write-ref(?:erence)?\b|\bJAGE_WRITE_REFERENCES\b")
 
 
 def tree_files(root):
@@ -508,21 +508,20 @@ def check_sources(root, top="engine"):
 
 
 def check_workflows(root):
-    """Workflow files under .forgejo/workflows that invoke reference-writing mode or set JAGE_WRITE_REFERENCES."""
+    """Workflows under .github/workflows, and the scripts in .github they call, that write references."""
     findings = []
-    wf_dir = os.path.join(root, ".forgejo", "workflows")
-    if not os.path.isdir(wf_dir):
-        return findings
-    for name in sorted(os.listdir(wf_dir)):
-        if not name.endswith((".yml", ".yaml")):
+    for folder, ends in ((".github/workflows", (".yml", ".yaml")), (".github", (".sh",))):
+        wf_dir = os.path.join(root, *folder.split("/"))
+        if not os.path.isdir(wf_dir):
             continue
-        full = os.path.join(wf_dir, name)
-        if not os.path.isfile(full):
-            continue
-        with open(full, encoding="utf-8", errors="replace") as f:
-            for number, line in enumerate(f, 1):
-                if WORKFLOW_WRITES.search(line):
-                    findings.append(f".forgejo/workflows/{name}:{number}: workflow uses reference-writing mode (--write-references, --write-ref-command or JAGE_WRITE_REFERENCES); reference writing is by hand only")
+        for name in sorted(os.listdir(wf_dir)):
+            full = os.path.join(wf_dir, name)
+            if not name.endswith(ends) or not os.path.isfile(full):
+                continue
+            with open(full, encoding="utf-8", errors="replace") as f:
+                for number, line in enumerate(f, 1):
+                    if WORKFLOW_WRITES.search(line):
+                        findings.append(f"{folder}/{name}:{number}: a workflow writes references (--write-ref, --write-reference or JAGE_WRITE_REFERENCES); reference writing is by hand only")
     return findings
 
 
@@ -661,20 +660,19 @@ def self_test():
               b'(void)p::write_file(p::join(dir, "frames.rgba"), pixels);\n')
         sources = check_sources(tmp)
         wants["a test that writes through a reference variable or macro is a finding"] = len(sources) == 2 and sources[0].endswith(":1: a test writes into a reference folder; jage::test::load_reference with JAGE_WRITE_REFERENCES is the only way")
-        write(os.path.join(tmp, ".forgejo", "workflows", "clean.yml"),
-              b"jobs:\n  windows:\n    steps:\n      - run: tools/ci/windows-guest.sh abcdef\n")
+        write(os.path.join(tmp, ".github", "workflows", "clean.yml"),
+              b"jobs:\n  windows:\n    steps:\n      - run: ctest --preset windows-clangcl\n")
         wants["a clean workflow without reference-writing mode passes"] = check_workflows(tmp) == []
-        write(os.path.join(tmp, ".forgejo", "workflows", "bad-flag.yml"),
-              b"jobs:\n  windows:\n    steps:\n      - run: tools/ci/windows-guest.sh --write-references --out /tmp -R '^renderer\\.urpshadersgpu$' --file engine/renderer/tests/ref/x.d3d12.rgba abcdef\n")
-        write(os.path.join(tmp, ".forgejo", "workflows", "bad-env.yml"),
+        write(os.path.join(tmp, ".github", "workflows", "bad-flag.yml"),
+              b"jobs:\n  windows:\n    steps:\n      - run: jage render urp-shaders --write-ref\n")
+        write(os.path.join(tmp, ".github", "workflows", "bad-env.yml"),
               b"jobs:\n  windows:\n    env:\n      JAGE_WRITE_REFERENCES: '1'\n")
-        write(os.path.join(tmp, ".forgejo", "workflows", "bad-cmd.yml"),
-              b"jobs:\n  windows:\n    steps:\n      - run: tools/ci/windows-guest.sh --write-ref-command 'jage render urp-shaders --write-ref' abcdef\n")
+        write(os.path.join(tmp, ".github", "bad-script.sh"), b"set -e\njage play --compare frame.rgba --write-reference\n")
         wf_findings = check_workflows(tmp)
-        wants["a workflow using --write-references is a finding"] = any(".forgejo/workflows/bad-flag.yml:4: workflow uses reference-writing mode" in f for f in wf_findings)
-        wants["a workflow using --write-ref-command is a finding"] = any(".forgejo/workflows/bad-cmd.yml:4: workflow uses reference-writing mode" in f for f in wf_findings)
-        wants["a workflow naming JAGE_WRITE_REFERENCES is a finding"] = any(".forgejo/workflows/bad-env.yml:4: workflow uses reference-writing mode" in f for f in wf_findings)
-        wants["only the three offending workflow lines are reported"] = len(wf_findings) == 3
+        wants["a workflow using --write-ref is a finding"] = any(".github/workflows/bad-flag.yml:4: a workflow writes references" in f for f in wf_findings)
+        wants["a workflow naming JAGE_WRITE_REFERENCES is a finding"] = any(".github/workflows/bad-env.yml:4: a workflow writes references" in f for f in wf_findings)
+        wants["a script of the workflows using --write-reference is a finding"] = any(".github/bad-script.sh:2: a workflow writes references" in f for f in wf_findings)
+        wants["only the three offending lines are reported"] = len(wf_findings) == 3
         cpu_dir = os.path.join(tmp, "values", "ref", "sub")
         write(os.path.join(cpu_dir, "v.f32"))
         cpu_groups = [{"dir": "values/ref/sub", "ext": ".f32", "tests": ["t.values"], "cpu": {"v": "t.values compares within its bound"}}]

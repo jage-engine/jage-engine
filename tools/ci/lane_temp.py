@@ -322,7 +322,7 @@ def make(tag: str, gui: bool) -> int:
 
 def self_test() -> int:
     if os.name == "nt":
-        print("lane_temp self-test: ok (a Windows lane takes no socket path and tools/ci/windows-guest.sh keeps its own folder; nothing to check)")
+        print("lane_temp self-test: ok (a Windows lane takes no socket path; nothing to check)")
         return 0
     failures: list[str] = []
 
@@ -343,14 +343,14 @@ def self_test() -> int:
     long_tag = short_tag("renderer")
     check(len(long_tag) == 6 and long_tag.startswith("ren") and long_tag == short_tag("renderer") and long_tag != short_tag("rendering"),
           f"a long tag is cut to six characters, stable and distinct ({long_tag})")
-    # the lanes that share a run id and a root: the push gate's parts, and the Mac night's jobs as tools/ci/nightly-test.sh tags them
+    # lanes that share a run id and a root, long tags that start alike among them
     shared = ["rest", "renderer", "gui", "macos-noexcept-macos-noexcept", "asan-ubsan-macos-asan-ubsan", "tsan-core-macos-tsan", "tsan-renderer-macos-tsan"]
     check(len({short_tag(t) for t in shared}) == len(shared), f"the lanes of one run get a folder each ({[short_tag(t) for t in shared]})")
-    # the runner's folder fits on both systems; the folder of the push gate of run 15324 did not
+    # a short root fits on both systems; a folder deep in a work tree does not
     for platform in ("darwin", "linux"):
         used, limit = budget("/Volumes/CI/t/t1532499-ren123", platform)
         check(used <= limit, f"a seven-digit run under the variable fits on {platform} ({used} of {limit})")
-    old = "/Volumes/CI/forgejo-runner/work/caf70bb84e6621ee/tmp/jage-ci-test-temp-15324-1-rest"
+    old = "/Volumes/CI/work/0123456789abcdef0123456789abcdef/tmp/jage-ci-test-temp-15324-1-rest"
     problem = over_budget(old, "darwin")
     check(problem.startswith("the lane's test temp folder " + old) and "JAGE_TEST_TEMP_ROOT" in problem, f"the old folder fails by name ({problem})")
     edge = "/" + "x" * 33

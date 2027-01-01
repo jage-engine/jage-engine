@@ -174,7 +174,6 @@ RAW_FOLDER_COPIES = {
     ("engine/build/tests/build_and_run.cmake", '"${out}/shader-check-failed/"'): "the shader check's failure dump, written by a census that has ended",
     ("engine/weather/tests/rain_game.cmake", '"${CMAKE_CURRENT_LIST_DIR}/fixtures/rain_game/"'): "scene documents and a mesh laid over a copied project, which a project copy would empty first; no project of its own",
     ("engine/player/tests/authored_sources.py", 'pathlib.Path(template) / "scenes"'): "the scene documents of the project, never a cache",
-    ("tools/ci/check_windows_fetch.py", 'work / "base"'): "a scratch git repository of one text file that the test makes itself, no project",
     ("tools/ci/check_apk.py", 'work / "project-a" / SHADER_CACHE'): "a warm shader-cache seed of a build that has ended, without PER_PROCESS_FILES",
     ("tools/ci/check_apk.py", 'work / "project-a" / gles'): "the GL pack's warm shader-cache seed of a build that has ended, without PER_PROCESS_FILES",
     ("tools/ci/check_apk.py", "src"): "the Android player runtime of each ABI, copied as built or placed in an install: engine binaries, no project",
@@ -197,7 +196,6 @@ RAW_FOLDER_COPIES = {
     ("engine/build/tests/test_engine_update.cpp", "src"): "the recursion of that file's copy_tree into a subfolder",
     ("tools/blender/test_return.py", 'opened["exchange"]'): "one bridge exchange (bridge.json and model.glb), copied to damage a file of it, no project",
     ("tools/ci/blender.sh", '"$MOUNT/Blender.app"'): "Blender from its disk image",
-    ("tools/ci/windows-guest.sh", "(Join-Path $repo '@SHIP@')"): "the project of the guest's fresh checkout, copied before any build or test runs",
 }
 
 
@@ -288,8 +286,6 @@ def raw_project_copies(repo_root: pathlib.Path, allowed: dict[tuple[str, str], s
                 continue
             findings.extend(raw_copies_in(rel, path.read_text(encoding="utf-8", errors="replace"), allowed, used))
     for rel, source in sorted(set(allowed) - used):
-        if rel in ("tools/ci/windows-guest.sh", "tools/ci/check_windows_fetch.py") and not (repo_root / rel).is_file() and not (repo_root / "tools/internal").is_dir():
-            continue
         findings.append(f"{rel}: the listed raw copy of {source} is no longer there; take it off RAW_FOLDER_COPIES")
     return findings
 
@@ -297,7 +293,7 @@ def raw_project_copies(repo_root: pathlib.Path, allowed: dict[tuple[str, str], s
 # A test opens a window only where the run declares it may (manual 01, "Test windows"): every launch of a player or the editor in a
 # test script names --offscreen, --headless, --server or --batch-mode, goes through a window helper, or is listed below with its reason.
 _WINDOW_ROOTS = ("engine", "tests", "tools/ci", "tools/gates", "cli")
-_WINDOW_SKIP = ("tools/ci/check_test_layouts.py", "tools/ci/test_windows.py", "tools/ci/check_ci_coverage.py")
+_WINDOW_SKIP = ("tools/ci/check_test_layouts.py", "tools/ci/test_windows.py")
 _WINDOW_FLAGS = ("--offscreen", "--headless", "--server", "--batch-mode")
 _WINDOW_FLAG_RE = re.compile(r"(?<![\w-])(?:--offscreen|--headless|--server|--batch-mode)(?![\w-])|--(?:platform|java)-report[\"']?,?\s+[\"']?exit\b")
 _WINDOW_HELPERS = "jage_test_window_mode (cmake/JageTestWindows.cmake), cmake/test_window_run.cmake, window_mode() (tools/ci/test_windows.py) or jage::test::windows_allowed()"

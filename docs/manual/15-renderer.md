@@ -17430,8 +17430,7 @@ checkout is shared by every job of a runner and a file written there by one nigh
 - `JAGE_REFERENCE_DUMP=<folder>` writes every frame `load_reference` compares into that folder as well (`reference_dump_name` maps `/`, `\`, `:` and other Windows-illegal filename characters to `_`, creating `<folder>` if absent and suffixing `.1`, `.2` for repeated names; a failed write emits one `test` warning naming the target path; test `test.reference` `reference_dump_sanitizes_drive_colons_and_warns_on_write_failure`), whatever the comparison says; it never writes `ref/`. Two runs of the same tests, on two trees of one
   machine, compare their folders byte for byte; on two machines within the tests' tolerances.
 - CI ignores the switch: with `CI` set to anything but empty or `0` the tests compare as without it, and one that finds no reference says
-  `JAGE_WRITE_REFERENCES is ignored in CI` and fails like a missing file. The Windows guest runs with `JAGE_WRITE_REFERENCES=0` and every job's checkout starts by deleting the
-  untracked files of the `ref` folders (`tools/ci/windows-guest.sh`).
+  `JAGE_WRITE_REFERENCES is ignored in CI` and fails like a missing file.
 - A test that only reads a reference as the input of its own check (the low profile's desktop reference,
   the test scene's file in `decalsgpu`, `rhi.external`) calls `read_reference`: it fails naming the file when the file is missing (a GL
   file skips as above) and writes nothing. Its files come from the authoring commands `jage render <scene> --write-ref`, `jage rhi-reference --write`,
@@ -17569,38 +17568,17 @@ it 1.56 on each, 2026-12-17); `renderer.shadows` allows lavapipe the far-from-or
 100 km up), and `shadergraph.shadergraphnodes` the precision Vulkan gives `atan` (4096 ULP, Vulkan specification, "Precision and Operation
 of SPIR-V Instructions") for the inverse trigonometry.
 
-A new reference, the order of the work: write the test and its Metal reference (`JAGE_WRITE_REFERENCES=1` on the Mac), commit them on a branch
-and push it; make the D3D12 file on a Windows machine from that commit, while no other
-`windows-guest.sh` runs on its host.
+A new reference, the order of the work: write the test and its Metal reference (`JAGE_WRITE_REFERENCES=1` on the Mac), then make the D3D12 and
+Vulkan files on a machine of that backend from the same commit, with `CI` unset:
 
-The hand-only mode `tools/ci/windows-guest.sh --write-references` writes and retrieves the named `.d3d12.rgba` files in one checkout (never called by a
-workflow; `tools.references` fails if any workflow file names `--write-references`, `--write-ref-command` or `JAGE_WRITE_REFERENCES`, and the script
-refuses to run when `CI`, `FORGEJO_ACTIONS` or `GITHUB_ACTIONS` is set on the host). It accepts one or more exact anchored `-R '^<suite>$'` expressions
-(each naming a single reference suite from `tools/ci/check_references.py`, run in the given order inside one guest checkout so a later suite reads files
-an earlier suite wrote, such as `renderer.scene` followed by `renderer.decalsgpu`), one or more `--write-ref-command '<jage ...>'` authoring commands for
-`read_reference` stems that no ctest writes, or both together. Before the first command or suite runs, the guest clears stale untracked reference files
-and deletes every named `--file` target (nothing deletes between commands, between suites or before the copy). Every `--write-ref-command` is validated on
-the host to reject shell metacharacters, path traversal and arbitrary executables: it must begin with `jage` (or `jage.exe`) followed by a subcommand name,
-and the guest invokes the built preset's `jage.exe` directly in a per-run temporary working directory (so a relative `--out <png>` is cleaned up
-automatically). Authoring-command targets are proven to exist after the run, to be new in this run (removed before the run), and to have a valid non-zero
-RGBA byte size that matches the sibling Metal `.rgba` file when present, emitting `authored the reference <path> (new, <bytes> bytes)` (and the host
-verifies the copied file matches that byte count). Suite targets run under `ctest -V` with `JAGE_WRITE_REFERENCES=1` and `CI` unset, and must exist on
-disk and log `wrote the reference <path> (JAGE_WRITE_REFERENCES)`. Once every command, suite and check passes, the host copies each named `.d3d12.rgba`
-file back into `--out <host dir>` and prints `<sha256>  <path>`. `--dry-run` validates every guard and prints the host commands and guest PowerShell
-script without taking the VM lock or opening ssh. The rule stays: every non-reference pixel check in the test must pass before a file is written (the run
-fails and copies nothing if any command or suite exits non-zero or skips writing a file), and every written `.d3d12.rgba` file is inspected beside Metal's
-file before it is committed. For example, to write the stencil-queue pair
-(`urpshadersgpu.stencil_queue_scene_keeps_late_opaque_out_of_depth_copy_and_marks_stencil`, ctest entry `renderer.urpshadersgpu`), or to write
-`renderer.scene` and `renderer.decalsgpu` in one checkout so `decalsgpu` reads the new `test-scene.d3d12.rgba`:
+```sh
+JAGE_WRITE_REFERENCES=1 ctest --preset windows-clangcl -R '^renderer\.scene$'
+```
 
-1. On the Linux test server (with `CI` unset):
-   `tools/ci/windows-guest.sh --write-references --out /tmp/jage-d3d12-clangcl -R '^renderer\.scene$' -R '^renderer\.decalsgpu$' --file engine/renderer/tests/ref/test-scene.d3d12.rgba --file engine/renderer/tests/ref/decals-dbuffer.d3d12.rgba <sha>`
-2. For `read_reference` stems written by `jage render`, pass `--write-ref-command` in the same mode:
-   `tools/ci/windows-guest.sh --write-references --out /tmp/jage-d3d12-graphs --write-ref-command 'jage-dev render shadergraph --out graphs.png --write-ref' --file engine/renderer/tests/private/ref/shadergraph-scene.d3d12.rgba <sha>`
-3. Optionally run the same command with `--preset windows-msvc --out /tmp/jage-d3d12-msvc` and verify both compilers rendered identical bytes (`cmp`).
-4. Inspect each copied `.d3d12.rgba` file beside Metal's `.rgba` file and record its printed SHA-256.
-5. Commit the files under `engine/<subsystem>/tests/ref/` with the stem declared in `tools/ci/check_references.py`, then run the normal guest job on
-   the new commit with the same `-R` selection so the comparison passes without `JAGE_WRITE_REFERENCES`.
+For a `read_reference` stem that `jage render` writes, add `--write-ref` to its command, as in `jage-dev render sprites --out sprites.png --write-ref`.
+Every pixel check of the test that reads no reference has to pass. Look at each written file beside Metal's before you commit it under
+`engine/<subsystem>/tests/ref/` with the stem declared in `tools/ci/check_references.py`, then run the test once more without the variable.
+`tools.references` fails when a workflow writes references.
 
 `renderer.postgpu` holds `bloom_filters_flares_uber_and_panini_match_their_references`: thirteen 128 x 72 frames (the bloom filters, the
 flare on each bloom source, the uber pass, Panini) in one file per backend, `ref/post-effects.rgba` for Metal and

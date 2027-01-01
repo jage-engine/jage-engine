@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the staged files of JAGE Indie against docs/licensing/assets.tsv. In the source tree use tools/open/export.py --audit."""
+"""Check the staged files of JAGE Indie against docs/licensing/assets.tsv."""
 import pathlib
 import subprocess
 import sys
@@ -103,8 +103,6 @@ def contents(git, root, blobs):
 
 def main():
     root = pathlib.Path(__file__).resolve().parents[2]
-    if (root / "tools/internal").exists():
-        sys.exit("Run tools/open/export.py --audit in the source tree")
     rows = subprocess.check_output(["git", "ls-files", "-s", "-z"], cwd=root)
     entries = {}
     for row in rows.decode().split("\0")[:-1]:

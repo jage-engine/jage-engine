@@ -43,7 +43,6 @@ except ImportError:  # Windows
 SCAN_ROOTS = ("engine", "cli", "tests", "tools/ci", "tools/gates")
 SKIP_REL = {
     "tools/ci/check_test_caches.py",
-    "tools/ci/check_ci_coverage.py",
     "engine/platform/src/posix/file_posix.cpp",
     "engine/platform/src/win32/file_win32.cpp",
     "engine/scripting/src/code_build.cpp",
