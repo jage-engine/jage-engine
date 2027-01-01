@@ -350,7 +350,7 @@ Results of STRICT targets are bit-identical across machines; RELAXED targets con
 | `jage_editor_tests` | Tests of the editor's tools |
 | `jage_player_tests`, `jage_player_unit_tests`, `jage_player_protocol_tests`, `jage_player_frame_tests`, `jage_player_quality_tests`, `jage_player_screensaver_tests`, `jage_memory_cli_tests`, `jage_player_link_tests`, `jage_player_bench_tests` | Tests of the windowed host |
 | `jage_build_tests`, `jage_build_stub_tests` | Tests of the build orchestration |
-| `jage_csg_render_tests`, `jage_spline_render_tests`, `jage_street_render_tests`, `jage_terrain_render_tests`, `jage_terrain_pack_tests`, `jage_vegetation_render_tests`, `jage_water_render_tests`, `jage_water_tier_tests`, `jage_weather_render_tests`, `jage_tween_present_tests`, `jage_replication_view_tests` | Tests of the `_render` and `_present` twins, against tolerances |
+| `jage_csg_render_tests`, `jage_spline_render_tests`, `jage_rail_render_tests`, `jage_street_render_tests`, `jage_terrain_render_tests`, `jage_terrain_pack_tests`, `jage_vegetation_render_tests`, `jage_water_render_tests`, `jage_water_tier_tests`, `jage_weather_render_tests`, `jage_tween_present_tests`, `jage_replication_view_tests` | Tests of the `_render` and `_present` twins, against tolerances |
 | `jage_fp_strict_pragma_relaxed_o0`, `jage_fp_strict_pragma_relaxed_opt` | The relaxed units of the fixture `tools.fp_strict_pragma`, at -O0 and at the preset's level |
 
 `JAGE_FP_RELAXED_HEADERS`, the public headers in an include folder of a STRICT library that belong to a RELAXED target (below `include/jage/`; an include folder is any `include` folder a CMakeLists.txt declares PUBLIC or INTERFACE):
@@ -359,7 +359,8 @@ Results of STRICT targets are bit-identical across machines; RELAXED targets con
 |---|---|
 | `csg/render.hpp` | `jage_csg_render` |
 | `spline/render.hpp` | `jage_spline_render` |
-| `roads/street_render.hpp` | `jage_street_render_tests` |
+| `roads/street_render.hpp` | `jage_street_render_tests`, `jage_rail_render_tests` |
+| `roads/rail_render.hpp` | `jage_rail_render_tests` |
 | `terrain/render.hpp` | `jage_terrain_render` |
 | `terrain/streamed.hpp` | `jage_terrain_render` |
 | `vegetation/render.hpp` | `jage_vegetation_render` |

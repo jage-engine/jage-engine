@@ -8,12 +8,12 @@ set(JAGE_FP_RELAXED_TARGETS
     jage_renderer_scenes jage_water_render_scenes jage_vegetation_scenes jage_vfx_scenes jage_audio_scenes jage_renderer_tests jage_rendergraph_tests jage_vfx_tests jage_audio_tests jage_ui_tests jage_ui_canvas_precompiled_tests jage_shadergraph_tests jage_splash_tests
     jage_editor_tests jage_player_tests jage_player_unit_tests jage_player_protocol_tests jage_player_frame_tests jage_player_quality_tests jage_player_screensaver_tests
     jage_memory_cli_tests jage_player_link_tests jage_player_bench_tests jage_build_tests jage_build_stub_tests jage_csg_render_tests
-    jage_spline_render_tests jage_street_render_tests jage_terrain_render_tests jage_terrain_pack_tests jage_vegetation_render_tests jage_water_render_tests jage_water_tier_tests jage_weather_render_tests
+    jage_spline_render_tests jage_rail_render_tests jage_street_render_tests jage_terrain_render_tests jage_terrain_pack_tests jage_vegetation_render_tests jage_water_render_tests jage_water_tier_tests jage_weather_render_tests
     jage_tween_present_tests jage_replication_view_tests jage_sequence_player_tests jage_sequence_camera_tests jage_character_camera_tests jage_fp_strict_pragma_relaxed_o0 jage_fp_strict_pragma_relaxed_opt)
 
 # Public headers in the include directory of a STRICT target that only RELAXED sources include (below include/jage/)
 set(JAGE_FP_RELAXED_HEADERS
-    csg/render.hpp spline/render.hpp roads/street_render.hpp terrain/render.hpp terrain/streamed.hpp vegetation/render.hpp water/render.hpp weather/render.hpp tween/present.hpp character/camera.hpp)
+    csg/render.hpp spline/render.hpp roads/rail_render.hpp roads/street_render.hpp terrain/render.hpp terrain/streamed.hpp vegetation/render.hpp water/render.hpp weather/render.hpp tween/present.hpp character/camera.hpp)
 
 # Third-party libraries built from source on any preset or platform, each a decision in manual 02 "Third-party code" (a name covers
 # its own targets name-* and name_*); fp_policy.py holds this list equal to that table. A target with sources in JAGE_DEPS_DIR or the

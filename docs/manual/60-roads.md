@@ -532,3 +532,11 @@ Each nonempty material batch uses one indexed mesh with positions relative to th
 Each switch has a common bed and longer sleepers until the centres separate. The distance between tracks determines the blade length and where to cut the rails for the frog. Set `divert` on the switch and call `move_blades` with elapsed seconds. The throw takes 0.8 seconds. Refresh the cells of the switch as it moves. Start a service when the blades are in position. The crossing's `closed` setting supplies the barrier position. Use `rail_signals` with a fraction from zero to one to place a model at each pivot with the matching arm angle and light.
 
 Use `rail_train_mesh` for the neutral coaches, or put your own models at the body and bogie frames. It appends to the supplied chunk. Choose its origin close to the train. Use a fresh chunk for a new frame.
+
+### Drawing a railway
+
+On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of five free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy the shared sleeper mesh when the last cell has gone.
+
+The lit materials use vertex colours and the same aggregate tile as streets. Ordinary mesh renderers cast and receive shadows. All sleepers instance one mesh. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
+
+`roads.rail_views` draws a switch, a level crossing, a station and a suspended line. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.

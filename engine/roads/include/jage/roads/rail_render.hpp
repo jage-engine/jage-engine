@@ -1,0 +1,95 @@
+#pragma once
+#include "jage/renderer/math.hpp"
+#include "jage/roads/rail_mesh.hpp"
+#include "jage/roads/street_render.hpp"
+#include "jage/scene/transform.hpp"
+
+namespace jage::roads {
+
+// source: own, manual 60 "Drawing a railway"
+struct RailDraws {
+    std::vector<ecs::Entity> entities;
+    std::vector<std::uint64_t> meshes;
+
+    void release(renderer::Renderer& renderer, ecs::World& world) {
+        for (auto e : entities) world.destroy(e);
+        for (auto id : meshes) renderer.destroy_mesh(id);
+        entities.clear();
+        meshes.clear();
+    }
+};
+
+inline schema::Vec3 rail_position(RailPoint point) {
+    return {static_cast<float>(point.x),static_cast<float>(point.y),static_cast<float>(point.z)};
+}
+
+inline schema::Quat rail_rotation(const RailFrame& frame) {
+    renderer::Mat4 matrix;
+    int column = 0;
+    for (auto axis : {frame.left,frame.up,frame.forward}) {
+        const auto v = rail_position(axis);
+        matrix.at(0,column) = v.x;
+        matrix.at(1,column) = v.y;
+        matrix.at(2,column++) = v.z;
+    }
+    return renderer::rotation_of(matrix);
+}
+
+struct RailMaterials {
+    std::uint64_t first = 0, sleeper = 0;
+
+    bool bind(renderer::Renderer& renderer, std::uint64_t base) {
+        first = base;
+        for (unsigned i = 0; i < static_cast<unsigned>(RailMaterial::count); ++i) {
+            const auto kind = static_cast<RailMaterial>(i);
+            const auto name = "rail/"+std::to_string(i);
+            renderer::GpuMaterial m;
+            m.flags = renderer::kVertexTint | renderer::kDoubleSided;
+            m.metallic = kind == RailMaterial::metal ? 0.63f : 0;
+            m.smoothness = kind == RailMaterial::metal ? 0.47f : kind == RailMaterial::glass ? 0.85f : 0.18f;
+            if (kind == RailMaterial::ballast || kind == RailMaterial::concrete) {
+                const auto tiles = street_tile(StreetMaterial::asphalt);
+                m.base_map = renderer.textures().add_mips(name,tiles);
+            }
+            renderer.bind_material(first+i,renderer.materials().add(name,m,"lit.slang",false,false));
+        }
+        sleeper = renderer.create_mesh("rail/sleeper");
+        auto* mesh = renderer.dynamic_mesh(sleeper);
+        return mesh && street_mesh(rail_sleeper(),*mesh);
+    }
+
+    bool upload(renderer::Renderer& renderer, ecs::World& world, const RailChunk& chunk, RailDraws& out) const {
+        RailDraws next;
+        const auto instance = [&](std::uint64_t id, std::uint64_t material, RailPoint origin) {
+            const auto entity = world.create<scene::Transform,renderer::MeshRenderer>();
+            next.entities.push_back(entity);
+            auto* mr = world.get<renderer::MeshRenderer>(entity);
+            mr->mesh.id = id;
+            mr->material.id = material;
+            auto* transform = world.get<scene::Transform>(entity);
+            transform->position = rail_position(origin);
+            return transform;
+        };
+        for (std::size_t i = 0; i < chunk.batches.size(); ++i) {
+            const auto& batch = chunk.batches[i];
+            if (batch.indices.empty()) continue;
+            const auto id = renderer.create_mesh("rail/batch");
+            next.meshes.push_back(id);
+            auto* mesh = renderer.dynamic_mesh(id);
+            if (!mesh || !street_mesh(batch,*mesh)) {
+                next.release(renderer,world);
+                return false;
+            }
+            instance(id,first+i,chunk.origin);
+        }
+        for (const auto& tie : chunk.sleepers) {
+            auto* tr = instance(sleeper,first+static_cast<unsigned>(RailMaterial::concrete),tie.frame.centre);
+            tr->rotation = rail_rotation(tie.frame);
+            tr->scale = {static_cast<float>(tie.width),1,1};
+        }
+        out.release(renderer,world);
+        out = std::move(next);
+        return true;
+    }
+};
+}  // namespace jage::roads

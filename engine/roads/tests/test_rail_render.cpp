@@ -1,0 +1,185 @@
+#include <algorithm>
+#include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <memory>
+
+#include "jage/platform/file.hpp"
+#include "jage/platform/process.hpp"
+#include "jage/renderer/aa_scene.hpp"
+#include "jage/renderer/test_scene.hpp"
+#include "jage/roads/rail_render.hpp"
+#include "jage/test/rhi.hpp"
+#include "jage/test/test.hpp"
+
+namespace {
+namespace rn = jage::renderer;
+namespace rg = jage::rendergraph;
+namespace rhi = jage::rhi;
+using namespace jage::roads;
+using jage::scene::Transform;
+
+struct View {
+    std::unique_ptr<rhi::Device> device;
+    std::unique_ptr<rn::Renderer> renderer;
+    jage::ecs::World world;
+    jage::ecs::Entity camera{};
+    rn::RenderSettings settings = rn::test_scene_settings();
+    RailMaterials materials;
+    std::vector<RailDraws> draws;
+    std::string error;
+
+    bool start() {
+        device = jage::test::create_native_device("rail",false,"railway views");
+        if (!device) return false;
+        renderer = std::make_unique<rn::Renderer>(*device);
+        if (!renderer->init(error) || !materials.bind(*renderer,100)) { JAGE_CHECK(false); return false; }
+        const auto sun = world.create<Transform,rn::Light>();
+        world.get<Transform>(sun)->rotation = rn::quat_from_euler_degrees(-40,47,0);
+        auto& light = *world.get<rn::Light>(sun);
+        light.kind = rn::LightKind::Directional;
+        rn::set_reference_intensity(light,2.2f);
+        light.color = {1,0.94f,0.82f,1};
+        camera = world.create<Transform,rn::Camera>();
+        auto& cam = *world.get<rn::Camera>(camera);
+        cam.exposure_mode = rn::ExposureMode::Fixed;
+        cam.ev100 = 15;
+        cam.far_plane = 5500;
+        cam.msaa = 1;
+        cam.clear_color = {0.49f,0.69f,0.87f,1};
+        settings.width = 1920;
+        settings.height = 1080;
+        settings.environment_amortised = false;
+        settings.auto_exposure = false;
+        settings.shadows = true;
+        settings.msaa = 1;
+        return true;
+    }
+
+    bool place(const Document& d, RailPoint eye, bool train) {
+        Railway railway;
+        RailMeshes meshes;
+        Problems p;
+        RailView view;
+        view.eye = eye;
+        if (!build_railway(d,{}, {},railway,p) || !rail_meshes(railway,view,meshes,p)) return false;
+        std::size_t triangles = 0, batches = 0;
+        for (const auto& item : meshes) {
+            const auto& chunk = item.second;
+            if (!materials.upload(*renderer,world,chunk,draws.emplace_back())) return false;
+            triangles += chunk.triangles();
+            batches += chunk.draws();
+        }
+        std::printf("railway %zu cells, %zu draws, %zu triangles\n",meshes.size(),batches,triangles);
+        if (train) for (const auto& service : railway.services) {
+            RailRoute route;
+            if (!railway.route(service,route,p)) return false;
+            RailChunk cars;
+            rail_train_mesh(railway,route,0,cars);
+            if (!materials.upload(*renderer,world,cars,draws.emplace_back())) return false;
+        }
+        return triangles > 0;
+    }
+
+    void picture(const char* name, float x, float y, float z, float pitch, float yaw) {
+        auto& pose = *world.get<Transform>(camera);
+        pose.position = {x,y,z};
+        pose.rotation = rn::quat_from_euler_degrees(pitch,yaw,0);
+        world.advance_tick();
+        jage::assets::Image image;
+        image.width = settings.width;
+        image.height = settings.height;
+        if (!renderer->render_to_image(world,settings,image.pixels,error)) { JAGE_CHECK(false); return; }
+        JAGE_CHECK(image.pixels.size() == 1920*1080*4);
+        std::string path;
+        if (jage::platform::get_env("JAGE_ROADS_PICTURES",path) && !path.empty())
+            JAGE_CHECK(jage::platform::write_file(path+"/"+name+".png",jage::assets::encode_png(image)));
+    }
+};
+
+JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
+    View v;
+    if (!v.start()) return;
+    std::ifstream file(JAGE_RAIL_EXAMPLE);
+    const std::string text(std::istreambuf_iterator<char>{file},{});
+    Problems p;
+    Document d;
+    if (!read(text,d,p) || !v.place(d,{165,2,0},true)) { JAGE_CHECK(false); return; }
+    v.renderer->bind_mesh(800,v.renderer->meshes().add_primitive("ground",rn::make_cube(1)));
+    const auto floor = [&](unsigned id, float x, float y, float width, float red, float green, float blue) {
+        rn::GpuMaterial m;
+        m.base_color[0] = red;
+        m.base_color[1] = green;
+        m.base_color[2] = blue;
+        v.renderer->bind_material(id,v.renderer->materials().add("ground/"+std::to_string(id),m,"lit.slang",false,false));
+        const auto entity = v.world.create<Transform,rn::MeshRenderer>();
+        auto* t = v.world.get<Transform>(entity);
+        t->position = {x,y-0.1f,0};
+        t->scale = {width,0.2f,400};
+        v.world.get<rn::MeshRenderer>(entity)->mesh.id = 800;
+        v.world.get<rn::MeshRenderer>(entity)->material.id = id;
+    };
+    floor(801,190,-0.51f,640,0.16f,0.24f,0.075f);
+    floor(802,155,-0.012f,3.5f,0.19f,0.18f,0.17f);
+    v.picture("rail-turnout",197,3.2f,1.3f,-17,-83);
+    v.picture("rail-crossing",151,2.1f,7,-13,-27);
+    v.picture("rail-platform",128,1.97f,-3,-9,98);
+    v.picture("rail-suspended",47,2,24,24,53);
+}
+
+JAGE_TEST(rail_views, five_kilometres_at_1080p) {
+    View v;
+    if (!v.start()) return;
+    Document d;
+    Problems p;
+    if (!read(R"({"format":"jage-network","version":1,"ways":[
+        {"id":"line","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[0,0],"y":0},{"id":"b","at":[0,-5000],"y":0}]}]})",d,p)
+         || !v.place(d,{0,2,3},false)) { JAGE_CHECK(false); return; }
+    v.world.get<Transform>(v.camera)->position = {0,2,3};
+    v.world.get<Transform>(v.camera)->rotation = rn::quat_from_euler_degrees(-3,0,0);
+    if (!v.device->capabilities().timestamps) {
+        std::printf("rail: GPU timestamps unavailable\n");
+        return;
+    }
+    rhi::TextureDesc desc;
+    desc.width = 1920;
+    desc.height = 1080;
+    desc.format = rhi::Format::RGBA16Float;
+    desc.usage = rhi::TextureUsage::CopyDest | rhi::TextureUsage::CopySource;
+    const auto target = v.device->create_texture(desc);
+    JAGE_CHECK(target.valid());
+    if (!target.valid()) return;
+    rg::Graph graph(*v.device);
+    graph.set_gpu_timing(rg::GpuTiming::On);
+    graph.set_frame_timer(true);
+    for (bool all : {true,false}) {
+        std::map<std::string,std::vector<std::uint64_t>> samples;
+        for (const auto& chunk : v.draws) for (auto e : chunk.entities)
+            v.world.get<rn::MeshRenderer>(e)->layers = all ? 1u : 0u;
+        for (int i = 0; i < 48; ++i) {
+            v.world.advance_tick();
+            v.device->begin_frame();
+            graph.begin();
+            const auto id = graph.import_texture(target,rhi::ResourceState::Common,"rail-timing");
+            v.renderer->render(v.world,graph,id,v.settings);
+            graph.export_resource(id,rhi::ResourceState::Common);
+            if (!graph.compile()) { v.device->end_frame(); JAGE_CHECK(false); break; }
+            graph.execute();
+            v.device->end_frame();
+            if (i < 16) continue;
+            for (const auto& pass : graph.frame_data().timed) samples[std::string(pass.name)].push_back(pass.gpu_ns);
+        }
+        JAGE_CHECK(!samples.empty());
+        for (auto& [name,times] : samples) {
+            std::sort(times.begin(),times.end());
+            std::printf("rail %s %s %.6f ms\n",all ? "all" : "empty",name.c_str(),static_cast<double>(times[times.size()/2])/1e6);
+        }
+    }
+    v.device->wait_idle();
+    graph.release();
+    v.device->destroy(target);
+}
+}  // namespace
+
+int main(int argc, char** argv) { return jage::test::run(argc,argv); }
