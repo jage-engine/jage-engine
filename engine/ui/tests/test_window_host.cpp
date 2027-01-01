@@ -301,3 +301,11 @@ JAGE_TEST(window_host, a_missing_chrome_font_is_an_error_that_names_the_folder_i
     error.clear();
     JAGE_CHECK(named.init(error) && error.empty());
 }
+
+JAGE_TEST(window_host, a_shortcut_names_a_mouse_button_and_the_key_held_beside_it) {
+    jage::ui::Shortcut s;
+    JAGE_CHECK(jage::ui::parse_shortcut("Ctrl+Shift+S+Right Mouse", s) && s.ctrl && s.shift && !s.alt && s.held == "s" && s.key == "right mouse" && jage::ui::mouse_shortcut(s));
+    JAGE_CHECK(jage::ui::shortcut_text(s, false) == "Ctrl+Shift+S+Right Mouse" && jage::ui::shortcut_text(s, true) == "Cmd+Shift+S+Right Mouse");
+    JAGE_CHECK(jage::ui::parse_shortcut("alt+leftmouse", s) && s.alt && s.held.empty() && jage::ui::shortcut_text(s, false) == "Alt+Left Mouse");
+    JAGE_CHECK(!jage::ui::parse_shortcut("Left Mouse+Right Mouse", s) && jage::ui::parse_shortcut("Ctrl+M", s) && !jage::ui::mouse_shortcut(s));
+}

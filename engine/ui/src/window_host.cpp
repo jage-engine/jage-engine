@@ -57,9 +57,18 @@ DragData files_of_drag() {
     return d;
 }
 
+// A part of a shortcut's text that names a mouse button ("left mouse", "leftmouse"), as Shortcut::key has it; empty for another.
+std::string_view mouse_button(std::string_view part) noexcept {
+    for (const std::string_view name : {"left mouse", "middle mouse", "right mouse"})
+        if (part == name || (part.ends_with("mouse") && part.substr(0, part.size() - 5) == name.substr(0, name.size() - 6))) return name;
+    return {};
+}
+
 PointerButton pointer_button(platform::MouseButton b) { return b == platform::MouseButton::Left ? PointerButton::Left : b == platform::MouseButton::Right ? PointerButton::Right : PointerButton::Middle; }
 
 }  // namespace
+
+bool mouse_shortcut(const Shortcut& s) noexcept { return s.key.size() > 6 && s.key.ends_with(" mouse"); }
 
 bool parse_shortcut(std::string_view text, Shortcut& out) {
     out = Shortcut{};
@@ -73,11 +82,13 @@ bool parse_shortcut(std::string_view text, Shortcut& out) {
         if (l == "ctrl" || l == "cmd" || l == "control" || l == "command") out.ctrl = true;
         else if (l == "shift") out.shift = true;
         else if (l == "alt" || l == "option") out.alt = true;
+        else if (const std::string_view mouse = mouse_button(l); !mouse.empty()) { if (out.held.empty()) out.held = std::move(out.key); out.key = mouse; }
+        else if (!part.empty() && mouse_shortcut(out)) out.held = l;
         else if (!part.empty()) out.key = l.starts_with("numpad ") && l.size() == 8 ? "numpad" + l.substr(7) : l;
         if (plus == std::string_view::npos) break;
         start = plus + 1;
     }
-    return !out.key.empty();
+    return !out.key.empty() && !out.held.ends_with(" mouse");
 }
 
 std::string shortcut_text(const Shortcut& s, bool mac) {
@@ -85,15 +96,18 @@ std::string shortcut_text(const Shortcut& s, bool mac) {
     if (s.ctrl) t += mac ? "Cmd+" : "Ctrl+";
     if (s.shift) t += "Shift+";
     if (s.alt) t += mac ? "Option+" : "Alt+";
+    if (!s.held.empty()) t += shortcut_text(Shortcut{false, false, false, s.held}, mac) + "+";
     std::string key = s.key;
     if (key.starts_with("numpad") && key.size() == 7) key = "Numpad " + key.substr(6);
     else if (!key.empty()) key[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(key[0])));
+    if (mouse_shortcut(s)) key[key.size() - 5] = 'M';
     return t + key;
 }
 
 std::string shortcut_label(const Shortcut& s, bool mac) {
     Shortcut shown = s;
     if (mac && s.key == "delete" && !s.shift && !s.alt) shown.key = "backspace";  // the delete key of every Mac keyboard
+    if (!s.held.empty()) shown.held = shortcut_label(Shortcut{false, false, false, s.held}, mac);
     std::string sign;
     if (s.key.size() == 1)
         for (int k = static_cast<int>(platform::Key::Unknown) + 1; k < static_cast<int>(platform::Key::Escape) && sign.empty(); ++k)
@@ -390,6 +404,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
     Document& doc = *w->doc;
     const float sx = e.x, sy = e.y;
     const PointerButton button = pointer_button(pressed_button(e));
+    const bool command = e.mods.super || (e.mods.control && !(control_press_ && e.button == platform::MouseButton::Left));  // Control that makes the left button the right one is part of it
     switch (e.type) {
         case platform::EventType::WindowClose: if (w == windows_.front().get()) quit_ = true; else w->closed = true; break;
         case platform::EventType::WindowMoved:
@@ -450,7 +465,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
             break;
         }
         case platform::EventType::FileDragLeave: doc.drag().leave(); break;
-        case platform::EventType::MouseDown: doc.pointer_down(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt}); sync_cursor(*w); break;
+        case platform::EventType::MouseDown: doc.pointer_down(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt}); sync_cursor(*w); break;
         case platform::EventType::MouseUp:
             if (button == PointerButton::Left) w->files_out.clear();  // released before the system got them
             if (const DragData* data = doc.drag().data(); data != nullptr && button == PointerButton::Left && windows_.size() > 1) {
@@ -464,7 +479,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
                     break;
                 }
             }
-            doc.pointer_up(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt});
+            doc.pointer_up(PointerEvent{sx, sy, button, 0, 0, 1, e.mods.shift, command, e.mods.alt});
             sync_cursor(*w);
             break;
         case platform::EventType::MouseScroll: { float mx, my; platform::mouse_position(w->window, mx, my); doc.pointer_wheel(PointerEvent{mx, my, PointerButton::None, e.x * 20, e.y * 20, 1, e.mods.shift, e.mods.control || e.mods.super, e.mods.alt}); break; }
