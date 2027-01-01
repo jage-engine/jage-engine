@@ -25,7 +25,9 @@ struct GizmoBatch {
     std::vector<char> text;
     std::string_view drawer;
     float max_distance = 0;
-    bool labels = false;
+    bool labels = false, pickable = false;
+    bool culled = false;
+    std::array<float, 10> view{};
     std::uint64_t revision = 0;
     void clear();
     void bounds();

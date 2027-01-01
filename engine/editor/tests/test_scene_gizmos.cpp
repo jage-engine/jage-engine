@@ -9,6 +9,9 @@
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
 #include "gizmo_batches.hpp"
+#include "jage/editor/edit_mirror.hpp"
+#include "jage/platform/time.hpp"
+#include "jage/test/timing.hpp"
 #include "jage/editor/gizmos.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/test/reference.hpp"
@@ -725,11 +728,13 @@ void draw_meter(const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
         w.label({0, 0.3f, 0}, "Length");
     }
 }
-const jage::core::Registration<ed::GizmoDrawer> meter_drawer(ed::gizmo_drawers, {"Meter", "Light", &draw_meter, 15});
+constexpr ed::GizmoDrawer meter_drawers[] = {{"Meter", "Light", &draw_meter, 15}};
 }  // namespace
 
 JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuild_changed_chunks) {
     GizmoFixture f("list");
+    JAGE_CHECK(!ed::set_gizmo_drawers(f.s, meter_drawers, ed::kGizmoLayout ^ 1));
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, meter_drawers));
     const auto lamp = f.add_entity("Meter", {0, 0, 0});
     f.add_comp(lamp, "Light");
     f.set_prop(lamp, "Light", "range", num(12.375f));
@@ -757,6 +762,10 @@ JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuil
     JAGE_CHECK(list().empty());
     f.select(lamp);
     JAGE_CHECK(list().size() == 3 && ed::collect_gizmos(f.s, kW, kH).rebuilds > builds);
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+    JAGE_CHECK(list().empty());
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, meter_drawers));
+    JAGE_CHECK(list().size() == 3);
     f.set_prop(lamp, "Light", "range", num(5));
     JAGE_CHECK(list().empty());
     JAGE_CHECK(!f.s.run("gizmo.list", obj({{"entity", j::Value("bad")}})).ok);
@@ -766,6 +775,7 @@ JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuil
 JAGE_TEST(scene_gizmos, a_pickable_line_writes_the_owner_at_both_pixel_scales) {
     if (!jage::test::require_native_backend("the Scene gizmo id target")) return;
     GizmoFixture f("ids");
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, meter_drawers));
     const auto lamp = f.add_entity("Meter", {0, 0, 0});
     f.add_comp(lamp, "Light");
     f.set_prop(lamp, "Light", "range", num(12.375f));
@@ -812,4 +822,78 @@ JAGE_TEST(scene_gizmos, built_in_badges_range_wires_and_the_selection_share_the_
         if (diff) jage::test::keep_actual(file, pixels);
         JAGE_CHECK(diff == 0);
     }
+}
+
+JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
+    GizmoFixture f("many");
+    ed::set_scene_gizmo_icons_visible(f.s, false);
+    f.s.camera = {0, 0, 60, 0, 0, 60, 60};
+    auto& mirror = ed::edit_mirror(f.s);
+    std::string error;
+    JAGE_CHECK(mirror.sync(error));
+    if (!mirror.world()) return;
+    auto& world = *mirror.world();
+    for (int i = 0; i < 10000; ++i) {
+        const auto e = world.create<sc::Transform, sc::Enabled>();
+        const float x = static_cast<float>(i % 100) - 49.5f, y = static_cast<float>(i / 100) - 49.5f;
+        *world.get<sc::Transform>(e) = sc::Transform::from_position(x * 0.6f, y * 0.6f, 0);
+    }
+    sc::TransformSystem transforms;
+    transforms.update(world);
+    std::uint32_t calls = 0;
+    const ed::GizmoDrawer drawers[] = {{"Wire", "Enabled", [](const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
+        ++*static_cast<std::uint32_t*>(chunk.context);
+        for (std::uint32_t i = 0; i < chunk.count; ++i) {
+            w.row = i;
+            w.box({}, {0.17f, 0.17f, 0.17f});
+        }
+    }, 100, false, 1, &calls}};
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, drawers));
+    const auto collect = [&]() -> const ed::GizmoBatches& { return ed::collect_gizmos(f.s, 2880, 1800); };
+    std::size_t count = 0;
+    const auto& frame = collect();
+    for (const auto* b : frame.drawn) if (b->drawer == "Wire") count += b->primitives.size();
+    JAGE_CHECK(count >= 120000 && calls > 0);
+    const auto expected = calls;
+    jage::ecs::Query query(world, jage::ecs::QueryDesc{{jage::ecs::type_id<sc::Enabled>()}});
+    const auto median = [](auto& readings) {
+        std::sort(readings.begin(), readings.end());
+        return readings[readings.size()/2];
+    };
+    for (const bool rebuild : {false, true}) {
+        const auto measure = [&] {
+            std::array<double, 21> readings{};
+            for (double& elapsed : readings) {
+                if (rebuild) query.each_chunk([](jage::ecs::ChunkView& chunk) { chunk.mark_changed(jage::ecs::type_id<sc::Enabled>()); });
+                calls = 0;
+                const auto start = p::monotonic_ns();
+                (void)collect();
+                elapsed = static_cast<double>(p::monotonic_ns() - start) / 1e6;
+                JAGE_CHECK(calls == (rebuild ? expected : 0));
+            }
+            const double ms = median(readings);
+            std::printf("    gizmos: %zu lines, %s %.4f ms CPU\n", count, rebuild ? "rebuild" : "unchanged", ms);
+            return ms;
+        };
+        jage::test::timing_bound(rebuild ? "gizmo rebuild" : "unchanged gizmos", jage::test::Bound::AtMost, rebuild ? 2.0 : 0.1, "ms", measure);
+    }
+    if (jage::test::require_native_backend("the gizmo pass time")) {
+        auto& view = ed::scene_view(f.s);
+        view.set_size(2880, 1800);
+        std::vector<double> times;
+        for (int i = 0; i < 16; ++i) {
+            view.redraw();
+            JAGE_CHECK(view.render_now(error, i == 0));
+            if (!view.graph()) break;
+            for (const auto& pass : view.graph()->frame_data().timed)
+                if (pass.name == "editor-gizmos" && pass.gpu_ns > 0)
+                    times.push_back(static_cast<double>(pass.gpu_ns) / 1e6);
+        }
+        if (!times.empty()) {
+            const double gpu = median(times);
+            std::printf("    gizmos: %zu lines, 2880 x 1800 %.4f ms GPU (%zu frames)\n", count, gpu, times.size());
+            jage::test::timing_bound("gizmo pass", jage::test::Bound::AtMost, 0.5, "ms", [&] { return gpu; });
+        }
+    }
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
 }

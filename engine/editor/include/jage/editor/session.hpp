@@ -92,7 +92,7 @@ struct Camera {
     float x = 0, y = 2, z = 6; float yaw = 0, pitch = -0.3f; float fov = 60; float focus = 6;
     bool orthographic = false; float ortho_size = 5;  // half-height in metres when orthographic
     bool mode_2d = false;
-    Saved3DView saved_3d;
+    Saved3DView saved_3d{};
     ExposureChoice exposure = ExposureChoice::Scene; float ev100 = 15; PostChoice post = PostChoice::Scene;
 };
 

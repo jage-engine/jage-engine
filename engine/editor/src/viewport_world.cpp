@@ -1829,6 +1829,7 @@ static_assert(sizeof(GizmoPose) == 64 && sizeof(GizmoPush) == 80);
 struct GizmoBuffers {
     r::BufferHandle primitives, poses;
     std::uint32_t count;
+    bool pickable;
 };
 
 template<class T>
@@ -1890,7 +1891,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
             held.handle = device_->create_buffer(desc, bytes);
         }
         const auto matrices = renderer_->upload_frame_buffer(gizmo_bytes(poses), r::BufferUsage::Storage, "editor-gizmo-poses");
-        if (held.handle.valid() && matrices.valid()) draws.push_back({held.handle, matrices, static_cast<std::uint32_t>(b->primitives.size())});
+        if (held.handle.valid() && matrices.valid()) draws.push_back({held.handle, matrices, static_cast<std::uint32_t>(b->primitives.size()), b->pickable});
     }
     std::erase_if(buffers, [&](const auto& item) {
         if (item.second.turn == turn) return false;
@@ -1899,7 +1900,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
     });
     if (draws.empty()) return;
     const auto pass = [&](rg::TextureId target, bool pick) {
-        if (!target.valid()) return;
+        if (!target.valid() || (pick && std::none_of(draws.begin(), draws.end(), [](const auto& draw) { return draw.pickable; }))) return;
         rg::PassDesc p;
         p.name = pick ? "editor-gizmo-ids" : "editor-gizmos";
         rg::PassAttachment attachment;
@@ -1920,6 +1921,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
             ctx.list.set_pipeline(params.picking ? programs->gizmo_id : programs->gizmo);
             ctx.list.push_constants({reinterpret_cast<const std::uint8_t*>(&params), sizeof params});
             for (const auto& draw : draws) {
+                if (params.picking && !draw.pickable) continue;
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->primitive_slot, draw.primitives, 0);
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->pose_slot, draw.poses, 0);
                 ctx.list.draw(draw.count * 6, 1, 0, 0);
