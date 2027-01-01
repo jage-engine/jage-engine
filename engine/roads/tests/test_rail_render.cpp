@@ -142,6 +142,31 @@ std::uint64_t timetable(int speed) {
     return detail::get(answer,"handle").as_uint();
 }
 
+JAGE_TEST(rail_views, replacing_a_world_at_the_same_address) {
+    jage::jobs::ScopedStart jobs;
+    View v;
+    if (!v.start()) return;
+    auto& renderer = *v.renderer;
+    auto& source = detail::rail_source(renderer);
+    std::optional<jage::ecs::World> world;
+    auto& first = world.emplace();
+    const auto old = first.id();
+    const auto id = timetable(80);
+    detail::rail_view(first,id,{0,2,0},0);
+    source.begin_frame(renderer,first,v.settings);
+    const auto initial = detail::rail_stats(renderer,old);
+    auto& second = world.emplace();
+    std::uint64_t live = 0;
+    const auto* slot = jage::ecs::world_live_slot(&second,&live);
+    JAGE_CHECK(slot && live == second.id() && live != old);
+    source.begin_frame(renderer,second,v.settings);
+    const auto stale = detail::rail_stats(renderer,old);
+    std::printf("rail reused world %llu as %llu: pending %d before, %d after, %zu old cells\n",
+                static_cast<unsigned long long>(old),static_cast<unsigned long long>(live),initial.pending,stale.pending,stale.cells);
+    JAGE_CHECK(initial.pending && !stale.pending && !stale.cells);
+    JAGE_CHECK(detail::rail_release(id));
+}
+
 JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
     jage::jobs::ScopedStart jobs;
     View v;
@@ -165,6 +190,7 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
         detail::rail_view(w,id,{0,2,3},0);
         frame();
         if (speed) JAGE_CHECK(w.entity_count() > empty);
+        JAGE_CHECK(source.unsettled());
         std::printf("rail pending %d unsettled %d entities %zu\n",stats().pending,source.unsettled(),w.entity_count()-empty);
         settle();
         const auto before = stats();
