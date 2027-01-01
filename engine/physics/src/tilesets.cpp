@@ -305,29 +305,65 @@ bool parse_tileset(std::string_view text, TileSetData& out, std::string& error) 
         }
     }
 
-    if (const Value* st_v = doc.find("stamps"); st_v != nullptr && st_v->type() == Type::Array) {
-        for (const Value& sv : st_v->as_array()) {
-            if (sv.type() != Type::Object) continue;
+    if (const Value* st_v = doc.find("stamps"); st_v != nullptr) {
+        if (st_v->type() != Type::Array) { error = "stamps must be an array"; return false; }
+        for (std::size_t si = 0; si < st_v->as_array().size(); ++si) {
+            const Value& sv = st_v->as_array()[si];
+            const std::string at = "stamps[" + std::to_string(si) + "]";
+            if (sv.type() != Type::Object) { error = at + " must be an object"; return false; }
             TileStamp st;
-            if (const Value* nv = sv.find("name"); nv != nullptr && nv->type() == Type::String) st.name = nv->as_string();
+            if (const Value* nv = sv.find("name"); nv != nullptr) {
+                if (nv->type() != Type::String) { error = at + ".name must be a string"; return false; }
+                st.name = nv->as_string();
+            }
             const Value* wv = sv.find("width"), *hv = sv.find("height"), *cv = sv.find("cells");
-            if (!wv || !hv || !cv || !wv->is_number() || !hv->is_number() || cv->type() != Type::Array) continue;
-            if (wv->as_int() < 1 || wv->as_int() > 64 || hv->as_int() < 1 || hv->as_int() > 64) continue;
+            if (!wv || !hv || !cv || !wv->is_number() || !hv->is_number() || cv->type() != Type::Array) {
+                error = at + " needs width, height and cells";
+                return false;
+            }
+            if (wv->as_int() < 1 || wv->as_int() > 64 || hv->as_int() < 1 || hv->as_int() > 64) {
+                error = at + " width and height must be 1..64";
+                return false;
+            }
             st.width = static_cast<std::uint32_t>(wv->as_int());
             st.height = static_cast<std::uint32_t>(hv->as_int());
-            if (cv->as_array().size() != static_cast<std::size_t>(st.width) * st.height) continue;
+            if (cv->as_array().size() != static_cast<std::size_t>(st.width) * st.height) {
+                error = at + ".cells count does not match width * height";
+                return false;
+            }
             st.cells.resize(cv->as_array().size(), 0);
             for (std::size_t i = 0; i < cv->as_array().size(); ++i) {
                 const Value& ce = cv->as_array()[i];
                 if (ce.type() == Type::Array && !ce.as_array().empty() && ce.as_array()[0].is_number()) {
-                    const std::uint16_t tid = static_cast<std::uint16_t>(std::clamp<std::int64_t>(ce.as_array()[0].as_int(), 0, kMaxTileId));
-                    const std::uint8_t turn = ce.as_array().size() >= 2 && ce.as_array()[1].is_number() ? static_cast<std::uint8_t>(ce.as_array()[1].as_int() & 7) : 0;
-                    st.cells[i] = pack_tile_cell(tid, turn);
+                    const std::int64_t raw_id = ce.as_array()[0].as_int();
+                    if (raw_id < 0 || raw_id > kMaxTileId) { error = at + ".cells[" + std::to_string(i) + "] id out of range"; return false; }
+                    std::uint8_t turn = 0;
+                    if (ce.as_array().size() >= 2) {
+                        if (!ce.as_array()[1].is_number() || ce.as_array()[1].as_int() < 0 || ce.as_array()[1].as_int() > 7) {
+                            error = at + ".cells[" + std::to_string(i) + "] turn must be 0..7";
+                            return false;
+                        }
+                        turn = static_cast<std::uint8_t>(ce.as_array()[1].as_int());
+                    }
+                    st.cells[i] = pack_tile_cell(static_cast<std::uint16_t>(raw_id), turn);
                 } else if (ce.type() == Type::Object) {
                     const Value* idv = ce.find("id"), *tv = ce.find("turn");
-                    const std::uint16_t tid = idv && idv->is_number() ? static_cast<std::uint16_t>(std::clamp<std::int64_t>(idv->as_int(), 0, kMaxTileId)) : 0;
-                    const std::uint8_t turn = tv && tv->is_number() ? static_cast<std::uint8_t>(tv->as_int() & 7) : 0;
-                    st.cells[i] = pack_tile_cell(tid, turn);
+                    if (idv == nullptr || !idv->is_number() || idv->as_int() < 0 || idv->as_int() > kMaxTileId) {
+                        error = at + ".cells[" + std::to_string(i) + "] id out of range";
+                        return false;
+                    }
+                    std::uint8_t turn = 0;
+                    if (tv != nullptr) {
+                        if (!tv->is_number() || tv->as_int() < 0 || tv->as_int() > 7) {
+                            error = at + ".cells[" + std::to_string(i) + "] turn must be 0..7";
+                            return false;
+                        }
+                        turn = static_cast<std::uint8_t>(tv->as_int());
+                    }
+                    st.cells[i] = pack_tile_cell(static_cast<std::uint16_t>(idv->as_int()), turn);
+                } else {
+                    error = at + ".cells[" + std::to_string(i) + "] must be [id, turn] or {id, turn}";
+                    return false;
                 }
             }
             out.stamps.push_back(std::move(st));
@@ -417,6 +453,15 @@ void unbind_tileset(std::uint64_t asset_id) {
     BoundState& s = bound_state();
     const std::lock_guard lock(s.mutex);
     if (s.map.erase(asset_id) != 0) g_tileset_rev.fetch_add(1, std::memory_order_release);
+}
+
+void clear_bound_tilesets() {
+    BoundState& s = bound_state();
+    const std::lock_guard lock(s.mutex);
+    if (!s.map.empty()) {
+        s.map.clear();
+        g_tileset_rev.fetch_add(1, std::memory_order_release);
+    }
 }
 
 void set_tileset_binder(std::function<bool(std::uint64_t asset_id)> binder) {

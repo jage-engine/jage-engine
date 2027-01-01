@@ -1794,7 +1794,7 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
         }
         // TileLayer2D tileset files (*.tileset.json): bind every sprite asset referenced by the tileset.
         if (const auto tlit = e->components.find("TileLayer2D"); tlit != e->components.end()) {
-            if (const std::string ts_key = ref_of(tlit->second, "tileset"); !ts_key.empty() && ts_key.size() == 16) {
+            if (const std::string ts_key = ref_of(tlit->second, "tile_set"); !ts_key.empty() && ts_key.size() == 16) {
                 const std::uint64_t tsid = std::strtoull(ts_key.c_str(), nullptr, 16);
                 if (const auto ts_rec = db.find(assets::AssetId{tsid}); ts_rec != nullptr) {
                     std::vector<std::uint8_t> ts_bytes;
@@ -1811,9 +1811,9 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
                                 const std::uint64_t sid = std::strtoull(sp_key.c_str(), nullptr, 16);
                                 if (sid == 0 || !bound_ts_sprites.insert(sid).second) continue;
                                 std::string serr;
-                                if (leave_awaited) leave(sp_key, make_req(ent, "TileLayer2D", "tileset"), "sprite");
+                                if (leave_awaited) leave(sp_key, make_req(ent, "TileLayer2D", "tile_set"), "sprite");
                                 else if (!bind_sprite_asset(renderer, db, sid, serr, sprite_bind_profile(db), owner)) {
-                                    if (sprite_page_of(db, sid) == 0) db.report_missing_reference(sp_key, make_req(ent, "TileLayer2D", "tileset"));
+                                    if (sprite_page_of(db, sid) == 0) db.report_missing_reference(sp_key, make_req(ent, "TileLayer2D", "tile_set"));
                                     error += serr + "; ";
                                     ok = false;
                                 }

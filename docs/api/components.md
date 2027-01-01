@@ -3534,8 +3534,8 @@ Version 2, 64 bytes, in the chunk packages of server and client.
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
 | focus | entityRef | `"0"` |  |  | follow this entity's world position; empty and without a TileFocus2D uses center |
-| tileset | assetRef | `"0"` |  |  | tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity |
-| rule_library | entityRef | `"0"` |  |  | legacy entity holding shared TileRule2D children; empty uses this entity |
+| tileset | entityRef | `"0"` |  |  | legacy entity holding shared TileRule2D children; empty uses this entity |
+| tile_set | assetRef | `"0"` |  |  | tile set file (*.tileset.json); empty uses TileRule2D children on tileset or this entity |
 | origin | vec2 | `[   0.0,   0.0 ]` |  |  | lower left corner of cell zero, in the scene's authored frame |
 | center | vec2 | `[   0.0,   0.0 ]` |  |  | position to stream around without a focus, in the scene's authored frame |
 | cell_size | f32 | `1.0` | min 0.001  |  | world units per square cell |

@@ -16801,13 +16801,13 @@ namespace Jage.Components
     public partial struct TileLayer2D : Jage.IComponent
     {
         public static ulong TypeHash => 0x9a1acdcb36b80c8cUL;
-        public static ulong LayoutHash => 0x11ed8703d5f5ecc6UL;
+        public static ulong LayoutHash => 0x2ee5c19dd0c40a01UL;
         /// <summary>follow this entity's world position; empty and without a TileFocus2D uses center</summary>
         [FieldOffset(0)] public Jage.EntityRef focus;
-        /// <summary>tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity</summary>
-        [FieldOffset(8)] public Jage.AssetRef tileset;
         /// <summary>legacy entity holding shared TileRule2D children; empty uses this entity</summary>
-        [FieldOffset(16)] public Jage.EntityRef rule_library;
+        [FieldOffset(8)] public Jage.EntityRef tileset;
+        /// <summary>tile set file (*.tileset.json); empty uses TileRule2D children on tileset or this entity</summary>
+        [FieldOffset(16)] public Jage.AssetRef tile_set;
         /// <summary>lower left corner of cell zero, in the scene's authored frame</summary>
         [FieldOffset(24)] public Jage.Vec2 origin;
         public static Jage.FieldRef<Jage.Vec2> originField => new(0x9a1acdcb36b80c8cUL, 24u, Jage.Native.Kind.Vec2, 2);
@@ -21023,7 +21023,7 @@ namespace Jage.Native
             0x75741c6b7d23c641UL, 0xf4750078d9067ab4UL,
             0x6d0bce82861686c0UL, 0x5ba081b6d7f4ad3bUL,
             0xbfec3dac23b51f51UL, 0xc25453b169566890UL,
-            0x9a1acdcb36b80c8cUL, 0x11ed8703d5f5ecc6UL,
+            0x9a1acdcb36b80c8cUL, 0x2ee5c19dd0c40a01UL,
             0x38895d80453091cbUL, 0x3a7eb6b5be9f3a00UL,
             0x295f1c8cee67cc99UL, 0xd9138e0c9b42338eUL,
             0xc951c995743d8208UL, 0x3cdb67043c4ba5cdUL,

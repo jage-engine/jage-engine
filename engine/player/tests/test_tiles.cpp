@@ -312,4 +312,77 @@ JAGE_TEST(tiles, a_million_cells_keep_only_nine_chunks_and_one_draw) {
                 static_cast<unsigned long long>(hash), static_cast<unsigned long long>(bodies));
     physics::release(w);
 }
+
+// Server (no dresser) and client (sprite dresser) build identical ground and contacts from a .tileset.json layer with turned slopes.
+JAGE_TEST(tiles, server_and_client_get_same_ground_and_contacts_from_a_tileset) {
+    TileSetData ts;
+    ts.name = "slope_net";
+    TileDef floor_td;
+    floor_td.id = 1;
+    floor_td.name = "floor";
+    floor_td.sprite = 77;
+    floor_td.solid = true;
+    floor_td.shape.kind = TileShapeKind::Full;
+    TileDef slope_td;
+    slope_td.id = 2;
+    slope_td.name = "slope";
+    slope_td.sprite = 78;
+    slope_td.solid = true;
+    JAGE_CHECK(parse_tile_shape("slope_bl", slope_td.shape));
+    ts.tiles = {floor_td, slope_td};
+    constexpr std::uint64_t kSetId = 0x33445566778899aaull;
+    bind_tileset(kSetId, std::make_shared<const TileSetData>(ts));
+
+    auto run_side = [&](TileDresser dresser) {
+        set_tile_dresser(dresser);
+        Side out;
+        ecs::World w;
+        const auto hero = w.create<Transform, CharacterMotor, Body2D>();
+        w.get<Transform>(hero)->position = {2, 2, 0};
+        const auto layer = w.create<TileLayer2D>();
+        w.get<TileLayer2D>(layer)->focus.id = hero.id();
+        w.get<TileLayer2D>(layer)->tile_set.id = kSetId;
+        for (int bx = 0; bx <= 1; ++bx) {
+            const auto ch = w.create<TileChunk2D>();
+            auto& tc = *w.get<TileChunk2D>(ch);
+            tc.x = bx;
+            tc.y = 0;
+            tc.rows.push_back(schema::intern("1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1"));
+            tc.rows.push_back(schema::intern(bx == 0 ? ". . . . . . 2:4 1 1 2 . . . . . ." : ". . . . . . . . . . . . . . . ."));
+            for (int r = 2; r < 16; ++r) tc.rows.push_back(schema::intern(". . . . . . . . . . . . . . . ."));
+            JAGE_CHECK(ecs::set_parent(w, ch, layer));
+        }
+        set_contact_log(w, 256);
+        sim::Simulation sim(w, 60);
+        std::uint64_t cursor = 0;
+        for (int i = 0; i < 240; ++i) {
+            JAGE_CHECK(sim.step_once() == 1);
+            ContactRecord records[64];
+            const std::uint32_t n = read_contacts(w, cursor, records);
+            for (std::uint32_t k = 0; k < n; ++k) {
+                const ContactRecord& r = records[k];
+                for (const float v : {static_cast<float>(r.step), static_cast<float>(static_cast<int>(r.kind)), r.point.x, r.point.y, r.normal.x, r.normal.y, r.speed})
+                    out.contacts.push_back(v);
+            }
+            MotorInput input;
+            input.x = 1;
+            JAGE_CHECK(motor_step(w, hero, input, 1.0f / 60));
+            out.path.push_back(w.get_read<Transform>(hero)->position);
+        }
+        ecs::Query sprites(w, ecs::QueryDesc{{ecs::type_id<renderer::SpriteRenderer>()}, {}, {}, {}, false});
+        out.sprites = static_cast<std::uint32_t>(sprites.entity_count());
+        out.statics = physics::stats(w).statics;
+        physics::release(w);
+        return out;
+    };
+    jobs::start(4);
+    const Side server = run_side(nullptr), client = run_side(&player::draw_tile_chunk);
+    jobs::stop();
+    set_tile_dresser(&player::draw_tile_chunk, &player::draws_tile_sprites);
+    unbind_tileset(kSetId);
+    JAGE_CHECK(server.sprites == 0 && client.sprites > 0 && server.statics == client.statics);
+    JAGE_CHECK(client.path.back().x > 12.0f);
+    const auto equal = [](const auto& a, const auto& b) { return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0; };
+    JAGE_CHECK(equal(server.contacts, client.contacts) && equal(server.path, client.path));
+}
 }  // namespace

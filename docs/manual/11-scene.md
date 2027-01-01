@@ -513,34 +513,34 @@ What this row claims from the decision page and what pins each claim (`scene.<su
 
 ## Tile layers and shared tile sets
 
-Create an entity with `TileLayer2D` and point its `tileset` asset reference at a
+Create an entity with `TileLayer2D` and point its `tile_set` asset reference at a
 `.tileset.json` asset (`format: "jage-tileset"`, version 1). Each entry in the
-tile set defines a positive 16-bit `id` (`1..4095`), `name`, `sprite`, `solid`
+tile set defines a positive 16-bit `id` (`1..8191`), `name`, `sprite`, `solid`
 flag, collision `shape` (`full`, `none`, `half_bottom`, `half_top`, `half_left`,
 `half_right`, `quarter_bl`, `slope_bl`, `slope_br`, or a custom `rect`/`points`
 definition), optional `prefab`, and palette `order`. Saved multi-tile `stamps`
 live in the same file. Add one child with `TileChunk2D` per painted 16 by 16
 block; its signed `x` and `y` count blocks from the layer origin, and its `rows`
 array holds 16 strings (one per row from bottom `y=0` to top `y=15`, sixteen
-space-separated tokens each, `.` for empty or `<id>` / `<id>t<0..7>` where the
-3-bit turn encodes 90-degree CCW steps in bits 0..1 and horizontal mirror before
-rotation in bit 2). Because each row stands on its own line in JSON, two
-branches painting different rows of the same 16 by 16 block merge cleanly in
-git. Turned and mirrored tiles rotate and mirror their sprites, box/convex
-colliders, and prefab instances together.
+space-separated tokens each, `.` for empty or `<id>` / `<id>:<0..7>` such as
+`1 1 5:3 . . . . . . . . . . . . .` where the 3-bit turn encodes 90-degree CCW
+steps in bits 0..1 and horizontal mirror before rotation in bit 2). Because each
+row stands on its own line in JSON, two branches painting different rows of the
+same 16 by 16 block merge cleanly in git. Turned and mirrored tiles rotate and
+mirror their sprites, box/convex colliders, and prefab instances together.
 
 Pre-tileset layers using `TileRule2D` entities and the 256-character `cells`
-string remain supported without rewriting saved scenes: schema v1 `TileLayer2D`
-entity references migrate onto `rule_library` on load, and `TileChunk2D` reads
-`cells` whenever `rows` is empty. Add a child with `TileRule2D` and set `symbol`
-to `x` and `mask` to 256. Choose a sprite, enable `solid` for collision, or
-reference a disabled prefab template with a Transform in `prefab`: an entity
-that carries `PrefabTemplate` with its whole subtree, as a prefab a game loaded
-does. A rule can combine all three. The prefab root's local offset is added to
-the cell centre. To share rule entities among layers, parent them to a separate
-entity and point each layer's `rule_library` at it. Author these components in
-the Tile Palette, in the Inspector, or with the `tile.*` and scene component
-commands in the CLI and MCP.
+string remain supported without rewriting saved scenes: `TileLayer2D.tileset`
+keeps its entity reference to a shared `TileRule2D` library, and `TileChunk2D`
+reads `cells` whenever `rows` is empty. Add a child with `TileRule2D` and set
+`symbol` to `x` and `mask` to 256. Choose a sprite, enable `solid` for
+collision, or reference a disabled prefab template with a Transform in `prefab`:
+an entity that carries `PrefabTemplate` with its whole subtree, as a prefab a
+game loaded does. A rule can combine all three. The prefab root's local offset
+is added to the cell centre. To share rule entities among layers, parent them to
+a separate entity and point each layer's `tileset` at it. Author these
+components in the Tile Palette, in the Inspector, or with the `tile.*` and
+scene component commands in the CLI and MCP.
 
 A rule with an exact mask overrides the default rule. From least to most
 significant bit, the matching neighbours are N, NE, E, SE, S, SW, W, NW.

@@ -405,7 +405,7 @@ void remap_references(const schema::Type& type, core::json::Value& value, const 
 std::uint32_t unnamed_version(const schema::Type& type) noexcept {
     struct Risen { std::string_view type; std::uint32_t from; };
     // the engine's components that rose since stored edits name their version, with the one before
-    static constexpr Risen kRisen[] = {{"CharacterMotor", 1}, {"CsgBody", 1}, {"CsgCombine", 1}, {"NetSendSettings", 3}, {"PaintedBy", 1}, {"PaintedObjects", 1}, {"PaintedStroke", 1}, {"ReflectionProbe", 1}, {"WaterExcluder", 1}, {"Weather", 1}};
+    static constexpr Risen kRisen[] = {{"CharacterMotor", 1}, {"CsgBody", 1}, {"CsgCombine", 1}, {"NetSendSettings", 3}, {"PaintedBy", 1}, {"PaintedObjects", 1}, {"PaintedStroke", 1}, {"ReflectionProbe", 1}, {"TileChunk2D", 1}, {"TileLayer2D", 1}, {"TileRule2D", 1}, {"WaterExcluder", 1}, {"Weather", 1}};
     for (const Risen& r : kRisen) if (r.type == type.name) return std::min(r.from, type.version);
     return type.version;
 }

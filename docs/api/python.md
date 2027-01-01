@@ -4795,8 +4795,8 @@ Component, version 2, 64 bytes, hash `0x9a1acdcb36b80c8c`.
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
 | `focus` | `int` | uint64 (entity id) | 0 | follow this entity's world position; empty and without a TileFocus2D uses center |
-| `tileset` | `int` | uint64 (asset id) | 8 | tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity |
-| `rule_library` | `int` | uint64 (entity id) | 16 | legacy entity holding shared TileRule2D children; empty uses this entity |
+| `tileset` | `int` | uint64 (entity id) | 8 | legacy entity holding shared TileRule2D children; empty uses this entity |
+| `tile_set` | `int` | uint64 (asset id) | 16 | tile set file (*.tileset.json); empty uses TileRule2D children on tileset or this entity |
 | `origin` | `Vec2` | {x, y: float32} | 24 | lower left corner of cell zero, in the scene's authored frame |
 | `center` | `Vec2` | {x, y: float32} | 32 | position to stream around without a focus, in the scene's authored frame |
 | `cell_size` | `float` | float32 | 40 | world units per square cell; min 0.001 |

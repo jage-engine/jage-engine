@@ -11845,10 +11845,10 @@ class TileLayer2D:
     is_component: ClassVar[bool]
     internal: ClassVar[bool]
     dtype: ClassVar[numpy.dtype[Any]]
-    def __init__(self, *, focus: int | None = None, tileset: int | None = None, rule_library: int | None = None, origin: Vec2 | None = None, center: Vec2 | None = None, cell_size: float | None = None, depth: float | None = None, radius: int | None = None, sorting_layer: int | None = None, order: int | None = None) -> None: ...
+    def __init__(self, *, focus: int | None = None, tileset: int | None = None, tile_set: int | None = None, origin: Vec2 | None = None, center: Vec2 | None = None, cell_size: float | None = None, depth: float | None = None, radius: int | None = None, sorting_layer: int | None = None, order: int | None = None) -> None: ...
     focus: int
     tileset: int
-    rule_library: int
+    tile_set: int
     origin: Vec2
     center: Vec2
     cell_size: float

@@ -938,4 +938,34 @@ JAGE_TEST(tile_palette, palette_form_icons_readout_rename_2d_labels_and_seamless
     s.shutdown();
 }
 
+// Finding 10: tile commands refuse an unknown tile id and a layer without a tile_set.
+JAGE_TEST(tile_palette, unknown_tile_id_and_layer_without_set_are_refused) {
+    const jage::test::TempDir dir("tp-unknown");
+    const std::string proj = p::join(dir.path(), "Unk");
+    std::string err;
+    JAGE_CHECK(sc::Project::create(proj, "Unk", err));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.run("project.open", obj({{"folder", j::Value(proj)}})).ok && s.run("scene.open", obj({{"name", j::Value("main")}})).ok);
+    JAGE_CHECK(create_sliced_sheet(s, proj, "sprites/base.png", 2, 1));
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("small")}, {"from_sheet", j::Value("sprites/base.png")}}));
+    JAGE_CHECK(ts.ok);
+    const std::string ts_id = ts.value.find("id")->as_string();
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("L")}, {"tileset", j::Value(ts_id)}}));
+    JAGE_CHECK(lay.ok);
+    const std::string lid = lay.value.find("created")->as_string();
+    // Tile 42 is not in the 2-tile set: every writing command must refuse and leave no chunk behind.
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(lid)}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"tile", j::Value(42)}})).ok);
+    JAGE_CHECK(!s.run("tile.rect", obj({{"layer", j::Value(lid)}, {"x0", j::Value(0)}, {"y0", j::Value(0)}, {"x1", j::Value(1)}, {"y1", j::Value(1)}, {"tile", j::Value(42)}})).ok);
+    JAGE_CHECK(!s.run("tile.line", obj({{"layer", j::Value(lid)}, {"x0", j::Value(0)}, {"y0", j::Value(0)}, {"x1", j::Value(2)}, {"y1", j::Value(0)}, {"tile", j::Value(42)}})).ok);
+    JAGE_CHECK(!s.run("tile.fill", obj({{"layer", j::Value(lid)}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"tile", j::Value(42)}})).ok);
+    JAGE_CHECK(s.active()->doc->find(sc::LocalId::parse(lid))->children.empty());
+    // A layer with no tile_set must also refuse tile.paint.
+    const ed::CommandResult bare = s.run("entity.create", obj({{"name", j::Value("Bare")}}));
+    const std::string bid = bare.value.find("created")->as_string();
+    JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(bid)}, {"type", j::Value("TileLayer2D")}})).ok);
+    JAGE_CHECK(!s.run("tile.paint", obj({{"layer", j::Value(bid)}, {"x", j::Value(0)}, {"y", j::Value(0)}, {"tile", j::Value(1)}})).ok);
+    s.shutdown();
+}
+
 }  // namespace

@@ -1697,6 +1697,22 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
                 }
                 continue;
             }
+            if (r.path.ends_with(".tileset.json")) {
+                Value v;
+                std::string ignored;
+                if (read_json(full, v, ignored) && v.type() == Type::Object) {
+                    for (const auto& [k, x] : v.as_object()) {
+                        if (k == "tiles" && x.type() == Type::Array) {
+                            for (const Value& t : x.as_array())
+                                if (t.type() == Type::Object)
+                                    for (const auto& [tk, tv] : t.as_object()) if (tk != "sprite") mark_non_material_texture_refs(tv);
+                        } else {
+                            mark_non_material_texture_refs(x);
+                        }
+                    }
+                }
+                continue;
+            }
             if (r.path.ends_with(".json")) {
                 if (terrain_layer_jsons.contains(r.path)) continue;
                 Value v;

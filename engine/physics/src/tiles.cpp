@@ -23,6 +23,7 @@
 #include "jage/ecs/hierarchy.hpp"
 #include "jage/physics/plane.hpp"
 #include "jage/scene/components.hpp"
+#include "jage/scene/ecs_bridge.hpp"
 #include "jage/scene/origin.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/sim/sim.hpp"
@@ -36,8 +37,8 @@ using TileResident2D = jage::physics::TileResident2D;
 JAGE_COMPONENT_IMPL(TileLayer2D, 2) {
     b.both_sides();
     JAGE_FIELD(focus).doc("follow this entity's world position; empty and without a TileFocus2D uses center");
-    JAGE_FIELD(tileset).doc("tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity");
-    JAGE_FIELD(rule_library).doc("legacy entity holding shared TileRule2D children; empty uses this entity");
+    JAGE_FIELD(tileset).doc("legacy entity holding shared TileRule2D children; empty uses this entity");
+    JAGE_FIELD(tile_set).doc("tile set file (*.tileset.json); empty uses TileRule2D children on tileset or this entity");
     JAGE_FIELD(origin).doc("lower left corner of cell zero, in the scene's authored frame");
     JAGE_FIELD(center).doc("position to stream around without a focus, in the scene's authored frame");
     JAGE_FIELD(cell_size).min(0.001).doc("world units per square cell");
@@ -46,12 +47,7 @@ JAGE_COMPONENT_IMPL(TileLayer2D, 2) {
     JAGE_FIELD(sorting_layer).choices("sorting_layers");
     JAGE_FIELD(order).doc("sprite order within the sorting layer");
 }
-JAGE_MIGRATION(TileLayer2D, 1)(jage::core::json::Value& v) {
-    if (const auto* ts = v.find("tileset"); ts != nullptr && ts->type() == jage::core::json::Type::String && !ts->as_string().empty()) {
-        v.set("rule_library", *ts);
-        v.set("tileset", jage::core::json::Value(std::string()));
-    }
-}
+JAGE_MIGRATION(TileLayer2D, 1)(jage::core::json::Value&) {}
 JAGE_COMPONENT_IMPL(TileChunk2D, 2) {
     b.both_sides();
     JAGE_FIELD(x).doc("horizontal chunk index");
@@ -128,6 +124,7 @@ struct Plan {
     std::uint64_t signature = seed;
     std::array<TileRule2D, side * side> tiles{};
     std::array<TileShape, side * side> shapes{};
+    std::array<std::shared_ptr<const scene::Document>, side * side> prefab_docs{};
     bool has_custom_shapes = false;
 };
 
@@ -150,7 +147,8 @@ struct Row {
     std::uint64_t inputs = 0, signature = 0;  // what it was planned from, what it came to
     ecs::Entity root{};
     bool kept = false;
-    std::string bad;  // why its page does not read: what stands there stays
+    std::string bad;   // why its page does not read: what stands there stays
+    std::string warn;  // per-cell warning (unknown tile id or missing prefab): rest of chunk still spawns
 };
 
 // What a copy of a prefab template is made of, 0 when it is none or not whole, and its root's place in the authored frame.
@@ -193,6 +191,7 @@ struct Layer {
     [[nodiscard]] const std::string& issue() const {
         for (const std::string* why : {&unread, &unstood, &left_out}) if (!why->empty()) return *why;
         for (const Row& r : rows) if (!r.bad.empty()) return r.bad;
+        for (const Row& r : rows) if (!r.warn.empty()) return r.warn;
         return lost_focus;
     }
 };
@@ -391,21 +390,17 @@ void read_layer(ecs::World& world, ecs::Entity root, schema::AssetRef<TileSetAss
     if (tileset_asset.id != 0) {
         out.tileset_doc = tileset_data(tileset_asset.id);
         if (!out.tileset_doc) { out.unread = "missing tile set asset"; return; }
-        for (const TileDef& td : out.tileset_doc->tiles) {
-            if (td.prefab != 0) {
-                const Copy& copy = out.copies[td.prefab] = templates.copy(td.prefab);
-                (void)copy;
-                if (visual_only) {
-                    const ecs::Entity pe = ecs::Entity::from_id(td.prefab);
-                    out.prefab_sprites[td.prefab] = (lookup_sprite != nullptr && world.alive(pe)) ? lookup_sprite(world, pe) : 0;
-                }
-            }
-        }
     }
     if (!read_rules(world, rule_library.id ? ecs::Entity::from_id(rule_library.id) : root, templates, out.rules, out.copies, visual_only ? &out.prefab_sprites : nullptr, lookup_sprite, visual_only, out.unread)) return;
     out.rule_hash = seed;
     mix(out.rule_hash, std::uint64_t{out.bare});
-    if (out.tileset_doc) mix(out.rule_hash, out.tileset_doc->content_hash);
+    if (out.tileset_doc) {
+        mix(out.rule_hash, out.tileset_doc->content_hash);
+        for (const TileDef& td : out.tileset_doc->tiles) {
+            if (td.prefab_hash != 0) mix(out.rule_hash, td.prefab_hash);
+            if (visual_only && td.prefab_preview_sprite != 0) mix(out.rule_hash, td.prefab_preview_sprite);
+        }
+    }
     if (visual_only) {
         mix(out.rule_hash, std::uint64_t{0x56494557ull});
         for (const auto& [id, sprite] : out.prefab_sprites) { mix(out.rule_hash, id); mix(out.rule_hash, sprite); }
@@ -414,6 +409,7 @@ void read_layer(ecs::World& world, ecs::Entity root, schema::AssetRef<TileSetAss
     for (const auto& [key, rule] : out.rules) {
         mix(out.rule_hash, std::uint64_t{static_cast<std::uint8_t>(key.first)}); mix(out.rule_hash, std::uint64_t{key.second});
         mix(out.rule_hash, rule.sprite.id); mix(out.rule_hash, rule.prefab.id); mix(out.rule_hash, std::uint64_t{rule.solid});
+        if (rule.turn != 0) mix(out.rule_hash, std::uint64_t{rule.turn});
     }
     for (auto ref : ecs::children_of(world, root)) {
         const auto e = ecs::Entity::from_id(ref.id);
@@ -481,29 +477,36 @@ void plan_block(const Layer& layer, Row& row, Plan& plan, bool visual_only = fal
         mix(hash, layer.tileset_doc->content_hash);
         if (layer.bare) mix(hash, std::uint64_t{1});
         if (visual_only) mix(hash, std::uint64_t{0x56494557ull});
+        row.warn.clear();
         for (int idx = 0; idx < side * side; ++idx) {
             const std::uint16_t packed = block[static_cast<std::size_t>(idx)];
             const std::uint16_t tid = tile_cell_id(packed);
             if (tid == 0) continue;
             const TileDef* def = layer.tileset_doc->find(tid);
-            if (def == nullptr) { row.bad = named(row.at) + ": unknown tile id " + std::to_string(tid); return; }
+            if (def == nullptr) {
+                if (row.warn.empty()) row.warn = named(row.at) + ": unknown tile id " + std::to_string(tid);
+                continue;
+            }
             TileRule2D rule{};
             rule.sprite.id = def->sprite;
-            rule.prefab.id = def->prefab;
             rule.solid = def->solid && def->shape.kind != TileShapeKind::None;
             rule.turn = tile_cell_turn(packed);
-            if (visual_only && rule.sprite.id == 0 && rule.prefab.id != 0) {
-                if (const auto ps = layer.prefab_sprites.find(rule.prefab.id); ps != layer.prefab_sprites.end()) rule.sprite.id = ps->second;
+            if (def->prefab_doc) {
+                plan.prefab_docs[static_cast<std::size_t>(idx)] = def->prefab_doc;
+                if (visual_only && rule.sprite.id == 0 && def->prefab_preview_sprite != 0) rule.sprite.id = def->prefab_preview_sprite;
+            } else if (def->prefab != 0 || !def->prefab_path.empty()) {
+                if (row.warn.empty()) {
+                    row.warn = named(row.at) + ": " + (def->prefab_error.empty() ? "missing prefab on tile " + std::to_string(def->id) : def->prefab_error);
+                }
             }
             plan.tiles[static_cast<std::size_t>(idx)] = rule;
             if (rule.solid && def->shape.kind != TileShapeKind::Full) {
                 plan.shapes[static_cast<std::size_t>(idx)] = def->shape;
                 plan.has_custom_shapes = true;
             }
-            mix(hash, rule.sprite.id); mix(hash, rule.prefab.id);
+            mix(hash, rule.sprite.id); mix(hash, def->prefab_hash);
             mix(hash, std::uint64_t{rule.solid}); mix(hash, std::uint64_t{rule.turn});
             mix(hash, static_cast<std::uint64_t>(def->shape.kind));
-            if (const auto copy = layer.copies.find(rule.prefab.id); copy != layer.copies.end()) mix(hash, copy->second.content);
         }
         row.signature = hash;
         return;
@@ -540,6 +543,7 @@ void plan_block(const Layer& layer, Row& row, Plan& plan, bool visual_only = fal
         }
         plan.tiles[static_cast<std::size_t>(v * side + u)] = rule;
         mix(hash, rule.sprite.id); mix(hash, rule.prefab.id); mix(hash, std::uint64_t{rule.solid});
+        if (rule.turn != 0) mix(hash, std::uint64_t{rule.turn});
         if (const auto copy = layer.copies.find(rule.prefab.id); copy != layer.copies.end()) mix(hash, copy->second.content);
     }
     row.signature = hash;
@@ -613,6 +617,24 @@ Transform placed(const Frame& frame, const TileLayer2D& layer, Coord at) {
     return t;
 }
 
+schema::Quat mul_quat(schema::Quat a, schema::Quat b) noexcept {
+    return {
+        a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+        a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+        a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+        a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+    };
+}
+
+void apply_cell_turn(Transform& t, std::uint8_t turn) noexcept {
+    if (turn == 0) return;
+    const schema::Vec2 p = tile_turn_point(turn, t.position.x, t.position.y);
+    t.position.x = p.x;
+    t.position.y = p.y;
+    t.rotation = mul_quat(tile_turn_quat(turn), t.rotation);
+    if ((turn & 4u) != 0) t.scale.x = -t.scale.x;
+}
+
 ecs::Entity spawn(ecs::World& world, std::uint64_t owner, const Layer& layer, const Frame& frame, const Row& row, const Plan& plan, TileStats& stats, bool visual_only = false) {
     if (visual_only) {
         const auto root = world.create<Transform, TileResident2D>();
@@ -676,19 +698,30 @@ ecs::Entity spawn(ecs::World& world, std::uint64_t owner, const Layer& layer, co
             if (!attach(poly, static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f)) { ecs::destroy_subtree(world, root); return {}; }
             ++stats.boxes;
         }
+        if (const auto& pdoc = plan.prefab_docs[idx]) {
+            const scene::Instantiated made = scene::instantiate(*pdoc, world);
+            for (const ecs::Entity pe : made.order) {
+                if (!world.alive(pe) || world.has<ecs::Parent>(pe)) continue;
+                if (!world.has<Transform>(pe)) world.add(pe, ecs::type_id<Transform>());
+                apply_cell_turn(*world.get<Transform>(pe), cell.turn);
+                if (!attach(pe, static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f)) continue;
+                ++stats.instances;
+            }
+            continue;
+        }
         if (!cell.prefab.id) continue;
         const auto e = ecs::instantiate_subtree(world, ecs::Entity::from_id(cell.prefab.id));
-        if (const auto copy = layer.copies.find(cell.prefab.id); frame.moved && e.valid() && copy != layer.copies.end()) {
+        if (!e.valid()) {
+            core::emit(core::Severity::Warning, "physics", named(row.at) + ": could not instantiate tile prefab");
+            continue;
+        }
+        if (const auto copy = layer.copies.find(cell.prefab.id); frame.moved && copy != layer.copies.end()) {
             Transform& t = *world.get<Transform>(e);
             t.position = copy->second.position;
             t.rotation = copy->second.rotation;
         }
-        if (e.valid() && cell.turn != 0) {
-            Transform& t = *world.get<Transform>(e);
-            t.rotation = tile_turn_quat(cell.turn);
-            if ((cell.turn & 4u) != 0) t.scale.x = -t.scale.x;
-        }
-        if (!attach(e, static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f)) { ecs::destroy_subtree(world, root); return {}; }
+        apply_cell_turn(*world.get<Transform>(e), cell.turn);
+        if (!attach(e, static_cast<float>(u) + 0.5f, static_cast<float>(v) + 0.5f)) continue;
         ++stats.instances;
     }
     for (int v = 0; v < side; ++v) for (int u = 0; u < side; ++u) {
@@ -785,12 +818,12 @@ struct TileStreamer::State {
                 const TileLayer2D& value = values[i];
                 find_blocks(world, e.id(), value, frame, focuses, stand);
                 std::uint64_t content = sources;
+                mix(content, value.tile_set.id);
                 mix(content, value.tileset.id);
-                mix(content, value.rule_library.id);
-                if (value.tileset.id != 0) mix(content, tileset_revision());
+                if (value.tile_set.id != 0) mix(content, tileset_revision());
                 mix(content, {value.origin.x, value.origin.y, value.cell_size, value.depth});
                 mix(content, std::uint64_t{value.radius}); mix(content, std::uint64_t{value.sorting_layer}); mix(content, std::uint64_t{static_cast<std::uint16_t>(value.order)});
-                mix(content, std::uint64_t{world.alive(ecs::Entity::from_id(value.rule_library.id))}); mix(content, std::uint64_t{bare});
+                mix(content, std::uint64_t{world.alive(ecs::Entity::from_id(value.tileset.id))}); mix(content, std::uint64_t{bare});
                 const auto [it, inserted] = layers.try_emplace(e.id());
                 Layer& layer = it->second;
                 layer.pass = pass;
@@ -804,7 +837,7 @@ struct TileStreamer::State {
                 if (!same_content) {
                     layer.content = content;
                     layer.bare = bare;
-                    read_layer(world, e, value.tileset, value.rule_library, templates, layer);
+                    read_layer(world, e, value.tile_set, value.tileset, templates, layer);
                 }
                 if (!layer.unread.empty() || !layer.unstood.empty()) continue;
                 layer.value = value;
@@ -858,12 +891,12 @@ struct TileStreamer::State {
                     }
                 }
                 std::uint64_t content = sources;
+                mix(content, value.tile_set.id);
                 mix(content, value.tileset.id);
-                mix(content, value.rule_library.id);
-                if (value.tileset.id != 0) mix(content, tileset_revision());
+                if (value.tile_set.id != 0) mix(content, tileset_revision());
                 mix(content, {value.origin.x, value.origin.y, value.cell_size, value.depth});
                 mix(content, std::uint64_t{value.sorting_layer}); mix(content, std::uint64_t{static_cast<std::uint16_t>(value.order)});
-                mix(content, std::uint64_t{world.alive(ecs::Entity::from_id(value.rule_library.id))}); mix(content, std::uint64_t{bare});
+                mix(content, std::uint64_t{world.alive(ecs::Entity::from_id(value.tileset.id))}); mix(content, std::uint64_t{bare});
                 mix(content, std::uint64_t{0x56494557ull});
                 const auto [it, inserted] = layers.try_emplace(e.id());
                 Layer& layer = it->second;
@@ -883,7 +916,7 @@ struct TileStreamer::State {
                 if (!same_content) {
                     layer.content = content;
                     layer.bare = bare;
-                    read_layer(world, e, value.tileset, value.rule_library, templates, layer, true, prefab_sprite);
+                    read_layer(world, e, value.tile_set, value.tileset, templates, layer, true, prefab_sprite);
                 }
                 if (!layer.unread.empty() || !layer.unstood.empty()) continue;
                 layer.value = value;

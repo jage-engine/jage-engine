@@ -13,6 +13,8 @@
 
 JAGE_FP_STRICT_BEGIN
 
+namespace jage::scene { class Document; }
+
 // Tile layers (manual 26, "Streaming a tile layer"): tileset assets, 16x16 blocks, rules, chunks and merged XY bodies.
 namespace jage::physics {
 
@@ -98,6 +100,10 @@ struct TileDef {
     std::uint64_t sprite = 0;
     std::uint64_t prefab = 0;
     std::string prefab_path;
+    std::shared_ptr<const scene::Document> prefab_doc;
+    std::uint64_t prefab_preview_sprite = 0;
+    std::uint64_t prefab_hash = 0;
+    std::string prefab_error;
     bool solid = false;
     TileShape shape{};
     std::int32_t order = 0;
@@ -125,6 +131,7 @@ struct TileSetData {
 // Bound tilesets: id 0 is none; a re-bind bumps tileset_revision() so TileStreamer refreshes chunks.
 void bind_tileset(std::uint64_t asset_id, std::shared_ptr<const TileSetData> data);
 void unbind_tileset(std::uint64_t asset_id);
+void clear_bound_tilesets();
 void set_tileset_binder(std::function<bool(std::uint64_t asset_id)> binder);
 [[nodiscard]] bool tileset_bound(std::uint64_t asset_id);
 [[nodiscard]] std::shared_ptr<const TileSetData> tileset_data(std::uint64_t asset_id);
@@ -132,8 +139,8 @@ void set_tileset_binder(std::function<bool(std::uint64_t asset_id)> binder);
 
 struct TileLayer2D {
     schema::EntityRef focus{};
-    schema::AssetRef<TileSetAssetTag> tileset{};  // *.tileset.json asset; empty uses TileRule2D children on rule_library or this entity
-    schema::EntityRef rule_library{};             // legacy shared TileRule2D entity; empty uses this entity
+    schema::EntityRef tileset{};                   // legacy shared TileRule2D entity; empty uses this entity
+    schema::AssetRef<TileSetAssetTag> tile_set{};  // *.tileset.json asset; empty uses TileRule2D children on tileset or this entity
     schema::Vec2 origin{}, center{};              // in the scene's authored frame
     float cell_size = 1, depth = 0;
     std::uint32_t radius = 1, sorting_layer = 0;
