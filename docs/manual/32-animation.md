@@ -196,7 +196,19 @@ jage edit anim.modifier.add_part --project . path=figure/leg-wounded.movemod.jso
 jage edit anim.modifier.add_part --project . path=figure/leg-wounded.movemod.json 'part={"kind": "pace", "walk": [1, 0.5], "run": [1, 0.4], "not_possible": ["sprint"]}'
 ```
 
-3. Put it on when the leg is hit, let it get better, take it off:
+3. See it on a small figure before you play. This plays the walk of your project with the wound at half strength and a second modifier beside it, and writes a picture of the figure 0.4 seconds in:
+
+```sh
+jage edit anim.modifier.preview --project . motion=walk time=0.4 out=limp.png 'modifiers=[{"modifier": "figure/leg-wounded.movemod.json", "strength": 0.5}, {"modifier": "figure/heavy-sack.movemod.json"}]'
+```
+
+It answers what the two come to together and which of them causes it, for example `walk` 0.6: 0.75 by the wound and 0.8 by the sack. When the figure is slower than you meant, change one end of a value and look again:
+
+```sh
+jage edit anim.modifier.set_value --project . path=figure/leg-wounded.movemod.json index=1 field=walk at1=0.7
+```
+
+4. Put it on when the leg is hit, let it get better, take it off:
 
 ```cs
 var wound = Assets.FindPath("figure/leg-wounded.movemod.json");
@@ -228,12 +240,20 @@ A state of the graph can carry the same two parts. A figure that comes into the 
 
 A pair of numbers such as `[1, 0.5]` is the value at strength 0 and at strength 1, so one file serves every degree of the wound. A second modifier, a heavy sack for example, goes on beside it, and both work.
 
+A game that keeps the health of the leg in a component needs no line of code for this. Bind the strength to the field and give the modifier to the figure of the scene; it comes in, changes and goes out with the number:
+
+```sh
+jage edit anim.modifier.set --project . path=figure/leg-wounded.movemod.json 'strength_from={"component": "Health", "field": "left_leg", "from": 100, "to": 0}'
+jage edit anim.modifier.use --project . --scene main path=figure/leg-wounded.movemod.json id=<the figure>
+```
+
 | What you see | What it means |
 |---|---|
 | The feet of the limp come down beside the feet of the walk | The clips need the markers `plant.L` and `plant.R` where a foot comes down, or the layer lacks `in_step` |
 | The figure slides while it limps | The speed the pace leaves does not fit the clip: change `walk` until the feet stay where they stand |
 | Nothing changes | Run the command **Animators Live** in the editor while you play: it lists the modifiers on each figure with their strength, and for each part whether it works or what keeps it from showing |
 | Nothing changes, `Put` gives false and the log names the file | The file is not in the project's manifest. The editor registers new files by itself; for files that a script or another program wrote, run `jage assets scan` in the project's folder |
+| The figure is slower than one file says | Run **Movement Modifiers Together** while you play: it names every modifier that changes the speed, and by how much |
 | `Put` fails and says that `MoveModifiers` was added while a loop over a query still ran | The first modifier adds a component to the figure. Add `MoveModifiers` to the figure's prefab, or remember the figure and call `Put` after the loop |
 
 ### Let a blast throw a figure back
@@ -1032,6 +1052,19 @@ Every part takes `from` (the strength it begins at: its own strength runs from 0
 - Footing and muscles multiply.
 - Pushes of staggers add up, their shares of the control multiply.
 
+**Together on the figure.** `together_on(world, figure)` (`jage/animation/movement.hpp`) says what everything on a figure comes to and who causes it, as the last tick left it: a row for each thing that is not as it comes, with the share of each modifier, the highest rank first. The commands `anim.modifier.together` and `anim.modifier.preview` print the same rows and no tool adds up on its own.
+
+| `what` | `name` | `value` | A cause's value |
+|---|---|---|---|
+| `pace` | a field of `MovePace` | the factor the controllers read | its own factor; they multiply to the value |
+| `balance` | a field of `MoveBalance` | the footing or muscle factor | its own factor |
+| `not_possible` | `sprint`, `jump`, `climb`, `crouch` | 1 | 1 for each modifier that says so |
+| `takes` | a tag | 1 | 1 for each modifier that asks; the tag asked first stands first |
+| `clip` | the asset id of a clip that plays in the place of one of the graph | how much of it shows | the same |
+| `body` | a part of the body (`left_arm`), or `body` where it is the same all over | how much of the figure's own movement is covered | how much of its layers shows there; 0: it lies there and another covers it |
+
+The factors come from the `tick` of each kind, run once for all and once for each modifier alone, so a kind of the game's own that changes the pace is in the rows without a word about them. A part of a state is a cause without a modifier. What rests, waits in its group or has not come in causes nothing.
+
 **Order in a tick.** `animation.tick` plays the graph or the matcher, then `animation.modifiers` (-999 in the predicted group) moves the clocks and strengths on, settles groups, and leaves the pace and the tags asked for. The controllers (`ThirdPerson`, `FirstPersonController`, `TopDown`, and a replicated motor without one of them) scale the motor's walk, run and sprint speed, acceleration, braking and turn for their step and restore the motor afterwards, so a game that changes the motor's own numbers is not disturbed. The way ahead for motion matching is written with the scaled speeds, so the matcher picks slower takes and not slowed ones; the tags are read by the next tick's search. In a frame the graph's or the matcher's pose comes first, then the layers from the lowest rank to the highest, the warps, the posture, the gait, IK, the foot placement and lock, then the hanging arm and the held hand, and physics. The pose budget never drops a pace or a layer; a far figure loses posture and gait, and only its place over its feet stays.
 
 **Feet.** A layer in `replace` mode that covers both feet brings its own foot falls and its own travel by its weight: `FootLock` with `source` `Markers` holds a foot by the limp's markers, not by those of the walk underneath, and the stride warp measures the limp's stride. A clip without `plant` markers leaves the figure's own.
@@ -1109,7 +1142,7 @@ A reaction is a modifier put on with a direction: `react(world, figure, modifier
 
 **A kind of its own** is registered with `JAGE_MOVE_PART` (`jage/animation/move_parts.hpp`): a name, a title, a schema struct with the fields, a `tick` that adds to the figure's `MoveEffect`, a `pose` that works on the frame's pose, and whether a state may carry it. Files, commands and the inspector read the registry.
 
-**Tools.** `anim.modifier.new`, `get`, `set`, `add_part`, `set_part`, `move_part` and `remove_part` edit the file with undo, and a new file is an asset at once, so the next command can put it on a figure (`anim.graph.new` and `anim.posedb.new` do the same); `anim.modifier.kinds` lists the kinds with their fields, and `anim.modifier.put`, `strength` and `take` work on a figure of the running play. `jage anim modifier <file>` prints a file and its issues (exit 3). A part that cannot be read is named with its place, rests, and is written back as it was. `anim.live` and Animation Rewind show the modifiers on a figure tick by tick. For each part `anim.live`, `put`, `strength` and `take` name its kind, its weight and `rests` (C++ `parts_on`):
+**Tools.** `anim.modifier.new`, `get`, `set`, `add_part`, `set_part`, `set_value`, `move_part` and `remove_part` edit the file with undo, and a new file is an asset at once, so the next command can put it on a figure (`anim.graph.new` and `anim.posedb.new` do the same); `anim.modifier.kinds` lists the kinds with their fields, and `anim.modifier.put`, `strength` and `take` work on a figure of the running play. `jage anim modifier <file>` prints a file and its issues (exit 3). A part that cannot be read is named with its place, rests, and is written back as it was. `anim.live` and Animation Rewind show the modifiers on a figure tick by tick. For each part `anim.live`, `put`, `strength` and `take` name its kind, its weight and `rests` (C++ `parts_on`):
 
 | `rests` | The part does not show because |
 |---|---|
@@ -1121,6 +1154,10 @@ A reaction is a modifier put on with a direction: `react(world, figure, modifier
 | `waits_in_group` | a stronger modifier of its group works, named by `by` |
 | `goes_out` | the modifier was taken off and fades |
 | `covered` | another part counts in its place, of the modifier in `by`: a higher layer on the same bones, the takes of another, a limp of the same legs |
+
+`anim.modifier.set_value` changes the value at strength zero (`at0`), at full strength (`at1`) or at both ends. For a curve it sets the first and last keys. `anim.modifier.use` adds a modifier with a bound strength to the figure's `MoveModifiers.follows`. Use `on=false` to remove it. Each edit makes one undo step. Pass the same path to `anim.modifier.uses` to list the figures following that modifier in open documents. During Play, `anim.modifier.together` shows the combined effect and the parts behind it.
+
+`anim.modifier.preview` puts several modifiers on the preview figure. Choose a project's standing, walking or running clip with `motion`, or name the asset with `clip`. The preview reports the speed before and after the modifiers for a clip that travels. A lasting modifier starts at its full weight. A timed modifier starts at zero seconds and the preview covers its duration.
 
 The first modifier on a figure adds `MoveModifiers` to it, which moves the figure's components in memory: a reference into them taken before is no longer valid, and C# refuses it inside a loop over a query. A figure whose prefab lists the component has neither.
 

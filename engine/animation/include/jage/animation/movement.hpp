@@ -173,7 +173,27 @@ struct SignalShown {
 [[nodiscard]] std::vector<SignalShown> signals_shown(const ecs::World& world, std::uint64_t after = 0);
 // An asset in memory wins over the project's (tools, tests).
 void register_modifier(std::uint64_t id, const MoveModifier& modifier);
+void forget_modifier(std::uint64_t id);
 [[nodiscard]] std::shared_ptr<const MoveModifier> modifier_asset(std::uint64_t id, std::string* error = nullptr);
+
+// What lies on a figure taken together: a row for each thing that is not as it comes, and who makes it so.
+enum class TogetherWhat : std::uint8_t {
+    Pace = 0,                             // a factor, by its field in MovePace; the factors of the causes multiply to it
+    NotPossible = 1,                      // an ability, value 1
+    Takes = 2,                            // a tag the matcher is asked for, value 1; the first one asked for stands first
+    Clip = 3,                             // a clip by its asset id that plays in the place of one of the graph, and how much of it shows
+    Body = 4,                             // a part of the body, or "body" for all of it, and how much of its own movement is covered
+    Balance = 5                           // a factor on footing or the muscles of one body part
+};
+struct TogetherCause { std::uint64_t modifier = 0; float value = 0; };  // 0: the parts of the states that play; the value of its own share
+struct TogetherRow {
+    TogetherWhat what{};
+    std::string name;
+    float value = 0;
+    std::vector<TogetherCause> causes;    // the highest first; at 0 on a body it lies there and is covered
+};
+// As the last tick left it; nothing for a figure on which nothing works. For tools: it is worked out anew in every call.
+[[nodiscard]] std::vector<TogetherRow> together_on(const ecs::World& world, ecs::Entity figure);
 
 // Tier A by dt seconds for every figure with modifiers (animation.modifiers, right after animation.tick).
 void tick_modifiers(ecs::World& world, double dt, bool replay = false);

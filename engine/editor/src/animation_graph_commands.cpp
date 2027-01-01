@@ -17,9 +17,7 @@
 #include "jage/animation/avatar.hpp"
 #include "jage/animation/distance.hpp"
 #include "jage/animation/system.hpp"
-#include "jage/assets/image.hpp"
 #include "jage/editor/asset_index.hpp"
-#include "jage/editor/session_files.hpp"
 #include "jage/platform/file.hpp"
 
 namespace jage::editor {
@@ -1403,21 +1401,7 @@ CommandResult cmd_preview(Session& s, const CommandArgs& a) {
     figure.set_size(static_cast<std::uint32_t>(std::clamp(a.num("size", 320), 64.0, 768.0)));
     if (a.get("yaw") != nullptr) figure.yaw = static_cast<float>(a.num("yaw") * 3.14159265358979 / 180);
     figure.show(s, g, path, what, values, a.str("figure"));
-    if (!figure.ready()) return CommandResult::fail(figure.line());
-    figure.seek(a.num("time", 0));
-    figure.advance(s, 0);
-    Value out = figure.report();
-    if (const std::string given = a.str("out"); !given.empty()) {
-        std::string to, written;
-        if (!caller_path(s, "out", given, Reach::Write, to, error)) return CommandResult::fail(error);
-        assets::Image img;
-        img.pixels = figure.pixels(img.width);
-        img.height = img.width;
-        if (img.width == 0) return CommandResult::fail("the figure could not be drawn");
-        if (!write_guarded_output(s, "Write Animation Preview", to, assets::encode_png(img), written, error, true)) return CommandResult::fail("cannot write " + to + ": " + error);
-        out.set("out", Value(written));
-    }
-    return CommandResult::success(std::move(out));
+    return answer_of(s, a, figure);
 }
 
 CommandResult cmd_keep(Session& s, const CommandArgs& a) {

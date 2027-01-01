@@ -880,6 +880,8 @@ class Session:
         "Move Movement Modifier Part: moves a part to another place in its modifier (editor command anim.modifier.move_part)"
     def anim_modifier_new(self, *, path: str, name: str | None = None) -> dict[str, Any]:
         "New Movement Modifier: creates a movement modifier (.movemod.json) without parts (editor command anim.modifier.new)"
+    def anim_modifier_preview(self, *, modifiers: list[Any] | None = None, motion: str | None = None, clip: str | None = None, clip_name: str | None = None, time: float | None = None, figure: str | None = None, size: float | None = None, yaw: float | None = None, out: str | None = None) -> dict[str, Any]:
+        "Preview Movement Modifiers: plays a clip with modifiers on a small figure up to a time: the speed they leave, what they come to together and who causes it, optionally its picture (editor command anim.modifier.preview)"
     def anim_modifier_put(self, *, entity: float, modifier: str, strength: float | None = None, direction: float | None = None, seed: float | None = None) -> dict[str, Any]:
         "Put Movement Modifier: while playing: puts a modifier on a figure, at a strength (editor command anim.modifier.put)"
     def anim_modifier_react(self, *, entity: float, modifier: str, strength: float | None = None, from_: list[Any] | None = None, way: list[Any] | None = None, direction: float | None = None, seed: float | None = None) -> dict[str, Any]:
@@ -890,10 +892,18 @@ class Session:
         "Set Movement Modifier: sets a modifier's name, group, rank, times, hold, what putting it on again does, or the component field that holds its strength (editor command anim.modifier.set)"
     def anim_modifier_set_part(self, *, path: str, index: float, part: dict[str, Any]) -> dict[str, Any]:
         "Set Movement Modifier Part: changes fields of a modifier's part (editor command anim.modifier.set_part)"
+    def anim_modifier_set_value(self, *, path: str, index: float, field: str, at0: float | None = None, at1: float | None = None) -> dict[str, Any]:
+        "Set Movement Modifier Value: sets what a value of a part is at strength 0, at strength 1 or both (editor command anim.modifier.set_value)"
     def anim_modifier_strength(self, *, entity: float, modifier: str, strength: float) -> dict[str, Any]:
         "Set Movement Modifier Strength: while playing: gives a modifier on a figure a new strength (editor command anim.modifier.strength)"
     def anim_modifier_take(self, *, entity: float, modifier: str) -> dict[str, Any]:
         "Take Movement Modifier: while playing: takes a modifier off a figure; it goes out over its own time (editor command anim.modifier.take)"
+    def anim_modifier_together(self, *, entity: float | None = None) -> dict[str, Any]:
+        "Movement Modifiers Together: while playing: what the modifiers on each figure come to together, and which of them causes it (editor command anim.modifier.together)"
+    def anim_modifier_use(self, *, path: str, id: str | None = None, on: bool | None = None) -> dict[str, Any]:
+        "Use Movement Modifier: gives a modifier with a bound strength to a figure of the scene, or takes it off: the component field it is bound to brings it in and out (editor command anim.modifier.use)"
+    def anim_modifier_uses(self, *, path: str) -> dict[str, Any]:
+        "Movement Modifier Uses: lists the figures bound to this modifier in open documents, in tree order (editor command anim.modifier.uses)"
     def anim_play(self, *, entity: float, state: str, layer: float | None = None, time: float | None = None, fade: float | None = None) -> dict[str, Any]:
         "Play Animator State: while playing: Play or CrossFade an animator to a state (editor command anim.play)"
     def anim_pose(self, *, clip: str, name: str | None = None, rig: str | None = None, time: float | None = None) -> dict[str, Any]:

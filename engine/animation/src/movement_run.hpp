@@ -5,6 +5,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "graph_places.hpp"
@@ -104,6 +105,7 @@ void hold_down(MovePace& pace) noexcept;
 // Where in a pair of steps a figure is; a loop without marks is one only under a figure that moves.
 [[nodiscard]] bool steps_at(const Clip& clip, float seconds, float speed, double& phase);
 [[nodiscard]] std::string asset_text(std::uint64_t id);  // 16 hex digits, nothing for none
+[[nodiscard]] std::string short_name(std::string_view name);  // LeftArm as files write it: left_arm
 
 // How far a modifier has come in, `alpha` of the way through the tick `clock`.
 [[nodiscard]] float presence(const ActiveModifier& a, std::uint32_t clock, float alpha, float tick_seconds) noexcept;
@@ -133,6 +135,10 @@ struct GraphEdit {
 // Brings a figure's record of its parts, and what was said of them, to the places they have now: what goes on goes on, what came or went is news.
 void move_record(const GraphEdit& edit, MoveModifiers& m);
 void move_told(const GraphEdit& edit, Told& told);
+
+// What the parts do by the ticks of their kinds: all of them, and each modifier by itself.
+[[nodiscard]] std::uint64_t modifier_by(const MoveModifiers& m, std::uint32_t serial) noexcept;  // 0 for the states of the graph
+void together(const MoveModifiers& m, std::span<const WorkingPart> parts, std::vector<TogetherRow>& out);
 
 }  // namespace jage::animation::detail
 

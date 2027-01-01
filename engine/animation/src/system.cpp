@@ -932,14 +932,18 @@ std::vector<const Clip*> clips_for(Library& l, const Graph& g, std::vector<std::
     }
     return clips;
 }
-// The masks of the layers that name parts of the body; a figure without an avatar has its bones found by their build.
+// The avatar that names a figure's bones; without one they are found by their build, into `found`.
+const Avatar* body_avatar(const Skeleton& skeleton, const Avatar* avatar, Avatar& found) {
+    const Profile* humanoid = builtin_profile("humanoid");
+    if (humanoid == nullptr || (avatar != nullptr && !avatar->map.empty())) return avatar;
+    found = auto_map(skeleton, *humanoid);
+    return &found;
+}
+// The masks of the layers that name parts of the body.
 void keep_to_bodies(Definition& def, const Graph& g, const Skeleton& skeleton, const Avatar* avatar) {
     Avatar found;
     if (std::ranges::all_of(g.layers, [](const Layer& l) { return l.body.empty(); })) return;
-    if (const Profile* humanoid = builtin_profile("humanoid"); humanoid != nullptr && (avatar == nullptr || avatar->map.empty())) {
-        found = auto_map(skeleton, *humanoid);
-        avatar = &found;
-    }
+    avatar = body_avatar(skeleton, avatar, found);
     for (std::size_t li = 0; li < g.layers.size(); ++li) {
         if (g.layers[li].body.empty()) continue;
         std::vector<float> body = avatar != nullptr ? body_weights(skeleton, *avatar, g.layers[li].body) : std::vector<float>(skeleton.size(), 0.0f);
@@ -1962,6 +1966,7 @@ void register_modifier(std::uint64_t id, const MoveModifier& m) {
     const std::lock_guard lock(l.mutex);
     l.modifiers[id] = std::move(kept);
 }
+void forget_modifier(std::uint64_t id) { Library& l = lib(); const std::lock_guard lock(l.mutex); l.modifiers.erase(id); }
 std::shared_ptr<const MoveModifier> modifier_asset(std::uint64_t id, std::string* error) {
     Library& l = lib();
     std::string why;
@@ -5218,6 +5223,8 @@ void lay_legs(const Definition& d, const AnimatorState& s, float alpha, float ti
     for (std::size_t f = 0; f < 2; ++f) legs.contact[f] = legs.contact[f] * (1 - weight) + own[f] * weight;
 }
 
+// How much of a working Layer part shows.
+float layer_share(const detail::WorkingPart& w) { return w.weight * std::clamp(static_cast<const LayerPart*>(w.part->fields.get())->weight.at(w.strength), 0.0f, 1.0f); }
 // The parts of a figure on its pose, `alpha` of the way through the last tick: layers by rank, then posture, then gait.
 void pose_parts(const WorldState& ws, const PoseWork& pw, float alpha) {
     pw.inst->played = nullptr;
@@ -5264,7 +5271,7 @@ void pose_parts(const WorldState& ws, const PoseWork& pw, float alpha) {
                 else add_stagger(held.drawn, *static_cast<const StaggerPart*>(p.part->fields.get()), p.strength, p.weight, since, way, front);
             }
             const Definition* d = &kind == layer_kind() ? part_layer(inst, p) : nullptr;
-            const float weight = d != nullptr ? p.weight * std::clamp(static_cast<const LayerPart*>(p.part->fields.get())->weight.at(p.strength), 0.0f, 1.0f) : 0.0f;
+            const float weight = d != nullptr ? layer_share(p) : 0.0f;
             if (weight <= 0) continue;
             bool fresh = false;
             part_state(*d, m, p, *inst.def, pw.state, speed, small, fresh);
@@ -5347,7 +5354,86 @@ void group_poses(WorldState& ws, bool budgeted) {
     }
 }
 
+// Whose layers show on the parts of the body, the highest first; one row where it is the same all over.
+void body_rows(const Instance& inst, const MoveModifiers& m, const Avatar* avatar, bool matches, std::span<const detail::WorkingPart> parts, std::vector<TogetherRow>& out) {
+    struct Lies { std::uint64_t modifier = 0; const Definition* def = nullptr; float share = 0; bool covers = false; };
+    std::vector<Lies> lies;
+    float open = 1;
+    for (std::size_t i = parts.size(); i-- > 0;) {
+        const detail::WorkingPart& w = parts[i];
+        const bool layer = w.part->kind == layer_kind(), swaps = w.part->kind == takes_kind() && !matches;
+        const Definition* d = w.weight > 0 && (layer || swaps) ? part_layer(inst, w) : nullptr;
+        if (d == nullptr) continue;
+        const std::uint64_t by = detail::modifier_by(m, w.serial);
+        if (layer) {
+            if (const float share = layer_share(w); share > 0) lies.push_back({by, d, share, static_cast<const LayerPart*>(w.part->fields.get())->mode == LayerMode::Replace});
+            continue;
+        }
+        for (const TakeSwap& swap : static_cast<const TakesPart*>(w.part->fields.get())->replace)
+            out.push_back({.what = TogetherWhat::Clip, .name = detail::asset_text(swap.with.id), .value = open * w.weight, .causes = {{by, open * w.weight}}});
+        open *= 1 - w.weight;
+    }
+    if (lies.empty()) return;
+    const Skeleton& skeleton = inst.def->skeleton;
+    std::vector<TogetherRow> rows;
+    const auto add = [&](std::string_view name, std::span<const float> bones) {
+        TogetherRow row{.what = TogetherWhat::Body, .name = std::string(name), .value = 0, .causes = {}};
+        float own = 1;
+        for (const Lies& l : lies) {
+            float on = 0;
+            for (std::size_t li = 1; li < l.def->masks.size(); ++li) {
+                const std::vector<float>& mask = l.def->masks[li];
+                for (std::size_t b = 0; b < bones.size(); ++b) if (bones[b] > 0) on = std::max(on, b < mask.size() ? mask[b] : mask.empty() ? 1.0f : 0.0f);
+            }
+            if (on <= 0) continue;
+            if (row.causes.empty() || row.causes.back().modifier != l.modifier) row.causes.push_back({l.modifier, 0});
+            row.causes.back().value += own * l.share * on;
+            if (l.covers) own *= 1 - l.share * on;
+        }
+        row.value = 1 - own;
+        rows.push_back(std::move(row));
+    };
+    Avatar found;
+    avatar = body_avatar(skeleton, avatar, found);
+    if (avatar != nullptr) for (const std::string_view part : body_parts()) {
+        const std::string name(part);
+        const std::vector<float> bones = body_weights(skeleton, *avatar, {&name, 1});
+        if (std::ranges::any_of(bones, [](float w) { return w > 0; })) add(part, bones);
+    }
+    if (rows.empty()) add("body", std::vector<float>(skeleton.size(), 1.0f));
+    const auto same = [&](const TogetherRow& r) {
+        return std::ranges::equal(r.causes, rows.front().causes, [](const TogetherCause& a, const TogetherCause& b) { return a.modifier == b.modifier && a.value == b.value; });
+    };
+    if (std::ranges::all_of(rows, same)) {
+        rows.resize(1);
+        rows.front().name = "body";
+    }
+    for (TogetherRow& r : rows) if (!r.causes.empty()) out.push_back(std::move(r));
+}
 }  // namespace
+
+std::vector<TogetherRow> together_on(const ecs::World& w, ecs::Entity e) {
+    std::vector<TogetherRow> out;
+    const auto* m = w.alive(e) ? w.get_read<MoveModifiers>(e) : nullptr;
+    if (m == nullptr) return out;
+    Library& l = lib();
+    const std::lock_guard lock(l.mutex);
+    const auto world = l.worlds.find(w.id());
+    if (world == l.worlds.end()) return out;
+    const WorldState& ws = world->second;
+    const auto found = ws.instances.find(e.id());
+    const Instance* inst = found != ws.instances.end() && found->second.def ? &found->second : nullptr;
+    const auto* state = w.get_read<AnimatorState>(e);
+    const bool matches = inst != nullptr && matching(*inst, w.get_read<MotionMatchState>(e));
+    std::vector<detail::StatePart> states;
+    std::vector<detail::WorkingPart> parts;
+    if (inst != nullptr && inst->def->has_parts && state != nullptr) state_parts(inst->def->graph, *state, matches, states);
+    detail::working_parts(*m, {&ws.modifier_docs}, states, 1, parts);
+    detail::together(*m, parts, out);
+    std::string error;
+    if (inst != nullptr) body_rows(*inst, *m, inst->avatar != 0 ? avatar_of(l, inst->avatar, error) : nullptr, matches, parts, out);
+    return out;
+}
 
 LodProjection combine_views(LodProjection a, LodProjection b) noexcept {
     if (a.visible != b.visible) return a.visible ? a : b;

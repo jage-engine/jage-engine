@@ -513,6 +513,7 @@ Value modifier_to_json(const MoveModifier& m) {
 
 namespace detail {
 
+std::string short_name(std::string_view name) { return snake(name); }
 std::string asset_text(std::uint64_t id) {
     if (id == 0) return {};
     char text[17];

@@ -1499,6 +1499,45 @@ JAGE_TEST(movement, three_at_once_keep_every_rule_between_them) {
     JAGE_CHECK(near(an::pace_of(f.world, f.e).walk, 0.8f, 1e-4f) && near(f.angle(kSpine), 60, 0.1f) && can(an::MoveAbility::Jump) && can(an::MoveAbility::Climb));
 }
 
+// What the row says is what the figure does, and the causes come to it; what waits, rests or is covered causes nothing.
+JAGE_TEST(movement, several_at_once_say_what_they_come_to_and_who_causes_it) {
+    Figure f(R"(,"parts":[{"kind":"pace","walk":0.9}])");
+    document(kLean, R"("group":"leg","in":0,"out":0,"parts":[{"kind":"pace","walk":[1,0.5],"not_possible":["jump"]},)" + layer(kLeanClip) + "]");
+    document(kBow, R"("rank":1,"in":0,"out":0,"parts":[{"kind":"pace","walk":0.8,"run":0.7,"not_possible":["jump","climb"]},)" + layer(kBowClip, R"(,"weight":0.75,"body":["spine","left_arm"])") +
+                        R"(,{"kind":"balance","footing":0.65},{"kind":"takes","tags":["bowed"]}])");
+    document(kThird, R"("rank":2,"group":"leg","in":0,"out":0,"parts":[{"kind":"pace","sprint":0.1},{"kind":"takes","tags":["third"]}])");
+    JAGE_CHECK(an::together_on(f.world, f.e).empty());
+    f.walk(true);
+    f.tick(60);
+    JAGE_CHECK(an::put_modifier(f.world, f.e, kLean, {.strength = 0.6f}) && an::put_modifier(f.world, f.e, kBow) && an::put_modifier(f.world, f.e, kThird, {.strength = 0.5f}));
+    f.tick(3);
+    const std::vector<an::TogetherRow> rows = an::together_on(f.world, f.e);
+    const auto row = [&](an::TogetherWhat what, std::string_view name) -> an::TogetherRow {
+        for (const an::TogetherRow& r : rows) if (r.what == what && r.name == name) return r;
+        return {};
+    };
+    const auto causes = [](const an::TogetherRow& r) { std::vector<std::uint64_t> out; for (const an::TogetherCause& c : r.causes) out.push_back(c.modifier); return out; };
+    using Ids = std::vector<std::uint64_t>;
+    // the highest first, the state of the graph last; the factors come to what the controllers read
+    const an::TogetherRow walk = row(an::TogetherWhat::Pace, "walk"), run = row(an::TogetherWhat::Pace, "run");
+    JAGE_CHECK(causes(walk) == Ids({kBow, kLean, 0}) && near(walk.causes[0].value, 0.8f, 1e-5f) && near(walk.causes[1].value, 0.7f, 1e-5f) && near(walk.causes[2].value, 0.9f, 1e-5f));
+    JAGE_CHECK(walk.value == an::pace_of(f.world, f.e).walk && near(walk.value, 0.8f * 0.7f * 0.9f, 1e-5f));
+    const auto footing = row(an::TogetherWhat::Balance, "footing");
+    JAGE_CHECK(causes(footing) == Ids({kBow}) && near(footing.value, 0.65f, 1e-5f));
+    JAGE_CHECK(causes(run) == Ids({kBow}) && near(run.value, 0.7f, 1e-5f) && row(an::TogetherWhat::Pace, "sprint").causes.empty());
+    JAGE_CHECK(causes(row(an::TogetherWhat::NotPossible, "jump")) == Ids({kBow, kLean}) && causes(row(an::TogetherWhat::NotPossible, "climb")) == Ids({kBow}));
+    JAGE_CHECK(causes(row(an::TogetherWhat::Takes, "bowed")) == Ids({kBow}) && row(an::TogetherWhat::Takes, "third").causes.empty());
+    // on the trunk the higher layer shows by three quarters and leaves the rest to the one below it, on a leg that one shows alone
+    const an::TogetherRow trunk = row(an::TogetherWhat::Body, "spine"), leg = row(an::TogetherWhat::Body, "left_leg");
+    JAGE_CHECK(causes(trunk) == Ids({kBow, kLean}) && near(trunk.causes[0].value, 0.75f, 1e-5f) && near(trunk.causes[1].value, 0.25f * 0.6f, 1e-5f) && near(trunk.value, 1 - 0.25f * 0.4f, 1e-5f));
+    JAGE_CHECK(causes(leg) == Ids({kLean}) && near(leg.value, 0.6f, 1e-5f));
+    JAGE_CHECK(near(f.angle(kSpine), 0.75f * -40 + 0.25f * 0.6f * 60, 1.5f));
+    for (const std::uint64_t id : {kLean, kBow, kThird}) JAGE_CHECK(an::take_modifier(f.world, f.e, id));
+    f.tick(3);
+    const std::vector<an::TogetherRow> left = an::together_on(f.world, f.e);
+    JAGE_CHECK(left.size() == 1 && left[0].name == "walk" && causes(left[0]) == Ids({0}));
+}
+
 // A saved world and a record of the figure, as a server hands it to another, both taken while one comes in, one goes out and one holds for its steps.
 JAGE_TEST(movement, a_figure_saved_or_handed_over_goes_on_where_it_was) {
     Figure f;
@@ -1610,5 +1649,9 @@ JAGE_TEST(movement, what_modifiers_cost_a_figure) {
         }
         const double each = 1.0 / (kFigures * kTicks);
         std::printf("    %s on each of %d figures: a figure's tick %.0f ns, its modifiers %.0f ns, its frame %.0f ns\n", c.name, kFigures, static_cast<double>(tick) * each, static_cast<double>(modifiers) * each, static_cast<double>(frame) * each);
+        const std::int64_t t0 = jage::platform::monotonic_ns();
+        std::size_t rows = 0;
+        for (const ecs::Entity e : all) rows += an::together_on(f.world, e).size();
+        std::printf("    what they come to together: %.1f us a figure, %zu rows\n", static_cast<double>(jage::platform::monotonic_ns() - t0) * 1e-3 / kFigures, rows / all.size());
     }
 }
