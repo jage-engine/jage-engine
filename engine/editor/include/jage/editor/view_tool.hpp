@@ -84,6 +84,8 @@ struct ViewTool {
     void (*release)(Session& session) = nullptr;   // after the last points; the place for the command that keeps the work
     void (*cancel)(Session& session) = nullptr;    // Escape: what the drag changed in the tool's own memory goes back
     bool (*key)(Session& session, platform::Key key, bool shift) = nullptr;  // true: the tool took it
+    // A pointer with no button down, as for a brush's ring: once a frame at most, when its place or what is under it changed. Null: it left, or another tool was chosen.
+    void (*hover)(Session& session, const ToolInput* input) = nullptr;
 };
 extern core::Registry<ViewTool> view_tool_registry;
 

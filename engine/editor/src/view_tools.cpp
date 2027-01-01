@@ -274,26 +274,52 @@ void ViewTools::drop() {
 void ViewTools::settle() {
     const ViewTool* const tool = active();
     if (held_ != nullptr && held_ != tool) drop();
+    if (over_ != tool) off();
     // the next edit must not join the stroke's undo step, so this waits for its meshes
     if (!events_.empty() && (pressed_ != nullptr ? pressed_ : events_.front().tool) != tool) finish();
 }
 
 void ViewTools::stop() {
+    off();
     drop();
     finish();
+}
+
+void ViewTools::off() {
+    const ViewTool* const tool = std::exchange(over_, nullptr);
+    asks_ = false;
+    if (std::exchange(told_once_, false)) tool->hover(s_, nullptr);
+}
+
+void ViewTools::hover() {
+    asks_ = false;
+    if (over_ == nullptr || over_->hover == nullptr || held_ != nullptr || pressed_ != nullptr || !events_.empty() || s_.playing() || s_.active() == nullptr) return;
+    if (over_at_.x < 0 || over_at_.y < 0 || over_at_.x >= over_width_ || over_at_.y >= over_height_) { off(); return; }  // a drag ended outside
+    ToolInput now = over_at_;
+    if (!surface(over_, s_.camera, over_width_, over_height_, now, false, false)) { asks_ = true; return; }
+    const schema::Vec3 &a = now.surface.point, &b = told_.surface.point;
+    const bool same = now.x == told_.x && now.y == told_.y && now.pressure == told_.pressure && now.tilt_x == told_.tilt_x && now.tilt_y == told_.tilt_y && now.turn == told_.turn && now.eraser == told_.eraser && now.shift == told_.shift &&
+                      now.toggle == told_.toggle && now.hits == told_.hits && now.mesh == told_.mesh && now.surface.entity == told_.surface.entity && a.x == b.x && a.y == b.y && a.z == b.z;
+    if (std::exchange(told_once_, true) && same) return;
+    told_ = now;
+    over_->hover(s_, &told_);
 }
 
 bool ViewTools::pointer(const ui::PointerEventRef& ev, float x, float y, float width, float height) {
     settle();
     const ViewTool* const tool = active();
     if (tool == nullptr || s_.active() == nullptr) return false;
-    if (ev.kind == "leave") { if (std::exchange(hot_, -1) != -1) ++revision_; return false; }
+    if (ev.kind == "leave") { off(); if (std::exchange(hot_, -1) != -1) ++revision_; return false; }
     if (ev.kind == "cancel") {  // a lost release keeps what the drag did
         if (std::exchange(held_, nullptr) == nullptr) return false;
         events_.push_back({.kind = Event::Kind::Release});
         return true;
     }
     const ToolInput in = input_of(ev, x, y);
+    over_ = tool;
+    over_at_ = in;
+    over_width_ = width;
+    over_height_ = height;
     if (ev.kind == "down") {
         if (ev.button != 1 || ev.alt) return held_ != nullptr;
         if (held_ != nullptr) events_.push_back({.kind = Event::Kind::Release});
@@ -363,6 +389,7 @@ bool ViewTools::stroke(std::span<const ToolInput> inputs, float width, float hei
 void ViewTools::tick() {
     settle();
     (void)deliver(false);
+    hover();
 }
 
 void ViewTools::paint(ui::DrawList& out, const ui::Rect& r) {

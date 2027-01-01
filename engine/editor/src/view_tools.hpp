@@ -42,7 +42,7 @@ public:
     void renderer_leaves(renderer::Renderer& renderer, rhi::Device& device);
     void project_leaves();
     [[nodiscard]] std::uint64_t revision() const;             // moves when a still view has to draw again
-    [[nodiscard]] bool waiting() const noexcept { return !events_.empty(); }
+    [[nodiscard]] bool waiting() const noexcept { return !events_.empty() || asks_; }
     [[nodiscard]] bool pressed() const noexcept { return held_ != nullptr; }
 
 private:
@@ -75,6 +75,8 @@ private:
     void finish();                                            // all of it, a held stroke ends where it is
     void end();                                               // after the last point
     void drop();                                              // the held drag and what it changed; strokes before it end
+    void hover();                                             // tells the tool what lies under a pointer that holds no button
+    void off();                                               // and that it is over the view no more
 
     Session& s_;
     std::map<std::string_view, Shown> shown_;                 // by tool
@@ -84,6 +86,10 @@ private:
     SceneHandle grabbed_;
     std::int64_t hot_ = -1;
     ToolInput last_;
+    const ViewTool* over_ = nullptr;                          // the pointer is over the view for it
+    ToolInput over_at_, told_;                                // where; what it was told last
+    float over_width_ = 0, over_height_ = 0;
+    bool told_once_ = false, asks_ = false;                   // asks_: a mesh under the pointer is still read
     std::deque<Event> events_;
     Session::EditMark began_;
     float width_ = 0, height_ = 0;

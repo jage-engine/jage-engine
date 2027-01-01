@@ -5737,7 +5737,8 @@ struct Sheet {
     ed::ToolPress press;
     std::vector<ed::ToolInput> given;
     std::vector<jage::schema::Vec4> colours;
-    int drags = 0, presses = 0, releases = 0, cancels = 0;
+    int drags = 0, presses = 0, releases = 0, cancels = 0, hovers = 0;
+    std::optional<ed::ToolInput> over;  // what the last hover told
     bool scene = false;            // takes a press on the scene as well
     bool played = false;           // a call came while Play ran
     std::string moves;             // an object each drag of the corner moves too, as a tool that records while it drags
@@ -5794,7 +5795,8 @@ void release_sheet(ed::Session& s) {
 }
 void cancel_sheet(ed::Session& s) { ++g_sheet.cancels; g_sheet.played = g_sheet.played || s.playing(); g_sheet.at = g_sheet.pressed; ++g_sheet.revision; }
 JAGE_EDITOR_VIEW_TOOL(.id = "test.sheet", .title = "Test Sheet", .offered = [](const ed::Session&) { return g_sheet.on; }, .show = &show_sheet, .revision = [](const ed::Session&) { return g_sheet.revision; },
-                      .press = &press_sheet, .drag = &drag_sheet, .release = &release_sheet, .cancel = &cancel_sheet);
+                      .press = &press_sheet, .drag = &drag_sheet, .release = &release_sheet, .cancel = &cancel_sheet,
+                      .hover = [](ed::Session&, const ed::ToolInput* input) { ++g_sheet.hovers; g_sheet.over = input != nullptr ? std::optional(*input) : std::nullopt; });
 JAGE_EDITOR_SESSION_HOOK(.name = "test sheet", .after_edit = [](ed::Session& s, std::string_view command, const ed::Session::EditMark&) { if (g_sheet.on && (command == "edit.undo" || command == "edit.redo")) read_sheet(s); });
 
 // The boxes' project with the sheet before the red one, in the Scene view's own panel.
@@ -5911,6 +5913,28 @@ JAGE_TEST(view_tool, the_eraser_end_and_the_turn_reach_the_tool) {
     v.send("cancel", -0.2f, 0.2f, 0.8f);
     v.s.tick(1.0f / 60);
     JAGE_CHECK(g_sheet.releases == 1);
+}
+
+// Acceptance: a tool hears of a pointer that holds no button once a frame, not again while nothing changed, not within a stroke, and when it leaves.
+JAGE_TEST(view_tool, a_pointer_that_holds_no_button_is_told_once_a_frame_and_when_it_leaves) {
+    if (!jage::test::require_native_backend("the pointer over the Scene view")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    (void)v.pixel(0, 0.5f, 0.8f);
+    for (const float x : {-0.3f, -0.2f, -0.1f}) v.send("move", x, 0.2f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.hovers == 1 && g_sheet.over && g_sheet.over->mesh == 1 && std::fabs(g_sheet.over->surface.point.x + 0.1f) < 0.02f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.hovers == 1);
+    v.send("down", -0.1f, 0.2f, 0.8f);
+    v.send("move", 0.0f, 0.2f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.hovers == 1 && g_sheet.given.size() == 1);
+    v.send("up", 0.0f, 0.2f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.hovers == 2 && g_sheet.over && std::fabs(g_sheet.over->surface.point.x) < 0.02f);
+    v.send("leave", 0.0f, 0.2f, 0.8f);
+    JAGE_CHECK(g_sheet.hovers == 3 && !g_sheet.over);
 }
 
 JAGE_TEST(view_tool, twelve_pen_points_of_one_frame_arrive_as_twelve_with_their_pressure) {
