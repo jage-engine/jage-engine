@@ -1,6 +1,6 @@
 // source: own, manual 60 "Railways in Play"
 #include "rail_service.hpp"
-#include "jage/roads/rail_render.hpp"
+#include "rail_display.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/scripting/service.hpp"
 #include <atomic>
@@ -26,9 +26,7 @@ std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text
     if (!fields.take(request.id,',') || !fields.take(eye.x,',') || !fields.take(eye.y,',') || !fields.take(eye.z,',') || !fields.take(request.seconds,']') ||
         !fields.text.empty() || !(request.seconds >= 0 && request.seconds <= 1e10 && std::abs(eye.x) <= 1e9 && std::abs(eye.z) <= 1e9 &&
                       std::abs(eye.y) <= 1e9) || !detail::rail_departure(request.id)) return out.copy("false");
-    const auto id = scripting::world_of(world).id();
-    std::lock_guard lock(requests_mutex);
-    requests[id] = request;
+    detail::rail_view(scripting::world_of(world),request.id,eye,request.seconds);
     return out.copy("true");
 }
 
@@ -51,6 +49,7 @@ struct Display {
     RailPoint eye;
     bool loaded = false, failed = false;
     double shown = -1;
+    std::size_t builds = 0, car_builds = 0;
 
     void release(renderer::Renderer& renderer, ecs::World* world) {
         const auto drop = [&](RailDraws& draws) {
@@ -103,6 +102,7 @@ struct Display {
                 it = cells.erase(it);
             }
             for (const auto& [key,chunk] : result->cells) {
+                ++builds;
                 auto& draw = cells[key];
                 if (!materials.upload(renderer,world,chunk,draw)) return;
             }
@@ -114,6 +114,7 @@ struct Display {
             start(state,request.eye);
         if (!loaded || shown == request.seconds) return;
         const auto& railway = state->railway;
+        ++car_builds;
         RailChunk chunk;
         chunk.origin = eye;
         for (const auto& route : state->routes) {
@@ -148,6 +149,18 @@ class RailSource final : public renderer::ProceduralSource {
     RailMaterials materials_;
     std::map<std::uint64_t,Display> displays_;
 public:
+    detail::RailDisplayStats stats(std::uint64_t id) const {
+        const auto it = displays_.find(id);
+        if (it == displays_.end()) return {};
+        const auto& d = it->second;
+        detail::RailDisplayStats stats{d.cells.size(),d.builds,d.car_builds,d.pending != nullptr};
+        if (!d.cells.empty() && !d.cells.begin()->second.entities.empty()) stats.distant = d.cells.begin()->second.entities.front();
+        if (!d.train.meshes.empty()) {
+            stats.mesh = d.train.meshes.front();
+            stats.version = renderer_.dynamic_mesh(stats.mesh)->vertex_version();
+        }
+        return stats;
+    }
     explicit RailSource(renderer::Renderer& renderer) : renderer_(renderer) {}
     ~RailSource() override {
         for (auto& [key,display] : displays_) display.release(renderer_,nullptr);
@@ -211,6 +224,21 @@ void extension(renderer::Renderer& renderer, bool attach) {
 
 [[maybe_unused]] const bool installed = (renderer::register_renderer_extension(&extension),true);
 }  // namespace
+
+void detail::rail_view(ecs::World& world, std::uint64_t id, RailPoint eye, double seconds) {
+    std::lock_guard lock(requests_mutex);
+    requests[world.id()] = {id,eye,seconds};
+}
+
+renderer::ProceduralSource& detail::rail_source(renderer::Renderer& renderer) {
+    std::lock_guard lock(sources_mutex);
+    return *sources.at(&renderer);
+}
+
+detail::RailDisplayStats detail::rail_stats(renderer::Renderer& renderer, std::uint64_t world) {
+    std::lock_guard lock(sources_mutex);
+    return sources.at(&renderer)->stats(world);
+}
 }  // namespace jage::roads
 
 JAGE_SCRIPT_SERVICE("rail-view","Display a prepared railway at the simulation time (manual 60)",&jage::roads::show);

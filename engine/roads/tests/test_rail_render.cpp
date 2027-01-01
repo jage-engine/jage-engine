@@ -1,4 +1,10 @@
 #include <algorithm>
+#include <chrono>
+#include <thread>
+#include "jage/jobs/jobs.hpp"
+#include "jage/test/alloc.hpp"
+#include "rail_display.hpp"
+#include "rail_service.hpp"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -120,6 +126,81 @@ struct View {
             JAGE_CHECK(jage::platform::write_file(path+"/"+name+".png",jage::assets::encode_png(image)));
     }
 };
+
+std::uint64_t timetable(int speed) {
+    Document d;
+    Problems p;
+    const auto text = R"({"format":"jage-network","version":1,"ways":[
+        {"id":"a","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[0,0],"y":0},{"id":"b","at":[0,-5000],"y":0}],
+         "rail":{"train":{"cars":6,"speed":)" + std::to_string(speed) + R"(}}},
+        {"id":"b","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[4.5,0],"y":0},{"id":"b","at":[4.5,-5000],"y":0}],
+         "rail":{"train":{"cars":6,"speed":)" + std::to_string(speed) + "}}}]}";
+    if (!read(text,d,p)) return 0;
+    auto answer = detail::rail_report(d,{},p,0,0,true);
+    return detail::get(answer,"handle").as_uint();
+}
+
+JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
+    jage::jobs::ScopedStart jobs;
+    View v;
+    if (!v.start()) return;
+    auto& renderer = *v.renderer;
+    auto& source = detail::rail_source(renderer);
+    auto& w = v.world;
+    const auto empty = w.entity_count();
+    const auto stats = [&] { return detail::rail_stats(renderer,w.id()); };
+    const auto frame = [&] { source.begin_frame(renderer,w,v.settings); };
+    const auto settle = [&] {
+        while (stats().pending) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            frame();
+        }
+    };
+    for (int speed : {0,80}) {
+        const auto id = timetable(speed);
+        if (!id) { JAGE_CHECK(false); return; }
+        detail::rail_view(w,id,{0,2,3},0);
+        frame();
+        std::printf("rail pending %d unsettled %d entities %zu\n",stats().pending,source.unsettled(),w.entity_count()-empty);
+        settle();
+        const auto before = stats();
+        JAGE_CHECK(before.cells >= 40 && w.entity_count() > empty);
+        using Clock = std::chrono::steady_clock;
+        constexpr int frames = 60;
+        for (bool follow : {false,true}) {
+            std::uint64_t count = 0, bytes = 0;
+            double total = 0;
+            const auto measure = [&](double seconds, double z) {
+                jage::test_alloc::start();
+                const auto t = Clock::now();
+                detail::rail_view(w,id,{0,2,z},seconds);
+                frame();
+                total += std::chrono::duration<double,std::micro>(Clock::now()-t).count();
+                const auto allocations = jage::test_alloc::stop();
+                count += allocations.thread_count;
+                bytes += allocations.thread_bytes;
+            };
+            for (int n = 1; n <= frames; ++n) {
+                const double time = n/60.;
+                const double z = follow ? 3-time*speed/3.6 : 3;
+                measure(follow ? 1+time : time,z);
+                while (stats().pending) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                    measure(follow ? 1+time : time,z);
+                }
+            }
+            const auto after = stats();
+            std::printf("rail frame %d km/h follow %d, %.3f us, %.3f new, %.1f bytes per tick, %zu cells built, %zu car builds, distant retained %d\n",
+                        speed,follow,total/frames,static_cast<double>(count)/frames,static_cast<double>(bytes)/frames,
+                        after.builds-before.builds,after.car_builds-before.car_builds,before.distant == after.distant);
+        }
+        JAGE_CHECK(detail::rail_release(id));
+    }
+    frame();
+    JAGE_CHECK(w.entity_count() == empty);
+}
 
 JAGE_TEST(rail_views, crushed_stone_seed_and_surface_channels) {
     JAGE_CHECK(rail_sleeper_tile(true).front().pixels != rail_sleeper_tile(false).front().pixels);
