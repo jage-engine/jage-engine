@@ -253,7 +253,12 @@ std::vector<Renderer::BoundAsset> Renderer::bound_assets(std::span<const std::ui
         if (const auto it = asset_texture_keys_.find(id); it != asset_texture_keys_.end() && textures_->find(it->second) != 0) parts |= texture(it->second);
         if (parts != 0) found[id] |= parts;
     }
-    for (const auto& [id, keys] : asset_textures_) if (material_bound_now(id) && std::ranges::any_of(keys, read)) by_file(id);
+    std::map<std::uint64_t, std::uint64_t> sets;
+    for (const auto& [id, keys] : asset_textures_) {
+        if (!material_bound_now(id) || std::ranges::none_of(keys, read)) continue;
+        by_file(id);
+        for (const auto& key : keys) if (const StoreName* n = store_name(names, key); n != nullptr && n->set != 0) { sets.emplace(id, n->set); break; }
+    }
     for (const auto& [id, sky] : skyboxes_) if (std::ranges::any_of(sky.textures, [&](const auto& t) { return read(t.second); })) by_file(id);
     for (const auto& [id, profile] : volumes_.profiles()) {
         std::set<std::string, std::less<>> keys;
@@ -263,7 +268,7 @@ std::vector<Renderer::BoundAsset> Renderer::bound_assets(std::span<const std::ui
     for (const std::string& key : caller_textures_)
         if (const StoreName* n = store_name(names, key); n != nullptr && n->asset != 0 && textures_->find(key) != 0) found[n->asset] |= texture(key);
     std::vector<BoundAsset> out;
-    for (const auto& [id, parts] : found) out.push_back({id, parts});
+    for (const auto& [id, parts] : found) { const auto set = sets.find(id); out.push_back({id, parts, set != sets.end() ? set->second : 0}); }
     return out;
 }
 

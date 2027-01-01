@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <thread>
@@ -1884,6 +1885,25 @@ JAGE_TEST(streamedassets, a_batch_of_picture_changes_holds_no_more_than_is_free)
     JAGE_CHECK(uploaded >= 3 * kFree && most <= 2 * kFree);
     change(0, 180);
     JAGE_CHECK(uploaded >= 3 * kFree && most * 4 < uploaded && env.device->gpu_errors() == 0);
+}
+
+// Bug: every material read again in the same change as a texture set waited for the last of them, whether it reads the set or not.
+JAGE_TEST(streamedassets, a_changed_texture_set_holds_back_its_own_materials_alone) {
+    Env env(false, std::string(JAGE_ASSET_FIXTURES) + "/gray.png");
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env, "raw");
+    const std::size_t count = env.report.materials.size();
+    JAGE_CHECK(count > 2 && jage::platform::write_text(f.file("texture_0.textureset.json"), R"({"format": "jage-textureset", "version": 1, "name": "texture_0",
+        "maps": [{"file": "texture_0.png", "map": "color"}, {"file": "texture_1.png", "map": "roughness"}]})"));
+    f.take();
+    for (std::size_t i = 0; i < count; ++i) JAGE_CHECK(write_grey(f.file("texture_" + std::to_string(i) + ".png"), 256, static_cast<std::uint8_t>(40 + i)));
+    const std::uint64_t before = f.sa.counters().replaced;
+    const jage::test::FreeMemory none(0);  // one after the other
+    f.scan();
+    std::set<std::uint64_t> steps;
+    for (const jage::test::HangDeadline deadline; f.sa.counters().replacing != 0 && deadline.open(); jage::platform::sleep_ns(200'000)) { f.sa.upload(); steps.insert(f.sa.counters().replaced - before); }
+    std::printf("    %zu materials in %zu steps\n", count, steps.size());
+    JAGE_CHECK(f.sa.counters().replacing == 0 && f.sa.counters().failed == 0 && steps.size() > 2);
 }
 
 // A loose project without an editor: the reader finds the changed file, imports it and brings it, and no frame waits for that.

@@ -1228,6 +1228,7 @@ namespace {
 constexpr std::uint64_t kOpeningBytes = 256u << 20u, kPassBytes = 64u << 20u;
 constexpr std::size_t kPassSources = 1024;               // sources one walk reads, and imports that may wait
 constexpr std::int64_t kPassBudget = 4'000'000;          // of a frame for a turn of the watcher's pass
+constexpr std::int64_t kBetweenSetLooks = 100'000'000;   // at the files of a texture set that is being written
 constexpr std::int64_t kBetweenTurns = 250'000'000;      // between two looks at imports while more of them run
 const assets::Database::WalkShare kPassShare{.stop = nullptr, .bytes = kPassBytes, .sources = kPassSources};
 
@@ -1905,6 +1906,7 @@ void Session::poll_assets() {
     if (assets_ == nullptr || !files_title_.empty()) return;  // files on their way would be followed by their content: two alike would exchange their ids
     asset_poll_requested_ = false;
     (void)assets_->hold_owner();
+    assets_->wait_for_sets(in_window() || walk_in_background);
     const std::uint64_t folders = assets_->folders_revision();
     take_asset_pass(folders, assets_->poll());
 }
@@ -2089,6 +2091,8 @@ void Session::run_steps(bool closing) {
 void Session::stop_asset_walks() {
     if (asset_walk_ != nullptr) asset_walk_->stop->store(true, std::memory_order_release);
     asset_walk_.reset();
+    set_look_.reset();
+    written_sets_.clear();
     rebases_asked_.clear();
     open_rebases_.reset();
     asset_turns_raised_ = false;
@@ -2119,7 +2123,9 @@ void Session::poll_assets_in_background() {
     job.name = "asset-walk";
     job.subsystem = "assets";
     job.background = true;
+    assets_->wait_for_sets(in_window() || walk_in_background);  // a run that looks once waits for nothing
     assets::Database::WalkShare share = kPassShare;
+    share.only = std::exchange(written_sets_, {});
     share.stop = next->stop;
     job.fn = [next, wakes = frame_loop, walk = assets_->walker(assets::ScanMode::Stamps, share)]() mutable {
         if (!next->stop->load(std::memory_order_acquire)) next->walk = walk();
@@ -2171,9 +2177,41 @@ void Session::write_index_beside() {
 void Session::step_asset_pass() {
     if (!step_open_rebases(platform::monotonic_ns() + kPassBudget)) return;
     if (!walks_beside() || assets_ == nullptr || !files_title_.empty()) return;
+    look_at_written_sets();
     const std::size_t running = assets_->in_flight(), ended = assets_->imports_ended();
     const bool due = running != 0 && (ended >= running || platform::monotonic_ns() - asset_turn_ns_ >= kBetweenTurns);
     if (assets_->pass_open() || due) take_open_turn();
+}
+
+struct Session::SetLook {
+    const assets::Database* database = nullptr;
+    std::vector<std::string> files;
+    std::atomic<bool> ended{false};
+};
+
+// A texture set that another program writes: its few files are looked at between the walks, so it shows soon after the last byte.
+void Session::look_at_written_sets() {
+    if (set_look_ != nullptr) {
+        if (!set_look_->ended.load(std::memory_order_acquire)) return;
+        const std::shared_ptr<SetLook> done = std::exchange(set_look_, nullptr);
+        if (done->database == assets_.get() && !done->files.empty()) { written_sets_ = std::move(done->files); request_asset_poll(); }
+        return;
+    }
+    const std::int64_t now = platform::monotonic_ns();
+    if (!jobs::started() || !assets_->sets_written() || asset_walk_ != nullptr || !written_sets_.empty() || now - set_looked_ns_ < kBetweenSetLooks) return;
+    set_looked_ns_ = now;
+    set_look_ = std::make_shared<SetLook>();
+    set_look_->database = assets_.get();
+    jobs::JobDesc job;
+    job.name = "texture-set-look";
+    job.subsystem = "assets";
+    job.background = true;
+    job.fn = [to = set_look_, wakes = frame_loop, look = assets_->set_look()] {
+        to->files = look();
+        to->ended.store(true, std::memory_order_release);
+        if (wakes) platform::wake_events();
+    };
+    jobs::run(std::move(job));
 }
 
 void Session::take_open_turn() {
@@ -2186,7 +2224,7 @@ double Session::asset_pass_wait() const {
     if (open_rebases_ != nullptr || !rebases_asked_.empty()) return 0;
     if (!walks_beside() || assets_ == nullptr || !files_title_.empty()) return 1e9;
     if (assets_->pass_open() || asset_poll_requested_ || asset_walk_ended() || (asset_scan_ != nullptr && asset_scan_->walk_wanted)) return 0;
-    return assets_->in_flight() != 0 ? 0.05 : 1e9;
+    return assets_->in_flight() != 0 ? 0.05 : assets_->sets_written() ? static_cast<double>(kBetweenSetLooks) / 1e9 : 1e9;
 }
 
 namespace {

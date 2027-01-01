@@ -1946,8 +1946,8 @@ public:
     [[nodiscard]] std::vector<std::uint64_t> texture_readers(std::string_view key) const;
     // What draws from a picture by its id, where its file does not tell it: bits of BoundAsset::parts, 0 for an asset whose file does.
     enum AssetPart : std::uint8_t { kProbeFacesPart = 1, kProbeCubePart = 2, kLightCookiePart = 4, kLightProfilePart = 8, kTexturePart = 16, kLinearTexturePart = 32 };
-    struct BoundAsset { std::uint64_t id = 0; std::uint8_t parts = 0; };
-    struct StoreName { std::string key; std::uint64_t asset = 0; };  // a file as texture store keys begin (up to their `#`), and its asset
+    struct BoundAsset { std::uint64_t id = 0; std::uint8_t parts = 0; std::uint64_t set = 0; };  // `set`: of a material, the one of the names it reads
+    struct StoreName { std::string key; std::uint64_t asset = 0; std::uint64_t set = 0; };  // a file as texture store keys begin (up to their `#`), its asset and the changed texture set it belongs to
     // What is bound here, whoever bound it, of the changed assets `ids` or with a picture of `names`; both sorted. Never a caller's mesh or material.
     [[nodiscard]] std::vector<BoundAsset> bound_assets(std::span<const std::uint64_t> ids, std::span<const StoreName> names) const;
     // The pictures of probes and lamps the frames since the last call drew without, for the streamer of the chunks they stand in.

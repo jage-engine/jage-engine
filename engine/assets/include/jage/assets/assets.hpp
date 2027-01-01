@@ -41,6 +41,7 @@ namespace jage::assets {
 
 struct Standing;  // src/standing.hpp
 class IntermediateFolders;
+class SetWrites;
 
 // A short random id recorded in the manifest at first sight; never a path, never a content hash.
 struct AssetId {
@@ -711,6 +712,7 @@ public:
         // not listed: there, but no entry names it and Listing::Refuse leaves it out; respelled: a file is there whose name differs in letter case or Unicode form only
         struct Gone { std::string path; bool listed = true, respelled = false; std::vector<AssetId> readers; };
         struct Settings { std::string path; SettingsStamp now; bool changed = false; std::vector<AssetId> readers; };
+        std::vector<std::vector<std::string>> together;  // files of texture sets whose imports end as one
         std::vector<Source> sources;
         std::vector<Gone> gone;
         std::vector<Settings> settings;
@@ -746,13 +748,19 @@ public:
         // how the pass takes it, and how far it has come
         ScanMode mode = ScanMode::Stamps;
         bool write = false, begun = false;
-        std::size_t at_stray = 0, at_source = 0, at_gone = 0, at_settings = 0, at_misfit = 0, at_again = 0, at_learnt = 0, at_met = 0;
+        std::size_t at_stray = 0, at_source = 0, at_gone = 0, at_settings = 0, at_misfit = 0, at_again = 0, at_learnt = 0, at_met = 0, at_together = 0;
     };
     // `stop` ends a walk early, whose result then goes into no pass; `bytes` and `sources` are the most it reads of what is new or changed,
     // less what queued imports hold; `failed`: the pass that takes the walk asks for every import that failed once more.
-    struct WalkShare { std::shared_ptr<const std::atomic<bool>> stop; std::uint64_t bytes = ~std::uint64_t{0}; std::size_t sources = ~std::size_t{0}; bool failed = false; };
+    struct WalkShare { std::shared_ptr<const std::atomic<bool>> stop; std::uint64_t bytes = ~std::uint64_t{0}; std::size_t sources = ~std::size_t{0}; bool failed = false; std::vector<std::string> only = {}; };
     [[nodiscard]] std::function<Walk()> walker(ScanMode mode = ScanMode::Stamps) const;
     [[nodiscard]] std::function<Walk()> walker(ScanMode mode, WalkShare share) const;
+    // For an owner that polls again and again: the changed files of a texture set wait in its walks of ScanMode::Stamps until the program that writes
+    // them has ended, and their imports are taken over in one step (manual 10, "A set that is being written"). A scan and walk_of never wait.
+    void wait_for_sets(bool on) noexcept { waits_for_sets_.store(on, std::memory_order_release); }
+    [[nodiscard]] bool sets_written() const noexcept;
+    // Beside the frame, several times a second while sets_written(): the files a walk with WalkShare::only then takes, none while every set waits.
+    [[nodiscard]] std::function<std::vector<std::string>()> set_look() const;
     // The walk of a step that knows what it wrote: these files and folders below assets/, there or gone, read on the calling thread.
     // A pass leaves every other source as the last one knew it.
     [[nodiscard]] Walk walk_of(std::vector<std::string> paths) const;
@@ -898,11 +906,12 @@ private:
     [[nodiscard]] std::map<std::string, std::optional<core::Sha256>> known_hashes_locked(const std::vector<std::string>& files, const std::map<std::string, std::optional<core::Sha256>>& met) const;
     // manifest_file again right before the manifest is written.
     [[nodiscard]] bool manifest_writable() const;
-    bool apply_finished(std::int64_t until = kNoEnd);
+    bool apply_finished(std::int64_t until = kNoEnd, bool whole_sets = false);  // whole_sets: the imports of a texture set only all at once
     // What a walk looks at: the database's state of one moment, shared with it.
     struct View;
     [[nodiscard]] View view_locked() const;
     static void list_named(const platform::ResolvedRoot& root, const std::vector<GamePackage>& mounted, Walk& walk);
+    static void look_at_sets(const View& view, const WalkShare& share, Walk& walk, std::set<std::string, std::less<>>& waits, std::set<std::string, std::less<>>& later, std::map<std::string, std::vector<std::uint8_t>, std::less<>>& ready);
     static void look(const View& view, const WalkShare& share, ScanMode mode, Walk& walk);  // of a job's thread or this one: takes no lock
     std::size_t pass_locked(ScanMode mode, bool write);        // looks and takes on this thread
     std::size_t begin_pass_locked(Walk walk, ScanMode mode, bool write, std::int64_t until);
@@ -938,6 +947,10 @@ private:
     [[nodiscard]] bool misfit_locked(const AssetRecord& r) const;  // its importer moved on, or it ran under other settings than its entry's
     std::unordered_map<std::uint64_t, Due> due_;  // assets to import again
     std::deque<AssetId> due_order_;
+    std::unordered_map<std::uint64_t, std::uint64_t> together_;  // an asset of a written texture set, and the serial of what is taken over with it
+    std::uint64_t together_serial_ = 0;
+    std::shared_ptr<SetWrites> set_writes_;
+    std::atomic<bool> waits_for_sets_{false};
     std::shared_ptr<Walk> under_way_;             // the walk the pass takes, over as many turns as it needs
     std::vector<std::uint32_t> touched_records_;  // positions whose published copy may be old
     bool records_moved_ = false;                  // one went

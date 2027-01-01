@@ -19,6 +19,7 @@
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/test/test.hpp"
+#include "jage/test/timing.hpp"
 
 namespace a = jage::assets;
 namespace j = jage::core::json;
@@ -237,4 +238,100 @@ JAGE_TEST(texture_sets, the_file_keeps_what_it_does_not_know_and_refuses_a_newer
     JAGE_CHECK(a::parse_texture_set(a::texture_set_json(set), again, error) && j::write(again.document) == j::write(set.document));
     JAGE_CHECK(!a::parse_texture_set(R"({"format": "jage-textureset", "version": 2, "name": "Bark", "maps": []})", again, error) && error.find("version 2") != std::string::npos && error.find("version 1") != std::string::npos);
     JAGE_CHECK(!a::parse_texture_set(R"({"format": "jage-textureset", "version": 1, "name": "Bark", "maps": [{"file": "../x.png", "map": "color"}]})", again, error));
+}
+
+// Bug: every file of a set was imported as soon as it was found, so a set that a program still wrote was taken over in pieces.
+JAGE_TEST(texture_sets, a_set_that_is_being_written_is_taken_over_whole) {
+    const std::vector<std::string> maps{"crate_BaseColor.png", "crate_Metallic.png", "crate_Roughness.png", "crate_AmbientOcclusion.png"};
+    const Project project("assets-set-written");
+    for (const std::string& map : maps) project.put(map, grey(&occlusion));
+    project.put("crate.textureset.json", a::texture_set_json(set_of(maps)));
+    a::Database db(project.root);
+    JAGE_CHECK(db.open());
+    db.scan();
+    (void)db.take_events();
+    constexpr std::int64_t kMs = 1'000'000;
+    a::ClockSeam clock;
+    clock.monotonic_ns = 1000 * kMs;
+    db.set_clock_seam(&clock);
+    db.wait_for_sets(true);
+    const auto imports = [&](std::int64_t after) {
+        clock.monotonic_ns += after * kMs;
+        std::ptrdiff_t all = 0, most = 0;
+        do {
+            (void)db.poll();
+            const std::ptrdiff_t now = std::ranges::count_if(db.take_events(), [](const a::ChangeEvent& e) { return e.type == a::ChangeEvent::Imported; });
+            all += now;
+            most = std::max(most, now);
+        } while (db.in_flight() != 0);
+        return most == all ? all : -1;  // not in one pass
+    };
+    JAGE_CHECK(imports(0) == 0 && !db.sets_written());
+    // one after the other: nothing until the last one stands still, then the four maps and the mask in one pass
+    for (const std::string& map : maps) {
+        project.put(map, grey(&metallic));
+        JAGE_CHECK(imports(600) == 0 && db.sets_written());
+    }
+    JAGE_CHECK(imports(200) == 0 && db.set_look()().empty());
+    clock.monotonic_ns += 100 * kMs;
+    JAGE_CHECK(db.set_look()().size() == 5 && imports(0) == 5 && !db.sets_written());
+    // a program that writes two of them only, with a pause of 0.9 s: twice the longest pause ends the wait
+    project.put(maps[0], grey(&roughness));
+    JAGE_CHECK(imports(0) == 0);
+    clock.monotonic_ns += 900 * kMs;
+    project.put(maps[1], grey(&roughness));
+    JAGE_CHECK(imports(0) == 0 && imports(1700) == 0 && imports(200) == 3);
+    // one map saved every 0.4 s without an end: its changes come after twice the 1.8 s the whole set took
+    std::int64_t waited = 0;
+    std::ptrdiff_t shown = 0;
+    for (std::uint32_t n = 0; shown == 0 && waited < 8000; waited += 400) {
+        a::Image saved = grey(n % 2 == 0 ? &occlusion : &roughness);
+        saved.height /= 1u + ++n % 3;
+        saved.pixels.resize(std::size_t{saved.width} * saved.height * 4);
+        project.put(maps[3], saved);
+        shown = imports(200);
+        if (shown == 0) shown = imports(200);
+    }
+    std::printf("    a map saved every 0.4 s is taken over after %.1f s\n", static_cast<double>(waited) / 1000);
+    JAGE_CHECK(shown == 2 && waited >= 3600 && waited <= 4400);
+    // a scan takes what is there
+    project.put(maps[2], grey(&occlusion));
+    db.scan();
+    (void)db.take_events();
+    JAGE_CHECK(db.find_path("crate/" + maps[2])->imported);
+    JAGE_CHECK(imports(0) == 0 && !db.sets_written());
+    db.set_clock_seam(nullptr);
+}
+
+// A checkout that changes many sets at once: a walk reads no more of them than its share holds.
+JAGE_TEST(texture_sets, a_walk_reads_as_many_whole_sets_as_its_share_holds) {
+    const std::vector<std::string> names{"crate", "lid", "lock"};
+    const Project project("assets-sets-share");
+    for (const std::string& name : names) {
+        project.put(name + "_Roughness.png", grey(&occlusion));
+        project.put(name + ".textureset.json", a::texture_set_json(set_of({name + "_Roughness.png"})));
+    }
+    a::Database db(project.root);
+    JAGE_CHECK(db.open());
+    db.scan();
+    (void)db.take_events();
+    a::ClockSeam clock;
+    clock.monotonic_ns = 1'000'000'000;
+    db.set_clock_seam(&clock);
+    db.wait_for_sets(true);
+    a::Database::WalkShare share;
+    share.sources = 2;  // one set: its map and its file
+    for (const std::string& name : names) project.put(name + "_Roughness.png", grey(&metallic));
+    (void)db.poll(db.walker(a::ScanMode::Stamps, share)());
+    JAGE_CHECK(db.sets_written());
+    clock.monotonic_ns += 300'000'000;
+    (void)db.poll(db.walker(a::ScanMode::Stamps, share)());
+    JAGE_CHECK(db.sources_left() == 2);
+    std::ptrdiff_t imported = 0;
+    for (const jage::test::HangDeadline deadline; imported < 6 && deadline.open();) {
+        (void)db.poll(db.walker(a::ScanMode::Stamps, share)());
+        imported += std::ranges::count_if(db.take_events(), [](const a::ChangeEvent& e) { return e.type == a::ChangeEvent::Imported; });
+    }
+    JAGE_CHECK(imported == 6 && db.sources_left() == 0);
+    db.set_clock_seam(nullptr);
 }

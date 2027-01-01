@@ -1334,6 +1334,11 @@ private:
     void take_asset_pass(std::uint64_t folders, std::size_t polled, bool turns = false);
     void take_asset_turn(std::uint64_t folders, std::size_t raised);
     void step_asset_pass();
+    void look_at_written_sets();
+    struct SetLook;
+    std::shared_ptr<SetLook> set_look_;
+    std::vector<std::string> written_sets_;  // files of texture sets that are whole: the next walk takes them alone
+    std::int64_t set_looked_ns_ = 0;
     void take_open_turn();
     std::int64_t asset_turn_ns_ = 0;      // the last turn's time
     std::int64_t index_retry_ns_ = 0;     // no write of the asset index before it

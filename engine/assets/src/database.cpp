@@ -17,6 +17,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/assets/sprite.hpp"
 #include "jage/assets/model.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -30,6 +31,8 @@
 #include "jage/platform/resolved_root.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/platform/thread.hpp"
+
+#include "set_writes.hpp"
 
 namespace jage::assets {
 
@@ -576,10 +579,10 @@ struct Database::InFlight {
     std::string intermediate_dir;
 };
 
-Database::Database(std::string_view project_root) : root_(platform::normalize(project_root)), resolved_(std::make_shared<const platform::ResolvedRoot>(root_)) {}
+Database::Database(std::string_view project_root) : root_(platform::normalize(project_root)), resolved_(std::make_shared<const platform::ResolvedRoot>(root_)) { set_writes_ = std::make_shared<SetWrites>(); }
 Database::Database(std::shared_ptr<const platform::ResolvedRoot> project_root)
     : root_(project_root != nullptr ? platform::normalize(project_root->as_given()) : std::string()),
-      resolved_(project_root != nullptr ? std::move(project_root) : std::make_shared<const platform::ResolvedRoot>(std::string())) {}
+      resolved_(project_root != nullptr ? std::move(project_root) : std::make_shared<const platform::ResolvedRoot>(std::string())) { set_writes_ = std::make_shared<SetWrites>(); }
 Database::~Database() {
     {
         std::unique_lock lock(reads_->mutex, std::try_to_lock);
@@ -2856,7 +2859,7 @@ void Database::report_imports() {
     import_work_->step(step, imports_queued_ - std::min<std::uint64_t>(pending_.size(), imports_queued_), imports_queued_);
 }
 
-bool Database::apply_finished(std::int64_t until) {
+bool Database::apply_finished(std::int64_t until, bool whole_sets) {
     if (dropping_.load(std::memory_order_acquire)) return false;
     bool changed = false, late = false;
     struct Again { AssetId id; std::uint8_t attempt = 0; std::optional<std::vector<std::uint8_t>> bytes; DependencySnapshot met; std::string licence; };
@@ -2924,12 +2927,28 @@ bool Database::apply_finished(std::int64_t until) {
         if (r.import_settings != settings) import_again.push_back({r.id, 0, std::nullopt, {}, p.licence});
         if (touched_in_flight_.erase(r.id.value) != 0) import_again.push_back({r.id, 0, std::nullopt, {}, p.licence});
     };
+    // a job that has ended may still touch its counter
+    const auto ended = [](const Pending& p) { return p.finished.load(std::memory_order_acquire) && p.done->done(); };
+    const auto runs_again = [&](const Pending& p) { return p.moved || p.needs_reimport || touched_in_flight_.contains(p.id.value); };
+    const auto group_of = [&](AssetId id) { const auto at = together_.find(id.value); return at != together_.end() ? at->second : 0; };
+    std::set<std::uint64_t> open, begun, left;  // groups of together_: with an import to come, taken over now, still waited for
+    if (whole_sets && !together_.empty()) {
+        for (const AssetId id : due_order_) if (const std::uint64_t g = group_of(id); g != 0) open.insert(g);
+        for (const auto& p : pending_) if (const std::uint64_t g = group_of(p->id); g != 0 && (!ended(*p) || runs_again(*p))) open.insert(g);
+        left = open;
+    }
     std::vector<std::unique_ptr<Pending>> waits;
     waits.reserve(pending_.size());
     for (std::unique_ptr<Pending>& next : pending_) {
         Pending& p = *next;
-        // a job that has ended may still touch its counter
-        if (late || !p.finished.load(std::memory_order_acquire) || !p.done->done()) { waits.push_back(std::move(next)); continue; }
+        const std::uint64_t group = whole_sets ? group_of(p.id) : 0;
+        const bool waits_for_set = open.contains(group) && !runs_again(p);
+        if ((late && !begun.contains(group)) || waits_for_set || !ended(p)) {
+            if (group != 0) left.insert(group);
+            waits.push_back(std::move(next));
+            continue;
+        }
+        if (group != 0 && !open.contains(group)) begun.insert(group);
         apply(p);
         queued_bytes_.fetch_sub(p.held, std::memory_order_acq_rel);
         imports_ended_.fetch_sub(1, std::memory_order_acq_rel);
@@ -2941,6 +2960,7 @@ bool Database::apply_finished(std::int64_t until) {
         late = over(until);
     }
     pending_ = std::move(waits);
+    if (whole_sets) std::erase_if(together_, [&](const auto& of) { return !left.contains(of.second); });
     for (Again& again : import_again) {
         const std::size_t at = record_of_locked(again.id);
         if (at == SharedIndex::npos || records_[at].in_flight) continue;
@@ -3138,6 +3158,7 @@ struct Database::View {
     SharedBlock<SettingsState> settings;
     std::shared_ptr<const std::vector<std::string>> folders;
     std::shared_ptr<Walk> spent;
+    std::shared_ptr<SetWrites> set_writes;  // null: no set waits
     std::string read_from;
     core::Sha256 packages_seen;
     ClockSeam clocks;
@@ -3160,6 +3181,7 @@ Database::View Database::view_locked() const {
     v.read_from = read_from_;
     v.packages_seen = packages_seen_;
     if (const ClockSeam* s = seam_.load(std::memory_order_acquire); s != nullptr) v.clocks = *s;
+    if (waits_for_sets_.load(std::memory_order_acquire)) v.set_writes = set_writes_;
     v.pass = pass_.load(std::memory_order_acquire);
     v.serial = applied_serial_;
     v.settings_asked = settings_asked_;
@@ -3264,12 +3286,74 @@ std::function<Database::Walk()> Database::walker(ScanMode mode, WalkShare share)
         *view = view_locked();
         view->spent = std::exchange(spent_, nullptr);
     }
-    return [view, mode, share = std::move(share)] {
+    return [view, mode, share = std::move(share), mounted = share.only.empty() ? std::vector<GamePackage>{} : bare_packages()] {
         view->spent.reset();  // freed here: many small strings
         Walk w;
+        w.named = !share.only.empty();
+        w.only = share.only;
+        if (w.named) list_named(*view->root, mounted, w);
         look(*view, share, mode, w);
         return w;
     };
+}
+
+bool Database::sets_written() const noexcept { return waits_for_sets_.load(std::memory_order_acquire) && set_writes_->any(); }
+
+std::function<std::vector<std::string>()> Database::set_look() const {
+    return [writes = set_writes_, root = resolved_, now = monotonic_now()] {
+        const auto stat = [](const std::string& path, void* of, platform::FileInfo& out) { return platform::stat(checked_path(*static_cast<const platform::ResolvedRoot*>(of), path), out); };
+        return writes->due(now, stat, const_cast<platform::ResolvedRoot*>(root.get()));
+    };
+}
+
+// The changed files of texture sets: those of a set that is still being written wait, those of a whole one are read here and go together.
+// `later`: of whole sets past this walk's share, for the next one.
+void Database::look_at_sets(const View& v, const WalkShare& share, Walk& w, std::set<std::string, std::less<>>& waits, std::set<std::string, std::less<>>& later, std::map<std::string, std::vector<std::uint8_t>, std::less<>>& ready) {
+    std::vector<SetWrites::Set> sets;
+    std::map<std::string, platform::FileInfo, std::less<>> seen;
+    for (const auto& r : v.records) {
+        if (!is_texture_set_path(r->path)) continue;
+        SetWrites::Set s{r->path, {}, {}};
+        for (const std::string& d : r->dependencies) if (!is_settings_file(d)) s.maps.push_back(d);
+        const auto add = [&](const std::string& path) {
+            const auto* file = listed_file(w.files, path);
+            if (file == nullptr) return;
+            seen.insert_or_assign(path, file->second);
+            bool stands = false;
+            v.by_path.each(path_key(path), [&](std::size_t p) {
+                const AssetRecord& of = *v.records[p];
+                stands = stands || (of.path == path && stamp_verdict(file->second, of.size, of.modified_ns, of.stamp_settled, of.changed_ns) != StampVerdict::Differs);
+            });
+            if (!stands) s.moved.push_back(path);
+        };
+        add(s.path);
+        for (const std::string& path : s.maps) add(path);
+        if (!s.moved.empty()) sets.push_back(std::move(s));
+    }
+    SetWrites::Look found = v.set_writes->look(sets, seen, v.clocks.monotonic_ns != 0 ? v.clocks.monotonic_ns : platform::monotonic_ns());
+    waits = std::move(found.waits);
+    std::uint64_t bytes = v.held_bytes;
+    std::size_t sources = v.held;
+    for (std::vector<std::string>& files : found.whole) {
+        std::uint64_t size = 0;
+        for (const std::string& path : files) if (const auto* file = listed_file(w.files, path); file != nullptr) size += file->second.size;
+        if (sources != 0 && (sources + files.size() > share.sources || bytes + size > share.bytes)) { later.insert(files.begin(), files.end()); continue; }
+        std::map<std::string, std::vector<std::uint8_t>, std::less<>> read;
+        bool whole = true;
+        for (const std::string& path : files) {
+            const auto* file = listed_file(w.files, path);
+            platform::FileInfo after;
+            const std::string full = checked_path(*v.root, path);
+            whole = whole && file != nullptr && platform::read_file(full, read[path]) && platform::stat(full, after) && after.size == file->second.size && after.modified_ns == file->second.modified_ns;
+        }
+        // one that is open elsewhere or changed meanwhile: the next walk reads them all
+        if (!whole) { waits.insert(files.begin(), files.end()); continue; }
+        v.set_writes->took(files);
+        sources += files.size();
+        bytes += size;
+        ready.merge(read);
+        w.together.push_back(std::move(files));
+    }
 }
 
 void Database::look(const View& v, const WalkShare& share, ScanMode mode, Walk& w) {
@@ -3340,6 +3424,10 @@ void Database::look(const View& v, const WalkShare& share, ScanMode mode, Walk& 
         at->second.provenance = p != nullptr ? Provenance{"package", p->name, p->version} : folder_provenance(*v.root, path);
     };
 
+    std::set<std::string, std::less<>> set_waits, set_later;
+    std::map<std::string, std::vector<std::uint8_t>, std::less<>> set_ready;
+    if (v.set_writes != nullptr && mode == ScanMode::Stamps) look_at_sets(v, share, w, set_waits, set_later, set_ready);
+
     std::vector<bool> seen(v.records.size(), false), read(v.records.size(), false);
     std::vector<std::size_t> fresh;  // in w.sources: those no record and no entry names
     std::set<std::string, std::less<>> settings;  // files these records or a source read here import with and no record stands for: settings, and what assets/.ignore leaves out
@@ -3385,13 +3473,17 @@ void Database::look(const View& v, const WalkShare& share, ScanMode mode, Walk& 
         if (v.read_only && verdict == StampVerdict::Unsure) verdict = StampVerdict::Same;  // a mounted build is never read for this
         if (!v.read_only && mode == ScanMode::Verify && verdict == StampVerdict::Same) verdict = StampVerdict::Unsure;
         bool reads = verdict == StampVerdict::Differs;
-        if (reads && sources != 0 && (sources >= share.sources || bytes + fi.size > share.bytes)) { w.left.push_back(s.file); continue; }
+        if (reads && set_waits.contains(rel)) continue;
+        if (reads && set_later.contains(rel)) { w.left.push_back(s.file); continue; }
+        const auto given = set_ready.find(rel);
+        if (reads && given == set_ready.end() && sources != 0 && (sources >= share.sources || bytes + fi.size > share.bytes)) { w.left.push_back(s.file); continue; }
         if (verdict != StampVerdict::Same) s.settled = settles(fi.modified_ns);
         // the editor reads an unsure record it has read only once it can settle or its change time moved, and within the byte budget of the pass
         if (verdict == StampVerdict::Unsure) reads = mode != ScanMode::Stamps || ((s.settled || r->stamp_settled || !v.checked.contains(r->id.value)) && !(verified_one && verify_bytes >= v.verify_budget));
         const bool moved = verdict == StampVerdict::Unsure && r->stamp_settled;
         // a source that cannot be read (it is being written) leaves the share to the others and is the next walk's
-        if (reads && platform::read_file(checked_path(*v.root, rel), s.bytes)) {
+        if (given != set_ready.end()) s.bytes = std::move(given->second);
+        if (reads && (given != set_ready.end() || platform::read_file(checked_path(*v.root, rel), s.bytes))) {
             s.read = true;
             if (verdict == StampVerdict::Differs) { ++sources; bytes += s.bytes.size(); } else { verify_bytes += fi.size; verified_one = true; }
             s.hash = core::sha256(s.bytes);
@@ -3676,7 +3768,7 @@ std::size_t Database::go_on_locked(std::int64_t until) {
     const std::size_t before = events_.size();
     const bool taken = under_way_ == nullptr || take_walk_locked(*under_way_, until);
     if (taken && !passes_stop(under_way_.get()) && take_due_locked(until)) {
-        (void)apply_finished(until);
+        (void)apply_finished(until, true);
         (void)step_rebase_locked(until);
     }
     publish_touched_locked();
@@ -3743,6 +3835,10 @@ bool Database::take_walk_locked(Walk& w, std::int64_t until) {
             invalidate_intermediates_locked(at);
         })) return false;
     if (!turn(w.at_source, w.sources.size(), [&](std::size_t i) { take_source_locked(w, w.sources[i]); })) return false;
+    if (!turn(w.at_together, w.together.size(), [&](std::size_t i) {
+            ++together_serial_;
+            for (const std::string& path : w.together[i]) if (const std::size_t at = record_at_locked(path); at != SharedIndex::npos) together_[records_[at].id.value] = together_serial_;
+        })) return false;
     // gone: the record goes, the manifest entry stays marked missing until prune; not while the source it moved to may be among those left
     if (w.left.empty() && !turn(w.at_gone, w.gone.size(), [&](std::size_t i) { take_gone_locked(w, w.gone[i]); })) return false;
     if (!turn(w.at_settings, w.settings.size(), [&](std::size_t i) { if (w.settings[i].changed) ask_readers_locked(w, w.settings[i].path, w.settings[i].readers); })) return false;
@@ -3975,9 +4071,13 @@ bool Database::misfit_locked(const AssetRecord& r) const {
 // The imports due, as many as may wait at once for a caller that must not; false when its time is over.
 bool Database::take_due_locked(std::int64_t until) {
     while (!due_order_.empty()) {
-        if (passes_stop(under_way_.get()) || manifest_waits_ || (until != kNoEnd && pending_.size() >= kMostWaiting)) return true;
-        const AssetId id = due_order_.front();
-        due_order_.pop_front();
+        if (passes_stop(under_way_.get()) || manifest_waits_) return true;
+        // what a texture set waits for goes ahead of the bound: its ended imports count into it
+        auto next = due_order_.begin();
+        if (until != kNoEnd && pending_.size() >= kMostWaiting) next = std::ranges::find_if(due_order_, [&](AssetId of) { return together_.contains(of.value); });
+        if (next == due_order_.end()) return true;
+        const AssetId id = *next;
+        due_order_.erase(next);
         const Due due = std::move(due_.extract(id.value).mapped());
         const std::size_t at = record_of_locked(id);
         if (at == SharedIndex::npos) continue;

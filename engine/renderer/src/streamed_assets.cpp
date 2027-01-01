@@ -33,6 +33,7 @@
 #include "jage/assets/read_marks.hpp"
 #include "jage/assets/sprite.hpp"
 #include "jage/assets/texture.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/assets/texture_table.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
@@ -415,7 +416,7 @@ struct Entry {
     schema::Vec3 bounds_min{}, bounds_max{};
     bool replace = false;             // a release changed it: its earlier binding goes in the upload step that binds it again
     bool renewed = false;             // it came to replace one
-    std::uint64_t model = 0;          // under the mutex: it replaces a mesh of this changed model, all of whose meshes go in together
+    std::uint64_t model = 0;          // under the mutex: it replaces a mesh of this changed model or a material of this changed texture set, which go in together
     std::string ahead;                // the store key its material waits under while its pipelines are made
     bool stale = false;               // a release changed it while it was read or decoded: read again once bound
     std::uint64_t generation = 0;     // of the database it was read from
@@ -500,12 +501,20 @@ struct Changes {
     std::vector<std::string> paths;
     std::vector<Renderer::StoreName> names;  // of the files, sorted
     bool arrived = false;  // a file is new, or under a new path
+    std::map<std::string, std::uint64_t, std::less<>> sets;  // the files of the changed texture sets, each with its set: the materials that read one go in together
 
+    // Two sets that share a file are one.
+    void add_set(std::uint64_t set, std::span<const std::string> files) {
+        for (const std::string& file : files)
+            if (const auto at = sets.find(file); at != sets.end() && at->second != set)
+                for (const std::uint64_t other = at->second; auto& of : sets) if (of.second == other) of.second = set;
+        for (const std::string& file : files) sets.insert_or_assign(file, set);
+    }
     void add(const Changes& more) {
         ids.insert(ids.end(), more.ids.begin(), more.ids.end());
         names.insert(names.end(), more.names.begin(), more.names.end());
         std::ranges::sort(ids);
-        std::ranges::sort(names, {}, &Renderer::StoreName::key);
+        std::ranges::sort(names, [](const Renderer::StoreName& a, const Renderer::StoreName& b) { return a.key != b.key ? a.key < b.key : a.set > b.set; });  // of two the one that names a set
     }
 };
 
@@ -521,6 +530,10 @@ Changes changes_between(const assets::Database* old, const assets::Database& fre
         out.ids.push_back(r.id.value);
         for (const assets::SubAsset& sub : r.subassets) out.ids.push_back(sub.id.value);
         out.paths.push_back(r.path);
+        if (!assets::is_texture_set_path(r.path)) return;
+        std::vector<std::string> files{r.path};
+        files.insert(files.end(), r.dependencies.begin(), r.dependencies.end());
+        out.add_set(r.id.value, files);
     };
     const std::deque<assets::AssetRecord>& records = fresh.records();
     for (const assets::AssetRecord& r : records) {
@@ -554,7 +567,11 @@ Changes changes_between(const assets::Database* old, const assets::Database& fre
     if (old != nullptr)
         for (const assets::AssetRecord& r : old->records()) if (fresh.find(r.id) == nullptr) add(r);
     std::sort(out.ids.begin(), out.ids.end());
-    out.names = texture_store_names(*fresh.manifest_snapshot(), out.paths);
+    const auto manifest = fresh.manifest_snapshot();
+    out.names = texture_store_names(*manifest, out.paths);
+    std::map<std::uint64_t, std::uint64_t> set_of;  // by the file's asset
+    for (const auto& [file, set] : out.sets) if (const assets::ManifestEntry* e = manifest->find_path(file); e != nullptr) set_of.emplace(e->id.value, set);
+    for (Renderer::StoreName& n : out.names) if (const auto at = set_of.find(n.asset); at != set_of.end()) n.set = at->second;
     return out;
 }
 
@@ -4178,6 +4195,7 @@ struct StreamedAssets::Impl {
         e->renewed = e->replace;
         if (e->replace && old.kind == Kind::Mesh && db)
             if (const auto model = db->find_subasset_owner(assets::AssetId{old.id}); model != nullptr) e->model = model->id.value;
+        if (e->replace && old.kind != Kind::Mesh && !is_bound(old.stage)) e->model = old.model;
         e->use = old.use;
         if (old.stage == Stage::Bound && old.kind != Kind::Foreign) {
             c.resident_bytes -= old.ours ? old.bytes : 0;
@@ -4225,7 +4243,12 @@ struct StreamedAssets::Impl {
             for (const std::string& path : changes.paths) changed_paths[path] = generation;
             if (follows_scenes) scene_changes.add(changes);
             bool prefab_read = false;
-            std::vector<std::uint64_t> again;
+            std::vector<std::pair<std::uint64_t, std::uint64_t>> again;  // with the changed texture set a material reads
+            const auto set_of = [&changes](const Entry& e) -> std::uint64_t {
+                if (e.kind == Kind::Material || e.kind == Kind::GraphMaterial)
+                    for (const auto& use : e.uses) if (const auto at = changes.sets.find(use.second); at != changes.sets.end()) return at->second;
+                return 0;
+            };
             for (const auto& [id, e] : entries) {
                 if (e->stage == Stage::Queued) continue;
                 if (e->holds_document) {
@@ -4242,11 +4265,14 @@ struct StreamedAssets::Impl {
                     changed = it != changed_paths.end() && it->second == generation;
                 }
                 if (!changed) continue;
-                if (e->kind != Kind::Environment) again.push_back(id);
+                if (e->kind != Kind::Environment) again.emplace_back(id, set_of(*e));
                 else if (!e->freed) environment_changed.push_back(id);
             }
             if (prefab_read) prefab_changes.add(changes);
-            for (const std::uint64_t id : again) renew(id);
+            for (const auto& [id, set] : again) {
+                renew(id);
+                with_set(id, set);
+            }
         }
         renderer.take_new_index();
         wake.notify_all();
@@ -4347,6 +4373,11 @@ struct StreamedAssets::Impl {
         ++c.renewed;
     }
 
+    // Under the mutex: what is read again because of the changed texture set `set` goes in with the rest of it.
+    void with_set(std::uint64_t id, std::uint64_t set) {
+        if (Entry* e = entry_of(id); set != 0 && e != nullptr && e->replace && e->model == 0 && !is_bound(e->stage)) e->model = set;
+    }
+
     // Under the mutex: one entry reads a page for every sprite of it.
     void adopt_page(std::uint64_t page) {
         const std::vector<std::uint64_t> members = renderer.sprite_page_members(page);
@@ -4403,7 +4434,10 @@ struct StreamedAssets::Impl {
             const SpriteBinding* const sprite = renderer.sprite_binding(b.id);
             if (sprite != nullptr || renderer.sprite_page_block(b.id) != 0) {
                 if (follows_pages) pages.insert(sprite != nullptr ? sprite->page : b.id);
-            } else if (b.parts == 0) adopt_bound(b.id);
+            } else if (b.parts == 0) {
+                adopt_bound(b.id);
+                with_set(b.id, b.set);
+            }
             if (b.parts != 0) want_parts(b, true);
         }
         for (const std::uint64_t page : pages) adopt_page(page);

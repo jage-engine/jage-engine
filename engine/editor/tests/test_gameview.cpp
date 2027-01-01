@@ -19,6 +19,7 @@
 #include "jage/assets/image.hpp"
 #include "jage/assets/model.hpp"
 #include "jage/assets/model_material.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/json.hpp"
@@ -2426,6 +2427,108 @@ JAGE_TEST(world, a_finished_picture_shows_while_another_import_runs) {
     other_waits = false;
     JAGE_CHECK(v.until([&] { v.e.s.poll_assets(); return v.e.s.assets()->in_flight() == 0 && !v.scene.stale(); }));
     JAGE_CHECK(v.renderer() == renderer && v.shows(16, 1));
+}
+
+namespace {
+// Two quads side by side, each with its own material that draws another picture of one texture set.
+struct SetPanels {
+    static constexpr std::array<const char*, 6> kMaps{"baseColor", "emissive", "normal_OpenGL", "metallic", "roughness", "ambientOcclusion"};
+    jage::test::TempDir dir{"written-set", false};
+    std::string error;
+    bool ok = make();
+
+    bool write(std::size_t map, std::uint32_t size, std::size_t channel) const {
+        a::Image image;
+        image.width = image.height = size;
+        image.srgb = true;
+        image.format = a::PixelFormat::RGBA8;
+        image.pixels.resize(std::size_t{size} * size * 4);
+        for (std::size_t i = 0; i < image.pixels.size(); i += 4) image.pixels[i + channel] = image.pixels[i + 3] = 255;
+        return p::write_file(p::join(dir.path(), "assets/crate_" + std::string(kMaps[map]) + ".png"), a::encode_png(image));
+    }
+
+private:
+    bool make() {
+        std::string mesh;
+        if (!mesh_project(dir.path(), mesh, error)) return false;
+        std::vector<std::string> paths, folders, left;
+        for (std::size_t i = 0; i < kMaps.size(); ++i) { if (!write(i, 8, 0)) return false; paths.push_back("crate_" + std::string(kMaps[i]) + ".png"); }
+        const std::vector<a::TextureSet> sets = a::group_texture_files(paths, folders, left);
+        if (sets.size() != 1 || sets[0].maps.size() != kMaps.size() || !p::write_text(p::join(dir.path(), "assets/crate.textureset.json"), a::texture_set_json(sets[0]))) return false;
+        for (const auto& [name, map] : {std::pair{"left", 0u}, std::pair{"right", 1u}})
+            if (!p::write_text(p::join(dir.path(), "assets/" + std::string(name) + ".material.json"), R"({"format": "jage-material", "version": 2, "name": ")" + std::string(name) +
+                               R"(", "shader": "Unlit", "properties": {"_Cull": "both"}, "textures": {"_BaseMap": "crate_)" + kMaps[map] + R"(.png"}})")) return false;
+        ed::Session s;
+        s.autosave_enabled = false;
+        if (!s.open_project(dir.path(), error) || s.open_scene("main", error) == nullptr) return false;
+        s.assets()->scan();
+        for (const auto& [name, x] : {std::pair{"left", -0.55}, std::pair{"right", 0.55}}) {
+            const auto material = s.assets()->find_path(std::string(name) + ".material.json");
+            const ed::CommandResult made = s.run("entity.create", obj({{"name", j::Value(name)}}));
+            if (material == nullptr || !made.ok) return false;
+            const j::Value id = *made.value.find("created");
+            const auto set = [&](const char* type, const char* field, j::Value value) { return s.run("property.set", obj({{"id", id}, {"type", j::Value(type)}, {"field", j::Value(field)}, {"value", std::move(value)}})).ok; };
+            for (const char* type : {"Transform", "MeshRenderer"}) if (!s.run("component.add", obj({{"id", id}, {"type", j::Value(type)}})).ok) return false;
+            if (!set("Transform", "position", j::Value(j::Array{j::Value(x), j::Value(0), j::Value(0.2)})) || !set("Transform", "scale", j::Value(j::Array{j::Value(0.5), j::Value(0.5), j::Value(0.5)})) ||
+                !set("MeshRenderer", "mesh", j::Value(mesh)) || !set("MeshRenderer", "material", j::Value(material->id.str()))) return false;
+        }
+        return s.assets()->save() && s.run("scene.save").ok;
+    }
+};
+}  // namespace
+
+// Bug: each file of a texture set changed the objects by itself, so a set written in three seconds showed half-finished states.
+JAGE_TEST(world, a_texture_set_written_over_three_seconds_changes_its_objects_once) {
+    if (!jage::test::require_native_backend("the Scene view")) return;
+    // in the background no key, click or call reaches the editor: its own watcher finds the files
+    for (const bool background : {false, true}) {
+        const SetPanels panels;
+        JAGE_CHECK(panels.ok);
+        if (!panels.ok) { std::printf("    %s\n", panels.error.c_str()); return; }
+        Editor e(panels.dir.path(), false, true, "viewport");
+        JAGE_CHECK(e.ok);
+        if (!e.ok) return;
+        e.s.watch_in_background = background;
+        ed::SceneView& scene = ed::scene_view(e.s);
+        scene.use_device(e.app->device());
+        scene.set_size(320, 200);
+        JAGE_CHECK(e.s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);
+        JAGE_CHECK(e.s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(0.0)}, {"z", j::Value(2.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(0.0)}, {"fov", j::Value(60.0)}})).ok);
+        // the channel each quad shows alone; -1 without one
+        const auto sides = [&] {
+            std::array<int, 2> out{-1, -1};
+            std::vector<std::uint8_t> pixels;
+            std::string error;
+            if (!background) e.s.poll_assets();
+            if (!e.painted(1) || !scene.read_display(pixels, error, false) || pixels.empty()) return out;
+            for (std::size_t side = 0; side < 2; ++side) {
+                const std::uint8_t* c = at(pixels, scene.width(), side == 0 ? scene.width() / 3 : scene.width() * 2 / 3, scene.height() / 2);
+                for (int i = 0; i < 3; ++i) if (c[i] > c[(i + 1) % 3] + 80 && c[i] > c[(i + 2) % 3] + 80) out[side] = i;
+            }
+            return out;
+        };
+        const std::array<int, 2> before{0, 0}, after{1, 1};
+        bool shown = false;
+        for (const jage::test::HangDeadline deadline; !shown && deadline.open();) shown = sides() == before;
+        JAGE_CHECK(shown);
+        if (!shown) return;
+        std::vector<std::array<int, 2>> states{before};
+        std::size_t written = 0;
+        bool waited = false;
+        const std::int64_t start = p::monotonic_ns();
+        std::int64_t last = 0, changed = 0;
+        for (const jage::test::HangDeadline deadline; deadline.open() && (changed == 0 || p::monotonic_ns() - changed < 1'000'000'000); p::sleep_ns(1'000'000)) {
+            if (written < SetPanels::kMaps.size() && p::monotonic_ns() - start >= static_cast<std::int64_t>(written) * 600'000'000) {
+                JAGE_CHECK(panels.write(written++, 16, 1));
+                last = p::monotonic_ns();
+            }
+            if (const auto now = sides(); now != states.back()) { states.push_back(now); if (now == after) changed = p::monotonic_ns(); }
+            waited = waited || (e.s.assets()->sets_written() && (!background || e.s.asset_pass_wait() <= 0.1));
+        }
+        std::printf("    %s: %zu files in %.1f s, %zu change, %.0f ms from the last byte to the picture\n", background ? "background" : "foreground", written,
+                    static_cast<double>(last - start) / 1e9, states.size() - 1, static_cast<double>(changed - last) / 1e6);
+        JAGE_CHECK(written == SetPanels::kMaps.size() && waited && states.size() == 2 && states.back() == after && changed > last);
+    }
 }
 
 // Bug: in a scene without a streamed world a shader global kept its old picture in the Game view, and another name of a picture its old sampler.
