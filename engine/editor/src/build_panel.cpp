@@ -22,6 +22,7 @@
 #include "jage/core/doctor.hpp"
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/commands.hpp"
+#include "jage/editor/icons.hpp"
 #include "jage/editor/launch.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
@@ -785,14 +786,26 @@ public:
         };
         // the exporter's own options, an installed plug-in's loaded from its verified package when it is chosen
         std::string why;
+        ui::Element* more = nullptr;
         if (const build::Exporter* e = build::exporter_for(platform_, why))
             for (const build::ExporterOption& o : e->options()) {
                 // the editor's build runs no step after it: an option of that step has no field here
                 if (o.after_build) continue;
                 if (o.choice != nullptr) { show_choice(s, root, bar, *o.choice); continue; }
+                if (more == nullptr) more = &show_options_head(root, std::string(e->display_name()));
                 const std::string name(o.name);
-                ui::Element& field = add_child(bar, "TextField", "build-option-" + name, "", options_[name]);
-                field.set_attribute("placeholder", o.value.empty() ? name + ": true or false" : name + " <" + std::string(o.value) + ">");
+                ui::Element& row = add_child(*more, "VisualElement", "", "jage-field");
+                add_child(row, "Label", "", "jage-field__label", name);
+                if (o.value.empty()) {
+                    ui::Element& on = add_child(row, "Toggle", "build-option-" + name, "");
+                    on.set_attribute("alt", name);
+                    on.set_checked(!options_[name].empty() && options_[name] != "false");
+                    on.on_change = [this, name](ui::Element& t) { options_[name] = t.checked() ? "true" : ""; };
+                    continue;
+                }
+                ui::Element& field = add_child(row, "TextField", "build-option-" + name, "jage-grow", options_[name]);
+                field.set_attribute("alt", name);
+                field.set_attribute("placeholder", std::string(o.value));
                 field.on_text_changed = [this, name](ui::Element& f) { options_[name] = f.text(); };
             }
         // a test build ships the C# as IL; it is the only one where this machine makes no release client of the platform
@@ -1213,6 +1226,17 @@ private:
         };
     }
     // a choice of the developer: the project's setting as a switch, and one line for the state it is in
+    // the exporter's options below the bar, folded until the person opens them or one is set
+    ui::Element& show_options_head(ui::Element& root, const std::string& display_name) {
+        const bool open = options_open_.value_or(std::ranges::any_of(options_, [](const auto& o) { return !o.second.empty(); }));
+        ui::Element& box = add_child(root, "VisualElement", "build-options", "jage-component");
+        ui::Element& head = add_child(box, "VisualElement", "build-options-head", "jage-foldout");
+        head.set_picking(true);
+        add_icon(head, open ? Icon::ChevronDown : Icon::ChevronRight, "jage-foldout__chevron");
+        add_child(head, "Label", "", "jage-grow jage-foldout__title", "Options for " + display_name);
+        head.on_click = [this, open](ui::Element&) { options_open_ = !open; dirty = true; };
+        return add_child(box, "VisualElement", "build-options-rows", open ? "" : "jage-bar-hidden");
+    }
     void show_choice(Session& s, ui::Element& root, ui::Element& bar, const build::ExporterChoice& choice) {
         const Value* player = s.project()->settings().find("player");
         const Value* set = player != nullptr ? player->find(choice.setting) : nullptr;
@@ -1379,6 +1403,7 @@ private:
     bool local_ = true;
     std::vector<std::string> key_files_;
     std::map<std::string, std::string> options_;
+    std::optional<bool> options_open_;  // as the person left the options' box; none before that
     struct Parked {
         std::map<std::string, std::string> options;
         std::string device;

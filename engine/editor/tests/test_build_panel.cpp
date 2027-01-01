@@ -1385,3 +1385,64 @@ JAGE_TEST(panels, the_build_panels_bar_shows_every_choice_and_button_in_a_narrow
             JAGE_CHECK(ship != nullptr && ship->tooltip().find("Record as shipped") != std::string::npos);
         }
 }
+
+namespace {
+// Every field of a bar or an option's row is wide enough to type into, every check box is whole, and nothing of them ends beyond the panel.
+void check_fields(const jage::ui::Element& e, float width, const std::string& panel, int& fields, int& boxes) {
+    const jage::ui::Rect at = e.box().world;
+    const bool box = e.has_class("jage-toggle__checkmark"), field = e.type() == "TextField" || e.type() == "NumberField";
+    if (e.has_class("jage-bar-hidden")) return;
+    if (box || field) {
+        const bool right = at.width >= (box ? 14.0f : 50.0f) && at.x >= 0 && at.x + at.width <= width + 0.5f;
+        if (!right) std::printf("    %s at %.0f points: %s %s is at %.0f, %.0f wide\n", panel.c_str(), static_cast<double>(width), std::string(e.type()).c_str(), std::string(e.name()).c_str(), static_cast<double>(at.x), static_cast<double>(at.width));
+        JAGE_CHECK(right);
+        ++(box ? boxes : fields);
+    }
+    for (std::size_t i = 0; i < e.child_count(); ++i) check_fields(*e.child(i), width, panel, fields, boxes);
+}
+}  // namespace
+
+// Bug: in the docked Build, Audio and Localisation panels the fields a person types into were squares of 14 points and the check boxes of a bus a line.
+JAGE_TEST(panels, fields_and_check_boxes_keep_their_size_in_a_docked_panel) {
+    const jage::test::TempDir tmp("panel-fields");
+    const std::string root = tmp.child("project");
+    std::string error, theme;
+    JAGE_CHECK(jage::scene::Project::create(root, "fields", error) && p::read_text(ed::editor_theme_path(), theme));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root, error));
+    JAGE_CHECK(s.run("loc.create", j::Value(j::Object{{"base_language", j::Value("en")}})).ok);
+    JAGE_CHECK(s.run("loc.add_language", j::Value(j::Object{{"code", j::Value("de")}, {"name", j::Value("German")}})).ok);
+    JAGE_CHECK(s.run("loc.set", j::Value(j::Object{{"term", j::Value("hud.hint")}, {"language", j::Value("en")}, {"text", j::Value("WASD move, Space jump")}})).ok);
+    for (const char* bus : {"music", "sfx"}) JAGE_CHECK(s.run("audio.bus.define", j::Value(j::Object{{"bus", j::Value(bus)}})).ok);
+    for (const char* name : {"build", "localisation", "audio"})
+        for (const float width : {404.0f, 352.0f}) {
+            const std::unique_ptr<ed::Panel> panel = ed::make_panel(name);
+            int fields = 0, boxes = 0;
+            auto doc = std::make_unique<jage::ui::Document>();
+            panel->build(s, doc->root());
+            // macOS has the longest list of options; they are folded until they are asked for
+            if (jage::ui::Element* choice = doc->root().find("build-platform"); choice != nullptr) {
+                const std::string choices = choice->attribute("choices"), before = choices.substr(0, choices.find("macos"));
+                choice->set_selected_index(static_cast<std::size_t>(std::count(before.begin(), before.end(), ',')));
+                choice->on_change(*choice);
+                doc = std::make_unique<jage::ui::Document>();
+                panel->build(s, doc->root());
+                JAGE_CHECK(doc->root().find("build-options-head") != nullptr);
+            }
+            if (jage::ui::Element* head = doc->root().find("build-options-head"); head != nullptr) {
+                const jage::ui::Element* rows = doc->root().find("build-options-rows");
+                JAGE_CHECK(rows != nullptr && rows->has_class("jage-bar-hidden") && head->on_click);
+                if (head->on_click) head->on_click(*head);
+                doc = std::make_unique<jage::ui::Document>();
+                panel->build(s, doc->root());
+                rows = doc->root().find("build-options-rows");
+                JAGE_CHECK(rows != nullptr && !rows->has_class("jage-bar-hidden") && rows->child_count() > 0);
+            }
+            JAGE_CHECK(doc->add_stylesheet(theme, "editor"));
+            doc->set_size(width, 1200);
+            (void)doc->update();
+            check_fields(doc->root(), width, name, fields, boxes);
+            JAGE_CHECK(fields > 0 && boxes >= (std::string_view(name) == "localisation" ? 0 : 2));
+        }
+}

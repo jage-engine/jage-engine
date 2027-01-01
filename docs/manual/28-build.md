@@ -299,7 +299,7 @@ xcrun notarytool store-credentials my-notary-profile
 jage build . --platform macos --out builds/macos --sign-identity "Developer ID Application: Your Name" --notarize --notary-profile my-notary-profile
 ```
 
-Add `--release` as for every build that others get. Apple's check takes a few minutes. The app then opens on every Mac with an Apple chip and macOS 15 or newer, also without a network connection.
+The Build panel has the same settings under **Options for macOS**. Add `--release` as for every build that others get. Apple's check takes a few minutes. The app then opens on every Mac with an Apple chip and macOS 15 or newer, also without a network connection.
 
 If the certificate is on another Mac, build with `--sign-identity dry-run`, copy the app to that Mac and seal it there. `jage seal` does not take an app that was built without this option.
 

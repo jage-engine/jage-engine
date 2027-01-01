@@ -154,9 +154,9 @@
 .jage-bar-end { position: absolute; right: var(--space-2); top: var(--space-0); bottom: var(--space-0); width: var(--w-bar-end); flex-direction: row; align-items: center; background-color: var(--bg-2); }
 .jage-bar-room--more, .jage-bar-end--more { width: var(--w-bar-end-more); }
 .jage-bar-hidden { display: none; }
-.jage-toolbar { flex-direction: row; align-items: center; min-height: var(--bar-h); margin-bottom: var(--space-1); flex-shrink: 0; }
 /* what does not fit stands on the bar's next line, so nothing in it is squeezed or cut off */
-.jage-toolbar--wraps { flex-wrap: wrap; row-gap: var(--space-1); }
+.jage-toolbar { flex-direction: row; flex-wrap: wrap; row-gap: var(--space-1); align-items: center; min-height: var(--bar-h); margin-bottom: var(--space-1); flex-shrink: 0; }
+.jage-toolbar > TextField, .jage-toolbar > NumberField { min-width: var(--w-label-min); }
 .jage-toolbar--wraps > Button, .jage-toolbar--wraps > Toggle { white-space: nowrap; }
 .jage-toolbar--wraps > Button { overflow: hidden; text-overflow: ellipsis; }
 /* a list in a bar stands on the ground of the bar's buttons */
@@ -623,7 +623,7 @@ TextField:hover { border-color: var(--line-strong); }
 TextField:focus, NumberField:focus { border-color: var(--accent); }
 TextField:disabled, NumberField:disabled { cursor: not-allowed; }
 Toggle { min-height: var(--ctl-h); margin: var(--space-0) var(--space-1); color: var(--fg); }
-.jage-toggle__checkmark { width: var(--icon); height: var(--icon); background-color: var(--bg-input); border-color: var(--fg-dim); border-width: var(--border); border-radius: var(--radius-sm); margin-right: var(--space-2); color: var(--bg-0); }
+.jage-toggle__checkmark { width: var(--icon); height: var(--icon); flex-shrink: 0; background-color: var(--bg-input); border-color: var(--fg-dim); border-width: var(--border); border-radius: var(--radius-sm); margin-right: var(--space-2); color: var(--bg-0); }
 Toggle:hover > .jage-toggle__checkmark { border-color: var(--fg-strong); }
 Toggle:checked > .jage-toggle__checkmark, .jage-toggle--mixed > .jage-toggle__checkmark { background-color: var(--accent); }
 Toggle:focus > .jage-toggle__checkmark { border-color: var(--accent); border-width: var(--edge); }

@@ -864,10 +864,11 @@ private:
         add_child(row, "Label", "audio-window-level", "jage-dim", window_label());
         auto& settings = add_child(box, "VisualElement", "", "jage-toolbar");
         const auto number = [this, &s, &settings](const std::string& key, const char* label, float value) {
-            add_child(settings, "Label", "", "jage-dim", label);
+            ui::Element& pair = add_child(settings, "VisualElement", "", "jage-attr-row jage-grow");  // a label never stands on another line than its field
+            add_child(pair, "Label", "", "jage-dim", label);
             char text[32];
             std::snprintf(text, sizeof text, "%g", static_cast<double>(value));
-            auto& field = add_child(settings, "TextField", "audio-window-" + key, "jage-grow", text);
+            auto& field = add_child(pair, "TextField", "audio-window-" + key, "jage-grow", text);
             field.set_attribute("is-delayed", "true");
             field.set_attribute("tooltip", "Rise and fall are seconds per height. A rise of 0 follows a blast immediately.");
             field.on_change = [this, &s, key](ui::Element& el) {
