@@ -381,9 +381,8 @@ def main():
     findings.extend(f"{file.name}: {f}" for f in workflow(text, secrets_in="sign") + order(text))
     check("the Windows compiler comes at one version, checked by its hash", re.search(r"clang\+llvm-\d+\.\d+\.\d+-x86_64-pc-windows-msvc\n(?s:.*?)\b[0-9a-f]{64}  llvm\.tar\.zst\" \| sha256sum -c -\n", text))
     check("each system starts its engine, and no job makes a project or a game", len(re.findall(r"release_archive\.py start out", text)) == 3 and "walk" not in text)
-    by_hand = file.with_name("build.yml").read_text(encoding="utf-8")
-    check("the tests that build whole games run only by hand", "schedule" not in by_hand and "    if: github.event_name == 'workflow_dispatch'\n" in by_hand.split("\n  drawing:\n")[1])
-    findings.extend(f"build.yml: {f}" for f in workflow(file.with_name("build.yml").read_text(encoding="utf-8"), ()))
+    for name in ("build.yml", "nightly.yml"):
+        findings.extend(f"{name}: {f}" for f in workflow(file.with_name(name).read_text(encoding="utf-8"), ()))
     environment, upload = "    environment: release-signing\n", "        with:\n          name: archive-macos\n"
     publish = "      # the last step" + text.split("      # the last step")[1]
     tag_alone = "startsWith(github.ref, 'refs/tags/') &&"

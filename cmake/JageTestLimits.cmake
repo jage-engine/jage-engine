@@ -8,7 +8,7 @@ set(JAGE_TEST_LONGEST_PASSES
     "renderer.legacymaterialsgpu 0 993" "renderer.lit 1180 0" "renderer.memory 5688 0" "renderer.runtime 907 0" "renderer.scene 1597 0"
     "renderer.shadergraphgpu 1193 0" "renderer.shadergraphrender 2443 2710" "renderer.shadows 4150 1853" "renderer.snow 1044 0" "renderer.streamedassets 1021 0"
     "renderer.urpshadersgpu 0 2717" "replication.ground 1480 0" "rhi.external_platform 3256 0" "services.ui 1611 0" "shadergraph.shadergraph 4949 0"
-    "shaders.compile 3020 0" "shaders.gles 2114 0" "shaders.uniformity 3181 0" "shaders.vulkan 6272 0" "terrain.render.cracks 1042 0"
+    "shaders.compile 3020 0" "shaders.gles 2114 0" "shaders.targets 2408 0" "shaders.uniformity 3181 0" "shaders.vulkan 6272 0" "terrain.render.cracks 1042 0"
     "terrain.render.surface_hook 924 0" "ui.first_update 1319 0" "water.render.surf 1882 0")
 
 function(jage_test_limits dir)

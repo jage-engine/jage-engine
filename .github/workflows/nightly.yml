@@ -1,0 +1,265 @@
+name: nightly
+
+# Once a day, when main has moved since the last green night: the tests that draw or build whole games, the build without exceptions, the
+# sanitizers, the fuzz tests, the second Windows compiler and two builds that must be equal. A start by hand runs whether main moved or not.
+# No machine here has a screen, and only Linux has a graphics device, Mesa's in software: macOS and Windows leave DRAWING out, as build.yml does.
+on:
+  schedule:
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
+
+env:
+  # both as in build.yml, which runs all the others with every push
+  DRAWING: ^(renderer|rendergraph|rhi|shaders|shadergraph|roads|terrain|vegetation|water|weather|vfx|splash|player|editor|cli|build|services|ar)\.
+  LEFT_OUT: ^core\.module_dirs$
+  # these machines are shared: a time bound is printed there and turns nothing red
+  JAGE_TIMING_ASSERT: 0
+  # the file in which each job names the tests that failed; the last job makes one page of them
+  FAILED_TESTS_PAGE: build/failed.md
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+
+jobs:
+  moved:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.moved.outputs.run }}
+    steps:
+      - id: moved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          visibility=$(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility)
+          green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // "none"')
+          run=true
+          if [[ $visibility == private || ($GITHUB_EVENT_NAME == schedule && $green == "$GITHUB_SHA") ]]; then run=false; fi
+          echo "main $GITHUB_SHA, last green night $green, run $run" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # Every preset but linux-clang runs all its tests, without a graphics device, and then those of `gl` with Mesa's OpenGL ES. linux-clang runs
+  # the tests of DRAWING. tools/ci/check_night.py fails when a test is in no part of a preset or in two.
+  linux:
+    name: ${{ matrix.preset }}, ${{ matrix.part }}
+    needs: moved
+    if: &wanted needs.moved.outputs.run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      # of the 20 machines the repository has at once, a push in the night finds some free
+      max-parallel: 10
+      matrix:
+        include:
+          - { preset: linux-tsan, part: shaders, only: &shaders '^(shaders|shadergraph|vegetation|cli)\.', not: &none '^$' }
+          - { preset: linux-tsan, part: renderer, only: &renderer '^(renderer|rendergraph|rhi|ui|editor|player|terrain|water|weather|vfx|splash|spline|csg)\.', not: *none, gl: '^(rhi\.gles|renderer\.floor_gl)$' }
+          - { preset: linux-tsan, part: the rest, only: '.', not: &both '^(shaders|shadergraph|vegetation|cli|renderer|rendergraph|rhi|ui|editor|player|terrain|water|weather|vfx|splash|spline|csg)\.' }
+          - { preset: linux-asan, part: shaders, only: *shaders, not: *none }
+          - { preset: linux-asan, part: renderer, only: *renderer, not: *none, gl: '^(rhi\.gles|renderer\.floor)$' }
+          - { preset: linux-asan, part: the rest, only: '.', not: *both }
+          - { preset: linux-ubsan, part: shaders and renderer, only: *both, not: *none, gl: '^(rhi\.gles|renderer\.floor)$' }
+          - { preset: linux-ubsan, part: the rest, only: '.', not: *both }
+          - { preset: linux-noexcept, part: shaders and renderer, only: *both, not: *none }
+          - { preset: linux-noexcept, part: the rest, only: '.', not: *both }
+          - { preset: linux-clang, part: renderer a to l, only: '^renderer\.[a-l]', not: '^renderer\.gistart$' }
+          - { preset: linux-clang, part: 'renderer m, render graph and devices', only: '^(renderer\.m|(rendergraph|rhi|vegetation|roads|ar)\.)', not: '^renderer\.memory_[45]$' }
+          - { preset: linux-clang, part: renderer n to r and builds of games, only: '^(renderer\.[n-r]|(build|services)\.)', not: *none }
+          - { preset: linux-clang, part: renderer s to z, only: '^renderer\.[s-z]', not: *none }
+          - { preset: linux-clang, part: shaders and player, only: '^((shaders|player)\.|renderer\.gistart$)', not: *none }
+          - { preset: linux-clang, part: water, only: '^(water\.|renderer\.memory_[45]$)', not: *none }
+          - { preset: linux-clang, part: weather and effects, only: '^(weather|vfx)\.', not: *none }
+          - { preset: linux-clang, part: editor and shader graph, only: '^(shadergraph|editor)\.', not: *none }
+          - { preset: linux-clang, part: 'commands, terrain and splash', only: '^(cli|terrain|splash)\.', not: *none }
+    env:
+      PRESET: ${{ matrix.preset }}
+      JOB_NAME: ${{ matrix.preset }}, ${{ matrix.part }}
+      ONLY: ${{ matrix.only }}
+      NOT: ${{ matrix.not }}
+      # a part that has Mesa's Vulkan device must find it: without this its tests would pass without drawing
+      JAGE_REQUIRE_VULKAN: ${{ matrix.preset == 'linux-clang' && 1 || 0 }}
+      # a test that draws in software takes every processor by itself
+      TEST_JOBS: ${{ matrix.preset == 'linux-clang' && 2 || 4 }}
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # the night keeps no objects of its own: they would push those of build.yml out of the 10 GB a repository has
+      - &objects
+        name: compiled objects of the last push to main
+        if: env.PRESET == 'linux-clang'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: ccache-${{ runner.os }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-
+      - name: build
+        id: build
+        run: bash .github/linux.sh build
+      - name: test
+        run: bash .github/linux.sh test -R "$ONLY" -E "$NOT|$LEFT_OUT"
+      - &failures
+        name: the tests that failed
+        if: failure()
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} .github/failed_tests.py build
+      - name: OpenGL ES in software
+        if: ${{ !cancelled() && matrix.gl && steps.build.outcome == 'success' }}
+        env:
+          GL: ${{ matrix.gl }}
+        run: bash .github/linux.sh gl "$GL"
+      - &page
+        name: hand their names to the summary
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: failed-${{ github.job }}-${{ strategy.job-index }}
+          path: ${{ env.FAILED_TESTS_PAGE }}
+          if-no-files-found: ignore
+          retention-days: 7
+
+  fuzz:
+    needs: moved
+    if: *wanted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      PRESET: linux-fuzz
+    steps:
+      - *checkout
+      - name: inputs the last nights found
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: build
+        id: build
+        run: bash .github/linux.sh build
+      - name: two minutes for each harness
+        run: bash .github/linux.sh fuzz
+      - name: keep the inputs
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+      - *page
+
+  double:
+    needs: moved
+    if: *wanted
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      PRESET: linux-clang
+    steps:
+      - *checkout
+      - *objects
+      - name: two builds of one commit are equal
+        run: bash .github/linux.sh double
+
+  macos:
+    needs: moved
+    if: *wanted
+    runs-on: xcode-27
+    timeout-minutes: 350
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      JOB_NAME: macos-noexcept
+    steps:
+      - *checkout
+      - name: build
+        run: |
+          flags="-O2 -DNDEBUG -gline-tables-only"
+          cmake --preset macos-noexcept -DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF -DCMAKE_C_FLAGS_RELWITHDEBINFO="$flags" -DCMAKE_CXX_FLAGS_RELWITHDEBINFO="$flags"
+          cmake --build --preset macos-noexcept
+      - name: test
+        env:
+          # the virtual machine's graphics device is below the engine's floor
+          JAGE_RHI_NO_NATIVE_DEVICE: 1
+        run: ctest --preset macos-noexcept --no-tests=error -j 3 --output-junit "$PWD/build/tests.xml" -E "$DRAWING|$LEFT_OUT"
+      - *failures
+      - *page
+
+  windows:
+    name: ${{ matrix.preset }}${{ matrix.part && ', ' }}${{ matrix.part }}
+    needs: moved
+    if: *wanted
+    runs-on: windows-2025
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { preset: windows-msvc, only: '.', not: '^$' }
+          - { preset: windows-clangcl-asan, part: 'scripting, streaming and tools', only: '^(scripting|streaming|tools)\.', not: '^$' }
+          - { preset: windows-clangcl-asan, part: the rest, only: '.', not: '^(scripting|streaming|tools)\.' }
+    env:
+      PRESET: ${{ matrix.preset }}
+      JOB_NAME: ${{ matrix.preset }} ${{ matrix.part }}
+      ONLY: ${{ matrix.only }}
+      NOT: ${{ matrix.not }}
+      # line tables name every place of a stack; cl has no such option and writes its whole debug information
+      LINE_TABLES: ${{ matrix.preset == 'windows-clangcl-asan' && '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT= "-DCMAKE_C_FLAGS_DEBUG=/Od /Ob0 -gline-tables-only -gcodeview" "-DCMAKE_CXX_FLAGS_DEBUG=/Od /Ob0 -gline-tables-only -gcodeview"' || '' }}
+    steps:
+      - name: long paths
+        run: git config --system core.longpaths true
+      - *checkout
+      - name: tools
+        shell: bash
+        run: bash .github/windows-tools.sh
+      - name: build
+        shell: cmd
+        run: |
+          call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+          set "PATH=%LLVM%;%PATH%"
+          cmake --preset %PRESET% %LINE_TABLES% || exit /b 1
+          cmake --build --preset %PRESET% || exit /b 1
+      - name: test
+        shell: cmd
+        run: |
+          call "%VCVARS%" -vcvars_ver=14.44 || exit /b 1
+          set "PATH=%LLVM%;%PATH%"
+          ctest --preset %PRESET% --no-tests=error -j 4 --output-junit "%CD%\build\tests.xml" -R "%ONLY%" -E "%NOT%|%DRAWING%|%LEFT_OUT%"
+      - *failures
+      - *page
+
+  summary:
+    needs: [moved, linux, fuzz, double, macos, windows]
+    if: ${{ !cancelled() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: failed-*
+          path: failed
+      - name: one page of what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p failed
+          {
+            echo "## Jobs that failed"
+            echo
+            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | select(.conclusion // "success" | IN("success", "skipped") | not) | "- [\(.name)](\(.html_url)): \(.conclusion), \([.steps[] | select(.conclusion == "failure") | .name] | join(", "))"'
+            echo
+            echo "## Tests that failed"
+            echo
+            find failed -name '*.md' -exec cat {} +
+          } > page.md
+          # a page holds 1 MiB
+          head -c 1000000 page.md >> "$GITHUB_STEP_SUMMARY"

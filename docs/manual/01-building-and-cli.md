@@ -847,8 +847,34 @@ includes still compiles everything.
 
 macOS and Windows build on the machine and with the compiler of the release. The machines are shared,
 so `JAGE_TIMING_ASSERT=0` lets a test print its time bounds without failing on them.
-**Run workflow** on GitHub also runs those groups, in six Linux jobs with Mesa software rendering.
 Linux checks the floating-point policy and generated documentation against the build.
+
+### The night
+
+`.github/workflows/nightly.yml` runs once a day at 01:30 UTC and by hand with **Run workflow**. Its first
+job compares `main` with the last night that was green and ends the run when nothing has moved.
+
+| Job | What it runs |
+|---|---|
+| `linux-clang`, nine parts | the `DRAWING` groups, with Mesa as the graphics device in software |
+| `linux-tsan` and `linux-asan`, three parts each | every test of the preset under the thread or the address sanitizer |
+| `linux-ubsan` and `linux-noexcept`, two parts each | every test under the undefined behaviour sanitizer and without exceptions and RTTI |
+| `fuzz` | each fuzz harness of `linux-fuzz` for two minutes |
+| `double` | `tools/gates/double_build.sh linux-clang`, two builds of one commit that must have the same bytes |
+| `macos` | `macos-noexcept` without the `DRAWING` groups |
+| `windows-msvc` and `windows-clangcl-asan`, the second in two parts | the tests of the preset without the `DRAWING` groups |
+
+The sanitizer parts and `linux-noexcept` run without a graphics device. Only the OpenGL ES tests named in a
+row's `gl` draw there, once Mesa is installed after the other tests. No machine of the night has a screen or
+a graphics card, so tests that need one run on a machine of your own.
+
+Each part builds for itself and ends within 350 minutes. The ctest `tools.night` fails when a test is in
+no part of a preset or in two. When a part grows too long, split its row in two. `linux-clang` takes the compiled objects the last push kept. The
+other presets compile everything, as their objects would push those of `build.yml` out of the cache.
+
+After a red night the job `summary` writes one page with the jobs and the tests that failed. It opens no
+issue. Of a fuzz harness it names the kind of failure and not the input, because the page is public. Run
+the harness with `--only` on your machine to find the input, and report it as `SECURITY.md` says.
 
 ### Build and test a change
 
@@ -995,7 +1021,7 @@ A section that a page may not show yet has a `section` line: its heading stays, 
 
 Both trees run `tools.framework_release_evidence` with the built CLI on the `game` and `coop` templates in every native profile except the server. CMake registers the test before it defines the CLI target and resolves the executable path when it generates the build. Only our tree runs the checklist tests that read the release workflow.
 
-The public workflow runs only on a public repository. Its Linux steps are in `.github/linux.sh`. On a fresh Ubuntu 24.04 checkout with Git, CA certificates and Python 3, run `bash .github/linux.sh checks`, `bash .github/linux.sh build`, `bash .github/linux.sh test -E "$DRAWING|$LEFT_OUT"` with the two expressions from the workflow and `bash .github/linux.sh gates`, which checks the build's floating point and its generated pages. `LEFT_OUT` names the tests that need more than the machine has: `core.module_dirs` configures and builds the whole engine a second time. For a drawing job the third command is `TEST_JOBS=1 bash .github/linux.sh test -R "^($TEST_GROUP)\."` with one entry from the matrix. `TEST_JOBS` is the number of tests at once, as many as the machine has cores by default. Each step reports elapsed seconds, the change in used space and free space in KiB. Between the build and the tests the script deletes the compiled object files, which the tests do not need and which take the room their temporary files want, and prints the free space of the checkout and of the temporary folder. To build again afterwards start from a fresh build folder. Check peak space as well. A [standard hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) has 14 GB of SSD space. The workflow gives a build 350 minutes within the [six hour job limit](https://docs.github.com/en/actions/reference/limits).
+The public workflow runs only on a public repository. Its Linux steps are in `.github/linux.sh`. On a fresh Ubuntu 24.04 checkout with Git, CA certificates and Python 3, run `bash .github/linux.sh checks`, `bash .github/linux.sh build`, `bash .github/linux.sh test -E "$DRAWING|$LEFT_OUT"` with the two expressions from the workflow and `bash .github/linux.sh gates`, which checks the build's floating point and its generated pages. `LEFT_OUT` names the tests that need more than the machine has: `core.module_dirs` configures and builds the whole engine a second time. For a part of the night, set `PRESET` to its preset and pass `test -R "$ONLY" -E "$NOT|$LEFT_OUT"` with the two patterns of its row, with `JAGE_REQUIRE_VULKAN=1` and `TEST_JOBS=2` for `linux-clang`. `bash .github/linux.sh gl`, `double` and `fuzz` are the night's other steps. `TEST_JOBS` is the number of tests at once, as many as the machine has cores by default. Each step reports elapsed seconds, the change in used space and free space in KiB. Between the build and the tests the script deletes the compiled object files, which the tests do not need and which take the room their temporary files want, and prints the free space of the checkout and of the temporary folder. To build again afterwards start from a fresh build folder. Check peak space as well. A [standard hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) has 14 GB of SSD space. The workflow gives a build 350 minutes within the [six hour job limit](https://docs.github.com/en/actions/reference/limits).
 
 Use `python3 -I tools/open/replay_linux.py --plan tools/open/public` to check the commands and the partition of the drawing tests. To measure a clean export on a reserved Docker host, pass the repository made by `--repo` in place of `tools/open/public` and omit `--plan`. Each job starts in a fresh `ubuntu:24.04` container with no restored caches. It installs the prerequisites, clones the local export from a read-only mount and runs the workflow script. The log shows seconds per step and the peak increase in disk use sampled once a second from before installation, including the checkout, caches and temporary files. Use a disk with no other writers. A failed job, a missing measurement, a peak above 14 GB or a job over its time budget fails the replay.
 

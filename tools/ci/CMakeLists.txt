@@ -160,6 +160,8 @@ endif()
 jage_python_test(NAME tools.package_commit COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_package_commit.py --self-test)
 # the steps of a release that need no build, and what its workflow keeps (manual 01, "How a release is made")
 jage_python_test(NAME tools.release_archive COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_release_archive.py)
+# the jobs of a push and of the night run every test once (manual 01, "CI")
+jage_python_test(NAME tools.night COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_night.py ${CMAKE_CTEST_COMMAND} ${JAGE_BINARY_ROOT})
 # the engine's core and parts stay within their download sizes (manual 01, "Engine parts"); both packaging scripts run the gate on the night's feed
 jage_python_test(NAME tools.package_sizes COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_package_sizes.py)
 # the symbols package of a Windows engine holds the PDB of each of its programs, by GUID and age, and the engine package none (manual 28, "A crash report of the engine's own programs")
