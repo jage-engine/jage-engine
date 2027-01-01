@@ -1,10 +1,11 @@
-// The world terrain and a Lit object in a program without the shader compiler, as a built game's player draws them (manual 28, "A request the pack lacks").
+// The world terrain, a graph that samples it and a Lit object in a program without the shader compiler, as a built game's player draws them (manual 28, "A request the pack lacks").
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -12,11 +13,13 @@
 #include <vector>
 
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/json.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/thread.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/renderer/gpu.hpp"
+#include "jage/renderer/graph_materials.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/rhi/rhi.hpp"
@@ -36,8 +39,8 @@ namespace p = jage::platform;
 
 namespace {
 constexpr std::uint32_t kSide = 32;
-constexpr std::string_view kReduced = "JAGE_TERRAIN_REDUCED", kLitForward = "lit.slang\tfsLit<", kPackLacks = "is not in the game's shader pack: its draws";
-enum class Shot { Terrain, Lit };
+constexpr std::string_view kReduced = "JAGE_TERRAIN_REDUCED", kLitForward = "lit.slang\tfsLit<", kSampleCells = "JAGE_TERRAIN_SAMPLE_CELLS=1", kPackLacks = "is not in the game's shader pack: its draws";
+enum class Shot { Terrain, Sampler, Lit };
 
 float flat_ground(std::int64_t, std::int64_t, const void*) { return 0.0f; }
 
@@ -62,7 +65,7 @@ struct Said {
 struct Drawn {
     bool rendered = false;
     std::vector<std::uint8_t> pixels;
-    std::vector<std::uint32_t> variants;  // of every terrain or Lit bucket of the last frame
+    std::vector<std::uint32_t> variants;  // of every bucket of the shot's own kind in the last frame
     std::uint64_t worker_stages = 0;
     int frames = 0;
     Said said;
@@ -74,7 +77,7 @@ bool centre_drawn(const std::vector<std::uint8_t>& px) {
     return !(c[0] == 255 && c[1] == 0 && c[2] == 255);
 }
 
-// A flat tile with stochastic layers in a frame of the low forms, or a Lit cube in a frame with gi.bounce, from straight above; no shadow view, so only the forward pass asks a variant.
+// A flat tile with stochastic layers in a frame of the low forms, bare or under a plate whose graph samples it, or a Lit cube in a frame with gi.bounce, from straight above; no shadow view, so only the forward pass asks a variant.
 void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uint32_t samples = 0, bool dynamic_gi = false) {
     std::string error;
     void* previous_user = nullptr;
@@ -90,7 +93,7 @@ void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uin
     tr::detail::Stage stage;
     rn::RenderSettings s = tr::detail::check_settings(kSide, kSide);
     std::unique_ptr<tr::TerrainRenderer> terrain;
-    if (shot == Shot::Terrain) {
+    if (shot != Shot::Lit) {
         jage::scene::WorldTerrain wt;
         wt.set = true; wt.samples = 513; wt.quantum = 1.0 / 1024.0; wt.layers = {"l0", "l1"};
         jage::scene::WorldGrid wg;
@@ -108,6 +111,25 @@ void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uin
         s.low_forms = true;
         s.shadow_filter = 1;
         s.terrain_shadows = false;
+        if (shot == Shot::Sampler) {
+            namespace j = jage::core::json;
+            constexpr std::uint64_t kPlate = 3593;
+            std::string text;
+            j::Value look;
+            j::ParseError bad;
+            if (!p::read_text(p::join(JAGE_TERRAIN_FIXTURES, "terrain_at_position_unlit.material.json"), text) || !j::parse(text, look, bad)) return;
+            if (j::Value* props = look.find("properties")) props->set("_Marker", j::Value(1.0));
+            std::vector<std::string> issues;
+            const auto plate = stage.world.create<jage::scene::Transform, rn::MeshRenderer>();
+            stage.world.get<jage::scene::Transform>(plate)->position = {256, 1, 256};
+            rn::MeshRenderer* mr = stage.world.get<rn::MeshRenderer>(plate);
+            mr->mesh.id = kPlate;
+            mr->material.id = kPlate;
+            rnd.bind_mesh(kPlate, rnd.meshes().add_primitive("pack-fallback/plate", rn::make_plane(20.0f, 1)));
+            rnd.bind_material(kPlate, rn::load_graph_material(rnd.materials(), rnd.textures(), "pack-fallback/sampler", look, JAGE_TERRAIN_FIXTURES, {}, issues));
+            stage.world.advance_tick();
+            if (!issues.empty()) return;
+        }
     } else {
         constexpr std::uint64_t kCube = 3592;
         const auto cube = stage.world.create<jage::scene::Transform, rn::MeshRenderer>();
@@ -144,7 +166,8 @@ void draw(jage::rhi::Device& dev, Shot shot, bool threaded, Drawn& out, std::uin
         p::sleep_ns(5'000'000);
     }
     out.rendered = out.frames > 0 && error.empty();
-    for (const rn::Bucket& b : rnd.buckets()) if (shot == Shot::Lit || b.shader == rn::kTerrainShader || b.shader == rn::kTerrainHolesShader) out.variants.push_back(b.variant);
+    for (const rn::Bucket& b : rnd.buckets())
+        if (shot == Shot::Lit || (shot == Shot::Sampler ? b.shader.starts_with("ShaderGraph:") : b.shader == rn::kTerrainShader || b.shader == rn::kTerrainHolesShader)) out.variants.push_back(b.variant);
     out.worker_stages = rnd.threaded_stages_made();
     if (threaded) rnd.set_threaded_pipelines(false);
     dev.wait_idle();
@@ -162,19 +185,19 @@ std::vector<std::string> lines_of(const std::string& text) {
     return out;
 }
 
-// One pack for the program, since it reports each miss once: every request the frames of both shots miss but the terrain's reduced form and
-// Lit's specialised forward fragments, compiled by the engine's own program until a round misses nothing new.
+// One pack for the program, since it reports each miss once: every request the shots' frames miss but the terrain's reduced form, a graph's
+// form with the ground's cells and Lit's specialised forward fragments, compiled by the engine's own program until a round misses nothing new.
 struct Pack {
     jage::test::TempDir tmp{"pack-fallback"};
     std::string dir = tmp.child("pack"), cache = tmp.child("cache");
-    std::set<std::string> packed, reduced, lit;
+    std::set<std::string> packed, reduced, sampled, lit;
     bool complete = false;
 
     // request lines, compiled into the pack
     bool add(const std::string& lines) {
         const std::string requests = tmp.child("requests.txt");
         JAGE_CHECK(p::write_text(requests, lines));
-        const std::string_view args[] = {"shader-precompile", requests, "--cache", dir};
+        const std::string_view args[] = {"shader-precompile", requests, "--cache", dir, "--project", tmp.path()};
         p::ProcessResult made;
         const bool ran = p::run_process(p::ProgramClass::Engine, JAGE_CLI, args, made) && made.exit_code == 0;
         if (!ran) std::printf("    jage shader-precompile: %s%s\n", made.stdout_text.c_str(), made.stderr_text.c_str());
@@ -198,7 +221,7 @@ struct Pack {
         const jage::test::StartRefusalExpected unpacked;  // a renderer starts once the pack holds its own shaders
         int rounds = 0;
         for (; rounds < 512; ++rounds) {
-            for (const Shot shot : {Shot::Terrain, Shot::Lit}) {
+            for (const Shot shot : {Shot::Terrain, Shot::Sampler, Shot::Lit}) {
                 if (shot == Shot::Lit && !bounce) continue;
                 Drawn d;
                 draw(dev, shot, false, d);
@@ -206,7 +229,7 @@ struct Pack {
             std::string text, fresh;
             (void)p::read_text(sh::missing_requests_file(), text);
             for (std::string& line : lines_of(text)) {
-                std::set<std::string>* out = line.find(kReduced) != std::string::npos ? &reduced : line.find(kLitForward) != std::string::npos ? &lit : nullptr;
+                std::set<std::string>* out = line.find(kReduced) != std::string::npos ? &reduced : line.find(kSampleCells) != std::string::npos ? &sampled : line.find(kLitForward) != std::string::npos ? &lit : nullptr;
                 if (out != nullptr) out->insert(std::move(line));
                 else if (packed.insert(line).second) fresh += line + "\n";
             }
@@ -214,7 +237,8 @@ struct Pack {
             if (complete) break;
             if (!add(fresh)) return;
         }
-        std::printf("    pack: %zu requests in %d rounds, %zu reduced requests and %zu of Lit's specialised fragments left out\n", packed.size(), rounds, reduced.size(), lit.size());
+        std::printf("    pack: %zu requests in %d rounds, %zu reduced requests, %zu with the ground's cells and %zu of Lit's specialised fragments left out\n", packed.size(), rounds, reduced.size(), sampled.size(),
+                    lit.size());
     }
 };
 
@@ -227,6 +251,7 @@ public:
         JAGE_CHECK(p::create_directories(pack.dir) && p::create_directories(pack.cache));
         sh::set_precompiled_directory(pack.dir);
         sh::set_cache_directory(pack.cache);
+        project_.emplace(pack.tmp.path());  // the graph's generated source lies in the pack's folder, and a request names it from the project's root
         if (pack.packed.empty()) pack.fill(dev, rn::feature_refusal(dev.capabilities(), "gi.bounce").empty());
     }
     ~PackScope() { sh::set_precompiled_directory(pack_); sh::set_cache_directory(cache_); }
@@ -235,6 +260,7 @@ public:
     Pack* pack_made = nullptr;
 private:
     std::string cache_, pack_;
+    std::optional<sh::ProjectRootScope> project_;
 };
 
 void print_drawn(const char* where, const Drawn& d) {
@@ -341,6 +367,27 @@ JAGE_TEST(pack_fallback, a_pack_without_the_reduced_form_draws_the_stochastic_te
     check_same_picture(frame, worker);
 }
 
+// A graph whose form with the ground's cells is in no pack draws its plain form after one warning.
+JAGE_TEST(pack_fallback, a_sampling_graph_without_its_form_with_the_grounds_cells_draws_the_plain_one_on_the_frame_and_the_worker) {
+    JAGE_CHECK(!sh::compiler_available());
+    auto dev = jage::test::create_native_device("sampler-pack-fallback");
+    if (!dev || dev->capabilities().binding == jage::rhi::BindingModel::TextureSlots) return;
+    const PackScope scope(*dev);
+    JAGE_CHECK(scope.pack_made->complete && !scope.pack_made->sampled.empty());
+    if (!scope.pack_made->complete) return;
+
+    Drawn frame, worker;
+    draw(*dev, Shot::Sampler, false, frame);
+    draw(*dev, Shot::Sampler, true, worker);
+    for (const Drawn* d : {&frame, &worker}) {
+        print_drawn(d == &frame ? "frame" : "worker", *d);
+        JAGE_CHECK(d->rendered && centre_drawn(d->pixels) && !d->variants.empty());
+        for (const std::uint32_t v : d->variants) JAGE_CHECK((v & rn::kLitGraphCells) != 0u);
+        JAGE_CHECK(d->said.errors.empty() && d->said.warned("without the ground's stochastic sampling").size() == 1);
+    }
+    check_same_picture(frame, worker);
+}
+
 // Bug: the search for a missing Lit variant of a tier with gi.bounce ended at its twin without it, which such a pack lacks as well, and the
 // object was left out of the game. It draws through the every-path stages, said once for the variant.
 JAGE_TEST(pack_fallback, a_lit_variant_whose_twin_without_the_bounce_is_missing_too_draws_through_the_every_path_stages_on_the_frame_and_the_worker) {
@@ -386,6 +433,7 @@ JAGE_TEST(pack_fallback, a_change_of_the_samples_draws_through_the_programs_of_t
     const jage::test::TempDir tmp("pack-form");
     const std::string requests = tmp.child("requests.txt");
     std::set<std::string> known = scope.pack_made->packed;
+    known.insert(scope.pack_made->sampled.begin(), scope.pack_made->sampled.end());
     known.insert(scope.pack_made->reduced.begin(), scope.pack_made->reduced.end());
     std::vector<std::string> missed(scope.pack_made->lit.begin(), scope.pack_made->lit.end());  // reported once, by the pack's own rounds
     for (const Part held : {Centre, Covered}) {
@@ -455,6 +503,7 @@ JAGE_TEST(pack_fallback, a_scene_draws_through_the_programs_with_or_without_the_
         for (const p::FileInfo& file : files) JAGE_CHECK(p::copy_file(p::join(scope.pack_made->dir, file.name), p::join(dir, file.name)));
         sh::set_precompiled_directory(dir);
         std::set<std::string> known = scope.pack_made->packed;
+        known.insert(scope.pack_made->sampled.begin(), scope.pack_made->sampled.end());
         bool complete = false;
         for (int round = 0; round < 64 && !complete; ++round) {
             for (const bool dynamic_gi : {false, true}) { Drawn d; draw(*dev, Shot::Lit, false, d, 1, dynamic_gi); }
@@ -579,9 +628,11 @@ JAGE_TEST(pack_fallback, a_change_of_the_level_asks_only_for_programs_of_the_two
         for (const std::string& line : missed) if (known.insert(line).second) fresh += line + "\n";
         complete = fresh.empty();
         if (complete) break;
-        const std::string_view args[] = {"shader-precompile", requests, "--cache", dir};
+        const std::string_view args[] = {"shader-precompile", requests, "--cache", dir, "--project", scope.pack_made->tmp.path()};
         p::ProcessResult made;
-        JAGE_CHECK(p::write_text(requests, fresh) && p::run_process(p::ProgramClass::Engine, JAGE_CLI, args, made) && made.exit_code == 0);
+        const bool ran = p::write_text(requests, fresh) && p::run_process(p::ProgramClass::Engine, JAGE_CLI, args, made) && made.exit_code == 0;
+        if (!ran) std::printf("    jage shader-precompile: %s%s\n", made.stdout_text.c_str(), made.stderr_text.c_str());
+        JAGE_CHECK(ran);
     }
     JAGE_CHECK(complete && !listed.empty());
     if (!complete) return;

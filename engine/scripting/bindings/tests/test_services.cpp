@@ -16036,10 +16036,6 @@ JAGE_TEST(vegetation, cells_set_read_back_and_stats_through_csharp) {
     dd.name = "services-vegetation";
     std::unique_ptr<jage::rhi::Device> dev = jage::rhi::create_device(dd);
     if (!jage::test::require_graphics_device(dev != nullptr && dev->capabilities().backend != jage::rhi::Backend::Null, "vegetation cells through the surface")) return;
-    if (dev->capabilities().backend == jage::rhi::Backend::D3D12 && dev->capabilities().software) {
-        std::printf("    the meadow is not drawn on WARP, which compiles the plants' vertex program for longer than a wait lasts: Metal, Vulkan and a D3D12 graphics card check it\n");
-        return;
-    }
     const jage::jobs::ScopedStart pool;
     std::string error;
     jage::renderer::Renderer renderer(*dev);

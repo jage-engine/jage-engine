@@ -252,6 +252,7 @@ struct TerrainRenderer::Impl final : renderer::ProceduralSource, renderer::Terra
     [[nodiscard]] renderer::TerrainLayerMask terrain_layer_mask(std::uint32_t index) const noexcept override;
     [[nodiscard]] renderer::TerrainContact terrain_contact(double x, double z) const noexcept override;
     [[nodiscard]] bool terrain_relief(double x, double z, float& ground, float& height) const noexcept override;
+    [[nodiscard]] bool terrain_cells(const renderer::RenderSettings& settings) const noexcept override;
     void write_terrain_sample(renderer::Renderer& renderer, const renderer::RenderSettings& settings, std::vector<std::uint32_t>& words) override;
     void write_terrain_sample_records(renderer::Renderer& renderer, const renderer::RenderSettings& settings, bool all, renderer::TerrainSampleRecords& out) override;
     [[nodiscard]] bool upload(std::uint32_t slot, const RenderTile& t, std::string& error);

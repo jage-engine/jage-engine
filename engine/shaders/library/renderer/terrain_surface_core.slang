@@ -423,6 +423,28 @@ float loose_depth(float depth, float pixel) { return max(depth, min(pixel * 8.0,
 float soft_depth(float2 dpdx, float2 dpdy) { return clamp(0.06 + 0.026 * log2(max(abs(dpdx.x * dpdy.y - dpdx.y * dpdy.x), 1e-9) * (1.0 / 6.4e-5)), 0.06, 0.268); }
 #endif
 
+#ifdef JAGE_TERRAIN_HAS_CELLS
+// source: own, manual 42 "Sampling the surface from a mesh graph"
+StochasticCells terrain_cells_at<R : ITerrainLayerRecords>(R records, TerrainLayers l, uint4 idx, float4 w, bool parted, float2 position, float2 dpdx, float2 dpdy, int2 origin) {
+    StochasticCells cells = {};
+    float per_metre = l.cell_wrap * (1.0 / 1024.0);
+    if (per_metre <= 0.0) return cells;
+    bool read = parted;
+    for (uint k = 0u; k < 4u && !read; ++k) {
+        if (corner(w, k) <= 0.0) continue;
+        TerrainLayerData d = records.record(l.first + min(corner(idx, k), l.count - 1u));
+        float2 gx = dpdx * d.splat_st.xy, gy = dpdy * d.splat_st.xy;
+        read = d.pad0 != 0.0 && log2(max(max(length(gx), length(gy)) * d.mask_remap_offset.x, 1e-6)) - d.mask_remap_offset.y < 1.0;
+    }
+    if (read) {
+        StochasticParams sp = stochastic_params(l.cells);
+        sp.scale = 1.0;
+        cells = stochastic_cells_at(position * per_metre, dpdx * per_metre, dpdy * per_metre, sp, origin);
+    }
+    return cells;
+}
+#endif
+
 // The four quads around `local` blended bilinearly, each layer at `position` over its repeat, the colour map beyond the colour distance.
 // source: own, manual 42 "Material"
 public TerrainSurfaceOut terrain_surface_with<R : ITerrainLayerRecords, T : ITerrainTexels>(R records, T texels, TerrainFrame f, TerrainLayers l, uint slot, float2 local, float2 grid, float2 position, float2 dpdx, float2 dpdy, float distance, float3 n) {
@@ -484,10 +506,13 @@ public TerrainSurfaceOut terrain_surface_with<R : ITerrainLayerRecords, T : ITer
             float spec = 0.0, smooth = 0.0, metal = 0.0, spec_off = 0.0;
             bool maps = l.normal != 0u && (f.flags & kFlagNoNormalMaps) == 0u;
 #ifdef JAGE_TERRAIN_HAS_CELLS
-            // square cells, l.cell_wrap of them in 1024 m, computed lazily so faded or mean-only queries skip the search
             float per_metre = l.cell_wrap * (1.0 / 1024.0);
-            bool cells_ready = false;
-            StochasticCells cells = {};
+            bool parted = false;
+#if !JAGE_PROFILE_LOW && !defined(JAGE_TERRAIN_NO_MASKS) && defined(JAGE_TERRAIN_RELIEF) && !defined(JAGE_RELIEF_FLAT)
+            // where the relief alone parts the cells, one layer's count of them is read
+            parted = l.mask != 0u && (f.flags & kFlagNoMasks) != 0u && f.detail.steps != 0u && (distance - f.detail.fade_start) * f.detail.fade_inverse < 1.0;
+#endif
+            StochasticCells cells = terrain_cells_at(records, l, idx, w, parted, position, dpdx, dpdy, f.cells_origin);
 #endif
 #if !JAGE_PROFILE_LOW
             bool broken = false;
@@ -534,13 +559,7 @@ public TerrainSurfaceOut terrain_surface_with<R : ITerrainLayerRecords, T : ITer
                 apart = 1.0 - t * t * (3.0 - 2.0 * t);
                 bool alone = max(max(w.x, w.y), max(w.z, w.w)) > 0.999;
 #if defined(JAGE_TERRAIN_HAS_CELLS) && !defined(JAGE_RELIEF_FLAT)
-                if (alone && apart > 0.0 && per_metre > 0.0) {
-                    StochasticParams sp = stochastic_params(l.cells);
-                    sp.scale = 1.0;
-                    cells = stochastic_cells_at(position * per_metre, dpdx * per_metre, dpdy * per_metre, sp, f.cells_origin);
-                    cells_ready = true;
-                    alone = cells.count == 1u;
-                }
+                if (apart > 0.0 && per_metre > 0.0) alone = alone && cells.count == 1u;
 #endif
                 if (alone) apart = 0.0;
             }
@@ -569,12 +588,6 @@ public TerrainSurfaceOut terrain_surface_with<R : ITerrainLayerRecords, T : ITer
 #ifdef JAGE_TERRAIN_HAS_CELLS
                         float4 t;
                         if (d.pad0 != 0.0 && per_metre > 0.0) {
-                            if (!cells_ready) {
-                                StochasticParams sp = stochastic_params(l.cells);
-                                sp.scale = 1.0;
-                                cells = stochastic_cells_at(position * per_metre, dpdx * per_metre, dpdy * per_metre, sp, f.cells_origin);
-                                cells_ready = true;
-                            }
 #ifdef JAGE_TERRAIN_RELIEF
                             float2 mk_scale = d.splat_st.xy / per_metre;
                             if (d.mask_remap_offset.w > 0.0 && cells.count > 1u && f.detail.steps != 0u) {
@@ -712,12 +725,6 @@ public TerrainSurfaceOut terrain_surface_with<R : ITerrainLayerRecords, T : ITer
 #endif
                 float4 tex;
                 if (on) {
-                    if (!cells_ready) {
-                        StochasticParams sp = stochastic_params(l.cells);
-                        sp.scale = 1.0;
-                        cells = stochastic_cells_at(position * per_metre, dpdx * per_metre, dpdy * per_metre, sp, f.cells_origin);
-                        cells_ready = true;
-                    }
                     kk = d.splat_st.xy / per_metre;
 #ifdef JAGE_TERRAIN_RELIEF
                     mine = cells;

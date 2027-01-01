@@ -118,7 +118,10 @@ bool compile_generated(const std::string& path, std::string_view target, std::st
     const bool terrain_sample = has_source && source_text.find("import shadergraph_terrain;") != std::string::npos;
     std::vector<EntryPoint> entries(entry_points(domain).begin(), entry_points(domain).end());
     entries.insert(entries.end(), debug_entry_points(domain).begin(), debug_entry_points(domain).end());
-    for (const EntryPoint& e : entries) {
+    // the form the entries take where the terrain has a stochastic layer; the low profile and texture slots read no cells
+    const bool cells = terrain_sample && !shaders::slots_only(t) && !shaders::profile_rules(profile.empty() ? shaders::default_profile() : profile).low_variant;
+    for (const bool sampled : {false, true}) for (const EntryPoint& e : entries) {
+        if (sampled && !cells) break;
         shaders::CompileRequest req;
         req.source_path = path;
         req.entry = std::string(e.name);
@@ -128,16 +131,17 @@ bool compile_generated(const std::string& path, std::string_view target, std::st
         if (is_terrain_domain(domain)) req.defines.push_back("JAGE_TERRAIN_DOMAIN=1");
         else {
             if (uv23) req.defines.push_back("JAGE_GRAPH_UV23=1");
-            if (terrain_sample) req.defines.push_back("JAGE_TERRAIN_SAMPLE_CELLS=1");
+            if (sampled) req.defines.push_back("JAGE_TERRAIN_SAMPLE_CELLS=1");
         }
         if (e.no_light) req.defines.push_back("JAGE_NO_LIGHT=1");
         req.search_paths.push_back(platform::join(shaders::engine_library_path(), "rhi"));
         req.search_paths.push_back(platform::join(shaders::engine_library_path(), "renderer"));
         req.disabled_warnings = generated_disabled_warnings();
         const shaders::CompileResult r = std::move(shaders::compile_batch({&req, 1}).front());  // with its uniformity check
-        if (!r.ok) { error = std::string(e.name) + ": " + r.diagnostics; return false; }
+        const std::string name = std::string(e.name) + (sampled ? " with the terrain's cells" : "");
+        if (!r.ok) { error = name + ": " + r.diagnostics; return false; }
         char line[256];
-        std::snprintf(line, sizeof line, "%s: %zu bytes, %zu bindings, %zu non-uniform resource indices%s\n", std::string(e.name).c_str(), r.code.size(), r.bindings.size(), r.non_uniform.size(), r.diagnostics.empty() ? "" : ", diagnostics");
+        std::snprintf(line, sizeof line, "%s: %zu bytes, %zu bindings, %zu non-uniform resource indices%s\n", name.c_str(), r.code.size(), r.bindings.size(), r.non_uniform.size(), r.diagnostics.empty() ? "" : ", diagnostics");
         report += line;
         if (!r.diagnostics.empty()) report += r.diagnostics + "\n";
     }

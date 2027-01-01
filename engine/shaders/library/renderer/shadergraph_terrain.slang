@@ -3,6 +3,7 @@
 module shadergraph_terrain;
 __exported import shadergraph;
 import terrain_sample;
+#include "records_ops.slang"
 
 #if JAGE_BINDLESS_SLOTS && defined(JAGE_TERRAIN_DOMAIN)
 import terrain_cdlod_common;
@@ -18,7 +19,7 @@ void sg_terrain_sample_units() {
     bool layered = m.terrain_layer_count != 0u;
     terrain_sample_textures(m.splat_array, layered ? m.base_map : 0u, layered ? 0u : m.base_map);
 #else
-    Material m = material_record(sg_material);
+    Material m = material_at(sg_material);
     terrain_sample_textures(m.splat_array, m.control_array, m.holes_map);
 #endif
 #endif

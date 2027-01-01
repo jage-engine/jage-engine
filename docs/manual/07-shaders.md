@@ -1370,7 +1370,8 @@ with 0 indexable arrays. On 2026-12-23 the largest is `lit.slang` `fsLit<2147483
 places, once for unlit materials and once for lit ones: a stage calls it once, and `unlit_surface` gives that call an unlit
 material's surface. A lookup that a stage inlines has one call site: `clipmap_sky`
 calls `sample_level` once in its level loop, for the finer level first and the coarser one it blends into on the next
-pass, where a second call site held 20,266 records. `shaders.compile` `every_debug_view_group_compiles_clean`
+pass, where a second call site held 20,266 records. The search for the ground's stochastic cells stands once ahead of the loops that
+read through it (chapter 42, "Measured: the cells' search in a stage"). `shaders.compile` `every_debug_view_group_compiles_clean`
 compiles all 9 debug fragment entries across all 7 groups on Metal, SPIR-V and GLSL on every host.
 
 ## Low-profile Lit budget

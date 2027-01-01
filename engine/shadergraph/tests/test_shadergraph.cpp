@@ -2113,6 +2113,7 @@ JAGE_TEST(shadergraph, terrain_surface_at_position_compiles_for_all_targets_and_
             const bool ok = sg::compile_generated(ts_path, target, profile, report, error);
             if (!ok) std::printf("    terrain_sample compile %s %s: %s\n", target, profile, error.c_str());
             JAGE_CHECK(ok);
+            JAGE_CHECK(report.contains("vsMain: ") && report.contains("vsMain with the terrain's cells: ") == (pi == 0));
             JAGE_CHECK(report.find("diagnostics") == std::string::npos);
             JAGE_CHECK(report.find(" 0 non-uniform") != std::string::npos && report.find("s, 1 non-uniform") == std::string::npos);
         }
@@ -2140,6 +2141,12 @@ JAGE_TEST(shadergraph, terrain_surface_at_position_compiles_for_all_targets_and_
         JAGE_CHECK(cf_gen.source.find("import shadergraph_terrain;") != std::string::npos);
         std::string cf_path, report;
         JAGE_CHECK(sg::write_generated(cf_gen, cf_path, error) && sg::compile_generated(cf_path, "metal", "", report, error));
+        for (const char* target : {"glsl-es-indexed", "wgsl"}) {
+            report.clear();
+            const bool ok = sg::compile_generated(cf_path, target, "", report, error);
+            if (!ok) std::printf("    terrain sample on %s: %s\n", target, error.c_str());
+            JAGE_CHECK(ok && report.contains("vsMain: ") && !report.contains("with the terrain's cells"));
+        }
     }
 
     // Terrain-domain graph with TerrainSurfaceAtPosition compiles cleanly across all targets and profiles.

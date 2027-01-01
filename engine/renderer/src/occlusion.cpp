@@ -590,7 +590,7 @@ void Renderer::occlusion_plan(const RenderSettings& settings, std::uint32_t samp
             // the forward pass leaves a draw out until its own program is made: its depth would hide what shows there
             if (occlusion_pipeline(okey).valid() && !b.undrawn && forward_made(b, pipeline_key(b, samples, b.form, !frame_scene_hdr_, blended_motion_))) flags |= kBucketOccluder;
             if (o.prepass.size() != known) {
-                const FeatureCensus occ_scene{stats_.dbuffer, prepass_wants_layers_, shore_frame(), snow_frame(), wet_frame()};
+                const FeatureCensus occ_scene{stats_.dbuffer, prepass_wants_layers_, shore_frame(), snow_frame(), wet_frame(), terrain_sample_cells_};
                 check_occlusion_key_in_census(b, settings, occ_scene, okey);
             }
         }

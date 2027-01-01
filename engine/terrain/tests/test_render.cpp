@@ -5490,6 +5490,59 @@ JAGE_TEST(surface_hook, terrain_domain_graph_with_3d_texture_compiles_and_matche
     }
 }
 
+// The pack of a world with a stochastic terrain holds a sampling graph's stages with the ground's cells and without, any other world's the plain ones alone.
+JAGE_TEST(surface_hook_census, a_sampling_graph_is_asked_in_both_forms_beside_a_stochastic_terrain_and_plain_beside_another) {
+    auto dev = jage::test::create_native_device("terrain-sample-census");
+    if (!dev || dev->capabilities().binding == r::BindingModel::TextureSlots) return;
+    namespace p = jage::platform;
+    namespace sh = jage::shaders;
+    namespace j = jage::core::json;
+    constexpr std::string_view kCells = ";JAGE_TERRAIN_SAMPLE_CELLS=1;";
+    const jage::test::TempDir tmp("terrain-sample-census", true);
+    const std::string log = p::join(tmp.path(), "requests.txt");
+    std::string error, text;
+    j::Value look;
+    j::ParseError bad;
+    JAGE_CHECK(p::read_text(p::join(JAGE_TERRAIN_FIXTURES, "terrain_at_position_unlit.material.json"), text) && j::parse(text, look, bad));
+    jage::scene::WorldTerrain wt;
+    wt.set = true; wt.samples = 129; wt.quantum = 1.0 / 1024.0; wt.layers = {"l0", "l1"};
+    jage::scene::WorldGrid wg;
+    wg.cell = 128.0; wg.count_x = wg.count_z = 1;
+    for (const bool stochastic : {false, true}) {
+        rn::Renderer rnd(*dev);
+        JAGE_CHECK(rnd.init(error));
+        std::vector<std::string> issues;
+        const std::uint32_t mesh = rn::load_graph_material(rnd.materials(), rnd.textures(), "terrain-test/census-look", look, JAGE_TERRAIN_FIXTURES, {}, issues);
+        const rn::MaterialStore::GraphShader* graph = rnd.materials().graph_shader(rnd.materials().shader_of(mesh));
+        tr::TerrainMaterial tm;
+        tm.layers = tr::synthetic_layers(2, 32);
+        tm.compression = tr::LayerCompression::None;
+        tm.stochastic.enabled = stochastic;
+        const auto ground = tr::TerrainRenderer::create(rnd, wt, wg, 1, tm, error);
+        JAGE_CHECK(issues.empty() && graph != nullptr && ground != nullptr);
+        if (graph == nullptr || ground == nullptr) return;
+        const std::string file(p::file_name(graph->source_path));
+        sh::set_request_log(log);
+        JAGE_CHECK(rnd.census(tr::detail::check_settings(32, 32), rn::ShaderCensus{}) > 0u);
+        sh::set_request_log("");
+        std::set<std::string> plain, cells;
+        JAGE_CHECK(p::read_text(log, text));
+        for (std::size_t at = 0, end = 0; at < text.size(); at = end + 1) {
+            end = std::min(text.find('\n', at), text.size());
+            const std::string_view line(text.data() + at, end - at);
+            std::vector<std::string_view> f;  // key, status, then the request: its form, path, entry, stage, target, profile, two switches, defines
+            for (std::size_t from = 0, tab = 0; tab != std::string_view::npos; from = tab + 1) f.push_back(line.substr(from, (tab = line.find('\t', from)) == std::string_view::npos ? tab : tab - from));
+            if (f.size() < 11 || p::file_name(f[3]) != file) continue;
+            std::string defines = f[10].empty() ? ";" : ";" + std::string(f[10]) + ";";
+            const std::size_t with = defines.find(kCells);
+            if (with != std::string::npos) defines.erase(with, kCells.size() - 1);
+            (with != std::string::npos ? cells : plain).insert(std::string(f[4]) + defines);
+        }
+        std::printf("    %s terrain: %zu stages of the graph plain, %zu with the cells\n", stochastic ? "a stochastic" : "a plain", plain.size(), cells.size());
+        JAGE_CHECK(!plain.empty() && (stochastic ? cells == plain : cells.empty()));
+    }
+}
+
 JAGE_TEST(surface_hook_census, census_binds_terrain_graph_domains_and_precompiled_pack_draws_without_compiles) {
     auto dev = jage::test::create_native_device("terrain-surface-hook-census");
     if (!dev) return;
@@ -5551,6 +5604,7 @@ JAGE_TEST(surface_hook_census, census_binds_terrain_graph_domains_and_precompile
     sh::set_precompiled_directory("");
     sh::set_cache_directory(census_cache);
     sh::set_request_log(req_log);
+    std::vector<std::string> features;
     r::record_pipelines(true);
     {
         rn::Renderer rnd(*dev);
@@ -5572,6 +5626,7 @@ JAGE_TEST(surface_hook_census, census_binds_terrain_graph_domains_and_precompile
         JAGE_CHECK(rnd.materials().shader_of(tgh_id).starts_with("TerrainGraphHoles:"));
         rn::RenderSettings s = tr::detail::check_settings(32, 32);
         JAGE_CHECK(rnd.census(s, rn::ShaderCensus{}) > 0u);
+        features = rnd.census_listed_features();
     }
     const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
     r::record_pipelines(false);
@@ -5607,6 +5662,7 @@ JAGE_TEST(surface_hook_census, census_binds_terrain_graph_domains_and_precompile
     {
         rn::Renderer rnd(*dev);
         JAGE_CHECK(rnd.init(error));
+        rnd.set_listed_forms(features);
         jage::scene::WorldTerrain wt;
         wt.set = true; wt.samples = 513; wt.quantum = 1.0 / 1024.0; wt.layers = {"l0"};
         jage::scene::WorldGrid wg;
@@ -7593,6 +7649,101 @@ void sample_scene_on(std::unique_ptr<r::Device> dev) {
 
 JAGE_TEST(sample_at, mesh_matches_terrain_across_profiles_and_modes) {
     sample_scene_on(jage::test::create_native_device("terrain-sample-at"));
+}
+
+// Bug: every graph that samples the terrain compiled the search for the ground's cells, with no stochastic layer in the world.
+// A terrain that comes with one keeps the plate's form until the one with the cells is made, and no frame waits or loses the plate.
+JAGE_TEST(sample_at, a_sampling_graph_holds_the_grounds_cells_only_over_a_stochastic_terrain_and_keeps_its_form_meanwhile) {
+    auto dev = jage::test::create_native_device("terrain-sample-cells");
+    if (!dev || dev->capabilities().binding == r::BindingModel::TextureSlots) return;
+    namespace p = jage::platform;
+    namespace j = jage::core::json;
+    std::string error, text;
+    jage::scene::WorldTerrain wt;
+    wt.set = true; wt.samples = 129; wt.quantum = 1.0 / 1024.0; wt.layers = {"l0", "l1"};
+    jage::scene::WorldGrid wg;
+    wg.cell = 128.0; wg.count_x = wg.count_z = 1;
+    tr::WorldTiles tiles;
+    JAGE_CHECK(tiles.open_function(wt, wg, &flat_zero, nullptr, error));
+    j::Value look;
+    j::ParseError bad;
+    JAGE_CHECK(p::read_text(p::join(JAGE_TERRAIN_FIXTURES, "terrain_at_position_unlit.material.json"), text) && j::parse(text, look, bad));
+    if (j::Value* props = look.find("properties")) props->set("_Marker", j::Value(1.0));
+
+    const jage::test::TempDir tmp("terrain-sample-cells", true);
+    const std::string log = p::join(tmp.path(), "requests.txt");
+    jage::shaders::set_request_log(log);
+    struct LogOff { ~LogOff() { jage::shaders::set_request_log(""); } } log_off;
+    const auto asked_with_cells = [&] {
+        std::string lines;
+        std::size_t n = 0;
+        JAGE_CHECK(p::read_text(log, lines) && lines.find("fsMain") != std::string::npos);
+        for (std::size_t at = lines.find("JAGE_TERRAIN_SAMPLE_CELLS=1"); at != std::string::npos; at = lines.find("JAGE_TERRAIN_SAMPLE_CELLS=1", at + 1)) ++n;
+        return n;
+    };
+
+    rn::Renderer rnd(*dev);
+    JAGE_CHECK(rnd.init(error));
+    tr::detail::Stage stage;
+    tr::detail::stage_view(stage, tr::detail::kClearColor, 50.0f, 500.0f);
+    tr::detail::aim(stage, {64, 30, 64}, {64, 0, 64}, {0, 0, -1});
+    std::vector<std::string> issues;
+    constexpr std::uint64_t kPlate = 882101, kLook = 882102;
+    rnd.bind_mesh(kPlate, rnd.meshes().add_primitive("terrain-test/cells-plate", rn::make_plane(20.0f, 1)));
+    rnd.bind_material(kLook, rn::load_graph_material(rnd.materials(), rnd.textures(), "terrain-test/cells-look", look, JAGE_TERRAIN_FIXTURES, {}, issues));
+    JAGE_CHECK(issues.empty());
+    const jage::ecs::Entity plate = stage.world.create<jage::scene::Transform, rn::MeshRenderer>();
+    stage.world.get<jage::scene::Transform>(plate)->position = {64, 1, 64};
+    stage.world.get<rn::MeshRenderer>(plate)->mesh.id = kPlate;
+    stage.world.get<rn::MeshRenderer>(plate)->material.id = kLook;
+    rn::RenderSettings s = tr::detail::check_settings(64, 64);
+    s.depth_normals_prepass = true;
+
+    std::unique_ptr<tr::TerrainRenderer> ground;
+    const auto stand = [&](bool cells) {
+        tr::TerrainMaterial tm;
+        tm.layers = tr::synthetic_layers(2, 32);
+        tm.compression = tr::LayerCompression::None;
+        tm.stochastic.enabled = cells;
+        auto next = tr::TerrainRenderer::create(rnd, wt, wg, 1, tm, error);
+        tr::RenderTile tile;
+        JAGE_CHECK(next != nullptr && tiles.bake(0, 0, tile, error) && next->add(std::move(tile), error));
+        ground = std::move(next);
+    };
+    std::vector<std::uint8_t> px;
+    const auto plate_drawn = [&] { const auto c = pixel_at(px, 64, 32, 32); return c[0] < 15 && c[1] > 240 && c[2] > 170; };
+    const auto form_is = [&](bool cells) {
+        std::size_t draws = 0, alike = 0;
+        for (const std::vector<rn::Bucket>* view : {&rnd.buckets(), &rnd.shadow_buckets()})
+            for (const rn::Bucket& b : *view) if (b.shader.starts_with("ShaderGraph:")) { ++draws; alike += ((b.variant & rn::kLitGraphCells) != 0u) == cells ? 1u : 0u; }
+        return draws != 0u && alike == draws;
+    };
+
+    stand(false);
+    for (int frame = 0; frame < 2; ++frame) JAGE_CHECK(rnd.render_to_image(stage.world, s, px, error));
+    const std::size_t over_plain = asked_with_cells();
+    std::printf("    over a terrain without a stochastic layer: %zu requests with the cells\n", over_plain);
+    JAGE_CHECK(plate_drawn() && form_is(false) && over_plain == 0u);
+
+    rnd.set_threaded_pipelines(true, 0, 200'000'000);
+    bool made_before = false;
+    for (const bool cells : {true, false, true}) {
+        stand(cells);
+        int frames = 0, former = 0, bare = 0;
+        for (const jage::test::HangDeadline deadline(120.0); deadline.open() && (frames == 0 || !form_is(cells) || rnd.threaded_jobs_unfinished() != 0); ++frames) {
+            stage.world.advance_tick();
+            if (!rnd.render_to_image(stage.world, s, px, error)) { JAGE_CHECK(false); break; }
+            former += form_is(cells) ? 0 : 1;
+            bare += plate_drawn() ? 0 : 1;
+        }
+        std::printf("    to a terrain %s: %d frames, %d in the former form, %d without the plate\n", cells ? "with cells" : "without", frames, former, bare);
+        JAGE_CHECK(form_is(cells) && bare == 0);
+        // frames went on while the worker, held back before each pipeline, made the form no frame had drawn
+        if (!made_before && cells) JAGE_CHECK(former >= 2);
+        made_before = made_before || cells;
+    }
+    rnd.set_threaded_pipelines(false);
+    JAGE_CHECK(asked_with_cells() > 0u);
 }
 
 namespace {

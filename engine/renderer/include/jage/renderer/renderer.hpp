@@ -1386,6 +1386,8 @@ public:
     // The terrain's own height there and how far the drawn ground lies over it, metres; false while it is not known on the CPU (manual 42, "Relief").
     [[nodiscard]] virtual bool terrain_relief(double x, double z, float& ground, float& height) const noexcept { (void)x; (void)z; (void)ground; (void)height; return false; }
     [[nodiscard]] virtual std::string_view key() const noexcept = 0;
+    // Whether a graph that samples the block reads a layer of it through stochastic sampling's cells under these settings (manual 15, "Stochastic sampling").
+    [[nodiscard]] virtual bool terrain_cells(const RenderSettings& settings) const noexcept { (void)settings; return false; }
     // Writes the frame's block as 32-bit words relative to the renderer's render origin; an empty vector means nothing to sample.
     virtual void write_terrain_sample(Renderer& renderer, const RenderSettings& settings, std::vector<std::uint32_t>& words) = 0;
     // The same for a device whose draws read no buffer by table index; `all` asks for every word, not only the changed ones.
@@ -1509,6 +1511,7 @@ struct FeatureCensus {
     bool shore_surf = false;        // specialised Lit and Lit/GroundSplat buckets read the camera's shore field (kLitShore)
     bool lying_snow = false;        // the surfaces that take it draw with the lying snow as well as without (Renderer::snow_bit)
     bool wet_surfaces = false;      // the same surfaces draw wet as well as dry (Renderer::wet_bit)
+    bool terrain_cells = false;     // the terrain has a stochastic layer: the graphs that sample it draw with its cells as well as without (kLitGraphCells)
 };
 // Subsystems that need a mesh asset's vertices on the CPU (the VFX Mesh shape): bind_project_assets hands them each one a document names.
 using MeshPrimitiveSink = void (*)(std::uint64_t asset_id, const assets::MeshPrimitive& primitive);
@@ -3096,6 +3099,7 @@ private:
     [[nodiscard]] PipelineKey split_forward_key(const Bucket& b, std::uint32_t samples, bool ldr) const;  // that of a blended bucket in a frame that splits at its opaques
     [[nodiscard]] PipelineKey frame_forward_key(const Bucket& b, std::uint32_t samples) const;  // the key this frame's warm-up makes for the bucket's forward draw
     [[nodiscard]] bool keeps_former_form(Bucket& b, PipelineKey& key, bool without_split, bool shade_once);
+    void keep_ground_pair(Bucket& b, PipelineKey& key, std::uint32_t samples);
     // The settings every pipeline is keyed by, held together (held_settings.cpp).
     struct KeyedSettings {
         std::uint32_t msaa = 0, shadow_filter = 0, debug_view = 0, impostor_march_steps = 0;
@@ -3122,6 +3126,8 @@ private:
     struct TurnedSettings {
         bool shadows = true, sun_visibility = false, local_visibility = false, sky_visibility = false, dynamic_gi = false;
         bool post = true, post_effects = true, auto_exposure = true, requires_depth_texture = false, requires_opaque_texture = false, rain_wetness = true, water_wet_banks = true;
+        bool terrain = true;
+        TerrainSample terrain_sample = TerrainSample::Full;
         bool terrain_layers = true, terrain_lod = true, terrain_stochastic = true, terrain_relief = false;
         GiBounce gi_bounce = GiBounce::Off;
         SceneClipmapTier scene_clipmap = SceneClipmapTier::High;
@@ -4360,6 +4366,7 @@ private:
     std::set<std::pair<std::uint32_t, std::uint32_t>> skipped_shadow_stages_;
     void take_ready_shadow_pipelines();
     [[nodiscard]] bool record_stage_shadow_pending(std::uint32_t program, std::uint32_t variant, std::uint32_t cull, std::uint32_t layout, bool flipped);
+    [[nodiscard]] bool stage_shadow_made(std::uint32_t program, std::uint32_t variant, std::uint32_t cull, std::uint32_t layout, bool flipped) const;  // asks for nothing
     std::uint32_t slot_shadows_ = 0, slot_shadow_views_ = 0, slot_shadow_instances_ = 0, slot_shadow_materials_ = 0, slot_shadow_camera_ = 0, slot_shadow_vs_camera_ = 0, slot_packed_camera_ = 0;
     std::uint32_t slot_packed_views_ = 0, slot_packed_instances_ = 0, slot_packed_materials_ = 0;  // vsPacked's
     rhi::TextureHandle shadow_atlas_;
@@ -4920,7 +4927,7 @@ private:
     void warm_ahead_materials(const RenderSettings& settings, std::uint32_t lit_frame, std::uint32_t samples);
     // the draw `b` of `old` with `material` in its place: that one's program and state, without the resolved sun's bit
     [[nodiscard]] Bucket follower_bucket(const Bucket& b, const GpuMaterial& old, std::uint32_t material, const GpuMaterial& rec, const RenderSettings& settings, std::uint32_t lit_frame);
-    [[nodiscard]] bool follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec);  // its caster's pipeline is made, or none is needed
+    [[nodiscard]] bool follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec, std::uint32_t cells);  // its caster's pipeline is made, or none is needed
     std::vector<Bucket> ahead_buckets_;  // of ProceduralDraw::ahead: the warm-up asks their pipelines
     struct GroupDraw { std::uint64_t group = 0; Bucket bucket; };
     std::vector<GroupDraw> group_draws_;       // of the bound groups still held: the warm-up asks their pipelines
@@ -5093,6 +5100,13 @@ private:
     std::uint64_t terrain_sample_list_version_ = 0, terrain_sample_warned_version_ = 0;
     bool terrain_sample_buf_warned_ = false;
     void upload_terrain_sample(const RenderSettings& settings);
+    bool terrain_sample_cells_ = false;  // this frame's block holds a layer read through cells
+    [[nodiscard]] bool terrain_cells(const RenderSettings& settings) const noexcept;
+    [[nodiscard]] bool samples_terrain(std::uint32_t program) const noexcept;  // a mesh or plant graph that reads the sample block
+    [[nodiscard]] bool samples_terrain(std::string_view shader) const noexcept;
+    [[nodiscard]] bool census_terrain_cells(const RenderSettings& settings) const;
+    // The frame's bit of such a graph's variant, 0 of every other program's
+    [[nodiscard]] std::uint32_t cells_bit(std::uint32_t program) const noexcept { return terrain_sample_cells_ && samples_terrain(program) ? static_cast<std::uint32_t>(kLitGraphCells) : 0u; }
     void apply_material_sampler_rule(const RenderSettings& settings);
     bool metal_quad_guard_ = false;
     void apply_metal_quad_guard(bool on);

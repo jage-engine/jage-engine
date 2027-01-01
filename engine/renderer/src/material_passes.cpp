@@ -172,7 +172,7 @@ std::uint32_t program_variant(const ProgramInfo& info, std::uint32_t variant) {
     return variant & ((&info == &kFlatGraphProgram ? static_cast<std::uint32_t>(kLitGraphSingleProbe) : 0u) | static_cast<std::uint32_t>(kLitBounce) | snow_form(info) | wet_form(info) | (info.dbuffer_fs != nullptr ? static_cast<std::uint32_t>(kLitDBuffer) : 0u) | (info.debug_fs != nullptr ? static_cast<std::uint32_t>(kLitDebug) : 0u) |
                       (has_cells_form(info) ? static_cast<std::uint32_t>(kLitStochastic) : 0u) | (has_masks_form(info) ? static_cast<std::uint32_t>(kLitTerrainMasks | kTerrainFrameBits) : 0u) |
                       (has_groups_form(info) ? static_cast<std::uint32_t>(kLitTerrainGroups) : 0u) | (has_relief_form(info) ? static_cast<std::uint32_t>(kLitTerrainRelief | kLitTerrainReliefFlat) : 0u) |
-                      (is_mesh_graph(info) ? static_cast<std::uint32_t>(kLitSkinSplit | kLitGraphOpaque | kLitReduced) : 0u) | (info.dn != nullptr ? kLitStraightEdges | (has_sun_read(variant) ? static_cast<std::uint32_t>(kLitSunRead) : 0u) : 0u));
+                      (is_mesh_graph(info) ? static_cast<std::uint32_t>(kLitSkinSplit | kLitGraphOpaque | kLitReduced | kLitGraphCells) : 0u) | (info.dn != nullptr ? kLitStraightEdges | (has_sun_read(variant) ? static_cast<std::uint32_t>(kLitSunRead) : 0u) : 0u));
 }
 // A program's row, a graph's by its domain, so a terrain graph keeps its cells form apart as the world terrain does.
 template <class Programs>
@@ -189,7 +189,7 @@ std::string fixed_forward_entry(const ProgramInfo& info, std::uint32_t variant) 
 r::CullMode cull_of(std::uint32_t unity_cull) { return unity_cull == 0 ? r::CullMode::None : unity_cull == 1 ? r::CullMode::Front : r::CullMode::Back; }
 // Lit and Lit/GroundSplat: variant 0 is the every-path stage set, which draws what any specialised variant draws but stochastic sampling.
 bool has_every_path(const ProgramInfo& info) { return info.specialised_fs != nullptr && std::strcmp(info.fs, info.specialised_fs) != 0; }
-// The next variant to try for one the pack lacks: without the resolved sun shadow, without straight edges, without gi.bounce, dry, a graph's form with its clips, the world terrain's full lighting or the every-path stages, last without the lying snow; itself at the end.
+// The next variant to try for one the pack lacks: without the resolved sun shadow, without straight edges, without gi.bounce, dry, a graph's form without the ground's cells and with its clips, the world terrain's full lighting or the every-path stages, last without the lying snow; itself at the end.
 std::uint32_t fallback_variant_of(const ProgramInfo& info, bool graph, std::uint32_t variant) {
     // a pack whose tiers have no resolved sun shadow, no straight shadow edges or no gi.bounce holds the forms without them
     if (&info == &kFlatGraphProgram && (variant & kLitGraphSingleProbe) != 0) return variant & ~static_cast<std::uint32_t>(kLitGraphSingleProbe);
@@ -197,6 +197,7 @@ std::uint32_t fallback_variant_of(const ProgramInfo& info, bool graph, std::uint
     if (has_straight_edges(variant)) return without_straight_edges(variant);
     if ((variant & kLitBounce) != 0) return variant & ~static_cast<std::uint32_t>(kLitBounce);
     if ((variant & wet_form(info)) != 0) return variant & ~wet_form(info);
+    if (is_mesh_graph(info) && (variant & kLitGraphCells) != 0) return variant & ~static_cast<std::uint32_t>(kLitGraphCells);
     std::uint32_t next = variant;
     if (graph) next &= ~static_cast<std::uint32_t>(kLitGraphOpaque | kLitReduced);
     else if (has_masks_form(info) && (variant & kTerrainFrameBits) != 0) next &= ~static_cast<std::uint32_t>(kTerrainFrameBits);
@@ -302,7 +303,7 @@ r::Format device_shadow_format(r::Device& dev) noexcept {
 }
 
 // The stages a program variant draws with, in build order; `layers` and `plane` add the depth-normals fragment with those targets, `shadow` the shadow caster stages.
-std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file, std::uint32_t variant, bool layers, const std::vector<std::string>& warnings, bool motion = false, bool depth = false, bool ldr = false, r::Format shadow_fmt = r::Format::R32Float, StageGroup debug_group = 0, bool shadow = false, bool coverage = false, bool terrain_sample = false, bool plane = false) {
+std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file, std::uint32_t variant, bool layers, const std::vector<std::string>& warnings, bool motion = false, bool depth = false, bool ldr = false, r::Format shadow_fmt = r::Format::R32Float, StageGroup debug_group = 0, bool shadow = false, bool coverage = false, bool plane = false) {
     std::vector<StageAsk> asks;
     const std::string f(file);
     const bool specialised = info.specialised_fs != nullptr && (variant & kLitSpecialised) != 0;
@@ -317,7 +318,7 @@ std::vector<StageAsk> stage_asks(const ProgramInfo& info, std::string_view file,
         if (terrain_domain) defs.insert(defs.begin(), "JAGE_TERRAIN_DOMAIN=1");
         else {
             if (uv23_graph) defs.insert(defs.begin(), "JAGE_GRAPH_UV23=1");
-            if (terrain_sample) defs.emplace_back("JAGE_TERRAIN_SAMPLE_CELLS=1");
+            if (is_mesh_graph(info) && (variant & kLitGraphCells) != 0) defs.emplace_back("JAGE_TERRAIN_SAMPLE_CELLS=1");
         }
         if (add_packed && shadow_fmt == r::Format::RGBA8Unorm) defs.emplace_back("JAGE_SHADOW_PACKED=1");
         if (add_half && shadow_fmt == r::Format::R16Float) defs.emplace_back("JAGE_SHADOW_HALF=1");
@@ -441,7 +442,6 @@ struct Renderer::StageSource {
     std::string file;
     bool graph = false;
     bool metal_quad_guard = false;
-    bool terrain_sample = false;
     MaterialPass pass = MaterialPass::Forward;
     bool fragment_only = false;
     bool on_first_use = false;  // ShaderDesc::on_first_use of what is made
@@ -476,7 +476,7 @@ struct Renderer::StageSource {
         auto asks = stage_asks(*source.info, source.file, variant, p == MaterialPass::DepthNormalsLayers || p == MaterialPass::DepthNormalsLayersPlane,
                                source.graph ? shadergraph::generated_disabled_warnings() : std::vector<std::string>{},
                                !shadow && p == MaterialPass::ForwardMotion, !shadow && p == MaterialPass::ForwardDepth, !shadow && p == MaterialPass::ForwardLdr,
-                               device_shadow_format(device), shadow ? StageGroup{0} : debug_group, shadow, p == MaterialPass::ForwardCoverage, source.terrain_sample,
+                               device_shadow_format(device), shadow ? StageGroup{0} : debug_group, shadow, p == MaterialPass::ForwardCoverage,
                                p == MaterialPass::DepthNormalsPlane || p == MaterialPass::DepthNormalsLayersPlane);
         if (shadow) {
             std::erase_if(asks, [](const StageAsk& a) { return a.slot != StageSlot::ShadowVs && a.slot != StageSlot::ShadowFs; });
@@ -661,11 +661,8 @@ struct Renderer::PipelineJob {
 
 Renderer::StageSource Renderer::stage_source(std::uint32_t program) const {
     const MaterialProgram& prog = *programs_[program];
-    if (prog.graph) {
-        const bool sample = !shadergraph::is_terrain_domain(prog.domain) && (prog.requirements & shadergraph::kNeedsTerrainSample) != 0u;
-        return {&info_of_domain(prog.domain, prog.requirements), prog.source_path, true, metal_quad_guard_, sample};
-    }
-    return {&kPrograms[program], kPrograms[program].file, false, metal_quad_guard_, false};
+    if (prog.graph) return {&info_of_domain(prog.domain, prog.requirements), prog.source_path, true, metal_quad_guard_};
+    return {&kPrograms[program], kPrograms[program].file, false, metal_quad_guard_};
 }
 
 // Every stage of a request, reusing the stages at hand and asking each other one before giving up.
@@ -815,9 +812,9 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     const std::string& error = built.base.error;
     const bool missing = built.base.missing;
     const std::string name = label + " variant " + std::to_string(variant);
-    const std::uint32_t snow = snow_bit(program), wet = wet_bit(program);
+    const std::uint32_t snow = snow_bit(program), wet = wet_bit(program), cells = is_mesh_graph(info) ? static_cast<std::uint32_t>(kLitGraphCells) : 0u;
     const bool other_form = built.fallback != nullptr && built.fallback->ok && through == variant;
-    if (!other_form && is_mesh_graph(info) && lit_stands_for(prog.domain) && ((variant & ~snow) == 0 || ((through & ~snow) == 0 && built.fallback && !built.fallback->ok))) {
+    if (!other_form && is_mesh_graph(info) && lit_stands_for(prog.domain) && ((variant & ~(snow | cells)) == 0 || ((through & ~(snow | cells)) == 0 && built.fallback && !built.fallback->ok))) {
         for (auto& [shader, index] : graph_programs_) if (index == program) { index = kLitProgram; ++graph_remaps_; }
         core::emit(core::Severity::Error, "renderer", name + (missing ? " is not in the game's shader pack" : ": " + error) + "; its materials render with lit.slang");
         return nullptr;
@@ -838,7 +835,7 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     if (st.fallback && through == variant && lacks == 0) return drawn_stages(program, variant, debug_group);  // the same picture with the lookup and the inputs of the form the pack holds
     // the shaders library named each missing stage: say once what the variant's draws do instead
     const std::string head = name + " is not in the game's shader pack: its draws ";
-    const std::uint32_t lights = static_cast<std::uint32_t>(kLitBounce) | snow | wet, plain = without_shadow_forms(variant) & ~lights;
+    const std::uint32_t lights = static_cast<std::uint32_t>(kLitBounce) | snow | wet | cells, plain = without_shadow_forms(variant) & ~lights;
     std::string lost = has_straight_edges(variant) && !has_straight_edges(through) ? "without the straight shadow edges" : "";
     if ((variant & ~through & kLitBounce) != 0) lost += lost.empty() ? "without gi.bounce" : " and gi.bounce";
     if ((variant & ~through & snow) != 0) lost += lost.empty() ? "without the lying snow" : " and the lying snow";
@@ -848,6 +845,7 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     lose(kPlainLightStages, "traced reflections, planar probes, cookies and light profiles");
     lose(kNoSunShadowStages, "the sun's shadow");
     lose(kNoPenumbraStages, "the variable penumbra");
+    if ((variant & ~through & cells) != 0) lost += lost.empty() ? "without the ground's stochastic sampling" : " and the ground's stochastic sampling";
     const std::string and_lost = lost.empty() ? "" : ", " + lost, picture = lost.empty() ? "the same picture at a higher cost" : lost;
     if (!st.fallback) {
         core::emit(core::Severity::Error, "renderer", head + "are left out");
@@ -856,7 +854,7 @@ Renderer::MaterialStages* Renderer::material_stages(std::uint32_t program, std::
     else if ((through & ~lights) == plain) core::emit(core::Severity::Warning, "renderer", head + "go through variant " + std::to_string(through) + and_lost);
     // the world terrain's reduced form the pack lacks draws through the full lighting, which keeps its stochastic sampling
     else if (!prog.graph && has_masks_form(info)) core::emit(core::Severity::Warning, "renderer", head + "go through variant " + std::to_string(through) + " with the full lighting, " + picture);
-    else if ((variant & kLitStochastic) != 0)
+    else if ((variant & kLitStochastic) != 0 && cells == 0u)
         core::emit(core::Severity::Error, "renderer", head + "go through the every-path stages, which draw the plain tiling without stochastic sampling" + and_lost);
     else if (prog.graph) core::emit(core::Severity::Warning, "renderer", head + "go through variant " + std::to_string(through) + " with its clips, " + picture);
     else core::emit(core::Severity::Warning, "renderer", head + "go through the every-path stages, " + ((variant & kLitDebug) != 0 ? "without the debug view" + and_lost : picture));
@@ -891,12 +889,11 @@ bool Renderer::ask_material(std::string_view shader, std::uint32_t variant, bool
         const MaterialStore::GraphShader* graph = materials_->graph_shader(shader);
         if (graph == nullptr) return false;
         const ProgramInfo& info = info_of_domain(graph->domain, graph->requirements);
-        const bool sample = !shadergraph::is_terrain_domain(graph->domain) && (graph->requirements & shadergraph::kNeedsTerrainSample) != 0u;
-        asks = stage_asks(info, graph->source_path, program_variant(info, layers || plane ? depth_normals_variant(kMaterialPrograms, variant) : variant), layers, shadergraph::generated_disabled_warnings(), motion, depth, ldr, sfmt, group, shadow, coverage, sample, plane);
+        asks = stage_asks(info, graph->source_path, program_variant(info, layers || plane ? depth_normals_variant(kMaterialPrograms, variant) : variant), layers, shadergraph::generated_disabled_warnings(), motion, depth, ldr, sfmt, group, shadow, coverage, plane);
     } else {
         const std::uint32_t program = program_of(shader);
         const ProgramInfo& info = kPrograms[program];
-        asks = stage_asks(info, info.file, program_variant(info, layers || plane ? depth_normals_variant(program, variant) : variant), layers, {}, motion, depth, ldr, sfmt, group, shadow, coverage, false, plane);
+        asks = stage_asks(info, info.file, program_variant(info, layers || plane ? depth_normals_variant(program, variant) : variant), layers, {}, motion, depth, ldr, sfmt, group, shadow, coverage, plane);
     }
     bool ok = true;
     // the layers, plane, motion, depth and ldr forms are one more stage of the variant, whose other stages its plain form asks
@@ -966,6 +963,10 @@ std::uint32_t Renderer::material_program(std::string_view shader) {
 
 std::uint32_t Renderer::program_requirements(std::uint32_t program) const noexcept {
     return program < programs_.size() && programs_[program] != nullptr ? programs_[program]->requirements : 0u;
+}
+bool Renderer::samples_terrain(std::uint32_t program) const noexcept {
+    return program >= kMaterialPrograms && program < programs_.size() && programs_[program] != nullptr && !shadergraph::is_terrain_domain(programs_[program]->domain) &&
+           (programs_[program]->requirements & shadergraph::kNeedsTerrainSample) != 0u;
 }
 
 bool msaa_depth_resolve_capable(const r::Capabilities& caps) noexcept {
@@ -1324,7 +1325,8 @@ bool Renderer::forward_made(const Bucket& b, const PipelineKey& key) const {
 // A bucket whose form is in the making keeps one it drew with: other frame bits or targets, a fading level whole; `without_split`: skin only by its lookup.
 bool Renderer::keeps_former_form(Bucket& b, PipelineKey& key, bool without_split, bool shade_once) {
     constexpr std::uint32_t sun = kLitSunRead;
-    const std::array<std::uint32_t, 6> frame{sun, kLitBounce, wet_bit(b.program), kLitShore, kLitDBuffer, snow_bit(b.program)};
+    // a graph has no form for the camera's shore field: its own bit there is the ground's cells
+    const std::array<std::uint32_t, 6> frame{sun, kLitBounce, wet_bit(b.program), samples_terrain(b.program) ? kLitGraphCells : kLitShore, kLitDBuffer, snow_bit(b.program)};
     // the bits between the dithered form and the one that draws a level whole; a graph's differ in its discard
     std::uint32_t whole = b.variant & std::uint32_t{kLitLodFade};
     if (const GpuMaterial* rec = materials_->record(b.material); rec != nullptr) whole |= graph_opaque_bit(b.program, *rec, false) & ~b.variant;
@@ -1394,6 +1396,21 @@ bool Renderer::keeps_former_form(Bucket& b, PipelineKey& key, bool without_split
         }
     }
     return false;
+}
+
+// The prepass reads the ground as the forward pass does: until both have this frame's cells, the two that read it the other way stay.
+void Renderer::keep_ground_pair(Bucket& b, PipelineKey& key, std::uint32_t samples) {
+    const auto prepass_key = [&](const Bucket& x) { return DepthNormalsKey{x.program, depth_normals_variant(x.program, x.variant), unpack_render_state(x.render_state).cull, prepass_wants_layers_, x.layout, x.flipped, prepass_wants_plane_}; };
+    const DepthNormalsKey own = prepass_key(b);
+    if (depth_normals_pipeline(own.program, own.variant, own.cull, own.layers, own.layout, own.flipped, own.plane).valid() || !depth_normals_in_making(own)) return;
+    Bucket other = b;
+    other.variant ^= static_cast<std::uint32_t>(kLitGraphCells);
+    const PipelineKey former = frame_forward_key(other, samples);
+    const auto it = depth_normals_pipelines_.find(depth_normals_form_of(prepass_key(other)));
+    if (it == depth_normals_pipelines_.end() || !it->second.valid() || !forward_made(other, former)) return;
+    if (b.depth_equal && equal_programs(former, equal_pass(other, samples), false) != MaterialPrograms::Made) b.depth_equal = false;
+    b.variant = other.variant;
+    key = former;
 }
 
 r::PipelineHandle Renderer::pipeline(const PipelineKey& key) {
@@ -1793,7 +1810,9 @@ void Renderer::install_shadow_stages(std::uint32_t program, std::uint32_t shadow
     const StageSource source = stage_source(program);
     const std::string label = prog.graph ? prog.graph_label : "material program " + source.file;
     const std::string name = label + " variant " + std::to_string(shadow_variant) + " shadow";
-    core::emit(core::Severity::Error, "renderer", built.base.missing ? name + " is not in the game's shader pack: its casters are left out" : name + ": " + built.base.error);
+    if (built.base.missing && prog.graph && samples_terrain(program) && (shadow_variant & kLitGraphCells) != 0u)
+        core::emit(core::Severity::Warning, "renderer", name + " is not in the game's shader pack: its casters read the ground without its stochastic sampling");
+    else core::emit(core::Severity::Error, "renderer", built.base.missing ? name + " is not in the game's shader pack: its casters are left out" : name + ": " + built.base.error);
 }
 
 const Renderer::ShadowStages* Renderer::shadow_stages(std::uint32_t program, std::uint32_t variant) JAGE_LIFETIMEBOUND {
@@ -2697,6 +2716,11 @@ bool Renderer::record_stage_shadow_pending(std::uint32_t program, std::uint32_t 
     if (pending_stage_shadow_.contains(key)) return true;
     if (stages_in_making(program, v, 0, MaterialPass::Shadow)) { skipped_shadow_stages_.emplace(program, v); return true; }
     return false;
+}
+
+bool Renderer::stage_shadow_made(std::uint32_t program, std::uint32_t variant, std::uint32_t cull, std::uint32_t layout, bool flipped) const {
+    const auto it = stage_shadow_pipelines_.find({program, program_variant(program_row(programs_, program), lit_caster_variant(variant)), cull, layout, flipped});
+    return it != stage_shadow_pipelines_.end() && it->second.valid();
 }
 
 bool Renderer::stages_in_making(std::uint32_t program, std::uint32_t variant, StageGroup debug_group, MaterialPass pass) const {

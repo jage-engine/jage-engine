@@ -5080,6 +5080,47 @@ JAGE_TEST(compile, the_terrain_lit_fragments_stay_within_their_size_budget) {
     JAGE_CHECK(over == 0u);
 }
 
+// Bug: a stage held the search for the ground's three cells once for each corner of a quad and for its relief, up to eight times.
+// What the cells may add to a stage, over the same stage without them (manual 42, "Sampling the surface from a mesh graph").
+JAGE_TEST(compile, a_stage_searches_the_grounds_cells_once) {
+    const std::string lib = sh::engine_library_path();
+    struct Reader { const char* file; const char* entry; sh::Stage stage; const char* define; std::uint64_t spirv, dxil; };
+    constexpr Reader kReaders[] = {{"plain_lit_plants.slang", "vsPlainPlants", sh::Stage::Vertex, "JAGE_TERRAIN_SAMPLE_CELLS=1", 2400, 1700},
+                                   {"terrain_cdlod.slang", "fsTerrain", sh::Stage::Fragment, "JAGE_TERRAIN_CELLS=1", 1500, 1250}};
+    std::vector<sh::Target> targets{sh::Target::Spirv};
+    std::string why;
+    if (sh::target_compiles(sh::Target::Dxil, why)) targets.push_back(sh::Target::Dxil);
+    else std::printf("    no DXIL: %s\n", why.c_str());
+    std::vector<sh::CompileRequest> requests;
+    for (const sh::Target target : targets)
+        for (const Reader& reader : kReaders)
+            for (const bool cells : {false, true}) {
+                sh::CompileRequest& req = requests.emplace_back();
+                req.source_path = p::join(p::join(lib, "renderer"), reader.file);
+                req.search_paths = {p::join(lib, "rhi"), p::join(lib, "renderer")};
+                req.stage = reader.stage;
+                req.target = target;
+                req.entry = reader.entry;
+                if (cells) req.defines = {reader.define};
+            }
+    const std::vector<sh::CompileResult> results = compile_files(requests);
+    const auto instructions = [](const sh::CompileResult& r, sh::Target target) -> std::uint64_t {
+        sh::DxilMetrics m;
+        std::string error;
+        if (!r.ok) std::printf("    %s\n", r.diagnostics.c_str());
+        if (!r.ok || target == sh::Target::Spirv) return r.ok ? spirv_instructions(r.code) : 0u;
+        return sh::dxil_metrics(r.code, m, error) ? m.instructions : 0u;
+    };
+    for (std::size_t i = 0; i + 1 < requests.size(); i += 2) {
+        const Reader& reader = kReaders[i / 2 % std::size(kReaders)];
+        const sh::Target target = requests[i].target;
+        const std::uint64_t plain = instructions(results[i], target), cells = instructions(results[i + 1], target), most = target == sh::Target::Spirv ? reader.spirv : reader.dxil;
+        std::printf("    %s %s: %llu instructions, %llu with the cells, which may add %llu\n", reader.entry, std::string(sh::target_name(target)).c_str(), static_cast<unsigned long long>(plain),
+                    static_cast<unsigned long long>(cells), static_cast<unsigned long long>(most));
+        JAGE_CHECK(plain != 0u && cells > plain && cells - plain <= most);
+    }
+}
+
 // Bug: with gi.bounce off the cells' light reads stayed in every forward fragment behind a switch and cost up to 0.77 ms of a frame.
 JAGE_TEST(compile, the_bounce_read_is_only_in_the_fragments_compiled_for_it) {
     const std::string lib = sh::engine_library_path();

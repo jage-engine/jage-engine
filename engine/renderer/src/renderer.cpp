@@ -540,17 +540,18 @@ const std::string& scene_pipeline_group() {
 [[maybe_unused]] const bool g_feature_groups = !post_pipeline_group().empty() && !particle_pipeline_group().empty() && !scene_pipeline_group().empty();
 
 namespace {
-// The variant bits a surface that `lies` in the weather draws with: the plain form first, which every pack holds, then those the content adds.
+// The variant bits a surface draws with where it `lies` in the weather or `samples` the terrain: the plain form first, which every pack holds, then those the content adds.
 struct LyingForms {
-    std::array<std::uint32_t, 4> bits{};
+    std::array<std::uint32_t, 8> bits{};
     std::size_t count = 1;
     [[nodiscard]] const std::uint32_t* begin() const noexcept { return bits.data(); }
     [[nodiscard]] const std::uint32_t* end() const noexcept { return bits.data() + count; }
 };
-LyingForms lying_forms(std::uint32_t program, const FeatureCensus& scene, bool lies) noexcept {
+LyingForms lying_forms(std::uint32_t program, const FeatureCensus& scene, bool lies, bool samples) noexcept {
     LyingForms f;
     if (lies && scene.lying_snow) f.bits[f.count++] = Renderer::snow_bit(program);
     if (lies && scene.wet_surfaces) for (std::size_t k = 0, dry = f.count; k < dry; ++k) f.bits[f.count++] = f.bits[k] | Renderer::wet_bit(program);
+    if (samples && scene.terrain_cells) for (std::size_t k = 0, plain = f.count; k < plain; ++k) f.bits[f.count++] = f.bits[k] | static_cast<std::uint32_t>(kLitGraphCells);
     return f;
 }
 }  // namespace
@@ -668,6 +669,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     scene.shore_surf = census_shore_;
     scene.lying_snow = census_snow_;
     scene.wet_surfaces = census_wet_;
+    scene.terrain_cells = census_terrain_cells(settings);
     // a copy of every material per keyword set, recorded the way a script's change is
     std::vector<std::uint64_t> sources;
     for (const auto& [id, slot] : asset_materials_) sources.push_back(id);
@@ -743,17 +745,18 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     }
     const bool sun_read = census_prepass_plane_;
     for (const std::string& shader : materials_->graph_variant_shaders()) {
-        for (const std::uint32_t lying : lying_forms(kMaterialPrograms, scene, graphs_lie)) for (std::uint32_t form = 0; form < 8u; ++form) {
+        for (const std::uint32_t lying : lying_forms(kMaterialPrograms, scene, graphs_lie, samples_terrain(shader))) for (std::uint32_t form = 0; form < 8u; ++form) {
+            const bool dry = (lying & lying_bits(kMaterialPrograms)) == 0u;
             if (((form & 2u) != 0u && bounce_bit(settings) == 0u) || ((form & 4u) != 0u && !settings.shadow_straight_edges)) continue;
             const std::uint32_t v = ((form & 1u) != 0u ? static_cast<std::uint32_t>(kLitGraphOpaque) : 0u) | ((form & 2u) != 0u ? static_cast<std::uint32_t>(kLitBounce) : 0u) | ((form & 4u) != 0u ? static_cast<std::uint32_t>(kLitStraightEdges) : 0u) | lying;
             (void)ask_material(shader, v);
             if (census_ldr) (void)ask_material(shader, v, false, false, false, true);
             if (motion && census_hdr) (void)ask_material(shader, v, false, true);
             if (census_hdr) (void)ask_material(shader, v, false, false, true);
-            if (v == 0u && census_equal) (void)ask_material(shader, v, false, false, false, false, true);
-            if (lying == 0u && scene.rendering_layers) (void)ask_material(shader, v, true);
-            if (lying == 0u && sun_read) (void)ask_material(shader, v, false, false, false, false, false, true);
-            if (lying == 0u && sun_read && scene.rendering_layers) (void)ask_material(shader, v, true, false, false, false, false, true);
+            if ((v & ~static_cast<std::uint32_t>(kLitGraphCells)) == 0u && census_equal) (void)ask_material(shader, v, false, false, false, false, true);
+            if (dry && scene.rendering_layers) (void)ask_material(shader, v, true);
+            if (dry && sun_read) (void)ask_material(shader, v, false, false, false, false, false, true);
+            if (dry && sun_read && scene.rendering_layers) (void)ask_material(shader, v, true, false, false, false, false, true);
             // the frame's whole form is the one that also reads the resolved sun shadow
             if (!sun_read || ((form & 2u) == 0u && bounce_bit(settings) != 0u) || ((form & 4u) == 0u && settings.shadow_straight_edges)) continue;
             const std::uint32_t reads = v | static_cast<std::uint32_t>(kLitSunRead);
@@ -790,7 +793,10 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             if (program == kImpostorProgram) variant = impostor_variant(settings, *rec, fading, low_profile);
             if (program == kHlodProgram) variant = hlod_variant(settings, *rec, fading, low_profile);
             const bool shore = scene.shore_surf && takes_shore(program, variant);
-            const LyingForms on_it = lying_forms(program, scene, takes_snow(program, *rec, !opaque));
+            const bool samples = samples_terrain(shader);
+            const LyingForms on_it = lying_forms(program, scene, takes_snow(program, *rec, !opaque), samples);
+            // the forms of the stages that read nothing of the weather
+            const LyingForms grounds = lying_forms(program, scene, false, samples);
             const std::uint32_t queue = rec->queue != 0 ? rec->queue : (opaque ? 2000u : 3000u);
             const bool reads_sun = sun_read && takes_sun_read(program, variant, *rec, !opaque, queue, materials_->depth_normals(m));
             // a blended surface's pipelines draw with stages of their own; the forms of the inputs and the clipmap are ask_material's
@@ -821,7 +827,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             if (turn != 0u) ask_forward(variant ^ turn, false);
             if (census_equal && opaque && (rec->flags & kAlphaClip) != 0) {
                 for (const std::uint32_t v : {variant, variant ^ turn}) {
-                    (void)ask_material(shader, v, false, false, false, false, true);
+                    for (const std::uint32_t ground : grounds) (void)ask_material(shader, v | ground, false, false, false, false, true);
                     if (shore) (void)ask_material(shader, v | kLitShore, false, false, false, false, true);
                 }
             }
@@ -830,14 +836,14 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                 if (turn != 0u) ask_forward((variant ^ turn) | kLitDBuffer, false);
             }
             if (scene.rendering_layers && opaque && program_has_depth_normals(program)) {
-                (void)ask_material(shader, variant, true);
+                for (const std::uint32_t ground : grounds) (void)ask_material(shader, variant | ground, true);
                 if (shore && (variant & kLitAlphaClip) != 0u) (void)ask_material(shader, variant | kLitShore, true);
             }
             // every surface of the prepass writes the plane there, one that reads no shadow too
             const auto ask_plane = [&](std::uint32_t v) {
                 for (const bool layers : {false, true}) {
                     if (!sun_read || !opaque || !program_has_depth_normals(program) || (layers && !scene.rendering_layers)) continue;
-                    (void)ask_material(shader, v, layers, false, false, false, false, true);
+                    for (const std::uint32_t ground : grounds) (void)ask_material(shader, v | ground, layers, false, false, false, false, true);
                     if (shore && (v & kLitAlphaClip) != 0u) (void)ask_material(shader, v | kLitShore, layers, false, false, false, false, true);
                 }
             };
@@ -850,7 +856,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                 if (scene.decal_buffers) ask_forward(sv | kLitDBuffer, true);
                 ask_plane(sv);
                 if (scene.rendering_layers) {
-                    (void)ask_material(shader, sv, true);
+                    for (const std::uint32_t ground : grounds) (void)ask_material(shader, sv | ground, true);
                     if (shore && (variant & kLitAlphaClip) != 0u) (void)ask_material(shader, sv | kLitShore, true);
                 }
             }
@@ -1225,7 +1231,7 @@ std::vector<std::uint32_t> Renderer::material_census_layouts(std::uint32_t mater
 
 namespace {
 template <class Fn>
-void visit_material_variants(std::uint32_t program, bool mesh_graph, const GpuMaterial& rec, bool transparent, const RenderSettings& settings, std::uint32_t lit_frame,
+void visit_material_variants(std::uint32_t program, bool mesh_graph, bool samples, const GpuMaterial& rec, bool transparent, const RenderSettings& settings, std::uint32_t lit_frame,
                              bool low_profile, const FeatureCensus& scene, bool reads_sun, Fn&& fn) {
     const bool lit = program == Renderer::kLitProgram || program == Renderer::kGroundSplatProgram;
     const bool fades = settings.lod_cross_fade && (lit || program == Renderer::kHlodProgram || program == Renderer::kImpostorProgram || mesh_graph);
@@ -1239,7 +1245,7 @@ void visit_material_variants(std::uint32_t program, bool mesh_graph, const GpuMa
             if (switched && !lit) continue;
             const std::uint32_t v = switched ? (base ^ static_cast<std::uint32_t>(kLitEmission)) : base;
             const bool shore = scene.shore_surf && Renderer::takes_shore(program, v);
-            const LyingForms on_it = lying_forms(program, scene, Renderer::takes_snow(program, rec, transparent));
+            const LyingForms on_it = lying_forms(program, scene, Renderer::takes_snow(program, rec, transparent), samples);
             const auto forms = [&](std::uint32_t form) {
                 for (const std::uint32_t lying : on_it) {
                     for (const std::uint32_t edges : {form, without_straight_edges(form)}) {
@@ -1305,7 +1311,7 @@ Renderer::MaterialPassKeys Renderer::material_pass_keys(std::uint32_t program, s
     const bool sun_read = sun_visibility_asked(settings), reads_sun = sun_read && takes_sun_read(program, 0u, rec, transparent, queue, depth_normals_flag);
     const bool wants_occ = settings.occlusion != Occlusion::Off && material_is_occlusion_occluder(program, rec, transparent, queue, rs, eff_stencil);
     const bool opaque = !transparent && !color_only, cutout = opaque && material_is_cutout(program, rec, render_state);
-    visit_material_variants(program, program >= kMaterialPrograms && !is_terrain_graph_shader(shader), rec, transparent, settings, lit_frame, low_profile, scene, reads_sun, [&](std::uint32_t variant) {
+    visit_material_variants(program, program >= kMaterialPrograms && !is_terrain_graph_shader(shader), samples_terrain(shader), rec, transparent, settings, lit_frame, low_profile, scene, reads_sun, [&](std::uint32_t variant) {
         for (const std::uint32_t layout : layouts) {
             for (const bool flipped : {false, true}) {
                 if (flipped && !include_flipped) continue;
@@ -1495,9 +1501,10 @@ Renderer::CensusKeys Renderer::census_keys(std::uint32_t m, const std::string& s
     const bool lit = program == kLitProgram || program == kGroundSplatProgram;
     const bool fades = settings.lod_cross_fade && (lit || program == kHlodProgram || program == kImpostorProgram);
     const std::uint32_t scull = shadow_caster_cull(program, rec);
-    for (const bool fading : {false, true}) {
-        if (fading && !fades) continue;
-        const std::uint32_t sv = shadow_program_variant(program, rec, settings, fading, pass.low_profile);
+    const bool cells = pass.scene.terrain_cells && samples_terrain(shader);
+    for (const auto& [fading, ground] : {std::pair{false, 0u}, std::pair{true, 0u}, std::pair{false, static_cast<std::uint32_t>(kLitGraphCells)}}) {
+        if ((fading && !fades) || (ground != 0u && !cells)) continue;
+        const std::uint32_t sv = shadow_program_variant(program, rec, settings, fading, pass.low_profile) | ground;
         for (const std::uint32_t layout : layouts) {
             for (const bool flipped : {false, true}) {
                 if (flipped && !flipped_mat) continue;
@@ -2444,7 +2451,30 @@ std::uint64_t Renderer::terrain_sample_key() const noexcept {
     return core::xxh64(terrain_sample_words_.data(), terrain_sample_words_.size() * sizeof(std::uint32_t), terrain_sample_list_version_);
 }
 
+bool Renderer::samples_terrain(std::string_view shader) const noexcept {
+    const MaterialStore::GraphShader* g = is_graph_shader(shader) ? materials_->graph_shader(shader) : nullptr;
+    return g != nullptr && !shadergraph::is_terrain_domain(g->domain) && (g->requirements & shadergraph::kNeedsTerrainSample) != 0u;
+}
+
+// The low profile's stages read no cells, and texture slots' block holds none.
+bool Renderer::terrain_cells(const RenderSettings& settings) const noexcept {
+    return !low_profile_ && !slot_records_ && !terrain_sample_sources_.empty() && terrain_sample_sources_.front()->terrain_cells(settings);
+}
+
+// Whether a terrain of the content, resident or not yet, has a stochastic layer that the settings draw.
+bool Renderer::census_terrain_cells(const RenderSettings& settings) const {
+    if (low_profile_ || slot_records_ || !settings.terrain || !settings.terrain_layers || !settings.terrain_stochastic || settings.terrain_sample != TerrainSample::Full) return false;
+    for (std::uint32_t slot = 0; slot < materials_->count(); ++slot) {
+        const std::uint32_t m = materials_->handle_at(slot);
+        const GpuMaterial* rec = materials_->record(m);
+        const std::string_view shader = materials_->shader_of(m);
+        if (rec != nullptr && (rec->variant & kLitStochastic) != 0u && (shader == kTerrainShader || shader == kTerrainHolesShader || is_terrain_graph_shader(shader))) return true;
+    }
+    return false;
+}
+
 void Renderer::upload_terrain_sample(const RenderSettings& settings) {
+    terrain_sample_cells_ = false;
     terrain_sample_buffer_ = 0;
     terrain_sample_frame_ = frame_;
     materials_->refresh_graph_variants();
@@ -2480,6 +2510,7 @@ void Renderer::upload_terrain_sample(const RenderSettings& settings) {
     }
     terrain_sample_buf_warned_ = false;
     terrain_sample_buffer_ = idx + 1u;
+    terrain_sample_cells_ = terrain_cells(settings);
 }
 
 void Renderer::set_global_float(std::string_view name, float value) { const std::uint32_t w[4] = {float_bits(value), 0, 0, 0}; materials_->set_global(name, w); }
@@ -2654,15 +2685,15 @@ Bucket Renderer::follower_bucket(const Bucket& b, const GpuMaterial& old, std::u
     n.stencil_state = own.stencil_state; n.stencil_ref = own.stencil_ref;
     // the bits this frame gave the drawn bucket beyond its material's, where both take the same ones
     const bool fading = (b.variant & kLitLodFade) != 0 && b.program == kLitProgram;
-    const std::uint32_t frame_bits = without_sun_read(b.variant) & ~lit_bucket_variant(b.program, old.variant, lit_frame, settings, old, fading);
-    n.variant = lit_bucket_variant(n.program, rec.variant, lit_frame, settings, rec, fading) | (n.program == b.program || (n.program >= kMaterialPrograms && b.program >= kMaterialPrograms) ? frame_bits : 0u);
+    const std::uint32_t frame_bits = without_sun_read(b.variant) & ~lit_bucket_variant(b.program, old.variant, lit_frame, settings, old, fading) & ~(samples_terrain(b.program) ? static_cast<std::uint32_t>(kLitGraphCells) : 0u);
+    n.variant = lit_bucket_variant(n.program, rec.variant, lit_frame, settings, rec, fading) | (n.program == b.program || (n.program >= kMaterialPrograms && b.program >= kMaterialPrograms) ? frame_bits : 0u) | cells_bit(n.program);
     n.debug_group = own.debug_group;
     return n;
 }
 
-bool Renderer::follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec) {
+bool Renderer::follower_casts(const Bucket& b, const GpuMaterial& old, Bucket follower, const GpuMaterial& rec, std::uint32_t cells) {
     if (!program_has_shadow_stages(follower.program)) return true;
-    follower.variant = rec.variant;
+    follower.variant = rec.variant | (samples_terrain(follower.program) ? cells : 0u);
     if (b.shadow_cull == shadow_caster_cull(b.program, old)) follower.shadow_cull = shadow_caster_cull(follower.program, rec);
     return stage_shadow_pipeline(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped).valid() ||
            !record_stage_shadow_pending(follower.program, follower.variant, follower.shadow_cull, follower.layout, follower.flipped);
@@ -2692,7 +2723,7 @@ void Renderer::warm_ahead_materials(const RenderSettings& settings, std::uint32_
         }
         for (const Bucket& b : shadow_buckets_) {
             if (b.material != ahead.drawn) continue;
-            if (!follower_casts(b, *old, follower(b), *rec)) ahead.made = false;
+            if (!follower_casts(b, *old, follower(b), *rec, terrain_sample_cells_ ? static_cast<std::uint32_t>(kLitGraphCells) : 0u)) ahead.made = false;
         }
     }
 }
@@ -2732,11 +2763,19 @@ bool Renderer::procedural_ready(std::uint32_t material, const RenderSettings& se
         const auto it = pipelines_.find(split_forward_key(b, forward_samples(settings, camera_.camera), !scene_hdr_active(settings)));
         return it != pipelines_.end() ? it->second.valid() : pipeline_maker_ == nullptr;  // without a worker the warm-up makes it in the frame
     };
+    const std::uint32_t cells = samples_terrain(b.program) ? static_cast<std::uint32_t>(kLitGraphCells) : 0u;
+    b.variant |= cells_bit(b.program);
     // keeps_former_form draws the forms of the other gi.bounce state and those of the last frames
     const StageGroup own = b.debug_group;
     for (std::size_t i = 0; i <= kept_forms_.size(); ++i) {
         if (i != 0) b.debug_group = static_cast<StageGroup>((own & ~(kNoClipmapStages | kLightStages | kNoPenumbraStages)) | kept_forms_[i - 1]);
-        for (std::uint32_t bounce = 0; bounce < 2u; ++bounce, b.variant ^= static_cast<std::uint32_t>(kLitBounce)) if (made()) return true;
+        for (std::uint32_t bounce = 0; bounce < 2u; ++bounce, b.variant ^= static_cast<std::uint32_t>(kLitBounce)) {
+            if (made()) return true;
+            if (cells == 0u) continue;
+            b.variant ^= cells;
+            if (made()) return true;
+            b.variant ^= cells;
+        }
     }
     return false;
 }
@@ -2752,8 +2791,8 @@ bool Renderer::ask_opaque_ahead(const Bucket& b, const PipelineKey& key, bool pr
     }
     const GpuMaterial* rec = materials_->record(b.material);
     if (rec != nullptr && program_has_shadow_stages(b.program)) {
-        const std::uint32_t cull = shadow_caster_cull(b.program, *rec);
-        making = (!stage_shadow_pipeline(b.program, rec->variant, cull, b.layout, b.flipped).valid() && record_stage_shadow_pending(b.program, rec->variant, cull, b.layout, b.flipped)) || making;
+        const std::uint32_t cull = shadow_caster_cull(b.program, *rec), variant = rec->variant | cells_bit(b.program);
+        making = (!stage_shadow_pipeline(b.program, variant, cull, b.layout, b.flipped).valid() && record_stage_shadow_pending(b.program, variant, cull, b.layout, b.flipped)) || making;
     }
     return !making;
 }
@@ -4652,6 +4691,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
         const std::uint64_t banks = frame_override_.wet.any() ? 0 : water_frame_.banks_key;  // 0: it rains, every surface is wet
         for (Bucket& b : buckets_) if (const GpuMaterial* rec = materials_->record(b.material); rec != nullptr && takes_snow(b.program, *rec, b.transparent) && (banks == 0 || meets_bank(b, banks))) b.variant |= wet_bit(b.program);
     }
+    if (terrain_sample_cells_) for (std::vector<Bucket>* drawn : {&buckets_, &ahead_buckets_}) for (Bucket& b : *drawn) b.variant |= cells_bit(b.program);
     sort_features();  // a feature's event can follow its settings (the Decal feature's Automatic technique)
     // what the prepass writes besides normals and depth: only what this frame's features ask for
     prepass_wants_layers_ = prepass_wants_zbuffer_ = false;
@@ -4662,6 +4702,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
         if (local_shadow_cache_) local_shadow_cache_->recover_dropped_frame();
         take_ready_shadow_pipelines();
         build_shadows(settings, frame_view_);
+        if (terrain_sample_cells_) for (Bucket& b : shadow_buckets_) b.variant |= cells_bit(b.program);
         if (local_shadow_cache_) graph.on_compile_failure([cache = local_shadow_cache_.get()] { cache->frame_dropped(); });
         if (history()) {
             frame_light_records_ = light_records_;
@@ -4929,7 +4970,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     std::optional<core::ZoneSequence> asked(std::in_place, "forward-pipelines", "renderer");
     const bool warm_low = low_forms(settings);
     const std::uint32_t warm_lit_frame = lit_frame_bits(settings, warm_low);
-    const FeatureCensus warm_scene{stats_.dbuffer, prepass_wants_layers_, shore_frame(), snow_frame(), wet_frame()};
+    const FeatureCensus warm_scene{stats_.dbuffer, prepass_wants_layers_, shore_frame(), snow_frame(), wet_frame(), terrain_sample_cells_};
     const bool warm_motion = forward_form_ == kFormMotion;
     const bool frame_ldr = !frame_scene_hdr_;
     std::vector<std::pair<CasterId, PipelineKey>> drawn_ids, pending_ids, refused_ids;
@@ -5013,6 +5054,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
             drawn = pipeline(other).valid() && drawn;
             pair_making = pending_pipelines_.contains(other);
         }
+        if (drawn && !capturing_ && samples_terrain(b.program) && prepass_asked(settings) && material_takes_depth_normals(b.program, b.transparent, b.queue, materials_->depth_normals(b.material))) keep_ground_pair(b, fkey, samples);
         const auto in_making = [&] { return pair_making || pending_pipelines_.contains(fkey) || stages_in_making(fkey.program, fkey.variant, fkey.debug_group, forward_pass_of(fkey.aux, fkey.ldr)); };
         const std::uint8_t asked_form = fkey.aux;
         const bool asked_skin = b.skin_split;
@@ -5196,11 +5238,15 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     for (Bucket& b : shadow_buckets_) {
         const auto own_made = [&] { return stage_shadow_pipeline(b.program, b.variant, b.shadow_cull, b.layout, b.flipped).valid(); };
         bool own = program_has_shadow_stages(b.program);
+        const std::uint32_t other_ground = b.variant ^ static_cast<std::uint32_t>(kLitGraphCells);
+        // a form the pack lacks: the caster reads the ground plainly
+        if (own && cells_bit(b.program) != 0u && !own_made() && !record_stage_shadow_pending(b.program, b.variant, b.shadow_cull, b.layout, b.flipped)) b.variant = other_ground;
         if (own && !own_made() && record_stage_shadow_pending(b.program, b.variant, b.shadow_cull, b.layout, b.flipped) && !capture_waits()) {
             // the views that skip it, or draw its stand-in, draw again once its own stages are made
             shadow_pipeline_skipped_ = true;
             skipped_by_shadow({b.material, b.layout, b.flipped});
-            if (const std::uint32_t program = stand_ins ? stand_in_program(b, true) : kMaterialPrograms; program != kMaterialPrograms) {
+            if (samples_terrain(b.program) && stage_shadow_made(b.program, other_ground, b.shadow_cull, b.layout, b.flipped)) b.variant = other_ground;
+            else if (const std::uint32_t program = stand_ins ? stand_in_program(b, true) : kMaterialPrograms; program != kMaterialPrograms) {
                 take_stand_in(b, program);
                 own = program_has_shadow_stages(program);
                 asks_stand_in_ = true;

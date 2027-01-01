@@ -1015,6 +1015,7 @@ enum LitVariant : std::uint32_t {
     kLitTerrainRelief = kLitParallax,  // the world terrain's draws near the camera: every stage compiles with JAGE_TERRAIN_RELIEF (manual 42, "Relief")
     kLitTerrainReliefFlat = kLitDetail,  // beside it: the tier takes no step, the layers join by their heights and the patches lie flat (JAGE_RELIEF_FLAT)
     kLitGroundWet = kLitShore,    // the terrains' and the graphs' bit of the same (Renderer::wet_bit)
+    kLitGraphCells = kLitStochastic,  // a mesh or plant graph that samples the terrain while a layer of it reads through cells: every stage compiles with JAGE_TERRAIN_SAMPLE_CELLS (manual 42, "Sampling the surface from a mesh graph")
     kLitBounce = 1u << 30,        // the frame has gi.bounce: every program's forward fragments compile with JAGE_GI_BOUNCE (manual 15)
     kLitSpecialised = 1u << 31,
     kLitTerrainGroups = kLitTerrainMasks,    // Terrain Lit's own reading of that bit: more than four layers, its forward fragments loop over the layer groups (manual 15, "Terrain Lit")

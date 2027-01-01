@@ -32,7 +32,7 @@ void Renderer::KeyedSettings::apply(RenderSettings& s) const noexcept {
 Renderer::TurnedSettings Renderer::TurnedSettings::of(const RenderSettings& s) noexcept {
     return {.shadows = s.shadows, .sun_visibility = s.sun_visibility, .local_visibility = s.local_visibility, .sky_visibility = s.sky_visibility, .dynamic_gi = s.dynamic_gi,
             .post = s.post, .post_effects = s.post_effects, .auto_exposure = s.auto_exposure, .requires_depth_texture = s.requires_depth_texture, .requires_opaque_texture = s.requires_opaque_texture, .rain_wetness = s.rain_wetness, .water_wet_banks = s.water_wet_banks,
-            .terrain_layers = s.terrain_layers, .terrain_lod = s.terrain_lod, .terrain_stochastic = s.terrain_stochastic, .terrain_relief = s.terrain_relief,
+            .terrain = s.terrain, .terrain_sample = s.terrain_sample, .terrain_layers = s.terrain_layers, .terrain_lod = s.terrain_lod, .terrain_stochastic = s.terrain_stochastic, .terrain_relief = s.terrain_relief,
             .gi_bounce = s.gi_bounce, .scene_clipmap = s.scene_clipmap, .reflections = s.reflections, .final_gather = s.final_gather, .shadow_penumbra = s.shadow_penumbra, .skin_scatter = s.skin_scatter, .water_weather_tier = s.water_weather_tier,
             .aa_temporal_quality = s.aa_temporal_quality, .exposure_metering = s.exposure_metering, .reflections_strength = s.reflections_strength, .reflections_roughness = s.reflections_roughness,
             .terrain_relief_distance = s.terrain_relief_distance, .terrain_relief_step = s.terrain_relief_step, .terrain_relief_detail = s.terrain_relief_detail};
@@ -41,7 +41,7 @@ Renderer::TurnedSettings Renderer::TurnedSettings::of(const RenderSettings& s) n
 void Renderer::TurnedSettings::apply(RenderSettings& s) const noexcept {
     s.shadows = shadows; s.sun_visibility = sun_visibility; s.local_visibility = local_visibility; s.sky_visibility = sky_visibility; s.dynamic_gi = dynamic_gi;
     s.post = post; s.post_effects = post_effects; s.auto_exposure = auto_exposure; s.requires_depth_texture = requires_depth_texture; s.requires_opaque_texture = requires_opaque_texture; s.rain_wetness = rain_wetness; s.water_wet_banks = water_wet_banks;
-    s.terrain_layers = terrain_layers; s.terrain_lod = terrain_lod; s.terrain_stochastic = terrain_stochastic; s.terrain_relief = terrain_relief;
+    s.terrain = terrain; s.terrain_sample = terrain_sample; s.terrain_layers = terrain_layers; s.terrain_lod = terrain_lod; s.terrain_stochastic = terrain_stochastic; s.terrain_relief = terrain_relief;
     s.terrain_relief_distance = terrain_relief_distance; s.terrain_relief_step = terrain_relief_step; s.terrain_relief_detail = terrain_relief_detail;
     s.gi_bounce = gi_bounce; s.scene_clipmap = scene_clipmap; s.reflections = reflections; s.final_gather = final_gather; s.shadow_penumbra = shadow_penumbra; s.skin_scatter = skin_scatter; s.water_weather_tier = water_weather_tier;
     s.aa_temporal_quality = aa_temporal_quality; s.exposure_metering = exposure_metering; s.reflections_strength = reflections_strength; s.reflections_roughness = reflections_roughness;
@@ -359,6 +359,8 @@ void Renderer::ask_next_settings(const RenderSettings& settings, const RenderSet
     const auto dries = [&](const Bucket& b) { return !rain_wet && (!banks_wet || (rain && water_frame_.banks_key != 0 && !meets_bank(b, water_frame_.banks_key))); };
     const bool split = frame.split || !independent_blend || (skin_next && std::ranges::any_of(shown, [&](const Bucket* b) { return bucket_skin_split_eligible(*b); }));
     bool skin = false;
+    // the ground's cells as the next settings have them, whatever form a bucket stands in
+    const std::uint32_t cells = static_cast<std::uint32_t>(kLitGraphCells), next_cells = terrain_cells(next) ? cells : 0u;
     for (const Bucket* const draw : shown) {
         const Bucket& b = *draw;
         const GpuMaterial* rec = materials_->record(b.material);
@@ -377,6 +379,7 @@ void Renderer::ask_next_settings(const RenderSettings& settings, const RenderSet
         if (decal_buffers && takes_decal_buffers(n.program, n.variant, n.transparent)) n.variant |= kLitDBuffer;
         if (takes_snow(n.program, *rec, n.transparent) && dries(b)) n.variant &= ~wet_bit(n.program);
         if (reads_visibility && !n.outline && takes_sun_read(n.program, n.variant, *rec, n.transparent, n.queue, materials_->depth_normals(n.material))) n.variant |= kLitSunRead;
+        if (samples_terrain(n.program)) n.variant = (n.variant & ~cells) | next_cells;
         n.debug_group = stage_group(n.program, n.variant, n.transparent, next, next_samples);
         if (fuller_first_) n.debug_group &= static_cast<StageGroup>(~kLightStages);
         if (skin_next && bucket_skin_split_eligible(n)) { n.skin_split = skin = true; n.variant |= kLitSkinSplit; }
@@ -397,9 +400,10 @@ void Renderer::ask_next_settings(const RenderSettings& settings, const RenderSet
         if (rec == nullptr) continue;
         if (next_of(b))
             for (const std::uint32_t m : takes)
-                if (m != b.material && !follower_casts(b, *rec, follower_bucket(b, *rec, m, *materials_->record(m), settings, lit), *materials_->record(m))) ++missing;
-        if (b.program != kImpostorProgram) continue;
-        const std::uint32_t turned = shadow_program_variant(b.program, *rec, settings, false, low) ^ shadow_program_variant(b.program, *rec, next, false, next_low);
+                if (m != b.material && !follower_casts(b, *rec, follower_bucket(b, *rec, m, *materials_->record(m), settings, lit), *materials_->record(m), next_cells)) ++missing;
+        const bool ground = samples_terrain(b.program);
+        if (!ground && b.program != kImpostorProgram) continue;
+        const std::uint32_t turned = ground ? (b.variant & cells) ^ next_cells : shadow_program_variant(b.program, *rec, settings, false, low) ^ shadow_program_variant(b.program, *rec, next, false, next_low);
         if (turned != 0 && !stage_shadow_pipeline(b.program, b.variant ^ turned, b.shadow_cull, b.layout, b.flipped).valid() &&
             record_stage_shadow_pending(b.program, b.variant ^ turned, b.shadow_cull, b.layout, b.flipped)) ++missing;
     }

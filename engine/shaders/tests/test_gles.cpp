@@ -1237,7 +1237,6 @@ constexpr NoWgslForm kNoWgslForm[] = {
     {"weather/rain_order.slang", "csOrder", "slot devices draw all cells in order without an indirect draw"},
     {"weather/rain.slang", "vsDrops", "slot devices draw the drops with vsMain (share_drop_light)"},
     {"renderer/plain_lit.slang", "fsPlain", "a stand-in surface is drawn in the Scene view of the editor's window alone, and a web build has no editor (cmake/JageWeb.cmake: jage_web_leave_out)"},
-    {"renderer/plain_lit_plants.slang", "*", "a stand-in surface is drawn in the Scene view of the editor's window alone, and a web build has no editor (cmake/JageWeb.cmake: jage_web_leave_out)"},
     {"renderer/plain_lit_terrain.slang", "fsPlainTerrain", "a stand-in surface is drawn in the Scene view of the editor's window alone, and a web build has no editor (cmake/JageWeb.cmake: jage_web_leave_out)"},
     {"renderer/scene_clipmap_gather.slang", "*", "the scene clipmap is off on slot devices (scene_clipmap_capable: binding TextureSlots), its five 3D reads beside the lit families' units"},
     {"renderer/scene_clipmap_probe.slang", "*", "the scene clipmap is off on slot devices (scene_clipmap_capable: binding TextureSlots), its five 3D reads beside the lit families' units"},

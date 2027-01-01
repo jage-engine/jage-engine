@@ -45,7 +45,6 @@ if(JAGE_CSHARP)
     set_property(TEST services.render APPEND PROPERTY ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
     # the vegetation family draws the cells' meadow (manual 48, "C#")
     set_property(TEST services.vegetation APPEND PROPERTY ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
-    set_tests_properties(services.vegetation PROPERTIES SKIP_REGULAR_EXPRESSION "the meadow is not drawn on WARP")
     # the scenes family renders the frames whose start frees what a scene release left
     set_property(TEST services.scenes APPEND PROPERTY ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
 endif()

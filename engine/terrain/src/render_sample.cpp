@@ -203,6 +203,12 @@ void TerrainRenderer::Impl::build_sample_words(rn::Renderer& renderer, const rn:
     }
 }
 
+// What the block's words 28 and 29 and the layers' own words come to: past them no graph reads through the cells
+bool TerrainRenderer::Impl::terrain_cells(const rn::RenderSettings& settings) const noexcept {
+    return !orphaned && layered && stochastic_cells != 0u && settings.terrain && settings.terrain_layers && settings.terrain_stochastic && settings.terrain_sample == rn::TerrainSample::Full &&
+           std::any_of(source.layers.begin(), source.layers.end(), [](const rn::GpuTerrainLayer& l) { return l.stochastic != 0.0f; });
+}
+
 rn::TerrainLayerMask TerrainRenderer::Impl::terrain_layer_mask(std::uint32_t index) const noexcept {
     if (index >= 256u || index >= terrain.layers.size() || layer_present[index] == 0u || index >= remap.size() || remap[index] >= source.layers.size()) return {};
     const auto& layer = source.layers[remap[index]];
