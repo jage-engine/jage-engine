@@ -321,6 +321,7 @@ WINDOW_LAUNCHES = {
     ("engine/renderer/tests/test_quality.cpp", '[] = {"play", folder, "--quality", "high"}'): "jage play refuses the unknown option with exit 2 while parsing, before a window",
     ("engine/editor/tests/test_quit.cpp", '[] = {"editor", dir.path(), "--log-stdout"'): "the test returns before it unless windows_allowed(): the quit event needs an editor with a window",
     ("engine/editor/tests/test_quit.cpp", '[] = {"editor", project, "--log-stdout"'): "the test returns before it unless windows_allowed(): the first painted frame needs a window",
+    ("cli/start_window.py", "[jage, 'editor', '--started-at',"): "the test returns before it unless windows_allowed(): it reads when the start window stands",
     ("engine/player/tests/test_frame_host.cpp", "pl::Options refused;"): "the game's start gate refuses before the player makes a window; the cases check that window_created is absent and that the run ended refused",
     ("engine/platform/tests/test_hosted.cpp", "JAGE_CHECK(p::create_window(d) == 0);"): "the system has no hosted windows: create_window opens nothing and returns 0",
     ("engine/platform/tests/test_platform.cpp", "JAGE_CHECK(p::create_window(window) == 0);"): "in batch mode, set just before: create_window opens nothing and returns 0",
