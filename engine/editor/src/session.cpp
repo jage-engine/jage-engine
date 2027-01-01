@@ -796,6 +796,7 @@ void Session::shutdown() {
     closing_project_ = true;
     stop();
     closing_project_ = false;
+    refresh_next_.reset();
     schemas_next_.clear();
     if (!editor_game_.empty()) unload_edit_schemas();
     stop_audition(*this);
@@ -1761,6 +1762,7 @@ void Session::close_for_opening(Opening* next) {
     stop_audition(*this);
     closing_project_ = false;
     unload_edit_schemas();
+    refresh_next_.reset();
     schemas_next_.clear();
     schema_error_.clear();
     step.next("editor.close.world");
@@ -5996,6 +5998,7 @@ bool Session::fetch_play_types(const std::string& compiled) {
 
 // A Play begins while they wait for the last game's code: its Stop asks for them anew.
 void Session::drop_waiting_types() {
+    refresh_next_.reset();
     if (std::exchange(schemas_next_, {}).empty() || background_running(kSchemasJob)) return;
     script_types_ended();
 }
@@ -6037,15 +6040,30 @@ bool Session::refresh_edit_schemas_from_disk(std::string* error) {
     return ok;
 }
 
+bool Session::start_waiting_refresh() {
+    const auto request = std::exchange(refresh_next_, std::nullopt);
+    if (!request) return false;
+    const CallerMarksScope as_asked(*request);
+    refresh_edit_schemas_beside_frame();
+    return true;
+}
+
 void Session::refresh_edit_schemas_beside_frame() {
     if (project_ == nullptr || playing()) return;
-    if (in_window() && extensions_allowed() && !background_running(kSchemasJob)) {
+    if (in_window() && project_code) {
+        if (background_running(kSchemasJob)) {
+            schemas_next_.clear();
+            refresh_next_ = CallerMarks::current();
+            return;
+        }
+        schemas_next_.clear();  // this lookup answers for the load that waits for the last game's code
         struct Lookup { std::vector<std::string> games; std::string editor; };
         const auto found = std::make_shared<Lookup>();
         std::string error;
-        if (start_background(kSchemasJob, "Finding the project's script assemblies", [found, folder = project_folder(), debug = debug_code] {
-            found->games = type_assemblies(folder, debug, &found->editor);
+        if (start_background(kSchemasJob, "Finding the project's script assemblies", [found, folder = project_folder(), debug = debug_code, tools = extensions_allowed()] {
+            found->games = type_assemblies(folder, debug, tools ? &found->editor : nullptr);
         }, [found, folder = project_folder(), plays = plays_](Session& s) {
+            if (s.start_waiting_refresh()) return;
             if (!s.schemas_next_.empty()) { s.start_waiting_code(); return; }
             if (!s.has_project() || s.playing() || s.project_folder() != folder || s.plays_ != plays) { s.script_types_ended(); return; }
             if (found->games.empty()) s.forget_edit_schemas();
@@ -6054,6 +6072,9 @@ void Session::refresh_edit_schemas_beside_frame() {
                 s.script_types_ended();
             }
         }, error)) return;
+        schemas_failed(error);
+        script_types_ended();
+        return;
     }
     std::string editor;
     std::vector<std::string> paths = project_code ? built_assemblies(editor) : std::vector<std::string>{};
@@ -6063,6 +6084,7 @@ void Session::refresh_edit_schemas_beside_frame() {
 
 // Nothing is built any more, so no load comes that would end the wait for it.
 void Session::forget_edit_schemas() {
+    refresh_next_.reset();
     schemas_next_.clear();
     unload_edit_schemas();
     script_types_ended();
@@ -6097,6 +6119,7 @@ void Session::load_edit_schemas_beside_frame(std::vector<std::string> assemblies
         return;
     }
     if (runs || game_code_leaves()) {  // the read of the types already runs their module initialisers
+        refresh_next_.reset();
         schemas_next_ = std::move(assemblies);
         editor_next_ = std::move(editor);
         schemas_next_caller_ = CallerMarks::current();
@@ -6112,6 +6135,11 @@ void Session::load_edit_schemas_beside_frame(std::vector<std::string> assemblies
         if (!platform::run_on_thread_with_stack(platform::kJobWorkerStackBytes, &SchemaPrepare::run, prepare.get())) SchemaPrepare::run(prepare.get());
     }, [prepare, folder = project_folder(), plays = plays_](Session& s) {
         struct Ended { Session& s; ~Ended() { s.script_types_ended(); } } ended{s};
+        if (s.refresh_next_) {
+            scripting::forget_prepared_schemas();
+            (void)s.start_waiting_refresh();
+            return;
+        }
         std::vector<std::string> next = std::exchange(s.schemas_next_, {});
         if (!s.has_project() || s.playing()) { scripting::forget_prepared_schemas(); return; }
         // another project opened meanwhile, this one was built again, or a game played: its end frees what their initialisers made

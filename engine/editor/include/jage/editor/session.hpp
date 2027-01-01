@@ -1072,7 +1072,7 @@ public:
     [[nodiscard]] std::uint64_t schema_work() const;
     static constexpr std::string_view kTypesWaitForGame = "the last game's code is still being unloaded: the script types load by themselves right after it";
     [[nodiscard]] bool script_types_loading() const { return background_running(kSchemasJob) || !schemas_next_.empty(); }  // beside the frame, after game_code_leaves()
-    void wait_script_types() { finish_background_job(kSchemasJob); }                             // for commands without a window and tests
+    void wait_script_types() { while (background_running(kSchemasJob)) finish_background_job(kSchemasJob); }  // commands without a window and tests
     [[nodiscard]] bool game_code_leaves() const { return background_running(kCodeLeavesJob); }  // its end frees what scripts hold: no C# of the project starts before
     [[nodiscard]] const std::string& schema_error() const noexcept JAGE_LIFETIMEBOUND { return schema_error_; }
     [[nodiscard]] std::vector<std::string> edit_schema_assemblies() const;
@@ -1729,6 +1729,8 @@ private:
     void settle_issues(bool code_failed = false);
     std::vector<std::string> schemas_next_;  // asked for while another load runs or the last game's code is unloaded
     CallerMarks schemas_next_caller_;
+    std::optional<CallerMarks> refresh_next_;
+    bool start_waiting_refresh();
     [[nodiscard]] std::vector<std::string> built_assemblies(std::string& editor) const;
     [[nodiscard]] bool schemas_current(const std::vector<std::string>& assemblies, const std::string& editor) const;
     void load_edit_schemas_beside_frame(std::vector<std::string> assemblies, std::string editor = {});

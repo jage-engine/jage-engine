@@ -1000,7 +1000,9 @@ JAGE_TEST(play_code, the_script_types_load_once_the_last_games_code_is_unloaded)
         JAGE_CHECK(s.run("play.stop").ok && s.game_code_leaves() && s.script_types_loading());
         JAGE_CHECK(s.prepare_world_open("absent", {}, error) && s.world_checking() && console_count(s, "world absent is not open") == 0);
         JAGE_CHECK(p::remove_file(jage::scripting::find_built_project_assembly(root)));
-        JAGE_CHECK(s.run("script.schemas", obj({{"compile", j::Value(false)}})).ok && s.game_code_leaves() && !s.script_types_loading());
+        JAGE_CHECK(s.run("script.schemas", obj({{"compile", j::Value(false)}})).ok);
+        until([&] { return !s.script_types_loading(); });
+        JAGE_CHECK(s.game_code_leaves());
         until([&] { return !s.world_checking(); });
         JAGE_CHECK(console_count(s, "world absent is not open") == 1);
     }
@@ -2188,6 +2190,15 @@ public sealed class LampTools : EditorExtension {
     const auto before = console_count(s, "active watts");
     JAGE_CHECK(s.run("play.stop").ok && fields() && console_count(s, "active watts") == before + 1);
     const std::string tools = built.value.find("editor")->as_string();
+    s.unload_edit_schemas();
+    s.frame_loop = s.open_world_in_background = true;
+    JAGE_CHECK(p::rename(tools, tools + ".held"));
+    s.refresh_edit_schemas_beside_frame();
+    s.refresh_edit_schemas_beside_frame();
+    JAGE_CHECK(s.script_types_loading() && p::rename(tools + ".held", tools));
+    s.wait_script_types();
+    JAGE_CHECK(!s.script_types_loading() && console_count(s, "active watts") == before + 2 && fields());
+    s.frame_loop = s.open_world_in_background = false;
     s.unload_edit_schemas();
     JAGE_CHECK(p::write_text(tools, "broken") && s.refresh_edit_schemas_from_disk(&error) && fields());
     JAGE_CHECK(console_count(s, "Cannot load " + tools) == 1);

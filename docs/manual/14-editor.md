@@ -344,7 +344,7 @@ namespace MyGame.Editor
 
 **At the command line.** For `jage editor`, `jage edit` and `jage mcp`, pass `--trust-extensions` with the project to remember Yes, or `--no-extensions` to skip them for one session. Without a window, compile first with `jage script build . --editor`.
 
-**Save a script.** The editor waits for a pause in your saves, compiles beside the frames and calls `Start` on a new instance of each extension in name order. It calls `Stop` in reverse order before a reload, Play or close. A save during Play waits for Stop. A broken extension leaves the other tools running. When the editor folder cannot compile, the game still gets its fields in the Inspector.
+**Save a script.** The editor waits for a pause in your saves, compiles beside the frames and calls `Start` on a new instance of each extension in name order. It calls `Stop` in reverse order before a reload, Play or close. A save during Play waits for Stop. When a refresh arrives during a load, a worker looks for the latest assemblies again after that load. A broken extension leaves the other tools running. When the editor folder cannot compile, the game still gets its fields in the Inspector.
 
 **When a tool fails.** The Console shows its name and stack once. Click a frame to open the line. The tool is now `faulted`. The editor calls none of its code again, even `Stop`, until the next script reload. Save a correction to load a fresh copy. Use `--no-extensions` to open without the tools.
 
