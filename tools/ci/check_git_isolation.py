@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Self-tests that make their own git repositories run as git runs a command of rebase --exec (manual 01, "Git in tests"):
 GIT_DIR, GIT_WORK_TREE and GIT_INDEX_FILE name a scratch repository this check makes, and
-contract_history.py --self-test, provenance.py --self-test (test_git.isolated_git) and tools.version's script (jage_test_isolate_git) still
+contract_history.py --self-test (test_git.isolated_git) and tools.version's script (jage_test_isolate_git) still
 pass and leave that repository byte for byte as it was: refs, config, HEAD, index and objects. The scratch repository lies in a temp folder; no variable
 ever names this checkout's repository. Usage: check_git_isolation.py <engine root> <cmake>. Exit 1 and one line per finding."""
 import hashlib
@@ -38,7 +38,6 @@ with temp_dir("git-isolation") as tmp:
     inherited = dict(clean, GIT_DIR=str(git_dir), GIT_WORK_TREE=str(caller), GIT_INDEX_FILE=str(git_dir / "index"))
     runs = [
         ("contract_history.py --self-test", [sys.executable, "-X", "utf8", "-I", str(engine / "tools" / "gates" / "contract_history.py"), "--self-test"]),
-        ("provenance.py --self-test", [sys.executable, "-X", "utf8", "-I", str(engine / "tools" / "gates" / "provenance.py"), "--self-test"]),
         ("version_test.cmake", [cmake, f"-DJAGE_ROOT={engine}", f"-DWORK={base / 'version'}", "-P", str(engine / "tools" / "ci" / "version_test.cmake")]),
     ]
     for name, command in runs:
@@ -54,5 +53,5 @@ with temp_dir("git-isolation") as tmp:
 for f in findings:
     print(f"git_isolation: {f}")
 if not findings:
-    print("git_isolation: contract_history, provenance and the version script leave the repository of the caller's GIT_DIR untouched")
+    print("git_isolation: contract_history and the version script leave the repository of the caller's GIT_DIR untouched")
 sys.exit(1 if findings else 0)

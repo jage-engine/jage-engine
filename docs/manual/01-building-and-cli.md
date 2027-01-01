@@ -995,11 +995,9 @@ The checks in `tools/gates/` include the manual gate, the style lint (no em or e
 
 The headless test scene. `cli.test_scene_headless` runs `jage-dev test-scene --headless`. The command prints `run` before each probe and `ok`, `FAIL`, `TIME` or `NOT DRAWN` with its name and elapsed seconds afterwards. Each line is flushed immediately. `NOT DRAWN` is a probe that got no graphics device: on macOS, on Windows and where `JAGE_REQUIRE_VULKAN` is set it ends the run with exit 1. Each probe may run `--probe-timeout` seconds (600 by default, the same on every platform and in every job). A probe over its limit ends the run with exit 3, its `TIME` line, the error `test-scene: probe <subsystem>/<probe> passed its time limit of <n> s` and the report written (chapter 04, "jage test-scene"); `cli.test_scene_timeout` and `cli.test_scene_late_expiry` pin that. Why: on 2026-11-20 a Linux run on llvmpipe with the Vulkan validation layers gave no output in 19 minutes and was ended. The lines were printed only after each probe and unflushed, so the log could not tell a hang from a slow probe. On the Mac mini (Metal, validation off, 113 probes, 2026-11-20 and 2026-11-21) the whole scene took 27.5 s and 33.2 s of probe time in two runs, and its slowest probe 3.6 s (`water/ocean_render`) and 10.0 s (`renderer/shadergraph-scene`, whose time varies with the shader cache), far below the limit.
 
-### Internal names
+### Names in text and files
 
-Text, file names and pictures here name nothing that only some of us can look up. That means no ticket number, no machine or private address, no person and no game that is not public. A test, probe, fixture or reference is named after the property it is about, and a comment gives the reason in words.
-
-`tools/gates/internal_names.py` checks a tree against names its owner writes down, in text files, in paths and in the strings of binary files. This repository has no such file, so CTest runs the gate's own test `tools.internal_names_self_test` alone, and a reviewer looks for names.
+Text, file names and pictures in this repository name nothing a reader cannot look up: no ticket number, no machine or private address, no person and no game that is not public. A test, probe, fixture or reference is named after the property it is about, and a comment gives the reason in words. A reviewer looks for this.
 
 ### Pictures, fixtures and licences
 
@@ -1030,7 +1028,7 @@ These settings of the repository on GitHub stand in no file here:
 
 ### Provenance
 
-Every method of the engine comes from a source anybody can read, or is JAGE's own with its reason in the manual. `tools/gates/provenance.py` keeps that true for new code. A source line is a comment that ends with one or more keys of `docs/licensing/sources.json`:
+Every method of the engine comes from a source anybody can read, or is JAGE's own with its reason in the manual. `tools/gates/provenance.py` keeps that true. A source line is a comment that ends with one or more keys of `docs/licensing/sources.json`:
 
 | Source line | Meaning |
 |---|---|
@@ -1054,7 +1052,7 @@ An entry of the registry has a `kind` and a `title`, and by its kind:
 
 Write an entry only for a source you have opened and that says what the code does. A line on a body that was written after another library is worse than none: write the body anew from the source first. The gate fails on a key without an entry, an entry no line names, an entry that lacks a field, a missing notice file and a section the manual does not have. It also fails on an entry that names a measurement, a capture, a shader file or a package of another engine, since a look at another product is no source.
 
-`python3 tools/gates/provenance.py` checks every source line in the tree. `--list` prints them with their places, and a path narrows the check to it. A function of these files without a source line is for the review to find. CTest runs `tools.provenance_self_test` on made-up files.
+`python3 tools/gates/provenance.py` checks the tree, and a function or file of these without a source line fails. `--list` prints every source line with its place, and a path narrows the check to it. CTest runs the check as `tools.provenance` and the gate's own test on made-up files as `tools.provenance_self_test`.
 
 #### Words that take a value from another engine
 
@@ -1078,16 +1076,6 @@ A few forms name and take nothing, and pass: a counterpart in brackets, as `(Hum
 `provenance.py --claims` prints every such line with its kind. Before you send a change, run it with the files you changed and write its lines anew.
 
 The gate reads words. It does not see a sentence that takes a value without naming an engine or names it only in the sentence before, names of functions and tests, other kinds of file (shell, Java, JSON, style sheets), pictures, or whether a cited public page says what the line says.
-
-### Folders an install leaves out
-
-If your engine has templates or shader folders that no installed engine may hold, name them in `tools/internal/private.txt`, one path a line: `templates/<id>` or `engine/shaders/library/<folder>`. `cmake/JagePrivateFolders.cmake` reads the file when CMake configures, and the install rules and player layouts leave the folders out. This repository has no such file and installs every template and shader folder.
-
-### Names in a package
-
-`internal_names.py --package <folder or archive>` checks what a user gets against the same names: an installed or packed engine, an export package, or the zip or `JAGE.app` with the engine inside. It reads every text file, the strings of the binaries, every path and the package's file list, and opens an archive in the package to any depth. One that Python cannot open fails. The checksums in the file list of a signed macOS app are left out, because their letters are random and spell a short word now and then. Without names it says that nothing was checked.
-
-The check does not see a name in the pixels of a picture or in a sound, in a compressed part of a file that is no archive, and no string of fewer than four characters.
 
 ### Test layouts
 

@@ -112,15 +112,7 @@ endforeach()
 # the engine library of Slang modules travels next to the binary in installed layouts
 set(JAGE_SHADER_LIBRARY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/library" CACHE INTERNAL "")
 # the installed layout (<prefix>/share/jage/shaders, the last place engine_library_path looks)
-# without the folders that are ours alone, which the players' layouts leave out as well (engine/player/copy_shaders.cmake)
-include("${JAGE_ROOT}/cmake/JagePrivateFolders.cmake")
-jage_private_folders("${JAGE_ROOT}" engine/shaders/library _private_shaders)
-set(JAGE_PRIVATE_SHADER_FOLDERS "${_private_shaders}" CACHE INTERNAL "")
-set(_left_out "")
-foreach(_folder IN LISTS _private_shaders)
-    list(APPEND _left_out REGEX "/library/${_folder}$" EXCLUDE)
-endforeach()
-install(DIRECTORY library/ DESTINATION share/jage/shaders ${_left_out})
+install(DIRECTORY library/ DESTINATION share/jage/shaders)
 # jage-shaderc: the build tool that compiles ui::canvas_requests into a compiled canvas set for a program without the compiler
 # (manual 07, "Compiled canvas sets"); it runs on the build host, so a cross build has none
 if(JAGE_SHADER_COMPILER AND NOT CMAKE_CROSSCOMPILING)

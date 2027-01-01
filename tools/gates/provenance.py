@@ -7,27 +7,21 @@ A source line is a comment that ends with `source: <key>[, <key> ...]`, a key of
   // source: vulkan-spec, own, manual 10 "Cube textures"
 FUNCTIONS are the files where each function and each property that computes something needs one: in the comment block above it, in its own
 text, or once in the comment block that opens the file for all of its functions. FILES are the files that need one for the whole file, above
-their first line of code; a line on one function of such a file is checked and covers that function alone. What has none yet stands in
-tools/internal/provenance.tsv, which never leaves our tree: path, function (or `(file)`) and count. A function or file the baseline does not
-hold fails, so new code brings its source. Fewer pass with a note, and --update writes the lower counts; it never raises one and never adds
-a row. What moved or got another name keeps its row by --move: it reads the tree before the move from git (HEAD, or --move=<commit>) and
-carries a row over where the code is the same but for comments, strings, preprocessor lines and the function's own name and stands at its old
-place no more, with a source line or without. A tree without the baseline ends with exit 2.
-A key the registry lacks, an entry no line names, an entry that is not complete and a section the manual lacks fail as well.
-No comment, string or page may say that a number, curve, rule or behaviour was taken from another engine: CLAIMS names the forms, ALLOWED
-what names and takes nothing, and tools/internal/provenance-claims.tsv counts the lines that are left by path and kind. More of them fail.
-Usage: provenance.py [--root <tree>] [<file or folder> ...] (tools/gates/gate_args.py), --update [--reason "<why a count goes up>"],
---move[=<commit>], --list (every source line with its place), --claims (every claim line with its kind), --summary (functions and files per
-state, lines per kind of source and per kind of claim) or --self-test."""
-import bisect, collections, fnmatch, json, os, pathlib, re, subprocess, sys
+their first line of code; a line on one function of such a file is checked and covers that function alone.
+A function or file without a source line fails, as do a key the registry lacks, an entry no line names, an entry that is not complete and a
+section the manual lacks. No comment, string or page may say that a number, curve, rule or behaviour was taken from another engine: CLAIMS
+names the forms, ALLOWED what names and takes nothing.
+Usage: provenance.py [--root <tree>] [<file or folder> ...] (tools/gates/gate_args.py), --list (every source line with its place),
+--claims (every claim line with its kind), --summary (functions and files per state, lines per kind of source and per kind of claim) or
+--self-test."""
+import bisect, collections, fnmatch, json, os, pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "ci"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from test_git import isolated_git  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
 import gate_args  # noqa: E402
 
 ENGINE = pathlib.Path(__file__).resolve().parents[2]
-REGISTRY, BASELINE = "docs/licensing/sources.json", "tools/internal/provenance.tsv"
+REGISTRY = "docs/licensing/sources.json"
 FUNCTIONS = ("engine/shaders/library/*.slang", "engine/editor/shaders/*.slang", "engine/assets/src/textures/cube.cpp",
              "csharp/Jage.Runtime/Maths.cs", "csharp/Jage.Runtime/Matrices.cs")
 FILES = ("engine/core/src/chunk_store.cpp", "engine/renderer/src/*.cpp", "engine/renderer/src/*.hpp", "engine/shadergraph/src/*.cpp", "engine/shadergraph/src/*.hpp",
@@ -173,15 +167,6 @@ def unnamed(text):
     return left
 
 
-def bodies(rel, text, every=False):
-    """(name, code) of what names no source in a file (`every`: of all), the functions or the file itself: the code as a move or a new name leaves it."""
-    code = blanked(text)
-    if matches(rel, FUNCTIONS):
-        found = [f for f in functions(text) if f[0] not in NO_METHOD] if every else unnamed(text)
-        return [(name, re.sub(rf"\b{re.escape(name)}\b", "_", " ".join(code[begin:end].split()))) for name, begin, end in found]
-    return [] if covered(text) and not every else [(WHOLE, " ".join(code.split()))]
-
-
 def matches(rel, globs):
     return any(fnmatch.fnmatchcase(rel, g) for g in globs)
 
@@ -250,70 +235,15 @@ def check_registry(root, registry, named, whole):
     return bad
 
 
-def read_baseline(path):
-    rows = (l.split("\t") for l in path.read_text(encoding="utf-8").splitlines() if l and not l.startswith("#")) if path.exists() else ()
-    return {(p, name): int(count) for p, name, count in rows}
+def judge(missing):
+    """What names no source."""
+    said = []
+    for (path, name), n in sorted(missing.items()):
+        what = "no source line" if name == WHOLE else f"{name}: no source line" + (f" on {n} functions of that name" if n > 1 else "")
+        said.append(f"{path}: {what} (`// source: <key of {REGISTRY}>` or `// source: own, manual <NN> \"<section>\"`; manual 01, \"Provenance\")")
+    return said
 
 
-def write_baseline(path, counts):
-    path.write_bytes(("# path, function and count of what names no source yet; written by provenance.py --update, which only lowers\n"
-                      + "".join(f"{p}\t{name}\t{n}\n" for (p, name), n in sorted(counts.items()))).encode("utf-8"))
-
-
-def git(root, *args):
-    """What git prints for the tree at `root`, or None where it fails."""
-    try:
-        done = subprocess.run(["git", *args], cwd=root, capture_output=True)
-    except OSError:
-        return None
-    return done.stdout.decode("utf-8", errors="replace").replace("\r\n", "\n") if done.returncode == 0 else None
-
-
-def carried(root, commit, missing, named, baseline):
-    """The baseline with each row of the tree of `commit` at the place its code has now, and what moved: [((path, name), (path, name))].
-    A row is free only where its code stands no more, with a source line or without, and a new place with a source line takes it first."""
-    def now(rel, every=False):
-        return collections.Counter(bodies(rel, (root / rel).read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n"), every) if (root / rel).is_file() else [])
-
-    def then(rel, every=False):
-        return collections.Counter(bodies(rel, git(root, "show", f"{commit}:./{rel}") or "", every))
-
-    rows, moves, left = collections.Counter(baseline), [], collections.defaultdict(list)
-    fewer = {k: held - missing.get(k, 0) for k, held in baseline.items() if missing.get(k, 0) < held}
-    more = {k: n - baseline.get(k, 0) for k, n in missing.items() if n > baseline.get(k, 0)}
-    for rel in sorted({path for path, _ in fewer}):
-        for (name, code), n in sorted((then(rel) - now(rel, True)).items()):
-            left[code] += [(rel, name)] * min(n, fewer.get((rel, name), 0))
-    for rel in sorted({path for path, *_ in named}):
-        sourced = now(rel, True) - now(rel)
-        if any(code in left for _, code in sourced):
-            for (_, code), n in (sourced - then(rel, True)).items():
-                del left[code][max(0, len(left[code]) - n):]
-    for rel in sorted({path for path, _ in more}):
-        for (name, code), n in sorted((now(rel) - then(rel)).items()):
-            for _ in range(min(n, more.get((rel, name), 0), len(left[code]))):
-                old, new = left[code].pop(0), (rel, name)
-                rows[old] -= 1
-                rows[new] += 1
-                moves.append((old, new))
-    return {k: n for k, n in rows.items() if n > 0}, moves
-
-
-def judge(missing, baseline, only):
-    """(failures, notes)"""
-    bad, notes = [], []
-    for (path, name), now in sorted(missing.items()):
-        held = baseline.get((path, name), 0)
-        if now > held:
-            what = "no source line" if name == WHOLE else f"{name}: no source line" + (f" on {now} functions of that name, the baseline holds {held}" if held else "")
-            bad.append(f"{path}: {what} (`// source: <key of {REGISTRY}>` or `// source: own, manual <NN> \"<section>\"`; manual 01, \"Provenance\")")
-    for (path, name), held in sorted(baseline.items()):
-        if missing.get((path, name), 0) < held and gate_args.kept(path, only):
-            notes.append(f"{path}: {name}")
-    return bad, notes
-
-
-CLAIMS_BASELINE = "tools/internal/provenance-claims.tsv"
 # the other engines by name; in lower case or joined to another word it is a name in code
 NAMES_OF = ("Unity", "URP", "HDRP", "Unreal", "UE4", "UE5", "UE 4", "UE 5", "Godot", "CryEngine", "Frostbite", "Bevy", "TextMesh", "Niagara", "Cinemachine")
 E = (r"(?:(?<![A-Za-z0-9_])(?:Unity(?: Technologies)?|URP|HDRP|Unreal(?: Engine)?|UE ?[45]|Godot|CryEngine|Frostbite|Bevy|TextMesh ?Pro|Niagara|Cinemachine)"
@@ -530,59 +460,19 @@ def claim_scan(root, only, registry):
     return found
 
 
-def read_claims(path):
-    """({(path, kind): lines}, [reasons why a count went up])"""
-    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-    rows = (l.split("\t") for l in lines if l and not l.startswith("#"))
-    return {(p, kind): int(count) for p, kind, count in rows}, [l.partition(": ")[2] for l in lines if l.startswith("# raised: ")]
-
-
-def write_claims(path, counts, reasons):
-    path.write_bytes(("# path, kind and lines that still take from another engine; written by provenance.py --update\n"
-                      + "".join(f"# raised: {r}\n" for r in reasons)
-                      + "".join(f"{p}\t{kind}\t{n}\n" for (p, kind), n in sorted(counts.items()))).encode("utf-8"))
-
-
-def update_claims(path, found, reason, out):
-    """Counts the tree again. A count goes up or a row comes only with a reason, but for the first list."""
-    now = {key: len(hits) for key, hits in found.items()}
-    old, reasons = read_claims(path)
-    raised = sum(n > old.get(key, 0) for key, n in now.items()) if path.exists() else 0
-    if raised and not reason:
-        write_claims(path, {key: min(now[key], n) for key, n in old.items() if key in now}, reasons)
-        out(f'provenance: {raised} claim rows would go up, which --update does only with --reason "<why>"')
-    else:
-        write_claims(path, now, [*reasons, reason] if raised else reasons)
-
-
-def judge_claims(found, baseline, only):
-    """(failures, notes)"""
-    bad, notes = [], []
+def judge_claims(found):
+    """What says that something was taken from another engine."""
+    said = []
     for (path, kind), hits in sorted(found.items()):
-        held = baseline.get((path, kind), 0)
-        if len(hits) > held:
-            where = "; ".join(f"line {line} ({words})" for line, words in hits[:5])
-            bad.append(f'{path}: {kind}: {len(hits)} lines, the baseline holds {held}; a line of this kind {CLAIMS[kind][0]} (manual 01, "Provenance"): '
-                       f"{where}{'; ...' if len(hits) > 5 else ''}")
-    for (path, kind), held in sorted(baseline.items()):
-        if len(found.get((path, kind), ())) < held and gate_args.kept(path, only):
-            notes.append(f"{path}: {kind}")
-    return bad, notes
+        where = "; ".join(f"line {line} ({words})" for line, words in hits[:5])
+        said.append(f'{path}: {kind}: {len(hits)} lines; a line of this kind {CLAIMS[kind][0]} (manual 01, "Provenance"): '
+                    f"{where}{'; ...' if len(hits) > 5 else ''}")
+    return said
 
 
 def run(argv, engine=ENGINE, out=print):
-    argv, reason = list(argv), None
-    for i, a in enumerate(argv):
-        if a == "--reason" or a.startswith("--reason="):
-            reason = " ".join((a.partition("=")[2] if "=" in a else "".join(argv[i + 1:i + 2])).split())
-            del argv[i:i + (1 if "=" in a else 2)]
-            break
-    flags = {a for a in argv if a in ("--update", "--list", "--claims", "--summary", "--move") or a.startswith("--move=")}
+    flags = {a for a in argv if a in ("--list", "--claims", "--summary")}
     root, only = gate_args.parse([a for a in argv if a not in flags], engine)
-    if reason is not None and (not reason or "--update" not in flags):
-        out("provenance: --reason says why --update raises a count, and it is not empty")
-        return 2
-    move = next((a.partition("=")[2] or "HEAD" for a in sorted(flags) if a.startswith("--move")), None)
     if not (root / REGISTRY).is_file():
         out(f"provenance: {REGISTRY} is missing, so nothing was checked")
         return 2
@@ -615,47 +505,16 @@ def run(argv, engine=ENGINE, out=print):
         for path, line, kind, words in sorted((p, line, k, words) for (p, k), hits in claim_scan(root, only, registry).items() for line, words in hits):
             out(f"{path}:{line}: {kind}: {words}")
         return 0
-    file = root / BASELINE
-    if ("--update" in flags or move) and only is not None:
-        out("provenance: --update and --move cover the whole tree")
-        return 2
-    if not file.is_file() and not ("--update" in flags and file.parent.is_dir()):
-        bad = unread + check_registry(root, registry, named, only is None)
-        for line in bad:
-            out(line)
-        out(f"provenance: {BASELINE} is missing, as in every tree but our own, so only the source lines that stand were checked, not what lacks one")
-        return 1 if bad else 2
-    if move:
-        if git(root, "rev-parse", "--verify", "--quiet", f"{move}^{{commit}}") is None:
-            out(f"provenance: --move reads the tree before the move from git, and {move} is no commit there")
-            return 2
-        rows, moves = carried(root, move, missing, named, read_baseline(file))
-        write_baseline(file, rows)
-        for old, new in moves:
-            out(f"provenance: {old[0]}: {old[1]} is now {new[0]}: {new[1]}")
-        if not moves:
-            out(f"provenance: nothing in the baseline has moved since {move}")
-    if "--update" in flags:
-        old = read_baseline(file)
-        write_baseline(file, {k: min(n, old[k]) if file.exists() else n for k, n in missing.items() if k in old or not file.exists()})
-    claims, list_of_claims = claim_scan(root, only, registry), root / CLAIMS_BASELINE
-    if "--update" in flags:
-        update_claims(list_of_claims, claims, reason, out)
-    bad, notes = judge(missing, read_baseline(file), only)
-    claimed, fewer = judge_claims(claims, read_claims(list_of_claims)[0], only)
-    bad += unread + check_registry(root, registry, named, only is None) + claimed
-    notes += fewer
+    bad = judge(missing) + unread + check_registry(root, registry, named, only is None) + judge_claims(claim_scan(root, only, registry))
     for line in bad:
         out(line)
-    if notes and not bad:
-        out(f"provenance: {len(notes)} baseline rows are too high, lower them with --update")
     return 1 if bad else 0
 
 
 def claim_self_test(checks):
-    """One red case for every kind of claim, the forms that pass and the list that only goes up with a reason."""
+    """One red case for every kind of claim and the forms that pass."""
     registry = {"amber1999": {"kind": "paper", "title": "On Light", "author": "Ada Amber", "year": 1999, "where": "section 2"},
-                "zinc-notes": {"kind": "documentation", "title": "Notes", "url": "https://example.org/notes", "read": "2026-01-02", "private": "a record of our own"}}
+                "zinc-notes": {"kind": "documentation", "title": "Notes", "url": "https://example.org/notes", "read": "2026-01-02", "private": "a record nobody else can read"}}
     red = {"measured": "// The fade was measured\n// on a Unity build.", "copied": "// The ramp matches Unity.", "as-does": "// The ramp is shaped like Godot.",
            "value": "// The knee is Unity's curve.", "behaviour": "// The first probe wins where URP sorts them.", "title": 'const char* kDoc = "URP\'s opaque "\n    "copy";',
            "version": "// See the page of URP 17.", "source-file": "// As the header LitInput.hlsl.", "record-key": "// the floor (inventory S24.4)",
@@ -683,9 +542,7 @@ def claim_self_test(checks):
             go("--claims")
             return sorted((s.split(": ")[0], s.split(": ")[1]) for s in said)
 
-        held = lambda: read_claims(base / CLAIMS_BASELINE)
         write(REGISTRY, registry)
-        write(BASELINE, "")
         write("engine/renderer/src/a.cpp", "// source: amber1999, zinc-notes\nint a() { return 1; }\n")
         check("a source line with a private key is a claim", kinds() == [("engine/renderer/src/a.cpp:1", "private-source")])
         write("engine/renderer/src/a.cpp", "// source: amber1999\nint a() { return 1; }\n" + allowed)
@@ -706,19 +563,9 @@ def claim_self_test(checks):
             check(f"{kind} is refused", (f"{folder.get(kind, 'engine/x')}/{kind}.cpp:{at}", kind) in found)
         check("pages, Python and CMake are read", {("engine/x/note.py:1", "as-does"), ("docs/manual/08-y.md:4", "measured"), ("docs/manual/08-y.md:8", "title"),
                                                    ("tools/x.cmake:1", "as-does")} <= set(found))
-        check("a claim the list does not hold fails", go() == 1 and any(s.startswith("engine/x/copied.cpp: copied: 1 lines, the baseline holds 0") for s in said))
-        check("--update writes the first list", go("--update") == 0 and held()[0]["engine/x/copied.cpp", "copied"] == 1 and go() == 0 and said == [])
-        write("engine/x/copied.cpp", red["copied"] + "\nint b;\n// It follows URP.\n")
-        check("one more line of a kind fails and --update alone does not take it",
-              go() == 1 and go("--update") == 1 and "only with --reason" in said[0] and held()[0]["engine/x/copied.cpp", "copied"] == 1)
-        check("a reason is not empty and belongs to --update", go("--update", "--reason", " ") == 2 and go("--reason=joined") == 2)
-        check("--update takes it with a reason, which the list keeps",
-              go("--update", "--reason", "the joined form") == 0 and held() == (held()[0], ["the joined form"]) and held()[0]["engine/x/copied.cpp", "copied"] == 2)
-        write("engine/x/copied.cpp", "int b;\n")
-        check("fewer pass with a note, and --update lowers without a reason",
-              go() == 0 and "too high" in said[0] and go("--update") == 0 and ("engine/x/copied.cpp", "copied") not in held()[0] and held()[1] == ["the joined form"])
+        check("a claim fails", go() == 1 and any(s.startswith("engine/x/copied.cpp: copied: 1 lines; a line of this kind says") for s in said))
         check("--summary counts the kinds", go("--summary") == 0 and "record-key\t1 lines" in said)
-        check("generated pages are not read, a narrowed run reads what it is given", go("docs/api") == 0 and go("engine/x/copied.cpp") == 0 and kinds()[0][0].startswith("docs/"))
+        check("generated pages are not read, a narrowed run reads what it is given", go("docs/api") == 0 and go("engine/x/copied.cpp") == 1 and len(said) == 1)
 
 
 def self_test():
@@ -761,31 +608,22 @@ def self_test():
         write(formula, "// plumbing\nint f() { return 1; }\n")
         write(maths, "static class Maths\n{\n    // source: amber1999\n    public static float A(float v) => v;\n    public static float B(float v) => v;\n    public override string ToString() => \"\";\n}\n")
         write("docs/manual/07-x.md", "# X\n\n### Loops\n\n- Copies (`copy`): each value stays.\n")
-        check("a tree without the baseline says so and reports no function", go() == 2 and len(said) == 1 and f"{BASELINE} is missing" in said[0] and go("--update") == 2 and go("--move") == 2)
-        write(REGISTRY, {})
-        check("its source lines are checked all the same", go() == 1 and len(said) == 3 and "amber1999 is no key" in said[0])
-        write(REGISTRY, {"amber1999": paper})
-        write(BASELINE, "")
-        check("a function or a file the baseline does not hold fails", go() == 1 and [s.split(" (`")[0] for s in said]
+        check("a function or a file without a source line fails", go() == 1 and [s.split(" (`")[0] for s in said]
               == [f"{maths}: B: no source line", f"{formula}: no source line", f"{shader}: fsMain: no source line", f"{shader}: twice: no source line"])
-        (base / BASELINE).unlink()
-        check("--update writes the first baseline", go("--update") == 0 and go() == 0 and said == [])
-        write(shader, slang + "float fresh(float x) { return x * 0.0312; }\n")
-        check("a new function without a source fails and --update does not add it", go() == 1 and go("--update") == 1 and len(said) == 1 and said[0].startswith(f"{shader}: fresh: no source line"))
-        write(shader, slang + "// source: amber1999\nfloat fresh(float x) { return x * 0.0312; }\n")
-        check("a new function with a source passes", go() == 0 and said == [])
-        write(shader, slang + "float open(float x) { return x;\n")
-        check("a file whose braces do not balance fails", go() == 1 and any(s == f"{shader}: the braces do not balance, so the functions of this file were not read" for s in said))
-        write(shader, slang + "float twice(float x) { return x; }\n")
-        check("a second function of a held name fails", go() == 1 and "on 2 functions of that name, the baseline holds 1" in said[0])
-        write(shader, slang + "// source: the texture of the pass, read once\nfloat fresh(float x) { return x; }\n")
-        check("prose is no source line", go() == 1 and len(said) == 1)
-        write(shader, "// The whole file.\n// source: amber1999\n" + slang + "float fresh(float x) { return x; }\n")
-        check("the opening comment covers every function, and fewer pass with a note", go() == 0 and len(said) == 1 and "2 baseline rows" in said[0])
-        check("--update drops what has a source now", go("--update") == 0 and shader not in (base / BASELINE).read_text(encoding="utf-8"))
+        write(maths, "static class Maths\n{\n    // source: amber1999\n    public static float A(float v) => v;\n    public override string ToString() => \"\";\n}\n")
+        write(formula, "// source: amber1999\nint f() { return 1; }\n")
+        opened = "// The whole file.\n// source: amber1999\n"
+        write(shader, opened + slang)
+        check("the opening comment covers every function", go() == 0 and said == [])
         write(shader, slang)
-        check("a dropped row does not come back", go("--update") == 1 and len(said) == 2)
-        write(shader, "// source: amber1999\n" + slang)
+        check("without it the functions without a line fail", go() == 1 and len(said) == 2)
+        write(shader, opened + slang + "float open(float x) { return x;\n")
+        check("a file whose braces do not balance fails", go() == 1 and said == [f"{shader}: the braces do not balance, so the functions of this file were not read"])
+        write(shader, slang + "// source: the texture of the pass, read once\nfloat fresh(float x) { return x; }\n")
+        check("prose is no source line", go() == 1 and len(said) == 3)
+        write(shader, slang + "float twice(float x) { return x; }\n")
+        check("two functions of one name are counted", go() == 1 and any("twice: no source line on 2 functions of that name" in s for s in said))
+        write(shader, opened + slang)
         write("engine/renderer/src/c.cpp", "int g() { return 2; }\n")
         check("a new formula file fails", go() == 1 and said[0].startswith("engine/renderer/src/c.cpp: no source line"))
         write("engine/renderer/src/c.cpp", "#include <x>\n\nnamespace n {\n// source: amber1999\nint g() { return 2; }\n}\n")
@@ -807,39 +645,9 @@ def self_test():
         check("an entry that is unsorted, unused, not complete or a look at a product fails", go() == 1 and len(said) == 5 and "needs author, year, where" in said[0] and "unknown field page" in said[1]
               and "no public source" in said[2] and "not sorted" in said[3] and "no source line names it" in said[4])
         write(REGISTRY, {"amber1999": paper, "zinc-noise": code})
-        check("named files narrow the check", go(str(base / shader)) == 0 and said == [] and go("--update", str(base / shader)) == 2)
-        check("--list and --summary print the lines", go("--list") == 0 and f"{shader}:1: amber1999" in said and f'{shader}:15: own, manual 07 "Copies"' in said and go("--summary") == 0 and "own\t1 lines" in said)
-        check("another tree is read with its own lists", run(["--root", str(base)], ENGINE, said.append) == 0)
-        with isolated_git():
-            commit = lambda: [git(base, *a) for a in (("add", "-A"), ("-c", "user.name=gate", "-c", "user.email=gate@invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "a"))]
-            rows = lambda: read_baseline(base / BASELINE)
-            git(base, "init", "-q")
-            check("--move without a commit says so", go("--move") == 2 and "HEAD is no commit" in said[0])
-            glow, dusk, other = "float glow(float x) {\n    return x * 0.25;\n}\n", "float dusk<let N : uint>(float x) { return dusk<N>(x) * 0.5; }\n", "engine/shaders/library/x/z.slang"
-            write(shader, glow + dusk + "// source: amber1999\nfloat lit(float x) { return x; }\n")
-            write("engine/renderer/src/d.cpp", "#include \"a.hpp\"\n// plain\nint d() { return 4; }\n")
-            write(BASELINE, f"{shader}\tglow\t1\n{shader}\tdusk\t1\n{formula}\t{WHOLE}\t1\nengine/renderer/src/d.cpp\t{WHOLE}\t1\n{maths}\tB\t1\n")
-            commit()
-            held = rows()
-            check("the tree before the move is clean, and --move leaves it alone", go() == 0 and go("--move") == 0 and rows() == held and "nothing in the baseline has moved" in said[0])
-            write(other, dusk.replace("dusk", "gloam").replace("{ ", "{  // evening\n    "))
-            write(shader, glow.replace("glow", "shine") + "// source: amber1999\nfloat lit(float x) { return x; }\n")
-            (base / "engine/renderer/src/d.cpp").rename(base / "engine/renderer/src/e.cpp")
-            write("engine/renderer/src/e.cpp", "#include \"sub/a.hpp\"\n\nint d() { return 4; }\n")
-            check("a moved or renamed function and a moved file fail, and --update does not take them", go() == 1 and len(said) == 3)
-            check("--move carries their rows over", go("--move") == 0 and len(said) == 3 and f"{shader}: dusk is now {other}: gloam" in said[0] + said[1] + said[2]
-                  and rows() == {(shader, "shine"): 1, (other, "gloam"): 1, (formula, WHOLE): 1, ("engine/renderer/src/e.cpp", WHOLE): 1, (maths, "B"): 1} and go() == 0 and said == [])
-            commit()
-            write(shader, glow.replace("glow", "beam").replace("0.25", "0.26"))
-            check("a changed body is no move", go("--move") == 1 and any("beam: no source line" in s for s in said) and (shader, "beam") not in rows())
-            write(shader, glow.replace("glow", "shine") + glow.replace("glow", "copy"))
-            check("a copy beside the original is no move", go("--move") == 1 and any("copy: no source line" in s for s in said) and rows()[shader, "shine"] == 1)
-            for name in ("shine", "ray"):
-                write(shader, glow.replace("glow", "copy") + "// source: amber1999\n" + glow.replace("glow", name))
-                check(f"a source line frees no row for a copy ({name})", go("--move") == 1 and any("copy: no source line" in s for s in said) and (shader, "copy") not in rows())
-            write(shader, glow.replace("glow", "copy"))
-            commit()
-            check("an earlier commit is named", go("--move") == 1 and go("--move=HEAD~1") == 0 and rows()[shader, "copy"] == 1 and go() == 0)
+        check("named files narrow the check", go(str(base / shader)) == 0 and said == [])
+        check("--list and --summary print the lines", go("--list") == 0 and f"{shader}:2: amber1999" in said and f'{shader}:16: own, manual 07 "Copies"' in said and go("--summary") == 0 and "own\t1 lines" in said)
+        check("another tree is read", run(["--root", str(base)], ENGINE, said.append) == 0)
     claim_self_test(checks)
     print("provenance self-test " + ("passed" if all(checks) else "FAILED"))
     return 0 if all(checks) else 1

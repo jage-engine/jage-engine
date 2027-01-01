@@ -406,14 +406,13 @@ function(jage_player_layout)
     endif()
     # the editor's Arabic face is in the library folder too; no game loads it
     string(REPLACE ";" "," _leave_out_fonts "${JAGE_ENGINE_ONLY_FONT_FILES}")
-    string(REPLACE ";" "," _leave_out_shaders "${JAGE_PRIVATE_SHADER_FOLDERS}")
     if(TARGET jage_chrome_fonts)
         list(APPEND L_DEPENDS jage_chrome_fonts)
     endif()
     add_custom_target(${L_TARGET} ALL
         COMMAND ${CMAKE_COMMAND} -E make_directory "${L_DIR}"
         ${_runtime_copy}
-        COMMAND ${CMAKE_COMMAND} -DSRC=${JAGE_ROOT}/engine/shaders/library -DDST=${L_DIR}/shaders "-DLEAVE_OUT=${_leave_out_shaders}" -P ${JAGE_ROOT}/engine/player/copy_shaders.cmake
+        COMMAND ${CMAKE_COMMAND} -DSRC=${JAGE_ROOT}/engine/shaders/library -DDST=${L_DIR}/shaders -P ${JAGE_ROOT}/engine/player/copy_shaders.cmake
         COMMAND ${CMAKE_COMMAND} -DSRC=${JAGE_SHADER_DEPENDENCIES_DIR} -DDST=${L_DIR}/shader-dependencies -P ${JAGE_ROOT}/engine/player/copy_shader_dependencies.cmake
         ${_splash_stages}
         COMMAND ${CMAKE_COMMAND} -DSRC=${JAGE_FONT_LIBRARY_DIR} -DDST=${L_DIR}/fonts "-DLEAVE_OUT=${_leave_out_fonts}" -P ${JAGE_ROOT}/engine/player/copy_fonts.cmake

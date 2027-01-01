@@ -81,7 +81,7 @@ endforeach()
 
 # the install as an engine package, packed by its own jage and installed into a home of the test's, where it becomes the current engine;
 # every step below runs that engine through the current launcher, and the folder cmake --install wrote is gone
-# the documentation is the public pages and nothing else, the Help menu's chapters are there, and no file names anything of ours (manual 01, "Names in a package")
+# the documentation is the public pages and nothing else, and the Help menu's chapters are there
 step("only public pages" "${PYTHON}" -X utf8 -I "${SOURCE}/tools/gates/jage_manual.py" --check-engine "${_engine}/share/jage/docs")
 step("installed jage manual list" "${_jage}" manual list --json)
 json_of("${_out}" _json)

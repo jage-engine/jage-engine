@@ -335,11 +335,11 @@ jage_write_dep_manifest()
 if(NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(JAGE_PUBLIC_DOCS_DIR "${JAGE_BINARY_ROOT}/install/public-docs")
-    file(GLOB _jage_public_docs CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/api/*" "${JAGE_ROOT}/tools/internal/*.txt")
+    file(GLOB _jage_public_docs CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/api/*")
     add_custom_command(OUTPUT "${JAGE_BINARY_ROOT}/public-docs.stamp"
         COMMAND Python3::Interpreter ${JAGE_PYTHON_FLAGS} -I "${JAGE_ROOT}/tools/gates/jage_manual.py" --engine "${JAGE_PUBLIC_DOCS_DIR}"
         COMMAND ${CMAKE_COMMAND} -E touch "${JAGE_BINARY_ROOT}/public-docs.stamp"
-        DEPENDS ${_jage_public_docs} "${JAGE_ROOT}/tools/gates/jage_manual.py" "${JAGE_ROOT}/tools/gates/jage_manual_release.txt" "${JAGE_ROOT}/tools/gates/internal_names.py"
+        DEPENDS ${_jage_public_docs} "${JAGE_ROOT}/tools/gates/jage_manual.py" "${JAGE_ROOT}/tools/gates/jage_manual_release.txt"
         COMMENT "Collecting the public documentation")
     add_custom_target(jage_public_docs ALL DEPENDS "${JAGE_BINARY_ROOT}/public-docs.stamp")
 endif()

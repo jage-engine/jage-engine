@@ -8,7 +8,7 @@
 #   csharp/bin/       the C# SDK folder: Jage.Runtime, Jage.Testing with their XML documentation, the analysers and their code fixes, Jage.Game.targets, Directory.Build.props
 #   csharp/NuGet.config  the local feed by a relative path
 #   dotnet/           the pinned .NET SDK (install component `dotnet`; everything else is component `engine`)
-#   share/jage/       metal (macOS, written by tools/ci/engine-packages.sh), shaders, shader-dependencies (the pinned third-party shader sources beside the library), fonts, blender, templates, audio (the bundled surface content: physics materials, a surface table, sound groups, CC0 recordings), foliage (the foliage graph and its leaf sheet), nuget (the NativeAOT feed of this system), docs (the public pages alone: manual with its html/, the documentation portal, guides, api, VERSION.md), the editor's theme and tour, vfx (the built-in VFX graph effects and their textures, manual 49),
+#   share/jage/       metal (macOS, the shaders as compiled Metal libraries), shaders, shader-dependencies (the pinned third-party shader sources beside the library), fonts, blender, templates, audio (the bundled surface content: physics materials, a surface table, sound groups, CC0 recordings), foliage (the foliage graph and its leaf sheet), nuget (the NativeAOT feed of this system), docs (the public pages alone: manual with its html/, the documentation portal, guides, api, VERSION.md), the editor's theme and tour, vfx (the built-in VFX graph effects and their textures, manual 49),
 #                     licences (Windows: the texts its first start asks about, manual 28 "Files by Microsoft"), THIRD_PARTY_NOTICES.txt, engine.json (version, commit and system, which `jage engine pack` reads; manual 01, "Engine packages"), and the tool contract's number (manual 02)
 # the build tree's share/jage/templates, the install's name for templates/ (as share/jage/fonts): a link, or where a link needs a privilege a copy that every configure makes again and every build of jage brings up to date
 file(MAKE_DIRECTORY "${JAGE_BINARY_ROOT}/share/jage")
@@ -27,21 +27,11 @@ function(jage_share_link source name)
         endif()
     endif()
 endfunction()
-# further arguments name folders of the source that no install gets
 function(jage_share_directory source name)
     jage_share_link("${source}" "${name}")
-    set(_left_out "")
-    foreach(_folder IN LISTS ARGN)
-        list(APPEND _left_out PATTERN "${_folder}" EXCLUDE)
-    endforeach()
-    install(DIRECTORY "${source}/" DESTINATION "share/jage/${name}" ${_left_out})
+    install(DIRECTORY "${source}/" DESTINATION "share/jage/${name}")
 endfunction()
-include("${CMAKE_CURRENT_LIST_DIR}/JagePrivateFolders.cmake")
-jage_private_folders("${JAGE_ROOT}" templates _private_templates)
-jage_share_directory("${JAGE_ROOT}/templates" templates ${_private_templates})
-if(EXISTS "${JAGE_ROOT}/tools/internal/private.txt")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${JAGE_ROOT}/tools/internal/private.txt")
-endif()
+jage_share_directory("${JAGE_ROOT}/templates" templates)
 jage_share_directory("${JAGE_ROOT}/engine/framework/starter" framework-starter)
 # what `jage` finds in the checkout above its build tree: a build whose checkout stands elsewhere, as a module's does, finds it here (manual 01, "Modules")
 jage_share_link("${JAGE_ROOT}/engine/editor/theme" engine/editor/theme)

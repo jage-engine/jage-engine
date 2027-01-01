@@ -17,7 +17,6 @@ from urllib.parse import unquote
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/ci"))
 sys.path.insert(0, str(ROOT / "tools/gates"))
-import internal_names  # noqa: E402
 import provenance  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
 
@@ -33,49 +32,28 @@ GROUPS = {
 }
 RELEASE = ROOT / "tools/gates/jage_manual_release.txt"
 SECTIONS = ROOT / "tools/gates/jage_manual_sections.txt"
-NAMES = ROOT / "tools/internal"
 START = "## Game guide - "
 END = "## Engine reference"
 CONTACT = "info@silentfuture.de"
 LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)")
 BESIDE = re.compile(r"\[([^\]\n]+)\]\(\.\./(?:guides|api)/[^)\n]+\)")
-# what no page for the public holds, beside the names of tools/internal
+# what no page for the public holds
 FORBIDDEN = {
     "address": r"@|://|(?:\d+\.){3}\d+|::[0-9a-f]|\b[0-9a-f]{1,4}:(?:[0-9a-f]{0,4}:){2}",
-    "host": r"(?<!\.)forgejo|\.local\b|\.lan\b|localhost",
+    "host": r"\.local\b|\.lan\b|localhost",
     "path": r"/(?:volumes|users|home|root|tmp|var|mnt|opt|private)/|[a-z]:[\\/]|\\\\|~/",
-    "internal name": "si" + "fu",
 }
 RULES = {label: re.compile(pattern, re.I) for label, pattern in FORBIDDEN.items()}
 
 
-def names(folder=NAMES):
-    """The names of ours, of internal_names.py. An open tree has no list of them, and none of our workflows either."""
-    if (folder / "names.txt").exists():
-        return internal_names.Rules(folder)
-    if (folder.parents[1] / ".forgejo").exists():
-        raise ValueError(f"{folder.parent.name}/{folder.name}/names.txt is missing, so no page was checked for names of ours")
-    return None
-
-
-def leaks(name, text, rules, strict=True, titles=()):
-    """The lines of a page that name something of ours; `strict` adds the addresses, hosts and paths a manual chapter never needs."""
+def scrub(name, text):
+    """Fails on a page that holds an address, a host or a path, which a manual chapter never needs."""
     found = []
     for raw in (name, text):
         value = html.unescape(unquote(raw))
-        checks = [(kind, pattern) for kind, pattern in rules.patterns(value)] if rules else []
-        if strict:
-            value = re.sub(r"(?<![\w.+-])" + re.escape(CONTACT) + r"(?![\w.-])", "", value)
-            checks += RULES.items()
-        for category, rule in checks:
-            for hit in rule.finditer(value):
-                if internal_names.plain(hit.group(0)) not in titles:
-                    found.append(f"{name}:{value.count(chr(10), 0, hit.start()) + 1}: public page contains {category} ({hit.group(0)})")
-    return found
-
-
-def scrub(name, text, rules, **options):
-    found = leaks(name, text, rules, **options)
+        value = re.sub(r"(?<![\w.+-])" + re.escape(CONTACT) + r"(?![\w.-])", "", value)
+        for category, rule in RULES.items():
+            found += [f"{name}:{value.count(chr(10), 0, hit.start()) + 1}: public page contains {category} ({hit.group(0)})" for hit in rule.finditer(value)]
     if found:
         raise ValueError("\n".join(found[:20]))
 
@@ -244,7 +222,6 @@ def edition(docs, release=None, alone=True):
     chapter_files = re.findall(r"\((\d\d-[a-z0-9-]+\.md)\)", index)
     if sorted(expected) != sorted(int(name[:2]) for name in chapter_files) or len(set(expected)) != len(expected):
         raise ValueError("reading groups differ from the chapters of the manual index")
-    rules = names()
     release = release_list() if release is None else list(release)
     if not release or len(set(release)) != len(release):
         raise ValueError(f"{RELEASE.name}: name each public chapter once")
@@ -296,7 +273,7 @@ def edition(docs, release=None, alone=True):
     files["llms.txt"] = "\n\n".join(llms) + "\n"
     files["llms-full.txt"] = "\n\n---\n\n".join(full) + "\n"
     for name, text in files.items():
-        scrub(name, text, rules)
+        scrub(name, text)
     return {name: data.encode("utf-8") for name, data in files.items()}
 
 
@@ -314,13 +291,10 @@ def api_page(name, text):
     return "\n".join(lines)
 
 
-def engine_edition(docs, release=None, rules=None):
+def engine_edition(docs, release=None):
     """The pages an engine carries below share/jage/docs; jage manual html makes the portal and its model files from them."""
     marks = marked() if release is None else release
-    rules = rules or names()
-    titles = internal_names.titles(NAMES) if rules else set()
     files = {name: data for name, data in edition(docs, marks["manual"], alone=False).items() if name.startswith("manual/")}
-    found = []
     for folder in ("guides", "api"):
         for name in marks[folder]:
             source = docs / folder / name
@@ -329,9 +303,8 @@ def engine_edition(docs, release=None, rules=None):
             text = source.read_text(encoding="utf-8")
             if folder == "api":
                 text = api_page(name, text)
-            found += leaks(f"{folder}/{name}", text, rules, strict=False, titles=titles if folder == "api" else ())
             files[f"{folder}/{name}"] = text.encode("utf-8")
-    found += broken_links(files, more=("api/csharp.md",))
+    found = broken_links(files, more=("api/csharp.md",))
     if found:
         raise ValueError("\n".join(found[:40]))
     return files
@@ -362,12 +335,10 @@ def shipped_texts(root, files):
             if path.is_file() and path.suffix in (".slang", ".hlsl", ".uss", ".py", ".json"):
                 text = path.read_text(encoding="utf-8")
                 yield path.relative_to(root).as_posix(), without_sources(text) if path.suffix == ".slang" else text
-    rules = names()
-    private = rules.private if rules else ()
     for folder in ("engine", "cli", "csharp", "templates"):
         for path in sorted((root / folder).rglob("*")):
             rel = path.relative_to(root).as_posix()
-            if re.search(r"/(?:tests|bin|obj)/", rel) or rel.startswith("engine/test/") or not path.is_file() or internal_names.gate_args.kept(rel, private):
+            if re.search(r"/(?:tests|bin|obj)/", rel) or rel.startswith("engine/test/") or not path.is_file():
                 continue
             if folder == "templates" or rel.startswith("engine/framework/starter/"):
                 if path.suffix in (".md", ".json", ".cs", ".yml", ".uss", ".xml", ".sh", ".py", ".txt"):

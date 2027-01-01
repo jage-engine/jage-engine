@@ -18,7 +18,7 @@ jage_python_test(NAME tools.command_params_self_test COMMAND -I ${JAGE_ROOT}/too
 jage_python_test(NAME tools.contract_history_self_test COMMAND -I ${JAGE_ROOT}/tools/gates/contract_history.py --self-test)
 # the style gate's self test, its timing rule and allow-list among them; the checks of a push run the gate over the checkout (manual 02, "Timing bounds")
 jage_python_test(NAME tools.style_lint_self_test COMMAND -I ${JAGE_ROOT}/tools/gates/style_lint.py --self-test)
-jage_python_test(NAME tools.internal_names_self_test COMMAND -I ${JAGE_ROOT}/tools/gates/internal_names.py --self-test)
+jage_python_test(NAME tools.provenance COMMAND -I ${JAGE_ROOT}/tools/gates/provenance.py)
 jage_python_test(NAME tools.provenance_self_test COMMAND -I ${JAGE_ROOT}/tools/gates/provenance.py --self-test)
 # editor command files reach project files through the checked path functions only, and the gate's self test (manual 14, "Paths a command takes")
 jage_python_test(NAME tools.project_paths COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_project_paths.py ${JAGE_ROOT})

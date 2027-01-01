@@ -5,20 +5,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import internal_names  # noqa: E402
 import jage_manual as manual  # noqa: E402
 from project_copy import copy_project  # noqa: E402
-
-# made-up names only: this file is part of the open tree
-LISTS = {"names.txt": "class: game | titles\nname: Amber Quarry\nclass: ticket | keys\nre: \\bQQX-[DS]?\\d+\\b\nclass: machine | hosts\nre: (?i)\\bbox7\\b\n",
-         "package.txt": "title: share/jage/docs/api/* | Amber Quarry | a public title\n"}
-
-
-def lists(folder):
-    for name, text in LISTS.items():
-        (folder / name).write_text(text, encoding="utf-8")
-    return internal_names.Rules(folder)
-
 
 class PublicManual(unittest.TestCase):
     @classmethod
@@ -133,26 +121,6 @@ class PublicManual(unittest.TestCase):
             # a source line of a shader is for whoever changes the engine; the comment beside it is not
             (root / "engine/shaders/library/a.slang").write_text('// manual 01, "Shaded"\n// source: own, manual 01, "Prose"\n// source: amber1999, own, manual 01 "Reason"\nfloat f() { return 1.0; }  // source: own, manual 01 "Reason"\n', encoding="utf-8")
             self.assertEqual(sorted(manual.unknown_sections(root, files, set())[1]), ["01 Lost", "01 Private", "01 Prose", "01 Shaded"])
-            (root / "tools/internal").mkdir(parents=True)
-            self.assertIsNone(manual.names(root / "tools/internal"))
-            (root / ".forgejo").mkdir()
-            with self.assertRaisesRegex(ValueError, "names.txt is missing"):
-                manual.names(root / "tools/internal")
-
-    def test_names_of_ours_fail_and_standard_names_pass(self):
-        with manual.temp_dir("manual-names") as tmp:
-            rules = lists(Path(tmp))
-            titles = internal_names.titles(Path(tmp))
-            for leak in ("QQX-123", "QQX-D3", "QQX-12-fix", "Amber\nQuarry", "AmberQuarry", "BOX7"):
-                with self.subTest(leak=leak):
-                    for strict in (True, False):
-                        with self.assertRaises(ValueError):
-                            manual.scrub("chapter.md", f"See {leak} first.", rules, strict=strict)
-            manual.scrub("components.md", "### AmberQuarryMaterial", rules, strict=False, titles=titles)
-            with self.assertRaises(ValueError):
-                manual.scrub("components.md", "AmberQuarry of QQX-7", rules, strict=False, titles=titles)
-        manual.scrub("chapter.md", "UTF-8, UTF-16, SHA-256, SHA-1, ISO-8601, x86-64, AES-128, CRC-32, "
-                     "MPEG-4, IEEE-754, ECMA-262, CC0-1, Ed25519, H-264", manual.names())
 
     def test_both_model_files_cover_only_public_pages_and_links_resolve(self):
         index = self.files["llms.txt"].decode()
@@ -180,14 +148,14 @@ class PublicManual(unittest.TestCase):
                 manual.guide("test.md", bad, commands)
 
     def test_reject_private_text_and_paths_even_in_code_or_model_files(self):
-        for leak in ("10.5.0.1", "172.31.0.2", "fd00::7", "forgejo", "host.local", "/Volumes/Disk", "/Users/person",
-                     "/home/user", r"C:\Users\person", "Si" + "Fu Tool", "si" + "fu play", "user@example.org", "%2FUsers%2Fname", "a&#64;example.org"):
+        for leak in ("10.5.0.1", "172.31.0.2", "fd00::7", "host.local", "/Volumes/Disk", "/Users/person",
+                     "/home/user", r"C:\Users\person", "user@example.org", "%2FUsers%2Fname", "a&#64;example.org"):
             with self.subTest(leak=leak):
                 with self.assertRaises(ValueError):
-                    manual.scrub("llms-full.txt", f"```text\n{leak}\n```", None)
+                    manual.scrub("llms-full.txt", f"```text\n{leak}\n```")
                 with self.assertRaises(ValueError):
-                    manual.scrub(leak, "Clean body", None)
-        manual.scrub("chapter.md", "Questions? info@silentfuture.de", manual.names())
+                    manual.scrub(leak, "Clean body")
+        manual.scrub("chapter.md", "Questions? info@silentfuture.de")
 
     def test_deterministic_output_and_stale_directory(self):
         with manual.temp_dir("manual-test") as tmp:
