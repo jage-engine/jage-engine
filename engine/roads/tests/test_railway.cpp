@@ -255,8 +255,9 @@ JAGE_TEST(railway, both_routes_ride_the_drawn_heads_across_the_switch) {
                                      chunk.origin.z+static_cast<double>(v.z)};
                 };
                 const auto a = point(0), b = point(1), c = point(2);
-                if (a.x < 148 || a.x > 250 || std::abs(a.y) > 0.15 || batch.vertices[i].tint != 0xffcbc7bf) continue;
-                if (distance(b,c) > 0.047 || std::abs(b.x-a.x) < 1e-6) continue;
+                if (a.x < 148 || a.x > 250 || std::abs(a.y) > 0.15 || batch.vertices[i].tint != 0xff97958e) continue;
+                JAGE_CHECK(distance(b,c) < 0.03002);
+                if (distance(b,c) > 0.03002 || std::abs(b.x-a.x) < 1e-6) continue;
                 const auto middle = [](RailPoint l, RailPoint h) { return RailPoint{(l.x+h.x)/2,(l.y+h.y)/2,(l.z+h.z)/2}; };
                 heads.emplace_back(middle(a,point(3)),middle(b,c));
             }

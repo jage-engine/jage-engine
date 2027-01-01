@@ -86,15 +86,15 @@ void Painter::beam(Mat mat, Colour colour, RailPoint a, RailPoint b, double widt
 void Painter::section(RailFrame a, RailFrame b, double start, double end, double toe, double heel) {
     // Flat bottom 60E1 dimensions, in metres below the running face.
     constexpr double outline[][2] = {
-        {-0.036,-0.014},{-0.032,-0.004},{-0.023,0},{0.023,0},{0.032,-0.004},{0.036,-0.014},
+        {-0.036,-0.014},{-0.032,-0.004},{-0.015,0},{0.015,0},{0.032,-0.004},{0.036,-0.014},
         {0.036,-0.043},{0.011,-0.051},{0.00825,-0.062},{0.00825,-0.132},{0.018,-0.143},
         {0.075,-0.160},{0.075,-0.172},{-0.075,-0.172},{-0.075,-0.160},{-0.018,-0.143},
         {-0.00825,-0.132},{-0.00825,-0.062},{-0.011,-0.051},{-0.036,-0.043},{-0.036,-0.014}
     };
     if (chunk.level != RailLevel::full) {
-        strip(Mat::metal,bright,a,b,-0.036,0,0.036,0);
-        strip(Mat::metal,rust,a,b,0.036,0,0.036,-0.19);
-        strip(Mat::metal,rust,a,b,-0.036,-0.19,-0.036,0);
+        strip(Mat::metal,bright,a,b,-0.015,0,0.015,0);
+        strip(Mat::metal,rust,a,b,0.015,0,0.036,-0.19);
+        strip(Mat::metal,rust,a,b,-0.036,-0.19,-0.015,0);
         return;
     }
     for (std::size_t i = 1; i < std::size(outline); ++i) {
@@ -104,7 +104,7 @@ void Painter::section(RailFrame a, RailFrame b, double start, double end, double
             const double height = coord[1] < -0.1 ? -0.10+(coord[1]+0.10)*foot : coord[1];
             return f.point(coord[0]*(coord[1] < -0.10 ? foot : head),height);
         };
-        quad(Mat::metal,i < 6 ? bright : rust,vertex(a,p,start,toe),vertex(b,p,end,heel),
+        quad(Mat::metal,i == 3 ? bright : i == 2 || i == 4 ? 0xff333336 : rust,vertex(a,p,start,toe),vertex(b,p,end,heel),
              vertex(b,q,end,heel),vertex(a,q,start,toe));
     }
 }
