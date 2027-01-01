@@ -1844,8 +1844,12 @@ class Session:
         "Add Shader Graph Property: adds a blackboard property; returns its id (editor command shadergraph.add_property)"
     def shadergraph_connect(self, *, path: str, from_: str, from_port: float, to: str, to_port: float) -> dict[str, Any]:
         "Connect Shader Graph Ports: connects an output port to an input port (type and cycle checked; replaces the input's edge) (editor command shadergraph.connect)"
+    def shadergraph_copy_nodes(self, *, path: str, nodes: list[Any]) -> dict[str, Any]:
+        "Copy Shader Graph Nodes: returns a fragment with the nodes, the edges among them and the properties and keywords they read (editor command shadergraph.copy_nodes)"
     def shadergraph_disconnect(self, *, path: str, node: str, port: float) -> dict[str, Any]:
         "Disconnect Shader Graph Port: removes the edge into an input port (editor command shadergraph.disconnect)"
+    def shadergraph_duplicate(self, *, path: str, nodes: list[Any], dx: float | None = None, dy: float | None = None) -> dict[str, Any]:
+        "Duplicate Shader Graph Nodes: copies nodes and the edges among them in one edit; returns the ids (editor command shadergraph.duplicate)"
     def shadergraph_generate(self, *, path: str, keywords: dict[str, Any] | None = None, out: str | None = None, target: str | None = None, profile: str | None = None) -> dict[str, Any]:
         "Generate Shader Graph: generates a variant's Slang into the shader cache (and out); with a target, compiles every entry point (editor command shadergraph.generate)"
     def shadergraph_get(self, *, path: str, keywords: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -1854,16 +1858,24 @@ class Session:
         "New Shader Graph Material: writes a material asset of a graph with every property at its default (editor command shadergraph.material)"
     def shadergraph_move_node(self, *, path: str, node: str, x: float, y: float, merge: bool | None = None) -> dict[str, Any]:
         "Move Shader Graph Node: moves a node on the canvas (editor command shadergraph.move_node)"
+    def shadergraph_move_nodes(self, *, path: str, nodes: list[Any], dx: float, dy: float) -> dict[str, Any]:
+        "Move Shader Graph Selection: moves nodes by an offset in one edit (editor command shadergraph.move_nodes)"
     def shadergraph_new(self, *, path: str, material: str | None = None, name: str | None = None) -> dict[str, Any]:
         "New Shader Graph: creates a shader graph file with URP's Lit or Unlit master stack (editor command shadergraph.new)"
     def shadergraph_nodes(self) -> dict[str, Any]:
         "Shader Graph Node Library: the node library: kinds, categories, ports and settings (editor command shadergraph.nodes)"
+    def shadergraph_paste(self, *, path: str, fragment: dict[str, Any], dx: float | None = None, dy: float | None = None) -> dict[str, Any]:
+        "Paste Shader Graph Nodes: adds a fragment's nodes under new ids; returns the ids (editor command shadergraph.paste)"
     def shadergraph_redo(self, *, path: str) -> dict[str, Any]:
         "Redo Shader Graph Edit: re-applies the last undone edit of the graph file (editor command shadergraph.redo)"
     def shadergraph_remove_node(self, *, path: str, node: str) -> dict[str, Any]:
         "Remove Shader Graph Node: removes a node and its edges (master stack blocks through their descriptor) (editor command shadergraph.remove_node)"
+    def shadergraph_remove_nodes(self, *, path: str, nodes: list[Any]) -> dict[str, Any]:
+        "Remove Shader Graph Selection: removes nodes and their edges in one edit (editor command shadergraph.remove_nodes)"
     def shadergraph_remove_property(self, *, path: str, property: str) -> dict[str, Any]:
         "Remove Shader Graph Property: removes a blackboard property no node reads (editor command shadergraph.remove_property)"
+    def shadergraph_set_group(self, *, path: str, nodes: list[Any], group: str) -> dict[str, Any]:
+        "Group Shader Graph Nodes: puts nodes into the frame of a title, or takes them out of theirs (editor command shadergraph.set_group)"
     def shadergraph_set_input(self, *, path: str, node: str, port: float, value: Any) -> dict[str, Any]:
         "Set Shader Graph Input: sets an unconnected input's value (editor command shadergraph.set_input)"
     def shadergraph_set_property(self, *, path: str, property: str, field: str, value: Any) -> dict[str, Any]:

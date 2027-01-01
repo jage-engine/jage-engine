@@ -46,6 +46,12 @@ struct EntryPoint { std::string_view name; bool vertex; bool no_light = false; }
 [[nodiscard]] bool set_input(Graph& g, std::string_view node, int port, const core::json::Value& value, std::string& error);
 [[nodiscard]] bool set_setting(Graph& g, std::string_view node, std::string_view key, const core::json::Value& value, std::string& error);
 [[nodiscard]] bool move_node(Graph& g, std::string_view node, float x, float y, std::string& error);
+[[nodiscard]] bool move_nodes(Graph& g, std::span<const std::string> nodes, float dx, float dy, std::string& error);
+[[nodiscard]] bool set_group(Graph& g, std::span<const std::string> nodes, std::string_view group, std::string& error);
+// A fragment is a graph of its own: the nodes, the edges among them and the properties and keywords they read. Master stack blocks stay out.
+[[nodiscard]] bool copy_nodes(const Graph& g, std::span<const std::string> nodes, core::json::Value& fragment, std::string& error);
+// Adds a fragment's nodes under new ids. A property or keyword the graph has under the same reference is used, one it lacks is added.
+[[nodiscard]] bool paste(Graph& g, const core::json::Value& fragment, float dx, float dy, std::vector<std::string>& ids, std::string& error);
 [[nodiscard]] bool set_target(Graph& g, std::string_view field, const core::json::Value& value, std::string& error);
 [[nodiscard]] bool add_property(Graph& g, std::string_view type, std::string_view name, std::string_view reference, std::string& id, std::string& error);
 [[nodiscard]] bool remove_property(Graph& g, std::string_view id_or_reference, std::string& error);

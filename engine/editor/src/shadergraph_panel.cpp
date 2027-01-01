@@ -139,6 +139,45 @@ CommandResult cmd_disconnect(Session& s, const CommandArgs& a) { return edit(s, 
 CommandResult cmd_set_input(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_input(g, a.str("node"), inum(a, "port"), value_or_null(a, "value"), error); }); }
 CommandResult cmd_set_setting(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_setting(g, a.str("node"), a.str("key"), value_or_null(a, "value"), error); }); }
 CommandResult cmd_move_node(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::move_node(g, a.str("node"), fnum(a, "x"), fnum(a, "y"), error); }); }
+std::vector<std::string> node_list(const CommandArgs& a) {
+    std::vector<std::string> ids;
+    if (const Value* list = a.get("nodes"); list != nullptr && list->type() == Type::Array)
+        for (const Value& id : list->as_array()) if (id.type() == Type::String) ids.push_back(id.as_string());
+    return ids;
+}
+Value id_list(const std::vector<std::string>& ids) { Array list; for (const auto& id : ids) list.emplace_back(id); return Value(std::move(list)); }
+CommandResult cmd_move_nodes(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::move_nodes(g, node_list(a), fnum(a, "dx"), fnum(a, "dy"), error); }); }
+CommandResult cmd_set_group(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_group(g, node_list(a), a.str("group"), error); }); }
+CommandResult cmd_remove_nodes(Session& s, const CommandArgs& a) {
+    return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) {
+        const auto ids = node_list(a);
+        return std::ranges::all_of(ids, [&](const auto& id) { return sg::remove_node(g, id, error); });
+    });
+}
+CommandResult cmd_copy_nodes(Session& s, const CommandArgs& a) {
+    sg::Graph g;
+    std::string error;
+    Value fragment;
+    if (!load(s, a.str("path"), g, error) || !sg::copy_nodes(g, node_list(a), fragment, error)) return CommandResult::fail(error);
+    return CommandResult::success(obj({{"path", Value(a.str("path"))}, {"fragment", std::move(fragment)}}));
+}
+CommandResult cmd_paste(Session& s, const CommandArgs& a) {
+    return edit(s, a, [&](sg::Graph& g, std::string& error, Value& result) {
+        std::vector<std::string> ids;
+        if (!sg::paste(g, value_or_null(a, "fragment"), fnum(a, "dx"), fnum(a, "dy"), ids, error)) return false;
+        result.set("ids", id_list(ids));
+        return true;
+    });
+}
+CommandResult cmd_duplicate(Session& s, const CommandArgs& a) {
+    return edit(s, a, [&](sg::Graph& g, std::string& error, Value& result) {
+        Value fragment;
+        std::vector<std::string> ids;
+        if (!sg::copy_nodes(g, node_list(a), fragment, error) || !sg::paste(g, fragment, static_cast<float>(a.num("dx", 32)), static_cast<float>(a.num("dy", 32)), ids, error)) return false;
+        result.set("ids", id_list(ids));
+        return true;
+    });
+}
 CommandResult cmd_set_target(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_target(g, a.str("field"), value_or_null(a, "value"), error); }); }
 CommandResult cmd_add_property(Session& s, const CommandArgs& a) {
     return edit(s, a, [&](sg::Graph& g, std::string& error, Value& result) {
@@ -268,6 +307,11 @@ constexpr CommandParam kDisconnect[] = {{"path", "string", "the graph file", tru
 constexpr CommandParam kSetInput[] = {{"path", "string", "the graph file", true}, {"node", "string", "the node id", true}, {"port", "number", "the input port id", true}, {"value", "any", "the unconnected value: numbers, or an object with value, channel, space, screen, texture", true}};
 constexpr CommandParam kSetSetting[] = {{"path", "string", "the graph file", true}, {"node", "string", "the node id", true}, {"key", "string", "the setting (shadergraph.nodes lists each kind's)", true}, {"value", "any", "the value", true}};
 constexpr CommandParam kMove[] = {{"path", "string", "the graph file", true}, {"node", "string", "the node id", true}, {"x", "number", "canvas x", true}, {"y", "number", "canvas y", true}, {"merge", "bool", "a drag: merges with the previous move", false}};
+constexpr CommandParam kNodeList[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}};
+constexpr CommandParam kMoveNodes[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}, {"dx", "number", "canvas offset x", true}, {"dy", "number", "canvas offset y", true}};
+constexpr CommandParam kGroup[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}, {"group", "string", "the frame's title; empty takes the nodes out of their frame", true}};
+constexpr CommandParam kPaste[] = {{"path", "string", "the graph file", true}, {"fragment", "object", "graph fragment from shadergraph.copy_nodes", true}, {"dx", "number", "canvas offset x", false}, {"dy", "number", "canvas offset y", false}};
+constexpr CommandParam kDuplicate[] = {{"path", "string", "the graph file", true}, {"nodes", "array", "node ids", true}, {"dx", "number", "canvas offset x, default 32", false}, {"dy", "number", "canvas offset y, default 32", false}};
 constexpr CommandParam kTarget[] = {{"path", "string", "the graph file", true}, {"field", "string", "material, surface, alpha_mode, render_face, alpha_clip, cast_shadows, depth_normals, fog, fog_max, gi_albedo, receive_shadows, shadow_receiver_plane, subsurface, translucency_distance, ztest, zwrite, workflow, allow_material_override, ...", true}, {"value", "any", "the value", true}};
 constexpr CommandParam kAddProperty[] = {{"path", "string", "the graph file", true}, {"type", "string", "float, vector2, vector3, vector4, color, boolean, texture2d, texture2d_array, texture3d, cubemap, matrix2, matrix3, matrix4, sampler_state, gradient", true}, {"name", "string", "display name", true}, {"reference", "string", "shader reference (_BaseColor), default from the name", false}};
 constexpr CommandParam kProperty[] = {{"path", "string", "the graph file", true}, {"property", "string", "the property id or reference", true}};
@@ -674,6 +718,12 @@ JAGE_EDITOR_COMMAND("shadergraph.disconnect", "Disconnect Shader Graph Port", "S
 JAGE_EDITOR_COMMAND("shadergraph.set_input", "Set Shader Graph Input", "Shader Graph", "", "sets an unconnected input's value", kSetInput, &cmd_set_input, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.set_setting", "Set Shader Graph Node Setting", "Shader Graph", "", "sets one of a node's settings (checked against the kind's settings)", kSetSetting, &cmd_set_setting, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.move_node", "Move Shader Graph Node", "Shader Graph", "", "moves a node on the canvas", kMove, &cmd_move_node, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.move_nodes", "Move Shader Graph Selection", "Shader Graph", "", "moves nodes by an offset in one edit", kMoveNodes, &cmd_move_nodes, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.remove_nodes", "Remove Shader Graph Selection", "Shader Graph", "", "removes nodes and their edges in one edit", kNodeList, &cmd_remove_nodes, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.copy_nodes", "Copy Shader Graph Nodes", "Shader Graph", "", "returns a fragment with the nodes, the edges among them and the properties and keywords they read", kNodeList, &cmd_copy_nodes, true, false, false, None);
+JAGE_EDITOR_COMMAND("shadergraph.paste", "Paste Shader Graph Nodes", "Shader Graph", "", "adds a fragment's nodes under new ids; returns the ids", kPaste, &cmd_paste, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.duplicate", "Duplicate Shader Graph Nodes", "Shader Graph", "", "copies nodes and the edges among them in one edit; returns the ids", kDuplicate, &cmd_duplicate, true, false, true, None);
+JAGE_EDITOR_COMMAND("shadergraph.set_group", "Group Shader Graph Nodes", "Shader Graph", "", "puts nodes into the frame of a title, or takes them out of theirs", kGroup, &cmd_set_group, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.set_target", "Set Shader Graph Target", "Shader Graph", "", "sets a URP target option (material, surface, blend, alpha clip, render face, shadows, depth, the depth-normals prepass, unlit fog, lit fog_max, clipmap gi_albedo)", kTarget, &cmd_set_target, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.add_property", "Add Shader Graph Property", "Shader Graph", "", "adds a blackboard property; returns its id", kAddProperty, &cmd_add_property, true, false, true, None);
 JAGE_EDITOR_COMMAND("shadergraph.remove_property", "Remove Shader Graph Property", "Shader Graph", "", "removes a blackboard property no node reads", kProperty, &cmd_remove_property, true, false, true, None);

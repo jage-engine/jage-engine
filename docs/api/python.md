@@ -6909,16 +6909,22 @@ No fields (a tag).
 | `shadergraph_add_node` | `shadergraph.add_node` | `path` (string, required), `kind` (string, required), `x` (number), `y` (number), `settings` (object) | adds a node of a kind at a canvas position; returns its id |
 | `shadergraph_add_property` | `shadergraph.add_property` | `path` (string, required), `type` (string, required), `name` (string, required), `reference` (string) | adds a blackboard property; returns its id |
 | `shadergraph_connect` | `shadergraph.connect` | `path` (string, required), `from` (string, required), `from_port` (number, required), `to` (string, required), `to_port` (number, required) | connects an output port to an input port (type and cycle checked; replaces the input's edge) |
+| `shadergraph_copy_nodes` | `shadergraph.copy_nodes` | `path` (string, required), `nodes` (array, required) | returns a fragment with the nodes, the edges among them and the properties and keywords they read |
 | `shadergraph_disconnect` | `shadergraph.disconnect` | `path` (string, required), `node` (string, required), `port` (number, required) | removes the edge into an input port |
+| `shadergraph_duplicate` | `shadergraph.duplicate` | `path` (string, required), `nodes` (array, required), `dx` (number), `dy` (number) | copies nodes and the edges among them in one edit; returns the ids |
 | `shadergraph_generate` | `shadergraph.generate` | `path` (string, required), `keywords` (object), `out` (string), `target` (string), `profile` (string) | generates a variant's Slang into the shader cache (and out); with a target, compiles every entry point |
 | `shadergraph_get` | `shadergraph.get` | `path` (string, required), `keywords` (object) | a graph with its nodes, resolved ports and types, edges, properties, keywords, target and generation result |
 | `shadergraph_material` | `shadergraph.material` | `path` (string, required), `out` (string, required), `create_only` (bool) | writes a material asset of a graph with every property at its default |
 | `shadergraph_move_node` | `shadergraph.move_node` | `path` (string, required), `node` (string, required), `x` (number, required), `y` (number, required), `merge` (bool) | moves a node on the canvas |
+| `shadergraph_move_nodes` | `shadergraph.move_nodes` | `path` (string, required), `nodes` (array, required), `dx` (number, required), `dy` (number, required) | moves nodes by an offset in one edit |
 | `shadergraph_new` | `shadergraph.new` | `path` (string, required), `material` (string), `name` (string) | creates a shader graph file with URP's Lit or Unlit master stack |
 | `shadergraph_nodes` | `shadergraph.nodes` |  | the node library: kinds, categories, ports and settings |
+| `shadergraph_paste` | `shadergraph.paste` | `path` (string, required), `fragment` (object, required), `dx` (number), `dy` (number) | adds a fragment's nodes under new ids; returns the ids |
 | `shadergraph_redo` | `shadergraph.redo` | `path` (string, required) | re-applies the last undone edit of the graph file |
 | `shadergraph_remove_node` | `shadergraph.remove_node` | `path` (string, required), `node` (string, required) | removes a node and its edges (master stack blocks through their descriptor) |
+| `shadergraph_remove_nodes` | `shadergraph.remove_nodes` | `path` (string, required), `nodes` (array, required) | removes nodes and their edges in one edit |
 | `shadergraph_remove_property` | `shadergraph.remove_property` | `path` (string, required), `property` (string, required) | removes a blackboard property no node reads |
+| `shadergraph_set_group` | `shadergraph.set_group` | `path` (string, required), `nodes` (array, required), `group` (string, required) | puts nodes into the frame of a title, or takes them out of theirs |
 | `shadergraph_set_input` | `shadergraph.set_input` | `path` (string, required), `node` (string, required), `port` (number, required), `value` (any, required) | sets an unconnected input's value |
 | `shadergraph_set_property` | `shadergraph.set_property` | `path` (string, required), `property` (string, required), `field` (string, required), `value` (any, required) | sets a field of a blackboard property |
 | `shadergraph_set_setting` | `shadergraph.set_setting` | `path` (string, required), `node` (string, required), `key` (string, required), `value` (any, required) | sets one of a node's settings (checked against the kind's settings) |

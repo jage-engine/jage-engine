@@ -158,7 +158,14 @@ JAGE_TEST(panels, shader_graph_keys_remove_undo_and_redo_without_scene_shortcuts
     const auto before = g.bytes();
     g.build();
     g.click("sg-head-" + id);
-    for (const auto key : {Key::A, Key::C, Key::V, Key::D}) JAGE_CHECK(g.doc.offer_key({key, false, true}));
+    JAGE_CHECK(g.doc.offer_key({Key::C, false, true}) && g.bytes() == before);
+    for (const auto key : {Key::V, Key::D}) {
+        JAGE_CHECK(g.doc.offer_key({key, false, true}) && g.bytes() != before);
+        g.build();
+        JAGE_CHECK(g.doc.offer_key({Key::Z, false, true}) && g.bytes() == before);
+        g.build();
+        g.click("sg-head-" + id);
+    }
     JAGE_CHECK(g.doc.offer_key({Key::Backspace}));
     g.build();
     const auto removed = g.bytes();

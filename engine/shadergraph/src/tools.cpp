@@ -200,6 +200,89 @@ bool remove_node(Graph& g, std::string_view id, std::string& error) {
     return true;
 }
 
+bool move_nodes(Graph& g, std::span<const std::string> nodes, float dx, float dy, std::string& error) {
+    for (const std::string& id : nodes) if (g.find_node(id) == nullptr) { error = "no node " + id; return false; }
+    const std::set<std::string_view> chosen(nodes.begin(), nodes.end());
+    for (Node& n : g.nodes) if (chosen.contains(n.id)) { n.x += dx; n.y += dy; }
+    return true;
+}
+
+bool set_group(Graph& g, std::span<const std::string> nodes, std::string_view group, std::string& error) {
+    for (const std::string& id : nodes) if (g.find_node(id) == nullptr) { error = "no node " + id; return false; }
+    const std::set<std::string_view> chosen(nodes.begin(), nodes.end());
+    for (Node& n : g.nodes) if (chosen.contains(n.id)) n.group = group;
+    return true;
+}
+
+bool copy_nodes(const Graph& g, std::span<const std::string> nodes, Value& fragment, std::string& error) {
+    std::set<std::string> chosen;
+    for (const std::string& id : nodes) {
+        const Node* n = g.find_node(id);
+        if (n == nullptr) { error = "no node " + id; return false; }
+        if (n->kind != "Block" && n->kind != "SubGraphOutput") chosen.insert(id);
+    }
+    if (chosen.empty()) { error = "nothing to copy: the master stack has each of its blocks once"; return false; }
+    Graph part;
+    part.name = g.name;
+    std::set<std::string> read;
+    for (const Node& n : g.nodes) if (chosen.contains(n.id)) {
+        part.nodes.push_back(n);
+        read.insert(n.setting("property"));
+        read.insert(n.setting("keyword"));
+    }
+    for (const Edge& e : g.edges) if (chosen.contains(e.from_node) && chosen.contains(e.to_node)) part.edges.push_back(e);
+    for (const Property& p : g.properties) if (read.contains(p.id)) part.properties.push_back(p);
+    for (const Keyword& k : g.keywords) if (read.contains(k.id)) part.keywords.push_back(k);
+    fragment = part.to_json();
+    return true;
+}
+
+bool paste(Graph& g, const Value& fragment, float dx, float dy, std::vector<std::string>& ids, std::string& error) {
+    Graph part;
+    if (!part.from_json(fragment, error)) return false;
+    if (part.nodes.empty()) { error = "the fragment has no nodes"; return false; }
+    std::map<std::string, std::string> names, reads;
+    const auto fresh = [](const std::string& wanted, const auto& taken) {
+        std::string id = wanted;
+        for (int n = 2; taken(id); ++n) id = wanted + "_" + std::to_string(n);
+        return id;
+    };
+    for (Property p : part.properties) {
+        const auto it = std::find_if(g.properties.begin(), g.properties.end(), [&](const Property& has) { return has.reference == p.reference; });
+        if (it != g.properties.end()) {
+            if (it->type != p.type) { error = "the graph has " + p.reference + " with another type"; return false; }
+            reads[p.id] = it->id;
+            continue;
+        }
+        const std::string id = fresh(p.id, [&](const std::string& v) { return g.find_property(v) != nullptr; });
+        reads[p.id] = id;
+        p.id = id;
+        g.properties.push_back(std::move(p));
+    }
+    for (Keyword k : part.keywords) {
+        const auto it = std::find_if(g.keywords.begin(), g.keywords.end(), [&](const Keyword& has) { return has.reference == k.reference; });
+        if (it != g.keywords.end()) { reads[k.id] = it->id; continue; }
+        const std::string id = fresh(k.id, [&](const std::string& v) { return g.find_keyword(v) != nullptr; });
+        reads[k.id] = id;
+        k.id = id;
+        g.keywords.push_back(std::move(k));
+    }
+    for (Node n : part.nodes) {
+        if (n.kind == "Block" || n.kind == "SubGraphOutput") { error = "a fragment holds no " + n.kind; return false; }
+        const std::string id = g.new_node_id();
+        names[n.id] = id;
+        n.id = id;
+        n.x += dx;
+        n.y += dy;
+        for (const char* key : {"property", "keyword"})
+            if (const auto it = reads.find(n.setting(key)); it != reads.end()) n.settings.set(key, Value(it->second));
+        ids.push_back(id);
+        g.nodes.push_back(std::move(n));
+    }
+    for (const Edge& e : part.edges) g.edges.push_back({names[e.from_node], e.from_port, names[e.to_node], e.to_port});
+    return true;
+}
+
 bool connect(Graph& g, std::string_view from_node, int from_port, std::string_view to_node, int to_port, std::string& error) {
     if (const Node* tn = g.find_node(to_node); tn != nullptr && tn->kind == "BranchOnInputConnection" && to_port == 0) {
         // a connection state input: only a Property node of a custom-binding property
@@ -419,6 +502,7 @@ Value describe(const Graph& g, const GenerateOptions& options) {
         no.emplace_back("supported", Value(k != nullptr));
         no.emplace_back("x", float_value(n.x));
         no.emplace_back("y", float_value(n.y));
+        if (!n.group.empty()) no.emplace_back("group", Value(n.group));
         no.emplace_back("settings", n.settings);
         Array ports;
         if (k != nullptr)
