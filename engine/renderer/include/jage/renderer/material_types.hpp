@@ -62,6 +62,8 @@ struct SurfaceMaterialProperties {
     bool receive_shadows = true;
     float parallax = 0.005f;
     float parallax_bias = 1;  // manual 15, "Parallax bias": 1 keeps Welsh's limit at every angle
+    float parallax_surface = 0.5f;  // the height that lies on the mesh (manual 15, "The height that lies on the mesh")
+    float parallax_ratio = 1;       // the width of the texture's tile divided by its height
     bool height_from_mask = false;  // the height is the blue of _MetallicGlossMap, _ParallaxMap is not read
     float detail_albedo_scale = 1;
     float detail_normal_scale = 1;

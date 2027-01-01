@@ -177,7 +177,7 @@ assets::ImpostorSurface impostor_surface(const GpuMaterial& r, bool double_sided
     s.normal_sampler = maps.normal_sampler; s.parallax_sampler = maps.parallax_sampler; s.emission_sampler = maps.emission_sampler;
     s.detail_albedo_sampler = maps.detail_albedo_sampler; s.detail_normal_sampler = maps.detail_normal_sampler; s.detail_mask_sampler = maps.detail_mask_sampler;
     for (int i = 0; i < 9; ++i) s.mips[i] = maps.mips[i];
-    s.metallic = r.metallic; s.smoothness = r.smoothness; s.occlusion_strength = r.occlusion_strength; s.normal_scale = r.normal_scale; s.parallax = r.parallax; s.parallax_channel = (r.features & GpuMaterial::kFeatureParallaxMask) != 0 ? 2 : 1; s.parallax_bias = r.parallax_bias;
+    s.metallic = r.metallic; s.smoothness = r.smoothness; s.occlusion_strength = r.occlusion_strength; s.normal_scale = r.normal_scale; s.parallax = r.parallax; s.parallax_channel = (r.features & GpuMaterial::kFeatureParallaxMask) != 0 ? 2 : 1; s.parallax_bias = r.parallax_bias; s.parallax_surface = r.parallax_surface(); s.parallax_ratio = r.parallax_ratio();
     s.alpha_clip = (r.flags & kAlphaClip) != 0;
     s.cutoff = r.alpha_cutoff;
     s.double_sided = double_sided || (r.flags & kDoubleSided) != 0;

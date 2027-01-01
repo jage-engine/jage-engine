@@ -58,7 +58,7 @@ inline constexpr MaterialTextureSlot kMaterialTextureSlots[] = {
      .holds = "ambient occlusion, by the share `_OcclusionStrength`", .channels = "G the light that arrives, 1 all of it; R, B and A are not read", .without = "1, nothing is occluded",
      .stand_in = SlotStandIn::White, .map = &GpuMaterial::occlusion_map, .sampler = &GpuMaterial::occlusion_sampler},
     {.name = "_ParallaxMap", .family = MaterialFamily::Surface, .shaders = {"Lit", "ComplexLit", "SimpleLit", "BakedLit", "Unlit", "Toon", "Flat"},
-     .holds = "height for the parallax shift, scaled by `_Parallax`", .channels = "G the height, 0.5 the surface; a picture of one channel: that channel", .without = "no shift",
+     .holds = "height for the parallax shift, scaled by `_Parallax`", .channels = "G the height, `_ParallaxSurface` of it on the mesh; a picture of one channel: that channel", .without = "no shift",
      .role = assets::TextureRole::Height, .one_channel = true, .stand_in = SlotStandIn::MidGrey, .map = &GpuMaterial::parallax_map, .sampler = &GpuMaterial::parallax_sampler},
     {.name = "_DetailMask", .family = MaterialFamily::Surface, .shaders = {"Lit", "ComplexLit", "SimpleLit", "BakedLit", "Unlit", "Toon", "Flat"},
      .holds = "where the detail maps show", .channels = "A the share of the detail; R, G and B are not read", .without = "1, everywhere",

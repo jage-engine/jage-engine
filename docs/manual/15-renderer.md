@@ -16765,6 +16765,14 @@ A mask whose file is missing counts as the level surface. A new mask in a `Prope
 
 Pinned by `urpshadersgpu.lit_values_detail_modulate_premultiply_parallax_and_simple_lit_alpha` (the same picture as a height map of its own), the one-channel override test of `runtime` and `impostor.the_bake_reads_material_inputs_and_names_what_it_drops`.
 
+#### The height that lies on the mesh
+
+`_ParallaxSurface` is the height that lies on the mesh, from 0 to 1, by default 0.5: what is higher comes forward and what is lower sinks in. Bark whose plates are the mesh's own surface says 0.7 or more, and its cracks go in.
+
+`_ParallaxRatio` is the width of the texture's tile divided by its height, by default 1. `_Parallax` counts in widths of the tile, so the shift along v is multiplied by the ratio: a tile of 1.2 x 2.4 m says 0.5, and the surface shifts by the same metres across and along.
+
+`SurfaceMaterialProperties::parallax_surface` and `parallax_ratio` hold them, `GpuMaterial::set_parallax_place` puts them into the record as two half floats less their defaults, so the picture of a material that names neither stays as it is. The impostor bake reads both. Pinned by `urpshadersgpu.lit_values_detail_modulate_premultiply_parallax_and_simple_lit_alpha` and `impostor.the_bake_reads_material_inputs_and_names_what_it_drops`.
+
 #### Parallax bias
 
 Lit's one-step parallax (`_PARALLAXMAP`), the impostor bake's twin and the shader graph's Parallax

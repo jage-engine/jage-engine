@@ -1564,7 +1564,9 @@ JAGE_TEST(urpshadersgpu, lit_values_detail_modulate_premultiply_parallax_and_sim
     images["lv-clear"] = [] { jage::assets::Image i; i.width = i.height = 4; i.pixels.assign(64, 255); for (std::size_t p = 3; p < 64; p += 4) i.pixels[p] = 51; return i; }();  // alpha 0.2
     const rn::MaterialTextureLoader load = [&images](const std::string& ref, jage::assets::Image& img) { const auto it = images.find(ref); if (it == images.end()) return false; img = it->second; return true; };
     std::vector<std::string> issues;
-    const std::uint32_t plane = renderer.meshes().add_primitive("value-plane", rn::make_plane(6, 1));
+    jage::assets::MeshPrimitive along = rn::make_plane(6, 1);
+    along.tangents.assign(along.positions.size(), jage::assets::Vec4{1, 0, 0, 1});  // u runs along x, the bitangent up the image
+    const std::uint32_t plane = renderer.meshes().add_primitive("value-plane", along);
     int n = 0;
     auto render = [&](const rn::MaterialAsset& m, std::vector<std::uint8_t>& out) {
         TopDown td({1, 1, 1, 1});
@@ -1674,6 +1676,28 @@ JAGE_TEST(urpshadersgpu, lit_values_detail_modulate_premultiply_parallax_and_sim
     for (std::size_t i = 0; i < a.size(); ++i) if (std::abs(static_cast<int>(a[i]) - static_cast<int>(b[i])) > 2) ++moved;
     if (moved <= 100) std::printf("    raised parallax moved %zu\n", moved);
     JAGE_CHECK(moved > 100);
+    // the height that lies on the mesh and the tile's length: in the two columns of the middle the view goes along v alone, and the map stands so that
+    // they lie inside a square
+    const auto placed = [&](float depth, float surface, float ratio) {
+        rn::MaterialAsset m = raised;
+        m.surface.base_map_st.z = 0.0625f;
+        m.surface.parallax = depth;
+        m.surface.parallax_surface = surface;
+        m.surface.parallax_ratio = ratio;
+        std::vector<std::uint8_t> picture;
+        render_oblique(m, picture);
+        return picture;
+    };
+    const auto apart = [](const std::vector<std::uint8_t>& p, const std::vector<std::uint8_t>& q) {
+        std::size_t texels = 0;
+        for (std::uint32_t y = 0; y < 64; ++y) for (const std::uint32_t x : {31u, 32u}) if (std::abs(pixel(p, 64, x, y)[0] - pixel(q, 64, x, y)[0]) > 2) ++texels;
+        return texels;
+    };
+    const std::vector<std::uint8_t> still = placed(0, 0.5f, 1), usual = placed(0.08f, 0.5f, 1), deeper = placed(0.08f, 0, 1), longer = placed(0.08f, 0.5f, 2);
+    const std::size_t flush = apart(still, placed(0.08f, 1, 1)), unlong = apart(still, placed(0.08f, 0.5f, 0)), once = apart(still, usual), twice = apart(still, deeper), same = apart(deeper, longer);
+    std::printf("    parallax in the middle: on the mesh %zu, no length %zu, as usual %zu, twice the depth %zu, the same by length %zu\n", flush, unlong, once, twice, same);
+    JAGE_CHECK(flush == 0 && unlong == 0);
+    JAGE_CHECK(once > 8 && twice > once && same == 0);  // from the lowest height and along a tile twice as long the shift is the same
     // the height in the mask's blue moves the surface as a map of its own does; without the switch the blue is not read
     jage::assets::Image ramp, mask;
     ramp.width = ramp.height = mask.width = mask.height = 32;

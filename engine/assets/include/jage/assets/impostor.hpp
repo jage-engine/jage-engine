@@ -37,6 +37,7 @@ struct ImpostorSurface {
     Image base_map, metallic_gloss_map, occlusion_map, normal_map, parallax_map, emission_map;
     float metallic = 0, smoothness = 0.5f, occlusion_strength = 1, normal_scale = 1, parallax = 0.005f;
     float parallax_bias = 1;  // _ParallaxBias (lit.slang's parallax_uv)
+    float parallax_surface = 0.5f, parallax_ratio = 1;  // _ParallaxSurface, _ParallaxRatio
     std::uint8_t parallax_channel = 1;  // of parallax_map: green, or the blue of the metallic map (_HeightFromMask)
     bool flip_back_normals = true;  // _FlipBackNormals: a double-sided back face shades with the flipped normal, as lit.slang
     bool alpha_clip = false;

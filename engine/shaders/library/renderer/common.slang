@@ -217,7 +217,7 @@ public struct Material {
     public uint mask_array;             // _Mask0..
     public uint control_array;          // _Control (layer 0), _Control1, ...: four layer weights each
     public uint holes_map;              // _TerrainHolesTexture
-    public uint control_size;           // the control maps' size in texels (_Control_TexelSize.z)
+    public uint control_size;           // the control maps' size in texels (_Control_TexelSize.z); Lit family: _ParallaxSurface - 0.5 and _ParallaxRatio - 1 as half floats
     // JAGE/Water: the record's byte offset in gMaterialExtensions, the keyword variant, Unity's render queue
     public uint extension;
     public uint variant;

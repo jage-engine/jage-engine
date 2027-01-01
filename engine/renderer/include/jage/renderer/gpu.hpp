@@ -939,7 +939,7 @@ struct GpuMaterial {
     // terrain: _HeightTransition, _TerrainBasemapDistance, the layer records in the terrain layer buffer, the arrays
     float height_transition = 0, basemap_distance = 1000;
     std::uint32_t terrain_layer_first = 0, terrain_layer_count = 0, splat_array = 0, normal_array = 0;
-    std::uint32_t mask_array = 0, control_array = 0, holes_map = 0, control_size = 0;
+    std::uint32_t mask_array = 0, control_array = 0, holes_map = 0, control_size = 0;  // control_size in the Lit family: set_parallax_place
     // The byte offset of the material's own record in the extension buffer (0xFFFFFFFF none), variant, render queue
     std::uint32_t extension = 0xFFFFFFFFu, variant = 0, queue = 0;
     float parallax_bias = 1.0f;  // Lit's one-step parallax: added to the view's z (manual 15, "Parallax bias")
@@ -961,6 +961,10 @@ struct GpuMaterial {
     // stochastic sampling (Slang's fog_pad0 to 2, names kept so no program changes): the parameter word, the base and mask map means
     float stochastic[3] = {0, 0, 0};
     [[nodiscard]] bool sways() const noexcept { return wind[0] > 0.0f; }
+    // _ParallaxSurface and _ParallaxRatio of a Lit record as two half floats in control_size, less their defaults 0.5 and 1, so a record without them holds 0
+    void set_parallax_place(float surface, float ratio) noexcept { control_size = std::uint32_t{assets::half_from_float(surface - 0.5f)} | std::uint32_t{assets::half_from_float(ratio - 1.0f)} << 16; }
+    [[nodiscard]] float parallax_surface() const noexcept { return 0.5f + assets::texture_half_value(static_cast<std::uint16_t>(control_size & 0xFFFFu)); }
+    [[nodiscard]] float parallax_ratio() const noexcept { return 1.0f + assets::texture_half_value(static_cast<std::uint16_t>(control_size >> 16)); }
 };
 static_assert(sizeof(GpuMaterial) == 448, "GpuMaterial layout");
 static_assert(offsetof(GpuMaterial, fog_max) == 432, "GpuMaterial fog_max offset");

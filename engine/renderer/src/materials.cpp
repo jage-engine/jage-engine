@@ -84,6 +84,8 @@ JAGE_STRUCT_IMPL(UrpSurfaceMaterial, 1) {
     b.field("_AlphaAtV1", &T::alpha_at_v1).range(0, 1).doc("_AlphaGradient: the gradient's value at v 1");
     b.field("_AlphaGradientScale", &T::alpha_gradient_scale).range(0, 10).doc("_AlphaGradient: the gradient's scale, the product clamped to 0 to 1");
     b.field("_ParallaxBias", &T::parallax_bias).range(0, 2).doc("Lit, Complex Lit: the bias added to the view's z in the parallax step (1 keeps the offset within the height)");
+    b.field("_ParallaxSurface", &T::parallax_surface).range(0, 1).doc("Lit, Complex Lit: the height that lies on the mesh; what is higher comes forward, what is lower sinks in");
+    b.field("_ParallaxRatio", &T::parallax_ratio).min(0).doc("Lit, Complex Lit: the width of the texture's tile divided by its height, so a long tile shifts by the same metres both ways");
     b.field("_HeightFromMask", &T::height_from_mask).doc("Lit, Complex Lit: the height is the blue channel of _MetallicGlossMap and _ParallaxMap is not read (metallic workflow)");
     b.field("_DetailAlbedoMapScale", &T::detail_albedo_scale).range(0, 2).doc("Lit, Complex Lit: detail albedo strength (_DETAIL_SCALED when not 1)");
     b.field("_DetailNormalMapScale", &T::detail_normal_scale).range(0, 2).doc("Lit, Complex Lit: detail normal strength");
@@ -697,7 +699,7 @@ GpuMaterial MaterialAsset::record() const {
         if (shader == "SimpleLit") simple_smoothness(p.smoothness_channel, transparent);
         m.tiling_offset[0] = p.base_map_st.x; m.tiling_offset[1] = p.base_map_st.y; m.tiling_offset[2] = p.base_map_st.z; m.tiling_offset[3] = p.base_map_st.w;
         if (p.height_from_mask && (m.flags & (kSpecularWorkflow | kSimpleLit | kUnlit | kBakedLit)) == 0) m.features |= GpuMaterial::kFeatureParallaxMask;
-        m.parallax = p.parallax; m.parallax_bias = p.parallax_bias; m.detail_albedo_scale = p.detail_albedo_scale; m.detail_normal_scale = p.detail_normal_scale;
+        m.parallax = p.parallax; m.parallax_bias = p.parallax_bias; m.set_parallax_place(p.parallax_surface, p.parallax_ratio); m.detail_albedo_scale = p.detail_albedo_scale; m.detail_normal_scale = p.detail_normal_scale;
         m.detail_tiling_offset[0] = p.detail_albedo_map_st.x; m.detail_tiling_offset[1] = p.detail_albedo_map_st.y; m.detail_tiling_offset[2] = p.detail_albedo_map_st.z; m.detail_tiling_offset[3] = p.detail_albedo_map_st.w;
         m.clear_coat_mask = p.clear_coat_mask; m.clear_coat_smoothness = p.clear_coat_smoothness;
         m.stylised[0] = p.toon_steps; m.stylised[1] = p.outline_width;

@@ -260,6 +260,9 @@ JAGE_TEST(impostor, the_bake_reads_material_inputs_and_names_what_it_drops) {
     m.features |= rn::GpuMaterial::kFeatureParallaxMask;
     JAGE_CHECK(rn::impostor_surface(m, true, maps, &issues).parallax_channel == 2);
     m.features &= ~rn::GpuMaterial::kFeatureParallaxMask;
+    JAGE_CHECK(s.parallax_surface == 0.5f && s.parallax_ratio == 1);
+    m.set_parallax_place(0.75f, 0.5f);
+    JAGE_CHECK(rn::impostor_surface(m, true, maps, &issues).parallax_surface == 0.75f && rn::impostor_surface(m, true, maps, &issues).parallax_ratio == 0.5f);
     JAGE_CHECK(issues.empty() && s.base_color[0] == 0.5f && s.metallic == 0.3f && s.smoothness == 0.7f && s.occlusion_strength == 0.4f && s.normal_scale == 2 && s.cutoff == 0.3f && s.parallax == 0.02f);
     JAGE_CHECK(s.alpha_clip && s.double_sided && s.smoothness_from_albedo_alpha && !s.specular_workflow && s.tiling_offset[0] == 2 && s.tiling_offset[3] == 0.25f);
     JAGE_CHECK(s.detail && !s.detail_scaled && s.detail_tiling_offset[0] == 4 && s.detail_albedo_map.width == 2 && !s.detail_albedo_map.srgb);  // the detail albedo map is linear

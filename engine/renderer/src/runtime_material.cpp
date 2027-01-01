@@ -601,6 +601,8 @@ void PropertyBlock::apply(GpuMaterial& r, TextureStore& textures, std::vector<st
         bool done = false;
         if (const float* f = std::get_if<float>(&value)) {
             for (const FloatSlot& s : kFloats) if (s.name == name && (!s.particle_only || is_particle)) { r.*(s.field) = *f; done = true; }
+            if (name == "_ParallaxSurface" && (r.flags & kTerrain) == 0u) { r.set_parallax_place(*f, r.parallax_ratio()); done = true; }
+            if (name == "_ParallaxRatio" && (r.flags & kTerrain) == 0u) { r.set_parallax_place(r.parallax_surface(), *f); done = true; }
             // a sprite page's kind (manual 46): 1 a 2D array texture, read with the layer of the sprite's words
             if (name == "_SpriteArray") { r.features = *f != 0.0f ? (r.features | GpuMaterial::kFeatureSpriteArray) : (r.features & ~GpuMaterial::kFeatureSpriteArray); done = true; }
         } else if (const schema::Color* c = std::get_if<schema::Color>(&value)) {

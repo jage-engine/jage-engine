@@ -223,12 +223,13 @@ JAGE_TEST(texture_set_editor, a_set_file_in_the_project_repeats_by_its_tile_in_m
             {"file": ")" + name + R"(_mask.png", "map": "packed", "channels": ["metallic", "occlusion", "height", "smoothness"]}])" + more + "}";
         g.put("maps/" + name + ".textureset.json", std::vector<std::uint8_t>(text.begin(), text.end()));
     };
-    write("bark", R"(, "tile": {"width": 0.5, "height": 1.0}, "depth": {"range": 0.01, "surface": 0.5})");
+    write("bark", R"(, "tile": {"width": 0.5, "height": 1.0}, "depth": {"range": 0.01, "surface": 0.75})");
     write("label", "");
     JAGE_CHECK(g.run("asset.scan", {}).ok);
     JAGE_CHECK(g.run("textureset.import", {{"files", list({"assets/maps/bark.textureset.json"})}, {"on", j::Value(on)}}).ok && g.wears(on) == std::vector<std::string>{"maps/bark.material.json"});
     const auto bark = g.material("maps/bark.material.json");
     JAGE_CHECK(bark.surface.base_map_st.x == 8 && bark.surface.base_map_st.y == 2 && std::fabs(bark.surface.parallax - 0.02f) < 1e-6f);
+    JAGE_CHECK(bark.surface.parallax_surface == 0.75f && bark.surface.parallax_ratio == 0.5f);
     JAGE_CHECK(g.seen("maps/bark.material.json", "_MetallicGlossMap") == grey(&height).pixels);  // the file in JAGE's order itself
     // the same set on a surface of another size leaves the first object's material as it is
     JAGE_CHECK(g.s.apply(sc::cmd_set_component(sc::LocalId::parse(on), "Transform", j::Value(j::Object{{"scale", j::Value(j::Array{j::Value(1.0), j::Value(1.0), j::Value(1.0)})}}))).ok);

@@ -273,9 +273,9 @@ bool shade_sample(const PreparedPart& pp, const SampleInputs& in, const Vec3& di
     // Lit (lit.slang's shade_lit order): parallax, base and alpha, normal and detail normal, detail albedo, the workflow, occlusion, emission
     if (pp.parallax.valid() && in.has_tangent) {
         const Vec3 view_ts = normalized(Vec3{dot3(t, dir), dot3(b, dir), dot3(n0, dir)});
-        const float h = sample(pp.parallax, in.levels[4], uv.x, uv.y)[m.parallax_channel] * m.parallax - m.parallax / 2.0f;
+        const float h = sample(pp.parallax, in.levels[4], uv.x, uv.y)[m.parallax_channel] * m.parallax - m.parallax * m.parallax_surface;
         const float dz = view_ts.z + m.parallax_bias;
-        uv = Vec2{uv.x + h * (view_ts.x / dz), uv.y - h * (view_ts.y / dz)};  // the bitangent points up the image, the uv's v down it
+        uv = Vec2{uv.x + h * (view_ts.x / dz), uv.y - h * (view_ts.y / dz) * m.parallax_ratio};  // the bitangent points up the image, the uv's v down it
     }
     const std::array<float, 4> base_map = pp.base.valid() ? sample(pp.base, in.levels[0], uv.x, uv.y) : std::array<float, 4>{1, 1, 1, 1};
     float albedo[3];

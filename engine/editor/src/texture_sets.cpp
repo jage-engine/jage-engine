@@ -132,6 +132,8 @@ void fill_material(Entries& entries, const std::string& folder, const std::strin
     if (plan.channels[2].given && set.depth && set.tile) {
         const double wanted = (*set.depth)[0] / (*set.tile)[0];
         m.surface.parallax = static_cast<float>(std::clamp(wanted, 0.0, kMostParallax));
+        m.surface.parallax_surface = static_cast<float>(std::clamp((*set.depth)[1], 0.0, 1.0));
+        m.surface.parallax_ratio = static_cast<float>((*set.tile)[0] / (*set.tile)[1]);
         if (wanted > kMostParallax) notes.push_back("the height is deeper than one shift of the texture can show: _Parallax stays at 0.08");
     }
     bool cutout = false;

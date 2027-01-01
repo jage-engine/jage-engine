@@ -323,6 +323,15 @@ float3 blend_normal_rnm(float3 base_normal, float3 detail_normal) {
     return float3(bent_x, bent_y, bent_z);
 }
 
+// Two half floats of a word. The scalar form asks SPIR-V, and with it GLSL ES, for 16 bit types; the vector one is a loop in Metal.
+// source: own, manual 15 "The height that lies on the mesh"
+float2 halves_of(uint v) {
+    __target_switch {
+    case spirv: return unpackHalf2x16ToFloat(v);
+    default: return float2(f16tof32(v & 0xffffu), f16tof32(v >> 16u));
+    }
+}
+
 // one-step parallax along the tangent-space view, bounded by the material's bias (Welsh 2004; manual 15)
 // source: welsh2004, own, manual 15 "Parallax bias"
 float2 parallax_uv<let V : uint>(LitFrag i, Material m) {
@@ -334,12 +343,13 @@ float2 parallax_uv<let V : uint>(LitFrag i, Material m) {
         float3 view_ts = float3(dot(i.tangent.xyz, to_eye), dot(bitangent, to_eye), dot(i.normal, to_eye)) * frame_scale;
         float4 hsample = sample_material(m.parallax_map, m.parallax_sampler, i.uv);
         float height = (m.features & kFeatureParallaxRed) != 0u ? hsample.r : (m.features & kFeatureParallaxMask) != 0u ? hsample.b : hsample.g;
-        height = height * m.parallax - m.parallax * 0.5;
+        float2 place = halves_of(m.control_size);
+        height = height * m.parallax - m.parallax * (0.5 + place.x);
         float3 slope = normalize(view_ts);
         slope.z += m.parallax_bias;
         float2 shift = height * (slope.xy / slope.z);
         // the bitangent points up the image, JAGE's v runs down it
-        uv += float2(shift.x, -shift.y);
+        uv += float2(shift.x, -shift.y * (1.0 + place.y));
     }
     return uv;
 }
