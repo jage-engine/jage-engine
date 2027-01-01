@@ -83,6 +83,40 @@ void apply_track(RailTrack& t, const Value& v) {
     t.buffer_to = get(v,"bufferTo").as_bool();
 }
 
+void measure(RailSwitch& sw, const RailTrack& a, const RailTrack& b) {
+    const int outward = sw.from ? 1 : -1;
+    const double start = sw.from ? 0 : b.line.length();
+    const auto project = [&](double distance) {
+        const auto v = level(b.line.at(start+distance*outward));
+        return a.line.nearest({v.centre.x,v.centre.z});
+    };
+    const double limit = std::min(b.line.length(),500.);
+    const auto reach = [&](double separation) {
+        double hi = std::min(limit,0.5);
+        while (hi < limit && std::abs(project(hi).sideways) < separation) hi = std::min(hi+0.5,limit);
+        double lo = std::max(0.,hi-0.5);
+        for (int i = 0; i < 20; ++i) {
+            const double mid = (lo+hi)*0.5;
+            if (std::abs(project(mid).sideways) < separation) lo = mid;
+            else hi = mid;
+        }
+        return hi;
+    };
+    const double blade = reach(0.2), frog = reach(a.head()*2), end = reach(a.gauge+2.18);
+    const auto cross_at = project(frog), last = project(end);
+    const int side = cross_at.sideways > 0 ? 1 : -1;
+    const auto f = level(b.line.at(start+frog*outward));
+    const auto g = level(a.line.at(cross_at.metre));
+    const double angle = std::max(0.02,std::abs(dot(g.left,f.forward)));
+    const double gap = 0.06/angle;
+    const double lead = std::max(0.4,(project(blade).metre-sw.metre)*sw.along);
+    sw.fork = {blade,frog,end};
+    sw.through = {lead,(cross_at.metre-sw.metre)*sw.along,(last.metre-sw.metre)*sw.along};
+    sw.gap = gap;
+    sw.separation = std::abs(last.sideways);
+    sw.side = side;
+}
+
 void connect(Railway& r, std::size_t branch, bool from, std::size_t main, double m, bool divert, Problems& problems) {
     auto& a = r.tracks[main];
     auto& b = r.tracks[branch];
@@ -99,6 +133,7 @@ void connect(Railway& r, std::size_t branch, bool from, std::size_t main, double
     if (!continuation && (m <= 1e-6 || m >= a.line.length()-1e-6))
         return fail("Move the switch inside the through track.");
     r.switches.push_back({main,branch,m,along,from,divert,continuation,divert ? 1. : 0.});
+    if (!continuation) measure(r.switches.back(),a,b);
 }
 
 void keep_tracks(Railway& r, std::span<const Problem> issues) {
@@ -120,8 +155,9 @@ void keep_tracks(Railway& r, std::span<const Problem> issues) {
         sw.branch = index[sw.branch];
         auto& a = r.tracks[sw.main];
         auto& b = r.tracks[sw.branch];
-        const double run = sw.continuation ? 0 : 6;
-        a.level.push_back({sw.metre-run,sw.metre+run});
+        const double run = sw.fork.end;
+        const double reach = sw.metre+sw.along*sw.through.end;
+        a.level.push_back({std::min(sw.metre,reach),std::max(sw.metre,reach)});
         b.level.push_back(sw.from ? RailTrack::Level{0,run} : RailTrack::Level{b.line.length()-run,b.line.length()});
     }
 }

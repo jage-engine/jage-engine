@@ -128,7 +128,18 @@ JAGE_TEST(railway, bank_gauge_and_alignment) {
     JAGE_CHECK(distance(main.at(200).centre,line.at(0).centre) < 1e-8);
     JAGE_CHECK(distance(main.at(200).forward,line.at(0).forward) < 1e-8);
     JAGE_CHECK(std::abs(line.at(0).left.y) < 1e-12 && std::abs(line.at(100).left.y) > 0.09);
-    JAGE_CHECK(std::abs(line.at(15).left.y) < std::abs(line.at(35).left.y));
+    const auto& sw = r.switches.front();
+    JAGE_CHECK(sw.fork.end > 32 && sw.fork.frog > 21 && sw.fork.frog < 22);
+    const auto level_heads = [&](double m) {
+        const auto a = main.at(m+200);
+        const auto nearest = line.line.nearest({a.centre.x,a.centre.z});
+        const auto b = line.at(nearest.metre);
+        for (int side : {-1,1})
+            JAGE_CHECK(std::abs(a.point(side*main.head()).y-b.point(-side*line.head()).y) < 0.001);
+    };
+    level_heads(sw.through.frog);
+    for (double m = 0.1; m < sw.through.end; m += main.sleeper) level_heads(m);
+    JAGE_CHECK(std::abs(line.at(sw.fork.end).left.y) < 1e-10 && std::abs(line.at(sw.fork.end+10).left.y) > 0.01);
     for (const auto& t : r.tracks) for (double m = 0; m < t.line.length(); m += 0.25) {
         const auto row = t.at(m);
         JAGE_CHECK(std::abs(distance(row.point(0.7175),row.point(-0.7175))-1.435) < 1e-9);

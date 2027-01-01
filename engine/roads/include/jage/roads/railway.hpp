@@ -48,6 +48,12 @@ struct RailSwitch {
     int along;
     bool from, divert, continuation;
     double blade = 0;
+    struct Reach {
+        double lead = 0, frog = 0, end = 0;
+    };
+    Reach through{}, fork{};
+    double gap = 0, separation = 0;
+    int side = 0;
 };
 
 struct RailCrossing {

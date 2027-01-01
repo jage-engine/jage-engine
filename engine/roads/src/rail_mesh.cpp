@@ -24,37 +24,14 @@ bool throats(const Railway& r, const RailView& view, std::vector<std::vector<Thr
         const auto& b = r.tracks[sw.branch];
         const int outward = sw.from ? 1 : -1;
         const double start = sw.from ? 0 : b.line.length();
-        const auto project = [&](double distance) {
-            const auto v = b.at(start+distance*outward);
-            return a.line.nearest({v.centre.x,v.centre.z});
-        };
-        const double limit = std::min(b.line.length(),500.);
-        const auto reach = [&](double separation) {
-            double hi = std::min(limit,0.5);
-            while (hi < limit && std::abs(project(hi).sideways) < separation) hi = std::min(hi+0.5,limit);
-            double lo = std::max(0.,hi-0.5);
-            for (int i = 0; i < 20; ++i) {
-                const double mid = (lo+hi)*0.5;
-                if (std::abs(project(mid).sideways) < separation) lo = mid;
-                else hi = mid;
-            }
-            return hi;
-        };
-        const double blade = reach(0.2), frog = reach(a.head()*2), end = reach(a.gauge+2.18);
-        const auto cross_at = project(frog), last = project(end);
-        const int side = cross_at.sideways > 0 ? 1 : -1;
-        if (std::abs(last.sideways) < a.gauge+1.15 || (last.metre-sw.metre)*sw.along <= 0) {
+        if (sw.separation < a.gauge+1.15 || sw.through.end <= 0) {
             problems.push_back({b.id,"on","Move "+b.id+" farther from "+a.id+" to make room for a switch."});
             return false;
         }
-        const auto f = b.at(start+frog*outward);
-        const auto g = a.at(cross_at.metre);
-        const double angle = std::max(0.02,std::abs(dot(g.left,f.forward)));
-        const double gap = 0.06/angle;
-        const double lead = std::max(0.4,(project(blade).metre-sw.metre)*sw.along);
-        regions[sw.main].push_back({sw.branch,sw.metre,(last.metre-sw.metre)*sw.along,
-            (cross_at.metre-sw.metre)*sw.along,gap,lead,sw.along,side,false,setting,i});
-        regions[sw.branch].push_back({sw.main,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-setting,i});
+        regions[sw.main].push_back({sw.branch,sw.metre,sw.through.end,sw.through.frog,sw.gap,
+            sw.through.lead,sw.along,sw.side,false,setting,i});
+        regions[sw.branch].push_back({sw.main,start,sw.fork.end,sw.fork.frog,sw.gap,
+            sw.fork.lead,outward,-sw.side*sw.along*outward,true,1-setting,i});
     }
     return true;
 }

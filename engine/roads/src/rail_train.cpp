@@ -59,17 +59,11 @@ bool Railway::can_switch(std::size_t index, std::span<const RailRun> running, Pr
     }
     const auto& sw = switches[index];
     const auto& branch = tracks[sw.branch];
-    const auto& main = tracks[sw.main];
-    double clear = 0;
-    while (clear < std::min(500.,branch.line.length())) {
-        const auto p = branch.at(sw.from ? clear : branch.line.length()-clear).centre;
-        if (main.line.nearest({p.x,p.z}).distance >= main.gauge+2.18) break;
-        clear += 0.5;
-    }
     for (const auto& run : running) for (const auto& leg : run.route.legs) {
         if (leg.track != sw.main && leg.track != sw.branch) continue;
         const double at = leg.track == sw.main ? sw.metre : sw.from ? 0 : branch.line.length();
         if (at < std::min(leg.from,leg.to)-1e-6 || at > std::max(leg.from,leg.to)+1e-6) continue;
+        const double clear = leg.track == sw.main ? sw.through.end : sw.fork.end;
         const double last = leg.begin+std::abs(at-leg.from)+clear;
         if (run.travel > last && (run.route.loop == 0 || last < run.route.length-run.route.loop)) continue;
         problems.push_back({branch.id,sw.from ? "divertFrom" : "divertTo","Wait until the rear of the train clears the switch."});
