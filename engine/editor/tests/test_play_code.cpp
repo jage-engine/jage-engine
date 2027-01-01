@@ -2465,7 +2465,7 @@ public partial struct Harvest {
 }
 )"));
     JAGE_CHECK(p::write_text(p::join(root, "editor/Crop.uss"), ".crop-note { font-size: var(--type-xs); }"));
-    JAGE_CHECK(p::write_text(p::join(root, "editor/Bad.uss"), ".bad {\n height: 7px;\n}"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Bad.uss"), ".bad {\n color: red;\n}"));
     JAGE_CHECK(p::write_text(p::join(root, "editor/Inspector.cs"), R"(using Jage.Editor;
 using Jage.UI;
 using System.Text.Json.Nodes;

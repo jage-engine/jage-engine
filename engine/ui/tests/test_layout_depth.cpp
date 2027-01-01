@@ -606,15 +606,15 @@ JAGE_TEST(layout_depth, an_inline_gap_and_its_parts_count_in_the_order_they_were
 JAGE_TEST(layout_depth, an_editor_sheet_uses_tokens_and_stays_inside_its_section) {
     ui::Stylesheet sheet;
     std::vector<ui::StyleIssue> issues;
-    JAGE_CHECK(!sheet.parse("/* 3px */\n.x {\n width: -1.5px;\n color: #fed;\n background-color: rgba(1,2,3,1);\n}", issues, "editor/Test.uss", nullptr, "card"));
-    JAGE_CHECK(sheet.name() == "editor/Test.uss" && issues.size() == 3);
-    if (issues.size() == 3) JAGE_CHECK(issues[0].line == 3 && issues[1].line == 4 && issues[2].line == 5);
+    JAGE_CHECK(!sheet.parse("/* 3px */\n.x {\n width: -1.5px;\n color: #fed;\n background-color: rgba(1,2,3,1);\n border-color: var(--red) gray;\n}", issues, "editor/Test.uss", nullptr, "card"));
+    JAGE_CHECK(sheet.name() == "editor/Test.uss" && issues.size() == 4);
+    if (issues.size() == 4) JAGE_CHECK(issues[0].line == 3 && issues[1].line == 4 && issues[2].line == 5 && issues[3].line == 6);
     issues.clear();
     ui::Stylesheet tokens;
     JAGE_CHECK(!tokens.parse(":root { --ink: #123; }", issues, "a", nullptr, "card") && !issues.empty());
     issues.clear();
     ui::Stylesheet good;
-    JAGE_CHECK(good.parse(".x, Label { width: 0px; color: var(--ink); }", issues, "a", nullptr, "card") && issues.empty());
+    JAGE_CHECK(good.parse(".x, Label { width: 0px; color: var(--red); }", issues, "a", nullptr, "card") && issues.empty());
     JAGE_CHECK(good.rules().size() == 1 && good.rules()[0].selectors.size() == 2);
     if (!good.rules().empty()) for (const auto& selector : good.rules()[0].selectors)
         JAGE_CHECK(selector.parts.size() == 2 && selector.parts[0].classes.size() == 1 && selector.parts[0].classes[0] == "card");

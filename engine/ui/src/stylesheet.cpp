@@ -234,10 +234,16 @@ std::vector<Declaration> parse_declarations(std::string_view text, const std::ma
 
 // one parse of a sheet: its text, that text without comments, and where what it finds goes
 namespace {
-std::string_view raw_style_value(std::string_view value) {
+std::string_view raw_style_value(std::string_view property, std::string_view value) {
+    const auto* info = property_info(property);
+    const bool color = info && info->syntax.contains("<color>");
     for (std::size_t i = 0; i < value.size(); ++i) {
         if (i && is_ident(value[i - 1])) continue;
         const auto rest = value.substr(i);
+        if (color) for (const auto& entry : color_names()) {
+            if (rest.starts_with(entry.name) && (rest.size() == entry.name.size() || !is_ident(rest[entry.name.size()])))
+                return rest.substr(0, entry.name.size());
+        }
         if (rest.starts_with("rgb(") || rest.starts_with("rgba(")) return rest.substr(0, rest.find('(') + 1);
         if (rest.starts_with('#')) {
             std::size_t n = 1;
@@ -377,7 +383,7 @@ bool Stylesheet::parse_block(Reading& reading, std::string_view source, int medi
             if (t.property.starts_with("--")) continue;
             if (t.value.data() == nullptr) { reading.issue(t.property.data(), no_colon(t.property)); continue; }
             if (!reading.extension_scope.empty()) {
-                if (const auto raw = raw_style_value(t.value); !raw.empty()) {
+                if (const auto raw = raw_style_value(t.property, t.value); !raw.empty()) {
                     reading.issue(raw.data(), "replace " + std::string(raw) + " with an editor token using var(--name)", IssueKind::Value, std::string(t.property));
                     ok = false;
                     continue;

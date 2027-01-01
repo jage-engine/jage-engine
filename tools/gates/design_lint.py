@@ -2,7 +2,7 @@
 """Design-system lint: stylesheets use tokens, never raw values.
 
 Every declaration of a checked .uss sheet outside its :root token block must express sizes
-(px) and colours (#hex, rgb()) through var(--token). A :root block is the only place
+(px) and colours (#hex, rgb(), names) through var(--token). A :root block is the only place
 raw values live. Exit 1 with the offending lines; the CI gate and `jage editor --lint` run it.
 Usage: design_lint.py [--root <tree>] [<sheet or folder> ...] (tools/gates/gate_args.py). Without arguments it checks
 engine/editor/**/*.uss of the engine checkout but the fixture projects of engine/editor/tests/fixtures, which are a game's sheets; with --root alone every sheet of that tree (without <tree>/build, a build tree
@@ -42,6 +42,7 @@ def sheets(root, only):
 
 
 RAW = re.compile(r"(?<![\w-])(-?\d+(?:\.\d+)?px|#[0-9a-fA-F]{3,8}|rgba?\()")
+NAMED = re.compile(r"(?<![\w-])(black|white|red|green|blue|yellow|cyan|magenta|gr[ae]y|silver|orange|purple|lime|navy|teal|maroon|olive)(?![\w-])")
 ALLOWED_RAW = {"0px"}
 
 
@@ -70,7 +71,8 @@ def lint(path):
                 if prop.startswith("--"):
                     problems.append((body_start_line, "%s: variables live in :root only" % selector))
                     continue
-                for raw in RAW.findall(value):
+                color = prop.endswith("color") or prop in ("text-shadow", "text-outline", "box-shadow")
+                for raw in RAW.findall(value) + (NAMED.findall(value) if color else []):
                     if raw in ALLOWED_RAW:
                         continue
                     problems.append((body_start_line + body[:body.find(decl)].count("\n"), "%s { %s: %s } raw value %s, use a token" % (selector, prop, value.strip(), raw)))
