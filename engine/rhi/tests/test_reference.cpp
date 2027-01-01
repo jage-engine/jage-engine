@@ -4157,7 +4157,7 @@ struct EndsAStand {
 }  // namespace
 
 // The program of the next test, only when that starts it: one long dispatch on the software adapter, never on a card.
-JAGE_TEST(given_up_program, ends_its_devices_while_the_dispatch_runs) {
+JAGE_TEST(given_up_child, ends_its_devices_while_the_dispatch_runs) {
     std::string form;
     if (!p::get_env("JAGE_GIVEN_UP_FORM", form)) return;
     const EndsAStand guard;
@@ -4265,7 +4265,7 @@ JAGE_TEST(reference, a_d3d12_device_given_up_while_its_queue_works_ends_and_so_d
     for (const std::string_view form : {"plain", "validation"}) {
         JAGE_CHECK(p::set_env("JAGE_GIVEN_UP_FORM", form));
         p::ProcessResult out;
-        const std::string_view args[] = {"given_up_program"};
+        const std::string_view args[] = {"given_up_child"};
         const bool ended = jage::test::run_process(p::executable_path(), args, out);
         const std::int64_t now = p::monotonic_ns();
         JAGE_CHECK(p::unset_env("JAGE_GIVEN_UP_FORM"));

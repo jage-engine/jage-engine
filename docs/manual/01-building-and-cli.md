@@ -822,6 +822,8 @@ The open repository's `.github/workflows/build.yml` checks pushes to `main` and 
 The `checks` job runs the five source checks below. Linux, macOS and Windows then build with
 `linux-clang`, `macos-clang` and `windows-clangcl`. Each runs CTest with the workflow's `DRAWING`
 groups excluded. Those groups include the editor, CLI and player as well as rendering and game builds.
+macOS and Windows build on the machine and with the compiler of the release. The machines are shared,
+so `JAGE_TIMING_ASSERT=0` lets a test print its time bounds without failing on them.
 **Run workflow** on GitHub also runs those groups, in six Linux jobs with Mesa software rendering.
 Linux checks the floating-point policy and generated documentation against the build.
 

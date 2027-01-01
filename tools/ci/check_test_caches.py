@@ -534,7 +534,8 @@ def gpuarchiver_made_since(bundle_dir: pathlib.Path, listed: object, taken_at: f
         except OSError:
             continue
         created = min(float(getattr(st, "st_birthtime", st.st_mtime)), float(st.st_mtime))
-        if created < taken_at:
+        # a file's time may come from a clock that steps every 16 ms, and then lies before the snapshot taken just before it
+        if created + 0.02 < taken_at:
             continue
         made.append(ga)
     return made
