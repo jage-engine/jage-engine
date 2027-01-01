@@ -10,6 +10,7 @@
 #include <deque>
 #include <limits>
 #include <set>
+#include <utility>
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
@@ -116,20 +117,27 @@ std::string check_of(std::uint64_t seq, std::string_view payload) {
 }
 
 std::string encode_ops(const KvBatch& b) {
+    // a replace is an erase and a put of one key side by side: every reader takes it, and the replay knows it again
     std::string p;
-    put32(p, static_cast<std::uint32_t>(b.size()));
+    std::size_t count = b.size();
+    for (const KvBatch::Op& op : b.ops()) count += op.put && op.purge ? 1 : 0;
+    put32(p, static_cast<std::uint32_t>(count));
+    const auto add = [&p](bool put, const std::string& key, std::string_view value) {
+        p.push_back(put ? 1 : 2);
+        put32(p, static_cast<std::uint32_t>(key.size()));
+        p += key;
+        put32(p, static_cast<std::uint32_t>(value.size()));
+        p += value;
+    };
     for (const KvBatch::Op& op : b.ops()) {
-        p.push_back(op.put ? 1 : 2);
-        put32(p, static_cast<std::uint32_t>(op.key.size()));
-        p += op.key;
-        put32(p, static_cast<std::uint32_t>(op.value.size()));
-        p += op.value;
+        if (op.put && op.purge) add(false, op.key, {});
+        add(op.put, op.key, op.value);
     }
     return p;
 }
 
 // Applies the ops of one checked payload; false when it does not parse (then nothing was applied).
-bool apply_ops(const std::uint8_t* p, std::size_t n, std::map<std::string, std::string, std::less<>>& data, std::set<std::string>* dirty, std::set<std::string>* erased) {
+bool apply_ops(const std::uint8_t* p, std::size_t n, std::map<std::string, std::string, std::less<>>& data, std::set<std::string>* dirty, std::set<std::string>* erased, std::set<std::string>* replaced) {
     if (n < 4) return false;
     const std::uint32_t count = get32(p);
     std::size_t at = 4;
@@ -152,9 +160,13 @@ bool apply_ops(const std::uint8_t* p, std::size_t n, std::map<std::string, std::
         ops.push_back(std::move(op));
     }
     if (at != n) return false;
-    for (KvBatch::Op& op : ops) {
+    for (std::size_t i = 0; i < ops.size(); ++i) {
+        KvBatch::Op& op = ops[i];
         if (dirty != nullptr) dirty->insert(op.key);
-        if (!op.put && erased != nullptr) erased->insert(op.key);
+        if (!op.put) {
+            const bool replace = i + 1 < ops.size() && ops[i + 1].put && ops[i + 1].key == op.key;
+            if (std::set<std::string>* const gone = replace ? replaced : erased; gone != nullptr) gone->insert(op.key);
+        }
         if (op.put) data.insert_or_assign(std::move(op.key), std::move(op.value));
         else if (auto it = data.find(op.key); it != data.end()) data.erase(it);
     }
@@ -172,7 +184,7 @@ struct Loaded {
     std::map<std::string, std::set<std::uint64_t>, std::less<>> erased_puts;
     std::map<std::string, std::uint64_t, std::less<>> erased_tombstone_owner;
     std::set<std::string> dirty_keys;
-    std::set<std::string> erased_keys;
+    std::set<std::string> erased_keys, replaced_keys;
 };
 
 struct SegmentEntry {
@@ -461,7 +473,7 @@ bool read_log(const std::string& path, std::string_view label, Loaded& out, std:
         if (check_of(seq, payload) != std::string_view(reinterpret_cast<const char*>(b.data() + at + kFrameHead + len), kFrameCheck)) { reason = "checksum mismatch"; break; }
         if (seq > out.sequence) {
             if (seq != out.sequence + 1) { reason = "unexpected sequence"; break; }
-            if (!apply_ops(b.data() + at + kFrameHead, len, out.data, &out.dirty_keys, &out.erased_keys)) { reason = "corrupt operations payload"; break; }
+            if (!apply_ops(b.data() + at + kFrameHead, len, out.data, &out.dirty_keys, &out.erased_keys, &out.replaced_keys)) { reason = "corrupt operations payload"; break; }
             out.sequence = seq;
         }
         at += kFrameHead + len + kFrameCheck;
@@ -502,6 +514,7 @@ bool load(const std::string& dir, Loaded& out, std::string& error) {
     out.sequence = prev.sequence;
     out.dirty_keys = std::move(prev.dirty_keys);
     out.erased_keys = std::move(prev.erased_keys);
+    out.replaced_keys = std::move(prev.replaced_keys);
     return read_log(log_path, "log.kv", out, error);
 }
 
@@ -573,6 +586,7 @@ struct KvStore::Fold {
     std::vector<PlannedSegment> planned_hot;
     std::set<std::string> dirty_keys;   // restored on failure before table_committed
     std::set<std::string> purged_keys;  // restored on failure when !ok
+    std::set<std::string> replaced_keys;
     // Outputs filled by execute() on fold thread, applied under io_mutex_ in finish_fold().
     std::vector<SegmentMeta> written_cold;
     std::vector<SegmentMeta> written_hot;
@@ -744,7 +758,9 @@ struct KvStore::Writer {
     struct Op {
         bool put = true;
         std::shared_ptr<const std::string> value;
+        bool purge = false;  // the frame holds a replace of this key
     };
+    static std::uint64_t op_bytes(const std::string& key, const Op& o) noexcept { return (o.put && o.purge ? 2 : 1) * (std::uint64_t{key.size()} + 9) + (o.value ? o.value->size() : 0); }
     struct Item {
         bool fold = false;
         bool taken = false;  // the writer has it: later submits open a new frame
@@ -775,17 +791,24 @@ struct KvStore::Writer {
 };
 
 void KvBatch::keep_last() {
-    std::set<std::string_view> seen;
+    std::map<std::string_view, bool> purged;  // each key: one of its ops is a replace
+    std::vector<std::size_t> last;
+    for (std::size_t i = ops_.size(); i-- > 0;) {
+        const auto [at, first] = purged.try_emplace(ops_[i].key, false);
+        if (first) last.push_back(i);
+        at->second = at->second || ops_[i].purge;
+    }
+    for (const std::size_t i : last) ops_[i].purge = ops_[i].put && purged.find(ops_[i].key)->second;
+    // moved only now: the map's keys are views of the ops
     std::vector<Op> kept;
-    for (auto it = ops_.rbegin(); it != ops_.rend(); ++it)
-        if (seen.insert(it->key).second) kept.push_back(std::move(*it));
-    std::reverse(kept.begin(), kept.end());
+    kept.reserve(last.size());
+    for (auto i = last.rbegin(); i != last.rend(); ++i) kept.push_back(std::move(ops_[*i]));
     ops_ = std::move(kept);
 }
 
 std::uint64_t KvBatch::bytes() const noexcept {
     std::uint64_t n = 0;
-    for (const Op& op : ops_) n += op.key.size() + op.value.size() + 9;
+    for (const Op& op : ops_) n += op.key.size() + op.value.size() + 9 + (op.put && op.purge ? op.key.size() + 9 : 0);
     return n;
 }
 
@@ -803,6 +826,7 @@ std::uint64_t KvStore::compute_planner_bytes() const noexcept {
         }
     }
     for (const std::string& k : erased_since_purge_) bytes += string_heap_bytes(k) + 32;
+    for (const std::string& k : replaced_since_fold_) bytes += string_heap_bytes(k) + 32;
     return bytes;
 }
 
@@ -862,13 +886,14 @@ bool KvStore::open(std::string_view directory, std::string& error, KvOptions opt
     if (is_segmented_) {
         dirty_keys_ = std::move(l.dirty_keys);
         erased_since_purge_ = std::move(l.erased_keys);
-        for (auto it = erased_since_purge_.begin(); it != erased_since_purge_.end();) {
-            if (legacy_v1_ || key_owner_.contains(*it) || erased_puts_.contains(*it)) ++it;
-            else it = erased_since_purge_.erase(it);
-        }
+        replaced_since_fold_ = std::move(l.replaced_keys);
+        const auto in_no_segment = [this](const std::string& k) { return !key_has_segment_put(k); };
+        std::erase_if(erased_since_purge_, in_no_segment);
+        std::erase_if(replaced_since_fold_, in_no_segment);
     } else {
         dirty_keys_.clear();
         erased_since_purge_.clear();
+        replaced_since_fold_.clear();
     }
     pending_unlink_.clear();
     remove_orphan_segments();
@@ -970,8 +995,9 @@ void KvStore::writer_main() {
         Writer::Item& front = *taken;
         KvBatch batch;
         for (const auto& [k, op] : front.ops) {
-            if (op.put) batch.put(k, *op.value);
-            else batch.erase(k);
+            if (!op.put) batch.erase(k);
+            else if (op.purge) batch.replace(k, *op.value);
+            else batch.put(k, *op.value);
         }
         std::string error;
         bool ok = true;
@@ -1038,7 +1064,7 @@ std::uint64_t KvStore::submit(const KvBatch& batch, KvDone done) {
     Writer& w = *writer_;
     std::vector<std::pair<std::string, Writer::Op>> ops;
     ops.reserve(batch.size());
-    for (const KvBatch::Op& op : batch.ops()) ops.emplace_back(op.key, Writer::Op{op.put, op.put ? std::make_shared<const std::string>(op.value) : nullptr});
+    for (const KvBatch::Op& op : batch.ops()) ops.emplace_back(op.key, Writer::Op{op.put, op.put ? std::make_shared<const std::string>(op.value) : nullptr, op.purge});
     std::uint64_t n = 0;
     {
         // queue lock, then map lock
@@ -1054,12 +1080,14 @@ std::uint64_t KvStore::submit(const KvBatch& batch, KvDone done) {
         }
         Writer::Item& f = w.open_frame();
         for (auto& [k, o] : ops) {
-            const std::uint64_t add = k.size() + (o.value ? o.value->size() : 0) + 9;
-            if (auto it = f.ops.find(k); it != f.ops.end()) {
-                f.bytes -= std::min<std::uint64_t>(f.bytes, k.size() + (it->second.value ? it->second.value->size() : 0) + 9);
-                it->second = std::move(o);
-            } else f.ops.emplace(std::move(k), std::move(o));
-            f.bytes += add;
+            const auto it = f.ops.find(k);
+            if (it != f.ops.end()) {
+                f.bytes -= std::min<std::uint64_t>(f.bytes, Writer::op_bytes(k, it->second));
+                o.purge = o.purge || it->second.purge;
+            }
+            f.bytes += Writer::op_bytes(k, o);
+            if (it != f.ops.end()) it->second = std::move(o);
+            else f.ops.emplace(std::move(k), std::move(o));
         }
         if (f.first_ns == 0) f.first_ns = platform::monotonic_ns();
         ++f.batches;
@@ -1234,6 +1262,7 @@ void KvStore::close_locked() {
     erased_tombstone_owner_.clear();
     dirty_keys_.clear();
     erased_since_purge_.clear();
+    replaced_since_fold_.clear();
     pending_unlink_.clear();
     lock_.release();
 }
@@ -1339,7 +1368,7 @@ bool KvStore::write_locked(const KvBatch& batch, std::string& error) {
     if (is_segmented_) {
         for (const KvBatch::Op& op : batch.ops()) {
             dirty_keys_.insert(op.key);
-            if (!op.put && key_has_segment_put(op.key)) erased_since_purge_.insert(op.key);
+            if ((!op.put || op.purge) && key_has_segment_put(op.key)) (op.put ? replaced_since_fold_ : erased_since_purge_).insert(op.key);
         }
     }
     if (writer_) {
@@ -1405,7 +1434,7 @@ bool KvStore::reopen_log(std::string& error) {
 }
 
 // Under io_mutex_: builds a deterministic two-stream (cold survivors + hot delta/tombstones) fold plan.
-std::unique_ptr<KvStore::Fold> KvStore::build_segmented_fold_plan(FoldMode mode, std::uint64_t sequence, std::set<std::string> dirty, std::set<std::string> purged) {
+std::unique_ptr<KvStore::Fold> KvStore::build_segmented_fold_plan(FoldMode mode, std::uint64_t sequence, std::set<std::string> dirty, std::set<std::string> purged, std::set<std::string> replaced) {
     auto f = std::make_unique<Fold>();
     f->dir = dir_;
     f->segmented = true;
@@ -1413,6 +1442,7 @@ std::unique_ptr<KvStore::Fold> KvStore::build_segmented_fold_plan(FoldMode mode,
     f->sequence = sequence;
     f->dirty_keys = std::move(dirty);
     f->purged_keys = std::move(purged);
+    f->replaced_keys = std::move(replaced);
     const Map& img = image();
     const FoldMode effective = legacy_v1_ ? FoldMode::Full : mode;
 
@@ -1449,20 +1479,21 @@ std::unique_ptr<KvStore::Fold> KvStore::build_segmented_fold_plan(FoldMode mode,
         for (std::size_t i = 0; i < segments_.size(); ++i)
             if (proj_live_entries[i] == 0) drop_ids.insert(segments_[i].id);
 
+        const auto rewrite_holders = [&](const std::string& k) {
+            for (const SegmentMeta& s : segments_)
+                if (!drop_ids.contains(s.id) && !rewrite_ids.contains(s.id) && segment_has_put(s, k)) rewrite_ids.insert(s.id);
+        };
+        // Step B (replaced keys, every mode): a segment keeps no mark of a replace as a tombstone is one, so the fold that takes its log purges.
+        for (const std::string& k : f->replaced_keys) rewrite_holders(k);
+
         // Step B (PurgeErased): unconditionally rewrite every retained segment holding any key in erased_puts_ U erased_since_purge_.
         if (effective == FoldMode::PurgeErased) {
             for (const auto& [k, seg_ids] : erased_puts_)
                 for (const std::uint64_t id : seg_ids)
                     if (!drop_ids.contains(id)) rewrite_ids.insert(id);
-            for (const std::string& k : f->purged_keys) {
-                for (const SegmentMeta& s : segments_)
-                    if (!drop_ids.contains(s.id) && !rewrite_ids.contains(s.id) && segment_has_put(s, k)) rewrite_ids.insert(s.id);
-            }
-            for (const std::string& k : f->dirty_keys) {
-                if (img.find(k) != img.end()) continue;
-                for (const SegmentMeta& s : segments_)
-                    if (!drop_ids.contains(s.id) && !rewrite_ids.contains(s.id) && segment_has_put(s, k)) rewrite_ids.insert(s.id);
-            }
+            for (const std::string& k : f->purged_keys) rewrite_holders(k);
+            for (const std::string& k : f->dirty_keys)
+                if (img.find(k) == img.end()) rewrite_holders(k);
         }
 
         // Step B (bounded GC + small-segment coalescing + hard segment count cap).
@@ -1619,6 +1650,7 @@ void KvStore::apply_committed_fold(Fold& f) {
         erased_tombstone_owner_.clear();
         dirty_keys_.clear();
         erased_since_purge_.clear();
+        replaced_since_fold_.clear();
         for (const std::string& name : f.failed_unlinks) pending_unlink_.insert(name);
         return;
     }
@@ -1743,7 +1775,7 @@ bool KvStore::start_fold(std::string& error, bool inline_without_thread, FoldMod
             plan_purged = std::move(erased_since_purge_);
             erased_since_purge_.clear();
         }
-        fold_ = build_segmented_fold_plan(mode, seq, std::move(plan_dirty), std::move(plan_purged));
+        fold_ = build_segmented_fold_plan(mode, seq, std::move(plan_dirty), std::move(plan_purged), std::exchange(replaced_since_fold_, {}));
     } else {
         fold_ = std::make_unique<Fold>();
         fold_->dir = dir_;
@@ -1777,6 +1809,7 @@ bool KvStore::start_fold(std::string& error, bool inline_without_thread, FoldMod
             if (is_segmented_) {
                 dirty_keys_.insert(fold_->dirty_keys.begin(), fold_->dirty_keys.end());
                 erased_since_purge_.insert(fold_->purged_keys.begin(), fold_->purged_keys.end());
+                replaced_since_fold_.insert(fold_->replaced_keys.begin(), fold_->replaced_keys.end());
             }
             fold_.reset();
             fold_running_.store(false);
@@ -1798,6 +1831,7 @@ void KvStore::finish_fold() {
         if (is_segmented_) {
             dirty_keys_.insert(fold_->dirty_keys.begin(), fold_->dirty_keys.end());
             erased_since_purge_.insert(fold_->purged_keys.begin(), fold_->purged_keys.end());
+            replaced_since_fold_.insert(fold_->replaced_keys.begin(), fold_->replaced_keys.end());
         }
     }
     const std::uint64_t pbytes = compute_planner_bytes();
@@ -1887,7 +1921,7 @@ bool KvStore::write_snapshot(std::string& error, FoldMode mode, int force_format
             erased_since_purge_.clear();
         }
         const FoldMode effective = force_format == 2 ? FoldMode::Full : mode;
-        f = build_segmented_fold_plan(effective, sequence, std::move(plan_dirty), std::move(plan_purged));
+        f = build_segmented_fold_plan(effective, sequence, std::move(plan_dirty), std::move(plan_purged), std::exchange(replaced_since_fold_, {}));
     } else {
         f = std::make_unique<Fold>();
         f->dir = dir_;
@@ -1912,6 +1946,7 @@ bool KvStore::write_snapshot(std::string& error, FoldMode mode, int force_format
         if (use_v2) {
             dirty_keys_.insert(f->dirty_keys.begin(), f->dirty_keys.end());
             erased_since_purge_.insert(f->purged_keys.begin(), f->purged_keys.end());
+            replaced_since_fold_.insert(f->replaced_keys.begin(), f->replaced_keys.end());
         }
     }
     if (!f->ok) {

@@ -79,15 +79,18 @@ class KvBatch {
 public:
     void put(std::string_view key, std::string_view value) { ops_.push_back({true, std::string(key), std::string(value)}); }
     void erase(std::string_view key) { ops_.push_back({false, std::string(key), {}}); }
+    // A put whose older versions leave a segmented store's files with the next fold, whatever started it (manual 33, "What a fold leaves").
+    void replace(std::string_view key, std::string_view value) { ops_.push_back({true, std::string(key), std::string(value), true}); }
     [[nodiscard]] bool empty() const noexcept { return ops_.empty(); }
     [[nodiscard]] std::size_t size() const noexcept { return ops_.size(); }
     [[nodiscard]] std::uint64_t bytes() const noexcept;
     void clear() noexcept { ops_.clear(); }
     void append(const KvBatch& later) { ops_.insert(ops_.end(), later.ops_.begin(), later.ops_.end()); }  // its ops after these
-    void keep_last();  // one op per key, the last: the same result in fewer bytes
+    void keep_last();  // one op per key, the last: the same result in fewer bytes; a put after a replace stays one
     struct Op {
         bool put = true;
         std::string key, value;
+        bool purge = false;  // a put by replace
     };
     [[nodiscard]] const std::vector<Op>& ops() const noexcept JAGE_LIFETIMEBOUND { return ops_; }
 private:
@@ -183,7 +186,7 @@ private:
     Map& image() noexcept { return writer_ ? durable_ : data_; }
     bool write_snapshot(std::string& error, FoldMode mode = FoldMode::Full, int force_format = 0);
     bool start_fold(std::string& error, bool inline_without_thread = true, FoldMode mode = FoldMode::Incremental);
-    std::unique_ptr<Fold> build_segmented_fold_plan(FoldMode mode, std::uint64_t sequence, std::set<std::string> dirty, std::set<std::string> purged);
+    std::unique_ptr<Fold> build_segmented_fold_plan(FoldMode mode, std::uint64_t sequence, std::set<std::string> dirty, std::set<std::string> purged, std::set<std::string> replaced);
     void apply_committed_fold(Fold& f);
     void retry_pending_unlinks();
     void cleanup_uncommitted_segments(const Fold& f);
@@ -224,6 +227,7 @@ private:
     std::map<std::string, std::uint64_t, std::less<>> erased_tombstone_owner_;
     std::set<std::string> dirty_keys_;
     std::set<std::string> erased_since_purge_;
+    std::set<std::string> replaced_since_fold_;  // replaced keys with an older version in a segment: the next fold of any mode rewrites it
     std::set<std::string> pending_unlink_;
 };
 

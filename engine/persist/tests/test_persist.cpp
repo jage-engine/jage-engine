@@ -1966,6 +1966,160 @@ JAGE_TEST(kv, in_memory_segment_table_matches_reopen_after_folds) {
     check(in_mem == from_disk, "in-memory segment table, owners and erased tombstone maps match reopen exactly");
 }
 
+namespace {
+// Whether one of the store's files, whatever its name, holds the text.
+bool files_hold(const std::string& dir, std::string_view text) {
+    std::vector<platform::FileInfo> files;
+    if (!platform::list_directory(dir, files)) return false;
+    for (const platform::FileInfo& f : files) {
+        std::string bytes;
+        if (!f.directory && platform::read_text(platform::join(dir, f.name), bytes) && bytes.find(text) != std::string::npos) return true;
+    }
+    return false;
+}
+
+KvOptions replaced_options() {
+    KvOptions o;
+    o.sync = false;
+    o.segmented = true;
+    o.small_segment_bytes = 0;
+    o.compact_log_bytes = std::uint64_t{1} << 30;
+    return o;
+}
+
+// A store whose first segment holds "first-name" and whose second holds "second-name" for one key, each beside keys that live.
+bool seed_replaced(const std::string& dir, std::string& error) {
+    KvStore s;
+    if (!s.open(dir, error, replaced_options())) return false;
+    KvBatch first, second;
+    for (int i = 0; i < 12; ++i) first.put("character/" + std::to_string(i), "r" + std::to_string(i) + std::string(200, 'r'));
+    first.put("character/7", "first-name" + std::string(200, 'r'));
+    second.put("character/7", "second-name" + std::string(200, 'r'));
+    second.put("character/20", std::string(200, 's'));
+    if (!s.commit(first, error) || !s.compact(error) || !s.commit(second, error)) return false;
+    s.set_compact_log_bytes(1);
+    const bool folded = s.put("character/21", std::string(200, 't'), error);
+    s.close();
+    return folded && sorted_segment_files(dir).size() == 2;
+}
+
+// After the fold: every key with its last value, and a reopen that reads the same.
+bool replaced_store_stands(const std::string& dir, std::string& error) {
+    KvStore s;
+    std::string v;
+    return s.open(dir, error, replaced_options()) && s.stats().keys == 14 && s.get("character/7", v) && v == "third" && s.get("character/3", v) && v.starts_with("r3r") &&
+           s.contains("character/20") && s.contains("character/21");
+}
+}  // namespace
+
+// A replace's older versions leave every file with the next fold, an asked one and a full log's; a put's stay in the segments that live.
+JAGE_TEST(kv, a_replaced_value_leaves_the_files_with_the_next_fold_and_a_put_one_does_not) {
+    std::string error;
+    for (const bool replace : {true, false})
+        for (const bool asked : {true, false}) {
+            const std::string dir = fresh_dir("kv-replaced"), label = std::string(replace ? "replace" : "put") + (asked ? ", asked fold" : ", full log");
+            check(seed_replaced(dir, error), label + ": two segments: " + error);
+            KvStore s;
+            check(s.open(dir, error, replaced_options()), label + ": open: " + error);
+            KvBatch b;
+            if (replace) b.replace("character/7", "third");
+            else b.put("character/7", "third");
+            check(s.commit(b, error) && files_hold(dir, "first-name") && files_hold(dir, "second-name"), label + ": both older versions stand before the fold: " + error);
+            if (asked) check(s.fold_now(error) == FoldState::Started && folds_settle(s), label + ": the fold: " + error);
+            else {
+                s.set_compact_log_bytes(1);
+                check(s.put("character/0", "r0" + std::string(200, 'r'), error) && folds_settle(s), label + ": the log folds: " + error);
+            }
+            s.close();
+            check(files_hold(dir, "first-name") == !replace && files_hold(dir, "second-name") == !replace, label + ": the older versions after the fold");
+            check(replaced_store_stands(dir, error), label + ": the store reads as before: " + error);
+        }
+}
+
+// The demand lies in the log: a crash before the fold, and one at any of its steps, loses neither it nor a key.
+JAGE_TEST(kv, a_replaced_value_leaves_the_files_after_a_crash_before_or_in_its_fold) {
+    std::string error;
+    {
+        const std::string dir = fresh_dir("kv-replaced-crash"), snap = fresh_dir("kv-replaced-crash-before");
+        check(seed_replaced(dir, error), "two segments: " + error);
+        KvStore s;
+        KvBatch b;
+        b.replace("character/7", "third");
+        check(s.open(dir, error, replaced_options()) && s.commit(b, error) && copy_store_dir(dir, snap), "the files of a crash before the fold: " + error);
+        s.close();
+        KvStore r;
+        check(r.open(snap, error, replaced_options()) && files_hold(snap, "first-name"), "it opens with the older versions: " + error);
+        r.set_compact_log_bytes(1);
+        check(r.put("character/0", "r0" + std::string(200, 'r'), error) && folds_settle(r), "a later log folds: " + error);
+        r.close();
+        check(!files_hold(snap, "first-name") && !files_hold(snap, "second-name") && replaced_store_stands(snap, error), "no older version after that fold: " + error);
+    }
+    for (const FoldStep target : {FoldStep::Rotated, FoldStep::RotatedEmpty, FoldStep::SegmentsWritten, FoldStep::TableWritten, FoldStep::TableSynced, FoldStep::OldSegmentsRemoved}) {
+        const std::string label = "step " + std::to_string(static_cast<int>(target)), dir = fresh_dir("kv-replaced-crash"), snap = fresh_dir("kv-replaced-crash-step");
+        check(seed_replaced(dir, error), label + ": two segments: " + error);
+        bool cut = false;
+        KvOptions o = replaced_options();
+        o.background_compaction = true;
+        o.after_fold_step = [&](FoldStep at) {
+            if (at != target || cut) return true;
+            cut = true;
+            (void)copy_store_dir(dir, snap);
+            return false;
+        };
+        KvStore s;
+        KvBatch b;
+        b.replace("character/7", "third");
+        check(s.open(dir, error, o) && s.commit(b, error), label + ": the replace: " + error);
+        s.set_compact_log_bytes(1);
+        check(s.put("character/0", "r0" + std::string(200, 'r'), error) && folds_settle(s) && cut, label + ": the fold stops there");
+        s.close();
+        KvStore r;
+        check(r.open(snap, error, replaced_options()), label + ": the files of that crash open: " + error);
+        r.close();
+        check(!files_hold(snap, "first-name") && !files_hold(snap, "second-name") && replaced_store_stands(snap, error), label + ": no older version after the open: " + error);
+    }
+}
+
+// On the writer a put behind a replace in one frame keeps the demand, and a batch cut to its last ops does too, also for keys short enough to lie in the string itself.
+JAGE_TEST(kv_writer, a_put_behind_a_replace_keeps_its_demand) {
+    KvBatch cut;
+    cut.put("a", "1");
+    cut.replace("a", "2");
+    cut.put("b", "1");
+    cut.put("a", "3");
+    cut.erase("b");
+    const std::uint64_t whole = cut.bytes();
+    cut.keep_last();
+    check(cut.size() == 2 && cut.bytes() < whole && cut.ops()[0].key == "a" && cut.ops()[0].value == "3" && cut.ops()[0].purge && cut.ops()[1].key == "b" && !cut.ops()[1].put && !cut.ops()[1].purge,
+          "one op per key, the last, and the put still replaces");
+    std::string error;
+    const std::string dir = fresh_dir("kvw-replaced");
+    check(seed_replaced(dir, error), "two segments: " + error);
+    KvOptions o = replaced_options();
+    o.writer = true;
+    o.background_compaction = true;
+    std::atomic<bool> held{true}, taken{false};
+    o.before_write = [&held, &taken] { taken.store(true); for (int i = 0; i < 3000 && held.load(); ++i) platform::sleep_ns(1'000'000); };
+    KvStore s;
+    check(s.open(dir, error, o), "a writer store: " + error);
+    KvBatch other, replace, put;
+    other.put("character/21", std::string(200, 't'));
+    replace.replace("character/7", "between");
+    put.put("character/7", "third");
+    (void)s.submit(other, {});  // the writer holds this frame, the next two share one
+    for (const jage::test::HangDeadline wait; !taken.load() && wait.open();) platform::sleep_ns(1'000'000);
+    (void)s.submit(replace, {});
+    (void)s.submit(put, {});
+    std::atomic<int> state{-1};
+    s.submit_fold([&state](FoldState at, const std::string&) { state.store(static_cast<int>(at)); });
+    held.store(false);
+    for (const jage::test::HangDeadline wait; state.load() < 0 && wait.open();) platform::sleep_ns(1'000'000);
+    for (const jage::test::HangDeadline wait; s.fold_waiting() && wait.open();) platform::sleep_ns(1'000'000);
+    check(state.load() == static_cast<int>(FoldState::Started) && !s.fold_waiting(), "the fold ran");
+    s.close();
+    check(!files_hold(dir, "first-name") && !files_hold(dir, "second-name") && replaced_store_stands(dir, error), "no older version after it: " + error);
+}
+
 // Crash injection at every step of an incremental fold, open-time recovery (double crash), v1->v2 migration, and --format 1 downgrade loses no commit.
 JAGE_TEST(kv, crash_at_every_fold_step_loses_no_commit) {
     std::string error;
