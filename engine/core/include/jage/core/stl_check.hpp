@@ -1,5 +1,5 @@
 #pragma once
-// Included ahead of every C++ source by cmake/JageHardening.cmake on Windows, Android and the web: prints the failed check (manual 01, "Standard library checks").
+// Included ahead of every C++ source by cmake/JageHardening.cmake where the library prints no failed check itself (manual 01, "Standard library checks").
 // C++14 only: a third-party target keeps its own language standard, and cl refuses newer syntax there.
 #include <version>
 
@@ -53,4 +53,10 @@ namespace jage{ namespace core {
 // the shipped modes of this libc++ only trap, and its own verbose ending drops the message in a release build
 #undef _LIBCPP_ASSERTION_HANDLER
 #define _LIBCPP_ASSERTION_HANDLER(message) ::jage::core::stl_check_failed(message)
+
+#elif defined(_LIBCPP_VERSION)
+#include <__assertion_handler>
+// without an assertion semantic the shipped modes only trap (Xcode 26); the library's verbose ending writes the message, then aborts
+#undef _LIBCPP_ASSERTION_HANDLER
+#define _LIBCPP_ASSERTION_HANDLER(message) _LIBCPP_VERBOSE_ABORT("%s", message)
 #endif

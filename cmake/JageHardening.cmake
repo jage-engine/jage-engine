@@ -24,6 +24,19 @@ if(NOT JAGE_STL_IS_LIBCXX AND NOT JAGE_STL_IS_LIBSTDCXX AND NOT JAGE_STL_IS_MSVC
     message(FATAL_ERROR "the C++ standard library is neither libc++ nor libstdc++ nor MSVC's: name its checks in cmake/JageHardening.cmake, or configure with -DJAGE_STL_CHECKS=off")
 endif()
 
+# libc++ writes the message of a failed check only under an assertion semantic, and not every version takes one from outside its experimental library
+# (Apple's of Xcode 26 and Emscripten's refuse it)
+if(JAGE_STL_IS_LIBCXX AND NOT JAGE_STL_CHECKS STREQUAL "off")
+    set(JAGE_STL_SEMANTIC _LIBCPP_ASSERTION_SEMANTIC=_LIBCPP_ASSERTION_SEMANTIC_ENFORCE _LIBCPP_HAS_EXPERIMENTAL_HARDENING_OBSERVE_SEMANTIC=1)
+    list(TRANSFORM JAGE_STL_SEMANTIC PREPEND "-D" OUTPUT_VARIABLE CMAKE_REQUIRED_DEFINITIONS)
+    check_cxx_source_compiles("#include <vector>
+int main() { return 0; }" JAGE_STL_TAKES_SEMANTIC)
+    unset(CMAKE_REQUIRED_DEFINITIONS)
+    if(NOT JAGE_STL_TAKES_SEMANTIC)
+        message(STATUS "JAGE: this libc++ takes no assertion semantic, so jage/core/stl_check.hpp prints a failed check")
+    endif()
+endif()
+
 # The definitions of the chosen set and the header that prints the failed check where the library itself prints nothing
 function(jage_stl_check_flags definitions header)
     set(defs "")
@@ -31,17 +44,16 @@ function(jage_stl_check_flags definitions header)
     if(NOT JAGE_STL_CHECKS STREQUAL "off")
         if(JAGE_STL_IS_LIBCXX)
             string(TOUPPER "${JAGE_STL_CHECKS}" mode)
-            # a libc++ before 22 (the NDK's) knows no assertion semantic and ignores the last two; Apple's allows one only with the third
-            set(defs _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_${mode} _LIBCPP_ASSERTION_SEMANTIC=_LIBCPP_ASSERTION_SEMANTIC_ENFORCE _LIBCPP_HAS_EXPERIMENTAL_HARDENING_OBSERVE_SEMANTIC=1)
-            if(EMSCRIPTEN)  # its libc++ refuses a semantic without the experimental library
-                set(defs _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_${mode})
+            set(defs _LIBCPP_HARDENING_MODE=_LIBCPP_HARDENING_MODE_${mode})
+            if(JAGE_STL_TAKES_SEMANTIC)  # the NDK's knows none and ignores both
+                list(APPEND defs ${JAGE_STL_SEMANTIC})
             endif()
         elseif(JAGE_STL_IS_LIBSTDCXX)
             set(defs _GLIBCXX_ASSERTIONS=1)
         else()
             set(defs _MSVC_STL_HARDENING=1)
         endif()
-        if(ANDROID OR EMSCRIPTEN OR JAGE_STL_IS_MSVC)
+        if(ANDROID OR JAGE_STL_IS_MSVC OR (JAGE_STL_IS_LIBCXX AND NOT JAGE_STL_TAKES_SEMANTIC))
             set(file "${JAGE_ROOT}/engine/core/include/jage/core/stl_check.hpp")
         endif()
     endif()

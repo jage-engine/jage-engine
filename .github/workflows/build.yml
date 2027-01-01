@@ -65,7 +65,7 @@ jobs:
 
   macos:
     needs: checks
-    # the Xcode the releases are built with (release.yml): the library of Xcode 26 refuses the engine's checks
+    # the Xcode the releases are built with (release.yml)
     runs-on: xcode-27
     timeout-minutes: 350
     env:

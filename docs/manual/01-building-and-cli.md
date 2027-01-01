@@ -121,7 +121,8 @@ An index past the end of a `std::span`, `std::vector`, `std::string`, `std::stri
 
 | Library | Platforms | Definitions | How a failed check ends |
 |---|---|---|---|
-| libc++ of Apple's SDK | macOS, iOS | `_LIBCPP_HARDENING_MODE`, `_LIBCPP_ASSERTION_SEMANTIC` (enforce), `_LIBCPP_HAS_EXPERIMENTAL_HARDENING_OBSERVE_SEMANTIC` (Apple's library takes no semantic without it) | the message on stderr, then SIGABRT |
+| libc++ of Apple's SDK, Xcode 27 | macOS, iOS | `_LIBCPP_HARDENING_MODE`, `_LIBCPP_ASSERTION_SEMANTIC` (enforce), `_LIBCPP_HAS_EXPERIMENTAL_HARDENING_OBSERVE_SEMANTIC` (Apple's library takes no semantic without it) | the message on stderr, then SIGABRT |
+| libc++ of Apple's SDK, Xcode 26 | macOS, iOS | `_LIBCPP_HARDENING_MODE` (it refuses a semantic without its experimental library) | the message on stderr, then SIGABRT |
 | libc++ 21 of the NDK r30 | Android | `_LIBCPP_HARDENING_MODE` | `android_set_abort_message`, so logcat and the tombstone hold the message, then SIGABRT |
 | libc++ 23 of Emscripten 7.0.5 | the web | `_LIBCPP_HARDENING_MODE` (it refuses a semantic without its experimental library) | the message in the console, then `abort()` |
 | libstdc++ | Linux | `_GLIBCXX_ASSERTIONS` | the message on stderr, then SIGABRT |
@@ -130,7 +131,7 @@ An index past the end of a `std::span`, `std::vector`, `std::string`, `std::stri
 - **The sets.** libc++'s `fast` holds the checks of element access and input ranges, `extensive` adds null pointers, overlapping ranges and arguments outside a function's domain. libstdc++ and MSVC's library have one set. libc++'s `debug` set and `_GLIBCXX_DEBUG` are not used: the first may cost any amount, the second changes the containers' layout.
 - **What stays unchecked.** An iterator or a pointer past the end: a check there needs iterators that know their container, which changes the binary interface. The address sanitizer finds those.
 - **Third-party code.** libc++ writes the set into its symbol names, so files with different sets link together and third-party targets keep the library's default. libstdc++ and MSVC's library do not: the linker keeps one copy of a function that two files compiled, and it can be the unchecked one. On Linux and Windows the third-party C++ targets therefore compile with the checks too. None of the definitions changes a type's layout, and `_ITERATOR_DEBUG_LEVEL`, whose mix is a link error, stays at the build type's value.
-- **The message.** On Windows, Android and the web `jage/core/stl_check.hpp` goes ahead of every C++ source and prints it, since those libraries end the process without one in a release build. It is C++14, because a third-party target keeps its own language standard and cl refuses newer syntax there (SPIRV-Cross compiles as C++14). The texts of libc++ and libstdc++ name their header by `__FILE__`; `-fmacro-prefix-map` turns its folder into `c++/`, so no path of the build machine enters an artefact.
+- **The message.** On Windows, Android and the web, and with a libc++ that takes no assertion semantic (the configure asks it once and says so), `jage/core/stl_check.hpp` goes ahead of every C++ source and prints it, since those libraries end the process without one in a release build. It is C++14, because a third-party target keeps its own language standard and cl refuses newer syntax there (SPIRV-Cross compiles as C++14). The texts of libc++ and libstdc++ name their header by `__FILE__`; `-fmacro-prefix-map` turns its folder into `c++/`, so no path of the build machine enters an artefact.
 - **Game code.** A native module built inside the tree gets the same definitions, and one that links `jage::core` from outside gets them with the link. C# game code is not reached: .NET checks its own indices.
 
 `platform.stl_checks` starts a child that reads past the end of a span, a vector and a string view, the vector also in a source compiled as C++14, and expects the end and the message (under Node, where a process starts no child, `platform.stl_checks_span`, `_vector` and `_string_view` are that child); `platform.crash` expects the calling code in the crash record of such an end, and `editor.unsaved_check` ends an editor that way and expects its unsaved edit to be offered at the next start. `tools.stl_checks` reads `compile_commands.json` and fails on a C++ compile that lacks the definitions.
@@ -829,7 +830,7 @@ Linux checks the floating-point policy and generated documentation against the b
 
 ### Build and test a change
 
-On macOS the engine needs Xcode 27 or newer.
+On macOS the engine needs Xcode 26.6 or newer.
 
 Run commands from the checkout. Use the same preset for configure, build and test. The first
 configure downloads pinned dependencies into `build/_deps`. For a full local run, use the three
