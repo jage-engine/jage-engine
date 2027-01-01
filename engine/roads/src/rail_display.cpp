@@ -1,6 +1,7 @@
 // source: own, manual 60 "Railways in Play"
 #include "rail_service.hpp"
 #include "rail_display.hpp"
+#include "rail_detail.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/scripting/service.hpp"
 #include <atomic>
@@ -30,12 +31,123 @@ std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text
     return out.copy("true");
 }
 
+using ModelKey = std::pair<double,bool>;
+ModelKey model_key(const Railway& r, const RailRoute& route) {
+    const auto& t = r.tracks[route.service.start];
+    return {t.gauge,t.suspended};
+}
+
+struct Model {
+    struct Part {
+        std::uint64_t mesh, material;
+    };
+    std::array<std::vector<Part>,4> parts;
+
+    bool install(renderer::Renderer& renderer, std::uint64_t first, std::array<RailUpload,4>& data) {
+        for (std::size_t i = 0; i < data.size(); ++i) {
+            for (auto& batch : data[i].batches) {
+                const auto id = renderer.create_mesh("rail/car");
+                auto* mesh = renderer.dynamic_mesh(id);
+                if (!mesh) return false;
+                *mesh = std::move(batch.mesh);
+                parts[i].push_back({id,first+batch.material});
+            }
+        }
+        return true;
+    }
+
+    void release(renderer::Renderer& renderer) {
+        for (auto& list : parts) for (auto part : list) renderer.destroy_mesh(part.mesh);
+    }
+};
+
+struct Coach {
+    std::array<ecs::Entity,10> entities{};
+    bool visible = false;
+
+    void release(ecs::World& world) {
+        for (auto e : entities) if (e.valid() && world.alive(e)) world.destroy(e);
+    }
+
+    void place(ecs::World& world, const Model& model, const RailCar& car, const RailPoint* previous) {
+        using namespace rail;
+        visible = true;
+        std::size_t next = 0;
+        const auto place_part = [&](std::size_t index, const RailFrame& pose, double scale = 1) {
+            const auto rotation = rail_rotation(pose);
+            for (const auto& part : model.parts[index]) {
+                auto& e = entities[next++];
+                if (!e.valid() || !world.alive(e)) {
+                    e = world.create<scene::Transform,renderer::MeshRenderer>();
+                    auto* mr = world.get<renderer::MeshRenderer>(e);
+                    mr->mesh.id = part.mesh;
+                    mr->material.id = part.material;
+                }
+                auto* tr = world.get<scene::Transform>(e);
+                tr->position = rail_position(pose.centre);
+                tr->rotation = rotation;
+                tr->scale = {1,1,static_cast<float>(scale)};
+            }
+        };
+        place_part(0,car.body);
+        for (const auto& bogie : car.bogies) place_part(1,bogie);
+        for (const auto& axle : car.axles) {
+            const auto& f = axle.frame;
+            const double radius = length(axle.left-axle.right) < 0.001 ? 0.25 : 0.46;
+            const double c = dm::cos(axle.rotation), s = dm::sin(axle.rotation);
+            place_part(2,{f.point(0,radius),f.forward*c-f.up*s,f.left,f.up*c+f.forward*s});
+        }
+        if (previous) {
+            const auto axis = car.front-*previous;
+            const auto left = cross({0,1,0},axis);
+            place_part(3,frame((car.front+*previous)*0.5,axis,left),length(axis));
+        }
+    }
+};
+
+struct Fleet {
+    std::map<ModelKey,Model> models;
+    std::map<std::pair<std::size_t,std::size_t>,Coach> cars;
+
+    void release(renderer::Renderer& renderer, ecs::World* world) {
+        if (world) for (auto& [key,car] : cars) car.release(*world);
+        for (auto& [key,model] : models) model.release(renderer);
+    }
+
+    void move(ecs::World& world, const Departure& state, RailPoint eye, double seconds) {
+        const auto& r = state.railway;
+        for (auto& [key,car] : cars) car.visible = false;
+        for (std::size_t i = 0; i < state.routes.size(); ++i) {
+            const auto& route = state.routes[i];
+            const auto travel = route.motion(seconds).travel;
+            const auto& model = models.at(model_key(r,route));
+            RailPoint previous{};
+            bool adjacent = false;
+            for (std::size_t n = 0; n < route.service.cars; ++n) {
+                const auto p = r.at(route,travel+route.train_length()-10-20*static_cast<double>(n)).centre;
+                if (std::abs(p.x-eye.x) > 5000 || std::abs(p.z-eye.z) > 5000) { adjacent = false; continue; }
+                if (n && !adjacent) previous = r.car(route,n-1,travel,travel).rear;
+                const auto car = r.car(route,n,travel,travel);
+                cars[{i,n}].place(world,model,car,n ? &previous : nullptr);
+                previous = car.rear;
+                adjacent = true;
+            }
+        }
+        for (auto it = cars.begin(); it != cars.end();) {
+            if (it->second.visible) { ++it; continue; }
+            it->second.release(world);
+            it = cars.erase(it);
+        }
+    }
+};
+
 using Levels = std::map<RailCell,RailLevel>;
 
 struct Delivery {
     std::atomic<bool> ready{false};
     std::map<RailCell,RailUpload> cells;
     RailUpload street;
+    std::map<ModelKey,std::array<RailUpload,4>> models;
     Levels levels;
     bool started = false;
     std::optional<RailSurfaces> tiles;
@@ -50,7 +162,8 @@ struct Display {
     std::shared_ptr<Delivery> pending;
     std::shared_ptr<const Levels> levels;
     std::map<RailCell,RailDraws> cells;
-    RailDraws street, train;
+    RailDraws street;
+    Fleet fleet;
     RailPoint eye;
     bool loaded = false, failed = false;
     double shown = -1;
@@ -63,7 +176,7 @@ struct Display {
         };
         for (auto& [key,draws] : cells) drop(draws);
         drop(street);
-        drop(train);
+        fleet.release(renderer,world);
     }
 
     void start(std::shared_ptr<const Departure> state, RailPoint position) {
@@ -89,6 +202,13 @@ struct Display {
             work->ok = rail_meshes(r,view,chunks,work->problems);
             for (const auto& [key,chunk] : chunks)
                 if (!work->cells[key].prepare(chunk)) work->ok = false;
+            if (first) for (const auto& route : state->routes) {
+                const auto [it,added] = work->models.try_emplace(model_key(r,route));
+                if (!added) continue;
+                const auto parts = rail_car_parts(r.tracks[route.service.start]);
+                for (std::size_t i = 0; i < parts.size(); ++i)
+                    if (!it->second[i].prepare(parts[i])) work->ok = false;
+            }
             if (first && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
                 auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
                 if (!work->street.prepare(rail_street(surface))) work->ok = false;
@@ -112,6 +232,11 @@ struct Display {
                     return;
                 }
             }
+            for (auto& [key,data] : result.models) {
+                if (!fleet.models[key].install(renderer,materials.first,data)) { failed = true; pending.reset(); return; }
+                ++car_builds;
+            }
+            result.models.clear();
             for (int budget = 2; budget && !result.cells.empty(); --budget) {
                 auto it = result.cells.begin();
                 if (!materials.upload(renderer,world,std::move(it->second),cells[it->first])) return;
@@ -135,33 +260,7 @@ struct Display {
         if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 8 || std::abs(eye.z-request.eye.z) >= 8))
             start(state,request.eye);
         if (!loaded || shown == request.seconds) return;
-        const auto& railway = state->railway;
-        ++car_builds;
-        RailChunk chunk;
-        chunk.origin = eye;
-        for (const auto& route : state->routes) {
-            const auto travel = route.motion(request.seconds).travel;
-            for (std::size_t n = 0; n < route.service.cars; ++n) {
-                const auto p = railway.at(route,travel+route.train_length()-10-20*static_cast<double>(n)).centre;
-                if (std::abs(p.x-eye.x) <= 5000 && std::abs(p.z-eye.z) <= 5000)
-                    rail_car_mesh(railway,route,n,travel,chunk);
-            }
-        }
-        if (train.meshes.size() != chunk.draws()) {
-            if (materials.upload(renderer,world,chunk,train)) shown = request.seconds;
-            return;
-        }
-        std::size_t next = 0;
-        for (const auto& batch : chunk.batches) {
-            if (batch.indices.empty()) continue;
-            const auto entity = train.entities[next];
-            auto* mesh = renderer.dynamic_mesh(train.meshes[next++]);
-            if (!world.alive(entity) || !mesh || !street_mesh(batch,*mesh)) {
-                train.release(renderer,world);
-                return;
-            }
-            world.get<scene::Transform>(entity)->position = rail_position(eye);
-        }
+        fleet.move(world,*state,request.eye,request.seconds);
         shown = request.seconds;
     }
 };
@@ -177,8 +276,8 @@ public:
         const auto& d = it->second;
         detail::RailDisplayStats stats{d.cells.size(),d.builds,d.car_builds,d.pending != nullptr};
         if (!d.cells.empty() && !d.cells.begin()->second.entities.empty()) stats.distant = d.cells.begin()->second.entities.front();
-        if (!d.train.meshes.empty()) {
-            stats.mesh = d.train.meshes.front();
+        if (!d.fleet.models.empty() && !d.fleet.models.begin()->second.parts[0].empty()) {
+            stats.mesh = d.fleet.models.begin()->second.parts[0].front().mesh;
             stats.version = renderer_.dynamic_mesh(stats.mesh)->vertex_version();
         }
         return stats;

@@ -24,8 +24,7 @@ void wheel(Painter paint, RailFrame f, double radius, double angle) {
     paint.box(Mat::metal,steel,shifted(f,0,radius),0.17,0.17,0.17);
 }
 
-void coach(Painter paint, const RailCar& car, const RailTrack& track) {
-    const auto& body = car.body;
+void body_mesh(Painter paint, const RailFrame& body) {
     paint.box(Mat::paint,white,body,2.77,2.68,19);
     paint.box(Mat::metal,steel,shifted(body,0,1.37),2.56,0.14,18.86);
     paint.box(Mat::metal,dark,shifted(body,0,-1.36),2.50,0.14,18.7);
@@ -45,23 +44,42 @@ void coach(Painter paint, const RailCar& car, const RailTrack& track) {
         paint.box(Mat::glass,dark,shifted(body,0,0.31,9.505*sign),2.4,1.02,0.032);
         for (int lamp : {-1,1}) paint.box(Mat::paint,sign > 0 ? yellow : red,shifted(body,lamp,-0.55,9.51*sign),0.24,0.16,0.04);
     }
-    for (const auto& bogie : car.bogies) {
-        if (track.suspended) {
-            paint.box(Mat::metal,steel,shifted(bogie,0,0.5),0.68,0.22,3.55);
-            paint.box(Mat::metal,dark,shifted(bogie,0.45,-0.36),0.27,1.8,1.18);
-        } else {
-            paint.box(Mat::metal,dark,shifted(bogie,0,0.87),track.gauge+0.12,0.4,3.64);
-        }
-    }
-    for (const auto& axle : car.axles) {
-        if (track.suspended) wheel(paint,axle.frame,0.25,axle.rotation);
-        else {
-            for (int side : {-1,1}) wheel(paint,shifted(axle.frame,side*track.head()),0.46,axle.rotation);
-            paint.box(Mat::metal,dark,shifted(axle.frame,0,0.46),track.gauge+0.42,0.12,0.12);
-        }
+}
+
+void bogie_mesh(Painter paint, const RailFrame& bogie, const RailTrack& track) {
+    if (track.suspended) {
+        paint.box(Mat::metal,steel,shifted(bogie,0,0.5),0.68,0.22,3.55);
+        paint.box(Mat::metal,dark,shifted(bogie,0.45,-0.36),0.27,1.8,1.18);
+    } else {
+        paint.box(Mat::metal,dark,shifted(bogie,0,0.87),track.gauge+0.12,0.4,3.64);
     }
 }
+
+void wheel_set(Painter paint, const RailFrame& axle, const RailTrack& track, double rotation) {
+    if (track.suspended) wheel(paint,axle,0.25,rotation);
+    else {
+        for (int side : {-1,1}) wheel(paint,shifted(axle,side*track.head()),0.46,rotation);
+        paint.box(Mat::metal,dark,shifted(axle,0,0.46),track.gauge+0.42,0.12,0.12);
+    }
+}
+
+void coach(Painter paint, const RailCar& car, const RailTrack& track) {
+    body_mesh(paint,car.body);
+    for (const auto& bogie : car.bogies) bogie_mesh(paint,bogie,track);
+    for (const auto& axle : car.axles) wheel_set(paint,axle.frame,track,axle.rotation);
+}
 }  // namespace
+
+std::array<RailChunk,4> rail_car_parts(const RailTrack& track) {
+    std::array<RailChunk,4> parts;
+    const RailFrame local{{},{0,0,1},{1,0,0},{0,1,0}};
+    body_mesh({parts[0]},local);
+    bogie_mesh({parts[1]},local,track);
+    wheel_set({parts[2]},shifted(local,0,track.suspended ? -0.25 : -0.46),track,0);
+    Painter{parts[3]}.box(Mat::metal,dark,local,0.21,0.18,1);
+    return parts;
+}
+
 
 void rail_car_mesh(const Railway& r, const RailRoute& route, std::size_t index, double travel, RailChunk& out) {
     if (route.legs.empty() || index >= route.service.cars) return;
