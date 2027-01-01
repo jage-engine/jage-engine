@@ -237,7 +237,19 @@ void Build::fittings(std::size_t i) {
         for (double m = 0; m < track.line.length(); m += 45) {
             const auto a = track.at(m);
             if (auto* chunk = batch(a.centre); chunk && chunk->level != RailLevel::ribbon && !deck(i,m)) {
-                Painter{*chunk}.mast(a,track.masts);
+                const auto clear = [&](int side) {
+                    const auto foot = a.point(2.85*side);
+                    for (const auto& other : r.tracks) {
+                        if (&other == &track) continue;
+                        const auto near = other.line.nearest({foot.x,foot.z});
+                        if (near.distance > std::max(2.1,other.head()+1.1)) continue;
+                        const double h = other.line.at(near.metre).height-foot.y;
+                        if (h > -5 && h < (other.suspended ? 12 : 7.5)) return false;
+                    }
+                    return true;
+                };
+                if (clear(track.masts)) Painter{*chunk}.mast(a,track.masts);
+                else if (clear(-track.masts)) Painter{*chunk}.mast(a,-track.masts);
             }
         }
     }

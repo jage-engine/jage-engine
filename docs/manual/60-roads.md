@@ -544,3 +544,7 @@ The lit materials use vertex colours and the same aggregate tile as streets. Ord
 ### Turnout clearances
 
 The branch and through line each supply one stock rail and one tongue. At a blade the measured gap to the other alignment sets the head width. The foot tapers separately so the thin tip can close against the stock rail. The open tongue travels up to 115 mm. Give the branch enough run to clear the through line by the gauge plus 1.15 m within 500 m. For a crossover snap its two ends to the two through ways. The station test in `roads.railway` builds four parallel lines with three crossovers and checks that no two triangles have the same corners.
+
+Masts stand every 45 m where the track is clear. A mast that would stand in another track goes to the opposite side. With no room on either side that mast is omitted. Each crossing signal stands on a post extending below running height with the arm pivot on the approach side.
+
+In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 48 draws and 53094 triangles including sleepers. Median forward pass time over 32 frames after 16 warmup frames was 0.714 ms with the railway and 0.352 ms with the draws hidden, a difference of 0.362 ms.

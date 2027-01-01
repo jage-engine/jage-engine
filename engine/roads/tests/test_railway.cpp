@@ -113,8 +113,20 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
     if (!rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
     std::array<std::size_t,3> levels{};
     double widest = 0;
+    bool mast_across = false, lamp_seated = false;
     for (const auto& [key,chunk] : meshes) {
         ++levels[static_cast<std::size_t>(chunk.level)];
+        const auto& metal = chunk.batches[static_cast<std::size_t>(RailMaterial::metal)];
+        for (const auto& v : metal.vertices) {
+            const double x = chunk.origin.x+static_cast<double>(v.x);
+            const double z = chunk.origin.z+static_cast<double>(v.z);
+            if (std::abs(x-225) < 0.11 && v.y > 7) {
+                JAGE_CHECK(z > 2.7);
+                mast_across = true;
+            }
+            if (std::abs(x-closed[0].pivot.centre.x) < 0.15 && std::abs(z-closed[0].pivot.centre.z) < 0.18 &&
+                v.y > 1.64f && v.y < 1.70f) lamp_seated = true;
+        }
         for (const auto& sleeper : chunk.sleepers) widest = std::max(widest,sleeper.width);
         JAGE_CHECK(chunk.draws() <= chunk.batches.size()+1);
         for (const auto& batch : chunk.batches) {
@@ -126,6 +138,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         RailMeshes single;
         JAGE_CHECK(rail_meshes(r,view,single,p) && single.size() == 1 && single.begin()->second.triangles() == chunk.triangles());
     }
+    JAGE_CHECK(mast_across && lamp_seated);
     JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5);
     JAGE_CHECK(rail_sleeper().indices.size() == 36);
     for (const auto& service : r.services) {

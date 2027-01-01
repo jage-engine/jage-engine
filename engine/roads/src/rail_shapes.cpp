@@ -89,9 +89,10 @@ void Painter::buffer(RailFrame row, bool from) {
 
 void Painter::barrier(const RailSignal& signal, double width) {
     const auto& f = signal.pivot;
-    box(Mat::metal,steel,shifted(f,0,0.65),0.28,1.5,0.32);
+    box(Mat::metal,steel,shifted(f,0,0.55),0.28,2.24,0.32);
     box(Mat::metal,dark,shifted(f,0,1.86),0.74,0.45,0.15);
     for (int side : {-1,1}) box(Mat::paint,signal.red ? red : rust,shifted(f,0.17*side,1.86,-0.082),0.2,0.21,0.035);
+    box(Mat::metal,steel,shifted(f,0,1.08,-0.20),0.20,0.23,0.22);
     const auto arm = f.left*dm::cos(signal.angle)+f.up*dm::sin(signal.angle);
     const auto pivot = f.point(0,1.08,-0.25);
     for (int i = 0; i < 12; ++i)

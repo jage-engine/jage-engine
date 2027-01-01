@@ -114,8 +114,8 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
         v.renderer->bind_material(id,v.renderer->materials().add("ground/"+std::to_string(id),m,"lit.slang",false,false));
         const auto entity = v.world.create<Transform,rn::MeshRenderer>();
         auto* t = v.world.get<Transform>(entity);
-        t->position = {x,y-0.1f,0};
-        t->scale = {width,0.2f,400};
+        t->position = {x,y-0.32f,0};
+        t->scale = {width,0.64f,400};
         v.world.get<rn::MeshRenderer>(entity)->mesh.id = 800;
         v.world.get<rn::MeshRenderer>(entity)->material.id = id;
     };
