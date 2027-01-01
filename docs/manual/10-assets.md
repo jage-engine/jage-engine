@@ -185,7 +185,9 @@ JAGE reads from the end of a file's name what the picture holds. Small and capit
 | Packed in JAGE's own order: red metallic, green occlusion, blue height, alpha smoothness | `_mask` |
 | Numbers that are no picture | `_data`, `_lut`, `_flow` |
 
-The number of a UV tile (`1001` to `1999`) may stand before or behind the ending: `crate_1002_Normal.png`, `crate_Normal.1002.png`. Colour and emission are read as colour, every other map as numbers. Where a name says the wrong thing, set the texture's `role` in its import settings.
+The number of a UV tile (`1001` to `1999`) may stand before or behind the ending: `crate_1002_Normal.png`, `crate_Normal.1002.png`. Colour and emission are read as colour, every other map as numbers.
+
+`_opacity` and `_alpha` are an opacity map only beside other maps of the same name: a picture that stands alone under such a name may be a colour picture with transparency and is read as colour. Where a name says the wrong thing, set the texture's `role` in its import settings.
 
 The table is `assets::texture_names()` (`jage/assets/texture_names.hpp`), and `assets::match_texture_name` gives what it says about one file. A texture that an earlier importer took for colour because it did not know the ending has an import key of its own and imports again once. Every other texture keeps its key.
 

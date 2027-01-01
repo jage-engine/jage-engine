@@ -43,8 +43,9 @@ constexpr TextureName kNames[] = {
     {"_emissive", Emissive, Role::Emissive},
     {"_emission", Emissive, Role::Emissive},
     {"_glow", Emissive, Role::Emissive},
-    {"_opacity", Opacity, Role::Mask, kNoChannels, NormalGreen::Unknown, true},
-    {"_alpha", Opacity, Role::Mask, kNoChannels, NormalGreen::Unknown, true},
+    // alone it may be a colour picture with transparency: only among other maps of its name is it the opacity map
+    {"_opacity", Opacity, Role::Color},
+    {"_alpha", Opacity, Role::Color},
     {"_mask", Packed, Role::Mask, kMaskChannels},
     {"_orm", Packed, Role::Mask, {Occlusion, Roughness, Metallic, None}},
     {"_occlusionroughnessmetallic", Packed, Role::Mask, {Occlusion, Roughness, Metallic, None}, NormalGreen::Unknown, true},

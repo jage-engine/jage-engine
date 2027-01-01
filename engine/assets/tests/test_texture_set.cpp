@@ -43,7 +43,7 @@ JAGE_TEST(texture_names, the_output_names_of_painting_programs_get_their_role) {
     using enum a::TextureRole;
     constexpr std::pair<std::string_view, a::TextureRole> kNames[] = {
         {"crate_BaseColor.png", Color}, {"crate_Normal_OpenGL.png", Normal}, {"crate_Normal_DirectX.png", Normal}, {"crate_ambientOcclusion.png", Mask},
-        {"crate_OcclusionRoughnessMetallic.tga", Mask}, {"crate_MetallicSmoothness.tif", Mask}, {"crate_Opacity.png", Mask}, {"crate_Roughness.1001.png", Roughness},
+        {"crate_OcclusionRoughnessMetallic.tga", Mask}, {"crate_MetallicSmoothness.tif", Mask}, {"crate_Opacity.png", Color}, {"leaf_Alpha.tga", Color}, {"leaf-alpha.1001.png", Color}, {"crate_Roughness.1001.png", Roughness},
         {"crate_Normal_1002.png", Normal}, {"crate_1002_Height.png", Height}, {"crate_Ambient Occlusion.png", Mask}, {"crate.png", Color}, {"crate_1001.png", Color}};
     for (const auto& [name, role] : kNames) jage::test::check(a::detect_role(name) == role, name.data());
 
