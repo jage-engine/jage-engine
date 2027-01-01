@@ -115,6 +115,27 @@ namespace Jage
             return new Railway(Roads.Request(request.ToJsonString()));
         }
 
+        /// <summary>The process-local departure number for network railway-control.</summary>
+        public ulong Handle => handle;
+        public string ControlReport { get; private set; } = "";
+
+        private bool Control(string way, string field, bool on, double seconds)
+        {
+            if (!Available || !(seconds >= 0 && seconds <= 1e10)) return false;
+            var query = new JsonObject { ["op"] = "rail-control", ["handle"] = handle, ["way"] = way,
+                ["field"] = field, ["on"] = on, ["seconds"] = seconds };
+            ControlReport = Roads.Request(query.ToJsonString());
+            using var doc = JsonDocument.Parse(ControlReport);
+            return doc.RootElement.GetProperty("ok").GetBoolean();
+        }
+
+        /// <summary>Throw an unreserved switch on this departure at the given simulation second.</summary>
+        public bool SetSwitch(string branch, bool from, bool divert, double seconds) =>
+            Control(branch, from ? "from" : "to", divert, seconds);
+
+        /// <summary>Set all crossing gates on a track without replacing the departure.</summary>
+        public bool CloseCrossings(string way, bool closed) => Control(way, "gates", closed, 0);
+
         public void Dispose()
         {
             if (handle == 0) return;

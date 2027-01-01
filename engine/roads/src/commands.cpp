@@ -245,7 +245,30 @@ Value railway_result(const Document& d, Kinds kinds, Problems& problems, double 
     return answer;
 }
 
+Value control(std::uint64_t id, Text way, Text field, bool on, double seconds) {
+    Problems problems;
+    auto reply = rail_control(id,way,field,on,seconds,problems);
+    auto answer = result(problems);
+    if (object(reply)) for (auto& [key,v] : reply.as_object()) answer.set(key,std::move(v));
+    return answer;
+}
+
 int command(std::span<const Text> args) {
+    if (args.size() >= 2 && one(args[0],{"railway-control","railway-close"})) {
+        Value handle, time;
+        ParseError error;
+        if (!parse(args[1],handle,error) || handle.type() != Type::Int || handle.as_int() <= 0 ||
+            (args[0] == "railway-close" ? args.size() != 2 :
+             args.size() != 6 || !parse(args[2],time,error) || !number(time,0,1e10) || !one(args[5],{"on","off"}))) {
+            core::command_result("Use railway-control <handle> <seconds> <way> from|to|gates on|off or railway-close <handle>.\n");
+            return 2;
+        }
+        const auto id = handle.as_uint();
+        Value reply = args.size() == 2 ? Value(Object{{"ok",rail_release(id)}}) :
+            control(id,args[3],args[4],args[5] == "on",time.as_double());
+        core::command_result(write_line(reply));
+        return get(reply,"ok").as_bool() ? 0 : 1;
+    }
     if (args.size() >= 3 && args[0] == "import") {
         SurveyResult out;
         Problems problems;
@@ -253,9 +276,10 @@ int command(std::span<const Text> args) {
         core::command_result(write_line(imported(out,problems,false)));
         return ok ? 0 : 1;
     }
-    const bool railway = args.size() >= 2 && args.size() <= 4 && args[0] == "railway";
+    const bool keep = args.size() == 2 && args[0] == "railway-open";
+    const bool railway = keep || (args.size() >= 2 && args.size() <= 4 && args[0] == "railway");
     if (!railway && (args.size() != 2 || !one(args[0],{"check","show","credits","street","barriers"}))) {
-        core::command_result("usage: jage network check|show|credits|street|barriers <file.network.json> | railway <file.network.json> [seconds [edits.json]] | import <project> <network> --lines <files> [--table <file>]\n");
+        core::command_result("usage: jage network check|show|credits|street|barriers <file.network.json> | railway <file.network.json> [seconds [edits.json]] | railway-open <file.network.json> | railway-control <handle> <seconds> <way> from|to|gates on|off | railway-close <handle> | import <project> <network> --lines <files> [--table <file>]\n");
         return 2;
     }
     Files files;
@@ -296,7 +320,7 @@ int command(std::span<const Text> args) {
     }
     const auto merged = surveys.empty() && hand.edits.empty() ? hand : reconcile(hand,surveys,problems,files.kinds);
     if (railway) {
-        auto answer = railway_result(merged,files.kinds,problems,0,seconds.as_double(),false);
+        auto answer = railway_result(merged,files.kinds,problems,0,seconds.as_double(),keep);
         if (!has_errors(problems) && args.size() == 4) answer.set("hand",encode(hand));
         core::command_result(write_line(answer));
         return has_errors(problems) ? 1 : 0;
@@ -370,6 +394,12 @@ std::uint32_t service(scripting::TextOutput out, JageWorld*, const char* data, s
         return out.copy(R"({"ok":false,"error":"expected a bounded request object"})");
     const auto& op = str(r,"op");
     Problems problems;
+    if (op == "rail-control") {
+        if (!number(get(r,"seconds"),0,1e10) || get(r,"on").type() != Type::Bool)
+            return out.copy(R"({"ok":false,"error":"Give a time and a boolean setting."})");
+        return out.copy(write_line(control(get(r,"handle").as_uint(),str(r,"way"),str(r,"field"),
+                                           get(r,"on").as_bool(),get(r,"seconds").as_double())));
+    }
     if (op == "rail-release")
         return out.copy(write_line(Object{{"ok",rail_release(get(r,"handle").as_uint())}}));
     if (op == "hand-id" || op == "survey-id") {
@@ -473,7 +503,7 @@ bool probe_junction() {
 }  // namespace jage::roads
 
 JAGE_COMMAND("network", "roads", "import surveyed roads, check a network, show changes, list credits, build streets, barriers or railway routes",
-             "check <file.network.json> | show <file.network.json> | credits <network> | street <file.network.json> | barriers <file.network.json> | railway <file.network.json> [seconds [edits.json]] | import <project> <network> --lines <files> [--table <file>]", &jage::roads::command, None,
+             "check <file.network.json> | show <file.network.json> | credits <network> | street <file.network.json> | barriers <file.network.json> | railway <file.network.json> [seconds [edits.json]] | railway-open <file.network.json> | railway-control <handle> <seconds> <way> from|to|gates on|off | railway-close <handle> | import <project> <network> --lines <files> [--table <file>]", &jage::roads::command, None,
              {.paths = "lines table"});
 JAGE_SCRIPT_SERVICE("roads", "Road network document operations and line samples (manual 60)", &jage::roads::service);
 JAGE_TEST_SCENE_PROBE("junction", "roads", &jage::roads::probe_junction);

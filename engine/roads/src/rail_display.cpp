@@ -156,6 +156,8 @@ struct Layout {
     std::set<ModelKey> models;
     std::shared_ptr<const Departure> state;
     RailPoint eye;
+    std::shared_ptr<const detail::RailControls> controls;
+    double seconds = 0, moving_until = 0;
 };
 
 struct Delivery {
@@ -193,11 +195,12 @@ struct Display {
         fleet.release(renderer,world);
     }
 
-    void start(std::shared_ptr<const Departure> state, RailPoint position) {
+    void start(std::shared_ptr<const Departure> state, RailPoint position, double seconds) {
         if (!jobs::started()) return;
         pending = std::make_shared<Delivery>();
         pending->next.eye = position;
         pending->next.state = state;
+        pending->next.seconds = seconds;
         jobs::JobDesc job;
         job.name = "railway cells";
         job.subsystem = "roads";
@@ -208,8 +211,14 @@ struct Display {
             RailView view;
             view.eye = next.eye;
             const auto& r = state->railway;
-            for (const auto& sw : r.switches) view.blades.push_back(sw.blade);
-            for (const auto& t : r.tracks) view.closures.push_back(t.closed ? 1 : 0);
+            next.controls = state->controls();
+            for (const auto& blade : next.controls->blades) {
+                const double setting = blade.at(next.seconds);
+                view.blades.push_back(setting);
+                if (setting != static_cast<double>(blade.target))
+                    next.moving_until = std::max(next.moving_until,blade.start+0.8);
+            }
+            view.closures = next.controls->closures;
             const bool same = previous && (previous->state == state ||
                 (previous->state->ground == state->ground && previous->state->layout == state->layout));
             work->replace_street = !same;
@@ -289,8 +298,12 @@ struct Display {
                 pending.reset();
             }
         }
-        if (!pending && (!layout || layout->state != state || std::abs(layout->eye.x-request.eye.x) >= 8 ||
-                         std::abs(layout->eye.z-request.eye.z) >= 8)) start(state,request.eye);
+        if (!pending) {
+            const bool moved = !layout || std::abs(layout->eye.x-request.eye.x) >= 8 || std::abs(layout->eye.z-request.eye.z) >= 8;
+            if (moved || layout->state != state || layout->controls != state->controls() ||
+                (layout->moving_until > layout->seconds && request.seconds != layout->seconds))
+                start(state,moved ? request.eye : layout->eye,request.seconds);
+        }
         if (!layout || layout->state != state || shown == request.seconds) return;
         fleet.move(world,*state,request.eye,request.seconds);
         for (auto it = fleet.models.begin(); it != fleet.models.end();) {

@@ -75,6 +75,10 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     Value result = Object{{"tracks",std::move(tracks)},{"switches",std::move(switches)},
                           {"trains",std::move(trains)},{"crossings",std::move(crossings)}};
     if (keep && !r.tracks.empty()) {
+        auto controls = std::make_shared<RailControls>();
+        for (const auto& sw : r.switches) controls->blades.push_back({0,sw.blade,sw.divert});
+        for (const auto& t : r.tracks) controls->closures.push_back(t.closed ? 1 : 0);
+        state->settings = std::move(controls);
         state->network = d;
         state->ground = ground;
         auto layout = d;
@@ -102,6 +106,46 @@ std::shared_ptr<const Departure> rail_departure(std::uint64_t id) {
     std::lock_guard guard(table.mutex);
     const auto found = table.entries.find(id);
     return found == table.entries.end() ? nullptr : found->second;
+}
+
+Value rail_control(std::uint64_t id, Text way, Text field, bool on, double seconds, Problems& problems) {
+    const auto state = rail_departure(id);
+    const auto fail = [&](Text sentence) {
+        problems.push_back({std::string(way),std::string(field),std::string(sentence)});
+        return Value{};
+    };
+    if (!state) return fail("Open a railway and use its handle in this process.");
+    const auto& r = state->railway;
+    const auto track = r.find(way);
+    if (track == r.tracks.size()) return fail("Choose a track in this railway.");
+    if (!(seconds >= 0 && seconds <= 1e10)) return fail("Give seconds since departure from 0 to 10000000000.");
+    auto current = state->controls();
+    auto next = std::make_shared<RailControls>(*current);
+    double position = on ? 1 : 0;
+    if (field == "gates") {
+        next->closures[track] = position;
+    } else {
+        const auto it = std::find_if(r.switches.begin(),r.switches.end(),[&](const auto& sw) {
+            return !sw.continuation && sw.branch == track && field == (sw.from ? "from" : "to");
+        });
+        if (it == r.switches.end()) return fail("Choose gates or the attached end of a branch at a switch.");
+        const auto i = static_cast<std::size_t>(it-r.switches.begin());
+        auto& blade = next->blades[i];
+        if (seconds < blade.start) return fail("Use a time at or after the last switch command.");
+        position = blade.at(seconds);
+        if (blade.target != on) {
+            std::vector<RailRun> running;
+            for (const auto& route : state->routes) running.push_back({route,route.motion(seconds).travel});
+            if (!r.can_switch(i,running,problems)) return {};
+            blade = {seconds,position,on};
+        }
+    }
+    {
+        std::lock_guard lock(state->mutex);
+        if (current != state->settings) return fail("Another railway setting changed. Repeat this command.");
+        state->settings = std::move(next);
+    }
+    return Object{{"handle",id},{"way",std::string(way)},{"field",std::string(field)},{"on",on},{"position",position}};
 }
 
 bool rail_release(std::uint64_t id) {

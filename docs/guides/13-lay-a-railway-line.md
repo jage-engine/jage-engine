@@ -77,6 +77,8 @@ public sealed class Station : ISystem
 }
 ```
 
+Use `line.CloseCrossings("main", false)` to open the gates after the train passes. Once the rear has cleared the first switch, `line.SetSwitch("loop", true, false, seconds)` sets that switch straight. Read `line.ControlReport` if it returns false. Use the actual way ids from your file.
+
 Press **Play**. Look for the bogies turning before the body, listen for a joint every 25 m and watch the train leave after its five-second wait. For network play, take the elapsed time from the shared simulation tick. For a large network prepare the departure on a worker before showing it.
 
 To hang a train from a single rail, draw a separate line and set **Suspended**. Give the points enough height for the underside of each car and everything that passes below. Add your own supports as models and place their feet with **Pillar Row**.

@@ -206,6 +206,29 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
         }
         JAGE_CHECK(detail::rail_release(id));
     }
+    Document d;
+    Problems p;
+    std::string text;
+    if (!jage::platform::read_text(JAGE_RAIL_EXAMPLE,text) || !read(text,d,p)) { JAGE_CHECK(false); return; }
+    const auto report = detail::rail_report(d,{},p,0,0,true);
+    const auto id = detail::get(report,"handle").as_uint();
+    detail::rail_view(w,id,{200,2,0},40);
+    frame();
+    JAGE_CHECK(w.entity_count() > empty);
+    settle();
+    for (bool gates : {true,false}) {
+        const auto old = stats();
+        detail::rail_control(id,gates ? "main" : "branch",gates ? "gates" : "from",false,40,p);
+        JAGE_CHECK(!has_errors(p));
+        detail::rail_view(w,id,{200,2,0},41);
+        frame();
+        JAGE_CHECK(w.entity_count() > empty);
+        settle();
+        const auto now = stats();
+        JAGE_CHECK(now.builds > old.builds && now.builds-old.builds < old.cells);
+        JAGE_CHECK(old.mesh == now.mesh && old.distant == now.distant && old.car_builds == now.car_builds);
+    }
+    JAGE_CHECK(detail::rail_release(id));
     frame();
     JAGE_CHECK(w.entity_count() == empty);
 }

@@ -46,12 +46,18 @@ RailFrame sample(const Railway& r, Position p) {
 }  // namespace
 
 bool Railway::set_switch(std::size_t index, bool divert, std::span<const RailRun> running, Problems& problems) {
+    if (index < switches.size() && !switches[index].continuation && switches[index].divert == divert) return true;
+    if (!can_switch(index,running,problems)) return false;
+    switches[index].divert = divert;
+    return true;
+}
+
+bool Railway::can_switch(std::size_t index, std::span<const RailRun> running, Problems& problems) const {
     if (index >= switches.size() || switches[index].continuation) {
         problems.push_back({"network","rail","Choose the attached end of a branch at a switch."});
         return false;
     }
-    auto& sw = switches[index];
-    if (sw.divert == divert) return true;
+    const auto& sw = switches[index];
     const auto& branch = tracks[sw.branch];
     const auto& main = tracks[sw.main];
     double clear = 0;
@@ -69,7 +75,6 @@ bool Railway::set_switch(std::size_t index, bool divert, std::span<const RailRun
         problems.push_back({branch.id,sw.from ? "divertFrom" : "divertTo","Wait until the rear of the train clears the switch."});
         return false;
     }
-    sw.divert = divert;
     return true;
 }
 

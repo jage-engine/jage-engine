@@ -92,6 +92,9 @@ namespace ServicesFixture
             using var straight = plan.Dispatch();
             r.Put("straight", set && straight.Sample(0, 0, 9, 8, out var main) && System.Math.Abs(main.Body.Centre.z) < 0.001 &&
                 branch.Sample(0, 0, 9, 8, out var again) && again.Body.Centre.z == first.Body.Centre.z);
+            r.Put("live", branch.CloseCrossings("main", false) && !branch.SetSwitch("loop", true, false, 1) &&
+                branch.ControlReport.Contains("Wait until") && branch.SetSwitch("loop", true, false, 28) &&
+                branch.Sample(0, 0, 9, 8, out var saved) && saved.Body.Centre.z == first.Body.Centre.z);
             using var sound = new RailWheelSound();
             Span<float> samples = stackalloc float[512];
             sound.Update(in stopped);

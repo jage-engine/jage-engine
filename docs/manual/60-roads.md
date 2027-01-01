@@ -570,6 +570,10 @@ For the frame check run the six cars on the branch and the three cars on the pas
 
 Run `jage network railway roads/station.network.json 12` to see the trains after 12 simulation seconds. Omit the time to start at zero. MCP `cli.network` takes the same arguments after `network`. Look under `tracks`, `switches`, `crossings` and `trains`. Each train reports its starting way, path, distance travelled, speed in km/h and leading body pose.
 
+In one MCP session call `cli.network` with `railway-open roads/station.network.json`. Use the returned handle in commands such as `railway-control 1 14 main gates off` and `railway-control 1 28 loop from off`. The fields are `from`, `to` and `gates`. On means diverted or closed. The reply gives the current blade position from zero to one. A throw takes 0.8 s end to end. Finish with `railway-close 1`. Handles belong to the process that opened them. Separate terminal invocations use the file form below.
+
+On an existing C# departure call `CloseCrossings("main", false)` or `SetSwitch("loop", true, false, 28)`. Check the return value and read `ControlReport` on refusal. These operations use the roads service `rail-control`. They preserve train routes and check switch reservations at the given time. Send the same commands in time order on all peers. `RailPlan` still sets the route of a new departure.
+
 To change the network, supply a JSON file of up to 256 edit operations after the time. For example, to select the through line instead of the loop, save this array in `straight.json` and run `jage network railway roads/station.network.json 12 straight.json`. Check `ok` before saving the returned `hand` object as a network. The command leaves the input alone. Use the same add and set operations as `roads.edit` for ways, points, platforms and departures.
 
 ```json
