@@ -1000,6 +1000,40 @@ CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_gam
     CB_CHECK(compiled(b, moved) && find_built_editor_assembly(b.project) == first.editor_assembly);
 }
 
+CODE_BUILD_CASE(editor_work_ends_with_the_callback_and_instance_events_are_allowed, Kind::Parallel) {
+    const jage::test::TempDir dir = editor_project("editor-lifetime");
+    CodeBuild b;
+    b.project = dir.path();
+    b.editor = true;
+    CodeResult result;
+    std::string error;
+    const auto path = p::join(dir.path(), "editor/Work.cs");
+    CB_CHECK(p::write_text(path, R"(using Worker = System.Threading.Thread;
+using Clock = System.Threading.Timer;
+public static class Work {
+    public static void Begin() {
+        _ = new Worker(() => {});
+        _ = new Clock(_ => {});
+        _ = System.Threading.Tasks.Task.Run(() => {});
+        System.AppDomain.CurrentDomain.ProcessExit += Exit;
+        System.Console.CancelKeyPress += Cancel;
+    }
+    private static void Exit(object? sender, System.EventArgs args) {}
+    private static void Cancel(object? sender, System.ConsoleCancelEventArgs args) {}
+}
+)"));
+    CB_CHECK(timed_build(b, result, error) && !result.assembly.empty() && result.editor_error.contains("JAGE0026"));
+    for (const char* reason : {"Thread can keep", "Timer can keep", "Task.Run can keep", "static event subscription"})
+        CB_CHECK(result.editor_error.contains(reason));
+    CB_CHECK(p::write_text(path, R"(public sealed class Work {
+    public event System.Action? Changed;
+    public void Begin() { Changed += Handle; Changed?.Invoke(); Changed -= Handle; }
+    private static void Handle() {}
+}
+)"));
+    CB_CHECK(timed_build(b, result, error) && result.editor_error.empty() && !result.editor_assembly.empty());
+}
+
 CODE_BUILD_CASE(game_code_that_takes_editor_code_in_is_refused_with_its_file, Kind::Parallel) {
     const jage::test::TempDir dir = editor_project("editor-wall");
     CodeBuild b;

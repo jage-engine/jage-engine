@@ -2,6 +2,7 @@
 #include "road_window.hpp"
 #include "vfx_graph_preview.hpp"
 #include "profile_timeline.hpp"
+#include "editor_code.hpp"
 #include "rewind_desk.hpp"
 #include "jage/platform/time.hpp"
 #include <charconv>
@@ -2870,6 +2871,43 @@ private:
 };
 
 class ProfilerPanel : public Panel {
+    bool show_extensions_ = false, has_extensions_ = false;
+    std::uint64_t extension_revision_ = 0;
+
+    void extensions(Session& s, ui::Element& root) {
+        const auto& code = editor_code(s);
+        extension_revision_ = code.revision;
+        auto& bar = add_child(root, "VisualElement", "", "jage-toolbar");
+        auto& back = add_child(bar, "Button", "profiler-back", "", "Back to Profiler");
+        back.on_click = [this](ui::Element&) { show_extensions_ = false; dirty = true; };
+        add_child(bar, "Label", "", "jage-grow", "Editor extensions since load");
+        auto& list = add_child(root, "ScrollView", "profiler-extension-list", "jage-grow");
+        if (code.entries.empty()) add_child(list, "Label", "", "jage-dim", "No editor extensions are loaded.");
+        std::size_t n = 0;
+        for (const Value& entry : code.entries) {
+            const auto& name = entry.find("name")->as_string();
+            const auto& state = entry.find("state")->as_string();
+            const bool enabled = state == "enabled";
+            const std::string id = "profiler-extension-" + std::to_string(++n);
+            auto& row = add_child(list, "VisualElement", id, "jage-row");
+            add_child(row, "Label", id + "-name", "jage-grow", name + " (" + state + ")");
+            auto& button = add_child(row, "Button", id + "-toggle", "", enabled ? "Disable" : "Enable");
+            button.set_enabled(state != "faulted");
+            button.on_click = [&s, name, enabled](ui::Element&) {
+                (void)s.run(enabled ? "extension.disable" : "extension.enable", obj({{"name", Value(name)}}));
+            };
+            char line[160];
+            std::snprintf(line, sizeof line, "Calls %lld    Time %.3f ms    GC Alloc %lld bytes", static_cast<long long>(entry.find("calls")->as_int()),
+                          static_cast<double>(entry.find("time_ns")->as_int()) / 1e6, static_cast<long long>(entry.find("bytes")->as_int()));
+            add_child(list, "Label", id + "-counts", "jage-dim", line);
+            if (state == "faulted") {
+                const auto& fault = entry.find("fault")->as_string();
+                auto& note = add_child(list, "Label", id + "-fault", "jage-console--error", fault.substr(0, fault.find('\n')));
+                note.set_attribute("tooltip", fault);
+            }
+        }
+    }
+
     struct Browser {
         std::shared_ptr<ProfileTimeline> current = std::make_shared<ProfileTimeline>();
         std::vector<std::string> paths;
@@ -2944,7 +2982,13 @@ class ProfilerPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "profiler"; }
     void build(Session& s, ui::Element& root) override {
+        has_extensions_ = !editor_code(s).entries.empty();
+        if (show_extensions_) { extensions(s, root); return; }
         auto& bar = add_child(root, "VisualElement", "", "jage-toolbar");
+        if (has_extensions_) {
+            auto& button = add_child(bar, "Button", "profiler-extensions", "", "Extensions");
+            button.on_click = [this](ui::Element&) { show_extensions_ = true; dirty = true; };
+        }
         auto& recorder = platform::play_recorder();
         auto& cap = add_child(bar, "Button", "profiler-capture", "", recorder.busy() ? "Stop" : "Record");
         cap.on_click = [this,&s](ui::Element&) {
@@ -3067,6 +3111,12 @@ public:
         add_child(root, "Label", "profiler-counters", "jage-dim", counters());
     }
     void tick(Session& s, ui::Element& root, float) override {
+        const auto& code = editor_code(s);
+        if (show_extensions_) {
+            if (extension_revision_ != code.revision) dirty = true;
+            return;
+        }
+        if (has_extensions_ != !code.entries.empty()) dirty = true;
         const auto& recorder = platform::play_recorder();
         const std::string project = s.has_project() ? s.project_folder() : std::string();
         if (browser_->project != project) {

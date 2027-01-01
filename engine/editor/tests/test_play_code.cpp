@@ -23,6 +23,7 @@
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/application.hpp"
@@ -2059,7 +2060,7 @@ public sealed class Tools : EditorExtension {
     JAGE_CHECK(starts() == 1 && console_count(s, "not ready") == 1);
     const auto units = [&] {
         std::int32_t count = -1;
-        JAGE_CHECK(jage::scripting::clr_call(jage::scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", "0", count, error));
+        JAGE_CHECK(jage::scripting::clr_call(jage::scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", {}, count, error));
         return count;
     };
     const std::size_t kept = jage::scripting::kept_code();
@@ -2150,5 +2151,90 @@ public sealed class LampTools : EditorExtension {
     s.unload_edit_schemas();
     JAGE_CHECK(p::write_text(tools, "broken") && s.refresh_edit_schemas_from_disk(&error) && fields());
     JAGE_CHECK(console_count(s, "Cannot load " + tools) == 1);
+    s.shutdown();
+}
+
+JAGE_TEST(script_extensions, a_fault_stops_one_tool_once_and_the_profiler_and_commands_share_the_counts) {
+    const jage::test::TempDir dir("extension-guard", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    const auto path = p::join(root, "editor/Tools.cs");
+    JAGE_CHECK(p::write_text(path, R"(using Jage.Editor;
+[EditorExtension("Bad")]
+public sealed class Broken : EditorExtension {
+    public override void Start(EditorContext c) => throw new System.Exception("start failed here");
+    public override void Stop(EditorContext c) => Jage.Log.Info("test", "bad stop called");
+}
+[EditorExtension("Ctor")]
+public sealed class Ctor : EditorExtension {
+    public Ctor() => throw new System.Exception("constructor failed here");
+}
+[EditorExtension("Good")]
+public sealed class Tool : EditorExtension {
+    public override void Start(EditorContext c) => Jage.Log.Info("test", "alive in " + c.ProjectFolder + new string('x', 5000));
+    public override void Stop(EditorContext c) => Jage.Log.Info("test", "leaving tool");
+}
+[EditorExtension("Stopper")]
+public sealed class Stopper : EditorExtension {
+    public override void Stop(EditorContext c) => throw new System.Exception("stop failed here");
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.trust_on_open = true;
+    const jage::core::ProfilerConsumer consumer;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto built = s.run("script.schemas");
+    if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
+    JAGE_CHECK(built.ok && built.value.find("editor"));
+    if (!built.ok || !built.value.find("editor")) return;
+    const auto row = [&](const char* name) {
+        const auto report = s.run("extension.list");
+        if (report.ok) for (const auto& entry : report.value.find("extensions")->as_array())
+            if (entry.find("name")->as_string() == name) return entry;
+        return j::Value();
+    };
+    const auto state = [&](const char* name, const char* status, int calls) {
+        const auto tool = row(name);
+        return tool.find("state") && tool.find("state")->as_string() == status && tool.find("calls")->as_int() == calls;
+    };
+    JAGE_CHECK(state("Bad", "faulted", 1) && state("Ctor", "faulted", 1) && state("Good", "enabled", 1));
+    const auto good = row("Good");
+    JAGE_CHECK(good.find("bytes") && good.find("bytes")->as_int() > 0 && good.find("time_ns")->as_int() > 0);
+    const auto samples = jage::core::capture();
+    JAGE_CHECK(std::ranges::any_of(samples.counters, [](const auto& c) { return c.name == "Good" && c.subsystem == "extension-calls" && c.value == 1; }));
+    const auto fault = std::ranges::find_if(s.console(), [](const auto& e) { return e.message.contains("start failed here"); });
+    JAGE_CHECK(fault != s.console().end() && fault->file == path && fault->line == 4);
+    if (fault != s.console().end()) {
+        const auto open = s.run("console.open", obj({{"sequence", j::Value(fault->sequence)}, {"dry_run", j::Value(true)}}));
+        JAGE_CHECK(open.ok && j::write(open.value).contains("Tools.cs"));
+    }
+    const auto change = [&](const char* name, bool on) { return s.run(on ? "extension.enable" : "extension.disable", obj({{"name", j::Value(name)}})).ok; };
+    JAGE_CHECK(!change("Bad", true) && !change("Bad", false) && !change("Ctor", true));
+    JAGE_CHECK(!change("Stopper", false) && !change("Stopper", true) && state("Stopper", "faulted", 2));
+    JAGE_CHECK(console_count(s, "stop failed here") == 1 && console_count(s, "start failed here") == 1 && console_count(s, "constructor failed here") == 1);
+    auto panel = ed::make_panel("profiler");
+    jage::ui::Document page;
+    panel->build(s, page.root());
+    auto* button = page.root().find("profiler-extensions");
+    JAGE_CHECK(button && button->on_click);
+    if (button && button->on_click) button->on_click(*button);
+    jage::ui::Document list;
+    panel->build(s, list.root());
+    auto* counts = list.root().find("profiler-extension-3-counts");
+    JAGE_CHECK(counts && counts->text().find("Calls 1") != std::string_view::npos && list.root().find("profiler-extension-1-fault"));
+    auto* off = list.root().find("profiler-extension-3-toggle");
+    if (off && off->on_click) off->on_click(*off);
+    JAGE_CHECK(state("Good", "disabled", 2) && console_count(s, "leaving tool") == 1);
+    s.unload_edit_schemas();
+    JAGE_CHECK(s.refresh_edit_schemas_from_disk(&error) && state("Good", "disabled", 0));
+    const auto again = s.run("extension.list");
+    const auto& unit = again.value.find("units")->as_array().front();
+    JAGE_CHECK(unit.find("collected")->as_bool() && unit.find("loads")->as_int() == 2 && unit.find("reload_ns")->as_int() > 0);
+    JAGE_CHECK(console_count(s, "bad stop called") == 0 && console_count(s, "start failed here") == 2);
+    JAGE_CHECK(s.open_project(root, error) && state("Good", "disabled", 0));
+    JAGE_CHECK(change("Good", true) && change("Good", true) && state("Good", "enabled", 1));
     s.shutdown();
 }

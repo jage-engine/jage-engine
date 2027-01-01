@@ -1,72 +1,194 @@
 // source: own, manual 14 "Editor code"
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Globalization;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 
 namespace Jage.Editor
 {
     /// <summary>The compiler writes the calls to this table from the declarations in the editor folder.</summary>
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public sealed class EditorRegistration
+    public sealed partial class EditorRegistration
     {
         private static readonly Dictionary<int, EditorRegistration> Units = new();
         private readonly EditorContext _context;
-        private readonly HashSet<string> _names = new(StringComparer.Ordinal);
-        private readonly List<(string Name, EditorExtension Instance)> _started = new();
+        private readonly Dictionary<string, Entry> _names = new(StringComparer.Ordinal);
+        private readonly List<Entry> _entries = new();
 
         private EditorRegistration(string folder) { _context = new EditorContext(folder); }
 
-        /// <summary>Registers one class marked with <see cref="EditorExtensionAttribute"/>.</summary>
-        public void Add(string name, Func<EditorExtension> create)
+        private sealed partial class Entry
         {
-            if (string.IsNullOrWhiteSpace(name) || !_names.Add(name))
+            internal required string Name;
+            internal required string Kind;
+            internal required string Target;
+            internal Func<EditorExtension>? Create;
+            internal EditorExtension? Instance;
+            internal bool Enabled;
+            internal string Fault = "";
+            internal bool Report;
+            private long _calls, _ticks, _bytes;
+
+            internal bool Enter(Action call)
             {
-                Log.Error("extension", $"Each editor extension needs a distinct name. Check [EditorExtension(\"{name}\")].");
+                if (!Enabled || Fault.Length != 0) return false;
+                ++_calls;
+                var allocations = ThreadAllocations.Start();
+                long start = Stopwatch.GetTimestamp();
+                Exception? failure = null;
+                try { call(); }
+                catch (Exception e) { failure = e; }
+                finally
+                {
+                    _ticks += Stopwatch.GetTimestamp() - start;
+                    if (allocations.TryRead(out long bytes)) _bytes += bytes;
+                }
+                if (failure == null) return true;
+                Fault = Describe(failure);
+                Report = true;
+                Instance = null;
+                return false;
+            }
+
+            internal void SetEnabled(EditorContext context, bool enable)
+            {
+                if (Enabled == enable || Fault.Length != 0) return;
+                if (enable)
+                {
+                    Enabled = true;
+                    if (Create != null) Enter(() => { Instance = Create(); Instance.Start(context); });
+                }
+                else
+                {
+                    if (Instance is EditorExtension tool) Enter(() => tool.Stop(context));
+                    Instance = null;
+                    Enabled = false;
+                }
+            }
+
+            internal void Write(Utf8JsonWriter json)
+            {
+                json.WriteStartObject();
+                json.WriteString("name", Name);
+                json.WriteString("kind", Kind);
+                json.WriteString("target", Target);
+                json.WriteString("state", Fault.Length != 0 ? "faulted" : Enabled ? "enabled" : "disabled");
+                json.WriteString("fault", Fault);
+                json.WriteBoolean("report", Report);
+                json.WriteNumber("calls", _calls);
+                json.WriteNumber("time_ns", (long)(_ticks * (1_000_000_000.0 / Stopwatch.Frequency)));
+                json.WriteNumber("bytes", _bytes);
+                json.WriteEndObject();
+                Report = false;
+            }
+        }
+
+        private static string Describe(Exception e)
+        {
+            try { return e.ToString(); }
+            catch (Exception) { return e.GetType().Name + " (cannot format the exception)"; }
+        }
+
+        private void Register(Entry entry)
+        {
+            if (string.IsNullOrWhiteSpace(entry.Name) || !_names.TryAdd(entry.Name, entry))
+            {
+                Log.Error("extension", $"Each editor extension needs a distinct name. Check '{entry.Name}'.");
                 return;
             }
-            try
-            {
-                var instance = create();
-                instance.Start(_context);
-                _started.Add((name, instance));
-            }
-            catch (Exception e) { Log.Error("extension", $"{name} failed to start: {e}"); }
+            _entries.Add(entry);
+        }
+
+        /// <summary>Registers one class marked with <see cref="EditorExtensionAttribute"/>.</summary>
+        public void Add(string name, Func<EditorExtension> create)
+            => Register(new Entry { Name = name, Target = "", Kind = "extension", Create = create });
+
+        private void Start(JsonElement disabled)
+        {
+            var off = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var name in disabled.EnumerateArray()) off.Add(name.GetString()!);
+            foreach (var entry in _entries)
+                if (!off.Contains(entry.Name)) entry.SetEnabled(_context, true);
         }
 
         private void Stop()
         {
-            for (int i = _started.Count - 1; i >= 0; --i)
-            {
-                var entry = _started[i];
-                try { entry.Instance.Stop(_context); }
-                catch (Exception e) { Log.Error("extension", $"{entry.Name} failed to stop: {e}"); }
-            }
+            for (int i = _entries.Count - 1; i >= 0; --i) _entries[i].SetEnabled(_context, false);
         }
 
-        /// <summary>The native host starts a unit with its handle and folder and stops it with the handle alone.</summary>
+        private string Invoke(string action, JsonElement request)
+        {
+            string name = request.GetProperty("name").GetString()!;
+            if (!_names.TryGetValue(name, out Entry? entry)) return "No editor extension named " + name + ". See extension.list.";
+            if (entry.Fault.Length != 0) return name + " is faulted. Reload the scripts before using it again.";
+            if (action is "enable" or "disable") entry.SetEnabled(_context, action == "enable");
+            else return "Unknown editor extension action " + action;
+            return entry.Fault.Length == 0 ? "" : name + " failed: " + entry.Fault;
+        }
+
+        private static void Dispatch(JsonElement request, Utf8JsonWriter json)
+        {
+            int handle = request.GetProperty("handle").GetInt32();
+            string action = request.GetProperty("action").GetString()!;
+            string error = "";
+            EditorRegistration? unit;
+            if (action == "start")
+            {
+                unit = new EditorRegistration(request.GetProperty("folder").GetString()!);
+                Hosting.Host.RegisterEditor(handle, unit);
+                Units.Add(handle, unit);
+                unit.Start(request.GetProperty("disabled"));
+            }
+            else if (action == "stop")
+            {
+                if (Units.Remove(handle, out unit)) unit.Stop();
+            }
+            else if (Units.TryGetValue(handle, out unit)) error = unit.Invoke(action, request);
+            else error = "Editor tools are not loaded. Build Scripts first.";
+
+            json.WriteStartObject();
+            json.WriteString("error", error);
+            json.WriteStartArray("extensions");
+            if (unit != null) foreach (Entry entry in unit._entries) entry.Write(json);
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+
+        // The editor copies the answer before the pinned span leaves this call.
+        [StructLayout(LayoutKind.Sequential)]
+        private unsafe struct Exchange
+        {
+            public byte* Data;
+            public int Length;
+            public void* User;
+            public delegate* unmanaged[Cdecl]<void*, byte*, int, void> Answer;
+        }
+
+        /// <summary>Native entry to the editor assembly. A call without a request reports the number of loaded units.</summary>
         [UnmanagedCallersOnly]
         public static unsafe int Run(byte* data, int length)
         {
-            if (length == 0) return 1;
+            if (length == 0) return Units.Count;
+            if (length != sizeof(Exchange)) return -1;
+            var exchange = (Exchange*)data;
             try
             {
-                string request = Encoding.UTF8.GetString(data, length);
-                int at = request.IndexOf('\n');
-                int handle = int.Parse(at < 0 ? request : request[..at], CultureInfo.InvariantCulture);
-                if (handle == 0) return Units.Count;
-                if (Units.Remove(handle, out var previous)) previous.Stop();
-                if (at >= 0)
-                {
-                    var unit = new EditorRegistration(request[(at + 1)..]);
-                    Units.Add(handle, unit);
-                    Hosting.Host.RegisterEditor(handle, unit);
-                }
+                using var input = JsonDocument.Parse(Encoding.UTF8.GetString(exchange->Data, exchange->Length));
+                var output = new ArrayBufferWriter<byte>();
+                using (var json = new Utf8JsonWriter(output)) Dispatch(input.RootElement, json);
+                fixed (byte* answer = output.WrittenSpan) exchange->Answer(exchange->User, answer, output.WrittenCount);
                 return 1;
             }
-            catch (Exception e) { Log.Error("extension", $"Cannot load editor extensions: {e}"); return 0; }
+            catch (Exception e)
+            {
+                byte[] message = Encoding.UTF8.GetBytes(Describe(e));
+                fixed (byte* answer = message) exchange->Answer(exchange->User, answer, message.Length);
+                return -1;
+            }
         }
     }
 }

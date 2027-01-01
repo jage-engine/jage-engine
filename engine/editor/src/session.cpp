@@ -1,6 +1,7 @@
 #include "jage/platform/profile_recording.hpp"
 #include "jage/core/profile_stream.hpp"
 #include "animation_graph.hpp"
+#include "editor_code.hpp"
 #include "held_prefabs.hpp"
 #include "sequence_preview.hpp"
 #include "rewind_desk.hpp"
@@ -923,6 +924,7 @@ struct Session::Opening {
     bool reloading = false;
     std::string file_text;                          // of the project.json it was read from
     std::optional<bool> trust;
+    core::json::Array extensions_off;
     bool extensions = false, watches = false, editor_present = false, source_present = false;
     std::vector<std::string> scripts;
     std::string editor;
@@ -1340,6 +1342,8 @@ void Session::Opening::read(bool batch, bool beside) {
     if (adopts) adopt_moved_preferences(file, project->name(), folder_identity(std::string(project->folder())));
     const core::json::Value preferences = read_project_preferences(file);
     debug_code = debug_code_of(preferences);
+    if (const auto* off = preferences.find("extensions_off"); off && off->type() == core::json::Type::Array)
+        for (const auto& name : off->as_array()) if (name.type() == core::json::Type::String) extensions_off.push_back(name);
     const std::string root(project->folder());
     if (extensions) trust = extension_choice(root);
     if (watches) scripts = script_files(root, extensions, editor_present, source_present);
@@ -1569,6 +1573,11 @@ bool Session::take_opening(Opening& o, std::string& error) {
     step.next("editor.open.script-types");  // before the scenes: they hold components of the project
     debug_code = o.debug_code;
     extension_trust_ = o.trust;
+    auto& tools = editor_code(*this);
+    const auto revision = tools.revision;
+    tools = EditorCode{};
+    tools.revision = revision + 1;
+    tools.disabled = std::move(o.extensions_off);
     watch_code_ = o.watches;
     source_present_ = o.source_present;
     scripts_saved_ = false;
@@ -4579,7 +4588,7 @@ CommandResult Session::run(std::string_view name, const core::json::Value& param
     static constexpr std::string_view kQuickNames[] = {
         "terrain.brush", "terrain.outline", "terrain.outline.apply", "terrain.copy", "terrain.copy.apply", "terrain.copy.mode", "terrain.cursor", "terrain.layer.pick",
         "terrain.writes.retry", "terrain.writes.save_copies", "gizmo.drag", "edit.undo", "edit.redo",
-        "scene.save", "world.save", "file.save_all", "scene.close", "world.close", "project.close", "game.pick",
+        "scene.save", "world.save", "file.save_all", "scene.close", "world.close", "project.close", "game.pick", "extension.list",
     };
     const TerrainUnsaved* tu = terrain_unsaved(*this);
     const bool behind_now = tu != nullptr && tu->behind;
@@ -4611,7 +4620,7 @@ CommandResult Session::run(std::string_view name, const core::json::Value& param
         for (const SessionHook& h : session_hook_registry.all()) if (h.after_edit != nullptr) h.after_edit(*this, name, began);
     }
     // one console line per failure: a multi-line error (a compiler's lines) stays whole in the command's result
-    if (!r.ok && !refusals.shown(r.error)) log(core::Severity::Warning, "editor", std::string(name) + ": " + r.error.substr(0, r.error.find('\n')) + (r.error.find('\n') != std::string::npos ? " (more lines in the command's error)" : ""));
+    if (!r.ok && !r.refused && !refusals.shown(r.error)) log(core::Severity::Warning, "editor", std::string(name) + ": " + r.error.substr(0, r.error.find('\n')) + (r.error.find('\n') != std::string::npos ? " (more lines in the command's error)" : ""));
     return r;
 }
 
@@ -5445,6 +5454,8 @@ void Session::save_preferences_beside() {
 std::string Session::preferences_text() {
     core::json::Object o;
     o.emplace_back("project", core::json::Value(platform::absolute_path(project_->folder())));
+    const auto& off = editor_code(*this).disabled;
+    if (!off.empty()) o.emplace_back("extensions_off", core::json::Value(off));
     o.emplace_back("name", core::json::Value(std::string(project_->name())));
     if (const std::string id = folder_identity(std::string(project_->folder())); !id.empty()) o.emplace_back("folder_id", core::json::Value(id));
     // a streamed world reopens through world.open around its camera, never as raw chunk documents
@@ -5779,30 +5790,18 @@ void Session::watch_scripts() {
     }, error, JobPanels::Leave);
 }
 
-namespace {
-bool run_editor(std::string_view request, std::string& error) {
-    std::int32_t result = 0;
-    return scripting::clr_call(scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", request, result, error) && result == 1;
-}
-}  // namespace
-
-void Session::call_extensions(bool start) {
-    if (editor_game_.empty() || edit_schemas_.empty() || edit_schemas_.front().clr <= 0) return;
-    const scripting::SchemaUnit& unit = edit_schemas_.front();
-    const scripting::UnitScope scope(0, platform::file_name(unit.path), unit.steps_owner);
-    std::string request = std::to_string(unit.clr);
-    if (start) request += "\n" + platform::absolute_path(project_folder());
-    std::string error;
-    if (!run_editor(request, error) && !error.empty()) log(core::Severity::Error, "extension", error);
-}
-
 void Session::unload_edit_schemas() {
     call_extensions(false);
     editor_game_.clear();
     if (EditSystemsRun* run = find_edit_systems(*this)) run->changed();
     if (SceneTools* tools = find_scene_tools(*this)) tools->scripts_leave();
     const auto leaving = std::make_shared<scripting::LeavingCode>();
-    for (scripting::SchemaUnit& u : edit_schemas_) scripting::unload_assembly_schemas(u, in_window() ? leaving.get() : nullptr);
+    for (scripting::SchemaUnit& u : edit_schemas_) {
+        const auto handle = u.clr;
+        const auto kept = scripting::kept_code();
+        scripting::unload_assembly_schemas(u, in_window() ? leaving.get() : nullptr);
+        if (!in_window() && kept == scripting::kept_code() && handle > 0) editor_code(*this).collection(handle, u.collected);
+    }
     edit_schemas_.clear();
     static std::uint64_t unloads = 0;
     leave_code("script-types-leave-" + std::to_string(++unloads), "Unloading the scripts' types", leaving);
@@ -5859,6 +5858,7 @@ bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::st
     }
     schema_error_.clear();
     call_extensions(true);
+    if (!editor_game_.empty()) editor_code(*this).reload_ns = platform::monotonic_ns() - start;
     look_at_types();
     if (EditSystemsRun* run = find_edit_systems(*this)) run->changed();
     if (!existing.empty()) {
@@ -6065,7 +6065,7 @@ struct SchemaPrepare {
     static void run(void* self) {
         auto& p = *static_cast<SchemaPrepare*>(self);
         if (!p.editor.empty()) {
-            if (scripting::clr_start(scripting::default_gc_profile(), p.editor_error) && run_editor({}, p.editor_error) &&
+            if (scripting::clr_start(scripting::default_gc_profile(), p.editor_error) && prepare_editor_code(p.editor_error) &&
                 scripting::prepare_assembly_schemas(p.editor, p.editor_error)) return;
             if (p.editor_error.empty()) p.editor_error = "cannot load " + p.editor;
             p.editor.clear();
@@ -6785,6 +6785,7 @@ bool Session::debugger_holds_play() {
 
 void Session::leave_code(std::string_view key, std::string_view title, const std::shared_ptr<scripting::LeavingCode>& code) {
     if (code->contexts.empty()) return;
+    code->schema_collected = [this](std::int32_t handle, bool done) { editor_code(*this).collection(handle, done); };
     finish_background_job(key);
     std::string error;
     if (start_background(key, std::string(title), [code] { scripting::collect_code(*code); }, [code](Session& s) { scripting::end_code(*code); s.start_waiting_code(); }, error)) return;
@@ -7206,7 +7207,11 @@ std::string Session::source_path(std::string_view named) const {
         const std::size_t end = file.find('/', kMapped.size());
         if (root.empty() || end == std::string::npos) return {};
         const std::string inside = file.substr(end + 1);
-        for (const char* folder : {"source", ""})
+        if (std::string_view(file).substr(kMapped.size(), end - kMapped.size()).ends_with(".Editor")) {
+            const std::string at = platform::join(platform::join(root, "editor"), inside);
+            if (platform::exists(at)) return at;
+        }
+        for (const char* folder : {"source", "", "editor"})
             if (std::string at = platform::join(platform::join(root, folder), inside); platform::exists(at)) return at;
         return {};
     }

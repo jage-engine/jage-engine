@@ -308,6 +308,8 @@ If the editor asks whether to trust your tools, choose Yes for this project. Loo
 
 To build both projects at a terminal, run `jage script build . --editor`. Keep the new `.Editor.csproj` file with your code.
 
+Open **Window > Profiler** and choose **Extensions**. Find Welcome, click **Disable**, then **Enable**. The Console gets one more message. To check the same tool from a terminal, run `jage edit extension.list --project .`. If a tool throws, click its Console frame to open the line. Fix it and save to start it again.
+
 To get from an object back to its code, click **Edit in VS Code** on the component's card in the Inspector. Your code editor opens the file at the line that declares the component. The button names the editor chosen under **Edit > Code Editor**. To keep the Inspector on one object while you select others, click the lock at the end of its tab strip (**Lock Inspector**).
 
 ### Make copies of a prefab

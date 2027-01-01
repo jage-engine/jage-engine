@@ -312,6 +312,7 @@ bool load_assembly_schemas(std::string_view path, SchemaUnit& out, std::string& 
 struct LeavingCode {
     struct Context { std::string name; std::int32_t clr = 0; bool schemas = false; };
     std::vector<Context> contexts;
+    std::function<void(std::int32_t, bool)> schema_collected;
 };
 void collect_code(const LeavingCode& code);
 void end_code(LeavingCode& code);

@@ -266,6 +266,7 @@ void collect_code(const LeavingCode& code) {
 void end_code(LeavingCode& code) {
     for (const LeavingCode::Context& c : code.contexts) {
         const std::int32_t left = clr_unload_in_steps(c.clr, c.schemas, ClrUnloadStep::End);
+        if (c.schemas && code.schema_collected) code.schema_collected(c.clr, left == 1);
         if (left == 0) core::emit(core::Severity::Error, "scripting", c.name + ": its " + (c.schemas ? "schema " : "") + "collectible context was not collected after unload");
         else if (left == 2) tool_holds(c.name);
     }
