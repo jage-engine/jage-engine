@@ -192,6 +192,17 @@ static const float3 kRiverFoamTint = float3(0.86, 0.82, 0.7);
 // the tone of a wake's merged glints per unit of slope (manual 37, "Wakes")
 static const float kWakeCrestTone = 0.7;
 
+// source: own, manual 37 "The scatter colour"
+float3 crest_light(SurfWater surf, float3 absorption, float3 sun, float3 V, float3 N, float ground) {
+    const float eta = 1.0 / 1.33, scattering = 1.2;
+    float into = sqrt(1.0 - eta * eta * saturate(1.0 - sun.y * sun.y));
+    float down = max(-refract(-V, N, eta).y, 0.05);
+    // The path goes to zero at either end of the profile.
+    float way = min(surf.thick * surf.over / max(surf.over + down * surf.thick, 1e-6), ground);
+    float3 loss = absorption + scattering, rate = loss * (1.0 + down / into);
+    return 4.0 * scattering / rate * exp(-loss * surf.below / into) * (1.0 - exp(-rate * way));
+}
+
 // the screen-space reflection at a pixel (water_reflection.slang): four bilinear reads weigh its 3 x 3 texels 1, 2, 1, `wide` adds four
 // 1.5 texels apart at half weight; a read that touches a texel without water (alpha below 0) drops out, it is no missed ray
 float4 reflection_at(float2 pixel, bool wide) {
@@ -495,6 +506,7 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
     float3 prop = 0.0;
     SurfWater surf;
     surf.slope = 0.0; surf.foam = 0.0; surf.crest = 0u; surf.next = 0.0; surf.height = 0.0; surf.age = 0.0;
+    surf.over = 0.0; surf.below = 0.0; surf.thick = 0.0;
 #if !JAGE_BINDLESS_SLOTS
     // shore surf (manual 37, "Shore surf"): metres offshore from the camera's shore field, which this frame's opaques gave
     if (K::surf() && m.surf.x > 0.0 && kind != 2u && gCamera.surf_header.y != 0u && abs(i.level - gCamera.surf_body.x) < 0.05) {
@@ -547,7 +559,8 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
             } else {
                 surf.foam = 0.0;
             }
-            surf.foam *= f.inside * (1.0 - smoothstep(-0.15, 0.25, f.distance)); surf.slope *= f.inside * (1.0 - sp.look.z * smoothstep(-0.45, 0.55, f.distance)); surf.height *= f.inside;
+            surf.foam *= f.inside * (1.0 - smoothstep(-0.15, 0.25, f.distance)); surf.slope *= f.inside * (1.0 - sp.look.z * smoothstep(-0.45, 0.55, f.distance));
+            surf.thick *= f.inside;
             N = normalize(N + float3(f.up.x, 0.0, f.up.y) * surf.slope);
         }
     }
@@ -620,10 +633,11 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
     float3 body = m.deep_color.rgb * (ambient + sun_color * saturate(sun_direction.y) * 0.3 + punctual * 0.3);
     if (clipmap_bounce_on()) body += (indirect_colour(m.deep_color.rgb) - m.deep_color.rgb) * ambient;
     float towards = pow(saturate(dot(sun_direction, -V) * 0.5 + 0.5), 4.0);
-    float crest = max(0.0, i.crest + surf.height) * 0.35 + 0.15;
+    float crest = max(0.0, i.crest) * 0.35 + 0.15;
     float3 scatter = m.scatter_color.rgb * m.p2.w * (sun_color * towards * crest * pow(saturate(0.5 - 0.5 * dot(sun_direction, N)), 2.0) + ambient * 0.25 * pow(NoV, 2.0) + punctual * 0.25);
     if (clipmap_bounce_on()) scatter += (indirect_colour(m.scatter_color.rgb) - m.scatter_color.rgb) * m.p2.w * ambient * 0.25 * pow(NoV, 2.0);
     float3 refraction = (body + scatter) * gCamera.position.w * (1.0 - transmittance);  // the ground joins after the fog
+    if (surf.thick > 0.0) refraction += m.scatter_color.rgb * m.p2.w * sun_color * (towards * gCamera.position.w * crest_light(surf, absorption, sun_direction, V, N, under));
     // the reflection (manual 37): the sky over its map's ground, the nearest probe over it, the screen's where its ray hit
     float3 R = reflect(-V, N);
     float3 lifted = normalize(float3(R.x, max(abs(R.y), lowest_mirrored_sky(roughness)), R.z));

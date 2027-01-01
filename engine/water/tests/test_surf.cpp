@@ -1473,6 +1473,82 @@ JAGE_TEST(surf, the_wave_goes_on_where_the_ground_leaves_the_picture) {
     }
 }
 
+// Keep the beach in the frame so the shore field can find the waterline.
+JAGE_TEST(surf, a_wave_before_the_sun_is_lit_under_its_crest) {
+    const Ground beach = [](double x) { return (x < 0 ? 0.24 : 0.1) * x; };
+    constexpr double kTurn = 3.14159265358979 / 180, kFov = 50, kPitch = 22;
+    constexpr int kBins = 10;
+    const jage::schema::Vec3 eye{7, 5, 0};
+    const auto turned = [](double yaw, double pitch) {
+        const double hp = -0.5 * pitch * kTurn, hy = -0.5 * yaw * kTurn;
+        return jage::schema::Quat{static_cast<float>(std::cos(hy) * std::sin(hp)), static_cast<float>(std::sin(hy) * std::cos(hp)), static_cast<float>(-std::sin(hy) * std::sin(hp)), static_cast<float>(std::cos(hy) * std::cos(hp))};
+    };
+    for (const auto tier : {rn::WaterWeatherTier::Low, rn::WaterWeatherTier::High}) {
+        double most[2] = {0, 0};
+        for (int high = 0; high < 2; ++high) {
+            const Surf s{high != 0 ? 2.0 : 1.0, 24, 4, 14, 10, 0};
+            Rig g;
+            if (!rig(g, false, s, beach)) return;
+            if (slots(g)) { finish(g); return; }
+            g.w.get<Transform>(g.camera)->position = eye;
+            g.w.get<Transform>(g.camera)->rotation = turned(-90, kPitch);
+            rn::Camera& c = *g.w.get<rn::Camera>(g.camera);
+            c.orthographic = false;
+            c.fov = static_cast<float>(kFov);
+            g.w.get<Transform>(g.sun)->rotation = turned(90, 30);
+            double sum[kBins] = {}, count[kBins] = {};
+            rn::RenderSettings rs = settings(tier);
+            rs.msaa = 1;
+            for (const double t : {100.0, 101.0, 102.0, 103.0, 104.0, 105.0}) {
+                std::vector<float> px[2];
+                std::string error;
+                wa::set_surface_time(g.w, t);
+                for (int lit = 0; lit < 2; ++lit) {
+                    g.w.get<wa::Water>(g.body)->scatter = lit != 0 ? 1.0f : 0.0f;
+                    for (int k = 0; k < 3; ++k)
+                        if (!g.r->render_to_float(g.w, rs, px[lit], error)) { JAGE_CHECK(false); finish(g); return; }
+                }
+                std::vector<float> depth;
+                std::uint32_t width = 0, height = 0;
+                if (!wa::read_front_depth(*g.r, depth, width, height) || width != kSide || height != kSide || px[0].size() != px[1].size() || px[0].size() != std::size_t{kSide} * kSide * 4) { JAGE_CHECK(false); finish(g); return; }
+                // Reconstruct height and offshore distance from the water depth looking along -x.
+                const double half = std::tan(0.5 * kFov * kTurn), cp = std::cos(kPitch * kTurn), sp = std::sin(kPitch * kTurn);
+                const auto at = [&](std::uint32_t row, std::uint32_t col, double& offshore) {
+                    const double d = static_cast<double>(depth[row * kSide + col]), ny = (1 - 2.0 * (row + 0.5) / kSide) * half;
+                    offshore = d * (cp + ny * sp) - static_cast<double>(eye.x);
+                    return d <= 0 ? -100.0 : static_cast<double>(eye.y) + d * (ny * cp - sp);
+                };
+                for (std::uint32_t row = 1; row + 1 < kSide; ++row)
+                    for (std::uint32_t col = 0; col < kSide; col += 3) {
+                        double off = 0, off_up = 0;
+                        const double y = at(row, col, off), y_up = at(row - 1, col, off_up);
+                        // the wave's face towards the beach, inside the breaking band
+                        if (off < 2 || off > s.band || off_up > off + 1 || y_up - y < 0.04 * (off_up - off) || y_up <= y) continue;
+                        const double amplitude = s.height * (0.4 + 0.6 * std::sqrt(off / s.band)), share = (y / amplitude + 0.35);
+                        const std::size_t i = (row * kSide + col) * 4;
+                        const int bin = std::clamp(static_cast<int>(share * kBins), 0, kBins - 1);
+                        sum[bin] += static_cast<double>(px[1][i + 1] - px[0][i + 1]);
+                        count[bin] += 1;
+                    }
+            }
+            finish(g);
+            int best = 0;
+            std::printf("    %s, a wave of %.0f m: the green its scatter adds from foot to crest", std::string(rn::water_weather_tier_name(tier)).c_str(), s.height);
+            for (int b = 0; b < kBins; ++b) {
+                JAGE_CHECK(count[b] > 20);
+                sum[b] /= std::max(count[b], 1.0);
+                std::printf(" %.4f (%.0f)", sum[b], count[b]);
+                if (sum[b] > sum[best]) best = b;
+            }
+            most[high] = sum[best];
+            const double foot = (sum[0] + sum[1]) / 2;
+            std::printf(", the most in tenth %d\n", best + 1);
+            JAGE_CHECK(most[high] > 0.03 && best >= 6 && sum[kBins - 1] < 0.95 * most[high] && foot < 0.4 * most[high]);
+        }
+        JAGE_CHECK(most[1] < 1.5 * most[0]);
+    }
+}
+
 // A scene origin 1 km from the authored one: the pre-pass draws the sampler's heights, and the picture is the one the authored origin
 // gives of the same ground, the swash, the wet sand and the foam included
 JAGE_TEST(surf, a_moved_origin_draws_the_same_surf) {

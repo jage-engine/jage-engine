@@ -171,9 +171,17 @@ public float surf_water_foam(SurfParams p, float s, ClockCycles shore, float alo
     return surf_whitewater(p, s, u, surf_front(p, s), u >= 1.0 - kLaceTurn ? wave + 1u : wave, surf_strength(p, wave, u, alongshore), alongshore);
 }
 
-// The surf on the water `s` metres offshore of the still-water line: the slope along the shoreward direction, the foam's density
-// (shore_foam_cover), its crest and the share it has moved to the next one's, the height, the periods since the crest passed
-public struct SurfWater { public float slope; public float foam; public uint crest; public float next; public float height; public float age; };
+public struct SurfWater {
+    public float slope;
+    public float foam;
+    public uint crest;
+    public float next;
+    public float height;
+    public float age;
+    public float over;   // metres above the trough
+    public float below;  // metres below the crest
+    public float thick;  // metres between the two faces at this height
+};
 // source: grimshaw2013, own, manual 37 "Shore surf"
 public SurfWater surf_water(SurfParams p, float s, ClockCycles shore, float alongshore) {
     SurfWater o;
@@ -196,7 +204,12 @@ public SurfWater surf_water(SurfParams p, float s, ClockCycles shore, float alon
     float strength = surf_strength(p, wave, u, alongshore);
     amplitude *= strength * p.exposure;
     o.height = amplitude * (profile - 0.35);
-    o.slope = amplitude * dprofile * surf_rate(shore, alongshore, travel, p.look.x) * surf_travel_rate(p, s);
+    float rate = surf_rate(shore, alongshore, travel, p.look.x) * surf_travel_rate(p, s);
+    o.slope = amplitude * dprofile * rate;
+    // The two faces stretch the same curve to w and 1 - w of a period.
+    o.over = amplitude * profile;
+    o.below = amplitude * (1.0 - profile);
+    o.thick = (u >= 1.0 - w ? 1.0 - front : back) / max(rate, 1e-6);
     o.foam = surf_whitewater(p, s, u, w, o.crest, strength, alongshore);
     return o;
 }
