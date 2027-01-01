@@ -93,14 +93,14 @@ void detail::rail_field(const Fields& parent, Object& extra, bool kind) {
     if (!object(*rail)) return parent.bad("rail","an object with track settings");
     extra.emplace_back("rail",*rail);
     const Fields f{*rail,parent.id,parent.problems,"rail."};
-    f.unknown({"gauge","cant","ease","joint","sleeper","suspended","overhead","closed",
+    f.unknown({"gauge","cant","ease","joint","sleeper","wooden","suspended","overhead","closed",
                "divertFrom","divertTo","bufferFrom","bufferTo","train"});
     f.range("gauge",0.5,3);
     f.range("cant",0,0.3);
     f.range("ease",1,500);
     f.range("joint",0,1000);
     f.range("sleeper",0.3,1.5);
-    for (Text key : {"suspended","overhead","closed","divertFrom","divertTo","bufferFrom","bufferTo"})
+    for (Text key : {"wooden","suspended","overhead","closed","divertFrom","divertTo","bufferFrom","bufferTo"})
         if (const auto* flag = rail->find(key)) f.expect(key,flag->type() == Type::Bool,"true or false");
     if (kind) {
         for (Text key : {"closed","divertFrom","divertTo","bufferFrom","bufferTo","train"})

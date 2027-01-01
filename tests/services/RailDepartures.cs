@@ -10,7 +10,8 @@ namespace ServicesFixture
         public static int RailDepartures(byte* utf8, int length) => Call(utf8, length, r =>
         {
             var plan = new RailPlan(r.Args[0]);
-            bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true);
+            bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true)
+                && plan.SetWoodenSleepers("loop", true) && !plan.SetWoodenSleepers("missing", true);
             using var branch = plan.Dispatch();
             r.Put("built", set && branch.Ok && branch.Trains.Length == 1 && branch.Trains[0].Cars == 3);
             r.Put("switch", branch.Sample(0, 0, 9, 8, out var first) && first.Body.Centre.z < -7.99);

@@ -62,6 +62,14 @@ namespace Jage
             return true;
         }
 
+        /// <summary>Choose timber instead of cast concrete on a track.</summary>
+        public bool SetWoodenSleepers(string way, bool wooden)
+        {
+            if (Settings(way) is not { } settings) return false;
+            settings["wooden"] = wooden;
+            return true;
+        }
+
         public bool CloseCrossings(string way, bool closed)
         {
             if (Settings(way) is not { } settings) return false;

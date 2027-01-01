@@ -244,13 +244,13 @@ JAGE_TEST(features, reject_invalid_foot_and_ignore_other_groups) {
 JAGE_TEST(features, track_settings_survive_edits_without_copying_a_train) {
     Problems p;
     Kind k;
-    JAGE_CHECK(read_kind(R"({"format":"jage-waykind","version":1,"name":"wired","rail":{"gauge":1},
+    JAGE_CHECK(read_kind(R"({"format":"jage-waykind","version":1,"name":"wired","rail":{"gauge":1,"wooden":true},
         "strips":[{"type":"overhead","width":0.4},{"type":"track","width":3.6,"use":"rail"}]})",k,p));
     Kind copy;
     JAGE_CHECK(read_kind(write_kind(k),copy,p) && write_kind(copy) == write_kind(k));
     Document d;
     JAGE_CHECK(read(R"({"format":"jage-network","version":1,
-        "ways":[{"id":"w","kind":"railway","from":null,"to":null,"rail":{"gauge":1.435,"bufferTo":true,
+        "ways":[{"id":"w","kind":"railway","from":null,"to":null,"rail":{"gauge":1.435,"wooden":false,"bufferTo":true,
         "train":{"cars":6,"speed":80,"stops":[100,200]}},
         "points":[{"id":"a","at":[0,0],"y":0},{"id":"b","at":[200,0],"y":0},{"id":"c","at":[400,0],"y":0}]}],
         "stretches":[{"id":"s","on":"w","from":"a","to":"b","platform":{"side":"left","height":0.55}}]})",d,p));
@@ -265,7 +265,7 @@ JAGE_TEST(features, track_settings_survive_edits_without_copying_a_train) {
     JAGE_CHECK(edit(d,Object{{"op","join"},{"on","w"},{"with","x"}},p));
     JAGE_CHECK(write(d).contains("bufferTo") && write(d).contains("\"train\""));
     const auto joined = write(d);
-    for (const Object& rail : {Object{{"gauge",0}},Object{{"overhead",5}},
+    for (const Object& rail : {Object{{"gauge",0}},Object{{"overhead",5}},Object{{"wooden",1}},
          Object{{"train",Object{{"cars",2},{"speed",1},{"stops",Array{4,3}}}}}}) {
         p.clear();
         JAGE_CHECK(!edit(d,Object{{"op","set"},{"on","w"},{"set",Object{{"rail",rail}}}},p));

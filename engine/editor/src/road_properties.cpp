@@ -168,6 +168,7 @@ void railway(Session& s, Element& list, const roads::Way& w, const roads::Kind& 
             [update,key](Value v) { update(key,v.is_null() ? Value{} : Value(v.as_string() == "on")); },{"Off","On"});
     };
     toggle("overhead","Contact wire",std::any_of(kind.strips.begin(),kind.strips.end(),[](const auto& strip){ return strip.type == "overhead"; }));
+    toggle("wooden","Wooden sleepers");
     toggle("suspended","Suspended");
     toggle("closed","Gates down");
     if (w.from.find("on")) toggle("divertFrom","Divert at start");

@@ -1186,6 +1186,11 @@ JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
         e->on_confirm(*e);
         return ui.frame() && ui.frame();
     };
+    auto* material = ui.get("road-choice-wooden");
+    if (!material || !material->on_change) { JAGE_CHECK(false); return; }
+    material->set_selected_index(1);
+    material->on_change(*material);
+    JAGE_CHECK(ui.frame() && ui.frame());
     JAGE_CHECK(confirm("road-number-cars","3"));
     JAGE_CHECK(confirm("road-number-speed","72"));
     JAGE_CHECK(confirm("road-stops","[100]"));
@@ -1201,6 +1206,7 @@ JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
     if (st.drawing->routes.size() != 1) { JAGE_CHECK(false); return; }
     const auto& route = st.drawing->routes.front();
     JAGE_CHECK(route.service.cars == 3 && route.motion(7).travel == 100 && route.motion(7).speed == 0);
+    JAGE_CHECK(st.drawing->railway.tracks.front().wooden);
     JAGE_CHECK(st.drawing->railway.tracks.front().platforms.size() == 1);
     ui.g.round_trip(before);
 }

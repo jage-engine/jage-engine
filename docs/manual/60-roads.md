@@ -499,6 +499,7 @@ Use a strip of type `track` with use `rail`, as in `railway`. An optional `overh
 | gauge | 1.435 | 0.5 to 3 between the inner faces |
 | cant, ease | 0.15, 30 | 0 to 0.3 of height difference, 1 to 500 of transition |
 | sleeper, joint | 0.6, 25 | 0.3 to 1.5 between sleepers, 0 to 1000 between joints, zero for welded rail |
+| wooden | false | Use timber sleepers on this track. The through line supplies the common sleepers at a switch. |
 | suspended, overhead | false, from strips | Hang below one rail, add a contact wire |
 
 On the way alone use `divertFrom`, `divertTo` for the switch at either attachment, `bufferFrom`, `bufferTo` for stops at free ends and `closed` for crossing gates. Each defaults to false. Add `"train":{"cars":6,"speed":80,"stops":[200,520],"dwell":15}` inside `rail` to start a train from this way. Give a whole count from 1 to 65536 and a nonnegative speed in km/h up to 100000000. Optional stops are increasing positive distances travelled in metres up to 100000000. Dwell is 0 to 86400 seconds, default 15.
@@ -567,7 +568,7 @@ To change the network, supply a JSON file of up to 256 edit operations after the
 [{"op":"set","on":"loop","set":{"rail":{"divertFrom":false,"divertTo":false}}}]
 ```
 
-In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars, speedKmh, stops, dwell)`, `SetSwitch(branch, from, divert)` and `CloseCrossings(way, closed)`. Save `Network` for the next departure. Call `Dispatch` on a worker and check `Ok` and `Report`. The current departure keeps its recorded route. Use `Railway.Build(text)` directly to run the file's timetable.
+In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars, speedKmh, stops, dwell)`, `SetSwitch(branch, from, divert)` `SetWoodenSleepers(way, wooden)` and `CloseCrossings(way, closed)`. Save `Network` for the next departure. Call `Dispatch` on a worker and check `Ok` and `Report`. The current departure keeps its recorded route. Use `Railway.Build(text)` directly to run the file's timetable.
 
 Keep the resulting `Railway` while the trains run. Each tick call `Sample(train, car, seconds, previousSeconds, out var pose)` with zero-based indices and times from the same start tick. Speed here is in metres per second. Axles are ordered from the front. `Track` indexes the tracks in the report. Release the departure with `Dispose`; up to 128 can be open at once.
 

@@ -24,7 +24,7 @@ struct RailTrack {
     std::string id;
     Line line;
     double gauge = 1.435, cant = 0.15, ease = 30, sleeper = 0.6, joint = 25, speed = 120;
-    bool suspended = false, closed = false, buffer_from = false, buffer_to = false;
+    bool wooden = false, suspended = false, closed = false, buffer_from = false, buffer_to = false;
     int masts = 0;
     std::vector<RailPlatform> platforms;
     struct Transition {

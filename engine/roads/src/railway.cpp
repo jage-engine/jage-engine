@@ -75,6 +75,7 @@ void apply_track(RailTrack& t, const Value& v) {
     t.ease = value(v,"ease",t.ease);
     t.joint = value(v,"joint",t.joint);
     t.sleeper = value(v,"sleeper",t.sleeper);
+    if (const auto* x = v.find("wooden")) t.wooden = x->as_bool();
     if (const auto* x = v.find("suspended")) t.suspended = x->as_bool();
     if (const auto* x = v.find("overhead")) t.masts = x->as_bool() ? (t.masts ? t.masts : 1) : 0;
     t.closed = get(v,"closed").as_bool();

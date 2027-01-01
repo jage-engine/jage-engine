@@ -14,7 +14,7 @@ Start on level ground in an open project. You will make a through line and a loo
 
 1. Open **Window > Roads**. Enter `roads/station.network.json` and choose **New**. Use another name if it exists.
 2. Choose **Railway** under **Kinds**, then **Draw**. Click the start of the track and a point 600 m east of it. Right-click to finish.
-3. Choose **Move**, click the track and find **Railway** in the Inspector. Keep **Gauge** at 1.435 m. Turn on **End buffer**. Choose **Contact wire** for masts and a wire.
+3. Choose **Move**, click the track and find **Railway** in the Inspector. Keep **Gauge** at 1.435 m. Turn on **End buffer**. Leave **Wooden sleepers** off for concrete, or turn it on for timber. Choose **Contact wire** for masts and a wire.
 4. To add a level crossing choose **Lane** and draw across the line about 70 m from its start. Select the track again to operate **Gates down**. Check the road in Play for the boards and the gaps inside the running faces.
 
 ## Make the loop
