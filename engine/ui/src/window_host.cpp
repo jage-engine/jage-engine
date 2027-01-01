@@ -64,20 +64,6 @@ std::string_view mouse_button(std::string_view part) noexcept {
     return {};
 }
 
-PointerEvent with_pen(PointerEvent p, const platform::Event& e) {
-    if (e.pointer_kind != platform::PointerKind::Pen) return p;
-    p.pointer_type = PointerType::Pen;
-    p.pressure = e.pressure;
-    p.radius = e.radius;
-    p.tilt_x = e.tilt_x;
-    p.tilt_y = e.tilt_y;
-    p.turn = e.turn;
-    p.eraser = e.eraser;
-    p.barrel = e.barrel;
-    p.upper = e.upper;
-    return p;
-}
-
 PointerButton pointer_button(platform::MouseButton b) { return b == platform::MouseButton::Left ? PointerButton::Left : b == platform::MouseButton::Right ? PointerButton::Right : PointerButton::Middle; }
 
 }  // namespace
@@ -411,6 +397,22 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
     pen_.take(e, platform::cursor_captured(e.window), events);
     for (const platform::Event& event : events) route(target, event);
     if (!pen_.presses() && std::exchange(target.blur_waits, false)) target.doc->window_blur();
+}
+
+// The one place a tablet's curve is laid over the pressure: the event, and with it a recorded stroke, keeps what the pen sent.
+PointerEvent WindowHost::with_pen(PointerEvent p, const platform::Event& e) const {
+    if (e.pointer_kind != platform::PointerKind::Pen) return p;
+    p.pointer_type = PointerType::Pen;
+    p.raw_pressure = e.pressure;
+    p.pressure = pen_.presses() && hooks_.pressure ? hooks_.pressure(e.tablet, e.pressure) : e.pressure;
+    p.radius = e.radius;
+    p.tilt_x = e.tilt_x;
+    p.tilt_y = e.tilt_y;
+    p.turn = e.turn;
+    p.eraser = e.eraser;
+    p.barrel = e.barrel;
+    p.upper = e.upper;
+    return p;
 }
 
 void WindowHost::route(HostWindow& target, const platform::Event& e) {

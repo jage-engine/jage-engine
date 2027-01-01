@@ -93,6 +93,30 @@ bool parse_color_value(const Value& v, std::array<float, 3>& out) noexcept {
     return false;
 }
 
+// The points of a curve, [pressure of the pen, pressure of the brush] each, to the fourth decimal.
+double fourth(float v) { return std::round(static_cast<double>(v) * 1e4) / 1e4; }
+Value points_of(const platform::PressureCurve& curve) {
+    core::json::Array out;
+    for (const platform::PressurePoint& p : curve) out.emplace_back(core::json::Array{Value(fourth(p.raw)), Value(fourth(p.curved))});
+    return Value(std::move(out));
+}
+bool read_points(const Value& v, platform::PressureCurve& out, std::string& why) {
+    out.clear();
+    why = "a pressure curve is an array of points, each [pressure of the pen, pressure of the brush] from 0 to 1";
+    if (v.type() != Type::Array) return false;
+    for (const Value& p : v.as_array()) {
+        if (p.type() != Type::Array || p.as_array().size() != 2 || !p.as_array()[0].is_number() || !p.as_array()[1].is_number()) return false;
+        out.push_back({static_cast<float>(p.as_array()[0].as_double()), static_cast<float>(p.as_array()[1].as_double())});
+    }
+    return platform::pressure_curve_fits(out, why);
+}
+constexpr std::string_view kPenKey = "pen_pressure.";  // and the tablet's key
+Value pen_curves_of(const UserPreferences& p) {
+    Object out;
+    for (const auto& [tablet, curve] : p.pen_curves) out.emplace_back(tablet, obj({{"name", Value(curve.name)}, {"points", points_of(curve.points)}}));
+    return Value(std::move(out));
+}
+
 void read_into_prefs(const Value& root, UserPreferences& p) {
     p = UserPreferences{};
     if (root.type() != Type::Object) return;
@@ -127,6 +151,15 @@ void read_into_prefs(const Value& root, UserPreferences& p) {
         if (const Value* v = ext->find("code_editor_terminal"); v != nullptr && v->type() == Type::Bool) p.own_editor.terminal = v->as_bool();
         if (p.code_editor == kOwnEditor && p.own_editor.program.empty()) p.code_editor = "auto";
         if (const Value* v = ext->find("blender_path"); v != nullptr && v->type() == Type::String) p.blender_path = v->as_string();
+    }
+    if (const Value* pens = root.find("pen_pressure"); pens != nullptr && pens->type() == Type::Object) {
+        for (const auto& [tablet, v] : pens->as_object()) {
+            const Value* const points = v.type() == Type::Object ? v.find("points") : nullptr;
+            const Value* const name = v.type() == Type::Object ? v.find("name") : nullptr;
+            PenCurve curve{name != nullptr && name->type() == Type::String ? name->as_string() : tablet, {}};
+            std::string none;
+            if (points != nullptr && read_points(*points, curve.points, none) && !curve.points.empty()) p.pen_curves[tablet] = std::move(curve);
+        }
     }
     if (const Value* keys = root.find("keys"); keys != nullptr && keys->type() == Type::Object) {
         for (const auto& [k, v] : keys->as_object()) {
@@ -178,6 +211,7 @@ Value values_of(const UserPreferences& p) {
             {"grid", Value(color_to_hex(p.grid))},
         })},
         {"external_tools", Value(std::move(tools))},
+        {"pen_pressure", pen_curves_of(p)},
         {"keys", Value(std::move(keys))},
         {"shortcuts", Value(std::move(set))},
     });
@@ -362,8 +396,8 @@ CommandResult cmd_prefs_open(Session& s, const CommandArgs& a) {
     PreferencesUiState& ui = preferences_ui_state(s);
     const std::string page = lower_ascii(a.str("page"));
     if (!page.empty()) {
-        if (page != "general" && page != "scene" && page != "colours" && page != "tools" && page != "keys") {
-            return CommandResult::fail("page is general, scene, colours, tools or keys");
+        if (page != "general" && page != "scene" && page != "colours" && page != "pen" && page != "tools" && page != "keys") {
+            return CommandResult::fail("page is general, scene, colours, pen, tools or keys");
         }
         ui.active_page = page;
     }
@@ -414,6 +448,32 @@ CommandResult cmd_prefs_get(Session& s, const CommandArgs& a) {
         {"value", std::move(val)},
         {"scope", Value(per_project ? "project" : "user")},
     }));
+}
+
+// A tablet's curve, and every tablet that drew since the start or has a curve.
+CommandResult told_pen(Session& s, const std::string& tablet) {
+    const UserPreferences& p = user_preferences(s);
+    const std::vector<platform::PenTablet> seen = platform::pen_tablets();
+    core::json::Array all;
+    const auto tell = [&](const std::string& key, const std::string& name, bool drew) {
+        const auto set = p.pen_curves.find(key);
+        all.emplace_back(obj({{"tablet", Value(key)}, {"name", Value(name)}, {"seen", Value(drew)}, {"points", points_of(set != p.pen_curves.end() ? set->second.points : platform::PressureCurve{})}}));
+    };
+    for (const platform::PenTablet& t : seen) tell(t.key, t.name, true);
+    for (const auto& [key, curve] : p.pen_curves) if (std::ranges::none_of(seen, [&](const platform::PenTablet& t) { return t.key == key; })) tell(key, curve.name, false);
+    const auto set = p.pen_curves.find(tablet);
+    return CommandResult::success(obj({{"tablet", Value(tablet)}, {"points", points_of(set != p.pen_curves.end() ? set->second.points : platform::PressureCurve{})}, {"tablets", Value(std::move(all))}}));
+}
+
+CommandResult cmd_prefs_pen(Session& s, const CommandArgs& a) {
+    const std::string asked = a.str("tablet");
+    const std::string tablet = asked.empty() ? platform::pen_tablet(preferences_ui_state(s).pen_last).key : asked;
+    if (const Value* const points = a.get("points"); points != nullptr) {
+        platform::PressureCurve curve;
+        std::string error;
+        if (!read_points(*points, curve, error) || !set_pen_curve(s, tablet, std::move(curve), error)) return CommandResult::fail(error);
+    }
+    return told_when_written(s, [tablet](Session& in) { return told_pen(in, tablet); });
 }
 
 CommandResult cmd_prefs_set(Session& s, const CommandArgs& a) {
@@ -536,7 +596,11 @@ CommandResult cmd_keys_reset(Session& s, const CommandArgs& a) {
     return told_when_written(s, [cmd, place](Session& in) { return told_binding(in, cmd, place); });
 }
 
-constexpr CommandParam kPrefsOpen[] = {{"page", "string", "initial page: general, scene, colours, tools or keys", false}};
+constexpr CommandParam kPrefsOpen[] = {{"page", "string", "initial page: general, scene, colours, pen, tools or keys", false}};
+constexpr CommandParam kPrefsPen[] = {
+    {"tablet", "string", "key of the tablet from the answer's tablets (default: the one that drew last; pen: a pen whose tablet the system does not name)", false},
+    {"points", "array", "the curve: [pressure of the pen, pressure of the brush] from 0 to 1, rising in the first; [] takes the pressure as it is; without it the curve is shown", false},
+};
 constexpr CommandParam kPrefsGet[] = {{"key", "string", "dotted preference key (omit to read all)", false}};
 constexpr CommandParam kPrefsSet[] = {
     {"key", "string", "dotted preference key (e.g. general.autosave_interval, colours.grid, general.focus_on_play)", true},
@@ -873,8 +937,40 @@ bool parse_hex_color_rgb(std::string_view hex, std::array<float, 3>& out) noexce
     return true;
 }
 
+float pen_pressure(Session& s, std::uint32_t tablet, float raw) {
+    PreferencesState& st = prefs_state(s);
+    st.ui.pen_last = tablet;
+    if (st.prefs.pen_curves.empty()) return raw;
+    const auto set = st.prefs.pen_curves.find(platform::pen_tablet(tablet).key);
+    return set != st.prefs.pen_curves.end() ? platform::curved_pressure(set->second.points, raw) : raw;
+}
+
+std::string pen_shown(Session& s) {
+    const PreferencesUiState& ui = preferences_ui_state(s);
+    return ui.pen_shown.empty() ? platform::pen_tablet(ui.pen_last).key : ui.pen_shown;
+}
+
+bool set_pen_curve(Session& s, std::string_view tablet, platform::PressureCurve points, std::string& error) {
+    for (platform::PressurePoint& p : points) p = {static_cast<float>(fourth(p.raw)), static_cast<float>(fourth(p.curved))};
+    if (!platform::pressure_curve_fits(points, error)) return false;
+    UserPreferences next = prefs_state(s).prefs;
+    const std::string key(tablet);
+    if (points.empty()) { next.pen_curves.erase(key); return finish_preferences(s, next, error); }
+    PenCurve& curve = next.pen_curves[key];
+    if (curve.name.empty()) curve.name = key;
+    for (const platform::PenTablet& t : platform::pen_tablets()) if (t.key == key) curve.name = t.name;
+    if (key == platform::kPenWithoutTablet) curve.name = platform::pen_tablet(0u).name;
+    curve.points = std::move(points);
+    return finish_preferences(s, next, error);
+}
+
 bool preference_get(Session& s, std::string_view key, Value& out, std::string& error) {
     const UserPreferences& p = prefs_state(s).prefs;
+    if (key.starts_with(kPenKey)) {
+        const auto set = p.pen_curves.find(std::string(key.substr(kPenKey.size())));
+        out = points_of(set != p.pen_curves.end() ? set->second.points : platform::PressureCurve{});
+        return true;
+    }
     if (key == "general.autosave_enabled") { out = Value(p.autosave_enabled); return true; }
     if (key == "general.autosave_interval") { out = Value(static_cast<double>(p.autosave_interval)); return true; }
     if (key == "general.focus_on_play") { out = Value(game_view(s).focus_on_play()); return true; }
@@ -901,6 +997,10 @@ bool preference_get(Session& s, std::string_view key, Value& out, std::string& e
 }
 
 bool preference_set(Session& s, std::string_view key, const Value& value, std::string& error) {
+    if (key.starts_with(kPenKey)) {
+        platform::PressureCurve curve;
+        return read_points(value, curve, error) && set_pen_curve(s, key.substr(kPenKey.size()), std::move(curve), error);
+    }
     UserPreferences p = prefs_state(s).prefs;
 
     // Per-project setting: never writes into an unopened project.
@@ -1062,6 +1162,7 @@ Value preferences_to_json(Session& s) {
         {"scene_view", std::move(sv)},
         {"colours", std::move(col)},
         {"external_tools", std::move(ext)},
+        {"pen_pressure", pen_curves_of(p)},
         {"keys", Value(std::move(keys_obj))},
         {"shortcuts", obj({{"set", Value(std::string(key_set_in_use(s)))}})},
     });
@@ -1291,8 +1392,9 @@ void preferences_take_mouse(Session& s, const ui::Shortcut& press) {
     take_binding(s, target, shortcut_text(press, false), press);
 }
 
-JAGE_EDITOR_COMMAND("prefs.open", "Preferences", "Edit", "Cmd+,", "opens the Preferences window (General, Scene View, Colours, External Tools and Keys)", kPrefsOpen, &cmd_prefs_open, false, false, false, None);
+JAGE_EDITOR_COMMAND("prefs.open", "Preferences", "Edit", "Cmd+,", "opens the Preferences window (General, Scene View, Colours, Pen, External Tools and Keys)", kPrefsOpen, &cmd_prefs_open, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.get", "Get Preference", "Edit", "", "reads one editor preference by dotted key or returns all user and project preferences", kPrefsGet, &cmd_prefs_get, false, false, false, None);
+JAGE_EDITOR_COMMAND("prefs.pen", "Pen Pressure", "Edit", "", "shows or sets the pressure curve of a tablet, which every brush of the editor gets; a recorded stroke keeps the pen's own pressure", kPrefsPen, &cmd_prefs_pen, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.reset_colours", "Reset Colours", "Edit", "", "restores the Scene view colours in the user preferences", {}, &cmd_colours_reset, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.set", "Set Preference", "Edit", "", "sets an editor preference (user preferences file, or project preferences for per-project settings when a project is open)", kPrefsSet, &cmd_prefs_set, false, false, false, None);
 JAGE_EDITOR_COMMAND("shortcuts.list", "List Shortcuts", "Edit", "", "lists every editor command and mouse action with its place, bound shortcut, the set's shortcut and modified state", kKeysList, &cmd_keys_list, false, false, false, None);

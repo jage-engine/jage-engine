@@ -632,6 +632,7 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
     ui::WindowHostHooks hooks;
     hooks.event = [this](ui::HostWindow* w, const platform::Event& e) { return host_event(w, e); };
     hooks.shortcut = [this](const ui::Shortcut& pressed) { return run_editor_shortcut(pressed); };
+    hooks.pressure = [this](std::uint32_t tablet, float raw) { return pen_pressure(session_, tablet, raw); };
     hooks.before_paint = [this](ui::HostWindow& w) { scene_view(session_).set_scale(w.dpi); };
     hooks.upload = [this](ui::CanvasRenderer& r, bool offscreen) {
         for (const std::uint64_t key : images_->thumbs().take_dropped()) r.textures().forget(key);

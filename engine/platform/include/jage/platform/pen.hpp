@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +44,12 @@ inline constexpr std::string_view kPenWithoutTablet = "pen";  // the key of id 0
 [[nodiscard]] PenTablet pen_tablet(std::uint32_t id);
 [[nodiscard]] std::vector<PenTablet> pen_tablets();
 [[nodiscard]] std::string usb_key(std::uint32_t maker, std::uint32_t model);  // empty when both are 0
+
+// A pressure curve: what a pen's pressure stands for at some of its values, both 0 to 1 and the raw ones rising. No points: the pressure as it is.
+struct PressurePoint { float raw = 0, curved = 0; bool operator==(const PressurePoint&) const = default; };
+using PressureCurve = std::vector<PressurePoint>;
+[[nodiscard]] float curved_pressure(std::span<const PressurePoint> curve, float raw) noexcept;
+[[nodiscard]] bool pressure_curve_fits(std::span<const PressurePoint> curve, std::string& why);
 
 // A recorded stroke: a text file with one line for each event, the same on every system (manual 04, "Recorded strokes").
 struct PenSample { double ms = 0; Event event; };

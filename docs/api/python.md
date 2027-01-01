@@ -6793,7 +6793,8 @@ No fields (a tag).
 | `prefab_unpack` | `prefab.unpack` | `id` (string), `complete` (bool) | unpacks a prefab instance one level or completely while keeping entity references valid; not_reached, not_whole and not_searched as in prefab.create |
 | `prefab_variant_new` | `prefab.variant.new` | `variant_of` (string, required), `folder` (string), `name` (string) | creates a prefab variant inheriting from an existing prefab in one undoable file transaction |
 | `prefs_get` | `prefs.get` | `key` (string) | reads one editor preference by dotted key or returns all user and project preferences |
-| `prefs_open` | `prefs.open` | `page` (string) | opens the Preferences window (General, Scene View, Colours, External Tools and Keys) |
+| `prefs_open` | `prefs.open` | `page` (string) | opens the Preferences window (General, Scene View, Colours, Pen, External Tools and Keys) |
+| `prefs_pen` | `prefs.pen` | `tablet` (string), `points` (array) | shows or sets the pressure curve of a tablet, which every brush of the editor gets; a recorded stroke keeps the pen's own pressure |
 | `prefs_reset_colours` | `prefs.reset_colours` |  | restores the Scene view colours in the user preferences |
 | `prefs_set` | `prefs.set` | `key` (string, required), `value` (any, required) | sets an editor preference (user preferences file, or project preferences for per-project settings when a project is open) |
 | `preview_clip` | `preview.clip` | `id` (string), `clip` (string), `time` (number), `play` (bool), `loop` (bool), `speed` (number) | plays a model or sprite clip in the viewport without play mode: choose, scrub, play, pause, loop; never writes the scene |

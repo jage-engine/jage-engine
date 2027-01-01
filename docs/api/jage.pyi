@@ -1613,7 +1613,9 @@ class Session:
     def prefs_get(self, *, key: str | None = None) -> dict[str, Any]:
         "Get Preference: reads one editor preference by dotted key or returns all user and project preferences (editor command prefs.get)"
     def prefs_open(self, *, page: str | None = None) -> dict[str, Any]:
-        "Preferences: opens the Preferences window (General, Scene View, Colours, External Tools and Keys) (editor command prefs.open)"
+        "Preferences: opens the Preferences window (General, Scene View, Colours, Pen, External Tools and Keys) (editor command prefs.open)"
+    def prefs_pen(self, *, tablet: str | None = None, points: list[Any] | None = None) -> dict[str, Any]:
+        "Pen Pressure: shows or sets the pressure curve of a tablet, which every brush of the editor gets; a recorded stroke keeps the pen's own pressure (editor command prefs.pen)"
     def prefs_reset_colours(self) -> dict[str, Any]:
         "Reset Colours: restores the Scene view colours in the user preferences (editor command prefs.reset_colours)"
     def prefs_set(self, *, key: str, value: Any) -> dict[str, Any]:

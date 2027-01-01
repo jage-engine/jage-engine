@@ -71,6 +71,7 @@ struct WindowHostDesc {
 struct WindowHostHooks {
     std::function<bool(HostWindow*, const platform::Event&)> event;  // first look at each event (window null: not one of the host's); true takes it
     std::function<bool(const Shortcut&)> shortcut;                   // a key chord outside a text field; true when it ran
+    std::function<float(std::uint32_t tablet, float raw)> pressure;  // what the elements get for the pressure of a pen that is down
     std::function<void(HostWindow&)> before_paint;                    // before a window's document is painted
     std::function<void(CanvasRenderer&, bool offscreen)> upload;      // images for the renderer; offscreen: a fresh renderer of a screenshot
     std::function<void(CanvasRenderer&)> in_frame;                    // inside a window's frame, before its draw
@@ -161,6 +162,7 @@ private:
     WindowHostDesc desc_;
     WindowHostHooks hooks_;
     void route(HostWindow& w, const platform::Event& e);  // one event in the mouse's terms
+    [[nodiscard]] PointerEvent with_pen(PointerEvent p, const platform::Event& e) const;
     platform::PenPointer pen_;
     bool control_press_ = false;  // macOS: the left button went down with Control, so it stands for the right one
     bool control_held_ = false;   // macOS: and it is still down

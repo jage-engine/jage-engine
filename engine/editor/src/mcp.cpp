@@ -477,6 +477,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"prefab.variant.new", ChannelClass::Checked, "", ""},
     {"prefs.get", ChannelClass::Open, "", ""},
     {"prefs.open", ChannelClass::Open, "", ""},
+    {"prefs.pen", ChannelClass::Full, "", "writes the user's preferences outside the project"},
     {"prefs.reset_colours", ChannelClass::Full, "", "writes the user's preferences outside the project"},
     {"prefs.set", ChannelClass::Full, "", "writes the user's preferences and external tool paths outside the project"},
     {"preview.clip", ChannelClass::Checked, "", ""},

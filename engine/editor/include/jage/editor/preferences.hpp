@@ -14,10 +14,14 @@
 #include "jage/editor/key_sets.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/ui/shortcut.hpp"
 
 namespace jage::editor {
+
+// How the pressure of one tablet's pen is taken, and the name it had when that was set.
+struct PenCurve { std::string name; platform::PressureCurve points; };
 
 struct UserPreferences {
     // General (per user)
@@ -47,13 +51,22 @@ struct UserPreferences {
     OwnEditor own_editor;              // stays while another editor is chosen
     std::string blender_path;
 
+    std::map<std::string, PenCurve> pen_curves;  // by PenTablet::key; a tablet that is not here gives its pressure as it is
+
     // The person's own keys over every set: key_id(place, action) -> shortcut string ("" means explicitly unbound).
     std::map<std::string, std::string> key_overrides;
     std::string key_set;  // empty: the editor's own; stays when its library is not in this editor
 };
 
+// One point of the stroke in the Pen page's field, from the field's corner.
+struct PenTry { float x = 0, y = 0, raw = 0; bool pen = false; };
+
 struct PreferencesUiState {
-    std::string active_page = "general";  // general, scene, colours, tools, keys
+    std::string active_page = "general";  // general, scene, colours, pen, tools, keys
+    std::string pen_shown;                // the tablet of the Pen page; empty: the one that drew last
+    std::uint32_t pen_last = 0;           // its id
+    std::vector<PenTry> pen_stroke;       // the last one drawn in the page's field
+    bool pen_draws = false;               // it goes on: the page is not made anew under it
     std::string key_search;
     bool key_filter_listening = false;
     std::string key_filter_shortcut;
@@ -72,6 +85,11 @@ struct PreferencesUiState {
 [[nodiscard]] std::uint64_t user_preferences_revision(const Session& s);
 void apply_user_preferences_to_session(Session& s, bool apply_autosave_enabled = true);
 [[nodiscard]] bool reset_colour_preferences(Session& s, std::string& error);
+// The pressure every brush gets for a pen's own: WindowHostHooks::pressure. Notes the tablet as the one that drew last.
+[[nodiscard]] float pen_pressure(Session& s, std::uint32_t tablet, float raw);
+// The curve of a tablet by its key, one undo step; no points: its pressure as it is.
+[[nodiscard]] bool set_pen_curve(Session& s, std::string_view tablet, platform::PressureCurve points, std::string& error);
+[[nodiscard]] std::string pen_shown(Session& s);  // the key of the tablet the Pen page shows
 
 // Read and write settings by dotted key.
 [[nodiscard]] bool preference_get(Session& s, std::string_view key, core::json::Value& out, std::string& error);

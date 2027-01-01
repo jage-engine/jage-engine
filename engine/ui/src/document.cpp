@@ -1613,6 +1613,7 @@ PointerEventRef make_pointer_ref(std::string_view kind, const PointerEvent& e, i
     r.alt = e.alt;
     r.pointer_id = e.pointer_id;
     r.pressure = e.pressure;
+    r.raw_pressure = e.raw_pressure;
     r.radius = e.radius;
     r.tilt_x = e.tilt_x;
     r.tilt_y = e.tilt_y;

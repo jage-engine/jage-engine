@@ -24,6 +24,7 @@
 #include "jage/platform/confine.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
@@ -484,6 +485,97 @@ JAGE_TEST(preferences, a_client_hears_no_path_of_the_user_and_its_change_once_it
     s.frame_loop = s.watch_in_background = false;
 }
 
+// Acceptance: a curve belongs to one tablet, outlives the program in the user's file and is one undo step; a curve that is none is refused.
+JAGE_TEST(preferences, each_tablet_has_a_pressure_curve_of_its_own) {
+    const User user("prefs-pen");
+    const std::uint32_t big = p::pen_tablet(p::usb_key(0x056a, 0x0357), "Big Tablet"), small = p::pen_tablet(p::usb_key(0x056a, 0x0374), "Small Tablet");
+    const auto points = [](std::initializer_list<std::array<double, 2>> of) {
+        j::Array all;
+        for (const std::array<double, 2>& p : of) all.emplace_back(j::Array{j::Value(p[0]), j::Value(p[1])});
+        return j::Value(std::move(all));
+    };
+    const auto bend = [&](ed::Session& s, j::Value curve) { return s.run("prefs.pen", obj({{"tablet", j::Value("056a:0357")}, {"points", std::move(curve)}})); };
+    ed::Session s;
+    JAGE_CHECK(ed::pen_pressure(s, big, 0.5f) == 0.5f && s.run("prefs.pen").ok);
+    const ed::CommandResult first = bend(s, points({{0, 0}, {0.5, 0.2}, {1, 1}}));
+    JAGE_CHECK(first.ok && std::fabs(ed::pen_pressure(s, big, 0.5f) - 0.2f) < 1e-6f && ed::pen_pressure(s, small, 0.5f) == 0.5f && ed::pen_pressure(s, 0, 0.5f) == 0.5f);
+    JAGE_CHECK(first.ok && at(first.value, {"tablet"}) == "056a:0357" && first.value.find("tablets")->as_array().size() >= 2 && first.value.find("points")->as_array().size() == 3);
+    JAGE_CHECK(user.stored("pen_pressure", "056a:0357").find("Big Tablet") != std::string::npos && user.stored("pen_pressure", "056a:0374").empty());
+    {
+        ed::Session later;
+        JAGE_CHECK(std::fabs(ed::pen_pressure(later, big, 0.5f) - 0.2f) < 1e-6f);
+    }
+    for (j::Value wrong : {points({{0.5, 0}, {0.2, 1}}), points({{0, 0}}), points({{0, 0}, {1, 1.5}}), j::Value(0.5)}) JAGE_CHECK(!bend(s, std::move(wrong)).ok);
+    JAGE_CHECK(std::fabs(ed::pen_pressure(s, big, 0.5f) - 0.2f) < 1e-6f);
+    JAGE_CHECK(s.undo().ok && ed::pen_pressure(s, big, 0.5f) == 0.5f && user.stored("pen_pressure", "056a:0357").empty());
+    JAGE_CHECK(s.redo().ok && std::fabs(ed::pen_pressure(s, big, 0.5f) - 0.2f) < 1e-6f);
+    JAGE_CHECK(set(s, "pen_pressure.056a:0374", points({{0, 0.5}, {1, 1}})) && ed::pen_pressure(s, small, 0) == 0.5f);
+    JAGE_CHECK(bend(s, points({})).ok && ed::pen_pressure(s, big, 0.5f) == 0.5f && ed::pen_pressure(s, small, 0) == 0.5f);
+}
+
+// Acceptance: the Pen page turns to the tablet that draws in its field, a point drawn into the curve is the pressure every element gets, and the page shows the pen's own beside it.
+JAGE_TEST(preferences, the_pen_page_shows_the_raw_and_the_curved_pressure) {
+    const User user("prefs-pen-page");
+    const std::uint32_t tablet = p::pen_tablet(p::usb_key(0x256c, 0x006d), "Drawn Tablet");
+    std::string error;
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error));
+    app.set_size(1600, 1000);
+    app.set_dpi(1.0f);
+    JAGE_CHECK(s.run("prefs.open", obj({{"page", j::Value("pen")}})).ok);
+    const auto settle = [&] { for (int i = 0; i < 3; ++i) JAGE_CHECK(app.frame(0.016f)); };
+    settle();
+    const auto box = [&](const char* name) {
+        const jage::ui::Element* const e = app.main_window().doc->root().find(name);
+        JAGE_CHECK(e != nullptr && e->box().world.width > 60 && e->box().world.height > 60);
+        return e != nullptr ? e->box().world : jage::ui::Rect{};
+    };
+    const auto values = [&] { const jage::ui::Element* const e = app.main_window().doc->root().find("prefs-pen-values"); return e != nullptr ? e->text() : std::string(); };
+    const auto send = [&](p::EventType type, float x, float y, float pressure, p::MouseButton button = p::MouseButton::Left) {
+        p::Event e;
+        e.type = type;
+        e.x = x;
+        e.y = y;
+        e.button = button;
+        e.pointer_kind = p::PointerKind::Mouse;
+        if (type == p::EventType::TouchBegan || type == p::EventType::TouchMoved || type == p::EventType::TouchEnded) { e.pointer_kind = p::PointerKind::Pen; e.touch = 9; e.tablet = tablet; e.pressure = pressure; }
+        app.handle_event(e);
+    };
+    const auto press = [&] {
+        const jage::ui::Rect field = box("prefs-pen-field");
+        send(p::EventType::TouchBegan, field.x + 20, field.y + 20, 0.1f);
+        send(p::EventType::TouchMoved, field.x + 40, field.y + 30, 0.5f);
+        const std::string told = values();
+        send(p::EventType::TouchEnded, field.x + 40, field.y + 30, 0);
+        settle();
+        return told;
+    };
+    JAGE_CHECK(press() == "Pen 0.50, brush 0.50" && ed::pen_shown(s) == "256c:006d");
+    // the mouse puts a point on the middle of the line and draws it down to a quarter
+    const auto place = [&](float raw, float curved) {
+        const jage::ui::Rect plot = box("prefs-pen-curve");
+        return std::array<float, 2>{plot.x + 12 + raw * (plot.width - 24), plot.y + 12 + (1 - curved) * (plot.height - 24)};
+    };
+    const auto middle = place(0.5f, 0.5f), low = place(0.5f, 0.25f);
+    send(p::EventType::MouseMove, middle[0], middle[1], 0);
+    send(p::EventType::MouseDown, middle[0], middle[1], 0);
+    send(p::EventType::MouseMove, low[0], low[1], 0);
+    JAGE_CHECK(ed::user_preferences(s).pen_curves.empty());
+    send(p::EventType::MouseUp, low[0], low[1], 0);
+    settle();
+    const auto set = ed::user_preferences(s).pen_curves.find("256c:006d");
+    JAGE_CHECK(set != ed::user_preferences(s).pen_curves.end() && set->second.points.size() == 3 && std::fabs(set->second.points[1].raw - 0.5f) < 0.01f && std::fabs(set->second.points[1].curved - 0.25f) < 0.01f);
+    JAGE_CHECK(press() == "Pen 0.50, brush 0.25");
+    const auto point = place(0.5f, 0.25f);
+    send(p::EventType::MouseMove, point[0], point[1], 0);
+    send(p::EventType::MouseDown, point[0], point[1], 0, p::MouseButton::Right);
+    send(p::EventType::MouseUp, point[0], point[1], 0, p::MouseButton::Right);
+    settle();
+    JAGE_CHECK(press() == "Pen 0.50, brush 0.50" && s.undo().ok && ed::pen_pressure(s, tablet, 0.5f) < 0.3f);
+}
+
 // MCP channel classes (Open reads vs Full writes), Edit > Preferences menu, CLI twins, and Preferences window pages.
 JAGE_TEST(preferences, window_pages_mcp_cli_and_capture_scoping) {
     const jage::test::TempDir temp("prefs-ui");
@@ -506,7 +598,7 @@ JAGE_TEST(preferences, window_pages_mcp_cli_and_capture_scoping) {
         JAGE_CHECK(ed::channel_class(name) == ed::ChannelClass::Open);
         JAGE_CHECK(tools.find(std::string("\"name\":\"") + name + "\"") != std::string::npos);
     }
-    for (const char* name : {"prefs.set", "prefs.reset_colours", "shortcuts.bind", "shortcuts.reset"}) {
+    for (const char* name : {"prefs.set", "prefs.pen", "prefs.reset_colours", "shortcuts.bind", "shortcuts.reset"}) {
         JAGE_CHECK(ed::channel_class(name) == ed::ChannelClass::Full);
         JAGE_CHECK(tools.find(std::string("\"name\":\"") + name + "\"") != std::string::npos);
     }
@@ -524,7 +616,7 @@ JAGE_TEST(preferences, window_pages_mcp_cli_and_capture_scoping) {
     const std::string_view cli_keys[] = {"edit", "shortcuts.list", "--project", proj_dir, "query=Save"};
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, cli_keys, res, 0) && res.stdout_text.find("scene.save") != std::string::npos);
 
-    // Open Preferences window inside EditorApp across all 5 pages.
+    // Open Preferences window inside EditorApp and turn its pages.
     ed::EditorApp app(s, true);
     JAGE_CHECK(app.init(error));
     app.set_size(960, 600);

@@ -13,7 +13,7 @@
   --thumb-ann-w: 72px; --thumb-ann-h: 42px; --preview-ann-w: 320px; --preview-ann-h: 180px; --thumb-terrain: 36px; --thumb-paint: 72px; --w-paint-tile: 88px; --orient-top: 84px; --orient-w: 84px; --start-new: 496px; --start-open: 320px; --start-top: 48px; --card-w: 240px; --card-picture-h: 80px; --card-picture-w: 224px; --start-label: 56px;
   /* colours: this block alone gives the whole editor its look */
   --w-cam-preview: 280px; --h-cam-preview: 158px; --cam-preview-bottom: 42px;
-  --w-prefs-nav: 164px; --w-prefs-cat: 88px; --w-prefs-key: 136px; --w-prefs-act: 56px; --w-prefs-num: 88px; --w-prefs-hex: 92px; --w-prefs-text: 340px; --w-swatch-sm: 24px;
+  --w-prefs-nav: 164px; --h-prefs-pen: 200px; --w-prefs-cat: 88px; --w-prefs-key: 136px; --w-prefs-act: 56px; --w-prefs-num: 88px; --w-prefs-hex: 92px; --w-prefs-text: 340px; --w-swatch-sm: 24px;
   --bg-0: #1a1d21; --bg-1: #22262b; --bg-2: #2a2f35; --bg-3: #2d3238; --bg-input: #1a1d21; --field: #2d3238; --ctl-hover: #2a2f35; --track: #2d3238;
   --hover: #ffffff0d; --pressed: #ffffff14; --selection: #4d9fff3d; --selection-weak: #4d9fff1a; --drop-float: #e0a63d30;
   --line: #33383f; --line-strong: #434a53;
@@ -488,6 +488,9 @@
 .jage-prefs__text { width: var(--w-prefs-text); min-height: var(--ctl-h); }
 .jage-prefs__drop { min-width: var(--w-label); min-height: var(--ctl-h); }
 .jage-prefs__swatch { width: var(--w-swatch-sm); height: var(--ctl-h); flex-shrink: 0; }
+.jage-prefs__pen { flex-direction: row; flex-wrap: wrap; margin-top: var(--space-3); }
+.jage-prefs__pen-curve { width: var(--h-prefs-pen); height: var(--h-prefs-pen); flex-shrink: 0; background-color: var(--bg-input); border-radius: var(--radius-sm); margin-right: var(--space-3); margin-bottom: var(--space-3); }
+.jage-prefs__pen-field { flex-grow: 1; min-width: var(--w-label); height: var(--h-prefs-pen); background-color: var(--bg-input); border-radius: var(--radius-sm); }
 .jage-prefs__actions { flex-direction: row; align-items: center; margin-top: var(--space-3); }
 .jage-prefs__keys-bar { flex-direction: row; align-items: center; margin-bottom: var(--space-3); flex-shrink: 0; }
 .jage-prefs__keys-head { flex-direction: row; align-items: center; padding: var(--space-1) var(--space-3); border-bottom-width: var(--border); border-color: var(--line-strong); margin-bottom: var(--space-1); flex-shrink: 0; }

@@ -41,6 +41,7 @@ struct PointerEvent {
     bool eraser = false;
     bool barrel = false, upper = false;  // a pen's side buttons
     float turn = 0.0f;                   // a pen's, in radians around its own axis
+    float raw_pressure = 0.0f;           // a pen's own, before its tablet's curve
 };
 struct KeyEvent { Key key = Key::None; bool shift = false, ctrl = false, alt = false; bool repeat = false; std::uint32_t key_code = 0; bool super = false; bool text_supplied = false; bool offered = false; bool navigation_repeat = false; bool from_gamepad = false; };  // offered: offer_key already ran its handlers
 

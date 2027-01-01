@@ -1,4 +1,4 @@
-// Preferences panel: General, Scene View, Colours, External Tools and interactive Keys shortcut editor.
+// Preferences panel: General, Scene View, Colours, Pen, External Tools and interactive Keys shortcut editor.
 #include "jage/editor/preferences.hpp"
 
 #include <algorithm>
@@ -21,6 +21,7 @@
 #include "jage/platform/file.hpp"
 #include "jage/ui/canvas.hpp"
 #include "jage/ui/choices.hpp"
+#include "pen_page.hpp"
 
 namespace jage::editor {
 namespace {
@@ -154,6 +155,7 @@ public:
 
     // What the page shows of the session: nothing is made anew while it stays, and the list of keys takes a change of its rows alone.
     bool follow(Session& s, ui::Element& root) override {
+        if (preferences_ui_state(s).pen_draws) return true;
         const Shown now = shown(s);
         ui::Element* const list = root.find("prefs-keys-list");
         if (now.page != "keys" || list == nullptr) return now == built_;
@@ -168,6 +170,7 @@ public:
         const UserPreferences& p = user_preferences(s);
         PreferencesUiState& ui = preferences_ui_state(s);
         built_ = shown(s);
+        preferences_ui_state(s).pen_draws = false;
 
         ui::Element& wrap = add_child(root, "VisualElement", "prefs-root", "jage-prefs");
 
@@ -179,6 +182,7 @@ public:
             {"general", "General"},
             {"scene", "Scene View"},
             {"colours", "Colours"},
+            {"pen", "Pen"},
             {"tools", "External Tools"},
             {"keys", "Keys"},
         };
@@ -206,6 +210,7 @@ public:
         const char* page_sub = "Per-user settings apply across projects; project-scoped items are marked.";
         if (ui.active_page == "scene") { page_title = "Scene View"; page_sub = "Fly camera and snapping defaults."; }
         else if (ui.active_page == "colours") { page_title = "Colours"; page_sub = "Selection outline, transform gizmo axes and Scene view grid."; }
+        else if (ui.active_page == "pen") { page_title = "Pen"; page_sub = "How hard a brush presses for how hard the pen does."; }
         else if (ui.active_page == "tools") { page_title = "External Tools"; page_sub = "The code editor scripts open in, and Blender."; }
         else if (ui.active_page == "keys") { page_title = "Keyboard Shortcuts"; page_sub = "Click any shortcut to rebind, for the mouse press the button; Escape cancels, Backspace clears."; }
 
@@ -225,6 +230,7 @@ public:
         if (ui.active_page == "general") build_general(s, scroll, p);
         else if (ui.active_page == "scene") build_scene(s, scroll, p);
         else if (ui.active_page == "colours") build_colours(s, scroll, p);
+        else if (ui.active_page == "pen") build_pen_page(s, scroll);
         else build_tools(s, scroll, p);
     }
 
@@ -240,7 +246,7 @@ private:
     };
     static Shown shown(Session& s) {
         const PreferencesUiState& ui = preferences_ui_state(s);
-        return {ui.active_page, ui.conflict_message + "\n" + ui.status_message + "\n" + ui.key_filter_shortcut + "\n" + ui.key_place + "\n" + std::string(key_set_in_use(s)), ui.key_search, key_id(ui.rebinding_place, ui.rebinding_command),
+        return {ui.active_page, ui.conflict_message + "\n" + ui.status_message + "\n" + ui.key_filter_shortcut + "\n" + ui.key_place + "\n" + std::string(key_set_in_use(s)) + (ui.active_page == "pen" ? "\n" + ui.pen_shown + "\n" + std::to_string(platform::pen_tablets().size()) : ""), ui.key_search, key_id(ui.rebinding_place, ui.rebinding_command),
                 user_preferences_revision(s), ui.key_filter_listening, s.has_project(), game_view(s).focus_on_play()};
     }
 

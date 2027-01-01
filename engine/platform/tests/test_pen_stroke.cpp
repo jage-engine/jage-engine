@@ -147,6 +147,24 @@ JAGE_TEST(pen_stroke, a_tablet_is_the_same_one_after_it_is_plugged_in_again) {
     JAGE_CHECK(x::tablet_name("xwayland-tablet stylus:12") == "xwayland-tablet" && x::tablet_name("xwayland-tablet eraser:31") == "xwayland-tablet" && x::tablet_name("stylus") == "stylus");
 }
 
+// Acceptance: a pressure curve goes through its points, never turns back between rising ones, and no points leave the pressure as it is.
+JAGE_TEST(pen_stroke, a_pressure_curve_goes_through_its_points_and_never_turns_back) {
+    const p::PressureCurve curve{{0.1f, 0}, {0.3f, 0.02f}, {0.5f, 0.7f}, {0.9f, 1}};
+    for (const p::PressurePoint& at : curve) JAGE_CHECK(std::fabs(p::curved_pressure(curve, at.raw) - at.curved) < 1e-6f);
+    JAGE_CHECK(p::curved_pressure({}, 0.37f) == 0.37f && p::curved_pressure(curve, 0.05f) == 0 && p::curved_pressure(curve, 1) == 1);
+    float last = 0;
+    int back = 0;
+    for (int i = 0; i <= 1000; ++i) {
+        const float now = p::curved_pressure(curve, static_cast<float>(i) / 1000);
+        back += now < last - 1e-6f ? 1 : 0;
+        last = now;
+    }
+    JAGE_CHECK(back == 0);
+    std::string why;
+    JAGE_CHECK(p::pressure_curve_fits(curve, why) && p::pressure_curve_fits({}, why));
+    JAGE_CHECK(!p::pressure_curve_fits(p::PressureCurve{{0, 0}}, why) && !p::pressure_curve_fits(p::PressureCurve{{0.5f, 0}, {0.5f, 1}}, why) && !p::pressure_curve_fits(p::PressureCurve{{0, 0}, {1, 1.2f}}, why));
+}
+
 // Acceptance: where a system loses the lift, the contact ends where it was with the next thing the pen sends, or with its window.
 JAGE_TEST(pen_stroke, a_lift_that_got_lost_ends_the_contact_where_it_was) {
     std::vector<p::Event> out;
