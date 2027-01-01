@@ -1,4 +1,5 @@
 #include "scene_2d_overlay.hpp"
+#include "gizmo_batches.hpp"
 
 #include <algorithm>
 #include <array>
@@ -167,6 +168,161 @@ void draw_pill(ui::DrawList& out, const ui::Rect& clip, float x, float y, const 
     const float radii[4] = {3.0f, 3.0f, 3.0f, 3.0f};
     out.rect(ui::Rect{px, py, pw, ph}, bg, radii);
     out.text(block, *fonts, px + 5.0f, py + 2.0f, fg, style.font_size);
+}
+
+constexpr double kPiD = 3.14159265358979323846;
+
+double read_num(const Value& obj, std::string_view key, double fallback) noexcept {
+    if (const Value* v = obj.find(key); v != nullptr && v->is_number() && std::isfinite(v->as_double())) return v->as_double();
+    return fallback;
+}
+
+bool read_bool(const Value& obj, std::string_view key, bool fallback) noexcept {
+    if (const Value* v = obj.find(key); v != nullptr && v->type() == Type::Bool) return v->as_bool();
+    return fallback;
+}
+
+int read_light2d_kind(const Value& obj) noexcept {
+    if (const Value* v = obj.find("kind")) {
+        if (v->type() == Type::String) {
+            if (v->as_string() == "Spot") return 1;
+            if (v->as_string() == "Directional") return 2;
+            return 0;
+        }
+        if (v->is_number()) return std::clamp(core::saturate_cast<int>(std::round(v->as_double())), 0, 2);
+    }
+    return 0;
+}
+
+scene::LocalId resolve_entity_ref(const scene::Document& doc, const Value* ref) noexcept {
+    if (ref == nullptr || ref->type() != Type::String || ref->as_string().empty()) return {};
+    const std::string& text = ref->as_string();
+    const scene::LocalId lid = scene::LocalId::parse(text);
+    if (lid.valid() && doc.find(lid) != nullptr) return lid;
+    std::uint64_t stable = 0;
+    if (scene::parse_stable_ref(text, stable)) {
+        for (const scene::LocalId id : doc.all()) {
+            const scene::Entity* e = doc.find(id);
+            if (e != nullptr && e->stable == stable) return id;
+        }
+    }
+    return {};
+}
+
+void add_dashed_line(GizmoRecorder& r, schema::Vec3 a, schema::Vec3 b, float width, const ui::Color& col, double step_hint) {
+    const double dx = static_cast<double>(b.x) - static_cast<double>(a.x);
+    const double dy = static_cast<double>(b.y) - static_cast<double>(a.y);
+    const double dz = static_cast<double>(b.z) - static_cast<double>(a.z);
+    const double len = std::sqrt(dx * dx + dy * dy + dz * dz);
+    if (len < 1e-5) return;
+    const double step = std::max(1e-4, step_hint);
+    const int dashes = std::clamp(core::saturate_cast<int>(std::round(len / step)), 2, 32);
+    const double inv = 1.0 / static_cast<double>(dashes);
+    for (int i = 0; i < dashes; ++i) {
+        const double t0 = static_cast<double>(i) * inv;
+        const double t1 = std::min(1.0, t0 + inv * 0.6);
+        const schema::Vec3 p0{static_cast<float>(a.x + dx * t0), static_cast<float>(a.y + dy * t0), static_cast<float>(a.z + dz * t0)};
+        const schema::Vec3 p1{static_cast<float>(a.x + dx * t1), static_cast<float>(a.y + dy * t1), static_cast<float>(a.z + dz * t1)};
+        r.add(GizmoKind::Line, p0, p1, {}, width, col);
+    }
+}
+
+bool has_one_way_body_2d(const scene::Document& doc, const scene::Entity& e) noexcept {
+    if (const auto b = e.components.find("Body2D"); b != e.components.end()) return read_bool(b->second, "one_way", false);
+    for (scene::LocalId cur = e.parent; cur.valid(); ) {
+        const scene::Entity* p = doc.find(cur);
+        if (p == nullptr) break;
+        if (const auto b = p->components.find("Body2D"); b != p->components.end()) return read_bool(b->second, "one_way", false);
+        if (p->components.contains("RigidBody")) break;
+        cur = p->parent;
+    }
+    return false;
+}
+
+bool has_body_2d_context(const scene::Document& doc, const scene::Entity& e) noexcept {
+    if (e.components.contains("Body2D")) return true;
+    for (scene::LocalId cur = e.parent; cur.valid(); ) {
+        const scene::Entity* p = doc.find(cur);
+        if (p == nullptr) break;
+        if (p->components.contains("Body2D")) return true;
+        if (p->components.contains("RigidBody")) break;
+        cur = p->parent;
+    }
+    return false;
+}
+
+struct Light2DInfo {
+    int kind = 0;
+    double ox = 0.0, oy = 0.0, oz = 0.0;
+    double range = 6.0;
+    double cone = 60.0;
+    double ldx = 0.0, ldy = -1.0;
+    double wdx = 0.0, wdy = -1.0;
+    double world_xy[6] = {1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    ui::Color color = ui::Color::rgba(1.0f, 0.88f, 0.45f, 1.0f);
+};
+
+Light2DInfo read_light2d_info(const scene::Document& doc, scene::LocalId id, const Value& comp) noexcept {
+    Light2DInfo out;
+    out.kind = read_light2d_kind(comp);
+    out.range = std::max(0.001, read_num(comp, "range", 6.0));
+    out.cone = std::clamp(read_num(comp, "cone", 60.0), 1.0, 179.0);
+    double dir[2] = {0.0, -1.0};
+    (void)read_doubles(comp.find("direction"), 2, dir);
+    out.ldx = dir[0];
+    out.ldy = dir[1];
+    const Aff2D wm = world_aff(doc, id);
+    out.ox = wm.m[9];
+    out.oy = wm.m[10];
+    out.oz = wm.m[11];
+    out.world_xy[0] = wm.m[0]; out.world_xy[1] = wm.m[1];
+    out.world_xy[2] = wm.m[3]; out.world_xy[3] = wm.m[4];
+    out.world_xy[4] = wm.m[9]; out.world_xy[5] = wm.m[10];
+    const double wx = dir[0] * wm.m[0] + dir[1] * wm.m[3];
+    const double wy = dir[0] * wm.m[1] + dir[1] * wm.m[4];
+    const double wlen = std::hypot(wx, wy);
+    if (wlen > 1e-8) { out.wdx = wx / wlen; out.wdy = wy / wlen; }
+    double col[4] = {1.0, 0.92, 0.55, 1.0};
+    if (read_doubles(comp.find("color"), 3, col)) {
+        out.color = ui::Color::rgba(std::clamp(static_cast<float>(col[0]), 0.15f, 1.0f),
+                                    std::clamp(static_cast<float>(col[1]), 0.15f, 1.0f),
+                                    std::clamp(static_cast<float>(col[2]), 0.15f, 1.0f), 1.0f);
+    }
+    return out;
+}
+
+struct Camera2DGeom {
+    double cx = 0.0, cy = 0.0, cz = 0.0;
+    double ppu = 16.0;
+    double ref_w = 640.0, ref_h = 360.0;
+    double hw = 20.0, hh = 11.25;
+    double offset[2] = {0.0, 0.0};
+    double off_base[2] = {0.0, 0.0};
+    double margins[4] = {0.0, 0.0, 0.0, 0.0};
+    bool has_target = false;
+};
+
+Camera2DGeom read_camera2d_geom(const scene::Document& doc, scene::LocalId id, const Value& comp) noexcept {
+    Camera2DGeom g;
+    const Aff2D wm = world_aff(doc, id);
+    g.cx = wm.m[9]; g.cy = wm.m[10]; g.cz = wm.m[11];
+    g.ppu = std::clamp(read_num(comp, "pixels_per_unit", 16.0), 0.01, 65536.0);
+    g.ref_w = std::clamp(std::round(read_num(comp, "reference_width", 640.0)), 1.0, 16384.0);
+    g.ref_h = std::clamp(std::round(read_num(comp, "reference_height", 360.0)), 1.0, 16384.0);
+    g.hw = (g.ref_w / g.ppu) * 0.5;
+    g.hh = (g.ref_h / g.ppu) * 0.5;
+    (void)read_doubles(comp.find("offset"), 2, g.offset);
+    (void)read_doubles(comp.find("margins"), 4, g.margins);
+    for (double& mv : g.margins) mv = std::max(0.0, mv);
+    g.off_base[0] = g.cx;
+    g.off_base[1] = g.cy;
+    if (const scene::LocalId tid = resolve_entity_ref(doc, comp.find("target")); tid.valid()) {
+        const Aff2D twm = world_aff(doc, tid);
+        g.off_base[0] = twm.m[9];
+        g.off_base[1] = twm.m[10];
+        g.has_target = true;
+    }
+    return g;
 }
 
 bool read_tile_layer(const scene::Entity& e, float origin[2], float& cell_size) noexcept {
@@ -637,8 +793,138 @@ bool set_entity_rect_size_2d(Session& s, scene::LocalId id, int axis, float metr
     return set_entity_rect_sizes_2d(s, id, axis == 0, metres, axis == 1, metres, error);
 }
 
+std::vector<Scene2DHandle> scene_2d_component_handles(Session& s, float view_width, float view_height) {
+    std::vector<Scene2DHandle> out;
+    if (!s.overlays || s.selection().size() != 1) return out;
+    const scene::Document* doc = shown_doc(s);
+    if (doc == nullptr) return out;
+    const scene::LocalId id = s.selection().front();
+    if (mark_of(s.edit_marks.hidden, *doc, id) != Mark::None || mark_of(s.edit_marks.locked, *doc, id) != Mark::None) return out;
+    const scene::Entity* e = doc->find(id);
+    if (e == nullptr) return out;
+
+    if (s.view_overlays.lights_2d) {
+        if (const auto li = e->components.find("Light2D"); li != e->components.end()) {
+            const Light2DInfo info = read_light2d_info(*doc, id, li->second);
+            const auto make_h = [&](GizmoHandle kind_h, double hx, double hy, double ax, double ay) {
+                Scene2DHandle h;
+                h.handle = kind_h;
+                h.target = id;
+                h.kind = info.kind;
+                h.at[0] = static_cast<float>(hx); h.at[1] = static_cast<float>(hy); h.at[2] = static_cast<float>(info.oz);
+                h.origin[0] = static_cast<float>(info.ox); h.origin[1] = static_cast<float>(info.oy); h.origin[2] = static_cast<float>(info.oz);
+                h.axis[0] = static_cast<float>(ax); h.axis[1] = static_cast<float>(ay); h.axis[2] = 0.0f;
+                for (int i = 0; i < 6; ++i) h.world_xy[i] = info.world_xy[i];
+                h.values[0] = info.range; h.values[1] = info.cone; h.values[2] = info.ldx; h.values[3] = info.ldy;
+                return h;
+            };
+            if (info.kind == 0) {
+                out.push_back(make_h(GizmoHandle::Light2DRange, info.ox + info.range, info.oy, 1.0, 0.0));
+            } else {
+                const double dir_dist = info.range < 0.7 ? info.range * 0.5 : std::max(0.35, info.range * 0.55);
+                out.push_back(make_h(GizmoHandle::Light2DRange, info.ox + info.wdx * info.range, info.oy + info.wdy * info.range, info.wdx, info.wdy));
+                out.push_back(make_h(GizmoHandle::Light2DDirection, info.ox + info.wdx * dir_dist, info.oy + info.wdy * dir_dist, info.wdx, info.wdy));
+                if (info.kind == 1) {
+                    const double half = info.cone * kPiD / 360.0;
+                    const double cs = std::cos(half), sn = std::sin(half);
+                    const double px = info.wdx * cs - info.wdy * sn, py = info.wdx * sn + info.wdy * cs;
+                    const double nx = info.wdx * cs + info.wdy * sn, ny = -info.wdx * sn + info.wdy * cs;
+                    out.push_back(make_h(GizmoHandle::Light2DConePos, info.ox + px * info.range, info.oy + py * info.range, info.wdx, info.wdy));
+                    out.push_back(make_h(GizmoHandle::Light2DConeNeg, info.ox + nx * info.range, info.oy + ny * info.range, info.wdx, info.wdy));
+                }
+            }
+        }
+    }
+
+    if (s.view_overlays.occluders_2d) {
+        if (const auto oi = e->components.find("Occluder2D"); oi != e->components.end()) {
+            double pa[2] = {-0.5, 0.0}, pb[2] = {0.5, 0.0};
+            (void)read_doubles(oi->second.find("a"), 2, pa);
+            (void)read_doubles(oi->second.find("b"), 2, pb);
+            const Aff2D wm = world_aff(*doc, id);
+            const auto emit_end = [&](GizmoHandle kind_h, const double pt[2]) {
+                Scene2DHandle h;
+                h.handle = kind_h;
+                h.target = id;
+                h.at[0] = static_cast<float>(wm.m[0] * pt[0] + wm.m[3] * pt[1] + wm.m[9]);
+                h.at[1] = static_cast<float>(wm.m[1] * pt[0] + wm.m[4] * pt[1] + wm.m[10]);
+                h.at[2] = static_cast<float>(wm.m[11]);
+                h.origin[0] = static_cast<float>(wm.m[9]); h.origin[1] = static_cast<float>(wm.m[10]); h.origin[2] = static_cast<float>(wm.m[11]);
+                h.world_xy[0] = wm.m[0]; h.world_xy[1] = wm.m[1];
+                h.world_xy[2] = wm.m[3]; h.world_xy[3] = wm.m[4];
+                h.world_xy[4] = wm.m[9]; h.world_xy[5] = wm.m[10];
+                h.values[0] = pa[0]; h.values[1] = pa[1]; h.values[2] = pb[0]; h.values[3] = pb[1];
+                out.push_back(h);
+            };
+            emit_end(GizmoHandle::Occluder2DA, pa);
+            emit_end(GizmoHandle::Occluder2DB, pb);
+        }
+    }
+
+    if (s.view_overlays.camera_2d) {
+        if (const auto ci = e->components.find("Camera2D"); ci != e->components.end()) {
+            const Camera2DGeom g = read_camera2d_geom(*doc, id, ci->second);
+            const Camera ec = effective_scene_camera(s, view_width, view_height);
+            const double min_sep = ec.orthographic ? 16.0 * (2.0 * static_cast<double>(ec.ortho_size) / std::max(1.0, static_cast<double>(view_height))) : 0.35;
+            const auto emit_cam = [&](GizmoHandle kind_h, double hx, double hy, double ax, double ay) {
+                Scene2DHandle h;
+                h.handle = kind_h;
+                h.target = id;
+                h.at[0] = static_cast<float>(hx); h.at[1] = static_cast<float>(hy); h.at[2] = static_cast<float>(g.cz);
+                h.origin[0] = static_cast<float>(g.cx); h.origin[1] = static_cast<float>(g.cy); h.origin[2] = static_cast<float>(g.cz);
+                h.axis[0] = static_cast<float>(ax); h.axis[1] = static_cast<float>(ay); h.axis[2] = 0.0f;
+                if (kind_h == GizmoHandle::Camera2DOffset) {
+                    h.values[0] = g.offset[0]; h.values[1] = g.offset[1]; h.values[2] = g.off_base[0]; h.values[3] = g.off_base[1];
+                } else if (kind_h >= GizmoHandle::Camera2DMarginLeft && kind_h <= GizmoHandle::Camera2DMarginTop) {
+                    for (int i = 0; i < 4; ++i) h.values[i] = g.margins[i];
+                } else {
+                    h.values[0] = g.ref_w; h.values[1] = g.ref_h; h.values[2] = g.ppu; h.values[3] = 0.0;
+                    h.extra[0] = g.hw; h.extra[1] = g.hh;
+                }
+                out.push_back(h);
+            };
+            emit_cam(GizmoHandle::Camera2DFrameLeft, g.cx - g.hw, g.cy, -1.0, 0.0);
+            emit_cam(GizmoHandle::Camera2DFrameRight, g.cx + g.hw, g.cy, 1.0, 0.0);
+            emit_cam(GizmoHandle::Camera2DFrameBottom, g.cx, g.cy - g.hh, 0.0, -1.0);
+            emit_cam(GizmoHandle::Camera2DFrameTop, g.cx, g.cy + g.hh, 0.0, 1.0);
+            emit_cam(GizmoHandle::Camera2DOffset, g.off_base[0] + g.offset[0], g.off_base[1] + g.offset[1], 1.0, 0.0);
+            emit_cam(GizmoHandle::Camera2DMarginLeft, g.cx - std::max(g.margins[0], min_sep), g.cy, -1.0, 0.0);
+            emit_cam(GizmoHandle::Camera2DMarginRight, g.cx + std::max(g.margins[1], min_sep), g.cy, 1.0, 0.0);
+            emit_cam(GizmoHandle::Camera2DMarginBottom, g.cx, g.cy - std::max(g.margins[2], min_sep), 0.0, -1.0);
+            emit_cam(GizmoHandle::Camera2DMarginTop, g.cx, g.cy + std::max(g.margins[3], min_sep), 0.0, 1.0);
+        }
+    }
+    return out;
+}
+
+bool selected_has_2d_component_handles(Session& s) {
+    if (!s.overlays || s.selection().size() != 1) return false;
+    const scene::Document* doc = shown_doc(s);
+    if (doc == nullptr) return false;
+    const scene::LocalId id = s.selection().front();
+    if (mark_of(s.edit_marks.hidden, *doc, id) != Mark::None || mark_of(s.edit_marks.locked, *doc, id) != Mark::None) return false;
+    const scene::Entity* e = doc->find(id);
+    if (e == nullptr) return false;
+    return (s.view_overlays.lights_2d && e->components.contains("Light2D")) ||
+           (s.view_overlays.occluders_2d && e->components.contains("Occluder2D")) ||
+           (s.view_overlays.camera_2d && e->components.contains("Camera2D"));
+}
+
+bool selection_has_2d_visual_bounds(Session& s) {
+    const scene::Document* doc = shown_doc(s);
+    if (doc == nullptr) return false;
+    for (const scene::LocalId id : s.selection()) {
+        const scene::Entity* e = doc->find(id);
+        if (e == nullptr) continue;
+        if (e->components.contains("SpriteRenderer") || e->components.contains("MeshRenderer") || e->components.contains("Text3D") || e->components.contains("CsgBrush") || e->components.contains("TileLayer2D"))
+            return true;
+    }
+    float lo[3], hi[3];
+    return scene_view(s).selection_bounds(lo, hi);
+}
+
 void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view) {
-    if (!s.camera.mode_2d || !s.overlays || view.width <= 1.0f || view.height <= 1.0f) return;
+    if (!s.overlays || !s.camera.mode_2d || view.width <= 1.0f || view.height <= 1.0f) return;
     const Camera ec = effective_scene_camera(s, view.width, view.height);
     const Scene2DCameraInfo cam = scene_2d_camera_info(s);
     const float world_per_pt = (2.0f * ec.ortho_size) / view.height;
@@ -726,8 +1012,8 @@ void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view)
         }
     }
 
-    // 5. Rect tool size readout in pixels beside metres.
-    if (s.tool == "rect" && !s.selection().empty()) {
+    // 5. Rect tool size readout in pixels beside metres (only for entities with visual bounds).
+    if (s.tool == "rect" && !s.selection().empty() && (selection_has_2d_visual_bounds(s) || !selected_has_2d_component_handles(s))) {
         const GizmoFrame gf = gizmo_frame(s, view.width, view.height);
         if (gf.valid && gf.tool) {
             const float wm = std::fabs(gf.rect[2] - gf.rect[0]);
@@ -738,6 +1024,280 @@ void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view)
             const float by = to_sy(gf.centre[1] + gf.rect[1]) + 6.0f;
             const std::string tag = format_trim(static_cast<double>(wpx)) + " x " + format_trim(static_cast<double>(hpx)) + " px  (" + format_trim(static_cast<double>(wm)) + " x " + format_trim(static_cast<double>(hm)) + " m)";
             draw_pill(out, view, bx, by, tag, ui::Color::rgba(0.08f, 0.10f, 0.14f, 0.86f), ui::Color::rgba(0.92f, 0.95f, 1.0f, 1.0f));
+        }
+    }
+}
+
+void record_scene_2d_overlays(GizmoRecorder& r) {
+    Session& s = r.s;
+    const scene::Document& doc = r.doc;
+    if (!s.overlays) return;
+    if (!s.view_overlays.colliders_2d && !s.view_overlays.lights_2d && !s.view_overlays.occluders_2d && !s.view_overlays.camera_2d) return;
+
+    const auto emit_loop = [&](const std::vector<schema::Vec3>& pts, float lw, const ui::Color& col, bool closed) {
+        if (pts.size() < 2) return;
+        for (std::size_t i = 0; i + 1 < pts.size(); ++i) r.add(GizmoKind::Line, pts[i], pts[i + 1], {}, lw, col);
+        if (closed && pts.size() >= 3) r.add(GizmoKind::Line, pts.back(), pts.front(), {}, lw, col);
+    };
+
+    // 1. XY collider outlines (Collider Box/Sphere/Capsule/Cylinder and CharacterMotor).
+    if (s.view_overlays.colliders_2d) {
+        for (const scene::LocalId id : doc.all()) {
+            if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
+            const scene::Entity* e = doc.find(id);
+            if (e == nullptr) continue;
+            const bool is_2d = s.camera.mode_2d || has_body_2d_context(doc, *e);
+            if (!is_2d) continue;
+            const bool sel = r.selection.contains(id.value);
+            const Aff2D wm = world_aff(doc, id);
+            if (const auto ci = e->components.find("Collider"); ci != e->components.end()) {
+                r.begin(id, "Collider");
+                const Value& c = ci->second;
+                std::string shape = "Box";
+                if (const Value* sv = c.find("shape"); sv != nullptr && sv->type() == Type::String) shape = sv->as_string();
+                double sz[3] = {1.0, 1.0, 1.0}, ctr[3] = {0.0, 0.0, 0.0}, rot[4] = {0.0, 0.0, 0.0, 1.0};
+                (void)read_doubles(c.find("size"), 3, sz);
+                (void)read_doubles(c.find("center"), 3, ctr);
+                (void)read_doubles(c.find("rotation"), 4, rot);
+                const bool trigger = read_bool(c, "trigger", false);
+                const bool one_way = !trigger && has_one_way_body_2d(doc, *e);
+                const float alpha = sel ? 0.92f : 0.62f;
+                const ui::Color col = trigger ? ui::Color::rgba(0.32f, 0.78f, 0.98f, alpha) : ui::Color::rgba(0.30f, 0.90f, 0.48f, alpha);
+                const float lw = sel ? 1.8f : 1.3f;
+                const double qlen = std::sqrt(rot[0] * rot[0] + rot[1] * rot[1] + rot[2] * rot[2] + rot[3] * rot[3]);
+                const double qx = qlen > 1e-12 ? rot[0] / qlen : 0.0, qy = qlen > 1e-12 ? rot[1] / qlen : 0.0;
+                const double qz = qlen > 1e-12 ? rot[2] / qlen : 0.0, qw = qlen > 1e-12 ? rot[3] / qlen : 1.0;
+                Aff2D loc;
+                loc.m[0] = 1.0 - 2.0 * (qy * qy + qz * qz); loc.m[1] = 2.0 * (qx * qy + qz * qw);
+                loc.m[3] = 2.0 * (qx * qy - qz * qw);       loc.m[4] = 1.0 - 2.0 * (qx * qx + qz * qz);
+                loc.m[9] = ctr[0]; loc.m[10] = ctr[1]; loc.m[11] = ctr[2];
+                const Aff2D cm = mul_aff(wm, loc);
+                const auto pt_of = [&](double lx, double ly) -> schema::Vec3 {
+                    return {static_cast<float>(cm.m[0] * lx + cm.m[3] * ly + cm.m[9]),
+                            static_cast<float>(cm.m[1] * lx + cm.m[4] * ly + cm.m[10]),
+                            static_cast<float>(cm.m[11])};
+                };
+                std::vector<schema::Vec3> pts;
+                if (shape == "Sphere") {
+                    const double rad = std::max(0.005, sz[0] * 0.5);
+                    pts.reserve(32);
+                    for (int k = 0; k < 32; ++k) {
+                        const double a = 2.0 * kPiD * static_cast<double>(k) / 32.0;
+                        pts.push_back(pt_of(std::cos(a) * rad, std::sin(a) * rad));
+                    }
+                    emit_loop(pts, lw, col, true);
+                } else if (shape == "Capsule") {
+                    const double rad = std::max(0.005, sz[0] * 0.5);
+                    const double half_seg = std::max(0.0, sz[1] * 0.5 - rad);
+                    pts.reserve(34);
+                    for (int k = 0; k <= 16; ++k) {
+                        const double a = kPiD * static_cast<double>(k) / 16.0;
+                        pts.push_back(pt_of(std::cos(a) * rad, half_seg + std::sin(a) * rad));
+                    }
+                    for (int k = 0; k <= 16; ++k) {
+                        const double a = kPiD + kPiD * static_cast<double>(k) / 16.0;
+                        pts.push_back(pt_of(std::cos(a) * rad, -half_seg + std::sin(a) * rad));
+                    }
+                    emit_loop(pts, lw, col, true);
+                } else if (shape == "Box" || shape == "Cylinder") {
+                    const double hx = std::max(0.005, sz[0] * 0.5), hy = std::max(0.005, sz[1] * 0.5);
+                    pts = {pt_of(-hx, -hy), pt_of(hx, -hy), pt_of(hx, hy), pt_of(-hx, hy)};
+                    emit_loop(pts, lw, col, true);
+                    if (one_way) {
+                        const ui::Color accent = ui::Color::rgba(0.65f, 1.0f, 0.45f, 0.96f);
+                        r.add(GizmoKind::Line, pts[3], pts[2], {}, lw + 1.4f, accent);
+                        const double chev = std::clamp(std::min(hx, hy) * 0.35, 0.08, 0.30);
+                        const schema::Vec3 tip = pt_of(0.0, hy + chev);
+                        r.add(GizmoKind::Line, pt_of(-chev * 0.8, hy + chev * 0.25), tip, {}, 1.5f, accent);
+                        r.add(GizmoKind::Line, pt_of(chev * 0.8, hy + chev * 0.25), tip, {}, 1.5f, accent);
+                    }
+                }
+            }
+            if (const auto mi = e->components.find("CharacterMotor"); mi != e->components.end()) {
+                r.begin(id, "CharacterMotor");
+                const double rad = std::max(0.01, read_num(mi->second, "radius", 0.35));
+                const double h = std::max(2.0 * rad, read_num(mi->second, "height", 1.8));
+                const double cy_lo = rad, cy_hi = h - rad;
+                const ui::Color col = ui::Color::rgba(0.25f, 0.92f, 0.72f, sel ? 0.92f : 0.62f);
+                const float lw = sel ? 1.8f : 1.3f;
+                const auto pt_m = [&](double lx, double ly) -> schema::Vec3 {
+                    return {static_cast<float>(wm.m[0] * lx + wm.m[3] * ly + wm.m[9]),
+                            static_cast<float>(wm.m[1] * lx + wm.m[4] * ly + wm.m[10]),
+                            static_cast<float>(wm.m[11])};
+                };
+                std::vector<schema::Vec3> pts;
+                pts.reserve(34);
+                for (int k = 0; k <= 16; ++k) {
+                    const double a = kPiD * static_cast<double>(k) / 16.0;
+                    pts.push_back(pt_m(std::cos(a) * rad, cy_hi + std::sin(a) * rad));
+                }
+                for (int k = 0; k <= 16; ++k) {
+                    const double a = kPiD + kPiD * static_cast<double>(k) / 16.0;
+                    pts.push_back(pt_m(std::cos(a) * rad, cy_lo + std::sin(a) * rad));
+                }
+                emit_loop(pts, lw, col, true);
+            }
+        }
+    }
+
+    // 2. 2D light overlays (Point range ring, Spot cone/arc/direction, Directional shadow reach rays).
+    if (s.view_overlays.lights_2d) {
+        for (const scene::LocalId id : doc.all()) {
+            if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
+            const scene::Entity* e = doc.find(id);
+            if (e == nullptr) continue;
+            const auto li = e->components.find("Light2D");
+            if (li == e->components.end()) continue;
+            r.begin(id, "Light2D");
+            const bool sel = r.selection.contains(id.value);
+            const Light2DInfo info = read_light2d_info(doc, id, li->second);
+            ui::Color wire = info.color;
+            wire.a = sel ? 0.92f : 0.45f;
+            ui::Color soft = info.color;
+            soft.a = sel ? 0.48f : 0.24f;
+            const float lw = sel ? 1.8f : 1.2f;
+            const schema::Vec3 orig{static_cast<float>(info.ox), static_cast<float>(info.oy), static_cast<float>(info.oz)};
+            if (info.kind == 0) {
+                std::vector<schema::Vec3> ring;
+                ring.reserve(48);
+                for (int k = 0; k < 48; ++k) {
+                    const double a = 2.0 * kPiD * static_cast<double>(k) / 48.0;
+                    ring.push_back({static_cast<float>(info.ox + std::cos(a) * info.range),
+                                    static_cast<float>(info.oy + std::sin(a) * info.range),
+                                    static_cast<float>(info.oz)});
+                }
+                emit_loop(ring, lw, wire, true);
+            } else if (info.kind == 1) {
+                const double base_ang = std::atan2(info.wdy, info.wdx);
+                const double half = info.cone * kPiD / 360.0;
+                std::vector<schema::Vec3> arc;
+                arc.reserve(25);
+                for (int k = 0; k <= 24; ++k) {
+                    const double a = base_ang - half + (2.0 * half) * static_cast<double>(k) / 24.0;
+                    arc.push_back({static_cast<float>(info.ox + std::cos(a) * info.range),
+                                   static_cast<float>(info.oy + std::sin(a) * info.range),
+                                   static_cast<float>(info.oz)});
+                }
+                r.add(GizmoKind::Line, orig, arc.front(), {}, lw, wire);
+                r.add(GizmoKind::Line, orig, arc.back(), {}, lw, wire);
+                emit_loop(arc, lw, wire, false);
+                const double dash_step = std::max(0.25, info.range / 12.0);
+                for (const double sign : {-1.0, 1.0}) {
+                    const double ia = base_ang + sign * half * 0.8;
+                    const schema::Vec3 tip{static_cast<float>(info.ox + std::cos(ia) * info.range),
+                                           static_cast<float>(info.oy + std::sin(ia) * info.range),
+                                           static_cast<float>(info.oz)};
+                    add_dashed_line(r, orig, tip, 1.1f, soft, dash_step);
+                }
+                const schema::Vec3 dir_tip{static_cast<float>(info.ox + info.wdx * info.range),
+                                           static_cast<float>(info.oy + info.wdy * info.range),
+                                           static_cast<float>(info.oz)};
+                add_dashed_line(r, orig, dir_tip, 1.2f, soft, dash_step);
+            } else {
+                const double px = -info.wdy, py = info.wdx;
+                const double bar = std::clamp(info.range * 0.25, 0.4, 2.0);
+                const schema::Vec3 b0{static_cast<float>(info.ox - px * bar), static_cast<float>(info.oy - py * bar), static_cast<float>(info.oz)};
+                const schema::Vec3 b1{static_cast<float>(info.ox + px * bar), static_cast<float>(info.oy + py * bar), static_cast<float>(info.oz)};
+                r.add(GizmoKind::Line, b0, b1, {}, lw, wire);
+                for (const double off : {-bar * 0.75, 0.0, bar * 0.75}) {
+                    const schema::Vec3 s0{static_cast<float>(info.ox + px * off), static_cast<float>(info.oy + py * off), static_cast<float>(info.oz)};
+                    const schema::Vec3 s1{static_cast<float>(info.ox + px * off + info.wdx * info.range),
+                                          static_cast<float>(info.oy + py * off + info.wdy * info.range),
+                                          static_cast<float>(info.oz)};
+                    r.add(GizmoKind::Line, s0, s1, {}, off == 0.0 ? lw : 1.2f, off == 0.0 ? wire : soft);
+                }
+            }
+            r.add(GizmoKind::Marker, orig, {6.0f, 6.0f, 1.0f}, {}, 6.0f, wire);
+        }
+    }
+
+    // 3. 2D shadow outlines (Occluder2D segments with side ticks).
+    if (s.view_overlays.occluders_2d) {
+        for (const scene::LocalId id : doc.all()) {
+            if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
+            const scene::Entity* e = doc.find(id);
+            if (e == nullptr) continue;
+            const auto oi = e->components.find("Occluder2D");
+            if (oi == e->components.end()) continue;
+            r.begin(id, "Occluder2D");
+            const bool sel = r.selection.contains(id.value);
+            double pa[2] = {-0.5, 0.0}, pb[2] = {0.5, 0.0};
+            (void)read_doubles(oi->second.find("a"), 2, pa);
+            (void)read_doubles(oi->second.find("b"), 2, pb);
+            const Aff2D wm = world_aff(doc, id);
+            const double ax = wm.m[0] * pa[0] + wm.m[3] * pa[1] + wm.m[9];
+            const double ay = wm.m[1] * pa[0] + wm.m[4] * pa[1] + wm.m[10];
+            const double bx = wm.m[0] * pb[0] + wm.m[3] * pb[1] + wm.m[9];
+            const double by = wm.m[1] * pb[0] + wm.m[4] * pb[1] + wm.m[10];
+            const float wz = static_cast<float>(wm.m[11]);
+            const schema::Vec3 va{static_cast<float>(ax), static_cast<float>(ay), wz};
+            const schema::Vec3 vb{static_cast<float>(bx), static_cast<float>(by), wz};
+            const ui::Color col = ui::Color::rgba(0.98f, 0.54f, 0.22f, sel ? 0.96f : 0.65f);
+            r.add(GizmoKind::Line, va, vb, {}, sel ? 2.4f : 1.6f, col);
+            const double dx = bx - ax, dy = by - ay;
+            const double wlen = std::hypot(dx, dy);
+            if (wlen > 1e-4) {
+                const double tick = std::clamp(wlen * 0.12, 0.08, 0.35);
+                const double nx = (-dy / wlen) * tick, ny = (dx / wlen) * tick;
+                const double mx = (ax + bx) * 0.5, my = (ay + by) * 0.5;
+                r.add(GizmoKind::Line, {static_cast<float>(mx - nx), static_cast<float>(my - ny), wz},
+                      {static_cast<float>(mx + nx), static_cast<float>(my + ny), wz}, {}, 1.4f, col);
+            }
+            if (!sel) {
+                r.add(GizmoKind::Marker, va, {5.0f, 5.0f, 1.0f}, {}, 5.0f, col);
+                r.add(GizmoKind::Marker, vb, {5.0f, 5.0f, 1.0f}, {}, 5.0f, col);
+            }
+        }
+    }
+
+    // 4. 2D camera overlays (frame, dead-zone margins and follow offset).
+    if (s.view_overlays.camera_2d) {
+        for (const scene::LocalId id : doc.all()) {
+            if (mark_of(s.edit_marks.hidden, doc, id) != Mark::None) continue;
+            const scene::Entity* e = doc.find(id);
+            if (e == nullptr) continue;
+            const auto ci = e->components.find("Camera2D");
+            if (ci == e->components.end()) continue;
+            r.begin(id, "Camera2D");
+            const bool sel = r.selection.contains(id.value);
+            const Camera2DGeom g = read_camera2d_geom(doc, id, ci->second);
+            const float wz = static_cast<float>(g.cz);
+            const ui::Color frame_col = ui::Color::rgba(0.96f, 0.82f, 0.34f, sel ? 0.94f : 0.48f);
+            const float lw = sel ? 1.8f : 1.2f;
+            const schema::Vec3 fl_t{static_cast<float>(g.cx - g.hw), static_cast<float>(g.cy + g.hh), wz};
+            const schema::Vec3 fr_t{static_cast<float>(g.cx + g.hw), static_cast<float>(g.cy + g.hh), wz};
+            const schema::Vec3 fr_b{static_cast<float>(g.cx + g.hw), static_cast<float>(g.cy - g.hh), wz};
+            const schema::Vec3 fl_b{static_cast<float>(g.cx - g.hw), static_cast<float>(g.cy - g.hh), wz};
+            emit_loop({fl_t, fr_t, fr_b, fl_b}, lw, frame_col, true);
+            if (sel) {
+                const std::string tag = std::to_string(core::saturate_cast<int>(std::round(g.ref_w))) + "x" +
+                                        std::to_string(core::saturate_cast<int>(std::round(g.ref_h))) + " (" + format_trim(g.ppu) + " PPU)";
+                auto& bytes = r.batch.text;
+                const std::uint32_t first = static_cast<std::uint32_t>(bytes.size());
+                bytes.insert(bytes.end(), tag.begin(), tag.end());
+                r.add(GizmoKind::Label, fl_t, {}, {}, 1.0f, ui::Color::rgba(0.98f, 0.86f, 0.45f, 1.0f), first, static_cast<std::uint32_t>(tag.size()));
+            }
+            const double dash_step = std::max(0.15, (g.hw + g.hh) * 0.04);
+            const bool has_margins = g.margins[0] > 1e-4 || g.margins[1] > 1e-4 || g.margins[2] > 1e-4 || g.margins[3] > 1e-4;
+            if (sel || has_margins) {
+                const ui::Color mcol = ui::Color::rgba(0.35f, 0.85f, 0.96f, sel ? 0.86f : 0.45f);
+                const schema::Vec3 ml_t{static_cast<float>(g.cx - g.margins[0]), static_cast<float>(g.cy + g.margins[3]), wz};
+                const schema::Vec3 mr_t{static_cast<float>(g.cx + g.margins[1]), static_cast<float>(g.cy + g.margins[3]), wz};
+                const schema::Vec3 mr_b{static_cast<float>(g.cx + g.margins[1]), static_cast<float>(g.cy - g.margins[2]), wz};
+                const schema::Vec3 ml_b{static_cast<float>(g.cx - g.margins[0]), static_cast<float>(g.cy - g.margins[2]), wz};
+                add_dashed_line(r, ml_t, mr_t, 1.3f, mcol, dash_step);
+                add_dashed_line(r, mr_t, mr_b, 1.3f, mcol, dash_step);
+                add_dashed_line(r, mr_b, ml_b, 1.3f, mcol, dash_step);
+                add_dashed_line(r, ml_b, ml_t, 1.3f, mcol, dash_step);
+            }
+            const bool has_offset = std::fabs(g.offset[0]) > 1e-4 || std::fabs(g.offset[1]) > 1e-4;
+            if (sel || has_offset || g.has_target) {
+                const ui::Color ocol = ui::Color::rgba(0.95f, 0.55f, 0.92f, sel ? 0.92f : 0.50f);
+                const schema::Vec3 base{static_cast<float>(g.off_base[0]), static_cast<float>(g.off_base[1]), wz};
+                const schema::Vec3 tgt{static_cast<float>(g.off_base[0] + g.offset[0]), static_cast<float>(g.off_base[1] + g.offset[1]), wz};
+                add_dashed_line(r, base, tgt, 1.3f, ocol, dash_step);
+                r.add(GizmoKind::Diamond, tgt, {5.0f, 5.0f, 1.0f}, {}, 5.0f, ocol);
+            }
         }
     }
 }

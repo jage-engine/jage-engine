@@ -8,6 +8,7 @@
 
 #include "jage/core/lifetime.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/physics/tiles.hpp"
 #include "jage/scene/prefab.hpp"
 
 // The edit mirror (manual 14, "Viewport"): the active document, prefabs expanded, instantiated into an ECS world of its own,
@@ -25,6 +26,8 @@ public:
 
     void refresh_scene_files();
     bool sync(std::string& error);                                   // nothing to do when document and undo sequence stand
+    // Streams tile layer sprites visually around the Scene view rect in Edit Mode without bodies, scripts or prefab instances.
+    bool stream_edit_tiles(const physics::TileViewRect& view, bool show, physics::TileStats& stats, std::string& error);
 
     // A reader takes up world() again whenever structure() moved and keeps no pointer across a frame; readers extract on the
     // editor thread one after another, since a renderer's extract composes LocalToWorld into the world it reads.
@@ -52,6 +55,7 @@ private:
 
     Session& s_;
     std::unique_ptr<ecs::World> world_;
+    std::unique_ptr<physics::TileStreamer> tile_streamer_;  // destroyed before world_ so its queries never dangle
     std::unique_ptr<scene::Document> expanded_;
     std::unique_ptr<scene::PrefabCache> prefabs_;  // without a window: prefab documents read for the mirror, until it rebuilds
     std::map<scene::LocalId, ecs::Entity> entities_;

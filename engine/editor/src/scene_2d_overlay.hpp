@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 
+#include "jage/editor/gizmo.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/ui/canvas.hpp"
@@ -69,7 +70,23 @@ void clear_scene_2d_snap_guides(Session& s);
 [[nodiscard]] bool set_entity_rect_size_2d(Session& s, scene::LocalId id, int axis, float metres, std::string& error);
 void link_scene_2d_commands() noexcept;
 
-// Paints active 2D overlays (pixel grid, cell grid, Game Pixels frame, snap guides, rect size badge).
+struct Scene2DHandle {
+    GizmoHandle handle = GizmoHandle::None;
+    scene::LocalId target{};
+    float at[3] = {0.0f, 0.0f, 0.0f};
+    float origin[3] = {0.0f, 0.0f, 0.0f};
+    float axis[3] = {1.0f, 0.0f, 0.0f};
+    double world_xy[6] = {1.0, 0.0, 0.0, 1.0, 0.0, 0.0};
+    double values[4] = {0.0, 0.0, 0.0, 0.0};
+    double extra[2] = {0.0, 0.0};
+    int kind = 0;
+};
+
+[[nodiscard]] std::vector<Scene2DHandle> scene_2d_component_handles(Session& s, float view_width, float view_height);
+[[nodiscard]] bool selected_has_2d_component_handles(Session& s);
+[[nodiscard]] bool selection_has_2d_visual_bounds(Session& s);
+
+// Paints active 2D screen overlays (pixel grid, cell grid, Game Pixels frame, snap guides, rect size badge).
 void paint_scene_2d_overlay(Session& s, ui::DrawList& out, const ui::Rect& view);
 
 // Paints the 2D drop footprint for images dragged into the flat Scene view.

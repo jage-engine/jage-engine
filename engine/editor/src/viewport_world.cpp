@@ -861,6 +861,7 @@ SceneView::Key SceneView::key() const {
         const GamePixelsCamera gp = game_pixels_camera(const_cast<Session&>(s_), width_, height_);
         if (gp.active) { k.gp_cam[0] = gp.view_camera.x; k.gp_cam[1] = gp.view_camera.y; k.gp_cam[2] = gp.view_camera.ortho_size; }
     }
+    k.overlay_tiles = s_.view_overlays.tiles;
     k.clean = clean_;
     k.neutral = s_.view_neutral && mode.post && !mode.own;
     k.exposure = c.exposure; k.post = c.post; k.ev100 = c.ev100;
@@ -868,6 +869,7 @@ SceneView::Key SceneView::key() const {
     k.marks = s_.edit_marks.revision;
     k.prefs = user_preferences_revision(s_);
     k.impostors = impostor_work().bound;
+    k.gizmos = core::hash_combine(k.gizmos, s_.view_overlays.revision);
     k.gizmos = core::hash_combine(k.gizmos, std::bit_cast<std::uint32_t>(scale_));
     k.gizmos = core::hash_combine(k.gizmos, wanted() && !picture_ ? 1u : 0u);
     k.grid = s_.snap.enabled ? s_.snap.move : 1.0f;
@@ -2550,6 +2552,24 @@ std::vector<std::uint64_t> SceneView::marked_entities(const std::set<std::uint64
     }
     std::sort(out.begin(), out.end());
     out.erase(std::unique(out.begin(), out.end()), out.end());
+    if (!out.empty()) {
+        std::vector<ecs::Entity> tile_walk;
+        ecs::Query rq(*world, ecs::QueryDesc{{ecs::type_id<physics::TileResident2D>()}, {}, {}, {}, false});
+        for (ecs::ChunkView& v : rq.chunks()) {
+            const auto res = v.get_read<physics::TileResident2D>();
+            for (std::uint32_t row = 0; row < v.count; ++row)
+                if (std::binary_search(out.begin(), out.end(), res[row].layer.id)) tile_walk.push_back(v.entities()[row]);
+        }
+        while (!tile_walk.empty()) {
+            const ecs::Entity e = tile_walk.back();
+            tile_walk.pop_back();
+            if (!world->alive(e)) continue;
+            out.push_back(e.id());
+            for (const schema::EntityRef c : ecs::children_of(*world, e)) tile_walk.push_back(ecs::Entity::from_id(c.id));
+        }
+        std::sort(out.begin(), out.end());
+        out.erase(std::unique(out.begin(), out.end()), out.end());
+    }
     return out;
 }
 
@@ -2573,6 +2593,9 @@ scene::LocalId SceneView::owner_of(std::uint64_t world_entity) {
     for (int hops = 0; hops < 64 && e.valid(); ++hops) {
         if (const auto it = owner_.find(e.id()); it != owner_.end()) return it->second;
         if (world == nullptr || !world->alive(e)) break;
+        if (const auto* res = world->get_read<physics::TileResident2D>(e); res != nullptr && res->layer.id != 0) {
+            if (const auto it = owner_.find(res->layer.id); it != owner_.end()) return it->second;
+        }
         e = ecs::parent_of(*world, e);
     }
     return {};
@@ -3061,6 +3084,73 @@ bool SceneView::draw_in_frame(std::string& error) {
                 sprite = clip->sample(tick, entered).sprite;
             }
         }
+    }
+    if (!s_.playing() && !showing_stream()) {
+        const float aspect = static_cast<float>(width_) / static_cast<float>(std::max(1u, height_));
+        const float rx = cam.world.m[0], ry = cam.world.m[1], rz = cam.world.m[2];
+        const float ux = cam.world.m[4], uy = cam.world.m[5], uz = cam.world.m[6];
+        const float fwx = -cam.world.m[8], fwy = -cam.world.m[9], fwz = -cam.world.m[10];
+        const float ex = cam.world.m[12], ey = cam.world.m[13], ez = cam.world.m[14];
+        physics::TileViewRect tile_rect{};
+        if (cam.camera.orthographic) {
+            const float hh = std::max(0.05f, cam.camera.ortho_size);
+            const float hw = hh * aspect;
+            if (std::fabs(fwz) > 0.05f) {
+                tile_rect.min_x = tile_rect.min_y = std::numeric_limits<float>::max();
+                tile_rect.max_x = tile_rect.max_y = std::numeric_limits<float>::lowest();
+                for (const float sx : {-hw, hw}) {
+                    for (const float sy : {-hh, hh}) {
+                        const float ox = ex + rx * sx + ux * sy;
+                        const float oy = ey + ry * sx + uy * sy;
+                        const float oz = ez + rz * sx + uz * sy;
+                        const float t = -oz / fwz;
+                        const float wx = ox + fwx * t, wy = oy + fwy * t;
+                        tile_rect.min_x = std::min(tile_rect.min_x, wx);
+                        tile_rect.max_x = std::max(tile_rect.max_x, wx);
+                        tile_rect.min_y = std::min(tile_rect.min_y, wy);
+                        tile_rect.max_y = std::max(tile_rect.max_y, wy);
+                    }
+                }
+            } else {
+                const float r = std::max(hw, hh);
+                tile_rect = {ex - r, ey - r, ex + r, ey + r};
+            }
+        } else {
+            const float th = std::tan(cam.camera.fov * kPi / 360.0f);
+            const float tw = th * aspect;
+            bool all_hit = true;
+            tile_rect.min_x = tile_rect.min_y = std::numeric_limits<float>::max();
+            tile_rect.max_x = tile_rect.max_y = std::numeric_limits<float>::lowest();
+            for (const float sx : {-tw, tw}) {
+                for (const float sy : {-th, th}) {
+                    const float dx = fwx + rx * sx + ux * sy;
+                    const float dy = fwy + ry * sx + uy * sy;
+                    const float dz = fwz + rz * sx + uz * sy;
+                    if (std::fabs(dz) < 1e-4f) { all_hit = false; break; }
+                    const float t = -ez / dz;
+                    if (!(t > 0.0f && t < 5000.0f)) { all_hit = false; break; }
+                    const float wx = ex + dx * t, wy = ey + dy * t;
+                    tile_rect.min_x = std::min(tile_rect.min_x, wx);
+                    tile_rect.max_x = std::max(tile_rect.max_x, wx);
+                    tile_rect.min_y = std::min(tile_rect.min_y, wy);
+                    tile_rect.max_y = std::max(tile_rect.max_y, wy);
+                }
+                if (!all_hit) break;
+            }
+            if (!all_hit) {
+                const float span = std::max(16.0f, s_.camera.focus * std::max(th, tw) * 2.0f);
+                const float cx = ex + fwx * s_.camera.focus, cy = ey + fwy * s_.camera.focus;
+                tile_rect = {cx - span, cy - span, cx + span, cy + span};
+            }
+        }
+        std::string tile_err;
+        if (!edit_mirror(s_).stream_edit_tiles(tile_rect, s_.view_overlays.tiles, edit_tile_stats_, tile_err) && !tile_err.empty() && tile_err != edit_tile_error_) {
+            edit_tile_error_ = tile_err;
+            s_.log(core::Severity::Warning, "viewport", "tile layer: " + tile_err);
+        } else if (tile_err.empty()) {
+            edit_tile_error_.clear();
+        }
+        if (edit_tile_stats_.loaded > 0 || edit_tile_stats_.unloaded > 0) hold_hidden(*world);
     }
     renderer_->render(*world, g, scene, rs);
     if (sampled.valid()) {

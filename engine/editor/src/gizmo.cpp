@@ -282,16 +282,32 @@ std::string_view handle_name(GizmoHandle h) noexcept {
         case GizmoHandle::PortalEdgeTop: return "portal-edge-top";
         case GizmoHandle::PortalEdgeBottom: return "portal-edge-bottom";
         case GizmoHandle::AuditionListener: return "audition-listener";
+        case GizmoHandle::Light2DRange: return "light2d-range";
+        case GizmoHandle::Light2DDirection: return "light2d-direction";
+        case GizmoHandle::Light2DConePos: return "light2d-cone+";
+        case GizmoHandle::Light2DConeNeg: return "light2d-cone-";
+        case GizmoHandle::Occluder2DA: return "occluder2d-a";
+        case GizmoHandle::Occluder2DB: return "occluder2d-b";
+        case GizmoHandle::Camera2DFrameLeft: return "camera2d-frame-left";
+        case GizmoHandle::Camera2DFrameRight: return "camera2d-frame-right";
+        case GizmoHandle::Camera2DFrameBottom: return "camera2d-frame-bottom";
+        case GizmoHandle::Camera2DFrameTop: return "camera2d-frame-top";
+        case GizmoHandle::Camera2DOffset: return "camera2d-offset";
+        case GizmoHandle::Camera2DMarginLeft: return "camera2d-margin-left";
+        case GizmoHandle::Camera2DMarginRight: return "camera2d-margin-right";
+        case GizmoHandle::Camera2DMarginBottom: return "camera2d-margin-bottom";
+        case GizmoHandle::Camera2DMarginTop: return "camera2d-margin-top";
     }
     return "";
 }
 
 bool parse_handle(std::string_view name, GizmoHandle& out) noexcept {
-    for (int i = 1; i <= static_cast<int>(GizmoHandle::AuditionListener); ++i) if (handle_name(static_cast<GizmoHandle>(i)) == name) { out = static_cast<GizmoHandle>(i); return true; }
+    for (int i = 1; i <= static_cast<int>(GizmoHandle::Camera2DMarginTop); ++i) if (handle_name(static_cast<GizmoHandle>(i)) == name) { out = static_cast<GizmoHandle>(i); return true; }
     return false;
 }
 
-bool component_handle(GizmoHandle h) noexcept { return h >= GizmoHandle::ZoneFaceXNeg && h <= GizmoHandle::AuditionListener; }
+bool component_handle(GizmoHandle h) noexcept { return h >= GizmoHandle::ZoneFaceXNeg && h <= GizmoHandle::Camera2DMarginTop; }
+bool component_2d_handle(GizmoHandle h) noexcept { return h >= GizmoHandle::Light2DRange && h <= GizmoHandle::Camera2DMarginTop; }
 
 namespace {
 // A component handle: where it stands and the world axis its drag moves along (the listener's: none, it moves in the view plane).
@@ -468,9 +484,14 @@ GizmoFrame gizmo_frame(Session& s, float width, float height, bool dragging) {
     const bool portal = !zone && doc != nullptr && selected_portal(s, p);
     float listener[3];
     const bool audition = audition_listener(s, listener, true);
-    if (!zone && !portal && !audition) return f;
+    const bool has_2d_comp = doc != nullptr && selected_has_2d_component_handles(s);
+    if (f.valid && s.camera.mode_2d && t == "rect" && has_2d_comp && !selection_has_2d_visual_bounds(s)) f.tool = false;
+    if (!zone && !portal && !audition && !has_2d_comp) return f;
     if (!f.valid) {
-        f = zone ? make_frame(s, *doc, {z.id}, z.id, false, false, "select", width, height) : portal ? make_frame(s, *doc, {p.id}, p.id, false, false, "select", width, height) : gizmo_frame_at(s, listener, nullptr, height);
+        if (zone) f = make_frame(s, *doc, {z.id}, z.id, false, false, "select", width, height);
+        else if (portal) f = make_frame(s, *doc, {p.id}, p.id, false, false, "select", width, height);
+        else if (has_2d_comp && !s.selection().empty()) f = make_frame(s, *doc, {s.selection().front()}, s.selection().front(), false, false, "select", width, height);
+        else f = gizmo_frame_at(s, listener, nullptr, height);
         f.tool = false;
     }
     f.components = true;
@@ -577,6 +598,17 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
 
 GizmoHandle gizmo_pick(Session& s, const GizmoFrame& f, float width, float height, float x, float y, float tolerance) {
     if (!f.valid) return GizmoHandle::None;
+    if (f.components) {
+        float best_2d = tolerance;
+        GizmoHandle hit_2d = GizmoHandle::None;
+        for (const Scene2DHandle& h : scene_2d_component_handles(s, width, height)) {
+            float hx = 0, hy = 0;
+            if (!project(s, width, height, v3(h.at), hx, hy)) continue;
+            const float d = std::sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy));
+            if (d < best_2d || (d <= best_2d && hit_2d == GizmoHandle::None)) { best_2d = d; hit_2d = h.handle; }
+        }
+        if (hit_2d != GizmoHandle::None) return hit_2d;
+    }
     if (f.tool) {
         const GizmoHandle hit = pick_tool(s, f, width, height, x, y, tolerance);
         if (hit != GizmoHandle::None || !f.components) return hit;
@@ -704,6 +736,35 @@ void paint_gizmo(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::R
         const float half = h.handle == GizmoHandle::ZoneRadius ? 4.5f : 4.0f;
         const float radii[4] = {h.handle == GizmoHandle::ZoneRadius ? half : 1.0f, h.handle == GizmoHandle::ZoneRadius ? half : 1.0f, h.handle == GizmoHandle::ZoneRadius ? half : 1.0f, h.handle == GizmoHandle::ZoneRadius ? half : 1.0f};
         out.rect(ui::Rect{x - half, y - half, half * 2, half * 2}, hot_one ? lit : handle, radii);
+    }
+    const ui::Color lit_2d = ui::Color::rgba(1.0f, 0.85f, 0.20f, 1.0f);
+    for (const Scene2DHandle& h : scene_2d_component_handles(s, r.width, r.height)) {
+        float sx = 0.0f, sy = 0.0f;
+        if (!project(s, r.width, r.height, v3(h.at), sx, sy)) continue;
+        sx += r.x;
+        sy += r.y;
+        const bool is_hot = h.handle == hot;
+        ui::Color fill = ui::Color::rgba(0.98f, 0.82f, 0.34f, 0.96f);
+        float half = 4.5f;
+        float radius = 4.5f;
+        if (h.handle >= GizmoHandle::Light2DRange && h.handle <= GizmoHandle::Light2DConeNeg) {
+            fill = h.handle == GizmoHandle::Light2DDirection ? ui::Color::rgba(0.45f, 0.88f, 1.0f, 0.96f) : ui::Color::rgba(1.0f, 0.90f, 0.42f, 0.96f);
+            radius = h.handle == GizmoHandle::Light2DDirection ? 1.5f : half;
+        } else if (h.handle == GizmoHandle::Occluder2DA || h.handle == GizmoHandle::Occluder2DB) {
+            fill = ui::Color::rgba(0.98f, 0.56f, 0.24f, 0.96f);
+            radius = 1.5f;
+        } else if (h.handle == GizmoHandle::Camera2DOffset) {
+            fill = ui::Color::rgba(0.95f, 0.55f, 0.92f, 0.96f);
+            radius = half;
+        } else if (h.handle >= GizmoHandle::Camera2DMarginLeft && h.handle <= GizmoHandle::Camera2DMarginTop) {
+            fill = ui::Color::rgba(0.35f, 0.85f, 0.96f, 0.96f);
+            half = 4.0f;
+            radius = 1.0f;
+        } else {
+            radius = 1.5f;
+        }
+        const float radii[4] = {radius, radius, radius, radius};
+        out.rect(ui::Rect{sx - half, sy - half, half * 2.0f, half * 2.0f}, is_hot ? lit_2d : fill, radii);
     }
 }
 
@@ -971,6 +1032,8 @@ struct DragState final : CommandState {
     float scale = 1, t0 = 0, size0[3] = {0, 0, 0}, radius0 = 0;
     Value wrote;                // the field after the last update
     V3 listener0, plane0, normal;
+    Scene2DHandle handle_2d;
+    V3 plane_hit0;
     bool has_bounds_2d = false;
     double lo0_2d[2] = {0.0, 0.0}, hi0_2d[2] = {0.0, 0.0}, pivot0_2d[2] = {0.0, 0.0};
     std::vector<Neighbour2D> neighbours_2d;
@@ -1633,6 +1696,11 @@ bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool snap_
         case GizmoHandle::ZoneFaceXNeg: case GizmoHandle::ZoneFaceXPos: case GizmoHandle::ZoneFaceYNeg: case GizmoHandle::ZoneFaceYPos:
         case GizmoHandle::ZoneFaceZNeg: case GizmoHandle::ZoneFaceZPos: case GizmoHandle::ZoneRadius: case GizmoHandle::AuditionListener:
         case GizmoHandle::PortalEdgeLeft: case GizmoHandle::PortalEdgeRight: case GizmoHandle::PortalEdgeTop: case GizmoHandle::PortalEdgeBottom:
+        case GizmoHandle::Light2DRange: case GizmoHandle::Light2DDirection: case GizmoHandle::Light2DConePos: case GizmoHandle::Light2DConeNeg:
+        case GizmoHandle::Occluder2DA: case GizmoHandle::Occluder2DB:
+        case GizmoHandle::Camera2DFrameLeft: case GizmoHandle::Camera2DFrameRight: case GizmoHandle::Camera2DFrameBottom: case GizmoHandle::Camera2DFrameTop:
+        case GizmoHandle::Camera2DOffset:
+        case GizmoHandle::Camera2DMarginLeft: case GizmoHandle::Camera2DMarginRight: case GizmoHandle::Camera2DMarginBottom: case GizmoHandle::Camera2DMarginTop:
             error = "a component handle edits its component, not the Transform";
             return false;
         case GizmoHandle::None: break;
@@ -1689,7 +1757,7 @@ bool component_continues(const DragState& d, const scene::Document& doc) {
     return now != nullptr && d.wrote.type() != core::json::Type::Null && core::json::write_line(*now) == core::json::write_line(d.wrote);
 }
 
-CommandResult component_update(Session& s, DragState& d, float x, float y, bool merge) {
+CommandResult component_update(Session& s, DragState& d, float x, float y, bool merge, bool snap_invert) {
     const Camera cam = effective_scene_camera(s, d.width, d.height);
     float eye[3], dir[3];
     view_ray(cam, d.width, d.height, x, y, eye, dir);
@@ -1704,20 +1772,96 @@ CommandResult component_update(Session& s, DragState& d, float x, float y, bool 
         o.emplace_back("listener", array_of({p.x, p.y, p.z}));
         return CommandResult::success(Value(std::move(o)));
     }
-    const float delta = (ray_axis(v3(eye), v3(dir), d.at, d.axis) - d.t0) / d.scale;
     Value value;
-    if (d.handle == GizmoHandle::ZoneRadius) {
-        value = Value(static_cast<double>(std::max(kMinZoneExtent, d.radius0 + delta)));
-    } else if (portal_handle(d.handle)) {
-        const int a = (static_cast<int>(d.handle) - static_cast<int>(GizmoHandle::PortalEdgeLeft)) / 2;
-        float size[2] = {d.size0[0], d.size0[1]};
-        size[a] = std::max(kMinZoneExtent, d.size0[a] + 2 * delta);
-        value = array_of({size[0], size[1]});
+    if (component_2d_handle(d.handle)) {
+        const Scene2DHandle& h2 = d.handle_2d;
+        V3 hit;
+        if (!ray_plane(v3(eye), v3(dir), V3{0.0f, 0.0f, h2.at[2]}, V3{0.0f, 0.0f, 1.0f}, hit))
+            return CommandResult::fail("the pointer's ray is parallel to the XY plane");
+        const auto inv_xy = [&](double wx, double wy, double& lx, double& ly) {
+            const double m0 = h2.world_xy[0], m1 = h2.world_xy[1], m2 = h2.world_xy[2], m3 = h2.world_xy[3];
+            const double det = m0 * m3 - m2 * m1;
+            if (std::fabs(det) > 1e-12) {
+                lx = (m3 * wx - m2 * wy) / det;
+                ly = (-m1 * wx + m0 * wy) / det;
+            } else {
+                lx = wx;
+                ly = wy;
+            }
+        };
+        if (d.handle == GizmoHandle::Light2DRange) {
+            const double dx = static_cast<double>(hit.x) - static_cast<double>(h2.origin[0]);
+            const double dy = static_cast<double>(hit.y) - static_cast<double>(h2.origin[1]);
+            const double r = h2.kind == 2 ? (dx * static_cast<double>(h2.axis[0]) + dy * static_cast<double>(h2.axis[1])) : std::hypot(dx, dy);
+            value = Value(tidy(std::clamp(r, 0.001, 10000.0)));
+        } else if (d.handle == GizmoHandle::Light2DDirection) {
+            const double wx = static_cast<double>(hit.x) - static_cast<double>(h2.origin[0]);
+            const double wy = static_cast<double>(hit.y) - static_cast<double>(h2.origin[1]);
+            double lx = h2.values[2], ly = h2.values[3];
+            inv_xy(wx, wy, lx, ly);
+            const double len = std::hypot(lx, ly);
+            if (len > 1e-6) { lx /= len; ly /= len; }
+            else { lx = h2.values[2]; ly = h2.values[3]; }
+            const double out_dir[2] = {tidy(lx), tidy(ly)};
+            value = array_of_d(out_dir, 2);
+        } else if (d.handle == GizmoHandle::Light2DConePos || d.handle == GizmoHandle::Light2DConeNeg) {
+            const double wx = static_cast<double>(hit.x) - static_cast<double>(h2.origin[0]);
+            const double wy = static_cast<double>(hit.y) - static_cast<double>(h2.origin[1]);
+            const double len = std::hypot(wx, wy);
+            double cone = h2.values[1];
+            if (len > 1e-6) {
+                const double cs = std::clamp((wx / len) * static_cast<double>(h2.axis[0]) + (wy / len) * static_cast<double>(h2.axis[1]), -1.0, 1.0);
+                cone = std::clamp(2.0 * std::acos(cs) * 180.0 / 3.14159265358979323846, 1.0, 179.0);
+            }
+            value = Value(tidy(cone));
+        } else if (d.handle == GizmoHandle::Occluder2DA || d.handle == GizmoHandle::Occluder2DB) {
+            double wx = static_cast<double>(hit.x), wy = static_cast<double>(hit.y);
+            if (s.camera.mode_2d && !snap_invert && (s.snap.pixel || s.snap.cell)) snap_point_2d(s, wx, wy);
+            double lx = 0.0, ly = 0.0;
+            inv_xy(wx - h2.world_xy[4], wy - h2.world_xy[5], lx, ly);
+            const double pt[2] = {tidy(lx), tidy(ly)};
+            value = array_of_d(pt, 2);
+        } else if (d.handle == GizmoHandle::Camera2DFrameLeft || d.handle == GizmoHandle::Camera2DFrameRight) {
+            const double sgn = d.handle == GizmoHandle::Camera2DFrameRight ? 1.0 : -1.0;
+            const double ppu = std::max(0.01, h2.values[2]);
+            const double new_hw = std::max(0.5 / ppu, h2.extra[0] + (static_cast<double>(hit.x) - static_cast<double>(d.plane_hit0.x)) * sgn);
+            const auto rw = std::clamp<std::int64_t>(std::llround(2.0 * new_hw * ppu), 1, 16384);
+            value = Value(rw);
+        } else if (d.handle == GizmoHandle::Camera2DFrameBottom || d.handle == GizmoHandle::Camera2DFrameTop) {
+            const double sgn = d.handle == GizmoHandle::Camera2DFrameTop ? 1.0 : -1.0;
+            const double ppu = std::max(0.01, h2.values[2]);
+            const double new_hh = std::max(0.5 / ppu, h2.extra[1] + (static_cast<double>(hit.y) - static_cast<double>(d.plane_hit0.y)) * sgn);
+            const auto rh = std::clamp<std::int64_t>(std::llround(2.0 * new_hh * ppu), 1, 16384);
+            value = Value(rh);
+        } else if (d.handle == GizmoHandle::Camera2DOffset) {
+            const double off[2] = {
+                tidy(h2.values[0] + (static_cast<double>(hit.x) - static_cast<double>(d.plane_hit0.x))),
+                tidy(h2.values[1] + (static_cast<double>(hit.y) - static_cast<double>(d.plane_hit0.y))),
+            };
+            value = array_of_d(off, 2);
+        } else {
+            double m[4] = {h2.values[0], h2.values[1], h2.values[2], h2.values[3]};
+            if (d.handle == GizmoHandle::Camera2DMarginLeft) m[0] = tidy(std::max(0.0, h2.values[0] + (static_cast<double>(d.plane_hit0.x) - static_cast<double>(hit.x))));
+            else if (d.handle == GizmoHandle::Camera2DMarginRight) m[1] = tidy(std::max(0.0, h2.values[1] + (static_cast<double>(hit.x) - static_cast<double>(d.plane_hit0.x))));
+            else if (d.handle == GizmoHandle::Camera2DMarginBottom) m[2] = tidy(std::max(0.0, h2.values[2] + (static_cast<double>(d.plane_hit0.y) - static_cast<double>(hit.y))));
+            else if (d.handle == GizmoHandle::Camera2DMarginTop) m[3] = tidy(std::max(0.0, h2.values[3] + (static_cast<double>(hit.y) - static_cast<double>(d.plane_hit0.y))));
+            value = array_of_d(m, 4);
+        }
     } else {
-        const int a = (static_cast<int>(d.handle) - static_cast<int>(GizmoHandle::ZoneFaceXNeg)) / 2;
-        float size[3] = {d.size0[0], d.size0[1], d.size0[2]};
-        size[a] = std::max(kMinZoneExtent, d.size0[a] + 2 * delta);
-        value = array_of({size[0], size[1], size[2]});
+        const float delta = (ray_axis(v3(eye), v3(dir), d.at, d.axis) - d.t0) / d.scale;
+        if (d.handle == GizmoHandle::ZoneRadius) {
+            value = Value(static_cast<double>(std::max(kMinZoneExtent, d.radius0 + delta)));
+        } else if (portal_handle(d.handle)) {
+            const int a = (static_cast<int>(d.handle) - static_cast<int>(GizmoHandle::PortalEdgeLeft)) / 2;
+            float size[2] = {d.size0[0], d.size0[1]};
+            size[a] = std::max(kMinZoneExtent, d.size0[a] + 2 * delta);
+            value = array_of({size[0], size[1]});
+        } else {
+            const int a = (static_cast<int>(d.handle) - static_cast<int>(GizmoHandle::ZoneFaceXNeg)) / 2;
+            float size[3] = {d.size0[0], d.size0[1], d.size0[2]};
+            size[a] = std::max(kMinZoneExtent, d.size0[a] + 2 * delta);
+            value = array_of({size[0], size[1], size[2]});
+        }
     }
     const CommandResult r = s.run("property.set", Value(Object{{"id", Value(d.target.str())}, {"type", Value(d.type)}, {"field", Value(d.field)}, {"value", value}, {"merge", Value(merge)}}));
     if (!r.ok) return r;
@@ -1728,25 +1872,53 @@ CommandResult component_update(Session& s, DragState& d, float x, float y, bool 
     return CommandResult::success(Value(std::move(o)));
 }
 
-CommandResult start_component_drag(Session& s, DragState& d, const scene::Document* doc, GizmoHandle handle, float x, float y) {
+CommandResult start_component_drag(Session& s, DragState& d, const scene::Document* doc, GizmoHandle handle, float x, float y, bool snap_invert) {
     d.component = true;
     d.handle = handle;
     d.doc = doc;
     d.wrote = Value();
     d.starts.clear();
-    ComponentHandle at;
-    for (const ComponentHandle& h : component_handles(s, d.width, d.height)) if (h.handle == handle) at = h;
-    if (at.handle == GizmoHandle::None) { d.component = false; return CommandResult::fail("no " + std::string(handle_name(handle)) + " handle stands: select one entity with an AudioZone or an AudioPortal, or start the audition"); }
     const Camera cam = effective_scene_camera(s, d.width, d.height);
     float eye[3], dir[3];
     view_ray(cam, d.width, d.height, d.x0, d.y0, eye, dir);
+    if (component_2d_handle(handle)) {
+        Scene2DHandle found;
+        for (const Scene2DHandle& h2 : scene_2d_component_handles(s, d.width, d.height)) if (h2.handle == handle) { found = h2; break; }
+        if (found.handle == GizmoHandle::None) {
+            d.component = false;
+            return CommandResult::fail("no " + std::string(handle_name(handle)) + " handle stands: select one unlocked entity with that 2D component and keep its overlay on");
+        }
+        if (!ray_plane(v3(eye), v3(dir), V3{0.0f, 0.0f, found.at[2]}, V3{0.0f, 0.0f, 1.0f}, d.plane_hit0)) {
+            d.component = false;
+            return CommandResult::fail("the pointer's ray is parallel to the XY plane");
+        }
+        d.handle_2d = found;
+        d.target = found.target;
+        if (handle >= GizmoHandle::Light2DRange && handle <= GizmoHandle::Light2DConeNeg) {
+            d.type = "Light2D";
+            d.field = handle == GizmoHandle::Light2DRange ? "range" : (handle == GizmoHandle::Light2DDirection ? "direction" : "cone");
+        } else if (handle == GizmoHandle::Occluder2DA || handle == GizmoHandle::Occluder2DB) {
+            d.type = "Occluder2D";
+            d.field = handle == GizmoHandle::Occluder2DA ? "a" : "b";
+        } else {
+            d.type = "Camera2D";
+            if (handle == GizmoHandle::Camera2DFrameLeft || handle == GizmoHandle::Camera2DFrameRight) d.field = "reference_width";
+            else if (handle == GizmoHandle::Camera2DFrameBottom || handle == GizmoHandle::Camera2DFrameTop) d.field = "reference_height";
+            else if (handle == GizmoHandle::Camera2DOffset) d.field = "offset";
+            else d.field = "margins";
+        }
+        return component_update(s, d, x, y, false, snap_invert);
+    }
+    ComponentHandle at;
+    for (const ComponentHandle& h : component_handles(s, d.width, d.height)) if (h.handle == handle) at = h;
+    if (at.handle == GizmoHandle::None) { d.component = false; return CommandResult::fail("no " + std::string(handle_name(handle)) + " handle stands: select one entity with an AudioZone or an AudioPortal, or start the audition"); }
     if (handle == GizmoHandle::AuditionListener) {
         float rt[3], up[3], fw[3];
         camera_axes(cam, rt, up, fw);
         d.listener0 = at.at;
         d.normal = v3(fw);
         if (!ray_plane(v3(eye), v3(dir), d.listener0, d.normal, d.plane0)) { d.component = false; return CommandResult::fail("the pointer's ray misses the listener's plane"); }
-        return component_update(s, d, x, y, false);
+        return component_update(s, d, x, y, false, snap_invert);
     }
     if (portal_handle(handle)) {
         PortalShape p;
@@ -1761,7 +1933,7 @@ CommandResult start_component_drag(Session& s, DragState& d, const scene::Docume
         d.size0[0] = p.size[0];
         d.size0[1] = p.size[1];
         d.size0[2] = 0;
-        return component_update(s, d, x, y, false);
+        return component_update(s, d, x, y, false, snap_invert);
     }
     ZoneShape z;
     if (!selected_zone(s, z)) { d.component = false; return CommandResult::fail("select one entity with an AudioZone"); }
@@ -1774,7 +1946,7 @@ CommandResult start_component_drag(Session& s, DragState& d, const scene::Docume
     d.t0 = ray_axis(v3(eye), v3(dir), d.at, d.axis);
     for (int i = 0; i < 3; ++i) d.size0[i] = z.size[i];
     d.radius0 = z.radius;
-    return component_update(s, d, x, y, false);
+    return component_update(s, d, x, y, false, snap_invert);
 }
 
 CommandResult drag_field(Session& s, DragState& d, const FieldHandle& bound, float w, float h,
@@ -1843,6 +2015,12 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     SceneView& view = scene_view(s);
     const float w = static_cast<float>(a.num("width", static_cast<double>(static_cast<float>(view.width()) / view.scale()))), h = static_cast<float>(a.num("height", static_cast<double>(static_cast<float>(view.height()) / view.scale())));
     if (a.get("x") == nullptr || a.get("y") == nullptr) return CommandResult::fail("x and y name the point");
+    if (const std::string id_str = a.str("id"); !id_str.empty()) {
+        const scene::Document* doc = edited(s);
+        const scene::LocalId want = scene::LocalId::parse(id_str);
+        if (doc == nullptr || !want.valid() || doc->find(want) == nullptr) return CommandResult::fail("no entity " + id_str);
+        s.select({want}, want);
+    }
     const GizmoFrame f = gizmo_frame(s, w, h);
     const auto x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
     const GizmoHandle hit = f.valid ? gizmo_pick(s, f, w, h, x, y, static_cast<float>(a.num("tolerance", static_cast<double>(kGizmoTolerance)))) : GizmoHandle::None;
@@ -1895,6 +2073,11 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
     const float x0 = static_cast<float>(a.num("x0")), y0 = static_cast<float>(a.num("y0")), x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
     const scene::Document* doc = edited(s);
     if (doc == nullptr) return CommandResult::fail("no active scene");
+    if (const std::string id_str = a.str("id"); !id_str.empty()) {
+        const scene::LocalId want = scene::LocalId::parse(id_str);
+        if (!want.valid() || doc->find(want) == nullptr) return CommandResult::fail("no entity " + id_str);
+        s.select({want}, want);
+    }
     DragState& d = drag_state(s);
     GizmoHandle handle = GizmoHandle::None;
     const std::string name = a.str("handle");
@@ -1921,7 +2104,7 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
     if (!name.empty() && !parse_handle(name, handle)) return CommandResult::fail("unknown handle " + name);
     if (d.component) {
         if (d.doc == static_cast<const void*>(doc) && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && (handle == GizmoHandle::None || handle == d.handle) && component_continues(d, *doc))
-            return component_update(s, d, x, y, true);
+            return component_update(s, d, x, y, true, a.flag("snap"));
         d.component = false;
         d.wrote = Value();
     }
@@ -1943,7 +2126,7 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
         if (component_handle(handle)) {
             d.x0 = x0; d.y0 = y0; d.width = w; d.height = h;
             d.written.clear();
-            return start_component_drag(s, d, doc, handle, x, y);
+            return start_component_drag(s, d, doc, handle, x, y, a.flag("snap"));
         }
         std::string error;
         if (!snapshot(s, *doc, movable(s, *doc, s.selection()), d.starts, error)) return CommandResult::fail(error);
@@ -2264,13 +2447,15 @@ CommandResult transform_scale(Session& s, const CommandArgs& a) {
 }
 
 constexpr CommandParam kGizmoPick[] = {{"x", "number", "viewport point from the left", true}, {"y", "number", "viewport point from the top", true},
-    {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false}, {"tolerance", "number", "hit distance in points (8)", false}};
+    {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false}, {"tolerance", "number", "hit distance in points (8)", false},
+    {"id", "string", "entity id to select before picking (default: the current selection)", false}};
 constexpr CommandParam kGizmoDrag[] = {{"x0", "number", "where the drag began, viewport points from the left", true}, {"y0", "number", "from the top", true},
     {"x", "number", "where the pointer is now", true}, {"y", "number", "", true}, {"handle", "string", "the handle (gizmo.pick's name); empty: the one at x0 y0", false},
     {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false},
     {"entity", "string", "select this entity to drag a bound field handle at x0 y0", false},
     {"snap", "bool", "inverts view.snap for this drag (Command or Ctrl held)", false}, {"symmetric", "bool", "rect handles resize about the centre (Alt held)", false},
-    {"live", "bool", "a pointer still moving: meshes not read yet stand in by their bounds", false}};
+    {"live", "bool", "a pointer still moving: meshes not read yet stand in by their bounds", false},
+    {"id", "string", "entity id to select before dragging (default: the current selection)", false}};
 constexpr CommandParam kMove[] = {{"x", "number", "metres along the frame's x", false}, {"y", "number", "metres along y", false}, {"z", "number", "metres along z", false},
     {"ids", "array", "entities (default: the selection; a selected parent carries its children)", false}, {"space", "string", "global or local (view.space)", false}};
 constexpr CommandParam kDropDown[] = {
@@ -2287,8 +2472,8 @@ constexpr CommandParam kScale[] = {{"x", "number", "factor along the frame's x (
     {"ids", "array", "entities (default: the selection)", false}, {"space", "string", "global or local (view.space)", false}, {"pivot", "string", "pivot or center (view.pivot)", false}};
 }  // namespace
 
-JAGE_EDITOR_COMMAND("gizmo.pick", "Pick Gizmo Handle", "View", "", "the handle under a viewport point with its origin and world size, or the entity of a pickable Scene gizmo", kGizmoPick, &gizmo_pick_command, true, true, false, None);
-JAGE_EDITOR_COMMAND("gizmo.drag", "Drag Gizmo Handle", "View", "", "drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a field handle sets its bound component property", kGizmoDrag, &gizmo_drag_command, true, true, false, None);
+JAGE_EDITOR_COMMAND("gizmo.pick", "Pick Gizmo Handle", "View", "", "the handle under a viewport point with its origin and world size: a selected 2D light, shadow outline or 2D camera handle, the active tool's handles, an audio component handle, or the entity of a pickable Scene gizmo", kGizmoPick, &gizmo_pick_command, true, true, false, None);
+JAGE_EDITOR_COMMAND("gizmo.drag", "Drag Gizmo Handle", "View", "", "drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; component handles edit AudioZone, AudioPortal, Light2D, Occluder2D and Camera2D fields, a field handle sets its bound component property", kGizmoDrag, &gizmo_drag_command, true, true, false, None);
 JAGE_EDITOR_COMMAND("transform.move", "Move By", "Entity", "", "moves the entities by metres along the world or the primary's axes; one undo step", kMove, &transform_move, true, true, true, None);
 JAGE_EDITOR_COMMAND("transform.drop", "Drop to Ground", "Entity", "End", "sets the entities down onto the mesh, greybox, terrain, water or collider below them, optionally aligned to the surface normal; one undo step", kDropDown, &transform_drop, true, true, true, None);
 JAGE_EDITOR_COMMAND("transform.snap", "Snap to Grid", "Entity", "", "moves each entity to the nearest point of the world grid of the move step (view.snap); one undo step", kSnapToGrid, &transform_snap, true, true, true, None);

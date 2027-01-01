@@ -173,11 +173,11 @@ struct GizmoState final : CommandState {
     std::vector<GizmoDrawer> unit_drawers;
     std::unordered_map<std::uint64_t, scene::LocalId> streamed_ids;
     scene::TransformSystem transforms;
-    std::uint64_t serial = 0, revision = 0, marks = 0, helpers = 0, project = 0, shown = 0;
+    std::uint64_t serial = 0, revision = 0, marks = 0, helpers = 0, view_overlays = 0, project = 0, shown = 0;
     const scene::Document* doc = nullptr;
     std::vector<scene::LocalId> selection;
     std::unordered_set<std::uint32_t> selected;
-    bool icons = false, follows = false, overlays = false;
+    bool icons = false, follows = false, overlays = false, mode_2d = false;
     float near_x = 0, near_z = 0;
 };
 
@@ -364,6 +364,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     const float x = std::round(s.camera.x / 10)*10, z = std::round(s.camera.z / 10)*10;
     const bool changed = s.playing() || doc != state.doc || active->revision != state.revision || state.shown != shown.serial ||
         state.project != s.project_revision() || state.marks != s.edit_marks.revision || state.helpers != s.helpers.revision ||
+        state.view_overlays != s.view_overlays.revision || state.mode_2d != s.camera.mode_2d ||
         state.selection != s.selection() || state.icons != icons || state.overlays != s.overlays || (state.follows && (x != state.near_x || z != state.near_z));
     if (changed) {
         state.streamed_ids.clear();
@@ -372,6 +373,8 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
         state.project = s.project_revision();
         state.marks = s.edit_marks.revision;
         state.helpers = s.helpers.revision;
+        state.view_overlays = s.view_overlays.revision;
+        state.mode_2d = s.camera.mode_2d;
         if (state.selection != s.selection()) {
             state.selection = s.selection();
             state.selected.clear();
@@ -389,6 +392,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
         batch.drawer = "Scene";
         GizmoRecorder r{s, batch, *doc, state.selected};
         record_helpers(r, state.follows);
+        record_scene_2d_overlays(r);
         if (icons) {
             for (const auto id : doc->all()) {
                 const auto* e = doc->find(id);

@@ -5524,6 +5524,13 @@ std::string Session::preferences_text() {
     tools.emplace_back("game_pixels_preset", core::json::Value(view_game_pixels_preset));
     tools.emplace_back("helpers", helpers_to_json(helpers));
     tools.emplace_back("overlays", core::json::Value(overlays));
+    core::json::Object okinds;
+    okinds.emplace_back("tiles", core::json::Value(view_overlays.tiles));
+    okinds.emplace_back("lights_2d", core::json::Value(view_overlays.lights_2d));
+    okinds.emplace_back("occluders_2d", core::json::Value(view_overlays.occluders_2d));
+    okinds.emplace_back("camera_2d", core::json::Value(view_overlays.camera_2d));
+    okinds.emplace_back("colliders_2d", core::json::Value(view_overlays.colliders_2d));
+    tools.emplace_back("overlay_kinds", core::json::Value(std::move(okinds)));
     tools.emplace_back("component_icons", core::json::Value(component_icons));
     tools.emplace_back("camera_preview", core::json::Value(camera_preview));
     tools.emplace_back("scale", core::json::Value(static_cast<std::int64_t>(view_scale)));
@@ -5599,6 +5606,9 @@ bool Session::load_preferences() {
     const std::uint64_t shown = helpers.revision;
     helpers = Helpers{};
     helpers.revision = shown + 1;
+    const std::uint64_t ov_rev = view_overlays.revision;
+    view_overlays = ViewOverlays{};
+    view_overlays.revision = ov_rev + 1;
     { UserState user; std::string unread; if (user.load(unread)) { picture_options = user.pictures(); undo_megabytes = user.undo_megabytes(); } }  // the user's, not the project's
     apply_user_preferences_to_session(*this, false);
     const std::string file = preferences_file();
@@ -5635,6 +5645,10 @@ bool Session::load_preferences() {
         if (const auto* x = t->find("game_pixels_preset"); x != nullptr && x->type() == core::json::Type::String && !x->as_string().empty()) view_game_pixels_preset = x->as_string();
         if (const auto* x = t->find("helpers")) helpers_from_json(helpers, *x);
         if (const auto* x = t->find("overlays"); x != nullptr && x->type() == core::json::Type::Bool) overlays = x->as_bool();
+        if (const auto* okinds = t->find("overlay_kinds"); okinds != nullptr && okinds->type() == core::json::Type::Object) {
+            for (const auto& [key, field] : {std::pair<const char*, bool*>{"tiles", &view_overlays.tiles}, {"lights_2d", &view_overlays.lights_2d}, {"occluders_2d", &view_overlays.occluders_2d}, {"camera_2d", &view_overlays.camera_2d}, {"colliders_2d", &view_overlays.colliders_2d}})
+                if (const auto* x = okinds->find(key); x != nullptr && x->type() == core::json::Type::Bool) *field = x->as_bool();
+        }
         if (const auto* x = t->find("record_play_starts"); x && x->type() == core::json::Type::Bool) record_play_starts = x->as_bool();
         if (const auto* x = t->find("frame_time"); x != nullptr && x->type() == core::json::Type::Bool) view_frame_time = x->as_bool();
         if (const auto* x = t->find("animate"); x != nullptr && x->type() == core::json::Type::Bool) view_animate = x->as_bool();

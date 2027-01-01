@@ -153,6 +153,7 @@ JAGE_TEST(pixels_2d, pixel_and_cell_snapping_at_16_32_100_ppu_under_moved_parent
     JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(cam_id)}, {"type", j::Value("Camera2D")}, {"field", j::Value("pixels_per_unit")}, {"value", j::Value(16.0)}})).ok);
     const jage::ui::Rect view_rect{0.0f, 0.0f, 800.0f, 600.0f};
     JAGE_CHECK(s.run("selection.clear").ok);
+    JAGE_CHECK(s.run("view.overlays", obj({{"kind", j::Value("camera_2d")}, {"on", j::Value(false)}})).ok);
     // At ortho_size = 600 / (2 * 7 * 16) = 2.6786 -> 7 pt/px -> no pixel grid.
     JAGE_CHECK(s.run("view.camera", obj({{"ortho_size", j::Value(600.0 / (2.0 * 7.0 * 16.0))}})).ok);
     jage::ui::DrawList dl_far;
@@ -163,6 +164,7 @@ JAGE_TEST(pixels_2d, pixel_and_cell_snapping_at_16_32_100_ppu_under_moved_parent
     jage::ui::DrawList dl_near;
     ed::paint_scene_2d_overlay(s, dl_near, view_rect);
     JAGE_CHECK(dl_near.draw_count() > 0);
+    JAGE_CHECK(s.run("view.overlays", obj({{"kind", j::Value("camera_2d")}, {"on", j::Value(true)}})).ok);
 
     // Cell grid of the chosen TileLayer2D + cell snapping + Arrow (1 px) / Shift+Arrow (1 cell) nudging.
     const ed::CommandResult tl_r = s.run("object.create", obj({{"kind", j::Value("tile-layer")}, {"name", j::Value("GroundTiles")}}));

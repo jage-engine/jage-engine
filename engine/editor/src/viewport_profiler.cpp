@@ -409,6 +409,14 @@ public:
             if (b.document() == nullptr) return;
             b.document()->menu().open(bar_anchor(b), menu_items(s, DockLayout{}, "View/Helpers", [&s](std::string_view command, const Value& params) { (void)s.run(command, person_params(command, params)); }));
         };
+        if (s.camera.mode_2d) {
+            const bool all_ov = s.overlays && s.view_overlays.tiles && s.view_overlays.lights_2d && s.view_overlays.occluders_2d && s.view_overlays.camera_2d && s.view_overlays.colliders_2d;
+            ui::Element& overlays_btn = add_icon_text_button(bar, "scene-overlays", Icon::ChevronDown, "Overlays", command_tooltip("view.overlays"), all_ov ? "jage-helpers jage-seg--on" : "jage-helpers");
+            overlays_btn.on_click = [&s](ui::Element& b) {
+                if (b.document() == nullptr) return;
+                b.document()->menu().open(bar_anchor(b), menu_items(s, DockLayout{}, "View/Overlays", [&s](std::string_view command, const Value& params) { (void)s.run(command, person_params(command, params)); }));
+            };
+        }
         add_child(bar, "VisualElement", "", "jage-grow");
         build_preview(s, bar);
         auto& fx = graph_preview(s);
@@ -2214,6 +2222,7 @@ private:
             if (concealed(s, doc, id)) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
+            if (s.camera.mode_2d || (e->components.contains("Body2D") && s.overlays && s.view_overlays.colliders_2d)) continue;
             const auto ci = e->components.find("Collider");
             if (ci == e->components.end() || !helper_shown(s, HelperKind::Colliders, doc, id, &aids.selection)) continue;
             aids.begin(id, "Collider");

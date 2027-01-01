@@ -10,8 +10,11 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/csg/brush.hpp"
+#include "jage/ecs/hierarchy.hpp"
 #include "jage/ecs/stable_id.hpp"
 #include "jage/editor/edit_systems.hpp"
+#include "jage/player/tiles.hpp"
+#include "jage/renderer/components.hpp"
 #include "jage/scene/ecs_bridge.hpp"
 #include "jage/scene/scene_hooks.hpp"
 #include "jage/schema/schema.hpp"
@@ -24,6 +27,21 @@ using core::json::Object;
 using core::json::Value;
 
 constexpr std::string_view kStateKey = "editor.edit_mirror";
+
+// Ensures the player's sprite tile dresser is linked whenever the editor is linked (including editor test binaries).
+const schema::Registration kRegisterEditTileDresser{[] { physics::set_tile_dresser(&player::draw_tile_chunk, &player::draws_tile_sprites); }};
+
+// First non-empty SpriteRenderer asset on a prefab template subtree, shown as the tile picture in Edit Mode.
+std::uint64_t prefab_picture_sprite(const ecs::World& world, ecs::Entity root) {
+    std::vector<ecs::Entity> walk{root};
+    for (std::size_t i = 0; i < walk.size() && walk.size() < 256; ++i) {
+        const ecs::Entity cur = walk[i];
+        if (!world.alive(cur)) continue;
+        if (const auto* sr = world.get_read<renderer::SpriteRenderer>(cur); sr != nullptr && sr->sprite.id != 0) return sr->sprite.id;
+        for (const schema::EntityRef ch : ecs::children_of(world, cur)) walk.push_back(ecs::Entity::from_id(ch.id));
+    }
+    return 0;
+}
 
 // every mirror's counters draw from one sequence: a reader that outlives a mirror never sees a value again
 std::atomic<std::uint64_t> g_counter{0};
@@ -112,6 +130,7 @@ scene::LocalId document_owner(const scene::Document& active, const scene::Docume
 
 EditMirror::EditMirror(Session& session) : s_(session), revision_(next_counter()), structure_(next_counter()), binding_(next_counter()), transforms_(next_counter()) {}
 EditMirror::~EditMirror() {
+    tile_streamer_.reset();
     if (observer_ && world_ != nullptr) std::exchange(observer_, {})(world_.get(), nullptr);
     if (world_ != nullptr) scripting::untrack_world(*world_);
 }
@@ -134,6 +153,7 @@ bool EditMirror::types_moved() {
 
 void EditMirror::rebuild(std::unique_ptr<scene::Document> expanded) {
     // the project's systems hold the world: they end while it stands
+    tile_streamer_.reset();
     if (EditSystemsRun* run = world_ != nullptr ? find_edit_systems(s_) : nullptr; run != nullptr) run->world_leaves(*world_);
     const std::unique_ptr<ecs::World> before = std::exchange(world_, std::make_unique<ecs::World>());
     if (before != nullptr) scripting::untrack_world(*before);
@@ -176,6 +196,22 @@ void EditMirror::refresh_scene_files() {
         bind(*world_, rows);
         binding_ = next_counter();
     }
+}
+
+bool EditMirror::stream_edit_tiles(const physics::TileViewRect& view, bool show, physics::TileStats& stats, std::string& error) {
+    stats = {};
+    error.clear();
+    if (!world_) return true;
+    if (!tile_streamer_) tile_streamer_ = std::make_unique<physics::TileStreamer>(*world_);
+    if (!tile_streamer_->wanted()) return true;
+    if (!show) {
+        tile_streamer_->clear_view(stats);
+        if (stats.unloaded > 0) world_->advance_tick();
+        return true;
+    }
+    const bool ok = tile_streamer_->update_view(view, stats, error, &prefab_picture_sprite);
+    if (stats.loaded > 0 || stats.unloaded > 0) world_->advance_tick();
+    return ok;
 }
 
 bool EditMirror::sync(std::string& error) {

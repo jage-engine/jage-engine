@@ -1776,7 +1776,7 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
         }
         // a sprite or a sprite mask with its page and every sprite of the page; a sprite's material as a MeshRenderer's (manual 46,
         // "Builds, release and streaming")
-        for (const char* type : {"SpriteRenderer", "SpriteMask"}) {
+        for (const char* type : {"SpriteRenderer", "SpriteMask", "TileRule2D"}) {
             const auto sit = e->components.find(type);
             if (sit == e->components.end()) continue;
             if (const std::string key = ref_of(sit->second, "sprite"); !key.empty()) {

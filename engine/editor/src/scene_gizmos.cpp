@@ -931,8 +931,10 @@ void record_components(GizmoRecorder& r, bool wires, const Camera& camera) {
             paint_light_gizmo(s, r, camera, id, doc, it->second);
         }
         if (const auto it = ent->components.find("Camera"); it != ent->components.end()) {
-            r.begin(id, "Camera");
-            paint_camera_gizmo(s, r, id, doc, it->second);
+            if (!(s.camera.mode_2d && ent->components.contains("Camera2D"))) {
+                r.begin(id, "Camera");
+                paint_camera_gizmo(s, r, id, doc, it->second);
+            }
         }
         paint_probe_or_decal_gizmo(s, r, id, doc, *ent);
     }

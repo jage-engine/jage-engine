@@ -81,6 +81,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
 std::optional<FieldHandle> field_handle_at(Session& s, float width, float height, float x, float y, std::string_view name = {});
 void finish_field_drag(Session& s);
 void record_helpers(GizmoRecorder& record, bool& follows_camera);
+void record_scene_2d_overlays(GizmoRecorder& record);
 void record_brushes(GizmoRecorder& record);
 void record_components(GizmoRecorder& record, bool wires, const Camera& camera);
 void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels, std::string_view hot = {});

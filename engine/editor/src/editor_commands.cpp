@@ -390,7 +390,7 @@ constexpr CommandParam kPlayScene[] = {{"name", "string", "a scene of the projec
 constexpr CommandParam kPlayFrom[] = {kPlayStart[0], kPlayStart[1],
                                       {"position", "array", "[x, y, z] in metres in the world: a point on the ground to start at, looking the view's way (default: the Scene view's camera)", false}};
 constexpr CommandParam kSnap[] = {{"enabled", "bool", "snapping on or off", false}, {"move", "number", "metres a move snaps to (0.25)", false}, {"rotate", "number", "degrees a rotation snaps to (15)", false}, {"world", "bool", "moves land on the world grid instead of counting from the drag's start (along the world's axes)", false}, {"surface", "bool", "a drag of the move gizmo's centre sets the selection onto the surface under the pointer (Shift does it for one drag)", false}, {"align", "bool", "on a surface the selection turns along its normal", false}, {"scale", "number", "the step a scale factor snaps to (0.1)", false}, {"pixel", "bool", "2D drags land on whole artwork pixels from the scene's 2D camera", false}, {"cell", "bool", "2D drags land on the chosen tile layer's cell grid", false}, {"neighbour", "bool", "2D drags snap to edges, centres and pivots of nearby sprites with guide lines", false}};
-constexpr CommandParam kOverlays[] = {{"enabled", "bool", "overlays on or off", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
+constexpr CommandParam kOverlays[] = {{"enabled", "bool", "overlays on or off", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}, {"kind", "string", "overlay kind: tiles, lights_2d, occluders_2d, camera_2d or colliders_2d", false}, {"on", "bool", "that kind on or off; without it the kind toggles", false}};
 constexpr CommandParam kDrawMode[] = {{"mode", "string", "scene view draw mode (shaded, wireframe, shaded-wireframe, unlit, lighting, overdraw, normals, roughness, metallic, ao, motion, lod, mip); omitted queries the current mode", false}};
 constexpr CommandParam kPivot[] = {{"mode", "string", "pivot or center", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
 constexpr CommandParam kSpace[] = {{"mode", "string", "global or local", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
@@ -2354,6 +2354,13 @@ Value tools_state(const Session& s) {
     snap.emplace_back("neighbour", Value(s.snap.neighbour));
     o.emplace_back("snap", Value(std::move(snap)));
     o.emplace_back("overlays", Value(s.overlays));
+    Object okinds;
+    okinds.emplace_back("tiles", Value(s.view_overlays.tiles));
+    okinds.emplace_back("lights_2d", Value(s.view_overlays.lights_2d));
+    okinds.emplace_back("occluders_2d", Value(s.view_overlays.occluders_2d));
+    okinds.emplace_back("camera_2d", Value(s.view_overlays.camera_2d));
+    okinds.emplace_back("colliders_2d", Value(s.view_overlays.colliders_2d));
+    o.emplace_back("overlay_kinds", Value(std::move(okinds)));
     o.emplace_back("draw_mode", Value(s.draw_mode));
     return Value(std::move(o));
 }
@@ -2394,7 +2401,26 @@ CommandResult view_pivot(Session& s, const CommandArgs& a) {
 }
 CommandResult view_overlays(Session& s, const CommandArgs& a) {
     const ToolChange change(s);
-    if (std::string error; !asked_state(a, "enabled", s.overlays, s.overlays, error)) return CommandResult::fail(error);
+    const bool had_kind = a.get("kind") != nullptr;
+    const Value* on = a.get("on");
+    if (on != nullptr && on->type() != core::json::Type::Bool) return CommandResult::fail("on is true or false");
+    if (had_kind) {
+        const std::string kind = a.str("kind");
+        bool* target = nullptr;
+        if (kind == "tiles") target = &s.view_overlays.tiles;
+        else if (kind == "lights_2d") target = &s.view_overlays.lights_2d;
+        else if (kind == "occluders_2d") target = &s.view_overlays.occluders_2d;
+        else if (kind == "camera_2d") target = &s.view_overlays.camera_2d;
+        else if (kind == "colliders_2d") target = &s.view_overlays.colliders_2d;
+        else return CommandResult::fail("kind is tiles, lights_2d, occluders_2d, camera_2d or colliders_2d");
+        const bool next = on != nullptr ? on->as_bool() : !*target;
+        if (*target != next) { *target = next; ++s.view_overlays.revision; }
+    } else if (on != nullptr) {
+        return CommandResult::fail("on switches one kind: name it");
+    }
+    if (!had_kind || a.get("enabled") != nullptr || a.get("toggle") != nullptr) {
+        if (std::string error; !asked_state(a, "enabled", s.overlays, s.overlays, error)) return CommandResult::fail(error);
+    }
     return CommandResult::success(tools_state(s));
 }
 CommandResult view_draw_mode(Session& s, const CommandArgs& a) {
@@ -3738,7 +3764,7 @@ JAGE_EDITOR_COMMAND("tool.scale", "Scale Tool", "View", "R", "the scale gizmo: a
 JAGE_EDITOR_COMMAND("tool.rect", "Rect Tool", "View", "T", "the rect gizmo: the selection's bounds in the axis plane facing the camera, edges and corners resize, inside moves, outside a corner rotates", kNone, &tool_rect, false, false, false, None);
 JAGE_EDITOR_COMMAND("tool.transform", "Transform Tool", "View", "Y", "move arrows and planes, rotate rings and uniform scale in one gizmo", kNone, &tool_transform, false, false, false, None);
 JAGE_EDITOR_COMMAND("view.snap", "Snapping", "View", "", "gizmo snapping: on or off, move (m), rotate (degrees), scale steps, and 2D pixel, cell and neighbour snapping; Command (Ctrl) during a drag inverts it", kSnap, &view_snap, false, false, false, None);
-JAGE_EDITOR_COMMAND("view.overlays", "Overlays", "View", "", "the scene view's grid and selection outline on or off; off, a frame shows only what the game's renderer draws", kOverlays, &view_overlays, false, false, false, None);
+JAGE_EDITOR_COMMAND("view.overlays", "Overlays", "View", "", "the scene view's overlays on or off, or one overlay kind (tiles, lights_2d, occluders_2d, camera_2d, colliders_2d); off, a frame shows only what the game's renderer draws", kOverlays, &view_overlays, false, false, false, None);
 JAGE_EDITOR_COMMAND("view.draw_mode", "Draw Mode", "View", "", "sets or queries the scene view draw mode (shaded, wireframe, shaded-wireframe, unlit, lighting, overdraw, normals, roughness, metallic, ao, motion, lod, mip, texel-density, shadow-cascades); does not change the game view", kDrawMode, &view_draw_mode, false, false, false, None);
 JAGE_EDITOR_COMMAND("tool.get", "Scene Tools", "View", "", "the active tool, the handle position and the handle space", kNone, &tool_get, false, false, false, None);
 JAGE_EDITOR_COMMAND("inspector.fold", "Fold Component", "View", "", "collapses or opens a component's foldout in the inspector", kFold, &inspector_fold, false, false, false, None);

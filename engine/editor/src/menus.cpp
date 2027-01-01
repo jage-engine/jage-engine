@@ -191,6 +191,12 @@ constexpr MenuRow kRows[] = {
     {"View", ""},
     {"View/Draw Mode", "view.draw_mode", MenuList::DrawModes},
     {"View/Overlays", "view.overlays", MenuList::Gizmos},
+    {"View/Overlays", ""},
+    {"View/Overlays", "view.overlays", MenuList::None, R"({"kind": "tiles"})", "Tile Layers"},
+    {"View/Overlays", "view.overlays", MenuList::None, R"({"kind": "lights_2d"})", "2D Lights"},
+    {"View/Overlays", "view.overlays", MenuList::None, R"({"kind": "occluders_2d"})", "Shadow Outlines"},
+    {"View/Overlays", "view.overlays", MenuList::None, R"({"kind": "camera_2d"})", "2D Camera"},
+    {"View/Overlays", "view.overlays", MenuList::None, R"({"kind": "colliders_2d"})", "2D Colliders"},
     {"View", "view.light"},
     {"View", "view.brightness"},
     {"View/Effects", "view.effects", MenuList::None, "", "All Effects"},
@@ -480,6 +486,19 @@ struct Builder {
                     const Value now = helpers_to_json(s.helpers);
                     if (const Value* show = params.find("show")) m.checked = now.find("show")->as_string() == show->as_string();
                     else if (const Value* kind = params.find("kind")) m.checked = now.find(kind->as_string())->as_bool();
+                }
+                if (r.command == "view.overlays") {
+                    m.check = true;
+                    if (const Value* kind = params.find("kind")) {
+                        const std::string& k = kind->as_string();
+                        if (k == "tiles") m.checked = s.view_overlays.tiles;
+                        else if (k == "lights_2d") m.checked = s.view_overlays.lights_2d;
+                        else if (k == "occluders_2d") m.checked = s.view_overlays.occluders_2d;
+                        else if (k == "camera_2d") m.checked = s.view_overlays.camera_2d;
+                        else if (k == "colliders_2d") m.checked = s.view_overlays.colliders_2d;
+                    } else {
+                        m.checked = s.overlays;
+                    }
                 }
                 if (r.command == "view.effects") {
                     m.check = true;

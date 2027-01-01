@@ -18,11 +18,17 @@ enum class GizmoHandle : std::uint8_t {
     ScaleX, ScaleY, ScaleZ, ScaleUniform,
     RectLeft, RectRight, RectBottom, RectTop, RectBottomLeft, RectBottomRight, RectTopLeft, RectTopRight, RectMove, RectRotate,
     Vertex,  // no part of the gizmo: a vertex of the selection taken with V held
-    // component handles: the selected AudioZone's faces and radius, the selected AudioPortal's edges, the audition's listener
+    // component handles: AudioZone, AudioPortal, audition listener, Light2D, Occluder2D and Camera2D
     ZoneFaceXNeg, ZoneFaceXPos, ZoneFaceYNeg, ZoneFaceYPos, ZoneFaceZNeg, ZoneFaceZPos, ZoneRadius,
     PortalEdgeLeft, PortalEdgeRight, PortalEdgeTop, PortalEdgeBottom, AuditionListener,
+    Light2DRange, Light2DDirection, Light2DConePos, Light2DConeNeg,
+    Occluder2DA, Occluder2DB,
+    Camera2DFrameLeft, Camera2DFrameRight, Camera2DFrameBottom, Camera2DFrameTop,
+    Camera2DOffset,
+    Camera2DMarginLeft, Camera2DMarginRight, Camera2DMarginBottom, Camera2DMarginTop,
 };
 [[nodiscard]] bool component_handle(GizmoHandle h) noexcept;
+[[nodiscard]] bool component_2d_handle(GizmoHandle h) noexcept;
 [[nodiscard]] std::string_view handle_name(GizmoHandle h) noexcept;  // "move-x", "rotate-view", "rect-top-left", "" for None
 [[nodiscard]] bool parse_handle(std::string_view name, GizmoHandle& out) noexcept;
 

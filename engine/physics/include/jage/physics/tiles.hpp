@@ -51,6 +51,12 @@ struct TileStats {
     std::uint64_t hash = 0;
 };
 
+struct TileViewRect {
+    float min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+};
+// Resolves the sprite asset id to show in Edit Mode for a tile rule that places a prefab without its own sprite.
+using TilePrefabSprite = std::uint64_t (*)(const ecs::World& world, ecs::Entity prefab);
+
 // The tile layers of one world, kept from step to step: a block is planned again only when its rules, a template or a page beside it changed.
 class TileStreamer {
 public:
@@ -62,6 +68,10 @@ public:
     [[nodiscard]] bool wanted();  // the world holds a tile layer or a chunk of one
     // False with the first error: a layer without rules or a focus keeps the chunks it has, a page or focus that does not read is left out, the rest streams on.
     [[nodiscard]] bool update(TileStats& stats, std::string& error);
+    // Streams only visible sprites around `view` for Edit Mode: runs the registered tile dresser without bodies, scripts or prefab instances.
+    [[nodiscard]] bool update_view(const TileViewRect& view, TileStats& stats, std::string& error, TilePrefabSprite prefab_sprite = nullptr);
+    // Destroys all edit-mode residents previously streamed by update_view.
+    void clear_view(TileStats& stats);
 
 private:
     struct State;

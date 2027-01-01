@@ -275,7 +275,7 @@ bool collect_draws(const scene::Document& expanded, const auto& add_mesh, const 
     for (const scene::LocalId lid : expanded.all()) {
         const scene::Entity* e = expanded.find(lid);
         if (e == nullptr) continue;
-        if (sprites) for (const char* type : {"SpriteRenderer", "SpriteMask"}) {
+        if (sprites) for (const char* type : {"SpriteRenderer", "SpriteMask", "TileRule2D"}) {
             if (const auto it = e->components.find(type); it != e->components.end()) {
                 add_mat(ref_of(it->second, "sprite"));
                 add_mat(ref_of(it->second, "material"));

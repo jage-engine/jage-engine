@@ -18,6 +18,7 @@
 #include "jage/editor/session.hpp"
 #include "jage/editor/shader_wait.hpp"
 #include "jage/editor/view_clock.hpp"
+#include "jage/physics/tiles.hpp"
 #include "jage/player/annotate_marks.hpp"
 #include "jage/renderer/frame_time.hpp"
 #include "jage/renderer/shader_globals.hpp"
@@ -323,6 +324,7 @@ public:
     [[nodiscard]] bool vegetation_stage_pinned() const noexcept { return vegetation_stage_ >= 0; }
     // The renderer's counters of the last frame (store records, bytes, entered, left, waiting); nullptr before the first render.
     [[nodiscard]] const renderer::RenderStats* render_stats() const noexcept;
+    [[nodiscard]] const physics::TileStats& edit_tile_stats() const noexcept { return edit_tile_stats_; }
     [[nodiscard]] const ViewportStats& stats() const noexcept JAGE_LIFETIMEBOUND { return stats_; }
     // The scale a frame whose camera moves draws its scene at (view.scale): the session's choice, Auto within kAutoScalePixels and a step
     // lower while frames stay slow. frame_scale is the next frame's: under Auto 1 once the camera stood for kSharpAfterNs.
@@ -448,7 +450,7 @@ private:
         std::uint64_t holds = 0, clock = 0, globals = 0, texts = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
-        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false;
+        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false, overlay_tiles = true;
         int game_pixels_zoom = 0;
         float gp_cam[3] = {};
         std::string game_pixels_preset;
@@ -731,6 +733,8 @@ private:
     std::int64_t unseen_ns_ = 0;  // since when the panel is hidden, 0 while it shows or drew
     ModeFrame mode_{};  // the frames' mode: the chosen one, or while mode_held_ the one before
     bool mode_held_ = false;
+    physics::TileStats edit_tile_stats_{};
+    std::string edit_tile_error_;
 };
 
 [[nodiscard]] SceneView& scene_view(Session& s);  // the session's, made on first use

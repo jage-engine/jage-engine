@@ -859,6 +859,15 @@ public:
     bool fly_speed_set = false;    // a person or a command chose it; else it fits the open scene (fit_fly_speed)
     bool fly_hint_done = false;    // the wheel was used while flying: the view's line of fly keys stays away
     bool overlays = true;          // the scene view's grid and selection outline (view.overlays); off: only what the game's renderer draws
+    struct ViewOverlays {
+        bool tiles = true;         // tile layers dressed in Edit Mode
+        bool lights_2d = true;     // 2D light range, direction and cone overlays and handles
+        bool occluders_2d = true;  // 2D shadow edge overlays and endpoint handles
+        bool camera_2d = true;     // 2D camera frame, offset and margins overlays and handles
+        bool colliders_2d = true;  // XY collider outlines
+        std::uint64_t revision = 0;
+    };
+    ViewOverlays view_overlays;    // per-kind toggles in the Scene view's overlay menu (view.overlays)
     bool component_icons = true;   // the scene view's icons of lights, cameras, sounds, probes and decals (gizmo.icons)
     bool camera_preview = true;    // the scene view shows the selected camera's picture in a corner (camera.preview)
     int view_scale = 0;            // the share of its pixels the scene view's scene draws at, in percent (view.scale): 0 Auto, else 100, 75 or 50
