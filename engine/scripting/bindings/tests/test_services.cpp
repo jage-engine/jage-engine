@@ -4043,8 +4043,7 @@ JAGE_TEST(scenes, a_prefab_name_that_climbs_out_of_the_project_instantiates_noth
     (void)p::remove_directory(outside);
 }
 
-// A release over a generated world with a MeshRenderer and a Collider per entity visits each asset-holding row once, at the
-// budget over frames; 100 000 entities with JAGE_SCALE_DIVISOR=1, a tenth by default.
+// Count changed rows again after unloading a tenth of the scenes.
 JAGE_TEST(scenes, a_release_count_visits_each_asset_holding_row_once) {
     std::string env;
     std::uint32_t divisor = jage::test::sanitized() ? 100 : 10;
@@ -4094,43 +4093,44 @@ JAGE_TEST(scenes, a_release_count_visits_each_asset_holding_row_once) {
     JAGE_CHECK(none.rows == 0);
     // one pass: each entity's MeshRenderer and Collider once
     jage::scene::AssetUsers users(candidates);
-    const std::int64_t t0 = p::monotonic_ns();
     flow.count_asset_users(users);
-    const double pass_ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
     JAGE_CHECK(users.rows == 2 * entities && users.users(candidates[0]) >= 2 * (entities / 64));
-    // a tenth of the scenes unloaded at the flow's budget, then the release counts the rest over frames at its budget
-    std::uint64_t release_rows = 0;
-    std::size_t release_frames = 0, frames = 0;
-    std::uint64_t widest = 0;
+    // a tenth of the scenes unloaded at the flow's budget, then the release: it reads what changed, not the rest of the world
+    std::uint64_t release_rows = 0, kept_users = 0;
+    std::size_t frames = 0, finished = 0;
     jage::scene::SceneManager::ReleaseHooks hooks;
     hooks.candidates = [&] { return candidates; };
-    hooks.finish = [&](jage::scene::AssetUsers& u) { release_rows = u.rows; };
+    hooks.finish = [&](jage::scene::AssetUsers& u) {
+        release_rows = u.rows;
+        kept_users = 0;
+        for (const std::uint64_t id : candidates) kept_users += u.users(id);
+        ++finished;
+    };
     flow.set_release_hooks(std::move(hooks));
-    // the default budget at 100 000 entities, a smaller world sliced alike
-    flow.set_release_budget(std::min<std::size_t>(flow.release_budget(), entities / 4));
+    // the rows written in the tick of the pass are read once more after it, then none
+    std::uint64_t again = 0;
+    for (int i = 0; i < 3; ++i) { world.advance_tick(); flow.frame(); again += flow.release_rows_last_frame(); }
+    jage::scene::AssetUsers still(candidates);
+    flow.count_asset_users(still);
+    JAGE_CHECK(again == 2 * entities && still.rows == 0 && still.users(candidates[0]) == users.users(candidates[0]));
     std::size_t unloaded = 0;
     for (std::size_t i = 0; i < scenes.size() / 10; ++i) {
         unloaded += flow.scene(scenes[i])->entities.size();
         JAGE_CHECK(flow.unload_async(scenes[i]));
     }
-    double slowest_ms = 0;
-    bool counting = false;
-    while (frames < 100'000 && (frames == 0 || flow.release_counting() || release_rows == 0)) {
+    finished = 0;
+    std::uint64_t widest = 0;
+    while (frames < 100'000 && finished == 0) {
         world.advance_tick();
-        const std::int64_t t = p::monotonic_ns();
         flow.frame();
-        slowest_ms = std::max(slowest_ms, static_cast<double>(p::monotonic_ns() - t) / 1e6);
         ++frames;
-        counting = counting || flow.release_counting();
-        if (flow.release_rows_last_frame() != 0) ++release_frames;
         widest = std::max(widest, flow.release_rows_last_frame());
     }
-    const std::size_t unload_frames = (unloaded + flow.unload_budget() - 1) / flow.unload_budget();
-    std::printf("    %zu entities: one pass %llu rows in %.2f ms; %zu unloaded in %zu frames at %zu a frame, then the release %llu rows in %zu frames at %zu a frame, the widest %llu, the slowest frame %.2f ms\n",
-                entities, static_cast<unsigned long long>(users.rows), pass_ms, unloaded, unload_frames, flow.unload_budget(), static_cast<unsigned long long>(release_rows), release_frames, flow.release_budget(),
-                static_cast<unsigned long long>(widest), slowest_ms);
-    // no frame counts more than the budget and the chunk it ends in
-    JAGE_CHECK(counting && release_frames > 1 && widest <= flow.release_budget() + 256 && release_rows >= 2 * (entities - unloaded));
+    std::printf("    %zu entities, %zu unloaded in %zu frames, widest frame %llu rows, release %llu rows\n",
+                entities, unloaded, frames, static_cast<unsigned long long>(widest), static_cast<unsigned long long>(release_rows));
+    // every row left names a mesh twice and a material three times; the frame of the release reads the chunks its own unloads changed
+    JAGE_CHECK(finished == 1 && kept_users == 5 * (entities - unloaded));
+    JAGE_CHECK(unloaded != 0 && widest <= 2 * (flow.unload_budget() + 2 * 256) && release_rows <= widest);
     (void)p::remove_directory(root);
 }
 

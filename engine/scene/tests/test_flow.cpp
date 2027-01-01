@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -13,6 +14,7 @@
 #include "jage/ecs/snapshot.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/scene/asset_users.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/origin.hpp"
@@ -515,98 +517,189 @@ JAGE_TEST(flow, a_loaded_scenes_document_counts_its_assets_and_its_scene_id_unti
     (void)p::remove_directory(fx.root);
 }
 
-// The release that ends an unload_async counts the world over frames, no frame more than the release budget and the chunk it ends
-// in; a reference written into a counted row or made by a new entity meanwhile keeps its asset, and a destroy skips no row.
-JAGE_TEST(flow, an_unload_asyncs_release_counts_the_world_over_frames_at_the_release_budget) {
-    constexpr std::uint64_t kBig = 0x5e1ea5e0000007a1ull, kSmall = 0x5e1ea5e0000007a2ull, kWritten = 0x5e1ea5e0000007a3ull, kMade = 0x5e1ea5e0000007a4ull, kLast = 0x5e1ea5e0000007a5ull;
-    Fixture fx = make_fixture("flow-release-slices");
-    holder_scene(fx, "big", 3000, kBig, kBig);
-    holder_scene(fx, "small", 1, kSmall, kSmall);
-    std::string error;
-    JAGE_CHECK(fx.project.save(error));
-    ecs::World world;
-    sc::SceneManager flow(world, std::move(fx.project));
-    std::vector<sc::Issue> issues;
-    const sc::SceneHandle big = flow.load("big", sc::LoadMode::Additive, issues);
-    const sc::SceneHandle small = flow.load("small", sc::LoadMode::Additive, issues);
-    JAGE_CHECK(big.valid() && small.valid());
-    const std::vector<ecs::Entity> rows(flow.scene(big)->entities);
-    // the last entity alone names kLast: the destroys below must not skip its row
-    world.get<AssetHolder>(rows.back())->asset.id = kLast;
-    std::vector<std::uint64_t> finished;
-    sc::SceneManager::ReleaseHooks hooks;
-    hooks.candidates = [&] { return std::vector<std::uint64_t>{kBig, kSmall, kWritten, kMade, kLast}; };
-    sc::AssetUsers result;
-    hooks.finish = [&](sc::AssetUsers& u) { result = u; finished.push_back(u.rows); };
-    flow.set_release_hooks(std::move(hooks));
-    flow.set_release_budget(256);
-    std::size_t widest_chunk = 0;
-    {
-        ecs::Query q(world, ecs::QueryDesc{{ecs::type_id<AssetHolder>()}, {}, {}, {}, true});
-        for (ecs::ChunkView& v : q.chunks()) widest_chunk = std::max<std::size_t>(widest_chunk, v.count);
-    }
-    JAGE_CHECK(flow.unload_async(small));
-    std::size_t frames = 0, counting_frames = 0;
-    while (frames < 1000 && finished.empty()) {
-        world.advance_tick();
-        flow.frame();
-        ++frames;
-        if (flow.release_rows_last_frame() != 0) ++counting_frames;
-        // the frame that ends the walk also recounts the chunks written meanwhile: two here
-        JAGE_CHECK(flow.release_rows_last_frame() <= 256 + widest_chunk * (finished.empty() ? 1 : 3));
-        if (counting_frames == 2 && flow.release_counting()) {
-            world.get<AssetHolder>(rows.front())->asset.id = kWritten;
-            const ecs::Entity made = world.create();
-            world.add(made, ecs::type_id<AssetHolder>());
-            world.get<AssetHolder>(made)->asset.id = kMade;
-            for (std::size_t i = 1; i < 200; ++i) world.destroy(rows[i]);
+// A release reads the rows that changed since they were read: as few in a world four times as large, none when nothing changed.
+JAGE_TEST(flow, a_release_reads_the_rows_that_changed_and_not_the_world) {
+    constexpr std::uint64_t kBulk = 0x5e1ea5e0000007a1ull, kSmall = 0x5e1ea5e0000007a2ull, kWritten = 0x5e1ea5e0000007a3ull, kMade = 0x5e1ea5e0000007a4ull, kLast = 0x5e1ea5e0000007a5ull;
+    for (const int bulk : {3000, 12000}) {
+        Fixture fx = make_fixture("flow-release-rows");
+        holder_scene(fx, "small", 1, kSmall, kSmall);
+        std::string error;
+        JAGE_CHECK(fx.project.save(error));
+        ecs::World world;
+        sc::SceneManager flow(world, std::move(fx.project));
+        std::vector<ecs::Entity> rows;
+        for (int i = 0; i < bulk; ++i) {
+            rows.push_back(world.create());
+            world.add(rows.back(), ecs::type_id<AssetHolder>());
+            world.get<AssetHolder>(rows.back())->asset.id = i + 1 == bulk ? kLast : kBulk;
         }
+        sc::SceneManager::ReleaseHooks hooks;
+        hooks.candidates = [&] { return std::vector<std::uint64_t>{kBulk, kSmall, kWritten, kMade, kLast}; };
+        sc::AssetUsers result;
+        std::size_t finished = 0;
+        hooks.finish = [&](sc::AssetUsers& u) { result = u; ++finished; };
+        flow.set_release_hooks(std::move(hooks));
+        std::vector<sc::Issue> issues;
+        const sc::SceneHandle small = flow.load("small", sc::LoadMode::Additive, issues);
+        JAGE_CHECK(small.valid());
+        std::uint64_t first = 0, read = 0;
+        for (int i = 0; i < 3; ++i) {
+            world.advance_tick();
+            flow.frame();
+            first += flow.release_rows_last_frame();
+        }
+        finished = 0;
+        std::size_t widest_chunk = 0;
+        {
+            ecs::Query q(world, ecs::QueryDesc{{ecs::type_id<AssetHolder>()}, {}, {}, {}, true});
+            for (ecs::ChunkView& v : q.chunks()) widest_chunk = std::max<std::size_t>(widest_chunk, v.count);
+        }
+        world.get<AssetHolder>(rows.front())->asset.id = kWritten;
+        const ecs::Entity made = world.create();
+        world.add(made, ecs::type_id<AssetHolder>());
+        world.get<AssetHolder>(made)->asset.id = kMade;
+        for (std::size_t i = 1; i < 20; ++i) world.destroy(rows[i]);
+        JAGE_CHECK(flow.unload_async(small));
+        for (int i = 0; i < 1000 && finished == 0; ++i) {
+            world.advance_tick();
+            flow.frame();
+            read += flow.release_rows_last_frame();
+        }
+        JAGE_CHECK(finished == 1 && result.users(kBulk) == static_cast<std::uint32_t>(bulk) - 21 && result.users(kSmall) == 0);
+        JAGE_CHECK(result.users(kWritten) == 1 && result.users(kMade) == 1 && result.users(kLast) == 1);
+        (void)flow.release_unused();
+        std::printf("    %d rows: %llu read as they came, %llu for the release of what changed, %llu for the next one, a chunk holds %zu\n", bulk, static_cast<unsigned long long>(first),
+                    static_cast<unsigned long long>(read), static_cast<unsigned long long>(result.rows), widest_chunk);
+        JAGE_CHECK(read != 0 && read <= 4 * widest_chunk);
+        JAGE_CHECK(finished == 2 && result.rows == 0 && result.users(kMade) == 1 && first >= static_cast<std::uint64_t>(bulk));
+        (void)p::remove_directory(fx.root);
     }
-    std::printf("    %zu frames, %zu counting, %llu rows\n", frames, counting_frames, static_cast<unsigned long long>(finished.empty() ? 0 : finished.front()));
-    JAGE_CHECK(finished.size() == 1 && counting_frames > 3);
-    JAGE_CHECK(result.users(kSmall) == 0 && result.users(kWritten) >= 1 && result.users(kMade) >= 1 && result.users(kLast) >= 1 && result.users(kBig) >= 2 * 2700);
-    (void)p::remove_directory(fx.root);
 }
 
-// A restore between slices replaces every chunk and its change versions: the walk counts the restored world whole at its end.
-JAGE_TEST(flow, a_restore_between_release_slices_keeps_the_assets_the_restored_world_names) {
+// A restore replaces every chunk and its change versions: the counts are those of the restored world.
+JAGE_TEST(flow, a_restored_world_keeps_the_assets_it_names) {
     constexpr std::uint64_t kBulk = 0x5e1ea5e0000008a1ull, kRestored = 0x5e1ea5e0000008a2ull;
-    const auto index = [](std::uint64_t hash) {
-        const auto all = s::types();
-        for (std::size_t i = 0; i < all.size(); ++i) if (all[i] != nullptr && all[i]->hash == hash) return i;
-        return all.size();
-    };
-    // the restored reference sits in the type the walk passes first, the bulk in the one it slices after it
-    const bool holder_first = index(ecs::type_id<AssetHolder>()) < index(ecs::type_id<OtherHolder>());
     ecs::World world;
-    const auto name = [&](ecs::Entity e, bool first, std::uint64_t id) {
-        if (first == holder_first) world.get<AssetHolder>(e)->asset.id = id;
-        else world.get<OtherHolder>(e)->asset.id = id;
-    };
-    const auto add = [&](ecs::Entity e, bool first) { world.add(e, first == holder_first ? ecs::type_id<AssetHolder>() : ecs::type_id<OtherHolder>()); };
     const ecs::Entity named = world.create();
-    add(named, true);
-    for (int i = 0; i < 6000; ++i) {
+    world.add(named, ecs::type_id<AssetHolder>());
+    world.get<AssetHolder>(named)->asset.id = kRestored;
+    for (int i = 0; i < 600; ++i) {
         const ecs::Entity e = world.create();
-        add(e, false);
-        name(e, false, kBulk);
+        world.add(e, ecs::type_id<OtherHolder>());
+        world.get<OtherHolder>(e)->asset.id = kBulk;
     }
-    name(named, true, kRestored);
     std::vector<std::uint8_t> bytes;
     std::string error;
     JAGE_CHECK(ecs::capture(world, bytes, error));
     const std::shared_ptr<const ecs::Snapshot> snap = ecs::Snapshot::open(std::move(bytes), error);
     JAGE_CHECK(snap != nullptr);
     if (snap == nullptr) return;
-    name(named, true, kBulk);
+    const std::vector<std::uint64_t> candidates{kBulk, kRestored};
+    world.get<AssetHolder>(named)->asset.id = kBulk;
     for (int i = 0; i < 3; ++i) world.advance_tick();
-    sc::AssetUsers users(std::vector<std::uint64_t>{kBulk, kRestored});
-    sc::AssetWalk walk;
-    sc::count_asset_users(world, users, walk, 256);
-    JAGE_CHECK(!walk.done && users.users(kRestored) == 0);
+    sc::AssetUsers before(candidates), after(candidates);
+    sc::count_asset_users(world, before);
+    JAGE_CHECK(before.users(kRestored) == 0 && before.users(kBulk) == 601);
     JAGE_CHECK(ecs::restore(world, *snap, error));
-    for (int i = 0; i < 1000 && !walk.done; ++i) sc::count_asset_users(world, users, walk, 256);
-    JAGE_CHECK(walk.done && users.users(kRestored) == 1 && users.users(kBulk) == 6000);
+    sc::count_asset_users(world, after);
+    JAGE_CHECK(after.users(kRestored) == 1 && after.users(kBulk) == 600);
+}
+
+// Code that holds a component over a count and writes it in the same tick is in the next count, which reads it once more.
+JAGE_TEST(flow, a_reference_written_behind_a_count_in_its_tick_is_in_the_next_one) {
+    constexpr std::uint64_t kFirst = 0x5e1ea5e0000009a1ull, kSecond = 0x5e1ea5e0000009a2ull;
+    ecs::World world;
+    const ecs::Entity e = world.create();
+    world.add(e, ecs::type_id<AssetHolder>());
+    world.advance_tick();
+    AssetHolder* held = world.get<AssetHolder>(e);
+    held->asset.id = kFirst;
+    const std::vector<std::uint64_t> candidates{kFirst, kSecond};
+    sc::AssetUsers during(candidates), next(candidates), later(candidates);
+    sc::count_asset_users(world, during);
+    held->asset.id = kSecond;
+    world.advance_tick();
+    sc::count_asset_users(world, next);
+    JAGE_CHECK(during.users(kFirst) == 1 && next.users(kFirst) == 0 && next.users(kSecond) == 1);
+    sc::count_asset_users(world, later);
+    JAGE_CHECK(later.rows == 0 && later.users(kSecond) == 1);
+}
+
+// The kept counts against a walk over every row, along many random changes of a world.
+JAGE_TEST(flow, the_kept_users_of_a_world_are_those_a_walk_over_its_rows_finds) {
+    constexpr std::uint64_t kIds = 24, kBase = 0x5e1ea5e000000b00ull;
+    std::vector<std::uint64_t> candidates;
+    for (std::uint64_t i = 1; i <= kIds; ++i) candidates.push_back(kBase + i);
+    ecs::World world;
+    std::vector<ecs::Entity> all;
+    std::uint64_t state = 0x9e3779b97f4a7c15ull;
+    const auto pick = [&](std::uint64_t n) {
+        state = state * 6364136223846793005ull + 1442695040888963407ull;
+        return (state >> 33) % n;
+    };
+    const auto any_id = [&] { return pick(6) == 0 ? std::uint64_t{0} : kBase + 1 + pick(kIds + 4); };  // some name no candidate, some nothing
+    std::shared_ptr<const ecs::Snapshot> snap;
+    std::vector<ecs::Entity> snapped;
+    std::string error;
+    std::size_t checks = 0, wrong = 0;
+    for (int step = 0; step < 6000; ++step) {
+        const std::uint64_t op = pick(100);
+        const ecs::Entity e = all.empty() ? ecs::Entity{} : all[pick(all.size())];
+        if (op < 34 || all.empty()) {
+            all.push_back(world.create());
+            world.add(all.back(), ecs::type_id<AssetHolder>());
+            world.get<AssetHolder>(all.back())->asset.id = any_id();
+            if (pick(2) == 0) { world.add(all.back(), ecs::type_id<OtherHolder>()); world.get<OtherHolder>(all.back())->asset.id = any_id(); }
+        } else if (op < 46) {
+            if (AssetHolder* h = world.get<AssetHolder>(e)) h->asset.id = any_id();
+        } else if (op < 56) {
+            if (AssetHolder* h = world.get<AssetHolder>(e)) {
+                h->more.clear();
+                for (std::uint64_t n = pick(5); n != 0; --n) h->more.push_back(s::AssetRef<HeldTag>{any_id()});
+            }
+        } else if (op < 72) {
+            world.destroy(e);
+            std::erase(all, e);
+        } else if (op < 78) {
+            if (world.has(e, ecs::type_id<OtherHolder>())) world.remove(e, ecs::type_id<OtherHolder>());
+            else { world.add(e, ecs::type_id<OtherHolder>()); world.get<OtherHolder>(e)->asset.id = any_id(); }
+        } else if (op < 82) {
+            world.set_enabled(e, !world.enabled(e));
+        } else if (op < 86) {
+            all.push_back(world.instantiate(e));
+        } else if (op < 98) {
+            if (pick(2) == 0) world.advance_tick();
+            (void)sc::note_asset_users(world);
+        } else if (pick(12) == 0) {
+            ecs::Query q(world, ecs::QueryDesc{{ecs::type_id<OtherHolder>()}, {}, {}, {}, true});
+            (void)q.destroy_entities();
+            std::erase_if(all, [&](ecs::Entity o) { return !world.alive(o); });
+        } else if (snap == nullptr) {
+            std::vector<std::uint8_t> bytes;
+            JAGE_CHECK(ecs::capture(world, bytes, error));
+            snap = ecs::Snapshot::open(std::move(bytes), error);
+            snapped = all;
+        } else if (pick(8) == 0) {
+            JAGE_CHECK(ecs::restore(world, *snap, error));
+            all = snapped;
+        }
+        if (pick(5) != 0) continue;
+        sc::AssetUsers kept(candidates);
+        sc::count_asset_users(world, kept);
+        std::map<std::uint64_t, std::uint32_t> found;
+        const auto walk = [&](ecs::TypeId type, auto&& each) {
+            ecs::Query q(world, ecs::QueryDesc{{type}, {}, {}, {}, true});
+            for (ecs::ChunkView& v : q.chunks()) each(v);
+        };
+        walk(ecs::type_id<AssetHolder>(), [&](ecs::ChunkView& v) {
+            for (const AssetHolder& h : v.get_read<AssetHolder>()) { ++found[h.asset.id]; for (const auto& m : h.more) ++found[m.id]; }
+        });
+        walk(ecs::type_id<OtherHolder>(), [&](ecs::ChunkView& v) { for (const OtherHolder& h : v.get_read<OtherHolder>()) ++found[h.asset.id]; });
+        ++checks;
+        for (const std::uint64_t id : candidates) if (kept.users(id) != found[id]) ++wrong;
+    }
+    std::printf("    %zu entities at the end, %zu counts, %zu users apart from the walk\n", world.entity_count(), checks, wrong);
+    JAGE_CHECK(checks > 1000 && wrong == 0);
 }
 
 // a world-wide setting a scene document keeps as a singleton, as the Environment is

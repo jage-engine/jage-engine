@@ -147,19 +147,15 @@ public:
     // unused assets); while a preparation runs, 0 and the next frame does it.
     std::size_t release_unused();
     // The renderer's and physics' share of a release (manual 11, "Releasing assets"): the asset ids it may free, then the count
-    // that frees what it left unused. The release that ends an unload_async counts the world over frames at the release budget.
+    // that frees what it left unused.
     struct ReleaseHooks {
         std::function<std::vector<std::uint64_t>()> candidates;
         std::function<void(AssetUsers&)> finish;
         std::function<void(const std::set<std::string, std::less<>>&)> trim_templates;
     };
     void set_release_hooks(ReleaseHooks hooks) { release_hooks_ = std::move(hooks); }
-    void set_release_budget(std::size_t rows_per_frame) noexcept { release_budget_ = rows_per_frame == 0 ? 1 : rows_per_frame; }
-    [[nodiscard]] std::size_t release_budget() const noexcept { return release_budget_; }
-    [[nodiscard]] bool release_counting() const noexcept { return counting_ != nullptr; }
     [[nodiscard]] std::uint64_t release_rows_last_frame() const noexcept { return release_rows_frame_; }
-    // The users of the candidate assets: the world's entities, the loaded scenes' and prepared loads' documents, a user per
-    // loaded scene of its scene_asset_id, and the cached prefab documents.
+    // Count references in entities, documents, scene ids and cached prefabs.
     void count_asset_users(AssetUsers& users) const;
     void count_document_users(AssetUsers& users) const;  // the same without the world
     // The prefab documents the last release dropped from the cache, by path.
@@ -238,12 +234,8 @@ private:
     using BindDocument = std::function<void(Project&, std::string_view, const Document&, const std::shared_ptr<void>&)>;
     BindDocument before_instantiate_;
     std::function<ContentReader()> read_content_;
-    struct Counting;
     std::size_t drop_unused_prefabs();
-    void step_release();
     ReleaseHooks release_hooks_;
-    std::unique_ptr<Counting> counting_;
-    std::size_t release_budget_ = 16384;
     std::uint64_t release_rows_frame_ = 0;
     std::vector<std::string> last_released_;
     std::deque<SceneEvent> events_;

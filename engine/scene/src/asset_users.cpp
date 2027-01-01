@@ -3,10 +3,15 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
+#include <utility>
 
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
+#include "jage/core/profiler.hpp"
 #include "jage/ecs/ecs.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/ecs_bridge.hpp"
@@ -15,13 +20,15 @@
 namespace jage::scene {
 namespace {
 
+using Ids = std::vector<std::uint64_t>;
+
 std::uint64_t read_id(const std::uint8_t* at) noexcept {
     std::uint64_t id = 0;
     std::memcpy(&id, at, sizeof id);
     return id;
 }
 
-// the byte offsets of a component's AssetRef ids, its buffers apart: built once per walk, so a row costs a load per reference
+// the byte offsets of a component's AssetRef ids, its buffers apart: built once per registration, so a row costs a load per reference
 struct Plan {
     struct Buffer {
         std::size_t offset = 0;
@@ -34,29 +41,29 @@ struct Plan {
     std::vector<Buffer> buffers;
 };
 
-void count_fields(const schema::Type& t, const std::uint8_t* p, AssetUsers& users);
+void read_fields(const schema::Type& t, const std::uint8_t* p, Ids& out);
 
-void count_buffer(const schema::Field& f, const std::uint8_t* at, AssetUsers& users) {
+void read_buffer(const schema::Field& f, const std::uint8_t* at, Ids& out) {
     if (f.buffer_size == nullptr || f.buffer_data == nullptr) return;
     const std::size_t n = f.buffer_size(at);
     if (n == 0) return;
     const auto* data = static_cast<const std::uint8_t*>(f.buffer_data(const_cast<std::uint8_t*>(at)));
     const schema::Type* nested = f.element == schema::Kind::Struct ? schema::find_type(f.type) : nullptr;
     for (std::size_t i = 0; i < n; ++i) {
-        if (f.element == schema::Kind::AssetRef) users.add(read_id(data + i * f.element_size));
-        else if (nested != nullptr) count_fields(*nested, data + i * f.element_size, users);
+        if (f.element == schema::Kind::AssetRef) out.push_back(read_id(data + i * f.element_size));
+        else if (nested != nullptr) read_fields(*nested, data + i * f.element_size, out);
     }
 }
 
-void count_fields(const schema::Type& t, const std::uint8_t* p, AssetUsers& users) {
+void read_fields(const schema::Type& t, const std::uint8_t* p, Ids& out) {
     for (const schema::Field& f : t.fields) {
         const std::uint8_t* at = p + f.offset;
         if (f.kind == schema::Kind::AssetRef) {
-            for (std::uint32_t i = 0; i < f.count; ++i) users.add(read_id(at + static_cast<std::size_t>(i) * f.size));
+            for (std::uint32_t i = 0; i < f.count; ++i) out.push_back(read_id(at + static_cast<std::size_t>(i) * f.size));
         } else if (f.kind == schema::Kind::Struct) {
-            if (const schema::Type* nested = schema::find_type(f.type)) for (std::uint32_t i = 0; i < f.count; ++i) count_fields(*nested, at + static_cast<std::size_t>(i) * f.size, users);
+            if (const schema::Type* nested = schema::find_type(f.type)) for (std::uint32_t i = 0; i < f.count; ++i) read_fields(*nested, at + static_cast<std::size_t>(i) * f.size, out);
         } else if (f.kind == schema::Kind::Buffer) {
-            count_buffer(f, at, users);
+            read_buffer(f, at, out);
         }
     }
 }
@@ -96,17 +103,17 @@ std::vector<Plan> plans() {
     return out;
 }
 
-void count_row(const Plan& plan, const std::uint8_t* row, AssetUsers& users) {
-    for (const std::size_t o : plan.ids) users.add(read_id(row + o));
+void read_row(const Plan& plan, const std::uint8_t* row, Ids& out) {
+    for (const std::size_t o : plan.ids) out.push_back(read_id(row + o));
     for (const Plan::Buffer& b : plan.buffers) {
         const schema::Field& f = *b.field;
         if (f.buffer_size == nullptr || f.buffer_data == nullptr) continue;
         const std::uint8_t* at = row + b.offset;
         const std::size_t n = f.buffer_size(at);
         if (n == 0) continue;
-        if (b.deep != nullptr) { count_buffer(f, at, users); continue; }
+        if (b.deep != nullptr) { read_buffer(f, at, out); continue; }
         const auto* data = static_cast<const std::uint8_t*>(f.buffer_data(const_cast<std::uint8_t*>(at)));
-        for (std::size_t i = 0; i < n; ++i) for (const std::size_t o : b.ids) users.add(read_id(data + i * f.element_size + o));
+        for (std::size_t i = 0; i < n; ++i) for (const std::size_t o : b.ids) out.push_back(read_id(data + i * f.element_size + o));
     }
 }
 
@@ -126,6 +133,153 @@ void collect_json(const core::json::Value& v, std::vector<std::uint64_t>& out) {
         default: break;
     }
 }
+
+// What a world's entities name: the ids of each chunk as last read, and how often each asset is among them.
+class Census {
+public:
+    std::mutex mutex;
+    // Reads every chunk that changed since it was read.
+    std::uint64_t count(ecs::World& world) { return look(world, false); }
+    // Reads the chunks rows came to or left and those a count read in the tick they were written in, once nothing writes them.
+    std::uint64_t note(ecs::World& world) { return look(world, true); }
+    [[nodiscard]] std::uint32_t users(std::uint64_t id) const noexcept {
+        const auto it = users_.find(id);
+        return it == users_.end() ? 0 : it->second;
+    }
+private:
+    struct Chunk {
+        std::uint64_t serial = 0, moved = 0, written = 0;  // its stamps when it was read, the write stamps of its columns summed
+        bool open = false;                                 // written in the tick it was looked at: a pointer to it may still write
+        std::uint32_t since = 0;                           // that tick
+        Ids ids;                                           // row by row
+    };
+    struct Table {  // an archetype with columns that name assets
+        ecs::Archetype* archetype = nullptr;
+        std::vector<std::size_t> plans;
+        std::uint64_t row_change = ~std::uint64_t{0};
+        bool again = false;  // for the next note, whether rows change or not: a chunk is open
+        std::vector<Chunk> chunks;
+    };
+    struct Column { const Plan* plan; const std::uint8_t* rows; std::size_t stride; };
+    std::uint64_t look(ecs::World& world, bool noting);
+    void read(const Table& table, const ecs::ChunkView& view);  // the ids of a chunk into now_
+    void take(Chunk& chunk);                                    // the chunk names what now_ holds
+    std::uint64_t structure_ = 0, registration_ = ~std::uint64_t{0}, row_changes_ = 0;
+    std::size_t archetypes_ = 0;  // of the world's, looked through for tables_
+    bool again_ = false;          // a table's
+    std::vector<Plan> plans_;
+    std::vector<Table> tables_;
+    std::unordered_map<std::uint64_t, std::uint32_t> users_;
+    std::vector<Column> columns_;
+    Ids now_;
+};
+
+void Census::read(const Table& table, const ecs::ChunkView& view) {
+    columns_.clear();
+    for (const std::size_t p : table.plans) {
+        const ecs::TypeId type = plans_[p].type->hash;
+        const auto column = static_cast<std::size_t>(table.archetype->column_index(type));
+        columns_.push_back({&plans_[p], static_cast<const std::uint8_t*>(view.column_read(type)), table.archetype->columns()[column].size});
+    }
+    for (std::uint32_t r = 0; r < view.count; ++r) for (const Column& c : columns_) read_row(*c.plan, c.rows + r * c.stride, now_);
+}
+
+void Census::take(Chunk& chunk) {
+    const std::size_t both = std::min(chunk.ids.size(), now_.size());
+    const auto add = [&](std::uint64_t id) { if (id != 0) ++users_[id]; };
+    const auto remove = [&](std::uint64_t id) {
+        if (id == 0) return;
+        if (const auto it = users_.find(id); --it->second == 0) users_.erase(it);
+    };
+    for (std::size_t i = 0; i < both; ++i) if (chunk.ids[i] != now_[i]) { add(now_[i]); remove(chunk.ids[i]); }
+    for (std::size_t i = both; i < now_.size(); ++i) add(now_[i]);
+    for (std::size_t i = both; i < chunk.ids.size(); ++i) remove(chunk.ids[i]);
+    chunk.ids = now_;
+}
+
+std::uint64_t Census::look(ecs::World& world, bool noting) {
+    const std::uint64_t registration = schema::registration_revision();
+    if (registration_ != registration || structure_ != world.structure()) {
+        if (registration_ != registration) plans_ = plans();
+        registration_ = registration;
+        structure_ = world.structure();
+        archetypes_ = 0;
+        tables_.clear();
+        users_.clear();
+    } else if (noting && !again_ && row_changes_ == world.row_changes()) {
+        return 0;
+    }
+    row_changes_ = world.row_changes();
+    for (const auto all = world.archetypes(); archetypes_ < all.size(); ++archetypes_) {
+        Table table;
+        table.archetype = all[archetypes_].get();
+        for (std::size_t p = 0; p < plans_.size(); ++p) if (table.archetype->has(plans_[p].type->hash)) table.plans.push_back(p);
+        if (!table.plans.empty()) tables_.push_back(std::move(table));
+    }
+    std::uint64_t rows = 0;
+    again_ = false;
+    for (Table& table : tables_) {
+        if (noting && !table.again && table.row_change == table.archetype->row_change()) continue;
+        table.row_change = table.archetype->row_change();
+        table.again = false;
+        const std::uint32_t chunks = table.archetype->chunk_count();
+        now_.clear();
+        for (std::size_t c = chunks; c < table.chunks.size(); ++c) take(table.chunks[c]);
+        table.chunks.resize(chunks);
+        for (std::uint32_t c = 0; c < chunks; ++c) {
+            Chunk& chunk = table.chunks[c];
+            const ecs::ChunkView view{table.archetype, c, table.archetype->chunk_rows(c), nullptr, true};
+            const std::uint64_t serial = view.chunk_serial(), moved = view.enabled_stamp();
+            const bool rows_stayed = chunk.serial == serial && chunk.moved == moved;
+            if (noting && rows_stayed && !chunk.open) continue;
+            std::uint64_t written = 0;
+            bool open = false;
+            for (const std::size_t p : table.plans) {
+                written += view.write_stamp(plans_[p].type->hash);
+                open = open || view.change_version(plans_[p].type->hash) >= world.tick();
+            }
+            if (noting && open) {
+                // the next tick reads it; one written in that tick as well is left to the counts
+                if (!std::exchange(chunk.open, true)) chunk.since = world.tick();
+                table.again = table.again || chunk.since == world.tick();
+                continue;
+            }
+            if (rows_stayed && chunk.written == written && !chunk.open) continue;
+            now_.clear();
+            read(table, view);
+            take(chunk);
+            chunk.serial = serial;
+            chunk.moved = moved;
+            chunk.written = written;
+            chunk.open = open;
+            chunk.since = world.tick();
+            table.again = table.again || open;
+            rows += view.count * table.plans.size();
+        }
+        again_ = again_ || table.again;
+    }
+    return rows;
+}
+
+struct Kept {
+    std::mutex mutex;
+    std::unordered_map<std::uint64_t, std::unique_ptr<Census>> worlds;  // by World::id
+};
+Kept& kept() {
+    static auto* const all = new Kept();
+    return *all;
+}
+Census& census(const ecs::World& world) {
+    const std::lock_guard lock(kept().mutex);
+    std::unique_ptr<Census>& c = kept().worlds[world.id()];
+    if (c == nullptr) c = std::make_unique<Census>();
+    return *c;
+}
+void forget(ecs::World& world) {
+    const std::lock_guard lock(kept().mutex);
+    kept().worlds.erase(world.id());
+}
+[[maybe_unused]] const bool g_worlds_leave = [] { ecs::on_world_destroy(&forget); return true; }();
 
 }  // namespace
 
@@ -148,8 +302,6 @@ void AssetUsers::add(std::span<const std::uint64_t> ids) noexcept {
 
 bool AssetUsers::candidate(std::uint64_t id) const noexcept { return std::binary_search(ids_.begin(), ids_.end(), id); }
 
-void AssetUsers::clear_counts() noexcept { std::fill(counts_.begin(), counts_.end(), 0u); }
-
 std::uint32_t AssetUsers::users(std::uint64_t id) const noexcept {
     const auto it = std::lower_bound(ids_.begin(), ids_.end(), id);
     return it != ids_.end() && *it == id ? counts_[static_cast<std::size_t>(it - ids_.begin())] : 0;
@@ -161,65 +313,18 @@ std::uint64_t scene_asset_id(std::string_view scene_name) noexcept {
 }
 
 void count_asset_users(ecs::World& world, AssetUsers& users) {
-    AssetWalk walk;
-    count_asset_users(world, users, walk, static_cast<std::size_t>(-1));
+    if (users.empty()) return;
+    Census& c = census(world);
+    const std::lock_guard lock(c.mutex);
+    users.rows += c.count(world);
+    users.add_each([&](std::uint64_t id) { return c.users(id); });
 }
 
-void count_asset_users(ecs::World& world, AssetUsers& users, AssetWalk& walk, std::size_t max_rows) {
-    if (walk.done) return;
-    if (users.empty()) { walk.done = true; return; }
-    const std::vector<Plan> all = plans();
-    std::uint64_t layout = 0;
-    for (const Plan& p : all) layout = core::hash_combine(layout, p.type->hash);
-    if (walk.calls++ == 0) {
-        walk.since = world.tick();
-        walk.structure = world.structure();
-        walk.layout = layout;
-    }
-    const auto count_chunk = [&](const Plan& plan, ecs::ChunkView& v) {
-        const auto* column = static_cast<const std::uint8_t*>(v.column_read(plan.type->hash));
-        if (column == nullptr || v.archetype == nullptr) return;
-        std::size_t stride = plan.type->size;
-        for (const ecs::Archetype::Column& c : v.archetype->columns()) if (c.type == plan.type->hash) stride = c.size;
-        for (std::size_t r = 0; r < v.count; ++r) count_row(plan, column + r * stride, users);
-        users.rows += v.count;
-    };
-    const auto query = [&](const Plan& plan) {
-        ecs::QueryDesc d;
-        d.all = {plan.type->hash};
-        d.include_disabled = true;
-        return ecs::Query(world, std::move(d));
-    };
-    if (walk.structure != world.structure() || walk.layout != layout) {
-        // the chunks and change versions the walk stood on are gone: the whole world once more, now
-        users.clear_counts();
-        for (const Plan& plan : all) {
-            ecs::Query q = query(plan);
-            for (ecs::ChunkView& v : q.chunks()) if (v.count != 0) count_chunk(plan, v);
-        }
-        walk.done = true;
-        return;
-    }
-    std::size_t budget = max_rows;
-    for (; walk.type < all.size(); ++walk.type, walk.visited.clear()) {
-        ecs::Query q = query(all[walk.type]);
-        for (ecs::ChunkView& v : q.chunks()) {
-            if (v.count == 0) continue;
-            const std::uint64_t serial = v.chunk_serial();
-            const auto at = std::lower_bound(walk.visited.begin(), walk.visited.end(), serial);
-            if (at != walk.visited.end() && *at == serial) continue;
-            if (budget == 0) return;
-            count_chunk(all[walk.type], v);
-            walk.visited.insert(at, serial);
-            budget -= std::min<std::size_t>(budget, v.count);
-        }
-    }
-    walk.done = true;
-    if (walk.calls == 1) return;
-    for (const Plan& plan : all) {
-        ecs::Query q = query(plan);
-        for (ecs::ChunkView& v : q.chunks()) if (v.count != 0 && v.change_version(plan.type->hash) >= walk.since) count_chunk(plan, v);
-    }
+std::uint64_t note_asset_users(ecs::World& world) {
+    JAGE_PROFILE_ZONE("scene.note-asset-users", "scene");
+    Census& c = census(world);
+    const std::lock_guard lock(c.mutex);
+    return c.note(world);
 }
 
 DocumentAssetIds::DocumentAssetIds(const Document& document) : document_(document), next_(document.all()) { std::reverse(next_.begin(), next_.end()); }

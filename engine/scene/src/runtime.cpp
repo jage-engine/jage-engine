@@ -33,11 +33,6 @@ struct SceneManager::Cache {
     PrefabCache prefabs;
 };
 
-struct SceneManager::Counting {
-    AssetUsers users;
-    AssetWalk walk;
-};
-
 struct SceneManager::Pending {
     std::shared_ptr<Project> project;
     std::shared_ptr<const Document> open;  // read instead of the files
@@ -553,12 +548,8 @@ void SceneManager::frame() {
         if (budget == 0) break;
     }
     release_rows_frame_ = 0;
-    if (counting_) step_release();
-    else if (release_due_ && drop_unused_prefabs() != static_cast<std::size_t>(-1) && release_hooks_.candidates) {
-        counting_ = std::make_unique<Counting>();
-        counting_->users = AssetUsers(release_hooks_.candidates());
-        step_release();
-    }
+    if (release_due_) (void)release_unused();
+    else if (release_hooks_.candidates) release_rows_frame_ = note_asset_users(world_);
     for (const auto& s : scenes_) s->progress = live_progress(*s);
 }
 
@@ -730,30 +721,15 @@ std::size_t SceneManager::drop_unused_prefabs() {
 std::size_t SceneManager::release_unused() {
     const std::size_t n = drop_unused_prefabs();
     if (n == static_cast<std::size_t>(-1)) return 0;
-    counting_.reset();
     if (release_hooks_.candidates && release_hooks_.finish) {
         AssetUsers users(release_hooks_.candidates());
+        JAGE_PROFILE_ZONE("scene.release-count", "scene");
         count_asset_users(users);
-        release_rows_frame_ = users.rows;
+        release_rows_frame_ += users.rows;
+        core::counter("release-rows", "scene", static_cast<std::int64_t>(users.rows));
         release_hooks_.finish(users);
     }
     return n;
-}
-
-// one frame's share of the world walk; the documents counted and the release finished once it is done
-void SceneManager::step_release() {
-    JAGE_PROFILE_ZONE("scene.release-count", "scene");
-    Counting& c = *counting_;
-    const std::uint64_t before = c.users.rows;
-    scene::count_asset_users(world_, c.users, c.walk, release_budget_);
-    release_rows_frame_ = c.users.rows - before;
-    core::counter("release-rows", "scene", static_cast<std::int64_t>(release_rows_frame_));
-    if (!c.walk.done) return;
-    // a load still preparing names assets no count can see yet: the end recount waits for it
-    for (const auto& p : queue_) if (!p->done.done()) { c.walk.done = false; return; }
-    const std::unique_ptr<Counting> done = std::move(counting_);
-    count_document_users(done->users);
-    if (release_hooks_.finish) release_hooks_.finish(done->users);
 }
 
 void SceneManager::count_asset_users(AssetUsers& users) const {

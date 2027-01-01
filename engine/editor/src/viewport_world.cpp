@@ -677,13 +677,8 @@ void step_closed_streams() {
 bool streams_closing() noexcept { return !closing_streams().empty(); }
 
 struct SceneView::AssetRelease {
-    bool wanted = false;       // what the shown world names changed since the last count began
-    bool counting = false;
-    std::int64_t due_ns = 0;   // when the next count begins; 0: none waits
-    const ecs::World* world = nullptr;
-    std::uint64_t structure = 0;
-    scene::AssetUsers users;
-    scene::AssetWalk walk;
+    bool wanted = false;       // what the shown world names changed since the last count
+    std::int64_t due_ns = 0;   // when the next count comes; 0: none waits
     std::map<std::uint64_t, std::int64_t> unused;  // a scene asset -> since when the counts found it unused
     std::int64_t keep_ns = -1;
     std::uint64_t stream_revision = 0;
@@ -2444,7 +2439,6 @@ void SceneView::enable_wanted_stencil(const scene::Document* doc) {
 
 namespace {
 constexpr std::int64_t kAssetKeepNs = 20'000'000'000;  // an undo within it finds its assets bound
-constexpr std::size_t kReleaseRows = 8192;             // entity rows a frame counts
 }  // namespace
 
 void SceneView::set_asset_keep_ns(std::int64_t ns) noexcept { release_->keep_ns = ns; release_->wanted = true; }
@@ -2454,37 +2448,24 @@ void SceneView::want_release() noexcept { release_->wanted = true; }
 bool SceneView::release_due() const noexcept {
     const AssetRelease& a = *release_;
     if (renderer_ == nullptr || s_.playing()) return false;
-    return a.counting || a.wanted || (a.due_ns != 0 && platform::monotonic_ns() >= a.due_ns);
+    return a.wanted || (a.due_ns != 0 && platform::monotonic_ns() >= a.due_ns);
 }
 
 // After the sync of a frame: the shown world's users counted, what stayed unused for the keep time freed at the renderer's next frame start.
 void SceneView::step_release() {
     AssetRelease& a = *release_;
-    if (renderer_ == nullptr) return;
-    if (s_.playing()) { if (a.counting) { a.counting = false; a.wanted = true; } return; }
+    if (renderer_ == nullptr || s_.playing()) return;
     ecs::World* world = shown_world();
     if (world == nullptr) return;
     const std::int64_t now = platform::monotonic_ns();
-    const std::uint64_t structure = showing_stream() ? 0 : edit_mirror(s_).structure();
-    if (a.counting && (a.world != world || a.structure != structure)) { a.counting = false; a.wanted = true; }
-    if (!a.counting) {
-        if (a.wanted) a.due_ns = now;
-        if (a.due_ns == 0 || now < a.due_ns || renderer_->release_pending()) return;
-        a.wanted = false;
-        a.due_ns = 0;
-        a.users = scene::AssetUsers(renderer_->scene_asset_ids());
-        a.walk = scene::AssetWalk{};
-        a.world = world;
-        a.structure = structure;
-        a.counting = true;
-    }
-    if (!a.users.empty()) {
-        scene::count_asset_users(*world, a.users, a.walk, in_window_ && !settling_ ? kReleaseRows : static_cast<std::size_t>(-1));
-        if (!a.walk.done) return;
-    }
-    a.counting = false;
+    if (a.wanted) a.due_ns = now;
+    if (a.due_ns == 0 || now < a.due_ns || renderer_->release_pending()) { (void)scene::note_asset_users(*world); return; }
+    a.wanted = false;
+    a.due_ns = 0;
+    scene::AssetUsers users(renderer_->scene_asset_ids());
+    scene::count_asset_users(*world, users);
     // a greybox's materials are named by its meshes, the other open scenes' assets by their documents
-    for (const auto& [entity, mesh] : csg::render_meshes(*world)) for (const std::uint64_t id : mesh.materials) a.users.add(id);
+    for (const auto& [entity, mesh] : csg::render_meshes(*world)) for (const std::uint64_t id : mesh.materials) users.add(id);
     const OpenDocument* shown = showing_stream() ? s_.document(stream_->name) : s_.active();
     std::erase_if(a.open, [&](const auto& o) { return s_.document(o.first) == nullptr; });
     for (const auto& d : s_.documents()) {
@@ -2499,20 +2480,20 @@ void SceneView::step_release() {
             (void)scene::expand_prefabs(*d->doc, prefabs.load, expanded, issues, prefabs.cache);
             named.ids = scene::document_asset_ids(expanded);
         }
-        a.users.add(named.ids);
+        users.add(named.ids);
     }
     // a scene's far-field set is named by no entity
     const OpenDocument* streamed = showing_stream() ? s_.document(stream_->name) : nullptr;
     const scene::Document* bound = !showing_stream() ? edit_mirror(s_).expanded() : streamed != nullptr ? streamed->doc.get() : nullptr;
-    if (showing_stream()) a.users.add(scene::scene_asset_id(stream_->name));
-    else if (bound != nullptr) a.users.add(scene::scene_asset_id(bound->name()));
-    if (bound != nullptr) a.users.add(renderer_->document_assets(bound->name()));
+    if (showing_stream()) users.add(scene::scene_asset_id(stream_->name));
+    else if (bound != nullptr) users.add(scene::scene_asset_id(bound->name()));
+    if (bound != nullptr) users.add(renderer_->document_assets(bound->name()));
     const std::int64_t keep = a.keep_ns >= 0 ? a.keep_ns : in_window_ ? kAssetKeepNs : 0;
     std::vector<std::uint64_t> due;
     std::int64_t next = 0;
-    std::erase_if(a.unused, [&](const auto& u) { return !a.users.unused(u.first); });
-    for (const std::uint64_t id : a.users.candidates()) {
-        if (a.users.used(id)) continue;
+    std::erase_if(a.unused, [&](const auto& u) { return !users.unused(u.first); });
+    for (const std::uint64_t id : users.candidates()) {
+        if (users.used(id)) continue;
         const std::int64_t since = a.unused.try_emplace(id, now).first->second;
         if (now - since >= keep) due.push_back(id);
         else next = next == 0 ? since + keep : std::min(next, since + keep);

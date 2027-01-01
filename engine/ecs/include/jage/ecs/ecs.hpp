@@ -558,6 +558,7 @@ public:
     [[nodiscard]] std::uint32_t chunk_rows(std::uint32_t chunk) const noexcept { return chunks_[chunk]->count; }
     [[nodiscard]] Entity entity_at(std::uint32_t chunk, std::uint32_t row) const noexcept { return chunks_[chunk]->entities[row]; }
     [[nodiscard]] std::size_t entity_count() const noexcept { return entities_; }
+    [[nodiscard]] std::uint64_t row_change() const noexcept { return row_change_; }  // World::row_changes of the last row that came or went
     [[nodiscard]] bool trivial() const noexcept { return trivial_; }
     // Every column is relocatable: chunks bake as images and map in place unless a buffer overflowed.
     [[nodiscard]] bool relocatable() const noexcept { return relocatable_; }
