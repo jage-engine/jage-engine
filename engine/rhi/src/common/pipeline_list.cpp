@@ -72,8 +72,8 @@ struct Recorder {
     std::map<Record, std::string> groups;  // the group a record was first kept in, where one was set
 };
 Recorder& recorder() {
-    static Recorder r;
-    return r;
+    static Recorder* const r = new Recorder;
+    return *r;
 }
 std::atomic<bool> g_recording{false};
 std::mutex g_view_mutex;
@@ -93,8 +93,8 @@ struct Journal {
     std::vector<NotedObject> objects;
 };
 Journal& journal() {
-    static Journal j;
-    return j;
+    static Journal* const j = new Journal;
+    return *j;
 }
 std::atomic<bool> g_noting{false};
 constinit thread_local std::string_view t_cause;
@@ -255,8 +255,8 @@ struct Described {
     std::map<std::pair<const Device*, std::uint64_t>, std::uint32_t> made;  // the LazyPipelines of a device that hold theirs, by record hash
 };
 Described& described() {
-    static Described d;
-    return d;
+    static Described* const d = new Described;  // a static's pipeline is given back after the statics of functions
+    return *d;
 }
 bool recordable(const GraphicsPipelineDesc& d) {
     return d.vertex != nullptr && d.vertex->code_hash() != 0 && d.color_count <= kMaxColorTargets && d.capture_outputs.size() <= kMaxCaptureOutputs && (d.fragment == nullptr || d.fragment->code_hash() != 0);

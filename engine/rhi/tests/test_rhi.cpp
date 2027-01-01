@@ -8,6 +8,7 @@
 #include <functional>
 #include <string>
 #include <map>
+#include <memory>
 #include <new>
 #include <set>
 #include <span>
@@ -498,6 +499,31 @@ JAGE_TEST(null, a_lazy_pipeline_is_made_at_its_first_use_and_uncounted_compiles_
     beside.join();
     JAGE_CHECK(quiet.valid() && !r::compiles_uncounted() && r::compiled_objects() == counted && r::compile_stats().pipelines == stats.pipelines);
     compute.release();
+}
+
+namespace {
+struct HeldToTheEnd {
+    std::unique_ptr<r::Device> device;
+    std::unique_ptr<r::LazyPipeline> lazy;
+    ~HeldToTheEnd() { if (lazy != nullptr) lazy->release(); }
+};
+HeldToTheEnd g_held_to_the_end;  // made before main, so it ends after the statics of functions
+}  // namespace
+
+// A pipeline a static still holds is given back while the program ends; a fault there ends this run with an abort after its last test.
+JAGE_TEST(null, a_lazy_pipeline_a_static_holds_ends_with_the_program) {
+    HeldToTheEnd& held = g_held_to_the_end;
+    held.device = null_device();
+    const std::uint8_t code[] = {1, 2, 3, 4};
+    r::ShaderDesc vs; vs.stage = r::ShaderStage::Vertex; vs.code = code; vs.code_hash = 51;
+    r::ShaderDesc fs; fs.stage = r::ShaderStage::Fragment; fs.code = code; fs.code_hash = 52;
+    const auto v = held.device->create_shader(vs), f = held.device->create_shader(fs);
+    r::GraphicsPipelineDesc pd;
+    pd.vertex = v.get(); pd.fragment = f.get();
+    pd.name = "held-to-the-end";
+    held.lazy = std::make_unique<r::LazyPipeline>();
+    held.lazy->describe(*held.device, pd);
+    JAGE_CHECK(held.lazy->get().valid() && held.lazy->made());
 }
 
 JAGE_TEST(null, the_last_owner_releases_off_frame_builds) {
