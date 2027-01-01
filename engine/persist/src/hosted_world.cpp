@@ -648,7 +648,7 @@ void HostedWorld::adopt_marked(std::uint32_t only_chunk, bool retry_failed) {
             if (!world_->has<ecs::StableId>(entity)) world_->add(entity, ecs::type_id<ecs::StableId>());
             world_->get<ecs::StableId>(entity)->value = stable;
         }
-        if (!owner_.mine(c)) continue;
+        if (!owner_.mine(c)) { fail(entity, "chunk " + chunk_name(c) + " belongs to another server, so the entity is in no store here"); continue; }
         if (!residency_->adopt(*world_, c, entity)) { fail(entity, "chunk " + chunk_name(c) + " could not adopt the entity"); continue; }
         adopt_failed_reported_.erase(entity.id());
         states_.adopted(c, entity, stable, true);

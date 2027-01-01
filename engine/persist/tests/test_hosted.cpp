@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "jage/build/publish.hpp"
+#include "jage/core/diagnostics.hpp"
 #include "jage/persist/hosted_world.hpp"
 #include "jage/persist/kv.hpp"
 #include "jage/persist/server_events.hpp"
@@ -32,9 +33,11 @@ using jage::test::check;
 
 namespace {
 
-// The smallest owner: the three functions without a default, every chunk its own and no records.
+// The smallest owner: the three functions without a default, no records and every chunk its own but `others`.
 struct PlainOwner final : HostedWorld::Owner {
     KvStore* store = nullptr;
+    std::uint32_t others = jage::streaming::kNoChunk;
+    [[nodiscard]] bool mine(std::uint32_t chunk) const override { return chunk != others; }
     std::vector<std::string> refused;
     void post(std::function<void()> fn) override {
         std::lock_guard lock(mutex);
@@ -202,6 +205,50 @@ JAGE_TEST(hosted, a_second_pose_of_a_login_replaces_its_first) {
           "the wait ends with the second pose's chunk: " + why);
     r.world.drop_pose(login);
     check(sources(w) == base, "its source goes with the wait");
+}
+
+// Bug: an object marked for a chunk of another server was passed over without a word and searched for again in every step.
+JAGE_TEST(hosted, an_object_in_a_chunk_of_another_server_is_named_once_and_not_kept) {
+    struct Heard {
+        std::vector<std::string> errors;
+        Heard() { jage::core::set_diagnostic_listener(&on, this, nullptr); }
+        ~Heard() { jage::core::set_diagnostic_listener(nullptr, nullptr, nullptr); }
+        static void on(const jage::core::Diagnostic& d, void* user, void*) {
+            if (d.severity == jage::core::Severity::Error) static_cast<Heard*>(user)->errors.emplace_back(d.message);
+        }
+    };
+    const jage::test::TempDir dir("hosted-others");
+    const std::string root = dir.path(), project = streamed_project_in(root);
+    HostedRig r;
+    std::string error;
+    if (const bool open = r.open(streamed_config(root), project, platform::join(root, "store"), error); !open) { check(open, "the world opens: " + error); return; }
+    const std::uint32_t chunk = r.owner.others = r.world.chunk_at({224, 0, 224});
+    check(r.until([&] { return !r.world.spawn_waits(); }) && r.world.residency()->activated(chunk), "the other server's chunk streams here");
+    ecs::World& w = r.server->world();
+    const ecs::Entity crate = w.create<scene::Transform, ZoneChunkObject>();
+    w.get<scene::Transform>(crate)->position = {224, 0, 224};
+    std::uint64_t captured = 0;
+    const auto stored = [&] {
+        KvBatch batch;
+        captured = r.world.capture_states(batch, captured);
+        check(r.store.commit(batch, error), "the capture is stored: " + error);
+        return r.store.keys("chunkstate/").size();
+    };
+    {
+        Heard heard;
+        const std::uint64_t scans = r.counters.adopt_scans;
+        for (int step = 0; step < 5; ++step) {
+            r.now += 33'333'334;
+            r.server->update();
+            r.world.adopt_marked(jage::streaming::kNoChunk, false);
+        }
+        check(r.counters.adopt_failed == 1 && r.counters.adopt_scans == scans + 1, "five steps look at it once: " + std::to_string(r.counters.adopt_scans - scans) + " scans, " + std::to_string(r.counters.adopt_failed) + " failures");
+        check(stored() == 0 && r.counters.adopt_failed == 1, "a capture keeps nothing of it");
+        check(heard.errors.size() == 1 && heard.errors[0].find("chunk " + r.world.chunk_name(chunk) + " belongs to another server") != std::string::npos,
+              std::to_string(heard.errors.size()) + " errors, the chunk named: " + (heard.errors.empty() ? std::string() : heard.errors[0]));
+    }
+    r.owner.others = jage::streaming::kNoChunk;
+    check(stored() == 1 && w.alive(crate), "the same object in a chunk of this server is kept by the next capture");
 }
 
 JAGE_TEST(hosted, texts_name_the_server_by_the_first_word_of_its_label) {
