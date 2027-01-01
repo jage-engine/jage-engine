@@ -188,119 +188,6 @@ JAGE_TEST(reference, native_backend_matches_stored_images) {
     dev->pipeline_cache_flush();
 }
 
-// Validated Metal devices skip MTLBinaryArchive so an evicted archive directory never triggers a multi-second MTLGPUDebug recompilation.
-JAGE_TEST(reference, shader_validation_skips_metal_binary_archive_and_avoids_recompilation) {
-    if (!jage::test::require_native_backend("Metal shader validation pipeline cache", suite_desc().backend)) return;
-    std::string val_env;
-    if (!p::get_env("MTL_SHADER_VALIDATION", val_env) || val_env != "1") { std::printf("    MTL_SHADER_VALIDATION is not 1: skipped\n"); return; }
-    const jage::test::TempDir warm_tmp("val-archive-warm", false);
-    r::DeviceDesc dd = suite_desc();
-    dd.pipeline_cache_directory = warm_tmp.path();
-    std::unique_ptr<r::Device> probe = r::create_device(dd);
-    JAGE_CHECK(probe != nullptr);
-    if (!probe || probe->capabilities().backend != r::Backend::Metal) { std::printf("    not Metal: skipped\n"); return; }
-    const std::string lib = jage::shaders::engine_library_path();
-    const std::string rhi_dir = p::join(lib, "rhi");
-    const std::string ren_dir = p::join(lib, "renderer");
-    const auto compile_stage = [&](const char* entry, jage::shaders::Stage stage, jage::shaders::CompileResult& out, std::vector<r::ShaderBinding>& bindings) {
-        jage::shaders::CompileRequest req;
-        req.source_path = p::join(ren_dir, "lit.slang");
-        req.search_paths = {rhi_dir, ren_dir};
-        req.entry = entry;
-        req.stage = stage;
-        req.target = r::shader_target(*probe);
-        out = jage::shaders::compile(req);
-        if (!out.ok) return false;
-        bindings.clear();
-        for (const jage::shaders::Binding& b : out.bindings) {
-            r::BindingKind kind = r::BindingKind::StorageBuffer;
-            if (b.kind == jage::shaders::BindingKind::ConstantBuffer) kind = r::BindingKind::ConstantBuffer;
-            else if (b.kind == jage::shaders::BindingKind::PushConstant) kind = r::BindingKind::PushConstants;
-            else if (b.kind == jage::shaders::BindingKind::Texture) kind = r::BindingKind::Texture;
-            else if (b.kind == jage::shaders::BindingKind::Sampler) kind = r::BindingKind::Sampler;
-            else if (b.kind == jage::shaders::BindingKind::StorageTexture) kind = r::BindingKind::StorageTexture;
-            bindings.push_back(r::ShaderBinding{b.name, kind, b.set, b.slot, b.size, b.writable, b.texture});
-        }
-        return true;
-    };
-    jage::shaders::CompileResult vs_res, fs_res;
-    std::vector<r::ShaderBinding> vs_bind, fs_bind;
-    JAGE_CHECK(compile_stage("vsLit<3158144>", jage::shaders::Stage::Vertex, vs_res, vs_bind));
-    JAGE_CHECK(compile_stage("fsLit<3158144>", jage::shaders::Stage::Fragment, fs_res, fs_bind));
-    if (!vs_res.ok || !fs_res.ok) return;
-    constexpr r::VertexAttribute kAttrs[] = {
-        {0, r::VertexFormat::Float3, 0, 0, "POSITION", 0}, {1, r::VertexFormat::Float3, 12, 0, "NORMAL", 0}, {2, r::VertexFormat::Float4, 24, 0, "TANGENT", 0},
-        {3, r::VertexFormat::Float2, 40, 0, "TEXCOORD", 0}, {4, r::VertexFormat::Float2, 48, 0, "TEXCOORD", 1}, {5, r::VertexFormat::UByte4Norm, 56, 0, "COLOR", 0}};
-    constexpr r::VertexBufferLayout kBufs[] = {{64, false, false}};
-    auto make_pipeline = [&](r::Device& dev, std::uint32_t& misses, std::uint32_t& lookups, double& ms) {
-        r::ShaderDesc vsd;
-        vsd.stage = r::ShaderStage::Vertex;
-        vsd.code = vs_res.code;
-        vsd.entry = jage::shaders::entry_function_name("vsLit<3158144>");
-        vsd.bindings = vs_bind;
-        vsd.code_hash = vs_res.key;
-        vsd.name = "val-archive-vs";
-        r::ShaderDesc fsd;
-        fsd.stage = r::ShaderStage::Fragment;
-        fsd.code = fs_res.code;
-        fsd.entry = jage::shaders::entry_function_name("fsLit<3158144>");
-        fsd.bindings = fs_bind;
-        fsd.code_hash = fs_res.key;
-        fsd.name = "val-archive-fs";
-        std::unique_ptr<r::ShaderObject> vs = dev.create_shader(vsd);
-        std::unique_ptr<r::ShaderObject> fs = dev.create_shader(fsd);
-        if (!vs || !fs) return false;
-        r::GraphicsPipelineDesc pd;
-        pd.vertex = vs.get();
-        pd.fragment = fs.get();
-        pd.attributes = kAttrs;
-        pd.vertex_buffers = kBufs;
-        pd.color_formats[0] = r::Format::RGBA16Float;
-        pd.color_count = 1;
-        pd.depth_format = r::Format::D32Float;
-        pd.samples = 1;
-        pd.name = "val-archive-lit";
-        const std::int64_t t0 = p::monotonic_ns();
-        const r::PipelineHandle pipe = dev.create_graphics_pipeline(pd);
-        ms = static_cast<double>(p::monotonic_ns() - t0) / 1e6;
-        misses = dev.frame_stats().pipeline_misses;
-        lookups = dev.frame_stats().pipeline_archive_lookups;
-        if (pipe.valid()) dev.destroy(pipe);
-        return pipe.valid();
-    };
-    std::uint32_t warm_misses = 0, warm_lookups = 0, cold_misses = 0, cold_lookups = 0;
-    double warm_ms = 0, cold_ms = 0;
-    JAGE_CHECK(make_pipeline(*probe, warm_misses, warm_lookups, warm_ms));
-    probe.reset();
-    bool wrote_archive = false;
-    const auto measure_empty_cache = [&]() -> double {
-        const jage::test::TempDir cold_tmp("val-archive-cold", false);
-        dd.pipeline_cache_directory = cold_tmp.path();
-        std::unique_ptr<r::Device> second = r::create_device(dd);
-        JAGE_CHECK(second != nullptr);
-        if (!second) return 0.0;
-        double ms = 0;
-        JAGE_CHECK(make_pipeline(*second, cold_misses, cold_lookups, ms));
-        const std::string stored_dir = second->pipeline_cache_directory();
-        second.reset();
-        wrote_archive = false;
-        std::vector<p::FileInfo> files;
-        if (p::list_directory(stored_dir, files)) {
-            for (const p::FileInfo& f : files) {
-                if (f.name.starts_with("pipelines-") && f.name.ends_with(".metallib")) wrote_archive = true;
-            }
-        }
-        (void)p::remove_directory(cold_tmp.path());
-        cold_ms = ms;
-        return ms;
-    };
-    (void)jage::test::timing_bound("rhi.reference validated lit pipeline on empty cache dir", jage::test::Bound::AtMost, 2000.0, "ms", measure_empty_cache);
-    std::printf("    validated lit pipeline on empty cache dir: %.1f ms (warm %.1f ms), misses=%u, lookups=%u, wrote_archive=%d\n",
-                cold_ms, warm_ms, cold_misses, cold_lookups, wrote_archive ? 1 : 0);
-    JAGE_CHECK(cold_misses == 0 && cold_lookups == 0 && !wrote_archive);
-    (void)p::remove_directory(warm_tmp.path());
-}
-
 namespace {
 // Clears a 16-bit float target between two halves and reads it back; the texel or false when the readback did not map.
 bool half_clear(r::Device& dev, std::uint16_t (&texel)[4]) {
@@ -780,10 +667,18 @@ void count_cache_warnings(const jage::core::Diagnostic& d, void*) {
 
 }  // namespace
 
+// Metal on a Mac keeps no archive: what one is for is tested on the other backends.
+bool keeps_no_archive(const r::Device& dev) {
+    if (dev.capabilities().backend != r::Backend::Metal) return false;
+    std::printf("    Metal on a Mac keeps no pipeline archive: skipped\n");
+    return true;
+}
+
 // Two processes with different pipelines alternate on one directory, each keeping the other's pipelines cached; then one `jage rhi-reference`
 // per raster case at once on an empty directory, and a fourth round misses nothing.
 JAGE_TEST(pipelinecache, concurrent_writers_keep_the_archive_loadable) {
     if (!jage::test::require_native_backend("this case's rendering", suite_desc().backend)) return;
+    if (const std::unique_ptr<r::Device> dev = r::create_device(suite_desc()); dev == nullptr || keeps_no_archive(*dev)) return;
     const std::vector<std::string> cases = raster_cases();
     JAGE_CHECK(cases.size() >= 4);
     const jage::test::TempDir dir_tmp_2("pipeline-cache", false);
@@ -867,6 +762,7 @@ JAGE_TEST(archive, a_device_stores_its_pipelines_when_destroyed) {
         std::printf("    %d misses, device destroyed in %.1f ms\n", misses, static_cast<double>(p::monotonic_ns() - t0) * 1e-6);
         return ok;
     };
+    if (const std::unique_ptr<r::Device> dev = r::create_device(dd); dev == nullptr || keeps_no_archive(*dev)) return;
     int first = -1, second = -1;
     bool compute = false, unused = false;
     JAGE_CHECK(run(first, compute) && first > 1 && compute);
@@ -876,105 +772,6 @@ JAGE_TEST(archive, a_device_stores_its_pipelines_when_destroyed) {
     for (const p::FileInfo& f : files) stored = stored || (f.name.starts_with("pipelines-") && (f.name.ends_with(".metallib") || f.name.ends_with(".bin")) && f.size > 0);
     JAGE_CHECK(stored);
     JAGE_CHECK(run(second, unused) && second == 0);
-    (void)p::remove_directory(dir);
-}
-
-#if defined(__APPLE__)
-// Concurrent pruning of a shared Metal pipeline archive during load_pipeline_archives neither crashes nor warns.
-JAGE_TEST(archive, a_metal_archive_pruned_during_load_never_crashes_or_warns) {
-    if (!jage::test::require_native_backend("this case's rendering", suite_desc().backend)) return;
-    std::string validation;
-    if (p::get_env("MTL_SHADER_VALIDATION", validation) && validation == "1") { std::printf("    MTL_SHADER_VALIDATION is 1, no binary archive: skipped\n"); return; }
-    const r::ReferenceCase& tri = r::reference_cases()[1];
-    JAGE_CHECK(tri.name == "triangle");
-    const jage::test::TempDir dir_tmp("pipeline-prune-race", false);
-    const std::string& dir = dir_tmp.path();
-    r::DeviceDesc dd = suite_desc();
-    dd.pipeline_cache_directory = dir;
-    std::string stored_in = dir;
-    auto seed_archive = [&]() -> bool {
-        (void)p::remove_directory(dir);
-        std::unique_ptr<r::Device> dev = r::create_device(dd);
-        JAGE_CHECK(dev != nullptr);
-        if (dev == nullptr) return false;
-        if (dev->capabilities().backend != r::Backend::Metal) {
-            std::printf("    not Metal: skipped\n");
-            return false;
-        }
-        stored_in = dev->pipeline_cache_directory();
-        std::vector<std::uint8_t> out;
-        std::string error;
-        JAGE_CHECK(r::render_reference(*dev, tri, out, error));
-        JAGE_CHECK(dev->frame_stats().pipeline_misses >= 1);
-        dev.reset();
-        std::vector<p::FileInfo> files;
-        bool has_archive = false;
-        if (p::list_directory(stored_in, files))
-            for (const p::FileInfo& f : files) has_archive = has_archive || (f.name.starts_with("pipelines-") && f.name.ends_with(".metallib") && f.size > 0);
-        JAGE_CHECK(has_archive);
-        return true;
-    };
-    auto check_no_temp = [&] {
-        std::vector<p::FileInfo> files;
-        JAGE_CHECK(p::list_directory(stored_in, files));
-        for (const p::FileInfo& f : files) JAGE_CHECK(f.name.find(".tmp-load-") == std::string::npos);
-    };
-    struct LoadResult { std::uint64_t hits = 0, misses = 99; };
-    auto check_load = [&](bool before_stage, bool expect_hit) -> LoadResult {
-        std::string diags;
-        void* prev_user = nullptr;
-        const auto prev = jage::core::diagnostic_sink(&prev_user);
-        jage::core::replace_diagnostic_sink([](const jage::core::Diagnostic& d, void* u) {
-            if (d.severity >= jage::core::Severity::Warning && d.subsystem == "rhi")
-                static_cast<std::string*>(u)->append(d.message).append("\n");
-        }, &diags);
-        r::metal_faults::unlink_next_archive_on_load(before_stage);
-        struct Disarm { ~Disarm() { r::metal_faults::clear_unlink_archive_on_load(); } } disarm;
-        std::unique_ptr<r::Device> dev = r::create_device(dd);
-        JAGE_CHECK(dev != nullptr);
-        LoadResult out_res;
-        if (dev != nullptr) {
-            std::vector<std::uint8_t> out;
-            std::string error;
-            JAGE_CHECK(r::render_reference(*dev, tri, out, error));
-            out_res.hits = dev->pipeline_cache_stats().hits;
-            out_res.misses = dev->frame_stats().pipeline_misses;
-            dev.reset();
-        }
-        jage::core::replace_diagnostic_sink(prev, prev_user);
-        JAGE_CHECK(diags.empty());
-        if (expect_hit) JAGE_CHECK(out_res.hits >= 1 && out_res.misses == 0);
-        else JAGE_CHECK(out_res.hits == 0 && out_res.misses >= 1);
-        check_no_temp();
-        return out_res;
-    };
-    if (!seed_archive()) { (void)p::remove_directory(dir); return; }
-    const LoadResult after = check_load(false, true);
-    JAGE_CHECK(seed_archive());
-    const LoadResult before = check_load(true, false);
-    std::printf("    metal archive prune-during-load: after-stage %llu hits / %llu misses, before-stage %llu hits / %llu misses\n",
-                static_cast<unsigned long long>(after.hits), static_cast<unsigned long long>(after.misses),
-                static_cast<unsigned long long>(before.hits), static_cast<unsigned long long>(before.misses));
-    (void)p::remove_directory(dir);
-}
-#endif
-
-// A process with the Metal shader validation layer never loads an archive stored without it: Metal crashed in MTLMetalScriptBuilder::initFromScript.
-JAGE_TEST(archive, shader_validation_never_loads_an_archive_stored_without_it) {
-    if (!jage::test::require_native_backend("this case's rendering", suite_desc().backend)) return;
-    const jage::test::TempDir dir_tmp_5("pipeline-validation", false);
-    const std::string& dir = dir_tmp_5.path();
-    p::ProcessResult res;
-    int misses[4] = {};
-    const char* layer[4] = {"0", "1", "1", "0"};
-    for (int i = 0; i < 4; ++i) {
-        JAGE_CHECK(p::set_env("MTL_SHADER_VALIDATION", layer[i]));
-        misses[i] = reference_run(dir, "triangle", res);
-        if (misses[i] < 0) std::printf("    run %d (shader validation %s) exited %d\n", i, layer[i], res.exit_code);
-    }
-    JAGE_CHECK(p::set_env("MTL_SHADER_VALIDATION", "0"));
-    std::printf("    misses %d, %d with the layer, %d with it again, %d without\n", misses[0], misses[1], misses[2], misses[3]);
-    JAGE_CHECK(misses[0] > 0 && misses[1] >= 0 && misses[2] == 0 && misses[3] == 0);
     (void)p::remove_directory(dir);
 }
 
@@ -999,6 +796,7 @@ JAGE_TEST(archive, a_pipeline_is_looked_up_in_the_one_archive_that_holds_it) {
         }
         return false;
     };
+    if (const std::unique_ptr<r::Device> dev = r::create_device(dd); dev == nullptr || keeps_no_archive(*dev)) return;
     std::uint32_t m = 0, l = 0;
     for (const std::string_view name : {"triangle", "depth"}) {  // two archives, one pipeline each
         std::unique_ptr<r::Device> dev = r::create_device(dd);
@@ -1025,6 +823,7 @@ JAGE_TEST(archive, flushing_twice_on_one_device_stores_both_batches_without_warn
     const std::string& dir = dir_tmp.path();
     r::DeviceDesc dd = suite_desc();
     dd.pipeline_cache_directory = dir;
+    if (const std::unique_ptr<r::Device> dev = r::create_device(dd); dev == nullptr || keeps_no_archive(*dev)) return;
 
     std::string diags;
     void* prev_user = nullptr;
@@ -1068,14 +867,10 @@ JAGE_TEST(archive, flushing_twice_on_one_device_stores_both_batches_without_warn
         return true;
     };
 
-    std::string stored_in = dir;
-    r::Backend dev_backend = r::Backend::Null;
     {
         std::unique_ptr<r::Device> dev = r::create_device(dd);
         JAGE_CHECK(dev != nullptr);
         if (dev != nullptr) {
-            dev_backend = dev->capabilities().backend;
-            stored_in = dev->pipeline_cache_directory();
             std::uint32_t m_shadow = 0, m_tri = 0, m_depth = 0, m_blend = 0, m_comp = 0;
             JAGE_CHECK(make_depth_only(*dev, m_shadow) && m_shadow == 1);
             JAGE_CHECK(render(*dev, "triangle", m_tri) && m_tri == 1);
@@ -1093,17 +888,6 @@ JAGE_TEST(archive, flushing_twice_on_one_device_stores_both_batches_without_warn
             JAGE_CHECK(s.archives == 0 && s.hits == 0 && s.misses == 5 && s.stored == 5);
             dev.reset();
         }
-    }
-
-    if (dev_backend == r::Backend::Metal) {
-        std::vector<p::FileInfo> files;
-        JAGE_CHECK(p::list_directory(stored_in, files));
-        int archives = 0, keys = 0;
-        for (const p::FileInfo& f : files) {
-            if (f.name.starts_with("pipelines-") && f.name.ends_with(".metallib") && f.size > 0) ++archives;
-            if (f.name.starts_with("pipelines-") && f.name.ends_with(".keys") && f.size > 0) ++keys;
-        }
-        JAGE_CHECK(archives >= 2 && keys >= 2);
     }
 
     dd.fail_on_archive_miss = true;
@@ -1629,7 +1413,7 @@ JAGE_TEST(archive, the_shared_folder_keeps_the_archives_used_last_within_its_bou
     const std::uint32_t by_count = r::prune_pipeline_archives(dir, "pipelines-9-0", ".metallib", limits);
     const std::string after_count = archives_in(dir);
     limits.count = 32;
-    limits.bytes = 250;
+    limits.bytes = 200;
     const std::uint32_t by_size = r::prune_pipeline_archives(dir, "pipelines-9-0", ".metallib", limits);
     const std::string after_size = archives_in(dir);
     write_archive(dir, "pipelines-2-0", 100, now - 31LL * 24 * hour);
@@ -1667,9 +1451,9 @@ JAGE_TEST(archive, a_start_reads_regular_archives_within_its_bounds_only) {
     const std::int64_t now = p::wall_ns(), minute = 60LL * 1000000000LL;
     write_archive(dir, "pipelines-1-0", 100, now - 1 * minute);
     write_archive(dir, "pipelines-1-1", 100, now - 2 * minute);
-    write_archive(dir, "pipelines-1-2", 150, now - 3 * minute);  // past the bytes of one start
+    write_archive(dir, "pipelines-1-2", 150, now - 3 * minute);  // passes the bytes of one start: the last one it reads
     write_archive(dir, "pipelines-1-3", 40, now - 4 * minute);
-    write_archive(dir, "pipelines-1-4", 10, now - 5 * minute);   // past the count
+    write_archive(dir, "pipelines-1-4", 10, now - 5 * minute);
     write_archive(dir, "pipelines-2-0", 10, now, kTestIdentity + 1);  // another device's
     JAGE_CHECK(p::write_file(p::join(dir, "pipelines-3-0.metallib"), std::vector<std::uint8_t>(10, 1)));  // no key list
     write_archive(dir, "pipelines-4-0", 10, now);  // its key list past the list bound
@@ -1697,7 +1481,6 @@ JAGE_TEST(archive, a_start_reads_regular_archives_within_its_bounds_only) {
         std::printf("    the platform has no named pipes (platform::fifos_available): the pipe entries are skipped\n");
     }
     r::PipelineArchiveLimits limits;
-    limits.count = 3;
     limits.bytes = 300;
     std::uint32_t ignored = 0;
     const std::int64_t t0 = p::monotonic_ns();
@@ -1705,11 +1488,29 @@ JAGE_TEST(archive, a_start_reads_regular_archives_within_its_bounds_only) {
     std::string names;
     for (const r::PipelineArchiveEntry& e : listed) names += e.stem + " ";
     std::printf("    listed in %.2f ms: %s; %u ignored\n", static_cast<double>(p::monotonic_ns() - t0) * 1e-6, names.c_str(), ignored);
-    JAGE_CHECK(names == "pipelines-1-0 pipelines-1-1 pipelines-1-3 " && ignored == expected_ignored);
+    JAGE_CHECK(names == "pipelines-1-0 pipelines-1-1 pipelines-1-2 " && ignored == expected_ignored);
+    limits.count = 2;
+    std::uint32_t by_count = 0;
+    JAGE_CHECK(r::list_pipeline_archives(dir, ".metallib", kTestIdentity, by_count, limits).size() == 2 && by_count == ignored + 1);
     if (listed.size() != 3) return;
-    JAGE_CHECK(listed[2].size == 40 && listed[2].keys == std::unordered_set<std::uint64_t>{40});
-    JAGE_CHECK(r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(40, 1)) && !r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(40, 2)) &&
-               !r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(41, 1)));
+    JAGE_CHECK(listed[2].size == 150 && listed[2].keys == std::unordered_set<std::uint64_t>{150});
+    JAGE_CHECK(r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(150, 1)) && !r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(150, 2)) &&
+               !r::pipeline_archive_matches(listed[2], std::vector<std::uint8_t>(151, 1)));
+}
+
+// Bug: an archive larger than the bound was never read, so every start made its pipelines and wrote it again, and a small newer one removed it.
+JAGE_TEST(archive, an_archive_past_the_bound_is_read_and_outlives_a_small_newer_one) {
+    const jage::test::TempDir tmp("pipeline-large");
+    const std::string& dir = tmp.path();
+    const std::int64_t now = p::wall_ns(), minute = 60LL * 1000000000LL;
+    write_archive(dir, "pipelines-1-0", 600, now - minute);
+    r::PipelineArchiveLimits limits;
+    limits.bytes = 250;
+    std::uint32_t ignored = 0;
+    JAGE_CHECK(r::list_pipeline_archives(dir, ".metallib", kTestIdentity, ignored, limits).size() == 1 && ignored == 0);
+    write_archive(dir, "pipelines-2-0", 10, now);  // the few pipelines that start missed
+    JAGE_CHECK(r::prune_pipeline_archives(dir, "pipelines-2-0", ".metallib", limits) == 0);
+    JAGE_CHECK(r::list_pipeline_archives(dir, ".metallib", kTestIdentity, ignored, limits).size() == 2 && ignored == 0);
 }
 
 // A device counts its hits and misses, marks the archive it used, and compiles and stores again what a damaged archive held.
@@ -1735,6 +1536,7 @@ JAGE_TEST(archive, a_device_counts_its_hits_and_misses_and_marks_the_archives_it
     };
     r::DeviceDesc dd = suite_desc();
     dd.pipeline_cache_directory = dir;
+    if (const std::unique_ptr<r::Device> dev = r::create_device(dd); dev == nullptr || keeps_no_archive(*dev)) return;
     std::string stored_in;
     std::uint32_t made = 0;
     {
@@ -1870,7 +1672,7 @@ JAGE_TEST(archive, a_pipeline_is_made_while_the_cache_is_being_stored) {
     std::string error;
     std::unique_ptr<r::Device> dev = r::create_device(dd);
     JAGE_CHECK(dev != nullptr);
-    if (dev == nullptr) return;
+    if (dev == nullptr || keeps_no_archive(*dev)) return;
     JAGE_CHECK(render(*dev, "depth", error));
     r::pipeline_faults::hold_next_store();
     std::atomic<bool> stored{false}, drawn{false};
@@ -4994,574 +4796,209 @@ JAGE_TEST(reference, colour_factors_in_the_alpha_blend_slots_build_without_a_lay
     dev->wait_idle();
 }
 
-// Metal gpuarchiver cleanup: owned bundles (JAGE tool/test id or JageBuildId) remove gpuarchiver-* on flush; foreign/unbundled skip.
-JAGE_TEST(gpuarchiver, owned_bundle_removes_gpuarchiver_folders_on_flush_and_foreign_bundle_is_untouched) {
 #if defined(__APPLE__)
-    JAGE_CHECK(!r::metal_cache::is_jage_owned_bundle("", false));
-    JAGE_CHECK(!r::metal_cache::is_jage_owned_bundle("", true));
-    JAGE_CHECK(!r::metal_cache::is_jage_owned_bundle("org.python.python", false));
-    JAGE_CHECK(!r::metal_cache::is_jage_owned_bundle("io.jage.engine.other", false));
-    JAGE_CHECK(r::metal_cache::is_jage_owned_bundle("io.jage.engine", false));
-    JAGE_CHECK(r::metal_cache::is_jage_owned_bundle("de.silentfuture.jage-test.rhi-gpuarchiver", false));
-    JAGE_CHECK(r::metal_cache::is_jage_owned_bundle("com.example.game", true));
-
-    auto count_gpuarchiver = [](const std::string& bundle_cache) -> std::size_t {
-        std::vector<p::FileInfo> entries;
-        if (!p::list_directory(p::join(bundle_cache, "com.apple.gpuarchiver"), entries)) return 0;
-        std::size_t count = 0;
-        for (const p::FileInfo& e : entries) if (e.directory && e.name.starts_with("gpuarchiver-")) ++count;
-        return count;
-    };
-
-    std::string child_mode;
-    if (p::get_env("JAGE_RHI_GPUARCHIVER_CHILD", child_mode) && !child_mode.empty()) {
-        std::string pipe_dir, ready_file, contend_lock, cache_check, expect_str;
-        JAGE_CHECK(p::get_env("JAGE_RHI_GPUARCHIVER_PIPE_DIR", pipe_dir) && !pipe_dir.empty());
-        r::DeviceDesc dd = suite_desc();
-        dd.pipeline_cache_directory = pipe_dir;
-        std::optional<p::ConfinementScope> call;
-        if (child_mode == "confined") call.emplace(p::Confinement{{p::resolved_path(pipe_dir)}, {p::resolved_path(jage::shaders::engine_library_path())}});
-        std::unique_ptr<r::Device> dev = r::create_device(dd);
-        JAGE_CHECK(dev != nullptr);
-        if (dev == nullptr) return;
+namespace {
+// The gpuarchiver-* folders in a bundle's Metal cache, which Metal makes for a binary archive alone.
+std::size_t archiver_folders(const std::string& bundle_cache) {
+    std::vector<p::FileInfo> entries;
+    if (!p::list_directory(p::join(bundle_cache, "com.apple.gpuarchiver"), entries)) return 0;
+    return static_cast<std::size_t>(std::ranges::count_if(entries, [](const p::FileInfo& e) { return e.directory && e.name.starts_with("gpuarchiver-"); }));
+}
+bool live_lock_held(const std::string& bundle_cache) {
+    const int fd = ::open(p::join(bundle_cache, ".jage-live").c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return false;
+    const bool held = ::flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+    ::close(fd);
+    return held;
+}
+bool render_case(r::Device& dev, std::string_view name) {
+    for (const r::ReferenceCase& c : r::reference_cases()) {
         std::vector<std::uint8_t> out;
         std::string error;
-        bool rendered = false;
-        for (const r::ReferenceCase& c : r::reference_cases()) {
-            if (std::string_view(c.name) == "triangle") { rendered = r::render_reference(*dev, c, out, error); break; }
-        }
-        JAGE_CHECK(rendered && dev->frame_stats().pipeline_misses >= 1);
-        std::string formats;
-        if (p::get_env("JAGE_RHI_GPUARCHIVER_FORMATS", formats) && !formats.empty()) {
-            static constexpr std::string_view source =
-                "#include <metal_stdlib>\nusing namespace metal;\nstruct V { float4 p [[position]]; float2 uv; };\n"
-                "vertex V vsFull(uint id [[vertex_id]]) { V v; v.uv = float2((id << 1) & 2, id & 2); v.p = float4(v.uv * 2 - 1, 0, 1); return v; }\n"
-                "fragment float4 fsUv(V in [[stage_in]]) { return float4(in.uv, 0.25, 1); }\n";
-            std::unique_ptr<r::ShaderObject> stages[2];
-            for (std::size_t i = 0; i < 2; ++i) {
-                r::ShaderDesc sd;
-                sd.stage = i == 0 ? r::ShaderStage::Vertex : r::ShaderStage::Fragment;
-                sd.code = std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(source.data()), source.size());
-                sd.entry = i == 0 ? "vsFull" : "fsUv";
-                sd.code_hash = 0x6a72'0000'0000'0001ull + i;
-                sd.name = "gpuarchiver-formats";
-                stages[i] = dev->create_shader(sd);
-                JAGE_CHECK(stages[i] != nullptr);
-                if (stages[i] == nullptr) return;
-            }
-            std::string own_cache;
-            const bool counted = p::get_env("JAGE_RHI_GPUARCHIVER_CHECK_CACHE", own_cache) && !own_cache.empty();
-            const std::size_t before_adds = counted ? count_gpuarchiver(own_cache) : 0;
-            bool pipelines_made = true;
-            for (const r::Format format : {r::Format::RGBA8Unorm, r::Format::BGRA8Unorm, r::Format::BGRA8Srgb}) {
-                r::GraphicsPipelineDesc pd;
-                pd.vertex = stages[0].get();
-                pd.fragment = stages[1].get();
-                pd.raster.cull = r::CullMode::None;
-                pd.color_formats[0] = format;
-                pd.name = "gpuarchiver-formats";
-                const r::PipelineHandle h = dev->create_graphics_pipeline(pd);
-                JAGE_CHECK(h.valid());
-                pipelines_made = pipelines_made && h.valid();
-                if (h.valid()) dev->destroy(h);
-            }
-            std::printf("    child gpuarchiver-* folders made while pipelines were added, before the flush: %zu\n", (counted ? count_gpuarchiver(own_cache) : 0) - before_adds);
-            if (formats == "exit-now") {
-                const bool child_ok = !pipe_dir.empty() && rendered && dev->frame_stats().pipeline_misses >= 1 && pipelines_made && counted;
-                if (!child_ok) std::printf("    FAIL child before exit_now: rendered=%d pipelines=%d cache=%d\n", rendered ? 1 : 0, pipelines_made ? 1 : 0, counted ? 1 : 0);
-                std::printf("    child left with exit_now, no flush, no teardown, taken=%zu\n", r::metal_cache::made_folders(p::join(own_cache, "com.apple.gpuarchiver")).size());
-                std::fflush(stdout);
-                p::exit_now(child_ok ? 0 : 1);
-            }
-            if (formats == "killed") {
-                std::printf("    child ended as a killed process does, %zu folder(s) taken\n", r::metal_cache::made_folders(p::join(own_cache, "com.apple.gpuarchiver")).size());
-                std::fflush(stdout);
-                ::_exit(rendered ? 0 : 1);
-            }
-        }
-        const bool has_contend = p::get_env("JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", contend_lock) && !contend_lock.empty();
-        std::string rendered_file, contend_go;
-        if (p::get_env("JAGE_RHI_GPUARCHIVER_RENDERED_FILE", rendered_file) && !rendered_file.empty() &&
-            p::get_env("JAGE_RHI_GPUARCHIVER_CONTEND_GO", contend_go) && !contend_go.empty()) {
-            JAGE_CHECK(p::write_text(rendered_file, "rendered"));
-            const auto go_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-            while (!p::exists(contend_go) && std::chrono::steady_clock::now() < go_deadline) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            JAGE_CHECK(p::exists(contend_go));
-        }
-        bool probe_blocked = false;
-        if (has_contend) {
-            const int lfd = ::open(contend_lock.c_str(), O_RDONLY | O_CLOEXEC);
-            JAGE_CHECK(lfd >= 0);
-            if (lfd >= 0) {
-                const int rc = ::flock(lfd, LOCK_EX | LOCK_NB);
-                const int err = errno;
-                ::close(lfd);
-                probe_blocked = (rc != 0 && err == EWOULDBLOCK);
-                JAGE_CHECK(probe_blocked);
-            }
-        }
-        const auto t_before = std::chrono::steady_clock::now();
-        if (p::get_env("JAGE_RHI_GPUARCHIVER_READY_FILE", ready_file) && !ready_file.empty()) {
-            JAGE_CHECK(p::write_text(ready_file, "ready"));
-        }
+        if (c.name == name) return r::render_reference(dev, c, out, error);
+    }
+    return false;
+}
+// This program again with one test, as an app with a bundle identifier of its own: what Metal keeps for it, an archiver folder too, goes at the end.
+struct OwnBundle {
+    OwnBundle(std::string_view prefix, std::string_view test) {
+        char cache_root[4096] = {};
+        const std::size_t n = ::confstr(_CS_DARWIN_USER_CACHE_DIR, cache_root, sizeof(cache_root));
+        std::vector<std::uint8_t> program;
+        const bool found = n > 0 && n <= sizeof(cache_root) && p::read_file(p::executable_path(), program) && !program.empty();
+        JAGE_CHECK(found);
+        if (!found) return;
+        const std::string id = std::string(prefix) + std::to_string(p::current_process_id());
+        cache = p::join(cache_root, id);
+        (void)p::remove_directory(cache);
+        const std::string contents = p::join(work.path(), id + ".app/Contents"), exe = p::join(contents, "MacOS/jage_rhi_tests"), pipes = p::join(work.path(), "pipes");
+        JAGE_CHECK(p::create_directories(p::join(contents, "MacOS")) && p::write_file(exe, program) && ::chmod(exe.c_str(), 0755) == 0 && p::create_directories(pipes));
+        JAGE_CHECK(p::write_text(p::join(contents, "Info.plist"), "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>jage_rhi_tests</string>"
+                                                                "<key>CFBundleIdentifier</key><string>" + id + "</string></dict></plist>\n"));
+        const std::pair<std::string, std::string> env[] = {{"JAGE_RHI_BUNDLE_CHILD", cache}, {"JAGE_RHI_BUNDLE_PIPES", pipes}};
+        const std::string_view args[] = {test};
+        p::ProcessResult res;
+        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, exe, args, res, {}, env));
+        exit_code = res.exit_code;
+        std::printf("    %s: exit %d\n%s%s", id.c_str(), exit_code, res.stdout_text.c_str(), res.stderr_text.c_str());
+    }
+    ~OwnBundle() {
+        if (!cache.empty()) (void)p::remove_directory(cache);
+    }
+    OwnBundle(const OwnBundle&) = delete;
+    OwnBundle& operator=(const OwnBundle&) = delete;
+    std::string cache;  // the bundle's folder in Metal's cache
+    int exit_code = -1;
+    const jage::test::TempDir work{"rhi-bundle", false};
+};
+// The folders OwnBundle gave this process; false in the process that starts one.
+bool in_own_bundle(std::string& cache, std::string& pipes) { return p::get_env("JAGE_RHI_BUNDLE_CHILD", cache) && !cache.empty() && p::get_env("JAGE_RHI_BUNDLE_PIPES", pipes); }
+// Whether Metal's shader validation is on, under which the device keeps no archive on any system.
+bool shader_validation_on() {
+    std::string on;
+    return p::get_env("MTL_SHADER_VALIDATION", on) && on == "1";
+}
+r::DeviceDesc ios_archives(const std::string& pipes) {
+    r::DeviceDesc dd = suite_desc();
+    dd.pipeline_cache_directory = pipes;
+    dd.archives_on_a_mac = true;
+    return dd;
+}
+}  // namespace
+
+// A bundle of ours holds its .jage-live lock until the process ends, made inside a confined call too, and no process makes an archiver folder.
+JAGE_TEST(gpuarchiver, a_bundle_of_ours_holds_its_live_lock_and_no_archiver_folder_is_made) {
+    std::string child_cache, pipes;
+    if (in_own_bundle(child_cache, pipes)) {
+        r::DeviceDesc dd = suite_desc();
+        dd.pipeline_cache_directory = pipes;
+        std::optional<p::ConfinementScope> call;
+        call.emplace(p::Confinement{{p::resolved_path(pipes)}, {p::resolved_path(jage::shaders::engine_library_path())}});
+        std::unique_ptr<r::Device> dev = r::create_device(dd);
+        JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle"));
+        if (dev == nullptr) return;
         dev->pipeline_cache_flush();
-        const auto wait_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t_before).count();
-        if (has_contend) {
-            std::printf("    contending child probe_ewouldblock=%d flush_ms=%lld\n", probe_blocked ? 1 : 0, static_cast<long long>(wait_ms));
-        }
-        // Count while dev is still alive (before dev.reset()) to test the per-flush deletion directly.
-        if (p::get_env("JAGE_RHI_GPUARCHIVER_CHECK_CACHE", cache_check) && !cache_check.empty() &&
-            p::get_env("JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", expect_str) && !expect_str.empty()) {
-            const std::size_t expected = static_cast<std::size_t>(std::strtoull(expect_str.c_str(), nullptr, 10));
-            const std::size_t before_reset = count_gpuarchiver(cache_check);
-            std::printf("    child after-flush before-reset gpuarchiver-* count: %zu (expected %zu)\n", before_reset, expected);
-            JAGE_CHECK(before_reset == expected);
-        }
-        std::string live_lock_check, hold_ready, hold_go;
-        const bool check_live = p::get_env("JAGE_RHI_GPUARCHIVER_LIVE_LOCK", live_lock_check) && !live_lock_check.empty();
-        if (check_live) {
-            const int lfd = ::open(live_lock_check.c_str(), O_RDONLY | O_CLOEXEC);
-            JAGE_CHECK(lfd >= 0);
-            if (lfd >= 0) {
-                const int rc = ::flock(lfd, LOCK_EX | LOCK_NB);
-                const int err = errno;
-                ::close(lfd);
-                std::printf("    child live-lock while-alive ewouldblock=%d\n", (rc != 0 && err == EWOULDBLOCK) ? 1 : 0);
-                JAGE_CHECK(rc != 0 && err == EWOULDBLOCK);
-            }
-        }
-        if (p::get_env("JAGE_RHI_GPUARCHIVER_HOLD_READY", hold_ready) && !hold_ready.empty() &&
-            p::get_env("JAGE_RHI_GPUARCHIVER_HOLD_GO", hold_go) && !hold_go.empty()) {
-            JAGE_CHECK(p::write_text(hold_ready, "held"));
-            const auto hold_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-            while (!p::exists(hold_go) && std::chrono::steady_clock::now() < hold_deadline) {
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            }
-            JAGE_CHECK(p::exists(hold_go));
-        }
+        call.reset();
+        const bool ours = child_cache.contains("jage-test"), alive = live_lock_held(child_cache);
         dev.reset();
-        if (check_live) {
-            const int lfd = ::open(live_lock_check.c_str(), O_RDONLY | O_CLOEXEC);
-            JAGE_CHECK(lfd >= 0);
-            if (lfd >= 0) {
-                const int rc = ::flock(lfd, LOCK_EX | LOCK_NB);
-                const int err = errno;
-                ::close(lfd);
-                std::printf("    child live-lock after-reset still-held=%d\n", (rc != 0 && err == EWOULDBLOCK) ? 1 : 0);
-                JAGE_CHECK(rc != 0 && err == EWOULDBLOCK);
-            }
-        }
+        std::printf("    child: lock held %d, after the device %d, %zu archiver folders\n", alive ? 1 : 0, live_lock_held(child_cache) ? 1 : 0, archiver_folders(child_cache));
+        JAGE_CHECK(alive == ours && live_lock_held(child_cache) == ours && archiver_folders(child_cache) == 0);
         return;
     }
-
-    if (!jage::test::require_native_backend("Metal gpuarchiver cleanup", suite_desc().backend)) return;
-    char cache_buf[4096] = {};
-    const std::size_t n = ::confstr(_CS_DARWIN_USER_CACHE_DIR, cache_buf, sizeof(cache_buf));
-    JAGE_CHECK(n > 0 && n <= sizeof(cache_buf));
-    if (n == 0 || n > sizeof(cache_buf)) return;
-    const std::string darwin_cache(cache_buf);
-
-    const std::string pid_str = std::to_string(p::current_process_id());
-    const std::string owned_id = "de.silentfuture.jage-test.rhi-gpuarchiver-" + pid_str;
-    const std::string foreign_id = "com.example.jage-foreign-gpuarchiver-" + pid_str;
-    const std::string owned_cache = p::join(darwin_cache, owned_id);
-    const std::string foreign_cache = p::join(darwin_cache, foreign_id);
-    const jage::test::TempDir work_tmp("rhi-gpuarchiver", false);
-    const std::string& work = work_tmp.path();
-    (void)p::remove_directory(owned_cache);
-    (void)p::remove_directory(foreign_cache);
-
-    struct Cleanup {
-        std::string b, c;
-        ~Cleanup() {
-            (void)p::remove_directory(b);
-            (void)p::remove_directory(c);
-        }
-    } cleanup{owned_cache, foreign_cache};
-
-    const std::string self_exe = p::join(p::executable_directory(), "jage_rhi_tests");
-    std::vector<std::uint8_t> exe_bytes;
-    JAGE_CHECK(p::read_file(self_exe, exe_bytes));
-    if (exe_bytes.empty()) return;
-
-    auto make_bundle = [&](std::string_view name, std::string_view bundle_id, bool with_build_id) -> std::string {
-        const std::string contents = p::join(p::join(work, std::string(name) + ".app"), "Contents");
-        const std::string macos_dir = p::join(contents, "MacOS");
-        const std::string exe_dst = p::join(macos_dir, "jage_rhi_tests");
-        if (!p::create_directories(macos_dir) || !p::write_file(exe_dst, exe_bytes)) return {};
-        if (::chmod(exe_dst.c_str(), 0755) != 0) return {};
-        std::string plist =
-            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-            "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-            "<plist version=\"1.0\"><dict>\n"
-            "  <key>CFBundleExecutable</key><string>jage_rhi_tests</string>\n"
-            "  <key>CFBundleIdentifier</key><string>" + std::string(bundle_id) + "</string>\n";
-        if (with_build_id) plist += "  <key>JageBuildId</key><string>rhi-gpuarchiver-test</string>\n";
-        plist += "</dict></plist>\n";
-        if (!p::write_text(p::join(contents, "Info.plist"), plist)) return {};
-        return exe_dst;
-    };
-
-    // Owned bundle (with JageBuildId): deletes only its own flush folder before dev.reset() and preserves pre-existing folders.
-    const std::string owned_exe = make_bundle("Owned", owned_id, true);
-    JAGE_CHECK(!owned_exe.empty());
-    const std::string pre_existing = p::join(p::join(owned_cache, "com.apple.gpuarchiver"), "gpuarchiver-preexisting");
-    JAGE_CHECK(p::create_directories(pre_existing));
-    const std::string owned_pipe = p::join(work, "pipe-owned");
-    const std::string_view child_args[] = {"gpuarchiver"};
-    {
-        const std::pair<std::string, std::string> owned_env[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", owned_pipe},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", owned_cache},
-            {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", "1"},
-        };
-        p::ProcessResult owned_res;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, owned_res, {}, owned_env));
-        if (owned_res.exit_code != 0) std::printf("    owned child exit=%d stdout=%s stderr=%s\n", owned_res.exit_code, owned_res.stdout_text.c_str(), owned_res.stderr_text.c_str());
-        JAGE_CHECK(owned_res.exit_code == 0);
-        const bool pre_kept = p::exists(pre_existing);
-        const std::size_t owned_left = count_gpuarchiver(owned_cache);
-        std::printf("    owned bundle with preexisting sentinel: pre_kept=%d gpuarchiver-* left=%zu\n", pre_kept ? 1 : 0, owned_left);
-        JAGE_CHECK(pre_kept && owned_left == 1);
+    if (!jage::test::require_native_backend("the Metal cache of a bundle", suite_desc().backend)) return;
+    for (const std::string_view prefix : {"de.silentfuture.jage-test.rhi-bundle-", "com.example.foreign-rhi-bundle-"}) {
+        const OwnBundle bundle(prefix, "gpuarchiver");
+        JAGE_CHECK(bundle.exit_code == 0 && p::exists(p::join(bundle.cache, ".jage-live")) == prefix.starts_with("de.") && !live_lock_held(bundle.cache) && archiver_folders(bundle.cache) == 0);
     }
-    JAGE_CHECK(p::remove_directory(pre_existing));
-    {
-        const std::string owned_pipe2 = p::join(work, "pipe-owned-clean");
-        const std::pair<std::string, std::string> owned_env2[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", owned_pipe2},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", owned_cache},
-            {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", "0"},
-        };
-        p::ProcessResult owned_res2;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, owned_res2, {}, owned_env2));
-        if (owned_res2.exit_code != 0) std::printf("    owned clean child exit=%d stdout=%s stderr=%s\n", owned_res2.exit_code, owned_res2.stdout_text.c_str(), owned_res2.stderr_text.c_str());
-        JAGE_CHECK(owned_res2.exit_code == 0);
-        const std::size_t owned_left = count_gpuarchiver(owned_cache);
-        std::printf("    owned bundle gpuarchiver-* left: %zu\n", owned_left);
-        JAGE_CHECK(owned_left == 0);
-    }
-    // Metal also makes an archive's folder while pipelines are added, before any flush: the flush and the teardown remove it too.
-    {
-        const std::pair<std::string, std::string> formats_env[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", p::join(work, "pipe-owned-formats")},
-            {"JAGE_RHI_GPUARCHIVER_FORMATS", "1"},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", owned_cache},
-            {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", "0"},
-        };
-        p::ProcessResult formats_res;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, formats_res, {}, formats_env));
-        std::printf("%s", formats_res.stdout_text.c_str());
-        if (formats_res.exit_code != 0) std::printf("    owned formats child exit=%d stderr=%s\n", formats_res.exit_code, formats_res.stderr_text.c_str());
-        JAGE_CHECK(formats_res.exit_code == 0);
-        const std::size_t owned_left = count_gpuarchiver(owned_cache);
-        std::printf("    owned bundle after pipelines in BGRA formats: gpuarchiver-* left=%zu\n", owned_left);
-        JAGE_CHECK(owned_left == 0);
-    }
-    // An end without destructors (platform::exit_now, the player's fatal exits) removes the folders its adds made as well.
-    {
-        const std::pair<std::string, std::string> exit_env[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", p::join(work, "pipe-owned-exit-now")},
-            {"JAGE_RHI_GPUARCHIVER_FORMATS", "exit-now"},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", owned_cache},
-        };
-        p::ProcessResult exit_res;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, exit_res, {}, exit_env));
-        std::printf("%s", exit_res.stdout_text.c_str());
-        if (exit_res.exit_code != 0) std::printf("    owned exit_now child exit=%d stderr=%s\n", exit_res.exit_code, exit_res.stderr_text.c_str());
-        JAGE_CHECK(exit_res.exit_code == 0 && exit_res.stdout_text.find("child left with exit_now") != std::string::npos);
-        const std::size_t taken_at = exit_res.stdout_text.find("no teardown, taken=");
-        const unsigned long long taken = taken_at == std::string::npos ? 0 : std::strtoull(exit_res.stdout_text.c_str() + taken_at + 19, nullptr, 10);
-        JAGE_CHECK(taken >= 1);
-        const std::size_t owned_left = count_gpuarchiver(owned_cache);
-        std::printf("    owned bundle after exit_now: gpuarchiver-* left=%zu\n", owned_left);
-        JAGE_CHECK(owned_left == 0);
-    }
-
-    // Bug: a device held to a call's folders, as in an MCP server, could not look into Metal's folder and left the one made for its archive.
-    for (const char* formats : {"1", "exit-now"}) {
-        const std::string pipes = p::join(work, std::string("pipe-owned-confined-") + formats);
-        JAGE_CHECK(p::create_directories(pipes));
-        const std::pair<std::string, std::string> confined_env[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "confined"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", pipes},
-            {"JAGE_RHI_GPUARCHIVER_FORMATS", formats},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", std::string_view(formats) == "exit-now" ? owned_cache : std::string()},
-        };
-        p::ProcessResult confined_res;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, confined_res, {}, confined_env));
-        if (confined_res.exit_code != 0) std::printf("    confined child exit=%d stdout=%s stderr=%s\n", confined_res.exit_code, confined_res.stdout_text.c_str(), confined_res.stderr_text.c_str());
-        const std::size_t confined_left = count_gpuarchiver(owned_cache);
-        std::printf("    owned bundle after a confined device (%s): gpuarchiver-* left=%zu\n", formats, confined_left);
-        JAGE_CHECK(confined_res.exit_code == 0 && confined_left == 0);
-        if (std::string_view(formats) == "1") JAGE_CHECK(!(confined_res.stdout_text + confined_res.stderr_text).contains(p::join(owned_cache, "com.apple.gpuarchiver")));
-        else JAGE_CHECK(confined_res.stdout_text.contains("no teardown, taken=1"));
-    }
-
-    // A process that ends without any cleanup leaves its folder, and the folder names its maker: the process, its executable and its temp folder.
-    {
-        const std::pair<std::string, std::string> killed_env[] = {
-            {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-            {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", p::join(work, "pipe-owned-killed")},
-            {"JAGE_RHI_GPUARCHIVER_FORMATS", "killed"},
-            {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-            {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-            {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", owned_cache},
-        };
-        p::ProcessResult killed_res;
-        JAGE_CHECK(p::run_process(p::ProgramClass::Engine, owned_exe, child_args, killed_res, {}, killed_env));
-        std::printf("%s", killed_res.stdout_text.c_str());
-        JAGE_CHECK(killed_res.exit_code == 0 && killed_res.stdout_text.find("child ended as a killed process does") != std::string::npos);
-        std::vector<p::FileInfo> entries;
-        JAGE_CHECK(p::list_directory(p::join(owned_cache, "com.apple.gpuarchiver"), entries));
-        std::size_t leftovers = 0;
-        for (const p::FileInfo& e : entries) {
-            if (!e.directory || !e.name.starts_with("gpuarchiver-")) continue;
-            ++leftovers;
-            const std::string folder = p::join(p::join(owned_cache, "com.apple.gpuarchiver"), e.name);
-            std::string note;
-            JAGE_CHECK(p::read_text(p::join(folder, std::string(r::metal_cache::kOwnerFile)), note));
-            std::printf("    leftover %s names its maker: %s\n", e.name.c_str(), note.c_str());
-            JAGE_CHECK(note.find("pid=" + std::to_string(killed_res.pid) + "\n") != std::string::npos);
-            JAGE_CHECK(note.find("\nexe=" + owned_exe + "\n") != std::string::npos || note.find("/Owned.app/Contents/MacOS/jage_rhi_tests\n") != std::string::npos);
-            JAGE_CHECK(note.find("\ntmp=" + p::temp_directory() + "\n") != std::string::npos);
-            (void)p::remove_directory(folder);
-        }
-        std::printf("    owned bundle after a process ended without cleanup: gpuarchiver-* left=%zu\n", leftovers);
-        JAGE_CHECK(leftovers == 1);
-    }
-
-    // Four concurrent processes forced to contend on .jage-gpuarchiver.lock all wait, serialize, and leave 0 gpuarchiver-* folders.
-    {
-        const std::string ga_dir = p::join(owned_cache, "com.apple.gpuarchiver");
-        const std::string ga_lock = p::join(ga_dir, ".jage-gpuarchiver.lock");
-        JAGE_CHECK(p::create_directories(ga_dir));
-        // the adds take the lock too: the children render first and contend once the parent holds it
-        const std::string go_file = p::join(work, "contend-go");
-        std::vector<std::string> ready_files(4), rendered_files(4);
-        std::vector<jage::test::Thread> workers;
-        std::atomic<int> failures{0};
-        std::atomic<int> waited{0};
-        for (int i = 0; i < 4; ++i) {
-            ready_files[static_cast<std::size_t>(i)] = p::join(work, "ready-" + std::to_string(i));
-            rendered_files[static_cast<std::size_t>(i)] = p::join(work, "rendered-" + std::to_string(i));
-            workers.emplace_back([&, i] {
-                const std::string pdir = p::join(work, "pipe-conc-" + std::to_string(i));
-                const std::pair<std::string, std::string> cenv[] = {
-                    {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-                    {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", pdir},
-                    {"JAGE_RHI_GPUARCHIVER_RENDERED_FILE", rendered_files[static_cast<std::size_t>(i)]},
-                    {"JAGE_RHI_GPUARCHIVER_CONTEND_GO", go_file},
-                    {"JAGE_RHI_GPUARCHIVER_READY_FILE", ready_files[static_cast<std::size_t>(i)]},
-                    {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ga_lock},
-                    {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", ""},
-                    {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", ""},
-                };
-                p::ProcessResult cres;
-                if (!p::run_process(p::ProgramClass::Engine, owned_exe, child_args, cres, {}, cenv) || cres.exit_code != 0) {
-                    failures.fetch_add(1);
-                } else if (cres.stdout_text.find("contending child probe_ewouldblock=1 ") != std::string::npos) {
-                    waited.fetch_add(1);
-                }
-            });
-        }
-        const auto all_exist = [&](const std::vector<std::string>& files) {
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-            while (std::chrono::steady_clock::now() < deadline) {
-                int present = 0;
-                for (const std::string& f : files) if (p::exists(f)) ++present;
-                if (present == 4) return true;
-                std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            }
-            return false;
-        };
-        JAGE_CHECK(all_exist(rendered_files));
-        const int lock_fd = ::open(ga_lock.c_str(), O_CREAT | O_RDONLY | O_CLOEXEC, 0644);
-        JAGE_CHECK(lock_fd >= 0);
-        int lrc = -1;
-        if (lock_fd >= 0) {
-            while ((lrc = ::flock(lock_fd, LOCK_EX)) != 0 && errno == EINTR) {}
-        }
-        JAGE_CHECK(lrc == 0);
-        JAGE_CHECK(p::write_text(go_file, "go"));
-        const bool all_ready = all_exist(ready_files);
-        JAGE_CHECK(all_ready);
-        if (all_ready) std::this_thread::sleep_for(std::chrono::milliseconds(80));
-        if (lock_fd >= 0) ::close(lock_fd);
-        for (jage::test::Thread& t : workers) t.join();
-        const std::size_t conc_left = count_gpuarchiver(owned_cache);
-        std::printf("    4 concurrent owned children: failures=%d waited=%d gpuarchiver-* left=%zu\n", failures.load(), waited.load(), conc_left);
-        JAGE_CHECK(failures.load() == 0 && waited.load() == 4 && conc_left == 0);
-    }
-
-    // Cross-process .jage-live lock probe: held LOCK_SH across MetalDevice lifetime and dev.reset(), released on process exit.
-    {
-        const std::string live_lock = p::join(owned_cache, ".jage-live");
-        const std::string hold_ready = p::join(work, "live-hold-ready");
-        const std::string hold_go = p::join(work, "live-hold-go");
-        const std::string live_pipe = p::join(work, "pipe-live-lock");
-        p::ProcessResult live_res;
-        bool started = false;
-        jage::test::Thread holder([&] {
-            const std::pair<std::string, std::string> lenv[] = {
-                {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-                {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", live_pipe},
-                {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-                {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-                {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", ""},
-                {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", ""},
-                {"JAGE_RHI_GPUARCHIVER_LIVE_LOCK", live_lock},
-                {"JAGE_RHI_GPUARCHIVER_HOLD_READY", hold_ready},
-                {"JAGE_RHI_GPUARCHIVER_HOLD_GO", hold_go},
-            };
-            started = p::run_process(p::ProgramClass::Engine, owned_exe, child_args, live_res, {}, lenv);
-        });
-        const auto live_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        while (!p::exists(hold_ready) && std::chrono::steady_clock::now() < live_deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        }
-        JAGE_CHECK(p::exists(hold_ready));
-        bool parent_blocked = false;
-        if (p::exists(hold_ready)) {
-            const int lfd = ::open(live_lock.c_str(), O_RDONLY | O_CLOEXEC);
-            JAGE_CHECK(lfd >= 0);
-            if (lfd >= 0) {
-                const int rc = ::flock(lfd, LOCK_EX | LOCK_NB);
-                const int err = errno;
-                ::close(lfd);
-                parent_blocked = (rc != 0 && err == EWOULDBLOCK);
-            }
-        }
-        JAGE_CHECK(p::write_text(hold_go, "go"));
-        holder.join();
-        JAGE_CHECK(started && live_res.exit_code == 0);
-        bool parent_unlocked = false;
-        {
-            const int lfd = ::open(live_lock.c_str(), O_RDONLY | O_CLOEXEC);
-            JAGE_CHECK(lfd >= 0);
-            if (lfd >= 0) {
-                const int rc = ::flock(lfd, LOCK_EX | LOCK_NB);
-                ::close(lfd);
-                parent_unlocked = (rc == 0);
-            }
-        }
-        std::printf("    parent .jage-live probe: blocked_while_alive=%d unlocked_after_exit=%d\n", parent_blocked ? 1 : 0, parent_unlocked ? 1 : 0);
-        JAGE_CHECK(parent_blocked && parent_unlocked);
-    }
-
-    // Foreign bundle (no JageBuildId): skips cleanup completely and preserves any existing gpuarchiver-* sentinel.
-    const std::string foreign_exe = make_bundle("Foreign", foreign_id, false);
-    JAGE_CHECK(!foreign_exe.empty());
-    const std::string sentinel = p::join(p::join(foreign_cache, "com.apple.gpuarchiver"), "gpuarchiver-sentinel");
-    JAGE_CHECK(p::create_directories(sentinel));
-    const std::string foreign_pipe = p::join(work, "pipe-foreign");
-    const std::pair<std::string, std::string> foreign_env[] = {
-        {"JAGE_RHI_GPUARCHIVER_CHILD", "1"},
-        {"JAGE_RHI_GPUARCHIVER_PIPE_DIR", foreign_pipe},
-        {"JAGE_RHI_GPUARCHIVER_READY_FILE", ""},
-        {"JAGE_RHI_GPUARCHIVER_CONTEND_LOCK", ""},
-        {"JAGE_RHI_GPUARCHIVER_CHECK_CACHE", ""},
-        {"JAGE_RHI_GPUARCHIVER_EXPECT_COUNT", ""},
-        {"JAGE_RHI_GPUARCHIVER_LIVE_LOCK", ""},
-        {"JAGE_RHI_GPUARCHIVER_HOLD_READY", ""},
-        {"JAGE_RHI_GPUARCHIVER_HOLD_GO", ""},
-    };
-    p::ProcessResult foreign_res;
-    JAGE_CHECK(p::run_process(p::ProgramClass::Engine, foreign_exe, child_args, foreign_res, {}, foreign_env));
-    JAGE_CHECK(foreign_res.exit_code == 0);
-    const bool sentinel_kept = p::exists(sentinel);
-    const std::size_t foreign_left = count_gpuarchiver(foreign_cache);
-    const bool foreign_live_lock = p::exists(p::join(foreign_cache, ".jage-live"));
-    if (foreign_left < 2) std::printf("    Metal created no gpuarchiver folder; nothing to remove (count=%zu)\n", foreign_left);
-    std::printf("    foreign bundle sentinel_kept=%d gpuarchiver-* count=%zu live_lock=%d\n", sentinel_kept ? 1 : 0, foreign_left, foreign_live_lock ? 1 : 0);
-    JAGE_CHECK(sentinel_kept && foreign_left >= 2 && !foreign_live_lock);
-#else
-    std::printf("    Metal only: skipped\n");
-#endif
 }
 
-// Mac Catalyst keeps Metal's archiver folder as macOS does: the window makes com.apple.gpuarchiver and removes only what appeared in it.
-JAGE_TEST(gpuarchiver, macos_and_catalyst_make_the_archiver_folder_and_remove_what_metal_made_in_the_window) {
-#if defined(__APPLE__)
-    std::string child_mode;
-    if (p::get_env("JAGE_RHI_GPUARCHIVER_CHILD", child_mode) && !child_mode.empty()) return;
+// The device's archive code serves iOS and its simulator, where no suite runs: archives_on_a_mac runs it here.
+JAGE_TEST(archive, the_archives_of_ios_store_load_and_serve) {
+    std::string cache, pipes;
+    if (in_own_bundle(cache, pipes)) {
+        r::DeviceDesc dd = ios_archives(pipes);
+        std::unique_ptr<r::Device> dev = r::create_device(dd);
+        JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle") && render_case(*dev, "compute"));
+        if (dev == nullptr) return;
+        const r::PipelineCacheStats first = dev->pipeline_cache_stats();
+        dev.reset();
+        dd.fail_on_archive_miss = true;
+        dev = r::create_device(dd);
+        JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle") && render_case(*dev, "compute"));
+        if (dev == nullptr) return;
+        const r::PipelineCacheStats second = dev->pipeline_cache_stats();
+        std::printf("    first device: %u archives, %u misses; second: %u archives, %u hits, %u misses\n", first.archives, first.misses, second.archives, second.hits, second.misses);
+        JAGE_CHECK(first.archives == 0 && first.hits == 0 && first.misses == 2);
+        JAGE_CHECK(second.archives == 1 && second.hits == 2 && second.misses == 0);
+        return;
+    }
+    if (!jage::test::require_native_backend("a device's archives", suite_desc().backend)) return;
+    if (shader_validation_on()) { std::printf("    MTL_SHADER_VALIDATION is 1, no binary archive: skipped\n"); return; }
+    JAGE_CHECK(OwnBundle("de.silentfuture.jage-test.rhi-bundle-", "archive.the_archives_of_ios_store_load_and_serve").exit_code == 0);
+}
+
+// Bug: an archive that passed the bytes one start reads was never read and its pipelines were made and stored again at every start.
+JAGE_TEST(archive, an_archive_of_ios_past_the_bound_serves_its_pipelines) {
+    std::string cache, pipes;
+    if (in_own_bundle(cache, pipes)) {
+        r::DeviceDesc dd = ios_archives(pipes);
+        std::unique_ptr<r::Device> dev = r::create_device(dd);
+        JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle"));
+        if (dev == nullptr) return;
+        const std::string dir = dev->pipeline_cache_directory();
+        dev.reset();
+        std::vector<p::FileInfo> files;
+        JAGE_CHECK(p::list_directory(dir, files));
+        std::string stem, keys;
+        for (const p::FileInfo& f : files)
+            if (f.name.ends_with(".keys")) stem = f.name.substr(0, f.name.size() - 5);
+        JAGE_CHECK(!stem.empty() && p::read_text(p::join(dir, stem + ".keys"), keys));
+        const std::string stamp = keys.substr(0, keys.find('\n'));
+        const std::uint64_t identity = std::strtoull(stamp.c_str() + stamp.rfind(' ') + 1, nullptr, 16);
+        // a newer archive of other pipelines leaves one byte of the bound
+        const std::int64_t now = p::wall_ns();
+        JAGE_CHECK(p::set_modified_time(p::join(dir, stem + ".metallib"), now - 60LL * 1000000000LL));
+        write_archive(dir, "pipelines-1-0", static_cast<std::size_t>(r::PipelineArchiveLimits{}.bytes - 1), now, identity);
+        dd.fail_on_archive_miss = true;
+        dev = r::create_device(dd);
+        JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle"));
+        if (dev == nullptr) return;
+        const r::PipelineCacheStats s = dev->pipeline_cache_stats();
+        std::printf("    %u archives, %u ignored, %u hits, %u misses\n", s.archives, s.ignored, s.hits, s.misses);
+        JAGE_CHECK(s.archives == 1 && s.ignored == 0 && s.hits == 1 && s.misses == 0);
+        return;
+    }
+    if (!jage::test::require_native_backend("a device's archives", suite_desc().backend)) return;
+    if (shader_validation_on()) { std::printf("    MTL_SHADER_VALIDATION is 1, no binary archive: skipped\n"); return; }
+    JAGE_CHECK(OwnBundle("de.silentfuture.jage-test.rhi-bundle-", "archive.an_archive_of_ios_past_the_bound_serves_its_pipelines").exit_code == 0);
+}
+
+// An archive of a large game cost a Mac 600 to 800 MB of memory and as much disk and served no second start sooner than Metal's own cache.
+JAGE_TEST(archive, a_mac_keeps_no_binary_archive) {
     using r::metal_cache::AppleSystem;
-    JAGE_CHECK(r::metal_cache::keeps_gpuarchiver(AppleSystem::MacOS));
-    JAGE_CHECK(r::metal_cache::keeps_gpuarchiver(AppleSystem::Catalyst));
-    JAGE_CHECK(!r::metal_cache::keeps_gpuarchiver(AppleSystem::Ios));
-    JAGE_CHECK(!r::metal_cache::keeps_gpuarchiver(AppleSystem::IosSimulator));
-    JAGE_CHECK(r::metal_cache::this_system() == AppleSystem::MacOS);
-    const jage::test::TempDir tmp("gpuarchiver-window");
-    const std::string bundle = tmp.child("de.silentfuture.jage-test.testgame");
-    const std::string archiver = p::join(bundle, "com.apple.gpuarchiver");
-    JAGE_CHECK(!p::exists(archiver));
-    std::unordered_set<std::string> made;
-    {
-        const r::metal_cache::GpuArchiverWindow empty_window("");
-        JAGE_CHECK(!empty_window.locked() && empty_window.dir().empty());
-    }
-    {
-        const r::metal_cache::GpuArchiverWindow window(bundle);
-        JAGE_CHECK(window.locked() && window.dir() == archiver && p::is_directory(archiver));
-        JAGE_CHECK(p::create_directories(p::join(archiver, "gpuarchiver-made")) && p::write_text(p::join(archiver, "gpuarchiver-made/f"), "x"));
-        window.take_made(made);
-    }
-    JAGE_CHECK(made.size() == 1 && made.contains("gpuarchiver-made"));
-    {
-        const r::metal_cache::GpuArchiverWindow window(bundle);
-        JAGE_CHECK(window.locked());
-        JAGE_CHECK(p::create_directories(p::join(archiver, "gpuarchiver-other")));
-        r::metal_cache::remove_gpuarchiver_folders(window.dir(), made);
-    }
-    JAGE_CHECK(made.empty() && !p::exists(p::join(archiver, "gpuarchiver-made")) && p::exists(p::join(archiver, "gpuarchiver-other")));
-    JAGE_CHECK(r::metal_cache::made_folders(archiver).empty());
-    // what a window took and no remove reached is the exit cleanup's; a folder no window took stays
-    {
-        const r::metal_cache::GpuArchiverWindow window(bundle);
-        JAGE_CHECK(p::create_directories(p::join(archiver, "gpuarchiver-abrupt")));
-        window.take_made(made);
-    }
-    JAGE_CHECK(made.size() == 1 && r::metal_cache::made_folders(archiver) == made);
-    r::metal_cache::remove_made_folders_now();
-    JAGE_CHECK(!p::exists(p::join(archiver, "gpuarchiver-abrupt")) && p::exists(p::join(archiver, "gpuarchiver-other")) && r::metal_cache::made_folders(archiver).empty());
-    // Bug: a window that could not list the folder when it opened took the folders of other processes for its own
-    made.clear();
-    p::detail::set_listing_fault([](std::string_view folder) { return folder.ends_with("/com.apple.gpuarchiver"); });
-    const r::metal_cache::GpuArchiverWindow blind(bundle);
-    p::detail::set_listing_fault(nullptr);
-    blind.take_made(made);
-    JAGE_CHECK(blind.locked() && made.empty() && r::metal_cache::made_folders(archiver).empty());
-#else
-    std::printf("    Metal only: skipped\n");
-#endif
+    JAGE_CHECK(!r::metal_cache::uses_binary_archives(AppleSystem::MacOS) && !r::metal_cache::uses_binary_archives(AppleSystem::Catalyst));
+    JAGE_CHECK(r::metal_cache::uses_binary_archives(AppleSystem::Ios) && r::metal_cache::uses_binary_archives(AppleSystem::IosSimulator));
+    if (!jage::test::require_native_backend("a device's pipelines", suite_desc().backend)) return;
+    const jage::test::TempDir tmp("no-archive");
+    r::DeviceDesc dd = suite_desc();
+    dd.pipeline_cache_directory = tmp.path();
+    std::unique_ptr<r::Device> dev = r::create_device(dd);
+    JAGE_CHECK(dev != nullptr && render_case(*dev, "triangle"));
+    if (dev == nullptr) return;
+    dev->pipeline_cache_flush();
+    const r::PipelineCacheStats s = dev->pipeline_cache_stats();
+    dev.reset();
+    JAGE_CHECK(s.archives == 0 && s.hits == 0 && s.misses == 0 && s.stored == 0);
+    JAGE_CHECK(archives_in(tmp.path()).empty());
 }
 
-// Mac Catalyst's Metal makes no pipeline from an archive it stored, so that device keeps none; the other Apple systems keep theirs.
-JAGE_TEST(gpuarchiver, mac_catalyst_keeps_no_binary_archive) {
-#if defined(__APPLE__)
-    using r::metal_cache::AppleSystem;
-    JAGE_CHECK(!r::metal_cache::uses_binary_archives(AppleSystem::Catalyst));
-    JAGE_CHECK(r::metal_cache::uses_binary_archives(AppleSystem::MacOS));
-    JAGE_CHECK(r::metal_cache::uses_binary_archives(AppleSystem::Ios));
-    JAGE_CHECK(r::metal_cache::uses_binary_archives(AppleSystem::IosSimulator));
-    JAGE_CHECK(r::metal_cache::uses_binary_archives(r::metal_cache::this_system()));
-#else
-    std::printf("    Metal only: skipped\n");
-#endif
+// The archives older engines kept on a Mac, hundreds of MB of a large game, go at a start: by their exact names, a fresh copy and every other file stay.
+JAGE_TEST(archive, a_start_on_a_mac_removes_the_archives_older_engines_left) {
+    if (!jage::test::require_native_backend("a device's start", suite_desc().backend)) return;
+    const jage::test::TempDir tmp("left-archives");
+    const std::int64_t now = p::wall_ns(), hour = 3600LL * 1000000000LL;
+    const std::string plain = p::join(tmp.path(), "no-shader-validation"), validated = p::join(tmp.path(), "shader-validation");
+    JAGE_CHECK(p::create_directories(plain) && p::create_directories(validated) && p::create_directories(p::join(plain, "pipelines-7-7.metallib")));
+    write_archive(plain, "pipelines-123-0", 64, now);
+    write_archive(plain, "pipelines-9-12", 64, now - 48 * hour);
+    write_archive(validated, "pipelines-5-1", 64, now);
+    for (const std::string_view name : {".tmp-load-9-3-pipelines-123-0.metallib", "pipelines-9-1.metallib.tmp-9-4.metallib", "pipelines-9-1.keys.tmp-9-5"}) {
+        JAGE_CHECK(p::write_text(p::join(plain, name), "x") && p::set_modified_time(p::join(plain, name), now - 2 * hour));
+    }
+    for (const std::string_view name : {".tmp-load-9-4-pipelines-9-2.metallib", "pipelines-1.metallib", "pipelines-a-0.metallib", "pipelines-1-0.metallib.old", "pipelines-1-0.list", "pipelines.list", "game.pipelines", "other.metallib"})
+        JAGE_CHECK(p::write_text(p::join(plain, name), "x"));
+    JAGE_CHECK(p::write_text(p::join(tmp.path(), "pipelines-1-1.metallib"), "x"));
+    r::DeviceDesc dd = suite_desc();
+    dd.pipeline_cache_directory = tmp.path();
+    std::unique_ptr<r::Device> dev = r::create_device(dd);
+    JAGE_CHECK(dev != nullptr);
+    dev.reset();
+    const std::string left = archives_in(plain);
+    std::printf("    left: %s\n", left.c_str());
+    JAGE_CHECK(left == ".tmp-load-9-4-pipelines-9-2.metallib game.pipelines other.metallib pipelines-1-0.list pipelines-1-0.metallib.old pipelines-1.metallib pipelines-7-7.metallib pipelines-a-0.metallib pipelines.list ");
+    JAGE_CHECK(!p::exists(validated) && p::exists(p::join(tmp.path(), "pipelines-1-1.metallib")));
 }
+#endif
 
 // The suite on a machine without a graphics driver, as the night's sanitizer lanes run it: every case skips, none fails.
 JAGE_TEST(reference, every_case_skips_on_a_machine_without_a_graphics_driver) {

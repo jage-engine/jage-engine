@@ -268,7 +268,8 @@ struct Deferred {
 // The device and driver an archive was compiled for: the backend, the adapter, the driver or system build.
 [[nodiscard]] std::uint64_t pipeline_device_identity(std::string_view backend, std::string_view device, std::string_view driver) noexcept;
 
-// What the shared folder keeps and a start reads: the most recently used archives within a count, a size and an age.
+// What the shared folder keeps and a start reads: the most recently used archives within a count, a size and an age. The archive that passes
+// `bytes` still counts: one larger than them would else be made and written again at every start.
 struct PipelineArchiveLimits {
     std::size_t count = 32;
     std::uint64_t bytes = 256ull << 20;

@@ -91,7 +91,6 @@ std::atomic<std::uint8_t> g_fail_lists_kind{static_cast<std::uint8_t>(ListFailur
 std::atomic<std::uint64_t> g_batch_waits{0};
 std::atomic<bool> g_hold_next{false};
 std::atomic<bool> g_refuse_pipeline{false};
-std::atomic<std::uint8_t> g_unlink_archive_on_load{0};
 std::mutex g_hold_mutex;
 std::deque<id<MTLSharedEvent>> g_held;  // oldest first
 bool take(std::atomic<std::uint32_t>& left) noexcept {
@@ -151,23 +150,16 @@ void hang_at_submits(std::string_view numbers) noexcept {
         numbers.remove_prefix(std::min(numbers.size(), static_cast<std::size_t>(end - numbers.data()) + 1));
     }
 }
-void unlink_next_archive_on_load(bool before_stage) noexcept {
-    g_unlink_archive_on_load.store(before_stage ? 1u : 2u, std::memory_order_release);
-}
-void clear_unlink_archive_on_load() noexcept {
-    g_unlink_archive_on_load.store(0u, std::memory_order_release);
-}
 }  // namespace metal_faults
 
 namespace {
 
 const char kDrawableCountKey = 0;
 
-constexpr bool kKeepsGpuarchiver = metal_cache::keeps_gpuarchiver(metal_cache::this_system());
 constexpr bool kUsesBinaryArchives = metal_cache::uses_binary_archives(metal_cache::this_system());
 
 std::string jage_owned_bundle_cache_dir() {
-    if constexpr (!kKeepsGpuarchiver) return {};
+    if constexpr (!metal_cache::on_a_mac(metal_cache::this_system())) return {};
     char buf[4096] = {};
     const std::size_t n = ::confstr(_CS_DARWIN_USER_CACHE_DIR, buf, sizeof(buf));
     if (n == 0 || n > sizeof(buf)) return {};
@@ -932,14 +924,11 @@ public:
         drop_ahead();
         { std::lock_guard lock(timestamp_slab_mutex_); timestamp_slabs_.clear(); }
         flush_pipeline_cache(false);
+        if (left_archives_ != nil) dispatch_group_wait(left_archives_, DISPATCH_TIME_FOREVER);
         std::lock_guard lock(cache_mutex_);
         listed_.clear();
         own_.reset();
         unstored_.clear();
-        if (!archive_folders_.empty()) {
-            const metal_cache::GpuArchiverWindow window(bundle_cache_dir_);
-            if (window.locked()) metal_cache::remove_gpuarchiver_folders(window.dir(), archive_folders_);
-        }
         for (int q = 0; q < 3; ++q) held_waits_->ended(q, ~std::uint64_t{0});
         watched_devices().remove(watch_id_);
         if (std::string failed = failure_log_->summary(); !failed.empty()) {
@@ -1333,7 +1322,7 @@ private:
         MTLRenderPipelineDescriptor* render = nil;
         MTLComputePipelineDescriptor* compute = nil;
     };
-    bool storing_ = false;           // under cache_mutex_: a flush writes and holds Metal's archiver window, so adds wait in adds_
+    bool storing_ = false;           // under cache_mutex_: a flush writes, so adds wait in adds_
     std::deque<ArchiveAdd> adds_;
     // The directory's archives whose key lists count for this device, most recently used first; each is loaded at the first pipeline its list names.
     struct ListedArchive {
@@ -1432,19 +1421,7 @@ private:
     MetalExternalConverter converter_;
     bool ensure_external_converter();
     NS_RETURNS_RETAINED id<MTLRenderPipelineState> external_pipeline(const ExternalPassLayout& layout, ExternalStageSlots& out_slots);
-    std::string bundle_cache_dir_;  // empty outside a JAGE-owned bundle on macOS and Mac Catalyst
-    std::unordered_set<std::string> archive_folders_;  // the gpuarchiver-* folders Metal made for the own archive; the flush's while storing_
-    // Metal may make the archive's gpuarchiver-* folder in an add as well as in serializeToURL
-    template <class Add>
-    bool add_to_archive(Add&& add) {
-        if (archive_folders_.empty() && !bundle_cache_dir_.empty()) {
-            const metal_cache::GpuArchiverWindow window(bundle_cache_dir_);
-            const bool added = add();
-            window.take_made(archive_folders_);
-            return added;
-        }
-        return add();
-    }
+    dispatch_group_t left_archives_ = nil;  // the removal of what older engines left on this Mac
     friend class MetalCommandList;
 };
 
@@ -1465,8 +1442,7 @@ struct SubmitGate {
 
 bool MetalDevice::init() {
     if (std::string at; platform::get_fault_switch("JAGE_METAL_HANG_AT_SUBMIT", at)) metal_faults::hang_at_submits(at);
-    bundle_cache_dir_ = jage_owned_bundle_cache_dir();
-    acquire_process_live_lock(bundle_cache_dir_);
+    acquire_process_live_lock(jage_owned_bundle_cache_dir());
     device_ = MTLCreateSystemDefaultDevice();
     note_native_device_failure({});
     constexpr bool mac = core::platform_descriptor::kName == "macos";
@@ -1577,9 +1553,14 @@ bool MetalDevice::init() {
     // Shader validation skips MTLBinaryArchive (MTLGPUDebug recompiles every add from scratch; Metal's own cache serves it).
     gpu_validation_ = platform::get_env("MTL_SHADER_VALIDATION", env) && env == "1";
     cache_dir_ = platform::join(base, gpu_validation_ ? "shader-validation" : "no-shader-validation");
-    if (!gpu_validation_ && kUsesBinaryArchives) {
+    const bool archives = kUsesBinaryArchives || (desc_.archives_on_a_mac && metal_cache::this_system() == metal_cache::AppleSystem::MacOS);
+    if (!gpu_validation_ && archives) {
         (void)platform::create_directories(cache_dir_);
         load_pipeline_archives();
+    }
+    if (!archives && std::ranges::any_of(metal_cache::kArchiveFolders, [&](std::string_view f) { return platform::exists(platform::join(base, f)); })) {
+        left_archives_ = dispatch_group_create();
+        dispatch_group_async(left_archives_, dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ (void)metal_cache::remove_left_archives(base); });
     }
     if (validation_ && !(platform::get_env("MTL_DEBUG_LAYER", env) && env == "1"))
         core::emit(core::Severity::Warning, "rhi", "validation requested but the Metal validation layer is off; start the process with MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1");
@@ -2820,8 +2801,6 @@ bool MetalDevice::load_listed_archive(std::size_t index) {
     const std::string path = platform::join(cache_dir_, f.name);
     const std::uint64_t seq = g_load_seq.fetch_add(1, std::memory_order_relaxed);
     const std::string priv = platform::join(cache_dir_, ".tmp-load-" + std::to_string(platform::current_process_id()) + "-" + std::to_string(seq) + "-" + f.stem + ".metallib");
-    const std::uint8_t fault = metal_faults::g_unlink_archive_on_load.exchange(0, std::memory_order_acq_rel);
-    if (fault == 1u) (void)platform::remove_file(path);
     std::vector<std::uint8_t> bytes;
     bool have_priv = false;
     // Clone recent archives into a private inode so unlinking the shared path cannot race Metal's URL lookup.
@@ -2850,7 +2829,6 @@ bool MetalDevice::load_listed_archive(std::size_t index) {
         }
         ~UnlinkPrivate() { release(); }
     } unlink_priv{priv};
-    if (fault == 2u) (void)platform::remove_file(path);
     if (bytes.empty() && !platform::read_file(priv, bytes)) {
         core::emit(core::Severity::Warning, "rhi", "pipeline cache: could not read staged private archive for " + f.name + "; skipped");
         return refuse(true);
@@ -2896,10 +2874,10 @@ void MetalDevice::add_pipeline(const ArchiveAdd& add) {
     bool added = false;
     if (add.render != nil) {
         add.render.binaryArchives = @[own_->archive];
-        added = add_to_archive([&] { return [own_->archive addRenderPipelineFunctionsWithDescriptor:add.render error:&err] == YES; });
+        added = [own_->archive addRenderPipelineFunctionsWithDescriptor:add.render error:&err];
     } else {
         add.compute.binaryArchives = @[own_->archive];
-        added = add_to_archive([&] { return [own_->archive addComputePipelineFunctionsWithDescriptor:add.compute error:&err] == YES; });
+        added = [own_->archive addComputePipelineFunctionsWithDescriptor:add.compute error:&err];
     }
     if (added) own_->keys.insert(add.key);
     else core::emit(core::Severity::Warning, "rhi", std::string("pipeline cache: ") + (add.render != nil ? "addRenderPipelineFunctions" : "addComputePipelineFunctions") + " failed: " + nserror_text(err) + "; the pipeline compiles again in the next process");
@@ -2911,16 +2889,8 @@ bool MetalDevice::store_archive(OwnArchive& done) {
     const std::string path = platform::join(cache_dir_, done.name + ".metallib");
     const std::string tmp = platform::temp_sibling(path) + ".metallib";
     NSError* err = nil;
-    bool serialized = false;
-    {
-        const metal_cache::GpuArchiverWindow window(bundle_cache_dir_);
-        pipeline_store_point();
-        serialized = [done.archive serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&err];
-        if (window.locked()) {
-            window.take_made(archive_folders_);
-            metal_cache::remove_gpuarchiver_folders(window.dir(), archive_folders_);
-        }
-    }
+    pipeline_store_point();
+    const bool serialized = [done.archive serializeToURL:[NSURL fileURLWithPath:ns(tmp)] error:&err];
     std::vector<std::uint8_t> bytes;
     if (!serialized || !platform::read_file(tmp, bytes)) {
         (void)platform::remove_file(tmp);

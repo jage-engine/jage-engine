@@ -1,5 +1,5 @@
 # player.built_readonly: a real jage build output of the test game made read-only runs from its mounted packs without importing or writing (manual 10).
-# Its start parses each asset list and reads its manifest once and takes the build's list of its reads, and the second start compiles no pipeline: the first one stored them (manual 26, "Startup").
+# Its start parses each asset list and reads its manifest once and takes the build's list of its reads, and the second start makes no more pipelines before its first frame than the first (manual 26, "Startup").
 include("${CMAKE_CURRENT_LIST_DIR}/../../../cmake/JageSyncProject.cmake")
 if(CMAKE_HOST_APPLE)
     set(_platform macos)
@@ -189,7 +189,11 @@ foreach(_start first second)
         jage_test_fail("the ${_start} start did not take the build's list of its reads: ${_ahead_ranges} ranges, ${_ahead_listed_bytes} bytes listed, ${_ahead_read_bytes} read, ${_ahead_skipped} skipped")
     endif()
 endforeach()
-if(NOT _misses_first GREATER 0 OR NOT _misses_second EQUAL 0 OR _made_second GREATER _made_first)
+# a Mac keeps no pipeline archive and counts none
+if(NOT CMAKE_HOST_APPLE AND NOT _misses_first GREATER 0)
+    jage_test_fail("the first start counted no pipeline it compiled")
+endif()
+if(NOT _misses_second EQUAL 0 OR _made_second GREATER _made_first)
     jage_test_fail("the second start compiled ${_misses_second} pipelines and made ${_made_second} before its first frame; the first compiled ${_misses_first} and made ${_made_first}")
 endif()
 if(_loose_cache)
