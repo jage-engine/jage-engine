@@ -17393,23 +17393,14 @@ values for a size mismatch.
 
 ### Private tests
 
-`engine/renderer/tests/private` holds the tests whose materials, textures and graphs are not ours to publish: a game's and its bought packs'. The open tree leaves
-the folder out (`tools/internal/private.txt`) and builds without it. With the folder, `private/tests.cmake` adds the suite `shadergraphgpu` and defines
-`JAGE_PRIVATE_TESTS=1`; without it the define is 0, which also leaves out the cases of `contactshadows`, `floor` and `taa` that draw those scenes.
+`engine/renderer/tests/private` is the place for tests whose materials, textures and graphs may not be published. This repository has no such
+folder and builds without it. Where it stands, `private/tests.cmake` adds the suite `shadergraphgpu` and defines `JAGE_PRIVATE_TESTS=1`. Without it
+the define is 0, which also leaves out the cases of `contactshadows`, `floor` and `taa` that draw its scenes. `JAGE_BUILD_TREE=OFF`, which the package
+scripts pass (chapter 01, "Installing the engine"), leaves the scenes in `private/scenes` out of an engine that is given away.
 
-The scenes themselves are `private/scenes` (`private_scenes.hpp`: the coast game's sea and ground, the shader graph scene). `jage_renderer`
-compiles them into the engine of a development tree, so that `jage-dev render shadergraph` writes the references and the probe
-`renderer/shadergraph-scene` runs in `jage test-scene`. An engine that is given away holds none of it: `JAGE_BUILD_TREE=OFF`, which both
-package scripts pass (chapter 01, "Installing the engine"; `tools/ci/check_engine_packages.py` fails a script without it), leaves the scenes, the probe and the render branch out, and the
-fixtures and references lie in the test folder, which no install rule copies.
-
-`private/references.json` holds the folder's group for `check_references.py`. The CI checks `tools.ci_coverage` and `tools.validated_parts` expect the folder's
-suite and its GL cases where the folder is, and none of them in the open tree. Our own tree is the one with `tools/internal/private.txt`: there both checks fail when the
-folder is missing, so its cases cannot vanish unnoticed. `docs/api/cli.md` lists the probe, so a tree without the folder writes `docs/api` anew
-(`jage docs --out docs/api`). A new test takes generated content, as the cells' meadow does, or a fixture of our
-own (the graphs `panel`, `flash` and `glass` of `engine/shadergraph/tests/fixtures/graphs`, loaded by `graph_fixtures.hpp`). A picture or a file of
-another engine belongs to neither folder, and `style_lint.py` fails on
-the files of a Unity project (chapter 01).
+A new test takes generated content, as the cells' meadow does, or a fixture of this repository (the graphs `panel`, `flash` and `glass` of
+`engine/shadergraph/tests/fixtures/graphs`, loaded by `graph_fixtures.hpp`). A picture or a file of another engine belongs to neither folder, and
+`style_lint.py` fails on the files of a Unity project (chapter 01).
 
 ### Reference images
 

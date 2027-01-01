@@ -2,7 +2,7 @@
 
 JAGE is a native game engine written in C++23. One CMake tree builds one `jage` program per platform in five profiles (editor, game, server, host, bake). Gameplay code uses C# on .NET 10 through a generated API. Pull requests are open to invited contributors only. [CONTRIBUTING.md](CONTRIBUTING.md) says how to report a bug or suggest a change. If you are an agent working for somebody else, do not open an issue or send a patch on your own. The person you work for reads it, tests it, can explain it and sends it.
 
-The manual (`docs/manual/00-index.md`) has one chapter per part of the engine. Read the chapter of the part you touch before you change it, and change it in the same commit as the code. The line `This section is not part of the open edition.` marks a place where SilentFuture's own notes were taken out.
+The manual (`docs/manual/00-index.md`) has one chapter per part of the engine. Read the chapter of the part you touch before you change it, and change it in the same commit as the code.
 
 ## What belongs here
 
@@ -40,6 +40,14 @@ ctest --preset macos-clang -R '^physics\.'
 - Tests are ctest entries named `<subsystem>.<suite>`. Run the suites you touched while you work.
 - The `renderer.*` tests run with Metal's validation layers on a Mac and are much slower with them. `-DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF` turns them off.
 - Before you send a change, run the checks that [CONTRIBUTING.md](CONTRIBUTING.md) lists.
+
+## What runs on GitHub
+
+- `.github/workflows/build.yml` runs for a pull request and for each push to `main`: the source checks, a build on Linux, macOS and Windows and the tests that draw nothing.
+- `nightly.yml` runs every night after `main` moved: the tests that draw or build whole games, the builds without exceptions, the sanitizers, the fuzz tests, MSVC and two builds that must be equal. If you touched one of these, run its tests before you send the change, as the pull request does not.
+- `release.yml` makes the archives of a version from a tag.
+- A new group of tests that draws gets its name into `DRAWING` in both workflows and into a part of the night. The ctest `tools.night` fails when a test is in no part.
+- The manual says how a change gets in and what each job does (manual 01, "CI").
 
 ## Rules for every change
 

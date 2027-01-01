@@ -1,6 +1,6 @@
 # The nightly's scripts check themselves without the network.
 find_package(Python3 COMPONENTS Interpreter REQUIRED)  # python.org on Windows installs python.exe, no python3
-# jage_own_test registers a test of our own jobs and workflows, which the open tree leaves out with their scripts (manual 01, "The open tree")
+# jage_own_test registers a test whose script only a tree with workflows of its own has
 set(JAGE_OWN_TREE OFF)
 if(EXISTS ${JAGE_ROOT}/tools/internal/names.txt OR EXISTS ${JAGE_ROOT}/.forgejo)
     set(JAGE_OWN_TREE ON)

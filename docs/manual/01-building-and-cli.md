@@ -497,7 +497,7 @@ To write for the public:
 2. Give a section the title that messages of the engine use. `manual 28, "Platform signatures"` in an error reaches a reader only when chapter 28's game guide has that section. The gate fails on a section that a string of the binary, a C# documentation comment, a template, a guide or an API page names and no public chapter holds; the source line of a shader is left out, since its section is for whoever changes the engine ("Provenance"). `tools/gates/jage_manual_sections.txt` lists those from before the gate; `jage_manual.py --list-sections` prints what is left, and a line goes when its section is written.
 3. Links between public pages work with anchors, as in the portal. A link to a page or section that is not public fails. jage.io shows the manual alone, so there a link to a guide or an API page becomes its text.
 4. Keep the reading groups in `jage_manual.py` in step with `00-index.md`: every chapter has its place, public or not.
-5. The gate rejects missing or repeated boundaries, long paragraphs, a guide without steps, table or example, unknown commands and options, and every name that `tools/internal/names.txt` lists. In a chapter it also rejects addresses and folders of a machine.
+5. The gate rejects missing or repeated boundaries, long paragraphs, a guide without steps, table or example and unknown commands and options. In a chapter it also rejects addresses and folders of a machine.
 
 ```sh
 python3 tools/gates/jage_manual.py
@@ -813,7 +813,7 @@ python3 tools/ci/release_archive.py walk out     # the same, and a project made,
 - A Mac without a graphics device the engine draws with builds the archive too. It compiles the templates' shaders for the Mac of the engine's device table (chapter 08, "Device tables"), and the walk leaves out every picture and every built game and says so.
 - The repository variable `RELEASE_WITHOUT_MAC` with the value `true` leaves the jobs `macos` and `sign` out. The run then ends with a draft of the other files and publishes nothing. The owner puts in a Mac archive that `release_archive.py build` made on a Mac of ours and publishes the draft. The text of the release says that this file has no statement of GitHub's.
 - `build` packs no engine that holds the debug layer of Direct3D 12 (chapter 08, "The Direct3D 12 runtime"). It looks through the finished install first and ends with the path of the file it found. It also ends when it cannot look.
-- The open tree holds no list of names, so `engine_zip.py` says there that nobody read the archive for them. The owner reads the three archives of the rehearsal for them before the tag.
+- `engine_zip.py` says that nobody read the archive for internal names, as it has no names to look for. The owner reads the three archives of the rehearsal before the tag.
 - The symbols of the Windows programs stay with the run for 90 days, as `symbols-windows`. They are no part of the release (chapter 28, "A crash report of the engine's own programs").
 
 Test: `tools.release_archive` (which tags make a release, the version of a rehearsal, a tag that was moved, the keys, the checksums, an engine with the debug layer of Direct3D 12, the text and the files of a draft, what keeps a draft from being published, what `sign-mac.sh` refuses, and what the workflow keeps).
@@ -829,6 +829,27 @@ Two builds of one tag have two keys, so their files differ in the key and in the
 Test: `build.build_key`, an engine with such a key that takes its own folder and refuses another folder, an engine package, an install and an export package signed with it; `build.engine_package`.
 
 ## CI
+
+### How a change gets in
+
+The engine is developed in this repository. A change begins as an issue when it is large, and always ends as a commit on `main`.
+
+1. An invited contributor makes a branch, builds the engine and changes code, test and manual in one commit.
+2. The contributor runs the tests of the part and the checks below, and opens a pull request.
+3. `build.yml` builds the pull request on Linux, macOS and Windows and runs its tests.
+4. A maintainer reads the change and merges it once `build.yml` is green. `build.yml` then runs on `main` as well.
+5. The next night runs what `build.yml` leaves out. A test it finds red is repaired before new work.
+
+| When | Workflow | What runs |
+|---|---|---|
+| a pull request, a push to `main` | `build.yml` | the source checks, a build on three systems and the tests that draw nothing |
+| every night after `main` moved | `nightly.yml` | the tests that draw or build whole games, the sanitizers, the fuzz tests, MSVC, two equal builds |
+| a tag `v*` | `release.yml` | the archives of a version ("How a release is made") |
+
+Everything runs on GitHub's own machines. They have no graphics card and no screen. If your change is about what
+a graphics card draws or about a window, run its tests on your machine and say so in the pull request.
+
+### Each push
 
 `.github/workflows/build.yml` checks pushes to `main` and pull requests. A run on `main` is never
 cut off by the next push. That push waits, and a third one takes its place, so the newest is tested.
@@ -869,8 +890,9 @@ row's `gl` draw there, once Mesa is installed after the other tests. No machine 
 a graphics card, so tests that need one run on a machine of your own.
 
 Each part builds for itself and ends within 350 minutes. The ctest `tools.night` fails when a test is in
-no part of a preset or in two. When a part grows too long, split its row in two. `linux-clang` takes the compiled objects the last push kept. The
-other presets compile everything, as their objects would push those of `build.yml` out of the cache.
+no part of a preset or in two. When a part grows too long, split its row in two. `linux-clang` takes
+the compiled objects the last push kept. The other presets compile everything, as their objects would
+push those of `build.yml` out of the cache.
 
 After a red night the job `summary` writes one page with the jobs and the tests that failed. It opens no
 issue. Of a fuzz harness it names the kind of failure and not the input, because the page is public. Run
@@ -916,7 +938,7 @@ python3 tools/gates/docs_current.py build/linux-clang/cli/jage
 
 If a command, probe, component or language binding changed, regenerate the reference with
 `build/linux-clang/cli/jage docs --out docs/api` and review the diff. Edit the source of the
-reference and the relevant manual chapter. The manual check also checks the edition shipped with games.
+reference and the relevant manual chapter. The manual check also checks the pages an installed engine holds.
 
 ### Test presets
 
@@ -924,7 +946,7 @@ reference and the relevant manual chapter. The manual check also checks the edit
 `no-sanitizer`, thread sanitizers also exclude `notsan` and the combined address and undefined
 sanitizer preset excludes `no-asan-ubsan`. To run `managed` tests on Windows use `windows-msvc`.
 On macOS, Metal validation is on by default for renderer tests. Configure with
-`-DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF` to match the open workflow. Set the option to `ON` to
+`-DJAGE_RENDERER_TEST_METAL_VALIDATION=OFF` to match `build.yml`. Set the option to `ON` to
 diagnose an API or shader validation failure.
 
 A graphics test uses `jage::test::graphics_device_declared()`. macOS and Windows declare a device
@@ -974,58 +996,27 @@ The headless test scene. `cli.test_scene_headless` runs `jage-dev test-scene --h
 
 ### Internal names
 
-The part of the tree that becomes the open engine names no game of ours and no place in one, no ticket or wiki key, no machine, private address, internal service, private repository or folder of our machines, no serial number of a device and no id of ours at a store or platform holder, no maker of a pack a game bought, no person and no partner. `tools/gates/internal_names.py` checks every text file, every path and the strings of a binary file: each printable run of eight characters and more, and one of four to seven that stands alone between two zero bytes. It holds no name itself, and a list that is empty or holds a class without a name fails, as a missing one does. Its lists are in `tools/internal`, which stays out of the open tree, since a published list of internal names would publish the names:
+Text, file names and pictures here name nothing that only some of us can look up. That means no ticket number, no machine or private address, no person and no game that is not public. A test, probe, fixture or reference is named after the property it is about, and a comment gives the reason in words.
 
-| File | Content |
-|---|---|
-| `names.txt` | the names per class with the reason for the class, and single allowed lines with theirs |
-| `open.txt` | what goes out into the open tree (section "The open tree") |
-| `private.txt` | the files and folders that stay out of the open tree as a whole; the gate does not read them and the publishing path leaves them out; `cmake --install` leaves out the project templates and shader folders among them (section "Folders an install leaves out") |
-| `baseline.tsv` | the hits that are left: path, class and count |
+`tools/gates/internal_names.py` checks a tree against names its owner writes down, in text files, in paths and in the strings of binary files. This repository has no such file, so CTest runs the gate's own test `tools.internal_names_self_test` alone, and a reviewer looks for names.
 
-A hit in a path without a row, or more hits of a class than its row holds, fails and names up to three lines. A name goes out of the text, never into the baseline: a test, probe, fixture or reference is named after the property it is about, a comment states the reason without the ticket. After a clean-up `internal_names.py --update` writes the lower counts; it never raises one and never adds a row, so a renamed file has to be clean. `--list` prints every hit with its line, `--summary` the hits and files per class, and a path narrows the check to it. `internal_names.py --root <tree>` checks another tree without baseline and private paths, so an exported open tree passes only when no name is left in it. ctest runs the gate as `tools.internal_names`, which an open tree lacks (it has neither the lists nor `.forgejo`, and a tree with one of the two has to have both), and `tools.internal_names_self_test` everywhere.
+### Pictures, fixtures and licences
 
-### The open tree
-
-Use `tools/open/export.py` to prepare the initial public repository from a reviewed commit. Development then continues there. Invited contributors open pull requests and maintainers merge accepted changes there. Each module has its own repository (section "Modules").
-
-```sh
-python3 tools/open/export.py --list                                                   # does each path have its line? (ctest tools.open_tree_list)
-python3 tools/open/export.py --audit <commit>                                        # require release rights for every asset as well
-python3 tools/open/export.py <commit> --out <new folder>                              # the tree alone
-python3 tools/open/export.py <commit> --repo <new folder>                             # the same tree as the first commit of a new repository
-python3 tools/open/export.py <commit> --repo <folder> --from <commit of the last export>   # each change since then as a commit of its own
-```
-
-What goes out stands in `tools/internal/open.txt`, whose head explains the lines, and in `private.txt`. A path that neither names stops the export, and the folders `engine`, `tools`, `templates`, `docs` and `tests` are listed child by child, so a new subsystem, tool or template needs a decision in the commit that adds it. `tools/open/public` holds the files that exist outside alone or go out in place of ours (README, licence, notice, the pages for contributors, the workflow); each goes out from the root.
-
-| The export refuses | How it finds it |
-|---|---|
-| a path without a line, a line that names nothing, a section a page does not have, a link | the lists against the commit's tree |
-| an unreviewed picture or binary, missing attribution or an unresolved licence | the path, Git blob ID, terms and source in `docs/licensing/assets.tsv` and the notices beside the files |
-| a name of ours | the lists of `internal_names.py`, also inside archives and compressed files, which the gate does not open in the tree |
-| something that looks like a secret | key files by name, private keys, tokens of the usual services, a password in an address, and a value of high entropy assigned to a name such as `token`; the message has file, line and kind, never the text |
-| code of a part that stays in | ten lines in a row, or a whole file, that a file of a `closed` line has as well; spaces, comments, includes and lines without words do not count |
-
-Every finding names file and line of this tree, and a refusal writes nothing. A finding that is none gets a `known` line with the part of the line that identifies it. A closed part that has moved to its own repository is compared with its checkout, `--closed <part>=<folder>`; without it the export refuses, since nothing would be compared.
-
-Each closed part keeps its `module` line. Remove each `closed` line as its path leaves. Once the last path leaves, supply the checkout with `--closed`, even when no path of that part occurs in the list any more. An empty checkout fails.
-
-For an asset change, stage the file, check its source and terms and put its path and the ID from `git rev-parse :<path>` in the table. Update `docs/licensing/credits.md` and any required notices. The list check compares the table with every binary and picture that goes out. Its row in `READS` names `.`, the Git tree ID of the whole checkout, so even a new path in the root runs it. It counts `NOASSERTION` and `LicenseRef-Proprietary` separately. The audit, the export including each commit of a series, and `python3 tools/gates/asset_licences.py` on a public checkout refuse either. See `docs/licensing/downloads.md` for the terms of build downloads.
+For an asset change, stage the file, check its source and terms and put its path and the ID from `git rev-parse :<path>` in the table of `docs/licensing/assets.tsv`. Update `docs/licensing/credits.md` and any required notices. `python3 tools/gates/asset_licences.py` compares the table with every binary and picture of the checkout. It counts `NOASSERTION` and `LicenseRef-Proprietary` separately and refuses either. See `docs/licensing/downloads.md` for the terms of build downloads.
 
 For generated inputs run `python3 -I engine/assets/tests/make_fixtures.py` (`assets.generated_inputs`). It compares each file byte for byte with the sky strip, coast, sprites and font made from the recipes beside their tests. Use `--write` to replace them. Render the gallery picture as in chapter 39 and write the shared heights with `JAGE_WRITE_REFERENCES=1` on `water.render.world_stage` after inspecting the coast (chapter 37). Check the new bytes against the table.
 
-The same commit gives the same tree and the same commits, byte by byte: a commit outside carries SilentFuture's address and the time of the one it came from. With `--from` a change goes out with its subject alone, without the ticket key, and a commit that changes nothing outside does not appear. A subject with a name of ours stops the export until a `subject` line gives it another one. A version of a file that fails a check stays in, the export says so, and the file goes out with the next version that passes; the last commit has to pass whole. The repository must stand where `--from` leaves it under the list of today: a list that changed what earlier commits give is refused. The last line names the commit the export made, all 40 digits, and the tag of the newest `docs/releases/<version>.md`. The export sets no tag. The owner's signing command takes that commit (`--commit`), so note it.
+`LICENSE` is recognised by its first line `SPDX-License-Identifier: <id>` or as the Apache Licence, version 2.0 (`cmake/JageThirdParty.cmake`).
 
-A section that a page may not show yet has a `section` line: its heading stays, so links to it work, and one sentence stands for its text. `tools.open_tree_self_test` proves each refusal, the cuts and the commits on a small repository. Tests of our own jobs are registered with `jage_own_test` (`tools/ci/CMakeLists.txt`), which registers nothing in an open tree. `LICENSE` is recognised by its first line `SPDX-License-Identifier: <id>` or as the Apache Licence, version 2.0 (`cmake/JageThirdParty.cmake`).
+### The Linux steps on your machine
 
-Both trees run `tools.framework_release_evidence` with the built CLI on the `game` and `coop` templates in every native profile except the server. CMake registers the test before it defines the CLI target and resolves the executable path when it generates the build. Only our tree runs the checklist tests that read the release workflow.
+The Linux steps of the workflows are in `.github/linux.sh`. On a fresh Ubuntu 24.04 checkout with Git, CA certificates and Python 3, run `bash .github/linux.sh checks`, `bash .github/linux.sh build`, `bash .github/linux.sh test -E "$DRAWING|$LEFT_OUT"` with the two expressions from `build.yml` and `bash .github/linux.sh gates`, which checks the build's floating point and its generated pages. `LEFT_OUT` names the tests that need more than the machine has: `core.module_dirs` configures and builds the whole engine a second time. For a part of the night, set `PRESET` to its preset and pass `test -R "$ONLY" -E "$NOT|$LEFT_OUT"` with the two patterns of its row, with `JAGE_REQUIRE_VULKAN=1` and `TEST_JOBS=2` for `linux-clang`. `bash .github/linux.sh gl`, `double` and `fuzz` are the night's other steps. `TEST_JOBS` is the number of tests at once, as many as the machine has cores by default. Each step reports elapsed seconds, the change in used space and free space in KiB. Between the build and the tests the script deletes the compiled object files, which the tests do not need and which take the room their temporary files want, and prints the free space of the checkout and of the temporary folder. To build again afterwards start from a fresh build folder. Check peak space as well. A [standard hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) has 14 GB of SSD space. The workflow gives a build 350 minutes within the [six hour job limit](https://docs.github.com/en/actions/reference/limits).
 
-The public workflow runs only on a public repository. Its Linux steps are in `.github/linux.sh`. On a fresh Ubuntu 24.04 checkout with Git, CA certificates and Python 3, run `bash .github/linux.sh checks`, `bash .github/linux.sh build`, `bash .github/linux.sh test -E "$DRAWING|$LEFT_OUT"` with the two expressions from the workflow and `bash .github/linux.sh gates`, which checks the build's floating point and its generated pages. `LEFT_OUT` names the tests that need more than the machine has: `core.module_dirs` configures and builds the whole engine a second time. For a part of the night, set `PRESET` to its preset and pass `test -R "$ONLY" -E "$NOT|$LEFT_OUT"` with the two patterns of its row, with `JAGE_REQUIRE_VULKAN=1` and `TEST_JOBS=2` for `linux-clang`. `bash .github/linux.sh gl`, `double` and `fuzz` are the night's other steps. `TEST_JOBS` is the number of tests at once, as many as the machine has cores by default. Each step reports elapsed seconds, the change in used space and free space in KiB. Between the build and the tests the script deletes the compiled object files, which the tests do not need and which take the room their temporary files want, and prints the free space of the checkout and of the temporary folder. To build again afterwards start from a fresh build folder. Check peak space as well. A [standard hosted runner](https://docs.github.com/en/actions/reference/runners/github-hosted-runners) has 14 GB of SSD space. The workflow gives a build 350 minutes within the [six hour job limit](https://docs.github.com/en/actions/reference/limits).
+`tools.framework_release_evidence` runs with the built CLI on the `game` and `coop` templates in every native profile except the server. CMake registers the test before it defines the CLI target and resolves the executable path when it generates the build.
 
-Use `python3 -I tools/open/replay_linux.py --plan tools/open/public` to check the commands and the partition of the drawing tests. To measure a clean export on a reserved Docker host, pass the repository made by `--repo` in place of `tools/open/public` and omit `--plan`. Each job starts in a fresh `ubuntu:24.04` container with no restored caches. It installs the prerequisites, clones the local export from a read-only mount and runs the workflow script. The log shows seconds per step and the peak increase in disk use sampled once a second from before installation, including the checkout, caches and temporary files. Use a disk with no other writers. A failed job, a missing measurement, a peak above 14 GB or a job over its time budget fails the replay.
+### Settings on GitHub
 
-Settings the public repository needs on GitHub before it is made public, which nothing here sets:
+These settings of the repository on GitHub stand in no file here:
 
 1. Under **Settings > General > Features > Pull requests**, choose "Collaborators only". Protect `main` so changes go through pull requests.
 2. **Settings > General > Features > Issues**: on. The two forms come with the files, and `.github/ISSUE_TEMPLATE/config.yml` turns blank issues off.
@@ -1062,7 +1053,7 @@ An entry of the registry has a `kind` and a `title`, and by its kind:
 
 Write an entry only for a source you have opened and that says what the code does. A line on a body that was written after another library is worse than none: write the body anew from the source first. The gate fails on a key without an entry, an entry no line names, an entry that lacks a field, a missing notice file and a section the manual does not have. It also fails on an entry that names a measurement, a capture, a shader file or a package of another engine, since a look at another product is no source.
 
-What names no source yet stands in `tools/internal/provenance.tsv` with path, function (or `(file)`) and count. A function or file that is not there fails without its line. `provenance.py --update` lowers the counts after a source was named; it never raises one and never adds a row. After a move or a new name, `provenance.py --move` carries the rows over: it reads the tree before the move from git (`HEAD`; `--move=<commit>` once the move is committed) and takes only code that is the same but for comments, strings, preprocessor lines and the function's own name. A row is free only where its code stands no more: a function that got its source line keeps the row from a copy beside it, and a new place with a source line takes it before one without. A tree without the baseline, as every open one, ends with exit 2 and says so; the source lines that stand in it are checked all the same. `--summary` prints what is left, `--list` every source line with its place, and a path narrows the check to it. ctest runs the gate as `tools.provenance`, which an open tree lacks with the baseline, and `tools.provenance_self_test` on made-up files.
+`python3 tools/gates/provenance.py` checks every source line in the tree. `--list` prints them with their places, and a path narrows the check to it. A function of these files without a source line is for the review to find. CTest runs `tools.provenance_self_test` on made-up files.
 
 #### Words that take a value from another engine
 
@@ -1083,41 +1074,19 @@ A method with a public source may still be described as a copy. The same gate th
 
 A few forms name and take nothing, and pass: a counterpart in brackets, as `(HumanBodyBones)` after the engine's name; a member written alone after that name and a colon; the name of a skeleton that artists rig to; a public manual page or address; what a user brings to be converted; a property of the script surface; the storage protocol S3. `ALLOWED` in the gate lists each with its reason. A new form goes there with a case in the self-test.
 
-The lines that are left stand in `tools/internal/provenance-claims.tsv` with path, kind and number of lines. More lines of a kind than a file has there fail, and fewer pass with a note. `provenance.py --update` counts the tree as it is, for this list and the one above, in one call. It lowers a count without being asked for more; a count that would go up, or a new row, needs `--update --reason "<why>"`, and the reason is written into the list. Joining the work of several authors is such a reason: their lines were written before they met the gate. `--claims` prints every line with its kind, `--summary` the number of each kind.
+`provenance.py --claims` prints every such line with its kind. Before you send a change, run it with the files you changed and write its lines anew.
 
 The gate reads words. It does not see a sentence that takes a value without naming an engine or names it only in the sentence before, names of functions and tests, other kinds of file (shell, Java, JSON, style sheets), pictures, or whether a cited public page says what the line says.
 
 ### Folders an install leaves out
 
-Two kinds of `private.txt` lines name content that an installed engine would ship, so `cmake/JagePrivateFolders.cmake` reads them at configure time (the file is a configure dependency) and the install rules and player layouts leave the folders out. An open tree has neither the list nor the folders and builds the same way.
-
-| Line | What it is | Left out of |
-|---|---|---|
-| `templates/<id>` | a template excluded by the packager, if any (chapter 39, "Template folders") | `share/jage/templates` |
-| `engine/shaders/library/<folder>` | a folder of the shader library; no line names one today | `share/jage/shaders`, and `shaders` of every player layout, the build tree's own `player/runtime` among them, so of every built game |
-
-`tools/internal/package.txt` has a `refuse:` line for each folder a line names, which finds it by path and by name, so a copy under another folder is found as well.
+If your engine has templates or shader folders that no installed engine may hold, name them in `tools/internal/private.txt`, one path a line: `templates/<id>` or `engine/shaders/library/<folder>`. `cmake/JagePrivateFolders.cmake` reads the file when CMake configures, and the install rules and player layouts leave the folders out. This repository has no such file and installs every template and shader folder.
 
 ### Names in a package
 
-`internal_names.py --package <folder or archive>` checks what a user gets: an installed or packed engine, an export package, or the zip or `JAGE.app` with the engine inside. It reads every text file, the strings of the binaries (one byte and two bytes a character, the second for .NET assemblies), every path and the package's file list. An archive in the package (zip, tar, gzip, bzip2, xz) is opened, to any depth, and one that Python cannot open (zstd, 7z, rar, lz4, cab, or a damaged or encrypted one) fails. The checksums in the file list of a signed macOS app (`_CodeSignature/CodeResources`) are left out, because their letters are random and spell a short word now and then; the paths and every other text of that file are read.
+`internal_names.py --package <folder or archive>` checks what a user gets against the same names: an installed or packed engine, an export package, or the zip or `JAGE.app` with the engine inside. It reads every text file, the strings of the binaries, every path and the package's file list, and opens an archive in the package to any depth. One that Python cannot open fails. The checksums in the file list of a signed macOS app are left out, because their letters are random and spell a short word now and then. Without names it says that nothing was checked.
 
-`tools/internal/package.txt` holds what the check leaves out or allows, each line with its reason:
-
-| Line | Meaning |
-|---|---|
-| `skip:` | files of another maker: the .NET SDK, Microsoft's runtime packs beside the engine and beside a player, the Slang compiler, the DirectX files |
-| `closed:` | files no person outside gets: the debug symbols of the programs, which name every source file and folder; those of the C# assemblies ship and are read. The check names them and does not read them |
-| `refuse:` | an expression that is a hit in a package alone: a work or home folder of the Windows machine that built it, which a test in the tree may make up. The pages a package ships are held against it in the tree already (below) |
-| `allow:` | a text that may hold its hit, as an author's name in a licence or the words of Brotli's dictionary. Only a hit inside the text passes: a name beside it on the same line, which in `runtime-notices.json` is a whole licence, still fails. `--self-test` tries every line both ways, in a player's library and in its notices |
-| `title:` | a public title in type and shader names |
-| `owed:` | a hit that a ticket still removes |
-
-Documentation, guides and templates take neither a `title:` nor an `owed:` line; the generated API pages take titles. Development packages pass with owed names, which the check lists, and fail on a new one. `--release` takes no `owed:` line and no `closed:` file at all: a file for people outside the company passes only with it, checked as it is sent. The number of hits per file is counted once, by the baseline of the source tree above, so the package's list has no counts.
-
-The `refuse:` lines also hold in the tree for the pages a package takes from it: `docs/guides`, the game guide of each chapter of `docs/manual` and `templates` without the private ones. Every run of `internal_names.py` reads them, `--pages` reads them alone in a fraction of a second, and no baseline row lets a hit through. So the push gate names a home folder in a guide before an engine is packed, and `cli.first_game` is no longer the first to see it.
-
-The check does not see a name in the pixels of a picture or in a sound, in a compressed part of a file that is no archive, as the text block of a picture can be, and no string of fewer than four characters.
+The check does not see a name in the pixels of a picture or in a sound, in a compressed part of a file that is no archive, and no string of fewer than four characters.
 
 ### Test layouts
 
