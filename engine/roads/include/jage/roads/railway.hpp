@@ -53,6 +53,7 @@ struct RailSwitch {
     };
     Reach through{}, fork{};
     double gap = 0, separation = 0;
+    double opposite = 0, inner = 0, outer = 0;
     int side = 0;
 };
 

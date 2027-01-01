@@ -136,6 +136,30 @@ void connect(Railway& r, std::size_t branch, bool from, std::size_t main, double
     if (!continuation) measure(r.switches.back(),a,b);
 }
 
+void split_bearers(Railway& r) {
+    std::vector<RailSwitch*> ends(r.tracks.size());
+    for (auto& sw : r.switches) {
+        if (sw.continuation) continue;
+        auto*& other = ends[sw.branch];
+        if (!other) { other = &sw; continue; }
+        const auto& fork = r.tracks[sw.branch].line;
+        if (other->main == sw.main || other->fork.end+sw.fork.end <= fork.length()) continue;
+        const double half = fork.length()*0.5;
+        const auto centre = fork.at(half).position;
+        for (auto* end : {other,&sw}) {
+            const auto& through = r.tracks[end->main].line;
+            const auto mid = through.nearest(centre);
+            const auto far = through.nearest(fork.at(end->from ? fork.length() : 0).position);
+            end->fork.end = half;
+            end->through.end = (mid.metre-end->metre)*end->along;
+            end->opposite = (far.metre-end->metre)*end->along;
+            end->inner = mid.distance*0.5-0.025;
+        }
+        other->outer = sw.inner;
+        sw.outer = other->inner;
+    }
+}
+
 void keep_tracks(Railway& r, std::span<const Problem> issues) {
     std::vector<bool> skip(r.tracks.size()+1);
     for (const auto& issue : issues) if (issue.level == Level::error) skip[r.find(issue.item)] = true;
@@ -153,6 +177,9 @@ void keep_tracks(Railway& r, std::span<const Problem> issues) {
     for (auto& sw : r.switches) {
         sw.main = index[sw.main];
         sw.branch = index[sw.branch];
+    }
+    split_bearers(r);
+    for (auto& sw : r.switches) {
         auto& a = r.tracks[sw.main];
         auto& b = r.tracks[sw.branch];
         const double run = sw.fork.end;

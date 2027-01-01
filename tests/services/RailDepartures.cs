@@ -77,7 +77,7 @@ namespace ServicesFixture
                 && plan.SetWoodenSleepers("loop", true) && !plan.SetWoodenSleepers("missing", true);
             using var branch = plan.Dispatch();
             r.Put("built", set && branch.Ok && branch.Trains.Length == 1 && branch.Trains[0].Cars == 3);
-            r.Put("switch", branch.Sample(0, 0, 9, 8, out var first) && first.Body.Centre.z < -7.99);
+            r.Put("switch", branch.Sample(0, 0, 9, 8, out var first) && first.Body.Centre.z < -4.49);
             r.Put("coupling", branch.Sample(0, 1, 9, 8, out var second) && (first.Rear - second.Front).Length < 1);
             r.Put("stop", branch.Sample(0, 0, 14, 13, out var stopped) && stopped.Speed == 0 && stopped.Travel == 250);
             r.Put("exit", branch.Sample(0, 0, 28, 27, out var end) && end.Body.Forward.x > 0.99 && end.Body.Centre.x > 490);

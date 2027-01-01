@@ -153,10 +153,20 @@ struct Build {
             if (!chunk || chunk->level != RailLevel::full) continue;
             const auto* t = region(i,m);
             if (t && t->branch) continue;
-            double offset = 0;
-            if (t) offset = 0.5*t->side*r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance;
-            const double width = track.gauge+1.165+2*std::abs(offset);
-            auto tie = shifted(f,offset,-0.396);
+            const double span = t ? t->side*r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance : 0;
+            const double half = (track.gauge+1.165)*0.5;
+            double left = half+std::max(0.,span), right = half+std::max(0.,-span);
+            for (const auto& region : regions[i]) {
+                const auto& sw = r.switches[region.index];
+                const double along = (m-sw.metre)*sw.along;
+                if (region.branch || sw.opposite <= 0 || along < 0 || along > sw.opposite) continue;
+                auto& end = sw.side > 0 ? left : right;
+                const double reach = along < sw.through.end ? 2*sw.inner+0.05+sw.outer : sw.inner;
+                end = std::min(end,reach);
+            }
+            const double width = left+right;
+            const bool cut = width < half*2-1e-6;
+            auto tie = shifted(f,(left-right)*0.5,-0.396);
             const auto variation = dm::sin(m*1829.17);
             if (variation < 0) {
                 tie.forward = tie.forward*(-1);
@@ -168,13 +178,13 @@ struct Build {
                 paint.box(Mat::concrete,cement,shifted(f,0,-0.289),2*track.board_edge()-0.12,0.214,0.27);
                 continue;
             }
-            if (distance > 36 && !t) {
+            if (distance > 36 && !t && !cut) {
                 const auto mat = track.wooden ? Mat::timber : Mat::concrete;
                 paint.strip(mat,track.wooden ? 0xff202c3b : 0xff454b50,shifted(tie,0,0,-0.10),
                             shifted(tie,0,0,0.10),-width/2,0.214,width/2,0.214);
                 continue;
             }
-            if (!track.wooden && (t || std::abs(track.gauge-1.435) > 0.05))
+            if (!track.wooden && (t || cut || std::abs(track.gauge-1.435) > 0.05))
                 paint.box(Mat::concrete,0xff484e51,shifted(tie,0,0.107),width,0.214,0.235);
             else chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
             if (distance > 21) continue;
@@ -192,7 +202,7 @@ struct Build {
             for (int side : {-1,1}) {
                 const double x = side*track.head();
                 fastening(x);
-                const double branch = x+2*offset;
+                const double branch = x+span;
                 if (t && std::abs(std::abs(branch)-track.head()) > 0.26) fastening(branch);
             }
         }

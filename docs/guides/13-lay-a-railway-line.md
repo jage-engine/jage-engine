@@ -20,7 +20,7 @@ Start on level ground in an open project. You will make a through line and a loo
 ## Make the loop
 
 1. Choose **Railway** and **Draw** again. Use **Snap** to choose roads. Start on the through track 100 m from its beginning.
-2. Click about 80 m farther east and 8 m north. Continue east for 180 m. Finish on the through track 440 m from its start. You now have a switch at each end.
+2. Click about 80 m farther east and 4.5 m north. Continue east for 180 m. Finish on the through track 440 m from its start. You now have a switch at each end.
 3. Choose **Move** and select the loop. Turn on **Divert at start** and **Divert at end**. Look for the green strokes following the loop. To run straight through, turn both off.
 4. Under **Section**, choose the two inner points as **From** and **To**. Under **Platform** choose **Left**. Use a height of 0.55 m and offset of 1.7 m. The green edge follows the track when you move a point.
 

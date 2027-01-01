@@ -390,14 +390,14 @@ JAGE_TEST(railway, both_routes_ride_the_drawn_heads_across_the_switch) {
     }
 }
 
-JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
+void throat(double spacing) {
     using jage::core::json::Object;
     Document d;
     for (int i = 0; i < 4; ++i) {
         Way w;
         w.id = "track"+std::to_string(i);
         w.kind = "railway";
-        const double z = i*8.;
+        const double z = i*spacing;
         w.points = {Point{"a",{0,z},0,{},90,{}, {}, {}},Point{"b",{400,z},0,{},90,{}, {}, {}}};
         d.ways.push_back(std::move(w));
     }
@@ -405,10 +405,10 @@ JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
         Way w;
         w.id = "branch"+std::to_string(i);
         w.kind = "railway";
-        const double x = 60+100*i, z = 8*i;
+        const double x = 60+100*i, z = spacing*i;
         w.from = Object{{"on","track"+std::to_string(i)},{"at",write_place({"a",x})}};
         w.to = Object{{"on","track"+std::to_string(i+1)},{"at",write_place({"a",x+80})}};
-        w.points = {Point{"p",{x,z},0,{},90,{}, {}, {}},Point{"q",{x+80,z+8},0,{},90,{}, {}, {}}};
+        w.points = {Point{"p",{x,z},0,{},90,{}, {}, {}},Point{"q",{x+80,z+spacing},0,{},90,{}, {}, {}}};
         d.ways.push_back(std::move(w));
     }
     Railway r;
@@ -419,6 +419,54 @@ JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
     view.full = 250;
     if (!build_railway(d,{}, {},r,p) || !rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
     JAGE_CHECK(r.switches.size() == 6 && r.crossings.empty());
+    std::size_t missing = 0;
+    for (const auto& sw : r.switches) {
+        const auto& fork = r.tracks[sw.branch];
+        const double frog = sw.from ? sw.fork.frog : fork.line.length()-sw.fork.frog;
+        const double side = -sw.side*sw.along*(sw.from ? 1 : -1)*fork.head();
+        const auto row = fork.at(frog);
+        const auto centre = row.point(side);
+        bool crossed = false, tip = false;
+        for (const auto& [key,chunk] : meshes) {
+            const auto& metal = chunk.batches[static_cast<std::size_t>(RailMaterial::metal)];
+            for (std::size_t i = 0; i+3 < metal.vertices.size(); i += 4) {
+                const auto& a = metal.vertices[i];
+                const auto& b = metal.vertices[i+1];
+                if (a.tint != 0xff97958e || std::abs(a.y) > 0.001) continue;
+                const double dx = chunk.origin.x+a.x-centre.x, dz = chunk.origin.z+a.z-centre.z;
+                const double u = dx*row.forward.x+dz*row.forward.z;
+                if (std::abs(u) > 2 || std::abs(dx*row.left.x+dz*row.left.z) > 0.025) continue;
+                const double v = (b.x-a.x)*row.forward.x+(b.z-a.z)*row.forward.z;
+                if (v <= 0 || std::abs((b.x-a.x)*row.left.x+(b.z-a.z)*row.left.z) > v*0.015) continue;
+                if (u < sw.gap-0.01 && u+v > -sw.gap+0.01) crossed = true;
+                if (std::abs(std::abs(u)-sw.gap) < 0.01 || std::abs(std::abs(u+v)-sw.gap) < 0.01) tip = true;
+            }
+        }
+        if (crossed || !tip) ++missing;
+    }
+    JAGE_CHECK(missing == 0);
+    struct Tie { double x, low, high; };
+    std::vector<Tie> ties;
+    for (const auto& [key,chunk] : meshes) {
+        const auto& batch = chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)];
+        for (std::size_t i = 0; i+3 < batch.vertices.size(); i += 4) {
+            const auto& a = batch.vertices[i];
+            const auto& b = batch.vertices[i+1];
+            const auto& c = batch.vertices[i+2];
+            if (a.tint != 0xff484e51 && a.tint != 0xff454b50) continue;
+            if (std::abs(a.y+0.182) > 0.001 || std::abs(c.y-a.y) > 0.001 || std::abs(c.z-a.z) < 1) continue;
+            ties.push_back({chunk.origin.x+(a.x+b.x)*0.5,chunk.origin.z+std::min(a.z,c.z),chunk.origin.z+std::max(a.z,c.z)});
+        }
+        for (const auto& tie : chunk.sleepers)
+            ties.push_back({tie.frame.centre.x,tie.frame.centre.z-tie.width/2,tie.frame.centre.z+tie.width/2});
+    }
+    std::sort(ties.begin(),ties.end(),[](auto a, auto b) { return a.x < b.x; });
+    std::size_t overlaps = 0;
+    for (std::size_t i = 0; i < ties.size(); ++i)
+        for (auto k = i+1; k < ties.size() && ties[k].x-ties[i].x < 0.3; ++k)
+            if (ties[k].low < ties[i].high && ties[i].low < ties[k].high) ++overlaps;
+    std::printf("rail station %.1f m: %zu missing frog gaps, %zu overlapping sleepers\n",spacing,missing,overlaps);
+    JAGE_CHECK(ties.size() > 2000 && overlaps == 0);
     using Vertex = std::array<double,3>;
     using Face = std::array<Vertex,3>;
     std::vector<Face> faces;
@@ -437,6 +485,9 @@ JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
     }
     std::sort(faces.begin(),faces.end());
     JAGE_CHECK(!faces.empty() && std::adjacent_find(faces.begin(),faces.end()) == faces.end());
+}
+JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
+    for (double spacing : {4.,4.5,5.1,8.}) throat(spacing);
 }
 }  // namespace
 

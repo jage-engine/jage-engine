@@ -1,0 +1,8 @@
+{"format":"jage-network","version":1,"ways":[
+ {"id":"north","kind":"railway","from":null,"to":null,
+  "points":[{"id":"a","at":[0,0],"y":0,"dir":90},{"id":"b","at":[250,0],"y":0,"dir":90}]},
+ {"id":"south","kind":"railway","from":null,"to":null,
+  "points":[{"id":"a","at":[0,4.5],"y":0,"dir":90},{"id":"b","at":[250,4.5],"y":0,"dir":90}]},
+ {"id":"link","kind":"railway","from":{"on":"north","at":"a+60"},"to":{"on":"south","at":"a+140"},
+  "points":[{"id":"p","at":[60,0],"y":0,"dir":90},{"id":"q","at":[140,4.5],"y":0,"dir":90}]}
+]}

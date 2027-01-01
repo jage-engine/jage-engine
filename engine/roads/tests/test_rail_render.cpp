@@ -302,6 +302,11 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     }
     refresh({175,1.3,1.2});
     v.picture("rail-timber",175,1.3f,1.2f,-27,-67);
+    streets.release(*v.renderer,v.world);
+    std::string crossing;
+    if (!jage::platform::read_text(JAGE_RAIL_CROSSOVER,crossing) || !read(crossing,d,p)) { JAGE_CHECK(false); return; }
+    refresh({73,29,45});
+    v.picture("rail-crossover",73,29,45,-30,-32);
 }
 
 JAGE_TEST(rail_views, five_kilometres_at_1080p) {
