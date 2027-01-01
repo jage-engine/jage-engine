@@ -56,6 +56,12 @@ Kind preset(Text name, double grade, double speed, double radius, std::initializ
 }
 }  // namespace
 
+bool railway_kind(const Kind* kind) noexcept {
+    return kind && std::any_of(kind->strips.begin(),kind->strips.end(),[](const Strip& strip) {
+        return strip.type == "track" && strip.use == "rail";
+    });
+}
+
 Kinds ready_kinds() {
     static const std::vector<Kind> kinds = [] {
         const Strip back{"lane","drive","backward",3.25,0,{}}, ahead{"lane","drive","forward",3.25,0,{}};

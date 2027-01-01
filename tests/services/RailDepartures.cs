@@ -69,6 +69,9 @@ namespace ServicesFixture
         [UnmanagedCallersOnly]
         public static int RailDepartures(byte* utf8, int length) => Call(utf8, length, r =>
         {
+            using var partial = Railway.Build(r.Args[0].Replace("\"on\":\"main\",\"at\":\"a+100\"", "\"on\":\"road\",\"at\":\"r+5\""));
+            r.Put("partial", !partial.Ok && partial.Available && partial.Sample(0, 0, 1, 0, out _) &&
+                partial.Report.Contains("Attach loop to another track or cross the road without snapping."));
             var plan = new RailPlan(r.Args[0]);
             bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true)
                 && plan.SetWoodenSleepers("loop", true) && !plan.SetWoodenSleepers("missing", true);

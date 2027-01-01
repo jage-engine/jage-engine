@@ -256,7 +256,12 @@ Profiles profiles(const Document& d, Kinds kinds, const Lines& lines, Problems& 
 }
 
 void prepare(const Document& d, Kinds kinds, const Ground& ground, Junction& area, std::vector<Plan>& plans, Problems& problems) {
-    const auto lines = build_lines(d,kinds,ground,problems);
+    Problems line_issues;
+    const auto lines = build_lines(d,kinds,ground,line_issues);
+    for (auto& issue : line_issues) {
+        const auto it = std::find_if(d.ways.begin(),d.ways.end(),[&](const Way& way) { return way.id == issue.item; });
+        if (it == d.ways.end() || !railway_kind(find_kind(it->kind,kinds))) problems.push_back(std::move(issue));
+    }
     obstacles(d,lines,area,problems);
     auto resolved = profiles(d,kinds,lines,problems);
     area.crossings = std::move(resolved.crossings);

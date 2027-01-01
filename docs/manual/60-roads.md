@@ -508,7 +508,7 @@ Give a stretch a `platform` with `side` equal to `left`, `right` or `both`, `dis
 
 ### Railway frames
 
-`build_railway` in `jage/roads/railway.hpp` takes the merged network, kinds and ground on a worker. It keeps the old output on failure. The resulting `Railway` stores tracks in id order. `find` returns the number of tracks for a missing id. Draw each track of a pair as its own way. Snap a branch to the centre of a through way. The end takes the tangent facing its next point unless you set a direction. A split or two aligned ends at a node continue the line.
+`build_railway` in `jage/roads/railway.hpp` takes the merged network, kinds and ground on a worker. A network-wide failure returns false and keeps the old output. For a fault on one track it returns true with the usable tracks and names the faulty way in the problems. Its switches are omitted. Streets retain valid decks and report railway problems as warnings. The Railway card and the railway command show the same sentences as errors. The resulting `Railway` stores tracks in id order. `find` returns the number of tracks for a missing id. Draw each track of a pair as its own way. Snap a branch to the centre of a through way. The end takes the tangent facing its next point unless you set a direction. A split or two aligned ends at a node continue the line.
 
 `RailTrack::at` takes horizontal line metres. Its centre is at running height. Positive offsets go left. The two head centres are at plus and minus half the gauge plus half the head width. On a suspended track there is one head at zero. A bend lifts the outside head by the head spacing times speed squared in metres per second times curvature divided by 9.80665, up to the cant limit.
 
@@ -577,6 +577,8 @@ To change the network, supply a JSON file of up to 256 edit operations after the
 ```
 
 In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars, speedKmh, stops, dwell)`, `SetSwitch(branch, from, divert)` `SetWoodenSleepers(way, wooden)` and `CloseCrossings(way, closed)`. Save `Network` for the next departure. Call `Dispatch` on a worker and check `Ok` and `Report`. The current departure keeps its recorded route. Use `Railway.Build(text)` directly to run the file's timetable.
+
+If `Ok` is false, read `Report`. A partial result still has `Available` true. It can show the remaining tracks and sample the trains listed under `Trains`. A failed train leaves its track in place. Dispose of partial results too.
 
 Keep the resulting `Railway` while the trains run. Each tick call `Sample(train, car, seconds, previousSeconds, out var pose)` with zero-based indices and times from the same start tick. Speed here is in metres per second. Axles are ordered from the front. `Track` indexes the tracks in the report. Release the departure with `Dispose`; up to 128 can be open at once.
 

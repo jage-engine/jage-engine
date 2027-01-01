@@ -27,6 +27,29 @@ Railway example() {
     return r;
 }
 
+JAGE_TEST(railway, one_bad_attachment_keeps_the_street_crossing_and_other_departures) {
+    Document d;
+    Problems p;
+    Railway r;
+    if (!read(R"({"format":"jage-network","version":1,"ways":[
+        {"id":"road","kind":"town-street","from":null,"to":null,
+         "points":[{"id":"a","at":[0,-50],"y":0},{"id":"b","at":[0,50],"y":0}]},
+        {"id":"bad","kind":"railway","from":{"on":"road","at":"a+20"},"to":null,
+         "points":[{"id":"p","at":[60,-30],"y":0}],"rail":{"train":{"cars":1,"speed":30}}},
+        {"id":"good","kind":"railway","from":null,"to":null,
+         "points":[{"id":"a","at":[-50,0],"y":0},{"id":"b","at":[50,0],"y":0}],
+         "rail":{"train":{"cars":2,"speed":50}}}]})",d,p)) { JAGE_CHECK(false); return; }
+    const auto original = write(d);
+    const auto street = build_street(d,{}, {},p);
+    JAGE_CHECK(street.triangles() > 0 && p.size() == 1 && p[0].level == Level::warning && p[0].item == "bad");
+    Problems errors;
+    JAGE_CHECK(build_railway(d,{}, {},r,errors) && has_errors(errors));
+    JAGE_CHECK(errors.size() == 1 && !p.empty() && errors[0].sentence == p[0].sentence && p[0].sentence.find("bad") != std::string::npos);
+    JAGE_CHECK(r.tracks.size() == 1 && r.find("good") == 0 && r.crossings.size() == 1 && r.crossings.front().track == 0);
+    JAGE_CHECK(r.services.size() == 1 && r.services.front().start == 0 && r.services.front().cars == 2);
+    JAGE_CHECK(write(d) == original);
+}
+
 JAGE_TEST(railway, sloping_road_meets_both_boards_and_leaves_flange_space) {
     Document d;
     Problems p;

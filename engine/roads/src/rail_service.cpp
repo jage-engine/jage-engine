@@ -41,7 +41,7 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     auto state = std::make_shared<Departure>();
     auto& r = state->railway;
     if (has_errors(problems) || !build_railway(d,kinds,[ground](XZ) { return ground; },r,problems)) return {};
-    if (r.tracks.empty()) problems.push_back({"network","ways","Add a way of kind railway."});
+    if (r.tracks.empty() && !has_errors(problems)) problems.push_back({"network","ways","Add a way of kind railway."});
     Array tracks, switches, trains, crossings;
     for (const auto& t : r.tracks) {
         Array platforms;
@@ -58,7 +58,7 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     std::size_t legs = 0;
     for (const auto& service : r.services) {
         auto& route = state->routes.emplace_back();
-        if (!r.route(service,route,problems)) return {};
+        if (!r.route(service,route,problems)) { state->routes.pop_back(); continue; }
         legs += route.legs.size();
         if (legs > 200000) {
             problems.push_back({"network","rail.train","Split the timetable into smaller districts."});
@@ -74,7 +74,7 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     }
     Value result = Object{{"tracks",std::move(tracks)},{"switches",std::move(switches)},
                           {"trains",std::move(trains)},{"crossings",std::move(crossings)}};
-    if (keep && !has_errors(problems)) {
+    if (keep && !r.tracks.empty()) {
         state->network = d;
         state->ground = ground;
         auto& table = departures();

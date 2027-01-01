@@ -91,6 +91,17 @@ with temp_dir("network-tools") as folder, isolated_git():
         assert report["switches"][0]["divert"] == (not suffix)
         assert ("hand" in report) == bool(suffix)
         calls.append(("tools/call", {"name": "cli.network", "arguments": {"args": args}}))
+    broken = json.loads((root / rail_file).read_bytes())
+    broken["ways"][1]["from"] = {"on": "road", "at": "r+15"}
+    bad = "roads/attached.network.json"
+    (root / bad).write_text(json.dumps(broken), encoding="utf-8")
+    street = json.loads(run(engine, "network", "street", bad))
+    partial = json.loads(run(engine, "network", "railway", bad, expected=1))
+    assert street["triangles"] > 0 and street["ok"] and not partial["ok"]
+    assert [t["way"] for t in partial["tracks"]] == ["high", "main"]
+    assert street["problems"][0]["sentence"] == partial["problems"][0]["sentence"] == (
+        "Attach branch to another track or cross the road without snapping.")
+    assert json.loads((root / bad).read_bytes()) == broken
     stream = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) + "\n" for i, (m, p) in enumerate(calls))
     answers = {m["id"]: m["result"] for m in map(json.loads, run(engine, "mcp", "--allow", str(root), body=stream).splitlines())}
     for i in terminal:

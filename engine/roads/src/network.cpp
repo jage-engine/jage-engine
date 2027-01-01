@@ -156,11 +156,23 @@ std::vector<std::string> derive(Lines& lines, Text changed, const Document& d, K
             continue;
         }
         Way way = *source;
+        const auto first = problems.size();
+        const auto name_track = [&] {
+            if (first == problems.size() || !railway_kind(kind)) return;
+            for (auto i = first; i < problems.size(); ++i) {
+                auto& issue = problems[i];
+                if (issue.item == id) continue;
+                issue.sentence = id+"."+issue.sentence;
+                issue.item = id;
+            }
+        };
         if (!net.resolve(way,true,lines,kinds,problems) || !net.resolve(way,false,lines,kinds,problems)) {
+            name_track();
             problems.push_back({id,"on",id + ".on needs a resolved attachment."});
             continue;
         }
         Line line = Line::build(way,*kind,ground,problems);
+        name_track();
         if (line.length() > 0) lines.emplace(id,std::move(line));
     }
     return affected;

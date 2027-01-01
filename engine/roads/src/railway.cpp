@@ -98,10 +98,32 @@ void connect(Railway& r, std::size_t branch, bool from, std::size_t main, double
     const bool continuation = along > 0 ? m >= a.line.length()-1e-6 : m <= 1e-6;
     if (!continuation && (m <= 1e-6 || m >= a.line.length()-1e-6))
         return fail("Move the switch inside the through track.");
-    const double run = continuation ? 0 : 6;
-    a.level.push_back({m-run,m+run});
-    b.level.push_back(from ? RailTrack::Level{0,run} : RailTrack::Level{b.line.length()-run,b.line.length()});
     r.switches.push_back({main,branch,m,along,from,divert,continuation,divert ? 1. : 0.});
+}
+
+void keep_tracks(Railway& r, std::span<const Problem> issues) {
+    std::vector<bool> skip(r.tracks.size()+1);
+    for (const auto& issue : issues) if (issue.level == Level::error) skip[r.find(issue.item)] = true;
+    std::vector<std::size_t> index(r.tracks.size());
+    std::size_t count = 0;
+    for (std::size_t i = 0; i < index.size(); ++i) {
+        if (skip[i]) continue;
+        index[i] = count++;
+        if (index[i] != i) r.tracks[index[i]] = std::move(r.tracks[i]);
+    }
+    r.tracks.resize(count);
+    std::erase_if(r.services,[&](const auto& s) { return skip[s.start]; });
+    for (auto& s : r.services) s.start = index[s.start];
+    std::erase_if(r.switches,[&](const auto& s) { return skip[s.main] || skip[s.branch]; });
+    for (auto& sw : r.switches) {
+        sw.main = index[sw.main];
+        sw.branch = index[sw.branch];
+        auto& a = r.tracks[sw.main];
+        auto& b = r.tracks[sw.branch];
+        const double run = sw.continuation ? 0 : 6;
+        a.level.push_back({sw.metre-run,sw.metre+run});
+        b.level.push_back(sw.from ? RailTrack::Level{0,run} : RailTrack::Level{b.line.length()-run,b.line.length()});
+    }
 }
 }  // namespace
 
@@ -112,7 +134,10 @@ bool build_railway(const Document& d, Kinds kinds, const Ground& ground, Railway
     std::map<Text,const Way*> ways;
     for (const auto& w : d.ways) ways.emplace(w.id,&w);
     auto lines = build_lines(d,kinds,ground,problems);
-    if (failed(problems,before)) return false;
+    for (auto i = before; i < problems.size(); ++i) {
+        const auto it = ways.find(problems[i].item);
+        if (problems[i].level == Level::error && (it == ways.end() || !railway_kind(find_kind(it->second->kind,kinds)))) return false;
+    }
     for (auto& [id,line] : lines) {
         const auto& w = *ways.find(id)->second;
         const auto& k = *find_kind(w.kind,kinds);
@@ -120,13 +145,13 @@ bool build_railway(const Document& d, Kinds kinds, const Ground& ground, Railway
         RailTrack t;
         for (const auto& strip : k.strips) {
             if (strip.type == "track" && strip.use == "rail") {
-                if (track) problems.push_back({id,"strips","Draw each parallel track as a separate way."});
+                if (track) problems.push_back({id,"strips",id+" has several tracks. Draw each parallel track as a separate way."});
                 track = true;
             }
             if (strip.type == "overhead") t.masts = track ? -1 : 1;
         }
         if (!track) {
-            if (!settings(w.extra).is_null()) problems.push_back({id,"kind","Choose a way kind with a rail track."});
+            if (!settings(w.extra).is_null()) problems.push_back({id,"kind",id+" needs a way kind with a rail track."});
             continue;
         }
         t.id = id;
@@ -157,42 +182,48 @@ bool build_railway(const Document& d, Kinds kinds, const Ground& ground, Railway
             const auto parent = r.find(str(end,"on"));
             const auto place = parse_place(str(end,"at"));
             if (parent == r.tracks.size() || !place) {
-                problems.push_back({w.id,"on","Attach a railway to another track or cross the road without snapping."});
+                problems.push_back({w.id,"on","Attach "+w.id+" to another track or cross the road without snapping."});
                 continue;
             }
             const auto& line = r.tracks[parent].line;
             const double m = line.metres(*place).value_or(-1);
-            if (m < 0 || m > line.length()) problems.push_back({w.id,"at","Place the switch on the through track."});
+            if (m < 0 || m > line.length()) problems.push_back({w.id,"at","Place the switch for "+w.id+" on the through track."});
             else connect(r,i,from,parent,m,get(settings(w.extra),from ? "divertFrom" : "divertTo").as_bool(),problems);
         }
     }
     for (const auto& [id,ends] : nodes) {
-        if (ends.size() > 2) problems.push_back({std::string(id),"on","Draw the through line and snap each branch to it."});
+        if (ends.size() > 2) {
+            for (auto [i,from] : ends) {
+                const auto& way = r.tracks[i].id;
+                problems.push_back({way,from ? "from" : "to",way+" meets several tracks at "+std::string(id)+". Draw a through line and snap each branch to it."});
+            }
+        }
         if (ends.size() != 2) continue;
         const auto [a,start] = ends.front();
         const auto [b,from] = ends.back();
         connect(r,b,from,a,start ? 0 : r.tracks[a].line.length(),false,problems);
     }
+    keep_tracks(r,std::span<const Problem>{problems}.subspan(before));
     for (const auto& s : d.stretches) {
         const auto* edge = s.find("platform");
         if (!edge) continue;
         const auto i = r.find(str(s,"on"));
         const auto a = parse_place(str(s,"from")), b = parse_place(str(s,"to"));
         if (i == r.tracks.size() || !a || !b) {
-            problems.push_back({str(s,"id"),"platform","Place the platform on a railway."});
+            problems.push_back({str(s,"id"),"platform","Place the platform for "+str(s,"on")+" on a railway."});
             continue;
         }
         auto& t = r.tracks[i];
         const double x = t.line.metres(*a).value_or(-1), y = t.line.metres(*b).value_or(-1);
         if (x < 0 || y <= x || y > t.line.length()) {
-            problems.push_back({str(s,"id"),"platform","Choose an end after the start within this railway."});
+            problems.push_back({str(s,"id"),"platform","Choose an end after the start within "+t.id+"."});
             continue;
         }
         for (int side : {1,-1}) if (str(*edge,"side") != (side == 1 ? "right" : "left"))
             t.platforms.push_back({x,y,value(*edge,"distance",1.7),value(*edge,"height",0.55),side});
         t.level.push_back({x,y});
     }
-    if (failed(problems,before) || !intersections(d,kinds,lines,r,problems)) return false;
+    if (!intersections(d,kinds,lines,r,problems)) return false;
     for (auto& track : r.tracks) track.prepare();
     out = std::move(r);
     return true;

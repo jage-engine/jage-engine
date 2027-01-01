@@ -249,8 +249,13 @@ Street build_street(const Document& d, Kinds kinds, const Ground& ground, Proble
     Railway railway;
     for (const auto& way : d.ways) {
         const auto* kind = find_kind(way.kind,kinds);
-        if (!kind || std::none_of(kind->strips.begin(),kind->strips.end(),[](const Strip& s) { return s.use == "rail"; })) continue;
-        if (!build_railway(d,kinds,ground,railway,problems)) return {};
+        if (!railway_kind(kind)) continue;
+        Problems checks;
+        build_railway(d,kinds,ground,railway,checks);
+        for (auto& issue : checks) {
+            issue.level = Level::warning;
+            problems.push_back(std::move(issue));
+        }
         break;
     }
     auto base = build_junction(area);

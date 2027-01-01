@@ -87,7 +87,10 @@ namespace Jage
         private readonly RailTrain[] trains;
         public ReadOnlySpan<RailTrain> Trains => trains;
         public string Report { get; }
-        public bool Ok => handle != 0;
+        private readonly bool complete;
+        public bool Ok => Available && complete;
+        /// <summary>Valid tracks can run even if Report lists errors on other tracks.</summary>
+        public bool Available => handle != 0;
 
         private Railway(string report)
         {
@@ -95,6 +98,7 @@ namespace Jage
             using var doc = JsonDocument.Parse(report);
             var root = doc.RootElement;
             if (!root.TryGetProperty("handle", out var id)) { trains = []; return; }
+            complete = root.GetProperty("ok").GetBoolean();
             handle = id.GetUInt64();
             var items = root.GetProperty("trains");
             trains = new RailTrain[items.GetArrayLength()];
@@ -142,7 +146,7 @@ namespace Jage
         /// <summary>Show the departure in the presented world and stream cells around the eye. Call every frame.</summary>
         public unsafe bool Show(World world, Vec3d eye, double seconds)
         {
-            if (!Ok || !Engine.Attached) return false;
+            if (!Available || !Engine.Attached) return false;
             Span<byte> query = stackalloc byte[256];
             Span<byte> reply = stackalloc byte[8];
             var fields = new Request(query);
@@ -173,7 +177,7 @@ namespace Jage
         public unsafe bool Sample(int train, int car, double seconds, double previous, out RailCar result)
         {
             result = default;
-            if (!Ok || !Engine.Attached || (uint)train >= (uint)trains.Length || (uint)car >= (uint)trains[train].Cars ||
+            if (!Available || !Engine.Attached || (uint)train >= (uint)trains.Length || (uint)car >= (uint)trains[train].Cars ||
                 !(previous >= 0 && previous <= seconds && seconds <= 1e10)) return false;
             Span<byte> query = stackalloc byte[256];
             Span<byte> reply = stackalloc byte[4096];

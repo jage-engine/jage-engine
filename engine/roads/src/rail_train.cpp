@@ -75,7 +75,8 @@ bool Railway::set_switch(std::size_t index, bool divert, std::span<const RailRun
 
 bool Railway::route(const RailService& s, RailRoute& out, Problems& problems) const {
     const auto fail = [&](Text why) {
-        problems.push_back({s.start < tracks.size() ? tracks[s.start].id : "network","rail.train",std::string(why)});
+        const std::string id = s.start < tracks.size() ? tracks[s.start].id : "network";
+        problems.push_back({id,"rail.train",id+". "+std::string(why)});
         return false;
     };
     if (s.start >= tracks.size() || s.cars == 0 || s.cars > 65536 || !std::isfinite(s.speed) ||

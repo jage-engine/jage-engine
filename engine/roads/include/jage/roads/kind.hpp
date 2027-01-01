@@ -25,6 +25,7 @@ struct Kind {
 };
 
 using Kinds = std::span<const Kind>;
+[[nodiscard]] bool railway_kind(const Kind* kind) noexcept;
 [[nodiscard]] Kinds ready_kinds();
 [[nodiscard]] const Kind* find_kind(std::string_view name, Kinds kinds = {});
 bool read_kind(std::string_view text, Kind& kind, Problems& problems);

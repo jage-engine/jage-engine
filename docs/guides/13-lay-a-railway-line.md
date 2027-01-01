@@ -30,7 +30,7 @@ Select the through line and press **Add train**. Set **Cars** to 3, **Speed** to
 
 Type 9 in **Preview (s)**. The front car should be on the loop. At 14 seconds the train stands beside the platform. At 28 seconds the front has returned to the through line and is travelling east.
 
-Run `jage network railway roads/station.network.json 14` from the project folder. Look for two switches, a path of three legs and a speed of zero. If a switch is missing, check that the end snapped to the centre line. If the route is too short, extend the through track beyond the station or use fewer cars.
+Run `jage network railway roads/station.network.json 14` from the project folder. Look for two switches, a path of three legs and a speed of zero. If a track fails, find its name on the Railway card or in `problems`. Fix the named way in Roads. The street and other tracks remain in the document. If a switch is missing, check that the end snapped to the centre line. If the route is too short, extend the through track beyond the station or use fewer cars.
 
 ## Run in Play
 
@@ -54,14 +54,15 @@ public sealed class Station : ISystem
         string? text = Assets.Text(Assets.FindPath("data/station.json"));
         if (text == null) { Log.Error("Station", "Scan the station asset."); return; }
         line = Railway.Build(text);
-        if (!line.Ok) { Log.Error("Station", line.Report); return; }
+        if (!line.Ok) Log.Error("Station", line.Report);
+        if (!line.Available) return;
         wheels = new RailWheelSound();
         wheels.Play();
     }
 
     public void OnUpdate(ref SystemContext ctx)
     {
-        if (line == null || !line.Ok) return;
+        if (line == null || !line.Available) return;
         double seconds = ctx.ElapsedTime;
         line.Show(ctx.World, new Vec3d(236, 7, 9), seconds);
         if (line.Sample(0, 0, seconds, previous, out var car)) wheels?.Update(in car);
