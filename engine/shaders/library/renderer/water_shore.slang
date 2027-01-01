@@ -19,7 +19,7 @@ ConstantBuffer<ShorePush> gPush;
 struct ShoreParams {
     float4x4 view_projection;  // the raster's, of positions relative to the render origin
     float4 view_z;             // the view's third row: a point's linear view depth is -(dot(view_z.xyz, p) + view_z.w)
-    float4 grid;               // xz of the grid's corner relative to the render origin, metres a cell, cells a side
+    float4 grid;               // xz of the grid's corner relative to the render origin, metres a cell, margin in metres (0 for the whole grid)
     float4 previous;           // xy corner offset in cells, z previous heights valid, w metres of run per metre of rise
     float4 body;               // the level relative to the render origin, metres searched below and above it, the swash's cap over it
     float4 shape;              // metres the swash may run, the steepest rise per run it climbs, the depth copy's pixels across and down
@@ -31,6 +31,7 @@ struct ShoreParams {
 ConstantBuffer<ShoreParams> gParams;
 
 static const float kShoreFar = 4096.0;
+static const float kOutsideView = 8192.0;  // far in both filters, distinct in field readback
 static const float kNoSeed = -65536.0;
 // the height of a cell the ocean stays out of: a wall over every cap, which the guess for a cell not seen leaves out
 static const float kDryWall = 1024.0;
@@ -210,6 +211,16 @@ float2 fsShoreFlood(FullscreenOut i) : SV_Target0 {
     return best;
 }
 
+// source: own, manual 37 "Shore surf"
+bool shore_in_view(float2 xz) {
+    float4 p = float4(xz.x, gParams.body.x, xz.y, 1.0);
+    [unroll] for (int k = 0; k < 4; ++k) {
+        float4 side = gParams.view_projection[3] + ((k & 1) == 0 ? 1.0 : -1.0) * gParams.view_projection[k >> 1];
+        if (dot(side, p) < -gParams.grid.w * length(side.xyz)) return false;
+    }
+    return true;
+}
+
 // a cell whose ground the camera never saw: the sea where its way to the still-water line first meets a known cell under the level
 // source: own, manual 37 "Shore surf"
 float4 unseen_field(int2 c, int n, float2 seed) {
@@ -235,7 +246,10 @@ float4 fsShoreField(FullscreenOut i) : SV_Target0 {
     float cell = gParams.grid.z;
     float2 here = bindless_load(gPush.a, int3(c, 0)).xy;
     float2 seed = bindless_load(gPush.b, int3(c, 0)).xy;
-    if (here.y < 0.5) return unseen_field(c, n, seed);
+    if (here.y < 0.5) {
+        if (gParams.grid.w > 0.0 && !shore_in_view(cell_xz(i))) return float4(0.0, kOutsideView, 0.0, 0.0);
+        return unseen_field(c, n, seed);
+    }
     if (seed.x < kNoSeed * 0.5) return float4(here.x, here.x < 0.0 ? -kShoreFar : kShoreFar, 0.0, 0.0);
     float2 at = float2(c) + 0.5;
     float span = length(seed - at);

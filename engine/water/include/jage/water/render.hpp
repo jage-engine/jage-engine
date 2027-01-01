@@ -77,6 +77,8 @@ void set_screen_reflection(renderer::Renderer& r, bool on);
 void set_fall_parts(renderer::Renderer& r, std::uint32_t parts);
 // The last camera's screen-space reflection, RGBA per texel (rgb the hit's colour times a, a its weight, 0 where the ray missed), row 0 at the top
 [[nodiscard]] bool read_reflection(renderer::Renderer& r, std::vector<float>& rgba, std::uint32_t& width, std::uint32_t& height);
+// The shore field of a camera, RGBA per cell. Ground selects the field used by the ground and vertices, otherwise the water's.
+[[nodiscard]] bool read_shore_field(renderer::Renderer& r, std::uint64_t camera, bool ground, renderer::ShoreSurfFrame::Field& area, std::vector<float>& rgba);
 // A tier's ocean grid (manual 37, "The ocean grid and lakes"): a centre vertex and `rings` rings of `segments` vertices whose radius
 // grows geometrically from `spacing` to the render distance; the draw centres it on the camera snapped to `spacing`.
 struct OceanGridShape { float spacing = 0; std::uint32_t rings = 0, segments = 0; double growth = 0; };

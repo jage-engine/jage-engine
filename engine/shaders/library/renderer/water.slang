@@ -702,14 +702,30 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
 #endif
     // a lower body seen from under water has the camera's water before it, not the air
     bool in_water = lens_state() > 1.5 && lens_state() < 2.5;
-    float3 water_veil = float3(0.0, 0.0, 0.0), water_through = float3(1.0, 1.0, 1.0);
+    float3 veil = float3(0.0, 0.0, 0.0), water_through = float3(1.0, 1.0, 1.0);
     if (in_water) {
         WaterPath path = water_path(camera, -V, length(i.world_position - camera));
         water_through = path.through;
-        water_veil = (water_sky_glow(-V) + water_sun_glow(water_sun(), -V)) * path.share * gCamera.position.w;
-        color = color * water_through + water_veil;
-    } else {
+        veil = (water_sky_glow(-V) + water_sun_glow(water_sun(), -V)) * path.share * gCamera.position.w;
+        color = color * water_through + veil;
+    } else if (K::low()) {
         color = mix_fog(color, i.view_depth, i.world_position);
+    } else if (gCamera.fog_mode != 0u) {
+        // The surface and the black behind the opaque copy see the same medium and lamps.
+        if (gCamera.fog_mode == 4u) {
+            float3 keep;
+            fog_terms(i.view_depth, i.world_position, keep, veil);
+            color = color * keep + veil;
+        } else {
+            float3 fog;
+            float visible;
+            environment_fog_terms(i.view_depth, i.world_position, fog, visible);
+            color = fog_lerp(fog * gCamera.position.w, color, visible);
+            veil = fog_lerp(fog * gCamera.position.w, veil, visible);
+        }
+        float3 lamps = camera_fog_lights(i.world_position);
+        color += lamps;
+        veil += lamps;
     }
     // the ground and the screen's reflection are the opaque copy, exposed and fogged from the camera already: they join after the fog,
     // in place of the in-scatter they cover
@@ -721,8 +737,7 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
         ground *= caustic_gain(w, m, bed, i.level - bed.y, record_row(14).x, sun_direction, lit_by, ambient, ground_z * length(w.pixel_x.xyz), false);
     }
     if (transmittance.b > 0.0005 || hit.a > 0.0) {
-        float3 veil = water_veil;
-        if (!in_water && gCamera.fog_mode != 0u) veil = mix_fog(float3(0.0, 0.0, 0.0), i.view_depth, i.world_position);
+        if (K::low() && !in_water && gCamera.fog_mode != 0u) veil = mix_fog(float3(0.0, 0.0, 0.0), i.view_depth, i.world_position);
         color += clear * (ground * water_through - veil);
         if (hit.a > 0.0) color += fresnel * (1.0 - foam) * (hit.rgb - hit.a * veil);
     }

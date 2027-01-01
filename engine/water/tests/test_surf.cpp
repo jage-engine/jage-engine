@@ -791,6 +791,51 @@ JAGE_TEST(surf, surf_zero_changes_no_bit) {
     }
 }
 
+JAGE_TEST(surf, the_shore_walk_covers_the_picture_and_its_filters_after_a_pan) {
+    Rig g;
+    const Surf s{};
+    if (!rig(g, false, s)) return;
+    if (slots(g)) { finish(g); return; }
+    const auto check = [&](bool ground, double x, double z, bool low) {
+        rn::ShoreSurfFrame::Field area;
+        std::vector<float> field;
+        JAGE_CHECK(wa::read_shore_field(*g.r, g.camera.id(), ground, area, field));
+        if (area.cell <= 0) return;
+        const auto n = static_cast<std::size_t>(std::lround(area.extent / area.cell));
+        JAGE_CHECK(n > 0 && field.size() == n * n * 4);
+        if (field.size() != n * n * 4) return;
+        const double cell = static_cast<double>(area.cell);
+        const double margin = 8 * cell + 2 * std::max(1.0, 2 * s.height);
+        std::size_t skipped = 0, missing = 0, sea = 0;
+        unsigned sides = 0;
+        for (std::size_t i = 0; i < n * n; ++i) {
+            const double dx = area.corner[0] + (static_cast<double>(i % n) + 0.5) * cell - x;
+            const double dz = area.corner[1] + (static_cast<double>(i / n) + 0.5) * cell - z;
+            const double beyond = std::max(std::abs(dx), std::abs(dz)) - kHalf;
+            const float distance = field[4 * i + 1];
+            if (distance < 0 && distance > -2048 && beyond <= 0) ++sea;
+            if (distance != 8192) continue;
+            ++skipped;
+            if (beyond <= margin) ++missing;
+            if (beyond < margin + cell) sides |= std::abs(dx) > std::abs(dz) ? (dx < 0 ? 1u : 2u) : (dz < 0 ? 4u : 8u);
+        }
+        std::printf("    %s: %zu sea cells, %zu walks skipped, %zu inside the margin, sides %u\n", ground ? "retained" : "current", sea, skipped, missing, sides);
+        JAGE_CHECK(sea > 0 && missing == 0);
+        JAGE_CHECK(low ? skipped == 0 : skipped > 0 && sides == 15u);
+    };
+    std::vector<std::uint8_t> px;
+    JAGE_CHECK(frame(g, rn::WaterWeatherTier::Low, 33, px));
+    check(false, kCentreX, 0, true);
+    JAGE_CHECK(frame(g, rn::WaterWeatherTier::High, 33, px));
+    check(false, kCentreX, 0, false);
+    g.w.get<Transform>(g.camera)->position = {-6, 60, 12};
+    std::string error;
+    JAGE_CHECK(g.r->render_to_image(g.w, settings(rn::WaterWeatherTier::High), px, error));
+    check(true, -6, 12, false);
+    check(false, -6, 12, false);
+    finish(g);
+}
+
 // On the same connected sand bank only the taller wave reaches the crest and the far slope.
 JAGE_TEST(surf, a_short_wave_turns_on_the_slope_before_the_crest) {
     const auto bank = [](double x) {

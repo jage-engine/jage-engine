@@ -86,25 +86,29 @@ float3 first_crossing(BindlessTexture2D depth, ScreenRay r, float start) {
     float before = start, last_z = 1.0 / lerp(r.k0, r.k1, start), last_scene = gParams.forward.w, hit = -1.0, hit_dz = 0.0;
     // the steps grow quadratically: under a pixel at first, so a surface the water touches is met by every texel alike. The last one is the ray's
     // end, since a ray from near water goes on from some hundred metres to the far plane there. An offset per texel would let neighbours miss in turn
-    for (uint n = 0u; n < gPush.steps && hit < 0.0; ++n) {
-        float u = (float(n) + 0.5) / (float(gPush.steps) - 0.5);
-        float t = start + u * u * (r.end - start);
-        float z = 1.0 / lerp(r.k0, r.k1, t);
-        float scene = opaque_depth(depth, r.from + r.along * t);
-        float dz = abs(z - last_z), gone = last_scene + max(0.25, 0.03 * last_scene) + dz;
-        if (behind(z, scene, dz)) hit = t;
-        // past the depth of what stood there a step ago, and that is gone from the screen: the ray may have met it in between
-        float lo = before, hi = t;
-        for (uint b = 0u; b < gPush.refine && hit < 0.0 && last_scene < z && scene > gone; ++b) {
-            float mid = 0.5 * (lo + hi);
-            float mz = 1.0 / lerp(r.k0, r.k1, mid);
-            float mscene = opaque_depth(depth, r.from + r.along * mid);
-            if (behind(mz, mscene, dz)) hit = mid;
-            else if (mz <= mscene && mscene < gone) lo = mid;
-            else hi = mid;
+    for (uint n = 0u; n < gPush.steps && hit < 0.0; n += 4u) {
+        float4 u = (float(n) + float4(0.5, 1.5, 2.5, 3.5)) / (float(gPush.steps) - 0.5);
+        float4 positions = start + u * u * (r.end - start), depths;
+        [unroll]
+        for (int k = 0; k < 4; ++k) depths[k] = opaque_depth(depth, r.from + r.along * positions[k]);
+        // A gap can hide a closer crossing than the first direct hit of the four.
+        for (int k = 0; k < 4 && hit < 0.0; ++k) {
+            float t = positions[k], z = 1.0 / lerp(r.k0, r.k1, t), scene = depths[k];
+            float dz = abs(z - last_z), gone = last_scene + max(0.25, 0.03 * last_scene) + dz;
+            if (behind(z, scene, dz)) hit = t;
+            // past the depth of what stood there a step ago, and that is gone from the screen: the ray may have met it in between
+            float lo = before, hi = t;
+            for (uint b = 0u; b < gPush.refine && hit < 0.0 && last_scene < z && scene > gone; ++b) {
+                float mid = 0.5 * (lo + hi);
+                float mz = 1.0 / lerp(r.k0, r.k1, mid);
+                float mscene = opaque_depth(depth, r.from + r.along * mid);
+                if (behind(mz, mscene, dz)) hit = mid;
+                else if (mz <= mscene && mscene < gone) lo = mid;
+                else hi = mid;
+            }
+            if (hit < 0.0) { before = t; last_z = z; last_scene = scene; }
+            else hit_dz = dz;
         }
-        if (hit < 0.0) { before = t; last_z = z; last_scene = scene; }
-        else hit_dz = dz;
     }
     if (hit < 0.0) return float3(0.0, 0.0, 0.0);
     // the crossing between the last step in front of the opaques and the first behind them

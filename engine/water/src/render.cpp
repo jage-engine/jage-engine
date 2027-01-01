@@ -243,6 +243,7 @@ struct SurfPick { double distance = 0; std::uint64_t key = 0; rn::ShoreSurfFrame
 // the march per tier (Medium, High): its steps over the ray's screen span and the bisections after the first step behind the opaques
 struct ReflectionMarch { std::uint32_t span, steps, refine; };
 constexpr ReflectionMarch kReflectionMarch[2] = {{2, 32, 4}, {1, 64, 6}};
+static_assert(kReflectionMarch[0].steps % 4 == 0 && kReflectionMarch[1].steps % 4 == 0);
 struct PassFrame {
     float view_projection[16], view[16], camera[4], corner[4];
     std::uint32_t displacement[4], derivatives[4];
@@ -420,6 +421,9 @@ struct Shore {
         bool used = false, made = false;
     } exposure[2];
     rn::ShoreSurfFrame surf;
+    ShoreParams retained{};
+    std::uint32_t flooded = 0;
+    rg::TextureId fill_id, seed_id, smooth_id;
 };
 
 // The cascades' fragment form (ocean_modes.slang): where compute writes no RGBA16F texture, the large cascades' mip 0 is the CPU
@@ -1113,6 +1117,7 @@ public:
     void set_screen_reflection(bool on) noexcept { screen_reflection_ = on; }
     void set_fall_parts(std::uint32_t parts) noexcept { fall_parts_ = parts; }
     bool read_reflection(std::vector<float>& out, std::uint32_t& width, std::uint32_t& height);
+    bool read_shore_field(std::uint64_t camera, bool ground, rn::ShoreSurfFrame::Field& area, std::vector<float>& rgba);
     [[nodiscard]] std::uint32_t large_size() const noexcept { return large_; }
     [[nodiscard]] std::uint32_t small_size() const noexcept { return small_; }
     void table_bytes(std::uint64_t& gpu, std::uint64_t& cpu) const noexcept {
@@ -1307,6 +1312,8 @@ private:
     [[nodiscard]] bool exposure_drawable();
     void plan_exposure(Shore& sh, std::shared_ptr<const SurfExposure> map);
     void record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>& reads);
+    rg::TextureId refresh_shore(const rn::ProceduralView& view, const rn::Mat4& vp);
+    bool read_half(const TrackedTexture& t, std::uint32_t width, std::uint32_t height, std::vector<float>& out);
     bool read_texture(const TrackedTexture& t, std::uint32_t width, std::uint32_t height, std::uint32_t texel_bytes, std::vector<std::uint8_t>& out);
 
     void release(std::uint32_t& mesh, r::BufferHandle& vb, r::BufferHandle& ib) {
@@ -1667,31 +1674,38 @@ bool WaterSource::read_front(std::vector<float>& out, std::uint32_t& width, std:
     return true;
 }
 
-bool WaterSource::read_front_normal(std::vector<float>& out, std::uint32_t& width, std::uint32_t& height) {
+bool WaterSource::read_half(const TrackedTexture& t, std::uint32_t width, std::uint32_t height, std::vector<float>& out) {
     std::vector<std::uint8_t> bytes;
-    if (front_ == nullptr || front_->span == 0 || !read_texture(front_->normal, front_->width, front_->height, 8, bytes)) return false;
+    if (!read_texture(t, width, height, 8, bytes)) return false;
     out.assign(bytes.size() / 2, 0.0f);
     for (std::size_t i = 0; i < out.size(); ++i) {
         std::uint16_t v;
         std::memcpy(&v, bytes.data() + i * 2, 2);
         out[i] = half_to_float(v);
     }
+    return true;
+}
+
+bool WaterSource::read_shore_field(std::uint64_t camera, bool ground, rn::ShoreSurfFrame::Field& area, std::vector<float>& rgba) {
+    const auto it = shores_.find(camera);
+    if (it == shores_.end()) return false;
+    const Shore& sh = it->second;
+    const std::uint32_t which = ground ? 1u - sh.last : sh.last;
+    area = ground ? sh.surf.ground : sh.surf.water;
+    return area.index != 0 && sh.held[which] && read_half(sh.field[which], sh.size, sh.size, rgba);
+}
+
+bool WaterSource::read_front_normal(std::vector<float>& out, std::uint32_t& width, std::uint32_t& height) {
+    if (front_ == nullptr || front_->span == 0 || !read_half(front_->normal, front_->width, front_->height, out)) return false;
     width = front_->width;
     height = front_->height;
     return true;
 }
 
 bool WaterSource::read_reflection(std::vector<float>& out, std::uint32_t& width, std::uint32_t& height) {
-    std::vector<std::uint8_t> bytes;
     const std::uint32_t w = reflection_width(), h = reflection_height();
-    if (w == 0 || !read_texture(front_->reflection, w, h, 8, bytes)) return false;
-    out.assign(bytes.size() / 2, 0.0f);
-    for (std::size_t i = 0; i < out.size(); ++i) {
-        std::uint16_t v;
-        std::memcpy(&v, bytes.data() + i * 2, 2);
-        const float value = half_to_float(v);
-        out[i] = i % 4 == 3 && value < 0 ? 0.0f : value;
-    }
+    if (w == 0 || !read_half(front_->reflection, w, h, out)) return false;
+    for (std::size_t i = 3; i < out.size(); i += 4) if (out[i] < 0) out[i] = 0;
     width = w;
     height = h;
     return true;
@@ -2709,6 +2723,7 @@ void WaterSource::plan_shore(ecs::World& world, const rn::ProceduralView& view, 
         sh.body = pick->key;
         sh.level = pick->body.level;
     }
+    sh.fill_id = sh.seed_id = sh.smooth_id = {};
     sh.next = 1u - sh.last;
     // the grid's centre a third of its side ahead of the camera, its corner on the world's grid of 16 cells
     const double side = static_cast<double>(size) * static_cast<double>(cell);
@@ -2759,6 +2774,72 @@ void WaterSource::plan_shore(ecs::World& world, const rn::ProceduralView& view, 
     frame_.shore = sh.surf;
 }
 
+struct ShorePass {
+    rn::Renderer& renderer;
+    rg::Graph& graph;
+    std::uint32_t size;
+    rg::BufferId cb;
+
+    void operator()(const char* name, rn::Renderer::PostProgram* program, std::vector<rg::TextureId> inputs, rg::TextureId out, std::uint32_t step) const {
+        const bool two = inputs.size() > 1;
+        renderer.add_fullscreen_pass(graph, name, program, std::move(inputs), out, size, size,
+            [n = size, step, two](const std::uint32_t* idx, std::uint32_t, std::uint8_t* bytes) {
+                const ShorePush p{idx[0], two ? idx[1] : 0u, n, step};
+                std::memcpy(bytes, &p, sizeof p);
+                return sizeof p;
+            }, cb);
+    }
+    void filter(rn::Renderer::PostProgram* field, rn::Renderer::PostProgram* smooth, rg::TextureId filled, rg::TextureId seeds, rg::TextureId out, rg::TextureId tmp) const {
+        (*this)("water-shore-field", field, {filled, seeds}, out, 0);
+        (*this)("water-shore-smooth", smooth, {out}, tmp, 0);
+        (*this)("water-shore-smooth", smooth, {tmp}, out, 1);
+    }
+};
+
+// Signed distance to a side at the still level is affine over the grid, so its change is greatest at a corner.
+bool shore_expanded(const ShoreParams& old, const ShoreParams& now, float extent) {
+    for (int k = 0; k < 4; ++k) {
+        const auto side = [k](const ShoreParams& p) {
+            const auto term = [&](int i) { return p.view_projection[i + 3] + (k % 2 == 0 ? 1.0f : -1.0f) * p.view_projection[i + k / 2]; };
+            const float x = term(0), y = term(4), z = term(8), w = term(12);
+            const float scale = 1.0f / std::sqrt(x * x + y * y + z * z);
+            return std::array{x * scale, z * scale, (x * p.grid[0] + y * p.body[0] + z * p.grid[1] + w) * scale};
+        };
+        const auto a = side(old), b = side(now);
+        const float gain = b[2] - a[2] + extent * (std::max(0.0f, b[0] - a[0]) + std::max(0.0f, b[1] - a[1]));
+        if (gain > 0.5f * now.grid[2]) return true;
+    }
+    return false;
+}
+
+// A turn can expose cells the retained field did not walk. Its filled heights and final seeds still belong to that frame.
+rg::TextureId WaterSource::refresh_shore(const rn::ProceduralView& view, const rn::Mat4& vp) {
+    const auto& ground = frame_.shore.ground;
+    if (ground.index == 0 || !frame_.shore.wet) return {};
+    const auto it = shores_.find(view.camera.entity);
+    if (it == shores_.end()) return {};
+    Shore& sh = it->second;
+    const auto origin = renderer_.render_origin();
+    ShoreParams params = sh.retained;
+    std::memcpy(params.view_projection, vp.m, sizeof params.view_projection);
+    params.grid[0] = static_cast<float>(ground.corner[0] - static_cast<double>(origin.x));
+    params.grid[1] = static_cast<float>(ground.corner[1] - static_cast<double>(origin.z));
+    params.body[0] = sh.level - origin.y;
+    if (!shore_expanded(sh.retained, params, ground.extent)) return {};
+    rg::Graph& g = *view.graph;
+    const auto cb = renderer_.frame_constants(g, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&params), sizeof params), "water-shore-retained");
+    const auto& seed = sh.seeds[sh.flooded];
+    sh.seed_id = g.import_texture(seed.texture, seed.state, "water-shore-seeds-kept");
+    sh.fill_id = g.import_texture(sh.filled.texture, sh.filled.state, "water-shore-filled");
+    sh.smooth_id = g.import_texture(sh.smooth.texture, sh.smooth.state, "water-shore-smooth");
+    const auto& old = sh.field[sh.last];
+    const auto field = g.import_texture(old.texture, old.state, "water-shore-field-kept");
+    const ShorePass pass{renderer_, g, sh.size, cb};
+    pass.filter(shore_field_, shore_smooth_, sh.fill_id, sh.seed_id, field, sh.smooth_id);
+    g.export_resource(field, r::ResourceState::ShaderRead);
+    return field;
+}
+
 // The shore field from resident terrain and the opaque depth fallback: the heights, the still-water line's seeds, their flood, the distances (water_shore.slang)
 void WaterSource::record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>& reads) {
     const auto it = shores_.find(f.camera.entity);
@@ -2776,7 +2857,6 @@ void WaterSource::record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>
     params.grid[0] = static_cast<float>(static_cast<double>(sh.corner[next][0]) * cell - static_cast<double>(origin.x));
     params.grid[1] = static_cast<float>(static_cast<double>(sh.corner[next][1]) * cell - static_cast<double>(origin.z));
     params.grid[2] = sh.cell;
-    params.grid[3] = static_cast<float>(size);
     const bool kept = sh.held[last];
     if (kept) {
         params.previous[0] = static_cast<float>(sh.corner[next][0] - sh.corner[last][0]);
@@ -2789,6 +2869,7 @@ void WaterSource::record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>
     params.body[1] = 8.0f;
     params.body[2] = cap + 3.0f;
     params.body[3] = cap;
+    params.grid[3] = sh.surf.wet ? 8.0f * sh.cell + 2.0f * cap : 0.0f;
     params.previous[3] = sh.surf.reach / cap;
     params.shape[0] = std::min(1.5f * sh.surf.reach + 1.0f, 120.0f * sh.cell);
     params.shape[1] = 0.8f;
@@ -2812,19 +2893,14 @@ void WaterSource::record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>
     const rg::BufferId cb = f.renderer.frame_constants(g, std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&params), sizeof params), "water-shore-params");
     const rg::TextureId heights = g.import_texture(sh.heights[next].texture, sh.heights[next].state, "water-shore-heights");
     const rg::TextureId before = kept ? g.import_texture(sh.heights[last].texture, sh.heights[last].state, "water-shore-heights-kept") : rg::TextureId{};
-    const rg::TextureId seeds[2] = {g.import_texture(sh.seeds[0].texture, sh.seeds[0].state, "water-shore-seeds"), g.import_texture(sh.seeds[1].texture, sh.seeds[1].state, "water-shore-flood")};
+    rg::TextureId seeds[2];
+    seeds[sh.flooded] = sh.seed_id;
+    for (std::uint32_t k = 0; k < 2; ++k)
+        if (!seeds[k].valid()) seeds[k] = g.import_texture(sh.seeds[k].texture, sh.seeds[k].state, k == 0 ? "water-shore-seeds" : "water-shore-flood");
     const rg::TextureId field = g.import_texture(sh.field[next].texture, sh.field[next].state, "water-shore-field");
-    const rg::TextureId filled = g.import_texture(sh.filled.texture, sh.filled.state, "water-shore-filled");
-    const rg::TextureId smooth = g.import_texture(sh.smooth.texture, sh.smooth.state, "water-shore-smooth");
-    const auto pass = [&](const char* name, rn::Renderer::PostProgram* program, std::vector<rg::TextureId> inputs, rg::TextureId out, std::uint32_t step) {
-        const bool two = inputs.size() > 1;
-        f.renderer.add_fullscreen_pass(g, name, program, std::move(inputs), out, size, size,
-            [size, step, two](const std::uint32_t* idx, std::uint32_t, std::uint8_t* bytes) {
-                const ShorePush p{idx[0], two ? idx[1] : 0u, size, step};
-                std::memcpy(bytes, &p, sizeof p);
-                return sizeof p;
-            }, cb);
-    };
+    const rg::TextureId filled = sh.fill_id.valid() ? sh.fill_id : g.import_texture(sh.filled.texture, sh.filled.state, "water-shore-filled");
+    const rg::TextureId smooth = sh.smooth_id.valid() ? sh.smooth_id : g.import_texture(sh.smooth.texture, sh.smooth.state, "water-shore-smooth");
+    const ShorePass pass{f.renderer, g, size, cb};
     pass("water-shore-height", sh.dry ? shore_height_dry_ : shore_height_, kept ? std::vector<rg::TextureId>{f.scene_depth, before} : std::vector<rg::TextureId>{f.scene_depth}, heights, renderer_.terrain_sample_buffer());
     pass("water-shore-fill", shore_fill_, {heights}, filled, 0);
     pass("water-shore-seed", shore_seed_, {filled}, seeds[0], 0);
@@ -2836,10 +2912,9 @@ void WaterSource::record_shore(rn::FeatureFrame& f, std::vector<rg::ResourceUse>
     }
     pass("water-shore-flood", shore_flood_, {seeds[from]}, seeds[1 - from], 1);
     from = 1 - from;
-    pass("water-shore-field", shore_field_, {filled, seeds[from]}, field, 0);
-    // the smoothing across, then down, back into the field
-    pass("water-shore-smooth", shore_smooth_, {field}, smooth, 0);
-    pass("water-shore-smooth", shore_smooth_, {smooth}, field, 1);
+    sh.flooded = from;
+    sh.retained = params;
+    pass.filter(shore_field_, shore_smooth_, filled, seeds[from], field, smooth);
     reads.push_back({field, rg::Access::ShaderRead});
     if (expose) {
         const rg::TextureId cells = g.import_texture(e.cells.texture, e.cells.state, "water-shore-exposure");
@@ -4028,6 +4103,10 @@ void WaterSource::record(rn::Renderer& rnd, const rn::ProceduralView& view, std:
     p.name = names_.back();
     for (const rg::TextureId id : cascades) p.reads.push_back({id, rg::Access::ShaderRead});
     for (const rg::TextureId id : wake_.ids()) p.reads.push_back({id, rg::Access::ShaderRead});
+    if (const auto field = refresh_shore(view, vp); field.valid()) {
+        p.reads.push_back({field, rg::Access::ShaderRead});
+        reads.push_back({field, rg::Access::ShaderRead});
+    }
     rg::PassAttachment att;
     att.texture = color;
     att.clear[0] = 1e30f;
@@ -4504,6 +4583,12 @@ bool read_front_normal(rn::Renderer& r, std::vector<float>& rgba, std::uint32_t&
     const std::lock_guard<std::mutex> lock(g_sources_mutex);
     const auto it = g_sources.find(&r);
     return it != g_sources.end() && it->second->read_front_normal(rgba, width, height);
+}
+
+bool read_shore_field(rn::Renderer& r, std::uint64_t camera, bool ground, rn::ShoreSurfFrame::Field& area, std::vector<float>& rgba) {
+    const std::lock_guard<std::mutex> lock(g_sources_mutex);
+    const auto it = g_sources.find(&r);
+    return it != g_sources.end() && it->second->read_shore_field(camera, ground, area, rgba);
 }
 
 bool read_reflection(rn::Renderer& r, std::vector<float>& rgba, std::uint32_t& width, std::uint32_t& height) {
