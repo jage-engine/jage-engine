@@ -5397,7 +5397,21 @@ JAGE_TEST(shell, a_control_drag_flies_with_the_pointer_caught_in_its_window) {
 }
 #endif
 
-namespace { std::string_view g_view_word; }
+namespace {
+std::string_view g_view_word;
+int g_device_ends = 0;
+}
+JAGE_EDITOR_SESSION_HOOK(.name = "test device end", .device_closing = [](ed::Session& s) { if (s.project() != nullptr) ++g_device_ends; });
+
+// Bug: an editor that ended with a library's textures on its device took the device first, and the library then destroyed them on nothing.
+JAGE_TEST(shell, a_library_hears_of_the_end_of_the_device_while_its_project_is_open) {
+    ShellFixture f("device-end");
+    JAGE_CHECK(f.ok);
+    g_device_ends = 0;
+    f.app.reset();
+    JAGE_CHECK(g_device_ends == 1 && f.s.project() != nullptr);
+}
+
 JAGE_EDITOR_VIEW_NOTE("test-view-word", [](ed::Session&) { return g_view_word; });
 
 // The fly camera through window events: the wheel sets its speed, Shift triples it, the right button holds the pointer, F fits the speed.

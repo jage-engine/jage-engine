@@ -605,6 +605,7 @@ EditorApp::~EditorApp() {
     session_.ask_engine_part = nullptr;
     session_.stop();  // as play.stop does, before static destruction
     end_device_frame(this);  // the stop's services reset may have opened it through the gate
+    for (const SessionHook& h : session_hook_registry.all()) if (h.device_closing != nullptr) h.device_closing(session_);
     session_.close_device_frame = nullptr;
     release_game_view(session_);  // its host draws on the device the host releases below
     if (images_ != nullptr) images_->wait_material_previews();

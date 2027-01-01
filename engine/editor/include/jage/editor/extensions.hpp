@@ -29,6 +29,7 @@ struct SessionHook {
     void (*before_edit)(Session& session) = nullptr;  // before a command that records, edit.undo and edit.redo among them
     void (*after_edit)(Session& session, std::string_view command, const Session::EditMark& began) = nullptr;  // after one that succeeded; `began`: before it
     void (*play_starting)(Session& session) = nullptr;  // before each kind of Play, with the documents as they are edited
+    void (*device_closing)(Session& session) = nullptr;  // the editor ends, its project still open: what a library made on the graphics device goes now
 };
 extern core::Registry<SessionHook> session_hook_registry;
 
