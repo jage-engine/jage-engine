@@ -575,6 +575,7 @@ struct CullSortGroup {
 struct CullShadowKey {
     std::uint32_t program = 0, cull = 0, mesh = 0, lod = 0, material = 0;
     bool clip = false, flipped = false;
+    std::uint32_t level = lod;  // original level for cached depths, lod selects the resident buffers
     std::uint32_t store_first = 0;
     bool operator<(const CullShadowKey& o) const noexcept;
     bool operator==(const CullShadowKey&) const = default;
@@ -583,7 +584,7 @@ struct CullShadowKey {
 [[nodiscard]] inline std::uint64_t cull_mix(std::uint64_t h, std::uint64_t v) noexcept { return (h ^ (v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2))) * 0x100000001B3ull; }
 struct CullCameraKeyHash { std::size_t operator()(const CullCameraKey& k) const noexcept { return static_cast<std::size_t>(cull_mix(cull_mix(cull_mix(cull_mix(k.material, k.mesh), k.lod), (static_cast<std::uint64_t>(k.flipped) << 2) | (static_cast<std::uint64_t>(k.outline) << 1) | k.fading), k.sort_group)) ^ k.store_first; } };
 struct CullSortGroupHash { std::size_t operator()(const CullSortGroup& g) const noexcept { return static_cast<std::size_t>(cull_mix(cull_mix(g.layer, static_cast<std::uint16_t>(g.order)), g.group)); } };
-struct CullShadowKeyHash { std::size_t operator()(const CullShadowKey& k) const noexcept { return static_cast<std::size_t>(cull_mix(cull_mix(cull_mix(cull_mix(k.program, k.mesh), k.lod), k.material), static_cast<std::uint64_t>(k.clip) | (static_cast<std::uint64_t>(k.flipped) << 1) | (static_cast<std::uint64_t>(k.cull) << 2))) ^ k.store_first; } };
+struct CullShadowKeyHash { std::size_t operator()(const CullShadowKey& k) const noexcept { return static_cast<std::size_t>(cull_mix(cull_mix(cull_mix(cull_mix(k.program, k.mesh), k.level), k.material), static_cast<std::uint64_t>(k.clip) | (static_cast<std::uint64_t>(k.flipped) << 1) | (static_cast<std::uint64_t>(k.cull) << 2))) ^ k.store_first; } };
 struct CullKindKey {
     std::uint32_t mesh = 0, material = 0, impostor = 0, levels = 0, kind = 0;
     std::uint32_t sort_group = 0;   // as CullCameraKey's: 0 for an opaque material

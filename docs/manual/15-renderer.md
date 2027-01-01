@@ -3803,6 +3803,12 @@ stage as `sg_vertex_normal_w` (1 for a normal of three), which a Custom Function
 custom interpolator. Decal meshes and skinned meshes read JAGE's vertex: a packed mesh under a decal
 material draws nothing and says so once.
 
+Writing the stream again changes its shadow in the next frame, even with the same bounds, indices
+and transform. Each store entry has a `GpuMesh::draw_revision`. The sun and local lights use
+this number in the caster's pose. This covers packed meshes without a CPU copy. A skinned mesh
+that rotates its vertex buffer uses the pose digest to detect vertex changes. The store reports
+writes through its changed and moved lists, so a standing scene visits no extra caster.
+
 A shipped game needs nothing for it in its shader pack (manual 28, "Precompiled shaders"): a layout
 changes a pipeline's vertex input, never a stage, so a packed mesh draws with the stages the census
 asked for its material, and an indirect draw with its graph's (the graph's own stages hold the
@@ -9975,6 +9981,11 @@ The CPU and GPU stages use the same test (`view_level` in `cull_stage.hpp` and
 It packs six five-bit choices per word for up to 16 views and carries the shadow table offset.
 The CPU stage uses one extra bit per candidate position and view when enabled.
 
+The draw takes its buffers by resident slot. Both caches hash the original level number
+(`CullShadowKey::level`) from `GpuMesh::level_number`. While the chain is incomplete the shadow
+follows the camera. If levels 0 and 2 are resident and level 1 arrives, drawing slot 1 now casts
+from level 1. A view that keeps drawing level 2 can keep its depths when that level moves to slot 2.
+
 `renderer.shadows` counts near and far sun and lamp draws, tests group membership, compares
 cached and uncached frames over a switch and checks lit surfaces at 0.5 and 1 texel.
 `renderer.cullgpu` compares the lists and pictures at one and eight workers with both choices.
@@ -12666,7 +12677,7 @@ camera).
   `a_box_moved_while_a_mirror_rests_casts_from_its_new_place_in_the_next_picture`).
 - What changes a tile. The light's own values (kind, position, direction, range, angle, filter), its face,
   and the casters at rest in its range. The renderer keeps per renderer part (entity, part, primitive)
-  a digest of its pose (world matrix, bound mesh, its geometry and what a pose made its vertices from
+  a digest of its pose (world matrix, bound mesh, its draw revision and what a pose made its vertices from
   (below, "Skinned meshes"), the store's material record (a
   `MaterialOverride` block moves it) and `MaterialStore::shadow_hash` (the shadow-affecting material
   fields: shader, flags, render state, wind, alpha-clip parameters and maps, terrain holes, or the

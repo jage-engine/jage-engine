@@ -664,10 +664,10 @@ void Renderer::observe_local_casters(ls::Cache& cache) {
             k.always = k.drawn || (!k.grouped && (sway > 0.0f || (reads && s.impostor == cull::kNone)));
             // it stands still while it draws its impostor alone, or its group another level
             k.by_pick = (k.grouped && sway > 0.0f) || (reads && (k.grouped || s.impostor != cull::kNone));
-            // what its depths are made of: the world, the mesh, its geometry and its pose, what a shadow reads of the material's record (an override block's too), the dissolve's user value
+            // A packed stream can change under a fixed handle without a CPU geometry copy.
             std::uint64_t pose = bits_hash(at.m, sizeof at.m, (static_cast<std::uint64_t>(s.mesh) << 32) | s.material);
             pose = core::hash_combine(pose, materials_->shadow_hash(s.material));
-            pose = core::hash_combine(pose, mesh != nullptr ? reinterpret_cast<std::uintptr_t>(mesh->geometry.get()) : 0u);
+            pose = core::hash_combine(pose, mesh != nullptr ? mesh->draw_revision : 0u);
             pose = core::hash_combine(pose, mesh != nullptr ? mesh->pose : 0u);
             pose = core::hash_combine(pose, fbits(gi.bounds_max[3]));
             if (s.override_block != 0) {

@@ -294,6 +294,7 @@ std::uint32_t MeshStore::set_procedural(std::uint32_t index, std::string_view ke
     g.vertex_offset = vertex_offset;
     g.index_offset = index_offset;
     m.lods.push_back(g);
+    ++m.draw_revision;
     ++serial_;
     note_changed(index, *slot);
     refresh_users(index);
@@ -312,6 +313,11 @@ void MeshStore::set_runtime_vertices(std::uint32_t index, rhi::BufferHandle vert
         g.owns_vertices = false;
         g.vertex_count = vertex_count;
     }
+    // A skinned mesh can rotate buffers without changing the pose that produced them.
+    if (m.pose == 0) {
+        ++m.draw_revision;
+        note_moved(index, *slot);
+    }
     set_bounds(index, *slot, lo, hi);
 }
 
@@ -329,7 +335,11 @@ std::uint32_t MeshStore::resolve_layout_hash(std::uint64_t hash) const noexcept 
 }
 
 void MeshStore::set_runtime_layout(std::uint32_t index, std::uint32_t layout) {
-    if (Slot* const s = live_slot(index); s != nullptr && s->mesh.layout != layout) { s->mesh.layout = layout; note_changed(index, *s); }
+    if (Slot* const s = live_slot(index); s != nullptr && s->mesh.layout != layout) {
+        s->mesh.layout = layout;
+        ++s->mesh.draw_revision;
+        note_changed(index, *s);
+    }
 }
 
 void MeshStore::set_runtime_bounds(std::uint32_t index, const schema::Vec3& lo, const schema::Vec3& hi) {
@@ -342,19 +352,29 @@ void MeshStore::set_runtime_pose(std::uint32_t index, std::uint64_t pose) {
 
 void MeshStore::set_runtime_shadow(std::uint32_t index, rhi::BufferHandle shadow) {
     Slot* const slot = live_slot(index);
-    if (slot == nullptr) return;
+    if (slot == nullptr || slot->mesh.lods.empty()) return;
+    if (shadow.valid() || slot->mesh.lods.front().shadow.valid()) {
+        ++slot->mesh.draw_revision;
+        note_moved(index, *slot);
+    }
     for (GpuLod& g : slot->mesh.lods) g.shadow = shadow;
 }
 
 void MeshStore::set_runtime_extra(std::uint32_t index, rhi::BufferHandle extra, std::uint32_t stride, ExtraStreamKind kind) {
     Slot* const slot = live_slot(index);
     if (slot == nullptr) return;
+    bool written = extra.valid();
     for (GpuLod& g : slot->mesh.lods) {
+        written = written || g.extra.valid();
         if (g.extra.valid() && g.owns_extra) device_.destroy(g.extra);
         g.extra = extra;
         g.extra_stride = extra.valid() ? stride : 0;
         g.extra_kind = extra.valid() ? kind : ExtraStreamKind::None;
         g.owns_extra = false;
+    }
+    if (written) {
+        ++slot->mesh.draw_revision;
+        note_moved(index, *slot);
     }
 }
 
@@ -393,6 +413,7 @@ std::uint32_t MeshStore::set_runtime(std::uint32_t index, std::string_view key, 
         g.screen_fraction = lod.screen_fraction;
         m.lods.push_back(g);
     }
+    ++m.draw_revision;
     m.bounds_min = lo; m.bounds_max = hi;
     m.bounds_center = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
     const float dx = hi.x - lo.x, dy = hi.y - lo.y, dz = hi.z - lo.z;

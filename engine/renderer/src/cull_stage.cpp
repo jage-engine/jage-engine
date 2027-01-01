@@ -34,7 +34,7 @@ namespace r = rhi;
 namespace rg = rendergraph;
 using cull::kNone;
 
-bool CullShadowKey::operator<(const CullShadowKey& o) const noexcept { return std::tie(program, clip, cull, flipped, store_first, mesh, lod, material) < std::tie(o.program, o.clip, o.cull, o.flipped, o.store_first, o.mesh, o.lod, o.material); }
+bool CullShadowKey::operator<(const CullShadowKey& o) const noexcept { return std::tie(program, clip, cull, flipped, store_first, mesh, lod, material, level) < std::tie(o.program, o.clip, o.cull, o.flipped, o.store_first, o.mesh, o.lod, o.material, o.level); }
 void Renderer::CullStateFree::operator()(CullState* s) const noexcept { delete s; }
 
 namespace {
@@ -792,8 +792,9 @@ std::uint32_t Renderer::cull_kind(std::uint32_t slot, const RenderSettings& sett
                 kind.shadow[l * 2 + 1] = shadow_key({kImpostorProgram, icull, dmesh, dlod, dmaterial, true, false});
             } else {
                 const std::uint32_t scull = shadow_caster_cull(program, *rec);
-                kind.shadow[l * 2] = shadow_key({program, scull, dmesh, dlod, s.material, false, flipped});
-                kind.shadow[l * 2 + 1] = shadow_key({program, scull, dmesh, dlod, s.material, true, flipped});
+                const auto number = dlod < own ? mesh->level_number(dlod) : dlod;
+                kind.shadow[l * 2] = shadow_key({program, scull, dmesh, dlod, s.material, false, flipped, number});
+                kind.shadow[l * 2 + 1] = shadow_key({program, scull, dmesh, dlod, s.material, true, flipped, number});
             }
         }
     }

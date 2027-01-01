@@ -3107,6 +3107,85 @@ struct ShadowAtlasTest {
 };
 }  // namespace jage::renderer
 
+namespace {
+// Only the shadow is visible. The same light must change the picture and match a fresh draw.
+void check_shadow_edit(Standing& s, bool lamp, const char* what, std::uint64_t id, const auto& edit) {
+    auto& yard = s.yard;
+    for (const auto crate : yard.crates) yard.world.destroy(crate);
+    yard.world.destroy(lamp ? yard.sun : s.lamp);
+    if (lamp) rn::set_reference_intensity(*yard.world.get<rn::Light>(s.lamp), 40);
+    const auto box = yard.box(s.r, {0, 1.5f, -5}, {1, 1, 1});
+    auto& caster = *yard.world.get<rn::MeshRenderer>(box);
+    caster.mesh.id = id;
+    caster.shadow_casting_mode = rn::ShadowCastingMode::ShadowsOnly;
+    yard.world.advance_tick();
+    (void)s.frame();
+    const auto still = s.frame();
+    const auto handle = s.r.bound_mesh(id);
+    const auto before = s.img;
+    JAGE_CHECK(handle != 0 && (lamp ? still.local_shadow_views_cached : still.sun_shadow_views_cached) > 0);
+    JAGE_CHECK(still.casters_visited == 0 && still.shadow_picks_decided == 0 && still.shadow_draws == 0);
+    edit();
+    const auto changed = s.frame();
+    JAGE_CHECK(s.r.bound_mesh(id) == handle);
+    s.cached.sun_shadow_cache = s.cached.local_shadow_cache = false;
+    const auto cached = s.img;
+    (void)s.frame();
+    const int difference = largest_apart(cached, s.img);
+    std::printf("    mesh shadow %s %s: still %u visits, %u picks, %u draws, edit %u draws, shadow change %d, uncached difference %d\n",
+                what, lamp ? "lamp" : "sun", still.casters_visited, still.shadow_picks_decided, still.shadow_draws, changed.shadow_draws, largest_apart(before, s.img), difference);
+    JAGE_CHECK(before != s.img && cached == s.img);
+}
+}  // namespace
+
+JAGE_TEST(shadows, a_packed_vertex_rewrite_at_rest_updates_the_sun_and_lamp) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    for (const bool lamp : {false, true}) {
+        Standing s(r, rn::CullStage::Cpu);
+        const auto id = r.create_mesh("shadow-packed");
+        auto& mesh = *r.dynamic_mesh(id);
+        const auto cube = rn::make_cube(2);
+        const auto write = [&](float scale) {
+            const rn::VertexElement layout[] = {{rn::VertexAttribute::Position, rn::VertexFormat::Float32, 3}, {rn::VertexAttribute::Color, rn::VertexFormat::UNorm8, 4}};
+            struct Vertex { float x, y, z; std::uint32_t color; };
+            std::vector<Vertex> vertices;
+            for (const auto& p : cube.positions) vertices.push_back({scale * p.x, p.y, scale * p.z, 0xFFFFFFFFu});
+            JAGE_CHECK(mesh.set_vertex_stream(layout, static_cast<std::uint32_t>(vertices.size()), {reinterpret_cast<const std::uint8_t*>(vertices.data()), vertices.size() * sizeof(Vertex)}));
+            mesh.set_bounds({-1, -1, -1}, {1, 1, 1});
+        };
+        write(1);
+        JAGE_CHECK(mesh.set_indices(cube.indices, 0, false));
+        check_shadow_edit(s, lamp, "packed", id, [&] { write(0.25f); });
+        JAGE_CHECK(r.destroy_mesh(id));
+    }
+}
+
+JAGE_TEST(shadows, a_level_inserted_between_two_resident_levels_updates_the_sun_and_lamp) {
+    Device& d = device();
+    if (!jage::test::require_graphics_device(d.renderer, "renderer")) return;
+    auto& r = *d.renderer;
+    for (const bool own : {false, true}) for (const bool lamp : {false, true}) {
+        Standing s(r, own && rn::gpu_cull_capable(d.device->capabilities()) ? rn::CullStage::Gpu : rn::CullStage::Cpu);
+        s.cached.lod_cross_fade = false;
+        s.cached.shadow_lod_threshold = own ? 32.0f : 0.0f;
+        jage::assets::MeshBlob blob;
+        blob.lods = {{rn::make_cube(2), 0, 1}, {rn::make_cube(0.5f), 0, own ? 0.05f : 0.9f}, {rn::make_cube(2), 0, 0.00001f}};
+        auto levels = rn::MeshStore::prepare(blob);
+        const auto middle = std::move(levels[1]);
+        levels.erase(levels.begin() + 1);
+        const auto mesh = r.meshes().add_prepared("test/shadow-middle", levels);
+        JAGE_CHECK(mesh != 0);
+        if (mesh == 0) return;
+        JAGE_CHECK(r.meshes().mesh(mesh)->level_number(1) == 2);
+        const auto id = s.yard.next_id++;
+        r.bind_mesh(id, mesh);
+        check_shadow_edit(s, lamp, own ? "light level" : "camera level", id, [&] { JAGE_CHECK(r.meshes().add_levels(mesh, {&middle, 1})); });
+        r.meshes().release(mesh);
+    }
+}
+
 JAGE_TEST(shadows, in_pass_resets_match_copied_depths_in_both_atlases) {
     namespace rg = jage::rendergraph;
     Device& d = device();

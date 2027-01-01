@@ -112,6 +112,7 @@ struct GpuMesh {
     schema::Vec3 bounds_center{};
     float bounds_radius = 0;
     schema::Vec3 bounds_min{}, bounds_max{};
+    std::uint32_t draw_revision = 0;  // writes under the same handle, including meshes without a CPU copy
     std::uint64_t key_hash = 0;  // fnv1a64 of its key: the opaque order's mesh key
     std::uint64_t pose = 0;      // a digest of what its vertices were posed from; 0: no pose writes them
     std::shared_ptr<const PartialLevels> partial;
