@@ -26,6 +26,21 @@ namespace ServicesFixture
             using var straight = plan.Dispatch();
             r.Put("straight", set && straight.Sample(0, 0, 9, 8, out var main) && System.Math.Abs(main.Body.Centre.z) < 0.001 &&
                 branch.Sample(0, 0, 9, 8, out var again) && again.Body.Centre.z == first.Body.Centre.z);
+            using var sound = new RailWheelSound();
+            Span<float> samples = stackalloc float[512];
+            sound.Update(in stopped);
+            sound.Fill(samples, 0, 48000);
+            bool silent = !samples.ContainsAnyExcept(0f);
+            sound.Update(in first);
+            sound.Fill(samples, 512, 48000);
+            double peak = 0;
+            foreach (float sample in samples) peak = System.Math.Max(peak, System.Math.Abs(sample));
+            bool strike = peak > 0.2 && peak <= 1;
+            sound.Update(in stopped);
+            for (int i = 0; i < 50; ++i) sound.Fill(samples, (ulong)(1024 + i * 512), 48000);
+            bool quiet = true;
+            foreach (float sample in samples) quiet &= System.Math.Abs(sample) < 0.0001;
+            r.Put("audio", silent && strike && quiet);
             branch.Dispose();
             r.Put("release", !branch.Sample(0, 0, 10, 9, out _));
         });

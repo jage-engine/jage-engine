@@ -572,3 +572,9 @@ In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars,
 Keep the resulting `Railway` while the trains run. Each tick call `Sample(train, car, seconds, previousSeconds, out var pose)` with zero-based indices and times from the same start tick. Speed here is in metres per second. Axles are ordered from the front. `Track` indexes the tracks in the report. Release the departure with `Dispose`; up to 128 can be open at once.
 
 The roads service operation `railway` accepts `seconds` and `ground`. A snapshot with `keep` true retains the prepared departure until `rail-release` with its handle. The managed sample uses a caller buffer and a compact JSON array of handle, train, car and two times. Fixed rows let the native and managed sides exchange doubles without building a document each frame. `services.railway` runs the two switches and station in `engine/roads/tests/station.network.json`, including a new departure with the switches straight.
+
+### Wheel sound
+
+On a client create a `RailWheelSound` for each car you want to hear. Call `Play()` once and keep the returned voice for gain changes. Each simulation step call `Update(in car)` with a sample taken since the previous step. Dispose of the sound when the car leaves. Give the same time twice when seeking to skip the intervening joints.
+
+The mono generator in chapter 30 reads only the speed and accumulated joint count. Wheel speed controls the rolling level and frequency. Each contact crossing a joint adds a short decaying impact. The count survives between audio blocks. Welded rail with joint spacing zero has only rolling sound.

@@ -7903,7 +7903,7 @@ JAGE_TEST(railway, two_switches_a_station_and_a_reserved_departure) {
     JAGE_CHECK(p::read_text(JAGE_RAIL_STATION,station));
     const auto r = call("RailDepartures",w,s,{},station);
     if (r.empty()) return;
-    for (const auto* key : {"built","switch","stop","coupling","exit","noalloc","straight","release"})
+    for (const auto* key : {"built","switch","stop","coupling","exit","noalloc","straight","release","audio"})
         JAGE_CHECK(r.contains(key) && r.at(key) == "True");
 }
 

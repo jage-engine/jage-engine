@@ -1374,3 +1374,7 @@ On iOS the native device is RemoteIO with interleaved stereo float output and ho
 The offline and null devices remain selectable.
 
 The audio-clips memory pool tracks the byte capacity of resident encoded and PCM payloads from allocation until the last clip reference goes away. File mappings stay separate from the heap.
+
+### Railway wheels
+
+`Jage.RailWheelSound` uses a mono procedural stream. It takes the speed and joint crossings from a car as described in [Wheel sound](60-roads.md#wheel-sound). The generator needs no world access. Dispose of it to stop its voice.
