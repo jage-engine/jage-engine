@@ -34,6 +34,8 @@ import unpack_zip  # noqa: E402
 
 SANDBOX = '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))(deny file-write* (subpath "%s"))'
 CLOSED = "http://127.0.0.1:9"
+# the probes whose test data only a build tree holds (manual 04, "jage test-scene")
+SKIPPED_PROBES = ["rendergraph/test-graph", "rhi/reference-set", "scripting/cpp-module-reload", "scripting/csharp-parity-reload", "weather/world-stage"]
 EXE = ".exe" if os.name == "nt" else ""
 MACOS = sys.platform == "darwin"
 
@@ -302,6 +304,13 @@ def main():
             untouched()
             print(f"full package: {archive.name}, {archive.stat().st_size / 1e6:.1f} MB: the engine starts and is complete")
             return 0
+        # without a device: what the package lacks shows all the same, and the frames would take minutes
+        env["JAGE_RHI_NO_NATIVE_DEVICE"] = "1"
+        step("test scene", jage, "test-scene", "--headless", "--report", str(work / "probes.json"))
+        del env["JAGE_RHI_NO_NATIVE_DEVICE"]
+        skipped = [f"{p['subsystem']}/{p['name']}" for p in json.loads((work / "probes.json").read_text(encoding="utf-8"))["probes"] if "skipped" in p]
+        if skipped != SKIPPED_PROBES:
+            fail(f"the engine skips the probes {skipped}, not {SKIPPED_PROBES}")
         step("new", jage, "new", "FirstGame", "--template", "game", "--folder", str(work / "FirstGame"))
         step("script build", jage, "script", "build", "FirstGame")
         step("script test", jage, "script", "test", "--project", "FirstGame", holds=" passed, 0 failed")
