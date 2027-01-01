@@ -57,8 +57,14 @@ def station_game(engine, root):
     assert report["trains"][0]["path"] == ["main", "loop", "main"]
     save(network, report["hand"])
     save(root / "station.json", report)
+    material = game / "assets/materials/ground.material.json"
+    ground = json.loads(material.read_bytes())
+    ground["properties"]["_BaseColor"] = [0.35, 0.455, 0.208, 1.0]
+    ground["properties"]["_Smoothness"] = 0.07
+    save(material, ground)
     scene = game / "scenes/main"
     header = json.loads((scene / "scene.json").read_bytes())
+    header["singletons"]["Environment"]["ambient_intensity"] = 2.2
     header["objects"] = ["aaaaab", "aaaaac", "aaaaaf", "aaaaah"]
     save(scene / "scene.json", header)
     unused = root / "unused"
@@ -71,6 +77,14 @@ def station_game(engine, root):
         obj = json.loads(path.read_bytes())
         if obj["name"] == "Ground":
             obj["components"]["Transform"]["position"] = [275, -0.61, 0]
+        if obj["name"] == "Sun":
+            light = obj["components"]["Light"]
+            light["intensity"] = 2.2 * math.pi * 1.2 * 32768
+            light["color"] = [1, 0.94, 0.82, 1]
+            pitch, yaw = math.radians(-40), math.radians(47)
+            c, s = math.cos(pitch / 2), math.sin(pitch / 2)
+            obj["components"]["Transform"]["rotation"] = [
+                s * math.cos(yaw / 2), c * math.sin(yaw / 2), -s * math.sin(yaw / 2), c * math.cos(yaw / 2)]
         if obj["name"] == "Camera":
             transform = obj["components"]["Transform"]
             transform["position"] = [236, 7, 9]
@@ -87,10 +101,12 @@ def station_game(engine, root):
     (game / "source/Station.cs").write_text(system.replace("$NETWORK", json.dumps(report["hand"])), encoding="utf-8")
     print(run("script", "build", game))
     played = run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
-                 "--size", "1280x720", "--screenshot", root / "station.png", "--fail-on", "error")
+                 "--size", "1920x1080", "--screenshot", root / "station.png", "--fail-on", "error")
     print(played)
     count = re.search(r"(\d+) entities", played)
     assert count and int(count.group(1)) > 100, "The scene must contain the streamed track and its sleeper instances."
+    with (root / "station.png").open("rb") as picture:
+        assert picture.read(24)[16:] == (1920).to_bytes(4, "big") + (1080).to_bytes(4, "big")
     assert (root / "station.png").stat().st_size > 100000
     if os.environ.get("JAGE_ROADS_PICTURES"):
         shutil.copyfile(root / "station.png", Path(os.environ["JAGE_ROADS_PICTURES"]) / "rail-station.png")

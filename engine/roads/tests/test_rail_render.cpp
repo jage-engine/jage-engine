@@ -82,6 +82,10 @@ struct View {
     }
 
     void picture(const char* name, float x, float y, float z, float pitch, float yaw) {
+        settings.msaa = 4;
+        auto& cam = *world.get<rn::Camera>(camera);
+        cam.msaa = 4;
+        cam.ev100 = 15.45f;
         auto& pose = *world.get<Transform>(camera);
         pose.position = {x,y,z};
         pose.rotation = rn::quat_from_euler_degrees(pitch,yaw,0);
@@ -133,7 +137,7 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
         v.world.get<rn::MeshRenderer>(entity)->mesh.id = 800;
         v.world.get<rn::MeshRenderer>(entity)->material.id = id;
     };
-    floor(801,190,-0.51f,640,0.16f,0.24f,0.075f);
+    floor(801,190,-0.51f,640,0.115f,0.165f,0.051f);
     auto street = build_street(d,{}, {},p);
     JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
     RailDraws streets;
