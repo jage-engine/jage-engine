@@ -1530,6 +1530,156 @@ JAGE_TEST(clipmapgpu, a_sphere_at_rest_beside_a_wall_has_no_black_points) {
     JAGE_CHECK(black == 0);
 }
 
+namespace {
+// A scene of boxes, floor and sphere of metal: what share of the sky map each pixel's mirror shows is its light over that of the same frame without light cells.
+struct MirrorScene : BoxScene {
+    std::vector<std::array<float, 6>> walls;
+    MirrorScene(std::initializer_list<std::array<float, 6>> boxes, std::array<float, 3> eye, float pitch, float fov) : BoxScene(0, boxes, eye, pitch), walls(boxes) {
+        if (!ok) return;
+        walls.push_back({-100, -0.2f, -100, 100, 0, 100});
+        world.get<rn::Camera>(camera)->fov = fov;
+        settings.debug_view = 0;
+    }
+    bool shares(rn::SceneClipmapTier tier, float smoothness, std::vector<float>& out) {
+        rn::GpuMaterial metal;
+        metal.sampler = renderer->textures().sampler();
+        metal.metallic = 1;
+        metal.smoothness = smoothness;
+        metal.flags = rn::kSpecularHighlightsOff;
+        const std::uint32_t index = renderer->materials().add("clipmap-mirror/" + std::to_string(smoothness), metal, "Lit", false, false);
+        renderer->bind_material(72001, index);
+        renderer->bind_material(72003, index);
+        settings.scene_clipmap = rn::SceneClipmapTier::Off;
+        if (!draw()) return false;
+        const std::vector<float> whole = pixels;
+        if (!settle_and_draw(tier)) return false;
+        out.assign(std::size_t{256} * 256, 0);
+        for (std::size_t i = 0; i < out.size(); ++i) {
+            const float all = whole[i * 4] + whole[i * 4 + 1] + whole[i * 4 + 2];
+            if (all > 0) out[i] = (pixels[i * 4] + pixels[i * 4 + 1] + pixels[i * 4 + 2]) / all;
+        }
+        return true;
+    }
+    using V = std::array<float, 3>;
+    // The first box a ray meets, its distance and the axis of the face; 0 for none.
+    float meets(const V& from, const V& dir, int& axis) const {
+        float nearest = 0;
+        for (const std::array<float, 6>& b : walls) {
+            float enter = 1e-3f, leave = 1e9f;
+            int face = -1;
+            for (std::size_t k = 0; k < 3; ++k) {
+                const float one = (b[k] - from[k]) / dir[k], two = (b[k + 3] - from[k]) / dir[k];
+                if (std::min(one, two) > enter) { enter = std::min(one, two); face = static_cast<int>(k); }
+                leave = std::min(leave, std::max(one, two));
+            }
+            if (face < 0 || enter >= leave || (nearest > 0 && enter >= nearest)) continue;
+            nearest = enter;
+            axis = face;
+        }
+        return nearest;
+    }
+    // A pixel's ray from the camera, never along an axis.
+    V ray(std::size_t x, std::size_t y) {
+        const float half = std::tan(world.get<rn::Camera>(camera)->fov * 0.0087266f), up = half * (1 - (static_cast<float>(y) + 0.5f) / 128), turn = world.get<jage::scene::Transform>(camera)->rotation.x;
+        const float s = 2 * turn * std::sqrt(1 - turn * turn), c = 1 - 2 * turn * turn;
+        V d = {half * ((static_cast<float>(x) + 0.5f) / 128 - 1), up * c + s, up * s - c};
+        const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        for (float& v : d) v = v / length + 1e-6f;
+        return d;
+    }
+};
+}  // namespace
+
+// Bug: where the mirrored ray was blocked the sky's share in a mirror was its diffuse share times the roughness, so a brushed metal showed its roughness map as hard streaks.
+JAGE_TEST(clipmapgpu, brushed_metal_under_a_roof_has_no_streaks_where_its_mirrored_ray_is_blocked) {
+    Jobs jobs;
+    for (const bool closed : {false, true}) {
+        MirrorScene s({{-0.24f, 2.5f, -0.24f, 4.24f, 2.74f, 3.24f}, {-0.24f, 0, -0.24f, 0, 2.5f, 3.24f}, {4, 0, -0.24f, 4.24f, 2.5f, 3.24f}, {0, 0, -0.24f, 4, 2.5f, 0}, {0, closed ? 0.0f : 40.0f, 3, 4, closed ? 2.5f : 40.1f, 3.24f}}, {2, 1.6f, 2.7f}, -0.3f, 75);
+        if (!s.ok) return;
+        const MirrorScene::V eye = {2, 1.6f, 2.7f};
+        for (const rn::SceneClipmapTier tier : s.tiers()) {
+            std::vector<float> rough, smooth;
+            if (!s.shares(tier, 0.78f, rough) || !s.shares(tier, 0.98f, smooth)) return;
+            std::uint32_t counted = 0, apart = 0;
+            float most = 0, brightest = 0;
+            for (std::size_t i = 0; i < rough.size(); ++i) {
+                const float a = rough[i], b = smooth[i], larger = std::max(a, b);
+                brightest = std::max(brightest, larger);
+                int axis = 0, unused = 0;
+                MirrorScene::V d = s.ray(i % 256, i / 256), at;
+                const float away = s.meets(eye, d, axis);
+                for (std::size_t k = 0; k < 3; ++k) at[k] = eye[k] + d[k] * away;
+                d[static_cast<std::size_t>(axis)] *= -1;
+                if (larger < 0.03f || d[1] < 0 || s.meets(at, d, unused) <= 0) continue;
+                ++counted;
+                const float by = std::fabs(a - b) / larger;
+                apart += by > 0.1f ? 1 : 0;
+                most = std::max(most, by);
+            }
+            const std::string name(rn::scene_clipmap_tier_name(tier));
+            std::printf("    %s, %s tier: largest share %.4f; mirrored ray blocked at %u points over 0.03, at %u smoothness 0.78 and 0.98 lie a tenth apart, at most %.3f\n", closed ? "closed room" : "open side", name.c_str(), static_cast<double>(brightest), counted, apart, static_cast<double>(most));
+            if (closed) JAGE_CHECK(brightest < 0.002f);
+            else JAGE_CHECK(counted > 5000 && apart * 100 < counted);
+        }
+    }
+}
+
+// Bug: smooth ground under the open sky mirrored 0.5 to 0.7 of it at low angles inside the light cells and all of it behind them, with a line between.
+JAGE_TEST(clipmapgpu, smooth_ground_mirrors_the_whole_open_sky_inside_the_light_cells_and_behind_them) {
+    Jobs jobs;
+    MirrorScene s({}, {0, 1.7f, 0}, -0.0436f, 10);
+    if (!s.ok) return;
+    for (const rn::SceneClipmapTier tier : s.tiers()) {
+        std::vector<float> share;
+        if (!s.shares(tier, 0.95f, share)) return;
+        std::uint32_t rows = 0;
+        float least = 2, most = 0;
+        for (std::size_t y = 0; y < 256; ++y) {
+            const MirrorScene::V d = s.ray(128, y);
+            const float away = d[1] < 0 ? 1.7f * std::sqrt(1 - d[1] * d[1]) / -d[1] : 0;
+            if (away < 25 || away > 80) continue;
+            float row = 0;
+            for (std::size_t x = 0; x < 256; ++x) row += share[y * 256 + x] / 256;
+            ++rows;
+            least = std::min(least, row);
+            most = std::max(most, row);
+        }
+        std::printf("    %s tier: %u rows from 25 to 80 m away show %.4f to %.4f of the sky\n", std::string(rn::scene_clipmap_tier_name(tier)).c_str(), rows, static_cast<double>(least), static_cast<double>(most));
+        JAGE_CHECK(rows > 50 && least > 0.97f && most < 1.03f);
+    }
+}
+
+// Bug: under the horizon the sky map shows the ground, which the sky's share took away, so the lower half of a metal ball was nearly black.
+JAGE_TEST(clipmapgpu, the_lower_half_of_a_metal_ball_mirrors_the_ground_in_the_air_and_at_rest) {
+    Jobs jobs;
+    for (const float up : {40.0f, 0.0f}) {
+        MirrorScene s({}, {0, up + 0.75f, 5}, 0, 50);
+        if (!s.ok) return;
+        s.world.get<jage::scene::Transform>(s.sphere)->position = {0, up + 0.75f, 0};
+        for (const rn::SceneClipmapTier tier : s.tiers()) {
+            std::vector<float> share;
+            if (!s.shares(tier, 0.95f, share)) return;
+            std::uint32_t counted = 0, off = 0;
+            float least = 2;
+            for (std::size_t i = 0; i < share.size(); ++i) {
+                // the ball is at the origin here: where the pixel's ray meets it and where the mirrored one goes
+                const MirrorScene::V d = s.ray(i % 256, i / 256);
+                const float along = -5 * d[2], inside = along * along - 25 + 0.5625f;
+                if (inside < 0.02f) continue;
+                const float away = along - std::sqrt(inside), x = d[0] * away / 0.75f, y = d[1] * away / 0.75f, z = (5 + d[2] * away) / 0.75f;
+                const float down = d[1] - 2 * y * (d[0] * x + d[1] * y + d[2] * z);
+                // at rest what lies close to where it touches the ground is in its own shade
+                if (down > 0 || (up == 0 && (down < -0.7f || y < -0.45f))) continue;
+                ++counted;
+                off += std::fabs(share[i] - 1) > 0.1f ? 1 : 0;
+                least = std::min(least, share[i]);
+            }
+            std::printf("    %.0f m up, %s tier: %u points mirror the ground, %u a tenth off the map's, least %.4f\n", static_cast<double>(up), std::string(rn::scene_clipmap_tier_name(tier)).c_str(), counted, off, static_cast<double>(least));
+            JAGE_CHECK(counted > 1000 && off == 0);
+        }
+    }
+}
+
 // Bug: at the foot of a thin wall the ground had black ovals with hard edges, where one dark cell behind the wall decided for all.
 JAGE_TEST(clipmapgpu, the_ground_at_the_foot_of_a_thin_wall_has_no_hard_edge_along_it) {
     Jobs jobs;

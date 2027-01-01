@@ -1057,7 +1057,7 @@ JAGE_TEST(gles, the_web_library_keeps_temporal_aa_and_leaves_out_the_native_upsc
 // The ladder form keeps its text: the three every-path entries of the shape table have their measured bytes and the 300 head
 JAGE_TEST(gles, the_ladder_form_keeps_its_text) {
     struct Row { const char* file; const char* entry; std::size_t bytes; };
-    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 145821}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 150112}};
+    constexpr Row kRows[] = {{"renderer/lit.slang", "fsMain", 145963}, {"renderer/lit.slang", "vsMain", 29102}, {"renderer/ground_splat.slang", "fsGroundSplat", 150263}};
     std::size_t seen = 0;
     for (const sh::CompileRequest& req : sh::library_requests(sh::Target::GlslEs, sh::kSlotsProfile)) {
         for (const Row& row : kRows) {

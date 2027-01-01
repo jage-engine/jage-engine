@@ -94,7 +94,7 @@ float first_part_share(float3 c) {
     if ((w & (31u << 25u)) == 0u) return 0.0;
     const float t = float(w & (31u << 25u)) / (33554432.0 * kFadeFrames);
     const float3 lo = float3(w & uint3(31u << 10u, 31u << 15u, 31u << 20u)) * float3(2.0 / 1024.0, 2.0 / 32768.0, 2.0 / 1048576.0);
-    const float along_x = (w & 24u) == 8u ? 8.0 : 0.0, along_z = (w & 24u) == 16u ? 8.0 : 0.0;  // the window's stretch
+    const float along_x = select((w & 24u) == 8u, 8.0, 0.0), along_z = select((w & 24u) == 16u, 8.0, 0.0);  // the window's stretch
     const float3 d = min(c - lo, lo + min(kFirstPartCells, clipmap_cells() - 8.0) + float3(along_x, -along_x - along_z, along_z) - c);
     return saturate((min(d.x, min(d.y, d.z)) - 2.0) / 4.0) * (t * t * (3.0 - 2.0 * t));
 }
@@ -463,22 +463,25 @@ public float4 vertex_bounce(float3 p, float3 n) {
 }
 // source: ramamoorthi2001, own, manual 15 "Scene clipmap"
 public float clipmap_diffuse_visibility(float4 l1, float3 n) {
-    if (!clipmap_answers()) return clipmap_no_gi_hemisphere() ? lerp(0.12, 1.0, saturate(0.5 + 0.5 * n.y)) : 1.0;
+    if (!clipmap_answers()) return select(clipmap_no_gi_hemisphere(), lerp(0.12, 1.0, saturate(0.5 + 0.5 * n.y)), 1.0);
     return saturate(0.2820948 * l1.x + 0.3257350 * dot(l1.yzw, n));
 }
-// the visibility along a direction, widened to the hemisphere's with roughness (without dynamic GI an open plane's)
+// The share of the sky map a mirror with the normal `n` shows along `r`: 1 in the open, and under the horizon what the ground gets of the sky (without dynamic GI an open plane's value)
 // source: ramamoorthi2001, own, manual 15 "Scene clipmap"
-public float clipmap_reflection_visibility(float4 l1, float3 r, float3 n, float perceptual_roughness) {
-    if (!clipmap_answers()) return clipmap_no_gi_hemisphere() ? lerp(saturate(0.5 + 0.75 * r.y), saturate(0.5 + 0.5 * n.y), saturate(perceptual_roughness)) : 1.0;
-    const float along = saturate(0.2820948 * l1.x + 0.4886025 * dot(l1.yzw, r));
-    return lerp(along, clipmap_diffuse_visibility(l1, n), saturate(perceptual_roughness));
+public float clipmap_reflection_visibility(float4 l1, float3 r, float3 n, float rough) {
+    rough = saturate(rough);
+    if (!clipmap_answers()) return select(clipmap_no_gi_hemisphere(), lerp(saturate(0.5 + 0.75 * r.y), saturate(0.5 + 0.5 * n.y), rough), 1.0);
+    rough *= rough * rough;
+    const float3 mean = lerp(r, n * (2.0 / 3.0), rough * (2.0 - rough));
+    const float front = dot(n, mean), ground = saturate((0.2820948 * l1.x + 0.3257350 * l1.z) / (0.5 + 0.5 * saturate(n.y)));
+    const float under = sqrt(max(1.0 - n.y, 0.0)) * (0.25 + n.y * (0.0390625 * n.y - 0.064453125)) + 0.375 * (front - mean.y);
+    return saturate((0.2820948 * l1.x + 0.4886025 * dot(l1.yzw, mean) + ground * ground * under) / min(0.5 + 0.75 * saturate(front), 1.0));
 }
-// What level water mirrors of the sky along `d` over what an open plane lets the L1 hold there (0.5 + 0.75 d.y); without light cells 1 where nothing stands over it or the screen's mirror draws what does (`open`)
+// What water mirrors of the sky along `d`, on its level plane whatever its waves do to `n`; without light cells 1 where nothing stands over it or the screen's mirror draws what does (`open`)
 // source: own, manual 37 "Reflection per tier"
-public float clipmap_mirror_visibility(float4 l1, float3 d, float3 n, float perceptual_roughness, bool open) {
-    if (!clipmap_answers()) return open ? 1.0 : clipmap_reflection_visibility(l1, d, n, perceptual_roughness);
-    const float along = saturate((0.2820948 * l1.x + 0.4886025 * dot(l1.yzw, d)) / (0.5 + 0.75 * d.y));
-    return lerp(along, clipmap_diffuse_visibility(l1, n), saturate(perceptual_roughness));
+public float clipmap_mirror_visibility(float4 l1, float3 d, float3 n, float rough, bool open) {
+    if (!clipmap_answers()) return open ? 1.0 : clipmap_reflection_visibility(l1, d, n, rough);
+    return clipmap_reflection_visibility(l1, d, float3(0.0, 1.0, 0.0), rough);
 }
 
 // Debug views 15 and 16 (manual 15): the diffuse sky visibility and the level a point reads.

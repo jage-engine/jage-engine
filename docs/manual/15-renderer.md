@@ -7765,8 +7765,7 @@ A level is read within its valid box and within a fixed reach of the camera, hal
 half a brick (12, 20 and 28 cells in the low, medium and high tier), so its edge and blend band move
 with the camera and never jump when a window moves. A slab that turns valid slides in at a quarter cell
 per frame with sky alone and half a cell with bounce, plus twice the camera's travel in that level's cells. Diffuse visibility is the L1's irradiance along the
-normal; the glossy environment reflection uses the visibility along the reflected ray, widened to
-the diffuse one with roughness. A point outside every valid level sees the open sky (while the first level loads the hemisphere of its normal,
+normal; the glossy environment reflection uses the share below ("What a mirror shows of the sky map"). A point outside every valid level sees the open sky (while the first level loads the hemisphere of its normal,
 "The first frames"). What the coarsest level reaches and cannot say, since
 no cell round the point can, goes to what the finer levels said; where that is less than a sixteenth it fades to what an open plane shows its normal, 0.5 + 0.5 n.y
 (`kOpenGround`): all of the sky on a floor, half of it on a wall, none on an underside.
@@ -8537,8 +8536,45 @@ setting's fold, not the sky term); two additional calibration cases (31 in total
 hemisphere look (`scene_clipmap` high); the default
 settings' renders without dynamic GI (`environment-singleton`, `testgame`) take the hemisphere rule below.
 
-**Water.** Its surface multiplies the mirrored sky by `clipmap_mirror_visibility`: the same L1 along the mirrored direction, divided
-by the 0.5 + 0.75 r.y an open plane gives, so a lake under the open sky mirrors all of it on both sides of the coarsest level's outer
+**What a mirror shows of the sky map.** `clipmap_reflection_visibility` weighs the map for every glossy surface (metal, wet ground, coats,
+terrain, graphs). It answers from the L1 alone, for a ray `r`, a normal `n` and the perceptual roughness `p`:
+
+1. The direction is the mean of the lobe, `m = lerp(r, 2/3 n, t)` with `t = p^3 (2 - p^3)`, a fit of traced GGX lobes: at `p` 0.22 it keeps
+   0.98 of the ray, at 0.5 0.77, at 1 it is two thirds of the normal, the cosine lobe's mean, so a fully rough surface asks what the
+   diffuse term asks. The sky's part is `V = 0.282 L0 + 0.489 dot(L1, m)`. It is one value of one direction and is clamped once at the end. Two clamped values mixed by the roughness draw the
+   roughness map wherever the ray is blocked: the ray gives 0 there and the rest is the diffuse share times the roughness, 11 times brighter at smoothness 0.78 than at 0.98.
+2. Under the horizon the map shows the ground, lit by a whole sky. What the place gets of the sky says how bright its ground is: `G`, the diffuse share of an upward face over
+   `0.5 + 0.5 max(n.y, 0)`, at most 1. `G^2` weighs the ground's part `D = acos(n.y) / 2 pi + 0.375 dot(n - up, m)`, which is what an L1 holds of the lune between the surface and the horizon.
+   The square keeps the ground of a half-dark place from shining in a mirror.
+3. An L1 of an open half space gives `F = 0.5 + 0.75 dot(n, m)` and no more, 0.5 at a grazing ray, though nothing is in the way. The share is `saturate((V + G^2 D) / min(F, 1))`.
+
+In the open `V + D` is `F`, so every surface mirrors all of the map at every angle, inside the cells and behind them, and no line crosses the ground where the
+coarsest level ends. In a closed room all parts are 0. The shader's polynomial for `acos` is within 0.006 of it for a surface that looks level or up and within 0.042 for one that looks down.
+
+Against traced rays (the mean share of the map, at roughness 0.1 on High; a ray that meets the ground counts what the ground there sees of the sky):
+
+| place | traced | before | now |
+|---|---|---|---|
+| open floor, 12 to 25 m away | 1.00 | 0.63 | 1.00 |
+| ball in the air, rays below -0.5 | 1.00 | 0.41 | 1.00 |
+| ball at rest, rays below the horizon | 0.96 | 0.38 | 0.99 |
+| wall of a house in the open, free rays | 1.00 | 0.66 | 1.00 |
+| closed room | 0.00 | 0.00 | 0.00 |
+| room with an open door, blocked rays on the floor | 0.00 | 0.02 | 0.02 |
+| under a ceiling, one side open, blocked rays on the floor | 0.00 | 0.10 | 0.11 |
+| floor under a roof on posts, blocked rays | 0.01 | 0.46 | 0.46 |
+| street, blocked rays on a wall | 0.02 | 0.30 | 0.52 |
+
+The last rows show the limit: four numbers do not know where the gap in a half-open place is, so a mirror there shows sky where the ray meets a wall. A mirror on the wall of a
+street shows more of it than before, most near the roof's edge. Traced reflections and local probes answer such rays from what is there. Where the ray is blocked, smoothness 0.78 and 0.98 lie
+within a tenth of each other (27 of 2413 points under ceilings and in rooms do not, by at most 0.011 in the share).
+
+Tests: `clipmapgpu.brushed_metal_under_a_roof_has_no_streaks_where_its_mirrored_ray_is_blocked`,
+`clipmapgpu.smooth_ground_mirrors_the_whole_open_sky_inside_the_light_cells_and_behind_them` and
+`clipmapgpu.the_lower_half_of_a_metal_ball_mirrors_the_ground_in_the_air_and_at_rest`.
+
+**Water.** Its surface multiplies the mirrored sky by `clipmap_mirror_visibility`: the same share on the level plane `(0, 1, 0)`, whatever the waves do to the normal,
+so a lake under the open sky mirrors all of it on both sides of the coarsest level's outer
 edge. In a scene without dynamic GI the sea mirrors all of it, a lake or a river only with the screen's mirror (manual 37, "Reflection per tier").
 
 **Without dynamic GI.** A scene whose `scene_clipmap` is not Off but which has no dynamic GI
