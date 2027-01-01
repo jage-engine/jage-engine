@@ -1215,11 +1215,23 @@ void compiled_code_into(const std::string& project, std::span<const std::string>
 }  // namespace
 
 std::size_t census_every_scene(Renderer& renderer, const RenderSettings& settings, ShaderCensus census) {
-    std::size_t stages = renderer.census(settings, census);
-    if (!census.dynamic_gi || settings.dynamic_gi || settings.scene_clipmap == SceneClipmapTier::Off) return stages;
-    if (census.report != nullptr && census.report->next && !census.report->next(0)) return stages;
+    std::size_t stages = 0;
+    const auto stopped = [&] { return stages != 0 && census.report != nullptr && census.report->next && !census.report->next(0); };
+    // each scene asks the light form of what it holds, one whose sun is not loaded yet the leanest
+    const auto every_form = [&] {
+        ShaderCensus forms = census;
+        stages += renderer.census(settings, forms);
+        for (bool* const held : {&forms.light_effects, &forms.sun_shadow}) {
+            if (!*held || stopped()) continue;
+            *held = false;
+            stages += renderer.census(settings, forms);
+        }
+    };
+    every_form();
+    if (!census.dynamic_gi || settings.dynamic_gi || settings.scene_clipmap == SceneClipmapTier::Off || stopped()) return stages;
     census.dynamic_gi = false;
-    return stages + renderer.census(settings, census);
+    every_form();
+    return stages;
 }
 
 void scan_census_content(scene::Project& project, ShaderCensus& census, const scene::LeftOutFiles& left_out, std::span<const std::string> assemblies,

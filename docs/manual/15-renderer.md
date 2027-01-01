@@ -8093,6 +8093,10 @@ template lists 188 pipelines in the high tier and 146 in the low one, as many as
 Sun and Lean never stand side by side: one scene with a sun gives every scene Sun. A tier that traces reflections holds Full alone.
 Where the list holds Full alone every frame draws it, whatever the world holds, and asks for nothing else. The frames a
 build draws before its census take these forms too (`Renderer::set_content_forms`), so the list gets no program of a form it does not hold.
+
+A machine that compiles as it plays, as the editor, has no list: each frame asks the form of what its scene holds, and a scene whose sun
+stands in another scene and is not loaded yet asks Lean. What is derived ahead therefore holds every form from the content's fullest down
+to Lean (`renderer::census_every_scene`). Test: `derive_ahead.a_world_derived_ahead_opens_and_plays_without_a_derivation`.
 Each tier's census packs its own forms, and the list joins them. The list therefore records what the content holds, which is the same
 for every tier (`kEveryLightFeature`, `kPlainLightsFeature`, `kSunShadowFeature`, `kPenumbraSwitchFeature`), and the build, its check
 and the game's frames take the forms from that and the tier's settings. A game whose code can switch the penumbra holds it in every tier.
