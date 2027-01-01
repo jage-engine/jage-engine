@@ -373,7 +373,7 @@ struct Builder {
     const CommandChoice& choose;
 
     ui::MenuItem item(std::string_view command, const Value& params, std::string title = {}, std::string_view key = {}) const {
-        const EditorCommand* c = find_editor_command(command);
+        const EditorCommand* c = find_editor_command(s, command);
         ui::MenuItem m;
         m.name = std::string(command) + (key.empty() ? "" : ":" + std::string(key));
         if (c == nullptr) return m;
@@ -386,7 +386,7 @@ struct Builder {
         m.text = title.empty() ? std::string(c->title) : std::move(title);
         if (command == "edit.undo" || command == "edit.redo")
             if (const std::string step = s.own_step_title(command == "edit.redo"); !step.empty()) m.text += " " + step;
-        const CommandAsk* ask = command_ask(command);
+        const CommandAsk* ask = command_ask(s, command);
         if (ask != nullptr && effective.find(ask->param) == nullptr && !m.text.ends_with("...")) m.text += "...";
         if (key.empty()) m.shortcut = shortcut_label(command_shortcut(s, c->name));
         m.tooltip = command_refusal(s, *c);
@@ -435,6 +435,7 @@ struct Builder {
         }
     }
     void tools(std::vector<ui::MenuItem>& out) const {
+        for (const auto& c : editor_commands(s)) if (c.extension) out.push_back(item(c.name, Value(Object{})));
         for (const scripting::ToolInfo& t : s.project_tools) {
             ui::MenuItem m = item("tools.run", Value(Object{{"name", Value(t.name)}}), t.name, t.name);
             if (m.tooltip.empty()) m.tooltip = t.description;
@@ -619,6 +620,7 @@ std::vector<ui::MenuItem> menu_items(Session& s, const DockLayout& layout, std::
 
 std::string tools_menu_state(const Session& s) {
     std::string key = s.project_tools_error;
+    if (s.commands_revision() != 0) key += "\ncommands " + std::to_string(s.commands_revision());
     for (const scripting::ToolInfo& t : s.project_tools) key += "\n" + t.name;
     for (const Session::BackgroundProgress& b : s.background()) if (b.key == "tools.menu") key += "\n" + std::to_string(static_cast<int>(b.seconds));
     return key;

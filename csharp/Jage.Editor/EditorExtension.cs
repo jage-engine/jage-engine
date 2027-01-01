@@ -25,7 +25,7 @@ namespace Jage.Editor
     }
 
     /// <summary>What the editor gives an extension with each call.</summary>
-    public sealed class EditorContext
+    public sealed partial class EditorContext
     {
         internal EditorContext(string projectFolder) { ProjectFolder = projectFolder; }
 

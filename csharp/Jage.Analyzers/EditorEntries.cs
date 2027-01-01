@@ -1,5 +1,6 @@
 // source: own, manual 14 "Editor code"
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -17,7 +18,11 @@ namespace Jage.Analyzers
             var classes = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorExtensionAttribute", static (_, _) => true,
                 static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
                                   Type: c.TargetSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
-            context.RegisterSourceOutput(classes.Collect().Combine(editor), static (spc, input) =>
+            var commands = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorCommandAttribute", static (_, _) => true,
+                static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
+                                  Title: c.Attributes[0].ConstructorArguments.ElementAtOrDefault(1).Value as string ?? "",
+                                  Method: (IMethodSymbol)c.TargetSymbol));
+            context.RegisterSourceOutput(classes.Collect().Combine(commands.Collect()).Combine(editor), static (spc, input) =>
             {
                 if (!input.Right) return;
                 var code = new StringBuilder("""
@@ -31,12 +36,64 @@ namespace Jage.Analyzers
                                 var entries = (global::Jage.Editor.EditorRegistration)table;
 
                     """);
-                foreach (var item in input.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type, StringComparer.Ordinal))
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var item in input.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type, StringComparer.Ordinal))
+                {
+                    names.Add(item.Name);
                     code.Append("            entries.Add(").Append(SymbolDisplay.FormatLiteral(item.Name, true))
                         .Append(", static () => new ").Append(item.Type).AppendLine("());");
+                }
+                foreach (var item in input.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
+                    Command(spc, code, names, item.Name, item.Title, item.Method);
                 code.AppendLine("        }").AppendLine("    }").AppendLine("}");
                 spc.AddSource("EditorEntries.g.cs", code.ToString());
             });
+        }
+
+        private static readonly DiagnosticDescriptor Signature = new("JAGE0027", "Invalid editor command",
+            "Editor command '{0}': {1}", "Jage.Correctness", DiagnosticSeverity.Error, true);
+
+        private static void Command(SourceProductionContext spc, StringBuilder code, HashSet<string> names, string name, string title, IMethodSymbol method)
+        {
+            void Error(string why) => spc.ReportDiagnostic(Diagnostic.Create(Signature, method.Locations[0], name, why));
+            if (name.Length > 128 || !name.Contains('.') || name.StartsWith("cli.", StringComparison.Ordinal) ||
+                name.Split('.').Any(p => p.Length == 0 || p.Any(c => !char.IsAsciiLetterOrDigit(c) && c != '_' && c != '-')) || !names.Add(name))
+            {
+                Error("use a unique name like garden.plant, with a project prefix other than cli");
+                return;
+            }
+            if (!method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod || method.MethodKind != MethodKind.Ordinary ||
+                method.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal) || method.Parameters.Length == 0 ||
+                method.Parameters[0].Type.ToDisplayString() != "Jage.Editor.EditorContext" || method.Parameters.Any(p => p.RefKind != RefKind.None || p.IsOptional))
+            {
+                Error("use a public or internal static void method with EditorContext first and required parameters by value");
+                return;
+            }
+            var schema = new StringBuilder();
+            var args = new StringBuilder();
+            foreach (var p in method.Parameters.Skip(1))
+            {
+                string read = p.Type.SpecialType switch
+                {
+                    SpecialType.System_String => ".GetString()!",
+                    SpecialType.System_Boolean => ".GetBoolean()",
+                    SpecialType.System_Int32 or SpecialType.System_Double => ".GetDouble()",
+                    SpecialType.System_Single => ".GetSingle()",
+                    _ => ""
+                };
+                if (read.Length == 0 || p.Name == "at_window")
+                {
+                    Error("use string, bool, int, float or double and leave at_window to the editor");
+                    return;
+                }
+                string key = SymbolDisplay.FormatLiteral(p.Name, true);
+                schema.Append('(').Append(key).Append(", ").Append(SymbolDisplay.FormatLiteral(p.Type.WithNullableAnnotation(NullableAnnotation.None).ToDisplayString(), true)).Append("), ");
+                args.Append(p.Type.SpecialType == SpecialType.System_Int32 ? ", (int)" : ", ").Append("args.GetProperty(").Append(key).Append(')').Append(read);
+            }
+            code.Append("            entries.AddCommand(").Append(SymbolDisplay.FormatLiteral(name, true)).Append(", ")
+                .Append(SymbolDisplay.FormatLiteral(string.IsNullOrWhiteSpace(title) ? method.Name : title, true)).Append(", new (string, string)[] { ")
+                .Append(schema).Append("}, static (context, args) => ").Append(method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                .Append(".@").Append(method.Name).Append("(context").Append(args).AppendLine("));");
         }
     }
 }

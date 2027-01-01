@@ -2462,7 +2462,7 @@ CommandResult window_quit(Session& s, const CommandArgs& a) {
     return settled_first(s, "window.quit", a, UnsavedScope::Project, {}, closing, GivesUp::First, quit);
 }
 CommandResult window_layout(Session& s, const CommandArgs&) { Object o; o.emplace_back("layout", s.layout.is_null() ? Value(Object{}) : s.layout); return CommandResult::success(Value(std::move(o))); }
-CommandResult help_commands(Session&, const CommandArgs&) { Array arr; for (const EditorCommand& c : editor_commands()) { Object o; o.emplace_back("name", Value(std::string(c.name))); o.emplace_back("title", Value(std::string(c.title))); o.emplace_back("category", Value(std::string(c.category))); o.emplace_back("shortcut", Value(std::string(c.shortcut)));
+CommandResult help_commands(Session& s, const CommandArgs&) { Array arr; for (const EditorCommand& c : editor_commands(s)) { Object o; o.emplace_back("name", Value(std::string(c.name))); o.emplace_back("title", Value(std::string(c.title))); o.emplace_back("category", Value(std::string(c.category))); o.emplace_back("shortcut", Value(std::string(c.shortcut)));
     if (const std::optional<UndoAnswer> undo = undo_answer(c)) { o.emplace_back("undo", Value(undo->undone)); if (!undo->note.empty()) o.emplace_back("undo_note", Value(std::string(undo->note))); }
     arr.emplace_back(Value(std::move(o))); } Object o; o.emplace_back("commands", Value(std::move(arr))); return CommandResult::success(Value(std::move(o))); }
 // Material assets: the property block is checked against the schema type the file names ("schema").

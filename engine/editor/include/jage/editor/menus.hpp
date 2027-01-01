@@ -49,6 +49,8 @@ struct CommandAsk {
 [[nodiscard]] const CommandAsk* command_ask(std::string_view command) noexcept;
 [[nodiscard]] const CommandAsk* command_ask(std::string_view command, const core::json::Value& given) noexcept;  // the first of the command's that `given` lacks
 
+[[nodiscard]] const CommandAsk* command_ask(const Session& s, std::string_view command, const core::json::Value& given = {}) noexcept;
+
 // The scenes and worlds of the project as the Open Scene submenu and the toolbar list them: scenes first, each kind by name.
 struct SceneChoice {
     std::string name;

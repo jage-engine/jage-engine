@@ -187,7 +187,7 @@ bool mcp_write_target(const Session& s, std::string_view key, std::string_view v
 
 std::string mcp_argument_refusal(const Session& s, std::string_view tool, const core::json::Value& args) {
     if (!mcp_call() || args.type() != core::json::Type::Object) return {};
-    const EditorCommand* c = find_editor_command(tool);
+    const EditorCommand* c = find_editor_command(s, tool);
     for (const auto& [key, v] : args.as_object()) {
         if (text_key(key) || program_key(key)) continue;
         const CommandParam* p = param_of(c, key);

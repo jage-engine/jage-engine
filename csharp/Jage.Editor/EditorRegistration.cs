@@ -76,6 +76,7 @@ namespace Jage.Editor
                 json.WriteString("name", Name);
                 json.WriteString("kind", Kind);
                 json.WriteString("target", Target);
+                WriteCommand(json);
                 json.WriteString("state", Fault.Length != 0 ? "faulted" : Enabled ? "enabled" : "disabled");
                 json.WriteString("fault", Fault);
                 json.WriteBoolean("report", Report);
@@ -120,11 +121,12 @@ namespace Jage.Editor
             for (int i = _entries.Count - 1; i >= 0; --i) _entries[i].SetEnabled(_context, false);
         }
 
-        private string Invoke(string action, JsonElement request)
+        private string Invoke(string action, JsonElement request, Utf8JsonWriter json)
         {
             string name = request.GetProperty("name").GetString()!;
             if (!_names.TryGetValue(name, out Entry? entry)) return "No editor extension named " + name + ". See extension.list.";
             if (entry.Fault.Length != 0) return name + " is faulted. Reload the scripts before using it again.";
+            if (action == "command") return RunCommand(entry, request, json);
             if (action is "enable" or "disable") entry.SetEnabled(_context, action == "enable");
             else return "Unknown editor extension action " + action;
             return entry.Fault.Length == 0 ? "" : name + " failed: " + entry.Fault;
@@ -135,6 +137,7 @@ namespace Jage.Editor
             int handle = request.GetProperty("handle").GetInt32();
             string action = request.GetProperty("action").GetString()!;
             string error = "";
+            json.WriteStartObject();
             EditorRegistration? unit;
             if (action == "start")
             {
@@ -147,10 +150,9 @@ namespace Jage.Editor
             {
                 if (Units.Remove(handle, out unit)) unit.Stop();
             }
-            else if (Units.TryGetValue(handle, out unit)) error = unit.Invoke(action, request);
+            else if (Units.TryGetValue(handle, out unit)) error = unit.Invoke(action, request, json);
             else error = "Editor tools are not loaded. Build Scripts first.";
 
-            json.WriteStartObject();
             json.WriteString("error", error);
             json.WriteStartArray("extensions");
             if (unit != null) foreach (Entry entry in unit._entries) entry.Write(json);

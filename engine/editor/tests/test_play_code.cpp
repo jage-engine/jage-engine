@@ -2083,7 +2083,10 @@ JAGE_TEST(script_extensions, a_save_swaps_editor_tools_and_a_bad_save_leaves_the
     JAGE_CHECK(p::create_directories(p::join(root, "editor")));
     const std::string file = p::join(root, "editor/Tools.cs");
     const auto save = [&](std::string_view word) {
-        return p::write_text(file, "using Jage.Editor; [EditorExtension(\"Tool\")] public sealed class Tool : EditorExtension { public override void Start(EditorContext c) => Jage.Log.Info(\"test\", \"" + std::string(word) + "\"); }");
+        const std::string action = word == "first edition" ? "garden.start" : "garden.trim";
+        return p::write_text(file, "using Jage.Editor; [EditorExtension(\"Tool\")] public sealed class Tool : EditorExtension { "
+                             "public override void Start(EditorContext c) => Jage.Log.Info(\"test\", \"" + std::string(word) + "\"); "
+                             "[EditorCommand(\"" + action + "\")] public static void Act(EditorContext c, int branches) {} }");
     };
     JAGE_CHECK(save("first edition") && p::write_text(p::join(root, "source/Spin.cs"), "[Jage.Component(\"SavedSpin\")] public partial struct SavedSpin { public float speed; }"));
     ed::Session s;
@@ -2092,6 +2095,14 @@ JAGE_TEST(script_extensions, a_save_swaps_editor_tools_and_a_bad_save_leaves_the
     s.frame_loop = s.auto_compile_schemas = s.open_world_in_background = true;
     s.trust_on_open = true;
     JAGE_CHECK(s.open_project(root, error) && s.extensions_allowed());
+    ed::McpServer client(s);
+    (void)client.handle(R"({"jsonrpc":"2.0","id":1,"method":"initialize"})");
+    const auto listed = [&](std::string_view present, std::string_view gone) {
+        const auto updates = client.poll();
+        const auto response = client.handle(R"({"jsonrpc":"2.0","id":2,"method":"tools/list"})");
+        return updates.size() == 1 && updates.front().contains("notifications/tools/list_changed") &&
+               (present.empty() || (response.contains(present) && response.contains("branches"))) && !response.contains(gone);
+    };
     const auto until = [&](std::string_view word) {
         const jage::test::HangDeadline wait(90);
         int frames = 0;
@@ -2107,11 +2118,15 @@ JAGE_TEST(script_extensions, a_save_swaps_editor_tools_and_a_bad_save_leaves_the
     const bool ready = until("first edition");
     JAGE_CHECK(ready && jage::schema::find_type("SavedSpin") != nullptr);
     if (ready) {
+        JAGE_CHECK(listed("garden.start", "garden.trim"));
         JAGE_CHECK(save("middle edition") && save("last edition") && until("last edition") && !console_count(s, "middle edition"));
+        JAGE_CHECK(listed("garden.trim", "garden.start"));
         JAGE_CHECK(p::write_text(file, "#error bad editor save\n") && until("bad editor save"));
         s.wait_script_types();
         JAGE_CHECK(jage::schema::find_type("SavedSpin") != nullptr && s.schema_error().empty());
+        JAGE_CHECK(listed({}, "garden.trim"));
         JAGE_CHECK(save("fixed edition") && until("fixed edition"));
+        JAGE_CHECK(listed("garden.trim", "garden.start"));
     }
     s.shutdown();
 }
@@ -2237,4 +2252,163 @@ public sealed class Stopper : EditorExtension {
     JAGE_CHECK(s.open_project(root, error) && state("Good", "disabled", 0));
     JAGE_CHECK(change("Good", true) && change("Good", true) && state("Good", "enabled", 1));
     s.shutdown();
+}
+
+JAGE_TEST(script_extensions, a_project_command_has_one_schema_one_undo_step_and_the_same_files_from_the_palette_cli_and_mcp) {
+    const jage::test::TempDir dir("extension-command", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    const auto source = p::join(root, "editor/Names.cs");
+    JAGE_CHECK(p::write_text(source, R"(using Jage.Editor;
+public static class Names {
+    [EditorCommand("garden.label", "Label Pair")]
+    public static void Label(EditorContext context, string first, string second, int start, bool plural) {
+        context.Apply(SceneEdit.Rename(first, "Plant " + start));
+        context.Apply(SceneEdit.Rename(second, (plural ? "Plants " : "Plant ") + (start + 1)));
+    }
+    [EditorCommand("garden.scale")]
+    public static void Scale(EditorContext context, float size) {}
+    [EditorCommand("garden.broken")]
+    public static void Broken(EditorContext context, string id) {
+        context.Apply(SceneEdit.Rename(id, "Never"));
+        throw new System.Exception("label failed here");
+    }
+}
+)"));
+    const std::string scene = p::join(root, "scenes/main");
+    std::string first, second;
+    {
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        JAGE_CHECK(doc.load(scene, issues));
+        first = doc.create("One", {}).id.str();
+        second = doc.create("Two", {}).id.str();
+        JAGE_CHECK(doc.save(scene, issues));
+    }
+    const auto files = [&] {
+        std::vector<std::pair<std::string, std::string>> all;
+        std::string text;
+        JAGE_CHECK(p::read_text(p::join(scene, "scene.json"), text));
+        all.emplace_back("scene.json", text);
+        const auto objects = p::join(scene, "objects");
+        std::vector<p::FileInfo> entries;
+        JAGE_CHECK(p::list_directory(objects, entries));
+        for (const auto& file : entries) if (file.name.ends_with(".json")) {
+            JAGE_CHECK(p::read_text(p::join(objects, file.name), text));
+            all.emplace_back(file.name, text);
+        }
+        std::ranges::sort(all);
+        return all;
+    };
+    ed::Session s;
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error));
+    ed::McpServer mcp(s);
+    const auto init = mcp.handle(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})");
+    JAGE_CHECK(init.find("listChanged") != std::string::npos);
+    const auto changed = [&] {
+        const auto notes = mcp.poll();
+        return notes.size() == 1 && notes[0].find("notifications/tools/list_changed") != std::string::npos && mcp.poll().empty();
+    };
+    const auto build = s.run("script.schemas");
+    if (!build.ok || !build.value.find("editor")) std::printf("%s %s\n", build.error.c_str(), j::write(build.value).c_str());
+    const auto* command = ed::find_editor_command(s, "garden.label");
+    JAGE_CHECK(build.ok && command && s.active() && changed());
+    if (!command || !s.active()) return;
+    JAGE_CHECK(!ed::find_editor_command("garden.label") && command->extension && command->params.size() == 4);
+    JAGE_CHECK(j::write(s.run("help.commands").value).find("garden.label") != std::string::npos);
+    const auto tools = mcp.tools();
+    const auto* tool = [&]() -> const j::Value* {
+        for (const auto& t : tools.as_array()) if (t.find("name")->as_string() == "garden.label") return &t;
+        return nullptr;
+    }();
+    JAGE_CHECK(tool && tool->find("inputSchema"));
+    if (!tool || !tool->find("inputSchema")) return;
+    const auto& schema = *tool->find("inputSchema");
+    JAGE_CHECK(schema.find("required") && schema.find("required")->as_array().size() == 4);
+    JAGE_CHECK(j::write(schema).find("integer") != std::string::npos && j::write(schema).find("boolean") != std::string::npos);
+    JAGE_CHECK(schema.find("additionalProperties") && !schema.find("additionalProperties")->as_bool() && j::write(schema).contains("2147483647"));
+    ed::McpServer channel(s, ed::ToolSurface::Channel);
+    JAGE_CHECK(j::write(channel.tools()).find("garden.label") == std::string::npos);
+    const auto before = s.active()->doc->content_hash();
+    const auto mark = s.undo_mark();
+    const auto args = obj({{"first", j::Value(first)}, {"second", j::Value(second)}, {"start", j::Value(4)}, {"plural", j::Value(true)}});
+    const auto call = R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"garden.label","arguments":)" + j::write(args) + "}}";
+    ed::McpAllowance closed;
+    closed.no_code = true;
+    ed::McpServer without_code(s, ed::ToolSurface::Full, std::move(closed));
+    JAGE_CHECK(without_code.handle(call).contains("--no-code") && s.active()->doc->content_hash() == before);
+    auto bad = args;
+    bad.set("start", j::Value(4.5));
+    JAGE_CHECK(!s.run("garden.label", bad).ok && s.run("garden.label").error.find("first") != std::string::npos);
+    bad = args;
+    bad.set("second", j::Value("zzzzzz"));
+    JAGE_CHECK(!s.run("garden.label", bad).ok && s.active()->doc->content_hash() == before);
+    JAGE_CHECK(!s.run("garden.broken", obj({{"id", j::Value(first)}})).ok);
+    JAGE_CHECK(s.run("garden.broken", obj({{"id", j::Value(first)}})).error.find("faulted") != std::string::npos);
+    JAGE_CHECK(console_count(s, "label failed here") == 1 && s.active()->doc->content_hash() == before && s.undo_mark() == mark);
+    const auto log = p::join(root, "changes.log");
+    JAGE_CHECK(s.set_command_log(log, error));
+    std::string chosen;
+    j::Value given;
+    const auto choose = [&](std::string_view name, const j::Value& params) { chosen = name; given = params; };
+    {
+        auto picker = ed::make_panel("picker");
+        picker->choose = choose;
+        picker->state = obj({{"command", j::Value("garden.scale")}, {"params", obj({})}, {"query", j::Value("1e40")}});
+        jage::ui::Document prompt;
+        picker->build(s, prompt.root());
+        JAGE_CHECK(picker->key(s, p::Key::Enter) && chosen.empty() && prompt.root().find("picker-error") &&
+                   prompt.root().find("picker-error")->text().contains("size"));
+    }
+    auto palette = ed::make_panel("palette");
+    palette->state = obj({{"query", j::Value("Label Pair")}});
+    palette->choose = choose;
+    jage::ui::Document page;
+    palette->build(s, page.root());
+    JAGE_CHECK(page.root().find("palette-command-garden.label") && palette->key(s, p::Key::Enter) && chosen == "garden.label");
+    for (const auto& [key, value] : args.as_object()) {
+        const auto* ask = ed::command_ask(s, chosen, given);
+        JAGE_CHECK(ask && ask->param == key);
+        if (!ask) return;
+        auto picker = ed::make_panel("picker");
+        picker->choose = choose;
+        const auto text = value.type() == j::Type::String ? value.as_string() : key == "start" ? "4" : "true";
+        picker->state = obj({{"command", j::Value(chosen)}, {"params", given}, {"query", j::Value(text)}});
+        jage::ui::Document prompt;
+        picker->build(s, prompt.root());
+        JAGE_CHECK(prompt.root().find("picker-field") && picker->key(s, p::Key::Enter));
+    }
+    JAGE_CHECK(!ed::command_ask(s, chosen, given) && s.run(chosen, given).ok);
+    JAGE_CHECK(s.set_command_log("", error));
+    JAGE_CHECK(s.undo_mark() == mark + 1 && s.save_all(error));
+    const auto expected = files();
+    JAGE_CHECK(std::ranges::any_of(expected, [](const auto& f) { return f.second.find("Plants 5") != std::string::npos; }));
+    const auto undo = [&] {
+        JAGE_CHECK(s.run("edit.undo").ok && s.active()->doc->content_hash() == before);
+        JAGE_CHECK(s.save_all(error) && files() != expected);
+    };
+    undo();
+    const auto reply = mcp.handle(call);
+    JAGE_CHECK(reply.find("edits") != std::string::npos && s.save_all(error) && files() == expected);
+    undo();
+    std::size_t applied = 0;
+    JAGE_CHECK(s.replay(log, applied, error) && applied == 1 && s.save_all(error) && files() == expected);
+    undo();
+    const auto label = obj({{"name", j::Value("garden.label")}});
+    JAGE_CHECK(s.run("extension.disable", label).ok && changed() && !ed::find_editor_command(s, "garden.label"));
+    JAGE_CHECK(s.run("extension.enable", label).ok && changed() && ed::find_editor_command(s, "garden.label"));
+    s.unload_edit_schemas();
+    JAGE_CHECK(changed() && j::write(mcp.tools()).find("garden.label") == std::string::npos && !s.run("garden.label", args).ok);
+    s.shutdown();
+    const std::string a = "first=" + first, b = "second=" + second;
+    p::ProcessResult run;
+    const std::string_view list[] = {"edit", "list", "--project", root, "--trust-extensions"};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, list, run, 0) && run.stdout_text.find("garden.label") != std::string::npos);
+    const std::string_view help[] = {"edit", "help", "garden.label", "--project", root};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, help, run, 0) && run.stdout_text.find("integer, required") != std::string::npos);
+    const std::string_view edit[] = {"edit", "garden.label", "--project", root, "--scene", "main", a, b, "start=4", "plural=true"};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, edit, run, 0) && files() == expected);
 }

@@ -74,6 +74,7 @@ private:
     bool game_made_ = false;
     [[nodiscard]] std::string game_folder_note(std::string_view name, const core::json::Value& args);
     bool initialized_ = false;
+    std::uint64_t commands_revision_ = 0;
     std::uint32_t number_ = 0;  // 0: alone in its session, no seat
     Seat seat_;
     std::vector<Waiting> waiting_;

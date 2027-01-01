@@ -1202,6 +1202,8 @@ public:
     void remove_view_hook(std::uint64_t id);
     // observers
     std::function<void(std::string_view event, const core::json::Value& detail)> on_event;
+    [[nodiscard]] std::uint64_t commands_revision() const noexcept { return commands_revision_; }
+    void commands_changed() { ++commands_revision_; touch("commands"); }
     [[nodiscard]] std::uint64_t version() const noexcept { return version_; }
     [[nodiscard]] std::uint64_t version_beyond_values() const noexcept { return beyond_values_; }  // the last one no touch_values made
     // The next play starts there (play.from_view); a play takes it, a refused one drops it.
@@ -1579,6 +1581,7 @@ private:
     bool taking_back_ = false;     // take_back undoes a drag: that waits for no files
     [[nodiscard]] bool made_since(const EditMark& mark, const OpenDocument& d, std::size_t from_top) const;
     void mark_newest(EditMark& mark);  // an edit was folded into the newest step: it counts as made since the mark
+    std::uint64_t commands_revision_ = 0;
     std::uint64_t edits_ = 0, version_ = 1, beyond_values_ = 1, camera_revision_ = 0, camera_flights_ = 0, project_revision_ = 0;
     bool first_open_ = false;
     float since_edit_ = 0;

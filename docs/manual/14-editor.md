@@ -358,6 +358,38 @@ The commands are `extension.list`, `extension.disable name="Level checks"` and `
 
 **In Rider and Visual Studio.** Open a script from the editor: the code editor gets `cache/code/<Name>.slnx`, which lists the projects of `source`, `editor` and `tests`, so completion works in all three. A solution of your own in the project's folder goes first.
 
+### Editor commands in C#
+
+Put a method like this one in `editor/Plants.cs`. Open a scene and choose Tools > Plant Pair. Enter a name, then an integer. The command palette asks the same questions in the same order. Undo removes both plants.
+
+```csharp
+using Jage.Editor;
+
+public static class Plants
+{
+    [EditorCommand("garden.plant", "Plant Pair")]
+    public static void Plant(EditorContext context, string label, int start)
+    {
+        context.Apply(SceneEdit.Create(label + " " + start));
+        context.Apply(SceneEdit.Create(label + " " + (start + 1)));
+    }
+}
+```
+
+Choose a unique name like `garden.plant`. Built-in commands and `cli.*` already have owners. The title defaults to the method name. JAGE0027 means to check the name or signature. Use a public or internal static void method. Take `EditorContext` first. The remaining arguments are required and take `string`, `int`, `bool`, `float` or `double`. The compiler writes the calls and their parameter descriptions together. The palette asks again for a number outside the range of its parameter.
+
+`context.Selection` holds the selected entity ids. Use `SceneEdit.Rename(id, name)` or `SceneEdit.SetProperty(id, component, field, value)` to change them. The field is a dotted path and the value a JSON node. Only the current command can call `Apply`. It queues changes until the method returns. A failure in the method or in any edit leaves the scene alone.
+
+After `jage script build . --editor`, use these commands from the project folder. Replace `main` with the name of your scene.
+
+```sh
+jage edit list --project .
+jage edit help garden.plant --project .
+jage edit garden.plant --project . --scene main label=Fern start=1
+```
+
+The command log records the name and arguments for replay. MCP offers one tool per enabled command, with the same argument names and types. When the list changes, the server sends `notifications/tools/list_changed`. Call `tools/list` again. The project commands leave with their assembly. They run project code and require an open scene.
+
 ### Scene tools
 
 A game can bring brushes of its own into the Scene view: ivy that grows over walls, a hedge, a cable. You write one class that makes meshes of a stroke. The editor does the rest: the brush, the live preview, handles, undo, presets and the saved model.

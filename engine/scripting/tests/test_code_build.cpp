@@ -1000,6 +1000,31 @@ CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_gam
     CB_CHECK(compiled(b, moved) && find_built_editor_assembly(b.project) == first.editor_assembly);
 }
 
+CODE_BUILD_CASE(an_editor_command_has_typed_arguments_and_a_project_name, Kind::Parallel) {
+    const jage::test::TempDir dir = editor_project("editor-command");
+    CodeBuild b;
+    b.project = dir.path();
+    b.editor = true;
+    CodeResult result;
+    std::string error;
+    const auto path = p::join(dir.path(), "editor/Commands.cs");
+    CB_CHECK(p::write_text(path, R"(using Jage.Editor;
+public static class Commands {
+    [EditorCommand("cli.open")] public static void Open(EditorContext c) {}
+    [EditorCommand("lights.set")] public static void Set(EditorContext c, object value) {}
+    [EditorCommand("lights.read")] public static int Read() => 5;
+}
+)"));
+    CB_CHECK(timed_build(b, result, error) && !result.assembly.empty() && result.editor_error.contains("JAGE0027"));
+    for (const char* reason : {"project prefix", "string, bool, int", "static void method"}) CB_CHECK(result.editor_error.contains(reason));
+    CB_CHECK(p::write_text(path, R"(using Jage.Editor;
+public static class Commands {
+    [EditorCommand("lights.set")] public static void Set(EditorContext c, int watts, bool on, float red, double green, string @class) {}
+}
+)"));
+    CB_CHECK(compiled(b, result) && !result.editor_assembly.empty());
+}
+
 CODE_BUILD_CASE(editor_work_ends_with_the_callback_and_instance_events_are_allowed, Kind::Parallel) {
     const jage::test::TempDir dir = editor_project("editor-lifetime");
     CodeBuild b;

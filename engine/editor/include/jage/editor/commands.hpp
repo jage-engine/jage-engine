@@ -123,9 +123,10 @@ enum class GivesUp : std::uint8_t { First, Rest };
                                           std::function<CommandResult(Session&, const Closing&)> rest);
 
 struct CommandParam {
-    std::string_view name, type /* string, number, bool, object, array */, doc;
+    std::string_view name, type /* string, number, integer, bool, object, array */, doc;
     bool required = false;
     bool names_id = false;  // the value is an id or a key that may start with '/', never a path: the checks on an MCP caller's paths leave it out
+    bool single_precision = false;  // a C# float
 };
 
 using EditorCommandFn = CommandResult (*)(Session&, const CommandArgs&);
@@ -148,12 +149,16 @@ struct EditorCommand {
     bool records = true;          // false for queries and view commands that the command log skips
     core::CodeUse code = core::CodeUse::Unstated;  // Unstated: the registry refuses the command
     std::optional<UndoAnswer> undo = {};
+    bool extension = false;
 };
 
 extern core::Registry<EditorCommand> editor_command_registry;
 
 [[nodiscard]] std::span<const EditorCommand> editor_commands() noexcept;  // sorted by name
 [[nodiscard]] const EditorCommand* find_editor_command(std::string_view name) noexcept;
+// Includes the project's commands. Views expire with the unit or a change to the enabled commands.
+[[nodiscard]] std::span<const EditorCommand> editor_commands(const Session& s) noexcept;
+[[nodiscard]] const EditorCommand* find_editor_command(const Session& s, std::string_view name) noexcept;
 // Why `params` is refused: each name in it that is not among `known`, the nearest known one, and all of them; empty when it names no other.
 [[nodiscard]] std::string undeclared_params(std::string_view command, std::span<const std::string_view> known, const core::json::Value& params);
 [[nodiscard]] std::string undeclared_params(const EditorCommand& command, const core::json::Value& params);
@@ -288,6 +293,7 @@ using ui::shortcut_text;
 constexpr int kPaletteCategory = 1 << 20;
 [[nodiscard]] int palette_score(std::string_view query, std::string_view title, std::string_view name, std::string_view category);
 struct PaletteHit { const EditorCommand* command; int score; };
+[[nodiscard]] std::vector<PaletteHit> palette_search(const Session& s, std::string_view query, std::size_t limit = 20);
 [[nodiscard]] std::vector<PaletteHit> palette_search(std::string_view query, std::size_t limit = 20);
 
 }  // namespace jage::editor

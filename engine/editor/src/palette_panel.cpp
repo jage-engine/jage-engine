@@ -1,9 +1,12 @@
 // The command palette and the picker of a command's parameter: a field over a list, centred over the layout.
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <utility>
 
 #include "jage/editor/commands.hpp"
 #include "jage/editor/menus.hpp"
+#include "jage/editor/mcp.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/preferences.hpp"
 #include "jage/editor/panels.hpp"
@@ -138,10 +141,10 @@ public:
 protected:
     std::vector<OverlayRow> find(Session& s, const std::string& query) override {
         std::vector<OverlayRow> rows;
-        for (const PaletteHit& h : palette_search(query, static_cast<std::size_t>(-1))) {
-            const CommandAsk* ask = command_ask(h.command->name);
+        for (const PaletteHit& h : palette_search(s, query, static_cast<std::size_t>(-1))) {
+            const CommandAsk* ask = command_ask(s, h.command->name);
             // a parameter nobody can be asked for is an agent's or a script's
-            if (std::any_of(h.command->params.begin(), h.command->params.end(), [&](const CommandParam& p) { return p.required && (ask == nullptr || p.name != ask->param); }) && h.command->name != "prefab.instantiate") continue;
+            if (!h.command->extension && std::any_of(h.command->params.begin(), h.command->params.end(), [&](const CommandParam& p) { return p.required && (ask == nullptr || p.name != ask->param); }) && h.command->name != "prefab.instantiate") continue;
             OverlayRow r;
             r.score = h.score;
             r.title = std::string(h.command->title);
@@ -174,7 +177,7 @@ protected:
                 const int first = kPaletteCategory - static_cast<int>(i) - 1;
                 const auto row = std::ranges::find_if(rows, [&](const OverlayRow& r) { return r.command == command->as_string() && core::json::write(r.params) == text; });
                 if (row != rows.end()) { row->score = first; continue; }
-                const EditorCommand* c = find_editor_command(command->as_string());
+                const EditorCommand* c = find_editor_command(s, command->as_string());
                 if (c == nullptr) continue;
                 OverlayRow r;  // a row of a menu with its parameters: Create Object, cube
                 r.score = first;
@@ -192,7 +195,7 @@ protected:
         std::size_t keep = 30;
         while (keep < rows.size() && rows[keep].score >= kPaletteCategory) ++keep;
         if (rows.size() > keep) rows.resize(keep);
-        for (OverlayRow& r : rows) if (const EditorCommand* c = find_editor_command(r.command)) r.refusal = command_refusal(s, *c);
+        for (OverlayRow& r : rows) if (const EditorCommand* c = find_editor_command(s, r.command)) r.refusal = command_refusal(s, *c);
         return rows;
     }
 };
@@ -202,25 +205,42 @@ class PickerPanel : public OverlayPanel {
 public:
     std::string_view id() const noexcept override { return "picker"; }
     void build(Session& s, ui::Element& root) override {
-        const EditorCommand* c = find_editor_command(text("command"));
-        const CommandAsk* ask = command_ask(text("command"), given());
-        if (c == nullptr || ask == nullptr) return;
-        add_child(root, "Label", "picker-title", "jage-overlay__title", c->title);
-        (void)field(s, root, "picker-field", ask->hint);
+        const EditorCommand* c = find_editor_command(s, text("command"));
+        const CommandAsk* ask = command_ask(s, text("command"), given());
         error_ = nullptr;
-        if (ask->kind == AskKind::List) { list(s, root, "picker-list"); return; }
         list_ = nullptr;
         rows_.clear();
+        if (c == nullptr || ask == nullptr) {
+            add_child(root, "Label", "picker-error", "jage-palette-error", "Command changed. Choose it again in the palette.");
+            return;
+        }
+        add_child(root, "Label", "picker-title", "jage-overlay__title", c->title);
+        (void)field(s, root, "picker-field", ask->hint);
+        if (ask->kind == AskKind::List) { list(s, root, "picker-list"); return; }
         error_ = &add_child(root, "Label", "picker-error", "jage-palette-error", text("error"));
     }
 
 protected:
     void submit(Session& s) override {
-        const CommandAsk* ask = command_ask(text("command"), given());
+        const CommandAsk* ask = command_ask(s, text("command"), given());
         if (ask == nullptr) return;
         if (ask->kind == AskKind::List) { OverlayPanel::submit(s); return; }
         Value params = given();
-        params.set(std::string(ask->param), Value(query()));
+        const auto* c = find_editor_command(s, ask->command);
+        if (c && c->extension) {
+            const auto param = std::ranges::find(c->params, ask->param, &CommandParam::name);
+            if (param == c->params.end()) return;
+            Value value = param->type == "string" ? Value(query()) : typed_argument(query());
+            const double n = value.as_double();
+            if ((param->type == "bool" && value.type() != core::json::Type::Bool) ||
+                (param->type == "number" && (!value.is_number() || (param->single_precision && std::abs(n) > static_cast<double>(std::numeric_limits<float>::max())))) ||
+                (param->type == "integer" && (!value.is_number() || n != std::trunc(n) || n < -2147483648.0 || n > 2147483647.0))) {
+                if (error_) error_->set_text("Enter " + std::string(ask->hint));
+                return;
+            }
+            params.set(std::string(ask->param), std::move(value));
+            if (choose) { choose(ask->command, params); return; }
+        } else params.set(std::string(ask->param), Value(query()));
         const CommandResult r = s.run(ask->command, params);
         if (r.ok) { if (choose) choose({}, Value(Object{})); return; }
         state.set("error", Value(r.error));
@@ -228,7 +248,7 @@ protected:
     }
     std::vector<OverlayRow> find(Session& s, const std::string& query) override {
         const std::string command = text("command");
-        const CommandAsk* ask = command_ask(command, given());
+        const CommandAsk* ask = command_ask(s, command, given());
         std::vector<OverlayRow> rows;
         if (ask == nullptr) return rows;
         const auto add = [&](const std::string& value, const std::string& title, std::string detail = {}, Value params = Value(Object{})) {

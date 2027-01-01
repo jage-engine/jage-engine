@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <deque>
 #include <iterator>
+#include <limits>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -964,6 +965,13 @@ Value tool_input_schema(const EditorCommand& c) {
         if (p.type == "any")
             prop.emplace_back("type", Value(Array{Value("string"), Value("number"), Value("boolean"), Value("array"), Value("object"), Value("null")}));
         else prop.emplace_back("type", Value(std::string(p.type == "bool" ? "boolean" : p.type)));
+        if (p.type == "integer") {
+            prop.emplace_back("minimum", Value(std::numeric_limits<std::int32_t>::min()));
+            prop.emplace_back("maximum", Value(std::numeric_limits<std::int32_t>::max()));
+        } else if (p.single_precision) {
+            prop.emplace_back("minimum", Value(-static_cast<double>(std::numeric_limits<float>::max())));
+            prop.emplace_back("maximum", Value(static_cast<double>(std::numeric_limits<float>::max())));
+        }
         if (!p.doc.empty()) prop.emplace_back("description", Value(std::string(p.doc)));
         if (p.type == "array") { Object items; items.emplace_back("type", Value("string")); prop.emplace_back("items", Value(std::move(items))); }
         props.emplace_back(std::string(p.name), Value(std::move(prop)));
@@ -973,6 +981,7 @@ Value tool_input_schema(const EditorCommand& c) {
     schema.emplace_back("type", Value("object"));
     schema.emplace_back("properties", Value(std::move(props)));
     if (!required.empty()) schema.emplace_back("required", Value(std::move(required)));
+    if (c.extension) schema.emplace_back("additionalProperties", Value(false));
     return Value(std::move(schema));
 }
 
@@ -999,7 +1008,8 @@ std::string runs_code(core::CodeUse use) { return use == core::CodeUse::Runs ? "
 Value McpServer::tools() const {
     Array arr;
     const bool channel = surface_ == ToolSurface::Channel;
-    for (const EditorCommand& c : editor_commands()) {
+    for (const EditorCommand& c : editor_commands(session_)) {
+        if (channel && c.extension) continue;
         if (channel && channel_class(c.name) != ChannelClass::Open && channel_class(c.name) != ChannelClass::Checked) continue;
         Object t;
         t.emplace_back("name", Value(std::string(c.name)));
@@ -1272,6 +1282,10 @@ std::vector<std::string> McpServer::poll() {
         lines.push_back(tool_response(waiting_[i].id, std::move(content), is_error));
         waiting_.erase(waiting_.begin() + static_cast<std::ptrdiff_t>(i));
     }
+    if (initialized_ && surface_ == ToolSurface::Full && commands_revision_ != session_.commands_revision()) {
+        commands_revision_ = session_.commands_revision();
+        lines.emplace_back(R"({"jsonrpc":"2.0","method":"notifications/tools/list_changed"})");
+    }
     return lines;
 }
 
@@ -1317,16 +1331,16 @@ Value McpServer::call_tool(std::string_view name, const Value& args, bool& is_er
     if (window != nullptr) given.erase(kAtWindow);  // this call's own, declared beside the command's
     CommandResult r = session_.run(name, given);
     if (!r.ok && !r.later && !r.refused) {
-        const EditorCommand* command = find_editor_command(name);
+        const EditorCommand* command = find_editor_command(session_, name);
         Value typed = given;
         bool changed = false;
         if (command != nullptr) for (const CommandParam& param : command->params) {
-            if (param.type != "any" && param.type != "number" && param.type != "bool") continue;
+            if (param.type != "any" && param.type != "number" && param.type != "integer" && param.type != "bool") continue;
             Value* value = typed.find(param.name);
             if (value == nullptr || value->type() != core::json::Type::String) continue;
             Value parsed = typed_argument(value->as_string());
             if (parsed.type() == core::json::Type::String) continue;
-            if (param.type == "number" && !parsed.is_number()) continue;
+            if ((param.type == "number" || param.type == "integer") && !parsed.is_number()) continue;
             if (param.type == "bool" && parsed.type() != core::json::Type::Bool) continue;
             *value = std::move(parsed);
             changed = true;
@@ -1339,7 +1353,7 @@ Value McpServer::call_tool(std::string_view name, const Value& args, bool& is_er
     const std::string note = r.ok ? game_folder_note(name, args) : std::string();
     if (r.ok && shared) seat_.taken = false;  // the client goes on from where the window is now
     if (r.later && waiting != nullptr) {
-        const EditorCommand* command = find_editor_command(name);
+        const EditorCommand* command = find_editor_command(session_, name);
         waiting->later = r.later;
         waiting->edits = !r.made && (edits(command) || name == "viewport.pick");
         waiting->shared = shared;
@@ -1367,11 +1381,12 @@ std::string McpServer::handle(std::string_view line) {
     const Value& p = params != nullptr ? *params : empty;
     if (m == "initialize") {
         initialized_ = true;
+        commands_revision_ = session_.commands_revision();
         platform::restart_injected_pointer();
         if (const Value* who = p.find("clientInfo"); number_ != 0 && who != nullptr && who->type() == core::json::Type::Object)
             if (const Value* n = who->find("name"); n != nullptr && n->type() == core::json::Type::String && !n->as_string().empty()) seat_.name = n->as_string().substr(0, 60) + " (client " + std::to_string(number_) + ")";
         Object caps, tools_cap, res_cap;
-        tools_cap.emplace_back("listChanged", Value(false));
+        tools_cap.emplace_back("listChanged", Value(surface_ == ToolSurface::Full));
         res_cap.emplace_back("listChanged", Value(false));
         caps.emplace_back("tools", Value(std::move(tools_cap)));
         caps.emplace_back("resources", Value(std::move(res_cap)));
@@ -1396,7 +1411,7 @@ std::string McpServer::handle(std::string_view line) {
         if (name == nullptr) return one_line(error_response(id, -32602, "tools/call needs a name"));
         const Value* args = p.find("arguments");
         bool is_error = false;
-        const EditorCommand* command = find_editor_command(name->as_string());
+        const EditorCommand* command = find_editor_command(session_, name->as_string());
         const bool behind = std::any_of(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return !w.held.empty(); });
         const bool edit_waits = std::any_of(waiting_.begin(), waiting_.end(), [](const Waiting& w) { return w.edits; });
         if (!notification && (behind || ((session_.saving() || edit_waits) && edits(command)) || (edit_waits && name->as_string() == "viewport.pick"))) {
@@ -1502,6 +1517,7 @@ int serve_mcp_stdio(Session& session, platform::ProtocolOutput& answers, std::st
         const std::string response = server.handle(line);
         last = platform::monotonic_ns();
         if (!response.empty()) (void)answers.write(response + '\n');  // a client that is gone closes standard input too
+        for (const auto& note : server.poll()) (void)answers.write(note + '\n');
         std::fflush(stdout);  // what code printed during the call, which goes to the log
     }
     platform::join_thread(reader);

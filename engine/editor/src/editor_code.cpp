@@ -67,6 +67,74 @@ bool prepare_editor_code(std::string& error) {
     return scripting::clr_call(editor_assembly(), kHost, "Run", {}, result, error);
 }
 
+namespace {
+CommandResult run_project_command(Session& s, const CommandArgs& args) {
+    Array selection;
+    for (const auto id : s.selection()) selection.emplace_back(id.str());
+    auto answer = editor_code(s).invoke(s, "command", {{"name", Value(args.command)}, {"params", args.params}, {"selection", Value(std::move(selection))}});
+    if (!answer.ok) return answer;
+    const auto* edits = answer.value.find("edits");
+    if (!edits) return CommandResult::fail("No edits returned by the command. Check the installed editor.");
+    std::vector<scene::Command> batch;
+    for (const Value& edit : edits->as_array()) {
+        auto& step = batch.emplace_back();
+        std::string error;
+        if (!scene::Command::from_json(edit, step, error)) return CommandResult::fail(error);
+        for (const auto key : {"target", "parent"}) {
+            const auto* id = edit.find(key);
+            if (id && !id->as_string().empty() && !scene::LocalId::parse(id->as_string()).valid())
+                return CommandResult::fail("Invalid entity id for " + std::string(key) + ": " + id->as_string());
+        }
+    }
+    const auto count = static_cast<std::int64_t>(batch.size());
+    if (!batch.empty()) {
+        const auto result = s.apply(scene::cmd_batch(std::move(batch)));
+        if (!result.ok) return CommandResult::fail(result.reason);
+    }
+    return CommandResult::success(Value(Object{{"edits", Value(count)}}));
+}
+
+std::string_view param_type(std::string_view type) {
+    if (type == "int") return "integer";
+    if (type == "float" || type == "double") return "number";
+    return type;
+}
+}  // namespace
+
+void EditorCode::update_commands(Session& s) {
+    const bool had = !commands.empty();
+    table.clear();
+    commands.clear();
+    for (const auto& row : entries) {
+        if (row.find("kind")->as_string() != "command" || row.find("state")->as_string() == "disabled") continue;
+        if (find_editor_command(row.find("name")->as_string()) != nullptr) {
+            s.log(core::Severity::Error, "extension", row.find("name")->as_string() + " is a built-in command. Choose a project prefix.");
+            continue;
+        }
+        auto& cmd = *commands.emplace_back(std::make_unique<Command>());
+        cmd.schema = row;
+        const auto& name = cmd.schema.find("name")->as_string();
+        const auto& title = cmd.schema.find("target")->as_string();
+        const auto& params = cmd.schema.find("params")->as_array();
+        cmd.hints.reserve(params.size());
+        for (const auto& param : params) {
+            const auto& key = param.find("name")->as_string();
+            const auto& type = param.find("type")->as_string();
+            const auto& hint = cmd.hints.emplace_back(key + " (" + type + ")");
+            cmd.params.push_back({key, param_type(type), hint, true, false, type == "float"});
+            cmd.asks.push_back({name, key, AskKind::Text, hint});
+        }
+        table.push_back({name, title, "Tools", "", title, cmd.params, run_project_command, true, true, true,
+                         core::CodeUse::Runs, UndoAnswer{true, "the command's scene edits"}, true});
+    }
+    if (!commands.empty()) {
+        const auto builtins = editor_commands();
+        table.insert(table.end(), builtins.begin(), builtins.end());
+        std::ranges::sort(table, {}, &EditorCommand::name);
+    }
+    if (had || !commands.empty()) s.commands_changed();
+}
+
 CommandResult EditorCode::invoke(Session& s, std::string_view action, Object args) {
     if (!active || s.edit_schemas().empty() || s.edit_schemas().front().clr != active)
         return CommandResult::fail("No editor extensions are loaded. Check extension.trust and build the scripts.");
@@ -90,6 +158,7 @@ CommandResult EditorCode::invoke(Session& s, std::string_view action, Object arg
     }
     entries = std::move(rows);
     response.erase("extensions");
+    if (action == "start") update_commands(s);
     ++revision;
     s.touch("profiler");
     if (const auto& why = response.find("error")->as_string(); !why.empty()) return reported ? CommandResult::refusal(why) : CommandResult::fail(why);
@@ -113,6 +182,7 @@ void Session::call_extensions(bool start) {
         code.previous = std::exchange(code.active, 0);
         code.collected.reset();
         code.entries.clear();
+        code.update_commands(*this);
         ++code.revision;
     }
 }
@@ -143,8 +213,12 @@ CommandResult switch_extension(Session& s, const CommandArgs& a) {
     auto& code = editor_code(s);
     const std::string name = a.str("name");
     const bool enable = a.command == "extension.enable";
+    const auto changed = std::ranges::any_of(code.entries, [&](const Value& row) {
+        return row.find("kind")->as_string() == "command" && row.find("name")->as_string() == name && (row.find("state")->as_string() == "disabled") == enable;
+    });
     const auto result = code.invoke(s, enable ? "enable" : "disable", {{"name", Value(name)}});
     if (!result.ok) return result;
+    if (changed) code.update_commands(s);
     std::erase_if(code.disabled, [&name](const Value& item) { return item.as_string() == name; });
     if (!enable) code.disabled.emplace_back(name);
     s.save_preferences_beside();

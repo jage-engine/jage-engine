@@ -1,5 +1,6 @@
 #pragma once
 #include "jage/editor/session.hpp"
+#include "jage/editor/menus.hpp"
 
 namespace jage::editor {
 
@@ -11,6 +12,15 @@ struct EditorCode final : CommandState {
     std::int32_t active = 0, previous = 0;
     std::optional<bool> collected;
     core::json::Array entries, disabled;
+    struct Command {
+        core::json::Value schema;
+        std::vector<CommandParam> params;
+        std::vector<std::string> hints;
+        std::vector<CommandAsk> asks;
+    };
+    std::vector<std::unique_ptr<Command>> commands;
+    std::vector<EditorCommand> table;
+    void update_commands(Session& s);
     [[nodiscard]] CommandResult invoke(Session& s, std::string_view action, core::json::Object args);
     [[nodiscard]] core::json::Value list(const Session& s) const;
     void collection(std::int32_t handle, bool done);

@@ -4560,7 +4560,8 @@ CommandResult Session::run(std::string_view name, const core::json::Value& param
     }
     // the one check of an MCP call: a direct tool call, an entry of a replayed log and a command run by another command pass here
     if (std::string why = mcp_code_refusal(name); !why.empty()) return CommandResult::refusal(std::move(why));
-    const EditorCommand* c = find_editor_command(name);
+    const EditorCommand* c = find_editor_command(*this, name);
+    if (c && c->extension) if (std::string why = mcp_code_refusal(name, "runs project code"); !why.empty()) return CommandResult::refusal(std::move(why));
     if (c != nullptr) if (std::string why = undeclared_params(*c, params); !why.empty()) return refuse(std::move(why));
     if (!name.starts_with("view.") && !name.starts_with("window.") && !name.starts_with("tool.")) run_waiting_edit(*this);  // those change nothing it could change
     // the one check of an MCP call's arguments: a direct tool call, an entry of a replayed log and a command run by another command pass here
@@ -4761,7 +4762,7 @@ bool Session::replay(std::string_view log_file, std::size_t& applied, std::strin
         if (!in.holds()) { error = "log entry " + std::to_string(applied + 1) + " (" + name->as_string() + "): scene " + place->document + " is not open"; return false; }
         core::json::Value given = params != nullptr ? *params : core::json::Value(core::json::Object{});
         // the engine that wrote the log ignored such a name, so the entry runs without it
-        if (const EditorCommand* c = find_editor_command(name->as_string()); c != nullptr)
+        if (const EditorCommand* c = find_editor_command(*this, name->as_string()); c != nullptr)
             if (const std::string why = undeclared_params(*c, given); !why.empty()) {
                 log(core::Severity::Warning, "editor", "log entry " + std::to_string(applied + 1) + ": " + why + "; it runs without what it does not take");
                 std::erase_if(given.as_object(), [c](const auto& kv) { return std::ranges::none_of(c->params, [&kv](const CommandParam& p) { return p.name == kv.first; }); });

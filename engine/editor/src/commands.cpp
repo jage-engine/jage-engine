@@ -1,4 +1,5 @@
 #include "jage/editor/commands.hpp"
+#include "editor_code.hpp"
 
 #include "jage/assets/assets.hpp"
 #include "jage/core/project_keys.hpp"
@@ -72,6 +73,27 @@ std::span<const EditorCommand> editor_commands() noexcept {
 const EditorCommand* find_editor_command(std::string_view name) noexcept {
     link_builtin_editor_commands();
     return editor_command_registry.find(name);
+}
+
+std::span<const EditorCommand> editor_commands(const Session& s) noexcept {
+    const auto* code = static_cast<const EditorCode*>(s.find_command_state("editor-code"));
+    if (!code || code->table.empty()) return editor_commands();
+    return code->table;
+}
+
+const EditorCommand* find_editor_command(const Session& s, std::string_view name) noexcept {
+    if (const auto* c = find_editor_command(name)) return c;
+    const auto all = editor_commands(s);
+    const auto it = std::ranges::lower_bound(all, name, {}, &EditorCommand::name);
+    return it != all.end() && it->name == name ? &*it : nullptr;
+}
+
+const CommandAsk* command_ask(const Session& s, std::string_view command, const core::json::Value& given) noexcept {
+    if (const auto* ask = command_ask(command, given)) return ask;
+    const auto* code = static_cast<const EditorCode*>(s.find_command_state("editor-code"));
+    if (code) for (const auto& c : code->commands)
+        for (const auto& a : c->asks) if (a.command == command && !given.find(a.param)) return &a;
+    return nullptr;
 }
 
 std::string undeclared_params(std::string_view command, std::span<const std::string_view> known, const core::json::Value& params) {
@@ -217,9 +239,10 @@ int palette_score(std::string_view query, std::string_view title, std::string_vi
     return rank == 1 ? kBegins + std::max(best, 0) : best;
 }
 
-std::vector<PaletteHit> palette_search(std::string_view query, std::size_t limit) {
+namespace {
+std::vector<PaletteHit> search(std::span<const EditorCommand> table, std::string_view query, std::size_t limit) {
     std::vector<PaletteHit> hits;
-    for (const EditorCommand& c : editor_commands()) {
+    for (const EditorCommand& c : table) {
         if (c.name == "launcher.open" && launcher_program().empty()) continue;
         const int best = palette_score(query, c.title, c.name, c.category);
         if (best >= 0) hits.push_back(PaletteHit{&c, best});
@@ -227,6 +250,15 @@ std::vector<PaletteHit> palette_search(std::string_view query, std::size_t limit
     std::stable_sort(hits.begin(), hits.end(), [](const PaletteHit& a, const PaletteHit& b) { return a.score != b.score ? a.score > b.score : a.command->title < b.command->title; });
     if (hits.size() > limit) hits.resize(limit);
     return hits;
+}
+}  // namespace
+
+std::vector<PaletteHit> palette_search(const Session& s, std::string_view query, std::size_t limit) {
+    return search(editor_commands(s), query, limit);
+}
+
+std::vector<PaletteHit> palette_search(std::string_view query, std::size_t limit) {
+    return search(editor_commands(), query, limit);
 }
 
 }  // namespace jage::editor

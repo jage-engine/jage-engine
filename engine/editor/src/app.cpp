@@ -1340,7 +1340,9 @@ bool EditorApp::install_system_menus() {
 void EditorApp::choose(std::string_view command, const Value& params) {
     const Value* shown = command == "window.show" ? params.find("panel") : nullptr;
     const PanelInfo* info = shown != nullptr && shown->type() == core::json::Type::String ? panel_info(shown->as_string()) : nullptr;
-    if (command != "edit.undo" && command != "edit.redo" && (info == nullptr || !info->overlay)) {
+    const auto* entry = find_editor_command(session_, command);
+    const bool incomplete = entry && entry->extension && command_ask(session_, command, params);
+    if (!incomplete && command != "edit.undo" && command != "edit.redo" && (info == nullptr || !info->overlay)) {
         Value kept = command == "view.snap" ? Value(core::json::Object{}) : params;
         if (kept.type() == core::json::Type::Object) for (const char* once : {"position", "id"}) (void)kept.erase(once);  // the place and the object of one click
         session_.note_recent(command, kept);
@@ -1352,14 +1354,14 @@ void EditorApp::choose(std::string_view command, const Value& params) {
 void EditorApp::invoke(std::string_view command, const Value& params) {
     // while an annotation is open a person's undo is its marks', never the scene's
     if ((command == "edit.undo" || command == "edit.redo") && annotating()) { (void)viewport_annotate_step(session_, command == "edit.redo"); return; }
-    const CommandAsk* ask = command_ask(command, params);
+    const CommandAsk* ask = command_ask(session_, command, params);
     if (ask == nullptr) {
         CommandResult r = session_.run(command, person_params(command, params));
         if (command == "edit.undo" || command == "edit.redo")
             when_answered(session_, std::move(r), [redo = command == "edit.redo"](Session& s, const CommandResult& end) { if (!end.ok) s.note_unmoved(redo, end.error); });
         return;
     }
-    if (const EditorCommand* c = find_editor_command(command); c != nullptr)
+    if (const EditorCommand* c = find_editor_command(session_, command); c != nullptr)
         if (const std::string why = command_refusal(session_, *c); !why.empty()) { session_.log(core::Severity::Warning, "editor", std::string(c->title) + ": " + why); return; }
     switch (ask->kind) {
         case AskKind::ModelFile: import_model_dialog(session_); return;

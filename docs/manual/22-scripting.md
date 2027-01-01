@@ -1533,6 +1533,7 @@ The `scripting.diagnostic_ids` test matches every descriptor in `Jage.Analyzers`
 | JAGE0024 | error | `Jage.Editor` in a file of game code, or a reference of a game project to editor code (chapter 14, "Editor code") | `scripting.code_build` |
 | JAGE0025 | error | `[Component]`, `[SharedComponent]`, `[SchemaStruct]`, `[SchemaEnum]`, `[Event]`, `[TelemetryEvent]`, `[Migration]` or `[SequenceAction]` in the editor folder | `scripting.code_build` |
 | JAGE0026 | error | editor code starts a thread, timer, task or async callback, or subscribes to a static event. Run the work in the callback and use instance events so the unit can leave on reload | `scripting.code_build` |
+| JAGE0027 | error | invalid editor command name or signature. See [Editor commands in C#](14-editor.md#editor-commands-in-c) | `scripting.code_build` |
 
 #### Members that started at 0 before
 

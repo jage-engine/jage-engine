@@ -147,8 +147,8 @@ core::json::Value params_from(std::span<const std::string_view> args, std::size_
 }
 
 // What `jage edit help <command>` and `jage edit <command> --help` print; empty for a name that is no command.
-std::string help_of(std::string_view name) {
-    const EditorCommand* c = find_editor_command(name);
+std::string help_of(std::string_view name, const Session* session = nullptr) {
+    const EditorCommand* c = session ? find_editor_command(*session, name) : find_editor_command(name);
     if (c == nullptr) return {};
     std::string text = "usage: jage edit " + std::string(c->name) + " [--project <folder>] [--scene <name>] [--log <file>] [key=value]...\n\n" + std::string(c->doc) + "\n";
     for (const CommandParam& p : c->params)
@@ -158,23 +158,15 @@ std::string help_of(std::string_view name) {
 std::string edit_help(std::span<const std::string_view> args) { return args.empty() ? std::string() : help_of(args[0]); }
 
 int cmd_edit(std::span<const std::string_view> args) {
-    if (args.size() == 2 && args[0] == "help") {
-        const std::string text = help_of(args[1]);
-        std::printf("%s", text.empty() ? ("unknown editor command " + std::string(args[1]) + "\n").c_str() : text.c_str());
-        return text.empty() ? 2 : 0;
-    }
-    if (args.empty() || args[0] == "list") {
-        for (const EditorCommand& c : editor_commands()) std::printf("%-22s %-10s %-20s %s\n", std::string(c.name).c_str(), std::string(c.category).c_str(), std::string(c.shortcut).c_str(), std::string(c.doc).c_str());
-        std::printf("usage: jage edit <command> [--project <folder>] [--scene <name>] [--log <file>] [key=value]...\n       jage edit replay <log> --project <folder> [--scene <name>]\n       jage edit help <command>\n");
-        return args.empty() ? 2 : 0;
-    }
+    const bool list = args.empty() || args.front() == "list";
+    const bool help = args.size() >= 2 && args.front() == "help";
     Session& s = global_session();
     const ShutdownOnReturn shutdown{s};
     s.autosave_enabled = false;
     s.reopen_world = false;
     std::string project, scene, log, stray;
-    const bool replay = args[0] == "replay";
-    core::json::Value params = params_from(args, replay ? 2 : 1, project, scene, log, stray, s);
+    const bool replay = !list && args[0] == "replay";
+    core::json::Value params = params_from(args, replay || help ? 2 : 1, project, scene, log, stray, s);
     if (s.trust_on_open && (project.empty() || s.no_extensions)) {
         core::emit(core::Severity::Error, "editor", "--trust-extensions needs --project and cannot go with --no-extensions");
         return 2;
@@ -186,7 +178,7 @@ int cmd_edit(std::span<const std::string_view> args) {
         return 2;
     }
     std::string error;
-    const bool pin_exempt = !replay && (args[0] == "project.status" || args[0] == "project.update");
+    const bool pin_exempt = !list && !replay && (args[0] == "project.status" || args[0] == "project.update");
     if (!project.empty()) {
         if (pin_exempt) {
             if (params.find("project") == nullptr) params.set("project", core::json::Value(platform::absolute_path(project)));
@@ -194,6 +186,16 @@ int cmd_edit(std::span<const std::string_view> args) {
             s.pin_command = "edit";
             if (!s.open_project(project, error)) { std::printf("%s\n", error.c_str()); return 1; }
         }
+    }
+    if (help) {
+        const std::string text = help_of(args[1], &s);
+        std::printf("%s", text.empty() ? ("unknown editor command " + std::string(args[1]) + "\n").c_str() : text.c_str());
+        return text.empty() ? 2 : 0;
+    }
+    if (list) {
+        for (const EditorCommand& c : editor_commands(s)) std::printf("%-22s %-10s %-20s %s\n", std::string(c.name).c_str(), std::string(c.category).c_str(), std::string(c.shortcut).c_str(), std::string(c.doc).c_str());
+        std::printf("usage: jage edit <command> [--project <folder>] [--scene <name>] [--log <file>] [key=value]...\n       jage edit replay <log> --project <folder> [--scene <name>]\n       jage edit help <command> [--project <folder>]\n");
+        return args.empty() ? 2 : 0;
     }
     if (!scene.empty() && s.open_scene(scene, error) == nullptr) { std::printf("%s\n", error.c_str()); return 1; }
     if (!log.empty() && !s.set_command_log(log, error)) { std::printf("%s\n", error.c_str()); return 1; }
@@ -204,6 +206,19 @@ int cmd_edit(std::span<const std::string_view> args) {
         if (!s.save_all(error)) { std::printf("%s\n", error.c_str()); return 1; }
         std::printf("replayed %zu commands; active scene hash %s\n", applied, s.active() != nullptr ? std::to_string(s.active()->doc->content_hash()).c_str() : "-");
         return 0;
+    }
+    if (const auto* c = find_editor_command(s, args[0]); c && c->extension) {
+        for (const auto& param : c->params) {
+            if (param.type != "string") continue;
+            const auto* v = params.find(param.name);
+            if (!v || v->type() == core::json::Type::String) continue;
+            for (const auto arg : args) {
+                if (arg.starts_with(param.name) && arg.substr(param.name.size()).starts_with('=')) {
+                    params.set(std::string(param.name), core::json::Value(arg.substr(param.name.size() + 1)));
+                    break;
+                }
+            }
+        }
     }
     const CommandResult r = s.run(args[0], params);
     if (!r.ok) {
@@ -660,7 +675,7 @@ bool editor_persons_run(std::span<const std::string_view> editor_args) {
 ToolSurface attach_surface(std::span<const std::string_view> editor_args) { return parse_editor_args(editor_args).serve ? ToolSurface::Full : ToolSurface::Channel; }
 }  // namespace jage::editor
 
-JAGE_COMMAND_HELP("edit", "editor", "run an editor command headless against a project, or replay a command log", "<command> [--project <folder>] [--trust-extensions | --no-extensions] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> | list", &jage::editor::cmd_edit, &jage::editor::edit_help, None,
+JAGE_COMMAND_HELP("edit", "editor", "run an editor command headless against a project, or replay a command log", "<command> [--project <folder>] [--trust-extensions | --no-extensions] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> [--project <folder>] | list [--project <folder>]", &jage::editor::cmd_edit, &jage::editor::edit_help, None,
              {.values = "scene", .paths = "project log", .flags = "trust-extensions no-extensions"});
 JAGE_COMMAND("editor", "editor", "open the editor on a project (windowed), or run it headless for frames, a layout dump or a screenshot; without a project opens the start view; --mcp-no-code closes the tools declared to run project code for its MCP clients, a list and no sandbox", "[project] [--trust-extensions | --no-extensions] [--headless] [--frames N] [--screenshot <png>] [--size WxH] [--scale N] [--layout-dump] [--show <panel>]... [--run <command> <json>]... [--play [--assembly <dll>]... [--play-screenshot <png>]] [--log <file>] [--log-stdout] [--attach] [--attach-file <json>] [--mcp-allow <folder>]... [--mcp-allow-read <folder>]... [--mcp-no-code] [--created-from <template id>] [--started-at <unix milliseconds>]", &jage::editor::cmd_editor, None,
              {.values = "frames size scale show created-from started-at",
