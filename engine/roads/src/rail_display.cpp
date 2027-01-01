@@ -16,6 +16,7 @@ struct Request {
     std::uint64_t id = 0;
     RailPoint eye;
     double seconds = 0;
+    bool ready = false;
 };
 std::mutex requests_mutex;
 std::map<std::uint64_t,Request> requests;
@@ -24,6 +25,12 @@ std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text
     if (!world || !text || size < 2 || size > 256 || text[0] != '[') return out.copy("false");
     detail::RailFields fields{{text+1,size-1}};
     Request request;
+    if (text[size-1] == ']' && fields.text.find(',') == Text::npos) {
+        if (!fields.take(request.id,']') || !fields.text.empty()) return out.copy("false");
+        std::lock_guard lock(requests_mutex);
+        const auto it = requests.find(scripting::world_of(world).id());
+        return out.copy(it != requests.end() && it->second.id == request.id && it->second.ready ? "true" : "false");
+    }
     auto& eye = request.eye;
     if (!fields.take(request.id,',') || !fields.take(eye.x,',') || !fields.take(eye.y,',') || !fields.take(eye.z,',') || !fields.take(request.seconds,']') ||
         !fields.text.empty() || !(request.seconds >= 0 && request.seconds <= 1e10 && std::abs(eye.x) <= 1e9 && std::abs(eye.z) <= 1e9 &&
@@ -343,6 +350,10 @@ public:
     }
     void collect(renderer::Renderer&, const renderer::ProceduralView&, std::vector<renderer::ProceduralDraw>&) override {}
     void record(renderer::Renderer&, const renderer::ProceduralView&, std::vector<rendergraph::ResourceUse>&) override {}
+    bool unsettled() const noexcept override {
+        for (const auto& [id,display] : displays_) if (display.pending) return true;
+        return false;
+    }
     bool draws_nothing(ecs::World& world) const override {
         std::lock_guard lock(requests_mutex);
         return !requests.contains(world.id()) && !displays_.contains(world.id());
@@ -382,6 +393,10 @@ public:
         if (display.id != request.id) display.failed = false;
         display.id = request.id;
         display.update(renderer,world,materials_,state,request);
+        std::lock_guard lock(requests_mutex);
+        const auto current = requests.find(id);
+        if (current != requests.end() && current->second.id == request.id && current->second.eye == request.eye)
+            current->second.ready = !display.pending && !display.failed && display.layout && display.layout->state == state;
     }
 };
 
@@ -406,7 +421,8 @@ void extension(renderer::Renderer& renderer, bool attach) {
 
 void detail::rail_view(ecs::World& world, std::uint64_t id, RailPoint eye, double seconds) {
     std::lock_guard lock(requests_mutex);
-    requests[world.id()] = {id,eye,seconds};
+    auto& request = requests[world.id()];
+    request = {id,eye,seconds,request.ready && request.id == id && request.eye == eye};
 }
 
 renderer::ProceduralSource& detail::rail_source(renderer::Renderer& renderer) {

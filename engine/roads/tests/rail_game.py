@@ -5,6 +5,8 @@ import math
 import os
 import re
 import shutil
+import struct
+import zlib
 from pathlib import Path
 import subprocess
 import sys
@@ -111,8 +113,21 @@ def station_game(engine, root, views):
     system = Path(__file__).with_name("Station.cs.in").read_text(encoding="utf-8")
     (game / "source/Station.cs").write_text(system.replace("$NETWORK", json.dumps(report["hand"])), encoding="utf-8")
     print(run("script", "build", game))
-    played = run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
-                 "--size", "1920x1080", "--screenshot", root / "station.png", "--fail-on", "error")
+    frame = root / "station.rgba"
+    os.environ["JAGE_RAIL_FRAME"] = str(frame)
+    played = run("play", game, "--offscreen", "--frames", "3600", "--fixed-hz", "30",
+                 "--size", "1920x1080", "--fail-on", "error")
+    del os.environ["JAGE_RAIL_FRAME"]
+    pixels = frame.read_bytes()
+    assert len(pixels) == 1920 * 1080 * 4
+
+    def chunk(name, body):
+        return struct.pack(">I", len(body)) + name + body + struct.pack(">I", zlib.crc32(name + body))
+
+    rows = b"".join(b"\0" + pixels[i:i + 7680] for i in range(0, len(pixels), 7680))
+    header = struct.pack(">2I5B", 1920, 1080, 8, 6, 0, 0, 0)
+    (root / "station.png").write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) +
+                                        chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
     print(played)
     count = re.search(r"(\d+) entities", played)
     assert count and int(count.group(1)) > 100, "The scene must contain the streamed track and its sleeper instances."

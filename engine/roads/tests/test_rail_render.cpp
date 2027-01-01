@@ -178,7 +178,7 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
     const auto stats = [&] { return detail::rail_stats(renderer,w.id()); };
     const auto frame = [&] { source.begin_frame(renderer,w,v.settings); };
     const auto settle = [&] {
-        while (stats().pending) {
+        while (source.unsettled()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
             frame();
         }
@@ -193,6 +193,7 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
         JAGE_CHECK(source.unsettled());
         std::printf("rail pending %d unsettled %d entities %zu\n",stats().pending,source.unsettled(),w.entity_count()-empty);
         settle();
+        JAGE_CHECK(!stats().pending);
         const auto before = stats();
         if (!speed) standing = before;
         else JAGE_CHECK(before.builds == standing.builds && before.mesh == standing.mesh && before.distant == standing.distant);
@@ -216,7 +217,7 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
                 const double time = n/60.;
                 const double z = follow ? 3-time*speed/3.6 : 3;
                 measure(follow ? 1+time : time,z);
-                while (stats().pending) {
+                while (source.unsettled()) {
                     std::this_thread::sleep_for(std::chrono::milliseconds(1));
                     measure(follow ? 1+time : time,z);
                 }

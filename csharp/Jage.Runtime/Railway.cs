@@ -171,6 +171,19 @@ namespace Jage
         }
 
 #if JAGE_ENGINE_SERVICES
+        /// <summary>Whether the renderer has installed the requested cells in this world.</summary>
+        public unsafe bool Ready(World world)
+        {
+            if (!Available || !Engine.Attached) return false;
+            Span<byte> query = stackalloc byte[32];
+            Span<byte> reply = stackalloc byte[8];
+            var fields = new Request(query);
+            fields.Add(handle);
+            uint size = fields.Finish();
+            fixed (byte* service = "rail-view"u8, input = query, output = reply)
+                return Engine.Api->module_request(world.Checked, service, 9, input, size, output, 8) == 4 && reply[0] == 't';
+        }
+
         /// <summary>Show the departure in the presented world and stream cells around the eye. Call every frame.</summary>
         public unsafe bool Show(World world, Vec3d eye, double seconds)
         {

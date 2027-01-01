@@ -7,6 +7,9 @@ namespace RailTrip
         private Railway? line;
         private RailWheelSound? wheels;
         private double previous;
+        private readonly string? output = System.Environment.GetEnvironmentVariable("JAGE_RAIL_FRAME");
+        private Jage.Rendering.ScreenCaptureRequest? capture;
+        private System.Threading.Tasks.Task? save;
 
         public void Declare(SystemBuilder b) => b.Name("Station").Group(SystemGroup.Presentation);
 
@@ -22,6 +25,7 @@ namespace RailTrip
         {
             if (line == null || !line.Ok) return;
             double seconds = ctx.ElapsedTime * 2;
+            if (output != null) seconds = System.Math.Min(14, seconds);
             if (!line.Show(ctx.World, new Vec3d(236, 7, 9), seconds) ||
                 !line.Sample(0, 0, seconds, previous, out var car))
             {
@@ -30,6 +34,12 @@ namespace RailTrip
             }
             wheels?.Update(in car);
             previous = seconds;
+            if (output == null || seconds < 14 || !line.Ready(ctx.World)) return;
+            capture ??= Screen.Capture();
+            if (!capture.IsDone) return;
+            if (capture.Bytes == null || capture.Width != 1920 || capture.Height != 1080) { Application.Quit(1); return; }
+            save ??= System.IO.File.WriteAllBytesAsync(output, capture.Bytes);
+            if (save.IsCompleted) Application.Quit(save.IsCompletedSuccessfully ? 0 : 1);
         }
 
         public void OnDestroy()
