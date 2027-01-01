@@ -249,6 +249,18 @@ bool is_player_binary_name(std::string_view name) {
     return name == "jage" || name == "jage.exe" || name == "jage-player" || name == "jage-player.exe";
 }
 
+// The program of a built game has the game's name: the largest file at the top of the build, or in an application's folder of programs, that the runtime has under no name of its own.
+const build::ChunkedFile* game_program(const build::ChunkIndex& built, const build::ChunkIndex& runtime) {
+    const build::ChunkedFile* program = nullptr;
+    for (const build::ChunkedFile& f : built.files) {
+        const std::string_view name = platform::file_name(f.path), folder = platform::parent_path(f.path);
+        if (!folder.empty() && !folder.ends_with("/Contents/MacOS") && folder != "Contents/MacOS" && !folder.ends_with(".app")) continue;
+        if (std::ranges::any_of(runtime.files, [&](const build::ChunkedFile& r) { return platform::file_name(r.path) == name; })) continue;
+        if (program == nullptr || f.size > program->size) program = &f;
+    }
+    return program;
+}
+
 bool predict_platform_patch(const std::string& shipped_file, std::string_view platform_name, std::string_view home,
                             bool have_old_derivs, const std::set<std::string>& changed_kinds, std::string_view content_unavailable_note,
                             ProjectPatchPrediction& out, std::string& error) {
@@ -286,6 +298,7 @@ bool predict_platform_patch(const std::string& shipped_file, std::string_view pl
                     break;
                 }
             }
+            const build::ChunkedFile* program = game_program(base_rt, raw_rt);
             build::ChunkIndex next_rt;
             next_rt.chunk = shipped.chunk;
             next_rt.platform = std::string(platform_name);
@@ -298,7 +311,7 @@ bool predict_platform_patch(const std::string& shipped_file, std::string_view pl
                         break;
                     }
                 }
-                if (match == nullptr && platform::extension(bf.path).empty() && fallback_bin != nullptr) match = fallback_bin;
+                if (match == nullptr && &bf == program) match = fallback_bin;
                 if (match != nullptr) {
                     build::ChunkedFile aligned = *match;
                     aligned.path = bf.path;

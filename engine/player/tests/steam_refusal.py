@@ -16,6 +16,7 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "ci"))
+from built_game import built_game  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
 
 TIMEOUT_S = 120
@@ -76,17 +77,6 @@ def make_headless_runtime(src_runtime: str, dst_runtime: str, rid: str) -> None:
         json.dump(rt, f, indent=2)
 
 
-def find_executable(out_dir: str, exe_suffix: str) -> str:
-    for entry in os.listdir(out_dir):
-        if entry.endswith(".app"):
-            macos_dir = os.path.join(out_dir, entry, "Contents", "MacOS")
-            for name in os.listdir(macos_dir):
-                candidate = os.path.join(macos_dir, name)
-                if os.path.isfile(candidate) and not name.endswith(".dylib"):
-                    return candidate
-    return os.path.join(out_dir, f"jage-player{exe_suffix}")
-
-
 def clean_env(home_dir: str) -> dict[str, str]:
     env = {
         k: v
@@ -109,7 +99,6 @@ def run_refusal_cases(
     runtime_dir: str,
     platform_name: str,
     rid: str,
-    exe_suffix: str,
     stub_path: str,
     only_case: str | None = None,
 ) -> None:
@@ -134,7 +123,7 @@ def run_refusal_cases(
         )
         if build.returncode != 0:
             raise AssertionError(f"release jage build failed ({build.returncode}): {build.stdout}{build.stderr}")
-        exe = find_executable(out, exe_suffix)
+        exe = str(built_game(out)[1])
 
         if only_case in (None, "refuse_480"):
             env_480 = dict(base_env, SteamAppId="480")
@@ -211,7 +200,7 @@ def run_refusal_cases(
             )
             if bdev.returncode != 0:
                 raise AssertionError(f"development build with steam_app_id=480 failed ({bdev.returncode}): {bdev.stdout}{bdev.stderr}")
-            exe_dev = find_executable(out_dev, exe_suffix)
+            exe_dev = str(built_game(out_dev)[1])
             pdev = run_cmd([exe_dev, "--headless", "--batch-mode", "--frames", "1", "--fixed-hz", "60"], dict(base_env, SteamAppId="480"), tmp)
             if pdev.returncode != 3 or "Steam is absent" not in pdev.stderr or "SteamAPI_Init failed" not in pdev.stderr:
                 raise AssertionError(
@@ -238,17 +227,16 @@ def run_refusal_cases(
 
 
 def main() -> int:
-    if len(sys.argv) not in (7, 8):
-        print(f"usage: {sys.argv[0]} <jage> <runtime_dir> <platform> <rid> <exe_suffix> <steam_stub> [case]", file=sys.stderr)
+    if len(sys.argv) not in (6, 7):
+        print(f"usage: {sys.argv[0]} <jage> <runtime_dir> <platform> <rid> <steam_stub> [case]", file=sys.stderr)
         return 2
-    only_case = sys.argv[7] if len(sys.argv) == 8 else None
+    only_case = sys.argv[6] if len(sys.argv) == 7 else None
     run_refusal_cases(
         os.path.abspath(sys.argv[1]),
         os.path.abspath(sys.argv[2]),
         sys.argv[3],
         sys.argv[4],
-        sys.argv[5],
-        os.path.abspath(sys.argv[6]),
+        os.path.abspath(sys.argv[5]),
         only_case,
     )
     return 0

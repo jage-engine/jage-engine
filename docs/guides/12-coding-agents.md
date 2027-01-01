@@ -140,7 +140,7 @@ All tests pass: the six of the template and the new one. If the new one is missi
 Build a test version of the game for this computer and tell me where it is.
 ```
 
-On a Mac the app is `builds/macos/Glimmer.app`. On Windows the program is `builds\windows\jage-player.exe`. Start it with a double-click. A test build is for your own computer. For players, [build an app](01-quickstart.md#step-10-build-an-app-for-your-machine).
+On a Mac the app is `builds/macos/Glimmer.app`. On Windows the program is `builds\windows\Glimmer.exe`. Start it with a double-click. A test build is for your own computer. For players, [build an app](01-quickstart.md#step-10-build-an-app-for-your-machine).
 
 ## What AGENTS.md is for
 

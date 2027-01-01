@@ -225,7 +225,7 @@ jage build . --platform windows --development --coreclr --out builds/windows-tes
 
 A build writes into the folder `builds/<platform>` of your project.
 
-The name and the version of your app come from `settings.player` in `project.json`. The template sets `product_name` and `version`. A project can add `company_name`, `bundle_identifier`, `category`, `copyright` and more.
+The name and the version of your app come from `settings.player` in `project.json`. The template sets `product_name` and `version`. A project can add `icon`, `company_name`, `bundle_identifier`, `category`, `copyright` and more. The app carries them on macOS, Windows and Linux.
 
 ## Step 8: Build and run for macOS
 
@@ -268,7 +268,7 @@ Run `jage play . --record-loads loads.json` if code picks assets by name. To inc
 
 Build on a Windows PC with the C++ tools of Visual Studio, which link your game; [your first game](01-quickstart.md#get-the-tools-for-a-build) names the download.
 
-1. In the editor, press `Ctrl+B` (**File > Build And Run**) to build and start `jage-player.exe` on your PC, or open the **Build** panel (**Window > Build**) and click **Build** or **Build & Run**.
+1. In the editor, press `Ctrl+B` (**File > Build And Run**) to build and start `<Name>.exe` on your PC, or open the **Build** panel (**Window > Build**) and click **Build** or **Build & Run**.
 2. The build runs in the background with live progress, a **Cancel** button, and a **Show in Explorer** button when finished pointing to `builds\windows`.
 
 Or use a terminal (add `--launch` to start the built player).
@@ -277,7 +277,7 @@ Or use a terminal (add `--launch` to start the built player).
 jage build . --platform windows --out builds/windows --launch
 ```
 
-The folder holds `jage-player.exe`, your game's code in the folder `game`, your packs and a manifest. Copy the whole folder to another PC to run the game. It needs no extra runtime; [Windows: what a build ships](../manual/28-build.md#windows-what-a-build-ships) says which PCs it runs on. The game is not signed, so Windows may warn when somebody downloads it (SmartScreen). The player opens no console window. Its diagnostics go to `player.log` in the game's data folder, `%APPDATA%\<product name>\client\` (a dedicated server writes `server\`, a second copy of the game running at the same time `client-2\`).
+The folder holds your game as `<Name>.exe`, with its icon and version, your game's code in the folder `game`, your packs and a manifest. Copy the whole folder to another PC to run the game. It needs no extra runtime; [Windows: what a build ships](../manual/28-build.md#windows-what-a-build-ships) says which PCs it runs on. The game is not signed, so Windows may warn when somebody downloads it (SmartScreen). The player opens no console window. Its diagnostics go to `player.log` in the game's data folder, `%APPDATA%\<product name>\client\` (a dedicated server writes `server\`, a second copy of the game running at the same time `client-2\`).
 
 ## Step 10: Build and run on an Android phone
 

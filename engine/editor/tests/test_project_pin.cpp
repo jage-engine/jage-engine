@@ -11,6 +11,8 @@
 #include <vector>
 
 #include "jage/build/build.hpp"
+#include "jage/build/export_install.hpp"
+#include "jage/build/export_lookup.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/build/patch.hpp"
 #include "jage/core/engine_pin.hpp"
@@ -1119,6 +1121,65 @@ JAGE_TEST(project_pin, patch_prediction_from_shipped_index) {
     ed::ProjectUpdateReport r_same;
     JAGE_CHECK(ed::project_update(uo, r_same, error));
     JAGE_CHECK(r_same.patch.size() == 1 && r_same.patch[0].content_available && r_same.patch[0].content_bytes == 0);
+}
+
+// The program of a shipped game has the game's name and the runtime's has not: the prediction still compares the two.
+JAGE_TEST(project_pin, patch_prediction_finds_the_program_by_the_games_name) {
+    namespace b = jage::build;
+    const jage::core::EnginePin cur = jage::core::current_engine_pin();
+    if (!cur.present || cur.commit.empty()) return;
+    const jage::test::TempDir tmp("pin-program", false);
+    const std::string proj = p::join(tmp.path(), "Tide"), home = p::join(tmp.path(), "home");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(proj, "Tide", error) && p::create_directories(p::join(proj, "builds")));
+    write_engine_pin_into(proj, j::Value(j::Object{{"version", j::Value("0.1.0-dev")}, {"commit", j::Value("444455556666")}, {"revision", j::Value(std::uint64_t{1})}}));
+    constexpr std::uint64_t kPlayer = 70000, kLibrary = 300;
+    struct Case { const char* platform; const char* player; const char* library; const char* program; };
+    const Case cases[] = {{"windows", "jage-player.exe", "engine.dll", "Tide.exe"}, {"linux", "jage-player", "libengine.so", "Tide 2.0"}, {"macos", "jage-player", "libengine.dylib", "Tide.app/Contents/MacOS/Tide 2.0"}};
+    for (const Case& c : cases) {
+        const std::string runtime = p::join(tmp.path(), std::string("runtime-") + c.platform), archive = runtime + ".jageexport";
+        JAGE_CHECK(p::create_directories(runtime) && p::write_file(p::join(runtime, c.player), std::vector<std::uint8_t>(kPlayer, 2)) && p::write_file(p::join(runtime, c.library), std::vector<std::uint8_t>(kLibrary, 2)));
+        JAGE_CHECK(p::write_text(p::join(runtime, "runtime.json"), "{\"platform\": \"" + std::string(c.platform) + "\", \"commit\": \"" + b::engine_commit_name() + "\", \"graphics\": \"none\"}\n"));
+        JAGE_CHECK(p::write_text(p::join(runtime, "runtime-notices.json"), R"({"version": 1, "platform": ")" + std::string(c.platform) + R"(", "entries": []})"));
+        b::ExportPackOptions po;
+        po.runtime = runtime;
+        po.out = archive;
+        b::ExportPackResult packed;
+        b::ExportInstallOptions io;
+        io.from = archive;
+        io.home = home;
+        b::InstalledExport installed;
+        const bool ready = b::pack_export(po, packed, error) && b::install_export(io, installed, error);
+        if (!ready) std::printf("    %s\n", error.c_str());
+        JAGE_CHECK(ready);
+        // the shipped game: the program under the game's name and the runtime's library, both of the engine before
+        b::ChunkIndex shipped;
+        shipped.chunk = 1048576;
+        shipped.platform = c.platform;
+        shipped.build_id = "shipped";
+        const std::string folder = std::string(c.platform) == "macos" ? "Tide.app/Contents/MacOS/" : "";
+        for (const auto& [path, size] : {std::pair<std::string, std::uint64_t>{c.program, kPlayer}, {folder + c.library, kLibrary}}) {
+            b::ChunkedFile f;
+            f.path = path;
+            f.cls = "runtime";
+            f.size = size;
+            f.hash = jage::core::sha256(path);
+            f.chunks.push_back(f.hash);
+            shipped.files.push_back(std::move(f));
+        }
+        JAGE_CHECK(p::write_text(p::join(proj, std::string("builds/") + c.platform + ".shipped.json"), j::write(b::index_json(shipped)) + "\n"));
+    }
+    ed::ProjectUpdateOptions uo;
+    uo.project = proj;
+    uo.dry_run = true;
+    uo.skip_csharp = true;
+    uo.override_home = home;
+    ed::ProjectUpdateReport r;
+    JAGE_CHECK(ed::project_update(uo, r, error) && r.patch.size() == std::size(cases));
+    for (const ed::ProjectPatchPrediction& predicted : r.patch) {
+        if (predicted.runtime_bytes != kPlayer + kLibrary) std::printf("    %s: %llu bytes\n", predicted.platform.c_str(), static_cast<unsigned long long>(predicted.runtime_bytes));
+        JAGE_CHECK(predicted.runtime_available && predicted.runtime_bytes == kPlayer + kLibrary);
+    }
 }
 
 // A project from before the pin opens as before, takes this engine by one step and keeps its other members; a version-only pin finds its installed engine.

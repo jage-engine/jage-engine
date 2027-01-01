@@ -1,4 +1,4 @@
-// The Windows exporter: a plain folder with jage-player.exe, or <Name>.scr for a screensaver, which carries the game's icon and version; Microsoft's Direct3D 12 runtime only for a game that wants Windows 10; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
+// The Windows exporter: a plain folder with <Name>.exe, or <Name>.scr for a screensaver, which carries the game's icon and version; Microsoft's Direct3D 12 runtime only for a game that wants Windows 10; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
 #include <algorithm>
 #include <optional>
 
@@ -76,7 +76,7 @@ public:
     }
 
 private:
-    std::string program_file() const { return screensaver_ ? app_file_name(app_.name) + ".scr" : std::string("jage-player.exe"); }
+    std::string program_file() const { return screensaver_ ? app_file_name(app_.name) + ".scr" : app_program_file(app_.name, "windows"); }
     bool screensaver_ = false;
     bool plays_ = false;
     bool windows_10_ = false;

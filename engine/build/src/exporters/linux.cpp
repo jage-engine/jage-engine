@@ -1,4 +1,4 @@
-// The Linux exporter: a plain folder with jage-player; its SPIR-V compiles on every host, its C# links on Linux, and on macOS with the engine's own linker (manual 28, "Hosts and targets").
+// The Linux exporter: a plain folder with <Name>; its SPIR-V compiles on every host, its C# links on Linux, and on macOS with the engine's own linker (manual 28, "Hosts and targets").
 #include <algorithm>
 
 #include "../elf_needs.hpp"
@@ -6,6 +6,7 @@
 #include "builtin.hpp"
 #include "desktop_launch.hpp"
 #include "ilc.hpp"
+#include "jage/build/app.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/core/engine_part.hpp"
@@ -66,7 +67,15 @@ public:
     bool check_options(std::string& error) override {
         return detail::desktop_check_launch_options(*in_.options, "linux", error);
     }
-    bool runtime_file(std::string_view rel, LayoutFile& f) const override { return !rel.starts_with("sysroot/") && ExportJob::runtime_file(rel, f); }
+    bool open(const core::json::Value&, const AppSettings& app, std::string&) override {
+        program_ = app_program_file(app.name, "linux");
+        return true;
+    }
+    bool runtime_file(std::string_view rel, LayoutFile& f) const override {
+        if (rel.starts_with("sysroot/") || !ExportJob::runtime_file(rel, f)) return false;
+        if (f.executable) f.path = program_;
+        return true;
+    }
     // the C library the written files ask for, the file that asks for the newest, and the system libraries that are not the C library's own
     bool finish_layout(BuildResult& result, const WriteChanged&, std::string& error) override {
         std::uint32_t glibc = 0;
@@ -75,7 +84,7 @@ public:
         for (const BuildFile& f : result.files) {
             std::vector<std::uint8_t> bytes;
             detail::ElfNeeds needs;
-            if (!f.path.ends_with("jage-player") && f.path.find(".so") == std::string::npos) continue;
+            if (f.path != program_ && f.path.find(".so") == std::string::npos) continue;
             if (!platform::read_file(platform::join(result.layout, f.path), bytes)) { error = "cannot read " + f.path + " of the written layout"; return false; }
             if (!detail::read_elf_needs(bytes, needs)) continue;
             if (needs.glibc > glibc) { glibc = needs.glibc; asks = f.path; }
@@ -98,6 +107,9 @@ public:
                                       " of the Steam Runtime 3: it does not start on an older system; a client for players is built with the portable engine (manual 28, \"Linux clients\")");
         return true;
     }
+
+private:
+    std::string program_;
 };
 
 class LinuxExporter final : public Exporter {

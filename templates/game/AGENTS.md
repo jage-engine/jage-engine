@@ -29,7 +29,7 @@ __TITLE__ is a game on the JAGE engine. This file names the commands; the how is
 - Run the tests: `jage script test --project .`
 - Play in a window: `jage play .`
 - Play without a window, for a check: `JAGE_BATCH=1 jage play . --offscreen --frames 120 --fixed-hz 60 --json`
-- Ship: `jage build . --platform macos --out builds/macos` writes `builds/macos/__TITLE__.app`; `--platform windows` and `--platform linux` on those hosts write a folder with `jage-player` in it.
+- Ship: `jage build . --platform macos --out builds/macos` writes `builds/macos/__TITLE__.app`; `--platform windows` and `--platform linux` on those hosts write a folder with the program `__TITLE__.exe` or `__TITLE__` in it.
 - Edit the scene from the command line: `jage edit <command> --project . --scene main key=value`, for example `jage edit scene.tree --project . --scene main`.
 
 ## Rules

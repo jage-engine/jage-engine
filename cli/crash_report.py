@@ -12,6 +12,7 @@ import unittest
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "tools/ci"))
+from built_game import built_game  # noqa: E402
 from graphics_device import device_declared, no_device  # noqa: E402
 from test_temp import temp_dir  # noqa: E402
 
@@ -126,8 +127,7 @@ class CrashReport(unittest.TestCase):
                 self.assertFalse(device_declared(), f"a graphics device is declared on this machine and none was made: {output[-2000:]}")
                 self.skipTest("no graphics device: the built game is not checked")
             self.assertEqual(result.returncode, 0, output[-3000:])
-            app = next(out.glob("*.app"), None)
-            program = app / "Contents/MacOS" / app.stem if app else next(p for p in (out / "jage-player.exe", out / "jage-player", *out.glob("*.exe")) if p.exists())
+            program = built_game(out)[1]
 
             def run(**more):
                 return subprocess.run([program, "--headless", "--batch-mode", "--frames", "30", "--fixed-hz", "60"], env=dict(env, **more), cwd=home,

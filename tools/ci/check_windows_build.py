@@ -28,14 +28,14 @@ check_windows_build.py layer <folder>...           no folder holds the debug lay
 check_windows_build.py --self-test                 that check on folders of its own
 check_windows_build.py d3d12 <build> <windows 10 build> <jage>
                                                     <build> holds no D3D12 folder, its manifest and its notices name none,
-                                                    jage-player.exe exports neither D3D12SDKVersion nor D3D12SDKPath, and
+                                                    the game's program exports neither D3D12SDKVersion nor D3D12SDKPath, and
                                                     `jage verify` passes it. In <windows 10 build>, made with
                                                     --windows-10 on, the manifest lists D3D12/D3D12Core.dll with the file's
                                                     size and hash, and `jage verify` passes a copy of the build, fails one
                                                     whose DLL differs in a byte and one without the DLL, naming
                                                     D3D12/D3D12Core.dll each time. Neither holds d3d12SDKLayers.dll, and
-                                                    `jage build info` reads the engine from jage-player.exe's version
-                                                    resource in both
+                                                    `jage build info` reads the engine from the program's version
+                                                    resource in both, where Windows itself reads the game's name and version
 Prints one line per finding and exits 1 when there is one, else one summary line and 0.
 """
 
@@ -381,15 +381,15 @@ def self_test():
             cases.append(("a folder that cannot be read", check_shipped(clean), 1))
         game = Path(tmp) / "game"
         game.mkdir()
-        (game / "jage-player.exe").write_bytes(small_program(["NvOptimusEnablement"]))
-        (game / "manifest.json").write_text('{"files": [{"path": "jage-player.exe"}]}', encoding="utf-8")
+        (game / "Tide.exe").write_bytes(small_program(["NvOptimusEnablement"]))
+        (game / "manifest.json").write_text('{"identity": {"product": "Tide"}, "files": [{"path": "Tide.exe"}]}', encoding="utf-8")
         (game / "THIRD_PARTY_NOTICES.txt").write_text("Third-party software in JAGE and in the games built with it\n", encoding="utf-8")
         cases.append(("a game without the runtime", check_no_d3d12(game), 0))
-        (game / "jage-player.exe").write_bytes(small_program(["D3D12SDKPath", "D3D12SDKVersion", "NvOptimusEnablement"]))
+        (game / "Tide.exe").write_bytes(small_program(["D3D12SDKPath", "D3D12SDKVersion", "NvOptimusEnablement"]))
         cases.append(("its player with both names", check_no_d3d12(game), 2))
         (game / CORE).parent.mkdir()
         (game / CORE).write_bytes(b"x")
-        (game / "manifest.json").write_text(json.dumps({"files": [{"path": CORE}]}), encoding="utf-8")
+        (game / "manifest.json").write_text(json.dumps({"identity": {"product": "Tide"}, "files": [{"path": CORE}]}), encoding="utf-8")
         (game / "THIRD_PARTY_NOTICES.txt").write_text(NOTICE, encoding="utf-8")
         cases.append(("the whole runtime where none belongs", check_no_d3d12(game), 6))
         wrong = [f"{what}: {len(found)} findings, expected {count}: {found}" for what, found, count in cases if len(found) != count]
@@ -439,6 +439,14 @@ def manifest_files(build):
     return {f["path"]: f for f in json.loads((build / "manifest.json").read_text(encoding="utf-8"))["files"]}
 
 
+def identity_of(build):
+    return json.loads((build / "manifest.json").read_text(encoding="utf-8"))["identity"]
+
+
+def program_of(build):
+    return build / (identity_of(build)["product"] + ".exe")
+
+
 def notices_of(build):
     notices = build / "THIRD_PARTY_NOTICES.txt"
     return notices.read_text(encoding="utf-8") if notices.is_file() else ""
@@ -456,26 +464,26 @@ def check_no_d3d12(build):
     notices = notices_of(build)
     if "Third-party software in JAGE" not in notices or "D3D12Core.dll" in notices:
         findings.append("THIRD_PARTY_NOTICES.txt is missing or names D3D12Core.dll, which the build does not carry")
-    player = build / "jage-player.exe"
+    player = program_of(build)
     exported = Image(player).exports() if player.is_file() else dict.fromkeys(SDK_EXPORTS)
     return findings + [f"{player.name} is missing or exports {name}, so Windows looks for a runtime beside it" for name in SDK_EXPORTS if name in exported]
 
 
 def check_marks(build, jage):
-    """The engine and the game's name in the player's version resource, and no software of another platform in the notices."""
+    """The engine, the game's name and its version in the program's version resource, and no software of another platform in the notices."""
     findings = []
     if any(other in notices_of(build) for other in ("for Android (", "for iOS (", "ARCore SDK")):
         findings.append("THIRD_PARTY_NOTICES.txt names software of another platform")
     info = subprocess.run([str(jage), "build", "info", str(build), "--json"], capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
     marks = json.loads(info.stdout)["marks"] if info.returncode == 0 else []
-    if not any(m["file"].endswith("jage-player.exe") and m["engine"] == "JAGE Engine" for m in marks):
-        findings.append(f"jage-player.exe names no engine in its version resource: {info.stdout or info.stderr}")
+    if not any(m["file"].endswith(program_of(build).name) and m["engine"] == "JAGE Engine" for m in marks):
+        findings.append(f"{program_of(build).name} names no engine in its version resource: {info.stdout or info.stderr}")
     if os.name == "nt":
-        product = json.loads((build / "manifest.json").read_text(encoding="utf-8"))["identity"]["product"]
-        said = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;(Get-Item -LiteralPath $env:JAGE_PLAYER).VersionInfo.FileDescription"],
-                              env=dict(os.environ, JAGE_PLAYER=str(build / "jage-player.exe")), capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
-        if said.stdout.strip() != product:
-            findings.append(f"Windows describes jage-player.exe as {said.stdout.strip()!r}, not as {product!r}: {said.stderr.strip()}")
+        product, version = (identity_of(build)[key] for key in ("product", "version"))
+        said = subprocess.run(["powershell", "-NoProfile", "-Command", "[Console]::OutputEncoding=[Text.Encoding]::UTF8;$v=(Get-Item -LiteralPath $env:JAGE_PROGRAM).VersionInfo;$v.FileDescription;$v.ProductName;$v.ProductVersion"],
+                              env=dict(os.environ, JAGE_PROGRAM=str(program_of(build))), capture_output=True, text=True, encoding="utf-8", timeout=300, check=False)
+        if said.stdout.split("\n")[:3] != [product, product, version]:
+            findings.append(f"Windows reads the names and the version {said.stdout.splitlines()} from {program_of(build).name}, not {product!r} twice and {version!r}: {said.stderr.strip()}")
     return findings
 
 
@@ -486,7 +494,7 @@ def check_d3d12_builds(plain, build, jage):
     if code != 0:
         findings.append(f"jage verify fails {plain} (exit {code}): {said[-600:]}")
     core, entry = build / CORE, manifest_files(build).get(CORE)
-    findings += check_d3d12_beside(build, [build / "jage-player.exe"]) + check_marks(build, jage)
+    findings += check_d3d12_beside(build, [program_of(build)]) + check_marks(build, jage)
     if NOTICE not in notices_of(build):
         findings.append(f"THIRD_PARTY_NOTICES.txt lacks the notice for {CORE}")
     if entry is None:

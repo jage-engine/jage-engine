@@ -45,16 +45,8 @@ void emit_line(const BuildOptions& o, bool json, std::string_view line, bool app
     std::fflush(to);
 }
 
-std::string resolve_executable(std::string_view platform, const BuildOptions& o, const BuildResult& r) {
+std::string resolve_executable(std::string_view platform, const BuildResult& r) {
     if (!r.executable.empty() && platform::is_regular_file(r.executable)) return r.executable;
-    const std::string base = r.layout.empty() ? o.out : r.layout;
-    if (platform == "windows") {
-        const std::string exe = platform::join(base, "jage-player.exe");
-        if (platform::is_regular_file(exe)) return exe;
-        const std::string alt = platform::join(o.out, "jage-player.exe");
-        if (platform::is_regular_file(alt)) return alt;
-        return {};
-    }
     if (platform == "macos" && !r.app.empty()) {
         const std::string macos_dir = platform::join(r.app, "Contents/MacOS");
         std::vector<platform::FileInfo> entries;
@@ -66,10 +58,7 @@ std::string resolve_executable(std::string_view platform, const BuildOptions& o,
             }
         }
     }
-    const std::string exe = platform::join(base, "jage-player");
-    if (platform::is_regular_file(exe)) return exe;
-    const std::string alt = platform::join(o.out, "jage-player");
-    return platform::is_regular_file(alt) ? alt : std::string();
+    return {};
 }
 
 }  // namespace
@@ -121,7 +110,7 @@ bool desktop_launch(std::string_view platform, std::string_view display_name, co
     if (host_platform() != platform) {
         error = "--launch for " + std::string(platform) + " runs on " + std::string(platform) + " only (this machine is " + std::string(host_platform()) + ")";
     } else {
-        exe = resolve_executable(platform, options, result);
+        exe = resolve_executable(platform, result);
         if (exe.empty()) {
             error = "built player executable not found in " + options.out;
         } else {

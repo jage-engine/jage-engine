@@ -1640,11 +1640,11 @@ JAGE_TEST(updater, a_content_patch_takes_a_new_version_name_and_icon_and_refuses
         icon.width = icon.height = 1024;
         icon.pixels.resize(std::size_t{1024} * 1024 * 4, 90);
         check(platform::write_file(platform::join(project, "icon.png"), jage::assets::encode_png(icon)), what + "an icon");
-        set({{"icon", "icon.png"}, {"company_name", "Mole & Co"}, {"copyright", "2027 Mole & Co"}});
-        (void)build("renamed", 3, "renamed");
-        check(update("renamed"), what + "another icon, company and copyright: " + error);
+        set({{"icon", "icon.png"}, {"company_name", "Mole & Co"}, {"copyright", "2027 Mole & Co"}, {"product_name", "Alder"}});
+        const std::string renamed = build("renamed", 3, "renamed");
+        check(platform::file_name(renamed) != platform::file_name(installed) && update("renamed"), what + "another icon, company, copyright and name: " + error);
         // a patch is content: the installed program stays as it is
-        check(platform::read_file(installed, after) && after == before, what + "the installed program is untouched");
+        check(platform::read_file(installed, after) && after == before && !platform::exists(platform::join(root, "out/" + std::string(platform::file_name(renamed)))), what + "the installed program is untouched");
         b::ChunkIndex a, c;
         b::PatchReport estimate;
         check(b::index_builds(platform::join(root, "out"), platform::join(root, "newer"), a, c, error) && b::estimate_patch(a, c, platform::join(root, "newer"), {}, estimate, error) && estimate.runtime == 0 && estimate.content > 0, what + "the estimate counts no runtime: " + error);

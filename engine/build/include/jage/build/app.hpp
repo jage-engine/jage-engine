@@ -72,8 +72,10 @@ struct AppSettings {
 
 // Apple bundle identifier rule used by player.bundle_identifier: two or more dot-separated parts of letters, digits and hyphens, non-reserved.
 [[nodiscard]] bool valid_bundle_identifier(std::string_view id) noexcept;
-// The file name of a game's bundle and executable: its name without path separators and control characters.
+// The file name of a game's bundle and program, one rule for every system: its name without the characters and device names Windows refuses, at most 200 bytes.
 [[nodiscard]] std::string app_file_name(std::string_view name);
+// The program of a build that is a plain folder: that name with .exe on Windows; elsewhere with .bin when the folder holds another file of the name.
+[[nodiscard]] std::string app_program_file(std::string_view name, std::string_view platform);
 // The principal class of a screensaver bundle (engine/player/app/saver_macos.mm), which the system's screensaver host instantiates.
 inline constexpr std::string_view kSaverClass = "JageSaverView";
 // The macOS runtime's screensaver program (engine/player/app/saver_macos.mm): only a <Name>.saver carries it.

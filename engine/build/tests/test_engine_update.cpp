@@ -433,7 +433,8 @@ JAGE_TEST(engine_update, oversized_runtime_and_incompatible_updates_are_refused)
     JAGE_CHECK(!b::update_build_runtime(abi_build, rt_minor, p::join(dir, "abi-bad"), dev_key, bad_rep, error) && error.find("minor version") != std::string::npos);
     const std::string rt_patch = make_standin_runtime(p::join(dir, "rt-patch"), "linux", "0.1.1", "bbb", base_player);
     b::RuntimeUpdateReport ok_rep;
-    JAGE_CHECK(b::update_build_runtime(abi_build, rt_patch, p::join(dir, "abi-ok"), dev_key, ok_rep, error) && ok_rep.before_engine == "0.1.0+aaa" && ok_rep.after_engine == "0.1.1+bbb");
+    JAGE_CHECK(b::update_build_runtime(abi_build, rt_patch, p::join(dir, "abi-ok"), dev_key, ok_rep, error) && ok_rep.before_engine == "0.1.0+aaa" && ok_rep.after_engine == "0.1.1+bbb" &&
+               p::exists(p::join(dir, "abi-ok/jage-player")));  // the name the older build had
 
     // 4) Release build with an unkeyed player slot receives the release public key on runtime update.
     b::BuildOptions rel_bo = bo;
@@ -447,7 +448,7 @@ JAGE_TEST(engine_update, oversized_runtime_and_incompatible_updates_are_refused)
     const std::string rel_v2 = p::join(dir, "rel-v2");
     JAGE_CHECK(b::update_build_runtime(rel_bo.out, rt_rel2, rel_v2, other_key, rel_rep, error));
     std::vector<std::uint8_t> keyed_player;
-    JAGE_CHECK(p::read_file(p::join(rel_v2, "jage-player"), keyed_player));
+    JAGE_CHECK(p::read_file(p::join(rel_v2, "EngineUpdateTest"), keyed_player));
     std::string baked;
     JAGE_CHECK(b::read_player_key(keyed_player, baked) && baked == other_key.public_hex());
     b::VerifyReport rel_ver;
@@ -677,9 +678,9 @@ JAGE_TEST(engine_update, shader_pack_mismatch_legacy_framework_atomic_swap_and_g
     copy_tree(built, p::join(dir, "server-build"));
     edit_manifest(p::join(dir, "server-build"), [](j::Value& m) { m.find("player")->set("role", j::Value("server")); });
     JAGE_CHECK(b::update_build_runtime(p::join(dir, "server-build"), rt_sides, p::join(dir, "server-out"), dev_key, sh_rep, error));
-    JAGE_CHECK(p::read_file(p::join(dir, "server-out/jage-player"), side_player) && side_player == server_player && !p::exists(p::join(dir, "server-out/server")));
+    JAGE_CHECK(p::read_file(p::join(dir, "server-out/EngineUpdateTest"), side_player) && side_player == server_player && !p::exists(p::join(dir, "server-out/server")));
     JAGE_CHECK(b::update_build_runtime(built, rt_sides, p::join(dir, "client-out"), dev_key, sh_rep, error));
-    JAGE_CHECK(p::read_file(p::join(dir, "client-out/jage-player"), side_player) && side_player == base_player && !p::exists(p::join(dir, "client-out/server")));
+    JAGE_CHECK(p::read_file(p::join(dir, "client-out/EngineUpdateTest"), side_player) && side_player == base_player && !p::exists(p::join(dir, "client-out/server")));
     std::vector<std::uint8_t> marked = base_player;
     for (const char c : std::string_view("JAGE-SERVER-ONLY:rules/anticheat;")) marked.push_back(static_cast<std::uint8_t>(c));
     JAGE_CHECK(p::write_file(p::join(rt_sides, "jage-player"), marked));
@@ -697,7 +698,7 @@ JAGE_TEST(engine_update, shader_pack_mismatch_legacy_framework_atomic_swap_and_g
         const std::string out = from + "-out";
         const bool ok = b::update_build_runtime(from, rt_fw, out, dev_key, sh_rep, error);
         if (!ok) std::printf("    %s\n", error.c_str());
-        return ok && p::read_file(p::join(out, "jage-player"), got_player);
+        return ok && p::read_file(p::join(out, "EngineUpdateTest"), got_player);
     };
     copy_tree(built, p::join(dir, "fw-asm"));
     edit_manifest(p::join(dir, "fw-asm"), [](j::Value& m) {

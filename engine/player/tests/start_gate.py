@@ -24,6 +24,7 @@ import time
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "tools", "ci"))
+from built_game import built_game  # noqa: E402
 from child_stop import start_child, stop_children  # noqa: E402
 
 JAGE = os.path.abspath(sys.argv[1])
@@ -113,11 +114,8 @@ def run_cmd(args, env, timeout_s, what):
 
 
 def layout_of(build_dir):
-    apps = [n for n in os.listdir(build_dir) if n.endswith(".app")]
-    if apps:
-        name = apps[0][:-4]
-        return os.path.join(build_dir, apps[0], "Contents", "Resources"), os.path.join(build_dir, apps[0], "Contents", "MacOS", name)
-    return build_dir, os.path.join(build_dir, "jage-player.exe" if os.name == "nt" else "jage-player")
+    layout, program = built_game(build_dir)
+    return str(layout), str(program)
 
 
 def write_project(proj_dir, name, cs_source, with_plugin=True):

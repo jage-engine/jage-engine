@@ -3555,7 +3555,7 @@ JAGE_TEST(app, a_macos_client_is_an_application_bundle) {
     JAGE_CHECK(b::set_app_setting(settings.settings(), "icon", j::Value(""), error) && settings.save(error));
     o.server = true;
     o.out = p::join(dir, "server");
-    JAGE_CHECK(listed_build(o, over, error) && over.app.empty() && p::exists(p::join(o.out, "jage-player")) && p::exists(p::join(o.out, "manifest.json")));
+    JAGE_CHECK(listed_build(o, over, error) && over.app.empty() && p::exists(p::join(o.out, "Glim & Fall")) && p::exists(p::join(o.out, "manifest.json")));
     (void)p::remove_directory(dir);
 }
 
@@ -3586,6 +3586,17 @@ JAGE_TEST(app, suspend_save_seconds_is_a_number_field_refused_outside_its_range)
     JAGE_CHECK(!b::set_app_setting(settings, "suspend_save_seconds", j::Value(45.0), error) && error.find("0.1 to 30") != std::string::npos);
     JAGE_CHECK(!b::set_app_setting(settings, "suspend_save_seconds", j::Value("2"), error) && error.find("takes a number") != std::string::npos);
     JAGE_CHECK(b::set_app_setting(settings, "suspend_save_seconds", j::Value(), error) && b::read_app_settings(settings, "Game", app, error) && !app.suspend_save_seconds_set);
+}
+
+// One rule names the file on every system: what Windows takes, never longer than a file system allows, and no name a folder of the build has.
+JAGE_TEST(app, a_games_file_name_works_on_every_system) {
+    const std::pair<const char*, const char*> names[] = {{"F\xC3\xA4hre: \xC3\x9C" "ber/See?", "F\xC3\xA4hre \xC3\x9C" "berSee"}, {" ..Tide\t\"2\" <*|\\>. ", "Tide2"}, {"???", "Game"}, {"con", "con_"}, {"Com7.Tide", "Com7_.Tide"}, {"Com\xC2\xB2", "Com\xC2\xB2_"}, {"LPT\xC2\xB9.Tide", "LPT\xC2\xB9_.Tide"}, {"com\xC2\xB3", "com\xC2\xB3_"}, {"Com\xC2\xB4", "Com\xC2\xB4"}, {"Lpt0", "Lpt0"}, {"Console", "Console"}};
+    for (const auto& [name, file] : names) JAGE_CHECK(b::app_file_name(name) == file && b::app_file_name(b::app_file_name(name)) == file);
+    std::string longest(99, 'x');
+    for (int i = 0; i < 99; ++i) longest += "\xC3\xBC";
+    JAGE_CHECK(b::app_file_name(longest) == longest.substr(0, 199));  // 200 bytes end inside a character
+    JAGE_CHECK(b::app_program_file("Tide", "windows") == "Tide.exe" && b::app_program_file("Tide", "linux") == "Tide" && b::app_program_file("Tide", "macos") == "Tide");
+    JAGE_CHECK(b::app_program_file("Packs", "windows") == "Packs.exe" && b::app_program_file("Packs", "linux") == "Packs.bin" && b::app_program_file("", "linux") == "Game.bin");
 }
 
 // The settings that name a game: defaults, the rules of each field, one field set at a time; the minimum system of a Mach-O program.
@@ -3894,7 +3905,7 @@ JAGE_TEST(extras, layout_extras_are_copied_and_a_stranger_is_named) {
     // a server build is a plain folder: the extras sit beside the player, and one named like a file of the build is refused
     o.server = true;
     o.out = p::join(dir, "server");
-    JAGE_CHECK(listed_build(o, r, error) && p::exists(p::join(o.out, "README.txt")) && p::exists(p::join(o.out, "jage-player")));
+    JAGE_CHECK(listed_build(o, r, error) && p::exists(p::join(o.out, "README.txt")) && p::exists(p::join(o.out, "Renamed")));
     JAGE_CHECK(p::write_text(p::join(project, "layout-extras/player.json"), "{}") && !listed_build(o, r, error) && error.find("layout-extras/player.json is a file the build writes itself") != std::string::npos);
     // bug: a folder with another project's bundle counted as an earlier build and was emptied; it is refused and keeps every file
     const std::string other = p::join(dir, "other"), shared = p::join(dir, "shared");
@@ -6125,7 +6136,7 @@ JAGE_TEST(build_storefront, layouts_share_code_and_content_and_name_the_selected
     JAGE_CHECK(epic_manifest.find("player")->find("store_settings")->find("achievements")->find("first")->as_string() == "E_FIRST");
     const std::string release = p::join(dir, "release");
     const p::ProcessResult command = package_fixture::cli({"release", "epic", "--organization", "org", "--product", "product", "--artifact", "artifact", "--client", "client",
-                                                            "--build", options.out, "--launch", "jage-player", "--args", "a\xe2\x80\x98-b\xe2\x80\x99", "--out", release}, {});
+                                                            "--build", options.out, "--launch", "River.exe", "--args", "a\xe2\x80\x98-b\xe2\x80\x99", "--out", release}, {});
     JAGE_CHECK(command.exit_code == 0);
     JAGE_CHECK(p::read_text(p::join(release, "upload_epic.ps1"), text));
     JAGE_CHECK(text.contains("a\xe2\x80\x98\xe2\x80\x98-b\xe2\x80\x99\xe2\x80\x99"));

@@ -9,7 +9,7 @@ namespace RunnerFixture
         [Test]
         public void ABuiltServersOwnServerFlagNeverNamesTheServer()
         {
-            string[] built = { "/game/jage-player", "--server", "--", "--server", "harbour", "--port", "0" };
+            string[] built = { "/game/Harbour", "--server", "--", "--server", "harbour", "--port", "0" };
             Expect.Equal("harbour", SessionBootstrap.Arg(built, "--server"));
             Expect.Equal("0", SessionBootstrap.Arg(built, "--port"));
             Expect.Equal("harbour", ServerSettings.FromArguments(built)?.Name);
@@ -29,7 +29,7 @@ namespace RunnerFixture
             string[] own = { "--server", "harbour", "--kill-y", "-5" };
             Expect.Equal("harbour", SessionBootstrap.Arg(own, "--server"));
             Expect.Equal("-5", SessionBootstrap.Arg(own, "--kill-y"));
-            Expect.Null(SessionBootstrap.Arg(new[] { "jage-player", "--server", "--frames", "30" }, "--server"));
+            Expect.Null(SessionBootstrap.Arg(new[] { "Harbour", "--server", "--frames", "30" }, "--server"));
         }
 
         [Test]
