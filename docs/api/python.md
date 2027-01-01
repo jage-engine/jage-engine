@@ -6239,6 +6239,7 @@ No fields (a tag).
 | `cache_server` | `jage cache-server` | serve a content-addressed derivation cache with tokens, https, a size-bounded store and an S3 bucket behind it, and in library mode the shared asset library |
 | `camera` | `jage camera` | list a scene's cameras in render order, choose the effects a named camera draws, or turn a screen point into a world ray and a world point into viewport and screen points through it |
 | `camera_rig` | `jage camera-rig` | Measure composed camera rigs and run character starter-kit fixtures |
+| `canvas_bench` | `jage canvas-bench` | time what a touched tile of a tool's canvas costs on the card and on the calling thread, at 2048, 4096 and 8192 texels a side |
 | `content` | `jage content` | a content patch's plan against a build's content (plan; --fetch also downloads it and measures the fetch), and the release a build runs with its kept patch: build, sequence, world version, each chunk's release (release) |
 | `contract` | `jage contract` | print the tool contract's number, this engine's version, commit, system and profile, and the feature ids it serves (manual 02, "The tool contract") |
 | `crash` | `jage crash` | list, show or reveal the crash reports of the editor, of jage commands or of a finished game on this machine |

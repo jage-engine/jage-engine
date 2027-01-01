@@ -14,6 +14,7 @@
 #include <thread>
 #include <vector>
 
+#include "canvas_paint.hpp"
 #include "package_fixture.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
@@ -2529,6 +2530,105 @@ JAGE_TEST(world, a_texture_set_written_over_three_seconds_changes_its_objects_on
                     static_cast<double>(last - start) / 1e9, states.size() - 1, static_cast<double>(changed - last) / 1e6);
         JAGE_CHECK(written == SetPanels::kMaps.size() && waited && states.size() == 2 && states.back() == after && changed > last);
     }
+}
+
+namespace {
+// The panel a hundred times, each copy in a cell of its own of a square view: the channel a cell's pixels show alone, counted by cell.
+struct HundredPanels {
+    static constexpr std::uint32_t kSide = 1000, kCells = 10;
+    PicturedPanel panel{NamedBy::Material};
+    bool ok = panel.ok && repeat();
+    std::unique_ptr<PaintedView> view = ok ? std::make_unique<PaintedView>(panel, false) : nullptr;
+
+    bool open() {
+        if (view == nullptr || !view->e.ok) return false;
+        view->scene.set_size(kSide, kSide);
+        return view->until([&] { return every(0, kCells * kCells, 2000); });
+    }
+    std::array<std::size_t, kCells * kCells> cells(std::size_t channel) {
+        std::array<std::size_t, kCells * kCells> out{};
+        std::vector<std::uint8_t> pixels;
+        std::string error;
+        if (!view->scene.read_display(pixels, error, false) || view->scene.width() != kSide || pixels.size() < std::size_t{kSide} * kSide * 4) return out;
+        for (std::uint32_t y = 0; y < kSide; ++y)
+            for (std::uint32_t x = 0; x < kSide; ++x) {
+                const std::uint8_t* const c = pixels.data() + (std::size_t{y} * kSide + x) * 4;
+                if (c[channel] > c[(channel + 1) % 3] + 80 && c[channel] > c[(channel + 2) % 3] + 80) ++out[std::size_t{y / (kSide / kCells)} * kCells + x / (kSide / kCells)];
+            }
+        return out;
+    }
+    // that many cells show the channel in at least so many pixels
+    bool every(std::size_t channel, std::size_t wanted, std::size_t pixels) {
+        const auto all = cells(channel);
+        return static_cast<std::size_t>(std::ranges::count_if(all, [&](std::size_t n) { return n >= pixels; })) == wanted;
+    }
+    [[nodiscard]] jage::editor::ToolCanvas::Desc canvas(std::uint32_t side) const {
+        jage::editor::ToolCanvas::Desc d;
+        d.width = d.height = side;
+        d.maps.resize(1);
+        d.maps[0].place = jage::renderer::ToolTexturePlace::map(*view->e.s.assets()->manifest_snapshot(), panel.source);
+        return d;
+    }
+
+private:
+    bool repeat() const {
+        jage::scene::Document doc;
+        std::vector<jage::scene::Issue> issues;
+        const std::string scene = p::join(panel.dir.path(), "scenes/main");
+        if (!doc.load(scene, issues) || doc.find_name("Panel") == nullptr) return false;
+        const jage::scene::LocalId first = doc.find_name("Panel")->id;
+        const double cell = 2 * 2 * std::tan(3.14159265358979 / 6) / kCells;  // of what a camera 2 m before the panels sees at 60 degrees
+        for (std::uint32_t i = 0; i < kCells * kCells; ++i) {
+            const jage::scene::LocalId id = i == 0 ? first : doc.create("Panel " + std::to_string(i), {}).id;
+            if (i != 0) doc.find(id)->components = doc.find(first)->components;
+            const auto at = [&](std::uint32_t n) { return j::Value((n + 0.5 - kCells / 2.0) * cell); };
+            doc.find(id)->components["Transform"] = obj({{"position", j::Value(j::Array{at(i % kCells), at(i / kCells), j::Value(0)})}, {"scale", j::Value(j::Array{j::Value(0.09), j::Value(0.09), j::Value(0.09)})}});
+        }
+        return doc.save(scene, issues);
+    }
+};
+}  // namespace
+
+// A tool draws one tile of a 4,096 map: every copy of the object has it in the next picture.
+JAGE_TEST(world, a_stroke_into_one_tile_of_a_canvas_is_on_a_hundred_copies_in_the_next_picture) {
+    if (!jage::test::require_native_backend("the Scene view")) return;
+    HundredPanels h;
+    JAGE_CHECK(h.ok && h.open());
+    if (!h.ok || h.view->renderer() == nullptr) return;
+    JAGE_CHECK(h.every(0, 100, 2000));
+    jage::rhi::Device& device = *h.view->scene.device();
+    jage::test::CanvasPaint paint(device);
+    std::string error;
+    const auto canvas = jage::editor::ToolCanvas::create(device, h.canvas(4096), error);
+    JAGE_CHECK(canvas != nullptr);
+    if (canvas == nullptr) { std::printf("    %s\n", error.c_str()); return; }
+    JAGE_CHECK(h.every(0, 100, 2000));  // nothing is shown before the first draw
+    JAGE_CHECK(canvas->draw(canvas->all_tiles(), jage::test::CanvasPaint::fill(*canvas, {0, 1, 0, 1}), error) && h.view->step());
+    JAGE_CHECK(h.every(1, 100, 2000) && h.every(2, 0, 1));
+    const jage::editor::ToolCanvas::Tile tile{9, 6};
+    JAGE_CHECK(canvas->draw(std::span(&tile, 1), paint.stamp(*canvas, {0, 0, 255, 255}, 4), error) && h.view->scene.stale() && h.view->step());
+    JAGE_CHECK(h.every(2, 100, 4) && h.every(1, 100, 2000) && device.gpu_errors() == 0);
+}
+
+// The tool is closed, or leaves on an error in the middle of its work: the next picture has the project's map again.
+JAGE_TEST(world, the_projects_map_is_back_when_a_tool_closes_or_ends_with_an_error) {
+    if (!jage::test::require_native_backend("the Scene view")) return;
+    HundredPanels h;
+    JAGE_CHECK(h.ok && h.open());
+    if (!h.ok || h.view->renderer() == nullptr) return;
+    std::string error;
+    const auto tool = [&](bool fails) {
+        const auto canvas = jage::editor::ToolCanvas::create(*h.view->scene.device(), h.canvas(512), error);
+        if (canvas == nullptr || !canvas->draw(canvas->all_tiles(), jage::test::CanvasPaint::fill(*canvas, {0, 0, 1, 1}), error)) return false;
+        JAGE_CHECK(h.view->step() && h.every(2, 100, 2000));
+        const jage::editor::ToolCanvas::Tile tile{fails ? 2u : 1u, 0};
+        return canvas->draw(std::span(&tile, 1), jage::test::CanvasPaint::fill(*canvas, {0, 1, 0, 1}), error);
+    };
+    for (const bool fails : {false, true}) {
+        JAGE_CHECK(tool(fails) == !fails);
+        JAGE_CHECK(h.view->step() && h.every(0, 100, 2000) && h.every(2, 0, 1) && h.every(1, 0, 1));
+    }
+    JAGE_CHECK(error == "the canvas has no tile 2, 0");
 }
 
 // Bug: in a scene without a streamed world a shader global kept its old picture in the Game view, and another name of a picture its old sampler.

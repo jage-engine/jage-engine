@@ -387,6 +387,9 @@ def camera(*args: str) -> CliResult:
 def camera_rig(*args: str) -> CliResult:
     "Measure composed camera rigs and run character starter-kit fixtures (CLI: jage camera-rig bench [--samples N] [--json] | first-person [--json] | top-down [--json] | kits [--kit all|third-person|first-person|top-down] [--json])"
 
+def canvas_bench(*args: str) -> CliResult:
+    "time what a touched tile of a tool's canvas costs on the card and on the calling thread, at 2048, 4096 and 8192 texels a side (CLI: jage canvas-bench [--size N] [--tiles N] [--runs N] [--backend <b>])"
+
 def content(*args: str) -> CliResult:
     "a content patch's plan against a build's content (plan; --fetch also downloads it and measures the fetch), and the release a build runs with its kept patch: build, sequence, world version, each chunk's release (release) (CLI: jage content plan --base <dir> --origin <o> [--trusted-key <hex>] [--cache <dir>] [--platform <name>] [--fetch] | release --base <build> --cache <dir> [--world <name>] [--trusted-key <hex>])"
 
