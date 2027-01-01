@@ -504,7 +504,7 @@ Use a strip of type `track` with use `rail`, as in `railway`. An optional `overh
 
 On the way alone use `divertFrom`, `divertTo` for the switch at either attachment, `bufferFrom`, `bufferTo` for stops at free ends and `closed` for crossing gates. Each defaults to false. Add `"train":{"cars":6,"speed":80,"stops":[200,520],"dwell":15}` inside `rail` to start a train from this way. Give a whole count from 1 to 65536 and a nonnegative speed in km/h up to 100000000. Optional stops are increasing positive distances travelled in metres up to 100000000. Dwell is 0 to 86400 seconds, default 15.
 
-Give a stretch a `platform` with `side` equal to `left`, `right` or `both`, `distance` from the centre (0.5 to 20, default 1.7) and `height` above the boarding reference (0 to 3, default 0.55). Reversing exchanges sides and end settings. A split keeps the train on the first piece. Join pieces with matching track settings.
+Give a stretch a `platform` with `side` equal to `left`, `right` or `both`, `distance` from the centre (0.5 to 20, default 1.7) and `height` above the boarding reference (0 to 3, default 0.55). The distance sets the face of a 280 mm edge stone. Its underside projects 90 mm beyond the wall. The warning stripe runs 430 mm from the face. Slab joints appear within 60 m. Reversing exchanges sides and end settings. A split keeps the train on the first piece. Join pieces with matching track settings.
 
 ### Railway frames
 

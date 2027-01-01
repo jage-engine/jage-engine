@@ -29,6 +29,7 @@ struct Painter {
     void bed(const RailFrame& a, const RailFrame& b, double x, double y, double head,
              double right, double left, double right_end, double left_end, RailPoint eye, double pitch);
     void mast(RailFrame row, int side);
+    void platform(RailFrame a, RailFrame b, double x, double height, int side, bool first, bool last, bool close);
     void buffer(RailFrame row, bool from);
     void barrier(const RailSignal& signal, double width);
 };

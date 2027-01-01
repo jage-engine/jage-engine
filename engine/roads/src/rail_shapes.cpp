@@ -118,6 +118,44 @@ void Painter::mast(RailFrame row, int side) {
     for (int i = 0; i < 4; ++i) box(Mat::metal,dark,shifted(row,0,5.47+i*0.07),0.14,0.05,0.14);
 }
 
+void Painter::platform(RailFrame a, RailFrame b, double x, double height, int side, bool first, bool last, bool close) {
+    const auto offset = [&](double u) { return x+side*u; };
+    const auto wall = [&](double u, double top, double bottom, Colour colour) {
+        strip(Mat::concrete,colour,a,b,offset(u),height+top,offset(u),height+bottom);
+    };
+    const auto course = [&](double l, double u, double h, Colour colour, bool seam) {
+        if (side < 0) std::swap(l,u);
+        const auto start = seam && close ? shifted(a,0,0,std::min(0.012,0.2*length(b.centre-a.centre))) : a;
+        if (seam && close) strip(Mat::concrete,0xff141615,a,start,offset(l),height+h,offset(u),height+h);
+        strip(Mat::concrete,colour,start,b,offset(l),height+h,offset(u),height+h);
+    };
+    const auto joint = 0xff161816;
+    const auto coping = 0xff777b7a;
+    const double bottom = -std::max(1.2,height+0.65);
+    wall(0,0,-0.16,0xff505658);
+    course(0,0.28,0,coping,true);
+    course(0,0.09,-0.16,0xff191b1d,false);
+    wall(0.09,-0.16,bottom,0xff26292c);
+    wall(2.8,0,bottom,0xff353735);
+    if (close) {
+        for (int i = 0; i < 4; ++i) {
+            const double l = 0.28+i*0.63;
+            course(l,l+0.012,0,joint,false);
+            course(l+0.012,l+0.63,0,i%2 ? 0xff474e50 : 0xff505457,true);
+        }
+    } else course(0.28,2.8,0,0xff4b5051,false);
+    const double line = offset(0.43);
+    strip(Mat::paint,yellow,a,b,line-0.05,height+0.003,line+0.05,height+0.003);
+    const auto cap = [&](RailFrame end) {
+        quad(Mat::concrete,0xff383838,end.point(x,height),end.point(offset(2.8),height),
+             end.point(offset(2.8),height-0.16),end.point(x,height-0.16));
+        quad(Mat::concrete,0xff26292c,end.point(offset(0.09),height-0.16),end.point(offset(2.8),height-0.16),
+             end.point(offset(2.8),height+bottom),end.point(offset(0.09),height+bottom));
+    };
+    if (first) cap(a);
+    if (last) cap(b);
+}
+
 void Painter::buffer(RailFrame row, bool from) {
     const double z = from ? 1 : -1;
     for (int side : {-1,1}) {

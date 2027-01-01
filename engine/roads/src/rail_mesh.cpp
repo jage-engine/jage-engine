@@ -237,13 +237,8 @@ void Build::fittings(std::size_t i) {
             const auto a = track.at(m), b = track.at(std::min(edge.to,m+1));
             if (auto* chunk = batch(a.centre)) {
                 Painter paint{*chunk};
-                const double l = std::min(x,x+edge.side*2.8), u = l+2.8;
-                paint.strip(Mat::concrete,cement,a,b,l,h,u,h);
-                paint.strip(Mat::concrete,cement,a,b,l,h-0.98,l,h);
-                paint.strip(Mat::concrete,cement,a,b,u,h,u,h-0.98);
-                const double line = x+edge.side*0.32;
-                paint.strip(Mat::paint,yellow,a,b,line-0.05,h+0.004,line+0.05,h+0.004);
-                paint.strip(Mat::paint,white,a,b,std::min(x,x+edge.side*0.14),h+0.004,std::max(x,x+edge.side*0.14),h+0.004);
+                paint.platform(a,b,x,h,edge.side,m == edge.from,m+1 >= edge.to,
+                               length(a.centre-view.eye) < 60 && chunk->level == RailLevel::full);
             }
         }
     }
