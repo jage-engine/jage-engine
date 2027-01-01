@@ -1246,11 +1246,12 @@ private:
             // the document's aids stand in world space until its content, the selection or what they depend on changes; a frame projects them
             const float near_x = std::round(s.camera.x / 10) * 10, near_z = std::round(s.camera.z / 10) * 10;
             const bool icons_on = scene_gizmo_icons_visible(s);
-            const bool kept = !s.playing() && d != nullptr && tape_.doc == doc && tape_.revision == d->revision && tape_.project == s.project_revision() && tape_.marks == s.edit_marks.revision && tape_.helpers == s.helpers.revision && tape_.scene == scene && tape_.icons == icons_on &&
+            const ShownEntities& shown = shown_entities(s, *doc);
+            const bool kept = !s.playing() && d != nullptr && tape_.doc == doc && tape_.revision == d->revision && tape_.shown == shown.serial && tape_.project == s.project_revision() && tape_.marks == s.edit_marks.revision && tape_.helpers == s.helpers.revision && tape_.scene == scene && tape_.icons == icons_on &&
                               tape_.selection == s.selection() && (!tape_.follows_camera || (tape_.near_x == near_x && tape_.near_z == near_z));
             if (!kept) {
                 tape_.aids.clear();
-                tape_.doc = doc; tape_.revision = d != nullptr ? d->revision : 0; tape_.project = s.project_revision(); tape_.marks = s.edit_marks.revision; tape_.helpers = s.helpers.revision; tape_.scene = scene;
+                tape_.doc = doc; tape_.revision = d != nullptr ? d->revision : 0; tape_.shown = shown.serial; tape_.project = s.project_revision(); tape_.marks = s.edit_marks.revision; tape_.helpers = s.helpers.revision; tape_.scene = scene;
                 tape_.selection = s.selection(); tape_.near_x = near_x; tape_.near_z = near_z; tape_.follows_camera = false; tape_.icons = icons_on;
                 Aids record{out, pr, aids.scale, aids.marks, &tape_.aids, &tape_.follows_camera};
                 paint_colliders(s, record, *doc);
@@ -1265,7 +1266,7 @@ private:
                     if (concealed(s, *doc, id)) continue;
                     const scene::Entity* ent = doc->find(id);
                     if (ent == nullptr || scene_gizmo_icon_kind(*ent) != ComponentIconKind::None) continue;
-                    if (scene && !marked_entity(*ent)) continue;  // a drawn mesh shows itself and its outline
+                    if (scene && shown.ids.contains(id.value)) continue;  // what draws shows itself and its outline
                     float at[3];
                     entity_position(s, *doc, id, at);
                     const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
@@ -2629,7 +2630,7 @@ private:
     // The document's aids in world space and what they were made from (manual 14, "Large scenes").
     struct AidTape {
         const scene::Document* doc = nullptr;
-        std::uint64_t revision = 0, project = 0, marks = 0, helpers = 0;
+        std::uint64_t revision = 0, project = 0, marks = 0, helpers = 0, shown = 0;
         std::vector<scene::LocalId> selection;
         bool scene = false, follows_camera = false, icons = true;
         float near_x = 0, near_z = 0;  // the camera to 10 m, for an aid that follows it

@@ -388,7 +388,7 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         const TextureHandle th = dev_.create_texture(td, ramp.rgba);
         if (th.valid()) gradient_ramps_.emplace(ramp.key, Pooled{th, ResourceState::ShaderRead, frames_});
     }
-    // the images and glyph pages read through the bindless table, declared to the pass: their copies may lie in an earlier submit (a settle)
+    // every texture read through the bindless table, declared to the pass: what writes it may lie in an earlier submit (a settle, a view's picture)
     used_.clear();
     for (const DrawBatch& b : list.batches()) {
         if (b.texture == 0) continue;
@@ -396,6 +396,8 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         if (!t.valid()) t = images_->glyph_page(b.texture);
         if (!t.valid()) {
             if (const auto it = gradient_ramps_.find(b.texture); it != gradient_ramps_.end()) t = it->second.texture;
+            else if (const auto atlas = textures_.find(b.texture); atlas != textures_.end()) t = atlas->second;
+            else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && dev_.alive(ex->second)) t = ex->second;
         }
         if (t.valid() && std::find(used_.begin(), used_.end(), t) == used_.end()) used_.push_back(t);
     }

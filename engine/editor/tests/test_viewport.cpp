@@ -42,6 +42,7 @@
 #include "jage/editor/gizmo.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/scene_ray.hpp"
 #include "jage/editor/session.hpp"
@@ -78,6 +79,9 @@
 #include "jage/test/held_import.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
+#include "jage/ui/painter.hpp"
+#include "jage/ui/renderer.hpp"
+#include "jage/ui/window_host.hpp"
 #include "jage/vfx/vfx.hpp"
 #include "jage/weather/render.hpp"
 
@@ -3338,6 +3342,179 @@ JAGE_TEST(viewport, overlays_behind_a_mesh_draw_faint_and_a_hidden_marker_neithe
     JAGE_CHECK(pick(s, ex, ey, "replace").ok && selected(s, {f.green}));
     s.select({f.empty}, f.empty);
     JAGE_CHECK(pick(s, ex, ey, "replace").ok && s.primary() == f.empty);
+}
+
+namespace {
+// Prefab instances in a row below one group, left of the fixture's boxes; the last one's prefab holds only an instance itself.
+std::vector<sc::LocalId> place_stones(const Fixture& f, int count) {
+    std::string error;
+    std::vector<sc::Issue> issues;
+    sc::Project project;
+    sc::Document main, stone;
+    JAGE_CHECK(project.open(f.dir, error) && main.load(p::join(f.dir, "scenes/main"), issues));
+    stone.set_name("Stone");
+    stone.set_prefab(true);
+    const sc::LocalId root = stone.create("Stone", {}).id;
+    stone.find(root)->components["Transform"] = json(R"({"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]})");
+    sc::Entity& body = stone.create("Body", root);
+    body.components["Transform"] = json(R"({"position": [0.0, 0.3, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [0.1, 0.1, 0.1]})");
+    body.components["MeshRenderer"] = main.find(f.green)->components.at("MeshRenderer");
+    sc::Document pile;
+    pile.set_name("Pile");
+    pile.set_prefab(true);
+    const sc::LocalId heap = pile.create("Pile", {}).id;
+    pile.find(heap)->components["Transform"] = stone.find(root)->components.at("Transform");
+    sc::Entity& held = pile.create("Stone", heap);
+    held.components["Transform"] = pile.find(heap)->components.at("Transform");
+    held.prefab = std::make_unique<sc::PrefabInstance>();
+    held.prefab->path = "prefabs/Stone";
+    JAGE_CHECK(project.add_document("Stone", "prefab") && stone.save(p::join(f.dir, "prefabs/Stone"), issues));
+    JAGE_CHECK(project.add_document("Pile", "prefab") && pile.save(p::join(f.dir, "prefabs/Pile"), issues) && project.save(error));
+    std::vector<sc::LocalId> stones;
+    const sc::LocalId group = main.create("Stones", {}).id;
+    main.find(group)->components["Transform"] = json(R"({"position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]})");
+    for (int i = 0; i < count; ++i) {
+        sc::Entity& e = main.create("Stone", group);
+        char at[160];
+        std::snprintf(at, sizeof at, R"({"position": [%g, 0.0, 1.0], "rotation": [0.0, 0.0, 0.0, 1.0], "scale": [1.0, 1.0, 1.0]})", -6.0 + 0.3 * i);
+        e.components["Transform"] = json(at);
+        e.prefab = std::make_unique<sc::PrefabInstance>();
+        e.prefab->path = i + 1 < count ? "prefabs/Stone" : "prefabs/Pile";
+        stones.push_back(e.id);
+    }
+    JAGE_CHECK(main.save(p::join(f.dir, "scenes/main"), issues));
+    return stones;
+}
+
+// The editor's window around the Scene view: the panel's paint hands over the marks, the view draws in the same frame, the canvas shows its picture.
+struct ViewWindow {
+    static constexpr std::uint32_t kWide = 1280, kHigh = 800;
+    ed::Session s;
+    std::unique_ptr<ed::EditorApp> app;
+    std::unique_ptr<jage::ui::CanvasRenderer> canvas;
+    std::unique_ptr<jage::ui::Document> doc;
+    jage::rhi::TextureHandle target;
+    jage::rhi::ResourceState state = jage::rhi::ResourceState::Common;
+    std::string error;
+    explicit ViewWindow(const std::string& dir) {
+        s.autosave_enabled = false;
+        app = std::make_unique<ed::EditorApp>(s, true);
+        JAGE_CHECK(app->init(error) && app->open_project(dir, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+        app->set_size(kWide, kHigh);
+        JAGE_CHECK(s.run("window.show", obj({{"panel", j::Value("viewport")}})).ok && app->frame(0.016f));
+        doc = std::make_unique<jage::ui::Document>();
+        doc->set_size(static_cast<float>(kWide), static_cast<float>(kHigh));
+        jage::ui::Element& all = ed::add_child(doc->root(), "Canvas", "window", "");
+        all.set_inline_property("width", "100%");
+        all.set_inline_property("height", "100%");
+        all.on_paint = [this](jage::ui::Element&, jage::ui::DrawList& out, const jage::ui::Rect& r) {
+            jage::ui::Element* const panel = app->main_window().doc->root().find("viewport-canvas");
+            JAGE_CHECK(panel != nullptr && panel->on_paint);
+            if (panel != nullptr && panel->on_paint) panel->on_paint(*panel, out, r);
+        };
+        (void)doc->update();
+    }
+    ~ViewWindow() {
+        if (canvas != nullptr) { ed::scene_view(s).device()->wait_idle(); ed::scene_view(s).device()->destroy(target); }
+        canvas.reset();
+        app.reset();
+        s.shutdown();
+    }
+    // What the window shows after one more frame.
+    std::vector<std::uint8_t> frame() {
+        namespace r = jage::rhi;
+        ed::SceneView& view = ed::scene_view(s);
+        JAGE_CHECK(app->frame(1.0f / 60));
+        jage::ui::DrawList list;
+        app->host().painter().paint(*doc, list);
+        if (canvas == nullptr) {
+            JAGE_CHECK(view.render_now(error));
+            canvas = std::make_unique<jage::ui::CanvasRenderer>(*view.device());
+            canvas->register_fonts(app->host().painter().fonts());
+            r::TextureDesc td;
+            td.width = kWide; td.height = kHigh;
+            td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::CopySource | r::TextureUsage::Sampled;
+            td.name = "view-window";
+            target = view.device()->create_texture(td);
+        }
+        r::Device& device = *view.device();
+        device.begin_frame();
+        canvas->begin_frame();
+        JAGE_CHECK(view.render_in_frame(error));
+        canvas->set_external_image(ed::kViewportImageKey, view.shown_picture());
+        r::CommandList* cl = device.create_command_list(r::QueueType::Graphics, "view-window");
+        cl->begin();
+        (void)canvas->textures().record(*cl, r::FrameUploads::Mode::Unbounded);
+        const r::TextureBarrier to_rt[] = {{target, state, r::ResourceState::RenderTarget}};
+        cl->barrier(to_rt, {});
+        r::RenderPassDesc rp;
+        rp.name = "view-window";
+        rp.color_count = 1;
+        rp.colors[0].texture = target;
+        cl->begin_render_pass(rp);
+        canvas->render(list, *cl, kWide, kHigh);
+        cl->end_render_pass();
+        const r::TextureBarrier to_read[] = {{target, r::ResourceState::RenderTarget, r::ResourceState::ShaderRead}};
+        cl->barrier(to_read, {});
+        state = r::ResourceState::ShaderRead;
+        cl->end();
+        r::CommandList* lists[] = {cl};
+        (void)device.submit(r::QueueType::Graphics, lists);
+        std::vector<std::uint8_t> px = target_pixels(device, target);
+        device.end_frame();
+        device.destroy_command_list(cl);
+        return px;
+    }
+    // Whether the pixel at a world point has the colour of an entity's dot.
+    bool dot(const std::vector<std::uint8_t>& px, const float at[3]) const {
+        float x = 0, y = 0, d = 0;
+        JAGE_CHECK(ed::world_to_view(s.camera, static_cast<float>(kWide), static_cast<float>(kHigh), at, x, y, d) && x >= 0 && y >= 0 && x < static_cast<float>(kWide) && y < static_cast<float>(kHigh));
+        const std::uint8_t* c = px.data() + (static_cast<std::size_t>(y) * kWide + static_cast<std::size_t>(x)) * 4;
+        return std::abs(c[0] - 115) <= 6 && std::abs(c[1] - 153) <= 6 && std::abs(c[2] - 242) <= 6;
+    }
+};
+}  // namespace
+
+// Bug: every prefab instance had an empty's dot, and a window's pass read the view's picture before its marks were drawn into it, so they flickered.
+JAGE_TEST(viewport, a_view_at_rest_shows_the_same_marks_in_every_frame_and_none_on_a_prefab_instance) {
+    if (!jage::test::require_native_backend("the marks in the editor's window")) return;
+    const Fixture f = make_project("editor-viewport-dots");
+    const std::vector<sc::LocalId> stones = place_stones(f, 12);
+    ViewWindow w(f.dir);
+    JAGE_CHECK(w.s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(6.0)}, {"z", j::Value(7.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(-0.6)}, {"fov", j::Value(60.0)}})).ok);
+    JAGE_CHECK(w.s.run("view.animate", obj({{"on", j::Value(true)}})).ok);
+    w.s.select({}, {});
+    for (int i = 0; i < 20; ++i) (void)w.frame();
+    std::size_t with = 0, lowest = ~std::size_t{0}, highest = 0;
+    std::string runs;
+    const std::uint64_t renders = ed::scene_view(w.s).stats().renders;
+    for (int i = 0; i < 60; ++i) {
+        const std::vector<std::uint8_t> px = w.frame();
+        std::size_t dots = 0;
+        for (const sc::LocalId id : stones) { float at[3]; ed::entity_position(w.s, *w.s.active()->doc, id, at); dots += w.dot(px, at) ? 1 : 0; }
+        float at[3];
+        ed::entity_position(w.s, *w.s.active()->doc, f.empty, at);
+        const bool empty = w.dot(px, at);
+        with += empty ? 1 : 0;
+        lowest = std::min(lowest, dots);
+        highest = std::max(highest, dots);
+        runs += empty ? 'x' : '.';
+    }
+    const std::uint64_t drawn = ed::scene_view(w.s).stats().renders - renders;
+    std::printf("    %zu instances, 60 frames (%llu drawn): the empty's dot in %zu, dots on instances %zu to %zu\n    %s\n", stones.size(),
+                static_cast<unsigned long long>(drawn), with, lowest, highest, runs.c_str());
+    JAGE_CHECK(drawn == 60 && with == 60 && highest == 0);
+    // what has no dot is not picked by one
+    std::size_t picked = 0;
+    const auto at_dot = [&](sc::LocalId id) {
+        float at[3], x = 0, y = 0, d = 0;
+        ed::entity_position(w.s, *w.s.active()->doc, id, at);
+        JAGE_CHECK(ed::world_to_view(w.s.camera, static_cast<float>(ViewWindow::kWide), static_cast<float>(ViewWindow::kHigh), at, x, y, d));
+        const std::vector<sc::LocalId> hits = ed::pick_markers(w.s, static_cast<float>(ViewWindow::kWide), static_cast<float>(ViewWindow::kHigh), x, y, 1, 1, 2);
+        return std::find(hits.begin(), hits.end(), id) != hits.end();
+    };
+    for (const sc::LocalId id : stones) picked += at_dot(id) ? 1 : 0;
+    JAGE_CHECK(picked == 0 && at_dot(f.empty));
 }
 
 // Hidden and locked while editing: the picture and the picks change, the document, its undo stack and another view of it do not.

@@ -4345,7 +4345,61 @@ void entity_position(Session& s, const scene::Document& doc, scene::LocalId id, 
 }
 
 bool marked_entity(const scene::Entity& e) {
-    return !e.components.contains("MeshRenderer") && !e.components.contains("SpriteRenderer") && !e.components.contains("SpriteFrame2D") && !e.components.contains("CsgBrush") && !e.components.contains("CsgCombine");
+    static constexpr const char* kDrawing[] = {"MeshRenderer", "SpriteRenderer", "SpriteFrame2D", "CsgBrush", "CsgCombine", "SplineSweep", "SplineArray", "TileLayer2D", "TileChunk2D", "GroundPatch", "Water", "Ocean"};
+    return std::none_of(std::begin(kDrawing), std::end(kDrawing), [&e](const char* type) { return e.components.contains(type); });
+}
+
+namespace {
+struct ShownKept final : CommandState {
+    ShownEntities now;
+    const scene::Document* doc = nullptr;
+    std::uint64_t revision = 0, project = 0, prefabs = 0;
+    bool waits = false;                                // a prefab it names is still being read
+    std::map<std::string, bool, std::less<>> drawing;  // whether a prefab draws, until one changes
+};
+
+// Whether an entity of the prefab draws; one a window's job still reads counts as drawing and is asked again.
+bool prefab_draws(Session& s, const PrefabsNow& prefabs, const std::string& path, ShownKept& kept) {
+    if (const auto found = kept.drawing.find(path); found != kept.drawing.end()) return found->second;
+    const scene::DocumentEntry* entry = s.project() != nullptr ? s.project()->document_by_path(path) : nullptr;
+    if (s.in_window() && !prefabs.cache.knows(path) && (entry == nullptr || s.document(entry->name) == nullptr)) { kept.waits = true; return true; }
+    kept.drawing.emplace(path, false);  // what a prefab that names itself finds
+    const scene::Document* const doc = prefabs.load(path);
+    if (doc == nullptr) return false;
+    for (const scene::LocalId id : doc->all()) {
+        const scene::Entity* e = doc->find(id);
+        if (e == nullptr || (marked_entity(*e) && (e->prefab == nullptr || !prefab_draws(s, prefabs, e->prefab->path, kept)))) continue;
+        return kept.drawing[path] = true;
+    }
+    return false;
+}
+}  // namespace
+
+const ShownEntities& shown_entities(Session& s, const scene::Document& doc) {
+    std::unique_ptr<CommandState>& state = s.command_state("viewport.shown");
+    if (state == nullptr) state = std::make_unique<ShownKept>();
+    auto& kept = static_cast<ShownKept&>(*state);
+    const OpenDocument* active = s.active();
+    const bool keeps = !s.playing() && active != nullptr && active->doc.get() == &doc;  // a document in play changes without a revision
+    const bool prefabs_stand = kept.prefabs == s.prefab_revision() && kept.project == s.project_revision();
+    if (keeps && prefabs_stand && !kept.waits && kept.doc == &doc && kept.revision == active->revision) return kept.now;
+    if (!prefabs_stand || kept.waits) kept.drawing.clear();
+    kept.doc = keeps ? &doc : nullptr;
+    kept.revision = keeps ? active->revision : 0;
+    kept.project = s.project_revision(); kept.prefabs = s.prefab_revision();
+    kept.waits = false;
+    kept.now.ids.clear();
+    ++kept.now.serial;
+    const PrefabsNow prefabs(s);
+    const std::vector<scene::LocalId> all = doc.all();
+    for (auto it = all.rbegin(); it != all.rend(); ++it) {  // an entity comes after everything below it
+        const scene::Entity* e = doc.find(*it);
+        if (e == nullptr) continue;
+        if (!kept.now.ids.contains(it->value) && marked_entity(*e) && (e->prefab == nullptr || !prefab_draws(s, prefabs, e->prefab->path, kept))) continue;
+        kept.now.ids.insert(it->value);
+        if (e->parent.valid()) kept.now.ids.insert(e->parent.value);
+    }
+    return kept.now;
 }
 
 namespace {
@@ -4356,11 +4410,12 @@ std::vector<Reached> reached_markers(Session& s, float width, float height, floa
     if (!scene_gizmo_icons_visible(s)) return out;
     OpenDocument* d = s.active();
     if (d == nullptr) return out;
+    const ShownEntities& shown = shown_entities(s, *d->doc);
     for (const scene::LocalId id : d->doc->all()) {
         const scene::Entity* e = d->doc->find(id);
         if (e == nullptr) continue;
         const bool has_icon = scene_gizmo_icon_kind(*e) != ComponentIconKind::None;
-        if ((!marked_entity(*e) && !has_icon) || mark_of(s.edit_marks.hidden, *d->doc, id) != Mark::None || mark_of(s.edit_marks.locked, *d->doc, id) != Mark::None) continue;
+        if ((shown.ids.contains(id.value) && !has_icon) || mark_of(s.edit_marks.hidden, *d->doc, id) != Mark::None || mark_of(s.edit_marks.locked, *d->doc, id) != Mark::None) continue;
         float p[3], sx, sy, depth;
         entity_position(s, *d->doc, id, p);
         if (!world_to_view(s.camera, width, height, p, sx, sy, depth)) continue;

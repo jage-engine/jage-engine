@@ -60,8 +60,14 @@ void entity_position(Session& s, const scene::Document& doc, scene::LocalId id, 
 // An entity's world matrix as the document holds it. For the active scene the matrices are kept while its content stands
 // (OpenDocument::revision): the aids, the gizmo and the picks ask for the same ones in every frame (manual 14, "Large scenes").
 [[nodiscard]] scene::Mat4 document_matrix(Session& s, const scene::Document& doc, scene::LocalId id);
-// An entity the viewport marks with an icon because it draws no mesh: lights, cameras, empties.
+// An entity without a component of its own that draws: lights, cameras, empties, prefab instances.
 [[nodiscard]] bool marked_entity(const scene::Entity& e);
+// The entities of a document that show themselves, by what they, their prefab or anything below them draws: they have no origin dot and no pick by one.
+struct ShownEntities {
+    std::unordered_set<std::uint64_t> ids;  // LocalId values
+    std::uint64_t serial = 0;               // moves whenever they are gathered again
+};
+[[nodiscard]] const ShownEntities& shown_entities(Session& s, const scene::Document& doc);
 // The marked entities whose icon lies within `tolerance` of a rect of a width x height viewport, nearest first.
 [[nodiscard]] std::vector<scene::LocalId> pick_markers(Session& s, float width, float height, float x, float y, float w, float h, float tolerance);
 
