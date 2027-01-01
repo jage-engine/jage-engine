@@ -21,6 +21,7 @@ namespace ServicesFixture
             bool all = true;
             for (int i = 0; i < 100; ++i) all &= branch.Sample(0, 0, i / 10.0, 0, out _);
             long allocated = start.Bytes;
+            r.Put("allocated", allocated);
             r.Put("noalloc", all && allocated == 0);
             set = plan.SetSwitch("loop", true, false) && plan.SetSwitch("loop", false, false);
             using var straight = plan.Dispatch();

@@ -2,6 +2,8 @@
 import argparse
 import json
 import math
+import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -11,20 +13,34 @@ def save(path, data):
     path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
 
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "ci"))
+from test_temp import temp_dir  # noqa: E402
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jage", type=Path)
-    parser.add_argument("folder", type=Path)
+    parser.add_argument("folder", type=Path, nargs="?")
     args = parser.parse_args()
     engine = args.jage.resolve()
-    root = args.folder.resolve()
+    if args.folder:
+        station_game(engine, args.folder.resolve())
+    else:
+        with temp_dir("rail-game") as folder:
+            station_game(engine, Path(folder) / "station")
+
+
+def station_game(engine, root):
     root.mkdir(exist_ok=False, parents=True)
     game = root / "RailTrip"
 
     def run(*command):
         print(engine, *command, flush=True)
-        return subprocess.run([engine, *command], cwd=root, check=True, stdout=subprocess.PIPE,
-                              text=True, encoding="utf-8").stdout
+        result = subprocess.run([engine, *command], cwd=root, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+        if result.returncode:
+            print(result.stdout)
+            result.check_returncode()
+        return result.stdout
 
     run("new", "RailTrip", "--folder", game)
     roads = game / "roads"
@@ -67,6 +83,8 @@ def main():
     print(run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
               "--size", "1280x720", "--screenshot", root / "station.png", "--fail-on", "error"))
     assert (root / "station.png").stat().st_size > 10000
+    if os.environ.get("JAGE_ROADS_PICTURES"):
+        shutil.copyfile(root / "station.png", Path(os.environ["JAGE_ROADS_PICTURES"]) / "rail-station.png")
     platform = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
     print(run("build", game, "--platform", platform, "--out", root / "build", "--development", "--coreclr"))
     print("Station complete", flush=True)
