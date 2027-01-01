@@ -74,6 +74,7 @@ constinit core::Registry<ImageSource> image_source_registry{"editor image source
 constinit core::Registry<InspectorAction> inspector_action_registry{"editor inspector actions", "editor",
                                                                     [](const InspectorAction& a) noexcept { return a.id; },
                                                                     [](const InspectorAction& a) noexcept { return a.component; }};
+constinit core::Registry<ViewNote> view_note_registry{"editor view notes", "editor", [](const ViewNote& n) noexcept { return n.id; }};
 constinit core::Registry<InspectorContent> inspector_content_registry{"editor inspector contents", "editor", [](const InspectorContent& c) noexcept { return c.id; }};
 std::unique_ptr<Panel> make_registered_panel(std::string_view id) {
     const PanelEntry* p = built_in_panel(id) ? nullptr : panel_registry.find(id);

@@ -87,6 +87,13 @@ extern core::Registry<InspectorContent> inspector_content_registry;
 // Gives the Inspector to a registered content, the selection stays; an empty id gives it back. False for an unknown id.
 bool show_in_inspector(Session& session, std::string_view id);
 
+// A word of a library in the corner of the Scene view, asked each frame on the frame thread; empty: none (manual 14, "Extensions").
+struct ViewNote {
+    std::string_view id;
+    std::string_view (*text)(Session& session) = nullptr;
+};
+extern core::Registry<ViewNote> view_note_registry;
+
 }  // namespace jage::editor
 
 #define JAGE_EDITOR_SESSION_HOOK(...) JAGE_REGISTER(::jage::editor::session_hook_registry, ::jage::editor::SessionHook{__VA_ARGS__})
@@ -95,4 +102,5 @@ bool show_in_inspector(Session& session, std::string_view id);
 #define JAGE_EDITOR_CHANNEL_CLASS(...) JAGE_REGISTER(::jage::editor::channel_class_registry, ::jage::editor::ChannelClassEntry{__VA_ARGS__})
 #define JAGE_EDITOR_IMAGE_SOURCE(...) JAGE_REGISTER(::jage::editor::image_source_registry, ::jage::editor::ImageSource{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_ACTION(...) JAGE_REGISTER(::jage::editor::inspector_action_registry, ::jage::editor::InspectorAction{__VA_ARGS__})
+#define JAGE_EDITOR_VIEW_NOTE(...) JAGE_REGISTER(::jage::editor::view_note_registry, ::jage::editor::ViewNote{__VA_ARGS__})
 #define JAGE_EDITOR_INSPECTOR_CONTENT(...) JAGE_REGISTER(::jage::editor::inspector_content_registry, ::jage::editor::InspectorContent{__VA_ARGS__})

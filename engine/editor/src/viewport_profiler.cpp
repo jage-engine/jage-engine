@@ -544,6 +544,7 @@ public:
         canvas.on_pointer = [this, &s](ui::Element& e, const ui::PointerEventRef& ev) { pointer(s, e, ev); };
         ui::Element& note = add_child(stage, "Label", "viewport-fly-note", note_on_ ? kNoteOn : kNoteOff, fly_note(s));
         note.set_picking(false);
+        add_child(stage, "Label", "viewport-library-note", library_note_.empty() || note_on_ ? kNoteOff : kNoteOn, library_note_).set_picking(false);
         ui::Element& preparing = add_child(stage, "Label", "viewport-preparing", kNoteOff);
         preparing.set_picking(false);
         prepared_note_.clear();
@@ -599,6 +600,7 @@ public:
         if (auto* scrub = root.find("vfx-time"); scrub && graph_preview(s).running())
             scrub->set_value(std::min(graph_preview(s).time, graph_preview(s).duration));
         show_speed(s, root, dt);
+        show_library_note(s, root);
         show_preparing(s, root, dt);
         show_unmoved(s, root, dt);
         show_nothing(s, root, dt);
@@ -653,6 +655,17 @@ public:
         } else if (unmoved_for_ > 0 && (unmoved_for_ -= dt) <= 0) {
             line->set_attribute("class", kNoteOff);
         }
+    }
+    // What the libraries say of the picture; the fly speed stands in the same corner and goes first.
+    void show_library_note(Session& s, ui::Element& root) {
+        ui::Element* line = root.find("viewport-library-note");
+        if (line == nullptr) return;
+        std::string note;
+        for (const ViewNote& n : view_note_registry.all())
+            if (const std::string_view text = n.text != nullptr ? n.text(s) : std::string_view(); !text.empty()) note += (note.empty() ? "" : ", ") + std::string(text);
+        if (note != library_note_) line->set_text(library_note_ = std::move(note));
+        const char* const as = library_note_.empty() || note_on_ ? kNoteOff : kNoteOn;
+        if (line->attribute("class") != as) line->set_attribute("class", as);
     }
     // While the renderer's shaders or a draw mode's compile the view says how far they are; a filled cache is through before a person could read it.
     void show_preparing(Session& s, ui::Element& root, float dt) {
@@ -2955,6 +2968,7 @@ private:
     player::annotate::Mark mark_shown_;
     float shown_speed_ = 0, note_ = 0;  // the fly speed the bar shows; seconds its note in the view stays
     bool note_on_ = false;
+    std::string library_note_;
     std::pair<bool, std::size_t> fitted_to_{false, ~std::size_t{0}};  // what the fly speed was fitted to: a streamed world, the drawn instances
     std::uint64_t painted_edits_ = 0;  // the edit count the canvas was painted for
     std::uint64_t tile_palette_rev_ = 0;

@@ -5397,6 +5397,9 @@ JAGE_TEST(shell, a_control_drag_flies_with_the_pointer_caught_in_its_window) {
 }
 #endif
 
+namespace { std::string_view g_view_word; }
+JAGE_EDITOR_VIEW_NOTE("test-view-word", [](ed::Session&) { return g_view_word; });
+
 // The fly camera through window events: the wheel sets its speed, Shift triples it, the right button holds the pointer, F fits the speed.
 JAGE_TEST(shell, the_wheel_sets_the_fly_speed_and_the_right_button_holds_the_pointer) {
     ShellFixture f("fly");
@@ -5422,8 +5425,14 @@ JAGE_TEST(shell, the_wheel_sets_the_fly_speed_and_the_right_button_holds_the_poi
         return std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
     };
     JAGE_CHECK(f.s.fly_speed == 5 && !f.s.fly_speed_set && !captured());
+    // a library's word stands in the corner the speed takes while flying
+    const auto word = [&] { const jage::ui::Element* e = f.doc().root().find("viewport-library-note"); return e == nullptr || e->has_class("jage-viewport-note--off") ? std::string() : std::string(e->text()); };
+    JAGE_CHECK(f.app->frame(0.016f) && word().empty());
+    g_view_word = "Preview";
+    JAGE_CHECK(f.app->frame(0.016f) && word() == "Preview");
     send(Type::MouseDown, r.x + r.width / 2, r.y + r.height / 2);
-    JAGE_CHECK(f.app->frame(0.016f) && captured());
+    JAGE_CHECK(f.app->frame(0.016f) && captured() && word().empty());
+    g_view_word = {};
     // the speed stands in the view while flying, with the keys until the wheel was used
     const auto note = [&] { const jage::ui::Element* e = f.doc().root().find("viewport-fly-note"); return e == nullptr || e->has_class("jage-viewport-note--off") ? std::string() : std::string(e->text()); };
     std::printf("    in the view: %s\n", note().c_str());
