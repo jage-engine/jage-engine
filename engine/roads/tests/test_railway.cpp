@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 
@@ -107,6 +108,66 @@ JAGE_TEST(railway, bank_gauge_and_alignment) {
         const auto row = t.at(m);
         JAGE_CHECK(std::abs(distance(row.point(0.7175),row.point(-0.7175))-1.435) < 1e-9);
     }
+}
+
+void check_steps(const char* network, std::size_t legs) {
+    std::ifstream file(network);
+    const std::string text(std::istreambuf_iterator<char>{file},{});
+    Problems p;
+    Document d;
+    Railway r;
+    if (!read(text,d,p) || !build_railway(d,{}, {},r,p) || r.services.empty()) {
+        JAGE_CHECK(false);
+        return;
+    }
+    auto service = r.services.back();
+    service.speed = 80;
+    service.stops.clear();
+    RailRoute route;
+    if (!r.route(service,route,p) || route.legs.size() != legs) { JAGE_CHECK(false); return; }
+    constexpr double step = 80/3.6/60, probe = 0.0001;
+    const auto contact = [&](double m, int sign) { return r.at(route,m).point(sign*0.7535); };
+    const auto error = [&](RailPoint a, RailPoint b, RailPoint before, RailPoint after) {
+        const auto residual = [](double x, double y, double l, double h) {
+            return y-x-step*((x-l)+(h-y))/(2*probe);
+        };
+        return distance({residual(a.x,b.x,before.x,after.x),residual(a.y,b.y,before.y,after.y),
+                         residual(a.z,b.z,before.z,after.z)},{});
+    };
+    for (std::size_t leg = 1; leg < legs; ++leg) {
+        const double join = route.legs[leg].begin;
+        double worst = 0;
+        std::size_t crossings = 0;
+        for (int tick = 1; tick*step+route.train_length() < route.length; ++tick) {
+            const double m = route.motion(tick/60.).travel;
+            const double last = route.motion((tick-1)/60.).travel;
+            for (std::size_t n = 0; n < service.cars; ++n) {
+                const auto a = r.car(route,n,last,last), b = r.car(route,n,m,last);
+                constexpr double offsets[] = {17.75,15.25,4.75,2.25};
+                for (std::size_t i = 0; i < 4; ++i) {
+                    const double x = m+20*static_cast<double>(service.cars-1-n)+offsets[i];
+                    if (std::abs(x-join) > 40) continue;
+                    if (a.axles[i].track != b.axles[i].track) ++crossings;
+                    for (int sign : {-1,1}) {
+                        const auto wheel = [&](const RailCar& car) { return sign > 0 ? car.axles[i].left : car.axles[i].right; };
+                        // Measure speed just outside the frame so a jump inside it cannot enter either derivative.
+                        const auto u = contact(x-step,sign), v = contact(x,sign);
+                        const auto l = contact(x-step-probe,sign), h = contact(x+probe,sign);
+                        const auto start = wheel(a), end = wheel(b);
+                        JAGE_CHECK(distance(start,u) < 1e-8 && distance(end,v) < 1e-8);
+                        worst = std::max(worst,error(start,end,l,h));
+                    }
+                }
+            }
+        }
+        std::printf("80 km/h at %.3f m: %zu axles, peak frame residual %.6f mm\n",join,crossings,worst*1000);
+        JAGE_CHECK(crossings == service.cars*4 && worst < 0.001);
+    }
+}
+
+JAGE_TEST(railway, consecutive_contacts_at_eighty_through_both_turnout_ends) {
+    check_steps(JAGE_RAIL_EXAMPLE,2);
+    check_steps(JAGE_RAIL_STATION,3);
 }
 
 JAGE_TEST(railway, six_cars_run_the_same_route_at_any_frame_rate) {

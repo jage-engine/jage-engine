@@ -564,6 +564,8 @@ Pass the same mixed network and ground to `build_street` and `build_railway`. Th
 
 Pass the active routes and their tail travel as `RailRun` entries to `Railway::set_switch`. A route reserves its switches ahead and keeps each one until the tail clears the fork. A repeated circuit retains its switches. `route` refuses a departure over moving blades. For a crossover, divert both switches. The train leaves the second switch facing away from the branch. The movable frog keeps the selected running surface continuous. The railway suite measures both wheel treads against the drawn running faces at the crossing and turnout.
 
+For the frame check run the six cars on the branch and the three cars on the passing loop at 80 km/h without stops. Within 40 m of each turnout compare both contacts of every axle on successive 60 Hz ticks. Estimate the continuous movement by averaging the two track derivatives measured 0.1 mm outside the interval and multiplying by the distance travelled. The measured displacement must differ from this estimate by less than 1 mm in three dimensions. Sampling outside the interval keeps a jump inside it out of the estimate.
+
 ### Railway commands and scripts
 
 Run `jage network railway roads/station.network.json 12` to see the trains after 12 simulation seconds. Omit the time to start at zero. MCP `cli.network` takes the same arguments after `network`. Look under `tracks`, `switches`, `crossings` and `trains`. Each train reports its starting way, path, distance travelled, speed in km/h and leading body pose.
