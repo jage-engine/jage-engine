@@ -763,6 +763,19 @@ JAGE_TEST(mcp_reach, what_an_mcp_call_leaves_for_later_runs_as_the_call_and_a_pe
     f.s.remove_view_hook(hook);
 }
 
+JAGE_TEST(mcp_reach, only_a_person_can_allow_editor_extensions) {
+    Fixture f("editor-choice");
+    ed::McpServer server(f.s);
+    const auto yes = obj({{"allow", j::Value(true)}});
+    const auto log = p::join(f.root, "choice.log");
+    JAGE_CHECK(refused(call(server, "extension.trust", yes), "Only a person"));
+    JAGE_CHECK(refused(call(server, "extension.trust", obj({})), "Only a person"));
+    JAGE_CHECK(write_log(log, {obj({{"command", j::Value("extension.trust")}, {"params", yes}})}));
+    const auto replay = f.s.run("session.replay", obj({{"log", j::Value(log)}}));
+    JAGE_CHECK(!replay.ok && replay.error.contains("Only a person") && !f.s.extensions_allowed());
+    JAGE_CHECK(f.s.run("extension.trust", yes).ok && f.s.extensions_allowed());
+}
+
 // session.replay checked its log's own path only: an entry of a log in the project wrote anywhere.
 JAGE_TEST(mcp_reach, a_replayed_log_writes_nothing_outside_the_project_through_mcp) {
     Fixture f("reach-replay");

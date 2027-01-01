@@ -58,6 +58,7 @@
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/core/version.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/platform_descriptor.hpp"
@@ -5745,6 +5746,10 @@ bool Session::remember_extensions(std::string_view folder, bool allow) {
 }
 
 bool Session::trust_extensions(bool allow, std::string& error) {
+    if (allow && (core::mcp_call() || asks_nobody() || replaying())) {
+        error = "Only a person can allow editor extensions. Choose Tools > Trust Editor Extensions or launch with --trust-extensions.";
+        return false;
+    }
     if (!has_project() || no_extensions || !project_code_open()) {
         error = "open a project with editor extensions enabled first";
         return false;
@@ -5767,12 +5772,12 @@ void Session::offer_extensions() {
         log(core::Severity::Warning, "extension", std::string(why));
         return;
     }
-    if (!extension_trust_.has_value() && ask_extensions && !asks_nobody()) {
+    if (!extension_trust_.has_value() && ask_extensions && !asks_nobody() && !replaying() && !core::mcp_call()) {
         std::string error;
         if (!trust_extensions(ask_extensions(project_folder()), error)) log(core::Severity::Error, "extension", error);
     }
     if (!extensions_allowed()) {
-        constexpr std::string_view why = "Editor extensions are off for this folder. Use --trust-extensions or extension.trust to allow them.";
+        constexpr std::string_view why = "Editor extensions are off for this folder. Choose Tools > Trust Editor Extensions or launch with --trust-extensions.";
         if (!frame_loop) core::emit(core::Severity::Warning, "extension", why);
         else log(core::Severity::Info, "extension", why);
     }
