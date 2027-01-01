@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cstring>
+#include <iterator>
 
 #include "jage/csg/csg.hpp"
 #include "jage/platform/file.hpp"
@@ -103,7 +105,25 @@ bool children(const Value& list, std::vector<Solid>& out, std::string& error, in
     return true;
 }
 
+// `node`: the value stands where a tree holds a node, else only an operation makes its operands nodes
+void mesh_files(const Value& v, bool node, std::vector<std::string>& out) {
+    if (v.type() == Type::Array) { for (const Value& x : v.as_array()) mesh_files(x, node, out); return; }
+    if (v.type() != Type::Object) return;
+    if (const Value* file = v.find("mesh"); node && file != nullptr && file->type() == Type::String) out.push_back(file->as_string());
+    for (const auto& [key, x] : v.as_object())
+        mesh_files(x, ((key == "union" || key == "subtract" || key == "intersect") && x.type() == Type::Array) || (key == "of" && v.find("trim") != nullptr) || (key == "hull" && x.type() == Type::Object), out);
+}
+
 }  // namespace
+
+void tree_mesh_files(const Value& document, std::vector<std::string>& out) {
+    if (document.type() != Type::Object || document.find("format") != nullptr) return;
+    // a document that is one mesh node: every other member belongs to a node too
+    constexpr std::string_view kOfMesh[] = {"mesh", "at", "rotate", "scale", "material", "segments"};
+    bool mesh = true;
+    for (const auto& member : document.as_object()) mesh = mesh && std::ranges::find(kOfMesh, std::string_view(member.first)) != std::end(kOfMesh);
+    mesh_files(document, mesh, out);
+}
 
 bool solid_from_json(const core::json::Value& node, Solid& out, std::string& error) { return node_solid(node, out, error, 0); }
 

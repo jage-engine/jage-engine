@@ -32,7 +32,9 @@ namespace jage::animation {
 struct ProjectTake { std::string path, take; };
 void project_takes_of(std::string_view project, std::span<const ProjectTake> takes, const std::function<bool(std::size_t index, Clip& clip, const std::string& failure)>& ended);
 // Every clip sub-asset of a project's model derived into the project's cache now, as the runtime derives it; the files, for `jage build`.
-[[nodiscard]] bool derive_model_clips(std::string_view project_folder, std::string_view model_path, std::vector<std::string>& files, std::string& error);
+// `rig` takes the file of the model's rig: what a built game reads in place of the source, below the path model_rig_path gives.
+[[nodiscard]] bool derive_model_clips(std::string_view project_folder, std::string_view model_path, std::vector<std::string>& files, std::string& error, std::string* rig = nullptr);
+[[nodiscard]] std::string model_rig_path(std::uint64_t model);  // where a package holds the rig of the model with this id, below the project
 // Each clip document (`.clip.json`, assets-relative) derived into the project's cache now, as the runtime derives it; one file per path, for `jage build`.
 [[nodiscard]] bool derive_clip_documents(std::string_view project_folder, std::span<const std::string> clip_paths, std::vector<std::string>& files, std::string& error);
 // Clips and pose databases by id derived into the project's cache now, as the runtime derives them. `ended` hears each one in order:

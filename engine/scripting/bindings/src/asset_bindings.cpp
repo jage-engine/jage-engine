@@ -30,6 +30,7 @@ struct Store {
     std::uint64_t generation = 1;
     std::uint64_t revision = 0;  // of the mount the manifest was read below
     std::set<std::pair<std::string, std::string>> warned_refusals;
+    std::set<std::string, std::less<>> told_models;  // models a read asked the file of that the package lacks, told once each
     std::set<std::pair<std::uint32_t, std::string>> warned_lookups;  // keys that found nothing, told once each
 };
 
@@ -234,6 +235,14 @@ bool source_not_shipped(std::string_view path) {
     return true;
 }
 
+// A package holds a model as its import and its takes: a byte read of the model's file, which it lacks, says once what ships it.
+void model_file_not_shipped(const assets::ManifestEntry& e, const std::string& full) {
+    const assets::Importer* importer = assets::importer_for(e.path);
+    if (importer == nullptr || importer->kind != assets::Kind::Model || platform::read_only_root(store().folder).empty() || platform::exists(full)) return;
+    if (store().told_models.insert(e.path).second)
+        core::emit(core::Severity::Error, "script-assets", "assets/" + e.path + ": the model's own file was not shipped, a built game draws and plays its import; set keep_source in its asset settings to ship it");
+}
+
 const std::vector<std::uint8_t>* bytes_of(std::uint64_t id, std::string_view member) {
     if (core::is_script_local_id(id)) return nullptr;
     Store& s = store();
@@ -253,7 +262,7 @@ const std::vector<std::uint8_t>* bytes_of(std::uint64_t id, std::string_view mem
     }
     if (source_not_shipped(e->path)) return nullptr;
     std::vector<std::uint8_t> data;
-    if (!platform::read_file(full, data)) return nullptr;
+    if (!platform::read_file(full, data)) { model_file_not_shipped(*e, full); return nullptr; }
     clear_refusal_warnings(e->path);
     s.bytes = std::move(data);
     s.cached = id;
@@ -645,6 +654,7 @@ void assets_reset() {
     ++s.generation;
     s.warned_refusals.clear();
     s.warned_lookups.clear();
+    s.told_models.clear();
 }
 
 void fill_assets(JageApi& t) {

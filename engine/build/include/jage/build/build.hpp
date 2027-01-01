@@ -174,6 +174,11 @@ struct BuildResult {
     std::vector<std::string> excluded_assets;  // paths omitted by scene or graph selection
     std::string layout_hash;
     std::uint64_t imports_run = 0, meshes_derived = 0, clips_derived = 0;
+    struct ModelSource {
+        std::string path, reader;                        // the model below assets/ and what opens its file by path
+        std::uint64_t bytes = 0;                         // the file and the buffers beside it
+    };
+    std::vector<ModelSource> model_sources;              // the models that ship their own file too (manual 28)
     std::string texture_profile;  // the profile of the client's texture table (manual 28, "Derived textures")
     std::uint64_t material_textures = 0, texture_blobs = 0, textures_stripped = 0;  // the table's textures, their blobs, those shipped without their source
     std::uint64_t model_textures_derived = 0, model_textures_cached = 0, model_images_stripped_bytes = 0;  // model maps derived or reused, embedded bytes stripped

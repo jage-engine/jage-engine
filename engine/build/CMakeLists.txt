@@ -78,7 +78,7 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
 target_sources(jage_build PRIVATE "${JAGE_BINARY_ROOT}/engine/build/android_shell_source.cpp")
 target_include_directories(jage_build PUBLIC include)
 target_link_libraries(jage_build PRIVATE jage::roads)
-target_link_libraries(jage_build PUBLIC jage::core jage::platform jage::rhi jage::build_keys jage::packages PRIVATE jage::codesign jage::animation jage::assets jage::audio jage::scene jage::streaming jage::physics_assets jage::scripting jage::shaders jage::renderer jage::splash jage::text jage::ui jage_sodium)
+target_link_libraries(jage_build PUBLIC jage::core jage::platform jage::rhi jage::build_keys jage::packages PRIVATE jage::codesign jage::animation jage::assets jage::audio jage::csg jage::scene jage::streaming jage::physics_assets jage::scripting jage::shaders jage::renderer jage::splash jage::text jage::ui jage_sodium)
 if(NOT JAGE_PROFILE STREQUAL "server")
     target_link_libraries(jage_build PRIVATE jage::terrain_render)
     target_compile_definitions(jage_build PRIVATE JAGE_BUILD_TERRAIN=1)
