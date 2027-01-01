@@ -1,0 +1,356 @@
+// source: own, manual 60 "Track geometry"
+#include "rail_shapes.hpp"
+#include "jage/core/profiler.hpp"
+
+namespace jage::roads {
+using namespace rail;
+namespace {
+
+struct Throat {
+    std::size_t track;
+    double start, end, frog, gap, blade;
+    int along, side;
+    bool branch;
+    double throw_distance;
+};
+
+bool throats(const Railway& r, std::vector<std::vector<Throat>>& regions, Problems& problems) {
+    for (const auto& sw : r.switches) {
+        if (sw.continuation) continue;
+        const auto& a = r.tracks[sw.main];
+        const auto& b = r.tracks[sw.branch];
+        const int outward = sw.from ? 1 : -1;
+        const double start = sw.from ? 0 : b.line.length();
+        const auto project = [&](double distance) {
+            const auto v = b.at(start+distance*outward);
+            return a.line.nearest({v.centre.x,v.centre.z});
+        };
+        const double limit = std::min(b.line.length(),500.);
+        const auto reach = [&](double separation) {
+            double hi = std::min(limit,0.5);
+            while (hi < limit && std::abs(project(hi).sideways) < separation) hi = std::min(hi+0.5,limit);
+            double lo = std::max(0.,hi-0.5);
+            for (int i = 0; i < 20; ++i) {
+                const double mid = (lo+hi)*0.5;
+                if (std::abs(project(mid).sideways) < separation) lo = mid;
+                else hi = mid;
+            }
+            return hi;
+        };
+        const double blade = reach(0.2), frog = reach(a.head()*2), end = reach(a.gauge+2.18);
+        const auto cross_at = project(frog), last = project(end);
+        const int side = cross_at.sideways > 0 ? 1 : -1;
+        if (std::abs(last.sideways) < a.gauge+1.15 || (last.metre-sw.metre)*sw.along <= 0) {
+            problems.push_back({b.id,"on","Move "+b.id+" farther from "+a.id+" to make room for a switch."});
+            return false;
+        }
+        const auto f = b.at(start+frog*outward);
+        const auto g = a.at(cross_at.metre);
+        const double angle = std::max(0.02,std::abs(dot(g.left,f.forward)));
+        const double gap = 0.06/angle;
+        const double lead = std::max(0.4,(project(blade).metre-sw.metre)*sw.along);
+        regions[sw.main].push_back({sw.main,sw.metre,(last.metre-sw.metre)*sw.along,
+            (cross_at.metre-sw.metre)*sw.along,gap,lead,sw.along,side,false,sw.blade});
+        regions[sw.branch].push_back({sw.branch,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-sw.blade});
+    }
+    return true;
+}
+
+struct Build {
+    const Railway& r;
+    const RailView& view;
+    RailMeshes cells;
+    std::vector<std::vector<Throat>> regions;
+    std::vector<std::vector<const RailCrossing*>> crossings;
+
+    double distance_to(RailCell key) const {
+        const double x = key.x*cell_size, z = key.z*cell_size;
+        return dm::hypot(std::clamp(view.eye.x,x,x+cell_size)-view.eye.x,
+                         std::clamp(view.eye.z,z,z+cell_size)-view.eye.z);
+    }
+
+    RailLevel detail_at(RailCell key) const {
+        const auto distance = distance_to(key);
+        return distance <= view.full ? RailLevel::full : distance <= view.strip ? RailLevel::strip : RailLevel::ribbon;
+    }
+
+    RailChunk* batch(RailPoint point) {
+        const auto key = cell(point);
+        if ((view.only && key != *view.only) || distance_to(key) > view.far) return nullptr;
+        auto& chunk = cells[key];
+        chunk.origin = {key.x*cell_size,0,key.z*cell_size};
+        chunk.level = detail_at(key);
+        return &chunk;
+    }
+
+    const Throat* region(std::size_t i, double m) const {
+        for (const auto& t : regions[i]) {
+            const double d = (m-t.start)*t.along;
+            if (d >= 0 && d < t.end) return &t;
+        }
+        return nullptr;
+    }
+
+    bool deck(std::size_t i, double m) const {
+        for (const auto* c : crossings[i]) {
+            if (c->diamond) continue;
+            const auto p = r.tracks[i].at(m).centre;
+            if (std::abs(dot(p-c->road.centre,c->road.left)) < c->half_width+0.5) return true;
+        }
+        return false;
+    }
+
+    void rails(Painter paint, std::size_t i, double x, double y, RailFrame a, RailFrame b, const Throat* t) const {
+        const auto& track = r.tracks[i];
+        if (track.suspended) {
+            paint.section(a,b,1,1);
+            paint.strip(Mat::metal,steel,a,b,-0.18,-0.172,0.18,-0.172);
+            paint.strip(Mat::metal,steel,a,b,0.18,-0.172,0.18,-0.56);
+            paint.strip(Mat::metal,steel,a,b,0.18,-0.56,-0.18,-0.56);
+            paint.strip(Mat::metal,steel,a,b,-0.18,-0.56,-0.18,-0.172);
+            return;
+        }
+        for (int side : {-1,1}) {
+            const double h = side*track.head();
+            auto p = shifted(a,h), q = shifted(b,h);
+            double start = 1, end = 1;
+            if (t && side == t->side) {
+                const double m = ((x+y)*0.5-t->start)*t->along;
+                if (std::abs(m-t->frog) < t->gap) continue;
+                if (m < t->blade) {
+                    const auto tongue = [&](RailFrame& f, double distance) {
+                        const double u = std::clamp((distance-t->start)*t->along/t->blade,0.,1.);
+                        const double width = 0.04+0.96*smooth(u);
+                        f = shifted(f,-side*((1-width)*0.04+(1-u)*0.115*t->throw_distance));
+                        return width;
+                    };
+                    start = tongue(p,x);
+                    end = tongue(q,y);
+                } else if (std::abs(m-t->frog) < 3*t->gap) {
+                    const auto point = [&](double distance) {
+                        return std::clamp((std::abs((distance-t->start)*t->along-t->frog)-t->gap)/(2*t->gap),0.08,1.);
+                    };
+                    start = point(x);
+                    end = point(y);
+                }
+            }
+            bool cut = false;
+            for (const auto* c : crossings[i]) {
+                if (!c->diamond) continue;
+                const auto centre = (p.centre+q.centre)*0.5;
+                const double other = std::abs(dot(centre-c->road.centre,c->road.left));
+                if (std::abs(other-r.tracks[r.find(c->other)].head()) < 0.065) cut = true;
+            }
+            if (!cut) paint.section(p,q,start,end);
+        }
+    }
+
+    void bed(Painter paint, const RailTrack& track, const RailFrame& a, const RailFrame& b, const Throat* t) const {
+        if (track.suspended || (t && t->branch)) return;
+        const double shoulder = track.head()+0.69;
+        const auto edge = [&](const RailFrame& f, int side) {
+            if (!t || side != t->side) return shoulder;
+            const auto& sw = *std::find_if(r.switches.begin(),r.switches.end(),[&](const auto& s) {
+                return s.main == t->track && s.metre == t->start;
+            });
+            return shoulder+r.tracks[sw.branch].line.nearest({f.centre.x,f.centre.z}).distance;
+        };
+        const double l = edge(a,1), left_end = edge(b,1), right = edge(a,-1), right_end = edge(b,-1);
+        paint.quad(Mat::ballast,gravel,a.point(-right,-0.3),b.point(-right_end,-0.3),b.point(left_end,-0.3),a.point(l,-0.3));
+        paint.quad(Mat::ballast,gravel,a.point(l,-0.3),b.point(left_end,-0.3),b.point(left_end+0.43,-0.61),a.point(l+0.43,-0.61));
+        paint.quad(Mat::ballast,gravel,a.point(-right-0.43,-0.61),b.point(-right_end-0.43,-0.61),
+                   b.point(-right_end,-0.3),a.point(-right,-0.3));
+    }
+
+    void sleepers(std::size_t i) {
+        const auto& track = r.tracks[i];
+        for (double m = track.sleeper*0.5; m < track.line.length(); m += track.sleeper) {
+            const auto f = track.at(m);
+            auto* chunk = batch(f.centre);
+            if (!chunk || chunk->level != RailLevel::full || deck(i,m)) continue;
+            const auto* t = region(i,m);
+            if (t && t->branch) continue;
+            double offset = 0;
+            if (t) for (const auto& sw : r.switches) if (sw.main == i && sw.metre == t->start)
+                offset = 0.5*t->side*r.tracks[sw.branch].line.nearest({f.centre.x,f.centre.z}).distance;
+            const double width = track.gauge+1.16+2*std::abs(offset);
+            chunk->sleepers.push_back({shifted(f,offset,-0.253),width});
+            Painter paint{*chunk};
+            for (int side : {-1,1}) {
+                const double x = side*track.head();
+                paint.box(Mat::metal,dark,shifted(f,x,-0.17),0.25,0.022,0.20);
+                for (int n : {-1,1}) paint.box(Mat::metal,rust,shifted(f,x+n*0.093,-0.139),0.034,0.046,0.07);
+                const double jitter = dm::sin(m*189+side);
+                const auto stone = shifted(f,side*(track.head()+0.46+0.17*jitter),-0.293,0.24);
+                const double size = 0.04+0.018*jitter;
+                const auto top = stone.point(size*0.3,size*0.85);
+                paint.quad(Mat::ballast,0xff484952,stone.point(-size,0),stone.point(0,0,size),top,stone.point(0,0,-size));
+                paint.quad(Mat::ballast,0xff303336,stone.point(0,0,-size),top,stone.point(0,0,size),stone.point(size,0));
+            }
+        }
+    }
+
+    void fittings(std::size_t i);
+    bool draw(std::size_t i, std::size_t& work);
+};
+
+void Build::fittings(std::size_t i) {
+    const auto& track = r.tracks[i];
+    for (bool from : {true,false}) {
+        if (!(from ? track.buffer_from : track.buffer_to)) continue;
+        const auto f = track.at(from ? 0 : track.line.length());
+        if (auto* chunk = batch(f.centre)) Painter{*chunk}.buffer(f,from);
+    }
+    for (const auto& t : regions[i]) {
+        const auto f = track.at(t.start+t.frog*t.along);
+        if (auto* chunk = batch(f.centre); chunk && chunk->level != RailLevel::ribbon) {
+            Painter paint{*chunk};
+            const double x = -t.side*(track.head()-0.15);
+            paint.section(shifted(f,x,0,-1.7),shifted(f,x,0,1.7),0.7,0.7);
+            const double wing = t.side*(track.head()-0.13);
+            paint.section(shifted(f,wing,0,-0.85),shifted(f,wing,0,0.85),0.6,0.6);
+        }
+    }
+    for (const auto& edge : track.platforms) {
+        const double h = edge.height-(track.suspended ? 4.1 : 0);
+        const double x = edge.side*edge.distance;
+        for (double m = edge.from; m < edge.to; m += 1) {
+            const auto a = track.at(m), b = track.at(std::min(edge.to,m+1));
+            if (auto* chunk = batch(a.centre)) {
+                Painter paint{*chunk};
+                const double l = std::min(x,x+edge.side*2.8), u = l+2.8;
+                paint.strip(Mat::concrete,cement,a,b,l,h,u,h);
+                paint.strip(Mat::concrete,cement,a,b,l,h-0.98,l,h);
+                paint.strip(Mat::concrete,cement,a,b,u,h,u,h-0.98);
+                const double line = x+edge.side*0.32;
+                paint.strip(Mat::paint,yellow,a,b,line-0.05,h+0.004,line+0.05,h+0.004);
+                paint.strip(Mat::paint,white,a,b,std::min(x,x+edge.side*0.14),h+0.004,std::max(x,x+edge.side*0.14),h+0.004);
+            }
+        }
+    }
+    if (!track.suspended) sleepers(i);
+    if (track.masts) {
+        for (double m = 0; m < track.line.length(); m += 45) {
+            const auto a = track.at(m);
+            if (auto* chunk = batch(a.centre); chunk && chunk->level != RailLevel::ribbon && !deck(i,m)) {
+                Painter{*chunk}.mast(a,track.masts);
+            }
+        }
+    }
+}
+
+bool Build::draw(std::size_t i, std::size_t& work) {
+    const auto& t = r.tracks[i];
+    const double end = t.line.length();
+    for (double x = 0; x < end;) {
+        if (++work > 2000000) return false;
+        const auto a = t.at(x);
+        auto* chunk = batch(a.centre);
+        const auto* fork = region(i,x+0.00001);
+        const bool boards = deck(i,x);
+        const bool diamond = std::any_of(crossings[i].begin(),crossings[i].end(),[&](const auto* c) {
+            return c->diamond && std::abs(c->metre-x) < 5;
+        });
+        const auto lod = detail_at(cell(a.centre));
+        double step = lod == RailLevel::ribbon ? 4 : lod == RailLevel::strip ? 1 : 0.5;
+        if (fork || boards || diamond) step = diamond ? 0.025 : 0.1;
+        double y = std::min(x+step,end);
+        for (const auto& f : regions[i]) {
+            for (double d : {0.,f.blade,f.frog-f.gap,f.frog+f.gap,f.end}) {
+                const double cut = f.start+d*f.along;
+                if (cut > x+1e-6 && cut < y) y = cut;
+            }
+        }
+        if (chunk) {
+            const auto b = t.at(y);
+            Painter paint{*chunk};
+            if (chunk->level == RailLevel::ribbon) {
+                const double w = t.suspended ? 0.20 : t.head()+0.9;
+                if (!fork || !fork->branch) paint.strip(Mat::ballast,gravel,a,b,-w,-0.06,w,-0.06);
+            } else {
+                bed(paint,t,a,b,fork);
+                rails(paint,i,x,y,a,b,fork);
+                if (t.masts) paint.beam(Mat::metal,dark,a.point(0,5.45),b.point(0,5.45),0.018,0.018);
+                if (boards) {
+                    const double h = t.head();
+                    paint.strip(Mat::concrete,cement,a,b,-h+0.10,0.003,h-0.10,0.003);
+                    for (int sign : {-1,1}) {
+                        const double inner = sign*(h+0.04), outer = sign*(h+1.18);
+                        paint.strip(Mat::concrete,cement,a,b,std::min(inner,outer),0.003,std::max(inner,outer),0.003);
+                        paint.strip(Mat::metal,dark,a,b,h*sign-0.099,-0.04,h*sign+0.099,-0.04);
+                    }
+                }
+            }
+        }
+        x = y;
+    }
+    fittings(i);
+    return true;
+}
+}  // namespace
+
+std::size_t RailChunk::draws() const noexcept {
+    std::size_t n = sleepers.empty() ? 0 : 1;
+    for (const auto& batch : batches) if (!batch.indices.empty()) ++n;
+    return n;
+}
+std::size_t RailChunk::triangles() const noexcept {
+    std::size_t n = sleepers.size()*12;
+    for (const auto& batch : batches) n += batch.indices.size()/3;
+    return n;
+}
+
+StreetBatch rail_sleeper() {
+    RailChunk chunk;
+    Painter{chunk}.box(Mat::concrete,cement,{{},{0,0,1},{1,0,0},{0,1,0}},1,0.16,0.25);
+    return std::move(chunk.batches[static_cast<std::size_t>(Mat::concrete)]);
+}
+
+std::array<RailSignal,2> rail_signals(const Railway& r, std::size_t index, double closure) {
+    std::array<RailSignal,2> signals{};
+    if (index >= r.crossings.size()) return signals;
+    const auto& c = r.crossings[index];
+    for (std::size_t i = 0; i < 2; ++i) {
+        const double sign = i == 0 ? 1 : -1;
+        auto pivot = shifted(c.road,-sign*(c.half_width+0.26),0,-sign*3.4);
+        pivot.forward = pivot.forward*sign;
+        pivot.left = pivot.left*sign;
+        signals[i] = {index,pivot,1.53*(1-smooth(closure)),closure > 0};
+    }
+    return signals;
+}
+
+bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Problems& problems) {
+    JAGE_PROFILE_ZONE("roads.rail_meshes","roads");
+    Build build{r,view,{}, {}, {}};
+    build.regions.resize(r.tracks.size());
+    build.crossings.resize(r.tracks.size());
+    if (!throats(r,build.regions,problems)) return false;
+    auto crossings = r.crossings;
+    for (const auto& c : r.crossings) if (c.diamond) {
+        const auto& t = r.tracks[c.track];
+        crossings.push_back({r.find(c.other),t.id,c.other_metre,c.metre,t.head()+1,t.at(c.metre),true});
+    }
+    for (const auto& c : crossings) build.crossings[c.track].push_back(&c);
+    std::size_t work = 0;
+    for (std::size_t i = 0; i < r.tracks.size(); ++i) if (!build.draw(i,work)) {
+        problems.push_back({r.tracks[i].id,"rail","Draw a smaller railway district."});
+        return false;
+    }
+    for (std::size_t i = 0; i < r.crossings.size(); ++i) {
+        const auto& c = r.crossings[i];
+        if (c.diamond) continue;
+        for (const auto& signal : rail_signals(r,i,r.tracks[c.track].closed ? 1 : 0))
+            if (auto* chunk = build.batch(signal.pivot.centre)) Painter{*chunk}.barrier(signal,c.half_width*2+0.4);
+    }
+    out = std::move(build.cells);
+    return true;
+}
+
+void move_blades(Railway& r, double seconds) noexcept {
+    for (auto& sw : r.switches) {
+        const double change = std::max(0.,seconds)/0.8;
+        sw.blade = std::clamp(sw.blade+(sw.divert ? change : -change),0.,1.);
+    }
+}
+}  // namespace jage::roads

@@ -2,7 +2,7 @@
 #include <fstream>
 #include <iterator>
 
-#include "jage/roads/railway.hpp"
+#include "jage/roads/rail_mesh.hpp"
 #include "jage/test/test.hpp"
 
 namespace {
@@ -93,5 +93,46 @@ JAGE_TEST(railway, switch_selects_the_line_and_a_hanging_car_rides_below) {
     auto long_train = r.services.front();
     long_train.cars = 300;
     JAGE_CHECK(!r.route(long_train,route,p) && has_errors(p) && route.service.cars == 2);
+}
+
+JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
+    auto r = example();
+    if (r.switches.size() != 1 || r.crossings.size() != 1 || r.services.size() != 2) { JAGE_CHECK(false); return; }
+    Problems p;
+    const auto raised = rail_signals(r,0,0), closed = rail_signals(r,0,1);
+    JAGE_CHECK(raised[0].angle > 1.5 && closed[0].angle == 0 && closed[1].red);
+    r.switches[0].divert = false;
+    move_blades(r,0.4);
+    JAGE_CHECK(r.switches[0].blade == 0.5);
+    RailMeshes meshes;
+    RailView view;
+    view.eye = {200,2,0};
+    view.full = 60;
+    view.strip = 260;
+    if (!rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
+    std::array<std::size_t,3> levels{};
+    double widest = 0;
+    for (const auto& [key,chunk] : meshes) {
+        ++levels[static_cast<std::size_t>(chunk.level)];
+        for (const auto& sleeper : chunk.sleepers) widest = std::max(widest,sleeper.width);
+        JAGE_CHECK(chunk.draws() <= chunk.batches.size()+1);
+        for (const auto& batch : chunk.batches) {
+            JAGE_CHECK(batch.indices.size()%3 == 0);
+            for (auto index : batch.indices) JAGE_CHECK(index < batch.vertices.size());
+        }
+        if (chunk.sleepers.empty()) continue;
+        view.only = key;
+        RailMeshes single;
+        JAGE_CHECK(rail_meshes(r,view,single,p) && single.size() == 1 && single.begin()->second.triangles() == chunk.triangles());
+    }
+    JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5);
+    JAGE_CHECK(rail_sleeper().indices.size() == 36);
+    for (const auto& service : r.services) {
+        RailRoute route;
+        JAGE_CHECK(r.route(service,route,p));
+        RailChunk chunk;
+        rail_train_mesh(r,route,0,chunk);
+        JAGE_CHECK(chunk.triangles() > 200*service.cars);
+    }
 }
 }  // namespace

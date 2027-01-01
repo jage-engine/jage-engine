@@ -1,0 +1,34 @@
+#pragma once
+#include "rail_detail.hpp"
+#include "jage/roads/rail_mesh.hpp"
+#include "jage/core/saturate.hpp"
+
+JAGE_FP_STRICT_BEGIN
+namespace jage::roads::rail {
+using Mat = RailMaterial;
+using Colour = std::uint32_t;
+constexpr Colour steel = 0xff696a6b, bright = 0xffcbc7bf, rust = 0xff233350, dark = 0xff191712;
+constexpr Colour cement = 0xff817c75, gravel = 0xff363b42, yellow = 0xff2598f5, red = 0xff0710e4;
+constexpr Colour white = 0xffd5e0e5, blue = 0xff906022;
+constexpr double cell_size = 128;
+
+inline RailCell cell(RailPoint point) {
+    return {core::saturate_cast<int>(std::floor(point.x/cell_size)),core::saturate_cast<int>(std::floor(point.z/cell_size))};
+}
+inline RailFrame shifted(RailFrame f, double x, double y = 0, double z = 0) {
+    f.centre = f.point(x,y,z);
+    return f;
+}
+struct Painter {
+    RailChunk& chunk;
+    void quad(Mat mat, Colour colour, RailPoint a, RailPoint b, RailPoint c, RailPoint d);
+    void box(Mat mat, Colour colour, RailFrame f, double width, double height, double depth);
+    void beam(Mat mat, Colour colour, RailPoint a, RailPoint b, double width, double height);
+    void strip(Mat mat, Colour colour, RailFrame a, RailFrame b, double x, double y, double u, double v);
+    void section(RailFrame a, RailFrame b, double start, double end);
+    void mast(RailFrame row, int side);
+    void buffer(RailFrame row, bool from);
+    void barrier(const RailSignal& signal, double width);
+};
+}  // namespace jage::roads::rail
+JAGE_FP_STRICT_END
