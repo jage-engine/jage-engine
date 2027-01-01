@@ -5751,7 +5751,7 @@ bool Session::trust_extensions(bool allow, std::string& error) {
         error = "Only a person can allow editor extensions. Choose Tools > Trust Editor Extensions or launch with --trust-extensions.";
         return false;
     }
-    if (!has_project() || no_extensions || !project_code_open()) {
+    if (!has_project() || (allow && no_extensions) || !project_code_open()) {
         error = "open a project with editor extensions enabled first";
         return false;
     }

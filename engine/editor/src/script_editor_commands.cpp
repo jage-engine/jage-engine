@@ -351,7 +351,7 @@ CommandResult extension_trust(Session& s, const CommandArgs& a) {
     if (!s.trust_extensions(allow, error)) return CommandResult::fail(error);
     s.cancel_schema_build();
     if (allow && scripting::project_has_editor_code(s.project_folder())) return script_schemas(s, CommandArgs{});
-    s.refresh_edit_schemas_beside_frame();
+    if (!s.no_extensions) s.refresh_edit_schemas_beside_frame();
     return CommandResult::success(Value(Object{{"trusted", Value(allow)}}));
 }
 

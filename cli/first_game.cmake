@@ -811,7 +811,10 @@ file(WRITE "${_copy}/editor/Welcome.cs" [=[using Jage.Editor;
 public sealed class Welcome : EditorExtension
 {
     public override void Start(EditorContext context)
-        => Jage.Log.Info("Welcome", "Editing " + context.ProjectFolder);
+    {
+        Jage.Log.Info("Welcome", "Editing " + context.ProjectFolder);
+        System.IO.File.AppendAllText(System.IO.Path.Combine(context.ProjectFolder, "cache", "starts.txt"), "start");
+    }
 }
 ]=])
 step_in("${_copy}" "jage script build . --editor" "${_jage}" script build . --editor)
@@ -836,6 +839,16 @@ step_in("${_copy}" "remembered choice" "${_jage}" edit script.schemas --project 
 if(NOT _out MATCHES "FirstGame[.]Editor[.]dll")
     fail("the choice was not kept: ${_out}${_err}")
 endif()
+foreach(_option IN ITEMS "" "--no-extensions")
+    file(READ "${_copy}/cache/starts.txt" _before)
+    step_in("${_copy}" "withdraw permission" "${_jage}" edit extension.trust --project . allow=false ${_option})
+    step_in("${_copy}" "tools remain off" "${_jage}" edit script.schemas --project . compile=false)
+    file(READ "${_copy}/cache/starts.txt" _after)
+    if(NOT _before STREQUAL _after OR _out MATCHES "FirstGame[.]Editor[.]dll")
+        fail("withdrawing permission must leave the tools off")
+    endif()
+    step_in("${_copy}" "allow the guide's tools" "${_jage}" edit script.schemas --project . --trust-extensions compile=false)
+endforeach()
 # Use the actual code blocks shipped in the guide.
 file(READ "${_engine}/share/jage/docs/guides/03-csharp-scripting.md" _inspector_guide)
 foreach(_file source/Fruit.cs editor/FruitInspector.cs)

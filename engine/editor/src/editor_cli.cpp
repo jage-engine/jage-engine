@@ -167,6 +167,7 @@ int cmd_edit(std::span<const std::string_view> args) {
     std::string project, scene, log, stray;
     const bool replay = !list && args[0] == "replay";
     core::json::Value params = params_from(args, replay || help ? 2 : 1, project, scene, log, stray, s);
+    if (!list && args.front() == "extension.trust" && !CommandArgs{params}.flag("allow", true)) s.no_extensions = true;
     if (s.trust_on_open && (project.empty() || s.no_extensions)) {
         core::emit(core::Severity::Error, "editor", "--trust-extensions needs --project and cannot go with --no-extensions");
         return 2;

@@ -342,7 +342,7 @@ namespace MyGame.Editor
 
 JAGE0028 points to a class the editor cannot construct. Use a public or internal class derived from `EditorExtension` or `InspectorSection`, without type parameters or `abstract`. Give it a public or internal parameterless constructor.
 
-**Run your tools.** Open only projects from people you trust. Only a person can grant permission. MCP calls and command log replay cannot grant it. The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. New Project and `jage new` remember Yes for an engine template in a folder without editor code. An earlier No stays in effect. Choose Tools > Trust Editor Extensions to allow them later. To turn them off, run `jage edit extension.trust --project . allow=false`. The choice lives in your preferences.
+**Run your tools.** Open only projects from people you trust. Only a person can grant permission. MCP calls and command log replay cannot grant it. The editor asks once whether to trust the tools in this project folder. An unattended opening leaves the question for your next visit. New Project and `jage new` remember Yes for an engine template in a folder without editor code. An earlier No stays in effect. Choose Tools > Trust Editor Extensions to allow them later. To turn them off, run `jage edit extension.trust --project . allow=false`. This opens the folder with tools off and also works with `--no-extensions`. The choice lives in your preferences.
 
 **At the command line.** For `jage editor`, `jage edit` and `jage mcp`, pass `--trust-extensions` with the project to remember Yes, or `--no-extensions` to skip them for one session. Without a window, compile first with `jage script build . --editor`.
 
