@@ -156,6 +156,29 @@ JAGE_TEST(interaction, a_rebuild_carries_press_focus_and_scroll_over_and_a_lost_
     JAGE_CHECK(log == "5down 5cancel ");
 }
 
+// Bug: a second button took the press over and ended it with its own release, and the first one's release reached nobody.
+JAGE_TEST(interaction, a_second_button_neither_takes_nor_ends_the_press_of_the_first) {
+    ui::Document doc;
+    std::string log;
+    for (const char* name : {"left", "right"}) {
+        ui::Element& canvas = doc.root().add(ui::make_element("VisualElement"));
+        canvas.set_name(name);
+        canvas.set_inline_style("height: 80px; width: 200px; flex-shrink: 0");
+        canvas.set_picking(true);
+        canvas.on_pointer = [&log, name](ui::Element&, const ui::PointerEventRef& e) { if (e.kind == "down" || e.kind == "up") log += std::string(name) + " " + std::string(e.kind) + std::to_string(e.button) + ", "; };
+    }
+    doc.set_size(400, 400);
+    (void)doc.update();
+    const ui::Rect a = doc.root().find("left")->box().world, b = doc.root().find("right")->box().world;
+    doc.pointer_down({a.x + 10, a.y + 10, ui::PointerButton::Left});
+    doc.pointer_down({b.x + 10, b.y + 10, ui::PointerButton::Right});
+    doc.pointer_up({b.x + 10, b.y + 10, ui::PointerButton::Right});
+    doc.pointer_up({b.x + 10, b.y + 10, ui::PointerButton::Left});
+    doc.pointer_down({b.x + 10, b.y + 10, ui::PointerButton::Left});
+    doc.pointer_up({b.x + 10, b.y + 10, ui::PointerButton::Left});
+    JAGE_CHECK(log == "left down1, left down2, left up2, left up1, right down1, right up1, ");
+}
+
 JAGE_TEST(interaction, pointer_callbacks_trickle_bubble_stop_and_prevent_defaults) {
     ui::Document doc;
     doc.set_size(100, 100);

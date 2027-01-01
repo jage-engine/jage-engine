@@ -1769,7 +1769,8 @@ void Document::pointer_down(const PointerEvent& e) {
     }
     bool on_dropdown = false;
     for (Element* p = hit; p != nullptr; p = p->parent()) if (p->has_class("jage-dropdown__popup")) on_dropdown = true;
-    for (Element* p = hit; p != nullptr; p = p->parent()) {
+    const auto bit = [](PointerButton b) { return 1u << static_cast<unsigned>(b); };
+    for (Element* p = ps.pressed != nullptr && ps.pressed->on_pointer && (ps.buttons & ~bit(e.button)) != 0 ? ps.pressed : hit; p != nullptr; p = p->parent()) {
         if (!p->on_pointer) continue;
         const std::uint64_t id = p->id(), rev = tree_revision_;
         p->on_pointer(*p, make_pointer_ref("down", e, static_cast<int>(e.button)));
@@ -1786,6 +1787,7 @@ void Document::pointer_down(const PointerEvent& e) {
             if (!inside) focus(nullptr);
             if (!still_in_tree(p, id, focus_rev)) return;
         }
+        ps.buttons = (ps.pressed == p ? ps.buttons : 0) | bit(e.button);
         ps.pressed = p;
         return;
     }
@@ -1912,6 +1914,8 @@ void Document::pointer_up(const PointerEvent& e) {
     }
     last_pointer_ = e;
     Element* was = ps.pressed;
+    // another button still holds it: its own release comes yet
+    if (was != nullptr && was->on_pointer && (ps.buttons &= ~(1u << static_cast<unsigned>(e.button))) != 0) { was->on_pointer(*was, make_pointer_ref("up", e, static_cast<int>(e.button))); hover_after(); return; }
     const bool focused_on_press = ps.focused_on_press;
     const bool was_field_scrollbar = ps.field_scrollbar;
     const bool was_field_dragged = ps.field_dragged;

@@ -1888,12 +1888,16 @@ class Session:
         "Tidy Up Shader Graph: orders the nodes in columns along their wires, all or the given ones (editor command shadergraph.tidy)"
     def shadergraph_undo(self, *, path: str) -> dict[str, Any]:
         "Undo Shader Graph Edit: restores the graph file before its last edit (editor command shadergraph.undo)"
-    def shortcuts_bind(self, *, command: str, shortcut: str) -> dict[str, Any]:
-        "Bind Shortcut: binds a keyboard shortcut to an editor command (or unbinds with empty string), refusing conflicts with the conflicting command name (editor command shortcuts.bind)"
-    def shortcuts_list(self, *, query: str | None = None, key: str | None = None, modified_only: bool | None = None) -> dict[str, Any]:
-        "List Shortcuts: lists every editor command with its bound shortcut, default shortcut and modified state (editor command shortcuts.list)"
-    def shortcuts_reset(self, *, command: str | None = None) -> dict[str, Any]:
-        "Reset Shortcuts: resets one command shortcut or all customized keyboard shortcuts back to their defaults (editor command shortcuts.reset)"
+    def shortcuts_bind(self, *, command: str, shortcut: str, place: str | None = None) -> dict[str, Any]:
+        "Bind Shortcut: binds a shortcut to an editor command or a mouse action, everywhere or in one panel (or unbinds with empty string), refusing conflicts in that place with the conflicting command name (editor command shortcuts.bind)"
+    def shortcuts_list(self, *, query: str | None = None, key: str | None = None, modified_only: bool | None = None, place: str | None = None) -> dict[str, Any]:
+        "List Shortcuts: lists every editor command and mouse action with its place, bound shortcut, the set's shortcut and modified state (editor command shortcuts.list)"
+    def shortcuts_reset(self, *, command: str | None = None, place: str | None = None) -> dict[str, Any]:
+        "Reset Shortcuts: resets one command shortcut, those of a place or all customized shortcuts back to the keys of the set in use (editor command shortcuts.reset)"
+    def shortcuts_sets(self) -> dict[str, Any]:
+        "List Key Sets: lists the key sets of this editor and the one in use (editor command shortcuts.sets)"
+    def shortcuts_use(self, *, set: str) -> dict[str, Any]:
+        "Use Key Set: switches to a key set; the keys changed by hand stay as they are (editor command shortcuts.use)"
     def sim_configure(self, *, hz: float | None = None, epoch: str | None = None) -> dict[str, Any]:
         "Configure Clock: sets the base rate and the UTC epoch play mode starts with, for this session; project.set base_rate_hz writes the project's own rate (editor command sim.configure)"
     def sim_pause(self, *, paused: bool | None = None) -> dict[str, Any]:

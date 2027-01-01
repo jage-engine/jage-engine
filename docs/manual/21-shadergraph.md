@@ -895,7 +895,7 @@ The editor commands `shadergraph.*` (CLI twin `jage edit shadergraph.<command> -
 | `shadergraph.new` | a graph file with the Lit or Unlit stack |
 | `shadergraph.get` | the graph with nodes, resolved ports and types, port values, edges, properties, keywords, target and generation result |
 | `shadergraph.move_nodes`, `remove_nodes`, `duplicate`, `set_group`, `tidy` | a selection (`nodes`) in one edit; `tidy` without `nodes` orders the whole graph |
-| `shadergraph.copy_nodes`, `paste` | a fragment with the nodes, the edges among them and the properties and keywords they read; `paste` gives new ids and uses a property or keyword the graph has under the same reference |
+| `shadergraph.copy_nodes`, `paste` | a fragment with the nodes, the edges among them and the properties and keywords they read; `paste` gives new ids and uses a property or keyword the graph has under the same reference, and refuses one of another type or kind |
 | `shadergraph.add_node`, `remove_node`, `move_node` | nodes (`add_node` returns the id; the ids are deterministic, so command logs replay) |
 | `shadergraph.connect`, `disconnect` | edges, checked for types and cycles |
 | `shadergraph.set_input`, `set_setting` | unconnected input values, node settings (checked against the kind's settings) |

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <utility>
 
 #include "jage/editor/asset_index.hpp"
@@ -150,7 +151,8 @@ CommandResult cmd_move_nodes(Session& s, const CommandArgs& a) { return edit(s, 
 CommandResult cmd_set_group(Session& s, const CommandArgs& a) { return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) { return sg::set_group(g, node_list(a), a.str("group"), error); }); }
 CommandResult cmd_remove_nodes(Session& s, const CommandArgs& a) {
     return edit(s, a, [&](sg::Graph& g, std::string& error, Value&) {
-        const auto ids = node_list(a);
+        const auto named = node_list(a);
+        const std::set<std::string> ids(named.begin(), named.end());
         return std::ranges::all_of(ids, [&](const auto& id) { return sg::remove_node(g, id, error); });
     });
 }

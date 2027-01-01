@@ -261,7 +261,11 @@ bool paste(Graph& g, const Value& fragment, float dx, float dy, std::vector<std:
     }
     for (Keyword k : part.keywords) {
         const auto it = std::find_if(g.keywords.begin(), g.keywords.end(), [&](const Keyword& has) { return has.reference == k.reference; });
-        if (it != g.keywords.end()) { reads[k.id] = it->id; continue; }
+        if (it != g.keywords.end()) {
+            if (it->kind != k.kind) { error = "the graph has the keyword " + k.reference + " with another kind"; return false; }
+            reads[k.id] = it->id;
+            continue;
+        }
         const std::string id = fresh(k.id, [&](const std::string& v) { return g.find_keyword(v) != nullptr; });
         reads[k.id] = id;
         k.id = id;

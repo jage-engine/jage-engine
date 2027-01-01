@@ -33,6 +33,6 @@ void set_icon(ui::Element& glyph, Icon icon);  // another drawing for a glyph th
 // A segmented group (class jage-segment): its first and last buttons take the rounded ends.
 void segment_ends(ui::Element& group);
 // The tooltip of a command button: its title and the shortcut in this platform's spelling.
-[[nodiscard]] std::string command_tooltip(std::string_view command);
+[[nodiscard]] std::string command_tooltip(std::string_view command, std::string_view place = {});
 
 }  // namespace jage::editor

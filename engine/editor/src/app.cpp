@@ -1787,6 +1787,7 @@ bool EditorApp::show_panel(std::string_view id) {
     } else if (!layout_.reopen(id)) {
         return false;
     }
+    pressed_panel_ = id;
     session_.layout = layout_.to_json();
     rebuild_ = true;
     return true;
@@ -1966,14 +1967,38 @@ void EditorApp::sync_game_view() {
     game.set_window(game_window_, found != nullptr ? found->dpi : 1.0f);
 }
 
+// A panel keeps the keys while no element has the focus, which a shortcut of everywhere takes away, and its group's tab in front has them after it.
+void EditorApp::follow_keys(ui::HostWindow& w, const platform::Event& e) {
+    KeyFocus& keys = key_focus(session_);
+    if (e.type == platform::EventType::WindowBlur) keys.held.clear();
+    ui::Shortcut key;
+    const bool down = e.type == platform::EventType::KeyDown;
+    if ((down || e.type == platform::EventType::KeyUp) && ui::shortcut_of(e, key)) {
+        if (!down) { if (keys.held == key.key) keys.held.clear(); }
+        else if (!key.ctrl) keys.held = key.key;  // a command's key is held for no mouse button
+    }
+    if (e.type == platform::EventType::MouseDown) {
+        if (std::string under = panel_under_point(w, e.x, e.y); !under.empty()) pressed_panel_ = std::move(under);
+    } else if (down) {
+        for (const ui::Element* at = w.doc != nullptr ? w.doc->focused() : nullptr; at != nullptr; at = at->parent())
+            if (at->name().starts_with("panel-")) { pressed_panel_ = at->name().substr(6); break; }
+    } else return;
+    std::string panel_id;
+    if (layout_.is_maximised()) panel_id = layout_.maximised();
+    else if (const DockNode* group = layout_.find_panel(pressed_panel_); group != nullptr && group->active < group->tabs.size()) panel_id = group->tabs[group->active];
+    const Panel* shown = panel_id.empty() ? nullptr : panel(panel_id);
+    keys.mode = shown != nullptr ? std::string(shown->key_mode(session_)) : std::string();
+    keys.panel = std::move(panel_id);
+}
+
 bool EditorApp::run_editor_shortcut(const ui::Shortcut& pressed) {
-    for (const EditorCommand& c : editor_commands()) {
-        const std::string bound = command_shortcut(session_, c.name);
-        Shortcut s;
-        if (bound.empty() || !parse_shortcut(bound, s) || s != pressed) continue;
-        if (c.name == "launcher.open" && launcher_program().empty()) continue;
-        host_.main_window().doc->focus(nullptr);
-        const std::string_view name = c.name == "play.start" && (session_.playing() || session_.play_ready() || session_.play_starting() || session_.play_waits()) ? std::string_view("play.stop") : std::string_view(c.name);  // Play's key toggles, as its button does
+    const KeyFocus at = key_focus(session_);
+    const KeyTable& keys = key_table(session_);
+    if (keys.holds(at.panel, at.mode, pressed)) return true;  // it waits for a mouse button
+    if (const KeyRow* row = keys.pressed(at.panel, at.mode, pressed); row != nullptr && (row->action != "launcher.open" || !launcher_program().empty())) {
+        const std::string_view action = row->action;  // the registry's text: a field that ends its typing may change the table
+        if (row->place.empty()) host_.main_window().doc->focus(nullptr);
+        const std::string_view name = action == "play.start" && (session_.playing() || session_.play_ready() || session_.play_starting() || session_.play_waits()) ? std::string_view("play.stop") : action;  // Play's key toggles, as its button does
         invoke(name, Value(core::json::Object{}));
         return true;
     }
@@ -2092,15 +2117,34 @@ bool escape_closes_picker(ui::Document& doc, bool repeat) {
 }
 }  // namespace
 
+namespace {
+// The field of the row that waits for its button: a press anywhere else does what it does there.
+bool on_listening_field(ui::Document& doc, const PreferencesUiState& ui, float x, float y) {
+    const std::string field = "prefs-key-" + key_id(ui.rebinding_place, ui.rebinding_command);
+    for (const ui::Element* at = ui::pick(doc.root(), x, y); at != nullptr; at = at->parent()) if (at->name() == field) return true;
+    return false;
+}
+}  // namespace
+
 // With play focus the game takes the keys and the pointer first; the right button flies: W A S D Q E move the camera, not the tools.
 bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
     if (e.type == platform::EventType::MouseDown || e.type == platform::EventType::KeyDown) ++session_.gesture;
     if (e.type == platform::EventType::KeyboardLayoutChanged) { rebuild_ = true; return false; }  // the shortcuts' labels follow the layout
+    if (w != nullptr && !e.contained) follow_keys(*w, e);
     if (e.contained) {  // for the game alone: no menu, field, button or shortcut of the editor sees it
         if (game_view(session_).take_event(e) && w != nullptr) w->dirty = true;
         return true;
     }
     if (w != nullptr && w->doc != nullptr && w->doc->menu().is_open()) return false;  // the open menu's
+    if (e.type == platform::EventType::MouseDown && w != nullptr && w->doc != nullptr && preferences_capturing_mouse(session_) && on_listening_field(*w->doc, preferences_ui_state(session_), e.x, e.y)) {
+        constexpr std::string_view kButtons[] = {"left mouse", "right mouse", "middle mouse"};
+        const platform::MouseButton button = host_.pressed_button(e);
+        const std::string_view name = button == platform::MouseButton::Left ? kButtons[0] : button == platform::MouseButton::Right ? kButtons[1] : button == platform::MouseButton::Middle ? kButtons[2] : std::string_view();
+        if (name.empty()) return false;
+        preferences_take_mouse(session_, ui::Shortcut{e.mods.super || (e.mods.control && button == e.button), e.mods.shift, e.mods.alt, std::string(name), key_focus(session_).held});
+        w->dirty = true;
+        return true;
+    }
     if (e.type == platform::EventType::KeyDown && preferences_capturing_key(session_)) {
         const bool prefs_here = w != nullptr && w->doc != nullptr && w->doc->root().find("panel-preferences") != nullptr;
         const bool typing = w != nullptr && w->doc != nullptr && w->doc->focused() != nullptr && w->doc->focused()->text_field();
@@ -2137,16 +2181,16 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             return false;
         case platform::EventType::MouseDown:
             if (e.button == platform::MouseButton::Left) finish_pending_release();
-            if (host_.pressed_button(e) == platform::MouseButton::Right) fly_window_ = e.window;
+            if (!scene_view(session_).fly.active && !scene_view(session_).pan_2d) { fly_window_ = e.window; fly_button_ = e.button; }
             scene_menu_due_ = false;
             right_click_ = RightClick{e.window, e.button, e.x, e.y, 0, 0, 0, !scene_view(session_).fly.active && !scene_view(session_).pan_2d && !platform::cursor_captured(e.window)};
             return false;
         // the fly ends with its button, also when a rebuilt panel no longer holds the element the press went to
         case platform::EventType::MouseUp:
             // the canvas took the press as its look around, and it stayed a click
-            if (right_click_.open && e.button == right_click_.button && (scene_view(session_).fly.active || scene_view(session_).pan_2d)) scene_menu_due_ = true;
+            if (right_click_.open && e.button == right_click_.button && scene_view(session_).fly.menu_press) scene_menu_due_ = true;
             right_click_.open = false;
-            if (host_.pressed_button(e) == platform::MouseButton::Right) { scene_view(session_).fly = FlyKeys{}; scene_view(session_).pan_2d = false; }
+            if (e.button == fly_button_) { scene_view(session_).fly = FlyKeys{}; scene_view(session_).pan_2d = false; }
             if (e.button == platform::MouseButton::Left) release_pending_ = true;
             return false;
         case platform::EventType::WindowMoved:

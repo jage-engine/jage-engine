@@ -386,6 +386,17 @@ JAGE_TEST(graph_canvas, a_selection_of_a_shader_graph_moves_copies_groups_and_ti
     const auto pasted = run("paste", {{"fragment", *copied.value.find("fragment")}, {"dy", Value(200)}});
     JAGE_CHECK(pasted.ok && pasted.value.find("ids")->as_array().size() == 2 && count() == nodes + 2 && undone());
     JAGE_CHECK(run("duplicate", {{"nodes", ids}}).ok && count() == nodes + 2 && undone());
+    const Value twice(Array{*source.value.find("node"), *product.value.find("node"), *source.value.find("node")});
+    JAGE_CHECK(run("remove_nodes", {{"nodes", twice}}).ok && count() == nodes - 2 && undone());
+    // a keyword of the same reference joins the graph's own only when it is of its kind
+    const auto keyword = run("add_keyword", {{"kind", Value("enum")}, {"name", Value("Wet")}, {"reference", Value("_WET")}});
+    const auto branch = run("add_node", {{"kind", Value("Keyword")}, {"settings", Value(Object{{"keyword", *keyword.value.find("keyword")}})}});
+    JAGE_CHECK(keyword.ok && branch.ok);
+    const auto wet = run("copy_nodes", {{"nodes", Value(Array{*branch.value.find("node")})}});
+    JAGE_CHECK(wet.ok && run("paste", {{"fragment", *wet.value.find("fragment")}}).ok && run("undo").ok && run("undo").ok && run("undo").ok && bytes() == original);
+    JAGE_CHECK(run("add_keyword", {{"kind", Value("boolean")}, {"name", Value("Wet")}, {"reference", Value("_WET")}}).ok);
+    const auto other = run("paste", {{"fragment", *wet.value.find("fragment")}});
+    JAGE_CHECK(!other.ok && other.error.find("_WET") != std::string::npos && run("undo").ok && bytes() == original);
     JAGE_CHECK(!run("move_nodes", {{"nodes", Value(Array{Value("none")})}, {"dx", Value(1)}, {"dy", Value(1)}}).ok && bytes() == original);
 
     const auto vfx = [&](const std::string& op, Object args = {}) {

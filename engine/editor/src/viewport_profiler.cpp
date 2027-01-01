@@ -203,6 +203,7 @@ class ViewportPanel : public Panel {
     bool has_project_overlay_ = false;
 public:
     std::string_view id() const noexcept override { return "viewport"; }
+    std::string_view key_mode(const Session& s) const override { return s.tool; }
     bool shows_values() const noexcept override { return has_project_overlay_; }
     void build(Session& s, ui::Element& root) override {
         has_project_overlay_ = s.overlays && !editor_code(s).corners.empty();
@@ -619,11 +620,14 @@ public:
     }
     // neither this question nor a drawing makes the brush: its settings go into the preferences
     bool holds_pointer(Session& s) override {
-        if (road_window::state(s).drag.active) return true;
+        return road_window::state(s).drag.active || scene_gizmo_dragging(s) || stroking(s);
+    }
+    // A tool of the view has the held left button.
+    bool stroking(Session& s) const {
         const TerrainEditing* t = scene_view(s).terrain_editing();
         const ObjectBrush* brush = find_object_brush(s);
         const TilePalette* tp = find_tile_palette(s);
-        return !field_drag_.empty() || scene_gizmo_dragging(s) || view_tools(s).pressed() || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
+        return !field_drag_.empty() || view_tools(s).pressed() || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
     }
     // A streamed world with nothing around the camera and nothing on its way says so, with the way back; a second of it, so loading and a fast flight show nothing.
     void show_nothing(Session& s, ui::Element& root, float dt) {
@@ -2492,6 +2496,9 @@ private:
             e.mark_layout_dirty();
             return;
         }
+        // another button changes nothing in a stroke: no camera, no menu, and the tool gets its release
+        const bool strokes = !drag_ && stroking(s);
+        if ((ev.kind == "down" || ev.kind == "up") && ev.button != 1 && strokes) return;
         if (ev.kind == "up" && (ev.button == 1 || !scene_gizmo_dragging(s))) view.drag_held = false;  // another button leaves a held light handle
         if (ev.kind == "cancel") {
             (void)viewport_annotate_state(s).desk.draft.marks.cancel_drag();
@@ -2505,7 +2512,7 @@ private:
             const bool had_drag = gizmo_dragged_ || drag_entity_.valid();
             s.set_pointer_drag_active(false);
             if (had_drag) s.flush_world_rehome(true);
-            if (drag_button_ == 2) { view.fly = FlyKeys{}; view.pan_2d = false; }
+            if (drag_button_ == 2 || camera_ == CameraDrag::Look) { view.fly = FlyKeys{}; view.pan_2d = false; }
             drag_ = marquee_ = gizmo_dragged_ = false;
             gizmo_handle_ = GizmoHandle::None;
             orient_pressed_ = OrientationHit::None;
@@ -2540,7 +2547,7 @@ private:
                 return;
             }
         }
-        if (s.overlays && !s.camera.mode_2d && !drag_) {
+        if (s.overlays && !s.camera.mode_2d && !drag_ && !strokes) {
             const OrientationHit oh = orientation_gizmo_hit(s.camera, r, ev.x, ev.y);
             if (ev.kind == "move") {
                 if (oh != orient_hot_) { orient_hot_ = oh; e.mark_paint_dirty(); }
@@ -2555,12 +2562,15 @@ private:
             }
         }
         if (ev.kind == "down" && ev.button == 1 && eyedropper_click(s, "scene", static_cast<double>((ev.x - r.x) * view.scale()), static_cast<double>((ev.y - r.y) * view.scale()))) { e.mark_layout_dirty(); return; }
-        if (s.tool == "terrain" && pointer_terrain(s, e, ev, r)) return;
-        if (s.tool == "spline" && !drag_ && ev.kind != "wheel" && spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
-        if (!drag_ && ev.kind != "wheel" && scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
-        if (!drag_ && ev.kind != "wheel" && view_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { view.drag_held = view_tools(s).pressed(); e.mark_paint_dirty(); return; }
-        if (!drag_ && ev.kind != "wheel" && object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
-        if (!drag_ && ev.kind != "wheel" && tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        // the camera's press goes before the tools'; a gizmo handle under it goes before the camera's
+        if (ev.kind == "down") camera_ = strokes ? CameraDrag::None : camera_of(pointer_action(s, id(), s.tool, ev));
+        const bool to_tools = !drag_ && ev.kind != "wheel" && (ev.kind != "down" || camera_ == CameraDrag::None);
+        if (s.tool == "terrain" && (ev.kind != "down" || to_tools) && pointer_terrain(s, e, ev, r)) return;
+        if (s.tool == "spline" && to_tools && spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        if (to_tools && scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        if (to_tools && view_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { view.drag_held = view_tools(s).pressed(); e.mark_paint_dirty(); return; }
+        if (to_tools && object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        if (to_tools && tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         // another button changes nothing while a light's handle is held: it neither looks around nor opens the menu
         if ((ev.kind == "down" || ev.kind == "up") && ev.button != 1 && scene_gizmo_dragging(s)) return;
         if (ev.kind == "down") {
@@ -2569,14 +2579,13 @@ private:
             down_shift_ = ev.shift; down_toggle_ = ev.ctrl; down_alt_ = ev.alt;
             drag_entity_ = {};
             marquee_ = false;
-            if (ev.button == 2) {
-                if (s.camera.mode_2d) view.pan_2d = true;
-                else view.fly.active = true;
-            }
+            if (camera_ == CameraDrag::Look) (s.camera.mode_2d ? view.pan_2d : view.fly.active) = true;
+            if (ev.button == 2) view.fly.menu_press = true;
             gizmo_handle_ = GizmoHandle::None;
             gizmo_dragged_ = false;
             duplicate_on_drag_ = false;
-            link_drag_ = ev.button == 1 && !ev.alt && pick_link_handle(s, r.width, r.height, ev.x - r.x, ev.y - r.y, link_handle_);
+            const bool plain = !ev.alt && camera_ == CameraDrag::None;
+            link_drag_ = ev.button == 1 && plain && pick_link_handle(s, r.width, r.height, ev.x - r.x, ev.y - r.y, link_handle_);
             if (link_drag_) {
                 // an end on the entity's own origin leaves the click to the gizmo there: the select tool drags it
                 float origin[3];
@@ -2590,7 +2599,7 @@ private:
             if (ev.button == 1) {
                 // a gizmo handle first (Alt on a handle drags copies); a CSG brush's body drags with the grid snapping of chapter 34
                 gizmo_handle_ = view.vertex_snap && !s.selection().empty() ? GizmoHandle::Vertex : gizmo_pick(s, gizmo_frame(s, r.width, r.height), r.width, r.height, ev.x - r.x, ev.y - r.y);
-                if (gizmo_handle_ == GizmoHandle::None && !ev.alt && s.tool != "hand") {
+                if (gizmo_handle_ == GizmoHandle::None && plain && s.tool != "hand") {
                     if (const auto bound = field_handle_at(s, r.width, r.height, ev.x - r.x, ev.y - r.y)) {
                         finish_field_drag(s);
                         field_drag_ = bound->name;
@@ -2599,9 +2608,9 @@ private:
                         return;
                     }
                 }
-                if (gizmo_handle_ == GizmoHandle::None && !ev.alt && s.tool != "hand" && scene_gizmo_pointer_down(s, r, ev.x, ev.y)) { view.drag_held = true; e.mark_paint_dirty(); return; }
+                if (gizmo_handle_ == GizmoHandle::None && plain && s.tool != "hand" && scene_gizmo_pointer_down(s, r, ev.x, ev.y)) { view.drag_held = true; e.mark_paint_dirty(); return; }
                 duplicate_on_drag_ = ev.alt && gizmo_handle_ != GizmoHandle::None && !component_handle(gizmo_handle_);
-                if (gizmo_handle_ == GizmoHandle::None && !ev.alt && (s.tool == "move" || s.tool == "scale")) {
+                if (gizmo_handle_ == GizmoHandle::None && plain && (s.tool == "move" || s.tool == "scale")) {
                     const scene::LocalId hit = pick_entity(s, r, ev.x, ev.y);
                     const OpenDocument* d = s.active();
                     const scene::Entity* ent = d != nullptr && hit.valid() ? d->doc->find(hit) : nullptr;
@@ -2625,7 +2634,7 @@ private:
             if (scene_gizmo_pointer_up(s)) { drag_ = false; e.mark_paint_dirty(); return; }
             const float k = view.scale();
             const std::string mode = down_toggle_ ? "toggle" : down_shift_ ? "add" : "replace";
-            if (drag_ && !moved_ && drag_button_ == 1 && s.tool != "hand" && !down_alt_ && mode == "replace" && picks_behind(s, r)) {
+            if (drag_ && !moved_ && drag_button_ == 1 && s.tool != "hand" && !down_alt_ && camera_ == CameraDrag::None && mode == "replace" && picks_behind(s, r)) {
                 s.set_pointer_drag_active(false);
                 view.fly = FlyKeys{};
                 gizmo_handle_ = GizmoHandle::None;
@@ -2639,7 +2648,7 @@ private:
                 const float w = std::max(1.0f, std::fabs(ev.x - down_x_)), h = std::max(1.0f, std::fabs(ev.y - down_y_));
                 (void)s.run("viewport.pick", obj({{"x", Value(static_cast<double>(std::floor(x0 * k)))}, {"y", Value(static_cast<double>(std::floor(y0 * k)))},
                     {"rect_width", Value(static_cast<double>(std::ceil(w * k)))}, {"rect_height", Value(static_cast<double>(std::ceil(h * k)))}, {"mode", Value(mode)}}));
-            } else if (drag_ && !moved_ && drag_button_ == 1 && s.tool != "hand" && !down_alt_ && gizmo_handle_ == GizmoHandle::None) {
+            } else if (drag_ && !moved_ && drag_button_ == 1 && s.tool != "hand" && !down_alt_ && camera_ == CameraDrag::None && gizmo_handle_ == GizmoHandle::None) {
                 const bool picked = s.run("viewport.pick", obj({{"x", Value(static_cast<double>(std::floor(std::max(0.0f, ev.x - r.x) * k)))}, {"y", Value(static_cast<double>(std::floor(std::max(0.0f, ev.y - r.y) * k)))}, {"mode", Value(mode)}})).ok;
                 if (picked && mode == "replace") note_click(s);
             }
@@ -2650,7 +2659,7 @@ private:
                 s.flush_world_rehome(true);
             }
             if (drag_entity_.valid()) s.flush_world_rehome(true);
-            if (drag_button_ == 2) { view.fly = FlyKeys{}; view.pan_2d = false; }
+            if (drag_button_ == 2 || camera_ == CameraDrag::Look) { view.fly = FlyKeys{}; view.pan_2d = false; }
             gizmo_handle_ = GizmoHandle::None;
             gizmo_dragged_ = false;
             drag_ = false;
@@ -2748,17 +2757,19 @@ private:
                 return;
             }
             if (drag_entity_.valid()) { s.set_pointer_drag_active(true); drag_transform(s, dx, dy, ev.shift); return; }
-            if (s.camera.mode_2d && (drag_button_ == 2 || drag_button_ == 3 || (drag_button_ == 1 && (s.tool == "hand" || down_alt_)))) {
+            if (s.camera.mode_2d && (camera_ != CameraDrag::None || (drag_button_ == 1 && s.tool == "hand"))) {
                 const Camera ec = effective_scene_camera(s, r.width, r.height);
                 const float f = 2.0f * ec.ortho_size / std::max(1.0f, r.height);
                 s.camera.x -= dx * f;
                 s.camera.y += dy * f;
                 s.camera_flew();
-            } else if (drag_button_ == 1 && down_alt_) {
+            } else if (camera_ == CameraDrag::Orbit) {
                 (void)s.run("view.orbit", obj({{"yaw", Value(static_cast<double>(dx) * 0.01)}, {"pitch", Value(static_cast<double>(-dy) * 0.01)}}));
-            } else if (drag_button_ == 2) {
+            } else if (camera_ == CameraDrag::Look) {
                 (void)s.run("view.fly", obj({{"yaw", Value(static_cast<double>(dx) * 0.005)}, {"pitch", Value(static_cast<double>(-dy) * 0.005)}}));
-            } else if (drag_button_ == 3 || (drag_button_ == 1 && s.tool == "hand")) {
+            } else if (camera_ == CameraDrag::Zoom) {
+                zoom(s, 1.0f + std::clamp(dy, -80.0f, 80.0f) * 0.01f);
+            } else if (camera_ == CameraDrag::Pan || (drag_button_ == 1 && s.tool == "hand")) {
                 // the pivot's plane follows the pointer: a point there moves with it
                 const float f = s.camera.orthographic ? 2.0f * s.camera.ortho_size / std::max(1.0f, r.height)
                                                       : 2.0f * std::tan(s.camera.fov * 3.14159265f / 360) * s.camera.focus / std::max(1.0f, r.height);
@@ -2775,6 +2786,23 @@ private:
             }
             e.mark_paint_dirty();
         }
+    }
+    // What the camera does with a held button (the mouse actions camera.*).
+    enum class CameraDrag : std::uint8_t { None, Look, Orbit, Pan, Zoom };
+    static CameraDrag camera_of(std::string_view action) noexcept {
+        return action == "camera.look" ? CameraDrag::Look : action == "camera.orbit" ? CameraDrag::Orbit : action == "camera.pan" ? CameraDrag::Pan : action == "camera.zoom" ? CameraDrag::Zoom : CameraDrag::None;
+    }
+    // The pivot stays and its distance, or the orthographic view's size, becomes `factor` times what it was.
+    static void zoom(Session& s, float factor) {
+        if (s.camera.orthographic) s.camera.ortho_size = std::clamp(s.camera.ortho_size * factor, 0.05f, 5000.0f);
+        else {
+            const float focus = std::max(0.05f, s.camera.focus * factor), step = s.camera.focus - focus;
+            float rt[3], up[3], fw[3];
+            camera_axes(s.camera, rt, up, fw);
+            s.camera.x += fw[0] * step; s.camera.y += fw[1] * step; s.camera.z += fw[2] * step;
+            s.camera.focus = focus;
+        }
+        s.camera_flew();
     }
     // The terrain tool: a left drag paints, with Shift it raises for lower and lowers for raise, or takes flatten's height from the ground.
     bool pointer_terrain(Session& s, ui::Element& e, const ui::PointerEventRef& ev, const ui::Rect& r) {
@@ -2903,6 +2931,7 @@ private:
     std::map<std::uint32_t, ChunkGround> chunk_ground_;  // by chunk, the ground along its border
     std::uint32_t chunk_turn_ = 0;
     bool drag_ = false, moved_ = false, marquee_ = false;
+    CameraDrag camera_ = CameraDrag::None;  // of the press that is held
     bool down_shift_ = false, down_toggle_ = false, down_alt_ = false;
     SceneDrop drop_;
     bool duplicate_on_drag_ = false;  // an Alt press on a gizmo handle: the drag's first move duplicates the selection
@@ -3378,5 +3407,12 @@ std::unique_ptr<Panel> make_panel(std::string_view id) {
     if (auto p = make_registered_panel(id)) return p;
     return make_core_panel(id);
 }
+
+JAGE_EDITOR_MOUSE_ACTION("camera.look", "Look Around", "View", "Right Mouse", "turns the camera where it stands; W A S D Q E fly while the button is held");
+JAGE_EDITOR_MOUSE_ACTION("camera.orbit", "Orbit", "View", "Alt+Left Mouse", "turns the camera around its pivot");
+JAGE_EDITOR_MOUSE_ACTION("camera.pan", "Pan", "View", "Middle Mouse", "moves the camera and its pivot across the view");
+JAGE_EDITOR_MOUSE_ACTION("camera.zoom", "Zoom", "View", "", "moves the camera to its pivot or away from it; the wheel does so without a button");
+JAGE_EDITOR_KEY_MODE("viewport/terrain", "Scene, Terrain tool");
+JAGE_EDITOR_KEY_MODE("viewport/spline", "Scene, Spline tool");
 
 }  // namespace jage::editor

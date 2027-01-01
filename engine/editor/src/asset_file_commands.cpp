@@ -577,17 +577,51 @@ bool list_files(const std::string& full, const std::string& rel, std::vector<std
     if (folders.size() > 100'000 || !platform::list_directory(at, all)) { error = at + " cannot be read"; return false; }
     return std::all_of(all.begin(), all.end(), [&](const platform::FileInfo& f) { return list_files(full, rel.empty() ? f.name : rel + "/" + f.name, out, folders, error); });
 }
-// "Tree 2.png" for a taken "Tree.png": the next number neither the disk nor this plan has.
-std::string numbered(Session& s, const std::string& folder, const std::string& name, bool is_folder, const std::set<std::string>& taken) {
-    const std::string end = is_folder ? std::string() : ending_of(name), stem = name.substr(0, name.size() - end.size());
+// The name a number goes behind: "Tree 2" goes on with "Tree 3".
+std::string without_number(const std::string& stem) {
     std::size_t digits = stem.size();
     while (digits > 0 && stem[digits - 1] >= '0' && stem[digits - 1] <= '9') --digits;
-    const std::string base = digits > 1 && digits < stem.size() && stem[digits - 1] == ' ' ? stem.substr(0, digits - 1) : stem;  // "Tree 2" goes on with "Tree 3"
+    return digits > 1 && digits < stem.size() && stem[digits - 1] == ' ' ? stem.substr(0, digits - 1) : stem;
+}
+// "Tree 2.png" for a taken "Tree.png": the next number neither the disk nor this plan has.
+std::string numbered(Session& s, const std::string& folder, const std::string& name, bool is_folder, const std::set<std::string>& taken) {
+    const std::string end = is_folder ? std::string() : ending_of(name), base = without_number(name.substr(0, name.size() - end.size()));
     std::string path, full, error;
     for (int n = 2;; ++n) {
         path = below(folder, base + " " + std::to_string(n) + end);
         if (!taken.contains(folded(path)) && (!asset_full(s, path, full, error) || !name_taken(full))) return path;
     }
+}
+
+// The pictures and the file of one texture set that come under taken names: one number for all of them, in front of what their names say they hold
+// ("crate 2_Normal.png"). By the file on disk.
+std::map<std::string, std::string> numbered_sets(Session& s, const std::string& folder, const std::vector<std::string>& files) {
+    struct Group { std::string base; std::vector<std::pair<std::string, std::string>> files; bool named = false, clash = false; };  // a file and its name behind the stem
+    std::map<std::string, Group> groups;
+    std::string full, error;
+    for (const std::string& f : files) {
+        const std::string name = name_of(f);
+        const assets::Importer* importer = assets::importer_for(name);
+        if (importer == nullptr || importer->kind != assets::Kind::Texture || platform::is_directory(f)) continue;
+        const bool set = assets::is_texture_set_path(name);
+        const assets::TextureNameMatch match = assets::match_texture_name(name);
+        const std::string stem = set ? name.substr(0, name.size() - assets::kTextureSetEnding.size()) : std::string(match.stem);
+        Group& g = groups[folded(stem)];
+        g.base = without_number(stem);
+        g.files.emplace_back(f, name.substr(stem.size()));
+        g.named = g.named || set || match.name != nullptr;
+        g.clash = g.clash || (asset_full(s, below(folder, name), full, error) && name_taken(full));
+    }
+    std::map<std::string, std::string> out;
+    for (const auto& [stem, g] : groups) {
+        if (!g.named || !g.clash || stem.empty()) continue;
+        std::string base;
+        int n = 2;
+        const auto used = [&](const auto& file) { return asset_full(s, below(folder, base + file.second), full, error) && name_taken(full); };
+        do base = g.base + " " + std::to_string(n++); while (std::ranges::any_of(g.files, used));
+        for (const auto& [file, rest] : g.files) out.emplace(file, below(folder, base + rest));
+    }
+    return out;
 }
 
 constexpr CommandParam kDuplicate[] = {
@@ -788,6 +822,7 @@ bool plan_files(Session& s, FilesImport& m) {
     std::iota(order.begin(), order.end(), std::size_t{0});
     std::stable_partition(order.begin(), order.end(), [&](std::size_t i) { return model_file(name_of(m.files[i])) && !platform::is_directory(m.files[i]); });
     std::vector<std::string> became(m.files.size());
+    const std::map<std::string, std::string> sets = m.on_clash == OnClash::Number ? numbered_sets(s, m.folder, m.files) : std::map<std::string, std::string>{};
     for (const std::size_t i : order) {
         std::string f = m.files[i];
         while (f.size() > 1 && f.ends_with('/')) f.pop_back();
@@ -807,7 +842,10 @@ bool plan_files(Session& s, FilesImport& m) {
         if (brought.contains(at)) continue;
         std::string to = below(m.folder, name_of(f)), full;
         if (!asset_full(s, to, full, error)) return refuse(error);
-        if ((name_taken(full) && m.on_clash == OnClash::Number) || taken.contains(folded(to))) to = numbered(s, m.folder, name_of(f), is_folder, taken);
+        const std::string was = to;
+        if (const auto set = sets.find(f); set != sets.end()) to = set->second;
+        else if (name_taken(full) && m.on_clash == OnClash::Number) to = numbered(s, m.folder, name_of(f), is_folder, taken);
+        if (taken.contains(folded(to))) to = numbered(s, m.folder, name_of(f), is_folder, taken);
         // a name the folder lists in other letter case is that file: the place every volume that folds case writes to
         to = listed.as_listed(root, to);
         taken.insert(folded(to));
@@ -823,14 +861,14 @@ bool plan_files(Session& s, FilesImport& m) {
             const bool picture = importer != nullptr && importer->kind == assets::Kind::Texture, set_file = picture && assets::is_texture_set_path(dest);
             if (picture) m.request.paths.push_back(dest);
             if (!platform::exists(full)) {
-                if (picture) m.request.brought[dest] = {f + rest, std::nullopt};
+                if (picture) m.request.brought[dest] = {f + rest, std::nullopt, dest != was ? was : std::string()};
                 if (!set_file) m.plan.copy(f + rest, "assets/" + dest);  // plan_texture_sets writes the set files
                 continue;
             }
             if (!platform::read_file(full, now) || !platform::read_file(f + rest, next)) return refuse("cannot read " + full);
             if (now == next) continue;
             if (m.on_clash == OnClash::Refuse) m.clash.push_back("assets/" + dest);
-            if (picture) m.request.brought[dest] = {f + rest, core::content_hash(std::span<const std::uint8_t>(now))};
+            if (picture) m.request.brought[dest] = {f + rest, core::content_hash(std::span<const std::uint8_t>(now)), {}};
             if (set_file) continue;
             m.plan.copy(f + rest, "assets/" + dest, core::content_hash(std::span<const std::uint8_t>(now)));
         }
@@ -870,8 +908,9 @@ void copy_files(Session& s, FilesImport& m, Done done) {
         const OpenDocument* d = s.document(m.scene);
         const std::optional<scene::Command> command = d != nullptr ? dress(*d->doc) : std::nullopt;
         scene::Result r;
-        r.ok = true;
-        if (command) r = s.apply(*command);
+        r.ok = d != nullptr || objects->empty();
+        if (!r.ok) r.reason = "the scene " + m.scene + " was closed";
+        if (command) r = s.apply_in(m.scene, *command);  // another scene may be shown by now
         answered(s, r, command.has_value());
         return;
     }

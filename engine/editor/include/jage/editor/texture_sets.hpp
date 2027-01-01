@@ -50,7 +50,11 @@ struct TextureSetObject {
 [[nodiscard]] std::vector<TextureSetObject> texture_set_objects(Session& s, scene::LocalId id, std::string& why);
 
 struct TextureSetRequest {
-    struct Brought { std::string from; std::optional<core::ContentHash> over; };  // where a file's bytes are now, and the content it replaces
+    struct Brought {
+        std::string from;                      // where its bytes are now
+        std::optional<core::ContentHash> over;  // the content it replaces
+        std::string was;                       // the path it would have without the number a taken name gave it
+    };
     std::vector<std::string> paths;          // pictures and set files, below assets/
     std::map<std::string, Brought> brought;  // those of them that come with this step
     std::vector<TextureSetObject> objects;
@@ -62,13 +66,20 @@ struct TextureSetRequest {
     bool single = false;                     // one picture alone is a set as well
     std::function<bool(assets::TextureSet&, std::string& error)> edit;  // changes a set before its material follows
 };
+// An object that wears a set, and the material whose repeats fit its surface.
+struct TextureSetWorn {
+    std::size_t object = 0;          // of TextureSetRequest::objects
+    std::vector<std::size_t> parts;  // of that object
+    std::string material;            // below assets/
+    assets::AssetId material_id;
+    std::array<double, 2> repeats{1, 1};
+};
 struct TextureSetMade {
     std::string path, name, tool, material;  // the set file and its material below assets/; no material: it waits for an answer
     assets::AssetId material_id;
     std::vector<std::string> notes;
     core::json::Array questions;             // {kind: claim|green, text, map, files, tool}
-    std::optional<std::size_t> object;       // of TextureSetRequest::objects
-    std::vector<std::size_t> parts;          // of that object
+    std::vector<TextureSetWorn> worn;        // `material` and `repeats` are the first's
     std::array<double, 2> repeats{1, 1};
 };
 struct TextureSetStep {

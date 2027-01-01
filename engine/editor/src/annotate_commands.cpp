@@ -1,4 +1,5 @@
 #include "jage/editor/commands.hpp"
+#include "jage/editor/preferences.hpp"
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
@@ -1081,7 +1082,7 @@ bool viewport_annotate_key(Session& s, ui::Document& doc, const platform::Event&
     }
     // the mode's own key leaves it from its fields too, where a shortcut else waits
     ui::Shortcut pressed, own;
-    if (const EditorCommand* open = find_editor_command("annotate.open"); field != nullptr && open != nullptr && ui::shortcut_of(e, pressed) && ui::parse_shortcut(open->shortcut, own) && pressed == own) {
+    if (field != nullptr && ui::shortcut_of(e, pressed) && ui::parse_shortcut(command_shortcut(s, "annotate.open"), own) && pressed == own) {
         viewport_annotate_close(s);
         return true;
     }

@@ -429,6 +429,7 @@ private:
         std::uint32_t id = 0;
         Element* captured = nullptr;
         Element* pressed = nullptr;
+        unsigned buttons = 0;  // that hold `pressed`, where it takes the pointer itself
         Element* touch_view = nullptr;
         float scroll_step = 0, scroll_hold = 0, drag_from_y = 0, drag_from_scroll = 0;
         int scroll_repeats = 0;

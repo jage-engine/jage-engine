@@ -602,7 +602,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"shadergraph.move_nodes", ChannelClass::Checked, "", ""},
     {"shadergraph.new", ChannelClass::Checked, "", ""},
     {"shadergraph.nodes", ChannelClass::Open, "", ""},
-    {"shadergraph.paste", ChannelClass::Checked, "", ""},
+    {"shadergraph.paste", ChannelClass::Checked, "fragment=CustomFunction", "adds a Custom Function, whose code may include any file when it compiles"},
     {"shadergraph.redo", ChannelClass::Checked, "", ""},
     {"shadergraph.remove_node", ChannelClass::Checked, "", ""},
     {"shadergraph.remove_nodes", ChannelClass::Checked, "", ""},
@@ -617,6 +617,8 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"shortcuts.bind", ChannelClass::Full, "", "writes the user's keyboard bindings outside the project"},
     {"shortcuts.list", ChannelClass::Open, "", ""},
     {"shortcuts.reset", ChannelClass::Full, "", "writes the user's keyboard bindings outside the project"},
+    {"shortcuts.sets", ChannelClass::Open, "", ""},
+    {"shortcuts.use", ChannelClass::Full, "", "writes the user's keyboard bindings outside the project"},
     {"sim.configure", ChannelClass::Open, "", ""},
     {"sim.pause", ChannelClass::Open, "", ""},
     {"sim.run", ChannelClass::Open, "", ""},
@@ -935,6 +937,11 @@ bool names_outside(const Value& v) {
         return std::any_of(v.as_object().begin(), v.as_object().end(), [](const auto& kv) { return !stays_below(kv.first) || names_outside(kv.second); });
     return false;
 }
+bool holds_text(const Value& v, std::string_view text) {
+    if (v.type() == core::json::Type::String) return v.as_string() == text;
+    if (v.type() == core::json::Type::Array) return std::ranges::any_of(v.as_array(), [text](const Value& x) { return holds_text(x, text); });
+    return v.type() == core::json::Type::Object && std::ranges::any_of(v.as_object(), [text](const auto& kv) { return holds_text(kv.second, text); });
+}
 bool is_container(const Value* v) { return v != nullptr && (v->type() == core::json::Type::Array || v->type() == core::json::Type::Object); }
 }  // namespace
 
@@ -961,14 +968,14 @@ std::string full_surface_reason(std::string_view tool, const Value& args) {
     if (e->cls == ChannelClass::Full) return "it " + std::string(e->reason);
     if (args.is_null()) return {};
     if (args.type() != core::json::Type::Object) return "its arguments are not an object";
-    // a refused argument is `name` (refused when given) or `name=value` (refused when it is that text)
+    // a refused argument is `name` (refused when given) or `name=value` (refused when it is that text or holds it at any depth)
     for (std::string_view rest = e->refused; !rest.empty();) {
         const std::size_t sp = std::min(rest.find(' '), rest.size());
         const std::string_view item = rest.substr(0, sp);
         const std::size_t eq = item.find('=');
         const std::string arg(item.substr(0, eq));
         const Value* v = args.find(arg);
-        if (eq == std::string_view::npos ? given(v) : v != nullptr && v->type() == core::json::Type::String && v->as_string() == item.substr(eq + 1))
+        if (eq == std::string_view::npos ? given(v) : v != nullptr && holds_text(*v, item.substr(eq + 1)))
             return "with " + arg + (eq == std::string_view::npos ? std::string() : " " + std::string(item.substr(eq + 1))) + " it " + std::string(e->reason);
         rest.remove_prefix(std::min(sp + 1, rest.size()));
     }

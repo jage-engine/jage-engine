@@ -6931,9 +6931,11 @@ No fields (a tag).
 | `shadergraph_set_target` | `shadergraph.set_target` | `path` (string, required), `field` (string, required), `value` (any, required) | sets a URP target option (material, surface, blend, alpha clip, render face, shadows, depth, the depth-normals prepass, unlit fog, lit fog_max, clipmap gi_albedo) |
 | `shadergraph_tidy` | `shadergraph.tidy` | `path` (string, required), `nodes` (array) | orders the nodes in columns along their wires, all or the given ones |
 | `shadergraph_undo` | `shadergraph.undo` | `path` (string, required) | restores the graph file before its last edit |
-| `shortcuts_bind` | `shortcuts.bind` | `command` (string, required), `shortcut` (string, required) | binds a keyboard shortcut to an editor command (or unbinds with empty string), refusing conflicts with the conflicting command name |
-| `shortcuts_list` | `shortcuts.list` | `query` (string), `key` (string), `modified_only` (bool) | lists every editor command with its bound shortcut, default shortcut and modified state |
-| `shortcuts_reset` | `shortcuts.reset` | `command` (string) | resets one command shortcut or all customized keyboard shortcuts back to their defaults |
+| `shortcuts_bind` | `shortcuts.bind` | `command` (string, required), `shortcut` (string, required), `place` (string) | binds a shortcut to an editor command or a mouse action, everywhere or in one panel (or unbinds with empty string), refusing conflicts in that place with the conflicting command name |
+| `shortcuts_list` | `shortcuts.list` | `query` (string), `key` (string), `modified_only` (bool), `place` (string) | lists every editor command and mouse action with its place, bound shortcut, the set's shortcut and modified state |
+| `shortcuts_reset` | `shortcuts.reset` | `command` (string), `place` (string) | resets one command shortcut, those of a place or all customized shortcuts back to the keys of the set in use |
+| `shortcuts_sets` | `shortcuts.sets` |  | lists the key sets of this editor and the one in use |
+| `shortcuts_use` | `shortcuts.use` | `set` (string, required) | switches to a key set; the keys changed by hand stay as they are |
 | `sim_configure` | `sim.configure` | `hz` (number), `epoch` (string) | sets the base rate and the UTC epoch play mode starts with, for this session; project.set base_rate_hz writes the project's own rate |
 | `sim_pause` | `sim.pause` | `paused` (bool) | pauses or resumes the play-mode clock (jage sim pause, resume) |
 | `sim_run` | `sim.run` | `steps` (number), `until` (string), `wait` (bool) | runs the play-mode clock a number of steps or until a step or UTC time, now or at the current pace (jage sim run, until) |

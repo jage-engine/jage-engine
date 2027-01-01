@@ -1,4 +1,5 @@
 #include "jage/editor/prefab_ops.hpp"
+#include "jage/editor/preferences.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -2743,7 +2744,7 @@ std::vector<ui::MenuItem> prefab_hierarchy_menu_items(Session& s, scene::LocalId
         m.text = title.empty() ? std::string(c->title) : std::move(title);
         const CommandAsk* ask = command_ask(cmd);
         if (ask != nullptr && params.find(ask->param) == nullptr && !m.text.ends_with("...")) m.text += "...";
-        m.shortcut = shortcut_label(c->shortcut);
+        m.shortcut = shortcut_label(command_shortcut(s, c->name));
         m.tooltip = command_refusal(s, *c);
         m.enabled = m.tooltip.empty();
         m.run = [choose, name = std::string(cmd), params = std::move(params)] { choose(name, params); };

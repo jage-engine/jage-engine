@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -206,7 +207,7 @@ public:
         if (ui.active_page == "scene") { page_title = "Scene View"; page_sub = "Fly camera and snapping defaults."; }
         else if (ui.active_page == "colours") { page_title = "Colours"; page_sub = "Selection outline, transform gizmo axes and Scene view grid."; }
         else if (ui.active_page == "tools") { page_title = "External Tools"; page_sub = "The code editor scripts open in, and Blender."; }
-        else if (ui.active_page == "keys") { page_title = "Keyboard Shortcuts"; page_sub = "Click any shortcut to rebind; press Escape to cancel or Backspace to clear."; }
+        else if (ui.active_page == "keys") { page_title = "Keyboard Shortcuts"; page_sub = "Click any shortcut to rebind, for the mouse press the button; Escape cancels, Backspace clears."; }
 
         ui::Element& head = add_child(body, "VisualElement", "prefs-header", "jage-prefs__header");
         ui::Element& titles = add_child(head, "VisualElement", "", "jage-grow");
@@ -239,7 +240,7 @@ private:
     };
     static Shown shown(Session& s) {
         const PreferencesUiState& ui = preferences_ui_state(s);
-        return {ui.active_page, ui.conflict_message + "\n" + ui.status_message + "\n" + ui.key_filter_shortcut, ui.key_search, ui.rebinding_command,
+        return {ui.active_page, ui.conflict_message + "\n" + ui.status_message + "\n" + ui.key_filter_shortcut + "\n" + ui.key_place + "\n" + std::string(key_set_in_use(s)), ui.key_search, key_id(ui.rebinding_place, ui.rebinding_command),
                 user_preferences_revision(s), ui.key_filter_listening, s.has_project(), game_view(s).focus_on_play()};
     }
 
@@ -324,7 +325,58 @@ private:
                      "Auto-detect Blender 4.2+ (leave blank)", "Used by Open in Blender before searching PATH");
     }
 
+    // The set in use and the place the list shows.
+    static void build_key_choices(Session& s, ui::Element& into, const PreferencesUiState& ui) {
+        ui::Element& bar = add_child(into, "VisualElement", "prefs-keys-choices", "jage-prefs__keys-bar");
+        add_child(bar, "Label", "", "jage-prefs__label", "Key set");
+        ui::Element& set = add_child(bar, "Dropdown", "prefs-keys-set", "jage-prefs__drop");
+        std::vector<std::string> ids{std::string(kEditorKeySet)};
+        std::string titles;
+        ui::append_choice(titles, "Editor");
+        std::string tip = "The editor's own keys";
+        std::size_t at = 0;
+        for (const KeySet& k : key_set_registry.all()) {
+            if (k.id == key_set_in_use(s)) { at = ids.size(); tip = k.doc; }
+            ids.emplace_back(k.id);
+            ui::append_choice(titles, k.title);
+        }
+        set.set_attribute("choices", titles);
+        set.set_attribute("tooltip", tip);
+        set.set_selected_index(at);
+        set.on_change = [&s, ids](ui::Element& e) {
+            if (e.selected_index() >= ids.size()) return;
+            const CommandResult r = s.run("shortcuts.use", obj({{"set", Value(ids[e.selected_index()])}}));
+            PreferencesUiState& st = preferences_ui_state(s);
+            st.rebinding_command.clear();
+            st.status_message.clear();
+            st.conflict_message = r.ok ? std::string() : r.error;
+            s.touch("tool");
+        };
+        add_child(bar, "Label", "", "jage-prefs__label", "Place");
+        ui::Element& place = add_child(bar, "Dropdown", "prefs-keys-place", "jage-prefs__drop");
+        std::vector<std::string> places{"*"};
+        titles.clear();
+        ui::append_choice(titles, "All Places");
+        at = 0;
+        for (const KeyPlace& p : key_places()) {
+            if (p.id == ui.key_place) at = places.size();
+            places.push_back(p.id);
+            ui::append_choice(titles, p.title);
+        }
+        place.set_attribute("choices", titles);
+        place.set_attribute("tooltip", "A key given in a panel works only while that panel has the focus, and goes before the one of everywhere");
+        place.set_selected_index(at);
+        place.on_change = [&s, places](ui::Element& e) {
+            if (e.selected_index() >= places.size()) return;
+            PreferencesUiState& st = preferences_ui_state(s);
+            st.key_place = places[e.selected_index()];
+            st.rebinding_command.clear();
+            s.touch("tool");
+        };
+    }
+
     void build_keys(Session& s, ui::Element& into, PreferencesUiState& ui) {
+        build_key_choices(s, into, ui);
         ui::Element& bar = add_child(into, "VisualElement", "prefs-keys-bar", "jage-prefs__keys-bar");
         ui::Element& search = add_child(bar, "TextField", "prefs-keys-search", "jage-grow", ui.key_search);
         search.set_attribute("placeholder", "Search command name, category or shortcut...");
@@ -359,12 +411,13 @@ private:
             PreferencesUiState& st = preferences_ui_state(s);
             st.rebinding_command.clear();
             if (!r.ok) st.conflict_message = r.error;
-            else { st.conflict_message.clear(); st.status_message = "Reset all keyboard shortcuts to defaults"; }
+            else { st.conflict_message.clear(); st.status_message = "Reset all shortcuts to the keys of the set"; }
         };
 
         ui::Element& hdr = add_child(into, "VisualElement", "prefs-keys-head", "jage-prefs__keys-head");
         add_child(hdr, "Label", "", "jage-meta jage-grow", "Command");
         add_child(hdr, "Label", "", "jage-meta jage-prefs__cat-col", "Category");
+        add_child(hdr, "Label", "", "jage-meta jage-prefs__cat-col", "Place");
         add_child(hdr, "Label", "", "jage-meta jage-prefs__key-col", "Shortcut");
         add_child(hdr, "Label", "", "jage-meta jage-prefs__act-col", "");
 
@@ -380,11 +433,11 @@ private:
         const PreferencesUiState& ui = preferences_ui_state(s);
         ui::Shortcut filter;
         const bool by_key = !ui.key_filter_shortcut.empty() && parse_shortcut(ui.key_filter_shortcut, filter);
-        rows_ = shortcut_rows(s, ui.key_search, by_key ? &filter : nullptr);
+        rows_ = shortcut_rows(s, ui.key_search, by_key ? &filter : nullptr, ui.key_place == "*" ? std::nullopt : std::optional<std::string_view>(ui.key_place));
         std::stable_sort(rows_.begin(), rows_.end(), [](const ShortcutRow& a, const ShortcutRow& b) {
             if (a.shortcut.empty() != b.shortcut.empty()) return b.shortcut.empty();
-            if (a.command->category != b.command->category) return a.command->category < b.command->category;
-            return a.command->title < b.command->title;
+            if (a.category != b.category) return a.category < b.category;
+            return a.title < b.title;
         });
         (void)list.configure_list(rows_.size(), kKeyRowHeight);
         if (ui::Element* empty = page.find("prefs-keys-empty"); empty != nullptr) empty->set_inline_property("display", rows_.empty() ? "flex" : "none");
@@ -397,35 +450,40 @@ private:
             add_child(info, "Label", "", "jage-prefs__key-title");
             add_child(info, "Label", "", "jage-meta");
             add_child(line, "Label", "", "jage-meta jage-prefs__cat-col");
+            add_child(line, "Label", "", "jage-meta jage-prefs__cat-col");
             add_child(line, "Button", "", "jage-prefs__key-btn");
             add_child(add_child(line, "VisualElement", "", "jage-prefs__act-col"), "Button", "", "jage-btn--ghost jage-prefs__reset-btn", "Reset");
         }
-        const std::string id(row.command->name);
-        const bool listening = preferences_ui_state(s).rebinding_command == id;
-        line.set_name("prefs-key-row-" + id);
+        const std::string id(row.action), place = row.place, mark = key_id(place, id);  // everywhere the action's own name
+        const PreferencesUiState& now = preferences_ui_state(s);
+        const bool listening = now.rebinding_command == id && now.rebinding_place == place;
+        line.set_name("prefs-key-row-" + mark);
         line.add_class("jage-prefs__key-row");
         line.toggle_class("jage-prefs__key-row--mod", row.modified);
-        line.child(0)->child(0)->set_text(row.command->title);
-        line.child(0)->child(1)->set_text(id);
-        line.child(1)->set_text(row.command->category);
-        ui::Element& bind = *line.child(2);
-        bind.set_name("prefs-key-" + id);
+        line.child(0)->child(0)->set_text(row.title);
+        line.child(0)->child(1)->set_text(row.taken_by.empty() ? id : id + ", key taken by " + key_action_title(row.taken_by));
+        line.child(1)->set_text(row.category);
+        line.child(2)->set_text(row.place_title);
+        ui::Element& bind = *line.child(3);
+        bind.set_name("prefs-key-" + mark);
         bind.toggle_class("jage-prefs__key-btn--listening", listening);
         bind.toggle_class("jage-prefs__key-btn--mod", row.modified && !listening);
-        bind.set_text(listening ? std::string("Press key...") : row.label.empty() ? std::string("Unbound") : row.label);
-        bind.on_click = [&s, id](ui::Element&) {
+        bind.set_text(listening ? std::string(row.mouse ? "Press button..." : "Press key...") : row.label.empty() ? std::string("Unbound") : row.label);
+        bind.on_click = [&s, id, place](ui::Element&) {
             PreferencesUiState& st = preferences_ui_state(s);
-            st.rebinding_command = st.rebinding_command == id ? std::string() : id;
+            const bool again = st.rebinding_command == id && st.rebinding_place == place;
+            st.rebinding_command = again ? std::string() : id;
+            st.rebinding_place = place;
             st.key_filter_listening = false;
             st.conflict_message.clear();
             st.status_message.clear();
             s.touch("tool");
         };
-        ui::Element& reset = *line.child(3)->child(0);
-        reset.set_name("prefs-key-reset-" + id);
+        ui::Element& reset = *line.child(4)->child(0);
+        reset.set_name("prefs-key-reset-" + mark);
         reset.set_inline_property("display", row.modified ? "flex" : "none");
-        reset.on_click = [&s, id](ui::Element&) {
-            const CommandResult r = s.run("shortcuts.reset", obj({{"command", Value(id)}}));
+        reset.on_click = [&s, id, place](ui::Element&) {
+            const CommandResult r = s.run("shortcuts.reset", obj({{"command", Value(id)}, {"place", Value(place)}}));
             PreferencesUiState& st = preferences_ui_state(s);
             if (!r.ok) st.conflict_message = r.error;
             else { st.conflict_message.clear(); st.status_message = "Reset shortcut for " + id; }

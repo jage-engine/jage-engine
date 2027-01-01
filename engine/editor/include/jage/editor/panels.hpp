@@ -32,6 +32,7 @@ public:
     virtual void restored(Session&, ui::Element&) {}                // after a rebuild got its focus and scroll offsets back
     // The session moved on and the panel is not dirty: true when it showed the change in its elements itself, so no build is needed.
     [[nodiscard]] virtual bool follow(Session&, ui::Element&) { return false; }
+    [[nodiscard]] virtual std::string_view key_mode(const Session&) const { return {}; }  // the mode its keys go by now (manual 14, "Key sets")
     virtual bool key(Session&, platform::Key) { return false; }    // an overlay's: before its field sees the key; true takes it
     // An overlay hands its choice to the shell, which closes it and runs the command; an empty command only closes it.
     std::function<void(std::string_view command, const core::json::Value& params)> choose;

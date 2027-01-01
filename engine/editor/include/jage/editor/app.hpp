@@ -194,7 +194,8 @@ private:
     std::int64_t box_seen_ = 0, box_until_ = 0;  // the newest box a frame knows of, and until when a focus is the one it gave back
     core::FrameBudget budget_{kWaitingWorkMs};
     bool headless_, rebuild_ = true, raised_ = false, inspector_locked_ = false;
-    platform::WindowId fly_window_ = 0;  // where the right button went down last
+    platform::WindowId fly_window_ = 0;  // where the button went down that may look around
+    platform::MouseButton fly_button_ = platform::MouseButton::Right;
     bool fly_captured_ = false;
     // A press that may still be a click: at most the points a left click may move, and no longer than a double click may take.
     static constexpr float kClickPoints = 3, kClickSeconds = 0.5f, kClickFrame = 0.1f;  // a slow frame counts kClickFrame
@@ -256,6 +257,7 @@ private:
     struct Choice { std::string command; core::json::Value params; };
     std::unique_ptr<Choice> choice_;  // what an overlay handed over, taken in the next frame; an empty command only closes it
     bool scene_keys(ui::HostWindow* w);
+    void follow_keys(ui::HostWindow& w, const platform::Event& e);  // where the keys go, and the one held down
     bool outline_key(ui::HostWindow* w, const platform::Event& e);
     bool release_pending_ = false;
     std::uint64_t framed_work_ = 0;  // core::work_revision of the last frame
@@ -269,7 +271,7 @@ private:
     float drag_start_x_ = 0, drag_start_y_ = 0;
     std::string last_tab_click_;
     std::int64_t last_tab_click_ns_ = 0;
-    std::string hovered_panel_;
+    std::string hovered_panel_, pressed_panel_;  // pressed_panel_: the one the keys went to last
     LaterAnswer quit_answer_;  // the closing question's, while its save runs
 };
 

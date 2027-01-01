@@ -1,5 +1,6 @@
 // The right button's menu on an entity and on the empty ground (manual 14, "The entity menu").
 #include "jage/editor/entity_menu.hpp"
+#include "jage/editor/preferences.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,7 +51,7 @@ struct Rows {
         m.text = std::move(text);
         const EditorCommand* c = find_editor_command(command);
         if (c == nullptr) { m.enabled = false; return m; }
-        m.shortcut = shortcut_label(c->shortcut);
+        m.shortcut = shortcut_label(command_shortcut(s, c->name));
         m.tooltip = refusal.empty() ? command_refusal(s, *c) : std::move(refusal);
         m.enabled = m.tooltip.empty();
         m.run = [&to = s, at = document, name = std::string(command), params = std::move(params)] { if (still(to, at)) (void)to.run(name, person_params(name, params)); };

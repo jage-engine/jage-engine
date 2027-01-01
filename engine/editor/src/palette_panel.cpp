@@ -287,6 +287,10 @@ protected:
         } else if (command == "layout.load") {
             add("Default", "Default", s.active_layout == "Default" ? "active" : "");
             for (const std::string& n : saved_layout_names()) add(n, n, s.active_layout == n ? "active" : "");
+        } else if (command == "shortcuts.use") {
+            const std::string_view in_use = key_set_in_use(s);
+            add(std::string(kEditorKeySet), "Editor", in_use == kEditorKeySet ? "active" : "");
+            for (const KeySet& k : key_set_registry.all()) add(std::string(k.id), std::string(k.title), in_use == k.id ? "active" : "");
         } else if (command == "view.draw_mode") {
             for (const DrawModeInfo& m : scene_draw_modes()) add(std::string(m.id), std::string(m.title), std::string(m.group));
         } else if (command == "vfx.add") {

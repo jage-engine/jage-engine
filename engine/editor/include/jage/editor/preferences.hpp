@@ -4,12 +4,14 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "jage/editor/commands.hpp"
 #include "jage/editor/ide.hpp"
+#include "jage/editor/key_sets.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/window.hpp"
@@ -45,8 +47,9 @@ struct UserPreferences {
     OwnEditor own_editor;              // stays while another editor is chosen
     std::string blender_path;
 
-    // Keybinding overrides: command name -> shortcut string ("" means explicitly unbound).
+    // The person's own keys over every set: key_id(place, action) -> shortcut string ("" means explicitly unbound).
     std::map<std::string, std::string> key_overrides;
+    std::string key_set;  // empty: the editor's own; stays when its library is not in this editor
 };
 
 struct PreferencesUiState {
@@ -54,7 +57,9 @@ struct PreferencesUiState {
     std::string key_search;
     bool key_filter_listening = false;
     std::string key_filter_shortcut;
-    std::string rebinding_command;
+    std::string rebinding_command;  // or a mouse action
+    std::string rebinding_place;
+    std::string key_place = "*";    // the place the list is held to; "*": all
     std::string conflict_message;
     std::string status_message;
 };
@@ -77,19 +82,21 @@ void apply_user_preferences_to_session(Session& s, bool apply_autosave_enabled =
 // Another program with what the person set for the one before when both are the same editor, else with the form of its name.
 [[nodiscard]] bool choose_own_editor(Session& s, std::string_view program, std::string& error);
 
-// Effective shortcut for a command (user override if present, otherwise command table default).
-[[nodiscard]] std::string command_shortcut(const Session& s, std::string_view command);
-[[nodiscard]] std::string command_shortcut_active(std::string_view command);
-// Every command with its binding whose name, title, category or shortcut holds `query`, bound to `key` when one is given.
+// The shortcut of a command in `place`: its own there, else the one of everywhere. The second asks for the session changed last.
+[[nodiscard]] std::string command_shortcut(const Session& s, std::string_view command, std::string_view place = {});
+[[nodiscard]] std::string command_shortcut_active(std::string_view command, std::string_view place = {});
+// Commands and mouse actions with their keys whose name, title, category, place or shortcut holds `query`, bound to `key` when one is given.
+// Without `place` each one everywhere and those with keys of their own in a panel; with one every action as it is there.
 struct ShortcutRow {
-    const EditorCommand* command = nullptr;
-    std::string shortcut, label;
-    bool modified = false;
+    std::string_view action, title, category;
+    std::string place, place_title, shortcut, label, set_shortcut, taken_by;
+    bool mouse = false, modified = false;
 };
-[[nodiscard]] std::vector<ShortcutRow> shortcut_rows(const Session& s, std::string_view query, const ui::Shortcut* key);
-[[nodiscard]] bool find_shortcut_conflict(Session& s, std::string_view command, const ui::Shortcut& sc, std::string& conflict_id, std::string& conflict_title);
-[[nodiscard]] bool bind_command_shortcut(Session& s, std::string_view command, std::string_view shortcut_str, std::string& error, std::string* conflict_id = nullptr, std::string* conflict_title = nullptr);
-[[nodiscard]] bool reset_command_shortcut(Session& s, std::string_view command, std::string& error);
+[[nodiscard]] std::vector<ShortcutRow> shortcut_rows(const Session& s, std::string_view query, const ui::Shortcut* key, std::optional<std::string_view> place = std::nullopt);
+[[nodiscard]] bool find_shortcut_conflict(Session& s, std::string_view command, const ui::Shortcut& sc, std::string& conflict_id, std::string& conflict_title, std::string_view place = {});
+[[nodiscard]] bool bind_command_shortcut(Session& s, std::string_view command, std::string_view shortcut_str, std::string& error, std::string* conflict_id = nullptr, std::string* conflict_title = nullptr, std::string_view place = {});
+// Without a command every own change goes, with `place` those of that place alone.
+[[nodiscard]] bool reset_command_shortcut(Session& s, std::string_view command, std::string& error, std::optional<std::string_view> place = std::nullopt);
 
 // Hex colour helpers ("#rrggbb").
 [[nodiscard]] std::string color_to_hex(const std::array<float, 3>& rgb);
@@ -99,6 +106,8 @@ struct ShortcutRow {
 [[nodiscard]] PreferencesUiState& preferences_ui_state(Session& s);
 [[nodiscard]] bool preferences_capturing_key(Session& s);
 [[nodiscard]] bool preferences_handle_key(Session& s, const platform::Event& e);
+[[nodiscard]] bool preferences_capturing_mouse(Session& s);  // the keys waited for are a mouse action's
+void preferences_take_mouse(Session& s, const ui::Shortcut& press);
 
 // Panel factory (preferences_panel.cpp).
 [[nodiscard]] std::unique_ptr<Panel> make_preferences_panel();

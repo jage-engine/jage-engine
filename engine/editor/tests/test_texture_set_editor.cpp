@@ -19,11 +19,13 @@
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/renderer/gpu.hpp"
 #include "jage/scene/commands.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/test.hpp"
+#include "jage/test/timing.hpp"
 #include "jage/ui/element.hpp"
 #if defined(JAGE_TEST_SEND_QUIT)
 #include "pasteboard_apple.hpp"
@@ -236,6 +238,12 @@ JAGE_TEST(texture_set_editor, a_set_file_in_the_project_repeats_by_its_tile_in_m
     JAGE_CHECK(bark.surface.base_map_st.x == 8 && bark.surface.base_map_st.y == 2 && std::fabs(bark.surface.parallax - 0.02f) < 1e-6f);
     JAGE_CHECK(bark.surface.parallax_surface == 0.75f && bark.surface.parallax_ratio == 0.5f);
     JAGE_CHECK(g.seen("maps/bark.material.json", "_MetallicGlossMap") == grey(&height).pixels);  // the file in JAGE's order itself
+    // the depth of the set reaches its material, but not a value somebody changed there
+    auto own = bark;
+    own.surface.parallax_surface = 0.25f;
+    JAGE_CHECK(p::write_text(p::join(g.root(), "assets/maps/bark.material.json"), j::write(own.to_json()) + "\n"));
+    JAGE_CHECK(g.run("textureset.set", {{"path", j::Value("maps/bark.textureset.json")}, {"field", j::Value("depth")}, {"value", j::Value(j::Array{j::Value(0.02), j::Value(0.5)})}}).ok);
+    JAGE_CHECK(g.material("maps/bark.material.json").surface.parallax_surface == 0.25f && std::fabs(g.material("maps/bark.material.json").surface.parallax - 0.04f) < 1e-6f);
     // the same set on a surface of another size leaves the first object's material as it is
     JAGE_CHECK(g.s.apply(sc::cmd_set_component(sc::LocalId::parse(on), "Transform", j::Value(j::Object{{"scale", j::Value(j::Array{j::Value(1.0), j::Value(1.0), j::Value(1.0)})}}))).ok);
     JAGE_CHECK(g.s.apply(sc::cmd_set_property(sc::LocalId::parse(on), "MeshRenderer", "material", j::Value(""))).ok);
@@ -256,6 +264,119 @@ JAGE_TEST(texture_set_editor, a_changed_field_reaches_the_pictures_and_the_mater
     JAGE_CHECK(!set("", "gloss", j::Value(1)).ok);
     const ed::CommandResult shown = g.run("textureset.show", {{"path", j::Value("crate.textureset.json")}});
     JAGE_CHECK(shown.ok && shown.value.find("mask")->as_array().at(1).find("file")->as_string() == "crate_AmbientOcclusion.png" && shown.value.find("materials")->as_array().size() == 1);
+}
+
+// Bug: maps that came again took back what somebody had changed in the material.
+JAGE_TEST(texture_set_editor, maps_that_come_again_leave_what_was_changed_by_hand_in_the_material) {
+    Game g("texture-set-hand");
+    const auto files = [&](bool up) { return list({g.paint("crate_BaseColor.png", colour()), g.paint("crate_Normal_OpenGL.png", normal(up)), g.paint("crate_Height.png", grey(&height)), g.paint("crate_Opacity.png", grey(&metallic))}); };
+    const auto set = [&](const char* field, double a, double b) { return g.run("textureset.set", {{"path", j::Value("crate.textureset.json")}, {"field", j::Value(field)}, {"value", j::Value(j::Array{j::Value(a), j::Value(b)})}}).ok; };
+    JAGE_CHECK(g.run("textureset.import", {{"files", files(true)}}).ok && g.run("asset.import", {{"files", list({g.paint("other.png", grey(&occlusion))})}}).ok);
+    JAGE_CHECK(set("tile", 0.5, 0.5) && set("depth", 0.01, 0.5));
+    auto m = g.material("crate.material.json");
+    JAGE_CHECK(m.surface.alpha_clip && m.surface.height_from_mask && std::fabs(m.surface.parallax - 0.02f) < 1e-6f);
+    const std::string other = g.s.assets()->find_path("other.png")->id.str();
+    m.textures["_BaseMap"] = other;
+    m.surface.alpha_clip = m.surface.height_from_mask = false;
+    m.surface.parallax = 0.03f;
+    JAGE_CHECK(p::write_text(p::join(g.root(), "assets/crate.material.json"), j::write(m.to_json()) + "\n") && g.run("asset.scan", {}).ok);
+    const auto kept = [&] {
+        const auto now = g.material("crate.material.json");
+        return now.textures.at("_BaseMap") == other && !now.surface.alpha_clip && !now.surface.height_from_mask && std::fabs(now.surface.parallax - 0.03f) < 1e-6f;
+    };
+    JAGE_CHECK(g.run("textureset.import", {{"files", files(false)}, {"overwrite", j::Value(true)}}).ok && kept() && g.seen("crate.material.json", "_BumpMap") == normal(false).pixels);
+    JAGE_CHECK(set("depth", 0.02, 0.5) && kept());
+    // a map that is new brings its value along
+    JAGE_CHECK(m.surface.smoothness != 1 && g.run("textureset.import", {{"files", list({g.paint("crate_Roughness.png", grey(&roughness))})}}).ok && kept() && g.material("crate.material.json").surface.smoothness == 1);
+}
+
+// Bug: of several meshes with a part of the set's name only the first got the material.
+JAGE_TEST(texture_set_editor, every_mesh_of_a_placed_model_takes_the_set_with_the_repeats_it_needs) {
+    Game g("texture-set-meshes");
+    const std::string first = g.object(model({"Wood"}, {{0, 0}}));
+    const j::Value mesh = *g.s.active()->doc->find(sc::LocalId::parse(first))->components.at("MeshRenderer").find("mesh");
+    JAGE_CHECK(g.run("entity.create", {{"name", j::Value("Placed")}}).ok);
+    const std::string root = g.s.primary().str();
+    std::vector<std::string> meshes;
+    for (const double scale : {1.0, 1.0, 2.0}) {
+        JAGE_CHECK(g.run("entity.create", {{"name", j::Value("Part")}, {"parent", j::Value(root)}}).ok);
+        const sc::LocalId id = g.s.primary();
+        JAGE_CHECK(g.s.apply(sc::cmd_set_component(id, "MeshRenderer", j::Value(j::Object{{"mesh", mesh}}))).ok);
+        JAGE_CHECK(g.s.apply(sc::cmd_set_component(id, "Transform", j::Value(j::Object{{"scale", j::Value(j::Array{j::Value(scale), j::Value(scale), j::Value(scale)})}}))).ok);
+        meshes.push_back(id.str());
+    }
+    g.put("Wood_BaseColor.png", a::encode_png(colour()));
+    const std::string text = R"({"format": "jage-textureset", "version": 1, "name": "Wood", "maps": [{"file": "Wood_BaseColor.png", "map": "color"}], "tile": {"width": 0.5, "height": 0.5}})";
+    g.put("Wood.textureset.json", std::vector<std::uint8_t>(text.begin(), text.end()));
+    const ed::CommandResult r = g.run("textureset.import", {{"files", list({"assets/Wood.textureset.json"})}, {"on", j::Value(root)}});
+    JAGE_CHECK(r.ok && set_of(r, 0).find("others") != nullptr && set_of(r, 0).find("others")->as_array().size() == 2);
+    const std::vector<std::string> small = g.wears(meshes[0]), large = g.wears(meshes[2]);
+    JAGE_CHECK(small.size() == 1 && large.size() == 1 && g.wears(meshes[1]) == small && g.has("Wood.material.json") && g.has("Wood 2.material.json"));
+    if (small.size() == 1 && large.size() == 1) JAGE_CHECK(g.material(small[0]).surface.base_map_st.x == 2 && g.material(large[0]).surface.base_map_st.x == 4);
+}
+
+// Bug: "crate_Normal 2.png" says to nobody what it holds.
+JAGE_TEST(texture_set_editor, a_set_that_is_kept_beside_another_one_gets_one_number_for_all_its_files) {
+    Game g("texture-set-both");
+    const std::string on = g.object(model({"crate"}, {{0, 0}}));
+    JAGE_CHECK(g.run("textureset.import", {{"files", list({g.paint("crate_BaseColor.png", colour()), g.paint("crate_Normal_OpenGL.png", normal(true))})}, {"on", j::Value(on)}}).ok);
+    const ed::CommandResult r = g.run("textureset.import", {{"files", list({g.paint("crate_BaseColor.png", grey(&height)), g.paint("crate_Normal_OpenGL.png", normal(false)), g.paint("crate_Roughness.png", grey(&roughness))})},
+                                                            {"on", j::Value(on)}, {"rename", j::Value(true)}});
+    JAGE_CHECK(r.ok && r.value.find("sets")->as_array().size() == 1 && set_of(r, 0).find("name")->as_string() == "crate" && g.has("crate 2_BaseColor.png") && g.has("crate 2_Roughness.png"));
+    JAGE_CHECK(g.wears(on) == std::vector<std::string>{"crate 2.material.json"} && g.seen("crate 2.material.json", "_BumpMap") == normal(false).pixels && g.seen("crate.material.json", "_BumpMap") == normal(true).pixels);
+    // a set file goes along, and names the files as they are called now
+    const std::string text = R"({"format": "jage-textureset", "version": 1, "name": "crate", "maps": [{"file": "crate_BaseColor.png", "map": "color"}]})";
+    JAGE_CHECK(p::write_text(g.outside.child("crate.textureset.json"), text));
+    JAGE_CHECK(g.run("textureset.import", {{"files", list({g.outside.child("crate.textureset.json"), g.paint("crate_BaseColor.png", grey(&metallic))})}, {"rename", j::Value(true)}}).ok);
+    JAGE_CHECK(g.seen("crate 3.material.json", "_BaseMap") == grey(&metallic).pixels);
+}
+
+// Bug: the mask of a set file that came with the point filter stayed smooth beside its sharp maps.
+JAGE_TEST(texture_set_editor, a_set_file_that_comes_with_the_point_filter_gives_it_to_its_mask) {
+    Game g("texture-set-point");
+    const std::string text = R"({"format": "jage-textureset", "version": 1, "name": "crate", "maps": [{"file": "crate_BaseColor.png", "map": "color"}, {"file": "crate_Roughness.png", "map": "roughness"}], "sampler": {"filter": "point"}})";
+    JAGE_CHECK(p::write_text(g.outside.child("crate.textureset.json"), text));
+    JAGE_CHECK(g.run("textureset.import", {{"files", list({g.outside.child("crate.textureset.json"), g.paint("crate_BaseColor.png", colour()), g.paint("crate_Roughness.png", grey(&roughness))})}}).ok);
+    for (const char* path : {"crate.textureset.json", "crate_BaseColor.png", "crate_Roughness.png"}) JAGE_CHECK(g.setting(path, "filter_mode").type() == j::Type::String && g.setting(path, "filter_mode").as_string() == "point");
+}
+
+// Bug: one set file nobody can read kept every other file out.
+JAGE_TEST(texture_set_editor, a_set_file_of_a_newer_version_is_left_out_and_the_others_come) {
+    Game g("texture-set-newer");
+    JAGE_CHECK(p::write_text(g.outside.child("lid.textureset.json"), R"({"format": "jage-textureset", "version": 99, "maps": []})"));
+    const ed::CommandResult r = g.run("asset.import", {{"files", list({g.outside.child("lid.textureset.json"), g.paint("crate_BaseColor.png", colour()), g.paint("crate_Normal_OpenGL.png", normal(true)), g.paint("note.png", colour())})}});
+    JAGE_CHECK(r.ok && g.has("lid.textureset.json") && g.has("note.png") && g.has("crate.material.json") && !g.has("lid.material.json"));
+    JAGE_CHECK(r.ok && std::ranges::any_of(r.value.find("sets")->as_array(), [](const j::Value& s) { return s.find("path")->as_string() == "lid.textureset.json" && notes(s, "99"); }));
+    JAGE_CHECK(!g.s.run("textureset.import", j::Value(j::Object{{"files", list({"assets/lid.textureset.json"})}})).ok);
+}
+
+// Bug: the arrows of a menu became a material, with a question about the green of "arrow_n".
+JAGE_TEST(texture_set_editor, pictures_that_only_look_like_maps_make_no_set) {
+    Game g("texture-set-arrows");
+    std::vector<std::string> files{g.paint("arrow.png", colour())};
+    for (const char* name : {"arrow_n.png", "arrow_e.png", "arrow_s.png", "arrow_w.png", "door_n.png", "door_e.png"}) files.push_back(g.paint(name, colour()));
+    const ed::CommandResult r = g.run("asset.import", {{"files", list(files)}});
+    JAGE_CHECK(r.ok && r.value.find("sets") == nullptr && g.has("arrow_n.png") && !g.has("arrow.textureset.json") && !g.has("door.textureset.json"));
+}
+
+// Bug: with another scene shown when the files were read, its object of the same id was dressed, or none.
+JAGE_TEST(texture_set_editor, a_standing_material_goes_on_the_object_of_the_scene_it_was_meant_for) {
+    Game g("texture-set-scene");
+    const std::string on = g.object(model({"crate"}, {{0, 0}}));
+    std::string error;
+    JAGE_CHECK(g.run("textureset.import", {{"files", list({g.paint("crate_BaseColor.png", colour()), g.paint("crate_Normal_OpenGL.png", normal(true))})}}).ok);
+    JAGE_CHECK(g.run("scene.new", {{"name", j::Value("other")}}).ok && g.s.open_scene("main", error) != nullptr);
+    g.s.frame_loop = g.s.watch_in_background = true;
+    const ed::CommandResult r = g.run("textureset.import", {{"files", list({"assets/crate.textureset.json"})}, {"on", j::Value(on)}});
+    JAGE_CHECK(r.ok && r.value.find("running") != nullptr && g.s.open_scene("other", error) != nullptr);
+    const auto dressed = [&] {
+        const sc::Entity* e = g.s.document("main") != nullptr ? g.s.document("main")->doc->find(sc::LocalId::parse(on)) : nullptr;
+        const j::Value* worn = e != nullptr ? e->components.at("MeshRenderer").find("material") : nullptr;
+        return worn != nullptr && worn->type() == j::Type::String && worn->as_string() == g.s.assets()->find_path("crate.material.json")->id.str();
+    };
+    for (const jage::test::HangDeadline wait(60); !dressed() && wait.open(); p::sleep_ns(2'000'000)) g.s.tick(0.016f);
+    g.s.frame_loop = g.s.watch_in_background = false;
+    JAGE_CHECK(dressed() && g.s.active()->name == "other");
 }
 
 JAGE_TEST(texture_set_editor, the_inspector_of_a_set_gives_the_export_script_of_its_program) {

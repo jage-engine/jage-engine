@@ -6022,6 +6022,36 @@ JAGE_TEST(view_tool, a_tools_mesh_takes_a_material_the_index_meets_later_and_los
     JAGE_CHECK(behind[1] > behind[0] + 40 && red[0] > red[1] + 40 && std::abs(white[0] - white[1]) < 40);
 }
 
+JAGE_TEST(view_tool, another_button_in_a_stroke_turns_no_camera_and_the_stroke_ends_with_its_own) {
+    if (!jage::test::require_native_backend("two buttons")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    (void)v.pixel(0, 0.5f, 0.8f);
+    using Button = jage::ui::PointerButton;
+    const jage::ui::Rect r = v.canvas->box().world;
+    const auto at = [&](float x, Button button) {
+        const float w[3] = {x, 0.3f, 0.8f};
+        float px = 0, py = 0, depth = 0;
+        JAGE_CHECK(ed::world_to_view(v.s.camera, r.width, r.height, w, px, py, depth));
+        return jage::ui::PointerEvent{r.x + px, r.y + py, button};
+    };
+    const float yaw = v.s.camera.yaw;
+    int strokes = 0;
+    for (const Button first : {Button::Left, Button::Right}) {
+        v.doc.pointer_down(at(-0.3f, Button::Left));
+        v.doc.pointer_down(at(-0.3f, Button::Right));
+        v.doc.pointer_move(at(0, Button::None));
+        v.doc.pointer_up(at(0, first));
+        v.doc.pointer_up(at(0, first == Button::Left ? Button::Right : Button::Left));
+        v.s.tick(1.0f / 60);
+        const std::size_t given = g_sheet.given.size();
+        v.doc.pointer_move(at(0.2f, Button::None));
+        v.s.tick(1.0f / 60);
+        ++strokes;
+        JAGE_CHECK(g_sheet.presses == strokes && g_sheet.releases == strokes && given == static_cast<std::size_t>(strokes) && g_sheet.given.size() == given && v.s.camera.yaw == yaw);
+    }
+}
+
 JAGE_TEST(view_tool, a_saved_scene_holds_nothing_of_a_tools_mesh) {
     if (!jage::test::require_native_backend("the edit stage")) return;
     SheetView v;

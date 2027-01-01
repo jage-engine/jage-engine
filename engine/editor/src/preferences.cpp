@@ -57,10 +57,10 @@ std::string lower_ascii(std::string_view s) {
     return out;
 }
 
-// Thread-safe mirror of the latest active key overrides so stateless tooltip helpers reflect rebinds immediately.
+// Thread-safe mirror of the keys in effect, so stateless tooltip helpers reflect a change immediately.
 struct ActiveKeyMirror {
     std::mutex mutex;
-    std::map<std::string, std::string> overrides;
+    std::shared_ptr<const KeyTable> keys;
 };
 
 ActiveKeyMirror& active_key_mirror() {
@@ -68,9 +68,16 @@ ActiveKeyMirror& active_key_mirror() {
     return mirror;
 }
 
-void publish_key_mirror(const std::map<std::string, std::string>& overrides) {
-    const std::lock_guard lock(active_key_mirror().mutex);
-    active_key_mirror().overrides = overrides;
+const KeyTable& default_keys() {
+    static const KeyTable keys({}, {});
+    return keys;
+}
+
+std::string shortcut_in(const KeyTable& keys, std::string_view command, std::string_view place) {
+    for (std::string_view at = place;; at = at.substr(0, at.find('/') == std::string_view::npos ? 0 : at.find('/'))) {
+        if (const KeyRow* r = keys.find(at, command); r != nullptr && (at.empty() || !r->keys.empty())) return r->keys;
+        if (at.empty()) return {};
+    }
 }
 
 bool parse_color_value(const Value& v, std::array<float, 3>& out) noexcept {
@@ -132,9 +139,11 @@ void read_into_prefs(const Value& root, UserPreferences& p) {
             }
         }
     }
+    if (const Value* set = root.find("shortcuts"); set != nullptr && set->type() == Type::Object)
+        if (const Value* v = set->find("set"); v != nullptr && v->type() == Type::String && v->as_string() != kEditorKeySet) p.key_set = v->as_string();
 }
 
-// What the settings read as in a file that names each of them; "keys" holds the registered commands alone.
+// What the settings read as in a file that names each of them; "keys" holds the known commands and mouse actions alone.
 Value values_of(const UserPreferences& p) {
     Object sv{
         {"fly_fast_multiplier", Value(static_cast<double>(p.fly_fast_multiplier))},
@@ -151,7 +160,13 @@ Value values_of(const UserPreferences& p) {
     if (!p.own_editor.arguments.empty()) tools.emplace_back("code_editor_arguments", Value(p.own_editor.arguments));
     if (p.own_editor.terminal) tools.emplace_back("code_editor_terminal", Value(*p.own_editor.terminal));
     Object keys;
-    for (const auto& [k, v] : p.key_overrides) if (find_editor_command(k) != nullptr) keys.emplace_back(k, Value(v));
+    for (const auto& [k, v] : p.key_overrides) {
+        std::string_view place, action;
+        split_key_id(k, place, action);
+        if (key_action_known(action)) keys.emplace_back(k, Value(v));
+    }
+    Object set;
+    if (!p.key_set.empty()) set.emplace_back("set", Value(p.key_set));
     return obj({
         {"general", obj({{"autosave_enabled", Value(p.autosave_enabled)}, {"autosave_interval", Value(static_cast<double>(p.autosave_interval))}})},
         {"scene_view", Value(std::move(sv))},
@@ -164,6 +179,7 @@ Value values_of(const UserPreferences& p) {
         })},
         {"external_tools", Value(std::move(tools))},
         {"keys", Value(std::move(keys))},
+        {"shortcuts", Value(std::move(set))},
     });
 }
 
@@ -264,6 +280,7 @@ struct PreferencesState final : CommandState {
         }
     }
     UserPreferences prefs;          // what `file` says
+    std::shared_ptr<const KeyTable> keys;  // of `prefs`
     PreferencesUiState ui;
     Value file{Object{}};           // the file as it was read last, with the values that wait for their write
     std::string path;
@@ -282,8 +299,13 @@ std::string user_state_file_readonly() {
 }
 
 void read_file(PreferencesState& st) {
+    const std::map<std::string, std::string> own = std::move(st.prefs.key_overrides);
+    const std::string set = std::move(st.prefs.key_set);
     read_into_prefs(st.file, st.prefs);
     if (!value_at(st.file, "external_tools", "code_editor")) st.prefs.code_editor = st.seeded_ide;
+    if (st.keys == nullptr || own != st.prefs.key_overrides || set != st.prefs.key_set) st.keys = std::make_shared<const KeyTable>(st.prefs.key_overrides, st.prefs.key_set);
+    const std::lock_guard lock(active_key_mirror().mutex);
+    active_key_mirror().keys = st.keys;
 }
 
 void load_disk_into(PreferencesState& st) {
@@ -293,6 +315,7 @@ void load_disk_into(PreferencesState& st) {
     st.path = path;
     st.file = Value(Object{});
     st.prefs = UserPreferences{};
+    st.keys = nullptr;
     const bool there = platform::exists(path);
     // a look the caller's confinement refused says nothing of the file: nothing of it is kept, and the next one looks again
     if (!there && platform::refused_by_confinement()) { st.loaded = false; return; }
@@ -319,7 +342,6 @@ void load_disk_into(PreferencesState& st) {
         }
     }
     read_file(st);
-    publish_key_mirror(st.prefs.key_overrides);
 }
 
 PreferencesState& prefs_state(Session& s) {
@@ -332,11 +354,6 @@ PreferencesState& prefs_state(Session& s) {
 
 const PreferencesState* find_prefs_state(const Session& s) noexcept {
     return static_cast<const PreferencesState*>(s.find_command_state(kPrefsStateKey));
-}
-
-std::string default_shortcut_for(std::string_view command) {
-    const EditorCommand* c = find_editor_command(command);
-    return c != nullptr ? std::string(c->shortcut) : std::string();
 }
 
 // ---- commands -------------------------------------------------------------------------------
@@ -420,30 +437,78 @@ CommandResult cmd_prefs_set(Session& s, const CommandArgs& a) {
     });
 }
 
+// The `place` a call names, empty for everywhere; none when it names none.
+bool asked_place(const CommandArgs& a, std::string& named, std::optional<std::string_view>& place, std::string& error) {
+    if (a.get("place") == nullptr) return true;
+    named = a.str("place");
+    if (named == "everywhere") named.clear();
+    place = named;
+    if (known_key_place(named)) return true;
+    error = "no panel or mode " + named + "; a place is everywhere";
+    for (const KeyPlace& p : key_places()) if (!p.id.empty()) error += ", " + p.id;
+    return false;
+}
+
 CommandResult cmd_keys_list(Session& s, const CommandArgs& a) {
+    (void)prefs_state(s);
+    std::string error;
     const std::string key_filter_raw = a.str("key");
     ui::Shortcut filter;
     if (!key_filter_raw.empty() && !parse_shortcut(key_filter_raw, filter)) return CommandResult::fail("invalid shortcut filter: " + key_filter_raw);
+    std::optional<std::string_view> place;
+    std::string named;
+    if (!asked_place(a, named, place, error)) return CommandResult::fail(error);
     Array rows;
-    for (const ShortcutRow& r : shortcut_rows(s, a.str("query"), key_filter_raw.empty() ? nullptr : &filter)) {
+    for (const ShortcutRow& r : shortcut_rows(s, a.str("query"), key_filter_raw.empty() ? nullptr : &filter, place)) {
         if (a.flag("modified_only") && !r.modified) continue;
-        rows.push_back(obj({
-            {"command", Value(std::string(r.command->name))},
-            {"title", Value(std::string(r.command->title))},
-            {"category", Value(std::string(r.command->category))},
+        Value row = obj({
+            {"command", Value(std::string(r.action))},
+            {"title", Value(std::string(r.title))},
+            {"category", Value(std::string(r.category))},
+            {"place", Value(r.place)},
+            {"kind", Value(r.mouse ? "mouse" : "key")},
             {"shortcut", Value(r.shortcut)},
-            {"default_shortcut", Value(std::string(r.command->shortcut))},
+            {"default_shortcut", Value(r.set_shortcut)},
             {"label", Value(r.label)},
             {"modified", Value(r.modified)},
-        }));
+        });
+        if (!r.taken_by.empty()) row.set("taken_by", Value(r.taken_by));
+        rows.push_back(std::move(row));
     }
-    return CommandResult::success(obj({{"count", Value(static_cast<std::int64_t>(rows.size()))}, {"keys", Value(std::move(rows))}}));
+    return CommandResult::success(obj({{"set", Value(std::string(key_set_in_use(s)))}, {"count", Value(static_cast<std::int64_t>(rows.size()))}, {"keys", Value(std::move(rows))}}));
 }
 
-CommandResult told_binding(Session& s, const std::string& cmd) {
-    if (cmd.empty()) return CommandResult::success(obj({{"reset", Value("all")}}));
-    const std::string bound = command_shortcut(s, cmd);
-    return CommandResult::success(obj({{"command", Value(cmd)}, {"shortcut", Value(bound)}, {"label", Value(shortcut_label(bound))}}));
+CommandResult told_binding(Session& s, const std::string& cmd, const std::string& place) {
+    if (cmd.empty()) return CommandResult::success(obj({{"reset", Value("all")}, {"place", Value(place)}}));
+    const KeyRow* row = key_table(s).find(place, cmd);
+    const std::string bound = row != nullptr ? row->keys : std::string();
+    return CommandResult::success(obj({{"command", Value(cmd)}, {"place", Value(place)}, {"shortcut", Value(bound)}, {"label", Value(shortcut_label(bound))}}));
+}
+
+CommandResult told_sets(Session& s) {
+    const std::string_view in_use = key_set_in_use(s);
+    Array sets{obj({{"set", Value(std::string(kEditorKeySet))}, {"title", Value("Editor")}, {"doc", Value("the editor's own keys")}, {"in_use", Value(in_use == kEditorKeySet)}})};
+    for (const KeySet& k : key_set_registry.all())
+        sets.push_back(obj({{"set", Value(std::string(k.id))}, {"title", Value(std::string(k.title))}, {"doc", Value(std::string(k.doc))}, {"in_use", Value(in_use == k.id)}}));
+    Value out = obj({{"in_use", Value(std::string(in_use))}, {"sets", Value(std::move(sets))}});
+    if (const std::string& chosen = user_preferences(s).key_set; !chosen.empty() && chosen != in_use) out.set("missing", Value(chosen));
+    Array problems;
+    for (std::string& p : key_set_problems()) problems.emplace_back(std::move(p));
+    if (!problems.empty()) out.set("problems", Value(std::move(problems)));
+    return CommandResult::success(std::move(out));
+}
+
+CommandResult cmd_keys_sets(Session& s, const CommandArgs&) {
+    (void)prefs_state(s);
+    return told_sets(s);
+}
+
+CommandResult cmd_keys_use(Session& s, const CommandArgs& a) {
+    const std::string set = a.str("set");
+    if (set.empty()) return CommandResult::fail("set is required (shortcuts.sets lists them)");
+    std::string error;
+    if (!use_key_set(s, set, error)) return CommandResult::fail(error);
+    return told_when_written(s, [](Session& in) { return told_sets(in); });
 }
 
 CommandResult cmd_keys_bind(Session& s, const CommandArgs& a) {
@@ -451,11 +516,10 @@ CommandResult cmd_keys_bind(Session& s, const CommandArgs& a) {
     if (cmd.empty()) return CommandResult::fail("command is required");
     const Value* sc_val = a.get("shortcut");
     if (sc_val == nullptr || sc_val->type() != Type::String) return CommandResult::fail("shortcut string is required (empty string to unbind)");
-    std::string error, conflict_id, conflict_title;
-    if (!bind_command_shortcut(s, cmd, sc_val->as_string(), error, &conflict_id, &conflict_title)) {
-        return CommandResult::fail(error);
-    }
-    return told_when_written(s, [cmd](Session& in) { return told_binding(in, cmd); });
+    std::string error, place;
+    std::optional<std::string_view> at;
+    if (!asked_place(a, place, at, error) || !bind_command_shortcut(s, cmd, sc_val->as_string(), error, nullptr, nullptr, place)) return CommandResult::fail(error);
+    return told_when_written(s, [cmd, place](Session& in) { return told_binding(in, cmd, place); });
 }
 
 CommandResult cmd_colours_reset(Session& s, const CommandArgs&) {
@@ -466,9 +530,10 @@ CommandResult cmd_colours_reset(Session& s, const CommandArgs&) {
 
 CommandResult cmd_keys_reset(Session& s, const CommandArgs& a) {
     const std::string cmd = a.str("command");
-    std::string error;
-    if (!reset_command_shortcut(s, cmd, error)) return CommandResult::fail(error);
-    return told_when_written(s, [cmd](Session& in) { return told_binding(in, cmd); });
+    std::string error, place;
+    std::optional<std::string_view> at;
+    if (!asked_place(a, place, at, error) || !reset_command_shortcut(s, cmd, error, at)) return CommandResult::fail(error);
+    return told_when_written(s, [cmd, place](Session& in) { return told_binding(in, cmd, place); });
 }
 
 constexpr CommandParam kPrefsOpen[] = {{"page", "string", "initial page: general, scene, colours, tools or keys", false}};
@@ -478,16 +543,20 @@ constexpr CommandParam kPrefsSet[] = {
     {"value", "any", "new value matching the preference type", true},
 };
 constexpr CommandParam kKeysList[] = {
-    {"query", "string", "filter by command name, title, category or shortcut text", false},
+    {"query", "string", "filter by command name, title, category, place or shortcut text", false},
     {"key", "string", "filter by exact bound shortcut (e.g. Cmd+S)", false},
     {"modified_only", "bool", "only return customized bindings", false},
+    {"place", "string", "every action as it is there: everywhere, a panel's id or <panel>/<mode> (omit for everywhere and each panel's own keys)", false},
 };
+constexpr CommandParam kKeysUse[] = {{"set", "string", "set name from shortcuts.sets; editor is the editor's own", true}};
 constexpr CommandParam kKeysBind[] = {
-    {"command", "string", "editor command name (e.g. scene.save)", true},
-    {"shortcut", "string", "new shortcut (e.g. Cmd+Shift+S) or empty string to unbind", true},
+    {"command", "string", "editor command name (e.g. scene.save) or mouse action (e.g. camera.orbit)", true},
+    {"shortcut", "string", "new shortcut (e.g. Cmd+Shift+S, for a mouse action Alt+Left Mouse) or empty string to unbind", true},
+    {"place", "string", "a panel's id or <panel>/<mode>: the keys work there alone (omit for everywhere)", false},
 };
 constexpr CommandParam kKeysReset[] = {
     {"command", "string", "command name to reset (omit to reset all shortcuts)", false},
+    {"place", "string", "the place it is reset in, or without a command the one to reset (omit for everywhere, without a command for all places)", false},
 };
 
 }  // namespace
@@ -594,7 +663,6 @@ void adopt(Session& s, PreferencesState& st, Value file) {
         const Value was = preferred_value(old, key), now = preferred_value(st.prefs, key);
         if (!same(was, now) && same(session_value(s, key), was)) set_session_value(s, key, now);
     }
-    publish_key_mirror(st.prefs.key_overrides);
     ++st.revision;
     s.touch("tool");
 }
@@ -995,61 +1063,82 @@ Value preferences_to_json(Session& s) {
         {"colours", std::move(col)},
         {"external_tools", std::move(ext)},
         {"keys", Value(std::move(keys_obj))},
+        {"shortcuts", obj({{"set", Value(std::string(key_set_in_use(s)))}})},
     });
 }
 
-std::string command_shortcut(const Session& s, std::string_view command) {
-    const UserPreferences& p = user_preferences(s);
-    if (const auto it = p.key_overrides.find(std::string(command)); it != p.key_overrides.end()) {
-        return it->second;
-    }
-    return default_shortcut_for(command);
+const KeyTable& key_table(const Session& s) {
+    const PreferencesState* st = find_prefs_state(s);
+    return st != nullptr && st->loaded && st->keys != nullptr ? *st->keys : default_keys();
 }
 
-std::string command_shortcut_active(std::string_view command) {
+std::string_view key_set_in_use(const Session& s) {
+    const KeySet* set = key_set_registry.find(user_preferences(s).key_set);
+    return set != nullptr ? set->id : kEditorKeySet;
+}
+
+bool use_key_set(Session& s, std::string_view id, std::string& error) {
+    if (id != kEditorKeySet && key_set_registry.find(id) == nullptr) {
+        error = "unknown key set " + std::string(id) + "; there are " + std::string(kEditorKeySet);
+        for (const KeySet& k : key_set_registry.all()) error += ", " + std::string(k.id);
+        return false;
+    }
+    UserPreferences next = prefs_state(s).prefs;
+    next.key_set = id == kEditorKeySet ? std::string() : std::string(id);
+    return finish_preferences(s, next, error);
+}
+
+std::string command_shortcut(const Session& s, std::string_view command, std::string_view place) { return shortcut_in(key_table(s), command, place); }
+
+std::string command_shortcut_active(std::string_view command, std::string_view place) {
+    std::shared_ptr<const KeyTable> keys;
     {
         const std::lock_guard lock(active_key_mirror().mutex);
-        if (const auto it = active_key_mirror().overrides.find(std::string(command)); it != active_key_mirror().overrides.end()) {
-            return it->second;
-        }
+        keys = active_key_mirror().keys;
     }
-    return default_shortcut_for(command);
+    return shortcut_in(keys != nullptr ? *keys : default_keys(), command, place);
 }
 
-std::vector<ShortcutRow> shortcut_rows(const Session& s, std::string_view query, const ui::Shortcut* key) {
+std::vector<ShortcutRow> shortcut_rows(const Session& s, std::string_view query, const ui::Shortcut* key, std::optional<std::string_view> place) {
+    const KeyTable& keys = key_table(s);
     const std::string sought = lower_ascii(query);
     std::vector<ShortcutRow> rows;
-    for (const EditorCommand& c : editor_commands()) {
-        if (c.name == "launcher.open" && launcher_program().empty()) continue;
-        ShortcutRow r;
-        r.command = &c;
-        r.shortcut = command_shortcut(s, c.name);
-        ui::Shortcut bound, own;
-        const bool has_bound = !r.shortcut.empty() && parse_shortcut(r.shortcut, bound);
-        const bool has_own = !c.shortcut.empty() && parse_shortcut(c.shortcut, own);
-        r.modified = has_bound != has_own || (has_bound && !(bound == own));
-        if (key != nullptr && (!has_bound || !(bound == *key))) continue;
-        if (has_bound) r.label = shortcut_text(bound, kMacShortcuts);
-        if (!sought.empty() && (lower_ascii(c.name) + " " + lower_ascii(c.title) + " " + lower_ascii(c.category) + " " + lower_ascii(r.label) + " " + lower_ascii(r.shortcut)).find(sought) == std::string::npos) continue;
+    const auto add = [&](std::string_view action, std::string_view title, std::string_view category, bool mouse, std::string_view at) {
+        if (action == "launcher.open" && launcher_program().empty()) return;
+        const KeyRow* k = keys.find(at, action);
+        if (key != nullptr && (k == nullptr || k->keys.empty() || !(k->chord == *key))) return;
+        ShortcutRow r{action, title, category, std::string(at), key_place_title(at), {}, {}, {}, {}, mouse, false};
+        if (k != nullptr) {
+            r.shortcut = k->keys;
+            r.set_shortcut = k->set_keys;
+            r.taken_by = k->taken_by;
+            r.modified = k->modified;
+            if (!k->keys.empty()) r.label = shortcut_text(k->chord, kMacShortcuts);
+        }
+        if (!sought.empty() && (lower_ascii(action) + " " + lower_ascii(title) + " " + lower_ascii(category) + " " + lower_ascii(at.empty() ? std::string() : r.place_title) + " " + lower_ascii(r.label) + " " + lower_ascii(r.shortcut)).find(sought) == std::string::npos) return;
         rows.push_back(std::move(r));
+    };
+    for (const EditorCommand& c : editor_commands()) add(c.name, c.title, c.category, false, place.value_or(std::string_view()));
+    for (const MouseAction& m : mouse_action_registry.all()) add(m.id, m.title, m.category, true, place.value_or(std::string_view()));
+    if (place) return rows;
+    for (const KeyRow& k : keys.rows()) {
+        if (k.place.empty()) continue;
+        if (const EditorCommand* c = k.mouse ? nullptr : find_editor_command(k.action); c != nullptr) add(c->name, c->title, c->category, false, k.place);
+        else if (const MouseAction* m = mouse_action_registry.find(k.action); m != nullptr) add(m->id, m->title, m->category, true, k.place);
     }
     return rows;
 }
 
-bool find_shortcut_conflict(Session& s, std::string_view command, const ui::Shortcut& sc, std::string& conflict_id, std::string& conflict_title) {
+bool find_shortcut_conflict(Session& s, std::string_view command, const ui::Shortcut& sc, std::string& conflict_id, std::string& conflict_title, std::string_view place) {
     conflict_id.clear();
     conflict_title.clear();
-    for (const EditorCommand& c : editor_commands()) {
-        if (c.name == "launcher.open" && launcher_program().empty()) continue;
-        if (c.name == command) continue;
-        const std::string bound = command_shortcut(s, c.name);
-        ui::Shortcut other;
-        if (!bound.empty() && parse_shortcut(bound, other) && other == sc) {
-            conflict_id = std::string(c.name);
-            conflict_title = std::string(c.title);
-            return true;
-        }
+    (void)prefs_state(s);
+    if (const KeyRow* other = key_table(s).taken(place, command, sc); other != nullptr) {
+        conflict_id = std::string(other->action);
+        conflict_title = key_action_title(other->action);
+        return true;
     }
+    if (!place.empty()) return false;
     for (const PanelInfo& p : panel_infos()) {
         ui::Shortcut other;
         if (!p.shortcut.empty() && parse_shortcut(p.shortcut, other) && other == sc) {
@@ -1061,10 +1150,13 @@ bool find_shortcut_conflict(Session& s, std::string_view command, const ui::Shor
     return false;
 }
 
-bool bind_command_shortcut(Session& s, std::string_view command, std::string_view shortcut_str, std::string& error, std::string* conflict_id, std::string* conflict_title) {
-    const EditorCommand* target = find_editor_command(command);
-    if (target == nullptr) {
+bool bind_command_shortcut(Session& s, std::string_view command, std::string_view shortcut_str, std::string& error, std::string* conflict_id, std::string* conflict_title, std::string_view place) {
+    if (!key_action_known(command)) {
         error = "unknown command: " + std::string(command);
+        return false;
+    }
+    if (!known_key_place(place)) {
+        error = "no panel or mode " + std::string(place);
         return false;
     }
     UserPreferences next = prefs_state(s).prefs;
@@ -1075,49 +1167,48 @@ bool bind_command_shortcut(Session& s, std::string_view command, std::string_vie
             error = "invalid shortcut: " + std::string(shortcut_str);
             return false;
         }
+        if (error = key_kind_refusal(command, sc); !error.empty()) return false;
         std::string cid, ctitle;
-        if (find_shortcut_conflict(s, command, sc, cid, ctitle)) {
+        if (find_shortcut_conflict(s, command, sc, cid, ctitle, place)) {
             if (conflict_id != nullptr) *conflict_id = cid;
             if (conflict_title != nullptr) *conflict_title = ctitle;
-            error = shortcut_text(sc, kMacShortcuts) + " is already bound to " + ctitle + " (" + cid + ")";
+            error = shortcut_text(sc, kMacShortcuts) + " is already bound to " + ctitle + " (" + cid + ")" + (place.empty() ? std::string() : " in " + key_place_title(place));
             return false;
         }
         canonical = shortcut_text(sc, false);
     }
 
-    // If matching the built-in default, remove the override entry so the file stays minimal.
-    ui::Shortcut def_sc, next_sc;
-    const bool has_def = !target->shortcut.empty() && parse_shortcut(target->shortcut, def_sc);
-    const bool has_next = !canonical.empty() && parse_shortcut(canonical, next_sc);
-    if ((!has_def && !has_next) || (has_def && has_next && def_sc == next_sc)) {
-        next.key_overrides.erase(std::string(command));
-    } else {
-        next.key_overrides[std::string(command)] = canonical;
-    }
+    // What the set in use gives anyway is no own change, so the file stays minimal.
+    const KeyRow* row = key_table(s).find(place, command);
+    ui::Shortcut given;
+    if (canonical == (row != nullptr && parse_shortcut(row->set_keys, given) ? shortcut_text(given, false) : std::string())) next.key_overrides.erase(key_id(place, command));
+    else next.key_overrides[key_id(place, command)] = canonical;
 
     return finish_preferences(s, next, error);
 }
 
-bool reset_command_shortcut(Session& s, std::string_view command, std::string& error) {
+bool reset_command_shortcut(Session& s, std::string_view command, std::string& error, std::optional<std::string_view> place) {
     UserPreferences next = prefs_state(s).prefs;
     if (command.empty()) {
-        next.key_overrides.clear();
-    } else {
-        const EditorCommand* target = find_editor_command(command);
-        if (target == nullptr) {
-            error = "unknown command: " + std::string(command);
-            return false;
-        }
-        if (!target->shortcut.empty()) {
-            ui::Shortcut def_sc;
-            std::string cid, ctitle;
-            if (parse_shortcut(target->shortcut, def_sc) && find_shortcut_conflict(s, command, def_sc, cid, ctitle)) {
-                error = "cannot reset " + std::string(command) + ": default shortcut " + shortcut_text(def_sc, kMacShortcuts) + " is already bound to " + ctitle + " (" + cid + ")";
-                return false;
-            }
-        }
-        next.key_overrides.erase(std::string(command));
+        std::erase_if(next.key_overrides, [&place](const auto& own) {
+            std::string_view at, action;
+            split_key_id(own.first, at, action);
+            return !place || at == *place;
+        });
+        return finish_preferences(s, next, error);
     }
+    if (!key_action_known(command)) {
+        error = "unknown command: " + std::string(command);
+        return false;
+    }
+    const std::string_view at = place.value_or(std::string_view());
+    ui::Shortcut def_sc;
+    std::string cid, ctitle;
+    if (const KeyRow* row = key_table(s).find(at, command); row != nullptr && parse_shortcut(row->set_keys, def_sc) && find_shortcut_conflict(s, command, def_sc, cid, ctitle, at)) {
+        error = "cannot reset " + std::string(command) + ": default shortcut " + shortcut_text(def_sc, kMacShortcuts) + " is already bound to " + ctitle + " (" + cid + ")";
+        return false;
+    }
+    next.key_overrides.erase(key_id(at, command));
     return finish_preferences(s, next, error);
 }
 
@@ -1129,6 +1220,27 @@ bool preferences_capturing_key(Session& s) {
     const PreferencesUiState& ui = preferences_ui_state(s);
     return !ui.rebinding_command.empty() || ui.key_filter_listening;
 }
+
+bool preferences_capturing_mouse(Session& s) { return mouse_action_registry.find(preferences_ui_state(s).rebinding_command) != nullptr; }
+
+namespace {
+void take_binding(Session& s, const std::string& target, const std::string& keys, const ui::Shortcut& pressed) {
+    PreferencesUiState& ui = preferences_ui_state(s);
+    const std::string place = ui.rebinding_place;
+    const CommandResult result = s.run("shortcuts.bind", obj({{"command", Value(target)}, {"shortcut", Value(keys)}, {"place", Value(place)}}));
+    if (!result.ok) {
+        ui.conflict_message = result.error;
+        ui.status_message.clear();
+        s.touch("tool");
+        return;
+    }
+    ui.rebinding_command.clear();
+    ui.conflict_message.clear();
+    const std::string where = place.empty() ? std::string() : " in " + key_place_title(place);
+    ui.status_message = keys.empty() ? "Cleared shortcut for " + target + where : "Bound " + target + " to " + shortcut_text(pressed, kMacShortcuts) + where;
+    s.touch("tool");
+}
+}  // namespace
 
 bool preferences_handle_key(Session& s, const platform::Event& e) {
     if (e.type != platform::EventType::KeyDown) return false;
@@ -1155,6 +1267,8 @@ bool preferences_handle_key(Session& s, const platform::Event& e) {
     ui::Shortcut pressed;
     if (!ui::shortcut_of(e, pressed)) return true;
     const std::string canonical = shortcut_text(pressed, false);
+    // a key beside a mouse button waits for the button; Backspace and Delete clear
+    if (preferences_capturing_mouse(s) && pressed.key != "backspace" && pressed.key != "delete") return true;
 
     if (ui.key_filter_listening) {
         ui.key_filter_listening = false;
@@ -1168,26 +1282,23 @@ bool preferences_handle_key(Session& s, const platform::Event& e) {
     const std::string target = ui.rebinding_command;
     // Plain Backspace/Delete without modifiers unbinds the target command.
     const bool unbind = !pressed.ctrl && !pressed.shift && !pressed.alt && (e.key == platform::Key::Backspace || e.key == platform::Key::Delete);
-    const CommandResult result = s.run("shortcuts.bind", obj({{"command", Value(target)}, {"shortcut", Value(unbind ? std::string{} : canonical)}}));
-    if (!result.ok) {
-        ui.conflict_message = result.error;
-        ui.status_message.clear();
-        s.touch("tool");
-        return true;
-    }
-    ui.rebinding_command.clear();
-    ui.conflict_message.clear();
-    ui.status_message = unbind ? ("Cleared shortcut for " + target) : ("Bound " + target + " to " + shortcut_text(pressed, kMacShortcuts));
-    s.touch("tool");
+    take_binding(s, target, unbind ? std::string() : canonical, pressed);
     return true;
+}
+
+void preferences_take_mouse(Session& s, const ui::Shortcut& press) {
+    const std::string target = preferences_ui_state(s).rebinding_command;
+    take_binding(s, target, shortcut_text(press, false), press);
 }
 
 JAGE_EDITOR_COMMAND("prefs.open", "Preferences", "Edit", "Cmd+,", "opens the Preferences window (General, Scene View, Colours, External Tools and Keys)", kPrefsOpen, &cmd_prefs_open, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.get", "Get Preference", "Edit", "", "reads one editor preference by dotted key or returns all user and project preferences", kPrefsGet, &cmd_prefs_get, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.reset_colours", "Reset Colours", "Edit", "", "restores the Scene view colours in the user preferences", {}, &cmd_colours_reset, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefs.set", "Set Preference", "Edit", "", "sets an editor preference (user preferences file, or project preferences for per-project settings when a project is open)", kPrefsSet, &cmd_prefs_set, false, false, false, None);
-JAGE_EDITOR_COMMAND("shortcuts.list", "List Shortcuts", "Edit", "", "lists every editor command with its bound shortcut, default shortcut and modified state", kKeysList, &cmd_keys_list, false, false, false, None);
-JAGE_EDITOR_COMMAND("shortcuts.bind", "Bind Shortcut", "Edit", "", "binds a keyboard shortcut to an editor command (or unbinds with empty string), refusing conflicts with the conflicting command name", kKeysBind, &cmd_keys_bind, false, false, false, None);
-JAGE_EDITOR_COMMAND("shortcuts.reset", "Reset Shortcuts", "Edit", "", "resets one command shortcut or all customized keyboard shortcuts back to their defaults", kKeysReset, &cmd_keys_reset, false, false, false, None);
+JAGE_EDITOR_COMMAND("shortcuts.list", "List Shortcuts", "Edit", "", "lists every editor command and mouse action with its place, bound shortcut, the set's shortcut and modified state", kKeysList, &cmd_keys_list, false, false, false, None);
+JAGE_EDITOR_COMMAND("shortcuts.bind", "Bind Shortcut", "Edit", "", "binds a shortcut to an editor command or a mouse action, everywhere or in one panel (or unbinds with empty string), refusing conflicts in that place with the conflicting command name", kKeysBind, &cmd_keys_bind, false, false, false, None);
+JAGE_EDITOR_COMMAND("shortcuts.reset", "Reset Shortcuts", "Edit", "", "resets one command shortcut, those of a place or all customized shortcuts back to the keys of the set in use", kKeysReset, &cmd_keys_reset, false, false, false, None);
+JAGE_EDITOR_COMMAND("shortcuts.sets", "List Key Sets", "Edit", "", "lists the key sets of this editor and the one in use", {}, &cmd_keys_sets, false, false, false, None);
+JAGE_EDITOR_COMMAND("shortcuts.use", "Use Key Set", "Edit", "", "switches to a key set; the keys changed by hand stay as they are", kKeysUse, &cmd_keys_use, false, false, false, None);
 
 }  // namespace jage::editor

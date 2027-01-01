@@ -2958,6 +2958,7 @@ JAGE_TEST(commands, build_commands_refuse_a_platform_that_is_a_path) {
 // Every editor tool has a class on the debug channel, and every class names a tool of the jage binary.
 JAGE_TEST(mcp, every_editor_tool_has_a_channel_class) {
     for (const ed::EditorCommand& c : ed::editor_commands()) {
+        if (c.name.starts_with("keytest.")) continue;  // of these tests alone
         const bool classified = ed::channel_class(c.name) != ed::ChannelClass::None;
         if (!classified) std::printf("    no channel class: %.*s\n", static_cast<int>(c.name.size()), c.name.data());
         JAGE_CHECK(classified);
@@ -3839,6 +3840,8 @@ JAGE_TEST(attach, the_default_channel_refuses_custom_shader_code_and_containers_
     const j::Value body("Out = 0;\n#include \"/etc/hosts\"");
     JAGE_CHECK(refused(call("shadergraph.add_node", obj({{"path", graph}, {"kind", j::Value("CustomFunction")}, {"settings", obj({{"source_type", j::Value("string")}, {"body", body}})}})),
                        "with kind CustomFunction it adds a Custom Function"));
+    const j::Value code = obj({{"nodes", j::Value(j::Array{obj({{"id", j::Value("n1")}, {"kind", j::Value("CustomFunction")}, {"settings", obj({{"body", j::Value("Out = 0;")}})}})})}});
+    JAGE_CHECK(refused(call("shadergraph.paste", obj({{"path", graph}, {"fragment", code}})), "with fragment CustomFunction it adds a Custom Function"));
     JAGE_CHECK(call("shadergraph.add_node", obj({{"path", graph}, {"kind", j::Value("InvertColors")}})).find("\"isError\":false") != std::string::npos);
     for (const char* key : {"body", "file", "source_type", "function"})
         JAGE_CHECK(refused(call("shadergraph.set_setting", obj({{"path", graph}, {"node", j::Value("n1")}, {"key", j::Value(key)}, {"value", body}})), "with key " + std::string(key) + " it sets a Custom Function's code"));

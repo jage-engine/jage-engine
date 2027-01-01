@@ -217,7 +217,7 @@ void segment_ends(ui::Element& group) {
     group.child(group.child_count() - 1)->add_class("jage-seg--last");
 }
 
-std::string command_tooltip(std::string_view command) {
+std::string command_tooltip(std::string_view command, std::string_view place) {
     const EditorCommand* c = find_editor_command(command);
     if (c == nullptr) return std::string(command);
     std::string text(c->title);
@@ -227,7 +227,7 @@ std::string command_tooltip(std::string_view command) {
 #else
     constexpr bool kMac = false;
 #endif
-    const std::string bound = command_shortcut_active(command);
+    const std::string bound = command_shortcut_active(command, place);
     if (!bound.empty() && parse_shortcut(bound, s)) text += " (" + ui::shortcut_label(s, kMac) + ")";
     return text;
 }

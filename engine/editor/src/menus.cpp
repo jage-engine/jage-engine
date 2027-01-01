@@ -335,6 +335,7 @@ constexpr CommandAsk kAsks[] = {
     {"window.dock", "beside", AskKind::List, "the open panel it joins as a tab"},
     {"layout.save", "name", AskKind::Text, "a name for this layout"},
     {"layout.load", "name", AskKind::List, "a saved layout"},
+    {"shortcuts.use", "set", AskKind::List, "a key set"},
     {"view.draw_mode", "mode", AskKind::List, "a scene view draw mode"},
     {"project.open", "folder", AskKind::Folder, "Open Project"},
     {"project.new", "folder", AskKind::Folder, "New Project: an empty folder"},

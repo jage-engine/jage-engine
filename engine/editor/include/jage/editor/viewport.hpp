@@ -134,6 +134,7 @@ struct ClipPreview {
 // Keys held while the right button flies the camera (W A S D forward, left, back, right; Q E down and up; shift faster).
 struct FlyKeys {
     bool active = false, forward = false, back = false, left = false, right = false, up = false, down = false, fast = false;
+    bool menu_press = false;  // the right button went down in the view: its short click opens the menu
     float held = 0;  // seconds a key has moved the camera (flown_metres)
     float rate = 0;  // metres per second of the last frame, 0 at rest
 };
