@@ -20,6 +20,7 @@
 #include "jage/core/json.hpp"
 #include "jage/core/engine_pin.hpp"
 #include "jage/core/lifetime.hpp"
+#include "jage/core/mcp_caller.hpp"
 #include "jage/core/progress.hpp"
 #include "jage/editor/asset_create.hpp"
 #include "jage/editor/project_update.hpp"
@@ -623,7 +624,7 @@ bool new_project(std::string_view folder, std::string_view name, std::string_vie
 }
 
 bool new_project(std::string_view folder, std::string_view name, std::string_view template_name, std::string& error,
-                 const NewProjectStep& on_step, bool framework) {
+                 const NewProjectStep& on_step, bool framework, bool interactive) {
     const std::string root = platform::normalize(folder);
     ProjectFiles plan;
     plan.framework = framework;
@@ -634,6 +635,8 @@ bool new_project(std::string_view folder, std::string_view name, std::string_vie
     Before before;
     // what a failed call takes away again is all that is not in this list, nor in a folder nobody could read
     if (existed && !list_tree(root, "", before.paths, before.unread)) { error = "cannot read " + root + " to its end, so nothing was written into it"; return false; }
+    const bool own = interactive && !core::mcp_call() && valid_template_id(template_name) &&
+                     (!existed || !scripting::project_has_editor_code(root));
     std::string title(name.empty() ? typed_name(platform::file_name(root)) : std::string_view(project_name));
     if (title.find_first_not_of('.') == std::string::npos) title = project_name;
     const Stage stage(root);
@@ -652,7 +655,7 @@ bool new_project(std::string_view folder, std::string_view name, std::string_vie
         remove_written(root, existed, before);
         return false;
     }
-    (void)Session::remember_extensions(root, true);
+    if (own) (void)Session::remember_extensions(root, true, true);
     return true;
 }
 

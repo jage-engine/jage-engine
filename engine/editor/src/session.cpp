@@ -5738,7 +5738,8 @@ std::vector<std::string> Session::edit_schema_assemblies() const {
     return out;
 }
 
-bool Session::remember_extensions(std::string_view folder, bool allow) {
+bool Session::remember_extensions(std::string_view folder, bool allow, bool only_if_unset) {
+    if (only_if_unset && extension_choice(folder).has_value()) return true;
     const std::string path = platform::canonical_path(folder), file = extension_record(path);
     const std::string dir(platform::parent_path(file));
     const platform::EngineRootAccess own(platform::EngineRoot::Preferences, dir, platform::EngineFolderOnly{});

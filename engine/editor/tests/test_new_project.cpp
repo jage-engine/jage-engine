@@ -104,6 +104,30 @@ JAGE_TEST(new_project, a_folder_inside_that_cannot_be_read_stays_as_it_is_and_re
     JAGE_CHECK(made && untouched() && p::exists(p::join(own, "project.json")));
 }
 
+JAGE_TEST(new_project, editor_permission_follows_the_template_and_the_folder_choice) {
+    const auto root = scratch("template-choice");
+    const auto check = [&](const char* name, const std::string& from, bool existing, bool declined, bool expected) {
+        const auto folder = p::join(root.path(), name);
+        std::string error;
+        if (existing || declined) JAGE_CHECK(p::create_directories(p::join(folder, "editor")));
+        if (existing) JAGE_CHECK(p::write_text(p::join(folder, "editor/Tools.cs"), "class Tools {}"));
+        if (declined) JAGE_CHECK(ed::Session::remember_extensions(folder, false));
+        JAGE_CHECK(ed::new_project(folder, name, from, error));
+        if (!existing) JAGE_CHECK(p::create_directories(p::join(folder, "editor")) && p::write_text(p::join(folder, "editor/Tools.cs"), "class Tools {}"));
+        int asked = 0;
+        ed::Session session;
+        session.ask_extensions = [&](const std::string&) { ++asked; return false; };
+        JAGE_CHECK(session.open_project(folder, error) && session.extensions_allowed() == expected);
+        JAGE_CHECK(asked == (declined || expected ? 0 : 1));
+        session.shutdown();
+    };
+    check("Fresh", "empty", false, false, true);
+    check("Named", "game", false, false, true);
+    check("Existing", "empty", true, false, false);
+    check("Declined", "empty", false, true, false);
+    check("Folder", p::join(JAGE_REPO_ROOT, "templates/game"), false, false, false);
+}
+
 // two new games of one name are the same files but for project.json's own id: the template's manifest gives its sources their ids
 JAGE_TEST(new_project, two_new_games_are_the_same_files_with_the_templates_ids) {
     const jage::test::TempDir root_dir = scratch("same");

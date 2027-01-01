@@ -163,7 +163,7 @@ jage new Harbour --template ./starters/coast
 
 The first command checks the name, template and destination without writing files. The second creates `Harbour` in the current folder. Use `./coast` for a folder beside you. A bare name like `coast` selects an installed template.
 
-You can open the template folder in the editor to work on it. New projects do not get its cache or its builds. Every other file of the template goes along, also one that its `.gitignore` names.
+A project from a template path uses the normal [editor tools question](14-editor.md#editor-code). You can open the template folder in the editor to work on it. New projects do not get its cache or its builds. Every other file of the template goes along, also one that its `.gitignore` names.
 
 ### Check your game on GitHub
 

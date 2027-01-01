@@ -1059,7 +1059,7 @@ public:
     bool trust_on_open = false;
     std::function<bool(const std::string& folder)> ask_extensions;
     [[nodiscard]] bool extensions_allowed() const noexcept { return extension_trust_ == true && !no_extensions && project_code_open(); }
-    [[nodiscard]] static bool remember_extensions(std::string_view folder, bool allow);
+    [[nodiscard]] static bool remember_extensions(std::string_view folder, bool allow, bool only_if_unset = false);
     bool trust_extensions(bool allow, std::string& error);
     [[nodiscard]] std::string_view extension_build_reason() const;
     bool take_script_build(const scripting::CodeResult& build, std::string& error);
@@ -1913,7 +1913,7 @@ private:
 using NewProjectStep = std::function<bool(std::string_view step, std::uint64_t done, std::uint64_t total)>;
 bool new_project(std::string_view folder, std::string_view name, std::string_view template_name, std::string& error, bool framework = false);
 bool new_project(std::string_view folder, std::string_view name, std::string_view template_name, std::string& error,
-                 const NewProjectStep& on_step, bool framework = false);  // `on_step` false: cancelled, the folder stays as it was
+                 const NewProjectStep& on_step, bool framework = false, bool interactive = true);  // `on_step` false: cancelled, the folder stays as it was
 // A template id names a folder of share/jage/templates: lower-case letters, digits, '-' and '_', a letter or digit first, at most 64; nothing a path could misread.
 [[nodiscard]] bool valid_template_id(std::string_view id);
 // The scene view's camera a template's descriptor (share/jage/templates/<id>/template.json, member editor_camera) gives a project's first open; yaw and pitch

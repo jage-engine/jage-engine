@@ -476,8 +476,8 @@ CommandResult project_new(Session& s, const CommandArgs& a) {
         struct Made { bool ok = false; std::string why; };
         const auto made = std::make_shared<Made>();
         if (to.saves_beside()) to.start_jobs();  // the scan of the new project's assets takes them, and only a frame may start them
-        const auto write = [made, folder, name, from, framework, ends = to.session_ends] {
-            made->ok = new_project(folder, name, from, made->why, [ends](std::string_view, std::uint64_t, std::uint64_t) { return !ends->load(std::memory_order_acquire); }, framework);
+        const auto write = [made, folder, name, from, framework, interactive = !to.asks_nobody() && !to.replaying(), ends = to.session_ends] {
+            made->ok = new_project(folder, name, from, made->why, [ends](std::string_view, std::uint64_t, std::uint64_t) { return !ends->load(std::memory_order_acquire); }, framework, interactive);
         };
         return checked_first(to, "project.new", a, "Creating " + std::string(platform::file_name(platform::normalize(folder))), write, [made, open, closing, a](Session& now) {
             if (!made->ok) return CommandResult::fail(made->why);
