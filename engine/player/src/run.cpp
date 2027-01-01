@@ -1914,7 +1914,7 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
                     core::emit(core::Severity::Info, "player", "start refused with exit code " + std::to_string(code));
                 }
                 show_refusal_box = host.report().start_refused_show_box && fatal_box_allowed(interactive);
-            } else if (host.report().code_failed) {
+            } else if (host.report().code_failed || (host.report().option_refused && opts.development)) {
                 out_error = error;
                 code = 2;
             } else {
@@ -1931,8 +1931,8 @@ int detail::run_with_bench(const Options& options, core::BenchSession* external_
             }
             if (!host.report().failure.empty() && !steam_session.handed_over) {
                 out_error = host.report().failure;
-                // a compile error ends jage play as it did before the window opened: the compiler's lines and exit 2, no box
-                if (host.report().code_failed) code = 2;
+                // a compile error and a refused option end jage play as before the window opened: their lines and exit 2, no box
+                if (host.report().code_failed || (host.report().option_refused && options.development)) code = 2;
                 else code = external_bench != nullptr ? 1 : fatal_exit("the game did not start", host.report().failure, 3, interactive);
             }
             if (!host.report().device_lost.empty()) {

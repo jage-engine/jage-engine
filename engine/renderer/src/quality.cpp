@@ -32,7 +32,7 @@ Value quality_report_json(const QualityResolution& r, const QualityRequest& q) {
     o.emplace_back("version", Value(1));
     o.emplace_back("profile", Value(std::string(q.profile)));
     o.emplace_back("family", Value(std::string(q.family)));
-    o.emplace_back("tier", Value(std::string(q.tier)));
+    o.emplace_back("tier", Value(q.tier.empty() || q.tier == "auto" ? std::string(q.tier) : r.tier));
     o.emplace_back("quality_tier", Value(r.tier));
     o.emplace_back("quality_tier_source", Value(quality_source_name(r.tier_source)));
     o.emplace_back("platform", Value(std::string(q.platform)));

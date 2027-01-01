@@ -528,5 +528,5 @@ core::json::Value memory_report_json(const Report& report) {
 }  // namespace jage::player
 
 JAGE_COMMAND("memory", "player", "print the engine-owned memory table of this process, an offscreen project run or a --memory report, and check it against the tier's budget",
-             "[<project> | --report <json>] [--tier <t>] [--size WxH] [--frames N] [--backend <b>] [--check] [--json]", &jage::player::cmd_memory, Runs,
+             "[<project> | --report <json>] [--tier low|deck|medium|high|<one of the project's>] [--size WxH] [--frames N] [--backend <b>] [--check] [--json]", &jage::player::cmd_memory, Runs,
              {.values = "tier size frames backend", .paths = "report", .flags = "check json"});

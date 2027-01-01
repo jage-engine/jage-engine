@@ -14,6 +14,7 @@
 #include <set>
 #include <type_traits>
 
+#include "jage/core/command.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/core/project_keys.hpp"
@@ -930,7 +931,11 @@ bool names_quality_tier(const Value& project_settings, const Value* profile_sett
 }
 
 QualityTier resolve_quality_tier(const Value& project_settings, const Value* profile_settings, std::string_view profile_name, std::string_view family, std::string_view requested) {
-    if (!requested.empty() && requested != "auto") return {std::string(requested), TierSource::Request};
+    if (!requested.empty() && requested != "auto") {
+        const std::vector<std::string> names = quality_tier_names(project_settings, profile_settings);
+        const std::string_view name = core::named_choice(names, requested);
+        return {std::string(name.empty() ? requested : name), TierSource::Request};
+    }
     QualityTier t = default_tier(project_settings, profile_settings, profile_name, family);
     const std::vector<std::string> offered = quality_tier_names(project_settings, profile_settings);
     if (offered.empty() || std::find(offered.begin(), offered.end(), t.name) != offered.end()) return t;

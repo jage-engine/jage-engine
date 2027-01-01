@@ -9,6 +9,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/assets/texture.hpp"
+#include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/saturate.hpp"
@@ -345,7 +346,7 @@ int render_command(std::span<const std::string_view> args) {
     WorldTiles tiles;
     // the platform profile's or quality tier's shaders and renderer values (deck: low tier settings with desktop shaders)
     const std::string profile = option(args, "--profile", "");
-    const std::string tier = option(args, "--tier", "");
+    std::string tier = option(args, "--tier", "");
     rn::RenderSettings base;
     if (!option(args, "--hole-chunk", "").empty() && !flag(args, "--holes")) { std::printf("--hole-chunk goes with --holes\n"); return 2; }
     if (flag(args, "--sample-cost") && !flag(args, "--timing")) { std::printf("--sample-cost goes with --timing\n"); return 2; }
@@ -359,7 +360,9 @@ int render_command(std::span<const std::string_view> args) {
     const std::string previous_profile = shaders::default_profile();
     struct Restore { std::string p; ~Restore() { shaders::set_default_profile(p); } } restore{previous_profile};
     if (!tier.empty()) {
-        if (tier != "low" && tier != "medium" && tier != "high" && tier != "deck") { std::printf("--tier takes low, medium, high or deck\n"); return 2; }
+        constexpr std::string_view kTiers[] = {"low", "medium", "high", "deck"};
+        tier = core::named_choice(kTiers, tier);
+        if (tier.empty()) { std::printf("--tier takes low, medium, high or deck\n"); return 2; }
         const std::string effective_profile = !profile.empty() ? profile : (tier == "low" ? "low" : "desktop");
         if (effective_profile != "low" && effective_profile != "desktop" && effective_profile != "deck") { std::printf("--profile takes desktop, low or deck\n"); return 2; }
         shaders::set_default_profile(effective_profile == "low" ? "low" : "desktop");

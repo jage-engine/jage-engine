@@ -9,6 +9,7 @@
 #include <optional>
 
 #include "bench_internal.hpp"
+#include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/file_access.hpp"
 #include "jage/core/rng.hpp"
@@ -108,8 +109,7 @@ bool make_bench_setup(const BenchScene& scene, const BenchOptions& o, BenchSetup
     }
     if (o.tier.empty()) setup.tier = std::string(scene.default_tier);
     else if (scene.tiers.empty()) { error = name + " has no tier"; return false; }
-    else if (!listed(scene.tiers, o.tier)) { error = name + " has the tiers " + bench_detail::joined(scene.tiers); return false; }
-    else setup.tier = o.tier;
+    else if (setup.tier = named_choice(scene.tiers, o.tier); setup.tier.empty()) { error = name + " has the tiers " + bench_detail::joined(scene.tiers); return false; }
     setup.steps = o.steps != 0 ? o.steps : scene.steps;
     if (o.warmup > static_cast<std::int64_t>(kBenchMaxSteps)) { error = "warm-up and measured steps together are at most " + std::to_string(kBenchMaxSteps); return false; }
     setup.warmup = o.warmup >= 0 ? static_cast<std::uint32_t>(o.warmup) : scene.warmup;

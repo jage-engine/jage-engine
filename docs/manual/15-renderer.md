@@ -17860,6 +17860,10 @@ A quality tier is a named preset over the registry's keys; the engine ships four
 | `medium` | the medium memory tier's shadow atlas cap of 2048, depth-normals prepass on, main-light contact shadows (`medium`), water and weather Medium, 0.75 of the rain and the vegetation, ambient occlusion half, the scene clipmap medium and anisotropic filtering forced on | a profile or project that names it |
 | `high` | anisotropic filtering forced on, else the registry defaults (shadow atlas 4096, PCF 3, depth-normals prepass on, main + up to 4 local-light contact shadows (`high`), 64 lights per cluster, water and weather Auto) | every other build |
 
+**`--tier` on the command line.** `jage play`, `jage memory`, `jage annotate` and `jage quality report` take the tiers the project's profile offers. The case of the letters does not count
+(`core::named_choice`, which reads the tiers of `jage bench`, `jage terrain` and `jage weather` too). Another name ends the command with exit code 2 and one line, "--tier ultra is not a tier of
+this profile: low deck medium high"; a built game shows the sentence in its box and ends with 3.
+
 **The reflections of a named tier.** A preset also holds how the tier reflects: traced reflections (`reflections` `half` in `medium`, `full`
 in `high`), blended and box-projected probes in every tier, and an atlas of up to 2048 in `low` and `deck`. These keys hold only where
 `quality.default` of the project or of the profile names a tier (`names_quality_tier`; `auto` names none). A project without one keeps

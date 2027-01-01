@@ -444,6 +444,7 @@ struct Report {
     bool hidden_audio_paused = false;  // every hidden frame found the game's audio paused
     std::string failure;                   // a startup step failed: why
     bool code_failed = false;  // the failure is the compiler's (Options::code_beside): jage play prints it and exits 2
+    bool option_refused = false;  // the failure names a start option the project has no value for: the same in jage play, a built game shows its box
     bool start_refused = false;           // a StartGate BeforeWindow() method called Application.RefuseStart before the window
     bool start_refused_show_box = false;  // whether the refusal asked for the engine's fatal message box
     std::string start_refused_title;

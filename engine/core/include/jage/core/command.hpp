@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -50,6 +51,15 @@ extern Registry<Command> command_registry;
 
 [[nodiscard]] std::span<const Command> commands() noexcept;  // sorted by name
 [[nodiscard]] const Command* find_command(std::string_view name) noexcept;
+
+// The entry of `names` an option's value means: the same text, else the one that differs in the case of its letters alone; empty for none.
+template <typename Names>
+[[nodiscard]] std::string_view named_choice(const Names& names, std::string_view value) noexcept {
+    constexpr auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    for (const std::string_view n : names) if (n == value) return n;
+    for (const std::string_view n : names) if (std::ranges::equal(n, value, {}, lower, lower)) return n;
+    return {};
+}
 
 // True when the arguments ask for the usage: --help or -h anywhere before a bare "--".
 [[nodiscard]] bool wants_help(std::span<const std::string_view> args) noexcept;

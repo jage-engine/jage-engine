@@ -12,6 +12,7 @@
 #include "jage/platform/resolved_root.hpp"
 #include "jage/renderer/quality.hpp"
 #include "jage/renderer/quality_settings.hpp"
+#include "jage/renderer/renderer_settings.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/shaders/compiler.hpp"
 
@@ -139,6 +140,14 @@ int configure_quality_report(const QualityReportOptions& o, QualitySettings& set
     for (const scene::Profile& p : project.profiles()) if (p.name == q.profile) q.profile_settings = &p.settings;
     q.command_keys = &o.keys;
     if (gated) q.capabilities = &class_caps;
+    if (o.tier.has_value()) {
+        const std::vector<std::string> names = quality_tier_names(*q.project_settings, q.profile_settings);
+        if (core::named_choice(names, *o.tier).empty()) {
+            error = "quality report: --tier " + *o.tier + " is not a tier of this profile:";
+            for (const std::string& n : names) error += " " + n;
+            return 2;
+        }
+    }
     settings.configure(q, o.settings_file, {});
     if (!o.project.empty() && !q.profile.empty() && q.profile_settings == nullptr) notes.push_back("the project has no profile " + o.profile + ": the engine's keys of the name alone");
     if (!o.project.empty()) name_flat_ground(project, q.profile_settings, settings.requested(), notes);
@@ -149,7 +158,7 @@ int configure_quality_report(const QualityReportOptions& o, QualitySettings& set
 
 JAGE_COMMAND("quality", "renderer",
              "the render feature registry: every quality key with its state, the layer it comes from and why (with --device-class, the states that class's capabilities force), its off-state and the gaps (keys without a switch, with a broken off-state or a wrong rule)",
-             "report [<project>] [--profile <name>] [--platform-family <name>] [--tier <name>] [--platform <name>] [--settings <graphics.json>] [--set key=value]... [--device-class <class>] [--limit-profile <name>] [--json]",
+             "report [<project>] [--profile <name>] [--platform-family <name>] [--tier low|deck|medium|high|<one of the project's>] [--platform <name>] [--settings <graphics.json>] [--set key=value]... [--device-class <class>] [--limit-profile <name>] [--json]",
              &jage::renderer::cmd_quality, None,
              {.values = "profile platform-family tier platform set device-class limit-profile",
               .paths = "settings",

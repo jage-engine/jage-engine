@@ -1190,6 +1190,7 @@ struct Host::Impl {
         if (std::find(tiers.begin(), tiers.end(), quality_tier) == tiers.end()) {
             error = "--tier " + quality_tier + " is not a tier of this profile:";
             for (const std::string& t : tiers) error += " " + t;
+            report.option_refused = true;
             return false;
         }
         report.quality_tier = quality_tier;

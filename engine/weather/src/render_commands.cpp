@@ -17,6 +17,7 @@
 
 #include "numeric_options.hpp"
 #include "jage/assets/image.hpp"
+#include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/saturate.hpp"
@@ -1291,7 +1292,9 @@ int render_command(std::string_view sub, std::span<const std::string_view> rest)
     }
     if (has(rest, "--pitch")) o.pitch = static_cast<float>(std::clamp(pitch, -90.0, 90.0));
     if (has(rest, "--yaw")) o.yaw = static_cast<float>(std::remainder(yaw, 360.0));
-    const std::string tier = option(rest, "--tier", "auto");
+    constexpr std::string_view kTiers[] = {"auto", "layer", "volumetric", "off"};
+    const std::string_view tier = core::named_choice(kTiers, option(rest, "--tier", "auto"));
+    if (tier.empty()) { std::printf("--tier takes auto, layer, volumetric or off\n"); return 2; }
     o.tier = tier == "layer" ? CloudTier::Layer : tier == "volumetric" ? CloudTier::Volumetric : tier == "off" ? CloudTier::Off : CloudTier::Auto;
     o.times.clear();
     for (const std::string& h : split(std::string(numbers.value("--hours", o.world ? "noon" : "6,10,12,18,21")))) {
