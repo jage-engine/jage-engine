@@ -180,14 +180,22 @@ struct Build {
                 tie.forward = tie.forward*(-1);
                 tie.left = tie.left*(-1);
             }
-            chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
             Painter paint{*chunk};
+            const double distance = length(f.centre-view.eye);
+            if (distance > 42) {
+                const auto mat = track.wooden ? Mat::timber : Mat::concrete;
+                paint.strip(mat,track.wooden ? 0xff202c3b : 0xff454b50,shifted(tie,0,0,-0.10),
+                            shifted(tie,0,0,0.10),-width/2,0.214,width/2,0.214);
+                continue;
+            }
+            chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
+            if (distance > 31) continue;
             for (int side : {-1,1}) {
                 const double x = side*track.head();
                 paint.box(Mat::metal,dark,shifted(f,x,-0.177),0.21,0.01,0.19);
                 for (int n : {-1,1}) {
                     paint.box(Mat::metal,dark,shifted(f,x+n*0.087,-0.152),0.075,0.03,0.115);
-                    if (track.wooden || length(f.centre-view.eye) < 25) {
+                    if (distance < 16) {
                         paint.box(Mat::metal,rust,shifted(f,x+n*0.10,-0.13),0.037,0.024,0.037);
                         for (int end : {-1,1})
                             paint.box(Mat::metal,rust,shifted(f,x+n*0.073,-0.133,end*0.041),0.061,0.015,0.017);

@@ -268,7 +268,7 @@ JAGE_TEST(railway, both_routes_ride_the_drawn_heads_across_the_switch) {
             for (auto wheel : {car.axles[0].left,car.axles[0].right}) {
                 double best = 1;
                 for (auto [a,b] : heads) {
-                    if (std::abs(a.x-wheel.x) > 1) continue;
+                    if (wheel.x < std::min(a.x,b.x)-0.062 || wheel.x > std::max(a.x,b.x)+0.062) continue;
                     const double u = std::clamp((wheel.x-a.x)/(b.x-a.x),0.,1.);
                     const RailPoint at{a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,a.z+(b.z-a.z)*u};
                     // The running face can transfer to the stock rail within the wheel tread.

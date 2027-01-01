@@ -95,7 +95,7 @@ RailTile rail_ballast(std::uint32_t seed) {
         base.pixels[p] = channel(g.r);
         base.pixels[p+1] = channel(g.g);
         base.pixels[p+2] = channel(g.b);
-        base.pixels[p+3] = 255;
+        base.pixels[p+3] = channel(g.gloss);
         mask.pixels[p+1] = channel(g.height);
         mask.pixels[p+3] = channel(g.gloss);
     }

@@ -62,10 +62,7 @@ struct RailMaterials {
             if (kind == RailMaterial::ballast) {
                 m.base_map = renderer.textures().add_mips(name,ballast.base);
                 m.bump_map = renderer.textures().add_mips(name+"/normal",ballast.normal);
-                m.metallic_gloss_map = renderer.textures().add_mips(name+"/mask",ballast.mask);
-                m.parallax_map = m.metallic_gloss_map;
-                m.parallax = 0.016f;
-                m.parallax_bias = 0.58f;
+                m.flags |= renderer::kSmoothnessAlbedoAlpha;
                 m.smoothness = 1;
             } else if (kind == RailMaterial::concrete) m.base_map = renderer.textures().add_mips(name,tiles.concrete);
             else if (kind == RailMaterial::timber) m.base_map = renderer.textures().add_mips(name,tiles.timber);

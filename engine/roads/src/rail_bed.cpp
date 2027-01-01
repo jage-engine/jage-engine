@@ -19,10 +19,10 @@ using Course = std::array<Row,7>;
 Course course(const RailFrame& f, double m, double head, double right, double left) {
     Scatter rng{static_cast<std::uint32_t>(m*1000)*2274511u};
     const auto toe = [&](double x, double side) {
-        return Row{f.point(x+side*(0.48+0.29*rng.next()),-0.60-0.06*rng.next()),0xff343637};
+        return Row{f.point(x+side*(0.49+0.16*rng.next()),-0.60-0.06*rng.next()),0xff343637};
     };
     const auto lip = [&](double x, double side) {
-        return Row{f.point(x+side*0.069*rng.next(),-0.21+0.024*rng.next()),0xff515356};
+        return Row{f.point(x+side*0.037*rng.next(),-0.21+0.024*rng.next()),0xff515356};
     };
     return {toe(-right,-1),lip(-right,-1),Row{f.point(-head,-0.202),0xff202734},
             Row{f.point(0,-0.23),0xff1c2531},Row{f.point(head,-0.202),0xff202734},lip(left,1),toe(left,1)};
@@ -68,7 +68,7 @@ void Painter::bed(const RailFrame& a, const RailFrame& b, double x, double y, do
         batch.indices.insert(batch.indices.end(),{j,j+1,j+3,j,j+3,j+2});
         if (chunk.level != RailLevel::full || distance >= 26) continue;
         const bool flank = i == 0 || i == 5;
-        const double density = (flank ? 54 : 31)*smooth((26-distance)/14);
+        const double density = (flank ? 30 : 14)*smooth((26-distance)/14);
         const auto side = from[i+1].p-from[i].p;
         const int n = static_cast<int>(density*length(side)*(y-x)+rng.next());
         for (int k = 0; k < n; ++k) {
