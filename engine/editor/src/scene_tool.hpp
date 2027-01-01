@@ -28,7 +28,7 @@
 #include "jage/ui/element.hpp"
 
 #include "brush_stroke.hpp"
-#include "scene_handles.hpp"
+#include "jage/editor/scene_handles.hpp"
 
 // The project's scene tools in the Scene view (manual 14, "Scene tools"): a stroke over the drawn surfaces becomes points, a job of the project's
 // C# makes meshes of them, the view shows them while the stroke goes on, and its end writes one model and one object as one undo step.

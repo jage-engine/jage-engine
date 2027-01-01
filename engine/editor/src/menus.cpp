@@ -2,6 +2,7 @@
 #include "object_brush.hpp"
 #include "editor_code.hpp"
 #include "scene_tool.hpp"
+#include "view_tools.hpp"
 #include "jage/editor/edit_systems.hpp"
 #include "jage/editor/extensions.hpp"
 #include "jage/editor/menus.hpp"
@@ -606,6 +607,12 @@ struct Builder {
                 for (const SceneTools::Tool& t : own.list()) {
                     out.push_back(item(r.command, Value(Object{{"tool", Value(t.info.type)}}), t.info.title, t.info.type));
                     out.back().checked = chosen == &t;
+                }
+                const ViewTool* const library = view_tools(s).active();
+                for (const ViewTool& t : view_tool_registry.all()) {
+                    if (t.offered != nullptr && !t.offered(s)) continue;
+                    out.push_back(item(r.command, Value(Object{{"tool", Value(std::string(t.id))}}), std::string(t.title), std::string(t.id)));
+                    out.back().checked = library == &t;
                 }
                 break;
             }

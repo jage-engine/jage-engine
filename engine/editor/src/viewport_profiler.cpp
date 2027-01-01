@@ -62,6 +62,7 @@
 #include "object_brush.hpp"
 #include "object_brush_panel.hpp"
 #include "scene_tool.hpp"
+#include "view_tools.hpp"
 #include "scene_tool_presets.hpp"
 #include "scene_2d_overlay.hpp"
 #include "spline_tool.hpp"
@@ -241,6 +242,15 @@ public:
                 if (!t.info.problem.empty()) continue;
                 ui::Element& b = add_icon_button(tools, "tool-scene-" + t.info.type, Icon::Brush, t.info.title, chosen == &t ? "jage-seg jage-seg--on" : "jage-seg");
                 b.on_click = [&s, type = t.info.type](ui::Element&) { (void)s.run("tool.scene", obj({{"tool", Value(type)}})); };
+            }
+        }
+        // the tools of libraries
+        if (!s.playing()) {
+            const ViewTool* const chosen = view_tools(s).active();
+            for (const ViewTool& t : view_tool_registry.all()) {
+                if (t.offered != nullptr && !t.offered(s)) continue;
+                ui::Element& b = add_icon_button(tools, "tool-library-" + std::string(t.id), Icon::Brush, std::string(t.title), chosen == &t ? "jage-seg jage-seg--on" : "jage-seg");
+                b.on_click = [&s, id = std::string(t.id)](ui::Element&) { (void)s.run("tool.scene", obj({{"tool", Value(id)}})); };
             }
         }
         segment_ends(tools);
@@ -613,7 +623,7 @@ public:
         const TerrainEditing* t = scene_view(s).terrain_editing();
         const ObjectBrush* brush = find_object_brush(s);
         const TilePalette* tp = find_tile_palette(s);
-        return !field_drag_.empty() || scene_gizmo_dragging(s) || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
+        return !field_drag_.empty() || scene_gizmo_dragging(s) || view_tools(s).pressed() || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
     }
     // A streamed world with nothing around the camera and nothing on its way says so, with the way back; a second of it, so loading and a fast flight show nothing.
     void show_nothing(Session& s, ui::Element& root, float dt) {
@@ -1430,6 +1440,7 @@ private:
         if (view.vertex_snap || gizmo_handle_ == GizmoHandle::Vertex) paint_vertices(s, out, pr, r);
         if (s.tool == "spline") paint_spline_tool(s, out, r);
         scene_tools(s).paint(out, r);
+        if (ViewTools* own = find_view_tools(s)) own->paint(out, r);
         if (ObjectBrush* const brush = find_object_brush(s)) brush->paint(out, r);
         if (marquee_) {
             const ui::Rect m{std::min(down_x_, last_x_), std::min(down_y_, last_y_), std::fabs(last_x_ - down_x_), std::fabs(last_y_ - down_y_)};
@@ -2470,6 +2481,7 @@ private:
         if (ev.kind == "escape") {
             view.drag_held = false;
             s.set_pointer_drag_active(false);
+            if (view_tools(s).escape()) { e.mark_paint_dirty(); return; }
             (void)scene_gizmo_pointer_up(s);
             (void)tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             clear_scene_2d_snap_guides(s);
@@ -2486,6 +2498,7 @@ private:
             view.drag_held = false;
             if (s.tool == "spline") (void)spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height);  // the tool's held drag ends too
             (void)scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
+            (void)view_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             (void)object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             (void)tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             clear_scene_2d_snap_guides(s);
@@ -2545,6 +2558,7 @@ private:
         if (s.tool == "terrain" && pointer_terrain(s, e, ev, r)) return;
         if (s.tool == "spline" && !drag_ && ev.kind != "wheel" && spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         if (!drag_ && ev.kind != "wheel" && scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        if (!drag_ && ev.kind != "wheel" && view_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { view.drag_held = view_tools(s).pressed(); e.mark_paint_dirty(); return; }
         if (!drag_ && ev.kind != "wheel" && object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         if (!drag_ && ev.kind != "wheel" && tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         // another button changes nothing while a light's handle is held: it neither looks around nor opens the menu

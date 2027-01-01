@@ -7,6 +7,7 @@
 
 #include "scene_tool.hpp"
 #include "scene_tool_presets.hpp"
+#include "view_tools.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/viewport.hpp"
@@ -46,7 +47,10 @@ Value state_of(Session& s) {
         for (const std::string& name : scene_tool_presets(s, t.info.type)) presets.emplace_back(name);
         list.push_back(obj({{"tool", Value(t.info.type)}, {"title", Value(t.info.title)}, {"version", whole(t.info.version)}, {"problem", Value(t.info.problem)}, {"presets", Value(std::move(presets))}, {"settings", t.info.problem.empty() ? tools.settings(t) : Value(Object{})}}));
     }
-    return obj({{"tools", Value(std::move(list))}, {"active", Value(active != nullptr ? active->info.type : std::string())}, {"radius", Value(wide(tools.brush.radius))}, {"density", Value(wide(tools.brush.density))},
+    Array libraries;
+    for (const ViewTool& t : view_tool_registry.all()) libraries.push_back(obj({{"tool", Value(std::string(t.id))}, {"title", Value(std::string(t.title))}}));
+    const ViewTool* const library = view_tools(s).active();
+    return obj({{"tools", Value(std::move(list))}, {"libraries", Value(std::move(libraries))}, {"active", Value(active != nullptr ? active->info.type : library != nullptr ? std::string(library->id) : std::string())}, {"radius", Value(wide(tools.brush.radius))}, {"density", Value(wide(tools.brush.density))},
                 {"seed", whole(tools.brush.seed)}, {"erase", Value(tools.brush.erase)}, {"status", Value(tools.status())}, {"outdated", Value(tools.outdated())}});
 }
 
@@ -57,6 +61,10 @@ CommandResult no_tools(Session& s) {
 CommandResult tool_scene(Session& s, const CommandArgs& a) {
     SceneTools& tools = scene_tools(s);
     if (a.flag("list")) return CommandResult::success(state_of(s));
+    if (const ViewTool* const library = tools.find(a.str("tool")) == nullptr ? ViewTools::find(a.str("tool")) : nullptr; library != nullptr) {
+        view_tools(s).choose(*library);
+        return CommandResult::success(state_of(s));
+    }
     if (tools.list().empty()) return no_tools(s);
     SceneToolBrush next = tools.brush;
     const double radius = a.num("radius", wide(next.radius)), density = a.num("density", wide(next.density));
@@ -214,7 +222,7 @@ CommandResult tool_preset(Session& s, const CommandArgs& a) {
     return CommandResult::success(names(s));
 }
 
-constexpr CommandParam kScene[] = {{"tool", "string", "the tool by its title or type (default: the chosen one, else the first)", false}, {"radius", "number", "the brush's radius in metres, 0.01 to 64", false},
+constexpr CommandParam kScene[] = {{"tool", "string", "the tool by its title, type or, for one of a library, id (default: the chosen one, else the first)", false}, {"radius", "number", "the brush's radius in metres, 0.01 to 64", false},
                                    {"density", "number", "how much grows, 0 to 4 (1)", false}, {"seed", "number", "another number, another result; 0 takes one from where the stroke begins", false},
                                    {"erase", "bool", "strokes erase in the selected object", false}, {"list", "bool", "answers the tools and the brush and changes nothing", false}};
 constexpr CommandParam kStroke[] = {{"tool", "string", "the tool by its title or type (default: the object's, else the chosen one)", false}, {"id", "string", "the object to change, or primary; without it a new object is made", false},
@@ -235,7 +243,7 @@ void link_scene_tool_commands() noexcept {}
 }  // namespace jage::editor
 
 using namespace jage::editor;
-JAGE_EDITOR_COMMAND("tool.scene", "Scene Tool", "View", "", "a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class (manual 14)", kScene, &tool_scene, true, false, false, None);
+JAGE_EDITOR_COMMAND("tool.scene", "Scene Tool", "View", "", "a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class; or a tool a library brought (manual 14)", kScene, &tool_scene, true, false, false, None);
 JAGE_EDITOR_COMMAND("tool.stroke", "Scene Tool Stroke", "Entity", "", "a stroke of a scene tool from points: a new object, or a change of one by its id; one undo step", kStroke, &tool_stroke, true, true, true, Runs);
 JAGE_EDITOR_COMMAND("tool.recipe", "Scene Tool Recipe", "Entity", "", "what a scene tool made an object from: its points, seed and settings", kRecipe, &tool_recipe, true, true, false, None);
 JAGE_EDITOR_COMMAND("tool.preset", "Scene Tool Preset", "View", "", "takes, saves, removes or lists a scene tool's presets, one file each below presets/", kPreset, &tool_preset, true, false, true, None);

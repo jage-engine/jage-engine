@@ -92,6 +92,7 @@
 #include "object_brush.hpp"
 #include "scene_2d_overlay.hpp"
 #include "scene_tool.hpp"
+#include "view_tools.hpp"
 #include "sequence_preview.hpp"
 #include "streamed_world.hpp"
 #include "terrain_tool.hpp"
@@ -708,6 +709,7 @@ void SceneView::drop_renderer() {
 
 void SceneView::scene_tools_leave() {
     if (SceneTools* tools = find_scene_tools(s_); tools != nullptr && renderer_ != nullptr && device_ != nullptr) tools->renderer_leaves(*renderer_, *device_);
+    if (ViewTools* tools = find_view_tools(s_); tools != nullptr && renderer_ != nullptr && device_ != nullptr) tools->renderer_leaves(*renderer_, *device_);
     if (ObjectBrush* brush = find_object_brush(s_)) brush->renderer_leaves();
 }
 
@@ -839,6 +841,7 @@ SceneView::Key SceneView::key() const {
     const SceneTools* tools = find_scene_tools(const_cast<Session&>(s_));
     const ObjectBrush* brush = find_object_brush(const_cast<Session&>(s_));
     k.tools = (tools != nullptr ? tools->revision() : 0) ^ (brush != nullptr ? brush->revision() << 32 : 0);
+    if (const ViewTools* own = find_view_tools(const_cast<Session&>(s_)); own != nullptr) k.tools ^= own->revision() * 0x9E3779B97F4A7C15ull;
     k.preview = preview_.entity.valid() ? preview_.revision : 0;
     k.graph_preview = graph_preview(s_).revision;
     k.culling = culling_revision_;
@@ -1083,6 +1086,7 @@ bool SceneView::stale() const {
     if (showing_stream() && brings_new_) return true;
     if (const SceneTools* tools = find_scene_tools(const_cast<Session&>(s_)); tools != nullptr && tools->waiting()) return true;
     if ((!s_.playing() && edit_tile_stats_.pending > 0) || tileset_rev_drawn_ != physics::tileset_revision()) return true;
+    if (const ViewTools* tools = find_view_tools(const_cast<Session&>(s_)); tools != nullptr && tools->waiting()) return true;
     if ((showing_stream() && (stream_->terrain_material_changed() || stream_->edits_waiting())) || systems_wait()) return true;
     if (!has_rendered_ || redraw_ || s_.reads_changed_effects() || s_.particle_asset_change_serial() != particle_changes_seen_ || release_due() || shader_wait_.waiting() || mode_held_ || light_comes_ || (drag_drawn_ && !s_.pointer_drag_active()) || drawn_wanted_ || ids_partial_ || converging_ > 0 || greybox_pending_ || loading_ > 0 || documents_due() || levels_ > 0 || impostor_work().loading > 0 || !stencil_known_ || !sprite_dirty_.empty() || sprite_job_ != nullptr || !(key() == rendered_)) return true;
     if (!overlays_shown() || (!live_gizmos_ && gizmo_version_ == s_.version() && !audition_running(s_) && !volatile_gizmos(s_))) return false;
@@ -2944,6 +2948,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     apply_shader_globals();
     const SystemsFrame systems_frame(*this, *world);
     if (SceneTools* tools = find_scene_tools(s_); tools != nullptr && !s_.playing()) tools->frame(*renderer_, *device_);
+    if (!s_.playing() && !view_tool_registry.all().empty()) view_tools(s_).frame(*renderer_, *device_);
     if (ObjectBrush* brush = find_object_brush(s_); brush != nullptr && !s_.playing()) brush->frame(*renderer_);
     csg::sync_render(*renderer_, *world);  // before the extraction, so a result shows in the frame it came in
     hold_hidden(*world);

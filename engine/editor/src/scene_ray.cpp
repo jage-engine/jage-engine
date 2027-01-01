@@ -9,11 +9,13 @@
 #include <memory>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "jage/assets/assets.hpp"
 #include "jage/assets/mesh.hpp"
 #include "jage/assets/model_reads.hpp"
+#include "jage/core/content_hash.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/core/saturate.hpp"
@@ -31,24 +33,15 @@
 #include "jage/scene/components.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/streaming/convert.hpp"
-#include "jage/trace/triangle_tree.hpp"
 #include "jage/water/lake.hpp"
 #include "jage/water/dry.hpp"
 #include "jage/water/water.hpp"
 #include "placed_instances.hpp"
 #include "streamed_world.hpp"
+#include "triangle_tree.hpp"
 
 namespace jage::editor {
 namespace {
-
-using D3 = trace::Vec3;
-using trace::Corners;
-using trace::Placed;
-using trace::TriangleTree;
-using trace::cross;
-using trace::dot;
-using trace::wide;
-Placed placed_at(const float* m, const schema::Vec3& origin) { return Placed(m, {static_cast<double>(origin.x), static_cast<double>(origin.y), static_cast<double>(origin.z)}); }
 
 // The asset index the reading jobs share: the session's own is the main thread's.
 struct Reader {
@@ -59,10 +52,40 @@ struct Reader {
 };
 struct MeshTree {
     std::vector<TriangleTree> parts;  // by primitive: a renderer draws part i in its material i
+    std::uint64_t made_of = 0;        // the import it was read from (import_of)
     jobs::Counter done;
     std::shared_ptr<const platform::ResolvedRoot> root;
     std::shared_ptr<Reader> reader;
 };
+
+// The vertices of a mesh and its skin, read for a mesh that bones or shapes move and for the place of a hit.
+struct MeshShape {
+    std::vector<assets::MeshPrimitive> parts;
+    std::uint64_t made_of = 0;
+    assets::MeshSkin skin;
+    jobs::Counter done;
+    std::shared_ptr<const platform::ResolvedRoot> root;
+    std::shared_ptr<Reader> reader;
+};
+
+// A mesh posed on a job.
+struct PoseWork {
+    std::uint64_t form = 0;
+    std::shared_ptr<const MeshTree> from;
+    std::shared_ptr<const MeshShape> shape;
+    std::vector<renderer::Renderer::PosedSkin> forms;
+    std::vector<TriangleTree> parts;
+    jobs::Counter done;
+};
+
+// The import behind a mesh: its folder is named by everything that went into it. 0 for one that is not there.
+std::uint64_t import_of(Session& s, std::uint64_t mesh) {
+    if (s.assets() == nullptr) return 0;
+    std::shared_ptr<const assets::AssetRecord> record = s.assets()->find(assets::AssetId{mesh});
+    if (record == nullptr) record = s.assets()->find_subasset_owner(assets::AssetId{mesh});
+    if (record == nullptr || !record->imported || record->in_flight || !record->error.empty()) return 0;
+    return core::xxh64(record->intermediate_dir.data(), record->intermediate_dir.size(), 1);
+}
 
 struct RayCache final : CommandState {
     std::uint64_t assets = 0;
@@ -70,13 +93,42 @@ struct RayCache final : CommandState {
     std::unordered_map<std::uint64_t, std::shared_ptr<MeshTree>> meshes;  // by mesh asset
     struct Greybox { std::uint64_t version = 0; TriangleTree tree; };
     std::unordered_map<std::uint64_t, Greybox> greyboxes;                 // by render child
+    struct Posed { std::uint64_t form = 0; std::shared_ptr<const MeshTree> from; std::vector<TriangleTree> parts; std::shared_ptr<PoseWork> work; };
+    std::unordered_map<std::uint64_t, Posed> posed;                       // by entity: its mesh as its bones and shapes have it
+    std::unordered_map<std::uint64_t, std::shared_ptr<MeshShape>> shapes; // by mesh asset
     std::vector<std::shared_ptr<MeshTree>> left;                          // dropped while a job still reads them
-    ~RayCache() override { drop(); for (const std::shared_ptr<MeshTree>& t : left) jobs::wait(t->done); }
-    void drop() {
-        std::erase_if(left, [](const std::shared_ptr<MeshTree>& t) { return t->done.done(); });
-        for (auto& [id, t] : meshes) if (t != nullptr && !t->done.done()) left.push_back(std::move(t));
-        meshes.clear();
+    std::vector<std::shared_ptr<MeshShape>> shapes_left;
+    std::vector<std::shared_ptr<PoseWork>> poses_left;
+    ~RayCache() override {
+        drop(nullptr);
+        for (const std::shared_ptr<MeshTree>& t : left) jobs::wait(t->done);
+        for (const std::shared_ptr<MeshShape>& t : shapes_left) jobs::wait(t->done);
+        for (const std::shared_ptr<PoseWork>& t : poses_left) jobs::wait(t->done);
+    }
+    // What was read from an import that is no longer the mesh's; without a session everything.
+    void drop(Session* s) {
+        const auto sweep = [s](auto& held, auto& waiting) {
+            std::erase_if(waiting, [](const auto& t) { return t->done.done(); });
+            std::erase_if(held, [&](auto& entry) {
+                auto& t = entry.second;
+                if (s != nullptr && t != nullptr && t->made_of != 0 && t->made_of == import_of(*s, entry.first)) return false;
+                if (t != nullptr && !t->done.done()) waiting.push_back(std::move(t));
+                return true;
+            });
+        };
+        sweep(meshes, left);
+        sweep(shapes, shapes_left);
+        drop_poses([s](std::uint64_t) { return s == nullptr; });
         reader = std::make_shared<Reader>();
+    }
+    template <typename Gone>
+    void drop_poses(const Gone& gone) {
+        std::erase_if(poses_left, [](const std::shared_ptr<PoseWork>& t) { return t->done.done(); });
+        std::erase_if(posed, [&](auto& p) {
+            if (!gone(p.first)) return false;
+            if (p.second.work != nullptr && !p.second.work->done.done()) poses_left.push_back(std::move(p.second.work));
+            return true;
+        });
     }
 };
 
@@ -87,6 +139,7 @@ void read_triangles(assets::Database& db, std::uint64_t mesh, std::vector<Triang
     (void)assets::load_model_primitives(db, assets::AssetId{mesh}, parts, hash, error);
     for (const assets::MeshPrimitive& p : parts) {
         TriangleTree& tree = trees.emplace_back();
+        tree.part = static_cast<std::uint32_t>(trees.size() - 1);
         for (std::size_t i = 0; i + 2 < p.indices.size(); i += 3) {
             Corners t{};
             bool whole = true;
@@ -95,9 +148,15 @@ void read_triangles(assets::Database& db, std::uint64_t mesh, std::vector<Triang
                 whole = whole && at < p.positions.size();
                 if (whole) t[k] = {p.positions[at].x, p.positions[at].y, p.positions[at].z};
             }
-            if (whole) tree.add(t);
+            if (whole) tree.add(t); else if (!p.positions.empty()) tree.nothing({p.positions[0].x, p.positions[0].y, p.positions[0].z});
         }
     }
+}
+
+void open_index(Reader& reader, const std::shared_ptr<const platform::ResolvedRoot>& root) {
+    if (reader.db != nullptr) return;
+    reader.db = std::make_unique<assets::Database>(root);
+    if (!reader.db->open()) core::emit(core::Severity::Warning, "editor", "the asset index did not open for snapping");
 }
 
 // The triangles of a mesh, read and built on a job the first time; null while they are on the way, unless it waits for them.
@@ -105,6 +164,7 @@ const std::vector<TriangleTree>* tree_of_mesh(Session& s, RayCache& cache, std::
     std::shared_ptr<MeshTree>& slot = cache.meshes[mesh];
     if (slot == nullptr) {
         slot = std::make_shared<MeshTree>();
+        slot->made_of = import_of(s, mesh);
         slot->root = s.project()->resolved_root();
         slot->reader = cache.reader;
         slot->reader->left.fetch_add(1);
@@ -117,10 +177,7 @@ const std::vector<TriangleTree>* tree_of_mesh(Session& s, RayCache& cache, std::
             JAGE_PROFILE_ZONE("editor.ray.mesh", "editor");
             {
                 const std::lock_guard<std::mutex> lock(t->reader->mutex);
-                if (t->reader->db == nullptr) {
-                    t->reader->db = std::make_unique<assets::Database>(t->root);
-                    if (!t->reader->db->open()) core::emit(core::Severity::Warning, "editor", "the asset index did not open for snapping");
-                }
+                open_index(*t->reader, t->root);
                 {
                     const assets::KeepModels keep(t->reader->models);
                     read_triangles(*t->reader->db, mesh, t->parts);
@@ -138,6 +195,110 @@ const std::vector<TriangleTree>* tree_of_mesh(Session& s, RayCache& cache, std::
     return &slot->parts;
 }
 
+// A mesh's vertices and skin, read on a job the first time; null while they are on the way, unless it waits for them.
+std::shared_ptr<const MeshShape> shape_of_mesh(Session& s, RayCache& cache, std::uint64_t mesh, bool wait, bool& pending) {
+    std::shared_ptr<MeshShape>& slot = cache.shapes[mesh];
+    if (slot == nullptr) {
+        slot = std::make_shared<MeshShape>();
+        slot->made_of = import_of(s, mesh);
+        slot->root = s.project()->resolved_root();
+        slot->reader = cache.reader;
+        slot->reader->left.fetch_add(1);
+        jobs::JobDesc d;
+        d.name = "editor.ray.shape";
+        d.subsystem = "editor";
+        d.background = true;
+        d.signal = &slot->done;
+        d.fn = [t = slot, mesh] {
+            JAGE_PROFILE_ZONE("editor.ray.shape", "editor");
+            const std::lock_guard<std::mutex> lock(t->reader->mutex);
+            open_index(*t->reader, t->root);
+            {
+                const assets::KeepModels keep(t->reader->models);
+                core::Sha256 hash;
+                std::string error;
+                (void)assets::load_model_primitives(*t->reader->db, assets::AssetId{mesh}, t->parts, hash, error);
+                if (std::any_of(t->parts.begin(), t->parts.end(), [](const assets::MeshPrimitive& p) { return !p.joints.empty(); }))
+                    (void)assets::load_model_skin(*t->reader->db, assets::AssetId{mesh}, t->skin, error);
+            }
+            for (assets::MeshPrimitive& p : t->parts) { p.tangents = {}; p.uv1 = p.uv2 = p.uv3 = {}; p.colors = {}; }  // nobody asks for these
+            if (t->reader->left.fetch_sub(1) == 1) (void)t->reader->models.take_all();
+        };
+        jobs::run(std::move(d));
+    }
+    if (!slot->done.done()) {
+        if (!wait) { pending = true; return nullptr; }
+        jobs::wait(slot->done);
+    }
+    return slot;
+}
+
+// Moves the trees of a mesh into the form its bones and shapes have.
+void pose(const MeshShape& shape, const std::vector<renderer::Renderer::PosedSkin>& forms, std::vector<TriangleTree>& parts) {
+    JAGE_PROFILE_ZONE("editor.ray.pose", "editor");
+    std::vector<schema::Vec3> at;
+    for (std::size_t i = 0; i < parts.size() && i < forms.size(); ++i) {
+        const assets::MeshPrimitive& p = shape.parts[i];
+        forms[i].apply(p, at);
+        parts[i].refit([&](std::uint32_t source, Corners& t) {
+            for (std::size_t k = 0; k < 3; ++k)
+                if (const std::size_t v = source * std::size_t{3} + k; v < p.indices.size() && p.indices[v] < at.size()) t[k] = {at[p.indices[v]].x, at[p.indices[v]].y, at[p.indices[v]].z};
+        });
+    }
+}
+
+// The trees of a mesh as its bones and shapes have it; null when it stands as it was made or, with `pending`, is still read.
+// Without `now` a job poses it and its last finished pose, one or a few frames old, stands in.
+const std::vector<TriangleTree>* posed_trees(Session& s, RayCache& cache, const ecs::World& world, ecs::Entity e, std::uint64_t mesh, bool wait, bool now, bool& pending) {
+    const renderer::Renderer* const r = scene_view(s).renderer();
+    if (r == nullptr || !world.has<renderer::SkinnedMesh>(e)) return nullptr;
+    const std::shared_ptr<const MeshShape> shape = shape_of_mesh(s, cache, mesh, wait, pending);
+    if (shape == nullptr) return nullptr;
+    const std::shared_ptr<MeshTree> made = cache.meshes[mesh];
+    std::vector<renderer::Renderer::PosedSkin> forms(shape->parts.size());
+    std::uint64_t form = 1;
+    bool moved = false;
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+        moved = r->posed_skin(world, e, shape->parts[i], shape->skin.inverse_bind, forms[i]) || moved;
+        form = core::xxh64(forms[i].joints.data(), forms[i].joints.size() * sizeof(scene::Mat4), form);
+        form = core::xxh64(forms[i].shapes.data(), forms[i].shapes.size() * sizeof(float), form + i);
+    }
+    if (!moved) { cache.drop_poses([id = e.id()](std::uint64_t at) { return at == id; }); return nullptr; }
+    RayCache::Posed& posed = cache.posed[e.id()];
+    if (posed.from != made) { posed.parts.clear(); posed.from = made; posed.form = 0; }
+    const auto take = [&] {
+        if (posed.work == nullptr || !posed.work->done.done()) return;
+        const std::shared_ptr<PoseWork> ready = std::move(posed.work);
+        if (ready->from == made) { posed.parts = std::move(ready->parts); posed.form = ready->form; }
+    };
+    take();
+    if (posed.form == form) return &posed.parts;
+    if (now || wait) {
+        if (posed.work != nullptr) cache.poses_left.push_back(std::move(posed.work));  // an older pose than this one
+        if (posed.parts.empty()) posed.parts = made->parts;
+        pose(*shape, forms, posed.parts);
+        posed.form = form;
+        return &posed.parts;
+    }
+    if (posed.work == nullptr) {
+        posed.work = std::make_shared<PoseWork>();
+        posed.work->form = form;
+        posed.work->from = made;
+        posed.work->shape = shape;
+        posed.work->forms = std::move(forms);
+        jobs::JobDesc d;
+        d.name = "editor.ray.pose";
+        d.subsystem = "editor";
+        d.signal = &posed.work->done;
+        d.fn = [w = posed.work] { w->parts = w->from->parts; pose(*w->shape, w->forms, w->parts); };
+        jobs::run(std::move(d));
+        take();  // without workers it ran in place
+    }
+    if (posed.form != 0) return &posed.parts;
+    pending = true;
+    return nullptr;
+}
+
 // The greybox submeshes by their render child.
 void refresh_greyboxes(RayCache& cache, ecs::World& world) {
     std::unordered_map<std::uint64_t, RayCache::Greybox> kept;
@@ -148,6 +309,7 @@ void refresh_greyboxes(RayCache& cache, ecs::World& world) {
             if (const auto it = cache.greyboxes.find(id); it != cache.greyboxes.end() && it->second.version == mesh.version) { kept.emplace(id, std::move(it->second)); continue; }
             RayCache::Greybox g;
             g.version = mesh.version;
+            g.tree.part = static_cast<std::uint32_t>(i);
             const std::vector<std::uint32_t>& idx = mesh.mesh->submeshes[i];
             for (std::size_t k = 0; k + 2 < idx.size(); k += 3) {
                 Corners t{};
@@ -165,21 +327,32 @@ RayCache& ray_cache(Session& s, ecs::World& world) {
     std::unique_ptr<CommandState>& slot = s.command_state("editor.scene_ray");
     if (slot == nullptr) slot = std::make_unique<RayCache>();
     RayCache& cache = static_cast<RayCache&>(*slot);
-    if (cache.assets != s.assets_revision()) { cache.assets = s.assets_revision(); cache.drop(); }
+    if (cache.assets != s.assets_revision()) { cache.assets = s.assets_revision(); cache.drop(&s); }
     refresh_greyboxes(cache, world);
+    cache.drop_poses([&world](std::uint64_t id) { return !world.alive(ecs::Entity::from_id(id)); });
     return cache;
 }
 
 // The parts an entity draws: none for one that only casts a shadow, and none of a part without a material.
-std::vector<const TriangleTree*> trees_of(Session& s, RayCache& cache, const ecs::World& world, ecs::Entity e, bool wait, bool& pending) {
+std::vector<const TriangleTree*> trees_of(Session& s, RayCache& cache, const ecs::World& world, ecs::Entity e, bool wait, bool& pending, bool now = false) {
     if (const auto g = cache.greyboxes.find(e.id()); g != cache.greyboxes.end()) return {&g->second.tree};
     const auto* mr = world.get_read<renderer::MeshRenderer>(e);
     std::vector<const TriangleTree*> out;
     if (mr == nullptr || mr->mesh.id == 0 || mr->shadow_casting_mode == renderer::ShadowCastingMode::ShadowsOnly || mr->weather_cover == renderer::WeatherCover::Only) return out;
     const std::vector<TriangleTree>* parts = tree_of_mesh(s, cache, mr->mesh.id, wait, pending);
+    if (parts != nullptr) {
+        bool reads = false;
+        const std::vector<TriangleTree>* const posed = posed_trees(s, cache, world, e, mr->mesh.id, wait, now, reads);
+        if (reads) { pending = true; return out; }
+        if (posed != nullptr) parts = posed;
+    }
     for (std::size_t i = 0; parts != nullptr && i < parts->size(); ++i) if (renderer::material_of(*mr, i) != 0) out.push_back(&(*parts)[i]);
     return out;
 }
+
+// The columns of an instance's matrix and its inverse, in double: a ray goes into the mesh's space, a normal comes back.
+using trace::Placed;
+Placed placed_at(const float* m, const schema::Vec3& origin) { return Placed(m, {static_cast<double>(origin.x), static_cast<double>(origin.y), static_cast<double>(origin.z)}); }
 
 }  // namespace
 
@@ -267,7 +440,7 @@ bool instance_resident(const StreamedWorld& sw, const ecs::World& world, const s
     return !any_chunk;
 }
 
-bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait, bool as_drawn, const LeftOut* left_out) {
+bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait, bool as_drawn, const LeftOut* left_out, bool pose_now) {
     SceneView& view = scene_view(s);
     ecs::World* world = view.shown_world();
     const D3 o{static_cast<double>(origin.x), static_cast<double>(origin.y), static_cast<double>(origin.z)};
@@ -277,6 +450,7 @@ bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3&
     d = {d.x / length, d.y / length, d.z / length};
     double best = static_cast<double>(reach);
     D3 normal{0, 1, 0};
+    Met place;
     bool any = false, pending = false;  // pending: the nearest hit is a box whose mesh is on the way
     std::uint64_t entity = 0;
     const scene::GridFrame grid(*world);
@@ -334,12 +508,14 @@ bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3&
                 best = at;
                 normal = {-d.x, -d.y, -d.z};
                 entity = id;
+                place = {};
                 any = true;
                 pending = false;
                 continue;
             }
             bool coming = false;
-            const std::vector<const TriangleTree*> trees = trees_of(s, cache, *world, e, wait, coming);
+            const std::vector<const TriangleTree*> trees = trees_of(s, cache, *world, e, wait, coming, pose_now);
+            if (coming && t0 <= 0) hit.around = true;
             if (coming && t0 > 0 && (sw == nullptr || chunk_owned || point_resident(*sw, *world, grid, o.x + d.x * t0, o.y + d.y * t0, o.z + d.z * t0))) {
                 // the side of the box the ray enters through
                 best = t0;
@@ -355,14 +531,15 @@ bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3&
             }
             if (trees.empty()) continue;
             const Placed m = placed_at(gi.world, ro);
-            D3 n;
+            Met n;
             double candidate = best;
             bool met = false;
             if (m.ok) for (const TriangleTree* tree : trees) met = tree->hit(m.into(o - m.at), m.into(d), candidate, n) || met;
             if (!met) continue;
             if (sw != nullptr && !chunk_owned && !point_resident(*sw, *world, grid, o.x + d.x * candidate, o.y + d.y * candidate, o.z + d.z * candidate)) continue;
             best = candidate;
-            normal = m.normal(n);
+            normal = m.normal(n.normal);
+            place = n;
             entity = id;
             any = true;
             pending = false;
@@ -393,11 +570,15 @@ bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3&
     hit.normal = n != 0 ? schema::Vec3{static_cast<float>(normal.x / n), static_cast<float>(normal.y / n), static_cast<float>(normal.z / n)} : schema::Vec3{0, 1, 0};
     hit.entity = entity;
     hit.pending = pending;
+    const bool known = entity != 0 && !pending;
+    hit.part = known ? place.part : 0;
+    hit.triangle = known ? place.source : 0;
+    hit.weights = known ? std::array<float, 3>{static_cast<float>(1 - place.u - place.v), static_cast<float>(place.u), static_cast<float>(place.v)} : std::array<float, 3>{1, 0, 0};
     return true;
 }
 }  // namespace
 
-bool surface_ray(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait, bool as_drawn, const LeftOut* left_out) {
+bool surface_ray(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait, bool as_drawn, const LeftOut* left_out, bool pose_now) {
     JAGE_PROFILE_ZONE("editor.ray", "editor");
     SceneView& view = scene_view(s);
     const float length = std::sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z);
@@ -405,15 +586,54 @@ bool surface_ray(Session& s, const schema::Vec3& origin, const schema::Vec3& dir
     const schema::Vec3 d{direction.x / length, direction.y / length, direction.z / length};
     // a surface the frame shows something behind of is none a person sees: the hole of a leaf, a part its shader cuts away
     float gone = 0;
+    hit.around = false;
     for (int through = 0; through < 64 && gone < reach; ++through) {
         const schema::Vec3 from{origin.x + d.x * gone, origin.y + d.y * gone, origin.z + d.z * gone};
-        if (!nearest_surface(s, from, d, reach - gone, skip, hit, wait, as_drawn, left_out)) return false;
+        if (!nearest_surface(s, from, d, reach - gone, skip, hit, wait, as_drawn, left_out, pose_now)) return false;
         hit.distance += gone;
         if (hit.entity == 0 || hit.pending || (!as_drawn && view.drawn_elsewhere(hit.entity)) || !view.sees_past(hit.point, hit.entity)) return true;
         if (!as_drawn && view.shown_world()->get_read<renderer::LodMember>(ecs::Entity::from_id(hit.entity))) return true;
         gone = hit.distance + std::max(0.001f, hit.distance * 1e-5f);
     }
     return false;
+}
+
+bool mesh_place(Session& s, const SurfaceHit& hit, MeshPlace& out, bool wait) {
+    out = {};
+    SceneView& view = scene_view(s);
+    const ecs::World* const world = view.shown_world();
+    const ecs::Entity e = ecs::Entity::from_id(hit.entity);
+    if (world == nullptr || hit.entity == 0 || hit.pending || !world->alive(e)) return false;
+    out.part = hit.part;
+    out.triangle = hit.triangle;
+    out.weights = hit.weights;
+    out.object = view.owner_of(hit.entity);
+    const auto* mr = world->get_read<renderer::MeshRenderer>(e);
+    RayCache& cache = ray_cache(s, *view.shown_world());
+    if (cache.greyboxes.contains(hit.entity) || mr == nullptr || mr->mesh.id == 0) {
+        const scene::Mat4 into = scene::world_of(*world, e).inverse();
+        out.rest = into.transform_point(hit.point);
+        const schema::Vec3 tip = into.transform_point({hit.point.x + hit.normal.x, hit.point.y + hit.normal.y, hit.point.z + hit.normal.z});
+        out.rest_normal = scene::normalize({tip.x - out.rest.x, tip.y - out.rest.y, tip.z - out.rest.z});
+        return true;
+    }
+    out.mesh = mr->mesh.id;
+    const std::shared_ptr<const MeshShape> shape = shape_of_mesh(s, cache, out.mesh, wait, out.pending);
+    if (shape == nullptr || hit.part >= shape->parts.size()) return false;
+    const assets::MeshPrimitive& p = shape->parts[hit.part];
+    if (hit.triangle * std::size_t{3} + 2 >= p.indices.size()) return false;
+    std::array<D3, 3> at;
+    for (std::size_t k = 0; k < 3; ++k) {
+        const std::uint32_t v = p.indices[hit.triangle * std::size_t{3} + k];
+        if (v >= p.positions.size()) return false;
+        at[k] = {static_cast<double>(p.positions[v].x), static_cast<double>(p.positions[v].y), static_cast<double>(p.positions[v].z)};
+        const float w = hit.weights[k];
+        out.rest.x += p.positions[v].x * w; out.rest.y += p.positions[v].y * w; out.rest.z += p.positions[v].z * w;
+        if (v < p.uv0.size()) { out.uv[0] += p.uv0[v].x * w; out.uv[1] += p.uv0[v].y * w; }
+    }
+    const D3 n = cross(at[1] - at[0], at[2] - at[0]);
+    if (const double length = std::sqrt(dot(n, n)); length > 0) out.rest_normal = {static_cast<float>(n.x / length), static_cast<float>(n.y / length), static_cast<float>(n.z / length)};
+    return true;
 }
 
 namespace {
@@ -898,14 +1118,14 @@ void batch_drop_ground(Session& s, std::span<const std::uint64_t> skip, std::spa
                 }
                 const D3 o_local = inst.placed.into(D3{ox, from_y, oz} - inst.placed.at);
                 const D3 d_local = inst.placed.into({0, -1, 0});
-                D3 n;
+                Met n;
                 double candidate = best;
                 bool met = false;
                 for (const TriangleTree* tree : inst.trees) met = tree->hit(o_local, d_local, candidate, n) || met;
                 if (!met) return;
                 if (sw_drop != nullptr && !inst.chunk_owned && !point_resident(*sw_drop, *world, grid_frame, ox, from_y - candidate, oz)) return;
                 best = candidate;
-                normal = inst.placed.normal(n);
+                normal = inst.placed.normal(n.normal);
                 entity = inst.entity;
                 any = true;
                 pending = false;

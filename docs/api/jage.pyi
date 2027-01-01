@@ -2080,6 +2080,8 @@ class Session:
         "New Tile Set: creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step (editor command tile.set.new)"
     def tile_stamp_save(self, *, tileset: str | None = None, name: str | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
         "Save Tile Stamp: appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step (editor command tile.stamp.save)"
+    def tool_drag(self, *, points: list[Any], shift: bool | None = None, toggle: bool | None = None, cancel: bool | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
+        "Drag with the Scene View Tool: a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) (editor command tool.drag)"
     def tool_get(self) -> dict[str, Any]:
         "Scene Tools: the active tool, the handle position and the handle space (editor command tool.get)"
     def tool_hand(self) -> dict[str, Any]:
@@ -2099,7 +2101,7 @@ class Session:
     def tool_scale(self) -> dict[str, Any]:
         "Scale Tool: the scale gizmo: an axis handle each and uniform scale at the centre (gizmo.drag) (editor command tool.scale)"
     def tool_scene(self, *, tool: str | None = None, radius: float | None = None, density: float | None = None, seed: float | None = None, erase: bool | None = None, list: bool | None = None) -> dict[str, Any]:
-        "Scene Tool: a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class (manual 14) (editor command tool.scene)"
+        "Scene Tool: a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class; or a tool a library brought (manual 14) (editor command tool.scene)"
     def tool_select(self) -> dict[str, Any]:
         "Select Tool: a left click selects, a drag does not change the scene (editor command tool.select)"
     def tool_spline(self, *, ground: bool | None = None) -> dict[str, Any]:
@@ -2368,6 +2370,8 @@ class Session:
         "Sun Shadow Cache View: shows what the sun's shadow levels did this frame in the viewport (drawn, scrolled, kept, moving tiles) and reports each level and the frame's counts (editor command viewport.shadow_cache)"
     def viewport_shadow_levels(self) -> dict[str, Any]:
         "Viewport Shadow Levels: the sun's shadow levels of the viewport's frame: each level's centre, radius, texel, tile, atlas share and record, the records and the texel by distance from the camera (editor command viewport.shadow_levels)"
+    def viewport_surface(self, *, x: float | None = None, y: float | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
+        "Surface under a Point: what the Scene view shows at a point: the object, the part and the triangle of its mesh, the UV and the place in the mesh's rest form (editor command viewport.surface)"
     def viewport_vegetation(self, *, cells: str | None = None, stage: str | None = None) -> dict[str, Any]:
         "Viewport Vegetation: whether the viewport draws the vegetation cells and the stage that grows and culls them (the project's unless pinned); the drawn cells' statistics (editor command viewport.vegetation)"
     def volume_effect_add(self, *, path: str, effect: str) -> dict[str, Any]:

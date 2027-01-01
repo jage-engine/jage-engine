@@ -1,7 +1,7 @@
 #include "gizmo_batches.hpp"
 #include "in_document.hpp"
 #include "scene_2d_overlay.hpp"
-#include "scene_handles.hpp"
+#include "jage/editor/scene_handles.hpp"
 #include "jage/editor/commands.hpp"
 
 #include <algorithm>

@@ -6,13 +6,18 @@
 
 namespace jage::trace {
 
-void TriangleTree::build() {
-    std::vector<Box> boxes(triangles_.size());
-    for (std::size_t i = 0; i < boxes.size(); ++i) {
-        boxes[i] = {triangles_[i][0], triangles_[i][0]};
-        for (const auto& p : triangles_[i]) for (std::size_t c = 0; c < 3; ++c) { boxes[i].lo[c] = std::min(boxes[i].lo[c], p[c]); boxes[i].hi[c] = std::max(boxes[i].hi[c], p[c]); }
+std::vector<Box> TriangleTree::boxes() const {
+    std::vector<Box> out(triangles_.size());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = {triangles_[i][0], triangles_[i][0]};
+        for (const auto& p : triangles_[i]) for (std::size_t c = 0; c < 3; ++c) { out[i].lo[c] = std::min(out[i].lo[c], p[c]); out[i].hi[c] = std::max(out[i].hi[c], p[c]); }
     }
-    tree_.build(boxes, 4);
+    return out;
+}
+void TriangleTree::refit() { tree_.refit(boxes()); }
+
+void TriangleTree::build() {
+    tree_.build(boxes(), 4);
     std::vector<Corners> sorted(triangles_.size());
     for (std::size_t i = 0; i < sorted.size(); ++i) sorted[i] = triangles_[tree_.order()[i]];
     triangles_ = std::move(sorted);
@@ -28,12 +33,18 @@ bool TriangleTree::nearest(Vec3 o, Vec3 d, Met& best) const {
 }
 
 bool TriangleTree::hit(Vec3 o, Vec3 d, double& best, Vec3& normal) const {
+    Met met;
+    met.t = best;
+    if (!nearest(o, d, met, normal)) return false;
+    best = met.t;
+    return true;
+}
+
+bool TriangleTree::nearest(Vec3 o, Vec3 d, Met& best, Vec3& normal) const {
     bool any = false;
-    std::uint32_t at = 0;
-    each_hit(o, d, best, [&](const Met& m, const Corners& t) {
-        if (!(m.t < best || (any && m.triangle < at))) return false;
-        best = m.t;
-        at = m.triangle;
+    each_hit(o, d, best.t, [&](const Met& m, const Corners& t) {
+        if (!(m.t < best.t || (any && m.triangle < best.triangle))) return false;
+        best = m;
         normal = cross(wide(t[1]) - wide(t[0]), wide(t[2]) - wide(t[0]));
         any = true;
         return false;

@@ -24,6 +24,7 @@ public:
         std::uint32_t count[4];  // 0: a node
     };
     void build(std::span<const Box> boxes, std::uint32_t leaf);
+    void refit(std::span<const Box> sorted);  // the same tree over boxes that moved, given in order(): what was near each other should still be
     [[nodiscard]] std::span<const Node> nodes() const noexcept { return nodes_; }
     [[nodiscard]] std::vector<std::uint32_t>& order() noexcept { return order_; }  // the boxes' numbers, leaf by leaf
     [[nodiscard]] const std::vector<std::uint32_t>& order() const noexcept { return order_; }

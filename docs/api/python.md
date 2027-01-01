@@ -7027,6 +7027,7 @@ No fields (a tag).
 | `tile_rect` | `tile.rect` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `tile` (number), `turn` (number), `stamp` (object) | fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step |
 | `tile_set_new` | `tile.set.new` | `name` (string), `path` (string), `from_sheet` (string), `tiles` (array), `columns` (number), `solid` (bool), `overwrite` (bool) | creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step |
 | `tile_stamp_save` | `tile.stamp.save` | `tileset` (string), `name` (string), `stamp` (object) | appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step |
+| `tool_drag` | `tool.drag` | `points` (array, required), `shift` (bool), `toggle` (bool), `cancel` (bool), `width` (number), `height` (number) | a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) |
 | `tool_get` | `tool.get` |  | the active tool, the handle position and the handle space |
 | `tool_hand` | `tool.hand` |  | a left drag in the viewport pans the camera; clicks do not select |
 | `tool_move` | `tool.move` |  | the move gizmo: axis arrows, plane squares and the view-plane square at the handle position (gizmo.drag) |
@@ -7036,7 +7037,7 @@ No fields (a tag).
 | `tool_rect` | `tool.rect` |  | the rect gizmo: the selection's bounds in the axis plane facing the camera, edges and corners resize, inside moves, outside a corner rotates |
 | `tool_rotate` | `tool.rotate` |  | the rotate gizmo: a ring per axis, the view ring and free rotation inside them (gizmo.drag) |
 | `tool_scale` | `tool.scale` |  | the scale gizmo: an axis handle each and uniform scale at the centre (gizmo.drag) |
-| `tool_scene` | `tool.scene` | `tool` (string), `radius` (number), `density` (number), `seed` (number), `erase` (bool), `list` (bool) | a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class (manual 14) |
+| `tool_scene` | `tool.scene` | `tool` (string), `radius` (number), `density` (number), `seed` (number), `erase` (bool), `list` (bool) | a brush of the project: strokes over the scene's surfaces make objects of its [SceneTool] class; or a tool a library brought (manual 14) |
 | `tool_select` | `tool.select` |  | a left click selects, a drag does not change the scene |
 | `tool_spline` | `tool.spline` | `ground` (bool) | edits the selected spline's control points in the Scene view: select, move, insert, append, delete, widths (manual 14) |
 | `tool_stroke` | `tool.stroke` | `tool` (string), `id` (string), `points` (array), `radius` (number), `density` (number), `erase` (bool), `replace` (bool), `seed` (number), `settings` (object), `preset` (string), `parent` (string), `join` (bool), `stable` (string), `asset` (string), `timeout` (number) | a stroke of a scene tool from points: a new object, or a change of one by its id; one undo step |
@@ -7171,6 +7172,7 @@ No fields (a tag).
 | `viewport_render` | `viewport.render` | `width` (number), `height` (number), `frames` (number), `out` (string) | renders the viewport offscreen through the engine's renderer: frame times, the id pass's draws and an optional PNG |
 | `viewport_shadow_cache` | `viewport.shadow_cache` | `view` (string), `frames` (number), `out` (string) | shows what the sun's shadow levels did this frame in the viewport (drawn, scrolled, kept, moving tiles) and reports each level and the frame's counts |
 | `viewport_shadow_levels` | `viewport.shadow_levels` |  | the sun's shadow levels of the viewport's frame: each level's centre, radius, texel, tile, atlas share and record, the records and the texel by distance from the camera |
+| `viewport_surface` | `viewport.surface` | `x` (number), `y` (number), `width` (number), `height` (number) | what the Scene view shows at a point: the object, the part and the triangle of its mesh, the UV and the place in the mesh's rest form |
 | `viewport_vegetation` | `viewport.vegetation` | `cells` (string), `stage` (string) | whether the viewport draws the vegetation cells and the stage that grows and culls them (the project's unless pinned); the drawn cells' statistics |
 | `volume_effect_add` | `volume.effect.add` | `path` (string, required), `effect` (string, required) | adds a post-processing effect override to a volume profile asset as one undo step |
 | `volume_effect_remove` | `volume.effect.remove` | `path` (string, required), `effect` (string, required) | removes a post-processing effect override from a volume profile asset as one undo step |

@@ -20,7 +20,7 @@
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/ui/element.hpp"
-#include "scene_handles.hpp"
+#include "jage/editor/scene_handles.hpp"
 #include "spline_tool.hpp"
 
 namespace ed = jage::editor;

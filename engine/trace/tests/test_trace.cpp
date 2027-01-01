@@ -139,6 +139,28 @@ JAGE_TEST(tree, a_ray_meets_what_a_look_at_every_triangle_finds) {
     JAGE_CHECK(wrong == 0);
 }
 
+JAGE_TEST(tree, triangles_that_moved_are_met_as_in_a_tree_built_anew) {
+    jage::core::Rng rng = jage::core::Rng::stream(11, "trace.tests");
+    std::vector<t::Corners> ball = sphere(24, 32);
+    const auto tree = tree_of(ball);
+    for (std::size_t i = 0; i < ball.size(); ++i) for (auto& p : ball[i]) { const float turn = p[1] * 2; p = {p[0] * 3 + turn, p[1] * 0.5f - 4, p[2] + turn}; }
+    tree->refit([&](std::uint32_t number, t::Corners& c) { c = ball[number]; });
+    const auto anew = tree_of(ball);
+    int met = 0, wrong = 0;
+    for (int k = 0; k < 2000; ++k) {
+        const t::Vec3 o{rng.uniform() * 12 - 6, rng.uniform() * 4 - 6, rng.uniform() * 8 - 4}, d = direction(rng);
+        t::Met want, got;
+        want.t = got.t = 1e9;
+        t::Vec3 normal;
+        const bool any = anew->nearest(o, d, want), hit = tree->nearest(o, d, got, normal);
+        met += any ? 1 : 0;
+        const t::Corners& c = ball[want.triangle];
+        const t::Vec3 plane = t::cross(t::wide(c[1]) - t::wide(c[0]), t::wide(c[2]) - t::wide(c[0]));
+        wrong += hit != any || (hit && (got.t != want.t || got.triangle != want.triangle || normal.x != plane.x || normal.y != plane.y || normal.z != plane.z)) ? 1 : 0;
+    }
+    JAGE_CHECK(met > 200 && wrong == 0);
+}
+
 JAGE_TEST(tree, no_ray_slips_through_an_edge_or_a_corner) {
     const std::vector<t::Corners> ball = sphere(12, 16);
     const auto tree = tree_of(ball);

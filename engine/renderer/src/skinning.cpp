@@ -241,6 +241,77 @@ void Renderer::bind_cloth(PreparedCloth asset) {
 
 bool Renderer::cloth_bound(std::uint64_t asset_id) const noexcept { return skinning_ && skinning_->cloth_sources.contains(asset_id); }
 
+bool Renderer::posed_skin(const ecs::World& world, ecs::Entity entity, const assets::MeshPrimitive& part, std::span<const assets::Mat4> inverse_bind, PosedSkin& out) const {
+    out = {};
+    const auto* sm = world.get_read<SkinnedMesh>(entity);
+    const auto* mr = world.get_read<MeshRenderer>(entity);
+    if (sm == nullptr || mr == nullptr) return false;
+    bool formed = false;
+    if (!part.shapes.empty()) {
+        std::vector<schema::StringId> channels;
+        std::vector<float> made;
+        for (const assets::ShapeFrame& shape : part.shapes) {
+            const schema::StringId channel{core::fnv1a64(shape.name)};
+            if (channels.empty() || channels.back() != channel) { channels.push_back(channel); made.push_back(shape.initial); }
+        }
+        if (shape_source_) shape_source_(world, entity, channels, made);
+        formed = std::any_of(made.begin(), made.end(), [](float w) { return w != 0; });
+        if (formed) out.shapes = std::move(made);
+    }
+    if (part.joints.empty() || inverse_bind.empty()) return formed;
+    const auto shown = [&](ecs::Entity e) {
+        if (presented_.worlds != nullptr) if (const auto it = presented_.worlds->find(e.id()); it != presented_.worlds->end()) return it->second;
+        return world.alive(e) ? scene::world_of(world, e) : Mat4{};
+    };
+    std::vector<Mat4> bones(inverse_bind.size());
+    if (sm->bones.size() > 0) {
+        const auto near_origin = [this](Mat4 m) { m.m[12] -= render_origin_.x; m.m[13] -= render_origin_.y; m.m[14] -= render_origin_.z; return m; };
+        const Mat4 to_local = near_origin(shown(entity)).inverse();
+        for (std::size_t j = 0; j < bones.size(); ++j)
+            bones[j] = to_local * near_origin(shown(j < sm->bones.size() ? ecs::Entity::from_id(sm->bones[j].id) : ecs::Entity{}));
+    } else if (!pose_source_ || !pose_source_(world, entity, mr->mesh.id, bones)) return formed;
+    const Mat4 turn = Mat4::rotation(sm->bone_frame);
+    out.joints.resize(bones.size());
+    for (std::size_t j = 0; j < bones.size(); ++j) {
+        Mat4 inverse;
+        std::copy(std::begin(inverse_bind[j].m), std::end(inverse_bind[j].m), std::begin(inverse.m));
+        out.joints[j] = bones[j] * turn * inverse;
+    }
+    if (sm->quality != SkinQuality::Auto) out.influences = static_cast<std::uint32_t>(sm->quality);
+    return true;
+}
+
+void Renderer::PosedSkin::apply(const assets::MeshPrimitive& part, std::vector<schema::Vec3>& positions) const {
+    const auto add = [](schema::Vec3& to, const schema::Vec3& v, float by) { to.x += v.x * by; to.y += v.y * by; to.z += v.z * by; };
+    positions.resize(part.positions.size());
+    for (std::size_t v = 0; v < positions.size(); ++v) positions[v] = {part.positions[v].x, part.positions[v].y, part.positions[v].z};
+    if (!shapes.empty()) {
+        std::vector<std::size_t> ends;
+        for (std::size_t k = 0; k < part.shapes.size(); ++k) {
+            if (k == 0 || part.shapes[k].name != part.shapes[k - 1].name) ends.push_back(k);
+            ++ends.back();
+        }
+        each_shape_frame(ends, shapes, [&](std::size_t k) { return part.shapes[k].threshold; }, [&](std::size_t k, float weight) {
+            if (weight != 0) for (const assets::ShapeDelta& d : part.shapes[k].deltas)
+                if (d.vertex < positions.size()) add(positions[d.vertex], {d.position.x, d.position.y, d.position.z}, weight);
+        });
+    }
+    if (joints.empty()) return;
+    for (std::size_t v = 0; v < positions.size(); ++v) {
+        schema::Vec3 to{};
+        float sum = 0;
+        for (std::size_t k = 0; k < std::min<std::size_t>(influences, 8); ++k) {
+            const std::vector<std::uint16_t>& of = k < 4 ? part.joints : part.joints1;
+            const std::vector<float>& by = k < 4 ? part.weights : part.weights1;
+            const std::size_t at = v * 4 + k % 4;
+            if (at >= of.size() || at >= by.size() || !(by[at] > 0) || of[at] >= joints.size()) continue;
+            add(to, joints[of[at]].transform_point(positions[v]), by[at]);
+            sum += by[at];
+        }
+        if (sum > 0) positions[v] = {to.x / sum, to.y / sum, to.z / sum};
+    }
+}
+
 bool Renderer::bind_skin(std::uint64_t mesh_asset, const assets::MeshBlob& blob, std::span<const assets::Mat4> inverse_bind) {
     return hand_over_skin(mesh_asset, load_skin(nullptr, blob, inverse_bind));
 }

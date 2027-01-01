@@ -6540,6 +6540,7 @@ bool Session::play(std::string& error) {
     const std::optional<PlayStart> from = std::exchange(play_from_, std::nullopt);
     if (active() == nullptr) { error = "no active scene"; return false; }
     if (playing()) { error = "already playing"; return false; }
+    for (const SessionHook& h : session_hook_registry.all()) if (h.play_starting != nullptr) h.play_starting(*this);
     platform::StepTimes times;
     play_caller_ = CallerMarks::current().of_play();
     const StateMarksScope as_player(play_caller_, true);
@@ -6786,6 +6787,7 @@ void Session::leave_game_name() {
 bool Session::play_networked(std::unique_ptr<NetPlay> play, std::string& error) {
     if (playing()) { error = "already playing"; return false; }
     if (play == nullptr) { error = "no networked play"; return false; }
+    for (const SessionHook& h : session_hook_registry.all()) if (h.play_starting != nullptr) h.play_starting(*this);
     play_caller_ = CallerMarks::current().of_play();
     const StateMarksScope as_player(play_caller_, true);
     stop_audition(*this);
@@ -7229,6 +7231,7 @@ bool Session::play_replay(std::unique_ptr<sim::Replay> replay, std::string& erro
     if (playing()) { error = "already playing: stop play mode first"; return false; }
     if (replay == nullptr || replay->simulation() != nullptr) { error = "the replay is built or attached already"; return false; }
     if (play_start_ != nullptr || play_ready_ || play_build_ != 0) { error = "a Play is starting: play.stop cancels it"; return false; }
+    for (const SessionHook& h : session_hook_registry.all()) if (h.play_starting != nullptr) h.play_starting(*this);
     play_caller_ = CallerMarks::current().of_play();
     stop_audition(*this);
     if (!replay->build(error)) return false;

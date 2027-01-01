@@ -102,6 +102,9 @@ set_tests_properties(editor.draw_mode_kinds PROPERTIES TIMEOUT 900 ENVIRONMENT "
 add_test(NAME editor.edit_mirror COMMAND jage_editor_tests edit_mirror)
 set_tests_properties(editor.edit_mirror PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
 # the Game View: the embedded host on the editor's device, Edit and Play Mode, presets, input with play focus (manual 14, "Game view")
+# the tools of libraries: their meshes, handles, points and hits (manual 14, "Tools of a library")
+add_test(NAME editor.view_tool COMMAND jage_editor_tests view_tool)
+set_tests_properties(editor.view_tool PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
 add_test(NAME editor.scene_tool COMMAND jage_editor_tests scene_tool)
 set_tests_properties(editor.scene_tool PROPERTIES TIMEOUT 300 ENVIRONMENT "JAGE_SHADER_LIBRARY=${JAGE_SHADER_LIBRARY_DIR}")
 # the object brush (manual 14, "Paint Objects"): its places and rules, then strokes in a scene, over chunk borders and in a window's session

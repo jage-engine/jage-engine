@@ -133,6 +133,35 @@ struct Builder {
 };
 }  // namespace
 
+namespace {
+// eight roundings of the largest coordinate: a ray's start, a box and their difference as floats
+float pad_of(const Box& b) noexcept {
+    float far = 0;
+    for (std::size_t c = 0; c < 3; ++c) far = std::max({far, std::fabs(b.lo[c]), std::fabs(b.hi[c])});
+    return far * 0x1p-21f;
+}
+}  // namespace
+
+void BoxTree::refit(std::span<const Box> sorted) {
+    if (nodes_.empty() || sorted.size() != order_.size()) return;
+    bounds_ = kEmpty;
+    for (const Box& b : sorted) grow(bounds_, b);
+    pad_ = pad_of(bounds_);
+    std::vector<Box> whole(nodes_.size());
+    for (std::size_t at = nodes_.size(); at-- > 0;) {  // a node lies behind the one that holds it
+        Node& n = nodes_[at];
+        whole[at] = kEmpty;
+        for (std::size_t i = 0; i < 4; ++i) {
+            if (n.first[i] == kNone) continue;
+            Box box = kEmpty;
+            if (n.count[i] == 0) box = whole[n.first[i]];
+            else for (std::uint32_t k = n.first[i]; k < n.first[i] + n.count[i]; ++k) grow(box, sorted[k]);
+            grow(whole[at], box);
+            for (std::size_t c = 0; c < 3; ++c) { n.lo[c][i] = box.lo[c] - pad_; n.hi[c][i] = box.hi[c] + pad_; }
+        }
+    }
+}
+
 void BoxTree::build(std::span<const Box> boxes, std::uint32_t leaf) {
     nodes_.clear();
     order_.resize(boxes.size());
@@ -143,10 +172,7 @@ void BoxTree::build(std::span<const Box> boxes, std::uint32_t leaf) {
     Range all{0, static_cast<std::uint32_t>(boxes.size()), kEmpty};
     for (const Box& b : boxes) grow(all.box, b);
     bounds_ = all.box;
-    float far = 0;
-    for (std::size_t c = 0; c < 3; ++c) far = std::max({far, std::fabs(bounds_.lo[c]), std::fabs(bounds_.hi[c])});
-    // eight roundings of the largest coordinate: a ray's start, a box and their difference as floats
-    pad_ = far * 0x1p-21f;
+    pad_ = pad_of(bounds_);
     Builder b{boxes, leaf, pad_, nodes_, order_, std::vector<std::uint32_t>(boxes.size())};
     nodes_.push_back({});
     b.node(0, all, 0);

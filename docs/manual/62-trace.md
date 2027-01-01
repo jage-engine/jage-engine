@@ -66,6 +66,8 @@ There is no limit of meshes, triangles or depth below the 32-bit numbers a mesh 
 
 Every triangle is tested in doubles, in a space turned so that the ray runs along one axis (Woop et al. 2013). Two triangles that share an edge then get the same number for it with the sign turned, so no ray slips between them. Boxes are floats: each is wider by eight roundings of the tree's largest coordinate, the ray starts at the edge of the tree, and the far distance carries a factor for the rounding of the test (Ize 2013). A box is never missed that way, which the test against every single triangle pins.
 
+A mesh that its bones move keeps its tree: `TriangleTree::refit` gives each triangle its new place and fits the boxes to them, without sorting. The answers are those of a new tree; only a pose far from the first one makes the walk longer. `nearest` with a normal says the plane of the triangle too, which the editor uses for a pointer on a posed mesh.
+
 `Met::front` and `Hit::at.front` say which side of the face the ray came from. The front is the side the corners run counter-clockwise on, also for a mirrored mesh, as the renderer draws it. Of two hits at the same distance the lower mesh counts, then the lower triangle.
 
 ### Holes and glass

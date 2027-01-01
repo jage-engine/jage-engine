@@ -43,9 +43,12 @@
 #include "jage/editor/gizmos.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
+#include "jage/editor/extensions.hpp"
+#include "jage/editor/file_transaction.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/scene_ray.hpp"
+#include "jage/editor/view_tool.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/editor/scene_gizmos.hpp"
@@ -5720,6 +5723,365 @@ JAGE_TEST(scene_tool, saved_surfaces_and_drops_keep_level_zero_while_picks_follo
 }
 
 // A box around one drawn object gives its triangles alone, drawn side out, in pages that join, and none of an object left out.
+// A library as small as one can be: a sheet before the red box whose upper right corner is a handle, kept in a file of the project.
+namespace {
+constexpr const char* kSheetFile = "assets/sheet.json";
+struct Sheet {
+    bool on = false;
+    std::string material;
+    std::array<jage::schema::Vec3, 4> at{}, pressed{};
+    std::array<std::array<float, 2>, 4> uv{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}};
+    std::array<std::uint32_t, 6> indices{0, 1, 2, 0, 2, 3};
+    ed::ToolMesh::Part part;
+    std::uint64_t revision = 1;
+    ed::ToolPress press;
+    std::vector<ed::ToolInput> given;
+    std::vector<jage::schema::Vec4> colours;
+    int drags = 0, presses = 0, releases = 0, cancels = 0;
+    bool scene = false;            // takes a press on the scene as well
+    bool played = false;           // a call came while Play ran
+    std::string moves;             // an object each drag of the corner moves too, as a tool that records while it drags
+};
+Sheet g_sheet;
+void read_sheet(const ed::Session& s) {
+    g_sheet.at = {jage::schema::Vec3{-0.4f, 0.1f, 0.8f}, {0.4f, 0.1f, 0.8f}, {0.4f, 0.9f, 0.8f}, {-0.4f, 0.9f, 0.8f}};
+    std::string text;
+    if (p::read_text(p::join(s.project()->folder(), kSheetFile), text)) {
+        const j::Value kept = json(text);
+        g_sheet.at[2].x = static_cast<float>(kept.find("x")->as_double());
+        g_sheet.at[2].y = static_cast<float>(kept.find("y")->as_double());
+    }
+    ++g_sheet.revision;
+}
+void show_sheet(ed::Session&, bool, ed::ToolPicture& out) {
+    if (!g_sheet.on) return;
+    g_sheet.part = {g_sheet.indices, g_sheet.material};
+    ed::ToolMesh m;
+    m.id = 1;
+    m.revision = g_sheet.revision;
+    m.positions = g_sheet.at;
+    m.uv = g_sheet.uv;
+    m.colours = g_sheet.colours;
+    m.parts = {&g_sheet.part, 1};
+    out.meshes.push_back(m);
+    ed::SceneHandle corner;
+    corner.id = 7;
+    corner.position = {static_cast<double>(g_sheet.at[2].x), static_cast<double>(g_sheet.at[2].y), static_cast<double>(g_sheet.at[2].z)};
+    corner.colour = {1, 1, 1, 1};
+    out.handles.push_back(corner);
+}
+bool press_sheet(ed::Session&, const ed::ToolPress& press) {
+    g_sheet.press = press;
+    g_sheet.pressed = g_sheet.at;
+    ++g_sheet.presses;
+    return press.on_handle || press.input.mesh == 1 || g_sheet.scene;
+}
+void drag_sheet(ed::Session& s, const ed::ToolDrag& drag) {
+    ++g_sheet.drags;
+    g_sheet.given.insert(g_sheet.given.end(), drag.inputs.begin(), drag.inputs.end());
+    if (drag.handles.empty()) return;
+    if (!g_sheet.moves.empty()) JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(g_sheet.moves)}, {"type", j::Value("Transform")}, {"field", j::Value("position")}, {"value", json("[-1.5, 2.5, 0.0]")}})).ok);
+    g_sheet.at[2] = {static_cast<float>(drag.handles.back().position.x), static_cast<float>(drag.handles.back().position.y), static_cast<float>(drag.handles.back().position.z)};
+    ++g_sheet.revision;
+}
+void release_sheet(ed::Session& s) {
+    ++g_sheet.releases;
+    g_sheet.played = g_sheet.played || s.playing();
+    if (!g_sheet.press.on_handle) return;
+    ed::FilePlan plan("Drag Corner");
+    plan.write(kSheetFile, "{\"x\": " + std::to_string(g_sheet.at[2].x) + ", \"y\": " + std::to_string(g_sheet.at[2].y) + "}\n");
+    s.run_files(std::move(plan), std::nullopt, [](ed::Session&, const sc::Result& r, const ed::FileResult&) { JAGE_CHECK(r.ok); });
+}
+void cancel_sheet(ed::Session& s) { ++g_sheet.cancels; g_sheet.played = g_sheet.played || s.playing(); g_sheet.at = g_sheet.pressed; ++g_sheet.revision; }
+JAGE_EDITOR_VIEW_TOOL(.id = "test.sheet", .title = "Test Sheet", .offered = [](const ed::Session&) { return g_sheet.on; }, .show = &show_sheet, .revision = [](const ed::Session&) { return g_sheet.revision; },
+                      .press = &press_sheet, .drag = &drag_sheet, .release = &release_sheet, .cancel = &cancel_sheet);
+JAGE_EDITOR_SESSION_HOOK(.name = "test sheet", .after_edit = [](ed::Session& s, std::string_view command, const ed::Session::EditMark&) { if (g_sheet.on && (command == "edit.undo" || command == "edit.redo")) read_sheet(s); });
+
+// The boxes' project with the sheet before the red one, in the Scene view's own panel.
+struct SheetView {
+    Fixture f = make_project("editor-view-tool");
+    ed::Session s;
+    std::unique_ptr<ed::Panel> panel = ed::make_panel("viewport");
+    jage::ui::Document doc;
+    jage::ui::Element* canvas = nullptr;
+    explicit SheetView() {
+        s.autosave_enabled = false;
+        std::string error;
+        JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
+        frame_boxes(s);
+        ed::scene_view(s).set_size(kW, kH);
+        g_sheet = {};
+        g_sheet.on = true;
+        a::Database db(f.dir);
+        JAGE_CHECK(db.open());
+        g_sheet.material = sub_id(db, "material:Green");
+        read_sheet(s);
+        JAGE_CHECK(s.run("tool.scene", obj({{"tool", j::Value("test.sheet")}})).ok);
+        panel->build(s, doc.root());
+        canvas = doc.root().find("viewport-canvas");
+        if (canvas == nullptr) return;
+        canvas->set_inline_style("width: 800px; height: 600px; flex-shrink: 0");
+        doc.set_size(800, 700);
+        (void)doc.update();
+    }
+    ~SheetView() { g_sheet = {}; }
+    // An event of the mouse, or of the pen with a pressure, at a place of the world.
+    void send(const char* kind, float x, float y, float z, float pressure = -1) {
+        const jage::ui::Rect r = canvas->box().world;
+        const float w[3] = {x, y, z};
+        float px = 0, py = 0, depth = 0;
+        JAGE_CHECK(ed::world_to_view(s.camera, r.width, r.height, w, px, py, depth));
+        jage::ui::PointerEventRef ev{kind, r.x + px, r.y + py, 1};
+        if (pressure >= 0) { ev.pointer_type = jage::ui::PointerType::Pen; ev.pressure = pressure; ev.tilt_x = 0.25f; }
+        canvas->on_pointer(*canvas, ev);
+    }
+    std::array<int, 3> pixel(float x, float y, float z) {
+        ed::SceneView& view = ed::scene_view(s);
+        std::string error;
+        for (int i = 0; i < 60 && (i == 0 || view.stale()); ++i) JAGE_CHECK(view.render_now(error));
+        std::vector<std::uint8_t> px;
+        double at_x = 0, at_y = 0;
+        pixel_of(s, x, y, z, at_x, at_y);
+        JAGE_CHECK(view.read_display(px, error) && px.size() == std::size_t{kW} * kH * 4);
+        const std::uint8_t* c = &px[(static_cast<std::size_t>(at_y) * kW + static_cast<std::size_t>(at_x)) * 4];
+        return {c[0], c[1], c[2]};
+    }
+};
+}  // namespace
+
+JAGE_TEST(view_tool, a_sheets_corner_is_dragged_in_the_scene_view_and_one_undo_takes_it_back) {
+    if (!jage::test::require_native_backend("a library's mesh in the Scene view")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    const std::array<int, 3> sheet = v.pixel(0, 0.5f, 0.8f);
+    std::printf("    the sheet before the red box: %d %d %d\n", sheet[0], sheet[1], sheet[2]);
+    JAGE_CHECK(sheet[1] > sheet[0] + 40);
+    const std::size_t steps = v.s.active()->undo->undo_count();
+    const std::string file = p::join(v.f.dir, kSheetFile);
+    v.send("down", 0.4f, 0.9f, 0.8f);
+    JAGE_CHECK(g_sheet.press.on_handle && g_sheet.press.handle == 7);
+    v.send("move", 0.6f, 1.0f, 0.8f);
+    v.send("move", 0.9f, 1.3f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(std::fabs(g_sheet.at[2].x - 0.9f) < 0.04f && std::fabs(g_sheet.at[2].y - 1.3f) < 0.04f);
+    v.send("up", 0.9f, 1.3f, 0.8f);
+    const std::array<int, 3> pulled = v.pixel(0.75f, 1.05f, 0.8f);
+    JAGE_CHECK(pulled[1] > pulled[0] + 40 && p::exists(file) && v.s.active()->undo->undo_count() == steps + 1);
+    JAGE_CHECK(v.s.run("edit.undo").ok && !p::exists(file) && std::fabs(g_sheet.at[2].x - 0.4f) < 1e-4f);
+    const std::array<int, 3> back = v.pixel(0.75f, 1.05f, 0.8f);
+    JAGE_CHECK(!(back[1] > back[0] + 40));
+    // Escape in the middle of a drag leaves neither a step nor a place
+    v.send("down", 0.4f, 0.9f, 0.8f);
+    v.send("move", 0.9f, 1.3f, 0.8f);
+    v.s.tick(1.0f / 60);
+    v.send("escape", 0.9f, 1.3f, 0.8f);
+    v.send("up", 0.9f, 1.3f, 0.8f);
+    JAGE_CHECK(std::fabs(g_sheet.at[2].x - 0.4f) < 1e-4f && v.s.active()->undo->undo_count() == steps && !p::exists(file));
+    // the same by command, as an agent drags it
+    double x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    pixel_of(v.s, 0.4f, 0.9f, 0.8f, x0, y0);
+    pixel_of(v.s, 0.9f, 1.3f, 0.8f, x1, y1);
+    const ed::CommandResult dragged = v.s.run("tool.drag", obj({{"points", j::Value(j::Array{j::Value(j::Array{j::Value(x0), j::Value(y0)}), j::Value(j::Array{j::Value(x1), j::Value(y1)})})},
+                                                                {"width", j::Value(static_cast<double>(kW))}, {"height", j::Value(static_cast<double>(kH))}}));
+    std::printf("    %s%s\n", dragged.error.c_str(), j::write_line(dragged.value).c_str());
+    JAGE_CHECK(dragged.ok && dragged.value.find("taken")->as_bool() && dragged.value.find("steps")->as_int() == 1 && p::exists(file));
+    // a drag that moves an object and writes a file is one step too
+    JAGE_CHECK(v.s.run("edit.undo").ok && !p::exists(file) && v.s.active()->undo->undo_count() == steps);
+    g_sheet.moves = v.f.red.str();
+    const auto hash = v.s.active()->doc->content_hash();
+    v.send("down", 0.4f, 0.9f, 0.8f);
+    v.send("move", 0.9f, 1.3f, 0.8f);
+    v.s.tick(1.0f / 60);
+    v.send("up", 0.9f, 1.3f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(p::exists(file) && v.s.active()->doc->content_hash() != hash && v.s.active()->undo->undo_count() == steps + 1);
+    JAGE_CHECK(v.s.run("edit.undo").ok && !p::exists(file) && v.s.active()->doc->content_hash() == hash);
+}
+
+JAGE_TEST(view_tool, twelve_pen_points_of_one_frame_arrive_as_twelve_with_their_pressure) {
+    if (!jage::test::require_native_backend("the points of a pen")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    (void)v.pixel(0, 0.5f, 0.8f);
+    v.send("down", -0.3f, 0.2f, 0.8f, 0.05f);
+    JAGE_CHECK(!g_sheet.press.on_handle && g_sheet.press.input.mesh == 1 && g_sheet.press.input.pen);
+    for (int i = 1; i <= 12; ++i) v.send("move", -0.3f + 0.04f * static_cast<float>(i), 0.2f + 0.02f * static_cast<float>(i), 0.8f, static_cast<float>(i) / 12);
+    JAGE_CHECK(g_sheet.given.empty());
+    v.s.tick(1.0f / 60);
+    std::printf("    %zu points in %d calls\n", g_sheet.given.size(), g_sheet.drags);
+    JAGE_CHECK(g_sheet.given.size() == 12 && g_sheet.drags == 1);
+    for (std::size_t i = 0; i < g_sheet.given.size(); ++i) {
+        const ed::ToolInput& in = g_sheet.given[i];
+        const float n = static_cast<float>(i + 1), u = (0.1f + 0.04f * n) / 0.8f, w = (0.1f + 0.02f * n) / 0.8f;
+        JAGE_CHECK(in.pen && in.pressure == n / 12 && in.tilt_x == 0.25f && in.hits && in.mesh == 1);
+        JAGE_CHECK(std::fabs(in.place.uv[0] - u) < 0.01f && std::fabs(in.place.uv[1] - w) < 0.01f && in.place.triangle == (w > u ? 1u : 0u));
+    }
+    v.send("up", 0.18f, 0.44f, 0.8f, 0);
+    JAGE_CHECK(g_sheet.given.size() == 12);
+}
+
+namespace {
+const ed::ViewTool& view_tool_named(std::string_view id) { return *std::ranges::find(ed::view_tool_registry.all(), id, &ed::ViewTool::id); }
+// The background workers stand still until `go`: a mesh asked for meanwhile stays unread.
+class HeldReads {
+public:
+    HeldReads() {
+        for (unsigned i = 0; i < jage::jobs::worker_count(); ++i) {
+            jage::jobs::JobDesc d;
+            d.name = "test.held";
+            d.subsystem = "test";
+            d.background = true;
+            d.signal = &done_;
+            d.fn = [this] { while (!open_.load()) p::sleep_ns(100'000); };
+            jage::jobs::run(std::move(d));
+        }
+    }
+    ~HeldReads() { open_.store(true); jage::jobs::wait(done_); }
+    HeldReads(const HeldReads&) = delete;
+    HeldReads& operator=(const HeldReads&) = delete;
+private:
+    std::atomic<bool> open_{false};
+    jage::jobs::Counter done_;
+};
+// A stroke of two moves over the red box.
+void stroke_red(SheetView& v, float y) {
+    v.send("down", -1.7f, y, 0.5f);
+    v.send("move", -1.5f, y, 0.5f);
+    v.send("move", -1.3f, y, 0.5f);
+    v.send("up", -1.3f, y, 0.5f);
+}
+}  // namespace
+
+JAGE_TEST(view_tool, strokes_over_a_mesh_that_is_still_read_wait_whole_and_a_read_mesh_is_kept) {
+    if (!jage::test::require_native_backend("a stroke before its mesh")) return;
+    const jage::jobs::ScopedStart pool(4);
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    g_sheet.scene = true;
+    (void)v.pixel(0, 0.5f, 0.8f);
+    {
+        const HeldReads held;
+        stroke_red(v, 0.4f);
+        stroke_red(v, 0.6f);
+        JAGE_CHECK(g_sheet.presses == 0 && g_sheet.given.empty());
+    }
+    for (const jage::test::HangDeadline deadline(60); deadline.open() && g_sheet.releases < 2;) { v.s.tick(1.0f / 60); p::sleep_ns(1'000'000); }
+    JAGE_CHECK(g_sheet.presses == 2 && g_sheet.releases == 2 && g_sheet.cancels == 0 && g_sheet.given.size() == 4 && g_sheet.press.input.hits);
+    for (const ed::ToolInput& in : g_sheet.given) JAGE_CHECK(in.hits && in.place.mesh != 0 && in.place.object == v.f.red);
+    // another asset changed: the next press finds the mesh read
+    v.s.touch("assets");
+    const HeldReads held;
+    stroke_red(v, 0.5f);
+    JAGE_CHECK(g_sheet.presses == 3 && g_sheet.releases == 3);
+}
+
+JAGE_TEST(view_tool, another_tool_ends_a_finished_stroke_and_play_takes_a_held_drag_back_before_it_runs) {
+    if (!jage::test::require_native_backend("the end of a stroke")) return;
+    const jage::jobs::ScopedStart pool(4);
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    g_sheet.scene = true;
+    (void)v.pixel(0, 0.5f, 0.8f);
+    {
+        const HeldReads held;
+        stroke_red(v, 0.4f);
+    }
+    JAGE_CHECK(v.s.run("tool.move").ok);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.releases == 1 && g_sheet.cancels == 0 && g_sheet.given.size() == 2);
+    JAGE_CHECK(v.s.run("tool.scene", obj({{"tool", j::Value("test.sheet")}})).ok);
+    (void)v.pixel(0, 0.5f, 0.8f);
+    const std::size_t steps = v.s.active()->undo->undo_count();
+    const auto hash = v.s.active()->doc->content_hash();
+    g_sheet.moves = v.f.red.str();
+    v.send("down", 0.4f, 0.9f, 0.8f);
+    v.send("move", 0.9f, 1.3f, 0.8f);
+    v.s.tick(1.0f / 60);
+    JAGE_CHECK(g_sheet.press.on_handle && v.s.active()->undo->undo_count() == steps + 1);
+    JAGE_CHECK(v.s.run("play.start", obj({{"compile", j::Value(false)}})).ok);
+    JAGE_CHECK(v.s.playing() && g_sheet.cancels == 1 && !g_sheet.played && std::fabs(g_sheet.at[2].x - 0.4f) < 1e-4f);
+    JAGE_CHECK(v.s.active()->undo->undo_count() == steps && v.s.active()->doc->content_hash() == hash);
+    JAGE_CHECK(v.s.run("play.stop").ok);
+}
+
+JAGE_TEST(view_tool, a_tools_mesh_takes_a_material_the_index_meets_later_and_loses_colours_it_no_longer_gives) {
+    if (!jage::test::require_native_backend("a library's mesh in the Scene view")) return;
+    SheetView v;
+    if (v.canvas == nullptr) { JAGE_CHECK(false); return; }
+    g_sheet.material = "materials/Late.material.json";
+    g_sheet.colours.assign(4, {1, 0, 0, 1});
+    ++g_sheet.revision;
+    const std::array<int, 3> behind = v.pixel(0, 0.5f, 0.8f);
+    JAGE_CHECK(v.s.run("material.new", obj({{"name", j::Value("Late")}, {"shader", j::Value("Flat")}})).ok);
+    JAGE_CHECK(v.s.run("asset.scan").ok);
+    const std::array<int, 3> red = v.pixel(0, 0.5f, 0.8f);
+    g_sheet.colours.clear();
+    ++g_sheet.revision;
+    const std::array<int, 3> white = v.pixel(0, 0.5f, 0.8f);
+    std::printf("    without its material %d %d %d, with colours %d %d %d, without %d %d %d\n", behind[0], behind[1], behind[2], red[0], red[1], red[2], white[0], white[1], white[2]);
+    JAGE_CHECK(behind[1] > behind[0] + 40 && red[0] > red[1] + 40 && std::abs(white[0] - white[1]) < 40);
+}
+
+JAGE_TEST(view_tool, a_saved_scene_holds_nothing_of_a_tools_mesh) {
+    if (!jage::test::require_native_backend("the edit stage")) return;
+    SheetView v;
+    const std::map<std::string, std::string> files = texts_below(v.f.dir, {"scenes/"});
+    const auto hash = v.s.active()->doc->content_hash();
+    const std::array<int, 3> sheet = v.pixel(0, 0.5f, 0.8f);
+    JAGE_CHECK(sheet[1] > sheet[0] + 40 && v.s.active()->doc->content_hash() == hash && !v.s.active()->dirty);
+    JAGE_CHECK(v.s.run("scene.save").ok && texts_below(v.f.dir, {"scenes/"}) == files);
+}
+
+// The picture of the figures is the judge: where it shows one in its step a ray meets one, and what it met is named in the rest form.
+JAGE_TEST(view_tool, a_hit_on_a_walking_figure_names_its_triangle_and_its_place_at_rest) {
+    if (!jage::test::require_native_backend("a posed figure")) return;
+    const Animated f = make_animated("editor-view-tool-pose");
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
+    s.select({f.hero}, f.hero);
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(1.0)}, {"z", j::Value(3.2)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(-0.1)}, {"fov", j::Value(50.0)}})).ok);
+    ed::SceneView& view = ed::scene_view(s);
+    view.set_size(kW, kH);
+    JAGE_CHECK(view.render_now(error) && s.run("preview.clip", obj({{"clip", j::Value("Walk")}})).ok && s.run("preview.step", obj({{"seconds", j::Value(0.5)}})).ok);
+    for (int i = 0; i < 60 && (i == 0 || view.stale()); ++i) JAGE_CHECK(view.render_now(error));
+    int shown = 0, met = 0, other = 0;
+    float moved = 0;
+    ed::ToolInput soon;
+    for (double y = 20; y < 176; y += 8)
+        for (double x = 120; x < 200; x += 8) {
+            const ed::CommandResult drawn = pick(s, x, y, "none");
+            const bool figure = drawn.ok && !drawn.value.find("hits")->as_array().empty();
+            const ed::CommandResult r = s.run("viewport.surface", obj({{"x", j::Value(x + 0.5)}, {"y", j::Value(y + 0.5)}, {"width", j::Value(static_cast<double>(kW))}, {"height", j::Value(static_cast<double>(kH))}}));
+            JAGE_CHECK(r.ok);
+            const bool hit = r.ok && r.value.find("hit")->as_bool();
+            shown += figure ? 1 : 0;
+            met += figure && hit ? 1 : 0;
+            other += figure != hit ? 1 : 0;
+            if (!hit) continue;
+            soon.x = static_cast<float>(x + 0.5);
+            soon.y = static_cast<float>(y + 0.5);
+            const j::Array &at = r.value.find("position")->as_array(), &rest = r.value.find("rest")->as_array(), &w = r.value.find("weights")->as_array();
+            double way = 0;
+            for (std::size_t c = 0; c < 3; ++c) way += (at[c].as_double() - rest[c].as_double()) * (at[c].as_double() - rest[c].as_double());
+            moved = std::max(moved, static_cast<float>(std::sqrt(way)));
+            JAGE_CHECK(std::fabs(w[0].as_double() + w[1].as_double() + w[2].as_double() - 1) < 1e-4 && r.value.find("object") != nullptr && r.value.find("mesh") != nullptr);
+        }
+    std::printf("    the picture shows the figure at %d points, a ray meets it at %d; they differ at %d; the farthest place is %.2f m from its rest\n", shown, met, other, static_cast<double>(moved));
+    JAGE_CHECK(shown > 30 && other <= shown / 10 && moved > 0.1f);
+    // a ray that does not wait has the last finished pose, and the figure's own one as soon as a job made it
+    const ed::ViewTool& tool = view_tool_named("test.sheet");
+    JAGE_CHECK(s.run("preview.step", obj({{"seconds", j::Value(0.02)}})).ok && ed::tool_surface(s, tool, kWf, kHf, soon, false) && soon.hits);
+    ed::ToolInput sure = soon;
+    for (const jage::test::HangDeadline deadline(60); deadline.open();) {
+        (void)ed::tool_surface(s, tool, kWf, kHf, soon, false);
+        (void)ed::tool_surface(s, tool, kWf, kHf, sure, true);
+        if (soon.hits == sure.hits && soon.surface.distance == sure.surface.distance) break;
+    }
+    JAGE_CHECK(soon.hits && soon.surface.distance == sure.surface.distance && soon.place.triangle == sure.place.triangle);
+}
+
 JAGE_TEST(scene_tool, the_triangles_in_a_box_come_in_pages_with_their_drawn_side) {
     if (!jage::test::require_native_backend("the drawn triangles")) return;
     const Fixture f = make_project("editor-triangles");

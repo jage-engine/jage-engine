@@ -17,12 +17,28 @@ struct SurfaceHit {
     float distance = 0;
     std::uint64_t entity = 0;               // the world entity that draws it, 0 for terrain
     bool pending = false;                   // a mesh on the way is still being read: its bounds stood in for it
+    bool around = false;                    // one whose bounds hold the ray's origin is: it was left out, also where nothing was met
+    std::uint32_t part = 0, triangle = 0;   // of the entity's mesh: the part its material of that number draws, and the triangle in the part's index list
+    std::array<float, 3> weights{1, 0, 0};  // how near the place is to each corner of the triangle, 1 in sum; of a terrain nothing of the three is set
 };
 // Asked on the calling thread, once for each thing a query meets: true leaves the world entity out.
 using LeftOut = std::function<bool(std::uint64_t entity)>;
-// The nearest surface along `direction` within `reach` metres; `skip`: world entities left out, ascending. `wait` finishes the meshes it
-// meets, else their bounds stand in; it meets the document's placement while systems move the picture, with `as_drawn` the picture.
-[[nodiscard]] bool surface_ray(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait = true, bool as_drawn = false, const LeftOut* left_out = nullptr);
+// The nearest surface along `direction` within `reach` metres, in the document's placement or `as_drawn`; `skip`: world entities, ascending. `wait` reads
+// the meshes it meets, else their bounds stand in; a figure is posed here with `wait` or `pose_now`, else a job does it and its last pose stands in.
+[[nodiscard]] bool surface_ray(Session& s, const schema::Vec3& origin, const schema::Vec3& direction, float reach, std::span<const std::uint64_t> skip, SurfaceHit& hit, bool wait = true, bool as_drawn = false, const LeftOut* left_out = nullptr, bool pose_now = false);
+
+// Where a hit lies in its mesh: it stays true when the object moves, its bones pose it or a shape key is set.
+struct MeshPlace {
+    scene::LocalId object{};                // in the active document; invalid for an entity that no object of it draws
+    std::uint64_t mesh = 0;                 // the mesh asset, 0 for a greybox
+    std::uint32_t part = 0, triangle = 0;
+    std::array<float, 3> weights{1, 0, 0};
+    std::array<float, 2> uv{};              // of the first UV set, 0 without one
+    schema::Vec3 rest{}, rest_normal{0, 1, 0};  // in the mesh's own space and its rest form
+    bool pending = false;                   // the mesh is still read: ask again
+};
+// False for terrain and, without `wait`, while the mesh is still read (`pending`).
+[[nodiscard]] bool mesh_place(Session& s, const SurfaceHit& hit, MeshPlace& out, bool wait = true);
 
 // The drawn triangles that meet a box, in world space: meshes and greyboxes at their nearest level of detail, terrain at its sample spacing.
 struct SurfaceTriangle {

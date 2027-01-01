@@ -1,5 +1,5 @@
 // Handles over the Scene view for tools of the editor and of projects (manual 14, "Scene handles").
-#include "scene_handles.hpp"
+#include "jage/editor/scene_handles.hpp"
 
 #include <cmath>
 

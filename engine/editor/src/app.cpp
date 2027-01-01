@@ -62,6 +62,7 @@
 #include "object_brush.hpp"
 #include "scene_2d_overlay.hpp"
 #include "scene_tool.hpp"
+#include "view_tools.hpp"
 #include "spline_tool.hpp"
 #include "start_window.hpp"
 #include "terrain_tool.hpp"
@@ -2204,6 +2205,7 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             // the spline tool's keys act on its selected points before the shortcuts act on the entity
             if (session_.tool == "spline" && !e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && spline_tool_key(session_, e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && scene_tools(session_).key(e.key)) { w->dirty = true; return true; }
+            if (!e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && view_tools(session_).key(e.key, e.mods.shift)) { w->dirty = true; return true; }
             if (!e.mods.control && !e.mods.super && !e.mods.alt && scene_keys(w) && object_brush(session_).key(e.key, e.mods.shift)) { w->dirty = true; return true; }
             if (!e.mods.alt &&
                 (w->doc == nullptr || w->doc->focused() == nullptr || !w->doc->focused()->text_field()) &&
@@ -2616,6 +2618,7 @@ double EditorApp::idle_wait() const {
         if (plan.top && (plan.pending || (plan.draft && plan.draft->pending))) return 1.0 / 120;
     }
     if (const SceneTools* tools = find_scene_tools(session_); tools != nullptr && tools->waiting()) return 0;  // also under another tab and without a window
+    if (const ViewTools* tools = find_view_tools(session_); tools != nullptr && tools->waiting()) return 0;
     if (const ObjectBrush* brush = find_object_brush(session_); brush != nullptr && brush->waiting()) return 0;
     if (const TilePalette* tp = find_tile_palette(session_); tp != nullptr && tp->fill_pending()) return 0;
     if (std::size_t done = 0, total = 0; session_.play_ready()) return session_.play_waits_for_debugger() ? 1.0 / 4 : scene_view(session_).preparing(done, total) ? 1.0 / 30 : 0;  // its line counts

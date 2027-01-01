@@ -1,7 +1,7 @@
 // The spline tool of the Scene view (manual 14, "Spline tool"): picks, drags and draws; the edits are spline.* commands.
 #include "spline_tool.hpp"
 #include "corridor_follow.hpp"
-#include "scene_handles.hpp"
+#include "jage/editor/scene_handles.hpp"
 #include "terrain_edit.hpp"
 
 #include <algorithm>

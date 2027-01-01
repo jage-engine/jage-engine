@@ -27,13 +27,20 @@ public:
     void reserve(std::size_t triangles) { triangles_.reserve(triangles); }
     void add(const Corners& t) { triangles_.push_back(t); }
     void build();  // after the last add(), before the first question
+    // The same tree over triangles that moved, for a mesh its bones pose: `move(number, corners)` for each, by its number in the order of add().
+    template <typename Move>
+    void refit(const Move& move) {
+        for (std::size_t i = 0; i < triangles_.size(); ++i) move(tree_.order()[i], triangles_[i]);
+        refit();
+    }
     [[nodiscard]] std::size_t count() const noexcept { return triangles_.size(); }
     [[nodiscard]] const Box& bounds() const noexcept { return tree_.bounds(); }
     [[nodiscard]] std::size_t bytes() const noexcept { return tree_.bytes() + triangles_.capacity() * sizeof(Corners); }
 
     // The nearest triangle with 0 <= t < best.t; `d` has any length, and t counts in it.
     [[nodiscard]] bool nearest(Vec3 o, Vec3 d, Met& best) const;
-    // The same for a caller that wants the plane alone: `normal` is not unit.
+    // The same with the plane's normal, not unit, and for a caller that wants the plane alone.
+    [[nodiscard]] bool nearest(Vec3 o, Vec3 d, Met& best, Vec3& normal) const;
     [[nodiscard]] bool hit(Vec3 o, Vec3 d, double& best, Vec3& normal) const;
     [[nodiscard]] bool any(Vec3 o, Vec3 d, double reach) const;  // one with 0 <= t < reach
     // Calls `take(met, normal)` for triangles with 0 <= t <= best, in no order; it may lower `best` and ends the walk with true.
@@ -77,6 +84,8 @@ private:
         }
         return true;
     }
+    [[nodiscard]] std::vector<Box> boxes() const;
+    void refit();
     BoxTree tree_;
     std::vector<Corners> triangles_;  // leaf by leaf; tree_.order() has their numbers
 };

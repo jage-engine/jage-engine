@@ -2152,6 +2152,16 @@ public:
     using ShapeSource = std::function<void(const ecs::World&, ecs::Entity, std::span<const schema::StringId>, std::span<float>)>;
     void set_shape_source(ShapeSource source) { shape_source_ = std::move(source); }
     void set_pose_source(PoseSource source) { pose_source_ = std::move(source); }
+    // How the frame poses one part of the mesh a SkinnedMesh draws: a matrix for each joint with its inverse bind within, from the part's own
+    // space into the entity's, and a weight for each shape channel in the part's order. False: the part draws as it was made.
+    struct PosedSkin {
+        std::vector<Mat4> joints;
+        std::vector<float> shapes;
+        std::uint32_t influences = 8;
+        // The part's vertices in this form.
+        void apply(const assets::MeshPrimitive& part, std::vector<schema::Vec3>& positions) const;
+    };
+    [[nodiscard]] bool posed_skin(const ecs::World& world, ecs::Entity entity, const assets::MeshPrimitive& part, std::span<const assets::Mat4> inverse_bind, PosedSkin& out) const;
     // Presentation-only state for the frame: worlds that replace LocalToWorld in the draw, crowd keys that share one skinning.
     struct PresentedFrame {
         const std::unordered_map<std::uint64_t, Mat4>* worlds = nullptr;
