@@ -6434,6 +6434,32 @@ JAGE_TEST(input, supplementary_utf16_surrogate_pairs_deliver_one_scalar_text_eve
 #endif
 }
 
+// macOS sends a change of the modifiers with key code 0 after a screenshot shortcut, and 0 is the A key: no letter may go down by it.
+JAGE_TEST(input, a_change_of_modifiers_presses_no_key_that_is_no_modifier) {
+#if defined(__APPLE__) && TARGET_OS_OSX
+    std::vector<p::Event> events;
+    for (const bool suspended : {true, false}) {  // a key another test left down goes up
+        p::suspend_input(suspended);
+        (void)p::poll_events(events);
+    }
+    const auto downs = [&](std::uint16_t code, const p::Modifiers& held) {
+        p::backend::macos_deliver_flags(0, code, held);
+        (void)p::poll_events(events);
+        return of_type(events, p::EventType::KeyDown, 0).size();
+    };
+    const p::Modifiers none{}, shift{true, false, false, false}, command{false, false, false, true};
+    struct Letter { std::uint16_t code; p::Key key; };
+    for (const Letter& letter : {Letter{0x00, p::Key::A}, Letter{0x0D, p::Key::W}, Letter{0x02, p::Key::D}}) {
+        for (const p::Modifiers& held : {none, shift, command}) JAGE_CHECK(downs(letter.code, held) == 0);
+        JAGE_CHECK(!p::key_down(letter.key));
+    }
+    // a real modifier still goes down and up, also with such an event between the two
+    JAGE_CHECK(downs(0x38, shift) == 1 && p::key_down(p::Key::LeftShift));
+    JAGE_CHECK(downs(0x00, shift) == 0 && !p::key_down(p::Key::A));
+    JAGE_CHECK(downs(0x38, none) == 0 && !p::key_down(p::Key::LeftShift));
+#endif
+}
+
 // A key's place never moves; the key a shortcut goes by is the one the layout prints there, and a layout without Latin letters leaves it on its place.
 JAGE_TEST(input, a_key_event_carries_its_place_and_the_key_a_shortcut_goes_by) {
     std::vector<p::Event> events;

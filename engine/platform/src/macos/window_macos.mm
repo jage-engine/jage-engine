@@ -400,12 +400,13 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     using namespace jage::platform;
     const Key k = translate_key(e.keyCode);
     if (k == Key::Unknown) return;
-    // the pair's own flags say which key; without them the kind's flag off means up, and on, the key toggles from what is held
     const NSEventModifierFlags flag = modifier_flag(k), flags = e.modifierFlags, own = device_flag(k);
+    if (flag == 0) { backend::ask_keyboard(); return; }  // the system's own event carries code 0, which is the A key: it names no key
+    // the pair's own flags say which key; without them the kind's flag off means up, and on, the key toggles from what is held
     const bool held = g_modifiers_held[static_cast<int>(k)];
     bool down = (own & flags) != 0;
     if (own == 0 || (flags & kDeviceFlags) == 0) {
-        down = (flag == 0 || (flags & flag) != 0) && !held;
+        down = (flags & flag) != 0 && !held;
         if (!down && !held) return;
     }
     g_modifiers_held[static_cast<int>(k)] = down;
@@ -1371,6 +1372,19 @@ void backend::macos_deliver_key(WindowId window, std::uint16_t code, const Modif
         JageView* view = [[JageView alloc] initWithFrame:NSZeroRect];
         view.windowId = window;
         if (down) [view keyDown:e]; else [view keyUp:e];
+    }
+}
+
+void backend::macos_deliver_flags(WindowId window, std::uint16_t code, const Modifiers& mods) {
+    @autoreleasepool {
+        const NSEventModifierFlags flags = (mods.shift ? NSEventModifierFlagShift : 0) | (mods.control ? NSEventModifierFlagControl : 0) |
+                                           (mods.alt ? NSEventModifierFlagOption : 0) | (mods.super ? NSEventModifierFlagCommand : 0);
+        NSEvent* e = [NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:flags timestamp:0 windowNumber:0
+                                       context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:code];
+        if (e == nil) return;
+        JageView* view = [[JageView alloc] initWithFrame:NSZeroRect];
+        view.windowId = window;
+        [view flagsChanged:e];
     }
 }
 

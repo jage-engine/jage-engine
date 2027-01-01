@@ -56,6 +56,8 @@ void handle_win32_char(WindowId window, Utf16TextDecoder& decoder, std::uintptr_
 void macos_deliver_key_text(WindowId window, std::span<const std::uint16_t> utf16);
 // Tests: a key event by its virtual key code through JageView's keyDown or keyUp, with the characters the layout gives it.
 void macos_deliver_key(WindowId window, std::uint16_t code, const Modifiers& mods, bool down);
+// Tests: a change of the modifier keys through JageView's flagsChanged, by the key code and the flags held after it.
+void macos_deliver_flags(WindowId window, std::uint16_t code, const Modifiers& mods);
 bool macos_use_keyboard_layout(std::string_view source_id);  // tests: an installed input source instead of the user's; empty takes the user's again
 #endif
 // A window system's wait for its OS queue and the wake that ends it from any thread; without one, wait_events waits on the event queue.
