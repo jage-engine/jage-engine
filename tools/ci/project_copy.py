@@ -8,13 +8,15 @@ import shutil
 
 # folders the engine and its tools generate inside a project
 GENERATED_FOLDERS = ("cache", "builds", "bin", "obj")
+# a folder whose files running processes own: each run's list of the cache entries it used, which the next trim removes
+PER_PROCESS_FOLDER = ".used"
 # files one running process owns: a derivation-cache hold lock and its gate, the write probe, a write in progress
 PER_PROCESS_FILES = (".hold-*.lock", ".holds.lock", ".trim.lock", ".jage-probe-*", "*.tmp-*")
 
 
 def project_copy_skips(name: str, directory: bool, inside_project: bool = True, with_cache: bool = False) -> bool:
     if directory:
-        return inside_project and name in GENERATED_FOLDERS and not (with_cache and name == "cache")
+        return name == PER_PROCESS_FOLDER or inside_project and name in GENERATED_FOLDERS and not (with_cache and name == "cache")
     return any(fnmatch.fnmatchcase(name, pattern) for pattern in PER_PROCESS_FILES)
 
 

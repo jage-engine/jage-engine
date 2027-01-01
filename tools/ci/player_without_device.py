@@ -18,6 +18,9 @@ from test_temp import temp_dir  # noqa: E402
 
 # "<n> - <name> (<status>)", then the test's labels
 _FAILED = re.compile(r"^\s*\d+ - (\S+) \(([^)]+)\)(\s.*)?$")
+# "<i>/<n> Test #<k>: <name> ...", the line a test's output follows, and the lines that end it
+_RESULT = re.compile(r"^\s*\d+/\d+ Test\s+#\d+: (\S+) ")
+_START = re.compile(r"^\s*Start\s+\d+: ")
 
 
 def declared(needs_device: pathlib.Path) -> list[str]:
@@ -50,6 +53,20 @@ def failures_without_device(ctest: str, build_root: pathlib.Path, needs_device: 
     return found, out
 
 
+def outputs(found: list[str], out: str) -> str:
+    """What each failed test printed, its last 60 lines."""
+    names = {f.split(" ")[0] for f in found}
+    blocks: dict[str, list[str]] = {}
+    name = ""
+    for line in out.splitlines():
+        m = _RESULT.match(line)
+        if m or _START.match(line) or line.startswith("The following tests FAILED:"):
+            name = m.group(1) if m and m.group(1) in names else ""
+        if name:
+            blocks.setdefault(name, []).append(line)
+    return "\n".join(line for block in blocks.values() for line in (block if len(block) <= 61 else [block[0], *block[-60:]]))
+
+
 def report(found: list[str]) -> None:
     for f in found:
         print(f"{f}: fails without a graphics device; skip where none is declared (exit 77 with SKIP_RETURN_CODE, or the device helpers) "
@@ -60,12 +77,13 @@ def self_test(cmake: str, ctest: str, generator: str = "", make_program: str = "
     with temp_dir("player-without-device") as tmp:
         src = pathlib.Path(tmp) / "src"
         src.mkdir()
+        (src / "fail.cmake").write_text("message(FATAL_ERROR \"its own words\")\n", encoding="utf-8")
         (src / "skip.cmake").write_text("cmake_language(EXIT 77)\n", encoding="utf-8")
         (src / "switch.cmake").write_text('if(NOT "$ENV{JAGE_RHI_NO_NATIVE_DEVICE}" STREQUAL "1")\n    message(FATAL_ERROR "the switch is not set")\nendif()\n',
                                           encoding="utf-8")
         (src / "CMakeLists.txt").write_text(
             "cmake_minimum_required(VERSION 3.20)\nproject(guard NONE)\nenable_testing()\n"
-            "add_test(NAME player.undeclared COMMAND ${CMAKE_COMMAND} -E false)\n"
+            "add_test(NAME player.undeclared COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)\n"
             "set_property(TEST player.undeclared APPEND PROPERTY LABELS managed)\n"
             "add_test(NAME player.declared COMMAND ${CMAKE_COMMAND} -E false)\n"
             "set_property(TEST player.declared APPEND PROPERTY LABELS managed)\n"
@@ -86,7 +104,7 @@ def self_test(cmake: str, ctest: str, generator: str = "", make_program: str = "
         needs = pathlib.Path(tmp) / "needs-device.txt"
         needs.write_text("player.declared\n", encoding="utf-8")
         found, out = failures_without_device(ctest, build, needs, jobs=1)
-        if found != ["player.undeclared (Failed)"]:
+        if found != ["player.undeclared (Failed)"] or "its own words" not in outputs(found, out):
             print(f"FAIL the guard named {found}, not only player.undeclared:\n{out[-2000:]}")
             return False
     print("player_without_device self-test passed")
@@ -102,8 +120,7 @@ def main() -> int:
     found, out = failures_without_device(sys.argv[1], pathlib.Path(sys.argv[2]).resolve(), pathlib.Path(sys.argv[3]))
     if found:
         report(found)
-        print("\n".join(line for line in out.splitlines() if line.lstrip().startswith("FAIL")))
-        print(out[-6000:])
+        print(outputs(found, out) or out[-6000:])
         return 1
     print("player tests without a graphics device: each passes, skips or is declared in needs-device.txt")
     return 0

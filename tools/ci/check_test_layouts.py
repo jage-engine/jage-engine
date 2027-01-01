@@ -548,7 +548,8 @@ def self_test_project_copy(repo_root: pathlib.Path, cmake_exe: str, base: pathli
     (src / "assets" / "sub" / "a.txt").write_text("alpha\n", encoding="utf-8")
     (src / "cache" / "index.json").write_text("{}\n", encoding="utf-8")
     per_process = ["cache/derived/.hold-123-1.lock", "cache/derived/.holds.lock", "cache/derived/.jage-probe-123-2",
-                   "assets/scene.json.tmp-123-3", "assets/sub/.hold-77-4.lock"]
+                   "assets/scene.json.tmp-123-3", "assets/sub/.hold-77-4.lock", "cache/derived/.trim.lock", "cache/derived/.used/aa-bb-123-0.done"]
+    (src / "cache" / "derived" / ".used").mkdir()
     for rel in per_process:
         (src / rel).write_bytes(b"x")
     lock = src / "cache" / "derived" / ".hold-123-1.lock"

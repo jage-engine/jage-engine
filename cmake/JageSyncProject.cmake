@@ -3,10 +3,10 @@
 # Outside git (a source archive without `.git` or without `git`): every file under `src` except ignored/generated folders
 # at any depth (`cache/`, `builds/`, `bin/`, `obj/`, `.git/`, `.vs/`, `.vscode/`, `.idea/`, `__pycache__/`, `cmake-build-*/`),
 # host/editor clutter (`.DS_Store`, `Thumbs.db`, `._*`, `*.tmp`, `*.log`, `*.user`, `*.suo`, `*.swp`, `*.pyc`,
-# `CMakeUserPresets.json`, `compile_commands.json`), per-process files (`.hold-*.lock`, `.holds.lock`, `.jage-probe-*`, `*.tmp-*`),
+# `CMakeUserPresets.json`, `compile_commands.json`), per-process files (`.hold-*.lock`, `.holds.lock`, `.trim.lock`, `.used/*`, `.jage-probe-*`, `*.tmp-*`),
 # and any pattern listed in `.gitignore` files under `src`.
-# Files one running process owns: a derivation-cache hold lock and its gate, the write probe, a write in progress.
-set(JAGE_PROJECT_PER_PROCESS_FILES "(^|/)(\\.hold-[^/]*\\.lock|\\.holds\\.lock|\\.jage-probe-[^/]*|[^/]*\\.tmp-[^/]*)$")
+# Files one running process owns: a derivation-cache hold lock, its gate, the trim's lock, a run's list of used entries, the write probe, a write in progress.
+set(JAGE_PROJECT_PER_PROCESS_FILES "(^|/)(\\.hold-[^/]*\\.lock|\\.holds\\.lock|\\.trim\\.lock|\\.used/[^/]*|\\.jage-probe-[^/]*|[^/]*\\.tmp-[^/]*)$")
 # A folder path as a glob expression that matches only itself: `[`, `*` and `?` stand for themselves.
 function(_jage_glob_literal path out_var)
     string(REGEX REPLACE "([[*?])" "[\\1]" _glob "${path}")
