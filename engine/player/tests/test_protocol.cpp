@@ -332,6 +332,8 @@ JAGE_TEST(options, the_spawn_hold_takes_seconds_and_refuses_zero_negatives_and_n
 // A release build's player ignores the fault switches; a development build and an unbuilt project read them.
 JAGE_TEST(options, a_release_build_ignores_the_fault_switches) {
     for (const char* name : {"JAGE_PLAYER_HOLD_UI_IMAGES", "JAGE_PLAYER_HOLD_UI_GLYPHS", "JAGE_PLAYER_DELAY_UI_FACE_READ_MS", "JAGE_PLAYER_HOLD_PREFABS", "JAGE_PLAYER_SLOW_DERIVATION_MS", "JAGE_PLAYER_STALL_DERIVATION_MS", "JAGE_PLAYER_HOLD_STREAM_READS_MS", "JAGE_PLAYER_HOLD_STREAM_PACKAGES", "JAGE_RHI_NO_NATIVE_DEVICE"}) {
+        std::string had;
+        const bool was = p::get_env(name, had);
         (void)p::set_env(name, "1");
         const auto held = [name](const pl::Options& o) {
             p::set_fault_switches(pl::detail::reads_fault_switches(o));
@@ -343,7 +345,7 @@ JAGE_TEST(options, a_release_build_ignores_the_fault_switches) {
         development.development = true;
         const bool on_unbuilt = held(unbuilt), on_development = held(development), on_release = held(release);
         p::set_fault_switches(true);
-        (void)p::unset_env(name);
+        (void)(was ? p::set_env(name, had) : p::unset_env(name));
         std::printf("    %s=1: unbuilt %d, development build %d, release build %d\n", name, on_unbuilt, on_development, on_release);
         JAGE_CHECK(on_unbuilt && on_development && !on_release);
     }
