@@ -268,7 +268,12 @@ JAGE_TEST(player, a_manifest_prefab_names_a_registered_project_prefab) {
     JAGE_CHECK(ecs::children_of(f.world, f.ship).size() == 2);
     JAGE_CHECK(f.stage.stop(h) && ecs::children_of(f.world, f.ship).size() == 1);
     unsigned opens = 0;
-    for (const auto capture = core::capture(); const auto& zone : capture.zones) if (zone.name == "scene.project.open") ++opens;
+    const auto capture = core::capture();
+    for (const auto& zone : capture.zones) if (zone.name == "scene.project.open") ++opens;
+    if (opens != 1) {
+        std::printf("    the project was opened %u times, %zu zones:\n", opens, capture.zones.size());
+        for (const auto& zone : capture.zones) std::printf("      thread %llu from %lld to %lld ns %s\n", static_cast<unsigned long long>(zone.thread), static_cast<long long>(zone.start), static_cast<long long>(zone.end), std::string(zone.name).c_str());
+    }
     JAGE_CHECK(opens == 1);
     JAGE_CHECK(platform::write_text(file, R"({"prefab":"absent"})"));
     const auto errors = core::diagnostic_counts().error;
