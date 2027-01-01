@@ -252,13 +252,13 @@ A server and its clients need the same kind. When one runs Debug code and the ot
 
 ### Attach Rider
 
-Start the game first, then attach. The steps follow JetBrains' help for Rider, and nobody has tried them with a JAGE game.
+Save your scene, start the game, then attach. The steps follow JetBrains' help for Rider, and nobody has tried them with a JAGE game.
 
 1. Open a script from the editor with Rider chosen under **Edit > Code Editor**. Rider opens the project with it.
 2. Start the game with Debug code: **Play** in the editor, or `jage play . --code debug`.
 3. In Rider choose **Run > Attach to Process** and pick `jage`. The editor plays the game inside its own process, so pick the editor's.
 4. Click beside a line of a script below `source/` that runs in every frame, for example in a system's `OnUpdate`.
-5. Detach before you press **Stop** or build the scripts, and attach again when the game runs.
+5. Detach before you press **Stop** or **Play**, change a script or close the project. Otherwise the editor can freeze, and you have to force it to quit. Attach again when the game runs.
 
 Several processes named `jage` can run at once. On a Mac or Linux, `ps -ax -o pid,command | grep jage` lists each with its number and its command line. The editor's line holds the word `editor`, that of `jage play` the word `play`.
 
