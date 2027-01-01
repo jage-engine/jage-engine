@@ -32,12 +32,19 @@ struct RailChunk {
 
 using RailMeshes = std::map<RailCell,RailChunk>;
 
+struct RailIndex {
+    std::map<RailCell,std::vector<std::pair<std::size_t,double>>> sections;
+    explicit RailIndex(const Railway& railway);
+};
+
 struct RailView {
     RailPoint eye;
     double full = 120, strip = 600, far = 5000;
     std::optional<RailCell> only;
     std::function<bool(RailCell,RailLevel)> retain;
     std::vector<double> blades, closures;
+    const RailIndex* index = nullptr;
+    std::size_t* visits = nullptr;
 };
 
 struct RailSignal {

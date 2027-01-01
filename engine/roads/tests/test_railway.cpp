@@ -299,6 +299,10 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
     if (!rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
     std::array<std::size_t,3> levels{};
     double widest = 0;
+    const RailIndex sections(r);
+    view.index = &sections;
+    std::size_t visits = 0;
+    view.visits = &visits;
     bool mast_across = false, lamp_seated = false, nosing = false, recess = false;
     for (const auto& [key,chunk] : meshes) {
         ++levels[static_cast<std::size_t>(chunk.level)];
@@ -330,6 +334,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         view.only = key;
         RailMeshes single;
         JAGE_CHECK(rail_meshes(r,view,single,p) && single.size() == 1 && single.begin()->second.triangles() == chunk.triangles());
+        JAGE_CHECK(visits > 0 && visits < 30);
     }
     JAGE_CHECK(mast_across && lamp_seated && nosing && recess);
     JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5.5);

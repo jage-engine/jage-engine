@@ -154,6 +154,7 @@ struct Layout {
     std::map<RailCell,CellState> cells;
     std::vector<double> blades, closures;
     std::set<ModelKey> models;
+    std::shared_ptr<const RailIndex> index;
     std::shared_ptr<const Departure> state;
     RailPoint eye;
     std::shared_ptr<const detail::RailControls> controls;
@@ -222,6 +223,8 @@ struct Display {
             const bool same = previous && (previous->state == state ||
                 (previous->state->ground == state->ground && previous->state->layout == state->layout));
             work->replace_street = !same;
+            next.index = same ? previous->index : std::make_shared<RailIndex>(r);
+            view.index = next.index.get();
             std::set<RailCell> retained;
             if (same) for (const auto& [key,cell] : previous->cells) {
                 if (cell.level == RailLevel::full && previous->eye != view.eye) continue;

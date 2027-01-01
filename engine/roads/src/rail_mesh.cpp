@@ -139,9 +139,14 @@ struct Build {
         paint.bed(a,b,x,y,track.head(),right,l,right_end,left_end,view.eye,track.sleeper);
     }
 
-    void sleepers(std::size_t i) {
+    void sleepers(std::size_t i, std::span<const double> starts) {
         const auto& track = r.tracks[i];
-        for (double m = track.sleeper*0.5; m < track.line.length(); m += track.sleeper) {
+        for (double start : starts) {
+          const double end = std::min(start+32,track.line.length());
+          for (double n = std::floor(start/track.sleeper); ; ++n) {
+            const double m = (n+0.5)*track.sleeper;
+            if (m >= end) break;
+            if (m < start) continue;
             const auto f = track.at(m);
             auto* chunk = batch(f.centre);
             if (!chunk || chunk->level != RailLevel::full) continue;
@@ -154,9 +159,9 @@ struct Build {
                 const auto& sw = r.switches[region.index];
                 const double along = (m-sw.metre)*sw.along;
                 if (region.branch || sw.opposite <= 0 || along < 0 || along > sw.opposite) continue;
-                auto& end = sw.side > 0 ? left : right;
+                auto& inner_end = sw.side > 0 ? left : right;
                 const double reach = along < sw.through.end ? 2*sw.inner+0.05+sw.outer : sw.inner;
-                end = std::min(end,reach);
+                inner_end = std::min(inner_end,reach);
             }
             const double width = left+right;
             const bool cut = width < half*2-1e-6;
@@ -199,14 +204,15 @@ struct Build {
                 const double branch = x+span;
                 if (t && std::abs(std::abs(branch)-track.head()) > 0.26) fastening(branch);
             }
+          }
         }
     }
 
-    void fittings(std::size_t i);
-    bool draw(std::size_t i, std::size_t& work);
+    void fittings(std::size_t i, std::span<const double> starts);
+    bool draw(std::size_t i, std::size_t& work, std::span<const double> starts);
 };
 
-void Build::fittings(std::size_t i) {
+void Build::fittings(std::size_t i, std::span<const double> starts) {
     const auto& track = r.tracks[i];
     for (bool from : {true,false}) {
         if (!(from ? track.buffer_from : track.buffer_to)) continue;
@@ -226,18 +232,23 @@ void Build::fittings(std::size_t i) {
     for (const auto& edge : track.platforms) {
         const double h = edge.height-(track.suspended ? 4.1 : 0);
         const double x = edge.side*edge.distance;
-        for (double m = edge.from; m < edge.to; m += 1) {
+        for (double start : starts) {
+          const double end = std::min(start+32,edge.to);
+          for (double m = edge.from+std::max(0.,std::ceil(start-edge.from)); m < end; m += 1) {
             const auto a = track.at(m), b = track.at(std::min(edge.to,m+1));
             if (auto* chunk = batch(a.centre)) {
                 Painter paint{*chunk};
                 paint.platform(a,b,x,h,edge.side,m == edge.from,m+1 >= edge.to,
                                length(a.centre-view.eye) < 60 && chunk->level == RailLevel::full);
             }
+          }
         }
     }
-    if (!track.suspended) sleepers(i);
+    if (!track.suspended) sleepers(i,starts);
     if (track.masts) {
-        for (double m = 0; m < track.line.length(); m += 45) {
+        for (double start : starts) {
+            const double m = std::ceil(start/45)*45;
+            if (m >= start+32 || m >= track.line.length()) continue;
             const auto a = track.at(m);
             if (auto* chunk = batch(a.centre); chunk && chunk->level != RailLevel::ribbon && !deck(i,m)) {
                 const auto clear = [&](int side) {
@@ -258,10 +269,11 @@ void Build::fittings(std::size_t i) {
     }
 }
 
-bool Build::draw(std::size_t i, std::size_t& work) {
+bool Build::draw(std::size_t i, std::size_t& work, std::span<const double> starts) {
     const auto& t = r.tracks[i];
-    const double end = t.line.length();
-    for (double x = 0; x < end;) {
+    for (double start : starts) {
+      const double end = std::min(start+32,t.line.length());
+      for (double x = start; x < end;) {
         if (++work > 2000000) return false;
         const auto a = t.at(x);
         auto* chunk = batch(a.centre);
@@ -301,6 +313,7 @@ bool Build::draw(std::size_t i, std::size_t& work) {
             }
         }
         x = y;
+      }
     }
     if (!rail::boards(t,[&](RailFrame a, RailFrame b, bool first, bool last) {
         if (++work > 2000000) return false;
@@ -342,7 +355,7 @@ bool Build::draw(std::size_t i, std::size_t& work) {
         }
         return true;
     })) return false;
-    fittings(i);
+    fittings(i,starts);
     return true;
 }
 }  // namespace
@@ -377,6 +390,19 @@ std::array<RailSignal,2> rail_signals(const Railway& r, std::size_t index, doubl
     return signals;
 }
 
+RailIndex::RailIndex(const Railway& r) {
+    for (std::size_t i = 0; i < r.tracks.size(); ++i) {
+        const auto& t = r.tracks[i];
+        for (double start = 0; start < t.line.length(); start += 32) {
+            const auto p = t.at(start+16).centre;
+            // Half a section plus room for the lateral easing at a change of curvature.
+            const auto lo = cell({p.x-20,0,p.z-20}), hi = cell({p.x+20,0,p.z+20});
+            for (int x = lo.x; x <= hi.x; ++x) for (int z = lo.z; z <= hi.z; ++z)
+                sections[{x,z}].emplace_back(i,start);
+        }
+    }
+}
+
 bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Problems& problems) {
     JAGE_PROFILE_ZONE("roads.rail_meshes","roads");
     Build build{r,view,{}, {}, {}};
@@ -389,10 +415,28 @@ bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Proble
         crossings.push_back({r.find(c.other),t.id,c.other_metre,c.metre,t.head()+1,t.at(c.metre),true});
     }
     for (const auto& c : crossings) build.crossings[c.track].push_back(&c);
+    std::optional<RailIndex> local;
+    if (!view.index) local.emplace(r);
+    const auto& sections = (view.index ? *view.index : *local).sections;
+    std::map<std::size_t,std::vector<double>> active;
+    const auto lo = view.only.value_or(cell({view.eye.x-view.far-cell_size,0,view.eye.z-view.far-cell_size}));
+    const auto hi = view.only.value_or(cell({view.eye.x+view.far,0,view.eye.z+view.far}));
+    for (auto it = sections.lower_bound(lo); it != sections.end() && it->first.x <= hi.x; ++it) {
+        const auto key = it->first;
+        if (key.z < lo.z || key.z > hi.z || build.distance_to(key) > view.far) continue;
+        if (view.retain && view.retain(key,build.detail_at(key))) continue;
+        for (const auto& [i,start] : it->second) active[i].push_back(start);
+    }
     std::size_t work = 0;
-    for (std::size_t i = 0; i < r.tracks.size(); ++i) if (!build.draw(i,work)) {
-        problems.push_back({r.tracks[i].id,"rail","Draw a smaller railway district."});
-        return false;
+    if (view.visits) *view.visits = 0;
+    for (auto& [i,starts] : active) {
+        std::sort(starts.begin(),starts.end());
+        starts.erase(std::unique(starts.begin(),starts.end()),starts.end());
+        if (view.visits) *view.visits += starts.size();
+        if (!build.draw(i,work,starts)) {
+            problems.push_back({r.tracks[i].id,"rail","Draw a smaller railway district."});
+            return false;
+        }
     }
     for (std::size_t i = 0; i < r.crossings.size(); ++i) {
         const auto& c = r.crossings[i];
