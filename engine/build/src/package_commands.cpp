@@ -137,7 +137,7 @@ bool roots_of(const std::string& project, const Value& rows, const assets::Packa
             if (d.name != r.name) { refusal = "dependency " + r.name + " names the folder " + path + ", which holds the package " + d.name; return false; }
             r.fixed = assets::LockedPackage{};
             r.fixed.name = d.name; r.fixed.version = d.version; r.fixed.source = "path"; r.fixed.path = path; r.fixed.prefix = d.prefix;
-            r.fixed.has_engine = d.has_engine; r.fixed.engine = d.engine; r.fixed.dependencies = d.dependencies;
+            r.fixed.has_engine = d.has_engine; r.fixed.engine = d.engine; r.fixed.dependencies = d.dependencies; r.fixed.tool_files = d.tool_files;
         } else {
             r.source = "git";
             if (const auto got = fetched.find(r.name); got != fetched.end()) r.fixed = got->second;
@@ -817,6 +817,7 @@ bool verify_for_release(std::string_view project_view, std::string& error) {
     for (const std::string& name : declared.lock.order) {
         const assets::LockedPackage& l = *assets::locked_package(declared.lock, name);
         const std::string folder = assets::locked_package_folder(project, l);
+        if (!l.tool_files.empty() && !platform::is_directory(folder)) continue;  // needed for its tools alone
         if (l.source == "git") {
             std::vector<std::string> mismatches;
             if (!platform::is_directory(folder)) { error = "package " + l.name + " " + l.version + " is not in the package store: run jage package restore"; return false; }
@@ -1753,6 +1754,15 @@ int package_command(std::span<const std::string_view> args) {
         std::vector<std::string> missing;
         if (!install_locked(project, lock, o, &feeds, read_feeds, signing, missing, refusal)) return refuse(reply, refusal);
         if (!missing.empty() && o.action != "resolve") return refuse(reply, "the lock needs " + std::to_string(missing.size()) + " packages no feed gave: " + joined(missing, "; "));
+    }
+    // a feed's index does not name tool_files: the store's entry does, else the lock of before for the same bytes
+    for (assets::LockedPackage& p : lock.packages) {
+        if (p.source != "feed") continue;
+        assets::PackageDescriptor d;
+        std::string why;
+        const assets::LockedPackage* was = previous != nullptr ? assets::locked_package(*previous, p.name) : nullptr;
+        if (const std::string entry = assets::locked_package_folder(project, p); platform::is_directory(entry) && assets::read_package_descriptor(entry, d, why, assets::DescriptorRead::StoreEntry)) p.tool_files = d.tool_files;
+        else if (was != nullptr && was->tree == p.tree) p.tool_files = was->tool_files;
     }
     // every reader's checks on the new closure before anything is written, so a refusal leaves the project as it was
     std::vector<std::string> absent;

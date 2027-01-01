@@ -2067,6 +2067,7 @@ CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<P
     std::string error;
     const auto refused = [&s](const std::string& why) { s.play_not_started(why); return CommandResult::fail(why); };
     if (const std::string why = play_lacks(s); !why.empty()) return refused(why);
+    s.say_missing_tools();
     if (!a.flag("compile", true) || !s.play_compiles()) {
         const SceneTools* const tools = find_scene_tools(s);
         const ObjectBrush* const brush = find_object_brush(s);

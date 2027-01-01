@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "jage/core/json.hpp"
+#include "jage/core/lifetime.hpp"
 #include "jage/platform/file.hpp"
 
 namespace jage::assets {
@@ -56,6 +57,13 @@ struct PackageRequirement {
 [[nodiscard]] bool version_in_range(std::string_view version, const PackageRange& range);
 [[nodiscard]] std::string range_text(const PackageRange& range);
 
+// A kind of file a package's tools work on: its ending from the first dot, in lower case, and its name for people (manual 45, "Files of a tool").
+struct PackageToolFile {
+    std::string ending, name;
+    bool operator==(const PackageToolFile&) const = default;
+};
+// Says which endings the engine reads itself, which no package may name; the importers set it, a program without them reads what others checked.
+void set_ending_check(bool (*engine_reads)(std::string_view ending)) noexcept;
 // A package folder's package.json, every key validated (manual 45, "The descriptor").
 struct PackageDescriptor {
     std::string name, version, display_name, description, author, licence, prefix, project, assets;
@@ -65,6 +73,7 @@ struct PackageDescriptor {
     std::vector<std::string> parts;                // the content keys it has
     std::vector<std::string> assemblies;           // built IL assemblies, relative to the package folder
     std::string tests;                             // the package's C# test project, relative to the package folder
+    std::vector<PackageToolFile> tool_files;       // sorted by ending; not empty: the package is needed for its tools alone
     std::string notices, cmake_module;             // a notices file and a folder with jage_module.cmake, relative to the package folder
     std::vector<std::string> platforms;            // sorted; empty: every platform
     // per native key in the descriptor's order, files relative to the package folder; a module's {abi} replaced by this engine's layout
@@ -86,6 +95,7 @@ struct LockedPackage {
     bool has_engine = false;
     PackageRange engine;
     std::vector<std::string> abi_layouts;
+    std::vector<PackageToolFile> tool_files;       // the descriptor's, so a package that is not installed still names its files
     std::vector<PackageRequirement> dependencies;  // sorted by name
 };
 struct PackageLock {
@@ -139,6 +149,7 @@ struct GamePackage {
     std::vector<std::string> platforms;           // the platforms it runs on, sorted; empty: every platform
     // per native key: built native libraries and gameplay modules, absolute, this engine's layout in place of {abi} (manual 45, "Native code")
     std::vector<std::pair<std::string, std::vector<std::string>>> native_libraries, server_native_libraries, modules;
+    std::vector<PackageToolFile> tool_files;
     core::json::Value tool_parts, build_steps;
     core::json::Value ios_plist;                                  // extra Info.plist keys of an iOS bundle (manual 45, "In an iOS bundle")
     std::vector<std::pair<std::string, std::string>> ios_usage;  // uses merged into player.usage
@@ -153,14 +164,31 @@ struct GamePackage {
     std::vector<std::pair<std::string, platform::FileInfo>> files;
     core::json::Value android_java;  // package.json "android_java", read by the Android build (manual 39)
 };
+// A package of the closure that is needed for its tools alone, and whether this engine holds its module.
+struct PackageTools {
+    std::string name, version;
+    bool held = false;
+    std::vector<PackageToolFile> files;
+    bool operator==(const PackageTools&) const = default;
+};
+// The kind of tool file `path` is, by its longest ending in any case, and its package; null for a file of the game.
+struct ToolFile {
+    const PackageTools* package = nullptr;
+    const PackageToolFile* kind = nullptr;
+    explicit operator bool() const noexcept { return kind != nullptr; }
+};
+[[nodiscard]] ToolFile tool_file_of(std::span<const PackageTools> tools JAGE_LIFETIMEBOUND, std::string_view path) noexcept;
 // The project's packages in closure order, from its dependencies and lock or its packages rows; fetches nothing and writes nothing.
-[[nodiscard]] bool read_packages(std::string_view project, std::vector<GamePackage>& packages, std::string& error);
+// A package of tools that is not installed is left out; `tools` names it with the others.
+[[nodiscard]] bool read_packages(std::string_view project, std::vector<GamePackage>& packages, std::string& error, std::vector<PackageTools>* tools = nullptr);
+// One line for each package of tools this engine lacks, with the number of asset files that wait for it (manual 45, "Files of a tool").
+[[nodiscard]] std::vector<std::string> missing_tools_lines(std::string_view project);
 // A native module an engine or a player holds (jage_module, manual 01, "Modules").
 struct EngineModule {
     std::string name, version, commit;
 };
 [[nodiscard]] std::vector<EngineModule> running_engine_modules();
-// Whether `held` has the module of every package that brings a cmake_module, in the package's version and, where the lock has one, its commit; `holder` names whose modules they are.
+// Whether `held` has the module of every package that brings a cmake_module and no tool_files, in the package's version and, where the lock has one, its commit; `holder` names whose modules they are.
 [[nodiscard]] bool packages_have_modules(std::span<const GamePackage> packages, std::span<const EngineModule> held, std::string_view holder, std::string& error);
 // The same for a project's locked packages and this process. A project without a lock passes, a built game's among them, and one whose packages do not read: its reader says why.
 [[nodiscard]] bool project_has_modules(std::string_view project, std::string& error);
@@ -180,7 +208,7 @@ inline constexpr std::string_view kPackageLinksFile = "cache/packages/links.json
 // The dependencies of a project read with the given lock, which must be current, and its links.
 [[nodiscard]] bool read_locked_packages(std::string_view project, const core::json::Value& dependencies, const PackageLock& lock, std::vector<GamePackage>& packages, std::string& error);
 [[nodiscard]] bool read_locked_packages(std::string_view project, const core::json::Value& dependencies, const PackageLock& lock, std::span<const PackageLink> links,
-                                        std::vector<GamePackage>& packages, std::string& error);
+                                        std::vector<GamePackage>& packages, std::string& error, std::vector<PackageTools>* tools = nullptr);
 // One warning text for each key of a packages row of project.json and of a package's package.json that no reader takes (manual 11, "Unknown keys"); an unreadable file adds none.
 [[nodiscard]] std::vector<std::string> package_unknown_keys(std::string_view project);
 [[nodiscard]] const GamePackage* package_for(std::span<const GamePackage> packages, std::string_view path);
@@ -189,7 +217,7 @@ class PackageMounts {
 public:
     ~PackageMounts();
     [[nodiscard]] static std::shared_ptr<PackageMounts> open(std::string_view project);
-    [[nodiscard]] bool refresh(std::vector<GamePackage>& packages, std::string& error);
+    [[nodiscard]] bool refresh(std::vector<GamePackage>& packages, std::string& error, std::vector<PackageTools>* tools = nullptr);
 private:
     explicit PackageMounts(std::string project) : project_(std::move(project)) {}
     std::mutex refresh_mutex_;

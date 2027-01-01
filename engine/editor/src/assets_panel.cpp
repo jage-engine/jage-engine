@@ -891,6 +891,7 @@ private:
             size = size_text(it.size);
             if (it.modified_ns != 0) { char text[20]; platform::format_local(it.modified_ns, text); date = std::string(text, 16); date[10] = ' '; }
             if (!it.same_id.empty()) status = "same id as " + joined(it.same_id);
+            else if (it.waits()) status = it.waits_text();
             else if (!it.error.empty()) status = it.error;
             else if (!it.imported) status = it.in_flight ? "importing" : "pending";
         } else if (e.kind != Entry::Folder) type = e.kind == Entry::Script ? "script" : "prefab";
@@ -926,7 +927,8 @@ private:
             const std::string same = e.kind == Entry::Asset ? joined(index_->items()[e.at].same_id) : std::string();
             cell.set_attribute("class", std::string(selection_.contains(key) ? "jage-cell jage-cell--selected" : "jage-cell") + (same.empty() ? "" : " jage-cell--same-id"));
             cell.set_attribute("data-asset", key);
-            cell.set_attribute("tooltip", same.empty() ? key : key + "\nsame id as " + same);
+            const std::string waits = e.kind == Entry::Asset && index_->items()[e.at].waits() ? "\n" + index_->items()[e.at].waits_text() : std::string();
+            cell.set_attribute("tooltip", (same.empty() ? key : key + "\nsame id as " + same) + waits);
             cell.on_click = [this, &s, i](ui::Element& r) { clicked(s, r, i); };
             cell.on_context_menu = [this, &s, key](ui::Element& r, const ui::PointerEvent& at) { open_menu(s, r, at, key); };
             cell.on_drag_start = [this, &s, i](ui::Element&, ui::DragData& d) { return drag_entry(s, i, d); };

@@ -384,6 +384,7 @@ public:
     [[nodiscard]] bool walks_beside() const noexcept { return watch_in_background || walk_in_background; }
     void request_asset_poll() noexcept { asset_poll_requested_ = true; }  // the frame loop's next frame runs the watcher's pass, not a second later
     [[nodiscard]] bool asset_poll_requested() const noexcept { return asset_poll_requested_; }  // until a pass begins: one asked for during a pass follows it
+    void say_missing_tools();   // one Console line for each package of tools this engine lacks
     void write_index_beside();  // the index alone, for a watcher without a window: the manifest waits for a save or the close
     void take_asset_events();  // what the database did since the last call: its reports, the changed assets, the placed copies that follow a rebased model
     // The assets the polls imported again, changed or removed since the last call; a lone 0 when more than the list holds changed.
@@ -1341,6 +1342,7 @@ private:
     std::int64_t set_looked_ns_ = 0;
     void take_open_turn();
     std::int64_t asset_turn_ns_ = 0;      // the last turn's time
+    bool tools_unsaid_ = false;           // say_missing_tools() waits until every file is listed
     std::int64_t index_retry_ns_ = 0;     // no write of the asset index before it
     std::int64_t index_pause_ns_ = 0;     // since the last write that failed, 0: the last one went well
     bool asset_turns_raised_ = false;     // by the turns of a pass that is still open

@@ -61,6 +61,7 @@ if(NOT rc EQUAL 0 OR NOT key STREQUAL "0123456789ab-m${hash} sea 1.2.0 aaaaaaaaa
     message(FATAL_ERROR "a package's module in all four places gave \"${key}\" (${rc}):\n${err}")
 endif()
 refused("a module without a name" "" "${all}" "" "NAME is required")
+refused("a package of tools with a library for a player" "" "jage_module(LIBRARIES everywhere)" "sea 1.2.0 aaaaaaaaaaaa TOOLS" "its package has tool_files, so a game runs without it")
 refused("a name that is not the package's" "" "jage_module(NAME lake LIBRARIES everywhere)" "sea 1.2.0 aaaaaaaaaaaa" "its package is sea 1\\.2\\.0")
 refused("a library in two places" "" "jage_module(LIBRARIES everywhere SERVER_LIBRARIES everywhere)" "sea 1.2.0 aaaaaaaaaaaa" "everywhere is listed twice; a library has one place")
 refused("a client library that links a server library" "target_link_libraries(client PRIVATE server)" "${all}" "sea 1.2.0 aaaaaaaaaaaa"

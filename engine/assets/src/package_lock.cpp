@@ -10,6 +10,7 @@
 #include "jage/scripting/abi_layout.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cinttypes>
 #include <cstdio>
 #include <cstdlib>
@@ -104,6 +105,25 @@ bool requirements_of(const Value* v, std::vector<PackageRequirement>& out, std::
     std::ranges::sort(out, {}, &PackageRequirement::name);
     return true;
 }
+constinit std::atomic<bool (*)(std::string_view)> g_engine_reads{nullptr};
+// The rows of tool_files, of a descriptor or of the lock; `why` says what is wrong with them.
+bool tool_files_of(const Value& v, std::vector<PackageToolFile>& out, std::string& why) {
+    out.clear();
+    if (v.type() != Type::Array || v.as_array().empty()) { why = "tool_files must be a nonempty list of rows {\"ending\", \"name\"}"; return false; }
+    for (const Value& row : v.as_array()) {
+        PackageToolFile f{text_of(row, "ending"), text_of(row, "name")};
+        if (row.type() != Type::Object || row.as_object().size() != 2 || f.ending.empty() || f.name.empty() ||
+            std::ranges::any_of(f.name, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7F; })) { why = "a row of tool_files is {\"ending\", \"name\"}, both text in one line"; return false; }
+        const bool letters = std::ranges::all_of(f.ending, [](char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_'; });
+        if (!letters || f.ending.front() != '.' || f.ending.back() == '.' || f.ending.find("..") != std::string::npos)
+            { why = "tool_files names the ending " + f.ending + ": an ending is a dot, then lower-case letters, digits, hyphens and underscores, as in .pattern.json"; return false; }
+        if (const auto reads = g_engine_reads.load(std::memory_order_acquire); reads != nullptr && reads(f.ending)) { why = "tool_files names the ending " + f.ending + ", which the engine reads itself: a build would leave out every such file of the game"; return false; }
+        if (std::ranges::find(out, f.ending, &PackageToolFile::ending) != out.end()) { why = "tool_files names the ending " + f.ending + " twice"; return false; }
+        out.push_back(std::move(f));
+    }
+    std::ranges::sort(out, {}, &PackageToolFile::ending);
+    return true;
+}
 bool same_requirements(const std::vector<PackageRequirement>& a, const std::vector<PackageRequirement>& b) {
     return std::ranges::equal(a, b, [](const PackageRequirement& x, const PackageRequirement& y) { return x.name == y.name && x.range.from == y.range.from && x.range.below == y.range.below; });
 }
@@ -135,6 +155,8 @@ bool string_list(const Value& v) {
     return v.type() == Type::Array && std::ranges::all_of(v.as_array(), [](const Value& x) { return x.type() == Type::String && !x.as_string().empty(); });
 }
 }  // namespace
+
+void set_ending_check(bool (*engine_reads)(std::string_view ending)) noexcept { g_engine_reads.store(engine_reads, std::memory_order_release); }
 
 bool parse_package_version(std::string_view text, std::string& normalized, bool two_numbers) {
     std::string candidate(text);
@@ -436,6 +458,12 @@ bool read_package_descriptor(std::string_view folder, PackageDescriptor& out, st
         if (!platform::exists(platform::join(full, "jage_module.cmake"))) return refuse("cmake_module must name a folder of the package that holds jage_module.cmake");
         out.cmake_module = x->as_string();
     }
+    if (const Value* x = d.find("tool_files"); x != nullptr && !before) {
+        if (std::string why; !tool_files_of(*x, out.tool_files, why)) return refuse(why);
+        if (d.find("cmake_module") == nullptr) return refuse("tool_files needs a cmake_module, the module whose tools open the files");
+        for (const std::string_view key : {"project", "assemblies", "assets", "android_java", "native_libraries", "server_native_libraries", "modules", "ios", "build_steps"})
+            if (d.find(key) != nullptr) return refuse("it has tool_files and " + std::string(key) + ": a package that brings something into the game leaves tool_files out, as the game does not run without it");
+    }
     if (how == DescriptorRead::Pack) {
         for (const std::string_view key : kPackedContentKeys)
             if (d.find(key) != nullptr) out.parts.emplace_back(key);
@@ -503,6 +531,8 @@ bool parse_package_lock(std::string_view text, PackageLock& out, std::string& er
             }
         }
         if (!requirements_of(row.find("dependencies"), p.dependencies, at, error)) return false;
+        if (const Value* x = row.find("tool_files"))
+            if (std::string why; !tool_files_of(*x, p.tool_files, why)) { error = at + ": " + why; return false; }
         if (!out.packages.empty() && out.packages.back().name >= p.name) { error = "packages.lock.json: packages are not sorted by name or name one twice (" + p.name + ")"; return false; }
         out.packages.push_back(std::move(p));
     }
@@ -536,6 +566,11 @@ std::string write_package_lock(const PackageLock& lock) {
             o.emplace_back("engine", Value(std::move(engine)));
         }
         add("cmake_module", p.cmake_module);
+        if (!p.tool_files.empty()) {
+            Array files;
+            for (const PackageToolFile& f : p.tool_files) files.emplace_back(Object{{"ending", Value(f.ending)}, {"name", Value(f.name)}});
+            o.emplace_back("tool_files", Value(std::move(files)));
+        }
         if (!p.dependencies.empty()) o.emplace_back("dependencies", requirements_value(p.dependencies));
         packages.emplace_back(std::move(o));
     }
@@ -653,11 +688,13 @@ bool package_lock_matches_rows(std::string_view project, const Value& dependenci
             PackageDescriptor d;
             std::string why;
             const std::string folder = locked_package_folder(project, p);
+            if (!p.tool_files.empty() && !folder.empty() && !platform::exists(folder)) continue;
             if (folder.empty() || !read_package_descriptor(folder, d, why)) { reason = "the path package " + p.name + " cannot be read (" + why + ")"; return false; }
             if (d.version != p.version) { reason = "the path package " + p.name + " is " + d.version + " now, the lock holds " + p.version; return false; }
             if (!same_requirements(d.dependencies, p.dependencies)) { reason = "the dependencies of the path package " + p.name + " changed"; return false; }
             if (d.prefix != p.prefix) { reason = "the prefix of the path package " + p.name + " changed"; return false; }
             if (d.has_engine != p.has_engine || d.engine.from != p.engine.from || d.engine.below != p.engine.below) { reason = "the engine range of the path package " + p.name + " changed"; return false; }
+            if (d.tool_files != p.tool_files) { reason = "the tool_files of the path package " + p.name + " changed"; return false; }
         }
     }
     return true;

@@ -19,7 +19,9 @@ enum class AssetSort : std::uint8_t { Name, Type, Date, Size };
 [[nodiscard]] bool parse_asset_sort(std::string_view text, AssetSort& out) noexcept;
 
 struct AssetItem {
-    std::string path, name, type;   // type: "material" of a .material.json, else the importer's kind
+    std::string path, name, type;   // type: "material" of a .material.json, a tool file's name for people, else the importer's kind
+    std::string module;             // the package whose tools open it, of a tool file
+    bool module_held = false;       // this engine holds that package's module
     std::string name_key;           // text::natural_key of the name
     std::string fold;               // text::fold_for_search of the path
     std::uint32_t fold_name = 0;    // where the name starts in fold
@@ -31,6 +33,8 @@ struct AssetItem {
     bool imported = false, in_flight = false;
     std::string error;
     std::vector<std::string> same_id;  // the other files that give its id too, or one of its parts' (command asset.new_id)
+    [[nodiscard]] bool waits() const noexcept { return !module.empty() && !module_held; }
+    [[nodiscard]] std::string waits_text() const { return "opens with the module " + module + ", which is not in this engine"; }
 };
 struct AssetFolder {
     std::string path, name, name_key;

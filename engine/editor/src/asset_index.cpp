@@ -104,6 +104,11 @@ void AssetIndex::rebuild(const assets::Database::Contents& of) {
         i.imported = r.imported;
         i.in_flight = r.in_flight;
         i.error = r.error;
+        if (const assets::ToolFile tool = of.tools != nullptr ? assets::tool_file_of(*of.tools, r.path) : assets::ToolFile{}) {
+            i.type = tool.kind->name;
+            i.module = tool.package->name;
+            i.module_held = tool.package->held;
+        }
         const auto at = static_cast<std::uint32_t>(items_.size());
         folders_[i.folder].assets.push_back(at);
         item_at_.emplace(i.path, at);
@@ -166,7 +171,7 @@ std::vector<std::uint32_t> AssetIndex::search(std::string_view query, std::strin
         const AssetItem& it = items_[i];
         const std::string_view kind_text = assets::kind_name(it.kind);
         if (!kind.empty() && kind_text != kind) continue;
-        if (!types.empty() && std::none_of(types.begin(), types.end(), [&](const std::string& t) { return it.type.starts_with(t) || kind_text.starts_with(t); })) continue;
+        if (!types.empty() && std::none_of(types.begin(), types.end(), [&](const std::string& t) { return (it.module.empty() ? it.type.starts_with(t) : text::fold_for_search(it.type).starts_with(t)) || kind_text.starts_with(t); })) continue;
         const std::string_view path = it.fold, name = path.substr(it.fold_name);
         std::size_t rank = words.empty() || (pattern(words.front()) ? in_name(words.front(), name) : name.starts_with(words.front())) ? 0 : 1;
         bool found = true;
@@ -367,6 +372,7 @@ CommandResult asset_list(Session& s, const CommandArgs& a) {
         const AssetItem& it = index.items()[i];
         Object row{{"path", Value(it.path)}, {"id", Value(it.id.str())}, {"type", Value(it.type)}, {"size", Value(static_cast<std::int64_t>(it.size))}, {"modified_ns", Value(it.modified_ns)}};
         if (!it.same_id.empty()) row.emplace_back("same_id", Value(Array(it.same_id.begin(), it.same_id.end())));
+        if (!it.module.empty()) { row.emplace_back("module", Value(it.module)); row.emplace_back("module_held", Value(it.module_held)); }
         list.emplace_back(std::move(row));
     }
     return CommandResult::success(Value(Object{{"folders", Value(std::move(folders))}, {"assets", Value(std::move(list))}}));

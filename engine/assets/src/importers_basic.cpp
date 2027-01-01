@@ -1,7 +1,10 @@
 // Importers for documents and sources: JSON is validated and copied; C++ and C# sources are listed.
+#include <algorithm>
 #include <mutex>
+#include <span>
 
 #include "jage/assets/assets.hpp"
+#include "jage/assets/packages.hpp"
 #include "jage/assets/sprite_atlas.hpp"
 #include "jage/platform/file.hpp"
 
@@ -67,9 +70,16 @@ void import_buffer(const ImportInput& in, ImportOutput& out) {
 
 }  // namespace
 
+namespace {
+std::vector<std::string>& basic_endings() {
+    static std::vector<std::string> endings;
+    return endings;
+}
+}  // namespace
 void register_basic_importers() {
     static std::once_flag once;
     std::call_once(once, [] {
+        const std::size_t first = importers().size();
         Importer document{"document", {".json", ".jage", ".scene", ".prefab", ".material", ".graph"}, 1, Kind::Document, &import_document};
         document.path_key_version = [](std::string_view path) { return is_material_path(path) ? material_file_check_version() : 0u; };
         register_importer(std::move(document));
@@ -93,7 +103,21 @@ void register_basic_importers() {
         register_vector_importer();
         register_vox_importer();
         register_light_profile_importer();
+        const std::span<const Importer> own = importers().subspan(first);
+        for (const Importer& i : own) basic_endings().insert(basic_endings().end(), i.extensions.begin(), i.extensions.end());
     });
 }
+bool engine_reads_ending(std::string_view ending) {
+    // the engine's own files of a project: to the importers they are all .json, and what reads them asks for the whole ending
+    static constexpr std::string_view kOwn[] = {
+        ".actions.json", ".animgraph.json", ".avatar.json", ".avatarmask.json", ".bank.json", ".clip.json", ".cloth.json", ".diffusion.json", ".effectchain.json", ".graph.json", ".layers.json",
+        ".lock.json", ".manifest.json", ".material.json", ".mixer.json", ".movemod.json", ".music.json", ".network.json", ".panel.json", ".particles.json", ".physicsmaterial.json", ".posedb.json",
+        ".profile.json", ".provenance.json", ".ragdoll.json", ".rendertexture.json", ".sequence.json", ".settings.json", ".shadergraph.json", ".shadersubgraph.json", ".skybox.json",
+        ".soundgroup.json", ".spriteatlas.json", ".surfacetable.json", ".textureset.json", ".vfxgraph.json", ".vfxsubgraph.json", ".volume.json", ".waykind.json"};
+    register_basic_importers();
+    return std::ranges::find(basic_endings(), ending) != basic_endings().end() || std::ranges::find(kOwn, ending) != std::end(kOwn);
+}
+
+namespace { [[maybe_unused]] const bool g_packages_ask = (set_ending_check(&engine_reads_ending), true); }
 
 }  // namespace jage::assets

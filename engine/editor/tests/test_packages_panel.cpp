@@ -144,6 +144,37 @@ JAGE_TEST(panels, play_scene_of_a_project_whose_engine_module_is_missing_keeps_t
     JAGE_CHECK(!r.ok && has(r.error, "package sea 1.0.0 brings an engine module") && !s.playing() && s.active()->name == "here" && s.document("cellar") == nullptr);
 }
 
+// A file of a module this engine lacks: the project opens and plays, each with one line, and the asset list names the file and its module.
+JAGE_TEST(panels, a_project_with_a_file_of_a_missing_tool_module_opens_and_plays) {
+    const NoBatch no_batch;
+    PackageWorld w("play-tool-module");
+    JAGE_CHECK(w.make({pack(w.dir, "tone", "1.0.0")}));
+    const std::string tailor = p::join(w.dir, "repo/tailor");
+    JAGE_CHECK(write(p::join(tailor, "package.json"), R"({"name":"tailor","version":"1.0.0","licence":"MIT","cmake_module":"module","tool_files":[{"ending":".pattern.json","name":"Sewing pattern"}]})") &&
+               write(p::join(tailor, "module/jage_module.cmake"), "# none\n") && write(p::join(w.game, "assets/wear/coat.pattern.json"), "{}\n"));
+    const p::ProcessResult added = cli({"package", "add", "../tailor", "--project", w.game}, w.environment());
+    if (added.exit_code != 0) std::printf("    %s%s\n", added.stdout_text.c_str(), added.stderr_text.c_str());
+    JAGE_CHECK(added.exit_code == 0);
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    const auto lines = [&s] { return std::ranges::count_if(s.console(), [](const ed::ConsoleEntry& e) { return has(e.message, "module tailor 1.0.0 is not in this engine: 1 file waits"); }); };
+    JAGE_CHECK(s.open_project(w.game, error) && lines() == 1 && s.run("asset.scan").ok);
+    const ed::CommandResult listed = s.run("asset.list", obj({{"folder", j::Value("wear")}}));
+    const j::Value* const files = listed.value.find("assets");
+    JAGE_CHECK(listed.ok && files != nullptr && files->as_array().size() == 1);
+    if (files != nullptr && files->as_array().size() == 1) {
+        const j::Value& coat = files->as_array()[0];
+        JAGE_CHECK(coat.find("type")->as_string() == "Sewing pattern" && coat.find("module") != nullptr && coat.find("module")->as_string() == "tailor" && !coat.find("module_held")->as_bool());
+    }
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("here")}})).ok && s.save_all(error));
+    const auto before = lines();
+    const ed::CommandResult played = s.run("play.start", obj({{"compile", j::Value(false)}}));
+    if (!played.ok) std::printf("    %s\n", played.error.c_str());
+    JAGE_CHECK(played.ok && s.playing() && lines() == before + 1);
+    (void)s.run("play.stop");
+}
+
 JAGE_TEST(panels, the_packages_page_adds_updates_and_restores_from_a_stand_in_feed) {
     const NoBatch no_batch;
     PackageWorld w("packages-page");

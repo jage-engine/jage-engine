@@ -320,6 +320,7 @@ void register_ui_text_check(UiTextCheck check, std::uint32_t (*version)()) noexc
 [[nodiscard]] UiTextCheck registered_ui_text_check() noexcept;
 [[nodiscard]] std::uint32_t ui_text_check_version() noexcept;  // 0 without a check
 void register_basic_importers();  // documents and sources; `Database::open` calls it, other modules add theirs
+[[nodiscard]] bool engine_reads_ending(std::string_view ending);  // whether one of those importers lists it, as ".png", or the engine names its own files so, as ".material.json"
 [[nodiscard]] const Importer* importer_for(std::string_view path) noexcept;
 // True when no importer lists the file's extension and the raw importer takes it (a typo such as `model.glbb` ends here).
 [[nodiscard]] bool tracked_by_fallback(std::string_view path) noexcept;
@@ -863,8 +864,11 @@ public:
         SharedIndex by_path, by_id, by_folded;  // by_folded: only where the volume folds case
         std::shared_ptr<const std::vector<std::string>> folders;
         std::uint64_t revision = 0, folders_revision = 0;
+        std::shared_ptr<const std::vector<PackageTools>> tools;
     };
     [[nodiscard]] Contents contents() const;
+    // The packages that are needed for their tools alone, with the files those tools work on.
+    [[nodiscard]] std::shared_ptr<const std::vector<PackageTools>> tools() const;
     // Tool-thread only: returns a direct view of the internal records without locking.
     [[nodiscard]] const std::deque<AssetRecord>& records() const noexcept JAGE_LIFETIMEBOUND { return records_; }
     // Tool-thread only: the folders below assets/ as the last pass saw them, the empty ones too, sorted by path.
@@ -1058,6 +1062,7 @@ private:
     std::unique_ptr<DerivationCache::UseSession> use_;
     std::deque<AssetRecord> records_;
     std::shared_ptr<const std::vector<std::string>> folders_ = std::make_shared<const std::vector<std::string>>();
+    std::shared_ptr<const std::vector<PackageTools>> tools_ = std::make_shared<const std::vector<PackageTools>>();
     std::atomic<std::uint64_t> folders_revision_{0};
     std::shared_ptr<std::atomic<std::size_t>> live_snapshots_ = std::make_shared<std::atomic<std::size_t>>(0);
     Published published_;  // immutable snapshots returned by find/find_path/lookup
@@ -1136,6 +1141,8 @@ private:
     [[nodiscard]] static Under under_settings(const platform::ResolvedRoot& project, const AssetRecord& r, const ManifestEntry* entry);
     [[nodiscard]] bool imported_under_settings(AssetRecord& r, const ManifestEntry* entry) const;
 };
+// The same lines of an open project, from the records a pass made (`listed()`): no file and no folder is read.
+[[nodiscard]] std::vector<std::string> missing_tools_lines(const Database& database);
 
 [[nodiscard]] std::string_view kind_name(Kind k) noexcept;
 

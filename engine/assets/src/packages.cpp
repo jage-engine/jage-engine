@@ -28,7 +28,7 @@ std::string field(const Value& v, std::string_view key) {
 constexpr std::string_view kDeclarationKeys[] = {"name", "version", "prefix", "path", "overrides"};
 constexpr std::string_view kDependencyKeys[] = {"name", "range", "feed", "git", "rev", "subfolder", "path", "prefix", "overrides"};
 constexpr std::string_view kDescriptorKeys[] = {"name", "version", "display_name", "description", "author", "licence", "notices", "prefix", "engine", "platforms", "dependencies",
-                                                "project", "assemblies", "tests", "assets", "android_java", "native_libraries", "server_native_libraries", "modules", "ios", "cmake_module", "tool_parts", "build_steps"};
+                                                "project", "assemblies", "tests", "assets", "android_java", "native_libraries", "server_native_libraries", "modules", "ios", "cmake_module", "tool_files", "tool_parts", "build_steps"};
 // The keys a packages row's package.json is read with: the format's keys this engine does not read are warnings there, as before.
 constexpr std::string_view kDescriptorKeysOfBefore[] = {"name", "version", "display_name", "description", "author", "licence", "prefix", "engine", "dependencies", "project", "assets", "android_java"};
 // The folder a declaration names: below the project for a path, else the installed one; "" for a path that is not relative to the project.
@@ -181,6 +181,7 @@ bool mount_package(std::string_view project, GamePackage& p, const PackageDescri
     p.assemblies = d.assemblies;
     p.tests = d.tests;
     p.android_java = d.android_java;
+    p.tool_files = d.tool_files;
     p.tool_parts = d.tool_parts;
     p.build_steps = d.build_steps;
     p.platforms = d.platforms;
@@ -344,8 +345,13 @@ bool read_locked_packages(std::string_view project, const Value& dependencies, c
     return read_locked_packages(project, dependencies, lock, links, packages, error);
 }
 bool read_locked_packages(std::string_view project, const Value& dependencies, const PackageLock& lock, std::span<const PackageLink> links, std::vector<GamePackage>& packages,
-                          std::string& error) {
+                          std::string& error, std::vector<PackageTools>* tools) {
     packages.clear();
+    const auto note_tools = [tools](const std::string& name, const std::string& version, const std::vector<PackageToolFile>& files) {
+        if (tools == nullptr || files.empty()) return;
+        const bool held = std::ranges::any_of(core::modules(), [&](const core::ModuleIdentity& m) { return m.name == name; });
+        tools->push_back({name, version, held, files});
+    };
     for (const PackageLink& link : links)
         if (locked_package(lock, link.name) == nullptr) { error = "package " + link.name + " is linked, and packages.lock.json does not hold it: jage package unlink " + link.name; return false; }
     std::set<std::string> prefixes;
@@ -366,6 +372,7 @@ bool read_locked_packages(std::string_view project, const Value& dependencies, c
             if (!prefixes.insert(p.prefix).second) { error = "packages " + name + " and another one share the prefix " + p.prefix; return false; }
             if (!d.project.empty()) p.reference = platform::join(p.folder, d.project);
             if (!mount_package(project, p, d, row != nullptr ? row->find("overrides") : nullptr, error) || !msbuild_nameable(p, error)) return false;
+            note_tools(p.name, p.version, p.tool_files);
             packages.push_back(std::move(p));
             continue;
         }
@@ -374,6 +381,7 @@ bool read_locked_packages(std::string_view project, const Value& dependencies, c
         if (l->source == "path") p.location = l->path;
         if (p.folder.empty()) { error = "package " + name + ": path must be relative to the project"; return false; }
         if (!platform::is_directory(p.folder)) {
+            if (!l->tool_files.empty()) { note_tools(l->name, l->version, l->tool_files); continue; }
             error = l->source == "path" ? "package " + name + ": its folder " + l->path + " does not exist"
                                         : "package " + name + " " + l->version + " is not in the package store " + package_store_directory() + ": run jage package restore";
             return false;
@@ -387,6 +395,7 @@ bool read_locked_packages(std::string_view project, const Value& dependencies, c
         if (!mount_package(project, p, d, row != nullptr ? row->find("overrides") : nullptr, error) || !msbuild_nameable(p, error)) return false;
         if (const Value* grants = row != nullptr ? row->find("ios_plist_grants") : nullptr; grants != nullptr && grants->type() == core::json::Type::Array)
             for (const Value& g : grants->as_array()) p.ios_plist_grants.push_back(g.as_string());
+        note_tools(p.name, p.version, p.tool_files);
         packages.push_back(std::move(p));
     }
     CodeNames names;
@@ -406,8 +415,9 @@ bool read_locked_packages(std::string_view project, const Value& dependencies, c
     }
     return true;
 }
-bool read_packages(std::string_view project, std::vector<GamePackage>& packages, std::string& error) {
+bool read_packages(std::string_view project, std::vector<GamePackage>& packages, std::string& error, std::vector<PackageTools>* tools) {
     packages.clear();
+    if (tools != nullptr) tools->clear();
     ProjectPackages declared;
     if (!read_project_packages(project, declared, error)) return false;
     if (declared.mode == ProjectPackages::Mode::None) return true;
@@ -420,7 +430,19 @@ bool read_packages(std::string_view project, std::vector<GamePackage>& packages,
     }
     std::string reason;
     if (!package_lock_current(project, declared.rows, declared.lock, running_package_engine(), reason)) { error = "packages.lock.json is stale: " + reason + ": run jage package resolve"; return false; }
-    return read_locked_packages(project, declared.rows, declared.lock, packages, error);
+    std::vector<PackageLink> links;
+    return read_package_links(project, links, error) && read_locked_packages(project, declared.rows, declared.lock, links, packages, error, tools);
+}
+ToolFile tool_file_of(std::span<const PackageTools> tools, std::string_view path) noexcept {
+    const auto ends = [path](std::string_view ending) {
+        return path.size() > ending.size() && path[path.size() - ending.size() - 1] != '/' &&
+               std::ranges::equal(path.substr(path.size() - ending.size()), ending, [](char a, char b) { return (a >= 'A' && a <= 'Z' ? a + 32 : a) == b; });
+    };
+    ToolFile out;
+    for (const PackageTools& t : tools)
+        for (const PackageToolFile& f : t.files)
+            if ((out.kind == nullptr || f.ending.size() > out.kind->ending.size()) && ends(f.ending)) out = {&t, &f};
+    return out;
 }
 std::vector<EngineModule> running_engine_modules() {
     std::vector<EngineModule> out;
@@ -429,7 +451,7 @@ std::vector<EngineModule> running_engine_modules() {
 }
 bool packages_have_modules(std::span<const GamePackage> packages, std::span<const EngineModule> held, std::string_view holder, std::string& error) {
     for (const GamePackage& p : packages) {
-        if (std::ranges::find(p.parts, "cmake_module") == p.parts.end()) continue;
+        if (std::ranges::find(p.parts, "cmake_module") == p.parts.end() || !p.tool_files.empty()) continue;
         const auto it = std::ranges::find(held, p.name, &EngineModule::name);
         std::string version;
         const bool same_version = it != held.end() && parse_package_version(it->version, version, true) && version == p.version;
@@ -503,9 +525,9 @@ PackageMounts::~PackageMounts() {
     for (const auto& root : roots_) platform::unmount(root);
     mounted_projects.erase(project_);
 }
-bool PackageMounts::refresh(std::vector<GamePackage>& packages, std::string& error) {
+bool PackageMounts::refresh(std::vector<GamePackage>& packages, std::string& error, std::vector<PackageTools>* tools) {
     const std::lock_guard refresh_lock(refresh_mutex_);
-    if (!read_packages(project_, packages, error)) return false;
+    if (!read_packages(project_, packages, error, tools)) return false;
     const std::lock_guard lock(mount_mutex);
     std::vector<std::string> roots;
     for (const GamePackage& p : packages) {

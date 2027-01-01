@@ -361,3 +361,57 @@ JAGE_TEST(packages, a_package_with_an_engine_module_needs_an_engine_that_holds_i
     native.module_commit = "bbbbbbbbbbbb";
     JAGE_CHECK(!a::packages_have_modules({&native, 1}, same, "this engine", error) && error.find("of commit bbbbbbbbbbbb, and this engine has it of commit aaaaaaaaaaaa") != error.npos);
 }
+
+// A project with files of a module this engine lacks: its package is needed for its tools alone, so nothing stops, and one line names the module.
+JAGE_TEST(packages, a_package_of_tools_names_its_files_and_stops_nothing_where_its_module_is_missing) {
+    PackagesFixture f;
+    const std::string tools = p::join(f.temp.path(), "tailor");
+    const auto describe = [&](std::string_view more) { return f.write(p::join(tools, "package.json"), R"({"name":"tailor","version":"1.0.0","licence":"MIT","cmake_module":"cmake")" + std::string(more) + "}"); };
+    constexpr std::string_view kRows = R"(,"tool_files":[{"ending":".pattern.json","name":"Sewing pattern"},{"ending":".cut","name":"Cut"}])";
+    JAGE_CHECK(describe(kRows) && f.write(p::join(tools, "cmake/jage_module.cmake"), "# none\n") && f.write(p::join(tools, "lib/Kit.dll"), "il"));
+    a::PackageDescriptor d;
+    std::string error;
+    JAGE_CHECK(a::read_package_descriptor(tools, d, error) && d.tool_files == (std::vector<a::PackageToolFile>{{".cut", "Cut"}, {".pattern.json", "Sewing pattern"}}));
+    Value rows;
+    jage::core::json::ParseError pe;
+    JAGE_CHECK(jage::core::json::parse(R"([{"name":"tailor","path":"../tailor"}])", rows, pe));
+    a::PackageLock lock;
+    a::LockedPackage row;
+    row.name = "tailor"; row.version = "1.0.0"; row.source = "path"; row.path = "../tailor"; row.tool_files = d.tool_files;
+    lock.roots = a::package_roots_hash(rows); lock.order = {"tailor"}; lock.packages = {row};
+    JAGE_CHECK(f.write(p::join(f.game, "project.json"), R"({"format":"jage-project","version":1,"name":"Game","dependencies":[{"name":"tailor","path":"../tailor"}]})") &&
+               f.write(p::join(f.game, a::kPackageLockFile), a::write_package_lock(lock)) && f.write(p::join(f.game, "assets/wear/Coat.PATTERN.json"), "{}") &&
+               f.write(p::join(f.game, "assets/wear/coat.cut"), "cut") && f.write(p::join(f.game, "assets/wear/coat.json"), "{}"));
+    // with the package's folder there and, as on a machine without it, from the lock alone
+    for (const bool installed : {true, false}) {
+        if (!installed) JAGE_CHECK(p::remove_directory(tools));
+        std::vector<a::GamePackage> packages;
+        std::vector<a::PackageTools> named;
+        JAGE_CHECK(a::read_packages(f.game, packages, error, &named) && packages.size() == (installed ? 1u : 0u) && named.size() == 1 && !named[0].held);
+        JAGE_CHECK(a::packages_have_modules(packages, {}, "this engine", error) && a::project_has_modules(f.game, error));
+        const a::ToolFile coat = a::tool_file_of(named, "wear/Coat.PATTERN.json");
+        JAGE_CHECK(coat && coat.package->name == "tailor" && coat.kind->name == "Sewing pattern" && !a::tool_file_of(named, "wear/coat.json") && !a::tool_file_of(named, "wear/.cut"));
+        JAGE_CHECK(a::missing_tools_lines(f.game) ==
+                   std::vector<std::string>{"module tailor 1.0.0 is not in this engine: 2 files wait for its tools (Cut 1, Sewing pattern 1), and the game plays and builds without them"});
+        a::Database db(f.game);
+        JAGE_CHECK(db.open());
+        db.scan();
+        JAGE_CHECK(db.issues().empty() && db.tools()->size() == 1 && db.find_path("wear/coat.cut") != nullptr);
+        if (installed) continue;
+        // the open project's records answer: a file on the drive that no pass has met yet is not looked for
+        const std::string late = p::join(f.game, "assets/wear/vest.cut");
+        JAGE_CHECK(db.listed() && f.write(late, "cut") && a::missing_tools_lines(db) ==
+                   std::vector<std::string>{"module tailor 1.0.0 is not in this engine: 2 files wait for its tools (Cut 1, Sewing pattern 1), and the game plays and builds without them"});
+        db.scan();
+        const std::vector<std::string> lines = a::missing_tools_lines(db);
+        JAGE_CHECK(lines.size() == 1 && lines[0].find("3 files wait for its tools (Cut 2, Sewing pattern 1)") != lines[0].npos);
+    }
+    // what brings something into the game, an ending the engine reads and a list without a module are refused
+    JAGE_CHECK(f.write(p::join(tools, "cmake/jage_module.cmake"), "# none\n") && f.write(p::join(tools, "lib/Kit.dll"), "il"));
+    JAGE_CHECK(describe(std::string(kRows) + R"(,"assemblies":["lib/Kit.dll"])") && !a::read_package_descriptor(tools, d, error) && error.find("it has tool_files and assemblies") != error.npos);
+    // without the package the game would play and build without these assets, and nobody would be told
+    JAGE_CHECK(p::create_directories(p::join(tools, "art")) && describe(std::string(kRows) + R"(,"assets":"art")") && !a::read_package_descriptor(tools, d, error) && error.find("it has tool_files and assets") != error.npos);
+    JAGE_CHECK(describe(R"(,"tool_files":[{"ending":".png","name":"Picture"}])") && !a::read_package_descriptor(tools, d, error) && error.find(".png, which the engine reads itself") != error.npos);
+    JAGE_CHECK(describe(R"(,"tool_files":[{"ending":".material.json","name":"Material"}])") && !a::read_package_descriptor(tools, d, error) && error.find(".material.json, which the engine reads itself") != error.npos);
+    JAGE_CHECK(describe(R"(,"tool_files":[{"ending":"cut","name":"Cut"}])") && !a::read_package_descriptor(tools, d, error) && error.find("the ending cut") != error.npos);
+}

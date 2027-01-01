@@ -90,7 +90,13 @@ int assets_command(std::span<const std::string_view> args) {
         // references to an id a record gave up for its manifest entry's: they reach nothing until re-pointed
         for (const StaleReference& r : stale_references(db)) std::printf("  issue %s\n", stale_reference_text(r).c_str());
         if (sub == "status") {
-            for (const AssetRecord& r : db.records()) std::printf("  %s %-8s %s%s\n", r.id.str().c_str(), std::string(kind_name(r.kind)).c_str(), r.path.c_str(), r.imported ? (tracked_by_fallback(r.path) ? " (raw data: no importer for its extension)" : "") : " (placeholder)");
+            const auto tools = db.tools();
+            for (const AssetRecord& r : db.records()) {
+                const ToolFile tool = tool_file_of(*tools, r.path);
+                const std::string note = tool ? " (" + tool.kind->name + ": opens with the module " + tool.package->name + (tool.package->held ? ")" : ", which is not in this engine)")
+                                         : !r.imported ? " (placeholder)" : tracked_by_fallback(r.path) ? " (raw data: no importer for its extension)" : "";
+                std::printf("  %s %-8s %s%s\n", r.id.str().c_str(), std::string(kind_name(r.kind)).c_str(), r.path.c_str(), note.c_str());
+            }
             const std::vector<std::string> unlisted = db.unlisted_sources();
             for (const std::string& u : unlisted) std::printf("  unlisted %s\n", u.c_str());
             if (!unlisted.empty()) code = 1;

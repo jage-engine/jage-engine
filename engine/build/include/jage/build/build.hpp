@@ -172,7 +172,7 @@ struct BuildResult {
     std::vector<PackReport> packs;
     std::vector<std::string> warnings;
     std::vector<std::string> shaped_lamp_documents;  // the shipped documents with a lamp that carries a cookie or an IES profile, sorted
-    std::vector<std::string> excluded_assets;  // paths omitted by scene or graph selection
+    std::vector<std::string> excluded_assets;  // paths omitted by scene or graph selection, or as the files of tools
     std::string layout_hash;
     std::uint64_t imports_run = 0, meshes_derived = 0, clips_derived = 0;
     struct ModelSource {

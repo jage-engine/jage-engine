@@ -1,6 +1,7 @@
 // Development-only scenes: byte-identical shipping output, player scene lookup/load, boot validation, pack layout and shader census (manual 28).
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -11,6 +12,7 @@
 #include "shader_census.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
+#include "jage/assets/packages.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/engine_mark.hpp"
 #include "jage/build/export_package.hpp"
@@ -769,6 +771,37 @@ JAGE_TEST(development_scenes, globals_textures_stencil_and_unknown_shaders_besid
     o.out = p::join(tmp.path(), "out-development");
     o.development = true;
     JAGE_CHECK(!listed_build(o, after, error) && has(error, "assets/dev/odd.material.json") && has(error, "unknown material shader"));
+}
+
+// The files of a module this engine lacks stay out of a build, which says so in one line and goes on.
+JAGE_TEST(development_scenes, files_of_a_missing_tool_module_stay_out_of_the_build) {
+    jage::renderer::link_renderer_components();
+    const jage::test::TempDir tmp("dev-scenes-tools", false);
+    const std::string project = p::join(tmp.path(), "project");
+    build_base_fixture(project);
+    std::string error, text;
+    j::Value doc, rows;
+    j::ParseError pe;
+    JAGE_CHECK(j::parse(R"([{"name":"tailor","path":"../tailor"}])", rows, pe) && p::read_text(p::join(project, "project.json"), text) && j::parse(text, doc, pe));
+    jage::assets::PackageLock lock;
+    jage::assets::LockedPackage row;
+    row.name = "tailor"; row.version = "1.0.0"; row.source = "path"; row.path = "../tailor"; row.tool_files = {{".pattern.json", "Sewing pattern"}};
+    lock.roots = jage::assets::package_roots_hash(rows); lock.order = {"tailor"}; lock.packages = {row};
+    doc.set("dependencies", std::move(rows));
+    JAGE_CHECK(p::write_text(p::join(project, "project.json"), j::write(doc)) && p::write_text(p::join(project, "packages.lock.json"), jage::assets::write_package_lock(lock)) &&
+               p::create_directories(p::join(project, "assets/wear")) && p::write_text(p::join(project, "assets/wear/coat.pattern.json"), "{}\n") &&
+               p::write_text(p::join(project, "assets/wear/coat.json"), "{}\n"));
+    b::testing::list_sources(project);
+    b::BuildOptions o;
+    o.project = project;
+    o.platform = b::host_platform();
+    o.runtime = make_runtime(p::join(tmp.path(), "runtime"));
+    o.out = p::join(tmp.path(), "out");
+    b::BuildResult r;
+    const bool built = listed_build(o, r, error);
+    if (!built) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(built && std::ranges::count_if(r.warnings, [](const std::string& w) { return has(w, "module tailor 1.0.0 is not in this engine: 1 file waits for its tools"); }) == 1);
+    JAGE_CHECK(std::ranges::find(r.excluded_assets, "wear/coat.pattern.json") != r.excluded_assets.end() && std::ranges::find(r.excluded_assets, "wear/coat.json") == r.excluded_assets.end());
 }
 
 // Bug: a shipped dev/arena lost its mask to the development scene dev above it, and a shipped main took the files of main/greybox below it along.

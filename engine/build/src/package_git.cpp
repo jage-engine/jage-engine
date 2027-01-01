@@ -434,7 +434,7 @@ bool check_out(Git& g, std::string_view commit, std::string_view rev, std::strin
     for (const ExportFile& f : files)
         if (!platform::set_read_only(platform::join(partial, f.path.substr(kPackageFolder.size() + 1)))) { error = "cannot make a file of " + partial + " read-only"; return false; }
     out.name = d.name; out.version = d.version; out.source = "git"; out.git = g.url; out.rev = std::string(rev); out.subfolder = std::string(subfolder); out.commit = std::string(commit);
-    out.prefix = d.prefix; out.has_engine = d.has_engine; out.engine = d.engine; out.dependencies = d.dependencies;
+    out.prefix = d.prefix; out.has_engine = d.has_engine; out.engine = d.engine; out.dependencies = d.dependencies; out.tool_files = d.tool_files;
     return true;
 }
 

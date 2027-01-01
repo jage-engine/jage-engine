@@ -718,7 +718,8 @@ struct Collected {
         if (!input.empty()) meta.inputs.emplace(input);
     }
     scene::LeftOutFiles left_out;  // the scenes and asset files omitted by this build
-    std::vector<std::string> excluded_assets;  // sorted asset paths omitted by scene or graph selection
+    std::vector<std::string> excluded_assets;  // sorted asset paths omitted by scene or graph selection, or as the files of tools
+    bool excluded_tool_files = false;
     std::set<std::string> start_items;  // the keys of the items a start reads (manual 28, "Read ahead")
 };
 
@@ -1011,6 +1012,7 @@ struct ExcludedAssetsResult {
     std::vector<bool> excluded_asset;
     std::set<std::string> excluded_paths;
     std::set<std::uint64_t> excluded_ids;
+    bool tool_files = false;  // some of them are files of tools
     std::set<std::string> renderer_shaders;
 };
 
@@ -1059,6 +1061,15 @@ bool compute_excluded_assets(const std::string& root, const scene::Project& p, P
     out.excluded_asset.assign(db.records().size(), false);
     out.excluded_paths.clear();
     out.excluded_ids.clear();
+    // the files of tools are no part of a game, whether this engine holds the tools or not
+    if (const auto tools = db.tools(); !tools->empty())
+        for (std::size_t i = 0; i < db.records().size(); ++i)
+            if (assets::tool_file_of(*tools, db.records()[i].path)) {
+                out.excluded_asset[i] = true;
+                out.excluded_paths.insert(db.records()[i].path);
+                out.excluded_ids.insert(db.records()[i].id.value);
+                out.tool_files = true;
+            }
     std::vector<std::string> keep_asset_rules;
     const auto read_keep_assets = [&](const Value& settings_obj) -> bool {
         if (settings_obj.type() != Type::Object) return true;
@@ -1497,6 +1508,7 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
     c.uses.document_refs.clear();
     c.start_items = start_items(p, db, resolve, regions, prefabs_of, globals, build_profile, server);
     c.excluded_assets.assign(excluded_paths.begin(), excluded_paths.end());
+    c.excluded_tool_files = excluded.tool_files;
     if (stats != nullptr) stats->excluded_assets = c.excluded_assets;
     for (const std::string& path : c.excluded_assets) c.left_out.paths.push_back("assets/" + path);
     std::ranges::sort(c.left_out.paths);
@@ -4352,6 +4364,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
     for (const std::string& unknown : project.unknown_keys()) result.warnings.push_back(unknown);
     for (const std::string& unknown : assets::package_unknown_keys(project.folder())) result.warnings.push_back(unknown);
     for (const std::string& link : assets::package_link_lines(project.folder())) result.warnings.push_back(link);
+    for (const std::string& line : assets::missing_tools_lines(project.folder())) result.warnings.push_back(line);
     if (o.profile != "desktop" && std::none_of(project.profiles().begin(), project.profiles().end(), [&](const scene::Profile& p) { return p.name == o.profile; })) { error = "project.json has no profile " + o.profile; return false; }
     const Value* profile_settings = nullptr;
     for (const scene::Profile& p : project.profiles()) if (p.name == o.profile) profile_settings = &p.settings;
@@ -4469,8 +4482,8 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             ex_line += (ex_line.empty() ? "" : ", ") + ep;
         }
         result.report.emplace_back("excluded_assets", Value(std::move(ex_arr)));
-        const bool graphs = std::ranges::any_of(c.excluded_assets, [](const auto& path) { return path.ends_with(".shadergraph.json"); });
-        result.report_lines.push_back((graphs ? "  excluded assets (" : "  excluded development assets (") + std::to_string(c.excluded_assets.size()) + "): " + ex_line);
+        const bool others = c.excluded_tool_files || std::ranges::any_of(c.excluded_assets, [](const auto& path) { return path.ends_with(".shadergraph.json"); });
+        result.report_lines.push_back((others ? "  excluded assets (" : "  excluded development assets (") + std::to_string(c.excluded_assets.size()) + "): " + ex_line);
     }
     run_after_collect_hook();
     if (!o.server) {

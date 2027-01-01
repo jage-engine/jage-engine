@@ -1544,6 +1544,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
     }
     if (assets_ == nullptr) log(core::Severity::Warning, "assets", "asset database did not open");
     if (std::string absent; !assets::project_has_modules(project_->folder(), absent)) log(core::Severity::Error, "packages", absent);
+    say_missing_tools();
     // the editor holds the project's index: a jage play beside it leaves the settled marks to this session (manual 10)
     if (assets_ != nullptr) (void)assets_->hold_owner();
     for (const build::MaterialShaderIssue& issue : o.shader_issues) log(issue.used ? core::Severity::Error : core::Severity::Warning, "build", issue.message);
@@ -2143,10 +2144,19 @@ void Session::take_asset_pass(std::uint64_t folders, std::size_t polled, bool tu
     if ((!turns || !assets_->pass_open()) && std::exchange(asset_turns_raised_, false)) touch("assets");  // once a pass: every panel follows it
 }
 
+// From the database's records; a session whose passes run beside its frames waits for the one that lists every file.
+void Session::say_missing_tools() {
+    const bool listed = assets_ != nullptr && assets_->listed();
+    tools_unsaid_ = assets_ != nullptr && !listed && walks_beside();
+    if (tools_unsaid_) return;
+    for (const std::string& line : listed ? assets::missing_tools_lines(*assets_) : assets::missing_tools_lines(project_->folder())) log(core::Severity::Info, "packages", line);
+}
+
 void Session::take_asset_turn(std::uint64_t folders, std::size_t raised) {
     asset_turn_ns_ = platform::monotonic_ns();
     take_asset_pass(folders, raised, true);
     if (assets_->pass_open()) return;
+    if (tools_unsaid_ && assets_->listed()) say_missing_tools();
     if (assets_->reads_on(kPassShare)) request_asset_poll();
     // no frame writes the index: a window's publish_assets() does it beside them
     if (in_window()) { if (assets_->take_index_due()) touch("assets"); }

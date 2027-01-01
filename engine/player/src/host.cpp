@@ -2045,6 +2045,7 @@ struct Host::Impl {
         if (std::string target; project.cache_outside(target)) core::emit(core::Severity::Warning, "player", "the project's cache folder is a link to " + target + ", outside the project; derived files are read and written there");
         for (const std::string& unknown : project.unknown_keys()) core::emit(core::Severity::Warning, "player", unknown);
         for (const std::string& unknown : assets::package_unknown_keys(project.folder())) core::emit(core::Severity::Warning, "player", unknown);
+        for (const std::string& line : assets::missing_tools_lines(project.folder())) core::emit(core::Severity::Info, "player", line);
         {
             const Value* prof = nullptr;
             for (const scene::Profile& pr : project.profiles()) if (pr.name == options.profile) prof = &pr.settings;

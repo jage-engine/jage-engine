@@ -359,12 +359,16 @@ std::vector<StaleReference> stale_references(Database& db) {
 
 namespace {
 // The packages as one hash: two reads with the same one mount the same files under the same terms.
-core::Sha256 packages_hash(std::span<const GamePackage> packages, std::string_view refusal) {
+core::Sha256 packages_hash(std::span<const GamePackage> packages, std::span<const PackageTools> tools, std::string_view refusal) {
     std::string text = refusal.empty() ? std::string() : "refused\n" + std::string(refusal);
     for (const GamePackage& p : packages) {
         text += "- " + p.name + '\n' + p.version + '\n' + p.prefix + '\n' + p.assets + '\n' + p.licence + '\n';
         for (const std::string& o : p.overrides) text += o + '\n';
         for (const auto& [path, f] : p.files) { text += path; text += '\n' + std::to_string(f.size) + ' ' + std::to_string(f.modified_ns) + ' ' + std::to_string(f.changed_ns) + '\n'; }
+    }
+    for (const PackageTools& t : tools) {
+        text += "tools " + t.name + '\n' + t.version + '\n';
+        for (const PackageToolFile& f : t.files) text += f.ending + '\n' + f.name + '\n';
     }
     return core::sha256(text);
 }
@@ -658,15 +662,20 @@ bool Database::refresh_packages() {
     if (package_mounts_ == nullptr) return true;
     std::string error;
     std::vector<GamePackage> packages;
+    std::vector<PackageTools> tools;
     std::erase_if(issues_, [](const Issue& i) { return !i.id.valid() && i.path == "project.json packages"; });
-    if (!package_mounts_->refresh(packages, error)) {
-        packages_seen_ = packages_hash({}, error);
+    if (!package_mounts_->refresh(packages, error, &tools)) {
+        packages_seen_ = packages_hash({}, {}, error);
         issues_.push_back(Issue{{}, "project.json packages", error});
         core::emit(core::Severity::Error, "assets", error);
         return false;
     }
     const bool had_packages = !packages_.empty();
-    packages_seen_ = packages_hash(packages, {});
+    packages_seen_ = packages_hash(packages, tools, {});
+    if (tools != *tools_) {
+        tools_ = std::make_shared<const std::vector<PackageTools>>(std::move(tools));
+        revision_.fetch_add(1, std::memory_order_acq_rel);
+    }
     { const std::lock_guard lock(packages_mutex_); packages_ = std::move(packages); }
     if (!had_packages && packages_.empty() && std::ranges::none_of(manifest_.entries(), [](const ManifestEntry& e) { return e.settings.find("_package") != nullptr; })) return true;
     std::vector<AssetId> gone;
@@ -1812,7 +1821,11 @@ bool is_unlisted_refusal(std::string_view text) noexcept {
 
 Database::Contents Database::contents() const {
     const std::shared_lock lock(records_mutex_);
-    return {published_, published_manifest_, path_index_, id_index_, folded_index_, folders_, revision(), folders_revision()};
+    return {published_, published_manifest_, path_index_, id_index_, folded_index_, folders_, revision(), folders_revision(), tools_};
+}
+std::shared_ptr<const std::vector<PackageTools>> Database::tools() const {
+    const std::shared_lock lock(records_mutex_);
+    return tools_;
 }
 
 std::shared_ptr<const AssetRecord> Database::find(AssetId id) const noexcept {
@@ -2522,6 +2535,45 @@ std::vector<std::string> ignore_patterns_of(const platform::ResolvedRoot& root) 
 }
 }  // namespace
 std::vector<std::string> Database::ignore_patterns() const { return ignore_patterns_of(*resolved_); }
+namespace {
+std::vector<std::string> missing_lines(std::span<const PackageTools> tools, const std::map<const PackageToolFile*, std::size_t>& counts) {
+    std::vector<std::string> lines;
+    for (const PackageTools& t : tools) {
+        if (t.held) continue;
+        std::size_t waiting = 0;
+        std::string kinds;
+        for (const PackageToolFile& f : t.files)
+            if (const auto at = counts.find(&f); at != counts.end()) {
+                waiting += at->second;
+                kinds += (kinds.empty() ? " (" : ", ") + f.name + " " + std::to_string(at->second);
+            }
+        lines.push_back("module " + t.name + " " + t.version + " is not in this engine: " + (waiting == 0 ? std::string("no file waits") : std::to_string(waiting) + (waiting == 1 ? " file waits" : " files wait")) +
+                        " for its tools" + (kinds.empty() ? "" : kinds + ")") + ", and the game plays and builds without them");
+    }
+    return lines;
+}
+}  // namespace
+std::vector<std::string> missing_tools_lines(std::string_view project) {
+    std::vector<GamePackage> packages;
+    std::vector<PackageTools> tools;
+    std::string error;
+    if (!read_packages(project, packages, error, &tools) || std::ranges::all_of(tools, &PackageTools::held)) return {};
+    const platform::ResolvedRoot root{std::string(project)};
+    const std::vector<std::string> ignore = ignore_patterns_of(root);
+    std::vector<std::pair<std::string, platform::FileInfo>> files;
+    if (std::string dir; root.inside("assets", dir, error)) list_recursive(root, "assets/", dir, {}, files, &ignore, packages);
+    add_files_of(packages, ignore, files);
+    std::map<const PackageToolFile*, std::size_t> counts;
+    for (const auto& [path, info] : files) if (const ToolFile f = tool_file_of(tools, path)) ++counts[f.kind];
+    return missing_lines(tools, counts);
+}
+std::vector<std::string> missing_tools_lines(const Database& database) {
+    const Database::Contents now = database.contents();
+    if (std::ranges::all_of(*now.tools, &PackageTools::held)) return {};
+    std::map<const PackageToolFile*, std::size_t> counts;
+    for (const std::shared_ptr<const AssetRecord>& r : now.records) if (const ToolFile f = tool_file_of(*now.tools, r->path)) ++counts[f.kind];
+    return missing_lines(*now.tools, counts);
+}
 void Database::note_settings(std::string_view relative) {
     if (!is_settings_file(relative) || settings_state_.get()->contains(relative)) return;
     SettingsStamp st;
@@ -3364,12 +3416,13 @@ void Database::look(const View& v, const WalkShare& share, ScanMode mode, Walk& 
     w.stop = share.stop;
     w.manifest_was = v.manifest;
     std::vector<GamePackage> packages;
+    std::vector<PackageTools> tools;
     if (w.named) w.packages = v.packages_seen;  // no named file is a package's
     else if (v.packages) {
         std::string error;
-        w.refused = !read_packages(v.folder, packages, error);
-        if (w.refused) packages.clear();
-        w.packages = packages_hash(packages, w.refused ? std::string_view(error) : std::string_view());
+        w.refused = !read_packages(v.folder, packages, error, &tools);
+        if (w.refused) { packages.clear(); tools.clear(); }
+        w.packages = packages_hash(packages, tools, w.refused ? std::string_view(error) : std::string_view());
         if (w.refused || w.packages != v.packages_seen) return;  // the pass mounts them first
     }
     {
@@ -4003,7 +4056,7 @@ void Database::take_source_locked(Walk& w, Walk::Source& s) {
         manifest_touched_ = true;
         events_.push_back(ChangeEvent{ChangeEvent::Added, nr.id, rel});
         at = append_record_locked(std::move(nr));
-        if (tracked_by_fallback(rel)) core::emit(core::Severity::Info, "assets", rel + ": no importer for " + (lower_ext(rel).empty() ? std::string("a file without extension") : "the extension " + lower_ext(rel)) + ", tracked as raw data (assets/.ignore leaves a file out)");
+        if (tracked_by_fallback(rel) && !tool_file_of(*tools_, rel)) core::emit(core::Severity::Info, "assets", rel + ": no importer for " + (lower_ext(rel).empty() ? std::string("a file without extension") : "the extension " + lower_ext(rel)) + ", tracked as raw data (assets/.ignore leaves a file out)");
     } else if (!relisted) {
         events_.push_back(ChangeEvent{ChangeEvent::Modified, records_[at].id, rel});
     }
