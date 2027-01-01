@@ -1061,6 +1061,7 @@ public:
     [[nodiscard]] bool extensions_allowed() const noexcept { return extension_trust_ == true && !no_extensions && project_code_open(); }
     [[nodiscard]] static bool remember_extensions(std::string_view folder, bool allow);
     bool trust_extensions(bool allow, std::string& error);
+    [[nodiscard]] std::string_view extension_build_reason() const;
     bool take_script_build(const scripting::CodeResult& build, std::string& error);
     // project_code, and no MCP call of a server started with --no-code on this thread
     [[nodiscard]] bool project_code_open() const noexcept;

@@ -1588,7 +1588,8 @@ bool Session::take_opening(Opening& o, std::string& error) {
     if (std::exchange(trust_on_open, false) && o.extensions) {
         std::string why;
         if (!trust_extensions(true, why)) log(core::Severity::Error, "extension", why);
-    } else if (o.extensions && editor_present_) offer_extensions();
+    }
+    if (o.extensions && editor_present_) offer_extensions();
     schema_error_.clear();
     if (project_code && !project_code_open()) {
         unload_edit_schemas();
@@ -1602,7 +1603,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
     stream_active_world(false);
     step.next("editor.open.script-build");
     if (auto_compile_schemas && frame_loop) {
-        if (editor_present_ && extensions_allowed() && !source_present_) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
+        if (editor_present_ && extensions_allowed() && !source_present_ && extension_build_reason().empty()) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
         (void)start_schema_build();
     }
     opening_project_ = false;
@@ -5754,7 +5755,16 @@ bool Session::trust_extensions(bool allow, std::string& error) {
     return true;
 }
 
+std::string_view Session::extension_build_reason() const {
+    if (!editor_present_ || !project_ || player::project_game_code(*project_).assemblies.empty()) return {};
+    return "Editor extensions need a game built from source. Remove player.assemblies from project.json to build the editor folder.";
+}
+
 void Session::offer_extensions() {
+    if (const auto why = extension_build_reason(); !why.empty()) {
+        log(core::Severity::Warning, "extension", std::string(why));
+        return;
+    }
     if (!extension_trust_.has_value() && ask_extensions && !asks_nobody()) {
         std::string error;
         if (!trust_extensions(ask_extensions(project_folder()), error)) log(core::Severity::Error, "extension", error);
@@ -5778,8 +5788,7 @@ void Session::watch_scripts() {
         scan->files = script_files(folder, extensions, scan->editor, scan->game);
     }, [scan, revision = project_revision_](Session& s) {
         if (s.project_revision_ != revision || !s.has_project()) return;
-        if (scan->editor && !s.editor_present_) s.offer_extensions();
-        s.editor_present_ = scan->editor;
+        if (!std::exchange(s.editor_present_, scan->editor) && scan->editor) s.offer_extensions();
         s.source_present_ = scan->game;
         if (scan->files != s.script_files_) {
             s.script_files_ = std::move(scan->files);
@@ -6156,7 +6165,7 @@ void Session::compile_new_scripts() {
     new_script_ = false;
     if (scripts_saved_ && !source_present_) {
         if (project_ != nullptr && player::project_game_code(*project_).assemblies.empty()) forget_edit_schemas();
-        if (editor_present_ && extensions_allowed()) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
+        if (editor_present_ && extensions_allowed() && extension_build_reason().empty()) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
     } else (void)start_schema_build();
     scripts_saved_ = false;
 }

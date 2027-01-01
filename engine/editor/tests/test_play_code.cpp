@@ -2028,6 +2028,26 @@ JAGE_TEST(play_code, the_folder_every_play_shared_is_named_once_and_left_as_it_i
     JAGE_CHECK(p::read_text(slot, kept) && kept == "old");
 }
 
+JAGE_TEST(script_extensions, a_game_with_named_assemblies_explains_the_source_requirement) {
+    const jage::test::TempDir dir("tools-named", false);
+    std::string error, text;
+    if (!code_project(dir.path(), error)) return;
+    const auto file = p::join(dir.path(), "project.json");
+    j::Value project;
+    j::ParseError why;
+    JAGE_CHECK(p::read_text(file, text) && j::parse(text, project, why));
+    project.set("settings", obj({{"player", obj({{"assemblies", j::Value(j::Array{j::Value("code/PlayCode.dll")})}})}}));
+    JAGE_CHECK(p::write_text(file, j::write(project)) && p::create_directories(p::join(dir.path(), "editor")));
+    JAGE_CHECK(p::write_text(p::join(dir.path(), "editor/Tools.cs"), "class Tool {}"));
+    ed::Session s;
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(dir.path(), error));
+    const auto list = s.run("extension.list");
+    const auto* reason = list.value.find("reason");
+    JAGE_CHECK(list.ok && reason && reason->as_string().contains("player.assemblies") && console_count(s, reason->as_string()) == 1);
+    s.shutdown();
+}
+
 JAGE_TEST(script_extensions, editor_code_starts_and_stops_with_its_game_and_every_unit_leaves) {
     const jage::test::TempDir dir("editor-extension", false);
     const auto& root = dir.path();

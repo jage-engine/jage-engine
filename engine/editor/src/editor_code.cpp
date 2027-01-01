@@ -209,7 +209,8 @@ Value EditorCode::list(const Session& s) const {
                                   {"collected", collected ? Value(*collected) : Value()}});
     }
     Object out{{"units", Value(std::move(units))}, {"extensions", Value(entries)}, {"allowed", Value(s.extensions_allowed())}};
-    if (!s.extensions_allowed()) {
+    if (const auto reason = s.extension_build_reason(); !reason.empty()) out.emplace_back("reason", Value(std::string(reason)));
+    else if (!s.extensions_allowed()) {
         const char* why = s.no_extensions || !s.project_code_open() ? "Editor extensions are off for this session."
             : "Editor extensions are off for this folder. Use --trust-extensions or extension.trust to allow them.";
         out.emplace_back("reason", Value(why));
