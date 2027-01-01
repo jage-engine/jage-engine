@@ -4,7 +4,7 @@
     <VisualElement class="jage-dialog__panel">
       <Label class="jage-menu__heading" loc="player.name"/>
       <Label class="jage-dialog__body" loc="player.name.ask"/>
-      <TextField name="player-name" class="jage-settings__control coop__name"/>
+      <TextField name="player-name" alt="player.name" class="jage-settings__control coop__name"/>
       <Button name="continue" class="jage-menu__button coop__primary" loc="menu.continue"/>
     </VisualElement>
   </VisualElement>
