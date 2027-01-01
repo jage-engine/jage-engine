@@ -874,6 +874,7 @@ SceneView::Key SceneView::key() const {
     k.tileset_rev = physics::tileset_revision();
     k.clean = clean_;
     k.neutral = s_.view_neutral && mode.post && !mode.own;
+    if (k.neutral) k.light = s_.view_neutral_light;
     k.exposure = c.exposure; k.post = c.post; k.ev100 = c.ev100;
     k.effects = s_.view_look.on; k.fixed_brightness = s_.view_look.fixed_brightness;
     k.marks = s_.edit_marks.revision;
@@ -3027,6 +3028,8 @@ bool SceneView::draw_in_frame(std::string& error) {
     apply_exposure(cam.camera, *world, s_.camera, s_.view_look);
     if (!k.draw_post) { rs.post = false; cam.camera.post_processing = false; cam.camera.dithering = false; }
     rs.neutral_light = k.neutral;
+    rs.neutral_turn = k.light.turn;
+    rs.neutral_height = k.light.height;
     rs.effects = effects;
     if (s_.camera.mode_2d) rs.effects.clouds = rs.effects.fog = rs.effects.precipitation = false;
     expose(rs, k, start);
@@ -3393,6 +3396,8 @@ bool SceneView::render_camera_preview_in_frame(ecs::World& world, std::string& e
     if (!ensure_camera_preview_targets(error)) return false;
     renderer::RenderSettings rs = *settings_;
     rs.neutral_light = rendered_.neutral;
+    rs.neutral_turn = rendered_.light.turn;
+    rs.neutral_height = rendered_.light.height;
     rs.effects = shown_effects(rendered_.effects, graph_preview(s_).enabled);  // the weather and the particles of a frame are gathered once, for the view
     rs.width = kCameraPreviewWidth; rs.height = kCameraPreviewHeight;
     rs.time_seconds = view_time_;
@@ -5592,16 +5597,30 @@ CommandResult view_animate(Session& s, const CommandArgs& a) {
     return clock_report(s);
 }
 
+static_assert(NeutralLight{}.turn == renderer::RenderSettings{}.neutral_turn && NeutralLight{}.height == renderer::kNeutralHeight);
+
 CommandResult view_light(Session& s, const CommandArgs& a) {
     const std::string light = a.str("light");
     if (a.get("light") != nullptr && light != "game" && light != "neutral") return CommandResult::fail("light is game or neutral");
     const bool neutral = light.empty() ? s.view_neutral != a.flag("toggle") : light == "neutral";
+    NeutralLight stands = s.view_neutral_light;
+    const Value *turn = a.get("turn"), *height = a.get("height");
+    if ((turn != nullptr || height != nullptr) && !neutral) return CommandResult::fail("turn and height move the neutral light and the scene's own is chosen: light=neutral chooses it");
+    if (turn != nullptr) {
+        if (!turn->is_number() || !std::isfinite(turn->as_double())) return CommandResult::fail("turn is a number of degrees around the up axis");
+        stands.turn = whole_turn(turn->as_double());
+    }
+    if (height != nullptr) {
+        if (!height->is_number() || !neutral_height_ok(height->as_double())) return CommandResult::fail("height is -90 to 90 degrees over the horizon");
+        stands.height = static_cast<float>(height->as_double());
+    }
+    s.view_neutral_light = stands;  // the view sees it move and draws again; no panel shows it
     if (neutral != s.view_neutral) {
         s.view_neutral = neutral;
         s.touch("tool");
     }
     const DrawModeInfo* mode = find_scene_draw_mode(scene_view(s).draw_mode());
-    return CommandResult::success(obj({{"light", Value(neutral ? "neutral" : "game")}, {"lit", Value(mode == nullptr || mode->post)}}));
+    return CommandResult::success(obj({{"light", Value(neutral ? "neutral" : "game")}, {"turn", num(stands.turn)}, {"height", num(stands.height)}, {"lit", Value(mode == nullptr || mode->post)}}));
 }
 
 CommandResult view_clock(Session& s, const CommandArgs& a) {
@@ -6060,7 +6079,9 @@ constexpr CommandParam kFocus[] = {{"distance", "number", "metres from the selec
 constexpr CommandParam kOrbit[] = {{"yaw", "number", "radians about world up through the pivot", false}, {"pitch", "number", "radians", false}};
 constexpr CommandParam kFrameTime[] = {{"show", "bool", "the display on or off", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
 constexpr CommandParam kAnimate[] = {{"on", "bool", "the clock runs or stands at 0", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
-constexpr CommandParam kLight[] = {{"light", "string", "game (the scene's own lights, ambient and reflections) or neutral", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
+constexpr CommandParam kLight[] = {{"light", "string", "game (the scene's own lights, ambient and reflections) or neutral", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false},
+                                   {"turn", "number", "degrees the neutral light is turned around the up axis, counter-clockwise from above (0)", false},
+                                   {"height", "number", "degrees its key light stands over the horizon, -90 to 90 (50); the fill goes along", false}};
 constexpr CommandParam kClock[] = {{"time", "number", "the seconds the view stands at, or goes on from while Animate is on: 0 to 86400; without it the command answers the clock", false}};
 constexpr CommandParam kViewScale[] = {{"scale", "string", "auto, or 100, 75 or 50 percent of the view's pixels; without it the command answers what is set and drawn", false}};
 constexpr CommandParam kFlySpeed[] = {{"speed", "number", "metres per second, 0.1 to 1000; stays until it is set again", false}, {"fit", "bool", "back to the speed that fits the open scene", false}};
@@ -6098,7 +6119,7 @@ JAGE_EDITOR_COMMAND("view.focus", "Frame Selected", "View", "F", "frames the sel
 JAGE_EDITOR_COMMAND("view.orbit", "Orbit Camera", "View", "", "turns the camera about the pivot `focus` metres in front of it (Alt and a left drag)", kOrbit, &view_orbit, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.frame_time", "Frame Time", "View", "", "shows in a corner of the Scene view what its last frame took on the GPU and the CPU, the frames a second while it draws and the scale of its scene; answers the same numbers", kFrameTime, &view_frame_time, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.animate", "Animate Scene View", "View", "", "lets the Scene view's clock run while editing: water, waterfalls, wind, particles and materials that read the time move; off, the view stands at time 0 and draws only on a change", kAnimate, &view_animate, true, false, false, None);
-JAGE_EDITOR_COMMAND("view.light", "Neutral Light", "View", "", "the light of the Scene view's lit draw modes: the scene's own, or a fixed key and fill light for working; sky, effects (view.effects) and brightness (view.brightness) stay as they are set; kept per project and user, never in the scene", kLight, &view_light, true, false, false, None);
+JAGE_EDITOR_COMMAND("view.light", "Neutral Light", "View", "", "the light of the Scene view's lit draw modes: the scene's own, or a key and fill light of its own for working, which `turn` and `height` move; sky, effects (view.effects) and brightness (view.brightness) stay as they are set; kept per project and user, never in the scene", kLight, &view_light, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.clock", "Scene View Clock", "View", "", "sets or reads the time the Scene view draws at while editing, with what the last frame took; the particles play the last 10 seconds up to a set time", kClock, &view_clock, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.scale", "Render Scale", "View", "", "the share of its pixels the Scene view's scene draws at: auto keeps it within 3840 x 2160 pixels and goes lower while frames stay over 33 ms; the outline, the grid, gizmos and picking stay at the view's size", kViewScale, &view_scale, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.fly_speed", "Fly Speed", "View", "", "sets or reads the fly camera's speed in metres per second (the wheel while the right button is held; Shift uses the fast multiplier in Preferences, three by default)", kFlySpeed, &view_fly_speed, true, false, false, None);

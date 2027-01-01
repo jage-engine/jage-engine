@@ -34,6 +34,14 @@ struct ViewLook {
 // What Neutral light drew before each effect had a switch; `moving`: the view's clock ran.
 [[nodiscard]] ViewLook neutral_view_look(bool moving) noexcept;
 
+// How the neutral light stands (view.light), in degrees: turned around the up axis, counter-clockwise from above, and its key's height over the horizon.
+struct NeutralLight {
+    float turn = 0, height = 50;
+    bool operator==(const NeutralLight&) const = default;
+};
+[[nodiscard]] float whole_turn(double degrees) noexcept;  // the same turn from 0 up to 360
+inline constexpr bool neutral_height_ok(double degrees) noexcept { return degrees >= -90 && degrees <= 90; }
+
 // What the view draws with, its camera's own exposure and post-processing choice (view.exposure) included.
 [[nodiscard]] bool view_effect_on(const Session& s, ViewEffect e);
 [[nodiscard]] bool view_effects_on(const Session& s);      // any besides the sky: the state of the effects button

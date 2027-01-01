@@ -2,6 +2,7 @@
 #include "jage/editor/view_look.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <utility>
 
@@ -43,6 +44,12 @@ ViewLook neutral_view_look(bool moving) noexcept {
     look.on[at(ViewEffect::Particles)] = look.on[at(ViewEffect::Motion)] = moving;
     look.fixed_brightness = true;
     return look;
+}
+
+float whole_turn(double degrees) noexcept {
+    const double rest = std::fmod(degrees, 360.0);
+    const auto out = static_cast<float>(rest < 0 ? rest + 360 : rest);
+    return out < 360 ? out : 0;
 }
 
 bool view_effect_on(const Session& s, ViewEffect e) {

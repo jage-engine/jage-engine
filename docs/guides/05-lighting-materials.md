@@ -33,7 +33,7 @@ At `ev100` 15 a surface in full sun is white. A lamp of 800 lumen is lost next t
 
 Three buttons above the Scene view decide what it draws while you work. They never change the scene or the game.
 
-- **Scene light** shows the scene under its own lights. Click it for **Neutral light**, a fixed working light that shows a shape or a material whatever the scene is lit by.
+- **Scene light** shows the scene under its own lights. Click it for **Neutral light**, a working light that shows a shape or a material whatever the scene is lit by. `view.light` with `turn` and `height` in degrees moves it.
 - **Effects** turns clouds, fog, rain, post-processing, particles and moving plants and water on or off together. The arrow beside it lists each with a check box. A new project starts with the sky alone.
 - **Fixed brightness** holds the picture still while you work. Click it for **Game brightness**, which follows a camera in `Auto` as the game does.
 

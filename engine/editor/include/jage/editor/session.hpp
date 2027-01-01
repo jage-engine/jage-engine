@@ -880,6 +880,7 @@ public:
     std::vector<std::string> edit_systems_off;  // those switched off by name (view.system)
     bool view_animate = false;     // the scene view's clock runs while editing (view.animate)
     bool view_neutral = false;     // the scene view's lit draw modes show a fixed neutral light instead of the scene's (view.light)
+    NeutralLight view_neutral_light;  // and where that light stands
     bool view_game_pixels = false; // the 2D Scene view draws at the 2D camera's reference resolution scaled by whole numbers (view.game_pixels)
     std::string view_game_pixels_preset = "Project";  // chosen resolution preset from the Game tab's list for Game Pixels
     int view_game_pixels_zoom = 0; // whole-number enlargement override while Game Pixels is on (0 = preset's own fit multiple)

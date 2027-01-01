@@ -551,9 +551,20 @@ SceneWind scene_wind_at(const FrameOverride& o, double x, double z) {
 }
 
 namespace {
-// Neutral light, fixed in the world: shares of what renders a white surface as 1 at the frame camera's exposure.
+// Neutral light: shares of what renders a white surface as 1 at the frame camera's exposure.
 constexpr float kNeutralKey = 0.62f, kNeutralFill = 0.18f, kNeutralAmbient = 0.2f;
 constexpr std::uint64_t kNeutralSun = ~std::uint64_t{0};  // no entity of a world
+constexpr schema::Vec3 kNeutralKeyAlong{0.399f, -0.766f, -0.503f}, kNeutralFillAlong{-0.588f, -0.342f, 0.733f};  // where they shine to, unturned
+// Key and fill go as one piece: first to the key's height, then around the up axis. Unmoved, every bit stays.
+schema::Vec3 neutral_along(schema::Vec3 d, const RenderSettings& settings) {
+    constexpr float kDegree = std::numbers::pi_v<float> / 180;
+    const float up = (settings.neutral_height - kNeutralHeight) * kDegree, turn = settings.neutral_turn * kDegree;
+    const float level = std::hypot(kNeutralKeyAlong.x, kNeutralKeyAlong.z), fx = -kNeutralKeyAlong.x / level, fz = -kNeutralKeyAlong.z / level;  // level ground, towards the key
+    const float a = d.x * fx + d.z * fz, b = d.y, c = std::cos(up), s = std::sin(up), by = (a * c - b * s) - a;
+    const schema::Vec3 lifted{d.x + fx * by, a * s + b * c, d.z + fz * by};
+    const float tc = std::cos(turn), ts = std::sin(turn);
+    return {lifted.x * tc + lifted.z * ts, lifted.y, lifted.z * tc - lifted.x * ts};
+}
 ExtractedLight neutral_light(float share, float scale, schema::Vec3 direction) {
     ExtractedLight l;
     l.light.kind = LightKind::Directional;
@@ -578,7 +589,7 @@ void Renderer::apply_neutral_light(const RenderSettings& settings) {
     for (const ExtractedLight& l : lights_) if (l.light.kind == LightKind::Directional) world_suns_.push_back(l);
     world_sun_entity_ = sun_entity_;
     neutral_scale_ = 1.0f / unmetered_pre_exposure(settings.view != nullptr ? settings.view->camera : camera_.valid ? camera_.camera : Camera{});
-    lights_.assign({neutral_light(kNeutralKey, neutral_scale_, {0.399f, -0.766f, -0.503f}), neutral_light(kNeutralFill, neutral_scale_, {-0.588f, -0.342f, 0.733f})});
+    lights_.assign({neutral_light(kNeutralKey, neutral_scale_, neutral_along(kNeutralKeyAlong, settings)), neutral_light(kNeutralFill, neutral_scale_, neutral_along(kNeutralFillAlong, settings))});
     lights_.front().entity = sun_entity_ = kNeutralSun;
 }
 

@@ -14677,11 +14677,15 @@ at EV100 15 or no compensation.
 
 ### Neutral light
 
-`RenderSettings::neutral_light` draws the world under two fixed directional lights instead of its own,
+`RenderSettings::neutral_light` draws the world under two directional lights of its own instead of the scene's,
 to judge a shape or a material whatever the scene is lit by; the Scene view's Neutral light sets it
 (chapter 14, "Light, effects and brightness"). The key gives 0.62 and the fill, from the other side, 0.18 of the
 light that shows a white surface as 1 at the frame camera's unmetered exposure, neither with shadow maps, and the flat
-ambient 0.2, so a white wall stays below 1 without tonemapping at any EV100. The world's lights, its ambient light,
+ambient 0.2, so a white wall stays below 1 without tonemapping at any EV100. `neutral_turn` turns both lights around the up
+axis, in degrees and counter-clockwise from above, and `neutral_height` sets how high the key stands over the horizon, 50
+degrees by default. The fill keeps its angle to the key, so the two together never light a wall brighter than they do
+unturned, and the flat ambient has no direction. At 0 and 50 they shine as they did without the settings, to the bit. They are turned
+before they reach a shader, so Metal, Vulkan and Direct3D 12 get the same numbers. The world's lights, its ambient light,
 reflections, reflection probes, dynamic GI and light shafts are left out; emissive materials keep their light. The sky the
 camera shows, its clouds, fog and rain, the exposure and the post-processing are not the light's: they stay as the
 camera and `RenderSettings::effects` have them, and the sky keeps the world's sun. The components, the probes'

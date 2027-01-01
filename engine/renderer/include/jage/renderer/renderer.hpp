@@ -187,6 +187,8 @@ inline constexpr float kReflectionProbeFadeSeconds = 0.4f;  // what the editor's
     return camera;
 }
 
+inline constexpr float kNeutralHeight = 50;  // degrees: where the neutral light's key stands unless a caller moves it
+
 struct RenderSettings {
     std::uint32_t width = 1280, height = 720;
     std::uint32_t msaa = 4;             // capped by the camera's msaa and the device
@@ -402,6 +404,8 @@ struct RenderSettings {
     const ExtractedCamera* view = nullptr;  // the frame's camera instead of the world's (the editor viewport's); not owned
     std::uint64_t parallax_camera_2d = 0;   // Camera2D entity whose pixel grid and parallax apply to view (editor Game Pixels)
     bool neutral_light = false;  // a fixed key and fill and a flat ambient in place of the world's lights, ambient, reflections and probes (manual 15, "Neutral light")
+    float neutral_turn = 0;                 // that light turned around the up axis, in degrees, counter-clockwise from above
+    float neutral_height = kNeutralHeight;  // and how high its key stands over the horizon, in degrees
     ViewEffects effects;         // the Scene view's switches; a camera's own choice joins them (settings_of_camera)
     // The world terrain (manual 15, "Terrain"): false draws none; terrain_lod false draws every chunk whole at its coarsest level
     bool terrain = true;

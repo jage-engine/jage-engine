@@ -2862,6 +2862,53 @@ JAGE_TEST(viewport, neutral_light_draws_the_same_picture_whatever_lights_the_sce
     JAGE_CHECK(t.view_look.on == ed::ViewEffectSet{} && t.view_look.chosen == ed::kAllViewEffects && ed::view_brightness_fixed(t));
 }
 
+// Acceptance: the neutral light turns around the up axis and to a height, its fill with it; at its default it is the light it was, and it is kept per project and user.
+JAGE_TEST(viewport, the_neutral_light_turns_with_its_fill_and_stands_as_before_at_its_default) {
+    if (!jage::test::require_native_backend("editor viewport rendering")) return;
+    const Fixture f = make_project("editor-viewport-neutral-turn");
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
+    view_from_the_scene_camera(s);
+    ed::SceneView& view = ed::scene_view(s);
+    view.set_size(kW, kH);
+    JAGE_CHECK(s.run("view.effects", obj({{"on", j::Value(false)}})).ok && s.run("view.brightness", obj({{"mode", j::Value("fixed")}})).ok);
+    struct Shown { std::vector<std::uint8_t> px; jage::schema::Vec3 key, fill; };
+    const auto shot = [&](j::Value args) {
+        const ed::CommandResult set = s.run("view.light", std::move(args));
+        JAGE_CHECK(set.ok);
+        (void)drawn_ev100(view, error);
+        Shown out;
+        JAGE_CHECK(view.read_display(out.px, error) && !out.px.empty());
+        const auto& lights = view.renderer()->lights();
+        JAGE_CHECK(lights.size() == 2);
+        if (lights.size() == 2) { out.key = lights[0].direction; out.fill = lights[1].direction; }
+        return out;
+    };
+    // the scene's own light has nothing to turn
+    const ed::CommandResult refused = s.run("view.light", obj({{"turn", j::Value(30.0)}}));
+    JAGE_CHECK(!refused.ok && !refused.error.empty() && !refused.error.contains('\n') && !s.view_neutral && s.view_neutral_light == ed::NeutralLight{});
+    const Shown first = shot(obj({{"light", j::Value("neutral")}}));
+    JAGE_CHECK(first.key.x == 0.399f && first.key.y == -0.766f && first.key.z == -0.503f && first.fill.x == -0.588f && first.fill.y == -0.342f && first.fill.z == 0.733f);
+    // a quarter turn, counter-clockwise from above
+    const Shown turned = shot(obj({{"turn", j::Value(90.0)}}));
+    const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    JAGE_CHECK(turned.px != first.px && near(turned.key.x, -0.503f) && near(turned.key.y, -0.766f) && near(turned.key.z, -0.399f) && near(turned.fill.x, 0.733f) && near(turned.fill.z, 0.588f));
+    // straight above the scene, the fill at the same angle to it as before
+    const Shown above = shot(obj({{"turn", j::Value(0.0)}, {"height", j::Value(90.0)}}));
+    const auto between = [](const Shown& v) { return v.key.x * v.fill.x + v.key.y * v.fill.y + v.key.z * v.fill.z; };
+    JAGE_CHECK(above.px != first.px && std::hypot(above.key.x, above.key.z) < 2e-3f && above.key.y < -0.99f && near(between(above), between(first)));
+    JAGE_CHECK(shot(obj({{"turn", j::Value(-360.0)}, {"height", j::Value(50.0)}})).px == first.px);
+    JAGE_CHECK(!s.run("view.light", obj({{"height", j::Value(91.0)}})).ok && !s.run("view.light", obj({{"turn", j::Value("east")}})).ok && s.view_neutral_light == ed::NeutralLight{});
+    JAGE_CHECK(s.run("view.light", obj({{"turn", j::Value(-30.0)}, {"height", j::Value(20.0)}})).ok && !s.has_unsaved_changes() && s.save_preferences(error));
+    ed::Session t;
+    t.autosave_enabled = false;
+    JAGE_CHECK(t.open_project(f.dir, error));
+    const j::Value kept = t.run("view.light").value;
+    JAGE_CHECK(kept.find("light")->as_string() == "neutral" && kept.find("turn")->as_double() == 330 && kept.find("height")->as_double() == 20);
+}
+
 // Bug: a client's view.animate without arguments switched the clock of a person's editor on. A call that sets nothing only reads.
 JAGE_TEST(viewport, a_switch_without_arguments_only_reads) {
     if (!jage::test::require_native_backend("editor viewport rendering")) return;

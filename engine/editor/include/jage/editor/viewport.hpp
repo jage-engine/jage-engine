@@ -458,6 +458,7 @@ private:
         int game_pixels_zoom = 0;
         float gp_cam[3] = {};
         std::string game_pixels_preset;
+        NeutralLight light;  // while neutral
         ViewEffectSet effects{};
         bool fixed_brightness = false;
         ExposureChoice exposure = ExposureChoice::Scene;

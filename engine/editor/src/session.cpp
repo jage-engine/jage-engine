@@ -5588,6 +5588,7 @@ std::string Session::preferences_text() {
     tools.emplace_back("frame_time", core::json::Value(view_frame_time));
     tools.emplace_back("animate", core::json::Value(view_animate));
     tools.emplace_back("light", core::json::Value(view_neutral ? "neutral" : "game"));
+    if (view_neutral_light != NeutralLight{}) { tools.emplace_back("light_turn", core::json::Value(static_cast<double>(view_neutral_light.turn))); tools.emplace_back("light_height", core::json::Value(static_cast<double>(view_neutral_light.height))); }
     if (view_look.kept) tools.emplace_back("look", view_look_to_json(view_look));
     tools.emplace_back("edit_systems", core::json::Value(edit_systems_on));
     core::json::Array systems_off;
@@ -5642,6 +5643,7 @@ bool Session::load_preferences() {
     view_scale = 0;
     view_frame_time = false;
     view_animate = view_neutral = false;
+    view_neutral_light = {};
     view_game_pixels = false;
     view_game_pixels_preset = "Project";
     view_game_pixels_zoom = 0;
@@ -5702,6 +5704,8 @@ bool Session::load_preferences() {
         if (const auto* x = t->find("frame_time"); x != nullptr && x->type() == core::json::Type::Bool) view_frame_time = x->as_bool();
         if (const auto* x = t->find("animate"); x != nullptr && x->type() == core::json::Type::Bool) view_animate = x->as_bool();
         if (const auto* x = t->find("light"); x != nullptr && x->type() == core::json::Type::String) view_neutral = x->as_string() == "neutral";
+        if (const auto* x = t->find("light_turn"); x != nullptr && x->is_number() && std::isfinite(x->as_double())) view_neutral_light.turn = whole_turn(x->as_double());
+        if (const auto* x = t->find("light_height"); x != nullptr && x->is_number() && neutral_height_ok(x->as_double())) view_neutral_light.height = static_cast<float>(x->as_double());
         if (const auto* x = t->find("look"); x != nullptr && x->type() == core::json::Type::Object) {
             view_look_from_json(view_look, *x);
             view_look.kept = true;
