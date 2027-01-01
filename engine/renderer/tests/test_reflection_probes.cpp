@@ -3122,6 +3122,66 @@ void add_project_member(const std::string& dir, const std::string& member) {
 }
 }  // namespace
 
+// The census content scan tells which light forms a build needs: the effects anywhere in the content, the sun's shadow, and a scene that has a light and none of the effects.
+JAGE_TEST(probes, the_census_content_scan_tells_the_light_effects_its_scenes_and_code_reach) {
+    namespace pf = jage::platform;
+    const jage::test::TempDir tmp("census-light-scan", false);
+    const char* lamp = R"({"components":{"Light":{"kind":"Point"}}})";
+    const char* sun = R"({"components":{"Light":{"kind":"Directional"}}})";
+    const char* shadowless = R"({"components":{"Light":{"kind":"Directional","shadows":false}}})";
+    const char* cookie = R"({"components":{"Light":{"kind":"Spot","cookie":"00000000000000ab"}}})";
+    const char* no_cookie = R"({"components":{"Light":{"kind":"Spot","cookie":"0000000000000000"}}})";
+    const char* mirror = R"({"components":{"PlanarReflectionProbe":{}}})";
+    struct Case { const char* name; std::vector<const char*> cellar, yard; const char* prefab; std::vector<const char*> code; bool effects, sun, plain, penumbra; };
+    const Case cases[] = {
+        {"lamps", {lamp}, {lamp}, "", {}, false, false, true, false},
+        {"a cookie that names nothing", {no_cookie}, {}, "", {}, false, false, true, false},
+        {"a sun in one scene", {lamp}, {sun}, "", {}, false, true, true, false},
+        {"a sun without a shadow", {lamp}, {shadowless}, "", {}, false, false, true, false},
+        {"whose shadow code switches", {lamp}, {shadowless}, "", {"static ref Light Sun() => ref sun;", "Scene.Sun().shadows = night;"}, false, true, true, false},
+        {"whose shadow an override switches", {lamp}, {shadowless}, R"({"prefab":{"overrides":{"Light/shadows":true}}})", {}, false, true, true, false},
+        {"a cookie in one scene", {lamp}, {lamp, cookie}, "", {}, true, false, true, false},
+        {"a cookie in every scene", {cookie}, {lamp, cookie}, "", {}, true, false, false, false},
+        {"a mirror beside the lamp", {lamp, mirror}, {}, "", {}, true, false, false, false},
+        {"a prefab's cookie", {lamp}, {}, cookie, {}, true, false, true, false},
+        {"a prefab's sun", {lamp}, {}, sun, {}, false, true, true, false},
+        {"code that adds a mirror", {lamp}, {}, "", {"world.Add<PlanarReflectionProbe>(floor);"}, true, false, true, false},
+        {"code of two files that sets a cookie", {lamp}, {}, "", {"static ref Light Torch() => ref torch;", "Hand.Torch().Cookie = pattern;"}, true, false, true, false},
+        {"code that sets a profile of its own", {lamp}, {}, "", {"static void Dim(ref Light l) { l.Intensity = 1; }", "player.Profile.Name = name;"}, false, false, true, false},
+        {"code that makes a sun", {lamp}, {}, "", {"light.Kind = LightKind.Directional;"}, false, true, true, false},
+        {"code that turns tracing on", {lamp}, {}, "", {R"(Quality.Set("reflections.traced", "full");)"}, true, false, true, false},
+        {"code that turns the penumbra on", {lamp}, {}, "", {R"(Quality.Set("shadows.penumbra", "high");)"}, false, false, true, true},
+        {"code that sets another key", {lamp}, {}, "", {R"(Quality.Set("aa.msaa", 4); Quality.SetTier(name);)"}, false, false, true, false},
+        {"code that sets any key", {lamp}, {}, "", {"void Apply(string key, string value) => Quality.Set( key, value);"}, true, false, true, true},
+    };
+    int at = 0;
+    for (const Case& c : cases) {
+        const std::string dir = pf::join(tmp.path(), std::to_string(at++));
+        std::string error;
+        jage::scene::Project project;
+        JAGE_CHECK(jage::scene::Project::create(dir, "Lights", error) && project.open(dir, error));
+        for (const auto& [scene, objects] : {std::pair{"cellar", &c.cellar}, std::pair{"yard", &c.yard}}) {
+            if (objects->empty()) continue;
+            JAGE_CHECK(project.add_document(scene, "scene", false, false, &error));
+            for (std::size_t i = 0; i < objects->size(); ++i) put_file(pf::join(dir, std::string("scenes/") + scene + "/objects/aaaaa" + static_cast<char>('b' + i) + ".json"), (*objects)[i]);
+        }
+        if (*c.prefab != 0) put_file(pf::join(dir, "prefabs/part.json"), c.prefab);
+        for (std::size_t i = 0; i < c.code.size(); ++i) put_file(pf::join(dir, "source/Part" + std::to_string(i) + ".cs"), c.code[i]);
+        rn::ShaderCensus census;
+        rn::scan_census_content(project, census);
+        std::printf("    %-38s effects %d, sun %d, plain scene %d, penumbra %d %s%s\n", c.name, census.light_effects, census.sun_shadow, census.plain_scene, census.penumbra_switch, census.content_unknown.c_str(), error.c_str());
+        JAGE_CHECK(census.content_known && census.light_effects == c.effects && census.sun_shadow == c.sun && census.plain_scene == c.plain && census.penumbra_switch == c.penumbra);
+    }
+    // code nobody can read can do all of it
+    jage::scene::Project project;
+    std::string error;
+    JAGE_CHECK(project.open(pf::join(tmp.path(), "0"), error));
+    rn::ShaderCensus census;
+    const std::vector<std::string> native{"libnative.dylib"};
+    rn::scan_census_content(project, census, {}, {}, {}, native);
+    JAGE_CHECK(!census.content_known && census.light_effects && census.sun_shadow && !census.plain_scene && census.penumbra_switch);
+}
+
 // The census content scan: a package of a dependencies row, a prefab override, a C# facade call, a world's chunks, a singleton, a field
 // path and a C++ source all count; a stale file in a build output does not, and native modules or a broken file leave it unknown.
 JAGE_TEST(probes, the_census_content_scan_reads_dependencies_overrides_facades_and_leaves_outputs_out) {

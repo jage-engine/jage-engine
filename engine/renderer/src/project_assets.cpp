@@ -895,6 +895,18 @@ namespace {
 constexpr std::string_view kDynamicGiField = "dynamic_gi";  // Environment's; C# names it DynamicGi
 // A folder of the scan and what the build calls its files: the part `below` of it is `as` in the game.
 struct ScannedRoot { std::shared_ptr<const platform::ResolvedRoot> root; std::string below, as; };
+// What the lights of a file need of a forward fragment (manual 15, "The light forms")
+enum LightContent : std::uint8_t {
+    kLamp = 1,               // it holds a light
+    kLightEffects = 2,       // a planar probe, a cookie, a light profile, or code that switches traced reflections
+    kSunShadow = 4,          // a directional light that throws a shadow, or code that can make one
+    kDirectional = 8,        // a directional light without one
+    kShadowsSwitched = 16,   // something switches a light's shadow
+    // of code alone: a light can come from one file and be changed in another
+    kLightNamed = 32,
+    kShapeSet = 64,          // a member Cookie, or a member Profile that is assigned
+    kShadowsSet = 128,       // a member Shadows that is assigned
+};
 struct ContentScan {
     const std::set<std::string, std::less<>>& names;
     std::set<std::string, std::less<>>& out;
@@ -904,6 +916,10 @@ struct ContentScan {
     bool camera_sky = false, camera_post = false;
     std::uint32_t camera_msaa = 0;  // 0: no camera found
     bool dynamic_gi = false;  // an Environment has it on, or something can switch it
+    std::uint8_t lights = 0;  // LightContent of the file, then of all
+    bool plain_scene = false;  // a document with a light and none of the light effects
+    bool penumbra_switch = false;  // code can switch the variable penumbra
+    std::vector<std::string> documents{};  // their folders
     std::set<std::string, std::less<>> read_folders{}, read_sources{};
     struct File { std::string path; bool source = false; };
     std::vector<File> files{};  // what the walk found, for read_components
@@ -919,6 +935,7 @@ struct ContentScan {
     }
     void hold(std::string_view name, const core::json::Value* body = nullptr) {
         if (const auto it = names.find(name); it != names.end()) out.insert(*it);
+        if (name == schema::StructTraits<PlanarReflectionProbe>::name) lights |= kLightEffects;
         if (name != "Camera") return;
         using core::json::Type;
         if (body == nullptr || body->type() != Type::Object) {
@@ -934,11 +951,34 @@ struct ContentScan {
         if (const auto* mode = body->find("exposure_mode"); mode && mode->as_string() != "Fixed" && mode->as_string() != "Physical") camera_post = true;
     }
 };
+// A Light as a file writes it, with what it leaves at its default
+void light_into(const core::json::Value& light, ContentScan& scan) {
+    using core::json::Type;
+    const auto named = [&](const char* field) {
+        const core::json::Value* ref = light.find(field);
+        return ref != nullptr && (ref->type() != Type::String || ref->as_string().find_first_not_of('0') != std::string::npos);
+    };
+    const core::json::Value* const kind = light.find("kind");
+    const core::json::Value* const shadows = light.find("shadows");
+    const bool directional = kind != nullptr && (kind->type() != Type::String || kind->as_string() == "Directional");
+    scan.lights |= kLamp;
+    if (!directional && (named("cookie") || named("profile"))) scan.lights |= kLightEffects;
+    if (directional) scan.lights |= shadows == nullptr || shadows->type() != Type::Bool || shadows->as_bool() ? kSunShadow : kDirectional;
+}
+// An override's key or an animated field's path
+void light_path_into(std::string_view path, ContentScan& scan) {
+    const auto field = [&](std::string_view name) { return path.size() > name.size() + 5 && path.ends_with(name) && path.substr(0, path.size() - name.size() - 1).ends_with("Light"); };
+    if (field("cookie") || field("profile")) scan.lights |= kLightEffects;
+    if (field("kind")) scan.lights |= kSunShadow;
+    if (field("shadows")) scan.lights |= kShadowsSwitched;
+}
 // The census components a JSON file names: the keys of every "components" and "singletons" object, the component of every override key
 // and field path ("Water.kind"), and every string that is a component's name (code can add a type by a name from data), at any depth.
 void json_components_into(const core::json::Value& v, ContentScan& scan) {
     if (v.type() == core::json::Type::String) {
         scan.hold(v.as_string());
+        light_path_into(v.as_string(), scan);
+        if (v.as_string() == "Directional") scan.lights |= kSunShadow;  // a table code makes lights from
         scan.dynamic_gi = scan.dynamic_gi || v.as_string().ends_with(kDynamicGiField);  // an animated or overridden field's path
         return;
     }
@@ -951,6 +991,8 @@ void json_components_into(const core::json::Value& v, ContentScan& scan) {
     const bool entity = own != nullptr && own->type() == core::json::Type::Object;
     for (const auto& [key, value] : v.as_object()) {
         scan.dynamic_gi = scan.dynamic_gi || (std::string_view(key).ends_with(kDynamicGiField) && (value.type() != core::json::Type::Bool || value.as_bool()));
+        light_path_into(key, scan);
+        if (key == "Light" && value.type() == core::json::Type::Object) { light_into(value, scan); continue; }
         if (entity && key == "name" && value.type() == core::json::Type::String) continue;  // a person's name for the entity, "Camera" on most cameras
         if (key == "components" && value.type() == core::json::Type::Object)
             for (const auto& [type, body] : value.as_object()) scan.hold(type, &body);
@@ -966,7 +1008,9 @@ void json_components_into(const core::json::Value& v, ContentScan& scan) {
 }
 // The census components a C# or C++ source names as identifiers, and those an engine facade it calls adds (Particles.Main adds ParticleEmitter).
 void source_components_into(std::string_view text, ContentScan& scan) {
+    const auto blanks = [&](std::size_t at) { while (at < text.size() && (text[at] == ' ' || text[at] == '\t' || text[at] == '\r' || text[at] == '\n')) ++at; return at; };
     const auto word = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
+    bool light = false, shape = false, shadows = false;
     std::size_t i = 0;
     while (i < text.size()) {
         if (!word(text[i])) { ++i; continue; }
@@ -975,10 +1019,32 @@ void source_components_into(std::string_view text, ContentScan& scan) {
         const std::string_view id = text.substr(from, i - from);
         scan.hold(id);
         scan.dynamic_gi = scan.dynamic_gi || id == kDynamicGiField || id == "DynamicGi";
+        light = light || id == "Light";
+        shape = shape || id == "Cookie" || id == "cookie" || id == "Profile" || id == "profile";
+        shadows = shadows || id == "Shadows" || id == "shadows";
+        if (from > 0 && text[from - 1] == '.') {
+            const std::size_t next = blanks(i);
+            const bool assigned = next < text.size() && ((text[next] == '=' && next + 1 < text.size() && text[next + 1] != '=') || (next == i && (text.substr(i).starts_with(".id") || text.substr(i).starts_with(".Id")) && i + 3 < text.size() && !word(text[i + 3])));
+            if (id == "Cookie" || id == "cookie" || (assigned && (id == "Profile" || id == "profile"))) scan.lights |= kShapeSet;
+            if (assigned && (id == "Shadows" || id == "shadows")) scan.lights |= kShadowsSet;
+        }
+        // a quality key that is not written out can be any
+        if (id == "Quality" && text.substr(i).starts_with(".Set")) {
+            const std::size_t call = blanks(i + 4);
+            if (call < text.size() && text[call] == '(')
+                if (const std::size_t key = blanks(call + 1); key < text.size() && text[key] != '"') { scan.penumbra_switch = true; scan.lights |= kLightEffects; }
+        }
+        // a kind that is no named one can be any
+        if (id == "Directional" || (id == "LightKind" && i < text.size() && text[i] != '.' && text[i] != ':')) scan.lights |= kSunShadow;
+        if (id == "ReflectionsTier") scan.lights |= kLightEffects;
         if (id == "CameraClearFlags" || id == "ClearFlags" || id == "ExposureMode" || id == "PostProcessing") scan.hold("Camera");
         for (const CensusFacade& f : census_facades())
             if (f.facade == id) for (const std::string_view c : f.components) scan.hold(c);
     }
+    if ((light && shape) || text.contains("reflections.traced")) scan.lights |= kLightEffects;
+    if (light && shadows) scan.lights |= kShadowsSwitched;
+    if (light) scan.lights |= kLightNamed;
+    scan.penumbra_switch = scan.penumbra_switch || text.contains("shadows.penumbra");
 }
 // Not the game's content: a build's layout at any depth (its runtime description or signed manifest), and by its name a cache or
 // output folder directly in a project's or a package's folder; deeper, a folder of such a name is content as the asset database reads it.
@@ -1023,15 +1089,18 @@ void read_components(ContentScan& scan) {
         std::string unknown;
         bool camera_sky = false, camera_post = false;
         std::uint32_t camera_msaa = 0;
-        bool dynamic_gi = false;
+        bool dynamic_gi = false, penumbra_switch = false;
     };
+    std::vector<std::uint8_t> lights(scan.files.size(), 0);
     std::vector<Part> parts((scan.files.size() + kPart - 1) / kPart);
     platform::CountedSteps steps("read the files the content scan needs", scan.files.size());
     const auto read = [&](std::size_t begin, std::size_t end) {
         for (std::size_t p = begin; p < end; ++p) {
             ContentScan one{scan.names, parts[p].held, scan.left_out};
             for (std::size_t i = p * kPart; i < std::min(scan.files.size(), (p + 1) * kPart); ++i) {
+                one.lights = 0;
                 file_components_into(scan.files[i], one);
+                lights[i] = one.lights;
                 steps.one_done();
             }
             parts[p].unknown = std::move(one.unknown);
@@ -1039,6 +1108,7 @@ void read_components(ContentScan& scan) {
             parts[p].camera_post = one.camera_post;
             parts[p].camera_msaa = one.camera_msaa;
             parts[p].dynamic_gi = one.dynamic_gi;
+            parts[p].penumbra_switch = one.penumbra_switch;
         }
     };
     if (!jobs::started() || parts.size() < 2) {
@@ -1057,7 +1127,17 @@ void read_components(ContentScan& scan) {
         scan.camera_post = scan.camera_post || p.camera_post;
         scan.camera_msaa = std::max(scan.camera_msaa, p.camera_msaa);
         scan.dynamic_gi = scan.dynamic_gi || p.dynamic_gi;
+        scan.penumbra_switch = scan.penumbra_switch || p.penumbra_switch;
     }
+    // a scene is a folder of files: its lights count together
+    std::map<std::string_view, std::uint8_t> scenes;
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        scan.lights |= lights[i];
+        if ((lights[i] & (kLamp | kLightEffects)) == 0 || scan.files[i].source) continue;
+        const std::string path = platform::normalize(scan.files[i].path);
+        for (const std::string& d : scan.documents) if (path.size() > d.size() && path.starts_with(d) && path[d.size()] == '/') scenes[d] |= lights[i];
+    }
+    scan.plain_scene = std::ranges::any_of(scenes, [](const auto& s) { return (s.second & (kLamp | kLightEffects)) == kLamp; });
 }
 // Whether `path` lies below one of `roots`.
 bool below_a_root(const std::string& path, std::span<const std::string> roots) {
@@ -1187,6 +1267,7 @@ void scan_census_content(scene::Project& project, ShaderCensus& census, const sc
     // every document's folder is read, and each chunk folder of a world, whatever its name: one the walk left out is read here
     for (const scene::DocumentEntry& d : project.documents()) {
         const std::string doc = platform::normalize(platform::join(folder, d.path));
+        if (!scan.leaves_out(doc, true)) scan.documents.push_back(doc);
         if (scan.leaves_out(doc, true)) continue;
         if (!scan.read_folders.contains(doc)) folder_components_into(doc, scan, 0);
         if (d.kind != "world") continue;
@@ -1233,6 +1314,11 @@ void scan_census_content(scene::Project& project, ShaderCensus& census, const sc
     census.camera_post = scan.camera_post;
     if (census.content_known) census.camera_msaa = std::max(1u, scan.camera_msaa);  // known content without a camera draws no picture of several samples
     census.dynamic_gi = !census.content_known || scan.dynamic_gi;
+    const auto holds = [&](std::uint32_t all) { return (scan.lights & all) == all; };
+    census.light_effects = !census.content_known || holds(kLightEffects) || holds(kLightNamed | kShapeSet);
+    census.sun_shadow = !census.content_known || holds(kSunShadow) || holds(kDirectional | kShadowsSwitched) || holds(kDirectional | kLightNamed | kShadowsSet);
+    census.plain_scene = census.content_known && scan.plain_scene;
+    census.penumbra_switch = !census.content_known || scan.penumbra_switch;
 }
 
 namespace {

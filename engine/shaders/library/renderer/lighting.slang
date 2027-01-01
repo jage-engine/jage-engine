@@ -1093,6 +1093,9 @@ float sun_shadow_fade(float3 position) {
 
 // source: own, manual 15 "Blend between levels"
 public float shadow_directional_on<let Kernel : int>(LightData light, float3 position, float3 normal, float3 plane) {
+#if defined(JAGE_NO_SUN_SHADOW)
+    return 1.0;
+#else
     if (gCamera.shadow_params.w < 0.5) return 1.0;
     uint entry = light.spot.w < 0.5 ? 0u : (uint)light.spot.w;
     if (entry == 0) return 1.0;
@@ -1131,11 +1134,13 @@ public float shadow_directional_on<let Kernel : int>(LightData light, float3 pos
     }
 #endif
 #else
+#if !defined(JAGE_NO_PENUMBRA)
     if (light.position_range.w > 0.5) {
         float shadow = shadow_directional_penumbra(entry, count, at, position, plane, l, light.spot.y, light.position_range.w, gCamera.shadow_atlas, gCamera.shadow_params.x).x;
         shadow = lerp(1.0, shadow, at.strength);
         return lerp(shadow, 1.0, sun_shadow_fade(position));
     }
+#endif
     // the passes are counted before the loop: a loop that ends itself, or carries a record, costs Metal time in every pixel; one call site, so the filter is inlined once
     float shadow = 1.0, t = 0.0;
     uint passes = 1u;
@@ -1158,6 +1163,7 @@ public float shadow_directional_on<let Kernel : int>(LightData light, float3 pos
     // the light's shadow strength: the share of the shadow that is kept
     shadow = lerp(1.0, shadow, at.strength);
     return lerp(shadow, 1.0, sun_shadow_fade(position));
+#endif
 }
 
 // A point light's shadow (the cube face by the major axis) or a spot light's.
@@ -1186,7 +1192,7 @@ public float shadow_punctual_on<let Kernel : int>(LightData light, float3 positi
         uint code = uint(sd.sphere.w + 0.5) - 1u;
         moving = float3(float2(float(code % 1024u), float(code / 1024u)) * 16.0 / side - sd.rect.xy, 1.0);
     }
-#if JAGE_SHADOW_PENUMBRA
+#if JAGE_SHADOW_PENUMBRA && !defined(JAGE_NO_PENUMBRA)
     if (sd.params.w > 0.5) return lerp(1.0, shadow_punctual_penumbra(sd, light, position, plane, to_light / dist, gCamera.local_shadows.x, side, moving).x, sd.forward.w);
 #endif
     return lerp(1.0, shadow_view<Kernel>(sd, position, plane, to_light / dist, gCamera.local_shadows.x, side, moving, false), sd.forward.w);
@@ -1290,7 +1296,9 @@ public bool helper_lane() {
 // A directional light's shadow on the surface, at its shadow_at point or none. In a frame that resolved the main light's, a helper lane is dark and searches nothing: one search holds its whole SIMD group.
 // source: own, manual 15 "Sun visibility"
 public float directional_shadow<let Kernel : int>(LightData light, Surface s) {
-#if defined(JAGE_SUN_READ) && !JAGE_PROFILE_LOW
+#if defined(JAGE_NO_SUN_SHADOW)
+    return 1.0;
+#elif defined(JAGE_SUN_READ) && !JAGE_PROFILE_LOW
     const bool read = s.shadow_at.w > 2.5;
     if (read && light.spot.w == s.shadow_at.y) return s.shadow_at.x;
     if (!read && s.shadow_at.w > 1.5) return 1.0;
@@ -1384,11 +1392,15 @@ public float sun_shadow_on<let Kernel : int>(LightData light, float3 position, f
 // The same for a graph's surface, whose shadow_at may hold the value the graph has read; `leaf`: known at compile time to take the plain filter
 // source: own, manual 15 "Sun visibility"
 float directional_shadow_kept<let Kernel : int>(LightData light, Surface s, bool leaf) {
+#if defined(JAGE_NO_SUN_SHADOW)
+    return 1.0;
+#else
     if (s.shadow_at.w > 2.5 && light.spot.w == s.shadow_at.y) return s.shadow_at.x;
 #if defined(JAGE_SUN_READ) && !JAGE_PROFILE_LOW
     if (helper_lane()) return 0.0;
 #endif
     return sun_shadow_on<Kernel>(light, s.position, s.normal, s.geometric_normal, leaf || s.shadow_at.w < -0.5);
+#endif
 }
 
 // Debug views (CameraData.debug_view): numbered in manual 15
@@ -1910,7 +1922,7 @@ public float3 glossy_environment_reflection(float3 r, float3 position, float per
 #define JAGE_TRACED_REFLECTIONS 0
 #define JAGE_PLANAR_PROBES 0
 #else
-#define JAGE_TRACED_REFLECTIONS (!JAGE_BINDLESS_SLOTS && !JAGE_PROFILE_LOW)
+#define JAGE_TRACED_REFLECTIONS (!JAGE_BINDLESS_SLOTS && !JAGE_PROFILE_LOW && !defined(JAGE_PLAIN_LIGHTS))
 #define JAGE_PLANAR_PROBES 1
 #endif
 #if JAGE_TRACED_REFLECTIONS
@@ -2478,8 +2490,13 @@ public float3 glossy_environment_reflection_selected<let Blending : bool>(float3
             float w = min(box_weight(x, probe_of(index).box_min.xyz, probe_of(index).box_max.xyz, probe_of(index).box_max.w) * probe_share(probe_of(index).position), 1.0 - covered);
 #if JAGE_PLANAR_PROBES
             float2 uv;
+#if defined(JAGE_PLAIN_LIGHTS)
+            if (probe_of(index).box_min.w < 0.0) w = 0.0;  // the frames until the form with planar probes is made
+#else
             if (probe_of(index).box_min.w < 0.0) w *= planar_lookup(r, probe_of(index).mip_scale_offset[4], probe_of(index).mip_scale_offset[5], probe_of(index).mip_scale_offset[6], mip, uv);
-            else uv = octahedral_encode(probe_lookup_at(index, r, x));
+            else
+#endif
+            uv = octahedral_encode(probe_lookup_at(index, r, x));
             if (w > 0.0) {
                 uint lower, upper;
                 float t = probe_level(mip, probe_of(index).position, lower, upper);

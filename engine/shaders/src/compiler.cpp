@@ -2363,14 +2363,19 @@ CompileResult compile_one(const CompileRequest& req, const CompileOneOptions& op
     }
 
     if (!backend::present()) {
-        for (std::size_t form = 0; form < std::min<std::size_t>(req.other_forms.size(), 8); ++form) {
+        for (std::size_t form = 0; form < std::min<std::size_t>(req.other_forms.size(), 32); ++form) {
+            if (req.other_forms[form] == req.defines) continue;  // the one that lacks
+            if (const std::size_t same = static_cast<std::size_t>(std::ranges::find(req.other_forms, req.other_forms[form]) - req.other_forms.begin()); same < form) {
+                r.other_forms |= (r.other_forms >> same & 1u) << form;
+                continue;
+            }
             CompileRequest other = req;
             other.defines = req.other_forms[form];
             other.other_forms.clear();
             CompileOneOptions quiet = opts;
             quiet.log = false;
             quiet.stored_only = true;
-            if (compile_one(other, quiet, nullptr).ok) r.other_forms = static_cast<std::uint8_t>(r.other_forms | 1u << form);
+            if (compile_one(other, quiet, nullptr).ok) r.other_forms |= 1u << form;
         }
         if (r.other_forms != 0) {
             r.missing = true;

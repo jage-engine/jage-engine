@@ -555,6 +555,22 @@ LyingForms lying_forms(std::uint32_t program, const FeatureCensus& scene, bool l
 }
 }  // namespace
 
+namespace {
+// What the features of a list say of the content's lights; a list that names none holds every effect
+void lights_of_list(std::span<const std::string> features, ShaderCensus& content) {
+    const auto named = [&](std::string_view feature) { return std::ranges::find(features, feature) != features.end(); };
+    content.plain_scene = named(kPlainLightsFeature);
+    content.light_effects = named(kEveryLightFeature) || !content.plain_scene;
+    content.sun_shadow = named(kSunShadowFeature);
+    content.penumbra_switch = named(kPenumbraSwitchFeature) || (!named(kEveryLightFeature) && !content.plain_scene);
+}
+// The light forms of that content, the fullest first
+std::vector<StageGroup> light_forms_of(const ShaderCensus& content) {
+    if (!content.light_effects) return {content.sun_shadow ? kPlainLightStages : kLightStages};
+    return content.plain_scene ? std::vector<StageGroup>{0, kLightStages} : std::vector<StageGroup>{0};
+}
+}  // namespace
+
 std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus& census) {
     if (!ready_) return 0;
     // the frame's guard: a census under another one makes pipelines the next frame discards
@@ -600,9 +616,20 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         // A camera named only in source leaves no sample count for the built game's scan.
         census_content_.camera_msaa = std::ranges::find(*groups, kSeveralSamplesFeature) != groups->end() ? 8u : 1u;
         census_content_.dynamic_gi = std::ranges::find(*groups, kDynamicGiFeature) != groups->end();
+        lights_of_list(*groups, census_content_);
+    } else {
+        const StageGroup world = world_light_stages();  // the frames before it count too
+        census_content_.light_effects = census.light_effects || world == 0;
+        census_content_.sun_shadow = census.sun_shadow || (world & kNoSunShadowStages) == 0;
+        census_content_.plain_scene = census.plain_scene && !census_content_.sun_shadow;  // beside a sun's shadow a second form saves too little
+        census_content_.penumbra_switch = census.penumbra_switch;
     }
     if (!census_form_held_) census_no_clipmap_ = scene_clipmap_capable(device_.capabilities()) && (settings.scene_clipmap == SceneClipmapTier::Off || !(settings.dynamic_gi || census_content_.dynamic_gi));
     census_asked_lookup_ = !census_no_clipmap_;
+    // a tier that traces reflections draws every scene in the fullest form
+    if (!census_form_held_) census_light_stages_ = reflections_wanted(settings) ? std::vector<StageGroup>{0} : light_forms_of(census_content_);
+    list_light_forms(census_form_held_ ? census_light_stages_ : light_forms_of(census_content_));
+    penumbra_listed_ = census_content_.penumbra_switch;
     if (!census_form_held_) census_covered_ = r::supported_samples(device_.capabilities(), std::min(settings.msaa, census_content_.camera_msaa)) > 1 && !temporal_asked(settings);
     const bool low_profile = low_forms(settings);
     const std::uint32_t lit_frame = lit_frame_bits(settings, low_profile);
@@ -747,7 +774,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         const std::uint32_t program = is_graph_shader(shader) ? kMaterialPrograms : program_of(shader);
         if (program == kWaterProgram && !water_start) {
             water_start = true;
-            const std::uint8_t group = low_profile_ ? 0 : kBlendedStages;
+            const StageGroup group = low_profile_ ? StageGroup{0} : kBlendedStages;
             for (const bool ldr : {false, true}) (void)ask_material(shader, kPlainWaterVariant, false, false, false, ldr, false, false, group);
         }
         const bool lit = program == 0 || program == kGroundSplatProgram;
@@ -765,7 +792,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
             const std::uint32_t queue = rec->queue != 0 ? rec->queue : (opaque ? 2000u : 3000u);
             const bool reads_sun = sun_read && takes_sun_read(program, variant, *rec, !opaque, queue, materials_->depth_normals(m));
             // a blended surface's pipelines draw with stages of their own; the forms of the inputs and the clipmap are ask_material's
-            const std::uint8_t own = static_cast<std::uint8_t>(stage_group(program, variant, !opaque, settings, 1) & ~(kCoveredStages | kNoClipmapStages));
+            const StageGroup own = static_cast<StageGroup>(stage_group(program, variant, !opaque, settings, 1) & ~(kCoveredStages | kNoClipmapStages | kLightStages | kNoPenumbraStages));
             const bool plain = own == 0 || !of_sets.contains(m) || material_has_outline(*rec) || shader == "Toon";  // an outline draws with the opaque ones
             const auto ask_forward = [&](std::uint32_t base, bool split) {
                 // a tier with gi.bounce or straight shadow edges also draws without them: a player's option and the frames until the form is made
@@ -776,7 +803,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
                     // the frame's whole form, with the shore's bit and without, is the one that also reads the resolved sun shadow
                     for (const std::uint32_t asked : {drawn, drawn | static_cast<std::uint32_t>(kLitSunRead)}) {
                         if (asked != drawn && ((turned & 6u) != 0u || !reads_sun)) continue;
-                        for (const std::uint8_t group : {std::uint8_t{0}, own}) {
+                        for (const StageGroup group : {StageGroup{0}, own}) {
                             if (group == 0 && !plain) continue;
                             (void)ask_material(shader, asked, false, false, false, false, false, false, group);
                             if (census_ldr && !split) (void)ask_material(shader, asked, false, false, false, true, false, false, group);
@@ -837,7 +864,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
     for (const std::string_view shader : {std::string_view("Lit"), std::string_view(kGroundSplatShader)}) {
         for (const std::uint32_t every : {0u, static_cast<std::uint32_t>(kLitSnow)}) {
             if (every != 0u && !scene.lying_snow) break;
-            for (const std::uint8_t group : {std::uint8_t{0}, kBlendedStages}) {
+            for (const StageGroup group : {StageGroup{0}, kBlendedStages}) {
                 (void)ask_material(shader, every, false, false, false, false, false, false, group);
                 if (census_ldr) (void)ask_material(shader, every, false, false, false, true, false, false, group);
                 if (motion && census_hdr) (void)ask_material(shader, every, false, true, false, false, false, false, group);
@@ -1029,6 +1056,12 @@ std::vector<std::string> Renderer::census_listed_features() const {
     for (const CensusSet& set : shader_census_list()) if (!set.joined.empty()) add(std::string(kFeatureGroup) + "|" + set.joined);
     if (census_content_.camera_msaa > 1) out.emplace(kSeveralSamplesFeature);
     if (census_content_.dynamic_gi) out.emplace(kDynamicGiFeature);
+    if (census_content_.light_effects) out.emplace(kEveryLightFeature);
+    if (!census_content_.light_effects || census_content_.plain_scene) {
+        out.emplace(kPlainLightsFeature);
+        if (census_content_.sun_shadow) out.emplace(kSunShadowFeature);
+    }
+    if (census_content_.penumbra_switch) out.emplace(kPenumbraSwitchFeature);
     return {out.begin(), out.end()};
 }
 
@@ -1040,6 +1073,12 @@ void Renderer::set_listed_forms(std::span<const std::string> features) noexcept 
     snow_packed_ = lists_census_set(features, kLyingSnowSet);
     wet_packed_ = lists_census_set(features, kWetnessSet) || lists_census_set(features, kWetBanksSet);
     lookup_listed_ = std::ranges::find(features, kDynamicGiFeature) != features.end();
+    ShaderCensus content;
+    lights_of_list(features, content);
+    const std::vector<StageGroup> forms = light_forms_of(content);
+    list_light_forms(forms);
+    penumbra_listed_ = content.penumbra_switch;
+    fuller_first_ = forms.size() > 1;
 }
 
 std::vector<std::string> Renderer::census_unlisted_groups() const {
@@ -1300,6 +1339,13 @@ Renderer::MaterialPassKeys Renderer::material_pass_keys(std::uint32_t program, s
             }
         }
     });
+    // a census of two light forms lists both; the depth alone has one pipeline for them
+    for (std::size_t n = census_running_ ? out.forward.size() : 0, k = 0; k < n; ++k) for (std::size_t f = 1; f < census_light_stages_.size(); ++f) {
+        if (out.forward[k].depth_equal == kEqualDepth) break;
+        PipelineKey other = out.forward[k];
+        other.debug_group = form_of(program, other.variant, static_cast<StageGroup>((other.debug_group & ~kLightStages) | census_light_stages_[f]));
+        if (other.debug_group != out.forward[k].debug_group) out.forward.push_back(std::move(other));
+    }
     return out;
 }
 
@@ -1314,7 +1360,12 @@ void Renderer::check_forward_key_in_census(const Bucket& b, const RenderSettings
     const std::vector<std::uint32_t> layouts = material_census_layouts(b.material);
     const MaterialPassKeys keys = material_pass_keys(program, shader, *rec, materials_->transparent(b.material), materials_->depth_normals(b.material),
                                                      materials_->stencil_state(b.material), settings, lit_frame, low_profile, scene, !frame_scene_hdr_, motion, expected_samples, layouts, allow_flipped_in_census_check(b.material));
-    if (std::find(keys.forward.begin(), keys.forward.end(), key) != keys.forward.end()) return;
+    const auto asked = [&](PipelineKey k) {
+        if (k == key) return true;
+        k.debug_group = static_cast<StageGroup>(k.debug_group & ~kLightStages);
+        return fuller_first_ && k == key;  // the fuller form, drawn until both are made
+    };
+    if (std::ranges::any_of(keys.forward, asked)) return;
     if (!forward_key_warned_.insert(key).second) return;
     core::emit(core::Severity::Error, "renderer",
                "forward pass key not in material_pass_keys: shader=" + key.shader + " program=" + std::to_string(key.program) +
@@ -1720,7 +1771,7 @@ static Bucket plain_water(bool low_profile) {
     plain.transparent = plain.double_sided = true;
     plain.render_state = make_render_state(material_render_state(rec));
     plain.variant = rec.variant;
-    plain.debug_group = low_profile ? 0 : kBlendedStages;
+    plain.debug_group = low_profile ? StageGroup{0} : kBlendedStages;
     return plain;
 }
 void Renderer::start_is_over() noexcept {
@@ -2657,9 +2708,10 @@ bool Renderer::procedural_ready(std::uint32_t material, const RenderSettings& se
         const auto it = pipelines_.find(split_forward_key(b, forward_samples(settings, camera_.camera), !scene_hdr_active(settings)));
         return it != pipelines_.end() ? it->second.valid() : pipeline_maker_ == nullptr;  // without a worker the warm-up makes it in the frame
     };
-    // keeps_former_form draws the forms of the other gi.bounce state and of a frame with or without a clipmap
-    for (const std::uint8_t clipmap : {std::uint8_t{0}, kNoClipmapStages}) {
-        b.debug_group ^= clipmap;
+    // keeps_former_form draws the forms of the other gi.bounce state and those of the last frames
+    const StageGroup own = b.debug_group;
+    for (std::size_t i = 0; i <= kept_forms_.size(); ++i) {
+        if (i != 0) b.debug_group = static_cast<StageGroup>((own & ~(kNoClipmapStages | kLightStages | kNoPenumbraStages)) | kept_forms_[i - 1]);
         for (std::uint32_t bounce = 0; bounce < 2u; ++bounce, b.variant ^= static_cast<std::uint32_t>(kLitBounce)) if (made()) return true;
     }
     return false;
@@ -4503,6 +4555,8 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     passes_covered_ = covered_inputs(settings, forward_samples(settings, camera_.camera));
     passes_no_clipmap_ = no_clipmap(settings);
     if (!capturing_) kept_no_clipmap_ = false;
+    passes_light_ = world_light_stages();
+    settle_frame_forms(settings);
     if (!capturing_) place_sprites_2d(false);
     stats_.feature_passes = 0;
     ssao_texture_ = rg::TextureId{};
@@ -4839,6 +4893,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
     const auto caster_key = [&](const Bucket& b, const GpuMaterial* rec) { return generic_shadow_key(b, meshes_->mesh(b.mesh)->lods[b.lod], rec); };
     const bool shade_once = !capturing_ && cutouts_shade_once(settings, samples);
     ask_plain_water(samples, frame_ldr);
+    make_fuller_first(samples, shade_once);
     if (makes_side_by_side()) {
         const auto lacks = [&](const Bucket& b) { return !pipelines_.contains(frame_forward_key(b, samples)); };
         const auto lacks_caster = [&](const Bucket& b) { return !program_has_shadow_stages(b.program) && !shadow_pipelines_.contains(caster_key(b, materials_->record(b.material))); };
@@ -4921,6 +4976,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
                 auto& change = it->second;
                 Bucket next = b;
                 next.variant = lit_bucket_variant(b.program, change.record.variant, warm_lit_frame, settings, change.record, false);
+                if (fuller_first_) next.debug_group &= static_cast<StageGroup>(~kLightStages);
                 const PipelineKey key = frame_forward_key(next, samples);
                 // One frame to replace a moving choice. Every camera using the record must be able to switch.
                 const bool ready = forward_made(next, key) || (change.seen && ask_pipeline(key).valid());
@@ -4938,7 +4994,7 @@ void Renderer::record_frame_ready(ecs::World& world, rg::Graph& graph, rg::Textu
                 } else refused(b.variant);
                 Bucket plain = b;
                 plain.variant = kPlainWaterVariant;
-                plain.debug_group = low_profile_ ? 0 : kBlendedStages;
+                plain.debug_group = low_profile_ ? StageGroup{0} : kBlendedStages;
                 const PipelineKey key = pipeline_key(plain, samples, kFormColor, frame_ldr);
                 if (asks_plain_water_ ? ask_drawn_water(key) : forward_made(plain, key)) {
                     b = std::move(plain);

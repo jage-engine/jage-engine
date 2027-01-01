@@ -488,7 +488,7 @@ public float4 camera_pixel_y() { return float4(normalize(gCamera.view[1].xyz) * 
 // What a cookie and an IES profile leave of a local light towards l: the second record its kind word's fraction names (manual 15)
 public static const float kLightFunctionSteps = 4096.0;
 public static const float kLightProfileRows = 721.0;
-#if JAGE_BINDLESS_SLOTS || JAGE_PROFILE_LOW
+#if JAGE_BINDLESS_SLOTS || JAGE_PROFILE_LOW || defined(JAGE_PLAIN_LIGHTS)
 // source: own, manual 15 "Light cookies"
 public float light_function(LightData light, float3 l, float3 position) { return 1.0; }
 #else

@@ -73,10 +73,10 @@ struct Renderer::MaterialStages {
     bool ldr_failed = false;     // fs_ldr did not build: asked once
     bool coverage_failed = false;  // fs_coverage did not build: its draws shade as without it
     bool fallback = false;       // the shader pack lacks this variant: it draws through fallback_variant's stages
-    std::uint8_t fallback_group = 0;     // in the form the pack holds
+    StageGroup fallback_group = 0;     // in the form the pack holds
     std::uint32_t fallback_variant = 0;  // Lit's every-path stages (0), a graph's opaque form its form with the clips, the world terrain's full lighting
     std::uint32_t variant = 0;   // the program variant these stages are
-    std::uint8_t debug_group = 0;
+    StageGroup debug_group = 0;
 };
 struct Renderer::MaterialStagesOut {
     MaterialStages stages;
@@ -84,18 +84,18 @@ struct Renderer::MaterialStagesOut {
     struct Failure {
         MaterialPass pass = MaterialPass::Forward;
         bool missing = false;
-        std::uint8_t other_forms = 0;  // the pack holds the stages in these turns of their form (kFormTurns)
+        std::uint32_t other_forms = 0;  // the pack holds the stages in these turns of their form (kFormTurns)
         std::string error;
     };
     Failure base, fragment;
     bool ok = false;
     std::unique_ptr<MaterialStagesOut> fallback;  // the stages a variant the pack lacks draws through, made with it
-    std::uint8_t fallback_group = 0;
+    StageGroup fallback_group = 0;
     std::uint32_t fallback_variant = 0;           // which ones: the first of fallback_variant_of's steps the pack holds, else its last
 };
 // a material program: its variants, compiled on first use
 struct Renderer::MaterialProgram {
-    std::map<std::pair<std::uint32_t, std::uint8_t>, MaterialStages> variants;
+    std::map<std::pair<std::uint32_t, StageGroup>, MaterialStages> variants;
     std::map<std::uint32_t, ShadowStages> shadow_variants;  // own shadow caster stages keyed by shadow variant, independent of forward variants
     bool particle_streams = false;  // the particle vertex streams (AnimBlend at TEXCOORD2)
     bool graph = false;

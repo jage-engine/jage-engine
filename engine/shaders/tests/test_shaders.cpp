@@ -3166,6 +3166,39 @@ JAGE_TEST(compile, a_forward_program_of_a_frame_without_a_clipmap_holds_no_looku
     }
 }
 
+// The light forms leave out the code of what their world lacks (manual 15, "The light forms").
+JAGE_TEST(compile, a_light_form_holds_no_code_of_the_effects_its_world_lacks) {
+    const std::string lib = sh::engine_library_path();
+    struct Form { const char* name; std::vector<std::string> defines; bool effects, sun, penumbra; };
+    const Form forms[] = {{"full", {}, true, true, true}, {"sun", {"JAGE_PLAIN_LIGHTS=1"}, false, true, true}, {"lean", {"JAGE_PLAIN_LIGHTS=1", "JAGE_NO_SUN_SHADOW=1"}, false, false, true}, {"lean without penumbra", {"JAGE_PLAIN_LIGHTS=1", "JAGE_NO_SUN_SHADOW=1", "JAGE_NO_PENUMBRA=1"}, false, false, false}};
+    std::vector<sh::CompileRequest> requests;
+    constexpr sh::Target kTargets[] = {sh::Target::Metal, sh::Target::Hlsl, sh::Target::Spirv};
+    for (const sh::Target target : kTargets) for (const Form& form : forms) {
+        sh::CompileRequest& req = requests.emplace_back();
+        req.source_path = p::join(p::join(lib, "renderer"), "lit.slang");
+        req.search_paths = {p::join(lib, "rhi"), p::join(lib, "renderer")};
+        req.stage = sh::Stage::Fragment;
+        req.target = target;
+        req.entry = "fsLit<12416>";
+        req.defines = form.defines;
+        req.defines.emplace_back("JAGE_NO_CLIPMAP=1");
+    }
+    const std::vector<sh::CompileResult> results = compile_files(requests);
+    for (std::size_t i = 0; i < results.size(); i += std::size(forms)) {
+        for (std::size_t f = 0; f < std::size(forms); ++f) {
+            const sh::CompileResult& r = results[i + f];
+            if (!r.ok) std::printf("    %s: %s\n", forms[f].name, r.diagnostics.c_str());
+            const std::string_view text(reinterpret_cast<const char*>(r.code.data()), r.code.size());
+            std::printf("    %s, %s: %zu bytes\n", std::string(sh::target_name(requests[i].target)).c_str(), forms[f].name, r.code.size());
+            JAGE_CHECK(r.ok && (f == 0 || r.code.size() < results[i + f - 1].code.size()));
+            if (requests[i].target == sh::Target::Spirv) continue;  // names nothing
+            const auto names = [&](const char* function) { return text.find(function) != std::string_view::npos; };
+            JAGE_CHECK(names("traced_reflection") == forms[f].effects && names("sample_bindless_array_level") == forms[f].effects);
+            JAGE_CHECK(names("shadow_level_at") == forms[f].sun && names("shadow_punctual_penumbra") == forms[f].penumbra);
+        }
+    }
+}
+
 // Bug: the inputs of several samples a pixel stood in the programs of one sample too, which gain nothing by them: a tenth of the depth-normals pass and 2 ms of a frame at 2560 x 1440.
 JAGE_TEST(compile, programs_without_covered_inputs_hold_no_centroid_and_no_second_position) {
     const std::string lib = sh::engine_library_path();
