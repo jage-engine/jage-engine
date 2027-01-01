@@ -378,7 +378,7 @@ public static class Plants
 
 Choose a unique name like `garden.plant`. Built-in commands and `cli.*` already have owners. The title defaults to the method name. JAGE0027 means to check the name or signature. Use a public or internal static void method. Take `EditorContext` first. The remaining arguments are required and take `string`, `int`, `bool`, `float` or `double`. The compiler writes the calls and their parameter descriptions together. The palette asks again for a number outside the range of its parameter.
 
-`context.Selection` holds the selected entity ids. Use `SceneEdit.Rename(id, name)` or `SceneEdit.SetProperty(id, component, field, value)` to change them. The field is a dotted path and the value a JSON node. Only the current command can call `Apply`. It queues changes until the method returns. A failure in the method or in any edit leaves the scene alone.
+`context.Selection` holds the selected entity ids. Use `SceneEdit.Rename(id, name)` or `SceneEdit.SetProperty(id, component, field, value)` to change them. The field is a dotted path and the value a JSON node. On a prefab instance, changing an inherited field writes an override just as the Inspector does. Only the current command can call `Apply`. It queues changes until the method returns. A failure in the method or in any edit leaves the scene alone.
 
 After `jage script build . --editor`, use these commands from the project folder. Replace `main` with the name of your scene.
 

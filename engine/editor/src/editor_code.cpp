@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <limits>
 #include "jage/core/profiler.hpp"
+#include "jage/editor/prefab_ops.hpp"
 #include "jage/platform/time.hpp"
 
 namespace jage::editor {
@@ -77,7 +78,7 @@ CommandResult run_project_command(Session& s, const CommandArgs& args) {
     if (!edits) return CommandResult::fail("No edits returned by the command. Check the installed editor.");
     std::vector<scene::Command> batch;
     for (const Value& edit : edits->as_array()) {
-        auto& step = batch.emplace_back();
+        scene::Command step;
         std::string error;
         if (!scene::Command::from_json(edit, step, error)) return CommandResult::fail(error);
         for (const auto key : {"target", "parent"}) {
@@ -85,8 +86,17 @@ CommandResult run_project_command(Session& s, const CommandArgs& args) {
             if (id && !id->as_string().empty() && !scene::LocalId::parse(id->as_string()).valid())
                 return CommandResult::fail("Invalid entity id for " + std::string(key) + ": " + id->as_string());
         }
+        if (step.type == scene::CommandType::SetProperty) {
+            const std::string_view path = step.name;
+            const auto slash = path.find('/');
+            if (slash != path.npos && prefab_build_property_set_commands(s, step.target, path.substr(0, slash), path.substr(slash + 1), step.payload, batch, error)) {
+                if (!error.empty()) return CommandResult::fail(error);
+                continue;
+            }
+        }
+        batch.push_back(std::move(step));
     }
-    const auto count = static_cast<std::int64_t>(batch.size());
+    const auto count = static_cast<std::int64_t>(edits->as_array().size());
     if (!batch.empty()) {
         const auto result = s.apply(scene::cmd_batch(std::move(batch)));
         if (!result.ok) return CommandResult::fail(result.reason);
