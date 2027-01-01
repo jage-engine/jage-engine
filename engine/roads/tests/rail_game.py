@@ -3,6 +3,7 @@ import argparse
 import json
 import math
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -43,9 +44,6 @@ def station_game(engine, root):
         return result.stdout
 
     run("new", "RailTrip", "--folder", game)
-    project = json.loads((game / "project.json").read_bytes())
-    project["documents"] = []
-    save(game / "project.json", project)
     roads = game / "roads"
     roads.mkdir(exist_ok=True)
     network = roads / "station.network.json"
@@ -63,6 +61,11 @@ def station_game(engine, root):
     header = json.loads((scene / "scene.json").read_bytes())
     header["objects"] = ["aaaaab", "aaaaac", "aaaaaf", "aaaaah"]
     save(scene / "scene.json", header)
+    unused = root / "unused"
+    unused.mkdir()
+    for path in (scene / "objects").glob("*.json"):
+        if path.stem not in header["objects"]:
+            path.rename(unused / path.name)
     for name in header["objects"]:
         path = scene / "objects" / (name + ".json")
         obj = json.loads(path.read_bytes())
@@ -83,9 +86,12 @@ def station_game(engine, root):
     system = Path(__file__).with_name("Station.cs.in").read_text(encoding="utf-8")
     (game / "source/Station.cs").write_text(system.replace("$NETWORK", json.dumps(report["hand"])), encoding="utf-8")
     print(run("script", "build", game))
-    print(run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
-              "--size", "1280x720", "--screenshot", root / "station.png", "--fail-on", "error"))
-    assert (root / "station.png").stat().st_size > 10000
+    played = run("play", game, "--offscreen", "--frames", "210", "--fixed-hz", "30",
+                 "--size", "1280x720", "--screenshot", root / "station.png", "--fail-on", "error")
+    print(played)
+    count = re.search(r"(\d+) entities", played)
+    assert count and int(count.group(1)) > 100, "The scene must contain the streamed track and its sleeper instances."
+    assert (root / "station.png").stat().st_size > 100000
     if os.environ.get("JAGE_ROADS_PICTURES"):
         shutil.copyfile(root / "station.png", Path(os.environ["JAGE_ROADS_PICTURES"]) / "rail-station.png")
     platform = {"darwin": "macos", "win32": "windows", "linux": "linux"}[sys.platform]
