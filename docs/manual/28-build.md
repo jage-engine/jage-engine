@@ -352,7 +352,17 @@ If a computer cannot run the game, a box says why before any window opens, in En
 
 ### Linux clients
 
-A build for Linux is a folder that starts from any place. The program in it has your game's name. The end of the build names the oldest system library, glibc, that the game needs. A game built on a new Linux may not start on an older one. For Steam and the Steam Deck it should need glibc 2.31 or older; the build warns you if it needs more.
+A build for Linux is a folder that starts from any place. The program in it has your game's name.
+
+The folder also holds your game's entry for the applications menu, `<identifier>.desktop`, and its icon in the folder `icons`. A store or an installer puts them in place.
+
+To see the game in your own menu:
+
+1. Open your home folder and show the hidden files. Open the folder `local` whose name starts with a dot, then `share` in it.
+2. Put a link to the `.desktop` file into the folder `applications` there. Use a link and no copy: the game is found from the place where the file lies.
+3. Copy the folder `icons` of the build there. It adds your icon to those of other programs.
+
+The end of the build names the oldest system library, glibc, that the game needs. A game built on a new Linux may not start on an older one. For Steam and the Steam Deck it should need glibc 2.31 or older; the build warns you if it needs more.
 
 ### Precompiled shaders
 
@@ -807,7 +817,7 @@ The program of a desktop build has the game's name (`build::app_program_file`, `
 
 A file of `build.loose` or a folder with the program's name, in any case, fails the build, which names both. The engine's own player keeps its name `jage-player` in the runtime folder, in the export packages and as the name of its symbols (`jage-player.pdb`); a server build's program is the game's too. A build into a folder that an earlier engine filled replaces its `jage-player` like every file of the build before (section "The output folder"). `jage patch runtime` keeps the name that the build's manifest lists, so such a build keeps `jage-player` until it is built again.
 
-Tests: `build.app` `a_games_file_name_works_on_every_system`, `build.hosts` `a_windows_game_has_the_games_name_its_icon_and_its_version`.
+Tests: `build.app` `a_games_file_name_works_on_every_system`, `build.hosts` `a_windows_game_has_the_games_name_its_icon_and_its_version` and `a_linux_game_has_the_games_name_its_desktop_entry_and_its_icons`.
 
 ### What a Windows program shows
 
@@ -1115,7 +1125,7 @@ Every platform `jage build` builds for is an exporter: `jage::build::Exporter` i
 |---|---|---|
 | `macos` | `exporters/macos/` (`exporter.cpp`, `bundle.cpp`, `metal_library.cpp`) | the application bundle (layout in `Contents/Resources`, code in `Contents/MacOS`, `Info.plist`, `PkgInfo`, `AppIcon.icns`), the ad hoc signature, Metal libraries for the census entries and the splash, `.dylib` and `.dylib.dSYM` |
 | `windows` | `exporters/windows.cpp` | the program with the game's name, icon and version (section "What a Windows program shows"), `.dll` and `.pdb`, the NativeAOT linker options `/Brepro` and `/PDBALTPATH:%_PDB%` (what a build ships: section "Windows: what a build ships") |
-| `linux` | `exporters/linux.cpp` | the plain folder, its program with the game's name, `.so` and `.so.dbg` |
+| `linux` | `exporters/linux.cpp` | the plain folder, its program with the game's name, the desktop entry and the icons (section "Linux clients"), `.so` and `.so.dbg` |
 | `android` | `exporters/android/` (`exporter.cpp`, `apk.cpp`, `apk_tree.cpp`, `bundle.cpp`) | the APK (layout in `apk/assets`, libraries in `lib/arm64-v8a`), the store bundle beside it (`--bundle`, section "Android store bundle"), the SDK, JDK and keystore options, the census retargeted to SPIR-V within `vulkan-core`, NativeAOT for Android's runtime identifiers on any host, the ARCore notices, `jage verify <apk>` |
 | `web` | `exporters/web.cpp` | a static game, the page and its loaders, WGSL and GLSL ES shader packs |
 | `ios` | `exporters/ios/` (`exporter.cpp`, `plist.cpp`, `signing.cpp`, `deploy.cpp`) | the app bundle of a device, the simulator or Mac Catalyst (flat, or the Mac shape; code in `Frameworks`), `Info.plist`, the loose icons, the census on the Mac's Metal device compiled for each SDK, ad hoc or development signing, `--install` and `--launch` through simctl and devicectl (section "iOS") |
@@ -1211,7 +1221,9 @@ the leading folders dropped, the subfolder that is the tool's root and the files
 
 ### Linux clients
 
-A Linux client is a plain folder that starts from any working directory and after a copy with new file times: the program `<Name>`, `game/JageGame.so`, the packs, the signed manifest. Every path is found from the executable, its `RUNPATH` is `$ORIGIN`, so a store's library beside it (`libsteam_api.so`) is found too, and `jage verify <folder>` reads contents and no times. Start it with `./<Name>`.
+A Linux client is a plain folder that starts from any working directory and after a copy with new file times: the program `<Name>`, `game/JageGame.so`, the packs, the signed manifest, the desktop entry and the icons. Every path is found from the executable, its `RUNPATH` is `$ORIGIN`, so a store's library beside it (`libsteam_api.so`) is found too, and `jage verify <folder>` reads contents and no times. Start it with `./<Name>`.
+
+**The desktop entry and the icons.** A client holds `<bundle identifier>.desktop` (Desktop Entry Specification 1.5) and the icon at 16, 32, 48, 64, 128, 256 and 512 pixels as `icons/hicolor/<n>x<n>/apps/<bundle identifier>.png`, the folders of an icon theme, so a package or an installer copies them as they are. The icon is `player.icon` scaled as for a Mac, else the engine's. The entry names the game, its icon, `Categories=Game;` when `player.category` is one of games, and `StartupWMClass` with the class of the game's window, `platform::window_class_name` of the program's name (chapter 04, "Linux desktop"), so a dock shows the game under its entry. `Exec` holds no path of the machine that built the game: a shell looks up where the entry lies (`%k`, followed when it is a link) and starts the program beside it (`platform::ApplicationEntry::beside`, chapter 04, "System integration"). `Name` is the title as it is written, in UTF-8; every other line is ASCII, as the specification asks: a game called "Fähre" has the class `F%C3%A4hre`, and its `Exec` hands the shell the name as `F\0303\0244hre`, which `printf %b` turns back. An installer that puts the program elsewhere writes an `Exec` of its own. The window reads its icon from `icons/hicolor` beside the program (`linux_desktop::window_icon_pngs`) and takes the engine's when none lies there. A server build holds neither. Test: `build.hosts` `a_linux_game_has_the_games_name_its_desktop_entry_and_its_icons`, which starts the program through a link to the entry, and `platform.x11_tables` `a_built_games_window_takes_the_icon_beside_its_program`.
 
 **What it asks of the system.** The build reads the written ELF files and says it: `system: glibc 2.31 or newer (Tide)` with the other system libraries they name (`--json`: `glibc`, `system_libraries`). A client that needs a newer glibc than 2.31 gets a warning that names the file. Opened at run time, each with a stated behaviour when it is missing: `libvulkan.so.1` with a Vulkan 1.3 driver (required; a box names what is missing), `libX11.so.6` for the window, `libXi.so.6`, `libXrandr.so.2` (chapter 04, "Linux desktop"), `libasound.so.2` (chapter 30), `libspeechd.so.2` (chapter 04, "Text to speech"). The CPU floor is x86-64-v3 (chapter 04, "CPU floor").
 
