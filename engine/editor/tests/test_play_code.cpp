@@ -2025,3 +2025,130 @@ JAGE_TEST(play_code, the_folder_every_play_shared_is_named_once_and_left_as_it_i
     JAGE_CHECK(lines_of(2) == 1 && lines_of(1) == 0);
     JAGE_CHECK(p::read_text(slot, kept) && kept == "old");
 }
+
+JAGE_TEST(script_extensions, editor_code_starts_and_stops_with_its_game_and_every_unit_leaves) {
+    const jage::test::TempDir dir("editor-extension", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    const std::string source = p::join(root, "editor/Tools.cs");
+    JAGE_CHECK(p::write_text(source, R"(using Jage.Editor;
+[EditorExtension("First")]
+public sealed class Broken : EditorExtension {
+    public override void Start(EditorContext context) => throw new System.Exception("not ready");
+}
+[EditorExtension("Second")]
+public sealed class Tools : EditorExtension {
+    public override void Start(EditorContext context) => Jage.Log.Info("tools", "started " + PlayCode.Game.Value + " in " + context.ProjectFolder);
+    public override void Stop(EditorContext context) => Jage.Log.Info("tools", "tools stopped");
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    int questions = 0;
+    s.ask_extensions = [&](const std::string&) { ++questions; return false; };
+    JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);
+    JAGE_CHECK(s.run("script.build").ok && !p::exists(p::join(root, "editor/PlayCode.Editor.csproj")));
+    JAGE_CHECK(s.open_project(root, error) && !s.extensions_allowed() && questions == 1);
+    const auto trust = s.run("extension.trust");
+    if (!trust.ok || trust.value.find("editor_error")) std::printf("%s %s\n", trust.error.c_str(), j::write(trust.value).c_str());
+    JAGE_CHECK(trust.ok && s.extensions_allowed() && trust.value.find("editor") != nullptr);
+    if (!trust.ok || trust.value.find("editor") == nullptr) return;
+    const auto starts = [&] { return console_count(s, "started 1 in " + p::absolute_path(root)); };
+    JAGE_CHECK(starts() == 1 && console_count(s, "not ready") == 1);
+    const auto units = [&] {
+        std::int32_t count = -1;
+        JAGE_CHECK(jage::scripting::clr_call(jage::scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", "0", count, error));
+        return count;
+    };
+    const std::size_t kept = jage::scripting::kept_code();
+    for (std::size_t i = 1; i <= 50; ++i) {
+        s.unload_edit_schemas();
+        JAGE_CHECK(units() == 0 && s.edit_schemas().empty() && jage::scripting::kept_code() == kept && console_count(s, "tools stopped") == i);
+        JAGE_CHECK(s.refresh_edit_schemas_from_disk(&error) && s.edit_schemas().size() == 1 && units() == 1 && starts() == i + 1);
+    }
+    JAGE_CHECK(console_count(s, "was not collected") == 0 && console_count(s, "not ready") == 51);
+    JAGE_CHECK(s.run("extension.trust", obj({{"allow", j::Value(false)}})).ok && !s.extensions_allowed() && console_count(s, "tools stopped") == 51);
+    JAGE_CHECK(s.open_project(root, error) && questions == 1 && !s.extensions_allowed());
+    s.shutdown();
+}
+
+JAGE_TEST(script_extensions, a_save_swaps_editor_tools_and_a_bad_save_leaves_the_game_component) {
+    const jage::test::TempDir dir("editor-save", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    const std::string file = p::join(root, "editor/Tools.cs");
+    const auto save = [&](std::string_view word) {
+        return p::write_text(file, "using Jage.Editor; [EditorExtension(\"Tool\")] public sealed class Tool : EditorExtension { public override void Start(EditorContext c) => Jage.Log.Info(\"test\", \"" + std::string(word) + "\"); }");
+    };
+    JAGE_CHECK(save("first edition") && p::write_text(p::join(root, "source/Spin.cs"), "[Jage.Component(\"SavedSpin\")] public partial struct SavedSpin { public float speed; }"));
+    ed::Session s;
+    s.install_console_sink();
+    s.jage_program = JAGE_CLI_BINARY;
+    s.frame_loop = s.auto_compile_schemas = s.open_world_in_background = true;
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error) && s.extensions_allowed());
+    const auto until = [&](std::string_view word) {
+        const jage::test::HangDeadline wait(90);
+        int frames = 0;
+        while (console_count(s, word) == 0 && wait.open()) {
+            s.tick(0.016f);
+            if (s.schema_build() != 0) ++frames;
+            p::sleep_ns(5'000'000);
+            if (s.schema_work() == 0 && !s.schema_error().empty()) break;
+        }
+        if (console_count(s, word) == 0) for (const auto& entry : s.console()) std::printf("    %s\n", entry.message.c_str());
+        return frames > 1 && console_count(s, word) == 1;
+    };
+    const bool ready = until("first edition");
+    JAGE_CHECK(ready && jage::schema::find_type("SavedSpin") != nullptr);
+    if (ready) {
+        JAGE_CHECK(save("middle edition") && save("last edition") && until("last edition") && !console_count(s, "middle edition"));
+        JAGE_CHECK(p::write_text(file, "#error bad editor save\n") && until("bad editor save"));
+        s.wait_script_types();
+        JAGE_CHECK(jage::schema::find_type("SavedSpin") != nullptr && s.schema_error().empty());
+        JAGE_CHECK(save("fixed edition") && until("fixed edition"));
+    }
+    s.shutdown();
+}
+
+JAGE_TEST(script_extensions, play_uses_the_game_alone_and_stop_restores_the_tools_and_inspector) {
+    const jage::test::TempDir dir("extension-play", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    JAGE_CHECK(p::write_text(p::join(root, "source/Lamp.cs"), "[Jage.Component(\"ToolLamp\")] public partial struct ToolLamp { public float watts; }"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/LampTools.cs"), R"(using Jage.Editor;
+[EditorExtension("Lamp tools")]
+public sealed class LampTools : EditorExtension {
+    public override void Start(EditorContext context) => Jage.Log.Info("tools", "active " + nameof(ToolLamp.watts));
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.jage_program = JAGE_CLI_BINARY;
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error) != nullptr);
+    const auto built = s.run("script.schemas");
+    JAGE_CHECK(built.ok && built.value.find("editor") && console_count(s, "active watts") == 1);
+    if (!built.ok || !built.value.find("editor")) return;
+    JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Desk")}})).ok && s.run("component.add", obj({{"type", j::Value("ToolLamp")}})).ok);
+    const auto params = obj({{"id", j::Value(s.primary().str())}, {"type", j::Value("ToolLamp")}});
+    const auto fields = [&] {
+        const auto layout = s.run("inspector.layout", params);
+        return layout.ok && j::write(layout.value).contains("watts");
+    };
+    JAGE_CHECK(fields() && s.run("play.start").ok && s.playing() && s.edit_schemas().empty());
+    s.tick(0.016f);
+    const auto before = console_count(s, "active watts");
+    JAGE_CHECK(s.run("play.stop").ok && fields() && console_count(s, "active watts") == before + 1);
+    const std::string tools = built.value.find("editor")->as_string();
+    s.unload_edit_schemas();
+    JAGE_CHECK(p::write_text(tools, "broken") && s.refresh_edit_schemas_from_disk(&error) && fields());
+    JAGE_CHECK(console_count(s, "Cannot load " + tools) == 1);
+    s.shutdown();
+}

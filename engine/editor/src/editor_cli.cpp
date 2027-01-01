@@ -128,10 +128,12 @@ core::json::Value typed_argument(std::string_view v) {
 
 namespace {
 // key=value pairs into a JSON object: numbers and booleans are typed, JSON values start with { [ or "; `stray` is the first argument that is none
-core::json::Value params_from(std::span<const std::string_view> args, std::size_t from, std::string& project, std::string& scene, std::string& log, std::string& stray) {
+core::json::Value params_from(std::span<const std::string_view> args, std::size_t from, std::string& project, std::string& scene, std::string& log, std::string& stray, Session& session) {
     core::json::Object o;
     for (std::size_t i = from; i < args.size(); ++i) {
         const std::string_view a = args[i];
+        if (a == "--trust-extensions") { session.trust_on_open = true; continue; }
+        if (a == "--no-extensions") { session.no_extensions = true; continue; }
         if (a == "--project" && i + 1 < args.size()) { project = std::string(args[++i]); continue; }
         if (a == "--scene" && i + 1 < args.size()) { scene = std::string(args[++i]); continue; }
         if (a == "--log" && i + 1 < args.size()) { log = std::string(args[++i]); continue; }
@@ -172,7 +174,11 @@ int cmd_edit(std::span<const std::string_view> args) {
     s.reopen_world = false;
     std::string project, scene, log, stray;
     const bool replay = args[0] == "replay";
-    core::json::Value params = params_from(args, replay ? 2 : 1, project, scene, log, stray);
+    core::json::Value params = params_from(args, replay ? 2 : 1, project, scene, log, stray, s);
+    if (s.trust_on_open && (project.empty() || s.no_extensions)) {
+        core::emit(core::Severity::Error, "editor", "--trust-extensions needs --project and cannot go with --no-extensions");
+        return 2;
+    }
     if (!stray.empty()) {
         const std::size_t eq = stray.find('=');
         const std::string apart = eq != std::string::npos ? ": write " + stray.substr(0, eq) + " " + stray.substr(eq + 1) : std::string();
@@ -230,11 +236,17 @@ int cmd_mcp(std::span<const std::string_view> args) {
         if (args[i] == "--project" && i + 1 < args.size()) project = std::string(args[++i]);
         else if (args[i] == "--allow" && i + 1 < args.size()) allowance.write.push_back(allowed_folder(args[++i]));
         else if (args[i] == "--allow-read" && i + 1 < args.size()) allowance.read.push_back(allowed_folder(args[++i]));
+        else if (args[i] == "--trust-extensions") s.trust_on_open = true;
+        else if (args[i] == "--no-extensions") s.no_extensions = true;
         else if (args[i] == "--no-code") allowance.no_code = true;
         else if (args[i] == "--docs" && i + 1 < args.size()) docs = std::string(args[++i]);
         else if (args[i] == "--attach") { attach = true; if (i + 1 < args.size() && !args[i + 1].starts_with("--")) attach_target = std::string(args[++i]); }
     }
     std::string error;
+    if ((s.trust_on_open && (project.empty() || s.no_extensions || allowance.no_code || attach)) || (s.no_extensions && attach)) {
+        core::emit(core::Severity::Error, "editor", "choose extensions on the editor or standalone server, with --project and code enabled for --trust-extensions");
+        return 2;
+    }
     if (attach && allowance.no_code) {
         core::emit(core::Severity::Error, "editor", "jage mcp --attach serves no tools of its own, so --no-code closes nothing: start the editor with --mcp-no-code");
         return 2;
@@ -260,6 +272,7 @@ struct EditorArgs {
     std::string project, screenshot, play_screenshot;
     std::vector<std::string> assemblies, shows;
     std::vector<std::pair<std::string, std::string>> runs;  // editor commands run after the project opens, in order
+    bool trust = false, no_extensions = false;
     bool headless = false, layout_dump = false, play = false, serve = false, log_stdout = false;
     std::string log_file, attach_file, created_from, restart_file;  // --restart=<file>: what editor.restart left for this editor
     McpAllowance mcp_allowance;  // --mcp-allow, --mcp-allow-read, --mcp-no-code: what the attached clients reach besides the open project
@@ -273,6 +286,8 @@ EditorArgs parse_editor_args(std::span<const std::string_view> args) {
     EditorArgs e;
     for (std::size_t i = 0; i < args.size(); ++i) {
         if (args[i] == "--headless") e.headless = true;
+        else if (args[i] == "--trust-extensions") e.trust = true;
+        else if (args[i] == "--no-extensions") e.no_extensions = true;
         else if (args[i] == "--layout-dump") e.layout_dump = true;
         else if (args[i] == "--frames" && i + 1 < args.size()) e.frames = std::atoi(std::string(args[++i]).c_str());
         else if (args[i] == "--screenshot" && i + 1 < args.size()) e.screenshot = std::string(args[++i]);
@@ -396,6 +411,12 @@ int run_editor(std::span<const std::string_view> args, std::string& again) {
         e.started_at = 0;
     }
     s.open_world_in_background = !headless;  // the window paints while the world's files are checked
+    if (e.trust && (e.project.empty() || e.no_extensions)) {
+        core::emit(core::Severity::Error, "editor", "--trust-extensions needs a project and cannot go with --no-extensions");
+        return 2;
+    }
+    s.trust_on_open = e.trust;
+    s.no_extensions = e.no_extensions;
     s.auto_compile_schemas = !headless && !play;  // interactive opens compile C# schemas off-thread before Play
     EditorApp app(s, headless);
     std::string error;
@@ -639,13 +660,13 @@ bool editor_persons_run(std::span<const std::string_view> editor_args) {
 ToolSurface attach_surface(std::span<const std::string_view> editor_args) { return parse_editor_args(editor_args).serve ? ToolSurface::Full : ToolSurface::Channel; }
 }  // namespace jage::editor
 
-JAGE_COMMAND_HELP("edit", "editor", "run an editor command headless against a project, or replay a command log", "<command> [--project <folder>] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> | list", &jage::editor::cmd_edit, &jage::editor::edit_help, None,
-             {.values = "scene", .paths = "project log"});
-JAGE_COMMAND("editor", "editor", "open the editor on a project (windowed), or run it headless for frames, a layout dump or a screenshot; without a project opens the start view; --mcp-no-code closes the tools declared to run project code for its MCP clients, a list and no sandbox", "[project] [--headless] [--frames N] [--screenshot <png>] [--size WxH] [--scale N] [--layout-dump] [--show <panel>]... [--run <command> <json>]... [--play [--assembly <dll>]... [--play-screenshot <png>]] [--log <file>] [--log-stdout] [--attach] [--attach-file <json>] [--mcp-allow <folder>]... [--mcp-allow-read <folder>]... [--mcp-no-code] [--created-from <template id>] [--started-at <unix milliseconds>]", &jage::editor::cmd_editor, None,
+JAGE_COMMAND_HELP("edit", "editor", "run an editor command headless against a project, or replay a command log", "<command> [--project <folder>] [--trust-extensions | --no-extensions] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> | list", &jage::editor::cmd_edit, &jage::editor::edit_help, None,
+             {.values = "scene", .paths = "project log", .flags = "trust-extensions no-extensions"});
+JAGE_COMMAND("editor", "editor", "open the editor on a project (windowed), or run it headless for frames, a layout dump or a screenshot; without a project opens the start view; --mcp-no-code closes the tools declared to run project code for its MCP clients, a list and no sandbox", "[project] [--trust-extensions | --no-extensions] [--headless] [--frames N] [--screenshot <png>] [--size WxH] [--scale N] [--layout-dump] [--show <panel>]... [--run <command> <json>]... [--play [--assembly <dll>]... [--play-screenshot <png>]] [--log <file>] [--log-stdout] [--attach] [--attach-file <json>] [--mcp-allow <folder>]... [--mcp-allow-read <folder>]... [--mcp-no-code] [--created-from <template id>] [--started-at <unix milliseconds>]", &jage::editor::cmd_editor, None,
              {.values = "frames size scale show created-from started-at",
               .paths = "screenshot assembly play-screenshot log attach-file mcp-allow mcp-allow-read",
-              .flags = "headless layout-dump play log-stdout attach mcp-no-code",
+              .flags = "headless layout-dump play log-stdout attach mcp-no-code trust-extensions no-extensions",
               .group = {"run", 2, 0}});
-JAGE_COMMAND("mcp", "editor", "serve the editor commands and the CLI as MCP tools on stdio, or bridge stdio to an open editor; --no-code closes the tools declared to run project code, a list and no sandbox", "[--project <folder>] [--allow <folder>]... [--allow-read <folder>]... [--no-code] [--docs <root>] [--attach [<pid> | <name> | <discovery json>]]", &jage::editor::cmd_mcp, None,
-             {.paths = "project allow allow-read docs", .flags = "no-code attach"});
+JAGE_COMMAND("mcp", "editor", "serve the editor commands and the CLI as MCP tools on stdio, or bridge stdio to an open editor; --no-code closes the tools declared to run project code, a list and no sandbox", "[--project <folder>] [--trust-extensions | --no-extensions] [--allow <folder>]... [--allow-read <folder>]... [--no-code] [--docs <root>] [--attach [<pid> | <name> | <discovery json>]]", &jage::editor::cmd_mcp, None,
+             {.paths = "project allow allow-read docs", .flags = "no-code attach trust-extensions no-extensions"});
 JAGE_TEST_SCENE_PROBE("headless", "editor", &jage::editor::probe_editor_headless);

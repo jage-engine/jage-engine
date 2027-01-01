@@ -652,6 +652,7 @@ bool new_project(std::string_view folder, std::string_view name, std::string_vie
         remove_written(root, existed, before);
         return false;
     }
+    (void)Session::remember_extensions(root, true);
     return true;
 }
 

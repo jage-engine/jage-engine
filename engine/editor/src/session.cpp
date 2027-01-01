@@ -792,8 +792,11 @@ void Session::shutdown() {
     release_viewport_annotate(*this);
     finish_background();
     drop_play_start();
+    closing_project_ = true;
     stop();
+    closing_project_ = false;
     schemas_next_.clear();
+    if (!editor_game_.empty()) unload_edit_schemas();
     stop_audition(*this);
     if (assets_ != nullptr) assets_->drop_queued_imports();  // the editor quits: it waits for those that run
     finish_background_job(kCodeLeavesJob);
@@ -919,6 +922,11 @@ struct Session::Opening {
     std::unique_ptr<scene::Project> project;
     bool reloading = false;
     std::string file_text;                          // of the project.json it was read from
+    std::optional<bool> trust;
+    bool extensions = false, watches = false, editor_present = false, source_present = false;
+    std::vector<std::string> scripts;
+    std::string editor;
+    std::vector<std::string> games;
     bool types = false;                             // the caller may load the project's C#
     bool debug_code = false;                        // the build whose types it reads: Session::debug_code of its preferences
     std::vector<FileTransaction::Recovered> recovered;
@@ -1195,6 +1203,8 @@ std::shared_ptr<Session::Opening> Session::begin_opening(std::string_view folder
     (void)platform::read_text(platform::join(folder, "project.json"), o->file_text);  // before the read, so a change between the two shows
     if (!o->project->open(folder, error)) return nullptr;
     o->types = project_code_open();
+    o->extensions = o->types && !no_extensions;
+    o->watches = o->types && auto_compile_schemas && frame_loop;
     // a batch run fails on packages the reader refuses before it closes the project that is open
     if (std::vector<assets::GamePackage> packages; platform::batch_mode() && platform::read_only_root(o->project->folder()).empty() && !assets::read_packages(o->project->folder(), packages, error))
         return nullptr;
@@ -1218,7 +1228,7 @@ constexpr std::int64_t kBetweenTurns = 250'000'000;      // between two looks at
 const assets::Database::WalkShare kPassShare{.stop = nullptr, .bytes = kPassBytes, .sources = kPassSources};
 
 // The assemblies whose types the Inspector shows: those project.json names, else the built one.
-std::vector<std::string> type_assemblies(const std::string& folder, bool debug) {
+std::vector<std::string> type_assemblies(const std::string& folder, bool debug, std::string* editor) {
     std::vector<std::string> paths;
     if (const player::GameCode code = player::project_game_code(folder); !code.assemblies.empty()) {
         for (const std::string& a : code.assemblies) if (platform::exists(a)) paths.push_back(a);
@@ -1228,9 +1238,48 @@ std::vector<std::string> type_assemblies(const std::string& folder, bool debug) 
         const std::string other = scripting::find_built_project_assembly(folder, !debug);
         platform::FileInfo own, its;
         if (!other.empty() && platform::stat(other, its) && (built.empty() || !platform::stat(built, own) || its.modified_ns > own.modified_ns)) built = other;
-        if (!built.empty()) paths.push_back(std::move(built));
+        if (!built.empty()) {
+            if (editor != nullptr) *editor = scripting::find_built_editor_assembly(folder, built == other ? !debug : debug);
+            paths.push_back(std::move(built));
+        }
     }
     return paths;
+}
+
+std::string extension_record(const std::string& path) {
+    return platform::join(platform::join(platform::engine_data_directory(), "projects"), stable_hex(core::fnv1a64(path)) + ".extensions");
+}
+
+std::optional<bool> extension_choice(std::string_view folder) {
+    const std::string path = platform::canonical_path(folder), file = extension_record(path);
+    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, platform::parent_path(file), platform::EngineFolderOnly{});
+    std::string answer;
+    if (path.empty() || !platform::read_text(file, answer)) return {};
+    if (answer == "yes\n" + path) return true;
+    if (answer == "no\n" + path) return false;
+    return {};
+}
+
+void script_stamps(const std::string& dir, std::vector<std::string>& files, bool& has_code) {
+    std::vector<platform::FileInfo> entries;
+    if (!platform::list_directory(dir, entries)) return;
+    for (const auto& f : entries) {
+        if (f.link || f.name.starts_with('.') || f.name == "obj" || f.name == "bin") continue;
+        if (f.directory) {
+            script_stamps(platform::join(dir, f.name), files, has_code);
+        } else if (f.name.ends_with(".cs") || f.name.ends_with(".csproj")) {
+            has_code = has_code || f.name.ends_with(".cs");
+            files.push_back(platform::join(dir, f.name) + "\n" + std::to_string(f.modified_ns) + "/" + std::to_string(f.size) + "/" + std::to_string(f.changed_ns));
+        }
+    }
+}
+
+std::vector<std::string> script_files(const std::string& folder, bool extensions, bool& has_editor, bool& has_game) {
+    std::vector<std::string> files;
+    if (extensions) script_stamps(platform::join(folder, "editor"), files, has_editor);
+    script_stamps(platform::join(folder, "source"), files, has_game);
+    std::sort(files.begin(), files.end());
+    return files;
 }
 
 core::json::Value read_project_preferences(const std::string& file) {
@@ -1291,6 +1340,11 @@ void Session::Opening::read(bool batch, bool beside) {
     if (adopts) adopt_moved_preferences(file, project->name(), folder_identity(std::string(project->folder())));
     const core::json::Value preferences = read_project_preferences(file);
     debug_code = debug_code_of(preferences);
+    const std::string root(project->folder());
+    if (extensions) trust = extension_choice(root);
+    if (watches) scripts = script_files(root, extensions, editor_present, source_present);
+    else if (extensions) editor_present = scripting::project_has_editor_code(root);
+    if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr);
     if (!beside) return;
     step.next("editor.open.first-pass");
     if (assets != nullptr) {
@@ -1302,7 +1356,7 @@ void Session::Opening::read(bool batch, bool beside) {
         index->rebuild(*assets);
     }
     step.next("editor.open.read-types");
-    if (types && !gone()) for (const std::string& a : type_assemblies(std::string(project->folder()), debug_code)) (void)scripting::prepare_assembly(a, scripting::AssemblyStep::Types);
+    if (types && !gone()) for (const std::string& a : games) (void)scripting::prepare_assembly(editor.empty() ? a : editor, scripting::AssemblyStep::Types);
     step.next("editor.open.read-scenes");
     if (gone()) return;
     physics::read_materials_ahead(*project);
@@ -1514,18 +1568,34 @@ bool Session::take_opening(Opening& o, std::string& error) {
     opening_project_ = true;
     step.next("editor.open.script-types");  // before the scenes: they hold components of the project
     debug_code = o.debug_code;
+    extension_trust_ = o.trust;
+    watch_code_ = o.watches;
+    source_present_ = o.source_present;
+    scripts_saved_ = false;
+    script_files_ = std::move(o.scripts);
+    scripts_changed_ = false;
+    next_script_scan_ = 0;
+    editor_present_ = o.editor_present;
+    if (std::exchange(trust_on_open, false) && o.extensions) {
+        std::string why;
+        if (!trust_extensions(true, why)) log(core::Severity::Error, "extension", why);
+    } else if (o.extensions && editor_present_) offer_extensions();
     schema_error_.clear();
     if (project_code && !project_code_open()) {
         unload_edit_schemas();
         log(core::Severity::Info, "script", "the project's C# stays unloaded: a caller without project code opened the project; script.schemas loads it");
-    } else {
-        refresh_edit_schemas_beside_frame();
-    }
+    } else if (!o.games.empty()) {
+        if (extensions_allowed() && o.trust != true && editor_present_ && !in_window()) refresh_edit_schemas_beside_frame();
+        else load_edit_schemas_beside_frame(std::move(o.games), std::move(o.editor));
+    } else forget_edit_schemas();
     (void)load_preferences();
     step.next("editor.open.stream-world");
     stream_active_world(false);
     step.next("editor.open.script-build");
-    if (auto_compile_schemas && frame_loop && play_compiles()) (void)start_schema_build();
+    if (auto_compile_schemas && frame_loop) {
+        if (editor_present_ && extensions_allowed() && !source_present_) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
+        (void)start_schema_build();
+    }
     opening_project_ = false;
     step.next("editor.open.settle-issues");
     settle_issues();
@@ -5107,6 +5177,7 @@ void Session::tick(float dt) {
     open_what_waited();
     step_started_editors();
     if (!playing()) look_at_types();
+    watch_scripts();
     if (new_script_) compile_new_scripts();
     if (agent_working()) agent_quiet_ += static_cast<double>(dt);
     if (client_rows_age_ += static_cast<double>(dt); client_rows_moved_ && client_rows_age_ >= 1) { client_rows_moved_ = false; client_rows_age_ = 0; ++console_revision_; }
@@ -5651,7 +5722,83 @@ std::vector<std::string> Session::edit_schema_assemblies() const {
     return out;
 }
 
+bool Session::remember_extensions(std::string_view folder, bool allow) {
+    const std::string path = platform::canonical_path(folder), file = extension_record(path);
+    const std::string dir(platform::parent_path(file));
+    const platform::EngineRootAccess own(platform::EngineRoot::Preferences, dir, platform::EngineFolderOnly{});
+    return !path.empty() && platform::create_directories(dir) && platform::write_text(file, (allow ? "yes\n" : "no\n") + path);
+}
+
+bool Session::trust_extensions(bool allow, std::string& error) {
+    if (!has_project() || no_extensions || !project_code_open()) {
+        error = "open a project with editor extensions enabled first";
+        return false;
+    }
+    if (!remember_extensions(project_folder(), allow)) {
+        error = "could not save the choice for editor extensions in your preferences";
+        return false;
+    }
+    extension_trust_ = allow;
+    return true;
+}
+
+void Session::offer_extensions() {
+    if (!extension_trust_.has_value() && ask_extensions) {
+        std::string error;
+        if (!trust_extensions(ask_extensions(project_folder()), error)) log(core::Severity::Error, "extension", error);
+    }
+    if (!extensions_allowed()) {
+        constexpr std::string_view why = "Editor extensions are off for this folder. Use --trust-extensions or extension.trust to allow them.";
+        if (!frame_loop) core::emit(core::Severity::Warning, "extension", why);
+        else log(core::Severity::Info, "extension", why);
+    }
+}
+
+void Session::watch_scripts() {
+    if (!watch_code_ || !frame_loop || !auto_compile_schemas || !project_ || !project_code_open()) return;
+    const auto now = platform::monotonic_ns();
+    if (now < next_script_scan_ || background_running("script-watch")) return;
+    next_script_scan_ = now + 500'000'000;
+    struct Scan { bool editor = false, game = false; std::vector<std::string> files; };
+    const auto scan = std::make_shared<Scan>();
+    std::string error;
+    (void)start_background("script-watch", {}, [scan, folder = project_folder(), extensions = !no_extensions] {
+        scan->files = script_files(folder, extensions, scan->editor, scan->game);
+    }, [scan, revision = project_revision_](Session& s) {
+        if (s.project_revision_ != revision || !s.has_project()) return;
+        if (scan->editor && !s.editor_present_) s.offer_extensions();
+        s.editor_present_ = scan->editor;
+        s.source_present_ = scan->game;
+        if (scan->files != s.script_files_) {
+            s.script_files_ = std::move(scan->files);
+            s.scripts_changed_ = true;
+        } else if (std::exchange(s.scripts_changed_, false)) {
+            s.scripts_saved_ = true;
+            s.await_new_script();
+        }
+    }, error, JobPanels::Leave);
+}
+
+namespace {
+bool run_editor(std::string_view request, std::string& error) {
+    std::int32_t result = 0;
+    return scripting::clr_call(scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", request, result, error) && result == 1;
+}
+}  // namespace
+
+void Session::call_extensions(bool start) {
+    if (editor_game_.empty() || edit_schemas_.empty() || edit_schemas_.front().clr <= 0) return;
+    const scripting::SchemaUnit& unit = edit_schemas_.front();
+    const scripting::UnitScope scope(0, platform::file_name(unit.path), unit.steps_owner);
+    std::string request = std::to_string(unit.clr);
+    if (start) request += "\n" + platform::absolute_path(project_folder());
+    std::string error;
+    if (!run_editor(request, error) && !error.empty()) log(core::Severity::Error, "extension", error);
+}
+
 void Session::unload_edit_schemas() {
+    call_extensions(false);
+    editor_game_.clear();
     if (EditSystemsRun* run = find_edit_systems(*this)) run->changed();
     if (SceneTools* tools = find_scene_tools(*this)) tools->scripts_leave();
     const auto leaving = std::make_shared<scripting::LeavingCode>();
@@ -5661,14 +5808,15 @@ void Session::unload_edit_schemas() {
     leave_code("script-types-leave-" + std::to_string(++unloads), "Unloading the scripts' types", leaving);
 }
 
-bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::string& error) {
+bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::string& error, std::string editor) {
+    if (!extensions_allowed() || assemblies.size() != 1) editor.clear();
     error.clear();
     if (playing()) {
         error = "cannot load Edit Mode script schemas while playing";
         return false;
     }
     if (game_code_leaves() && !assemblies.empty()) {
-        load_edit_schemas_beside_frame(std::vector<std::string>(assemblies.begin(), assemblies.end()));
+        load_edit_schemas_beside_frame(std::vector<std::string>(assemblies.begin(), assemblies.end()), std::move(editor));
         error = kTypesWaitForGame;
         return false;
     }
@@ -5684,7 +5832,7 @@ bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::st
         }
         existing.push_back(path);
     }
-    if (!existing.empty() && schemas_current(existing)) {
+    if (!existing.empty() && schemas_current(existing, editor)) {
         if (SceneTools* tools = find_scene_tools(*this)) tools->scripts_stay();
         schema_error_.clear();
         return true;
@@ -5695,7 +5843,14 @@ bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::st
     const std::int64_t start = platform::monotonic_ns();
     for (const std::string& path : existing) {
         scripting::SchemaUnit unit;
-        if (!scripting::load_assembly_schemas(path, unit, error)) {
+        if (!editor.empty()) {
+            if (platform::stat(path, editor_game_stamp_) && scripting::load_assembly_schemas(editor, unit, error)) editor_game_ = path;
+            else {
+                log(core::Severity::Error, "extension", "Cannot load " + editor + ": " + error);
+                error.clear();
+            }
+        }
+        if (editor_game_.empty() && !scripting::load_assembly_schemas(path, unit, error)) {
             unload_edit_schemas();
             schemas_failed(error);
             return false;
@@ -5703,6 +5858,7 @@ bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::st
         edit_schemas_.push_back(std::move(unit));
     }
     schema_error_.clear();
+    call_extensions(true);
     look_at_types();
     if (EditSystemsRun* run = find_edit_systems(*this)) run->changed();
     if (!existing.empty()) {
@@ -5823,7 +5979,7 @@ bool Session::fetch_play_types(const std::string& compiled) {
     if (std::exchange(play_types_asked_, true) || project_ == nullptr || !project_code_open()) return false;
     std::vector<std::string> code = compiled.empty() ? player::project_game_code(*project_).assemblies : std::vector<std::string>{compiled};
     std::erase_if(code, [](const std::string& a) { return !platform::exists(a); });
-    if (code.empty() || schemas_current(code)) return false;
+    if (code.empty() || schemas_current(code, editor_game_.empty() ? std::string() : edit_schemas_.front().path)) return false;
     load_edit_schemas_beside_frame(std::move(code));
     return true;
 }
@@ -5834,39 +5990,64 @@ void Session::drop_waiting_types() {
     script_types_ended();
 }
 
-bool Session::schemas_current(const std::vector<std::string>& assemblies) const {
+bool Session::schemas_current(const std::vector<std::string>& assemblies, const std::string& editor) const {
+    if (editor.empty() != editor_game_.empty()) return false;
+    if (!editor.empty()) {
+        platform::FileInfo game;
+        if (assemblies.size() != 1 || assemblies.front() != editor_game_ || !platform::stat(editor_game_, game) ||
+            game.modified_ns != editor_game_stamp_.modified_ns || game.size != editor_game_stamp_.size) return false;
+    }
     if (assemblies.size() != edit_schemas_.size()) return false;
     for (std::size_t i = 0; i < assemblies.size(); ++i) {
         platform::FileInfo fi;
         const scripting::SchemaUnit& u = edit_schemas_[i];
-        if (u.path != assemblies[i] || !platform::stat(assemblies[i], fi) || u.stamp_ns != fi.modified_ns || u.stamp_size != fi.size) return false;
+        const std::string& path = editor.empty() ? assemblies[i] : editor;
+        if (u.path != path || !platform::stat(path, fi) || u.stamp_ns != fi.modified_ns || u.stamp_size != fi.size) return false;
     }
     return true;
 }
 
 // What the project builds or names. The session's own project_code decides whether it loads: a caller without it that ends a play leaves the
 // person's types loaded.
-std::vector<std::string> Session::built_assemblies() const {
-    return type_assemblies(project_folder(), debug_code);
+std::vector<std::string> Session::built_assemblies(std::string& editor) const {
+    return type_assemblies(project_folder(), debug_code, extensions_allowed() ? &editor : nullptr);
 }
 
 bool Session::refresh_edit_schemas_from_disk(std::string* error) {
     if (project_ == nullptr || playing()) return true;
-    const std::vector<std::string> paths = project_code ? built_assemblies() : std::vector<std::string>{};
+    std::string editor;
+    const std::vector<std::string> paths = project_code ? built_assemblies(editor) : std::vector<std::string>{};
     if (paths.empty()) {
         forget_edit_schemas();
         return true;
     }
     std::string local;
-    const bool ok = load_edit_schemas(paths, local);
+    const bool ok = load_edit_schemas(paths, local, std::move(editor));
     if (error != nullptr) *error = local;
     return ok;
 }
 
 void Session::refresh_edit_schemas_beside_frame() {
     if (project_ == nullptr || playing()) return;
-    std::vector<std::string> paths = project_code ? built_assemblies() : std::vector<std::string>{};
-    if (!paths.empty()) load_edit_schemas_beside_frame(std::move(paths));
+    if (in_window() && extensions_allowed() && !background_running(kSchemasJob)) {
+        struct Lookup { std::vector<std::string> games; std::string editor; };
+        const auto found = std::make_shared<Lookup>();
+        std::string error;
+        if (start_background(kSchemasJob, "Finding the project's script assemblies", [found, folder = project_folder(), debug = debug_code] {
+            found->games = type_assemblies(folder, debug, &found->editor);
+        }, [found, folder = project_folder(), plays = plays_](Session& s) {
+            if (!s.schemas_next_.empty()) { s.start_waiting_code(); return; }
+            if (!s.has_project() || s.playing() || s.project_folder() != folder || s.plays_ != plays) { s.script_types_ended(); return; }
+            if (found->games.empty()) s.forget_edit_schemas();
+            else {
+                s.load_edit_schemas_beside_frame(std::move(found->games), std::move(found->editor));
+                s.script_types_ended();
+            }
+        }, error)) return;
+    }
+    std::string editor;
+    std::vector<std::string> paths = project_code ? built_assemblies(editor) : std::vector<std::string>{};
+    if (!paths.empty()) load_edit_schemas_beside_frame(std::move(paths), std::move(editor));
     else forget_edit_schemas();
 }
 
@@ -5880,9 +6061,15 @@ void Session::forget_edit_schemas() {
 namespace {
 struct SchemaPrepare {
     std::vector<std::string> assemblies;
-    std::string error;
+    std::string error, editor, editor_error;
     static void run(void* self) {
         auto& p = *static_cast<SchemaPrepare*>(self);
+        if (!p.editor.empty()) {
+            if (scripting::clr_start(scripting::default_gc_profile(), p.editor_error) && run_editor({}, p.editor_error) &&
+                scripting::prepare_assembly_schemas(p.editor, p.editor_error)) return;
+            if (p.editor_error.empty()) p.editor_error = "cannot load " + p.editor;
+            p.editor.clear();
+        }
         for (const std::string& a : p.assemblies)
             if (p.error.empty() && !scripting::prepare_assembly_schemas(a, p.error) && p.error.empty()) p.error = "the script runtime did not load " + a;
     }
@@ -5891,21 +6078,24 @@ struct SchemaPrepare {
 
 std::uint64_t Session::schema_work() const { return script_types_loading() ? ~std::uint64_t{0} : schema_build_; }
 
-void Session::load_edit_schemas_beside_frame(std::vector<std::string> assemblies) {
+void Session::load_edit_schemas_beside_frame(std::vector<std::string> assemblies, std::string editor) {
+    if (!extensions_allowed() || assemblies.size() != 1) editor.clear();
     std::string ignored;
     const bool runs = background_running(kSchemasJob);
-    if (!runs && schemas_current(assemblies)) {
+    if (!runs && schemas_current(assemblies, editor)) {
         if (SceneTools* tools = find_scene_tools(*this)) tools->scripts_stay();
         return;
     }
     if (runs || game_code_leaves()) {  // the read of the types already runs their module initialisers
         schemas_next_ = std::move(assemblies);
+        editor_next_ = std::move(editor);
         schemas_next_caller_ = CallerMarks::current();
         touch("inspector");
         return;
     }
     auto prepare = std::make_shared<SchemaPrepare>();
     prepare->assemblies = assemblies;
+    prepare->editor = editor;
     // without a window the scenes and the world that come next are read at once and need the types
     const bool started = in_window() && start_background(kSchemasJob, "Loading the project's script types", [prepare] {
         // the compiler of the managed code asks for a deep stack
@@ -5915,22 +6105,26 @@ void Session::load_edit_schemas_beside_frame(std::vector<std::string> assemblies
         std::vector<std::string> next = std::exchange(s.schemas_next_, {});
         if (!s.has_project() || s.playing()) { scripting::forget_prepared_schemas(); return; }
         // another project opened meanwhile, this one was built again, or a game played: its end frees what their initialisers made
-        if (s.project_folder() != folder || s.plays_ != plays || (!next.empty() && next != prepare->assemblies)) {
+        if (s.project_folder() != folder || s.plays_ != plays || (!next.empty() && (next != prepare->assemblies || s.editor_next_ != prepare->editor))) {
             scripting::forget_prepared_schemas();
-            if (const CallerMarksScope as_asked(s.schemas_next_caller_); !next.empty()) s.load_edit_schemas_beside_frame(std::move(next));
+            if (const CallerMarksScope as_asked(s.schemas_next_caller_); !next.empty()) s.load_edit_schemas_beside_frame(std::move(next), std::move(s.editor_next_));
             return;
         }
         std::string error;
-        if (prepare->error.empty()) (void)s.load_edit_schemas(prepare->assemblies, error);
+        if (!prepare->editor_error.empty()) s.log(core::Severity::Error, "extension", prepare->editor_error);
+        if (prepare->error.empty()) (void)s.load_edit_schemas(prepare->assemblies, error, prepare->editor);
         else { scripting::forget_prepared_schemas(); s.unload_edit_schemas(); s.schemas_failed(prepare->error); }
         s.touch("inspector");
     }, ignored);
     if (started) touch("inspector");
-    else (void)load_edit_schemas(assemblies, ignored);
+    else (void)load_edit_schemas(assemblies, ignored, std::move(editor));
 }
 
 std::uint64_t Session::start_schema_build(bool force, std::string* error) {
-    if (project_ == nullptr || playing() || !project_code_open() || !play_compiles()) return 0;
+    if (project_ == nullptr || playing() || !project_code_open()) return 0;
+    if (watch_code_ && (opening_project_ || scripts_saved_)) {
+        if (!source_present_ || !player::project_game_code(*project_).assemblies.empty()) return 0;
+    } else if (!play_compiles()) return 0;
     if (schema_build_ != 0) return schema_build_;
     std::string program, local;
     if (!tool_program(program, local)) {
@@ -5939,6 +6133,7 @@ std::uint64_t Session::start_schema_build(bool force, std::string* error) {
     }
     const std::string folder = project_folder();
     std::vector<std::string> args = {"script", "build", folder};
+    if (extensions_allowed()) args.emplace_back("--editor");
     if (force) args.push_back("--force");
     if (debug_code) { args.emplace_back("--code"); args.emplace_back("debug"); }
     const platform::OperationDesc desc{"Compile " + std::string(platform::file_name(folder)) + "'s C# for Inspector", platform::ProgramClass::Engine, std::move(program), std::move(args), "schema-build"};
@@ -5958,7 +6153,11 @@ std::uint64_t Session::start_schema_build(bool force, std::string* error) {
 void Session::compile_new_scripts() {
     if (schema_build_ != 0 || play_build_ != 0 || playing() || play_starting()) return;
     new_script_ = false;
-    (void)start_schema_build();
+    if (scripts_saved_ && !source_present_) {
+        if (project_ != nullptr && player::project_game_code(*project_).assemblies.empty()) forget_edit_schemas();
+        if (editor_present_ && extensions_allowed()) log(core::Severity::Error, "extension", "Add a C# script in source before building editor extensions.");
+    } else (void)start_schema_build();
+    scripts_saved_ = false;
 }
 
 std::string Session::debug_code_refusal() const {
@@ -6037,7 +6236,20 @@ void Session::end_schema_build(const platform::OperationState& o) {
         return;
     }
     compiled_well();
-    load_edit_schemas_beside_frame({assembly->as_string()});
+    scripting::CodeResult built;
+    built.assembly = assembly->as_string();
+    if (const auto* path = o.result.find("editor"); path && path->type() == core::json::Type::String) built.editor_assembly = path->as_string();
+    if (const auto* why = o.result.find("editor_error"); why && why->type() == core::json::Type::String) built.editor_error = why->as_string();
+    std::string ignored;
+    (void)take_script_build(built, ignored);
+}
+
+bool Session::take_script_build(const scripting::CodeResult& build, std::string& error) {
+    if (!build.editor_error.empty()) log_compile_error("extension", build.editor_error);
+    const std::vector<std::string> paths{build.assembly};
+    if (!in_window()) return load_edit_schemas(paths, error, build.editor_assembly);
+    load_edit_schemas_beside_frame(paths, build.editor_assembly);
+    return true;
 }
 
 void Session::finish_play_trace(bool cancelled) {
@@ -6585,7 +6797,7 @@ void Session::start_waiting_code() {
     if (const auto enter = std::exchange(play_enter_, nullptr)) enter(*this);
     if (schemas_next_.empty() || playing() || background_running(kSchemasJob)) return;
     const CallerMarksScope as_asked(schemas_next_caller_);
-    load_edit_schemas_beside_frame(std::exchange(schemas_next_, {}));
+    load_edit_schemas_beside_frame(std::exchange(schemas_next_, {}), std::move(editor_next_));
     script_types_ended();  // for a load that no job runs
 }
 
@@ -7056,6 +7268,7 @@ bool Session::open_with(std::string with, std::string_view file, int line, int c
     if (supported)
         for (const char* dir : {"", "source"}) {
             std::vector<platform::FileInfo> entries;  // sorted by name
+            if (*dir != '\0' && project_file.empty()) project_file = scripting::code_solution(root);  // the game's projects in one file
             if (!project_file.empty() || !platform::list_directory(platform::join(root, dir), entries)) continue;
             for (const char* ext : {".slnx", ".sln", ".csproj"})
                 for (const platform::FileInfo& e : entries) if (project_file.empty() && !e.directory && e.name.ends_with(ext)) project_file = platform::join(platform::join(root, dir), e.name);

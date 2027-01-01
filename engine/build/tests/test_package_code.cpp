@@ -240,7 +240,7 @@ JAGE_TEST(package_code, an_assembly_beside_source_calls_the_games_packages) {
 
 // `--code debug` runs the project's Debug code in play, serve and script test and opens no way in for a debugger by itself. A build takes Release code
 // although newer Debug code lies in the cache, and refuses Debug code it is named: symbols inside an assembly are no .pdb file it could leave out.
-JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {
+JAGE_TEST(package_code, debug_code_runs_and_neither_it_nor_editor_code_is_packed) {
     const jage::test::TempDir temp("package-debug", false);
     const std::string dir = temp.path(), game = p::join(dir, "game"), runtime = p::join(dir, "runtime");
     std::string error;
@@ -256,6 +256,7 @@ JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {
                          "public sealed class Asserting : Jage.ISystem {\n    public void Declare(Jage.SystemBuilder b) => b.Name(\"asserting\");\n"
                          "    public void OnUpdate(ref Jage.SystemContext ctx) => Debug.Assert(ctx.DeltaTime < 0, \"time goes back\");\n} }\n"));
     JAGE_CHECK(pf::write(p::join(game, "tests/KindTests.cs"), "using Jage.Testing;\nnamespace Coded.Tests;\npublic class KindTests\n{\n    [Test] public void TheGameIsDebugCode() => Expect.Equal(\"debug\", Coded.Game.Kind);\n}\n"));
+    JAGE_CHECK(pf::write(p::join(game, "source/Row.cs"), "namespace Garden.Jage.Editor; public sealed class Row {}\n"));
     const p::ProcessResult release = pf::cli({"script", "build", "--project", game}, {});
     JAGE_CHECK(ran(release, 0) && member(release, "code") == "release");
 
@@ -301,7 +302,7 @@ JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {
     const p::ProcessResult debug = pf::cli({"script", "build", "--project", game, "--code", "debug", "--force"}, {});
     JAGE_CHECK(ran(debug, 0) && member(debug, "code") == "debug");
     JAGE_CHECK(packed("after") == before);
-    const auto refused = [&](std::vector<std::string> assemblies, std::vector<std::string> libraries) {
+    const auto refused = [&](std::vector<std::string> assemblies, std::vector<std::string> libraries, const std::string& why) {
         o.development = true;
         o.assemblies = std::move(assemblies);
         o.libraries = std::move(libraries);
@@ -310,9 +311,17 @@ JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {
         error.clear();
         const bool built = jage::build::testing::listed_build(o, result, error);
         std::printf("    %s\n", error.c_str());
-        return !built && pf::has(error, member(debug, "assembly") + " is Debug code, and a build packs Release code alone") && !p::exists(o.out);
+        return !built && pf::has(error, why) && !p::exists(o.out);
     };
-    JAGE_CHECK(refused({member(debug, "assembly")}, {}) && refused({member(release, "assembly")}, {member(debug, "assembly")}));
+    const std::string debug_code = member(debug, "assembly") + " is Debug code, and a build packs Release code alone";
+    JAGE_CHECK(refused({member(debug, "assembly")}, {}, debug_code) && refused({member(release, "assembly")}, {member(debug, "assembly")}, debug_code));
+
+    // nor the editor folder's, which a list of assemblies can name past the compiler's refusal
+    JAGE_CHECK(pf::write(p::join(game, "editor/Tools.cs"), "using Jage.Editor;\nnamespace Garden.Jage.Editor;\n[EditorExtension(\"Tools\")]\npublic sealed class Tools : EditorExtension { }\n"));
+    const p::ProcessResult tools = pf::cli({"script", "build", "--project", game, "--editor"}, {});
+    const std::string editor_code = member(tools, "editor");
+    JAGE_CHECK(ran(tools, 0) && editor_code.ends_with("/Coded.Editor.dll") && p::exists(editor_code));
+    JAGE_CHECK(refused({member(release, "assembly")}, {editor_code}, editor_code + " uses Jage.Editor, and a build packs no editor code"));
 
     // a run that names a compiled assembly compiles nothing the option could change
     const p::ProcessResult named = pf::cli({"play", game, "--headless", "--frames", "1", "--assembly", member(release, "assembly"), "--code", "debug"}, {});

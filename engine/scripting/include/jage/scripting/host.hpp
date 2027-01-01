@@ -125,6 +125,7 @@ struct CodeBuild {
     std::string csproj;   // instead of a project: one project file on the JAGE surface, compiled as it stands
     bool tests = false;   // the tests folder's assembly as well
     std::string package;  // instead of the tests folder's: this package's tests project (jage script test --package, manual 45)
+    bool editor = false;  // the editor folder's assembly too, after the game's and with its client role (manual 14, "Editor code"); nothing without that folder
     bool development = true;
     bool debug = false;   // Debug code beside the Release output: not optimised, its symbols inside, the sources by their own paths (manual 22, "Debug code")
     bool force = false;   // compile even when no input changed
@@ -146,6 +147,8 @@ bool read_code_choice(std::string_view word, bool& debug, std::string& error);
 struct CodeResult {
     std::string assembly;       // the game's assembly
     std::string test_assembly;  // with tests: the test assembly, the game's beside it
+    std::string editor_assembly;  // with editor: the editor folder's assembly, the game's beside it
+    std::string editor_error;     // with editor: why that folder did not compile; the game's own assembly is there all the same
     bool built = false;         // the compiler ran; false: every input was as the last build left it
     double seconds = 0;
     CodeCheck check;
@@ -209,8 +212,9 @@ void clear_running_code() noexcept;
 [[nodiscard]] bool project_has_code(std::string_view project);
 [[nodiscard]] bool project_code_mentions_start_gate(std::string_view project);
 [[nodiscard]] bool project_has_tests(std::string_view project);
-// write_code_files, and the project files a project with C# lacks, written from its name: Directory.Build.props, source/<Name>.csproj,
-// tests/<Name>.Tests.csproj.
+[[nodiscard]] bool project_has_editor_code(std::string_view project);
+// write_code_files, and what a project with C# lacks, from its name: Directory.Build.props, the project files of source, tests and editor,
+// and the solution of code_solution.
 bool write_project_files(std::string_view project, std::string& error);
 // The files libraries register for code editors (core::code_files), written below the project's cache/code where their text differs.
 bool write_code_files(std::string_view project, std::string& error);
@@ -236,6 +240,10 @@ bool project_code_assembly(std::string_view project, std::string& assembly, std:
 [[nodiscard]] bool project_names_assemblies(std::string_view project);
 // The already-built client assembly of `project` in cache/code/csharp/out, or of its Debug code in out-debug, if it exists on disk; empty without writing or compiling.
 [[nodiscard]] std::string find_built_project_assembly(std::string_view project, bool debug = false);
+// The editor folder's built assembly; empty when there is none or it was compiled against another build of the game than the one in the output.
+[[nodiscard]] std::string find_built_editor_assembly(std::string_view project, bool debug = false);
+// The solution write_project_files made for a code editor: a game with tests or editor code. Empty when the project needs none.
+[[nodiscard]] std::string code_solution(std::string_view project);
 
 // A game's or package's [Tool] method (manual 22, "Tools").
 struct ToolInfo {

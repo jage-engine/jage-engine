@@ -245,8 +245,8 @@ bool read_assembly_imports(std::span<const std::uint8_t> b, AssemblyImports& out
     };
     const std::size_t type_def_or_ref = coded({0x02, 0x01, 0x1B}, 2), member_ref_parent = coded({0x02, 0x01, 0x1A, 0x06, 0x1B}, 3), method_def_or_ref = coded({0x06, 0x0A}, 1);
     const std::size_t has_custom_attribute = coded({0x06, 0x04, 0x01, 0x02, 0x08, 0x09, 0x0A, 0x00, 0x0E, 0x17, 0x14, 0x11, 0x1A, 0x1B, 0x20, 0x23, 0x26, 0x27, 0x28, 0x2A, 0x2C, 0x2B}, 5);
-    // the row sizes of the tables up to ImplMap (0x1C), the ones before the tables this reads included
-    std::size_t size[0x1D] = {};
+    // row sizes through AssemblyRef (ECMA-335 II.22)
+    std::size_t size[0x24] = {};
     size[0x00] = 2 + str + 3 * guid;
     size[0x01] = coded({0x00, 0x1A, 0x23, 0x01}, 2) + 2 * str;
     size[0x02] = 4 + 2 * str + type_def_or_ref + index(0x04) + index(0x06);
@@ -276,9 +276,16 @@ bool read_assembly_imports(std::span<const std::uint8_t> b, AssemblyImports& out
     size[0x1A] = str;
     size[0x1B] = blob;
     size[0x1C] = 2 + coded({0x04, 0x06}, 1) + str + index(0x1A);
-    std::size_t table_at[0x1D] = {};
+    size[0x1D] = 4 + index(0x04);
+    size[0x1E] = 8;
+    size[0x1F] = 4;
+    size[0x20] = 16 + blob + 2 * str;
+    size[0x21] = 4;
+    size[0x22] = 12;
+    size[0x23] = 12 + 2 * blob + 2 * str;
+    std::size_t table_at[0x24] = {};
     std::uint64_t p = row_at;
-    for (int t = 0; t <= 0x1C; ++t) {
+    for (int t = 0; t <= 0x23; ++t) {
         table_at[t] = static_cast<std::size_t>(p);
         p += static_cast<std::uint64_t>(rows[t]) * size[t];
         if (p > tables_end) return false;
@@ -290,6 +297,9 @@ bool read_assembly_imports(std::span<const std::uint8_t> b, AssemblyImports& out
         for (std::size_t i = strings + offset; i < strings_end && b[i] != 0 && s.size() < kMaxMetadataString; ++i) s += static_cast<char>(b[i]);
         return s;
     };
+    const auto editor = [&](std::size_t pos) { return same_file_name(text(read(pos, str)), "Jage.Editor"); };
+    out.uses_editor = rows[0x20] != 0 && editor(row(0x20, 1) + 16 + blob);
+    for (std::uint32_t i = 1; i <= rows[0x23] && !out.uses_editor; ++i) out.uses_editor = editor(row(0x23, i) + 12 + blob);
     const auto full_name = [&](std::size_t name_at) { const std::string space = text(read(name_at + str, str)); return (space.empty() ? "" : space + ".") + text(read(name_at, str)); };
     // types the compiler warns about or refuses in a typeof: [Obsolete] and [Experimental]
     std::vector<bool> marked(static_cast<std::size_t>(rows[0x02]) + 1, false);

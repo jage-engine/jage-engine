@@ -1055,6 +1055,13 @@ public:
     // false under `jage mcp --no-code` and in a process a call of such a server started: opening a project neither builds its C# nor loads
     // the assembly it built before.
     bool project_code = true;
+    bool no_extensions = false;
+    bool trust_on_open = false;
+    std::function<bool(const std::string& folder)> ask_extensions;
+    [[nodiscard]] bool extensions_allowed() const noexcept { return extension_trust_ == true && !no_extensions && project_code_open(); }
+    [[nodiscard]] static bool remember_extensions(std::string_view folder, bool allow);
+    bool trust_extensions(bool allow, std::string& error);
+    bool take_script_build(const scripting::CodeResult& build, std::string& error);
     // project_code, and no MCP call of a server started with --no-code on this thread
     [[nodiscard]] bool project_code_open() const noexcept;
     // Interactive windows compile stale C# in the background on open so own components are editable before Play.
@@ -1068,7 +1075,7 @@ public:
     [[nodiscard]] bool game_code_leaves() const { return background_running(kCodeLeavesJob); }  // its end frees what scripts hold: no C# of the project starts before
     [[nodiscard]] const std::string& schema_error() const noexcept JAGE_LIFETIMEBOUND { return schema_error_; }
     [[nodiscard]] std::vector<std::string> edit_schema_assemblies() const;
-    bool load_edit_schemas(std::span<const std::string> assemblies, std::string& error);
+    bool load_edit_schemas(std::span<const std::string> assemblies, std::string& error, std::string editor = {});
     void unload_edit_schemas();
     [[nodiscard]] const std::vector<scripting::SchemaUnit>& edit_schemas() const noexcept JAGE_LIFETIMEBOUND { return edit_schemas_; }
     bool refresh_edit_schemas_from_disk(std::string* error = nullptr);
@@ -1697,6 +1704,16 @@ private:
     void trace_start_step();
     void say_code_check(const core::json::Value& result);
     bool tick_play_start();  // false: the status bar's Cancel ended it
+    std::optional<bool> extension_trust_;
+    std::string editor_next_, editor_game_;
+    platform::FileInfo editor_game_stamp_;
+    std::vector<std::string> script_files_;
+    std::int64_t next_script_scan_ = 0;
+    bool scripts_changed_ = false, editor_present_ = false, watch_code_ = false, source_present_ = false;
+    bool scripts_saved_ = false;
+    void watch_scripts();
+    void offer_extensions();
+    void call_extensions(bool start);
     std::vector<scripting::SchemaUnit> edit_schemas_;
     std::uint64_t schema_build_ = 0;
     bool new_script_ = false;  // written since the last compile for the Inspector began
@@ -1708,9 +1725,9 @@ private:
     void settle_issues(bool code_failed = false);
     std::vector<std::string> schemas_next_;  // asked for while another load runs or the last game's code is unloaded
     CallerMarks schemas_next_caller_;
-    [[nodiscard]] std::vector<std::string> built_assemblies() const;
-    [[nodiscard]] bool schemas_current(const std::vector<std::string>& assemblies) const;
-    void load_edit_schemas_beside_frame(std::vector<std::string> assemblies);
+    [[nodiscard]] std::vector<std::string> built_assemblies(std::string& editor) const;
+    [[nodiscard]] bool schemas_current(const std::vector<std::string>& assemblies, const std::string& editor) const;
+    void load_edit_schemas_beside_frame(std::vector<std::string> assemblies, std::string editor = {});
     void schemas_failed(std::string reason, bool of_compile = false);
     bool closing_project_ = false;
     bool play_camera_checked_ = false;  // the screen camera check of this play session ran

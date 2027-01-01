@@ -24,6 +24,8 @@ std::string assembly_of(const Value& result) {
 scripting::CodeResult code_result(const Value& result) {
     scripting::CodeResult r;
     r.assembly = assembly_of(result);
+    if (const auto* path = result.find("editor"); path && path->type() == core::json::Type::String) r.editor_assembly = path->as_string();
+    if (const auto* why = result.find("editor_error"); why && why->type() == core::json::Type::String) r.editor_error = why->as_string();
     const Value* built = result.find("built");
     r.built = built != nullptr && built->type() == core::json::Type::Bool && built->as_bool();
     if (const Value* seconds = result.find("seconds"); seconds != nullptr && seconds->is_number()) r.seconds = seconds->as_double();
@@ -180,6 +182,7 @@ CommandResult build_beside(Session& s, const scripting::CodeBuild& build, bool l
     std::vector<std::string> args = {"script", "build"};
     if (build.csproj.empty()) args.push_back(build.project);
     else { args.emplace_back("--csproj"); args.push_back(build.csproj); }
+    if (build.editor) args.emplace_back("--editor");
     if (build.tests) args.emplace_back("--tests");
     if (build.force) args.emplace_back("--force");
     if (build.server) args.emplace_back("--server");
@@ -198,7 +201,10 @@ CommandResult build_beside(Session& s, const scripting::CodeBuild& build, bool l
         else {
             if (loads) to.compiled_well();
             to.log(core::Severity::Info, "script", (code_result(o.result).built ? "compiled " : "reused ") + assembly_of(o.result));
-            if (here(to)) to.refresh_edit_schemas_beside_frame();
+            if (here(to)) {
+                std::string ignored;
+                (void)to.take_script_build(code_result(o.result), ignored);
+            }
         }
     });
     if (!r.ok || at_once) return r;
@@ -233,18 +239,20 @@ CommandResult script_build(Session& s, const CommandArgs& a) {
     // Edit Mode's types are this host's client's: another role's or OS's assembly is compiled and not loaded
     const bool host_client = !build.server && (build.target_os.empty() || build.target_os == scripting::host_target_os());
     build.debug = s.debug_code && build.csproj.empty() && host_client;  // what Play runs
+    build.editor = build.csproj.empty() && host_client && s.extensions_allowed();
     if (s.frame_loop) return build_beside(s, build, build.csproj.empty() && host_client, a.flag("background"));
     if (!scripting::build_project_code(build, r, error)) return CommandResult::fail(error);
     bool schemas_loaded = false;
     std::string schemas_wait;
     if (build.csproj.empty() && host_client && !s.playing() && !r.assembly.empty()) {
         std::string schema_error;
-        const std::vector<std::string> list{r.assembly};
-        schemas_loaded = s.load_edit_schemas(list, schema_error);
+        schemas_loaded = s.take_script_build(r, schema_error);
         if (!schemas_loaded && s.game_code_leaves()) schemas_wait = schema_error;
     }
     Object o;
     o.emplace_back("assembly", Value(r.assembly));
+    if (!r.editor_assembly.empty()) o.emplace_back("editor", Value(r.editor_assembly));
+    if (!r.editor_error.empty()) o.emplace_back("editor_error", Value(r.editor_error));
     if (build.tests) o.emplace_back("tests", Value(r.test_assembly));
     o.emplace_back("code", Value(build.debug ? "debug" : "release"));
     o.emplace_back("built", Value(r.built));
@@ -268,7 +276,11 @@ CommandResult types_answer(Session& s, bool ok, const std::string& error, const 
     Object o;
     o.emplace_back("loaded", Value(!list.empty()));
     o.emplace_back("built", Value(build != nullptr && build->built));
-    if (build != nullptr) o.emplace_back("assembly", Value(build->assembly));
+    if (build != nullptr) {
+        o.emplace_back("assembly", Value(build->assembly));
+        if (!build->editor_assembly.empty()) o.emplace_back("editor", Value(build->editor_assembly));
+        if (!build->editor_error.empty()) o.emplace_back("editor_error", Value(build->editor_error));
+    }
     o.emplace_back("assemblies", Value(std::move(list)));
     if (build != nullptr) o.emplace_back("seconds", Value(build->seconds));
     if (!ok) o.emplace_back("reason", Value(error));
@@ -325,13 +337,27 @@ CommandResult script_schemas(Session& s, const CommandArgs& a) {
     build.project = s.project_folder();
     build.force = force;
     build.debug = s.debug_code;
+    build.editor = s.extensions_allowed();
     scripting::CodeResult r;
     if (!scripting::build_project_code(build, r, error)) return CommandResult::fail(error);
-    const std::vector<std::string> one{r.assembly};
-    const bool ok = s.load_edit_schemas(one, error);
+    const bool ok = s.take_script_build(r, error);
     return types_answer(s, ok, error, &r);
 }
 
+CommandResult extension_trust(Session& s, const CommandArgs& a) {
+    if (s.playing() || s.play_starting()) return CommandResult::fail("Stop Play before changing editor extensions.");
+    const bool allow = a.flag("allow", true);
+    std::string error;
+    if (!s.trust_extensions(allow, error)) return CommandResult::fail(error);
+    s.cancel_schema_build();
+    if (allow && scripting::project_has_editor_code(s.project_folder())) return script_schemas(s, CommandArgs{});
+    s.refresh_edit_schemas_beside_frame();
+    return CommandResult::success(Value(Object{{"trusted", Value(allow)}}));
+}
+
+constexpr CommandParam kTrust[] = {
+    {"allow", "bool", "allow editor extensions for this project folder (default true), or turn them off with false", false},
+};
 constexpr CommandParam kBuild[] = {
     {"tests", "bool", "compile the tests folder's assembly as well", false},
     {"force", "bool", "compile even when no input changed", false},
@@ -358,6 +384,7 @@ constexpr CommandParam kNone[] = {{"", "", "", false}};
 void link_script_editor_commands() noexcept {}
 }  // namespace jage::editor
 
+JAGE_EDITOR_COMMAND("extension.trust", "Trust Editor Extensions", "Script", "", "remembers whether to compile and run this folder's editor extensions", jage::editor::kTrust, &jage::editor::extension_trust, true, false, false, Runs);
 JAGE_EDITOR_COMMAND("script.build", "Build Scripts", "Script", "", "compiles the project's C# (source/, with tests: tests/) or one project file with the engine's SDK and returns the assembly path", jage::editor::kBuild, &jage::editor::script_build, true, false, false, Runs);
 JAGE_EDITOR_COMMAND("script.load", "Load Script Unit", "Script", "", "loads a C++ gameplay module or a C# game assembly into the play world; it reloads when its file changes", jage::editor::kLoad, &jage::editor::script_load, true, false, true, Runs);
 JAGE_EDITOR_COMMAND("script.reload", "Reload Scripts", "Script", "Ctrl+Shift+R", "reloads the compiled assemblies and dynamic modules in Play, keeping the world and entities", jage::editor::kReload, &jage::editor::script_reload, true, false, true, Runs);

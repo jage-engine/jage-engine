@@ -254,6 +254,7 @@ constexpr MenuRow kRows[] = {
     {"Tools/New Script", "script.new", MenuList::ScriptKinds},
     {"Tools", "script.build"},
     {"Tools", "script.schemas"},
+    {"Tools", "extension.trust"},
     {"Tools", "script.reload"},
     {"Tools", ""},
     {"Tools", "impostor.switch"},

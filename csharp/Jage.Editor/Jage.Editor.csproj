@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Jage.Editor</AssemblyName>
+    <RootNamespace>Jage.Editor</RootNamespace>
+    <IsAotCompatible>false</IsAotCompatible>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <!-- JAGE's own surface: the analyser refuses a visible name with Unity in it (JAGE0005) -->
+    <JageSurface>true</JageSurface>
+    <!-- the XML documentation beside the assembly, which IDEs show on hover (manual 22, "IDE help") -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Jage.Runtime/Jage.Runtime.csproj" />
+    <ProjectReference Include="../Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <CompilerVisibleProperty Include="JageSurface" />
+  </ItemGroup>
+</Project>

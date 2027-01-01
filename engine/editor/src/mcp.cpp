@@ -303,6 +303,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"export.install", ChannelClass::Full, "", "downloads and installs an export package outside the project with token and key files"},
     {"export.platforms", ChannelClass::Full, "", "reads export feeds over the network with token and key files"},
     {"export.remove", ChannelClass::Full, "", "removes an installed export package outside the project"},
+    {"extension.trust", ChannelClass::Full, "", "changes the choice to compile and run editor extensions for this project"},
     {"game.configure", ChannelClass::Open, "", ""},
     {"game.cut_camera", ChannelClass::Open, "", ""},
     {"game.focus", ChannelClass::Open, "", ""},

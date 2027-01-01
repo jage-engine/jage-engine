@@ -141,9 +141,13 @@ namespace Jage.Analyzers
             var game = context.CompilationProvider.Combine(started).Select(static (p, _) => (p.Right.Name, Modules: EngineModules(p.Left), Gate: StartGateType(p.Left))).Combine(screens.Collect());
             var eventsAndTelemetry = events.Collect().Combine(telemetries.Collect());
             var all = components.Collect().Combine(structs.Collect()).Combine(enums.Collect()).Combine(eventsAndTelemetry).Combine(aot).Combine(game).Combine(shareds.Collect()).Combine(migrations.Collect());
-            context.RegisterSourceOutput(all.Combine(actions.Collect()), static (spc, pair) =>
+            // the editor folder's code registers no types (EditorCodeGuard refuses one) and compiles without pointers, which the table of types needs
+            var editorCode = context.AnalyzerConfigOptionsProvider.Select(static (o, _) =>
+                o.GlobalOptions.TryGetValue("build_property.JageEditor", out var v) && v == "true");
+            context.RegisterSourceOutput(all.Combine(actions.Collect()).Combine(editorCode), static (spc, given) =>
             {
-                var (input, methods) = pair;
+                if (given.Right) return;
+                var (input, methods) = given.Left;
                 var actions = new List<ActionModel>();
                 var names = new HashSet<string>(System.StringComparer.Ordinal);
                 foreach (var method in methods.OrderBy(m => m.Name, System.StringComparer.Ordinal))

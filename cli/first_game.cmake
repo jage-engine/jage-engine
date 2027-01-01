@@ -36,7 +36,7 @@ string(JSON _module_count LENGTH "${_engine_info}" modules)
 if(_module_count EQUAL 0 AND EXISTS "${_engine}/share/jage/character")
     fail("the engine without modules installed figure authoring data")
 endif()
-foreach(f bin/jage${EXE_SUFFIX} player/runtime/runtime.json csharp/bin/Jage.Runtime.dll csharp/bin/Jage.Runtime.xml csharp/bin/Jage.Testing.dll csharp/bin/Jage.Testing.xml csharp/bin/Jage.Analyzers.dll csharp/bin/Jage.Game.targets csharp/NuGet.config
+foreach(f bin/jage${EXE_SUFFIX} player/runtime/runtime.json csharp/bin/Jage.Runtime.dll csharp/bin/Jage.Runtime.xml csharp/bin/Jage.Testing.dll csharp/bin/Jage.Testing.xml csharp/bin/Jage.Editor.dll csharp/bin/Jage.Editor.xml csharp/bin/Jage.Analyzers.dll csharp/bin/Jage.Game.targets csharp/NuGet.config
         dotnet/sdk share/jage/shaders share/jage/shader-dependencies share/jage/shader-dependencies/fidelityfx/api/internal/gpu/ffx_core.h share/jage/fonts share/jage/fonts/Roboto-Regular.ttf share/jage/fonts/NotoNaskhArabic-Regular.ttf share/jage/templates/game/project.json share/jage/templates/game/template.json share/jage/templates/game/template.png share/jage/docs/manual/39-first-game.md share/jage/docs/api/cli.md share/jage/nuget)
     if(NOT EXISTS "${_engine}/${f}")
         fail("the installed engine has no ${f}")
@@ -803,4 +803,37 @@ if(NOT _platform STREQUAL "linux")
     endforeach()
 endif()
 message("renamed, moved and copied: ok")
+# The editor tools of the copy, built with the installed engine (guide 03).
+file(MAKE_DIRECTORY "${_copy}/editor")
+file(WRITE "${_copy}/editor/Welcome.cs" [=[using Jage.Editor;
+
+[EditorExtension("Welcome")]
+public sealed class Welcome : EditorExtension
+{
+    public override void Start(EditorContext context)
+        => Jage.Log.Info("Welcome", "Editing " + context.ProjectFolder);
+}
+]=])
+step_in("${_copy}" "jage script build . --editor" "${_jage}" script build . --editor)
+json_of("${_out}" _json)
+string(JSON _tools GET "${_json}" editor)
+if(NOT EXISTS "${_tools}" OR NOT EXISTS "${_copy}/editor/FirstGame.Editor.csproj")
+    fail("the editor folder did not compile: ${_out}")
+endif()
+step_in("${_copy}" "before the first choice" "${_jage}" edit script.schemas --project . compile=false)
+if(_out MATCHES "FirstGame[.]Editor[.]dll" OR NOT "${_out}${_err}" MATCHES "--trust-extensions")
+    fail("the editor did not name the choice: ${_out}${_err}")
+endif()
+step_in("${_copy}" "trust the copy" "${_jage}" edit script.schemas --project . --trust-extensions compile=false)
+if(NOT _out MATCHES "FirstGame[.]Editor[.]dll")
+    fail("editor tools missing: ${_out}${_err}")
+endif()
+step_in("${_copy}" "skip tools once" "${_jage}" edit script.schemas --project . --no-extensions compile=false)
+if(_out MATCHES "FirstGame[.]Editor[.]dll")
+    fail("editor tools loaded with --no-extensions: ${_out}")
+endif()
+step_in("${_copy}" "remembered choice" "${_jage}" edit script.schemas --project . compile=false)
+if(NOT _out MATCHES "FirstGame[.]Editor[.]dll")
+    fail("the choice was not kept: ${_out}${_err}")
+endif()
 jage_test_temp_cleanup()

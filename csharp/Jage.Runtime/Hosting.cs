@@ -13,6 +13,8 @@ using System.Runtime.Loader;
 using System.Text;
 using Jage.Native;
 
+[assembly: InternalsVisibleTo("Jage.Editor")]
+
 namespace Jage.Hosting
 {
     internal sealed class AssertionFailed : Exception
@@ -70,7 +72,7 @@ namespace Jage.Hosting
             [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreCLR hosting only; NativeAOT links games statically")]
             protected override Assembly? Load(AssemblyName name)
             {
-                if (name.Name == "Jage.Runtime") return null;  // shared from the default context, so types match
+                if (name.Name is "Jage.Runtime" or "Jage.Editor") return null;  // shared from the default context, so types match
                 string path = Path.Combine(_dir, name.Name + ".dll");
                 if (!File.Exists(path)) return null;
                 lock (Dependencies) Dependencies.Add(path);
@@ -104,6 +106,7 @@ namespace Jage.Hosting
 
         private sealed class SchemaLoaded
         {
+            public MethodInfo? Editor;
             public AssemblyLoadContext? Context;
             public required WeakReference Collected;
         }
@@ -743,6 +746,7 @@ namespace Jage.Hosting
         {
             public required GameContext Context;
             public readonly List<MethodInfo> Register = new();
+            public MethodInfo? Editor;
         }
 
         private static readonly Dictionary<string, PreparedSchemas> Prepared = new(StringComparer.Ordinal);
@@ -773,6 +777,7 @@ namespace Jage.Hosting
             var made = new PreparedSchemas { Context = types.Context };
             try
             {
+                made.Editor = types.Assemblies[0].GetType("Jage.Generated.EditorEntries")?.GetMethod("Register", BindingFlags.Public | BindingFlags.Static);
                 foreach (Assembly asm in types.Assemblies)
                 {
                     MethodInfo? register = asm.GetType("Jage.Generated.Types")?.GetMethod("Register", BindingFlags.Public | BindingFlags.Static);
@@ -829,7 +834,7 @@ namespace Jage.Hosting
                 reason = "the engine refused Jage.Runtime's own types";
                 return int.MinValue;
             }
-            if (made.Register.Count == 0)
+            if (made.Register.Count == 0 && made.Editor == null)
             {
                 LetGo(made.Context);
                 return 0;
@@ -842,7 +847,7 @@ namespace Jage.Hosting
                 if (reason.Length != 0) break;
             }
             int handle = ++_nextSchema;
-            Schemas[handle] = new SchemaLoaded { Context = made.Context, Collected = new WeakReference(made.Context) };
+            Schemas[handle] = new SchemaLoaded { Editor = made.Editor, Context = made.Context, Collected = new WeakReference(made.Context) };
             return reason.Length != 0 ? -handle : handle;
         }
 
@@ -861,7 +866,7 @@ namespace Jage.Hosting
             foreach (string dll in files)
             {
                 string name = Path.GetFileNameWithoutExtension(dll);
-                if (name == own || name == "Jage.Runtime" || name == "Jage.Testing" || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue;
+                if (name == own || name is "Jage.Runtime" or "Jage.Testing" or "Jage.Editor" || name.StartsWith("System.", StringComparison.Ordinal) || name.StartsWith("Microsoft.", StringComparison.Ordinal)) continue;
                 Assembly candidate;
                 try { candidate = context.LoadFromAssemblyName(new AssemblyName(name)); }
                 catch (Exception e) when (e is IOException or BadImageFormatException or FileLoadException) { continue; }
@@ -874,6 +879,9 @@ namespace Jage.Hosting
             }
             return new ReadTypes { Context = context, Assemblies = candidates };
         }
+
+        internal static void RegisterEditor(int handle, object entries)
+            => Schemas[handle].Editor?.CreateDelegate<Action<object>>()(entries);
 
         // the assemblies of a schema context, the project's own first
         internal static IEnumerable<Assembly> SchemaAssemblies(int handle)
@@ -891,6 +899,7 @@ namespace Jage.Hosting
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static AssemblyLoadContext? ReleaseSchema(SchemaLoaded loaded, bool keep)
         {
+            loaded.Editor = null;
             var context = loaded.Context;
             loaded.Context = null;
             if (keep) return context;

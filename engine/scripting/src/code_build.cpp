@@ -50,6 +50,7 @@ namespace {
 
 constexpr const char* kCodeFolder = "source";
 constexpr const char* kTestsFolder = "tests";
+constexpr const char* kEditorFolder = "editor";
 constexpr const char* kDigestsFile = "digests.txt";  // the digests of what a check read, below cache/code
 constexpr const char* kStampVersion = "jage-code-2";
 
@@ -162,6 +163,21 @@ std::string tests_project_text(const std::string& name, const std::string& game_
            "</Project>\n";
 }
 
+std::string editor_project_text(const std::string& name, const std::string& game_csproj) {
+    return "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+           "  <!-- The project's editor code on Jage.Editor: the JAGE editor compiles and loads it, and no build of the game carries it (JAGE manual, chapter 14). -->\n"
+           "  <PropertyGroup>\n"
+           "    <AssemblyName>" + name + ".Editor</AssemblyName>\n"
+           "    <RootNamespace>" + name + ".Editor</RootNamespace>\n"
+           "    <JageEditor>true</JageEditor>\n"
+           "  </PropertyGroup>\n"
+           "  <ItemGroup>\n"
+           "    <ProjectReference Include=\"../" + std::string(kCodeFolder) + "/" + game_csproj + "\" />\n"
+           "  </ItemGroup>\n"
+           "  <Import Project=\"$(JageCSharpDir)Jage.Game.targets\" />\n"
+           "</Project>\n";
+}
+
 // a package's project file has a Directory.Build.props between it and the package's folder that brings in the engine's
 bool imports_engine_props(const std::string& csproj, const std::string& folder, std::string& error) {
     std::string dir(platform::parent_path(csproj)), file;
@@ -180,8 +196,12 @@ bool imports_engine_props(const std::string& csproj, const std::string& folder, 
 }
 
 // the project files: found, or written once from the project's name
-bool ensure_project_files(const std::string& project, bool tests, std::string& game_csproj, std::string& tests_csproj, std::string& error) {
-    const std::string code_dir = platform::join(project, kCodeFolder), tests_dir = platform::join(project, kTestsFolder);
+// The folder beside `source` whose project a call writes with the game's.
+enum class Beside : std::uint8_t { None, Tests, Editor };
+
+bool ensure_project_files(const std::string& project, Beside beside, std::string& game_csproj, std::string& tests_csproj, std::string& error) {
+    const bool tests = beside != Beside::None;
+    const std::string code_dir = platform::join(project, kCodeFolder), tests_dir = platform::join(project, beside == Beside::Editor ? kEditorFolder : kTestsFolder);
     const std::string name = assembly_name(project);
     if (!find_project_file(code_dir, game_csproj, error)) return false;
     if (game_csproj.empty()) {
@@ -191,8 +211,8 @@ bool ensure_project_files(const std::string& project, bool tests, std::string& g
     if (tests) {
         if (!find_project_file(tests_dir, tests_csproj, error)) return false;
         if (tests_csproj.empty()) {
-            tests_csproj = name + ".Tests.csproj";
-            if (!write_if_absent(platform::join(tests_dir, tests_csproj), tests_project_text(name, game_csproj), error)) return false;
+            tests_csproj = name + (beside == Beside::Editor ? ".Editor.csproj" : ".Tests.csproj");
+            if (!write_if_absent(platform::join(tests_dir, tests_csproj), beside == Beside::Editor ? editor_project_text(name, game_csproj) : tests_project_text(name, game_csproj), error)) return false;
         }
     }
     if (!assets::write_package_references(project, platform::join(code_dir, game_csproj), error)) return false;
@@ -215,6 +235,33 @@ bool ensure_project_files(const std::string& project, bool tests, std::string& g
     for (const auto& package : packages)
         if (!package.project.empty() && !imports_engine_props(package.project, package.folder, error)) return false;
     return true;
+}
+
+std::string solution_file(const std::string& root) { return platform::join(root, "cache/code/" + assembly_name(root) + ".slnx"); }
+std::string xml_attribute(std::string_view value) {
+    std::string out;
+    for (const char c : value) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '"') out += "&quot;";
+        else out += c;
+    }
+    return out;
+}
+
+// The projects of a game in one solution, for a code editor that opens one file (manual 14, "Code editors"); a game with its `source` alone needs none.
+bool write_solution(const std::string& root, const std::string& game_csproj, const std::string& tests_csproj, const std::string& editor_csproj, std::string& error) {
+    const std::string file = solution_file(root);
+    if (tests_csproj.empty() && editor_csproj.empty()) {
+        if (platform::exists(file) && !platform::remove_file(file)) { error = "cannot remove " + file; return false; }
+        return true;
+    }
+    std::string text = "<Solution>\n";
+    for (const auto& [folder, csproj] : {std::pair{kCodeFolder, &game_csproj}, std::pair{kEditorFolder, &editor_csproj}, std::pair{kTestsFolder, &tests_csproj}})
+        if (!csproj->empty()) text += "  <Project Path=\"../../" + std::string(folder) + "/" + xml_attribute(*csproj) + "\" />\n";
+    text += "</Solution>\n";
+    if (!platform::create_directories(std::string(platform::parent_path(file)))) { error = "cannot create the folder of " + file; return false; }
+    return write_if_changed(file, text, error);
 }
 
 // The tests project of a package of the project's closure, which jage script test --package compiles and runs (manual 45), spelled as
@@ -1377,18 +1424,19 @@ std::string trimmed_end(std::string text) {
     return text;
 }
 
-// the engine's files a stamp covers by content, Jage.Testing.dll only for a test build
-std::vector<Input> engine_inputs(const Toolchain& tc, bool tests, bool framework = false) {
+bool beside_only(std::string_view input) { return input == "engine/Jage.Testing.dll" || input == "engine/Jage.Editor.dll"; }
+// the engine's files a stamp covers by content; `beside` is the assembly only a folder beside the game's compiles against
+std::vector<Input> engine_inputs(const Toolchain& tc, Beside beside, bool framework = false) {
     std::vector<Input> files;
     if (framework) files.push_back({"engine/Jage.Framework.dll", platform::join(tc.csharp, "Jage.Framework.dll"), false});
-    for (const char* f : {"Jage.Runtime.dll", "Jage.Analyzers.dll", "Jage.Testing.dll", "Jage.Game.targets", "Directory.Build.props"})
-        if (tests || std::string_view(f) != "Jage.Testing.dll") files.push_back({std::string("engine/") + f, platform::join(tc.csharp, f), false});
+    for (const char* f : {"Jage.Runtime.dll", "Jage.Analyzers.dll", "Jage.Testing.dll", "Jage.Editor.dll", "Jage.Game.targets", "Directory.Build.props"})
+        if (!beside_only(std::string("engine/") + f) || (beside == Beside::Tests && std::string_view(f) == "Jage.Testing.dll") || (beside == Beside::Editor && std::string_view(f) == "Jage.Editor.dll")) files.push_back({std::string("engine/") + f, platform::join(tc.csharp, f), false});
     return files;
 }
-// the engine's part of a stamp: the SDK, the runtime, the runtime identifier and the engine's files; `testing` gets Jage.Testing.dll's line
+// the engine's part of a stamp: the SDK, the runtime, the runtime identifier and the engine's files; `testing` gets the line of Jage.Testing.dll or Jage.Editor.dll
 std::string engine_key_of(const Toolchain& tc, const std::vector<Input>& files, const std::map<std::string, Digest>& digests, std::string& testing) {
     std::string key = tc.sdk_version + "\n" + tc.runtime_version + "\n" + tc.rid + "\n";
-    for (const Input& f : files) (f.name == "engine/Jage.Testing.dll" ? testing : key) += f.name + " " + digests.at(f.path).raw + "\n";
+    for (const Input& f : files) (beside_only(f.name) ? testing : key) += f.name + " " + digests.at(f.path).raw + "\n";
     return key;
 }
 std::string role_of(const CodeBuild& build) { return std::string(build.server ? "server" : "client") + " " + (build.target_os.empty() ? host_os() : build.target_os) + (build.development ? " development" : " shipping") + (build.debug ? " debug" : ""); }
@@ -1448,7 +1496,7 @@ bool build_project_file(const CodeBuild& build, CodeResult& result, std::string&
         in.root = directory;
         in.cache = platform::join(directory, "cache");
         (void)collect_closure(in, csproj);
-        const std::vector<Input> engine_files = engine_inputs(tc, true);
+        const std::vector<Input> engine_files = engine_inputs(tc, Beside::Tests);
         std::map<std::string, Digest> digests;
         std::string testing, unread;
         FileDigests known(platform::join(keys_dir, "digests.txt"), build.force);
@@ -1625,6 +1673,7 @@ bool project_code_mentions_start_gate(std::string_view project) {
     return false;
 }
 bool project_has_tests(std::string_view project) { return has_csharp(platform::join(project, kTestsFolder)); }
+bool project_has_editor_code(std::string_view project) { return has_csharp(platform::join(project, kEditorFolder)); }
 
 bool write_project_files(std::string_view project, std::string& error) {
     const std::string given = absolute_as_used(project);
@@ -1633,7 +1682,10 @@ bool write_project_files(std::string_view project, std::string& error) {
     if (!platform::confinement_admits_read(platform::join(root, kCodeFolder), error) || !write_code_files(root, error)) return false;
     if (!has_csharp(platform::join(root, kCodeFolder))) return true;
     std::string game_csproj, tests_csproj;
-    if (!ensure_project_files(root, has_csharp(platform::join(root, kTestsFolder)), game_csproj, tests_csproj, error)) {
+    std::string editor_csproj;
+    if (!ensure_project_files(root, has_csharp(platform::join(root, kTestsFolder)) ? Beside::Tests : Beside::None, game_csproj, tests_csproj, error) ||
+        (project_has_editor_code(root) && !ensure_project_files(root, Beside::Editor, game_csproj, editor_csproj, error)) ||
+        !write_solution(root, game_csproj, tests_csproj, editor_csproj, error)) {
         error = remap_path(std::move(error), root, given);
         return false;
     }
@@ -1850,7 +1902,8 @@ bool inputs_still(const Kept& k, FileDigests& known, std::string& error) {
            (k.tests_csproj.empty() || stamp_of(k.engine_key + k.testing_line, k.role, without_outputs(after.in.files), after.in.absent, after.digests) == k.tests);
 }
 
-bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, bool locked);
+// With `editor` the editor folder's project alone, against the game's as it was just built: its assembly is the result's test_assembly.
+bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, bool locked, bool editor = false);
 }  // namespace
 
 bool check_target_os(std::string_view os, std::string& error) {
@@ -1870,17 +1923,28 @@ bool build_project_code(const CodeBuild& build, CodeResult& result, std::string&
         result = CodeResult{};
         return false;
     }
-    return build_role(build, result, error, false);
+    if (!build_role(build, result, error, false)) return false;
+    if (!build.editor || build.server || !project_has_editor_code(build.project)) return true;
+    CodeBuild beside = build;
+    beside.tests = false;
+    CodeResult r;
+    if (!build_role(beside, r, result.editor_error, false, true)) return true;
+    result.editor_assembly = r.test_assembly;
+    result.built = result.built || r.built;
+    result.seconds += r.seconds;
+    result.notes.insert(result.notes.end(), r.notes.begin(), r.notes.end());
+    return true;
 }
 
 namespace {
 // `locked`: the caller holds the project's build lock (a server building its client inside its own lock)
-bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, bool locked) {
+bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, bool locked, bool editor) {
     result = CodeResult{};
     if (!build.csproj.empty()) return build_project_file(build, result, error);
     const core::Nanoseconds t0 = core::now();
     const bool package_tests = !build.package.empty();
-    const bool tests = build.tests || package_tests;
+    const bool alone = package_tests || editor;  // the game's stamp, lists and assembly stay as they are
+    const bool tests = build.tests || alone;
     if (build.tests && package_tests) { error = "--tests and --package name two tests projects: give one"; return false; }
     const std::string given = absolute_as_used(build.project);
     const std::string project = resolved(build.project);
@@ -1891,9 +1955,9 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         return false;
     }
     const std::string code_dir = platform::join(project, kCodeFolder), given_code_dir = platform::join(given, kCodeFolder);
-    std::string tests_dir = platform::join(project, kTestsFolder), given_tests_dir = platform::join(given, kTestsFolder);
+    std::string tests_dir = platform::join(project, editor ? kEditorFolder : kTestsFolder), given_tests_dir = platform::join(given, editor ? kEditorFolder : kTestsFolder);
     if (!package_tests && !platform::confinement_admits_read(code_dir, error)) return false;
-    if (build.tests && !platform::confinement_admits_read(tests_dir, error)) return false;
+    if ((build.tests || editor) && !platform::confinement_admits_read(tests_dir, error)) return false;
     if (!package_tests && !has_csharp(code_dir)) {  // screens alone get the files for their code editor too
         if (!write_code_files(project, error)) { error = remap_path(std::move(error), project, given); return false; }
         error = "the project has no C#: no .cs file below " + given_code_dir;
@@ -1914,7 +1978,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         tests_dir = std::string(platform::parent_path(package_csproj));
         given_tests_dir = remap_path(tests_dir, project, given);
         tests_csproj = std::string(platform::file_name(package_csproj));
-    } else if (!ensure_project_files(project, build.tests, game_csproj, tests_csproj, error)) {
+    } else if (!ensure_project_files(project, editor ? Beside::Editor : build.tests ? Beside::Tests : Beside::None, game_csproj, tests_csproj, error)) {
         error = remap_path(std::move(error), project, given);
         return false;
     }
@@ -1928,12 +1992,12 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     };
     if (!package_tests) result.assembly = output(given_cache, code_dir, game_csproj);
     if (tests) result.test_assembly = output(given_cache, tests_dir, tests_csproj);
-    const std::string& built_assembly = package_tests ? result.test_assembly : result.assembly;
+    const std::string& built_assembly = alone ? result.test_assembly : result.assembly;
     if (!platform::create_directories(cache)) { error = "cannot create " + given_cache; return false; }
     if (!write_code_files(project, error) || !write_engine_props(cache, framework_enabled(project), tc, error)) { error = remap_path(std::move(error), project, given); return false; }
 
     const std::string role = role_of(build);
-    const std::vector<Input> engine_files = engine_inputs(tc, tests, framework_enabled(project));
+    const std::vector<Input> engine_files = engine_inputs(tc, editor ? Beside::Editor : tests ? Beside::Tests : Beside::None, framework_enabled(project));
     Walk walk;
     CodeCheck& check = result.check;
     FileDigests known(platform::join(cache, kDigestsFile), build.force);
@@ -1944,7 +2008,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
         ~Keep() { known.save(); check.files = known.checked(); check.read = known.read(); }
     } keep{known, check};
     const auto since = [](core::Nanoseconds t) { return static_cast<double>(core::now() - t) / 1e9; };
-    if (build.step) build.step("checking the game's code");
+    if (build.step) build.step(editor ? "checking the editor code" : "checking the game's code");
     const core::Nanoseconds walk_t0 = core::now();
     const bool walked = walk_build(project, game_root, tests ? platform::join(tests_dir, tests_csproj) : std::string(), known, walk, error, &check.walk_s) &&
                         digest_files(engine_files, known, walk.digests, error);
@@ -1964,8 +2028,8 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     const bool trusted = why.empty();
     const std::string always = walk.in.always_why;
     if (!trusted || !always.empty()) core::emit(core::Severity::Info, "scripting", "the C# of " + given + " compiles every time: " + remap_path(trusted ? always : why, project, given));
-    // a package's tests keep their stamp, compile lists and keys in a folder of their own, so no target's build changes another's
-    const std::string target_dir = package_tests ? platform::join(cache, "package-tests/" + build.package) : cache;
+    // a package's tests and the editor code keep their stamp and compile lists in a folder of their own, so no target's build changes another's
+    const std::string target_dir = package_tests ? platform::join(cache, "package-tests/" + build.package) : editor ? platform::join(cache, "editor") : cache;
     if (!platform::create_directories(target_dir)) { error = "cannot create " + remap_path(target_dir, project, given); return false; }
     const std::string lists_dir = platform::join(target_dir, "compile" + suffix);
     const std::string game_stamp_file = platform::join(cache, "game" + suffix + ".stamp"), tests_stamp_file = platform::join(target_dir, "tests" + suffix + ".stamp");
@@ -1976,14 +2040,14 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     const auto current = [&] {
         if (build.force || !trusted || !always.empty()) return false;
         struct Lap { double& to; core::Nanoseconds t0 = core::now(); ~Lap() { to += static_cast<double>(core::now() - t0) / 1e9; } } lap{check.lists_s};
-        if (package_tests) return platform::exists(result.test_assembly) && stamp_matches(tests_stamp_file, bound(tests_stamp, result.test_assembly));
+        if (alone) return platform::exists(result.test_assembly) && stamp_matches(tests_stamp_file, bound(tests_stamp, result.test_assembly));
         if (tests) return platform::exists(result.test_assembly) && platform::exists(result.assembly) && stamp_matches(tests_stamp_file, bound(tests_stamp, result.test_assembly)) &&
                                 stamp_matches(game_stamp_file, bound(game_stamp, result.assembly));
         return platform::exists(result.assembly) && stamp_matches(game_stamp_file, bound(game_stamp, result.assembly));
     };
     // for the Inspector's way to a component's source; a package's tests and a server's code are not what it shows
     const auto note_components = [&](bool missing_only) {
-        if (package_tests || build.server || !build.development || (missing_only && platform::exists(platform::join(cache, "components.txt")))) return;
+        if (alone || build.server || !build.development || (missing_only && platform::exists(platform::join(cache, "components.txt")))) return;
         if (std::string why_not; !jage::scripting::write_component_sources(project, lists_dir, why_not))
             core::emit(core::Severity::Warning, "scripting", "the Inspector finds no component source of " + given + ": " + remap_path(std::move(why_not), project, given));
     };
@@ -2015,7 +2079,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     }
     check.lock_s = since(lock_t0);
     if (current()) return reused();
-    if (build.step) build.step("compiling the game's code");
+    if (build.step) build.step(editor ? "compiling the editor code" : "compiling the game's code");
 
     const std::string csproj = tests ? platform::join(tests_dir, tests_csproj) : platform::join(code_dir, game_csproj);
     const std::string given_csproj = tests ? platform::join(given_tests_dir, tests_csproj) : platform::join(given_code_dir, game_csproj);
@@ -2023,7 +2087,8 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     clear_compile_lists(lists_dir);
     if (!platform::create_directories(lists_dir) || !platform::write_text(platform::join(lists_dir, kListsRootFile), project + "\n")) { error = "cannot write " + remap_path(platform::join(lists_dir, kListsRootFile), project, given); return false; }
     // each project whose own inputs changed by content gets a key newer than its outputs, so CoreCompile runs for a source restored with an older time
-    const std::string keys_dir = platform::join(target_dir, "keys" + suffix);
+    // the editor code shares the game's keys: with its own the game would compile once more
+    const std::string keys_dir = platform::join(editor ? cache : target_dir, "keys" + suffix);
     if (!write_keys(keys_dir, project_keys(walk.in, walk.game_projects, std::string(kStampVersion) + "\n" + role + "\n" + engine_key, testing_line, walk.digests), build.force, error)) {
         error = remap_path(std::move(error), project, given);
         return false;
@@ -2049,7 +2114,7 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     const bool still = inputs_still(kept, known, after_error);
     std::string sources, sources_why = walk.sources_why;
     if (!still) sources_why = "an input of " + given_csproj + " changed while it compiled" + (after_error.empty() ? std::string() : " (" + remap_path(after_error, project, given) + ")");
-    if (sources_why.empty() && !compiled_sources(tc, project, platform::join(cache, "packages"), lists_dir, package_tests ? csproj : game_root, sources, sources_why)) sources.clear();
+    if (sources_why.empty() && !compiled_sources(tc, project, platform::join(cache, "packages"), lists_dir, alone ? csproj : game_root, sources, sources_why)) sources.clear();
     const std::string sources_text = sources.empty() ? "untrusted (" + remap_path(sources_why, project, given) + ")" : sources;
     const bool stamped = trusted && still;
     result.content = content_of(built_assembly);
@@ -2091,9 +2156,9 @@ bool build_role(const CodeBuild& build, CodeResult& result, std::string& error, 
     result.inputs = stamped ? game_stamp : std::string();
     result.sources_why = remap_path(std::move(sources_why), project, given);
     // the .inputs before the stamps: a reuse that finds a stamp finds the hashes of the same build
-    if (!package_tests && !write_inputs_beside(build.debug, result.assembly, result.inputs, sources, result.sources_why, error)) return false;
+    if (!alone && !write_inputs_beside(build.debug, result.assembly, result.inputs, sources, result.sources_why, error)) return false;
     if (tests && !write_inputs_beside(build.debug, result.test_assembly, stamped ? tests_stamp : std::string(), sources, result.sources_why, error)) return false;
-    if (stamped && ((!package_tests && !platform::write_text(game_stamp_file, bound(game_stamp, result.assembly))) ||
+    if (stamped && ((!alone && !platform::write_text(game_stamp_file, bound(game_stamp, result.assembly))) ||
                     (tests && !platform::write_text(tests_stamp_file, bound(tests_stamp, result.test_assembly))))) {
         error = "cannot write the stamp into " + given_cache;
         return false;
@@ -2172,7 +2237,7 @@ bool project_inputs(std::string_view project, ProjectInputs& out, std::string& e
     if (!hash_toolchain(tc, error)) return false;
     Walk walk;
     FileDigests known;
-    const std::vector<Input> engine_files = engine_inputs(tc, false, framework_enabled(root));
+    const std::vector<Input> engine_files = engine_inputs(tc, Beside::None, framework_enabled(root));
     if (!walk_build(root, platform::join(platform::join(root, kCodeFolder), csproj), std::string(), known, walk, error) || !digest_files(engine_files, known, walk.digests, error)) {
         error = remap_path(std::move(error), root, given);
         return false;
@@ -2295,6 +2360,26 @@ std::string find_built_project_assembly(std::string_view project, bool debug) {
     const std::string out = platform::join(platform::join(given, "cache/code"),
         "csharp/out" + std::string(debug ? kDebugSuffix : std::string_view()) + "/" + stem(csproj) + "/" + std::string(configuration(debug)) + "/net10.0/" + project_assembly(platform::join(code_dir, csproj)) + ".dll");
     return platform::exists(out) ? out : std::string();
+}
+
+std::string find_built_editor_assembly(std::string_view project, bool debug) {
+    const std::string game = find_built_project_assembly(project, debug), editor_dir = platform::join(project, kEditorFolder);
+    std::string csproj, ignored;
+    if (game.empty() || !project_has_editor_code(project) || !find_project_file(editor_dir, csproj, ignored) || csproj.empty()) return {};
+    const std::string folder = platform::join(project, "cache/code/csharp/out" + std::string(debug ? kDebugSuffix : std::string_view()) + "/" + stem(csproj) + "/" + std::string(configuration(debug)) + "/net10.0");
+    const std::string assembly = platform::join(folder, project_assembly(platform::join(editor_dir, csproj)) + ".dll");
+    // the game beside it is the one it was compiled against: an older one has other types than the game's own
+    std::vector<std::uint8_t> own, beside;
+    platform::FileInfo a, b;
+    const std::string copy = platform::join(folder, platform::file_name(game));
+    if (!platform::exists(assembly) || !platform::stat(game, a) || !platform::stat(copy, b) || a.size != b.size) return {};
+    if (a.modified_ns != b.modified_ns && (!platform::read_file(game, own) || !platform::read_file(copy, beside) || own != beside)) return {};
+    return assembly;
+}
+
+std::string code_solution(std::string_view project) {
+    std::string file = solution_file(std::string(project));
+    return platform::exists(file) ? file : std::string();
 }
 
 bool project_names_assemblies(std::string_view project) { return names_assemblies(std::string(project)); }

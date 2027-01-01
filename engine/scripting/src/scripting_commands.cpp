@@ -220,6 +220,7 @@ int cmd_build(std::span<const std::string_view> args) {
         const std::string_view a = args[i];
         if (a == "--progress") continue;
         if (a == "--tests") build.tests = true;
+        else if (a == "--editor") build.editor = true;
         else if (a == "--package") {
             if (i + 1 == args.size() || args[i + 1].starts_with("--")) return usage_error("script build: --package needs the name of a package of the project's");
             build.package = std::string(args[++i]);
@@ -245,8 +246,8 @@ int cmd_build(std::span<const std::string_view> args) {
         else if (!a.starts_with("--") && build.project.empty()) build.project = std::string(a);
         else return usage_error("script build: unknown argument " + std::string(a));
     }
-    if (build.project.empty() == build.csproj.empty() || (!build.package.empty() && (build.project.empty() || build.tests)))
-        return usage_error("script build: (<project> | --project <dir>) [--tests | --package <name>] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress]");
+    if (build.project.empty() == build.csproj.empty() || (!build.package.empty() && (build.project.empty() || build.tests)) || (build.editor && (build.project.empty() || !build.package.empty() || build.server)))
+        return usage_error("script build: (<project> | --project <dir>) [--tests | --package <name>] [--editor] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress]");
     if (!build.project.empty()) {
         core::EnginePinCheck pin_check;
         std::string pin_error;
@@ -268,9 +269,13 @@ int cmd_build(std::span<const std::string_view> args) {
         child.finish(built ? platform::RecordingEnd::Complete : platform::RecordingEnd::Failed);
     }
     if (!built) return refuse("script build: " + error);
+    // who reads the progress goes on with the game's code and shows the fault beside it
+    if (!r.editor_error.empty() && !progress.on()) return refuse("script build: the game's code is built, the editor code is not: " + r.editor_error);
     core::json::Object o;
     if (build.package.empty()) o.emplace_back("assembly", core::json::Value(r.assembly));
     if (build.tests || !build.package.empty()) o.emplace_back("tests", core::json::Value(r.test_assembly));
+    if (!r.editor_assembly.empty()) o.emplace_back("editor", core::json::Value(r.editor_assembly));
+    if (!r.editor_error.empty()) o.emplace_back("editor_error", core::json::Value(r.editor_error));
     o.emplace_back("code", core::json::Value(build.debug ? "debug" : "release"));
     o.emplace_back("built", core::json::Value(r.built));
     if (!r.notes.empty()) o.emplace_back("notes", core::json::Value(core::json::Array(r.notes.begin(), r.notes.end())));
@@ -418,7 +423,7 @@ RunResult run_game(const RunOptions& o) {
 }  // namespace jage::scripting
 
 JAGE_COMMAND("script", "scripting", "run C++ modules and C# games headless, compile a project's C#, run C# tests, GC profiles, the ABI",
-             "run (--module <file> | --assembly <file> | --game cpp|cs) [--steps N] [--hz N] [--workers N] [--warmup N] [--realtime] [--reload-at K [--reload-from <file>]] [--gc <profile>] [--json] | build (<project> | --project <dir>) [--tests | --package <name>] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | build --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress] | test (--assembly <file> [--project <dir>] | --project <dir> [--package <name>] [--code <release|debug>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N] | gc [--profile <name>] [--all] [--msbuild <file>] | abi",
+             "run (--module <file> | --assembly <file> | --game cpp|cs) [--steps N] [--hz N] [--workers N] [--warmup N] [--realtime] [--reload-at K [--reload-from <file>]] [--gc <profile>] [--json] | build (<project> | --project <dir>) [--tests | --package <name>] [--editor] [--code <release|debug>] [--force] [--server] [--platform <macos|windows|linux>] [--progress] | build --csproj <file> [--code <release|debug>] [--server] [--platform <macos|windows|linux>] [--progress] | test (--assembly <file> [--project <dir>] | --project <dir> [--package <name>] [--code <release|debug>]) [--filter <text>] [--list] [--json] [--hz N] [--max-frames N] [--workers N] | gc [--profile <name>] [--all] [--msbuild <file>] | abi",
              &jage::scripting::cmd_script, Runs,
              {.values = "game steps hz workers warmup reload-at gc package platform filter max-frames profile code",
               .paths = "module assembly reload-from project csproj msbuild",

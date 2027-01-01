@@ -5,7 +5,7 @@
 #                     and the shader compiler's libraries beside it
 #   player/runtime/   the player `jage build` copies into a game
 #   player/runtimes/  other platforms' players beside it, one folder each (JAGE_PLAYER_RUNTIMES, export packages)
-#   csharp/bin/       the C# SDK folder: Jage.Runtime, Jage.Testing with their XML documentation, the analysers and their code fixes, Jage.Game.targets, Directory.Build.props
+#   csharp/bin/       the C# SDK folder: Jage.Runtime, Jage.Testing, Jage.Editor with their XML documentation, the analysers and their code fixes, Jage.Game.targets, Directory.Build.props
 #   csharp/NuGet.config  the local feed by a relative path
 #   dotnet/           the pinned .NET SDK (install component `dotnet`; everything else is component `engine`)
 #   share/jage/       metal (macOS, the shaders as compiled Metal libraries), shaders, shader-dependencies (the pinned third-party shader sources beside the library), fonts, blender, templates, audio (the bundled surface content: physics materials, a surface table, sound groups, CC0 recordings), foliage (the foliage graph and its leaf sheet), nuget (the NativeAOT feed of this system), docs (the public pages alone: manual with its html/, the documentation portal, guides, api, VERSION.md), the editor's theme and tour, vfx (the built-in VFX graph effects and their textures, manual 49),
@@ -118,7 +118,7 @@ install(DIRECTORY "${JAGE_BINARY_ROOT}/player/runtimes/" DESTINATION player/runt
     REGEX "/player/runtimes/[^/]+/fonts$" EXCLUDE)
 if(JAGE_CSHARP)
     set(_jage_install_csharp "${JAGE_ROOT}/csharp/Jage.Game.targets" "${JAGE_ROOT}/csharp/Directory.Build.props" "${JAGE_BINARY_ROOT}/csharp/bin/Jage.Analyzers.dll")
-    set(_assemblies Jage.Runtime Jage.Testing)
+    set(_assemblies Jage.Runtime Jage.Testing Jage.Editor)
     if(NOT JAGE_PROFILE STREQUAL "server")
         list(APPEND _assemblies Jage.Framework)
     endif()

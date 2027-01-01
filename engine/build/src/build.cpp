@@ -5054,6 +5054,11 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             error = f + " is Debug code, and a build packs Release code alone: compile it in Release (jage script build --code release)";
             return false;
         }
+        AssemblyImports imports;
+        if (read_assembly_imports(assembly.bytes(), imports) && imports.uses_editor) {
+            error = f + " uses Jage.Editor, and a build packs no editor code: take it out of player.assemblies and player.libraries, and out of the code of the game that references it";
+            return false;
+        }
     }
     std::string game;
     bool has_start_gate = false;

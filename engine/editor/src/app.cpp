@@ -2419,6 +2419,10 @@ void EditorApp::bind_questions() {
         box.parent = host_.main_window().window;
         return platform::message_box(box);
     };
+    session_.ask_extensions = [ask](const std::string& folder) {
+        return ask("Trust editor extensions?", "Allow JAGE to compile and run the C# tools in this project's editor folder?\n\n" + folder +
+                   "\n\nOnly choose Yes if you trust these tools. You can change this later in Tools.", platform::MessageButtons::YesNo) == platform::MessageResult::Yes;
+    };
     session_.ask_unsaved = [ask](const std::string& what) {
         const platform::MessageResult r = ask("Save the changes before closing?", "Unsaved: " + what + ". Without saving, the project stays as it was last saved. What is given up is kept in the project's cache, in recovery/kept.", platform::MessageButtons::SaveChanges);
         return r == platform::MessageResult::Yes ? UnsavedAnswer::Save : r == platform::MessageResult::No ? UnsavedAnswer::Discard : UnsavedAnswer::Cancel;

@@ -285,7 +285,28 @@ world.Add(lamp, new Light { range = 25 });
 
 `default(Light)` and the elements of a new array are all 0. An engine struct inside a component of your own is 0 too, unless you write `= new()` after it and give your component a constructor.
 
-To put a component on an object, select the object and use **Add Component** in the Inspector. When you open a project in the editor, it loads your compiled C# component types into Edit Mode automatically (and compiles them in the background if they are new or changed), so your components, attributes and buttons are editable before the first Play. After editing a component's fields in your code editor, run **Tools > Build Scripts** (`script.build`) or **Tools > Sync Script Components** (`script.schemas`), or click **Load Script Types** on an uncompiled component in the Inspector to refresh its fields without entering Play.
+Select the object and use **Add Component** in the Inspector. The editor loads your compiled C# types in Edit Mode. Save a script in your code editor and JAGE compiles it in the background. The Inspector picks up the new fields without entering Play.
+
+To ask for a build yourself, choose **Tools > Build Scripts** (`script.build`) or **Tools > Sync Script Components** (`script.schemas`). For a component that has yet to compile, you can also click **Load Script Types** in the Inspector.
+
+### Run code in the editor
+
+Make an `editor` folder next to `source`. Save this as `editor/Welcome.cs` in your C# project.
+
+```csharp
+using Jage.Editor;
+
+[EditorExtension("Welcome")]
+public sealed class Welcome : EditorExtension
+{
+    public override void Start(EditorContext context)
+        => Jage.Log.Info("Welcome", "Editing " + context.ProjectFolder);
+}
+```
+
+If the editor asks whether to trust your tools, choose Yes for this project. Look for the folder name in the Console. Change "Editing" to "Back in" and save. The new message appears when the editor replaces the old tool. Play stops the tool and Stop starts it again. The game you ship has no copy of it.
+
+To build both projects at a terminal, run `jage script build . --editor`. Keep the new `.Editor.csproj` file with your code.
 
 To get from an object back to its code, click **Edit in VS Code** on the component's card in the Inspector. Your code editor opens the file at the line that declares the component. The button names the editor chosen under **Edit > Code Editor**. To keep the Inspector on one object while you select others, click the lock at the end of its tab strip (**Lock Inspector**).
 

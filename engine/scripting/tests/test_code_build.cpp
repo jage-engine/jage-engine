@@ -607,6 +607,18 @@ JAGE_TEST(code_build, a_project_gets_the_files_of_a_code_editor) {
     for (const char* file : {"source/Screens.csproj", "Directory.Build.props"}) CB_CHECK(p::read_text(p::join(root, file), text) && text.find("things") == std::string::npos && text.find(root) == std::string::npos);
 }
 
+JAGE_TEST(code_build, a_game_with_tests_or_editor_code_gets_a_solution_of_its_projects) {
+    const jage::test::TempDir dir = code_project("solution", "{\"format\": \"jage-project\", \"version\": 1, \"name\": \"Lamps\"}\n");
+    std::string error, text;
+    CB_CHECK(p::write_text(p::join(dir.path(), "source/Lamp.cs"), "public static class Lamp { }\n") && write_project_files(dir.path(), error) && code_solution(dir.path()).empty());
+    CB_CHECK(p::create_directories(p::join(dir.path(), "editor")) && p::write_text(p::join(dir.path(), "editor/Tools.cs"), "public static class Tools { }\n") && write_project_files(dir.path(), error));
+    const std::string solution = code_solution(dir.path());
+    CB_CHECK(solution == p::join(dir.path(), "cache/code/Lamps.slnx") && p::read_text(solution, text));
+    CB_CHECK(text == "<Solution>\n  <Project Path=\"../../source/Lamps.csproj\" />\n  <Project Path=\"../../editor/Lamps.Editor.csproj\" />\n</Solution>\n");
+    CB_CHECK(p::read_text(p::join(dir.path(), "editor/Lamps.Editor.csproj"), text) && text.contains("<JageEditor>true</JageEditor>") && text.contains("../source/Lamps.csproj"));
+    CB_CHECK(p::remove_directory(p::join(dir.path(), "editor")) && write_project_files(dir.path(), error) && code_solution(dir.path()).empty());
+}
+
 #if !defined(_WIN32)
 // Bug: a project reached through a link to the folder "a\\b" was built in "a/b"; MSBuild reads that name so too, so it is refused.
 JAGE_TEST(code_build, a_project_in_a_folder_with_a_backslash_in_its_name_is_refused_by_name) {
@@ -947,6 +959,75 @@ bool compiled(const CodeBuild& b, CodeResult& r) {
     return ok && r.built;
 }
 }  // namespace
+
+namespace {
+jage::test::TempDir editor_project(const char* tag) {
+    jage::test::TempDir dir = code_project(tag, "{\"format\": \"jage-project\", \"version\": 1, \"name\": \"Lamps\"}\n");
+    CB_CHECK(p::create_directories(p::join(dir.path(), "editor")) && p::write_text(p::join(dir.path(), "source/Lamp.cs"), "namespace Lamps { public static class Lamp { public static int Watts() => 40; } }\n"));
+    CB_CHECK(p::write_text(p::join(dir.path(), "editor/LampTools.cs"), "using Jage.Editor;\nnamespace Lamps.Editor\n{\n    [EditorExtension(\"Lamp tools\")]\n    public sealed class LampTools : EditorExtension\n    {\n"
+                                                                "        public static int Seen;\n        public override void Start(EditorContext context) => Seen = Lamps.Lamp.Watts() + context.ProjectFolder.Length;\n    }\n}\n"));
+    return dir;
+}
+std::int64_t written(const std::string& file) {
+    p::FileInfo info;
+    return p::stat(file, info) ? info.modified_ns : -1;
+}
+}  // namespace
+
+CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_game_built, Kind::Parallel) {
+    const jage::test::TempDir dir = editor_project("editor-code");
+    CodeBuild b;
+    b.project = dir.path();
+    CodeResult game, first, again, edited, broken, moved;
+    std::string error;
+    CB_CHECK(compiled(b, game) && game.editor_assembly.empty() && !p::exists(p::join(dir.path(), "editor/Lamps.Editor.csproj")) && find_built_editor_assembly(b.project).empty());
+    const std::int64_t game_written = written(game.assembly);
+    b.editor = true;
+    CB_CHECK(compiled(b, first) && first.editor_error.empty() && p::exists(first.editor_assembly) && first.editor_assembly.ends_with("/Lamps.Editor.dll"));
+    CB_CHECK(find_built_editor_assembly(b.project) == first.editor_assembly && written(game.assembly) == game_written);
+    CB_CHECK(timed_build(b, again, error) && !again.built && again.editor_assembly == first.editor_assembly);
+    // a fault of the editor code names its file, and the game's own build stands
+    const std::string tools = p::join(dir.path(), "editor/LampTools.cs");
+    std::string text;
+    CB_CHECK(p::read_text(tools, text) && p::write_text(tools, text + "class Broken { int Get() => Missing; }\n"));
+    CB_CHECK(timed_build(b, broken, error) && broken.editor_assembly.empty() && broken.editor_error.contains("editor/LampTools.cs") && broken.editor_error.contains("Missing"));
+    CB_CHECK(written(game.assembly) == game_written && p::write_text(tools, text + "class Mended { }\n") && compiled(b, edited) && written(game.assembly) == game_written);
+    // the editor code of an older game is not offered: its types are not the game's any more
+    b.editor = false;
+    CB_CHECK(p::write_text(p::join(dir.path(), "source/Lamp.cs"), "namespace Lamps { public static class Lamp { public static int Watts() => 40; public static int Lumens() => 470; } }\n") && compiled(b, moved));
+    CB_CHECK(find_built_editor_assembly(b.project).empty());
+    b.editor = true;
+    CB_CHECK(compiled(b, moved) && find_built_editor_assembly(b.project) == first.editor_assembly);
+}
+
+CODE_BUILD_CASE(game_code_that_takes_editor_code_in_is_refused_with_its_file, Kind::Parallel) {
+    const jage::test::TempDir dir = editor_project("editor-wall");
+    CodeBuild b;
+    b.project = dir.path();
+    CodeResult r;
+    std::string error;
+    const std::string inside = p::join(dir.path(), "source/Wrong.cs");
+    CB_CHECK(p::write_text(inside, "using Jage.Editor;\nnamespace Lamps { public sealed class Wrong : EditorExtension { } }\n"));
+    CB_CHECK(!timed_build(b, r, error) && error.contains("JAGE0024") && error.contains("source/Wrong.cs") && error.contains("editor folder"));
+    CB_CHECK(p::write_text(inside, "namespace Lamps { public static class Right { public static object? Make() => null; } }\n"));
+    b.editor = true;
+    CB_CHECK(compiled(b, r) && r.editor_error.empty());
+    // a reference of the game's project to the editor folder's
+    const std::string project = p::join(dir.path(), "source/Lamps.csproj");
+    std::string text;
+    CB_CHECK(p::read_text(project, text));
+    const std::string before = text;
+    const std::size_t at = text.find("  <Import Project=");
+    CB_CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    text.insert(at, "  <ItemGroup><Reference Include=\"Lamps.Editor\"><HintPath>" + r.editor_assembly + "</HintPath></Reference></ItemGroup>\n");
+    b.editor = false;
+    CB_CHECK(p::write_text(project, text) && !timed_build(b, r, error) && error.contains("JAGE0024") && error.contains("Lamps.csproj"));
+    // a component only the editor would know
+    b.editor = true;
+    CB_CHECK(p::write_text(project, before) && p::write_text(p::join(dir.path(), "editor/Glow.cs"), "namespace Lamps.Editor { [Jage.Component(\"Glow\")] public partial struct Glow { public float watts; } }\n"));
+    CB_CHECK(timed_build(b, r, error) && r.editor_error.contains("JAGE0025") && r.editor_error.contains("editor/Glow.cs"));
+}
 
 // The sources hash is one value for one game's code: a client and a server build, another checkout folder and CRLF line ends give the
 // same, a change under tests/ leaves it, a change of the game's code moves it; the inputs hash names the role.

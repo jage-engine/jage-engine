@@ -9,6 +9,7 @@
     <ProjectReference Condition="'$(JageFramework)' == 'true'" Include="$(JageCSharpDir)Jage.Framework/Jage.Framework.csproj" />
     <ProjectReference Include="$(JageCSharpDir)Jage.Analyzers/Jage.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
     <ProjectReference Include="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" Condition="'$(JageTesting)' == 'true'" />
+    <ProjectReference Include="$(JageCSharpDir)Jage.Editor/Jage.Editor.csproj" Condition="'$(JageEditor)' == 'true'" />
   </ItemGroup>
   <!-- A project that names Jage.Testing as a project (a test assembly built from its own project file) gets the built assembly as well. -->
   <ItemGroup Condition="'$(JagePrebuilt)' == 'true'">
@@ -16,6 +17,7 @@
     <Reference Include="Jage.Runtime"><HintPath>$(JageCSharpDir)Jage.Runtime.dll</HintPath></Reference>
     <Reference Condition="'$(JageFramework)' == 'true'" Include="Jage.Framework"><HintPath>$(JageCSharpDir)Jage.Framework.dll</HintPath></Reference>
     <Reference Include="Jage.Testing" Condition="'$(JageTesting)' == 'true' or '@(JageOtherProject)' != '@(ProjectReference)'"><HintPath>$(JageCSharpDir)Jage.Testing.dll</HintPath></Reference>
+    <Reference Include="Jage.Editor" Condition="'$(JageEditor)' == 'true'"><HintPath>$(JageCSharpDir)Jage.Editor.dll</HintPath></Reference>
     <ProjectReference Remove="$(JageCSharpDir)Jage.Testing/Jage.Testing.csproj" />
     <Analyzer Include="$(JageCSharpDir)Jage.Analyzers.dll" />
   </ItemGroup>
@@ -36,7 +38,19 @@
     <!-- the web build: IL for Mono's browser runtime in the module, with the same native entries as NativeAOT (manual 22, "C# in the browser") -->
     <CompilerVisibleProperty Include="JageWeb" />
     <CompilerVisibleProperty Include="JageListReached" />
+    <CompilerVisibleProperty Include="JageEditor" />
   </ItemGroup>
+  <!-- The project's editor folder (manual 14, "Editor code"): without pointers, and no game project takes it or Jage.Editor in. -->
+  <PropertyGroup Condition="'$(JageEditor)' == 'true'">
+    <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <Target Name="JageEditorCodeStaysOut" AfterTargets="ResolveAssemblyReferences" Condition="'$(JageEditor)' != 'true'">
+    <ItemGroup>
+      <_JageEditorCode Include="@(ReferencePath);@(ReferenceDependencyPaths)" Condition="'%(Filename)' == 'Jage.Editor'" />
+    </ItemGroup>
+    <Error Condition="'@(_JageEditorCode)' != ''" Code="JAGE0024" File="$(MSBuildProjectFullPath)"
+           Text="this project is game code and references editor code: take the reference to Jage.Editor or to the editor folder's project out of it, no build carries the editor folder" />
+  </Target>
   <!-- Games can list reached allocations or fail the build on them. -->
   <PropertyGroup>
     <JageReachedAllocations Condition="'$(JageReachedAllocations)' == ''">suggestion</JageReachedAllocations>
