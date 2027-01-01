@@ -277,10 +277,10 @@ engine/build/tests/pdb/truncated.pdb	a8ef5d8585f8d8b726c4105b2d7f5eb08a04218a	Ap
 engine/editor/tests/fixtures/gameview/assets/ui/badge.png	a2e4a023f4b16b4b31044fdd915c8dd885400b4a	Apache-2.0	JAGE concentric discs, docs/licensing/credits.md and engine/editor/tests/test_gameview_reference.cpp
 engine/editor/tests/fixtures/wood-of-version-1/assets/models/box.glb	3c91fcb6d7c3c5d0a490f9e6b815ff34ad75d474	Apache-2.0	JAGE export of the unit cube, 24 vertices and 36 indices, docs/licensing/credits.md
 engine/editor/tests/ref/gameview-portrait.d3d12.rgba	a67abe179e2f4c0d242ea1a8d3c2573b80761ba3	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
-engine/editor/tests/ref/gameview-portrait.rgba	7e3496c89053b4fd345479469756850ac3dd2c46	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview-portrait.rgba	8f6afe9a0d46b6adfe841fee8ee36a25556c5bb9	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview-portrait.vulkan.rgba	45c9b5b28d427b8e9e1d5bdb4da08ee037d0c3dc	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.d3d12.rgba	cf630ac4356b2b50fff0a5a236ef5bc921e7bf1c	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
-engine/editor/tests/ref/gameview.rgba	3913f8f6cb885df76742f8a090bda78a6b7fa0d1	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
+engine/editor/tests/ref/gameview.rgba	afe378c43fe565f308499c4fa89b19a25cbc9938	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/gameview.vulkan.rgba	3fe1b89e1884f0d2398ca4ec110031c6224f58f8	Apache-2.0	JAGE Game View and badge, engine/editor/tests/test_gameview_reference.cpp and docs/licensing/credits.md
 engine/editor/tests/ref/inspector-attributes.rgba	972813912e358d21bf1545a8ef6983eb77ee0354	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
 engine/editor/tests/ref/profiler.rgba	16b799089d3f02191291e88f7930666ceeb334e0	Apache-2.0	JAGE editor test output, engine/editor/tests and tools/ci/check_references.py
@@ -619,11 +619,11 @@ engine/weather/tests/fixtures/rain_game/assets/ground/ground.gltf	49ed882a46753b
 templates/2d/assets/sprites/hero.png	1bc4c07b27d4f7d78a257a3b901846b818ef2949	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/assets/sprites/pickup.png	e6e07b2eb301e551b7af80a252bca0505d5eca33	Apache-2.0	JAGE pixel art, cli/make_sprites.py
 templates/2d/assets/sprites/platform.png	591370264e56b2e597b438cf0c2f402303333911	Apache-2.0	JAGE pixel art, cli/make_sprites.py
-templates/2d/template.png	7b226f4f94e25f2d5633eb92dd847ef3ac31f7b0	Apache-2.0	JAGE gallery frame 60 from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
+templates/2d/template.png	37ac5e3c95ea3b915c5ac6d4c0b2f84bba8563fa	Apache-2.0	JAGE gallery frame 60 from the 2d template with sprites drawn by cli/make_sprites.py, manual 39
 templates/coop/assets/models/figure/figure.glb	4378e6c7f6485384f71ec57b19069a4f41a417a1	Apache-2.0	JAGE template figure in the green shirt, own work: model, textures and clips, manual 39
-templates/coop/template.png	d28fb77584ea4ebde7255aaf5cc62d8a9503b557	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
+templates/coop/template.png	a7f906ef7a3df9034b8d415ecac5244925e21839	Apache-2.0	JAGE coop gallery render, cli/template_steps.cmake and manual 39
 templates/game/assets/models/figure/figure.glb	36dbf55e661880179c0a496d4e611f3d7ab3bbad	Apache-2.0	JAGE template figure in the dark shirt, own work: model, textures and clips, manual 39
-templates/game/template.png	1b2f11f471a4ce3cf99cdf002bc7a311ea735dd9	Apache-2.0	JAGE game gallery render, cli/template_steps.cmake and manual 39
+templates/game/template.png	6630244268938c07b30c811a0bcc9886a6ec0d0c	Apache-2.0	JAGE game gallery render, cli/template_steps.cmake and manual 39
 templates/logo-kit/jage-logo-flat-light.svg	dab87d08a40fa4c8a4dd88b249c9806291dd7076	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
 templates/logo-kit/jage-logo-mark-flat.svg	55b295f42ab331cf08bdc9b4423374075833056c	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
 templates/logo-kit/jage-wordmark-flat-dark.svg	d3b14ebe0b7b6721384a0de33eb5fccb1b0cc3d2	LicenseRef-JAGE-Logo	JAGE brand artwork, engine/platform/icon/brand/README.md and templates/logo-kit/README.md
