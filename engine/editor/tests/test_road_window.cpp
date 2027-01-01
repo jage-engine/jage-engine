@@ -1173,6 +1173,22 @@ JAGE_TEST(road_window, bridge_choices_follow_the_kind_and_the_builder_after_rese
     }
 }
 
+JAGE_TEST(road_window, a_lane_for_trams_remains_a_street) {
+    Canvas ui(false);
+    rd::Document d;
+    path(d,"street",{{0,0},{80,0}});
+    auto kind = *rd::find_kind("lane");
+    kind.name = "tram";
+    kind.strips.push_back({"lane","rail","both",3.6,0,{}});
+    d.ways.front().kind = kind.name;
+    if (!p::create_directories(p::join(ui.g.root,"roads/kinds")) ||
+        !p::write_text(p::join(ui.g.root,"roads/kinds/tram.waykind.json"),rd::write_kind(kind)) || !ui.open(d)) {
+        JAGE_CHECK(false);
+        return;
+    }
+    JAGE_CHECK(!ui.get("road-train") && !rd::railway_kind(&kind) && rd::railway_kind(rd::find_kind("railway")));
+}
+
 JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
     Canvas ui(false);
     rd::Document d;

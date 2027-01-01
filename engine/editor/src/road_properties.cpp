@@ -352,7 +352,7 @@ void properties(Session& s, Element& list, const roads::Way& w) {
                    });
         }
     }
-    const bool train = std::any_of(kind->strips.begin(),kind->strips.end(),[](const auto& strip){ return strip.use == "rail"; });
+    const bool train = roads::railway_kind(kind);
     if (train) railway(s,list,w,*kind);
     if (w.points.size() < 2) { junction(s,list,w); return; }
     const auto span = range(s,cross,w);

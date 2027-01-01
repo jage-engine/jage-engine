@@ -492,7 +492,7 @@ The origin is in whole metres. Each nonempty batch takes one indexed draw. Use `
 
 ### Track settings in the network file
 
-Use a strip of type `track` with use `rail`, as in `railway`. An optional `overhead` strip before or after it reserves room for masts on the left or right. Set defaults in the kind's `rail` object and override them in the way's `rail` object. Distances are in metres.
+Use a strip of type `track` with use `rail`, as in `railway`. A lane with use `rail` alone remains a street for snapping and inspection. An optional `overhead` strip before or after it reserves room for masts on the left or right. Set defaults in the kind's `rail` object and override them in the way's `rail` object. Distances are in metres.
 
 | Field | Default | Range and meaning |
 | --- | --- | --- |

@@ -101,10 +101,7 @@ struct Network {
             anchor.at = {s.position.x + offset * s.direction.z, s.position.z - offset * s.direction.x};
             anchor.y = s.height;
             const auto rail = [&](const Way& way) {
-                const auto* kind = find_kind(way.kind,kinds);
-                return kind && std::any_of(kind->strips.begin(),kind->strips.end(),[](const Strip& strip) {
-                    return strip.type == "track" && strip.use == "rail";
-                });
+                return railway_kind(find_kind(way.kind,kinds));
             };
             if (rail(w) && rail(*ways.at(it->first)) && !w.points.empty()) {
                 for (std::size_t j = 0; j < w.points.size(); ++j) {

@@ -26,7 +26,7 @@ void Drawing::rebuild(const roads::Ground& below) {
     rail_checks.clear();
     for (const auto& w : network.ways) {
         const auto* k = roads::find_kind(w.kind,kinds);
-        if (!k || std::none_of(k->strips.begin(),k->strips.end(),[](const auto& strip){ return strip.use == "rail"; })) continue;
+        if (!roads::railway_kind(k)) continue;
         if (roads::build_railway(network,kinds,ground,railway,rail_checks)) {
             for (const auto& service : railway.services) {
                 roads::RailRoute route;
