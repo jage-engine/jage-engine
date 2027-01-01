@@ -583,6 +583,31 @@ namespace Jage.Components
         Position = 2,
     }
 
+    /// <summary>The values of the schema enum LabelEdge.</summary>
+    public enum LabelEdge : byte
+    {
+        Leave = 0,
+        Clamp = 1,
+    }
+
+    /// <summary>The values of the schema enum LabelOcclusion.</summary>
+    public enum LabelOcclusion : byte
+    {
+        None = 0,
+        Fade = 1,
+        Hide = 2,
+    }
+
+    /// <summary>The values of the schema enum LabelSide.</summary>
+    public enum LabelSide : byte
+    {
+        Above = 0,
+        Below = 1,
+        Centre = 2,
+        AboveThenBelow = 3,
+        BelowThenAbove = 4,
+    }
+
     /// <summary>The values of the schema enum LayerMode.</summary>
     public enum LayerMode : byte
     {
@@ -19887,6 +19912,85 @@ namespace Jage.Components
         public readonly Jage.FromJson FromJson => default;
     }
 
+    /// <summary>The WorldLabel component. Schema version 1, 104 bytes (the engine's docs/api/components.md lists its fields).</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 104)]
+    [Jage.Schema("WorldLabel", Version = 1, Hash = 0xcd9114891783eb9bUL, Component = true)]
+    [Jage.NewDefaults("gap", "0", "6f", "margin", "0", "4f", "priority", "0", "128", "occlusion_layers", "0", "65535", "layers", "0", "1", "enabled", "false", "true")]
+    public partial struct WorldLabel : Jage.IComponent
+    {
+        public static ulong TypeHash => 0xcd9114891783eb9bUL;
+        public static ulong LayoutHash => 0x8fbe734b38aca402UL;
+        /// <summary>name or hint, empty for the translated term</summary>
+        [FieldOffset(0)] public Jage.StringId text;
+        /// <summary>localization key when text is empty</summary>
+        [FieldOffset(8)] public Jage.LocalizedString term;
+        /// <summary>template in the label document, empty for jage-label</summary>
+        [FieldOffset(16)] public Jage.StringId template_name;
+        /// <summary>extra class on the instance</summary>
+        [FieldOffset(24)] public Jage.StringId style_class;
+        /// <summary>anchor in local metres</summary>
+        [FieldOffset(32)] public Jage.Vec3 offset;
+        public static Jage.FieldRef<Jage.Vec3> offsetField => new(0xcd9114891783eb9bUL, 32u, Jage.Native.Kind.Vec3, 3);
+        /// <summary>local half sizes to keep clear of</summary>
+        [FieldOffset(44)] [Jage.Min(0)] public Jage.Vec3 extent;
+        public static Jage.FieldRef<Jage.Vec3> extentField => new(0xcd9114891783eb9bUL, 44u, Jage.Native.Kind.Vec3, 3);
+        /// <summary>first place to try, relative to the anchor</summary>
+        [FieldOffset(56)] public LabelSide side;
+        /// <summary>points from the anchor</summary>
+        [FieldOffset(60)] [Jage.Min(0)] public float gap;
+        public static Jage.FieldRef<float> gapField => new(0xcd9114891783eb9bUL, 60u, Jage.Native.Kind.F32, 1);
+        /// <summary>clearance to other labels in points</summary>
+        [FieldOffset(64)] [Jage.Min(0)] public float margin;
+        public static Jage.FieldRef<float> marginField => new(0xcd9114891783eb9bUL, 64u, Jage.Native.Kind.F32, 1);
+        /// <summary>lower numbers take their place first</summary>
+        [FieldOffset(68)] [Jage.Range(0, 255)] public byte priority;
+        public static Jage.FieldRef<byte> priorityField => new(0xcd9114891783eb9bUL, 68u, Jage.Native.Kind.U8, 1);
+        /// <summary>extra positions to try</summary>
+        [FieldOffset(69)] [Jage.Range(0, 255)] public byte moves;
+        public static Jage.FieldRef<byte> movesField => new(0xcd9114891783eb9bUL, 69u, Jage.Native.Kind.U8, 1);
+        /// <summary>draw a line to the anchor when displaced</summary>
+        [FieldOffset(70)] public bool leader;
+        public static Jage.FieldRef<bool> leaderField => new(0xcd9114891783eb9bUL, 70u, Jage.Native.Kind.Bool, 1);
+        /// <summary>what to do behind a collider</summary>
+        [FieldOffset(71)] public LabelOcclusion occlusion;
+        /// <summary>opacity behind a collider in Fade mode</summary>
+        [FieldOffset(72)] [Jage.Range(0, 1)] public float occluded_opacity;
+        public static Jage.FieldRef<float> occluded_opacityField => new(0xcd9114891783eb9bUL, 72u, Jage.Native.Kind.F32, 1);
+        /// <summary>physics layers that block the line of sight</summary>
+        [FieldOffset(76)] public ushort occlusion_layers;
+        public static Jage.FieldRef<ushort> occlusion_layersField => new(0xcd9114891783eb9bUL, 76u, Jage.Native.Kind.U16, 1);
+        /// <summary>metres where the fade begins, zero for none</summary>
+        [FieldOffset(80)] [Jage.Min(0)] public float fade_distance;
+        public static Jage.FieldRef<float> fade_distanceField => new(0xcd9114891783eb9bUL, 80u, Jage.Native.Kind.F32, 1);
+        /// <summary>metres, zero for 1.25 times fade distance or no limit</summary>
+        [FieldOffset(84)] [Jage.Min(0)] public float max_distance;
+        public static Jage.FieldRef<float> max_distanceField => new(0xcd9114891783eb9bUL, 84u, Jage.Native.Kind.F32, 1);
+        /// <summary>Leave the view or Clamp to its safe edge</summary>
+        [FieldOffset(88)] public LabelEdge edge;
+        /// <summary>render layer mask</summary>
+        [FieldOffset(92)] public uint layers;
+        public static Jage.FieldRef<uint> layersField => new(0xcd9114891783eb9bUL, 92u, Jage.Native.Kind.U32, 1);
+        [FieldOffset(96)] public bool enabled;
+        public static Jage.FieldRef<bool> enabledField => new(0xcd9114891783eb9bUL, 96u, Jage.Native.Kind.Bool, 1);
+        /// <summary>Every field at its registered default; default(WorldLabel) and the elements of a new array are all 0.</summary>
+        public WorldLabel()
+        {
+            this = default;
+            gap = 6f;
+            margin = 4f;
+            priority = 128;
+            occlusion_layers = 65535;
+            layers = 1;
+            enabled = true;
+        }
+        /// <summary>The constructor System.Text.Json takes: a member the text leaves out is 0.</summary>
+        [global::System.Text.Json.Serialization.JsonConstructor, global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        public WorldLabel(Jage.FromJson fromJson = default) { this = default; }
+        /// <summary>The property System.Text.Json matches that constructor's argument with; no text holds it.</summary>
+        [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember, global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        public readonly Jage.FromJson FromJson => default;
+    }
+
     /// <summary>The WorldOrigin component. Schema version 2, 112 bytes (the engine's docs/api/components.md lists its fields).</summary>
     [StructLayout(LayoutKind.Explicit, Size = 112)]
     [Jage.Schema("WorldOrigin", Version = 2, Hash = 0x4e2572f72a3e109dUL, Component = true)]
@@ -20959,6 +21063,7 @@ namespace Jage.Native
             0xc0e7f4add4262eeaUL, 0xc2bd98540f671d26UL,
             0xc936a8890339bdf9UL, 0x1e37b37286cc3757UL,
             0xd50438a4da2233d8UL, 0x89f39562fe767cfaUL,
+            0xcd9114891783eb9bUL, 0x8fbe734b38aca402UL,
             0x4e2572f72a3e109dUL, 0x8a4258aa2d119729UL,
             0x121adfe064cf5400UL, 0x2fa0d6f127b61817UL,
             0xed3d42995ecd90cdUL, 0xaa296f537c95db69UL,
@@ -20977,6 +21082,6 @@ namespace Jage.Native
             0x606cf5dc0659241cUL, 0xc181c2dc6f86a55dUL,
             0x6ecf827da74332e9UL, 0x6313f3cfef6af72dUL,
         ];
-        public static System.ReadOnlySpan<byte> Names => "ActiveModifier AffineTransform AfterPart AmbientEmitter AmbientLayer AmbientVolume AnimationBudget AnimationEventRecord AnimationEvents AnimationLod AnimationLodTier AnimationWatch Animator AnimatorLayerState AnimatorState AntiCheatClientMessage AntiCheatServerMessage Appearance ArAnchor ArCamera ArMarkerTracker ArRoute ArSession Attachment AudioEnvironmentProbe AudioListener AudioOccluder AudioPortal AudioRoom AudioSource AudioSourceEffects AudioZone AuthorityBucket AuthorityClass AuthorityNotice AuthorityTrack BalancePart BlendShapes Body2D BoneSpace BoneSpaceAdjuster BuoyancyPoint Buoyant Camera Camera2D CameraBlend CameraBounds CameraConfiner CameraDeoccluder CameraDolly CameraEffects CameraFade CameraGroup CameraGroupMember CameraImpulse CameraLookAt CameraNoise CameraRig CameraState CapsuleMotion CharacterBonus CharacterCommand CharacterMotor CharacterSoundCue CharacterSoundProfile CharacterUse CharacterVolume Children ChunkStandIn ClientRelease Cloth ClothAsset ClothBone Collider CollisionEnter CollisionExit ColorKey ConstraintSource ContentHash CrowdMember CsgBody CsgBrush CsgCarved CsgCombine CsgEmptied CsgFace CsgNetOperation CsgOperation CsgPose CsgShape CsgSplit CurveKey DecalProjector DiffusionProfile DistanceMatch DrawnBetweenSteps Enabled EntityName Environment EnvironmentRegion FallPart FirstPerson FirstPersonInput FlinchPart FollowCamera FootLock FootPlacement FreeCamera FullBodyIk GaitPart GmEdit GroundLeg GroundPatch HandGrip HandPose IkChain IkChains IkEffector IkGoals IkJoint Impostor InputPress Interaction InteractionTarget Interactions JageHardwareStation JageWaterMaterial Joint LakeOutline LayerPart LayerParts Light Light2D LiveEdit LocalToWorld LodGroup LodLevel LodMember LookAt LoopTime Mat4 MaterialOverride MeshRenderer MistSource ModifierLayer MotionMatchState MotionMatcher MotionWarp MotorInput MoveBalance MoveModifiers MovePace NavAgent NavArea NavFormation NavLink NavLinkEntered NavLinkLeft NavModifier NavModifierVolume NavObstacle NavPath NavPathLink NavPathReady NavProfile NavQuery NavSettings NetAccount NetActor NetAdmission NetAlwaysRelevant NetApproved NetAuthority NetAutoCommandTarget NetAwaitsCommand NetByte NetCarrier NetClientStanding NetCommandTarget NetConnection NetConnectionId NetConnectionPriority NetDisconnectRequest NetDriver NetEventSource NetEventTarget NetExtrapolation NetFocus NetGhost NetGhostPrefab NetHitRig NetHitShape NetImportance NetInGame NetInterpolationDelay NetJoin NetListening NetOwnedLocally NetOwner NetPlayerPrefab NetPredicted NetPredictedSpawn NetPriorityEntry NetProtocolVersion NetRelevanceRadius NetRelevancy NetSeesAll NetSendSettings NetServerInfo NetServerStanding NetStandIn NetSwitch NetTick NetTickRate NetTicket NetTime NetWorldInfo Occluder2D OcclusionCell OcclusionPortal Ocean OrientationWarp PacePart PaintedBy PaintedObjects PaintedSpot PaintedStroke Parallax2D Parent Particle ParticleAlphaKey ParticleBurst ParticleCollision ParticleCollisionDecal ParticleColorBySpeed ParticleColorOverLifetime ParticleCurve ParticleData ParticleEffect ParticleEmitter ParticleForce ParticleGradient ParticleGradientKeys ParticleGraph ParticleGraphCurveOverride ParticleGraphCurves ParticleGraphGradientOverride ParticleGraphOverride ParticleGraphState ParticleGraphSystem ParticleInheritVelocity ParticleLimitVelocity ParticleLod ParticleNoise ParticleRenderer ParticleRotationBySpeed ParticleRotationOverLifetime ParticleShape ParticleSizeBySpeed ParticleSizeOverLifetime ParticleState ParticleStop ParticleSubEmitter ParticleSubEmitters ParticleTextureSheet ParticleTrailData ParticleTrails ParticleVelocity PersistentActor PhysicalAnimation PhysicsSettings PlanarReflectionProbe PosturePart PrefabTemplate PrefabTemplateHidden RagdollBone RagdollDrive ReflectionProbe RendererAmbient RendererUserValue RigidBody RngStream RoadNeeds RootMotion RotationLimit RotationLimits RouteStation SceneOrigin SceneOwner SceneToolPoint SceneToolRecipe SequenceAction SequenceBinding SequenceDirector SequenceOriginal SequencePlayer SequenceSignal SessionTelemetry ShapeDriver ShapeWeight SignalPart SimClock SimTick SimTimeState Simulated SimulationLod SkinnedMesh Sky Snow SortingGroup SourceEffect SplashLogo SplashSettings Spline SplineArray SplineCorridor SplineFollower SplineMouth SplineSweep SpringChain SpringChains SpringCollider SpringColliders SpriteAnimator SpriteFrame2D SpriteFrameEvent SpriteMask SpriteRenderer StableId StaggerPart StochasticSampling StreamingSource StrengthKey StrengthValue StrideWarp SurfaceFootsteps TakeSwap TakesAsk TakesPart TextureStreaming ThirdPerson ThirdPersonInput TileChunk2D TileFocus2D TileLayer2D TileResident2D TileRule2D TopDown TopDownInput TrailPoint TrailRenderer TrailStop TrajectoryPoint Transform TransformConstraint Traversal TraversalEvent TraversalHold TraversalState TraversalTarget TriggerEnter TriggerExit TweenChannelSpecs TweenChannelTrack TweenChannels TweenClock TweenDelayTrack TweenDelays TweenEventRecord TweenEvents TweenFieldSpecs TweenFieldTrack TweenFields TweenGroupTimeScale TweenPosition TweenPositionSpec TweenRotation TweenRotationSpec TweenScale TweenScaleSpec TweenSettings TweenSpec TwistBones TwoBoneIk UiDocument UrpDecalMaterial UrpParticleMaterial UrpSurfaceMaterial UrpTerrainLayer UrpTerrainMaterial UseTarget VegetationClass VegetationCover VegetationPlant VegetationPlantLevel VegetationTable VideoFailed VideoFinished VideoLooped VideoPlayer VideoStarted VirtualCamera VoiceSpeaker Volume WakeEmitter WarpTarget Water WaterExcluder WaterFall Weather WeatherWay WeatherZone Wetness WorldOrigin WorldPosition WorldSpaceConfig WorldText ZoneBusVolume ZoneChunkObject ZoneDrainNotice ZoneHandover ZoneHandoverRefused ZoneLeaveAtOnce ZoneLeaving ZoneLinger ZoneNotice ZoneRecord ZoneRefusal ZoneRelease ZoneUnconfirmed"u8;
+        public static System.ReadOnlySpan<byte> Names => "ActiveModifier AffineTransform AfterPart AmbientEmitter AmbientLayer AmbientVolume AnimationBudget AnimationEventRecord AnimationEvents AnimationLod AnimationLodTier AnimationWatch Animator AnimatorLayerState AnimatorState AntiCheatClientMessage AntiCheatServerMessage Appearance ArAnchor ArCamera ArMarkerTracker ArRoute ArSession Attachment AudioEnvironmentProbe AudioListener AudioOccluder AudioPortal AudioRoom AudioSource AudioSourceEffects AudioZone AuthorityBucket AuthorityClass AuthorityNotice AuthorityTrack BalancePart BlendShapes Body2D BoneSpace BoneSpaceAdjuster BuoyancyPoint Buoyant Camera Camera2D CameraBlend CameraBounds CameraConfiner CameraDeoccluder CameraDolly CameraEffects CameraFade CameraGroup CameraGroupMember CameraImpulse CameraLookAt CameraNoise CameraRig CameraState CapsuleMotion CharacterBonus CharacterCommand CharacterMotor CharacterSoundCue CharacterSoundProfile CharacterUse CharacterVolume Children ChunkStandIn ClientRelease Cloth ClothAsset ClothBone Collider CollisionEnter CollisionExit ColorKey ConstraintSource ContentHash CrowdMember CsgBody CsgBrush CsgCarved CsgCombine CsgEmptied CsgFace CsgNetOperation CsgOperation CsgPose CsgShape CsgSplit CurveKey DecalProjector DiffusionProfile DistanceMatch DrawnBetweenSteps Enabled EntityName Environment EnvironmentRegion FallPart FirstPerson FirstPersonInput FlinchPart FollowCamera FootLock FootPlacement FreeCamera FullBodyIk GaitPart GmEdit GroundLeg GroundPatch HandGrip HandPose IkChain IkChains IkEffector IkGoals IkJoint Impostor InputPress Interaction InteractionTarget Interactions JageHardwareStation JageWaterMaterial Joint LakeOutline LayerPart LayerParts Light Light2D LiveEdit LocalToWorld LodGroup LodLevel LodMember LookAt LoopTime Mat4 MaterialOverride MeshRenderer MistSource ModifierLayer MotionMatchState MotionMatcher MotionWarp MotorInput MoveBalance MoveModifiers MovePace NavAgent NavArea NavFormation NavLink NavLinkEntered NavLinkLeft NavModifier NavModifierVolume NavObstacle NavPath NavPathLink NavPathReady NavProfile NavQuery NavSettings NetAccount NetActor NetAdmission NetAlwaysRelevant NetApproved NetAuthority NetAutoCommandTarget NetAwaitsCommand NetByte NetCarrier NetClientStanding NetCommandTarget NetConnection NetConnectionId NetConnectionPriority NetDisconnectRequest NetDriver NetEventSource NetEventTarget NetExtrapolation NetFocus NetGhost NetGhostPrefab NetHitRig NetHitShape NetImportance NetInGame NetInterpolationDelay NetJoin NetListening NetOwnedLocally NetOwner NetPlayerPrefab NetPredicted NetPredictedSpawn NetPriorityEntry NetProtocolVersion NetRelevanceRadius NetRelevancy NetSeesAll NetSendSettings NetServerInfo NetServerStanding NetStandIn NetSwitch NetTick NetTickRate NetTicket NetTime NetWorldInfo Occluder2D OcclusionCell OcclusionPortal Ocean OrientationWarp PacePart PaintedBy PaintedObjects PaintedSpot PaintedStroke Parallax2D Parent Particle ParticleAlphaKey ParticleBurst ParticleCollision ParticleCollisionDecal ParticleColorBySpeed ParticleColorOverLifetime ParticleCurve ParticleData ParticleEffect ParticleEmitter ParticleForce ParticleGradient ParticleGradientKeys ParticleGraph ParticleGraphCurveOverride ParticleGraphCurves ParticleGraphGradientOverride ParticleGraphOverride ParticleGraphState ParticleGraphSystem ParticleInheritVelocity ParticleLimitVelocity ParticleLod ParticleNoise ParticleRenderer ParticleRotationBySpeed ParticleRotationOverLifetime ParticleShape ParticleSizeBySpeed ParticleSizeOverLifetime ParticleState ParticleStop ParticleSubEmitter ParticleSubEmitters ParticleTextureSheet ParticleTrailData ParticleTrails ParticleVelocity PersistentActor PhysicalAnimation PhysicsSettings PlanarReflectionProbe PosturePart PrefabTemplate PrefabTemplateHidden RagdollBone RagdollDrive ReflectionProbe RendererAmbient RendererUserValue RigidBody RngStream RoadNeeds RootMotion RotationLimit RotationLimits RouteStation SceneOrigin SceneOwner SceneToolPoint SceneToolRecipe SequenceAction SequenceBinding SequenceDirector SequenceOriginal SequencePlayer SequenceSignal SessionTelemetry ShapeDriver ShapeWeight SignalPart SimClock SimTick SimTimeState Simulated SimulationLod SkinnedMesh Sky Snow SortingGroup SourceEffect SplashLogo SplashSettings Spline SplineArray SplineCorridor SplineFollower SplineMouth SplineSweep SpringChain SpringChains SpringCollider SpringColliders SpriteAnimator SpriteFrame2D SpriteFrameEvent SpriteMask SpriteRenderer StableId StaggerPart StochasticSampling StreamingSource StrengthKey StrengthValue StrideWarp SurfaceFootsteps TakeSwap TakesAsk TakesPart TextureStreaming ThirdPerson ThirdPersonInput TileChunk2D TileFocus2D TileLayer2D TileResident2D TileRule2D TopDown TopDownInput TrailPoint TrailRenderer TrailStop TrajectoryPoint Transform TransformConstraint Traversal TraversalEvent TraversalHold TraversalState TraversalTarget TriggerEnter TriggerExit TweenChannelSpecs TweenChannelTrack TweenChannels TweenClock TweenDelayTrack TweenDelays TweenEventRecord TweenEvents TweenFieldSpecs TweenFieldTrack TweenFields TweenGroupTimeScale TweenPosition TweenPositionSpec TweenRotation TweenRotationSpec TweenScale TweenScaleSpec TweenSettings TweenSpec TwistBones TwoBoneIk UiDocument UrpDecalMaterial UrpParticleMaterial UrpSurfaceMaterial UrpTerrainLayer UrpTerrainMaterial UseTarget VegetationClass VegetationCover VegetationPlant VegetationPlantLevel VegetationTable VideoFailed VideoFinished VideoLooped VideoPlayer VideoStarted VirtualCamera VoiceSpeaker Volume WakeEmitter WarpTarget Water WaterExcluder WaterFall Weather WeatherWay WeatherZone Wetness WorldLabel WorldOrigin WorldPosition WorldSpaceConfig WorldText ZoneBusVolume ZoneChunkObject ZoneDrainNotice ZoneHandover ZoneHandoverRefused ZoneLeaveAtOnce ZoneLeaving ZoneLinger ZoneNotice ZoneRecord ZoneRefusal ZoneRelease ZoneUnconfirmed"u8;
     }
 }

@@ -4210,6 +4210,33 @@ the wetness the rain leaves: a film on whatever it reaches and puddles on level 
 | shower_at | vec2 | `[   0.0,   0.0 ]` |  | replicated read-only | m: the place of the clouds' plan over the world's origin when they ended |
 | shower_falls | bool | `false` |  | replicated read-only | they fall now |
 
+## WorldLabel
+
+Version 1, 104 bytes, client only (no server chunk package carries it).
+
+| Field | Kind | Default | Constraints | Flags | Doc |
+|---|---|---|---|---|---|
+| text | string | `""` |  |  | name or hint, empty for the translated term |
+| term | localizedString | `""` |  |  | localization key when text is empty |
+| template_name | string | `""` |  |  | template in the label document, empty for jage-label |
+| style_class | string | `""` |  |  | extra class on the instance |
+| offset | vec3 | `[   0.0,   0.0,   0.0 ]` |  |  | anchor in local metres |
+| extent | vec3 | `[   0.0,   0.0,   0.0 ]` | min 0  |  | local half sizes to keep clear of |
+| side | enum LabelSide | `"Above"` |  |  | first place to try, relative to the anchor |
+| gap | f32 | `6.0` | min 0  |  | points from the anchor |
+| margin | f32 | `4.0` | min 0  |  | clearance to other labels in points |
+| priority | u8 | `128` | min 0 max 255  |  | lower numbers take their place first |
+| moves | u8 | `0` | min 0 max 255  |  | extra positions to try |
+| leader | bool | `false` |  |  | draw a line to the anchor when displaced |
+| occlusion | enum LabelOcclusion | `"None"` |  |  | what to do behind a collider |
+| occluded_opacity | f32 | `0.0` | min 0 max 1  |  | opacity behind a collider in Fade mode |
+| occlusion_layers | u16 | `65535` |  |  | physics layers that block the line of sight |
+| fade_distance | f32 | `0.0` | min 0  |  | metres where the fade begins, zero for none |
+| max_distance | f32 | `0.0` | min 0  |  | metres, zero for 1.25 times fade distance or no limit |
+| edge | enum LabelEdge | `"Leave"` |  |  | Leave the view or Clamp to its safe edge |
+| layers | u32 | `1` |  | mask of render_layers  | render layer mask |
+| enabled | bool | `true` |  |  |  |
+
 ## WorldOrigin
 
 Version 2, 112 bytes.
@@ -6077,6 +6104,12 @@ Version 1, 16 bytes.
 - JointKind: Fixed=0 Point=1 Hinge=2 SwingTwist=3 Slider=4 Distance=5
 
 - JointMotorMode: Off=0 Velocity=1 Position=2
+
+- LabelEdge: Leave=0 Clamp=1
+
+- LabelOcclusion: None=0 Fade=1 Hide=2
+
+- LabelSide: Above=0 Below=1 Centre=2 AboveThenBelow=3 BelowThenAbove=4
 
 - LayerMode: Replace=0 Add=1
 

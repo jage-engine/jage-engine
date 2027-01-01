@@ -49,6 +49,7 @@ struct ViewPrograms {
     struct Geometry { rhi::BufferHandle handle; std::uint64_t turn = 0; };
     std::unordered_map<std::uint64_t, Geometry> gizmo_buffers;
     std::uint64_t gizmo_turn = 0;
+    std::shared_ptr<struct SceneLabels> labels;
     IdPrograms ids;
     rhi::PipelineHandle overlay;
     std::uint32_t overlay_slot = 0;

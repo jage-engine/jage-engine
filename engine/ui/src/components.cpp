@@ -60,3 +60,33 @@ JAGE_SCHEMA_IMPL(WorldText, 1, true) {
     JAGE_FIELD(layers).mask_of("render_layers").doc("render layer mask");
     JAGE_FIELD(enabled);
 }
+
+using WorldLabel = jage::ui::WorldLabel;
+using LabelSide = jage::ui::LabelSide;
+using LabelEdge = jage::ui::LabelEdge;
+using LabelOcclusion = jage::ui::LabelOcclusion;
+JAGE_ENUM(LabelSide, {"Above", 0}, {"Below", 1}, {"Centre", 2}, {"AboveThenBelow", 3}, {"BelowThenAbove", 4});
+JAGE_ENUM(LabelEdge, {"Leave", 0}, {"Clamp", 1});
+JAGE_ENUM(LabelOcclusion, {"None", 0}, {"Fade", 1}, {"Hide", 2});
+JAGE_SCHEMA_IMPL(WorldLabel, 1, true) {
+    JAGE_FIELD(text).doc("name or hint, empty for the translated term");
+    JAGE_FIELD(term).doc("localization key when text is empty");
+    JAGE_FIELD(template_name).doc("template in the label document, empty for jage-label");
+    JAGE_FIELD(style_class).doc("extra class on the instance");
+    JAGE_FIELD(offset).doc("anchor in local metres");
+    JAGE_FIELD(extent).min(0).doc("local half sizes to keep clear of");
+    JAGE_FIELD(side).doc("first place to try, relative to the anchor");
+    JAGE_FIELD(gap).min(0).doc("points from the anchor");
+    JAGE_FIELD(margin).min(0).doc("clearance to other labels in points");
+    JAGE_FIELD(priority).range(0, 255).doc("lower numbers take their place first");
+    JAGE_FIELD(moves).range(0, 255).doc("extra positions to try");
+    JAGE_FIELD(leader).doc("draw a line to the anchor when displaced");
+    JAGE_FIELD(occlusion).doc("what to do behind a collider");
+    JAGE_FIELD(occluded_opacity).range(0, 1).doc("opacity behind a collider in Fade mode");
+    JAGE_FIELD(occlusion_layers).doc("physics layers that block the line of sight");
+    JAGE_FIELD(fade_distance).min(0).doc("metres where the fade begins, zero for none");
+    JAGE_FIELD(max_distance).min(0).doc("metres, zero for 1.25 times fade distance or no limit");
+    JAGE_FIELD(edge).doc("Leave the view or Clamp to its safe edge");
+    JAGE_FIELD(layers).mask_of("render_layers").doc("render layer mask");
+    JAGE_FIELD(enabled);
+}

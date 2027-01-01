@@ -87,7 +87,7 @@ The server offers the commands of the editor and of `jage` as tools. You do not 
 | You want | What the agent uses |
 |---|---|
 | Look at the scene | `scene.open`, `scene.tree` |
-| Change it | `object.create` (use `kind=text` for 3D Text), `property.set`, `material.set`, `scene.save` |
+| Change it | `object.create` (use `kind=text` for 3D Text or `kind=label` for World Label), `property.set`, `material.set`, `scene.save` |
 | Write C# | its own file tools in `source/`, then `script.build` |
 | Play | `play.start`, `sim.run`, `play.stop` |
 | Take a picture of the game | `game.render` |

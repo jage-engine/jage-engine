@@ -577,6 +577,9 @@ See [Server authority and cheat protection](53-cheat-protection.md) for managed 
 
 ## The C ABI
 
+The ten rows of `JAGE_ABI_WORLD_LABELS` follow `render_refresh_lighting` (rows 986 to 995,
+`abi_prefix_hash(995)` `0x3e5347e1d82bc63b`). The caller owns the buffers for the placement and flags.
+
 `Renderers.LodChoice(world, entity)` reads the last camera choice for a group, member or mesh (chapter 15). The `renderer_lod_choice` row carries the wanted level in the low word and the drawn level in the high word. Each word stores the level plus one, with zero for none. C# returns -1 for that word.
 
 `JAGE_ABI_WATER_WRITE` appends `water_write_flow_file` after `audio_clip_load_memory`
@@ -1818,6 +1821,24 @@ world.Set(sign, style);
 Jage.UI.WorldTexts.SetText(world, sign, "River Walk");
 Vec2 metres = Jage.UI.WorldTexts.Measure(style, "River Walk");
 ```
+
+### Name plates and markers
+
+`Jage.Components.WorldLabel` and a Transform put an element in the game's label document (chapter 13, "World labels"). Use `Jage.UI.WorldLabels.Element(world, entity)` after the first services frame to add a handler and `WorldLabels.SetText(world, entity, name)` to change the displayed text. An empty name restores the component's text or translation. `TryGetState` gives the last picture's position, opacity, distance, edge angle, slot and visibility. Read it for presentation only.
+
+For a marker built in code, add an absolutely positioned element to the root of `WorldLabels.Document(world)`. Attach it to an entity or a point in the current world frame. A floating origin moves the point with the scene.
+
+```csharp
+var marker = new Jage.UI.Label("Ferry");
+marker.Style.Position = Jage.UI.Position.Absolute;
+WorldLabels.Document(world).Root.Add(marker);
+var settings = new LabelSettings { Moves = 2, Edge = Jage.Components.LabelEdge.Clamp };
+var handle = WorldLabels.Attach(world, marker, new Vec3d(4, 2, -8), settings);
+WorldLabels.Move(handle, new Vec3d(5, 2, -8));
+WorldLabels.Settle(world);
+```
+
+`WorldLabels.Detach(handle)` returns placement to the document. Removing the element ends the attachment. A stale handle gives no state. To keep plates off a HUD block, save the id returned by `WorldLabels.KeepOut(world, block)` and pass it to `WorldLabels.RemoveKeepOut(world, id)` when the space is free.
 
 ### UI documents
 

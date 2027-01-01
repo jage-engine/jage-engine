@@ -74,6 +74,8 @@
 #include "jage/renderer/project_assets.hpp"
 #include "jage/scripting/bindings.hpp"
 #include "jage/ui/world.hpp"
+#include "jage/ui/painter.hpp"
+#include "jage/ui/renderer.hpp"
 #include "jage/rendergraph/graph.hpp"
 #include "jage/rhi/shader_code.hpp"
 #include "jage/scene/asset_users.hpp"
@@ -1436,14 +1438,6 @@ std::vector<shaders::CompileRequest> scene_view_requests(renderer::Renderer& ren
 JAGE_REGISTER(player::derive_view_shaders, player::DeriveViewShaders{"scene-view", &scene_view_requests});
 }  // namespace
 
-renderer::RendererStart& SceneView::next_renderer() {
-    if (starting_ != nullptr) return *starting_;
-    starting_ = std::make_unique<renderer::RendererStart>(*device_);
-    starting_programs_ = std::make_shared<ViewPrograms>(*device_);
-    if (in_window_) starting_->also([programs = starting_programs_, device = device_](renderer::Renderer& r) { programs->make(r); (void)r.make_stand_in_surfaces(); player::log_own_shaders(*device); });
-    return *starting_;
-}
-
 bool SceneView::shaders_ready() {
     if (!in_window_ || prepared_ || !renderer_error_.empty() || device_ == nullptr || device_->capabilities().backend == r::Backend::Null) return true;
     if (!jobs::started()) { jobs::start(); started_jobs_ = true; }
@@ -2024,6 +2018,77 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
     }
     if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return !d.wires; })) pass(display, false, false);
     if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return d.pickable; })) pass(ids, true, false);
+}
+
+struct SceneLabels {
+    explicit SceneLabels(r::Device& device) : canvas(device) {}
+
+    struct Sheet {
+        std::uint64_t id;
+        ui::WorldFonts resources;
+        ui::Document doc;
+        ui::Painter painter;
+        ui::LabelLayer layer;
+
+        Sheet(ecs::World& world, ui::WorldFonts fonts)
+            : id(world.id()), resources(std::move(fonts)), painter(resources.fonts), layer(world, doc, scripting::bindings::ui_label_settings()) {
+            doc.set_localization(resources.terms);
+            doc.set_measure(painter.measure());
+        }
+    };
+    ui::CanvasRenderer canvas;
+    ui::DrawList list;
+    std::unique_ptr<Sheet> sheet;
+    bool waiting = false;
+
+    void record(rg::Graph& graph, rg::TextureId target, renderer::Renderer& renderer, ecs::World& world, const renderer::RenderSettings& rs,
+                std::uint32_t width, std::uint32_t height, float scale, bool settle) {
+        auto resources = scripting::bindings::ui_scene_fonts(renderer);
+        if (!sheet || sheet->id != world.id() || sheet->resources.fonts != resources.fonts || sheet->resources.terms != resources.terms) {
+            sheet = std::make_unique<Sheet>(world, resources);
+            canvas.share_textures(resources.pages);
+        }
+        auto& fonts = *resources.fonts;
+        fonts.place_finished();
+        const auto w = ui::layout_extent(width, scale), h = ui::layout_extent(height, scale);
+        sheet->doc.set_size(static_cast<float>(w), static_cast<float>(h));
+        sheet->doc.set_pixel_grid(scale);
+        if (settle) sheet->layer.settle();
+        sheet->layer.update_labels(*rs.view, rs, 1.0f / 60);
+        if (fonts.clock() == ui::GlyphClock::Fixed) fonts.settle();
+        auto& pages = *resources.pages;
+        pages.take_atlases(fonts);
+        pages.sync_glyphs(fonts);
+        if (fonts.clock() == ui::GlyphClock::Fixed && pages.glyphs_pending()) pages.settle();
+        sheet->painter.paint(sheet->doc, list);
+        pages.sync_glyphs(fonts);
+        waiting = sheet->painter.texts_waiting() != 0 || pages.glyphs_pending();
+        canvas.begin_frame();
+        rg::PassDesc pass;
+        pass.name = "editor-world-labels";
+        rg::PassAttachment ink;
+        ink.texture = target;
+        ink.load = r::LoadOp::Load;
+        ink.store = r::StoreOp::Store;
+        pass.colors = {ink};
+        pass.prologue = [&pages](rg::PassContext& ctx) { (void)pages.record(ctx.list, r::FrameUploads::Mode::Bounded); };
+        pass.execute = [this, w, h, width, height](rg::PassContext& ctx) { canvas.render(list, ctx.list, w, h, width, height); };
+        (void)graph.add_pass(std::move(pass));
+    }
+};
+
+renderer::RendererStart& SceneView::next_renderer() {
+    if (starting_ != nullptr) return *starting_;
+    starting_ = std::make_unique<renderer::RendererStart>(*device_);
+    starting_programs_ = std::make_shared<ViewPrograms>(*device_);
+    starting_->also([programs = starting_programs_, device = device_, window = in_window_](renderer::Renderer& r) {
+        programs->labels = std::make_shared<SceneLabels>(*device);
+        if (!window) return;
+        programs->make(r);
+        (void)r.make_stand_in_surfaces();
+        player::log_own_shaders(*device);
+    });
+    return *starting_;
 }
 
 bool ViewPrograms::make_overlay(std::string& error) {
@@ -2823,9 +2888,11 @@ bool SceneView::draw_in_frame(std::string& error) {
     queue_looks();
     ecs::World* world = shown_world();
     if (world == nullptr) { error = "no world to draw"; return false; }
+    ecs::Query label_query(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldLabel>()}, {}, {}, {}, false});
+    const bool labels = label_query.any();
     if (!s_.playing() && s_.assets() && scripting::bindings::bound_assets() != s_.assets()) {
         ecs::Query signs(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldText>()}, {}, {}, {}, false});
-        if (signs.any()) {
+        if (labels || signs.any()) {
             s_.bind_script_assets();
             scripting::bindings::set_ui_glyph_clock(s_.in_window());
         }
@@ -3054,6 +3121,9 @@ bool SceneView::draw_in_frame(std::string& error) {
         std::memcpy(out, push, sizeof push);
         return sizeof push;
     }, pb);
+    if (labels && programs_->labels && programs_->labels->canvas.valid())
+        programs_->labels->record(g, display, *renderer_, *world, rs, width_, height_, std::max(0.5f, scale_), !s_.playing() || settling_);
+    else if (programs_->labels) programs_->labels->sheet.reset();
     if (!clean_) record_overlay(g, display);
     live_gizmos_ = gizmos ? gizmos->live_hash : 0;
     gizmo_version_ = s_.version();
@@ -3103,7 +3173,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     // the scene clipmap builds over frames: the view repaints until it has settled
     if (const renderer::SceneClipmap* clipmap = renderer_->scene_clipmap(); clipmap != nullptr && clipmap->tier() != renderer::SceneClipmapTier::Off && !clipmap->stats().settled) converging_ = std::max<std::uint32_t>(converging_, 1);
     // what a source makes off the frame arrives in a later one: the view draws on, and past it until the histories converged
-    const bool sources = renderer_->unsettled();
+    const bool sources = renderer_->unsettled() || (labels && programs_->labels && programs_->labels->waiting);
     if (sources || sources_arriving_) converging_ = std::max(converging_, renderer_->still_frames());
     sources_arriving_ = sources;
     ViewLoads work = loads();

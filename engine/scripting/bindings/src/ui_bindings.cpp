@@ -944,6 +944,12 @@ struct ProjectFaceRead {
     std::atomic<bool> done{false};
 };
 
+struct LabelHost {
+    std::uint64_t id = 0;
+    std::unique_ptr<ecs::Query> query, camera;
+    std::unique_ptr<ui::LabelLayer> layer;
+};
+
 struct State {
     std::vector<Slot> slots = std::vector<Slot>(1);  // slot 0 is never used: handle 0 means none
     std::set<std::string> released_reported;  // the calls that reported a released handle since the UI service last reset
@@ -953,6 +959,9 @@ struct State {
     std::map<std::uint64_t, std::unique_ptr<Doc>> docs;
     std::unordered_map<const ui::Element*, Doc*> roots;
     std::unordered_map<const ui::Document*, Doc*> panels;
+    std::map<std::uint64_t, LabelHost> labels;
+    std::uint64_t label_world = 0;
+    ui::LabelOptions label_options;
     std::uint64_t next_doc = 1;
     std::vector<std::uint64_t> order, frame_order;
     std::vector<Claim> claims;
@@ -3082,6 +3091,127 @@ void refresh_project_faces(State& s) {
     });
 }
 
+namespace {
+LabelHost& labels(ecs::World& world) {
+    auto& h = state().labels[world.id()];
+    if (!h.query) {
+        keep_world(world);
+        h.query = std::make_unique<ecs::Query>(world, ecs::QueryDesc{{ecs::type_id<ui::WorldLabel>()}, {}, {}, {}, false});
+        h.camera = std::make_unique<ecs::Query>(world, ecs::QueryDesc{{ecs::type_id<renderer::Camera>()}, {}, {}, {}, false});
+    }
+    return h;
+}
+
+LabelHost& ensure_labels(ecs::World& world) {
+    auto& h = labels(world);
+    if (!h.layer || !doc(h.id)) {
+        h.id = doc_create(0, 0);
+        auto& d = *doc(h.id);
+        const auto& options = state().label_options;
+        d.panel.scale_with_screen = JAGE_UI_SCALE_CONSTANT_PHYSICAL_SIZE;
+        d.panel.scale = 1;
+        layout_size(d);
+        ensure_measure(d);
+        (void)doc_order(h.id, options.sorting_order, 1);
+        auto* root = &d.doc->root();
+        h.layer = std::make_unique<ui::LabelLayer>(world, *d.doc, options);
+        if (root != &d.doc->root()) {
+            state().roots.erase(root);
+            adopt_root(d);
+        }
+        if (state().label_world != world.id()) d.doc->root().set_inline_property("display", "none");
+    }
+    return h;
+}
+
+void update_labels(float dt) {
+    auto* shown = ui_presented();
+    auto& s = state();
+    const auto id = shown ? shown->id() : 0;
+    if (s.label_world != id) {
+        for (auto& [key, h] : s.labels) if (auto* d = doc(h.id)) {
+            d->doc->root().set_inline_property("display", key == id ? "flex" : "none");
+            h.layer->settle();
+        }
+        s.label_world = id;
+    }
+    if (!shown) return;
+    auto& h = labels(*shown);
+    if (!h.layer && !h.query->any()) return;
+    ensure_labels(*shown);
+    auto& d = *doc(h.id);
+    layout_size(d);
+    const auto& settings = render_settings_bound();
+    const auto camera = host().renderer ? renderer::Renderer::upcoming_camera(*shown, settings, *h.camera) : renderer::ExtractedCamera{};
+    h.layer->update_labels(camera, settings, dt);
+}
+
+ui::LabelLayer* existing(JageWorld* w) {
+    if (!w) return nullptr;
+    auto& all = state().labels;
+    auto it = all.find(world_of(w).id());
+    return it != all.end() && doc(it->second.id) ? it->second.layer.get() : nullptr;
+}
+std::uint64_t label_document(JageWorld* w) { return w ? ensure_labels(world_of(w)).id : 0; }
+std::uint64_t label_element(JageWorld* w, std::uint64_t entity) {
+    auto* l = existing(w);
+    return l ? handle_of(l->element(ecs::Entity::from_id(entity))) : 0;
+}
+void label_text(JageWorld* w, std::uint64_t entity, const char* text, std::uint32_t length) {
+    if (w) ensure_labels(world_of(w)).layer->set_text(ecs::Entity::from_id(entity), view(text, length));
+}
+ui::LabelHandle unpack_label(std::uint64_t id) { return {static_cast<std::uint32_t>(id), static_cast<std::uint32_t>(id >> 32)}; }
+std::uint64_t label_attach(JageWorld* w, std::uint64_t el, std::uint64_t entity, const double* position, const void* value, std::uint32_t size) {
+    auto* e = element(el);
+    auto* l = existing(w);
+    if (!l || !e || !value || size != sizeof(ui::WorldLabel)) return 0;
+    ui::WorldLabel desc;
+    std::memcpy(&desc, value, sizeof desc);
+    const auto h = position ? l->attach(*e, position, desc) : l->attach(*e, ecs::Entity::from_id(entity), desc);
+    return (static_cast<std::uint64_t>(h.generation) << 32) | h.index;
+}
+void label_move(JageWorld* w, std::uint64_t handle, const double* position) {
+    if (auto* l = existing(w)) l->move(unpack_label(handle), position);
+}
+void label_detach(JageWorld* w, std::uint64_t handle) {
+    if (auto* l = existing(w)) l->detach(unpack_label(handle));
+}
+std::int32_t label_state(JageWorld* w, std::uint64_t entity, std::uint64_t handle, float* values, std::uint32_t* flags) {
+    auto* l = existing(w);
+    ui::WorldLabelState s;
+    if (!l || !values || !flags || !(handle ? l->state(unpack_label(handle), s) : l->state(ecs::Entity::from_id(entity), s))) return 0;
+    values[0] = s.x;
+    values[1] = s.y;
+    values[2] = s.opacity;
+    values[3] = s.distance;
+    values[4] = s.edge_angle;
+    *flags = s.slot | (s.shown ? 256u : 0u) | (s.clamped ? 512u : 0u) | (s.occluded ? 1024u : 0u) | (s.blocked ? 2048u : 0u);
+    return 1;
+}
+std::uint32_t label_keep(JageWorld* w, std::uint64_t el) {
+    auto* e = element(el);
+    return w && e ? ensure_labels(world_of(w)).layer->keep_out(*e) : 0;
+}
+void label_release(JageWorld* w, std::uint32_t id) { if (auto* l = existing(w)) l->remove_keep_out(id); }
+void label_settle(JageWorld* w) { if (auto* l = existing(w)) l->settle(); }
+}  // namespace
+
+void ui_release_labels(ecs::World& world) {
+    auto& all = state().labels;
+    auto it = all.find(world.id());
+    if (it == all.end()) return;
+    const auto id = it->second.id;
+    if (id) gate();
+    auto layer = std::move(it->second.layer);
+    all.erase(it);
+    layer.reset();
+    if (id) doc_destroy(id);
+}
+
+void ui_label_options(const core::json::Value* v, std::vector<std::string>& issues) {
+    ui::read_label_options(state().label_options, v, issues);
+}
+
 void ui_frame(float dt) {
     (void)bindings_localized_asset_resolver()->poll_pending_loads();
     State& s = state();
@@ -3109,6 +3239,7 @@ void ui_frame(float dt) {
     sweep_images();
     relayout_arrived_images();
     forget_settled_images();
+    update_labels(dt);
     claim_frame();
     s.frame_order.assign(s.order.begin(), s.order.end());
     for (const std::uint64_t id : s.frame_order) {
@@ -3132,6 +3263,7 @@ void ui_frame(float dt) {
 }
 
 void ui_layout_screen() {
+    update_labels(0);
     // a geometry handler may make or destroy a document, which rebuilds the order
     const std::vector<std::uint64_t> ids = state().order;
     for (const std::uint64_t id : ids) {
@@ -3859,6 +3991,8 @@ void ui_reset() {
     State& s = state();
     s.released_reported.clear();
     s.warned_issues = std::make_shared<std::unordered_set<std::string>>();
+    s.labels.clear();
+    s.label_world = 0;
     s.docs.clear();
     s.closed.clear();
     s.panels.clear();
@@ -3964,6 +4098,16 @@ void world_text_measure(const void* component, std::uint32_t size, const char* t
 }  // namespace
 
 void fill_ui(JageApi& t) {
+    t.ui_label_document = serialized<&label_document>();
+    t.ui_label_element = serialized<&label_element>();
+    t.ui_label_text = serialized<&label_text>();
+    t.ui_label_attach = serialized<&label_attach>();
+    t.ui_label_move = serialized<&label_move>();
+    t.ui_label_detach = serialized<&label_detach>();
+    t.ui_label_state = serialized<&label_state>();
+    t.ui_label_keep = serialized<&label_keep>();
+    t.ui_label_release = serialized<&label_release>();
+    t.ui_label_settle = serialized<&label_settle>();
     t.ui_world_text_set = serialized<&world_text_set>();
     t.ui_world_text_measure = serialized<&world_text_measure>();
     ui::set_ui_sound_asset_resolver(&project_ui_sound);
@@ -4234,6 +4378,23 @@ namespace jage::scripting::bindings {
 std::size_t ui_element_handles() {
     const std::lock_guard lock(detail::services_mutex());
     return detail::state().index.size();
+}
+
+ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer) { return detail::world_fonts(renderer, true); }
+core::json::Value ui_world_stats(const ecs::World* world) {
+    const std::lock_guard lock(detail::services_mutex());
+    const auto& all = detail::state().labels;
+    auto it = world ? all.find(world->id()) : all.end();
+    const auto s = it != all.end() && it->second.layer ? it->second.layer->stats() : ui::LabelLayer::Stats{};
+    using core::json::Value;
+    const auto count = [](std::uint32_t n) { return Value(static_cast<std::int64_t>(n)); };
+    return Value(core::json::Object{{"labels", count(s.labels)}, {"candidates", count(s.candidates)}, {"shown", count(s.shown)},
+                                    {"blocked", count(s.blocked)}, {"occluded", count(s.occluded)}, {"rays", count(s.rays)}, {"moved", count(s.moved)}});
+}
+
+ui::LabelOptions ui_label_settings() {
+    const std::lock_guard lock(detail::services_mutex());
+    return detail::state().label_options;
 }
 
 std::shared_ptr<UiCanvases> make_ui_canvases(rhi::Device& device, rhi::Format screen) {

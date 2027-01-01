@@ -358,12 +358,12 @@ bool is_enabled_in_tree(const Element* e) {
 }
 bool is_visible_in_tree(const Element* e) {
     for (const Element* p = e; p != nullptr; p = p->parent())
-        if (p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
+        if (!p->placement_visible() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
     return e != nullptr;
 }
 bool is_interactive_in_tree(const Element* e) {
     for (const Element* p = e; p != nullptr; p = p->parent())
-        if (!p->enabled() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
+        if (!p->enabled() || !p->placement_visible() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
     return e != nullptr;
 }
 bool has_dropdown_popup(const Element& root, const Element& dd) {
@@ -2348,7 +2348,7 @@ NavigationDirection arrow_direction(Key k) {
 // focusable, enabled with its ancestors, displayed with its ancestors, visible and laid out with an area
 bool navigable(const Element& e) {
     if (!e.focusable() || e.style().visibility != Visibility::Visible || e.box().world.width <= 0 || e.box().world.height <= 0) return false;
-    for (const Element* p = &e; p != nullptr; p = p->parent()) if (!p->enabled() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
+    for (const Element* p = &e; p != nullptr; p = p->parent()) if (!p->enabled() || !p->placement_visible() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) return false;
     return true;
 }
 }  // namespace
@@ -3022,7 +3022,7 @@ void Document::update_tooltip(float dt) {
     Element* target = owner(under_pointer());
     if ((tooltip_suppressed_ && target == owner(hovered_)) || last_pointer_.touch || target == nullptr) { hide_tooltip(); return; }
     for (Element* p = target; p != nullptr; p = p->parent())
-        if (p->style().display == Display::None || p->style().visibility == Visibility::Hidden) { hide_tooltip(); return; }
+        if (!p->placement_visible() || p->style().display == Display::None || p->style().visibility == Visibility::Hidden) { hide_tooltip(); return; }
     if (tooltip_element_ != target) { hide_tooltip(); tooltip_element_ = target; }
     tooltip_elapsed_ += std::max(0.0, static_cast<double>(dt));
     tooltip_visible_ = tooltip_elapsed_ >= static_cast<double>(target->style().tooltip_delay);

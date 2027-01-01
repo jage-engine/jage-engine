@@ -475,6 +475,8 @@ The usage check compares each program with the handlers linked into it.
 For `jage-dev` it also reads `tests/scenes` and follows each `CommandPart`
 to its named function. A part without a handler adds help for an option
 of the main parser. The installed player refuses test stages.
+The scan skips a literal passed directly to `theme_colour` in the editor.
+Scene gizmos read stylesheet colours such as `--audio-zone` there.
 
 When a command dispatches through another registry, list its separate parsers in
 `check_cli_usage.py` under `EXTRA_SOURCES`. For `tree`, this keeps the options of

@@ -12,6 +12,41 @@ namespace ServicesFixture
     public static unsafe partial class Calls
     {
         [UnmanagedCallersOnly]
+        public static int WorldUi(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            var w = r.World;
+            var actor = w.Create<Jage.Components.Transform, Jage.Components.WorldLabel>();
+            var plate = new Jage.Components.WorldLabel { text = EngineMemory.Intern("Quinn"), layers = 1, enabled = true };
+            w.Set(actor, plate);
+            var doc = WorldLabels.Document(w);
+            var e = new Label { Text = "Here" };
+            doc.Root.Add(e);
+            var settings = new LabelSettings { Moves = 2 };
+            uint area = WorldLabels.KeepOut(w, e);
+            WorldLabels.RemoveKeepOut(w, area);
+            var old = WorldLabels.Attach(w, e, actor, settings);
+            r.Put("attached", old.IsValid && area != 0);
+            WorldLabels.Detach(old);
+            var point = WorldLabels.Attach(w, e, new Vec3d(0, 0, -4), settings);
+            WorldLabels.Move(point, new Vec3d(1, 0, -4));
+            WorldLabels.Settle(w);
+            r.Put("stale", !old.IsValid && point.IsValid && ReferenceEquals(WorldLabels.Document(w), doc));
+            WorldLabels.Detach(point);
+            ThreadAllocations start = default;
+            for (int i = 0; i < 128; ++i)
+            {
+                if (i == 64) start = ThreadAllocations.StartEmpty();
+                WorldLabels.SetText(w, actor, (i % 2 == 0 ? "Market" : "Ferry").AsSpan());
+                var h = WorldLabels.Attach(w, e, actor, settings);
+                WorldLabels.TryGetState(h, out _);
+                WorldLabels.Detach(h);
+            }
+            long used = start.Bytes;
+            r.Put("allocated", used);
+            r.Put("original", w.Get<Jage.Components.WorldLabel>(actor).text.hash == plate.text.hash);
+        });
+
+        [UnmanagedCallersOnly]
         public static int UiFonts(byte* utf8, int length) => Call(utf8, length, r =>
         {
             var sign = r.World.Create<Jage.Components.Transform, Jage.Components.WorldText>();

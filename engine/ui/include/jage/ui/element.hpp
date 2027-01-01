@@ -68,6 +68,12 @@ struct Point { float x = 0, y = 0; };
 // The most layout units a virtual list's rows may span (2^23): every half-unit row top and scroll position is exact below it.
 inline constexpr double kMaxListExtent = 8'388'608.0;
 
+struct Placement {
+    float x = 0, y = 0, opacity = 1;
+    bool shown = true;
+    bool operator==(const Placement&) const = default;
+};
+
 struct LayoutBox {
     Rect rect;                 // border box, relative to the parent's border box
     Rect world;                // border box in canvas coordinates (after layout)
@@ -172,6 +178,14 @@ public:
     [[nodiscard]] bool layout_dirty() const noexcept { return layout_dirty_; }
     void mark_style_dirty();   // the subtree matches its rules again
     void mark_layout_dirty();  // propagates to the ancestors
+    void set_placement(Placement value) noexcept;
+    void clear_placement() noexcept;
+    [[nodiscard]] const Placement* placement() const noexcept { return placed_ ? &placement_ : nullptr; }
+    [[nodiscard]] bool placement_visible() const noexcept { return !placed_ || (placement_.shown && placement_.opacity > 0); }
+    [[nodiscard]] std::weak_ptr<const void> lifetime() const {
+        if (!lifetime_) lifetime_ = std::make_shared<int>();
+        return lifetime_;
+    }
     void mark_paint_dirty() noexcept;  // its picture changed, no box did: the next update reports a change and lays out nothing
     void clear_style_dirty() noexcept { restyle_ = Restyle::None; inline_only_restyle_ = false; }
     // The rules the cascade matched for this element at its last style, in its order; empty from an added sheet until the next update.
@@ -306,6 +320,9 @@ private:
     bool blended_on_ = false;                       // transitions are active; otherwise style() aliases target_style
     std::vector<Transitioning> transitions_spare_;  // ended runs whose memory the next start reuses
     LayoutBox box_;
+    mutable std::shared_ptr<const void> lifetime_;
+    Placement placement_;
+    bool placed_ = false;
     double value_ = 0;
     std::size_t selected_ = 0, caret_ = 0, selection_anchor_ = 0;
     std::uint64_t id_ = next_id();

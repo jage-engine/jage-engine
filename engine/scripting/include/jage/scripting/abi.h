@@ -1170,7 +1170,20 @@ typedef struct JageSuspendState JageSuspendState;
     JAGE_ABI_WATER_WRITE(X) \
     JAGE_ABI_LAN(X) \
     JAGE_ABI_WORLD_TEXT(X) \
-    JAGE_ABI_LIGHTING(X)
+    JAGE_ABI_LIGHTING(X) \
+    JAGE_ABI_WORLD_LABELS(X)
+
+#define JAGE_ABI_WORLD_LABELS(X) \
+    X(uint64_t, ui_label_document, (JageWorld* world), "the screen document of this world's labels") \
+    X(uint64_t, ui_label_element, (JageWorld* world, uint64_t entity), "the element made for this WorldLabel") \
+    X(void, ui_label_text, (JageWorld* world, uint64_t entity, const char* text, uint32_t length), "replace the displayed label text or restore with an empty value") \
+    X(uint64_t, ui_label_attach, (JageWorld* world, uint64_t element, uint64_t entity, const double* position, const void* component, uint32_t size), "anchor a label document child to an entity or a point") \
+    X(void, ui_label_move, (JageWorld* world, uint64_t handle, const double* position), "move a point label") \
+    X(void, ui_label_detach, (JageWorld* world, uint64_t handle), "stop placing a label document child") \
+    X(int32_t, ui_label_state, (JageWorld* world, uint64_t entity, uint64_t handle, float* values, uint32_t* flags), "read the last placement into five floats and the slot and flags") \
+    X(uint32_t, ui_label_keep, (JageWorld* world, uint64_t element), "reserve a screen element's rectangle") \
+    X(void, ui_label_release, (JageWorld* world, uint32_t id), "release a reserved rectangle") \
+    X(void, ui_label_settle, (JageWorld* world), "settle all labels at the next picture")
 
 #define JAGE_ABI_WORLD_TEXT(X) \
     X(void, ui_world_text_set, (JageWorld* world, uint64_t entity, const char* text, uint32_t length), "sets the displayed text without changing the saved WorldText component") \

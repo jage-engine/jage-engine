@@ -153,6 +153,8 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `terrain.stochastic` | terrain | terrain_stochastic | settings | false\|true | false | frame | per pixel | terrain.layers |  | coherent | plain layer tiling, identical bit for bit to a table without stochastic sampling | terrain.render.material_off | manual 15 "Stochastic sampling", manual 42 "Material" |
 | `textures.anisotropy` | renderer | anisotropic_filtering | settings | disable\|enable\|force | disable | frame | per pixel |  |  | coherent | trilinear filtering: blurrier ground at grazing angles | manual 15 "Texture samplers" | manual 15 "Texture samplers" (forward pass, three scenes) |
 | `textures.mip_limit` | renderer | texture_mip_limit | settings | 0..4 | 1 | resource | memory |  |  | coherent | a 2D or array texture with a mip chain starts at its second mip, down to a top of 4 texels: 25 to 39 percent of the bytes remain (manual 15), softer texels up close; single-level, cube, volume and staged textures keep their size | renderer.coherent_off textures.mip_limit; renderer.runtime the_mip_limit_leaves_out_the_top_mips_at_bind, a_running_mip_limit_rebinds_bound_chains_in_place_and_brings_their_levels_back | manual 15 "Density and memory levers" |
+| `ui.world.label_budget` | ui | world_label_budget | settings | 0\|64\|256\|1024 | 0 | frame | cpu |  |  | coherent | no name plates or markers | renderer.world_labels | manual 13 World labels: placement per candidate |
+| `ui.world.occlusion_rays` | ui | world_occlusion_rays | settings | 0\|16\|32\|64 | 0 | frame | cpu |  |  | coherent | a wall leaves labels visible | renderer.world_labels | manual 13 World labels: one physics ray per check |
 | `ui.world.panel_mips` | ui | world_panel_mips | settings | false\|true | false | resource | memory |  |  | coherent | a minified panel samples its full size bilinearly | services.ui_inplace | manual 13 Panels in a render texture: one third more pixels on square power-of-two targets |
 | `ui.world.text_min_pixels` | ui | world_text_min_pixels | settings | 12\|8\|6 |  | frame | per instance |  |  | parameter |  | renderer.world_text | manual 13 World text: each visible page run adds one transparent draw |
 | `vegetation.cells` | vegetation | vegetation_cells | settings | false\|true | false | frame | per instance |  |  | coherent | the world without its vegetation cells: the bare terrain under the same light, placed plants and trees unchanged | renderer.coherent_off vegetation.cells (cells-meadow) | manual 48 "Quality keys" |
@@ -188,7 +190,7 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 
 ## Gaps
 
-2 of 181 keys.
+2 of 183 keys.
 
 - `lights.clusters`: no switch. no lever: the cluster grid is fixed at 16 x 9 x 24 and no project or profile key sets it
 - `lights.record_caps`: no switch. lights past 1024 records are dropped: missing light, no lever; every shadow view keeps its record (a storage buffer in every profile)

@@ -759,6 +759,7 @@ Several scenes can be open at once; one is active, and the commands, the Inspect
 | `volume` | a global Volume with a new, empty profile in `assets/volumes`; it changes the picture of a camera with `post_processing` on |
 | `reflection-probe` | a ReflectionProbe that captures its surroundings by itself when the scene starts, 10 m to a side |
 | `decal` | a DecalProjector pointing down, half a metre to each side of the ground, with a new `Decal` material in `assets/materials` |
+| `label` | World Label under World creates a WorldLabel at the focus. Set the text, offset and priority in the Inspector (chapter 13, "World labels"). |
 | `text` | 3D Text under World places a WorldText with the word Text at the view's focus. Edit the word, size in metres and face in the Inspector (chapter 13, "World text"). |
 | `terrain` | the row is grey because terrain belongs to a streamed world |
 | `sprite`, `tile-layer`, `point-light-2d`, `spot-light-2d`, `directional-light-2d`, `shadow-outline`, `camera-2d`, `parallax-layer`, `sprite-mask`, `sorting-group`, `box-body-2d`, `circle-body-2d`, `capsule-body-2d`, `character-2d` | the **2D** group: ready-to-play 2D sprites, tile layers, 2D lights and shadow outlines (`Occluder2D`), orthographic `Camera` + `Camera2D`, parallax layers, sprite masks, sorting groups, XY physics bodies (`Body2D` + `RigidBody` + `Collider`) and `2D Character` (`Body2D` + `CharacterMotor`). In a flat 2D view they are placed at the view centre on `z = 0` (`camera-2d` at `z = 10`) |
@@ -915,6 +916,10 @@ A project's own C# `[Component]`, `[SchemaStruct]`, `[SchemaEnum]`, `[InspectorW
 - **Issues while the code does not compile:** the unknown components of the open scenes are held back until the compile ends. When it fails, the console has one line for all of them, with their number and the first one, and the compile's reason after it as the last line.
 
 Tests: `editor.play_code` (`csharp_components_are_editable_in_edit_mode_before_first_play`, `a_window_loads_the_script_types_beside_the_frame_and_broken_code_is_one_error`, `a_new_csharp_script_compiles_beside_the_frame_and_add_component_offers_it`).
+
+### Labels in the Scene view
+
+The Scene view draws the edited world's WorldLabel components over its own camera picture with the project's fonts. A still edit settles the places at once. The Game view follows the play camera and the label clock. The editor command `ui.world.list` lists the active scene's signs and labels with their ids and fields. In Play, `ui.world.stats` reports the last label count, candidates, shown, moved, blocked, occluded and rays. Both are available through the command line and MCP.
 
 ### The Scene view's systems
 

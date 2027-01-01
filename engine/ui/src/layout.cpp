@@ -1313,6 +1313,10 @@ void resolve_world(Element& e, float px, float py) {
     const ComputedStyle& s = e.style();
     const float tx = s.translate_x.resolve(b.rect.width), ty = s.translate_y.resolve(b.rect.height);  // translate moves paint and picking, not the layout
     b.world = Rect{px + b.rect.x + tx, py + b.rect.y + ty, b.rect.width, b.rect.height};
+    if (const auto* placement = e.placement()) {
+        b.world.x = placement->x;
+        b.world.y = placement->y;
+    }
     // a scroll view's offset moves its content, not its scrollers
     for (const ElementPtr& c : e.children()) {
         const bool fixed = c->has_class("jage-scroller");
@@ -1320,6 +1324,24 @@ void resolve_world(Element& e, float px, float py) {
     }
 }
 }  // namespace
+
+void Element::set_placement(Placement value) noexcept {
+    if (placed_ && placement_ == value) return;
+    placed_ = true;
+    placement_ = value;
+    resolve_world(*this, 0, 0);
+    mark_paint_dirty();
+}
+
+void Element::clear_placement() noexcept {
+    if (!placed_) return;
+    placed_ = false;
+    const auto* p = parent();
+    const float x = p ? p->box().world.x - p->box().scroll_x : 0;
+    const float y = p ? p->box().world.y - p->box().scroll_y : 0;
+    resolve_world(*this, x, y);
+    mark_paint_dirty();
+}
 
 float round_to_pixel_grid(double value, double pixels_per_point) noexcept { return static_cast<float>(whole_pixel(value * pixels_per_point, ToPixel::Nearest) / pixels_per_point); }
 
@@ -1394,7 +1416,7 @@ bool in_pick_margin(const Element& e, float x, float y) {
 
 bool creates_stacking_context(const Element& e) noexcept {
     const ComputedStyle& s = e.style();
-    return e.parent() == nullptr || !s.z_index_auto || s.opacity < 1.0f ||
+    return e.parent() == nullptr || e.placement() || !s.z_index_auto || s.opacity < 1.0f ||
            s.rotate != 0.0f || s.scale_x != 1.0f || s.scale_y != 1.0f ||
            (s.translate_x.unit != LengthUnit::Auto && s.translate_x.value != 0.0f) ||
            (s.translate_y.unit != LengthUnit::Auto && s.translate_y.value != 0.0f) ||
@@ -1443,7 +1465,7 @@ namespace {
 
 // `sorted`: the context around `root` needs no order by z-index, so nor does what `root` adds to it.
 Element* pick_in(Element& root JAGE_LIFETIMEBOUND, float x, float y, bool sorted) {
-    if (root.style().display == Display::None || root.style().visibility == Visibility::Hidden) return nullptr;
+    if (!root.placement_visible() || root.style().display == Display::None || root.style().visibility == Visibility::Hidden) return nullptr;
     const ComputedStyle& s = root.style();
     const Rect& w = root.box().world;
     if (s.rotate != 0 || s.scale_x != 1 || s.scale_y != 1) {
@@ -1465,7 +1487,7 @@ Element* pick_in(Element& root JAGE_LIFETIMEBOUND, float x, float y, bool sorted
         inner_corner_radii(outer_r, s.border_width, w.width, w.height, irx, iry);
         descend = point_in_rounded_rect(pad, irx, iry, x, y);
     }
-    if (descend) for (const ElementPtr& child : root.children()) if (child->pick_margin() > 0 && in_pick_margin(*child, x, y)) return child.get();
+    if (descend) for (const ElementPtr& child : root.children()) if (child->placement_visible() && child->pick_margin() > 0 && in_pick_margin(*child, x, y)) return child.get();
     if (descend && ((sorted && !creates_stacking_context(root)) || !needs_stacking_sort(root))) {
         for (std::size_t i = root.children().size(); i-- > 0;) if (Element* hit = pick_in(*root.children()[i], x, y, true)) return hit;
     } else if (descend) {

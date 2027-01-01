@@ -195,6 +195,12 @@ JAGE_RENDER_FEATURE_KEY(.key = "aa.temporal_quality", .setting = "aa_temporal_qu
 JAGE_RENDER_FEATURE_KEY(.key = "ui.world.panel_mips", .subsystem = "ui", .setting = "world_panel_mips", .binding = "RenderSettings::world_panel_mips, the smaller levels of texture panels", .states = "false|true",
                         .off = "false", .apply = ApplyClass::Resource, .cost = CostClass::Memory, .status = OffStatus::Coherent,
                         .off_image = "a minified panel samples its full size bilinearly", .evidence = "services.ui_inplace", .cost_note = "manual 13 Panels in a render texture: one third more pixels on square power-of-two targets");
+JAGE_RENDER_FEATURE_KEY(.key = "ui.world.label_budget", .subsystem = "ui", .setting = "world_label_budget", .binding = "RenderSettings::world_label_budget", .states = "0|64|256|1024",
+                        .off = "0", .cost = CostClass::Cpu, .status = OffStatus::Coherent,
+                        .off_image = "no name plates or markers", .evidence = "renderer.world_labels", .cost_note = "manual 13 World labels: placement per candidate");
+JAGE_RENDER_FEATURE_KEY(.key = "ui.world.occlusion_rays", .subsystem = "ui", .setting = "world_occlusion_rays", .binding = "RenderSettings::world_occlusion_rays", .states = "0|16|32|64",
+                        .off = "0", .cost = CostClass::Cpu, .status = OffStatus::Coherent,
+                        .off_image = "a wall leaves labels visible", .evidence = "renderer.world_labels", .cost_note = "manual 13 World labels: one physics ray per check");
 JAGE_RENDER_FEATURE_KEY(.key = "ui.world.text_min_pixels", .subsystem = "ui", .setting = "world_text_min_pixels", .binding = "RenderSettings::world_text_min_pixels, em height at the end of the fade", .states = "12|8|6",
                         .cost = CostClass::PerInstance, .status = OffStatus::NotApplicable, .evidence = "renderer.world_text", .cost_note = "manual 13 World text: each visible page run adds one transparent draw");
 JAGE_RENDER_FEATURE_KEY(.key = "aa.sharpness", .setting = "aa_sharpness", .binding = "RenderSettings::aa_sharpness after temporal resolve", .states = "0..1",

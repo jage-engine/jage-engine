@@ -22,7 +22,7 @@ set_target_properties(jage_services_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$
 jage_copy_shader_runtime(jage_services_tests)
 if(JAGE_CSHARP)
     add_dependencies(jage_services_tests jage_csharp)
-    foreach(t loop_changes movement sequence authority particle_graph command_project runtime_members ui ui_document ui_hot_reload input touches input_actions input_users input_rebind input_rebind_native input_rebind_focus input_rebind_gate input_overrides input_glyphs app application_suspend scenes assets render particles net net_exit sessions disconnect behaviours queries textures audio audio_stream snapshots maths transforms frame_end_await csg physics physics_queries physics_query_cost physics_joints physics_body_queries spline water voxel ar java speech share haptics capture_pending statics_units statics_reload reload_ui units_ui units_events units_nested units_reload vegetation voice_clock)
+    foreach(t world_ui loop_changes movement sequence authority particle_graph command_project runtime_members ui ui_document ui_hot_reload input touches input_actions input_users input_rebind input_rebind_native input_rebind_focus input_rebind_gate input_overrides input_glyphs app application_suspend scenes assets render particles net net_exit sessions disconnect behaviours queries textures audio audio_stream snapshots maths transforms frame_end_await csg physics physics_queries physics_query_cost physics_joints physics_body_queries spline water voxel ar java speech share haptics capture_pending statics_units statics_reload reload_ui units_ui units_events units_nested units_reload vegetation voice_clock)
         add_test(NAME services.${t} COMMAND jage_services_tests ${t})
         jage_dotnet_tests(LEAKS_OFF TESTS services.${t})
     endforeach()

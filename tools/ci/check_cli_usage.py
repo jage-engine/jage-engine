@@ -420,6 +420,8 @@ class Sources:
                 for k in range(a, b + 1):
                     kind, value = toks[k]
                     if kind == "str" and OPTION.match(value):
+                        if 2 <= k < b and toks[k - 2:k] == [("id", "theme_colour"), ("p", "(")] and toks[k + 1] == ("p", ")"):
+                            continue
                         found.add(value)
                     elif kind == "str" and bare and k >= 2 and toks[k - 1] == ("p", "(") and toks[k - 2][1] in bare and BARE_NAME.match(value):
                         found.add("--" + value)
@@ -494,6 +496,7 @@ JAGE_COMMAND("export", "x", "e", "[--keystore-pass-env <variable>]", &cmd_export
                      "int run_device(std::string_view a) { return a == \"--device\"; }\n",
              device: "struct Prefs { int run_device = 0; };\n"
                      "int cmd_size(std::string_view a) { Prefs p; return p.run_device + read_size(a); }\n"
+                     "bool cmd_view(std::string_view a) { theme_colour(\"--audio-zone\"); return a == \"--view\"; }\n"
                      "int cmd_hook(std::string_view a) { return call(&run_device, a); }\n"}
     files = {}
     for p, text in texts.items():
@@ -503,6 +506,7 @@ JAGE_COMMAND("export", "x", "e", "[--keystore-pass-env <variable>]", &cmd_export
     parts = lex('CommandPart{"tool", "size", "[--size N]", &x::read_size, {.values = "size"}};')
     assert registrations(parts) == [("tool", "read_size")], registrations(parts)
     assert across.scan(device, "read_size")[0] == {"--size"}
+    assert across.scan(device, "cmd_view")[0] == {"--view"}
     found = across.scan(device, "cmd_size")[0]
     assert found == {"--size"}, found
     found = across.scan(device, "cmd_hook")[0]

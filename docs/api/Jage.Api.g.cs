@@ -6,7 +6,7 @@ namespace Jage.Native
     public static class Abi
     {
         public const uint Version = 3;
-        public const ulong Layout = 0xb4b6b43d3b7f3727UL;
+        public const ulong Layout = 0x55d2a5d5a7f25c0bUL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
@@ -3416,5 +3416,25 @@ namespace Jage.Native
         public delegate* unmanaged<void*, uint, byte*, uint, float*, void> ui_world_text_measure;
         /// <summary>presentation only: the light changed at once, in a world box (six doubles, its least corner, then its greatest) or everywhere when null: the cells of the bounced light there are lit first and their new light replaces the old</summary>
         public delegate* unmanaged<double*, void> render_refresh_lighting;
+        /// <summary>the screen document of this world's labels</summary>
+        public delegate* unmanaged<JageWorld*, ulong> ui_label_document;
+        /// <summary>the element made for this WorldLabel</summary>
+        public delegate* unmanaged<JageWorld*, ulong, ulong> ui_label_element;
+        /// <summary>replace the displayed label text or restore with an empty value</summary>
+        public delegate* unmanaged<JageWorld*, ulong, byte*, uint, void> ui_label_text;
+        /// <summary>anchor a label document child to an entity or a point</summary>
+        public delegate* unmanaged<JageWorld*, ulong, ulong, double*, void*, uint, ulong> ui_label_attach;
+        /// <summary>move a point label</summary>
+        public delegate* unmanaged<JageWorld*, ulong, double*, void> ui_label_move;
+        /// <summary>stop placing a label document child</summary>
+        public delegate* unmanaged<JageWorld*, ulong, void> ui_label_detach;
+        /// <summary>read the last placement into five floats and the slot and flags</summary>
+        public delegate* unmanaged<JageWorld*, ulong, ulong, float*, uint*, int> ui_label_state;
+        /// <summary>reserve a screen element's rectangle</summary>
+        public delegate* unmanaged<JageWorld*, ulong, uint> ui_label_keep;
+        /// <summary>release a reserved rectangle</summary>
+        public delegate* unmanaged<JageWorld*, uint, void> ui_label_release;
+        /// <summary>settle all labels at the next picture</summary>
+        public delegate* unmanaged<JageWorld*, void> ui_label_settle;
     }
 }

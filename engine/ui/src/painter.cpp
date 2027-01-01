@@ -551,7 +551,7 @@ float Painter::Fade::at(float middle) const {
 
 void Painter::paint_element(const Element& e, DrawList& out, bool focused, bool sorted) {
     const ComputedStyle& s = e.style();
-    if (s.display == Display::None) return;
+    if (!e.placement_visible() || s.display == Display::None) return;
     const Rect r = e.box().world;
     // --jage-scroll-fade: the lines of a page dissolve towards its top and bottom edge
     const auto fade_of = [this](const Element& at, float& part) {
@@ -567,7 +567,7 @@ void Painter::paint_element(const Element& e, DrawList& out, bool focused, bool 
     };
     float fade;
     if (!fade_of(e, fade)) return;
-    const float opacity = s.opacity * fade;
+    const float opacity = s.opacity * fade * (e.placement() ? e.placement()->opacity : 1.0f);
     const bool transformed = s.rotate != 0 || s.scale_x != 1 || s.scale_y != 1;
     const bool clip = s.overflow != Overflow::Visible || e.text_field();
     if (s.overflow != Overflow::Visible && s.box_shadows.empty() && !transformed && !e.text_field() && out.clips_out(r)) return;  // a clipping element outside the clip shows nothing, nor do its children

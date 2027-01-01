@@ -130,7 +130,8 @@ bool read_affine_json(const core::json::Value& v, double out[12]) noexcept {
 }
 
 Mat4 world_matrix(const ecs::World& w, ecs::Entity e) {
-    std::vector<ecs::Entity> chain;
+    thread_local std::vector<ecs::Entity> chain;
+    chain.clear();
     for (ecs::Entity cur = e; cur.valid() && chain.size() < kMaxChain; cur = ecs::parent_of(w, cur)) chain.push_back(cur);
     Mat4 result;
     for (std::size_t i = chain.size(); i-- > 0;) {

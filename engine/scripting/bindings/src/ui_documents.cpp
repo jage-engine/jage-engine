@@ -980,6 +980,11 @@ std::uint32_t resolve_urls(TextOutput out, const char* uss, std::uint32_t length
 
 }  // namespace
 
+ecs::World* ui_presented() {
+    auto* p = presented();
+    return p ? &world_of(p) : nullptr;
+}
+
 void ui_documents_sync() {
     JageWorld* handle_of_world = presented();
     if (handle_of_world == nullptr) return;
@@ -1071,6 +1076,7 @@ void ui_documents_world_destroyed(ecs::World& world) {
         return true;
     });
     std::erase_if(r.refused, [&](const auto& item) { return item.first.first == id; });
+    ui_release_labels(world);
     r.queries.erase(id);
 }
 

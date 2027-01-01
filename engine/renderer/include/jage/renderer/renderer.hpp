@@ -231,6 +231,7 @@ struct RenderSettings {
     AaTemporalQuality aa_temporal_quality = AaTemporalQuality::High;  // the resolve of the temporal method
     bool aa_temporal_floor = false;     // the resolve without its clip and rejections: the floor the scenes' ripple is judged against
     bool world_panel_mips = true;
+    std::uint32_t world_label_budget = 1024, world_occlusion_rays = 64;
     float world_text_min_pixels = 6;  // a letter fades from 1.5 times this em height
     float aa_sharpness = 0.15f;         // 0 to 1, the temporal method's sharpening after the stack (pass aa-sharpen); 0 records no pass
     bool specular_aa = false;           // lit surfaces widen their roughness by the normal's change over a pixel (manual 15, "Specular anti-aliasing")
@@ -2648,6 +2649,7 @@ public:
     [[nodiscard]] const ExtractedCamera& camera() const noexcept JAGE_LIFETIMEBOUND { return camera_; }
     // The camera begin_frame is about to render, in world coordinates: settings.view, settings.frame_camera, else the last screen camera
     // in render order; invalid when there is none. A ProceduralSource's begin_frame reads it, as camera() is still the last frame's.
+    [[nodiscard]] static ExtractedCamera upcoming_camera(ecs::World& world, const RenderSettings& settings, ecs::Query& cameras);
     [[nodiscard]] ExtractedCamera upcoming_camera(ecs::World& world, const RenderSettings& settings) const;
     // The frame's render origin (manual 15, "Camera-relative positions"): the extracted data, the camera block, the instances and
     // every view above are relative to it; on the 1024 m grid in x and z, y 0, moved only when the camera leaves its cell by a cell.

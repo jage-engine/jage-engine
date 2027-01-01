@@ -23,7 +23,7 @@
 JAGE_FP_STRICT_BEGIN
 
 namespace jage::text { class LocalizationManager; }
-namespace jage::ui { class FontSet; struct GlyphStats; class Document; }
+namespace jage::ui { struct LabelOptions; struct WorldFonts; class FontSet; struct GlyphStats; class Document; }
 
 namespace jage::rhi {
 class Device;
@@ -199,6 +199,9 @@ struct UiCanvases;
 void ui_take_canvases(std::shared_ptr<UiCanvases> made);
 // The UI's fonts at load (manual 13, "Glyph pages"): the project's font files read and their page sets taken from the pack or the cache.
 void load_ui_fonts();
+[[nodiscard]] ui::WorldFonts ui_scene_fonts(renderer::Renderer& renderer);
+[[nodiscard]] ui::LabelOptions ui_label_settings();
+[[nodiscard]] core::json::Value ui_world_stats(const ecs::World* world);
 // A default face whose file came after its first use (an engine part) is read on its next one.
 void retry_ui_fonts();
 // The wall-clock player's: a glyph or a fallback face the set lacks is made on a background job; otherwise at once.

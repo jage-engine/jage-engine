@@ -794,6 +794,7 @@ namespace Jage.UI
         }
 
         internal static bool TryGetLive(ulong id, out Document? d) => Live.TryGetValue(id, out d);
+        internal World? LabelWorld;
         internal static IEnumerable<Document> LiveScene() { foreach (var d in Live.Values) if (d.Scene) yield return d; }
         // the native document ended: the wrapper says so and is forgotten
         internal void Ended() { Live.Remove(Id); Id = 0; Ending = false; }
@@ -843,7 +844,7 @@ namespace Jage.UI
                     Bind(d);
                 }
                 Scratch.Clear();
-                foreach (var d in Document.LiveScene()) if (!Listed.Contains(d.Id)) Scratch.Add(d);
+                foreach (var d in Document.LiveScene()) if (!Listed.Contains(d.Id) && d.LabelWorld?.IsValid != true) Scratch.Add(d);
                 foreach (var d in Scratch)
                 {
                     Pending.RemoveAll(p => ReferenceEquals(p.Doc, d));

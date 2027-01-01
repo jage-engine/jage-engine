@@ -11,6 +11,7 @@
 
 #include "jage/assets/image.hpp"
 #include "jage/core/command.hpp"
+#include "jage/core/command_part.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
@@ -222,6 +223,7 @@ int cmd_ui_check(std::span<const std::string_view> args) {
 
 int cmd_ui(std::span<const std::string_view> args) {
     if (args.empty()) { std::fputs(core::usage_text(*core::find_command("ui")).c_str(), stdout); return 2; }
+    if (const auto part = core::command_part("ui", args)) return part(args);
     const std::string_view sub = args[0];
     if (sub == "check") return cmd_ui_check(args.subspan(1));
     if (sub == "render" && args.size() > 1) {
@@ -857,6 +859,7 @@ int cmd_loc(std::span<const std::string_view> given) {
     if (const auto dashes = std::find(own.begin(), own.end(), std::string_view("--")); dashes != own.end()) own.erase(dashes);
     const std::span<const std::string_view> args(own);
     if (args.empty()) { std::fputs(core::usage_text(*core::find_command("loc")).c_str(), stdout); return 2; }
+    if (const auto part = core::command_part("ui", args)) return part(args);
     const std::string_view sub = args[0];
     std::string error;
     if (sub == "create" && args.size() > 2) {

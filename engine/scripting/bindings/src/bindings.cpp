@@ -768,6 +768,7 @@ void load_ui(const scene::ProjectLoad& p, std::vector<std::string>& issues) {
     set_ui_image_copy_limits(limits.copy_bytes_per_frame, limits.staging_bytes);
     set_ui_system_font_weights(font.real_weights);
     const std::lock_guard lock(detail::services_mutex());
+    detail::ui_label_options(p.find("ui.world.labels"), issues);
     detail::ui_set_sdf_size(sdf);
     g_image_copies = limits;
     g_font_weights = font.real_weights;

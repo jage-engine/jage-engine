@@ -5835,6 +5835,33 @@ Component, version 1, 52 bytes, hash `0xd50438a4da2233d8`.
 | `shower_at` | `Vec2` | {x, y: float32} | 40 | m: the place of the clouds' plan over the world's origin when they ended |
 | `shower_falls` | `bool` | bool | 48 | they fall now |
 
+### `WorldLabel`
+
+Component, version 1, 104 bytes, hash `0xcd9114891783eb9b`.
+
+| Field | Python | NumPy | Offset | Notes |
+|---|---|---|---|---|
+| `text` | `str` | uint64 (string hash) | 0 | name or hint, empty for the translated term |
+| `term` | `str` | uint64 (term key hash) | 8 | localization key when text is empty |
+| `template_name` | `str` | uint64 (string hash) | 16 | template in the label document, empty for jage-label |
+| `style_class` | `str` | uint64 (string hash) | 24 | extra class on the instance |
+| `offset` | `Vec3` | {x, y, z: float32} | 32 | anchor in local metres |
+| `extent` | `Vec3` | {x, y, z: float32} | 44 | local half sizes to keep clear of; min 0 |
+| `side` | `LabelSide` | uint8 | 56 | first place to try, relative to the anchor |
+| `gap` | `float` | float32 | 60 | points from the anchor; min 0 |
+| `margin` | `float` | float32 | 64 | clearance to other labels in points; min 0 |
+| `priority` | `int` | uint8 | 68 | lower numbers take their place first; range 0 to 255 |
+| `moves` | `int` | uint8 | 69 | extra positions to try; range 0 to 255 |
+| `leader` | `bool` | bool | 70 | draw a line to the anchor when displaced |
+| `occlusion` | `LabelOcclusion` | uint8 | 71 | what to do behind a collider |
+| `occluded_opacity` | `float` | float32 | 72 | opacity behind a collider in Fade mode; range 0 to 1 |
+| `occlusion_layers` | `int` | uint16 | 76 | physics layers that block the line of sight |
+| `fade_distance` | `float` | float32 | 80 | metres where the fade begins, zero for none; min 0 |
+| `max_distance` | `float` | float32 | 84 | metres, zero for 1.25 times fade distance or no limit; min 0 |
+| `edge` | `LabelEdge` | uint8 | 88 | Leave the view or Clamp to its safe edge |
+| `layers` | `int` | uint32 | 92 | render layer mask |
+| `enabled` | `bool` | bool | 96 |  |
+
 ### `WorldOrigin`
 
 Component, version 2, 112 bytes, hash `0x4e2572f72a3e109d`.
@@ -6065,6 +6092,9 @@ No fields (a tag).
 | `InteractionPhase` | Reach = 0, Hold = 1, Release = 2 |
 | `JointKind` | Fixed = 0, Point = 1, Hinge = 2, SwingTwist = 3, Slider = 4, Distance = 5 |
 | `JointMotorMode` | Off = 0, Velocity = 1, Position = 2 |
+| `LabelEdge` | Leave = 0, Clamp = 1 |
+| `LabelOcclusion` | None_ = 0, Fade = 1, Hide = 2 |
+| `LabelSide` | Above = 0, Below = 1, Centre = 2, AboveThenBelow = 3, BelowThenAbove = 4 |
 | `LayerMode` | Replace = 0, Add = 1 |
 | `LightKind` | Directional = 0, Point = 1, Spot = 2 |
 | `LightUnit` | Candela = 0, Lumen = 1 |
@@ -6696,7 +6726,7 @@ No fields (a tag).
 | `net_simulate` | `net.simulate` | `client` (number), `profile` (string), `latency_ms` (number), `jitter_ms` (number), `loss` (number), `bandwidth_kbps` (number) | changes the network simulator of a client while it plays: a named profile and single values on top |
 | `net_status` | `net.status` |  | the server and every client of multiplayer play: ticks, ghosts, round trip, corrections and the fields that decided most of them, bytes per ghost type, link losses, missed inputs, the client clock's skips, error, lock, placements and step pairs |
 | `net_view` | `net.view` | `world` (string) | picks the world of multiplayer play the viewport, the inspector and the play commands see |
-| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, 3D text, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
+| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, 3D text, a world label, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
 | `object_why` | `object.why` | `id` (string), `question` (string), `other` (string), `element` (string), `view` (string), `show` (bool) | explains what stops the object and offers ordinary editor commands |
 | `ocean_add` | `ocean.add` | `preset` (string), `level` (number), `tier` (string), `seed` (number), `weather` (string), `wind_speed` (number), `wind_direction` (number), `render_distance` (number), `surf_height` (number), `surf_wavelength` (number), `surf_speed` (number), `surf_band` (number), `surf_reach` (number), `surf_foam` (number), `surf_variation` (number), `surf_breakup` (number), `surf_channels` (number), `surf_drying` (number), `caustics` (number), `shafts` (number), `underwater_distortion` (number), `name` (string), `entity` (string), `stable` (string) | gives the world its FFT ocean or edits it: preset, sea level, tier, seed and the weather link (manual 37) |
 | `operation_cancel` | `operation.cancel` | `id` (number, required) | ends a running operation's child and what it started; its install wrote beside its target, so nothing is left where a build looks; answers ok with its state, stage cancelled, once it ended; a package operation stops at its next step (with a frame loop the answer is its running state with stopping at once) and is refused past its step write |
@@ -7014,6 +7044,8 @@ No fields (a tag).
 | `ui_reload` | `ui.reload` | `entity` (string) | reads a scene UI document's files again now (every document without `entity`) and redraws the Game tab; a file saved in the last 50 ms may still be written and waits for the next look |
 | `ui_show` | `ui.show` | `path` (string, required) | selects the open scene's object whose UiDocument uses a markup or a stylesheet and shows the Game tab; refused with the reason when none does |
 | `ui_stylesheet_new` | `ui.stylesheet.new` | `name` (string), `folder` (string) | writes <folder>/<name>.uss from a starter below assets |
+| `ui_world_list` | `ui.world.list` |  | lists the signs and labels of the open scene with their fields |
+| `ui_world_stats` | `ui.world.stats` |  | counts the labels that showed, moved or were blocked and the rays cast in the last play frame |
 | `vegetation_get` | `vegetation.get` | `world` (string), `chunk` (array), `rect` (array), `world_rect` (array) | the cells of a chunk rect or world rect of the world as [type, density, growth, bits] row by row |
 | `vegetation_info` | `vegetation.info` | `world` (string) | the world's vegetation table in counts (classes, plants, keys, covers, places, the greatest reach) and, where the scene view draws its cells, the stage's statistics, each class's geometry pages and the cells whose cover does not grow on the layer painted under them |
 | `vegetation_levels` | `vegetation.levels` | `world` (string), `plant` (number, required), `model` (string), `name` (string), `from` (array), `share` (array) | the levels of a plant of the world's cover table with their meshes, distances and shares and, where the scene view draws its cells, the triangles of one plant and the places drawn; with model, from or share they are set, checked and written (one undo step) |

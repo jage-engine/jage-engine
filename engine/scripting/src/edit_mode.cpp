@@ -95,6 +95,7 @@ constexpr std::string_view kReplaced[] = {
 };
 // The rows after kOlderRows no system may call: they change the world, a file or the run, play sound, or belong to a server or a module's service.
 constexpr std::string_view kRefused[] = {
+    "ui_label_document", "ui_label_element", "ui_label_text", "ui_label_attach", "ui_label_move", "ui_label_detach", "ui_label_state", "ui_label_keep", "ui_label_release", "ui_label_settle",
     "ui_world_text_set",
     "ui_font_release", "net_draw_between_steps",
     "voice_replay_pieces", "voice_replay", "net_connect_endpoint", "app_refuse_start", "net_relay_exchange",

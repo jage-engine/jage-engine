@@ -2915,6 +2915,8 @@ For a near-camera dissolve, enable `_UserValueFade` on a Lit material and add `C
 
 The renderer asks its presentation source for a sorted span of hidden entity ids before extraction. It compares the span with the previous frame, invalidating affected visibility caches when the list changes. This leaves the holds of loading prefabs independent. The frame camera then takes the presentation source's optional `ViewOverride` (chapter 54) before culling and rebasing. A positive focus distance overrides the volume result for the frame camera alone. A cut goes through `cut_camera()`. An explicit `RenderSettings::view` takes precedence.
 
+A screen label uses the frame camera before drawing. The overload of `Renderer::upcoming_camera` that takes a reusable Camera query selects it in one pass. A view override wins, then an enabled camera named by frame_camera, then the last screen camera. See [World labels](13-ui.md#world-labels) for the placement and ray budgets.
+
 Every enabled `Camera` renders each frame, in one order (`cameras_in_render_order`, `camera.hpp`):
 the cameras with a `target_texture` first, then the screen cameras, each group by `priority`
 (lowest first, Unity's camera depth) and then by entity id. The last screen camera renders the

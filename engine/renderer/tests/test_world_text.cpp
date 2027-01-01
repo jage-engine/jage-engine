@@ -18,6 +18,9 @@
 #include "jage/ui/components.hpp"
 #include "jage/ui/device_textures.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "jage/ui/document.hpp"
+#include "jage/ui/painter.hpp"
+#include "jage/ui/renderer.hpp"
 #include "jage/ui/world.hpp"
 
 namespace {
@@ -299,5 +302,117 @@ JAGE_TEST(world_text, a_sign_on_the_street_respects_depth_and_standing_text_allo
         pair("angle", {1.8f, 1.6f, -1.32f}, 1.25f);
     }
     renderer.remove_procedural_source(source.get());
+}
+
+void pedestrian(Street& street, const char* name, float x, float z, float yaw, schema::Vec3 coat, schema::Vec3 skin, int hat) {
+    const auto cloth = street.paint(coat.x, coat.y, coat.z), face = street.paint(skin.x, skin.y, skin.z);
+    const auto dark = street.paint(0.014f, 0.021f, 0.029f), trousers = street.paint(0.045f, 0.083f, 0.132f);
+    const auto trim = street.paint(0.80f, 0.56f, 0.23f), hair = street.paint(0.063f, 0.030f, 0.019f);
+    const auto white = street.paint(0.84f, 0.81f, 0.69f);
+    const auto part = [&](std::uint64_t material, float dx, float y, float dz, float w, float h, float d) {
+        const auto e = street.world.create<scene::Transform, rn::MeshRenderer>();
+        auto& t = *street.world.get<scene::Transform>(e);
+        t.position = {x + dx * std::cos(yaw) + dz * std::sin(yaw), y, z + dz * std::cos(yaw) - dx * std::sin(yaw)};
+        t.rotation = {0, std::sin(yaw / 2), 0, std::cos(yaw / 2)};
+        t.scale = {w, h, d};
+        auto& mesh = *street.world.get<rn::MeshRenderer>(e);
+        mesh.mesh.id = 8999999;
+        mesh.material.id = material;
+    };
+    for (float side : {-1.0f, 1.0f}) {
+        const float foot = side * 0.045f;
+        part(dark, side * 0.106f, 0.068f, foot + 0.04f, 0.178f, 0.136f, 0.28f);
+        part(white, side * 0.106f, 0.014f, foot + 0.04f, 0.180f, 0.028f, 0.282f);
+        part(trousers, side * 0.106f, 0.487f, foot, 0.17f, 0.74f, 0.184f);
+        part(cloth, side * 0.279f, 1.116f, -foot, 0.144f, 0.527f, 0.19f);
+        part(trim, side * 0.279f, 0.893f, -foot, 0.146f, 0.043f, 0.192f);
+        part(face, side * 0.279f, 0.796f, -foot, 0.122f, 0.148f, 0.139f);
+    }
+    part(cloth, 0, 1.092f, 0, 0.418f, 0.61f, 0.296f);
+    part(dark, 0, 1.068f, 0.15f, 0.016f, 0.56f, 0.01f);
+    part(trim, 0, 1.375f, 0, 0.427f, 0.09f, 0.318f);
+    part(trim, -0.106f, 1.22f, 0.15f, 0.078f, 0.036f, 0.014f);
+    part(face, 0, 1.602f, 0, 0.358f, 0.374f, 0.313f);
+    part(hair, 0, 1.768f, -0.005f, 0.389f, 0.12f, 0.352f);
+    part(hair, 0, 1.63f, -0.142f, 0.38f, 0.246f, 0.075f);
+    part(hair, -0.148f, 1.682f, 0.143f, 0.075f, 0.117f, 0.046f);
+    part(hair, 0.156f, 1.689f, 0.138f, 0.055f, 0.104f, 0.052f);
+    for (float side : {-1.0f, 1.0f}) {
+        part(dark, side * 0.086f, 1.599f, 0.16f, 0.031f, 0.053f, 0.012f);
+        part(white, side * 0.086f, 1.611f, 0.167f, 0.01f, 0.012f, 0.004f);
+    }
+    part(hair, 0, 1.499f, 0.158f, 0.068f, 0.012f, 0.008f);
+    if (hat == 1) {
+        part(cloth, 0, 1.831f, 0, 0.399f, 0.115f, 0.353f);
+        part(dark, 0, 1.771f, 0.099f, 0.407f, 0.036f, 0.415f);
+    } else if (hat == 2) {
+        part(trim, 0, 1.80f, 0, 0.412f, 0.101f, 0.363f);
+        part(cloth, 0, 1.862f, 0, 0.361f, 0.119f, 0.33f);
+    }
+    const auto e = street.world.create<scene::Transform, ui::WorldLabel>();
+    street.world.get<scene::Transform>(e)->position = {x, 0, z};
+    auto& label = *street.world.get<ui::WorldLabel>(e);
+    label.offset = {0, 1.95f, 0};
+    label.gap = 9;
+    label.text = schema::intern(name);
+    label.moves = 3;
+}
+
+JAGE_TEST(world_text, four_name_plates_keep_their_screen_size_on_a_street) {
+    ui::link_ui_components();
+    auto device = test::try_create_native_device("world-labels", true);
+    if (!test::require_graphics_device(device, "world labels")) return;
+    jobs::ScopedStart jobs;
+    rn::Renderer renderer(*device);
+    std::string error, dir;
+    (void)platform::get_env("JAGE_WORLD_LABEL_PICTURES", dir);
+    const std::uint32_t width = dir.empty() ? 960 : 1920, height = width * 9 / 16;
+    JAGE_CHECK(renderer.init(error));
+    ecs::World world;
+    rn::AaScene street;
+    rn::AaSceneOptions options;
+    options.mover = options.foliage = options.wires = false;
+    JAGE_CHECK(rn::build_aa_scene(renderer, world, rn::AaSceneKind::Flight, options, width, height, street, error));
+    Street stage{renderer, world};
+    const auto sign = stage.sign();
+    world.get<ui::WorldText>(sign)->enabled = false;
+    pedestrian(stage, "Mira", -1.88f, -8.18f, 0.53f, {0.72f, 0.085f, 0.036f}, {0.68f, 0.35f, 0.185f}, 2);
+    pedestrian(stage, "Rowan", -0.8f, -10.35f, 0.26f, {0.038f, 0.255f, 0.205f}, {0.32f, 0.128f, 0.07f}, 0);
+    pedestrian(stage, "Jun", 0.78f, -12.5f, -0.43f, {0.71f, 0.348f, 0.04f}, {0.74f, 0.41f, 0.23f}, 1);
+    pedestrian(stage, "Ellis", 1.72f, -8.8f, -0.64f, {0.032f, 0.21f, 0.59f}, {0.45f, 0.192f, 0.082f}, 1);
+    auto& eye = *world.get<scene::Transform>(street.camera);
+    eye.position = {0, 1.58f, -4.5f};
+    eye.rotation = {-0.064f, 0, 0, 0.99795f};
+    auto settings = rn::aa_scene_settings(width, height);
+    settings.msaa = 4;
+    settings.shadows = true;
+    ecs::Query suns(world, ecs::QueryDesc{{ecs::type_id<rn::Light>()}, {}, {}, {}, false});
+    for (auto& chunk : suns.chunks()) for (auto e : chunk.entities()) world.get<rn::Light>(e)->shadows = true;
+    std::vector<std::uint8_t> background, image;
+    world.advance_tick();
+    JAGE_CHECK(renderer.render_to_image(world, settings, background, error));
+    Assets assets;
+    JAGE_CHECK(assets.load(*device, 48, error));
+    ui::Painter painter(assets.fonts.fonts);
+    ui::Document doc;
+    const float scale = dir.empty() ? 1 : 1.5f;
+    doc.set_size(static_cast<float>(width) / scale, static_cast<float>(height) / scale);
+    doc.set_pixel_grid(scale);
+    doc.set_measure(painter.measure());
+    doc.root().on_paint = [&](ui::Element&, ui::DrawList& list, const ui::Rect& rect) {
+        list.image(rect, {407, width, height}, {1, 1, 1, 1});
+    };
+    ui::LabelLayer labels(world, doc);
+    const auto camera = renderer.upcoming_camera(world, settings);
+    labels.update_labels(camera, settings, 0);
+    JAGE_CHECK(labels.stats().shown == 4);
+    const auto upload = [&](ui::CanvasRenderer& canvas) { canvas.register_image(407, width, height, background); };
+    const bool ok = ui::render_document_to_image(*device, doc, painter, width, height, image, error, {}, upload, scale);
+    JAGE_CHECK(ok && image.size() == background.size());
+    std::size_t changed = 0;
+    if (ok && image.size() == background.size()) for (std::size_t i = 0; i < image.size(); i += 4)
+        if (std::abs(static_cast<int>(image[i]) - background[i]) > 25) ++changed;
+    JAGE_CHECK(changed > 1000 && changed < width * height / 10);
+    if (!dir.empty() && ok) JAGE_CHECK(rn::write_aa_frame(dir, "name-plates", width, height, image, error));
 }
 }  // namespace

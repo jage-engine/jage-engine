@@ -3677,18 +3677,34 @@ std::uint32_t Renderer::still_frames() const noexcept {
 
 ExtractedCamera Renderer::upcoming_camera(ecs::World& world, const RenderSettings& settings) const {
     if (settings.view != nullptr) return *settings.view;
+    ecs::Query cameras(world, ecs::QueryDesc{{ecs::type_id<Camera>()}, {}, {}, {}, false});
+    return upcoming_camera(world, settings, cameras);
+}
+
+ExtractedCamera Renderer::upcoming_camera(ecs::World& world, const RenderSettings& settings, ecs::Query& cameras) {
+    if (settings.view) return *settings.view;
     ExtractedCamera screen;
-    for (const CameraEntry& c : cameras_in_render_order(world)) {
-        ExtractedCamera ec;
-        ec.camera = c.camera;
-        // what extraction will read: a simulated world's composed LocalToWorld, else the Transform chain it composes after this call
-        ec.world = scene::transforms_scheduled(world) ? scene::world_of(world, c.entity) : c.world;
-        ec.valid = true;
-        ec.entity = c.entity.id();
-        if (const auto* grid = world.get_read<scene::Camera2D>(c.entity))
-            (void)fit_camera_2d(*grid, settings.width, settings.height, ec.camera, ec.world);
-        if (settings.frame_camera != 0 && ec.entity == settings.frame_camera) return ec;
-        if (c.camera.target_texture.id == 0) screen = ec;
+    ecs::Entity winner{};
+    for (auto& chunk : cameras.chunks()) {
+        const auto entries = chunk.get_read<Camera>();
+        const auto entities = chunk.entities();
+        for (std::uint32_t row = 0; row < chunk.count; ++row) {
+            if (!chunk.enabled(row)) continue;
+            const auto& c = entries[row];
+            const auto id = entities[row].id();
+            if (id != settings.frame_camera && (c.target_texture.id || (screen.valid &&
+                (screen.entity == settings.frame_camera || c.priority < screen.camera.priority ||
+                 (c.priority == screen.camera.priority && id < screen.entity))))) continue;
+            screen.camera = c;
+            screen.entity = id;
+            winner = entities[row];
+            screen.valid = true;
+        }
+    }
+    if (screen.valid) {
+        screen.world = scene::transforms_scheduled(world) ? scene::world_of(world, winner) : Extractor::world_matrix(world, winner);
+        if (const auto* grid = world.get_read<scene::Camera2D>(winner))
+            (void)fit_camera_2d(*grid, settings.width, settings.height, screen.camera, screen.world);
     }
     return screen;
 }

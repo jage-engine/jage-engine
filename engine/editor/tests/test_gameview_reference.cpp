@@ -270,6 +270,50 @@ JAGE_TEST(gameview_reference, a_sign_created_at_the_focus_shows_before_play_and_
     JAGE_CHECK(player_shot(root, pass, without) && without.rgba.size() == player.rgba.size() && without.rgba != player.rgba);
 }
 
+
+JAGE_TEST(gameview_reference, a_name_plate_shows_in_the_scene_view_game_view_and_player_without_play_code) {
+    if (!jage::test::require_native_backend("a world label in the Scene view")) return;
+    const jage::test::TempDir dir("world-plate", false);
+    const std::string root = p::join(dir.path(), "project");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "town", error));
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        auto app = std::make_unique<ed::EditorApp>(s, true);
+        bool ok = app->init(error) && app->open_project(root, error) && (s.active() || s.open_scene("main", error));
+        if (ok) { app->set_size(1280, 800); ok = s.run("window.show", obj({{"panel", j::Value("viewport")}})).ok && app->frame(0.016f); }
+        s.camera.focus = 3.0f;
+        s.camera.pitch = 0;
+        ok = ok && s.run("object.create", obj({{"kind", j::Value("camera")}, {"name", j::Value("Station")}})).ok;
+        ok = ok && s.run("object.create", obj({{"kind", j::Value("label")}})).ok;
+        const auto id = s.primary().str();
+        auto& view = ed::scene_view(s);
+        const auto draw = [&](bool enabled, std::vector<std::uint8_t>& image) {
+            return s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("WorldLabel")}, {"field", j::Value("enabled")}, {"value", j::Value(enabled)}})).ok &&
+                   s.run("scene.save").ok && app->frame(0.016f) && view.picture(&image, false, true, error);
+        };
+        std::vector<std::uint8_t> bare, labelled;
+        ok = ok && draw(false, bare) && draw(true, labelled);
+        if (!ok) std::printf("    could not make the name plate: %s\n", error.c_str());
+        JAGE_CHECK(ok && !s.playing() && !bare.empty() && bare != labelled);
+        app.reset();
+        s.shutdown();
+        if (!ok) return;
+    }
+    const std::string_view args[] = {"ui", "world", "labels", root, "main", "--camera", "Station", "--size", "640x360", "--frames", "2", "--json"};
+    p::ProcessResult result;
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, result) && result.stdout_text.find("\"shown\":true") != std::string::npos);
+    const Pass pass{"plate", 640, 360, j::Value(), {"--size", "640x360"}};
+    Shot edit, play, player;
+    jage::rhi::Backend backend = jage::rhi::Backend::Null;
+    JAGE_CHECK(editor_shots(root, pass, edit, play, backend) && player_shot(root, pass, player));
+    if (edit.rgba.empty() || play.rgba.empty() || player.rgba.empty()) return;
+    JAGE_CHECK(same(edit, play, "a plate before and during Play") && same(edit, player, "a plate in Edit and jage play"));
+    const std::size_t center = (static_cast<std::size_t>(player.height / 2 - 12) * player.width + player.width / 2) * 4;
+    JAGE_CHECK(player.rgba[center] != player.rgba[0] || player.rgba[center + 1] != player.rgba[1]);
+}
+
 // A portrait target at two pixels per point: the screen-scaled HUD and the constant-pixel card scale as the player scales them.
 JAGE_TEST(gameview_reference, a_portrait_target_at_two_pixels_per_point_scales_as_the_player_does) {
     if (!jage::test::require_native_backend("the Game View")) { null_device_commands(); return; }
