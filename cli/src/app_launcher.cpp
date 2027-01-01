@@ -159,6 +159,7 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR given, int) {
 }
 #else
 #include <mach-o/dyld.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <climits>
@@ -166,7 +167,23 @@ int WINAPI wWinMain(HINSTANCE self, HINSTANCE, PWSTR given, int) {
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
+
+namespace {
+
+// An option or a command's name, never what the Finder gives a program or a project or file to open.
+bool for_command_line(std::string_view first) {
+    if (first.starts_with("-psn_") || first.empty() || first == "." || first == "..") return false;
+    if (first.starts_with('-')) return true;
+    if (first.find('/') != std::string_view::npos) return false;
+    struct stat found{};
+    const std::string path(first);
+    if (::stat(path.c_str(), &found) != 0) return true;
+    return S_ISDIR(found.st_mode) && ::access((path + "/project.json").c_str(), F_OK) != 0;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
     char raw[PATH_MAX], real[PATH_MAX];
@@ -175,7 +192,8 @@ int main(int argc, char** argv) {
     std::string contents(real);
     for (int up = 0; up < 2; ++up) contents.resize(contents.rfind('/'));
     std::string program = contents + "/Resources/engine/bin/jage", editor = "editor";
-    std::vector<char*> args{program.data(), editor.data()};
+    std::vector<char*> args{program.data()};
+    if (argc < 2 || !for_command_line(argv[1])) args.push_back(editor.data());
     for (int i = 1; i < argc; ++i) args.push_back(argv[i]);
     args.push_back(nullptr);
     ::execv(program.c_str(), args.data());

@@ -263,10 +263,11 @@ def main():
         drawn = sys.platform != "linux" and not blind
         shown = drawn or (linux and not blind)
         mode = "--offscreen" if shown else "--headless"
+        opens = [str(start), "editor"] if MACOS else [str(start)]  # the Mac's start program hands an option on to the command line
         if start and blind:
-            step("start of the application without a picture", str(start), "--headless", "--frames", "2")
+            step("start of the application without a picture", *opens, "--headless", "--frames", "2")
         elif start:
-            step("start of the application", str(start), "--headless", "--frames", "2", "--screenshot", str(work / "start.png"))
+            step("start of the application", *opens, "--headless", "--frames", "2", "--screenshot", str(work / "start.png"))
             picture("the application's first page", work / "start.png")
         if linux:
             entry = pathlib.Path(env["XDG_DATA_HOME"]) / "applications/io.jage.engine.desktop"
