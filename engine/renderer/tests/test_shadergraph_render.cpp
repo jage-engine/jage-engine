@@ -145,7 +145,7 @@ struct Harness {
     struct Object { Placement place; std::uint32_t material; std::uint32_t mesh = 0; std::uint64_t mesh_asset = 0; bool skinned = false; std::uint64_t block = 0; };
     struct SunLight { float pitch = 0, yaw = 0; jage::schema::Color color{1, 1, 1, 1}; };
     // Rows of the square frame, top down
-    bool render(const std::vector<Object>& objects, std::vector<float>& rgba, float time = 1.25f, bool depth_texture = false, bool opaque_texture = false, bool light = false, const rn::Environment* env = nullptr, std::uint32_t msaa = 1, const SunLight* sun = nullptr, float cam_pitch = 0.0f, const rn::RenderSettings* quality = nullptr, std::uint32_t side = kSize) {
+    bool render(const std::vector<Object>& objects, std::vector<float>& rgba, float time = 1.25f, bool depth_texture = false, bool opaque_texture = false, bool light = false, const rn::Environment* env = nullptr, std::uint32_t msaa = 1, const SunLight* sun = nullptr, float cam_pitch = 0.0f, const rn::RenderSettings* quality = nullptr, std::uint32_t side = kSize, bool orthographic = false) {
         rn::link_renderer_components();
         jage::scene::link_builtin_components();
         for (const jage::ecs::Entity e : live) world.destroy(e);
@@ -184,6 +184,8 @@ struct Harness {
             world.get<jage::scene::Transform>(c)->position = {shift[0], shift[1], kCameraZ + shift[2]};
             if (cam_pitch != 0.0f) world.get<jage::scene::Transform>(c)->rotation = rn::quat_from_euler_degrees(cam_pitch, 0, 0);
             rn::Camera* cam = world.get<rn::Camera>(c);
+            cam->orthographic = orthographic;
+            cam->ortho_size = 3;
             cam->fov = 60; cam->msaa = msaa; cam->clear_flags = rn::CameraClearFlags::SolidColor; cam->clear_color = {0, 0, 0, 1}; cam->ev100 = ev100;
         }
         if (light || sun != nullptr) {
@@ -603,6 +605,18 @@ JAGE_TEST(shadergraphrender, scene_depth_and_colour_read_the_copies_upright) {
         JAGE_CHECK(h.render({{top, red}, {{{0, 0, 0}, 0, 8}, transparent("SceneDepth", setting("mode", json::Value("linear01")), 1)}}, img, 1.25f, true, false));
         JAGE_CHECK(close(Harness::at(img, 16, 3), {7.0f / f}, 2e-3f, "scene depth linear01"));
     }
+    const std::uint32_t difference = transparent("SceneDepthDifference", setting("mode", json::Value("raw")), 0);
+    const auto sample = [&](std::uint32_t material, bool ortho, float expected, float tolerance, const char* label) {
+        JAGE_CHECK(h.render({{top, red}, {{{0, 0, 0}, 0, 8}, material}}, img, 1.25f, true, false,
+                            false, nullptr, 1, nullptr, 0.0f, nullptr, kSize, ortho));
+        JAGE_CHECK(close(Harness::at(img, 16, 3), {expected}, tolerance, label));
+    };
+    constexpr float near_m = 0.1f, far_m = 1000.0f, span = far_m - near_m;
+    sample(difference, false, near_m * far_m / span * (1.0f / 5.0f - 1.0f / 7.0f), 1e-5f, "perspective raw difference");
+    sample(depth, true, 7.0f, 2e-3f, "orthographic eye");
+    sample(transparent("SceneDepth", setting("mode", json::Value("raw")), 1), true, (7.0f - near_m) / span, 1e-5f, "orthographic raw");
+    sample(transparent("SceneDepth", setting("mode", json::Value("linear01")), 1), true, 7.0f / far_m, 1e-5f, "orthographic linear01");
+    sample(difference, true, 2.0f / span, 1e-5f, "orthographic raw difference");
     const std::uint32_t colour = transparent("SceneColor", json::Value(json::Object{}), 1);
     JAGE_CHECK(h.render({{top, red}, {{{0, 0, 0}, 0, 8}, colour}}, img, 1.25f, false, true));
     JAGE_CHECK(close(Harness::at(img, 16, 3), {1.0f, 0, 0}, 2e-3f, "scene colour (top)"));

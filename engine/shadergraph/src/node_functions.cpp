@@ -276,7 +276,7 @@ const std::vector<NodeFunction>& table() {
          "{\n    sg_fog_color_density(Position, Color, Density);\n}"},
         {"sg_scene_color", {screen(0, "UV", V4), out(1, "Out", V3, StageMask::Fragment)}, "{\n    Out = sg_sample_scene_color(UV.xy);\n}"},
         {"sg_scene_depth_difference_linear01",
-         {out(0, "Out", F, StageMask::Fragment), screen(1, "SceneUV", V2), bound(2, "PositionVS", V2, Binding::Position, Space::View)},
+         {out(0, "Out", F, StageMask::Fragment), screen(1, "SceneUV", V2), bound(2, "PositionVS", V3, Binding::Position, Space::View)},
          R"({
     float eye = length(PositionVS);
     float fraction = (eye - sg_projection_params.y) / (sg_projection_params.z - sg_projection_params.y);

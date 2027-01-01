@@ -89,16 +89,18 @@ std::string default_value_text(const PortDef& def, ValueType concrete, const Por
         case Binding::Bitangent: return std::string("inputs.") + space_word(space) + "_bitangent";
         case Binding::ViewDirection: return std::string("inputs.") + space_word(space) + "_view_direction";
         case Binding::VertexColor: return "inputs.vertex_color";
-        case Binding::ScreenPosition:
+        case Binding::ScreenPosition: {
             // the screen position modes: normalised, raw, centred, tiled, pixel and clip
+            const std::string part = concrete == ValueType::Vector2 ? ".xy" : "";
             switch (screen) {
-                case ScreenMode::Raw: return "inputs.screen_position";
-                case ScreenMode::Center: return "float4(2.0 * inputs.ndc_position - 1.0, 0.0, 0.0)";
-                case ScreenMode::Tiled: return "float4(frac(float2(sg_screen_params.x / sg_screen_params.y, 1.0) * (2.0 * inputs.ndc_position - 1.0)), 0.0, 0.0)";
-                case ScreenMode::Pixel: return "float4(inputs.pixel_position, 0.0, 0.0)";
-                case ScreenMode::Clip: return "float4(inputs.clip_position, 0.0, 0.0)";
-                default: return "float4(inputs.ndc_position, 0.0, 0.0)";
+                case ScreenMode::Raw: return "inputs.screen_position" + part;
+                case ScreenMode::Center: return "float4(2.0 * inputs.ndc_position - 1.0, 0.0, 0.0)" + part;
+                case ScreenMode::Tiled: return "float4(frac(float2(sg_screen_params.x / sg_screen_params.y, 1.0) * (2.0 * inputs.ndc_position - 1.0)), 0.0, 0.0)" + part;
+                case ScreenMode::Pixel: return "float4(inputs.pixel_position, 0.0, 0.0)" + part;
+                case ScreenMode::Clip: return "float4(inputs.clip_position, 0.0, 0.0)" + part;
+                default: return "float4(inputs.ndc_position, 0.0, 0.0)" + part;
             }
+        }
         case Binding::None: break;
     }
     if (def.color && concrete == ValueType::Vector3) {

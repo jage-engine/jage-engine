@@ -814,10 +814,12 @@ public float3 sg_ndc_with_depth(float3 position, float4x4 clipSpaceTransform) {
 }
 // source: unity2022, own, manual 21 "Graph arithmetic"
 public float sg_linear01_depth(float depth, float4 zBufferParam) {
+    if (!sg_is_perspective()) return lerp(sg_projection_params.y, sg_projection_params.z, depth) * sg_projection_params.w;
     return 1.0 / (zBufferParam.x * depth + zBufferParam.y);
 }
 // source: unity2022, own, manual 21 "Graph arithmetic"
 public float sg_linear_eye_depth(float depth, float4 zBufferParam) {
+    if (!sg_is_perspective()) return lerp(sg_projection_params.y, sg_projection_params.z, depth);
     return 1.0 / (zBufferParam.z * depth + zBufferParam.w);
 }
 // the distance in front of the camera along its view axis
@@ -963,7 +965,8 @@ public float sg_sample_scene_depth(float2 uv) {
         && all(abs(at * gCamera.viewport.xy - sg_fragment_pixel) < 0.5))
         eye = depth_behind(sg_fragment_pixel, sg_fragment_depth, eye);
 #endif
-    float device = camera_graph_depth(eye, sg_depth_params);
+    float device = sg_is_perspective() ? camera_graph_depth(eye, sg_depth_params)
+                                     : (eye - sg_projection_params.y) / (sg_projection_params.z - sg_projection_params.y);
     return copy ? device : 1.0;
 #endif
 }

@@ -2751,6 +2751,22 @@ JAGE_TEST(shadergraph, every_node_kind_compiles_in_each_of_its_choices) {
     JAGE_CHECK(kinds >= 150 && groups >= targets.size() - 1);
 }
 
+// Bug: an open Screen Position input of two channels got four, so Dither and Scene Depth Difference failed to compile until something was connected
+JAGE_TEST(shadergraph, a_node_with_an_open_two_channel_screen_position_compiles) {
+    struct Case { const char* node; const char* mode; int out; };
+    for (const Case& c : {Case{"Dither", "", 2}, Case{"SceneDepthDifference", "linear01", 0}, Case{"SceneDepthDifference", "raw", 0}, Case{"SceneDepthDifference", "eye", 0}}) {
+        sg::Graph g = sg::new_graph(std::string("open-") + c.node + c.mode, sg::TargetMaterial::Unlit);
+        std::string node, base, path, error;
+        json::Value settings = json::Value(json::Object{});
+        if (*c.mode != '\0') settings.set("mode", json::Value(c.mode));
+        for (const std::string& b : g.fragment_blocks) if (g.find_node(b)->setting("descriptor") == "SurfaceDescription.BaseColor") base = b;
+        JAGE_CHECK(sg::add_node(g, c.node, 0, 0, settings, node, error) && sg::connect(g, node, c.out, base, 0, error));
+        const sg::GeneratedShader gen = sg::generate(g, {});
+        JAGE_CHECK(gen.ok && sg::write_generated(gen, path, error));
+        for (const std::string& target : targets_built_here()) JAGE_CHECK(entry_compiles(path, "fsMain", false, target));
+    }
+}
+
 // A graph nobody has edited passes the check on every target the check lists
 JAGE_TEST(shadergraph, a_new_graph_compiles_for_every_listed_target) {
     struct Case { const char* name; sg::TargetMaterial material; sg::ShaderDomain domain; const char* entry; };
