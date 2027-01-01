@@ -816,7 +816,7 @@ void Session::shutdown() {
 
 void Session::touch(std::string_view event) {
     beyond_values_ = ++version_;
-    if (event == "assets") ++assets_revision_;  // every change of the asset index: imports, scans, bakes
+    if (event == "assets") { ++assets_revision_; asset_turns_raised_ = false; }  // every change of the asset index: imports, scans, bakes
     if (event == "files") request_asset_poll();  // an edit, its undo or redo shows with the next frames, not at the watcher's second
     if (event == "volume") ++volumes_revision_;
     if (event == "annotate") ++annotations_revision_;
@@ -1839,6 +1839,7 @@ void Session::take_asset_events() {
     if (assets_ == nullptr) return;
     // the events of a command's scan too: the viewport reads the sprite pages they touch again
     const std::vector<assets::ChangeEvent> events = assets_->take_events();
+    asset_turns_raised_ = asset_turns_raised_ || !events.empty();  // a reader that waited for an import ended it, and no pass counts it
     for (const assets::ChangeEvent& e : events) {
         if (e.type == assets::ChangeEvent::Failed) {
             const auto r = assets_->find(e.id);

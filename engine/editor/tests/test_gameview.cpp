@@ -2632,6 +2632,21 @@ JAGE_TEST(world, the_projects_map_is_back_when_a_tool_closes_or_ends_with_an_err
     JAGE_CHECK(error == "the canvas has no tile 2, 0");
 }
 
+// Bug: a reader that waited for the import of a changed file ended it itself, no pass counted it, and the views kept the old picture.
+JAGE_TEST(gameview, the_import_a_reader_waited_for_changes_the_assets_of_the_session) {
+    const PicturedPanel panel(NamedBy::Model);
+    Editor e(panel.dir.path(), false, true, "game");
+    JAGE_CHECK(panel.ok && e.ok && e.s.assets() != nullptr);
+    if (!panel.ok || !e.ok || e.s.assets() == nullptr) return;
+    JAGE_CHECK(panel.paint(1024, 1));
+    for (const jage::test::HangDeadline deadline; deadline.open() && e.s.assets()->in_flight() == 0; p::sleep_ns(1'000'000)) e.s.poll_assets();
+    const std::uint64_t before = e.s.assets_revision();
+    a::AssetRecord read;
+    JAGE_CHECK(e.s.assets()->ensure_imported_path(panel.source, read) && read.imported && e.s.assets()->in_flight() == 0);
+    e.s.poll_assets();
+    JAGE_CHECK(e.s.assets_revision() != before);
+}
+
 // Bug: in a scene without a streamed world a shader global kept its old picture in the Game view, and another name of a picture its old sampler.
 JAGE_TEST(gameview, a_changed_picture_shows_on_the_renderer_that_is_there_in_edit_and_play) {
     if (!jage::test::require_native_backend("the Game View")) return;

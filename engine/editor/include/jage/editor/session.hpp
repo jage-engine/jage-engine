@@ -1350,7 +1350,7 @@ private:
     bool tools_unsaid_ = false;           // say_missing_tools() waits until every file is listed
     std::int64_t index_retry_ns_ = 0;     // no write of the asset index before it
     std::int64_t index_pause_ns_ = 0;     // since the last write that failed, 0: the last one went well
-    bool asset_turns_raised_ = false;     // by the turns of a pass that is still open
+    bool asset_turns_raised_ = false;     // the panels have not heard of it: by the turns of a pass that is still open, or by a reader
     std::uint64_t assets_revision_ = 0;
     std::uint64_t assets_written_ = ~std::uint64_t{0};
     bool assets_unwritten_ = false;  // the last write of the manifest and the index failed
