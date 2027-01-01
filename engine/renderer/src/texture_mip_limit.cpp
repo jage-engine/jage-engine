@@ -404,11 +404,25 @@ void TextureStore::discard_next(Chain& c) {
 void TextureStore::forget_chain(std::string_view key) {
     const auto it = chains_.find(key);
     if (it == chains_.end()) return;
+    const Chain& c = it->second;
+    std::vector<std::string> files;
+    if (!c.source || !c.source->read)
+        for (std::uint32_t m = 0; m < c.spilled; ++m) files.push_back(spill_path(c.serial, m));
+    if (!files.empty()) {
+        // off the frame, and behind the job that still writes or reads them
+        SpillJob job;
+        job.after = c.reading && level_job_.done ? level_job_.done : c.writing;
+        auto drop = [files = std::move(files)] { for (const std::string& file : files) (void)platform::remove_file(file); };
+        if (jobs::started()) {
+            job.done = std::make_shared<jobs::Counter>();
+            jobs::run(jobs::JobDesc{.name = "texture-mip-remove", .subsystem = "renderer", .fn = std::move(drop), .signal = job.done.get(), .wait_for = job.after.get(), .background = true});
+            spill_jobs_.push_back(std::move(job));
+        } else {
+            drop();
+        }
+    }
     discard_next(it->second);
-    // a spill job still writing a level of this chain leaves its file behind, which release_chains removes with the folder
     cancel_fine(&it->first);
-    if (!it->second.source || !it->second.source->read)
-        for (std::uint32_t m = 0; m < it->second.spilled; ++m) (void)platform::remove_file(spill_path(it->second.serial, m));
     stream_sources_.clear();
     chains_.erase(it);
 }

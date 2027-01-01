@@ -750,7 +750,7 @@ private:
     bool poll_changes();
     std::int64_t mip_until_ = std::numeric_limits<std::int64_t>::max();
     void reset_level_job();
-    struct SpillJob { std::shared_ptr<jobs::Counter> done; rhi::BufferHandle buffer; };
+    struct SpillJob { std::shared_ptr<jobs::Counter> done; rhi::BufferHandle buffer; std::shared_ptr<jobs::Counter> after{}; };  // `after`: what it waits for
     void discard_next(Chain& c);
     void forget_chain(std::string_view key);
     void release_chains();
