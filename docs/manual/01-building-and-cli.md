@@ -832,7 +832,7 @@ Linux checks the floating-point policy and generated documentation against the b
 
 ### Build and test a change
 
-On macOS the engine needs Xcode 27 or newer.
+On macOS the engine needs Xcode 26.6 or newer.
 
 Run commands from the checkout. Use the same preset for configure, build and test. The first
 configure downloads pinned dependencies into `build/_deps`. For a full local run, use the three

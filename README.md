@@ -70,7 +70,7 @@ GitHub Actions builds every release from its tag. The releases page lists the SH
 
 ## Build from source
 
-You need CMake 4, Ninja, Python 3 and a C++ compiler: Xcode 27 or newer on macOS, Visual Studio with clang-cl on Windows, Clang on Linux. The first configure downloads the pinned third-party libraries and the .NET SDK, so it needs a network connection.
+You need CMake 4, Ninja, Python 3 and a C++ compiler: Xcode 26.6 or newer on macOS, Visual Studio with clang-cl on Windows, Clang on Linux. The first configure downloads the pinned third-party libraries and the .NET SDK, so it needs a network connection.
 
 Clone the repository with its full history. The version comes from the Git tags, so a source zip or a shallow clone needs `-DJAGE_VERSION=<version>` at configure time.
 
