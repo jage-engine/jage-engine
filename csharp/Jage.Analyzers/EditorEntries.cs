@@ -19,13 +19,13 @@ namespace Jage.Analyzers
                 o.GlobalOptions.TryGetValue("build_property.JageEditor", out string? value) && value == "true");
             var classes = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorExtensionAttribute", static (_, _) => true,
                 static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
-                                  Type: c.TargetSymbol.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)));
+                                  Type: (INamedTypeSymbol)c.TargetSymbol));
             var commands = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorCommandAttribute", static (_, _) => true,
                 static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
                                   Title: c.Attributes[0].ConstructorArguments.ElementAtOrDefault(1).Value as string ?? "",
                                   Method: (IMethodSymbol)c.TargetSymbol));
             var inspectors = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.InspectorSectionAttribute", static (_, _) => true,
-                static (c, _) => c.Attributes.Select(a => (Class: c.TargetSymbol, Target: a.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol)).ToImmutableArray());
+                static (c, _) => c.Attributes.Select(a => (Class: (INamedTypeSymbol)c.TargetSymbol, Target: a.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol)).ToImmutableArray());
             var folder = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
                 .Select(static (t, _) => Path.GetDirectoryName(t.Path)!).Collect();
             var sheets = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".uss", StringComparison.Ordinal))
@@ -48,16 +48,18 @@ namespace Jage.Analyzers
 
                     """);
                 var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var item in input.Left.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type, StringComparer.Ordinal))
+                foreach (var item in input.Left.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type.ToDisplayString(), StringComparer.Ordinal))
                 {
+                    if (!Constructible(spc, item.Type, "EditorExtension")) continue;
                     names.Add(item.Name);
                     code.Append("            entries.Add(").Append(SymbolDisplay.FormatLiteral(item.Name, true))
-                        .Append(", static () => new ").Append(item.Type).AppendLine("());");
+                        .Append(", static () => new ").Append(item.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("());");
                 }
                 foreach (var item in input.Left.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
                     Command(spc, code, names, item.Name, item.Title, item.Method);
                 foreach (var group in input.Left.Right.Left.OrderBy(g => g[0].Class.ToDisplayString(), StringComparer.Ordinal))
                 {
+                    if (!Constructible(spc, group[0].Class, "InspectorSection")) continue;
                     foreach (var (type, target) in group)
                     {
                         if (target == null) continue;
@@ -76,6 +78,22 @@ namespace Jage.Analyzers
                 code.AppendLine("        }").AppendLine("    }").AppendLine("}");
                 spc.AddSource("EditorEntries.g.cs", code.ToString());
             });
+        }
+
+        private static readonly DiagnosticDescriptor Entry = new("JAGE0028", "Invalid editor class",
+            "Use a public or internal, concrete, non-generic subclass of {0} with an accessible parameterless constructor for '{1}'",
+            "Jage.Correctness", DiagnosticSeverity.Error, true);
+
+        private static bool Constructible(SourceProductionContext spc, INamedTypeSymbol type, string parent)
+        {
+            static bool Accessible(ISymbol s) => s.DeclaredAccessibility is Accessibility.Public or Accessibility.Internal or Accessibility.ProtectedOrInternal;
+            bool valid = !type.IsAbstract && type.InstanceConstructors.Any(c => c.Parameters.Length == 0 && Accessible(c));
+            for (INamedTypeSymbol? t = type; t != null; t = t.ContainingType)
+                valid &= Accessible(t) && !t.IsGenericType && !t.IsFileLocal;
+            for (var t = type.BaseType; valid && t != null; t = t.BaseType)
+                if (t.ToDisplayString() == "Jage.Editor." + parent) return true;
+            spc.ReportDiagnostic(Diagnostic.Create(Entry, type.Locations[0], parent, type.Name));
+            return false;
         }
 
         private static readonly DiagnosticDescriptor Signature = new("JAGE0027", "Invalid editor command",

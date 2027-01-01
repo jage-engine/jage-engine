@@ -1009,6 +1009,28 @@ CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_gam
     CB_CHECK(compiled(b, moved) && find_built_editor_assembly(b.project) == first.editor_assembly);
 }
 
+CODE_BUILD_CASE(editor_classes_report_the_constructor_rule_at_the_declaration, Kind::Parallel) {
+    const auto dir = editor_project("editor-classes");
+    CodeBuild b;
+    b.project = dir.path();
+    b.editor = true;
+    CodeResult result;
+    std::string error;
+    CB_CHECK(p::write_text(p::join(dir.path(), "editor/Classes.cs"), R"(using Jage.Editor;
+[EditorExtension("Missing")] public abstract class AbstractTool : EditorExtension {}
+[EditorExtension("Arg")] public class WithArg : EditorExtension { public WithArg(int n) {} }
+[InspectorSection(typeof(int))] public class PlainClass {}
+public class Container {
+    [InspectorSection(typeof(int))] private class Hidden : InspectorSection {
+        public override void Build(InspectorBuilder b) {}
+    }
+}
+)"));
+    CB_CHECK(timed_build(b, result, error) && result.editor_error.contains("Classes.cs(") && result.editor_error.contains("JAGE0028"));
+    for (const char* name : {"AbstractTool", "WithArg", "PlainClass", "Hidden"}) CB_CHECK(result.editor_error.contains(name));
+    CB_CHECK(!result.editor_error.contains("EditorEntries.g.cs"));
+}
+
 CODE_BUILD_CASE(an_editor_command_has_typed_arguments_and_a_project_name, Kind::Parallel) {
     const jage::test::TempDir dir = editor_project("editor-command");
     CodeBuild b;
