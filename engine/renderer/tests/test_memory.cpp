@@ -55,7 +55,7 @@
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
-#include "../../rhi/tests/forwarding_device.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 #if defined(__APPLE__)
 #include "../../rhi/src/metal/metal_faults.hpp"
 #endif
@@ -63,6 +63,7 @@
 #include "../src/shared_content.hpp"
 #include "depth_reader.hpp"
 #include "refusal.hpp"
+#include "texture_texels.hpp"
 
 namespace rn = jage::renderer;
 
@@ -5859,6 +5860,59 @@ JAGE_TEST(memory, a_load_waits_out_a_pause_of_the_device_with_its_copies) {
         JAGE_CHECK(store.hand_over("after", std::move(after)) != 0);
     }
 #endif
+}
+
+// A texture made and one a script writes while the device pauses after a hang have their texels once it goes on.
+JAGE_TEST(memory, a_texture_of_the_pause_after_a_hang_has_its_texels) {
+    namespace r = jage::rhi;
+    for (const bool hang : {false, true}) {
+        auto native = jage::test::try_create_native_device("textures in a pause", true);
+        if (!jage::test::require_graphics_device(native, "textures in a pause")) return;
+        const auto caps = native->capabilities();
+        if (hang && caps.backend != r::Backend::Metal) return;
+        r::testing::PausableDevice dev(std::move(native), caps);
+        rn::Renderer renderer(dev);
+        std::string error;
+        JAGE_CHECK(renderer.init(error) && error.empty());
+        const std::uint64_t id = renderer.create_texture("written", 16, 16, rn::TextureFormat::RGBA8, false, false);
+        JAGE_CHECK(id != 0 && renderer.apply_texture(id));
+        renderer.submit_texture_uploads();
+        dev.wait_idle();
+        const std::uint64_t refused = dev.refused_submits();
+        dev.pause(hang);
+        const std::vector<rn::Color32> blue(16 * 16, rn::Color32{10, 20, 240, 255});
+        JAGE_CHECK(!dev.takes_work() && renderer.runtime_texture(id)->set_pixels32(0, 0, 16, 16, blue) && renderer.apply_texture(id));
+        renderer.submit_texture_uploads();
+        const std::uint64_t written = renderer.texture_uploads_requested();
+        JAGE_CHECK(!renderer.texture_uploads_done(written));
+        std::array<jage::assets::Image, 2> red;
+        for (std::size_t m = 0; m < red.size(); ++m) {
+            red[m].width = red[m].height = 16u >> m;
+            for (std::uint32_t i = 0; i < red[m].width * red[m].height; ++i) red[m].pixels.insert(red[m].pixels.end(), {240, 20, 10, 255});
+        }
+        const auto asked = dev.asked.load();
+        std::atomic<bool> made{false};
+        std::thread end([&] {
+            until([&] { return made.load() || dev.asked.load() > asked; });
+            dev.resume();
+        });
+        JAGE_CHECK(renderer.textures().add_mips("made", red) != 0);  // two levels take the direct copy path
+        made.store(true);
+        end.join();
+        until([&] { return dev.takes_work(); });
+        renderer.submit_texture_uploads();
+        dev.wait_idle();
+        renderer.submit_texture_uploads();
+        const auto lost = dev.refused_submits() - refused;
+        JAGE_CHECK(renderer.texture_uploads_done(written) && !renderer.texture_upload_failed(written) && lost == 0);
+        std::printf("    %s pause: %llu refused submits, two texture levels and one script write\n", hang ? "injected" : "simulated", static_cast<unsigned long long>(lost));
+        if (lost != 0) continue;  // no read-back of a texture whose transition was refused
+        const auto pixels = jage::renderer_test::texels(dev, renderer.textures().texture(rn::Renderer::texture_reference(id)), 0, 16, 16);
+        JAGE_CHECK(pixels.size() == blue.size() * sizeof(rn::Color32) && std::memcmp(pixels.data(), blue.data(), pixels.size()) == 0);
+        for (std::uint32_t m = 0; m < red.size(); ++m)
+            JAGE_CHECK(jage::renderer_test::texels(dev, renderer.textures().texture("made"), m, red[m].width, red[m].height) == red[m].pixels);
+        dev.wait_idle();
+    }
 }
 
 // A part the frame's thread asks for goes ahead of the loaders that wait for room.

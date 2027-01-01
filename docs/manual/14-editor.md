@@ -2659,7 +2659,12 @@ The C# step's CPU time is the editor's start with the game (38 %), MSBuild (29 %
 
 ## Device loss
 
-The editor has one device: its windows, the Scene view and the Game View's embedded host draw on it (section "Game view"). Every backend reports its loss through `lost_reason()` (chapter 08, "Device loss"): a removed D3D12 device, a lost Vulkan device, and on Metal a queue that takes no more submissions, which happens after a hang or a timeout of a command buffer, also when another process caused it. The editor asks at the start of every frame, and D3D12 then asks the device itself, so a headless editor that submits nothing between edits finds it too.
+When a terrain stroke ends during a graphics pause, its files and collision shapes follow the usual path.
+The editor keeps the changed tiles and the area to copy to the far terrain until the device answers.
+The next update takes the latest heights and surface maps, including the last dabs before release
+(`terrain_tool.the_last_dabs_reach_near_and_far_tiles_after_a_pause`).
+
+The editor has one device: its windows, the Scene view and the Game View's embedded host draw on it (section "Game view"). Every backend reports its loss through `lost_reason()` (chapter 08, "Device loss"): a removed D3D12 device, a lost Vulkan device, and on Metal a queue that takes no more submissions, which happens after a hang or a timeout of a command buffer, also when another process caused it. The editor asks at the start of every frame, and D3D12 then asks the device itself, so a headless editor that submits nothing between edits finds it too. A hang the device survives (Metal; chapter 08, "After a hang") ends nothing: the windows, the Scene view and the Game view keep their pictures while the card does not answer, at most about 5 s, edits and Play Mode go on, and the first frame after it draws what changed. A picture a command asks for in that time says so in a window and waits without one. The test `world.the_scene_view_draws_an_edit_of_the_pause_after_a_hang_once_the_card_answers` compares a move and a creation with the same edits on a running device.
 
 The frame that finds the loss makes a new device and goes on (`EditorApp::renew_device`):
 

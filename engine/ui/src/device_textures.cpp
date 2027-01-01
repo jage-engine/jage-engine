@@ -425,6 +425,7 @@ bool DeviceTextures::stage_copy(std::uint64_t key, std::uint32_t width, std::uin
 }
 
 void DeviceTextures::record_copies(rhi::CommandList& list, std::span<const std::uint64_t> keys, bool bounded) {
+    if (!device_.takes_work()) return;
     const std::uint64_t now = device_.frame_index();
     if (now != copy_frame_) {
         copy_frame_ = now;
@@ -477,6 +478,7 @@ void DeviceTextures::record_copies(rhi::CommandList& list, std::span<const std::
 }
 
 std::uint64_t DeviceTextures::record(rhi::CommandList& list, rhi::FrameUploads::Mode mode) {
+    if (!device_.takes_work()) return 0;
     for (const rhi::TextureHandle t : to_clear_) {
         if (!device_.alive(t)) continue;
         const rhi::TextureBarrier to_target[] = {{t, rhi::ResourceState::Common, rhi::ResourceState::RenderTarget}};
@@ -517,6 +519,7 @@ std::uint64_t DeviceTextures::record(rhi::CommandList& list, rhi::FrameUploads::
 void DeviceTextures::settle() {
     const bool staged = std::any_of(in_place_.begin(), in_place_.end(), [](const auto& e) { return e.second.staged >= 0; });
     if (requests_.empty() && !glyphs_pending() && !staged) return;
+    if (!device_.takes_work()) return;
     rhi::CommandList* list = device_.create_command_list(rhi::QueueType::Graphics, "ui-uploads");
     if (list == nullptr) return;
     list->begin();

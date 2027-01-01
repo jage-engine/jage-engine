@@ -495,6 +495,7 @@ void Renderer::submit_uploads() {
             uploads_in_flight_.erase(uploads_in_flight_.begin(), uploads_in_flight_.begin() + static_cast<std::ptrdiff_t>(ended));
         }
     }
+    if (!device_.takes_work()) return;  // what is staged stays until the pause after a hang is over
     if (!textures_->has_staged() && !textures_->has_pending_barriers()) {
         // an upload whose copies were dropped before a submit (its texture destroyed) waits for nothing more than the ones before it
         if (uploads_in_flight_.empty()) uploads_completed_.store(uploads_requested_, std::memory_order_release);

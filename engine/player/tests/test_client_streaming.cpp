@@ -47,6 +47,7 @@
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
 #include "../../renderer/tests/probe_reader.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 #include "jage/weather/cloud_ground.hpp"
 
 namespace {
@@ -106,8 +107,8 @@ struct Rig {
     std::uint32_t terrain = 0;      // every chunk's height samples along a side, 0 none
     float origin = 0;          // metres of a floating origin along the row
 
-    bool start() {
-        device = jage::test::try_create_native_device("player-client-streaming", true);
+    bool start(const std::function<void()>& opening = {}) {
+        if (!device) device = jage::test::try_create_native_device("player-client-streaming", true);
         if (!device) { std::printf("    skipped: no native graphics device\n"); return false; }
         renderer = std::make_unique<jage::renderer::Renderer>(*device);
         jage::physics::link_physics_components();
@@ -124,6 +125,7 @@ struct Rig {
         const bool ok = renderer->init(error) && sc::generate_synthetic_world(dir.path(), spec, made, error) && project.open(dir.path(), error) && (!changes || changes()) &&
                         (stream.set_read_delay_ns(20'000'000), true) && stream.start(home, *renderer, project, "world", "desktop", false, {}, [this] { if (gate_ns > 0) jage::platform::sleep_ns(gate_ns); }, error);
         if (!ok) std::printf("    %s\n", error.c_str());
+        if (ok && opening) opening();
         for (const jage::test::HangDeadline opens; ok && opens.open() && !stream.started();) if (!frame(&home)) break;
         JAGE_CHECK(ok && stream.started());
         return ok && stream.started();
@@ -175,6 +177,38 @@ bool textured_ground(Rig& rig) {
 }
 
 }  // namespace
+
+JAGE_TEST(client_streaming, opening_a_world_keeps_the_far_tiles_until_the_device_answers) {
+    Rig rig;
+    rig.terrain = 129;
+    auto native = jage::test::try_create_native_device("player-far-tiles", true);
+    if (!jage::test::require_graphics_device(native != nullptr, "a streamed world's far tiles")) return;
+    const auto caps = native->capabilities();
+    auto gpu = std::make_unique<jage::rhi::testing::PausableDevice>(std::move(native), caps);
+    auto& pause = *gpu;
+    rig.device = std::move(gpu);
+    pl::StreamingReport report;
+    if (!rig.start([&] {
+        for (const jage::test::HangDeadline deadline; deadline.open() && !report.terrain && !rig.stream.started();) {
+            if (!rig.frame(&rig.home)) break;
+            if (rig.stream.start_state().stage == pl::StreamStage::Opening) rig.stream.report(report);
+        }
+        JAGE_CHECK(report.terrain && report.far_tiles == 0);
+        pause.pause_for_checks(32);
+        const auto waits = jage::core::frame_load_waits().count;
+        {
+            const jage::core::FrameThread frame("opening a world");
+            for (int i = 0; i < 2; ++i) JAGE_CHECK(rig.frame(&rig.home));
+        }
+        pause.resume();
+        rig.stream.report(report);
+        std::printf("    opening during a pause: %u far tiles, %llu refused submits\n", report.far_tiles, static_cast<unsigned long long>(pause.refused_submits()));
+        JAGE_CHECK(report.far_tiles == 0 && pause.refused_submits() == 0 && jage::core::frame_load_waits().count == waits);
+    })) return;
+    rig.stream.report(report);
+    std::printf("    far tiles after recovery: %u\n", report.far_tiles);
+    JAGE_CHECK(report.far_tiles > 0 && pause.refused_submits() == 0);
+}
 
 JAGE_TEST(client_streaming, finished_chunks_go_in_at_once_in_play_and_behind_a_game_cover) {
     namespace rn = jage::renderer;

@@ -48,7 +48,7 @@
 #include "jage/shadergraph/tools.hpp"
 #include "../../renderer/tests/probe_reader.hpp"
 #include "../../renderer/tests/velocity_reader.hpp"
-#include "../../rhi/tests/forwarding_device.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 #include "slow_producer.hpp"
 #include "jage/shaders/compiler.hpp"
 #include "jage/renderer/test_scene.hpp"
@@ -398,6 +398,36 @@ JAGE_TEST(streamed, ground_out_of_view_has_its_programs_before_the_turn_that_sho
                     t->stats().camera_nodes, static_cast<unsigned long long>(asked));
         JAGE_CHECK(t->stats().camera_nodes != 0 && (named != 0) == ahead && (asked == 0) == ahead);
         rnd.set_threaded_pipelines(false);
+    }
+}
+
+JAGE_TEST(streamed, a_direct_terrain_copy_keeps_its_slot_until_the_pause_ends) {
+    auto native = jage::test::create_native_device("terrain-slot");
+    if (!native) return;
+    const auto caps = native->capabilities();
+    r::testing::PausableDevice dev(std::move(native), caps);
+    std::string error;
+    rn::Renderer rnd(dev);
+    JAGE_CHECK(rnd.init(error));
+    tr::WorldTiles tiles;
+    JAGE_CHECK(tiles.open_synthetic(2, 2, 128, 129, 1, error));
+    auto ground = tr::TerrainRenderer::create(rnd, tiles.terrain(), tiles.grid(), 1, tr::TerrainMaterial{}, error);
+    JAGE_CHECK(ground != nullptr);
+    if (!ground) return;
+    tr::RenderTile tile;
+    JAGE_CHECK(tiles.bake(0, 0, tile, error));
+    for (const bool hang : {false, true}) {
+        if (hang && caps.backend != r::Backend::Metal) break;
+        dev.wait_idle();
+        const auto before = dev.submitted_value(r::QueueType::Graphics);
+        if (hang) dev.pause(true);
+        else dev.pause_for_checks(2);
+        const bool ok = hang ? ground->update(0, 0, {0, 0, 1, 1}, tile.codes, 1, error) : ground->add(tile, error);
+        dev.resume();
+        r::wait_for_pause(dev);
+        std::printf("    %s pause: terrain slot fence %llu, refused %llu\n", hang ? "injected" : "simulated",
+                    static_cast<unsigned long long>(ground->stats().upload_value), static_cast<unsigned long long>(dev.refused_submits()));
+        JAGE_CHECK(ok && ground->stats().upload_value > before && dev.refused_submits() == 0);
     }
 }
 
@@ -4563,10 +4593,9 @@ JAGE_TEST(colour_map_unorm, external_colour_map_rgba8unorm_mips_invalidation_and
 
 namespace {
 // The device as it is; it counts the arrays of a terrain that the watched thread makes.
-class WatchedDevice final : public jage::rhi::testing::ForwardingDevice {
+class WatchedDevice final : public r::testing::PausableDevice {
 public:
-    WatchedDevice(std::unique_ptr<r::Device> inner, const r::Device& real) : ForwardingDevice(std::move(inner), "watched-terrain"), real_(real) {}
-    const r::Capabilities& capabilities() const noexcept override { return real_.capabilities(); }
+    using PausableDevice::PausableDevice;
     r::TextureHandle create_texture(const r::TextureDesc& d, std::span<const std::uint8_t> initial) override {
         const bool of_terrain = d.name == "terrain-slots" || d.name == "terrain-surface" || d.name == "renderer-encoded-array";
         if (of_terrain) ++(jage::platform::current_thread_id() == watched.load() ? here : elsewhere);
@@ -4574,9 +4603,6 @@ public:
     }
     std::atomic<std::uint64_t> watched{0};
     std::atomic<int> here{0}, elsewhere{0};
-
-private:
-    const r::Device& real_;
 };
 }  // namespace
 
@@ -4586,8 +4612,8 @@ JAGE_TEST(surface_hook, a_staged_start_makes_no_array_and_reads_no_file_on_the_f
     if (!native) return;
     const bool slot_device = native->capabilities().binding == r::BindingModel::TextureSlots;  // its frames make them, a part a frame
     namespace p = jage::platform;
-    const r::Device& real = *native;
-    WatchedDevice dev(std::move(native), real);
+    const auto caps = native->capabilities();
+    WatchedDevice dev(std::move(native), caps);
     if (!jage::jobs::started()) jage::jobs::start();
     {
         const jage::test::TempDir dir("terrain-staged-start");
@@ -4634,6 +4660,11 @@ JAGE_TEST(surface_hook, a_staged_start_makes_no_array_and_reads_no_file_on_the_f
         dev.elsewhere = 0;
         tr::StreamedTerrain::stage(beside, *start, 4);
         const jage::test::HangDeadline deadline(120.0);
+        while (!tr::StreamedTerrain::staged(*start) && deadline.open()) std::this_thread::yield();
+        JAGE_CHECK(tr::StreamedTerrain::staged(*start));
+        dev.pause(false);
+        JAGE_CHECK(!tr::StreamedTerrain::step(beside, *start) && dev.here == 0 && dev.refused_submits() == 0);
+        dev.resume();
         int most = 0;
         for (bool done = false; !done && deadline.open(); std::this_thread::yield()) {
             const int made = dev.here;

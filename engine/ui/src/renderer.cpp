@@ -460,6 +460,8 @@ std::uint32_t layout_extent(std::uint32_t pixels, float scale) noexcept {
 }
 
 bool render_document_to_image(Device& dev, Document& doc, Painter& painter, std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t>& out, std::string& error, const Color& clear, const UploadHook& upload, float scale, std::shared_ptr<DeviceTextures> textures) {
+    rhi::wait_for_pause(dev);
+    if (const auto lost = dev.lost_reason(); !lost.empty()) { error = lost; return false; }
     const PictureScope picture;  // its text whole on any clock: settled before the paint, drawn by it
     CanvasRenderer renderer(dev);
     if (!renderer.valid()) { error = renderer.error(); return false; }

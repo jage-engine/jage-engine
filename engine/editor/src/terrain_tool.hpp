@@ -138,10 +138,13 @@ private:
     };
     [[nodiscard]] bool read_package(std::uint32_t unit, std::vector<std::uint8_t>& bytes, streaming::ClientPackage& package, std::string& error) const;
     Unit* unit(std::uint32_t chunk, std::string& error);
+    bool tile_ready(std::uint32_t chunk);
     bool write_tile(std::uint32_t chunk, const Unit& u, std::string& error);
+    bool update_far(const terrain::GlobalRect& changed, std::string& error);
     StreamedWorld& w_;
     std::map<std::uint32_t, std::unique_ptr<Unit>> units_;
     terrain::GlobalRect shown_;   // what show() changed since keep()
+    terrain::GlobalRect far_due_;
     std::uint64_t shown_at_ = 0;  // the residency's transitions when the first change since keep() was shown
 };
 

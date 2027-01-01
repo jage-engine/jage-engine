@@ -600,8 +600,9 @@ bool WindowHost::present(HostWindow& w, float dt, bool force) {
     if (update_tooltip(w, dt)) paint = true;
     if (w.doc->update(dt)) paint = true;
     sync_cursor(w);
-    w.dirty = false;
-    if (!paint) return false;
+    w.dirty = paint && !desc_.headless && device_ != nullptr && !device_->takes_work();
+    if (w.dirty) rests_ = true;
+    if (!paint || w.dirty) return false;
     painted_ = true;
     ++repaints_;
     if (!desc_.headless) render(w);
@@ -617,6 +618,7 @@ bool WindowHost::frame(float dt) {
 
 double WindowHost::idle_wait(double heartbeat) const {
     if (painted_ || quit_) return 0;
+    if (rests_) return std::min(heartbeat, 1.0 / 60);
     double wait = heartbeat;
     for (const auto& w : windows_) {
         if (w->dirty || w->doc->has_active_transitions()) return 0;

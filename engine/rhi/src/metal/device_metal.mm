@@ -1074,7 +1074,7 @@ public:
     std::uint64_t refused_submits() const noexcept override { return refused_submits_.load(std::memory_order_acquire); }
     std::string lost_reason() const override { return lost_->get(); }
     GpuPauses gpu_pauses() const override { return guard_->pauses(platform::monotonic_ns()); }
-    bool takes_work() override { return gpu_answers(); }
+    bool takes_work() override { return gpu_answers() || !lost_->get().empty(); }
     void each_memory_resource(MemoryVisitFn visit, void* ctx) const override {
         textures_.each_held([&](const MetalTexture& t, bool alive) {
             if (!t.external && t.texture != nil) visit(ctx, MemoryResourceEntry{t.name, t.allocated_bytes, 0, MemoryUse::Kind::Texture, !alive});

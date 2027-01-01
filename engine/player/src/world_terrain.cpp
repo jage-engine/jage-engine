@@ -185,6 +185,7 @@ void stage_world_terrain(renderer::Renderer& renderer, const scene::Project& pro
 
 bool step_world_terrain(renderer::Renderer& renderer, PreparedWorldTerrain& prepared) {
     if (!prepared.present) return true;
+    if (!renderer.device().takes_work()) return false;
     return !bind_surface_texture(renderer.textures(), prepared) && terrain::StreamedTerrain::step(renderer, *prepared.stream);
 }
 

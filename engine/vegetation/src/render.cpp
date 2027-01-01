@@ -478,6 +478,7 @@ bool TableStart::run(std::int64_t slice_ns, std::string& error) {
     JAGE_PROFILE_ZONE("vegetation.start", "vegetation");
     const std::int64_t began = platform::monotonic_ns();
     for (;;) {
+        if (slice_ns > 0 && !impl_->rnd.device().takes_work()) return false;
         switch (step(error)) {
             case Step::Done: return true;
             case Step::Failed: return false;

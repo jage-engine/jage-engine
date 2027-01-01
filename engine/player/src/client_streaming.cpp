@@ -566,6 +566,7 @@ struct ClientStreaming::Impl {
     [[nodiscard]] bool open_step(ecs::World& world, std::string& error) {
         if (!waits && !starting->ended.load(std::memory_order_acquire)) return false;
         if (gate) gate();  // the steps make the renderer's objects and the streamer the render thread uploads from
+        if (!waits && !renderer->device().takes_work()) return false;
         switch (phase) {
             case Phase::Preparing:
                 if (!starting->ok) { error = starting->error; return false; }

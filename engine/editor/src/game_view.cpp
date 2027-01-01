@@ -984,6 +984,7 @@ void GameView::rest_unseen() {
 
 bool GameView::present(float dt, std::string& error) {
     const StateMarksScope as_player(s_.playing() ? s_.play_caller() : CallerMarks{}, s_.playing());
+    if (device_ != nullptr && !device_->takes_work()) { drawn_ = false; return true; }  // the pause after a hang: the picture before it stays
     if (source_ != "game" || !visible_) {
         if (host_ && sequence_preview(s_).waiting) host_->upload_without_picture();
         return true;
@@ -1222,6 +1223,8 @@ bool GameView::render_now(std::string& error, std::vector<std::uint8_t>* capture
     if (waits_for_play()) { error = "the streamed world " + s_.world_editing()->world + " shows in the Scene view; the Game view shows it in Play Mode"; return false; }
     if (!host_ && s_.in_window() && !scene_view(s_).shaders_ready()) { error = "the shaders are still being prepared: the Game view shows no picture yet"; return false; }
     if (!ensure_host(error)) return false;
+    if (!s_.in_window()) rhi::wait_for_pause(*device_);
+    else if (!device_->takes_work()) { error = "the graphics card does not answer after a hang: the Game view draws again within seconds"; return false; }
     // a capture in play mode settles in-flight greybox combines before the draw, as SceneView::render_now does
     if (settle && s_.playing() && s_.world() != nullptr) (void)csg::update_combines(*s_.world(), true);
     const auto frame = [&](bool steps = true) {

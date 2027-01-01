@@ -529,6 +529,7 @@ void StreamedWorld::open_step() {
 #if JAGE_PLAYER_TERRAIN  // the server profile, whose editor the Python package holds, draws none
     constexpr std::size_t kFarTilesPerFrame = 4;
     player::PreparedWorld& p = *prepared_;
+    if (s.open_world_in_background && !renderer_->device().takes_work()) return;
     std::string error;
     if (p.terrain.present && !terrain.terrain) {
         if (s.open_world_in_background && !player::step_world_terrain(*renderer_, p.terrain)) return;  // a job lays its layers out, its textures come one a frame

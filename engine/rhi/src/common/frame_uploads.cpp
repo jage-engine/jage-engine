@@ -145,6 +145,7 @@ FrameUploads::Slot* FrameUploads::frame_slot() {
 }
 
 std::uint64_t FrameUploads::record(CommandList& list, Mode mode) {
+    if (!device_.takes_work()) return 0;  // the list will be refused: everything stays queued
     // the last record's staging: its list was submitted since, and the device defers the release past its frame
     if (staging_.valid()) device_.destroy(std::exchange(staging_, BufferHandle{}));
     struct Band { Request* rq; std::uint32_t level, first, rows, pitch; std::uint64_t offset; std::size_t source; };

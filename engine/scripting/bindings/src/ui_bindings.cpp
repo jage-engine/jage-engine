@@ -3800,7 +3800,7 @@ void draw_targets() {
         drawn.push_back(d);
     }
     auto& panels = s.target_lists;
-    if (drawn.empty() || !ensure_hdr_canvas()) { panels.clear(); return; }
+    if (drawn.empty() || !r->device().takes_work() || !ensure_hdr_canvas()) { panels.clear(); return; }
     if (r->has_staged_texture_ops()) render_apply_staged(*r);
     const bool mips = render_settings_bound().world_panel_mips;
     s.change_levels.clear();

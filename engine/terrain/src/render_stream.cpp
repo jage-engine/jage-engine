@@ -42,6 +42,7 @@ struct StreamedTerrain::Impl {
     scene::WorldTerrain near_t, far_t;
     scene::WorldGrid grid, far_grid;
     std::unique_ptr<TerrainRenderer> near, far_r;
+    rhi::Device* device = nullptr;
     mutable std::mutex mutex;
     std::unordered_map<std::uint32_t, std::unique_ptr<Tile>> tiles;  // by chunk, under the mutex
     std::deque<std::uint32_t> order;                                 // chunks in request order, built ones leave at their upload
@@ -193,7 +194,7 @@ bool make_pool(StreamedTerrain::Prepared::Staging& s, rhi::Device& device, const
 }  // namespace
 
 bool StreamedTerrain::step(renderer::Renderer& r, Prepared& prepared) {
-    if (!staged(prepared)) return false;
+    if (!staged(prepared) || !r.device().takes_work()) return false;
     if (prepared.staging == nullptr || !prepared.staging->ok) return true;
     Prepared::Staging& s = *prepared.staging;
     const detail::StagedTerrainMaterial& made = *s.made;
@@ -236,6 +237,7 @@ std::unique_ptr<StreamedTerrain> StreamedTerrain::create(renderer::Renderer& r, 
     }
     std::unique_ptr<Impl> impl = std::move(prepared->impl);
     Impl& m = *impl;
+    m.device = &r.device();
     m.near = TerrainRenderer::create(r, m.near_t, m.grid, slots, prepared->material, error);
     if (m.near == nullptr) return nullptr;
     // the layers' texels are copied: their memory goes on a job
@@ -417,6 +419,7 @@ bool StreamedTerrain::update_far(std::uint32_t x0, std::uint32_t z0, std::uint32
 void StreamedTerrain::upload(std::int64_t until_ns) {
     JAGE_PROFILE_ZONE("terrain.stream.upload", "terrain");
     Impl& m = *impl_;
+    if (m.device != nullptr && !m.device->takes_work()) return;
     const std::lock_guard lock(m.mutex);
     std::erase_if(m.retired, [](const std::unique_ptr<Impl::Tile>& t) { return t->done.done(); });
     for (const auto& [cx, cz] : m.leaving) { m.near->remove(cx, cz); ++m.c.removed; }

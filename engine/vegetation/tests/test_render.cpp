@@ -12,6 +12,8 @@
 
 #include "../../renderer/tests/probe_reader.hpp"
 #include "../../renderer/tests/velocity_reader.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "front_bend.hpp"
 #include "gpu_stage.hpp"
 #include "render_scene.hpp"
@@ -311,7 +313,9 @@ JAGE_TEST(table, a_table_made_in_parts_is_the_one_made_at_once_and_reads_no_file
     namespace a = jage::assets;
     Gpu g;
     if (!g.start("a plant table in parts")) return;
-    rn::Renderer r(*g.dev);
+    const auto caps = g.dev->capabilities();
+    jage::rhi::testing::PausableDevice dev(std::move(g.dev), caps);
+    rn::Renderer r(dev);
     std::string error;
     JAGE_CHECK(r.init(error));
     const jage::test::TempDir tmp("plant-parts");
@@ -384,6 +388,19 @@ JAGE_TEST(table, a_table_made_in_parts_is_the_one_made_at_once_and_reads_no_file
     int made = 0, waits = 0;
     {
         vg::TableStart start(r, db, table, prepared, "parts");
+        for (; made < 2; ++made) JAGE_CHECK(start.step(error) == vg::TableStart::Step::Made);
+        for (const jage::test::HangDeadline wait; wait.open() && !start.laid_out();) p::sleep_ns(1'000'000);
+        JAGE_CHECK(start.laid_out());
+        const auto before = jage::core::frame_load_waits().count;
+        dev.pause_for_checks(2);
+        {
+            const jage::core::FrameThread frame("starting vegetation");
+            JAGE_CHECK(!start.run(4'000'000, error) && error.empty());
+        }
+        dev.resume();
+        const auto blocked = jage::core::frame_load_waits().count - before;
+        std::printf("    vegetation during a pause: %llu frame waits, %llu refused submits\n", static_cast<unsigned long long>(blocked), static_cast<unsigned long long>(dev.refused_submits()));
+        JAGE_CHECK(blocked == 0 && dev.refused_submits() == 0);
         for (const jage::test::HangDeadline wait; wait.open();) {
             const vg::TableStart::Step step = start.step(error);
             if (step == vg::TableStart::Step::Made) ++made;

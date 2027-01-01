@@ -92,9 +92,7 @@ void LoadUploads::wait_for_room() {
 
 // A paused device refuses every list, and a part refused twice stays without its contents.
 void LoadUploads::wait_for_device() {
-    if (device_.takes_work()) return;
-    const core::LoadWait here("the graphics card after a hang");
-    while (!device_.takes_work() && device_.lost_reason().empty()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    rhi::wait_for_pause(device_);
 }
 
 bool LoadUploads::wait(const Ticket& t) {

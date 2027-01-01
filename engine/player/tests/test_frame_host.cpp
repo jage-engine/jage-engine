@@ -60,6 +60,7 @@
 #include "jage/platform/termination.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
+#include "jage/player/annotate.hpp"
 #include "jage/player/capture.hpp"
 #include "jage/player/lifecycle.hpp"
 #include "jage/player/player.hpp"
@@ -96,7 +97,7 @@
 #include "jage/vfx/particle_graph.hpp"
 #include "jage/vfx/vfx.hpp"
 
-#include "../../rhi/tests/forwarding_device.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 
 #if defined(__APPLE__)
 #include "../../rhi/src/metal/metal_faults.hpp"
@@ -6612,10 +6613,9 @@ JAGE_TEST(streamed_assets_tsan, affine_flipped_census_empty_cache_and_built_read
 
 namespace {
 // The owner's device behind an external backend with the platform's capabilities; it counts the calls nobody but the owner makes.
-class FrameCountingDevice final : public jage::rhi::testing::ForwardingDevice {
+class FrameCountingDevice final : public jage::rhi::testing::PausableDevice {
 public:
-    FrameCountingDevice(std::unique_ptr<jage::rhi::Device> inner, jage::rhi::Capabilities caps) : ForwardingDevice(std::move(inner), "frame-counting"), caps_(std::move(caps)) {}
-    const jage::rhi::Capabilities& capabilities() const noexcept override { return caps_; }
+    using PausableDevice::PausableDevice;
     bool lose_on_begin = false;
     std::string lost_reason() const override {
         if (lose_on_begin && open.load()) return "D3D12 wait on queue 0: no progress";
@@ -6643,9 +6643,6 @@ public:
     std::atomic<bool> owner{false}, in_pump{false}, open{false};
     // the host's own calls, [0] outside pump and [1] inside it; nested: a begin_frame while a frame was open
     std::atomic<std::uint64_t> begins[2]{}, ends[2]{}, presents{0}, nested{0};
-
-private:
-    jage::rhi::Capabilities caps_;
 };
 
 // The platform's device of an embedded host's owner; null, said once, on a machine without one.
@@ -6944,6 +6941,187 @@ JAGE_TEST(frame_host, a_fence_loss_at_frame_open_stops_the_player_before_drawing
         }
     }
     jage::jobs::stop();
+}
+
+// Only drawing rests in the pause after a hang: an object moved and one made meanwhile stand in the picture after it.
+JAGE_TEST(frame_host, what_a_game_changes_in_the_pause_after_a_hang_stands_in_the_picture_after_it) {
+    const ClockGuard clocks;
+    const HostFlagsReset flags;
+    jage::renderer::link_renderer_components();
+    const JageApi& api = jage::scripting::api();
+    for (const bool hang : {false, true}) {
+        const std::unique_ptr<jage::rhi::Device> device = owner_device(true);
+        if (device == nullptr) { JAGE_CHECK(refuses_without_a_device()); return; }
+        if (hang && device->capabilities().backend != jage::rhi::Backend::Metal) return;
+        auto* counting = static_cast<FrameCountingDevice*>(device.get());
+        jage::jobs::start();
+        {
+            jage::ecs::World world;
+            const auto at = [](float x, float y, float z) {
+                jage::scene::Transform t{};
+                t.position = {x, y, z};
+                return t;
+            };
+            const auto place = [&](jage::ecs::Entity e, const jage::scene::Transform& t) {
+                world.set<jage::scene::Transform>(e, t);
+                world.set<jage::scene::LocalToWorld>(e, jage::scene::LocalToWorld{jage::scene::local_matrix(t)});
+            };
+            const jage::ecs::Entity cam = world.create();
+            place(cam, at(0, 0, 5));
+            jage::renderer::Camera c{};
+            c.main = true;
+            c.far_plane = 50.0f;
+            c.clear_flags = jage::renderer::CameraClearFlags::SolidColor;
+            c.clear_color = {0.05f, 0.1f, 0.7f, 1.0f};
+            world.set<jage::renderer::Camera>(cam, c);
+            EmbedOwner owner{device.get(), counting};
+            pl::Host host(embedded_options());
+            const bool embedded = embed_on(host, owner, &world, nullptr);
+            JAGE_CHECK(embedded);
+            if (!embedded) { jage::jobs::stop(); return; }
+            const std::uint64_t mesh = api.mesh_create("pause-quad", 10);
+            const float pos[] = {-0.7f, -0.7f, 0.0f, 0.7f, -0.7f, 0.0f, 0.7f, 0.7f, 0.0f, -0.7f, 0.7f, 0.0f};
+            const float nrm[] = {0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f};
+            const float uv[] = {0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+            const std::uint32_t idx[] = {0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2};
+            JAGE_CHECK(mesh != 0 && api.mesh_set(mesh, 0u, pos, 4, 0, 0) == 1 && api.mesh_set(mesh, 1u, nrm, 4, 0, 0) == 1 && api.mesh_set(mesh, JAGE_MESH_UV0, uv, 4, 0, 0) == 1);
+            JAGE_CHECK(api.mesh_set(mesh, JAGE_MESH_INDICES, idx, 12, 0, 0) == 1 && api.mesh_recalculate(mesh, JAGE_MESH_BOUNDS) == 1);
+            const std::uint64_t mat = api.material_create("Unlit", 5, 0);
+            const float red[4] = {1.0f, 0.05f, 0.05f, 1.0f};
+            JAGE_CHECK(mat != 0 && api.material_set(mat, JAGE_MATERIAL_COLOR, "_BaseColor", 10, red) == 1);
+            const auto quad = [&](float x, float y) {
+                const jage::ecs::Entity e = world.create();
+                place(e, at(x, y, 0));
+                jage::renderer::MeshRenderer mr{};
+                mr.mesh.id = mesh;
+                mr.material.id = mat;
+                world.set<jage::renderer::MeshRenderer>(e, mr);
+                return e;
+            };
+            const auto red_at = [](const std::vector<std::uint8_t>& shot, std::uint32_t x, std::uint32_t y) {
+                return shot.size() == 64u * 64u * 4u && rgba_at(shot, 64, x, y)[0] > 180 && rgba_at(shot, 64, x, y)[1] < 70;
+            };
+            const auto snap = [&] {
+                std::vector<std::uint8_t> shot;
+                std::uint32_t w = 0, h = 0;
+                host.capture_next_frame();
+                embedded_frame(host, owner);
+                if (!host.captured(shot, w, h)) shot.clear();
+                return shot;
+            };
+            const jage::ecs::Entity moved = quad(-1.5f, 0.0f);  // about pixel 15, 32
+            std::vector<std::uint8_t> shot;
+            for (const jage::test::HangDeadline deadline(kRunHangSeconds); deadline.open() && !red_at(shot, 15, 32);) shot = snap();
+            JAGE_CHECK(red_at(shot, 15, 32) && !red_at(shot, 48, 15) && !red_at(shot, 15, 48));
+            device->wait_idle();
+            const std::uint64_t drawn = host.report().frames, refused = device->refused_submits();
+            counting->pause(hang);
+            JAGE_CHECK(!device->takes_work());
+            world.advance_tick();
+            place(moved, at(1.5f, 1.5f, 0));
+            (void)quad(-1.5f, -1.5f);
+            for (int f = 0; f < 3; ++f) embedded_frame(host, owner);
+            const std::uint64_t in_pause = host.report().frames - drawn, lost = device->refused_submits() - refused;
+            counting->resume();
+            for (const jage::test::HangDeadline deadline; deadline.open() && !device->takes_work();) embedded_frame(host, owner);
+            shot = snap();
+            std::printf("    %s pause: %llu pictures and %llu refused submits in it; after it the moved object %s, the made one %s\n", hang ? "an injected" : "a simulated", static_cast<unsigned long long>(in_pause),
+                        static_cast<unsigned long long>(lost), red_at(shot, 48, 15) && !red_at(shot, 15, 32) ? "stands" : "is missing", red_at(shot, 15, 48) ? "stands" : "is missing");
+            JAGE_CHECK(in_pause == 0 && lost == 0);
+            JAGE_CHECK(red_at(shot, 48, 15) && !red_at(shot, 15, 32) && red_at(shot, 15, 48));
+        }
+        jage::jobs::stop();
+    }
+}
+
+JAGE_TEST(frame_host, a_panel_changed_once_in_a_pause_repaints_its_texture_on_recovery) {
+    const ClockGuard clocks;
+    const HostFlagsReset flags;
+    jage::renderer::link_renderer_components();
+    const auto device = owner_device(true);
+    if (!device) return;
+    auto* gpu = static_cast<FrameCountingDevice*>(device.get());
+    jage::jobs::ScopedStart jobs;
+    jage::ecs::World world;
+    EmbedOwner owner{gpu, gpu};
+    pl::Host host(embedded_options());
+    const bool ready = embed_on(host, owner, &world, nullptr);
+    JAGE_CHECK(ready);
+    if (!ready) return;
+    const JageApi& api = jage::scripting::api();
+    const auto target = api.render_texture_create("panel", 5, 64, 64);
+    const auto read = api.texture_create("pixel", 5, 1, 1, JAGE_TEXTURE_RGBA8, 0, 0);
+    const auto doc = api.ui_document_create(64.0f, 64.0f);
+    JAGE_CHECK(target && read && doc);
+    JageUiPanel panel{};
+    panel.target_texture = target;
+    panel.clear = 1;
+    panel.clear_a = panel.scale = 1.0f;
+    const auto red = [&] {
+        std::uint8_t pixel[4]{};
+        JAGE_CHECK(api.texture_read_render(target, 32, 32, 1, 1, read, 0, 0) == 1);
+        JAGE_CHECK(api.texture_pixels(read, 0, 0, 0, 1, 1, pixel, 0) == 1);
+        owner.end();
+        return static_cast<unsigned>(pixel[0]);
+    };
+    for (const bool hang : {false, true}) {
+        if (hang && device->capabilities().backend != jage::rhi::Backend::Metal) break;
+        panel.clear_r = 0;
+        api.ui_document_set_panel(doc, &panel);
+        embedded_frame(host, owner);
+        JAGE_CHECK(jage::scripting::bindings::ui_targets_submitted() != 0 && red() < 40);
+        gpu->wait_idle();
+        const auto refused = gpu->refused_submits();
+        gpu->pause(hang);
+        JAGE_CHECK(!gpu->takes_work());
+        panel.clear_r = 1;
+        api.ui_document_set_panel(doc, &panel);
+        embedded_frame(host, owner);
+        const auto during = jage::scripting::bindings::ui_targets_submitted();
+        gpu->resume();
+        jage::rhi::wait_for_pause(*gpu);
+        embedded_frame(host, owner);
+        const auto after = jage::scripting::bindings::ui_targets_submitted();
+        const auto value = red();
+        std::printf("    %s pause: panel refused %llu, first red channel %u\n", hang ? "injected" : "simulated",
+                    static_cast<unsigned long long>(gpu->refused_submits() - refused), value);
+        JAGE_CHECK(during == 0 && gpu->refused_submits() == refused && after != 0 && value > 180);
+    }
+    api.ui_document_destroy(doc);
+    api.texture_destroy(read);
+    api.texture_destroy(target);
+    owner.end();
+}
+
+JAGE_TEST(frame_host, a_command_captures_the_held_frame_after_the_pause) {
+    const ClockGuard clocks;
+    const HostFlagsReset flags;
+    jage::renderer::link_renderer_components();
+    const auto device = owner_device(true);
+    if (!device) return;
+    auto* gpu = static_cast<FrameCountingDevice*>(device.get());
+    jage::jobs::ScopedStart jobs;
+    MainWorld main;
+    EmbedOwner owner{gpu, gpu};
+    pl::Host host(embedded_options());
+    const bool ready = embed_on(host, owner, &main.world, &main.document);
+    JAGE_CHECK(ready);
+    if (!ready) return;
+    const auto doc = green_quarter();
+    JAGE_CHECK(doc != 0);
+    embedded_frame(host, owner);
+    std::vector<std::uint8_t> pixels;
+    std::uint32_t w = 0, h = 0;
+    pl::annotate::Telemetry telemetry;
+    std::string error;
+    const auto refused = gpu->refused_submits();
+    gpu->pause_for_checks(2);
+    const bool ok = pl::detail::recapture_capture_frame(host, false, pixels, w, h, telemetry, error);
+    gpu->resume();
+    std::printf("    held frame: %zu bytes, %llu refused submits\n", pixels.size(), static_cast<unsigned long long>(gpu->refused_submits() - refused));
+    JAGE_CHECK(ok && gpu->refused_submits() == refused && w == 64 && h == 64 && pixels.size() == 64u * 64u * 4u && rgba_at(pixels, w, 10, 10)[1] > 200);
+    jage::scripting::api().ui_document_destroy(doc);
+    owner.end();
 }
 
 JAGE_TEST(frame_host, an_embedded_host_never_begins_ends_or_presents_the_owners_device) {
@@ -7350,7 +7528,14 @@ JAGE_TEST(frame_host, a_tier_change_draws_its_hidden_frame_in_pump_and_nowhere_e
         options.change_tiers = {{2, "low"}};
         pl::Host host(options);
         if (embed_on(host, owner, &main.world, &main.document)) {
-            for (int f = 0; f < 120 && (host.report().quality_changes.empty() || host.report().quality_changes.back().commit_frame == 0); ++f) embedded_frame(host, owner);
+            embedded_frame(host, owner);
+            embedded_frame(host, owner);
+            counting->pause_for_checks(16);
+            embedded_frame(host, owner);
+            std::printf("    paused pump: %zu tier requests taken, %llu hidden frames\n", host.report().quality_changes.size(), static_cast<unsigned long long>(counting->begins[1].load()));
+            JAGE_CHECK(host.report().quality_changes.empty() && counting->begins[1] == 0 && counting->refused_submits() == 0);
+            counting->resume();
+            for (int f = 2; f < 120 && (host.report().quality_changes.empty() || host.report().quality_changes.back().commit_frame == 0); ++f) embedded_frame(host, owner);
             const bool committed = !host.report().quality_changes.empty() && host.report().quality_changes.back().commit_frame != 0;
             embedded_frame(host, owner);
             std::printf("    tier change %s at frame %llu (quality tier %s); the host's begin/end inside pump %llu/%llu, outside %llu/%llu, present %llu, nested %llu\n",

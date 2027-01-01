@@ -23,6 +23,7 @@
 #include "jage/test/start.hpp"
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
+#include "pausable_device.hpp"
 
 #if defined(__APPLE__)
 #include "../src/metal/metal_faults.hpp"
@@ -1803,6 +1804,27 @@ void a_banded_astc_texture_arrives_whole(r::Device& d) {
 }
 
 }  // namespace
+
+JAGE_TEST(null, a_frame_upload_keeps_its_bands_during_a_pause) {
+    auto inner = null_device();
+    if (!inner) return;
+    const auto caps = inner->capabilities();
+    r::testing::PausableDevice dev(std::move(inner), caps);
+    r::FrameUploads uploads(dev, 1024);
+    const auto pixels = upload_bytes(1024, 17);
+    const auto ticket = uploads.texture(rgba(16, 16), pixels);
+    auto* list = dev.create_command_list(r::QueueType::Graphics, "paused-upload");
+    dev.pause(false);
+    list->begin();
+    JAGE_CHECK(uploads.record(*list, r::FrameUploads::Mode::Bounded) == 0 && !uploads.ready(ticket) && uploads.pending_bytes() == pixels.size());
+    list->end();
+    dev.resume();
+    JAGE_CHECK(upload_frame(dev, uploads, list, r::FrameUploads::Mode::Bounded) == pixels.size());
+    const auto texture = uploads.take(ticket);
+    JAGE_CHECK(texture.valid() && read_texture(dev, texture, 16, 16, r::ResourceState::ShaderRead) == pixels);
+    if (texture.valid()) dev.destroy(texture);
+    dev.destroy_command_list(list);
+}
 
 JAGE_TEST(null, a_copy_asked_first_goes_ahead_of_an_image_in_bands) { if (auto d = null_device()) a_first_copy_behind_an_image(*d); }
 JAGE_TEST(null, a_banded_astc_texture_arrives_whole) { if (auto d = null_device()) a_banded_astc_texture_arrives_whole(*d); }

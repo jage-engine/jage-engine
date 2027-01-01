@@ -873,6 +873,7 @@ struct GpuPauses {
     std::int64_t ns = 0;  // all of them together, a running one up to now
 };
 [[nodiscard]] std::string pauses_text(const GpuPauses& pauses);  // for a run's last lines; empty without a pause
+void wait_for_pause(Device& device);  // until the device takes work or is lost: for a call that cannot keep its work
 
 struct GpuRun;  // jage/rhi/gpu_runs.hpp
 
@@ -1017,7 +1018,7 @@ public:
     [[nodiscard]] virtual std::string lost_reason() const { return {}; }
     // The pauses after a hang so far; only Metal goes on after one, on every other API the first hang loses the device.
     [[nodiscard]] virtual GpuPauses gpu_pauses() const { return {}; }
-    // False while such a pause refuses every submit; asks the card when that is due, so a thread that can wait keeps its work and asks again.
+    // False while such a pause refuses every submit: a frame rests and a loader keeps its work. Asks the card when that is due; true once the device is lost.
     [[nodiscard]] virtual bool takes_work() { return true; }
     // Reads the kernel's table (about a millisecond): for reports, tests and rhi-info, not for every frame.
     [[nodiscard]] virtual TimelineObjects timeline_objects() const { return {}; }

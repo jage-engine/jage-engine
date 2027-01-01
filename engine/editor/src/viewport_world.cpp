@@ -2928,6 +2928,7 @@ bool SceneView::draw_in_frame(std::string& error) {
         }
     }
     if (!stale() && !pictures_waiting()) return true;
+    if (!device_->takes_work()) return true;  // the pause after a hang: the picture before it stays
     renderer_->set_stand_in_surfaces(s_.in_window() && !s_.playing() && !picture_ && !reads_back_);  // a picture read back waits for the programs instead
     JAGE_PROFILE_ZONE("editor.viewport.render", "editor");
     renderer_->set_whole_frames(whole_);
@@ -3539,6 +3540,8 @@ bool SceneView::render_now(std::string& error, bool settle, bool wait) {
     if (!ensure_renderer(error, asked || renderer_ == nullptr || project_ != s_.project_folder())) return false;
     if (in_steps) return true;  // the renderer's start had this frame, the next one draws
     if (!stale() && !pictures_waiting() && display_.valid()) return true;
+    if (!s_.in_window()) r::wait_for_pause(*device_);
+    else if (!device_->takes_work()) { error = "the graphics card does not answer after a hang: the Scene view draws again within seconds"; return false; }
     if (s_.close_device_frame) s_.close_device_frame();  // the editor's frame a gate call opened ends first
     const auto frame = [&] {
         device_->begin_frame();

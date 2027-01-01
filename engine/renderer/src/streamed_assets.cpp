@@ -5737,6 +5737,7 @@ std::uint64_t StreamedAssets::Impl::upload_batch(bool urgent, std::uint64_t spen
 void StreamedAssets::upload(const FrameTime& time) {
     JAGE_PROFILE_ZONE("stream.assets.upload", "renderer");
     Impl& m = *impl_;
+    if (!m.renderer.device().takes_work()) return;
     m.until = time.until();
     m.renderer.textures().mip_deadline(m.until);
     m.take_order();

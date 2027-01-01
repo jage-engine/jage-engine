@@ -1040,6 +1040,7 @@ std::uint64_t TextureStore::submit_upload_list(rhi::CommandList* list) {
 }
 
 std::uint64_t TextureStore::submit_copies(rhi::CommandList* list) {
+    rhi::wait_for_pause(device_);  // a refused copy would leave its texture without texels
     rhi::CommandList* lists[] = {list};
     const std::uint64_t value = device_.submit(rhi::QueueType::Graphics, lists);
     // the next graphics submit waits for these copies on the GPU: Metal orders a read through the bindless tables by no commit order

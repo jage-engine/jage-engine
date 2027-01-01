@@ -3685,6 +3685,10 @@ never waits behind the bytes of a load. What it may hold is what is free ("What 
 - A device that pauses after a hang refuses every list (chapter 08, "After a hang"). A batch waits before it
   submits until the device takes work again, on its own thread and under the name "the graphics card after a
   hang"; the device's loss ends the wait with Failed. A part refused twice would stay without its contents.
+  The frame's own queues keep what they hold for the first frame after the pause: a runtime texture's writes
+  (`submit_texture_uploads`), a streamed asset's levels, the UI's images and glyph pages and a streamed
+  terrain's tiles. A direct copy of a mip chain waits in `TextureStore::submit_copies`. The test
+  `memory.a_texture_of_the_pause_after_a_hang_has_its_texels` reads back both levels and a script's write.
 - Staging comes back when the copies' value completed, asked at every reserve, not at a frame's start: a
   load of any size runs while no frame passes. A part larger than what is free waits until nothing else is on
   its way and goes alone. Who waits, waits in line; `Wait::First` is for a part a frame asked for and goes

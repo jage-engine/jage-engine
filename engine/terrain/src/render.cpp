@@ -517,6 +517,7 @@ bool TerrainRenderer::Impl::copy_slot(std::span<const std::uint8_t> staging, con
     cl->barrier(std::span<const r::TextureBarrier>(to_read, maps), {});
     cl->end();
     r::CommandList* lists[] = {cl};
+    r::wait_for_pause(dev);
     // the renderer orders the frames after the copy on the GPU, no CPU wait; the staging buffer goes once the GPU passed it
     const std::uint64_t fence = dev.submit(r::QueueType::Graphics, lists);
     rnd.order_after(r::QueueType::Graphics, fence);

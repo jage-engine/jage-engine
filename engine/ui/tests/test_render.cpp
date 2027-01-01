@@ -37,6 +37,7 @@
 #include <CoreText/CoreText.h>
 #endif
 #endif
+#include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/rhi/frame_uploads.hpp"
 #include "jage/rhi/rhi.hpp"
@@ -51,6 +52,7 @@
 #include "jage/ui/painter.hpp"
 #include "jage/ui/renderer.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -4269,6 +4271,42 @@ std::vector<std::uint8_t> read_r8(rhi::Device& dev, rhi::TextureHandle t, std::u
     return out;
 }
 }  // namespace
+
+JAGE_TEST(render, a_glyph_and_images_stay_pending_while_the_device_pauses) {
+    for (const bool hang : {false, true}) {
+        auto native = jage::test::try_create_native_device("ui-pause", true);
+        if (!jage::test::require_graphics_device(native, "the device's pages and images")) return;
+        const auto caps = native->capabilities();
+        if (hang && caps.backend != rhi::Backend::Metal) return;
+        rhi::testing::PausableDevice dev(std::move(native), caps);
+        auto fonts = load_fonts();
+        ui::DeviceTextures textures(dev);
+        textures.sync_glyphs(*fonts);
+        ui::TextStyle st;
+        st.font_size = 16;
+        st.font_family = "Roboto";
+        (void)ui::layout_text("A", st, *fonts);
+        fonts->settle();
+        const auto refused = dev.refused_submits();
+        dev.pause(hang);
+        textures.sync_glyphs(*fonts);
+        const std::vector<std::uint8_t> pixels(4 * 4 * 4, 255);
+        textures.set_image(1, 4, 4, pixels);
+        JAGE_CHECK(textures.stage_copy(2, 4, 4, pixels, false));
+        textures.settle();
+        JAGE_CHECK(!dev.takes_work() && dev.refused_submits() == refused && textures.glyphs_pending() && textures.pending(1) && textures.copy_pending(2));
+        dev.resume();
+        for (const jage::test::HangDeadline deadline; deadline.open() && !dev.takes_work();) p::sleep_ns(1'000'000);
+        textures.settle();
+        JAGE_CHECK(!textures.glyphs_pending() && textures.image(1).valid() && textures.image(2).valid());
+        const ui::FontFace& face = fonts->face(fonts->find_family("Roboto"));
+        const auto page = textures.glyph_page(face.page_key(0));
+        std::vector<std::uint8_t> cpu;
+        face.visit_pages([&](std::size_t i, const ui::GlyphPage& pg) { if (i == 0) cpu = pg.pixels; });
+        JAGE_CHECK(!cpu.empty() && page.valid() && dev.refused_submits() == refused && read_r8(dev, page, 1024, 1024) == cpu);
+        dev.wait_idle();
+    }
+}
 
 // A new page reads 0 outside its glyphs, which come as their rectangles only.
 JAGE_TEST(render, a_new_glyph_page_reads_zero_outside_its_glyphs_and_copies_only_their_rectangles) {

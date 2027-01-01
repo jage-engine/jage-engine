@@ -2656,6 +2656,7 @@ void EditorApp::bind_questions() {
 
 double EditorApp::idle_wait() const {
     if (headless_ && (session_.play_waits_for_job() || game_view(session_).renderer_starts())) return 1.0 / 60;  // no picture says so, and a client's call ends the wait
+    if (host_.rests()) return 1.0 / 60;
     if ((rebuild_ && !session_.stroke_held()) || choice_ != nullptr || session_.playing() || (session_.play_starting() && !session_.play_ready()) || audition_running(session_) || !session_.window_request.empty()) return 0;
     if (session_.version() != framed_version_ || session_.console_revision() != framed_console_ || schema::registration_revision() != framed_schema_ || core::work_revision() != framed_work_) return 0;  // work, a command or schema change from outside a frame
     if (!headless_) {

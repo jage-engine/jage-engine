@@ -1,7 +1,12 @@
 #include "gpu_hang_guard.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <thread>
+
+#include "jage/core/frame_thread.hpp"
+#include "jage/rhi/rhi.hpp"
 
 #include "gpu_failure_log.hpp"
 
@@ -18,6 +23,12 @@ std::string seconds(std::int64_t ns) {
 std::string pauses_text(const GpuPauses& pauses) {
     if (pauses.count == 0) return {};
     return "the graphics card stopped answering " + (pauses.count == 1 ? std::string("once") : std::to_string(pauses.count) + " times") + ", drawing waited " + seconds(pauses.ns) + " for it";
+}
+
+void wait_for_pause(Device& device) {
+    if (device.takes_work()) return;
+    const core::LoadWait here("the graphics card after a hang");
+    while (!device.takes_work() && device.lost_reason().empty()) std::this_thread::sleep_for(std::chrono::milliseconds(2));
 }
 
 std::string GpuHangGuard::failed(const CommandBufferFailure& failure, std::uint64_t seq, std::int64_t now_ns) {

@@ -107,7 +107,7 @@
 #include "jage/streaming/builder.hpp"
 #include "jage/streaming/convert.hpp"
 #include "jage/streaming/index.hpp"
-#include "../../rhi/tests/forwarding_device.hpp"
+#include "../../rhi/tests/pausable_device.hpp"
 #include "corridor_live.hpp"
 #include "scene_tool.hpp"
 #include "script_compile.hpp"
@@ -5319,6 +5319,49 @@ ed::CommandResult open_terrain(ed::Session& s, int kept = 16) {
 }
 }  // namespace
 
+JAGE_TEST(terrain_tool, the_last_dabs_reach_near_and_far_tiles_after_a_pause) {
+    if (!jage::test::require_native_backend("editor terrain strokes")) return;
+    auto native = jage::test::try_create_native_device("terrain-stroke", true);
+    if (!jage::test::require_graphics_device(native, "editor terrain strokes")) return;
+    const auto caps = native->capabilities();
+    jage::rhi::testing::PausableDevice gpu(std::move(native), caps);
+    const jage::test::TempDir tmp("terrain-stroke", false);
+    (void)make_terrain_world(tmp.path());
+    std::string error;
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(tmp.path(), error));
+    ed::SceneView& view = ed::scene_view(s);
+    view.use_device(&gpu);
+    JAGE_CHECK(open_terrain(s).ok && view.render_now(error));
+    settle(s);
+    auto* tool = view.terrain_editing();
+    auto* stream = view.streamed();
+    if (!tool || !stream || !stream->terrain.terrain) { JAGE_CHECK(false); return; }
+    auto& near = stream->terrain.terrain->near_terrain();
+    auto* far = stream->terrain.terrain->far_terrain();
+    if (!far || !near.tile(1, 0) || !far->tile(0, 0)) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(6.0)}, {"strength", j::Value(30.0)}})).ok);
+    const auto old = near.tile(1, 0)->code(64, 64);
+    JAGE_CHECK(tool->begin_drag({80, 0, 32, 1}, false, error));
+    tool->aim({96, 0, 32, 1});
+    gpu.wait_idle();
+    const auto close_value = near.stats().upload_value, far_value = far->stats().upload_value;
+    gpu.pause_for_checks(32);
+    const auto stroke = tool->end_drag();
+    const bool held = near.stats().upload_value == close_value && far->stats().upload_value == far_value;
+    gpu.resume();
+    tool->frame();
+    tool->settle();
+    const auto raised = near.tile(1, 0)->code(64, 64);
+    const auto distant = far->tile(0, 0)->code(12, 4);
+    std::printf("    stroke in a pause: %llu refused submits, height code %u to %u, far %u\n", static_cast<unsigned long long>(gpu.refused_submits()),
+                static_cast<unsigned>(old), static_cast<unsigned>(raised), static_cast<unsigned>(distant));
+    JAGE_CHECK(stroke.ok && held && gpu.refused_submits() == 0);
+    JAGE_CHECK(near.stats().upload_value > close_value && far->stats().upload_value > far_value && raised > old && distant == raised);
+    s.shutdown();
+}
+
 JAGE_TEST(terrain_tool, editing_the_layer_mask_and_undo_rebind_the_open_world) {
     if (!jage::test::require_native_backend("editor terrain material")) return;
     const jage::test::TempDir tmp("editor-world-mask", false);
@@ -5967,6 +6010,79 @@ struct WindowLoop {
     const bool started;
 };
 }  // namespace
+
+// Bug: an object made in the pause after a hang was missing in the Scene view until its next edit
+JAGE_TEST(world, the_scene_view_draws_an_edit_of_the_pause_after_a_hang_once_the_card_answers) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    std::unique_ptr<jage::rhi::Device> native = jage::test::try_create_native_device("editor-pause", true);
+    if (!jage::test::require_graphics_device(native, "editor world rendering")) return;
+    const auto caps = native->capabilities();
+    jage::rhi::testing::PausableDevice gpu(std::move(native), caps);
+    const jage::test::TempDir tmp("editor-pause", false);
+    std::string error, why;
+    JAGE_CHECK(sc::Project::create(tmp.child("project"), "Pause", error));
+    const bool batch = p::batch_mode();
+    p::set_batch_mode(false);
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        WindowLoop app(s);
+        JAGE_CHECK(s.in_window() && s.open_project(tmp.child("project"), error) && s.open_scene("main", error) != nullptr);
+        ed::SceneView& v = ed::scene_view(s);
+        v.use_device(&gpu);
+        v.set_in_window(true);
+        v.set_size(kW, kH);
+        const jage::test::HangDeadline deadline(240);
+        const auto frame = [&] {
+            JAGE_CHECK(app.frame(1.0f / 60.0f));
+            if (v.shaders_ready() && v.stale()) (void)v.render_now(why, false, false);
+            v.step_pictures();
+            p::sleep_ns(1'000'000);
+        };
+        const auto rest = [&] {
+            do frame(); while (v.stale() && deadline.open());
+            std::vector<std::uint8_t> shown;
+            JAGE_CHECK(!v.stale() && v.read_display(shown, error, false));
+            return shown;
+        };
+        while (!v.shaders_ready() && deadline.open()) frame();  // until then the view counts as at rest
+        const auto apart = [](const std::vector<std::uint8_t>& x, const std::vector<std::uint8_t>& y) {
+            std::size_t n = x.size() == y.size() ? 0 : ~std::size_t{0};
+            for (std::size_t i = 0; n != ~std::size_t{0} && i < x.size(); ++i) n += std::abs(int{x[i]} - int{y[i]}) > 24 ? 1 : 0;
+            return n;
+        };
+        const auto empty = rest();
+        JAGE_CHECK(s.run("object.create", obj({{"kind", j::Value("cube")}, {"position", json("[-1.5, 0, 0]")}})).ok);
+        const auto before = rest();
+        JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(s.primary().str())}, {"type", j::Value("Transform")}, {"field", j::Value("position")}, {"value", json("[1.5, 0, 0]")}})).ok);
+        const auto moved = rest();
+        JAGE_CHECK(s.run("object.create", obj({{"kind", j::Value("cube")}})).ok);
+        const auto both = rest();
+        JAGE_CHECK(apart(before, empty) > 500 && apart(moved, before) > 500 && apart(both, moved) > 500);
+        for (const bool hang : {false, true}) {
+            if (hang && caps.backend != jage::rhi::Backend::Metal) break;
+            JAGE_CHECK(s.run("edit.undo").ok && s.run("edit.undo").ok);
+            JAGE_CHECK(apart(rest(), before) < 50);
+            gpu.wait_idle();
+            const auto refused = gpu.refused_submits();
+            why.clear();
+            gpu.pause(hang);
+            JAGE_CHECK(!gpu.takes_work() && s.run("edit.redo").ok && s.run("edit.redo").ok);
+            bool waits = true;
+            for (int i = 0; i < 5; ++i) { frame(); waits = waits && v.stale(); }
+            JAGE_CHECK(waits && gpu.refused_submits() == refused && why.find("does not answer") != std::string::npos);
+            gpu.resume();
+            const auto shown = rest();
+            std::printf("    %s pause: %zu bytes differ from both edits without a pause, %zu from the old picture\n",
+                        hang ? "injected" : "simulated", apart(shown, both), apart(shown, before));
+            JAGE_CHECK(apart(shown, both) < 50 && apart(shown, before) > 500);
+        }
+        ed::release_scene_view(s);
+        s.shutdown();
+    }
+    gpu.wait_idle();
+    p::set_batch_mode(batch);
+}
 
 // Bug: the first picture of a scene and every edit of its sky or ambient light held the window until the GPU had baked the ambient probe
 JAGE_TEST(world, an_edited_environment_holds_no_frame_of_the_window_and_the_view_rests_with_its_light) {

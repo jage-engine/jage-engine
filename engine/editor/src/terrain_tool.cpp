@@ -13,6 +13,7 @@
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/rhi/rhi.hpp"
 #include "streamed_world.hpp"
 #include "terrain_panel.hpp"
 
@@ -64,6 +65,10 @@ TerrainGround::Unit* TerrainGround::unit(std::uint32_t chunk, std::string& error
     return units_.emplace(chunk, std::move(u)).first->second.get();
 }
 
+bool TerrainGround::tile_ready(std::uint32_t chunk) {
+    return w_.renderer_->device().takes_work() && w_.terrain.terrain->settle(chunk);
+}
+
 bool TerrainGround::show(const tr::GlobalRect& rect, const HeightAt& height, std::string& error) {
     if (rect.empty()) return true;
     JAGE_PROFILE_ZONE("editor.terrain.show", "editor");
@@ -109,7 +114,7 @@ bool TerrainGround::show(const tr::GlobalRect& rect, const HeightAt& height, std
             }
             u->ground_due = u->package_due = true;
             if (!w_.terrain.terrain) continue;
-            if (!w_.terrain.terrain->settle(chunk)) { u->tile_due = true; continue; }
+            if (!tile_ready(chunk)) { u->tile_due = true; continue; }
             tr::TerrainRenderer& near = w_.terrain.terrain->near_terrain();
             const auto tile = [](std::int64_t i) { return static_cast<std::int32_t>(i) - static_cast<std::int32_t>(tr::kApron); };
             if (near.resident(cx, cz) && !near.update(cx, cz, tr::TileRect{tile(x0), tile(z0), tile(x1), tile(z1)}, u->codes, tr::kApron, error)) return false;
@@ -161,7 +166,7 @@ bool TerrainGround::show_quads(const tr::GlobalRect& rect, bool holes, const Qua
                 for (std::int64_t z = 1; z <= q; ++z) for (std::int64_t x = 1; x <= q; ++x) u->head.hole_quads += u->quads[static_cast<std::size_t>(z * wide + x)] == tr::kCutQuad ? 1u : 0u;
             }
             if (x0 > x1 || !w_.terrain.terrain) continue;
-            if (!w_.terrain.terrain->settle(chunk)) { u->tile_due = true; continue; }
+            if (!tile_ready(chunk)) { u->tile_due = true; continue; }
             tr::TerrainRenderer& near = w_.terrain.terrain->near_terrain();
             const auto tile = [](std::int64_t i) { return static_cast<std::int32_t>(i) - 1; };
             if (near.resident(cx, cz) && !near.update_surface(cx, cz, tr::TileRect{tile(x0), tile(z0), tile(x1), tile(z1)}, u->quads, error, u->blend)) return false;
@@ -181,9 +186,13 @@ bool TerrainGround::write_tile(std::uint32_t chunk, const Unit& u, std::string& 
 }
 
 void TerrainGround::frame(ecs::World& world) {
+    if (!far_due_.empty()) {
+        if (std::string error; !update_far({}, error)) core::emit(core::Severity::Warning, "editor", "far terrain: " + error);
+        if (far_due_.empty()) ++w_.revision;
+    }
     for (auto& [chunk, u] : units_) {
         // the dabs that came while the tile was still in the making
-        if (u->tile_due && w_.terrain.terrain && w_.terrain.terrain->settle(chunk)) {
+        if (u->tile_due && w_.terrain.terrain && tile_ready(chunk)) {
             u->tile_due = false;
             if (std::string error; !write_tile(chunk, *u, error)) core::emit(core::Severity::Warning, "editor", "the ground of chunk " + w_.index.unit_name(chunk) + ": " + error);
             ++w_.revision;
@@ -222,7 +231,7 @@ void TerrainGround::frame(ecs::World& world) {
         jobs::run(std::move(job));
     }
     // what paint, holes or an entity edit bakes next is read again
-    std::erase_if(units_, [](const auto& u) { return u.second->build == nullptr && !u.second->ground_due && !u.second->package_due && !u.second->tile_due; });
+    if (far_due_.empty()) std::erase_if(units_, [](const auto& u) { return u.second->build == nullptr && !u.second->ground_due && !u.second->package_due && !u.second->tile_due; });
 }
 
 bool TerrainGround::settled() const noexcept {
@@ -273,25 +282,31 @@ bool TerrainGround::keep(ecs::World& world, std::string& error) {
         // a chunk that came in during the drag read its package from before it
         if (!moved || state != streaming::ChunkState::Activated || !w_.terrain.terrain) continue;
         u->ground_due = true;
-        if (!w_.terrain.terrain->settle(chunk)) u->tile_due = true;
+        if (!tile_ready(chunk)) u->tile_due = true;
         else if (!write_tile(chunk, *u, error)) ok = false;
     }
-    // the far terrain takes its every 16th sample from the chunks' ground
-    if (!shown_.empty()) {
-        const std::uint32_t q = w_.terrain_block.samples - 1, wide = w_.terrain_block.samples + 2 * tr::kApron;
-        const auto code = [&](std::uint32_t x, std::uint32_t z, std::uint16_t& c) {
-            const std::uint32_t cx = std::min(x / q, w_.grid.count_x - 1), cz = std::min(z / q, w_.grid.count_z - 1);
-            const auto it = units_.find(cz * w_.grid.count_x + cx);
-            if (it == units_.end()) return false;
-            c = it->second->codes[static_cast<std::size_t>(z - cz * q + tr::kApron) * wide + (x - cx * q + tr::kApron)];
-            return true;
-        };
-        w_.clouds_land.edit(shown_.x0, shown_.z0, shown_.x1, shown_.z1, code);
-        if (w_.terrain.terrain && !w_.terrain.terrain->update_far(shown_.x0, shown_.z0, shown_.x1, shown_.z1, code, error)) ok = false;
-    }
+    if (!shown_.empty() && !update_far(shown_, error)) ok = false;
     shown_ = {};
     ++w_.revision;
     return ok;
+}
+
+// The far terrain takes every 16th sample. Keep the changed area and its units until the copy can go out.
+bool TerrainGround::update_far(const tr::GlobalRect& changed, std::string& error) {
+    const std::uint32_t q = w_.terrain_block.samples - 1, wide = w_.terrain_block.samples + 2 * tr::kApron;
+    const auto code = [&](std::uint32_t x, std::uint32_t z, std::uint16_t& c) {
+        const std::uint32_t cx = std::min(x / q, w_.grid.count_x - 1), cz = std::min(z / q, w_.grid.count_z - 1);
+        const auto it = units_.find(cz * w_.grid.count_x + cx);
+        if (it == units_.end()) return false;
+        c = it->second->codes[static_cast<std::size_t>(z - cz * q + tr::kApron) * wide + (x - cx * q + tr::kApron)];
+        return true;
+    };
+    if (!changed.empty()) w_.clouds_land.edit(changed.x0, changed.z0, changed.x1, changed.z1, code);
+    if (!w_.terrain.terrain || !w_.terrain.terrain->far_terrain()) { far_due_ = {}; return true; }
+    far_due_.grow(changed);
+    if (!w_.renderer_->device().takes_work()) return true;
+    const auto rect = std::exchange(far_due_, {});
+    return w_.terrain.terrain->update_far(rect.x0, rect.z0, rect.x1, rect.z1, code, error);
 }
 
 TerrainEditing::TerrainEditing(Session& s, StreamedWorld& w, ecs::World& world) : s_(s), w_(w), world_(world), ground_(w), corridor_(std::make_unique<CorridorLive>()) {

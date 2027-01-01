@@ -4424,6 +4424,7 @@ struct Host::Impl {
         // no frame of a host without a world does it: the geometry pages an ended stream's meshes left go here
         if (world == nullptr && renderer) renderer->meshes().pool_collect();
         poll_annotate_requests();
+        if (!device->takes_work()) return;
         frame_open = true;
         step_quality_change(false);
         frame_open = false;
@@ -5273,16 +5274,25 @@ struct Host::Impl {
 #endif
     }
 
+#if JAGE_PLAYER_ANNOTATE_OVERLAY
+    void take_annotation_requests() {
+        if (device && !device->takes_work()) return;
+        std::uint32_t abi_flags = 0;
+        if (annotate::take_open_request(abi_flags)) annotate_pending_open = true;
+        annotate::CaptureRequest request;
+        while (annotate::take_capture_request(request)) {
+            annotate_process_programmatic_capture(request);
+            if (device && !device->takes_work()) return;
+        }
+        if (std::exchange(annotate_pending_open, false)) annotate_open_overlay();
+    }
+#endif
+
     void poll_annotate_requests() {
 #if JAGE_PLAYER_ANNOTATE_OVERLAY
         if (!annotate_overlay || !device) return;
         if (!annotate_overlay->open()) {
-            bool open_req = std::exchange(annotate_pending_open, false);
-            std::uint32_t abi_flags = 0;
-            if (annotate::take_open_request(abi_flags)) open_req = true;
-            annotate::CaptureRequest cap_req;
-            while (annotate::take_capture_request(cap_req)) annotate_process_programmatic_capture(cap_req);
-            if (open_req) annotate_open_overlay();
+            take_annotation_requests();
         } else {
             annotate_take_action();
         }
@@ -5345,10 +5355,21 @@ struct Host::Impl {
         gate();
         if (device_lost()) { drop_frame(); return; }
         if (pauses_itself()) paused_seconds += static_cast<double>(dt);
-        if (!standalone) apply_quality();
+        bool rests = !device->takes_work();
+        if (rests && standalone && (options.fixed_hz != 0 || capture_requested)) {
+            r::wait_for_pause(*device);
+            if (device_lost()) { drop_frame(); return; }
+            rests = false;
+        }
+        if (!standalone && !rests) apply_quality();
         // the frame's draws without entities end here too when nothing renders (minimised, no size, no image, no camera)
         struct DrawsEnd { renderer::Renderer* drawn; ~DrawsEnd() { if (drawn != nullptr) drawn->clear_draws(); } } draws_end{renderer.get()};
         advance_covers();
+        if (rests) {
+            unshown = true;
+            drop_frame();
+            return;
+        }
         // asked once a frame: the answer counts a load's first frame even when the load ended at once
         const bool screen_wanted = scripting::bindings::loading_screen_wanted();
         if (stage && stage->done() && !start_finished && first_input_ns.load() >= 0) {
@@ -6959,6 +6980,7 @@ struct Host::Impl {
             device->end_frame();
             frame_open = false;
         }
+        if (!device->takes_work() || device_lost()) return false;
         r::TextureDesc td;
         td.width = width;
         td.height = height;
@@ -7742,21 +7764,16 @@ struct Host::Impl {
         if (window == 0 && platform::speech::speaking()) (void)platform::speech::wait(0);
 #if JAGE_PLAYER_ANNOTATE_OVERLAY
         if (annotate_overlay && !annotate_overlay->open()) {
-            bool open_requested = false;
             std::vector<platform::Event> pass_events;
             pass_events.reserve(events.size());
             for (const platform::Event& e : events) {
-                if (annotate::hotkey_matches(annotate_hotkey, e)) open_requested = true;
+                if (annotate::hotkey_matches(annotate_hotkey, e)) annotate_pending_open = true;
                 else pass_events.push_back(e);
             }
-            std::uint32_t abi_flags = 0;
-            if (annotate::take_open_request(abi_flags)) open_requested = true;
             for (const platform::Event& e : pass_events) if (!end_event(e)) handle_event(e);
             park_while_suspended();
             if (closed || device_lost()) return false;
-            annotate::CaptureRequest cap_req;
-            while (annotate::take_capture_request(cap_req)) annotate_process_programmatic_capture(cap_req);
-            if (open_requested) annotate_open_overlay();
+            take_annotation_requests();
             if (annotate_is_open()) {
                 last_frame_ns = frame_start;
                 present(0.0f);
@@ -7912,8 +7929,13 @@ struct Host::Impl {
         take_frame_record();
         frame_pictures_taken = true;
         std::optional<ui::PictureScope> picture;
-        if (detail::picture_frame(picture_ask())) picture.emplace();
+        const auto ask = picture_ask();
+        if (detail::picture_frame(ask)) picture.emplace();
         scripting::bindings::set_ui_picture_frame(picture.has_value());
+        if (device && (options.fixed_hz != 0 || ask.capture || ask.screenshot_frame) && !device->takes_work()) {
+            r::wait_for_pause(*device);  // the update draws panels into textures before present
+            if (device_lost()) { drop_frame(); return false; }
+        }
         if (!options.recapture_mode) game_frame.services(dt, static_cast<double>(dt));
         picture.reset();
         if (!options.ar_background.empty()) place_ar_marker();
@@ -9600,6 +9622,7 @@ bool recapture_capture_frame(Host& host, bool with_telemetry, std::vector<std::u
     }
     telemetry_out = {};
     rgba.clear();
+    rhi::wait_for_pause(*host.impl_->device);
     if (!host.impl_->annotate_capture_held_frame(rgba, telemetry_out, with_telemetry)) {
         error = "failed to capture rendered frame";
         return false;

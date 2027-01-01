@@ -130,7 +130,7 @@ public:
     [[nodiscard]] platform::MouseButton pressed_button(const platform::Event& e) const noexcept { return control_press_ && e.button == platform::MouseButton::Left ? platform::MouseButton::Right : e.button; }
     bool run_shortcut(const platform::Event& e);  // a key event against the shortcut hook; true when one ran
 
-    void begin_pass() noexcept { painted_ = false; }
+    void begin_pass() noexcept { painted_ = rests_ = false; }
     // Brings a window's document up to date and paints it when anything changed or `force`; true when it painted.
     bool present(HostWindow& w, float dt, bool force);
     // Events, then every window: false once the person quit.
@@ -138,6 +138,7 @@ public:
     // Seconds a loop may block in platform::wait_events: 0 while a window changed or animates, a pending tooltip's rest, else `heartbeat`.
     [[nodiscard]] double idle_wait(double heartbeat) const;
     [[nodiscard]] bool painted() const noexcept { return painted_; }
+    [[nodiscard]] bool rests() const noexcept { return rests_; }  // a window that has to paint waits for the graphics card after a hang
     [[nodiscard]] std::uint64_t repaints() const noexcept { return repaints_; }  // window paints so far (rendered and presented with a display)
     void request_quit() noexcept { quit_ = true; }
     void withdraw_quit() noexcept { quit_ = false; }  // the person kept the program open
@@ -166,7 +167,7 @@ private:
     platform::PenPointer pen_;
     bool control_press_ = false;  // macOS: the left button went down with Control, so it stands for the right one
     bool control_held_ = false;   // macOS: and it is still down
-    bool platform_up_ = false, quit_ = false, painted_ = true;
+    bool platform_up_ = false, quit_ = false, painted_ = true, rests_ = false;
     std::int64_t fits_until_ns_ = 0;  // the main window is fitted again until its window manager has framed it or that time; 0: it stays as it is
     bool faces_ahead_ = false;  // the read of the chrome's large fallback faces has begun
     std::uint64_t repaints_ = 0;
