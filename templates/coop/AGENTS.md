@@ -19,7 +19,7 @@ __TITLE__ is an online co-op game for up to four players on the JAGE engine. Thi
 - `localization/menus/`: English and German menu, HUD and lobby texts.
 - `assets.manifest.json`: the ids of the assets, committed. After adding a file below `assets/` outside the editor's window run `jage assets scan --project .` and commit the manifest with the file.
 - `Directory.Build.props`: where the C# projects find the engine. `cache/` and `builds/` are derived and not in git.
-- `.forgejo/workflows/jage.yml` and `tools/ci/feed-engine-install.sh`: CI for a team that runs a Forgejo server and a JAGE feed of its own: the engine `project.json` names from that feed, then the tests and a headless play check. Playing, testing and building need neither file; without a feed of your own delete both.
+- CI: this folder holds none. For a repository on GitHub copy `.github` and `tools` from `<engine>/share/jage/templates/project-repo` into it: every push then runs the tests and a headless play check on the released engine `project.json` names (chapter 39, "Check your game on GitHub").
 
 ## Commands, from this folder
 

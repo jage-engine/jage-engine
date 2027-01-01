@@ -1,0 +1,40 @@
+name: jage
+# The game's tests and its play check on the released JAGE that project.json names.
+# jage project update moves the game to another release, and this check with it.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  game:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      JAGE_BATCH: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the engine project.json names
+        id: engine
+        run: bash tools/install_jage.sh --version >> "$GITHUB_OUTPUT"
+      - name: its archive, kept between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jage-release
+          key: jage-linux-${{ steps.engine.outputs.version }}
+      - name: install the engine
+        run: bash tools/install_jage.sh >> "$GITHUB_PATH"
+      - name: the game's tests
+        if: hashFiles('tests/*.csproj') != ''
+        run: jage script test --project .
+      # the machine has no graphics card, so nothing is drawn here
+      - name: the play check
+        run: |
+          input=()
+          if [ -f tests/play.input.json ]; then input=(--input tests/play.input.json); fi
+          jage play . --headless --frames 180 --fixed-hz 60 "${input[@]}" --fail-on warning

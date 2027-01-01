@@ -461,7 +461,7 @@ std::vector<std::string> workflows_of_other_engines(std::string_view project, st
                 const std::string named = text.substr(value, text.find_first_not_of("0123456789abcdef-m", value) - value);
                 if (!core::engine_pin_commit_ok(named) || core::engine_pin_commit_matches(named, commit)) continue;
                 out.push_back(std::string(folder) + "/" + f.name + " installs the engine " + named +
-                              " by an ENGINE_COMMIT of its own, which refuses the updated project: name " + std::string(commit) + " there, or take the workflow of a new project, which reads project.json (manual 39)");
+                              " by an ENGINE_COMMIT of its own, which refuses the updated project: name " + std::string(commit) + " there, or let it read the engine from project.json (manual 39)");
                 break;
             }
         }

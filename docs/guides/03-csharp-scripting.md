@@ -311,6 +311,8 @@ jage script test --project .
 
 `jage script build .` compiles your code without starting the game. Both commands use the engine's .NET SDK.
 
+If your project is on GitHub, the tests can run there on every push: [Check your game on GitHub](../manual/39-first-game.md#check-your-game-on-github).
+
 A dedicated server for another system needs no machine of that system. `jage script build . --server --platform linux` compiles the server's code for Linux on a Mac or a Windows PC. `--platform` takes `macos`, `windows` or `linux`; without it, the code is compiled for your own machine.
 
 ## Where to go next

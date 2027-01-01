@@ -1,0 +1,38 @@
+name: scene-diff-comment
+# Puts the report of scene-diff.yml on its pull request. GitHub gives the run of a pull request from a fork no right to write, so the comment comes from here:
+# this run may write, starts from the default branch and takes the report as text. It never checks out or runs a file of the pull request.
+on:
+  workflow_run:
+    workflows: [scene-diff]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  comment:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # a run that ended before its report left none
+      - name: the report
+        id: report
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: scene-diff
+          path: ${{ runner.temp }}/scene-diff
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: the comment
+        if: steps.report.outcome == 'success'
+        env:
+          TOKEN: ${{ github.token }}
+        run: python3 tools/scene_diff_gate.py comment "$RUNNER_TEMP/scene-diff/scene-diff.txt"

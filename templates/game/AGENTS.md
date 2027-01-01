@@ -21,7 +21,7 @@ __TITLE__ is a game on the JAGE engine. This file names the commands; the how is
 - `assets/`: content, addressed by its path below this folder (`ui/hud.xml`, `ui/hud.uss`, `input/controls.actions.json`, `volumes/default.volume.json`, `materials/default-sky.skybox.json`, `materials/ground.material.json`).
 - `assets.manifest.json`: the ids of the assets, committed. A build assigns none: after adding a file below `assets/` outside the editor's window run `jage assets scan --project .` and commit the manifest with the file.
 - `Directory.Build.props`: where the C# projects find the engine. `cache/` and `builds/` are derived and not in git.
-- `.forgejo/workflows/jage.yml` and `tools/ci/feed-engine-install.sh`: CI for a team that runs a Forgejo server and a JAGE feed of its own: the engine `project.json` names from that feed, then the tests and a headless play check. Playing, testing and building need neither file; without a feed of your own delete both.
+- CI: this folder holds none. For a repository on GitHub copy `.github` and `tools` from `<engine>/share/jage/templates/project-repo` into it: every push then runs the tests and a headless play check on the released engine `project.json` names (chapter 39, "Check your game on GitHub").
 
 ## Commands, from this folder
 

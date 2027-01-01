@@ -62,10 +62,7 @@ JAGE_TEST(new_project, the_template_makes_a_named_project_and_overwrites_nothing
     for (const char* f : {"project.json", "AGENTS.md", "source/Game.cs", "tests/SpinTests.cs", "assets/ui/hud.xml"}) JAGE_CHECK(!has(text_of(p::join(orbit, f)), "__NAME__"));
     for (const char* f : {".gitignore", "Directory.Build.props", "source/Orbit.csproj", "tests/Orbit.Tests.csproj", "scenes/main/scene.json", "assets/input/controls.actions.json", "assets/volumes/default.volume.json", "assets/materials/default-sky.skybox.json"}) JAGE_CHECK(p::exists(p::join(orbit, f)));
     JAGE_CHECK(has(text_of(p::join(orbit, "assets.manifest.json")), "ui/hud.xml") && has(text_of(p::join(orbit, "tests/Orbit.Tests.csproj")), "../source/Orbit.csproj"));
-    // the game's CI installs the engine project.json names, with the script beside it, byte for byte
-    const std::string flow = text_of(p::join(orbit, ".forgejo/workflows/jage.yml"));
-    JAGE_CHECK(has(flow, "feed-engine-install.sh)") && !has(flow, "JAGE_ENGINE_COMMIT") && (!jage::core::current_engine_pin().present || has(project, "\"commit\": \"" + std::string(jage::core::build_commit()) + "\"")));
-    JAGE_CHECK(text_of(p::join(orbit, "tools/ci/feed-engine-install.sh")) == text_of(p::join(JAGE_REPO_ROOT, "templates/game/tools/ci/feed-engine-install.sh")));
+    JAGE_CHECK(!jage::core::current_engine_pin().present || has(project, "\"commit\": \"" + std::string(jage::core::build_commit()) + "\""));
     // the refusals: a folder with a project, a name that cannot be an assembly's, a template the engine does not have
     JAGE_CHECK(!ed::new_project(orbit, "Orbit", "game", error) && has(error, "a project exists"));
     JAGE_CHECK(!ed::new_project(p::join(root, "Bad"), "2 fast", "game", error) && has(error, "letters, digits and underscores") && !p::exists(p::join(root, "Bad")));
@@ -580,7 +577,8 @@ JAGE_TEST(new_project, every_template_makes_its_project_refuses_a_bad_name_and_a
         JAGE_CHECK(has(text_of(p::join(folder, "project.json")), "\"name\": \"Tpl\""));
         if (!t.builtin) JAGE_CHECK(text_of(p::join(folder, "assets.manifest.json")) == text_of(p::join(t.folder, "assets.manifest.json")) && p::exists(p::join(folder, "tests/play.input.json")));
         const ed::NewProjectCheck taken = ed::check_new_project(folder, "Tpl", t.id);
-        JAGE_CHECK(!taken.ok && has(taken.error, "a project exists") && !taken.conflicts.empty() && taken.conflicts.front() == (t.builtin ? ".gitignore" : ".forgejo/workflows/jage.yml"));
+        JAGE_CHECK(!taken.ok && has(taken.error, "a project exists") && !taken.conflicts.empty() && taken.conflicts.front() == ".gitignore");
+        for (const char* ci : {".forgejo", ".gitea", ".github", "tools"}) JAGE_CHECK(!p::exists(p::join(folder, ci)));
         JAGE_CHECK(!ed::new_project(folder, "Tpl", t.id, error) && has(error, "a project exists"));
         const ed::NewProjectCheck named = ed::check_new_project(p::join(root, t.id + "-bad"), "2 fast", t.id);
         JAGE_CHECK(!named.ok && has(named.error, "letters, digits and underscores") && !ed::new_project(p::join(root, t.id + "-bad"), "2 fast", t.id, error) && !p::exists(p::join(root, t.id + "-bad")));

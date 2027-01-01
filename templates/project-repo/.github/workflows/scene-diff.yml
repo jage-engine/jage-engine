@@ -1,0 +1,52 @@
+name: scene-diff
+# What a pull request changes in the scenes and prefabs, in words. The check is red when a changed scene does not open cleanly.
+# The report stands in the run's summary; scene-diff-comment.yml puts it on the pull request. Somebody else's files are read here, so this job may write nothing.
+on:
+  pull_request:
+    paths:
+      - "scenes/**"
+      - "prefabs/**"
+      - "project.json"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: scene-diff-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  scene-diff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      JAGE_BATCH: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: the engine project.json names
+        id: engine
+        run: bash tools/install_jage.sh --version >> "$GITHUB_OUTPUT"
+      - name: its archive, kept between runs
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/jage-release
+          key: jage-linux-${{ steps.engine.outputs.version }}
+      - name: install the engine
+        run: bash tools/install_jage.sh >> "$GITHUB_PATH"
+      - name: the changed scenes
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/scene_diff_gate.py report --base "$BASE" --head "$HEAD" --out scene-diff.txt
+      - name: the report for the comment
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scene-diff
+          path: scene-diff.txt
+          if-no-files-found: ignore
+          retention-days: 5

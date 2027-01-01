@@ -165,6 +165,23 @@ The first command checks the name, template and destination without writing file
 
 You can open the template folder in the editor to work on it. New projects do not get its cache or its builds. Every other file of the template goes along, also one that its `.gitignore` names.
 
+### Check your game on GitHub
+
+Keep your project in a repository on GitHub, and GitHub runs your tests for you. A new project brings no files for this. Copy the two folders `.github` and `tools` into it from `share/jage/templates/project-repo` in the engine's folder. The engine's repository on GitHub, `jage-engine/jage-engine`, has the same files in `templates/project-repo`. Then commit and push them.
+
+On a Mac the Finder hides `.github`. Press Command-Shift-Period to see it.
+
+| File | What it does |
+|---|---|
+| `jage.yml` | On every push it runs the tests in `tests/` and plays your game for three seconds without a window. |
+| `scene-diff.yml` | On a pull request it lists in words what changes in your scenes and prefabs. It is red when one does not open. |
+| `scene-diff-comment.yml` | It puts that list on the pull request. It starts to work once the file is on your main branch. |
+| `tools/` | The two scripts that these files use. |
+
+The check takes the JAGE version in your `project.json` from its release, compares it with the released checksum and keeps it for the next run. After `jage project update` it takes the new version. An engine you built yourself is no release. The check then stops and says so.
+
+If your large files are in Git LFS, add `lfs: true` below `with:` at the checkout in `jage.yml`.
+
 ### Start with menus
 
 To give a new game a main menu, settings and a pause screen, run these commands from the parent folder.
@@ -326,7 +343,6 @@ What the template `game` holds:
 | `assets/materials/cube.material.json` | the cube's material: Lit, orange (0.9, 0.38, 0.08), smoothness 0.15; before, the cube had none and every play warned that it drew with the default material |
 | `assets/graphs/grass.shadergraph.json`, `assets/materials/grass.material.json` | a surface for grass and flowers of a vegetation class (chapter 48): the leaves from the class's texture array `_Leaves`, a base color, and the pale sheen of grass that a gust lays down (`_GustSheen`, driven by `Bend`); no object of the scene uses it |
 | `AGENTS.md` | the guide for an agent working in the game's repository: where the manual is, the layout, these commands |
-| `.forgejo/workflows/jage.yml`, `tools/ci/feed-engine-install.sh` | the game's CI on the engine `project.json` names, installed from the feed service (section "The game's CI") |
 | `.gitignore` | `cache/`, `builds/`, `annotations/inbox/`, `annotations/latest.json` (while `annotations/items/` is committed for tracked annotation items and their PNG stills) and what an IDE writes beside the project files |
 
 ## Default look
@@ -418,10 +434,25 @@ A project works unchanged when its folder is renamed, moved under another parent
 
 ## The game's CI
 
-Every template of `templates/` carries `.forgejo/workflows/jage.yml` and `tools/ci/feed-engine-install.sh`, both the same in every template (the built-in `empty` carries neither), so a game repository on the organisation's Forgejo tests itself from its first push. The job (label `ubuntu-latest`, 30 minutes) installs the engine that `project.json` names from the feed service with the script (chapter 28, "Feeds a user reads"), puts its `bin/` on the `PATH`, and runs `jage script test --project .` and the template's play check with `--headless`: the runner has no graphics device, so the job compares no UI dump (section "Templates" compares it where the player draws). The commit stands in `project.json` alone (chapter 28, "The engine a project is made with"), so `jage project update` moves the game and its CI in one commit. A workflow from an older template names its engine itself in `JAGE_ENGINE_COMMIT` and goes on installing that one, which refuses the updated project: the update names such a workflow, and the two files of a new project replace it. A project without an `engine` is refused with exit 2, and an engine no feed holds (a local build) fails the install with "no linux-x86_64 engine of commit ... in the feed": a feed keeps the newest engines and the commits it is told to keep (chapter 28, "Export packages"). A commit as the script's first argument installs that engine instead of the project's. The job reads the organisation's variables `JAGE_FEED_URL`, `JAGE_FEED_CERT`, `JAGE_FEED_PIN` and its secret `JAGE_FEED_TOKEN`; a repository outside the organisation sets the same four names on its own. The step in a workflow of a game's own:
+A new project holds no CI files: `jage new` and the start window write the game and nothing else (`cli.project`, `editor.new_project`). What a game's repository may copy is in `templates/project-repo`, which the engine installs as `share/jage/templates/project-repo`:
+
+| File | What it is |
+|---|---|
+| `.github/workflows/jage.yml` | the tests and the play check, on every push and pull request (`ubuntu-24.04`, 30 minutes) |
+| `.github/workflows/scene-diff.yml`, `.github/workflows/scene-diff-comment.yml`, `tools/scene_diff_gate.py` | the scene check of a pull request (chapter 11, "Semantic diff as a pull request gate") |
+| `tools/install_jage.sh` | installs the released engine `project.json` names; both checks run it |
+
+- **The engine.** `tools/install_jage.sh` reads `engine.version` of the `project.json` beside its folder, takes `JAGE-<version>-linux.tar.xz` and `SHA256SUMS` from `https://github.com/jage-engine/jage-engine/releases/download/v<version>/`, unpacks the archive into a new folder only when its SHA-256 is the released one, and prints the folder of its programs for `GITHUB_PATH`. It needs bash, curl, tar with xz, and sha256sum, and neither a token nor a feed. The archive stays in `~/.cache/jage-release`, which `actions/cache` keeps per version between the runs; `SHA256SUMS` comes from the release in every run, and a kept archive that does not match it is taken anew. The version stands in `project.json` alone, so `jage project update` moves the game and its check in one commit.
+- **An engine that is no release** ends the step with one sentence that names the way on: a development version, a version the repository has no release of, no `engine` at all, and an engine somebody built, whose version is a release's and whose commit is another (the released `jage project status` answers that).
+- **The steps.** `jage script test --project .` runs where `tests/` holds a project file, so a project of the built-in `empty` passes without one. The play check is the template's with `--headless`: the machine has no graphics device, so the job compares no UI dump (section "Templates" compares it where the player draws).
+- **The actions** are named by their commit, with the version behind it. No workflow reads a secret, and only the one that writes the comment may write.
+- **A copy is the game's own.** `jage project update` changes no file of it. A workflow of an older template that names its engine in `JAGE_ENGINE_COMMIT` goes on installing that one, which refuses the updated project, and the update names such a workflow.
+- Measured on 2027-01-01 in a clean `ubuntu:24.04` container with curl, xz-utils and ca-certificates: with projects made by the public 0.2.0 from `game`, `2d`, `coop` and `empty`, the steps of `jage.yml` end green in 29 s with the download and in 12 to 18 s with the archive kept; a changed byte in the archive that arrives is refused, and one in the kept archive leads to a new download.
+
+Forgejo reads `.github/workflows` when a repository has no `.forgejo/workflows`, so it finds `jage.yml` there; the two scene workflows are for GitHub alone, as Forgejo's reference of events names no `workflow_run` and its artifact actions are its own. A team with a JAGE feed of its own (chapter 28, "Feeds a user reads") copies `tools/ci/feed-engine-install.sh` of the engine's tree into its game's `tools/ci` and installs from the feed instead, with the feed's address, certificate and pin as variables and the token as a secret:
 
 ```yaml
-      - name: JAGE engine from the LAN feed
+      - name: JAGE engine from the feed
         env:
           JAGE_FEED_URL: ${{ vars.JAGE_FEED_URL }}
           JAGE_FEED_CERT: ${{ vars.JAGE_FEED_CERT }}
@@ -432,7 +463,7 @@ Every template of `templates/` carries `.forgejo/workflows/jage.yml` and `tools/
           dirname "$jage" >> "$GITHUB_PATH"
 ```
 
-A game that builds for Android names the export platforms, `bash tools/ci/feed-engine-install.sh android-arm64-v8a android-armeabi-v7a`, and the same job installs the runtimes `jage build --platform android` takes beside the engine (chapter 28); the feed holds them for the engines its night packed them for. The assignment carries the script's exit code, so a failed install fails the step; `echo "JAGE=$(...)" >> "$GITHUB_ENV"` would not, as `echo` succeeds whatever the substitution returned. The script runs with `bash` and needs no execute bit, which `jage new` does not copy. `cli.feed_engine_install` checks that every template carries the same script and workflow and runs the script against a local feed service (chapter 28); `editor.new_project` checks that `jage new` writes the engine into `project.json` and the script.
+The script takes the `engine` of `project.json` as well; a commit as its first argument installs that engine instead. A project without an `engine` is refused with exit 2, and an engine no feed holds (a local build) fails the install with "no linux-x86_64 engine of commit ... in the feed": a feed keeps the newest engines and the commits it is told to keep (chapter 28, "Export packages"). A game that builds for Android names the export platforms, `bash tools/ci/feed-engine-install.sh android-arm64-v8a android-armeabi-v7a`, and the same job installs the runtimes `jage build --platform android` takes beside the engine (chapter 28). The assignment carries the script's exit code, so a failed install fails the step; `echo "JAGE=$(...)" >> "$GITHUB_ENV"` would not, as `echo` succeeds whatever the substitution returned.
 
 ## Measured
 
@@ -536,7 +567,8 @@ Use a trusted checkout. Its descriptor follows the same rules as an installed te
 - The folder rule (section "A project's folder"): `cli.first_game` builds the game it made into its `builds/`, renames it to `Other Parent ä/Moved Gämé`, then copies it to `side/Copy Two`, and in each builds again (the renamed one keeping every pack), opens the editor headless, creates an entity and saves the scene, builds its C# (reused, not compiled), runs its tests and plays six frames with the HUD's title from `project.json`; no output names the old folder, no committed file names a folder of the machine, and no editor preferences are left for the old folder. `scripting.code_build` `a_renamed_and_moved_project_and_a_copy_beside_it_start_no_compiler` (a project without a name compiles as `Game`, not as its folder), `editor.project_transition` `a_renamed_and_moved_project_keeps_its_preferences_and_another_project_of_its_name_gets_its_own`.
 - `cli.project` (`cli/project.py`): `jage project templates` with and without `--json` against the template folders of `templates/`, `jage new` and `jage project new` with every template, `--check` on a free folder (exit 0, `ok`, nothing written) and on the template's own project (exit 0, `a project exists`, `project.json` among the conflicts), the refusal of an existing project, an unknown template and a bad name with exit 1 and the sentence as the last line, and exit 2 for five usage errors; a template whose `project.json` enables the framework (`coop`) is listed with `framework` true, gets it in a plain `jage new`, and with `--framework` gets no starter file and keeps its own manifest.
 - `editor.new_project` (`engine/editor/tests`): the templates are the descriptor folders and the built-in `empty` in order, without `project-repo`, with `game`'s camera in radians; `2d` is an orthographic sprite platformer (its descriptor, orthographic SolidColor camera without post-processing, sprites, material, controls, HUD and generated C#); a separate portrait template supplies a screen, a camera and UI assets by path, with a preflight that writes nothing, a link refusal and a copy that leaves repository metadata out; each refusal of the descriptor reader with its reason; every template makes its project without its descriptor and picture, `check_new_project` on a free folder, on the template's own project and with a bad name, a kept file as the one conflict; `jage new --check` and `jage project templates --json` with exit 0; the template's files with the name and `settings.player.version` `1.0.0` in place, an invalid name and an existing file refused; `project.new` without a name on the folder `my-game 2.d` and a given invalid name refused; a call that fails partway leaves the folder as it was and the next one passes; `jage new` prints a refusal's sentence as the one line of stdout; `coop` is a framework template (`the_coop_template_brings_its_menus_and_framework_adds_nothing`: `framework` true and order 20 in `jage project templates --json`, `game` false; a project made with and without `--framework` enables the framework, has the template's menus with its name, no starter file, the template's manifest unchanged and the C# project and namespace of its name); `jage new --progress` reports `copy`, `project files` and `asset scan` in order with its result or error record, and cancelling `2d` mid-copy (by ending the child tree or closing the records pipe) leaves both an existing folder with a person's files and a fresh folder as before.
-- `cli.feed_engine_install` (`cli/feed_install.py`, Linux and macOS): every template's `tools/ci/feed-engine-install.sh` and `.forgejo/workflows/jage.yml` are the game template's, and the script against a local feed service with the cases of chapter 28, "Feeds a user reads".
+- `cli.project_repo` (`cli/project_repo.py`, Linux and macOS): the workflows of `templates/project-repo` name each action by its commit and give no right to write where a pull request's files are read; on Linux `tools/install_jage.sh` against a release the test makes, with a changed byte on the way and in the kept archive, a development version, a version without a release, another build of a released version and a project without an engine; the scene check and its comment (chapter 11, "Semantic diff as a pull request gate").
+- `cli.feed_engine_install` (`cli/feed_install.py`, Linux and macOS): `tools/ci/feed-engine-install.sh` against a local feed service with the cases of chapter 28, "Feeds a user reads".
 - `platform.process` (`engine/platform/tests`): a child started with an environment sees the replaced and the added variable beside the inherited ones, and the parent's are as they were.
 
 ## Shared game packages

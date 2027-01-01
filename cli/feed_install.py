@@ -1,5 +1,5 @@
-"""cli.feed_engine_install: the game templates' tools/ci/feed-engine-install.sh against a local jage feed-server (manual 28, "Feeds a user reads").
-Usage: feed_install.py <jage> <jage-launcher> <templates folder> <stand-in engine>.
+"""cli.feed_engine_install: tools/ci/feed-engine-install.sh against a local jage feed-server (manual 28, "Feeds a user reads").
+Usage: feed_install.py <jage> <jage-launcher> <stand-in engine>.
 
 Two engine packages of commits that share seven digits in a folder feed, served over plain http on loopback to an account with a throwaway token,
 and over TLS through a relay with the throwaway certificates of cli/feed_install_tls (feed.pem the feed's, other.pem another server's, issued.pem
@@ -11,7 +11,7 @@ certificate issued and another server the system's authorities trust (a CApath o
 the engine's own client (on Linux also an authority of the system, a system without authorities and one without OpenSSL 3), a proxy in the
 environment and in .curlrc that sees nothing, an entry whose commit adds a line, an archive changed in the feed, an entry that leaves engine/bin/
 and a link entry, SIGTERM during a download; the token in no argument of curl and in no environment of a child, no output and no audit line, its
-file gone before the archive's jage runs; no temporary folder left; every template carries the same script."""
+file gone before the archive's jage runs; no temporary folder left."""
 import base64
 import hashlib
 import json
@@ -32,9 +32,8 @@ from test_temp import temp_dir  # noqa: E402
 
 jage = os.path.abspath(sys.argv[1])
 launcher = os.path.abspath(sys.argv[2])
-templates = pathlib.Path(sys.argv[3])
-standin = os.path.abspath(sys.argv[4])
-script = templates / "game" / "tools" / "ci" / "feed-engine-install.sh"
+standin = os.path.abspath(sys.argv[3])
+script = pathlib.Path(__file__).resolve().parents[1] / "tools" / "ci" / "feed-engine-install.sh"
 tls = pathlib.Path(__file__).resolve().parent / "feed_install_tls"
 findings = []
 FIRST, SECOND = "a1b2c3d4e5f6", "a1b2c3d9ff00"
@@ -175,14 +174,6 @@ def main():
         return 0
     if not check(shutil.which("curl") is not None, "curl is not on PATH"):
         return report()
-    for t in sorted(p for p in templates.iterdir() if (p / "template.json").exists()):
-        copy = t / "tools" / "ci" / "feed-engine-install.sh"
-        check(copy.exists() and copy.read_bytes() == script.read_bytes(), f"{copy} is not the game template's script")
-        flow = t / ".forgejo" / "workflows" / "jage.yml"
-        check(flow.exists() and flow.read_bytes() == (templates / "game" / ".forgejo" / "workflows" / "jage.yml").read_bytes(), f"{flow} is not the game template's workflow")
-    flow = (templates / "game" / ".forgejo" / "workflows" / "jage.yml").read_text()
-    check("bash tools/ci/feed-engine-install.sh)" in flow and "${{ secrets.JAGE_FEED_TOKEN }}" in flow and "JAGE_ENGINE_COMMIT" not in flow,
-          "the template's workflow does not install the engine of project.json with the script and the organisation secret")
     # the machine contract, not the version text a person reads
     engine = json.loads(subprocess.run([jage, "contract", "--json"], capture_output=True, text=True, timeout=60).stdout)["engine"]
     version, system = engine["version"], engine["system"]

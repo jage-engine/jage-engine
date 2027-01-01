@@ -2,7 +2,7 @@
 
 jage project templates --json lists every template folder of templates/ that holds template.json and project.json, and the built-in empty;
 jage new makes a project from each of them, a template whose project.json enables the framework with its own menus and --framework adding nothing; --check answers with exit 0 whatever it found and writes nothing, an empty name, no name and an
-unknown argument among them; after -- the name is read as typed; a refusal exits 1 with its sentence as the last line of stdout, a usage error
+unknown argument among them; a new project holds no CI files; after -- the name is read as typed; a refusal exits 1 with its sentence as the last line of stdout, a usage error
 without --check exits 2."""
 import json
 import os
@@ -68,6 +68,9 @@ with temp_dir("cli-project") as work:
             findings.append(f"the screens of a new project from {t['id']} have mistakes: {checked.stdout.strip()[-600:]}")
         if (folder / "template.json").exists() or (folder / "template.png").exists():
             findings.append(f"new --template {t['id']} copied the descriptor or the thumbnail into the project")
+        ci = [name for name in (".forgejo", ".gitea", ".github", "tools") if (folder / name).exists()]
+        if ci:
+            findings.append(f"new --template {t['id']} wrote {ci}: a new project is the game and holds no CI files")
         taken = run("new", "Tpl", "--folder", str(folder), "--template", t["id"], "--check")
         answer = json.loads(taken.stdout) if taken.returncode == 0 else {}
         if taken.returncode != 0 or answer.get("ok") is not False or "a project exists" not in answer.get("error", "") or "project.json" not in answer.get("conflicts", []):

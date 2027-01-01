@@ -1,7 +1,7 @@
 #!/bin/bash
 # Installs the JAGE Engine (jage) this project's project.json names from a feed service on a Linux or macOS machine without jage, and the export
 # packages of the platforms given as arguments (android-arm64-v8a, ...), and prints the installed jage's path. A commit as the first argument
-# installs that engine instead. For a team with a JAGE feed of its own. Environment: JAGE_FEED_URL,
+# installs that engine instead. For a team with a JAGE feed of its own, whose games keep a copy as tools/ci/feed-engine-install.sh. Environment: JAGE_FEED_URL,
 # JAGE_FEED_TOKEN, and together JAGE_FEED_CERT (PEM of the service's certificate) and JAGE_FEED_PIN (its SHA-256): the server must present that
 # certificate's key. Needs bash, curl and python3. Exit 2 usage, 3 settings, 1 refused.
 set -euo pipefail
@@ -19,7 +19,7 @@ token=${JAGE_FEED_TOKEN:-}
 cert=${JAGE_FEED_CERT:-}
 pin=${JAGE_FEED_PIN:-}
 unset JAGE_FEED_TOKEN
-[ -n "$url" ] && [ -n "$token" ] || fail 3 "JAGE_FEED_URL and JAGE_FEED_TOKEN are not both set (the Forgejo organisation variable and secret of the feed service)"
+[ -n "$url" ] && [ -n "$token" ] || fail 3 "JAGE_FEED_URL and JAGE_FEED_TOKEN are not both set (the variable and the secret of the feed service)"
 [[ $token =~ ^[0-9a-f]{64}$ ]] || fail 3 "JAGE_FEED_TOKEN is no feed token (64 lower-case hex digits)"
 if { [ -n "$cert" ] && [ -z "$pin" ]; } || { [ -z "$cert" ] && [ -n "$pin" ]; }; then fail 3 "JAGE_FEED_CERT and JAGE_FEED_PIN go together: the certificate and its SHA-256"; fi
 url=${url%/}
@@ -42,7 +42,7 @@ command -v curl >/dev/null || fail 3 "curl is not installed"
 command -v python3 >/dev/null || fail 3 "python3 is not installed"
 # the engine of project.json (manual chapter 28): its commit, or the released version where it names no commit
 if [ -z "$engine" ]; then
-    engine=$(python3 -I - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/project.json" <<'PY'
+    engine=$(python3 -X utf8 -I - "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/project.json" <<'PY'
 import json, re, sys
 usage = "; name a commit as the first argument, or write the project's engine with jage project update"
 try:
@@ -80,7 +80,7 @@ token=
 get=(curl -q --noproxy '*' --fail --silent --show-error --proto "$proto" --max-redirs 0 --connect-timeout 10 --retry 3 -H "@$d/auth")
 if [ -n "$cert" ]; then
     printf '%s\n' "$cert" > "$d/feed.pem"
-    pinned=$(python3 -I - "$d/feed.pem" "$pin" <<'PY'
+    pinned=$(python3 -X utf8 -I - "$d/feed.pem" "$pin" <<'PY'
 import base64, hashlib, re, sys
 pem = open(sys.argv[1], encoding="ascii", errors="replace").read()
 blocks = re.findall(r"-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", pem, re.S)
@@ -122,7 +122,7 @@ PY
 fi
 
 run "${get[@]}" --max-time 120 --max-filesize 67108864 -o "$d/view.json" "$url/v1/index" && [ -s "$d/view.json" ] || fail 1 "the feed service $url did not answer the index (curl's line above)"
-pick=$(python3 -I - "$d/view.json" "$system" "$engine" "$@" <<'PY'
+pick=$(python3 -X utf8 -I - "$d/view.json" "$system" "$engine" "$@" <<'PY'
 import json, re, sys
 view_file, system, pin, platforms = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 try:
@@ -202,7 +202,7 @@ PY
 fetch() {
     run "${get[@]}" --max-filesize "$4" --max-time 1500 --speed-limit 1024 --speed-time 60 -o "$d/$2" "$url/v1/packages/$1/$2" && [ -s "$d/$2" ] \
         || fail 1 "the feed service $url did not send $2 (curl's line above)"
-    python3 -I - "$d/$2" "$3" "$4" <<'PY' || fail 1 "nothing installed"
+    python3 -X utf8 -I - "$d/$2" "$3" "$4" <<'PY' || fail 1 "nothing installed"
 import hashlib, os, sys
 archive, sha, size = sys.argv[1], sys.argv[2], int(sys.argv[3])
 h = hashlib.sha256()
@@ -222,7 +222,7 @@ while read -r kind class file sha size name; do
 done <<< "$pick"
 rm -f "$d/auth"
 # the engine's programs only, every path checked to stay below boot/, at most 4 GiB of them
-python3 -I - "$d/$engine_file" "$d/boot" <<'PY' || fail 1 "nothing installed"
+python3 -X utf8 -I - "$d/$engine_file" "$d/boot" <<'PY' || fail 1 "nothing installed"
 import os, stat, sys, zipfile
 archive, boot = sys.argv[1], os.path.realpath(sys.argv[2])
 with zipfile.ZipFile(archive) as z:
@@ -249,7 +249,7 @@ PY
 # what vouches for that jage itself is the index's SHA-256 over the pinned channel
 run "$d/boot/engine/bin/jage" engine install --from "$d/$engine_file" --use --json > "$d/installed.json" \
     || { cat "$d/installed.json" >&2; fail 1 "jage engine install refused the archive of $found"; }
-jage=$(python3 -I -c 'import json, os, sys; print(os.path.join(json.load(open(sys.argv[1]))["path"], "jage"))' "$d/installed.json")
+jage=$(python3 -X utf8 -I -c 'import json, os, sys; print(os.path.join(json.load(open(sys.argv[1]))["path"], "jage"))' "$d/installed.json")
 # the installed engine verifies each export package's signature and its binding to the engine, and installs it
 for file in ${exports[@]+"${exports[@]}"}; do
     run "$jage" export install --from "$d/$file" --json > "$d/export.json" || { cat "$d/export.json" >&2; fail 1 "jage export install refused $file"; }

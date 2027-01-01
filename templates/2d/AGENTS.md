@@ -18,7 +18,7 @@ __TITLE__ is a 2D game on the JAGE engine. The engine is installed separately; t
 - `tests/`: `PlatformerTests.cs` on Jage.Testing, plus `play.input.json` and `play.expect.txt` for the automated play check.
 - `assets/`: sprites (`sprites/hero.png`, `sprites/platform.png`, `sprites/pickup.png`), sprite material (`materials/sprite.material.json`, `JAGE/Sprite-Unlit`), input actions (`input/controls.actions.json`) and HUD (`ui/hud.xml`, `ui/hud.uss`).
 - `assets.manifest.json`: the asset ids and sprite import settings, committed. After adding a file below `assets/` outside the editor run `jage assets scan --project .` and commit the manifest with the file.
-- `.forgejo/workflows/jage.yml` and `tools/ci/feed-engine-install.sh`: CI for a team that runs a Forgejo server and a JAGE feed of its own: the engine `project.json` names from that feed, then the tests and a headless play check. Playing, testing and building need neither file; without a feed of your own delete both.
+- CI: this folder holds none. For a repository on GitHub copy `.github` and `tools` from `<engine>/share/jage/templates/project-repo` into it: every push then runs the tests and a headless play check on the released engine `project.json` names (chapter 39, "Check your game on GitHub").
 
 ## Commands, from this folder
 

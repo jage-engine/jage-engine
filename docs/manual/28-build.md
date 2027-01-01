@@ -1282,7 +1282,7 @@ An access file (`<name>.jageaccess`) carries everything an account needs in one 
 
 From a service an install reads the account's view, verifies each class's index as above and remembers its generation, downloads the chosen archive into `<home>/downloads/` (the response bounded by the index's size; the folder below the owner-only home), checks its size and SHA-256, verifies its signature with its class's key and its class against the index, and only then installs it as an archive; the download is removed either way.
 
-**A machine without `jage`, and a game's CI.** The engine `project.json` names (section "The engine a project is made with") comes from a feed service with one line, the same in every game repository, as every game template carries the script and a workflow that runs it (chapter 39, "The game's CI"):
+**A machine without `jage`, and a game's CI.** The engine `project.json` names (section "The engine a project is made with") comes from a feed service with one line. The script is `tools/ci/feed-engine-install.sh` of the engine's tree; a game of a team with a feed keeps a copy of it under the same path (chapter 39, "The game's CI", which has the workflow step, and the way for everybody else: the public release):
 
 ```sh
 # JAGE_FEED_URL, JAGE_FEED_TOKEN and, for a service with a certificate of its own, JAGE_FEED_CERT and JAGE_FEED_PIN in the environment
