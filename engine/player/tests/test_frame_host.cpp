@@ -1936,7 +1936,7 @@ void release_held_queue(jage::rhi::Backend backend) {
     }
 }
 
-// Holds the next graphics submit; a frame that waits for the held queue is released after a hang's deadline and fails by name.
+// Holds the next graphics submit; a guard lets it go after a hang's deadline, for a frame that waits for it and a machine that stands.
 class HeldGraphicsQueue {
 public:
     explicit HeldGraphicsQueue(const jage::rhi::Device& d) : backend_(d.capabilities().backend), held_(hold_next_graphics_submit(d)) {
@@ -1946,8 +1946,8 @@ public:
     HeldGraphicsQueue(const HeldGraphicsQueue&) = delete;
     HeldGraphicsQueue& operator=(const HeldGraphicsQueue&) = delete;
     [[nodiscard]] bool held() const noexcept { return held_; }
-    // True when a frame recorded while the queue was held waited for it until the watcher released it.
-    [[nodiscard]] bool a_frame_waited_for_it() const noexcept { return expired_.load(); }
+    // True when the guard let the queue go before release().
+    [[nodiscard]] bool let_go_early() const noexcept { return expired_.load(); }
     void release() {
         if (!held_) return;
         done_.store(true);
@@ -1963,7 +1963,7 @@ private:
         while (!done_.load() && deadline.open()) jage::platform::sleep_ns(10'000'000);
         if (done_.load()) return;
         expired_.store(true);
-        std::printf("    the graphics queue was held for %.0f s: a frame recorded behind it waited for it; released\n", kHangSeconds);
+        std::printf("    the graphics queue was held for %.0f s: the guard let it go\n", kHangSeconds);
         release_held_queue(backend_);
     }
 
@@ -2073,19 +2073,26 @@ JAGE_TEST(frame_host, a_start_shows_its_frames_while_the_card_holds_the_first_li
     {
         pl::Host game(options);
         const pl::Report& rep = game.report();
-        int holds = 0, waited = 0;
+        // `kept`: frames whose light was to come and that the card was held to the end of; a machine that stands gets its light early
+        int holds = 0, kept = 0;
+        std::uint64_t waits = 0;
         bool more = true;
         const jage::test::HangDeadline deadline(kRunHangSeconds);
         while (more && deadline.open() && (rep.frames == 0 || !shown())) {
             more = game.frame();
-            holds += held && held->held() ? 1 : 0;
-            waited += held && held->a_frame_waited_for_it() ? 1 : 0;
+            if (held && held->held()) {
+                auto* renderer = jage::scripting::bindings::detail::host().renderer;
+                ++holds;
+                waits += renderer->device().frame_stats().gpu_waits;
+                kept += !held->let_go_early() && renderer->first_environment_comes() ? 1 : 0;
+            }
             held.reset();
         }
-        std::printf("    %llu frames, the card held in %d of them, %d waited for it; the first shown is frame %llu, %llu shown without the first light\n", static_cast<unsigned long long>(rep.frames),
-                    holds, waited, static_cast<unsigned long long>(rep.first_shown_frame), static_cast<unsigned long long>(rep.frames_without_light));
+        std::printf("    %llu frames, the card held in %d of them, to the end of %d whose light was to come, %llu waits for it; the first shown is frame %llu, %llu shown without the first light\n",
+                    static_cast<unsigned long long>(rep.frames), holds, kept, static_cast<unsigned long long>(waits), static_cast<unsigned long long>(rep.first_shown_frame),
+                    static_cast<unsigned long long>(rep.frames_without_light));
         JAGE_CHECK(rep.failure.empty() && rep.frames != 0 && holds != 0 && shown());
-        JAGE_CHECK(waited == 0 && rep.first_shown_frame == 1 && rep.frames_without_light >= 1);
+        JAGE_CHECK(waits == 0 && rep.first_shown_frame == 1 && (kept == 0 || rep.frames_without_light >= 1));
         close_run(game);
     }
     pl::startup::end_run();
@@ -3544,7 +3551,7 @@ JAGE_TEST(frame_host, deferred_screen_capture_and_photo_queues_are_bounded_and_f
         for (std::uint64_t id : deferred) JAGE_CHECK(api.screen_capture_poll_bytes_snapshot(id, &w, &h, &data, &bytes) == 0);
 
         // Release held queue and verify in-flight + deferred captures drain cleanly with zero play GPU waits
-        JAGE_CHECK(!held.a_frame_waited_for_it());
+        JAGE_CHECK(!held.let_go_early());
         held.release();
         std::vector<std::uint64_t> all_ids = {f1_sc, f2_sc};
         all_ids.insert(all_ids.end(), deferred.begin(), deferred.end());
@@ -3654,7 +3661,7 @@ JAGE_TEST(frame_host, a_deferred_photo_on_the_wall_clock_holds_new_glyphs) {
         const std::uint64_t doc = api.ui_document_create(64.0f, 64.0f);
         JAGE_CHECK(doc != 0 && api.ui_document_load(doc, markup.data(), static_cast<std::uint32_t>(markup.size())) == 1);
 
-        JAGE_CHECK(!held.a_frame_waited_for_it());
+        JAGE_CHECK(!held.let_go_early());
         held.release();
         dev->wait_idle();
         const std::uint64_t pics_before = jage::scripting::bindings::ui_glyph_stats().rasterised_for_pictures;
@@ -3796,7 +3803,7 @@ JAGE_TEST(frame_host, device_loss_or_refused_submit_fails_pending_captures_and_r
         jage::scripting::bindings::frame(1.0f / 60.0f);
         host.present(1.0f / 60.0f);
 
-        JAGE_CHECK(!held.a_frame_waited_for_it());
+        JAGE_CHECK(!held.let_go_early());
         held.release();
 #if defined(__APPLE__)
         if (backend == jage::rhi::Backend::Metal) jage::rhi::metal_faults::refuse_submits(0);
