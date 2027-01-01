@@ -42,7 +42,7 @@ fi
 if [[ $1 == fuzz ]]; then
     # what made a harness fail stays out of the public log: --only <harness> on a machine of one's own looks for it again and shows it
     rc=0
-    python3 tools/fuzz/nightly.py run --build "build/$preset" --corpus build/fuzz-corpus --out build/fuzz-out --jobs 4 --budget-minutes 60 \
+    python3 tools/fuzz/nightly.py run --build "build/$preset" --corpus build/fuzz-corpus --out build/fuzz-out --jobs 4 --budget-minutes 120 \
         > build/fuzz.log 2>&1 || rc=$?
     JOB_NAME=fuzz python3 .github/failed_tests.py build
     exit "$rc"
