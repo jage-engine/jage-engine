@@ -141,10 +141,11 @@ Materials keep naming the same file, so nothing has to be assigned again. Other 
 If the picture stays as it was, look in the Console: an import that failed says `import failed` with the file and the
 reason. Correct the file and save it again.
 
-The pictures of a texture set ("Texture sets" below) change together. The editor waits until the program that writes them
-has ended, then shows all maps in one frame, also while that program has the focus. It has ended once every picture of the
-set is new and the last one stands still for a quarter of a second. A program that writes only some of them has ended
-after a pause of one second, or of twice its longest pause where that is more.
+The pictures of a texture set ("Texture sets" below) change together: the editor waits for the last one and shows all maps
+in one frame, also while the other program has the focus.
+
+An export has ended when every picture is new and the last one stands still for a quarter of a second. One that writes
+only some of them has ended after a pause of one second, or of twice its longest pause where that is more.
 
 Without an editor, `jage play --watch` does the same for the running game.
 
@@ -168,6 +169,106 @@ The game starts as fast without that line. With it, JAGE also has room for older
 | What a start had to make, and how long that took | the line `derived in this start` in the log |
 
 When the disk has less than 2 GiB left, nothing more is kept past the limit. What did not fit is made again at every start until you free some space.
+
+### Textures from other programs
+
+Stay in the program you know. JAGE gives you what makes it write its maps into a folder of your project, in the names and the order JAGE reads. The next sections say what to press in Substance 3D Painter, Blender and TextureCraft.
+
+1. Export the maps into a folder below `assets`, as the section of your program says.
+2. Select the new pictures in the Project window and drag them onto the object in the scene. JAGE makes the texture set and its material.
+3. Go on painting. Every export into the same folder changes the object, all maps at once, and nothing has to be dragged again.
+
+Once there is a set, its Inspector gives you the script too: select the file `<name>.textureset.json`, choose your program and press **Copy Export Script**. **Show Folder** opens the folder the pictures lie in.
+
+In any other program, set these names and channels by hand in its export window. Write PNG files with 8 bits, and leave out a map that the material does not have.
+
+| File name | Channels | What goes in |
+|---|---|---|
+| `<name>_BaseColor` | RGB | colour |
+| `<name>_Normal_OpenGL` | RGB | normals, green toward the upper edge |
+| `<name>_Mask` | R + G + B + A | red metallic, green occlusion, blue height, alpha smoothness, which is 1 - roughness |
+| `<name>_Emissive` | RGB | glow |
+| `<name>_Opacity` | Gray | opacity |
+
+`jage textureset script --table` prints this table, and with `--tool` the one of a program below. The names in "Names of maps" work as well: JAGE then packs the mask itself.
+
+### Textures from Substance 3D Painter
+
+This writes the script for the folder `assets/props` of the project `Game`:
+
+```sh
+jage textureset script --tool substance-painter --project Game --folder props > jage_export.py
+```
+
+1. Move `jage_export.py` into the folder `python/plugins` of the program's own folder.
+2. In Substance 3D Painter, open the **Python** menu and choose **jage_export**.
+3. Open your project and choose **File > Export to JAGE**. It writes every texture set under its own name. A set without a height channel gets the files of the second table in place of `_Mask`.
+
+Without the script, make an output template of your own in the export window and give it these maps:
+
+| File name | Channels | What goes in |
+|---|---|---|
+| `$textureSet_BaseColor` | RGB | Base Color |
+| `$textureSet_Normal_OpenGL` | RGB | Normal OpenGL |
+| `$textureSet_Mask` | R + G + B + A | red Metallic, green Mixed AO, blue Height, alpha Glossiness |
+| `$textureSet_Emissive` | RGB | Emissive |
+| `$textureSet_Opacity` | Gray | Opacity |
+
+For a set without a height channel leave `_Mask` out, as its black blue channel would be a height too, and take these:
+
+| File name | Channels | What goes in |
+|---|---|---|
+| `$textureSet_Metallic` | Gray | Metallic |
+| `$textureSet_AmbientOcclusion` | Gray | Mixed AO |
+| `$textureSet_Glossiness` | Gray | Glossiness |
+
+### Textures from Blender
+
+Blender bakes the materials of your meshes without opening a window. Each material becomes a set of its name, and your Blender file stays as it is. Save the file first, then write the script and start it:
+
+```sh
+jage textureset script --tool blender --project Game --folder props > jage_bake.py
+blender --background crate.blend --python-exit-code 1 --python jage_bake.py -- --size 2048 Crate
+```
+
+1. Give each material a **Principled BSDF**, alone or several joined with **Mix Shader**.
+2. Unwrap the mesh. A UV map that repeats a texture cannot be baked; UV tiles can.
+3. Name the objects at the end of the command, or none for every mesh that is shown.
+4. Read the last line. It says how many files were written, or what could not be baked and why.
+
+Without `--size` the pictures are as large as the largest picture of the material. `--samples` makes the occlusion smoother, it is 128 at first. The height comes from a **Displacement** node on the **Material Output**. A picture cannot hold an emission strength above 1: a line names it, and you set it in the material.
+
+If you bake by hand, these are the files and what goes into their channels:
+
+| File name | Channels | What goes in |
+|---|---|---|
+| `<material>_BaseColor` | RGB | Base Color |
+| `<material>_Normal_OpenGL` | RGB | bake type Normal, space Tangent, +X +Y +Z |
+| `<material>_Mask` | R + G + B + A | red Metallic, green bake type Ambient Occlusion, blue Height of the Displacement node, alpha 1 - Roughness |
+| `<material>_Emissive` | RGB | Emission Color |
+| `<material>_Opacity` | Gray | Alpha |
+
+### Textures from TextureCraft
+
+This prints the command line that exports a saved project with the program's own preset "Unreal Engine (Packed)":
+
+```sh
+jage textureset script --tool texturecraft --project Game --folder props
+```
+
+1. Save your project in TextureCraft.
+2. Copy the line into a terminal and put your project's file in place of `project.tcraft`.
+3. Run it, then drag the pictures onto the object. If JAGE cannot tell where the green of the normal map points, a box asks you once.
+
+For JAGE's own names and mask, make an output template with these maps in the program's export window, and put its name behind `--preset`:
+
+| File name | Channels | What goes in |
+|---|---|---|
+| `$textureSet_BaseColor` | RGB | Base color |
+| `$textureSet_Normal_OpenGL` | RGB | Normal, OpenGL |
+| `$textureSet_Mask` | R + G + B + A | red Metallic, green Ambient occlusion, blue Height, alpha Roughness, inverted |
+| `$textureSet_Emissive` | RGB | Emissive |
+| `$textureSet_Opacity` | Gray | Opacity |
 
 ### Names of maps
 

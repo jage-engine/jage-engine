@@ -180,7 +180,18 @@ def answer(text):
     return json.loads(text[text.index("{"):])
 
 
+def check_guide():
+    """The tables of the guide are the ones the command prints, one for each program and one for every other (manual 10, "Textures from other programs")."""
+    guide = (Path(__file__).resolve().parent.parent / "docs" / "manual" / "10-assets.md").read_text(encoding="utf-8")
+    tools = subprocess.run([JAGE, "textureset", "script", "--tool", "none", "--table"], capture_output=True, text=True).stderr.strip().partition("one of ")[2].split(", ")
+    assert "blender" in tools, tools
+    for name in ([], *(["--tool", tool] for tool in tools)):
+        table = jage("textureset", "script", *name, "--table")
+        assert guide.count(table) == 1, f"docs/manual/10-assets.md does not hold this table of jage textureset script {' '.join(name)} --table once:\n{table}"
+
+
 def main():
+    check_guide()
     with temp_dir("texture-export") as root:
         project = os.path.join(str(root), "game")
         jage("scene", "project-create", project, "Game")

@@ -285,7 +285,8 @@ int cmd_script(std::span<const std::string_view> args) {
         const std::string_view key = args[i];
         (key == "--project" ? project : key == "--folder" ? folder : id) = std::string(args[++i]);
     }
-    if (id.empty() || (project.empty() && !table)) return textureset_usage();
+    if (!table && (id.empty() || project.empty())) return textureset_usage();
+    if (id.empty()) { std::fputs(texture_table().c_str(), stdout); return 0; }
     const TextureTool* tool = find_texture_tool(id);
     if (tool == nullptr) { std::fprintf(stderr, "jage textureset: --tool is one of %s\n", texture_tool_ids().c_str()); return 2; }
     if (table) { std::fputs(tool->table().c_str(), stdout); return 0; }
@@ -405,5 +406,5 @@ void ask_texture_sets(Session& s, const Value& answer, Value args) {
 }  // namespace jage::editor
 
 JAGE_COMMAND("textureset", "editor", "make one material of the pictures a painting program wrote: import packs their mask and puts the material on an object's slots, show prints what a set holds, set changes a field of it, script prints what makes a painting program write JAGE's maps",
-             "import --project <folder> [--scene <name>] [--on <entity>] [--slot N] [--folder <folder below assets>] [--tool <name>] [--green up|down] [--take <file>]... [--overwrite | --rename] <file>... | show --project <folder> <set> | set --project <folder> [--file <map's file>] <set> <field> <value> | script --tool <id> --project <folder> [--folder <folder below assets>] | script --tool <id> --table", &jage::editor::cmd_textureset, None,
+             "import --project <folder> [--scene <name>] [--on <entity>] [--slot N] [--folder <folder below assets>] [--tool <name>] [--green up|down] [--take <file>]... [--overwrite | --rename] <file>... | show --project <folder> <set> | set --project <folder> [--file <map's file>] <set> <field> <value> | script --tool <id> --project <folder> [--folder <folder below assets>] | script [--tool <id>] --table", &jage::editor::cmd_textureset, None,
              {.values = "scene on slot folder tool green take file", .paths = "project", .flags = "overwrite rename table"});

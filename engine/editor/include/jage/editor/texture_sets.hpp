@@ -100,6 +100,7 @@ struct TextureTool {
     std::string (*script)(const std::string& folder);  // `folder`: where the maps go, an absolute path
     std::string (*table)();                       // Markdown
 };
+[[nodiscard]] std::string texture_table();  // the same table in plain words, for every other program
 [[nodiscard]] std::span<const TextureTool> texture_tools() noexcept;
 [[nodiscard]] const TextureTool* find_texture_tool(std::string_view id) noexcept;
 [[nodiscard]] std::string texture_tool_ids();                                   // with commas between them

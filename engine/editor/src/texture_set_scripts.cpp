@@ -46,6 +46,9 @@ constexpr ToolMap kBlenderMaps[] = {
 constexpr ToolMap kTextureCraftMaps[] = {
     {Color, "", "", "Base color"}, {Normal, "", "", "Normal, OpenGL"}, {Metallic, "", "", "Metallic"}, {Occlusion, "", "", "Ambient occlusion"},
     {Height, "", "", "Height"}, {Smoothness, "", "", "Roughness, inverted"}, {Emissive, "", "", "Emissive"}, {Opacity, "", "", "Opacity"}};
+constexpr ToolMap kPlainMaps[] = {
+    {Color, "", "", "colour"}, {Normal, "", "", "normals, green toward the upper edge"}, {Metallic, "", "", "metallic"}, {Occlusion, "", "", "occlusion"},
+    {Height, "", "", "height"}, {Smoothness, "", "", "smoothness, which is 1 - roughness"}, {Emissive, "", "", "glow"}, {Opacity, "", "", "opacity"}};
 const ToolMap& tool_map(ToolMaps maps, TextureMap map) {
     for (const ToolMap& m : maps) if (m.map == map) return m;
     return maps.front();
@@ -446,6 +449,7 @@ constexpr TextureTool kTools[] = {
 };
 }  // namespace
 
+std::string texture_table() { return hand_table(kPlainMaps, "<name>"); }
 std::span<const TextureTool> texture_tools() noexcept { return kTools; }
 const TextureTool* find_texture_tool(std::string_view id) noexcept {
     for (const TextureTool& t : kTools) if (t.id == id) return &t;
