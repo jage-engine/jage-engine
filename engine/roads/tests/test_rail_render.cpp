@@ -33,7 +33,7 @@ struct View {
         device = jage::test::create_native_device("rail",false,"railway views");
         if (!device) return false;
         renderer = std::make_unique<rn::Renderer>(*device);
-        if (!renderer->init(error) || !materials.bind(*renderer,100,rail_ballast())) { JAGE_CHECK(false); return false; }
+        if (!renderer->init(error) || !materials.bind(*renderer,100,RailSurfaces{})) { JAGE_CHECK(false); return false; }
         const auto sun = world.create<Transform,rn::Light>();
         world.get<Transform>(sun)->rotation = rn::quat_from_euler_degrees(-40,47,0);
         auto& light = *world.get<rn::Light>(sun);
@@ -98,6 +98,7 @@ struct View {
 };
 
 JAGE_TEST(rail_views, crushed_stone_seed_and_surface_channels) {
+    JAGE_CHECK(rail_sleeper_tile(true).front().pixels != rail_sleeper_tile(false).front().pixels);
     const auto a = rail_ballast(), b = rail_ballast(), c = rail_ballast(92);
     JAGE_CHECK(a.base.size() == 9 && a.mask.size() == 9 && a.normal.size() == 9);
     JAGE_CHECK(a.base.front().pixels == b.base.front().pixels && a.base.front().pixels != c.base.front().pixels);

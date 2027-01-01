@@ -49,7 +49,38 @@ Grain stone(float u, float v, std::uint32_t seed, float dust) {
     const float albedo = (0.22f+0.68f*part(rock,0)+0.3f*facet)*(0.16f+0.84f*rim)*(0.73f+0.42f*dust);
     return {albedo*(1+0.32f*warm),albedo,albedo*(1-0.4f*warm),height,0.07f+0.26f*part(rock,24)};
 }
+float mottling(unsigned x, unsigned y, unsigned scale, std::uint32_t seed) {
+    const auto sample = [&](unsigned i, unsigned j) {
+        return part(mix(seed+(i%(size/scale))+size*(j%(size/scale))),8);
+    };
+    const unsigned i = x/scale, j = y/scale;
+    const auto u = static_cast<float>(x%scale)/static_cast<float>(scale);
+    const auto v = static_cast<float>(y%scale)/static_cast<float>(scale);
+    return std::lerp(std::lerp(sample(i,j),sample(i+1,j),u),std::lerp(sample(i,j+1),sample(i+1,j+1),u),v);
+}
 }  // namespace
+
+std::vector<assets::Image> rail_sleeper_tile(bool wooden, std::uint32_t seed) {
+    assets::Image base;
+    base.width = base.height = size;
+    base.srgb = false;
+    base.pixels.reserve(size*size*4);
+    for (unsigned y = 0; y < size; ++y) for (unsigned x = 0; x < size; ++x) {
+        const float noise = part(mix(seed+x+size*y),16);
+        const float stain = mottling(x,y,32,seed)*0.7f+mottling(x,y,8,seed+7)*0.3f;
+        float value = 0.41f+0.38f*stain+noise*0.28f;
+        if (wooden) {
+            const unsigned row = y+static_cast<unsigned>(stain*8);
+            const float grain = part(mix(seed+row%size),8);
+            const float split = part(mix(seed+row%size),0);
+            value *= 0.4f+0.68f*grain;
+            if (split < 0.12f && mottling(x,row,64,seed+23) < 0.48f) value *= 0.18f;
+        } else if (noise < 0.055f) value *= 0.32f;
+        const auto shade = channel(value);
+        base.pixels.insert(base.pixels.end(),{shade,shade,channel(value*(0.78f+stain*0.27f)),255});
+    }
+    return assets::build_mips(base,assets::TextureRole::Color,size);
+}
 
 RailTile rail_ballast(std::uint32_t seed) {
     assets::Image base;

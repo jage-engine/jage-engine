@@ -173,13 +173,26 @@ struct Build {
             if (t && t->branch) continue;
             double offset = 0;
             if (t) offset = 0.5*t->side*r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance;
-            const double width = track.gauge+1.16+2*std::abs(offset);
-            chunk->sleepers.push_back({shifted(f,offset,-0.253),width});
+            const double width = track.gauge+1.165+2*std::abs(offset);
+            auto tie = shifted(f,offset,-0.396);
+            const auto variation = dm::sin(m*1829.17);
+            if (variation < 0) {
+                tie.forward = tie.forward*(-1);
+                tie.left = tie.left*(-1);
+            }
+            chunk->sleepers.push_back({tie,width+variation*0.006,track.wooden});
             Painter paint{*chunk};
             for (int side : {-1,1}) {
                 const double x = side*track.head();
-                paint.box(Mat::metal,dark,shifted(f,x,-0.17),0.25,0.022,0.20);
-                for (int n : {-1,1}) paint.box(Mat::metal,rust,shifted(f,x+n*0.093,-0.139),0.034,0.046,0.07);
+                paint.box(Mat::metal,dark,shifted(f,x,-0.177),0.21,0.01,0.19);
+                for (int n : {-1,1}) {
+                    paint.box(Mat::metal,dark,shifted(f,x+n*0.087,-0.152),0.075,0.03,0.115);
+                    if (track.wooden || length(f.centre-view.eye) < 25) {
+                        paint.box(Mat::metal,rust,shifted(f,x+n*0.10,-0.13),0.037,0.024,0.037);
+                        for (int end : {-1,1})
+                            paint.box(Mat::metal,rust,shifted(f,x+n*0.073,-0.133,end*0.041),0.061,0.015,0.017);
+                    }
+                }
             }
         }
     }
@@ -307,20 +320,19 @@ bool Build::draw(std::size_t i, std::size_t& work) {
 }  // namespace
 
 std::size_t RailChunk::draws() const noexcept {
-    std::size_t n = sleepers.empty() ? 0 : 1;
+    std::size_t n = 0;
+    for (bool wood : {false,true})
+        if (std::any_of(sleepers.begin(),sleepers.end(),[&](const auto& t) { return t.wooden == wood; })) ++n;
     for (const auto& batch : batches) if (!batch.indices.empty()) ++n;
     return n;
 }
 std::size_t RailChunk::triangles() const noexcept {
-    std::size_t n = sleepers.size()*12;
+    static const auto concrete = rail_sleeper().indices.size()/3;
+    static const auto wood = rail_sleeper(true).indices.size()/3;
+    std::size_t n = 0;
+    for (const auto& tie : sleepers) n += tie.wooden ? wood : concrete;
     for (const auto& batch : batches) n += batch.indices.size()/3;
     return n;
-}
-
-StreetBatch rail_sleeper() {
-    RailChunk chunk;
-    Painter{chunk}.box(Mat::concrete,cement,{{},{0,0,1},{1,0,0},{0,1,0}},1,0.16,0.25);
-    return std::move(chunk.batches[static_cast<std::size_t>(Mat::concrete)]);
 }
 
 std::array<RailSignal,2> rail_signals(const Railway& r, std::size_t index, double closure) {

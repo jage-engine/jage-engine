@@ -40,10 +40,17 @@ struct RailTile {
 };
 [[nodiscard]] RailTile rail_ballast(std::uint32_t seed = 1346789);
 
-struct RailMaterials {
-    std::uint64_t first = 0, sleeper = 0;
+[[nodiscard]] std::vector<assets::Image> rail_sleeper_tile(bool wooden, std::uint32_t seed = 7463);
+struct RailSurfaces {
+    RailTile ballast = rail_ballast();
+    std::vector<assets::Image> concrete = rail_sleeper_tile(false), timber = rail_sleeper_tile(true);
+};
 
-    bool bind(renderer::Renderer& renderer, std::uint64_t base, const RailTile& ballast) {
+struct RailMaterials {
+    std::uint64_t first = 0, sleeper = 0, timber = 0;
+
+    bool bind(renderer::Renderer& renderer, std::uint64_t base, const RailSurfaces& tiles) {
+        const auto& ballast = tiles.ballast;
         first = base;
         for (unsigned i = 0; i < static_cast<unsigned>(RailMaterial::count); ++i) {
             const auto kind = static_cast<RailMaterial>(i);
@@ -60,15 +67,15 @@ struct RailMaterials {
                 m.parallax = 0.016f;
                 m.parallax_bias = 0.58f;
                 m.smoothness = 1;
-            } else if (kind == RailMaterial::concrete) {
-                const auto tiles = street_tile(StreetMaterial::asphalt);
-                m.base_map = renderer.textures().add_mips(name,tiles);
-            }
+            } else if (kind == RailMaterial::concrete) m.base_map = renderer.textures().add_mips(name,tiles.concrete);
+            else if (kind == RailMaterial::timber) m.base_map = renderer.textures().add_mips(name,tiles.timber);
             renderer.bind_material(first+i,renderer.materials().add(name,m,"lit.slang",false,false));
         }
+        timber = renderer.create_mesh("rail/timber");
         sleeper = renderer.create_mesh("rail/sleeper");
-        auto* mesh = renderer.dynamic_mesh(sleeper);
-        return mesh && street_mesh(rail_sleeper(),*mesh);
+        auto* cast = renderer.dynamic_mesh(sleeper);
+        auto* wood = renderer.dynamic_mesh(timber);
+        return cast && wood && street_mesh(rail_sleeper(),*cast) && street_mesh(rail_sleeper(true),*wood);
     }
 
     bool upload(renderer::Renderer& renderer, ecs::World& world, const RailChunk& chunk, RailDraws& out) const {
@@ -97,7 +104,8 @@ struct RailMaterials {
             instance(id,first+i,chunk.origin);
         }
         for (const auto& tie : chunk.sleepers) {
-            auto* tr = instance(sleeper,first+static_cast<unsigned>(RailMaterial::concrete),tie.frame.centre);
+            const auto kind = tie.wooden ? RailMaterial::timber : RailMaterial::concrete;
+            auto* tr = instance(tie.wooden ? timber : sleeper,first+static_cast<unsigned>(kind),tie.frame.centre);
             tr->rotation = rail_rotation(tie.frame);
             tr->scale = {static_cast<float>(tie.width),1,1};
         }

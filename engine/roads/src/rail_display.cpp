@@ -36,7 +36,7 @@ struct Delivery {
     std::atomic<bool> ready{false};
     RailMeshes cells;
     RailChunk street;
-    RailTile ballast;
+    std::optional<RailSurfaces> tiles;
     Problems problems;
     RailPoint eye;
     bool ok = false;
@@ -71,7 +71,7 @@ struct Display {
         job.subsystem = "roads";
         job.background = job.top_level = true;
         job.fn = [work = pending,state = std::move(state),first = !loaded] {
-            if (first) work->ballast = rail_ballast();
+            if (first) work->tiles.emplace();
             RailView view;
             view.eye = work->eye;
             const auto& r = state->railway;
@@ -99,7 +99,7 @@ struct Display {
             auto result = std::move(pending);
             for (const auto& issue : result->problems) core::emit(core::Severity::Warning,"roads",issue.sentence);
             if (!result->ok) { failed = true; return; }
-            if (!materials.sleeper && !materials.bind(renderer,0x71a10fbc93132c00ull,result->ballast)) {
+            if (!materials.sleeper && !materials.bind(renderer,0x71a10fbc93132c00ull,*result->tiles)) {
                 failed = true;
                 return;
             }
@@ -159,6 +159,7 @@ public:
     ~RailSource() override {
         for (auto& [key,display] : displays_) display.release(renderer_,nullptr);
         if (materials_.sleeper) renderer_.destroy_mesh(materials_.sleeper);
+        if (materials_.timber) renderer_.destroy_mesh(materials_.timber);
     }
     void collect(renderer::Renderer&, const renderer::ProceduralView&, std::vector<renderer::ProceduralDraw>&) override {}
     void record(renderer::Renderer&, const renderer::ProceduralView&, std::vector<rendergraph::ResourceUse>&) override {}

@@ -536,15 +536,15 @@ Use `rail_train_mesh` for the neutral coaches, or put your own models at the bod
 
 ### Drawing a railway
 
-On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of five free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy the shared sleeper mesh when the last cell has gone.
+On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of six free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy both shared sleeper meshes when the last cell has gone.
 
-The lit materials use vertex colours and generated surface maps. Ordinary mesh renderers cast and receive shadows. All sleepers instance one mesh. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
+The lit materials use vertex colours and generated surface maps. Ordinary mesh renderers cast and receive shadows. Sleepers share one mesh per material. At normal gauge the cast sleeper is 2.6 m long and up to 0.30 m wide. Its 175 mm middle rises to 214 mm seats between 234 mm shoulders. Timber is level across the top. Seeded stains and pores cover the concrete. Along the timber the seed makes fibres and splits. Sleeper ends vary a few millimetres and some sleepers turn end for end. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
 
 `roads.rail_views` draws a switch, a level crossing, a station and a suspended line. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.
 
 ### Ballast
 
-Prepare `rail_ballast(seed)` on a worker and pass the result to `RailMaterials::bind`. The one metre tile scatters 22 rows of angular stones. Distances to two nearby seeds give the fracture edges. Each stone has a tilted face, tint and roughness. The green channel of the mask holds height for parallax, alpha holds one minus roughness. The normal comes from wrapped height differences. All three images have mip levels down to one pixel.
+Prepare `RailSurfaces` on a worker and pass the result to `RailMaterials::bind`. Use `rail_ballast(seed)` for a different quarry. The one metre tile scatters 22 rows of angular stones. Distances to two nearby seeds give the fracture edges. Each stone has a tilted face, tint and roughness. The green channel of the mask holds height for parallax, alpha holds one minus roughness. The normal comes from wrapped height differences. All three images have mip levels down to one pixel.
 
 The crib rises to just below the sleeper tops. Rust and dirt darken the centre. The shoulder varies both in width and depth. Loose fragments thin out from 12 to 26 m and give way to the same surface without extra triangles. In Play the view moves in 8 m steps to keep the nearest fragments around the eye.
 

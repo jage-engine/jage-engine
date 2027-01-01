@@ -210,7 +210,15 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
     }
     JAGE_CHECK(mast_across && lamp_seated);
     JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5);
-    JAGE_CHECK(rail_sleeper().indices.size() == 36);
+    const auto cast = rail_sleeper(), wood = rail_sleeper(true);
+    JAGE_CHECK(cast.indices.size() > wood.indices.size() && !wood.vertices.empty());
+    bool centre = false, seat = false, end = false;
+    for (const auto& v : cast.vertices) {
+        if (v.x == 0 && v.y == 0.175f) centre = true;
+        if (v.x == 0.25f && v.y == 0.214f) seat = true;
+        if (v.x == 0.5f && v.y < 0.175f && v.y > 0) end = true;
+    }
+    JAGE_CHECK(centre && seat && end);
     move_blades(r,0.4);
     for (const auto& service : r.services) {
         RailRoute route;

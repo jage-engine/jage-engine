@@ -5,7 +5,7 @@
 JAGE_FP_STRICT_BEGIN
 namespace jage::roads {
 
-enum class RailMaterial : std::uint8_t { ballast, metal, concrete, paint, glass, count };
+enum class RailMaterial : std::uint8_t { ballast, metal, concrete, paint, glass, timber, count };
 enum class RailLevel : std::uint8_t { full, strip, ribbon };
 
 struct RailCell {
@@ -16,6 +16,7 @@ struct RailCell {
 struct RailSleeper {
     RailFrame frame;
     double width;
+    bool wooden = false;
 };
 
 struct RailChunk {
@@ -44,7 +45,7 @@ struct RailSignal {
 
 // Build one cell or the visible set on a worker. Sleeper transforms share one mesh.
 bool rail_meshes(const Railway& r, const RailView& view, RailMeshes& out, Problems& problems);
-[[nodiscard]] StreetBatch rail_sleeper();
+[[nodiscard]] StreetBatch rail_sleeper(bool wooden = false);
 [[nodiscard]] std::array<RailSignal,2> rail_signals(const Railway& r, std::size_t crossing, double closure);
 void rail_train_mesh(const Railway& r, const RailRoute& route, double travel, RailChunk& out);
 void rail_car_mesh(const Railway& r, const RailRoute& route, std::size_t car, double travel, RailChunk& out);

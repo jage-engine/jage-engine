@@ -1,6 +1,48 @@
 // source: own, manual 60 "Track geometry"
 #include "rail_shapes.hpp"
 
+namespace jage::roads {
+
+StreetBatch rail_sleeper(bool wooden) {
+    using namespace rail;
+    RailChunk chunk;
+    Painter paint{chunk};
+    const auto mat = wooden ? Mat::timber : Mat::concrete;
+    const auto tint = wooden ? 0xff202c3b : 0xff525a60;
+    const auto lower = wooden ? 0xff131b26 : 0xff363e43;
+    struct Cut { double x, top, base, face; };
+    constexpr Cut cast[] = {{0,0.175,0.11,0.079},{0.45,0.186,0.126,0.09},{0.55,0.234,0.136,0.098},
+        {0.62,0.234,0.138,0.10},{0.65,0.214,0.138,0.10},{0.86,0.214,0.139,0.10},
+        {0.89,0.234,0.14,0.10},{0.965,0.234,0.141,0.10},{1.25,0.202,0.15,0.108},{1.30,0.14,0.15,0.108}};
+    constexpr Cut wood[] = {{0,0.214,0.13,0.128},{1.30,0.214,0.13,0.128}};
+    const auto cuts = wooden ? std::span<const Cut>(wood) : std::span<const Cut>(cast);
+    const auto points = [](Cut c, int sign) {
+        const double x = sign*c.x/2.6;
+        return std::array<RailPoint,4>{{{x,0,-c.base},{x,c.top,-c.face},{x,c.top,c.face},{x,0,c.base}}};
+    };
+    for (int sign : {-1,1}) {
+        auto a = points(cuts.front(),sign);
+        for (auto cut : cuts.subspan(1)) {
+            const auto b = points(cut,sign);
+            for (std::size_t j = 0; j < 3; ++j) {
+                const auto colour = j == 1 ? tint : lower;
+                if (sign > 0) paint.quad(mat,colour,a[j],a[j+1],b[j+1],b[j]);
+                else paint.quad(mat,colour,b[j],b[j+1],a[j+1],a[j]);
+            }
+            a = b;
+        }
+        paint.quad(mat,lower,a[0],a[1],a[2],a[3]);
+    }
+    paint.quad(mat,lower,{-0.5,0,-0.15},{0.5,0,-0.15},{0.5,0,0.15},{-0.5,0,0.15});
+    auto& batch = chunk.batches[static_cast<std::size_t>(mat)];
+    for (auto& v : batch.vertices) {
+        v.u = v.x*2.6f+v.y*0.07f;
+        v.v = v.z+v.y*0.31f;
+    }
+    return std::move(batch);
+}
+}  // namespace jage::roads
+
 namespace jage::roads::rail {
 
 void Painter::quad(Mat mat, Colour colour, RailPoint a, RailPoint b, RailPoint c, RailPoint d) {
