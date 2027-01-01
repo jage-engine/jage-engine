@@ -31,6 +31,7 @@
 #include "jage/scene/components.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/streaming/convert.hpp"
+#include "jage/trace/triangle_tree.hpp"
 #include "jage/water/lake.hpp"
 #include "jage/water/dry.hpp"
 #include "jage/water/water.hpp"
@@ -40,149 +41,14 @@
 namespace jage::editor {
 namespace {
 
-struct D3 { double x = 0, y = 0, z = 0; };
-D3 operator-(D3 a, D3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-D3 cross(D3 a, D3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-double dot(D3 a, D3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-D3 wide(const std::array<float, 3>& v) { return {static_cast<double>(v[0]), static_cast<double>(v[1]), static_cast<double>(v[2])}; }
-
-using Corners = std::array<std::array<float, 3>, 3>;
-
-// A binary tree over triangles: a leaf holds up to eight of them, a node its first child beside it and the other at `next`.
-class TriangleTree {
-public:
-    std::vector<Corners> triangles;
-    void build() {
-        nodes_.clear();
-        if (!triangles.empty()) (void)split(0, triangles.size());
-    }
-    // The nearest triangle with 0 <= t < `best`; `normal` is its plane's, not unit.
-    bool hit(D3 o, D3 d, double& best, D3& normal) const {
-        if (nodes_.empty()) return false;
-        bool any = false;
-        std::array<std::uint32_t, 64> stack{};
-        std::size_t depth = 1;
-        while (depth > 0) {
-            const std::uint32_t at = stack[--depth];
-            const Node& n = nodes_[at];
-            if (!meets(n, o, d, best)) continue;
-            if (n.count == 0) {
-                if (depth + 2 > stack.size()) continue;
-                stack[depth++] = n.first;
-                stack[depth++] = at + 1;
-                continue;
-            }
-            for (std::uint32_t i = n.first; i < n.first + n.count; ++i) any = triangle(triangles[i], o, d, best, normal) || any;
-        }
-        return any;
-    }
-    // Calls `take` with every corner of the triangles whose boxes come within `spread` of the ray per unit of its length.
-    template <typename Take>
-    void corners_near(D3 o, D3 d, double spread, const Take& take, bool cylinder = false) const {
-        if (nodes_.empty()) return;
-        std::array<std::uint32_t, 64> stack{};
-        std::size_t depth = 1;
-        while (depth > 0) {
-            const std::uint32_t at = stack[--depth];
-            Node n = nodes_[at];
-            D3 far;
-            far.x = std::max(std::fabs(static_cast<double>(n.lo[0]) - o.x), std::fabs(static_cast<double>(n.hi[0]) - o.x));
-            far.y = std::max(std::fabs(static_cast<double>(n.lo[1]) - o.y), std::fabs(static_cast<double>(n.hi[1]) - o.y));
-            far.z = std::max(std::fabs(static_cast<double>(n.lo[2]) - o.z), std::fabs(static_cast<double>(n.hi[2]) - o.z));
-            const auto grow = static_cast<float>(cylinder ? spread : spread * std::sqrt(dot(far, far)));
-            for (std::size_t c = 0; c < 3; ++c) { n.lo[c] -= grow; n.hi[c] += grow; }
-            if (!meets(n, o, d, std::numeric_limits<double>::infinity())) continue;
-            if (n.count == 0) {
-                if (depth + 2 > stack.size()) continue;
-                stack[depth++] = n.first;
-                stack[depth++] = at + 1;
-                continue;
-            }
-            for (std::uint32_t i = n.first; i < n.first + n.count; ++i) for (const auto& p : triangles[i]) take(wide(p));
-        }
-    }
-    // Calls `take` with every triangle in a leaf whose box meets lo..hi.
-    template <typename Take>
-    void in_box(const std::array<float, 3>& lo, const std::array<float, 3>& hi, const Take& take) const {
-        if (nodes_.empty()) return;
-        std::array<std::uint32_t, 64> stack{};
-        std::size_t depth = 1;
-        while (depth > 0) {
-            const std::uint32_t at = stack[--depth];
-            const Node& n = nodes_[at];
-            bool apart = false;
-            for (std::size_t c = 0; c < 3; ++c) apart = apart || n.lo[c] > hi[c] || n.hi[c] < lo[c];
-            if (apart) continue;
-            if (n.count == 0) {
-                if (depth + 2 > stack.size()) continue;
-                stack[depth++] = n.first;
-                stack[depth++] = at + 1;
-                continue;
-            }
-            for (std::uint32_t i = n.first; i < n.first + n.count; ++i) take(triangles[i]);
-        }
-    }
-private:
-    struct Node { std::array<float, 3> lo, hi; std::uint32_t first = 0, count = 0; };  // count 0: an inner node, `first` its second child
-    std::vector<Node> nodes_;
-
-    std::uint32_t split(std::size_t from, std::size_t to) {
-        const auto at = static_cast<std::uint32_t>(nodes_.size());
-        Node n;
-        constexpr float kInf = std::numeric_limits<float>::infinity();
-        n.lo = {kInf, kInf, kInf};
-        n.hi = {-kInf, -kInf, -kInf};
-        std::array<float, 3> mid_lo = n.lo, mid_hi = n.hi;
-        for (std::size_t i = from; i < to; ++i)
-            for (std::size_t c = 0; c < 3; ++c) {
-                float sum = 0;
-                for (const auto& p : triangles[i]) { n.lo[c] = std::min(n.lo[c], p[c]); n.hi[c] = std::max(n.hi[c], p[c]); sum += p[c]; }
-                mid_lo[c] = std::min(mid_lo[c], sum);
-                mid_hi[c] = std::max(mid_hi[c], sum);
-            }
-        nodes_.push_back(n);
-        std::size_t axis = 0;
-        for (std::size_t c = 1; c < 3; ++c) if (mid_hi[c] - mid_lo[c] > mid_hi[axis] - mid_lo[axis]) axis = c;
-        if (to - from <= 8 || !(mid_hi[axis] > mid_lo[axis])) {
-            nodes_[at].first = static_cast<std::uint32_t>(from);
-            nodes_[at].count = static_cast<std::uint32_t>(to - from);
-            return at;
-        }
-        const std::size_t half = from + (to - from) / 2;
-        const auto sum = [axis](const Corners& t) { return t[0][axis] + t[1][axis] + t[2][axis]; };
-        std::nth_element(triangles.begin() + static_cast<std::ptrdiff_t>(from), triangles.begin() + static_cast<std::ptrdiff_t>(half), triangles.begin() + static_cast<std::ptrdiff_t>(to),
-                         [&](const Corners& a, const Corners& b) { return sum(a) < sum(b); });
-        (void)split(from, half);
-        const std::uint32_t second = split(half, to);
-        nodes_[at].first = second;
-        return at;
-    }
-    static bool meets(const Node& n, D3 o, D3 d, double best) {
-        double t0 = 0, t1 = best;
-        const double from[3] = {o.x, o.y, o.z}, dir[3] = {d.x, d.y, d.z};
-        for (std::size_t c = 0; c < 3; ++c) {
-            const double lo = static_cast<double>(n.lo[c]), hi = static_cast<double>(n.hi[c]);
-            if (dir[c] == 0) { if (from[c] < lo || from[c] > hi) return false; continue; }
-            double a = (lo - from[c]) / dir[c], b = (hi - from[c]) / dir[c];
-            if (a > b) std::swap(a, b);
-            t0 = std::max(t0, a);
-            t1 = std::min(t1, b);
-            if (t0 > t1) return false;
-        }
-        return true;
-    }
-    static bool triangle(const Corners& t, D3 o, D3 d, double& best, D3& normal) {
-        const D3 a = wide(t[0]), e1 = wide(t[1]) - a, e2 = wide(t[2]) - a, p = cross(d, e2);
-        const double det = dot(e1, p);
-        if (det == 0) return false;
-        const D3 s = o - a, q = cross(s, e1);
-        const double u = dot(s, p) / det, v = dot(d, q) / det, at = dot(e2, q) / det;
-        if (u < 0 || v < 0 || u + v > 1 || at < 0 || at >= best) return false;
-        best = at;
-        normal = cross(e1, e2);
-        return true;
-    }
-};
+using D3 = trace::Vec3;
+using trace::Corners;
+using trace::Placed;
+using trace::TriangleTree;
+using trace::cross;
+using trace::dot;
+using trace::wide;
+Placed placed_at(const float* m, const schema::Vec3& origin) { return Placed(m, {static_cast<double>(origin.x), static_cast<double>(origin.y), static_cast<double>(origin.z)}); }
 
 // The asset index the reading jobs share: the session's own is the main thread's.
 struct Reader {
@@ -229,7 +95,7 @@ void read_triangles(assets::Database& db, std::uint64_t mesh, std::vector<Triang
                 whole = whole && at < p.positions.size();
                 if (whole) t[k] = {p.positions[at].x, p.positions[at].y, p.positions[at].z};
             }
-            if (whole) tree.triangles.push_back(t);
+            if (whole) tree.add(t);
         }
     }
 }
@@ -286,7 +152,7 @@ void refresh_greyboxes(RayCache& cache, ecs::World& world) {
             for (std::size_t k = 0; k + 2 < idx.size(); k += 3) {
                 Corners t{};
                 for (std::size_t c = 0; c < 3; ++c) { const csg::Vec3& p = mesh.mesh->positions[idx[k + c]]; t[c] = {p.x, p.y, p.z}; }
-                g.tree.triangles.push_back(t);
+                g.tree.add(t);
             }
             g.tree.build();
             kept.emplace(id, std::move(g));
@@ -314,27 +180,6 @@ std::vector<const TriangleTree*> trees_of(Session& s, RayCache& cache, const ecs
     for (std::size_t i = 0; parts != nullptr && i < parts->size(); ++i) if (renderer::material_of(*mr, i) != 0) out.push_back(&(*parts)[i]);
     return out;
 }
-
-// The columns of an instance's matrix and its inverse, in double: a ray goes into the mesh's space, a normal comes back.
-struct Placed {
-    D3 x, y, z, at;
-    D3 rx, ry, rz;  // the rows of the inverse
-    bool ok = false;
-    Placed(const float* m, const schema::Vec3& origin) {
-        const auto col = [m](int c) { return D3{static_cast<double>(m[c * 4]), static_cast<double>(m[c * 4 + 1]), static_cast<double>(m[c * 4 + 2])}; };
-        x = col(0); y = col(1); z = col(2);
-        at = {static_cast<double>(m[12]) + static_cast<double>(origin.x), static_cast<double>(m[13]) + static_cast<double>(origin.y), static_cast<double>(m[14]) + static_cast<double>(origin.z)};
-        const D3 yz = cross(y, z), zx = cross(z, x), xy = cross(x, y);
-        const double det = dot(x, yz);
-        if (!(std::fabs(det) > 1e-30)) return;
-        const auto over = [det](D3 v) { return D3{v.x / det, v.y / det, v.z / det}; };
-        rx = over(yz); ry = over(zx); rz = over(xy);
-        ok = true;
-    }
-    [[nodiscard]] D3 out(D3 p) const { return {x.x * p.x + y.x * p.y + z.x * p.z + at.x, x.y * p.x + y.y * p.y + z.y * p.z + at.y, x.z * p.x + y.z * p.y + z.z * p.z + at.z}; }
-    [[nodiscard]] D3 into(D3 v) const { return {dot(rx, v), dot(ry, v), dot(rz, v)}; }
-    [[nodiscard]] D3 normal(D3 n) const { return {rx.x * n.x + ry.x * n.y + rz.x * n.z, rx.y * n.x + ry.y * n.y + rz.y * n.z, rx.z * n.x + ry.z * n.y + rz.z * n.z}; }
-};
 
 }  // namespace
 
@@ -509,7 +354,7 @@ bool nearest_surface(Session& s, const schema::Vec3& origin, const schema::Vec3&
                 any = pending = true;
             }
             if (trees.empty()) continue;
-            const Placed m(gi.world, ro);
+            const Placed m = placed_at(gi.world, ro);
             D3 n;
             double candidate = best;
             bool met = false;
@@ -699,7 +544,7 @@ TriangleAnswer triangles_in_box(Session& s, const TriangleQuery& query, std::spa
         met.erase(std::unique(met.begin(), met.end(), [](const auto& a, const auto& b) { return a.first == b.first; }), met.end());
         for (const auto& [id, i] : met) {
             const ecs::Entity e = ecs::Entity::from_id(id);
-            const Placed m(instances[i].world, ro);
+            const Placed m = placed_at(instances[i].world, ro);
             if (!m.ok) continue;
             bool coming = false;
             const std::vector<const TriangleTree*> trees = trees_of(s, cache, *world, e, query.wait, coming);
@@ -847,7 +692,7 @@ struct DropInstance {
     Placed placed;
     bool coming = false;
     bool chunk_owned = false;
-    DropInstance(const float* m, const schema::Vec3& origin) : placed(m, origin) {}
+    DropInstance(const float* m, const schema::Vec3& origin) : placed(placed_at(m, origin)) {}
 };
 
 struct CellKey {
@@ -1343,7 +1188,7 @@ bool nearest_vertex(Session& s, const schema::Vec3& origin, const schema::Vec3& 
             if (!instance_resident(*sw, *world, grid, e, wlo, whi, chunk_owned)) continue;
         }
         const std::vector<const TriangleTree*> trees = trees_of(s, cache, *world, e, wait, hit.pending);
-        const Placed m(gi.world, ro);
+        const Placed m = placed_at(gi.world, ro);
         if (trees.empty() || !m.ok) continue;
         const D3 local = m.into(d);
         const double stretch = std::sqrt(dot(local, local));

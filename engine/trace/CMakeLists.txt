@@ -1,0 +1,13 @@
+# jage::trace - rays on the processor (manual chapter 62): one tree a mesh, one over the placed meshes, and the sky a place sees.
+add_library(jage_trace STATIC src/box_tree.cpp src/triangle_tree.cpp src/scene.cpp src/sky.cpp)
+add_library(jage::trace ALIAS jage_trace)
+target_include_directories(jage_trace PUBLIC include)
+target_link_libraries(jage_trace PUBLIC jage::core jage::jobs)
+jage_apply_warnings(jage_trace)
+# a project's scene and `jage light` beside the renderer's readers of meshes and materials, without a device (not in the server profile)
+if(NOT JAGE_PROFILE STREQUAL "server")
+    add_library(jage_trace_project STATIC src/project_scene.cpp src/light_commands.cpp)
+    add_library(jage::trace_project ALIAS jage_trace_project)
+    target_link_libraries(jage_trace_project PUBLIC jage::trace jage::assets jage::scene PRIVATE jage::renderer jage::csg jage::physics jage::physics_assets jage::ecs jage::schema jage::platform)
+    jage_apply_warnings(jage_trace_project)
+endif()

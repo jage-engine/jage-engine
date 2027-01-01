@@ -6201,6 +6201,7 @@ No fields (a tag).
 | `kv` | `jage kv` | the durable key-value store: stats, verify, check, list, get, put, erase, compact [--format 1\|2]; list and get with --read-only read a running server's store from its files without the lock |
 | `library` | `jage library` | pack, publish, approve, list and import shared asset library packs |
 | `licences` | `jage licences` | list Microsoft's licence texts of a Windows engine and say whether and when they were accepted (jage notices prints the licences of all the software in it) |
+| `light` | `jage light` | how much of the sky the places of a scene see, traced without a graphics card, as a picture and as figures; `rays` measures how fast this machine traces a scene |
 | `loc` | `jage loc` | localisation terms: create, set, scan, rename, export, import, validate, voices |
 | `manual` | `jage manual` | the documentation portal as static offline HTML pages: html converts the reference chapters of --source, the guides of --guides, the API pages of --api and the C# API of each --csharp XML documentation file into one site with a sidebar, search and an index for launchers, whose chapters --public titles Manual instead of Engine reference, with a copy of the Markdown or, with --markdown, links to the folder relative to --out that holds it; list names this engine's guides and chapters |
 | `material` | `jage material` | update render queue, stencil state, stochastic sampling and skin properties on a material asset |

@@ -601,6 +601,14 @@
     "where": "Linear RGB conversion matrix from BT.709 to BT.2020",
     "url": "https://www.itu.int/dms_pubrec/itu-r/rec/bt/R-REC-BT.2087-0-201510-I%21%21PDF-E.pdf"
   },
+  "ize2013": {
+    "kind": "paper",
+    "title": "Robust BVH Ray Traversal, JCGT 2(2)",
+    "author": "Thiago Ize",
+    "year": 2013,
+    "where": "section 4.2, the far distance of a box times a factor for the rounding of its slab test",
+    "url": "https://jcgt.org/published/0002/02/02/paper.pdf"
+  },
   "jarzynski2020": {
     "kind": "paper",
     "title": "Hash Functions for GPU Rendering",
@@ -1506,6 +1514,14 @@
     "where": "Named colors, and Sample code for color conversions, lin_sRGB and gam_sRGB on the unit interval, the sRGB transfer functions in both directions, the sRGB primaries and matrices, linear Bradford adaptation and the D65 matrix from XYZ to linear sRGB",
     "url": "https://www.w3.org/TR/css-color-4/"
   },
+  "wald2007": {
+    "kind": "paper",
+    "title": "On fast Construction of SAH-based Bounding Volume Hierarchies, IEEE Symposium on Interactive Ray Tracing",
+    "author": "Ingo Wald",
+    "year": 2007,
+    "where": "sections 3.1 to 3.6, bins over the centroids and the cost of each plane between them",
+    "url": "https://www.sci.utah.edu/~wald/Publications/2007/ParallelBVHBuild/fastbuild.pdf"
+  },
   "walker2022": {
     "kind": "paper",
     "title": "Pseudo Random Number Generators in Python, R and C++",
@@ -1593,6 +1609,14 @@
     "year": 2022,
     "where": "Jimenez's nested fractional parts and the animation step of 5.588238 pixels on both axes with a 64-frame period",
     "url": "https://blog.demofox.org/2022/01/01/interleaved-gradient-noise-a-different-kind-of-low-discrepancy-sequence/"
+  },
+  "woop2013": {
+    "kind": "paper",
+    "title": "Watertight Ray/Triangle Intersection, JCGT 2(1)",
+    "author": "Sven Woop, Carsten Benthin, Ingo Wald",
+    "year": 2013,
+    "where": "section 3, the shear along the ray's largest axis and the three edge tests",
+    "url": "https://jcgt.org/published/0002/01/05/paper.pdf"
   },
   "worley1996": {
     "kind": "paper",

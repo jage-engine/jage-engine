@@ -8,6 +8,7 @@ engine/core/
 !engine/core/src/detmath_pow.cpp -- the power function of detmath
 !engine/core/include/jage/core/detmath.hpp -- the declarations of detmath and its float forms
 engine/jobs/
+engine/trace/
 engine/ecs/
 engine/sim/
 engine/geo/

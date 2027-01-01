@@ -24,9 +24,9 @@ ENGINE = pathlib.Path(__file__).resolve().parents[2]
 REGISTRY = "docs/licensing/sources.json"
 FUNCTIONS = ("engine/shaders/library/*.slang", "engine/editor/shaders/*.slang", "engine/assets/src/textures/cube.cpp",
              "csharp/Jage.Runtime/Maths.cs", "csharp/Jage.Runtime/Matrices.cs")
-FILES = ("engine/core/src/chunk_store.cpp", "engine/renderer/src/*.cpp", "engine/renderer/src/*.hpp", "engine/shadergraph/src/*.cpp", "engine/shadergraph/src/*.hpp",
+FILES = ("engine/core/src/chunk_store.cpp", "engine/trace/src/*.cpp", "engine/trace/src/*.hpp", "engine/renderer/src/*.cpp", "engine/renderer/src/*.hpp", "engine/shadergraph/src/*.cpp", "engine/shadergraph/src/*.hpp",
          "engine/ui/src/document.cpp", "engine/ui/src/layout.cpp", "engine/ui/src/text_layout.cpp", "csharp/Jage.Runtime/*.cs")
-FOLDERS = ("engine/shaders/library", "engine/editor/shaders", "engine/assets/src/textures", "engine/core/src", "engine/renderer/src", "engine/shadergraph/src", "engine/ui/src", "csharp/Jage.Runtime")
+FOLDERS = ("engine/trace/src", "engine/shaders/library", "engine/editor/shaders", "engine/assets/src/textures", "engine/core/src", "engine/renderer/src", "engine/shadergraph/src", "engine/ui/src", "csharp/Jage.Runtime")
 WHOLE = "(file)"
 # kind -> the fields an entry of it needs besides kind and title
 KINDS = {"paper": ("author", "year", "where"), "standard": ("url",), "code": ("author", "url", "licence", "notice"), "documentation": ("url", "read")}
