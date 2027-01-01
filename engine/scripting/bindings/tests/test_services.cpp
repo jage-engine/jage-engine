@@ -1698,6 +1698,20 @@ JAGE_TEST(scenes, distinct_prefabs_and_worlds_share_one_project_open_and_parse) 
     sc::bindings::bind_project({});
 }
 
+JAGE_TEST(scenes, a_project_behind_a_link_is_opened_once_under_both_spellings) {
+    const jage::test::TempDir dir("project-link");
+    std::string error;
+    const auto real = dir.child("moved"), link = dir.child("linked");
+    JAGE_CHECK(jage::scene::Project::create(real, "sample", error) && p::create_directory_link(real, link));
+    sc::bindings::bind_project(link);
+    const jage::core::ProfilerConsumer recording;
+    jage::core::reset();
+    const auto by_link = jage::scene::detail::read_project_for_run(link, error), by_target = jage::scene::detail::read_project_for_run(p::resolved_path(real), error);
+    JAGE_CHECK(by_link != nullptr && by_link == by_target);
+    check_project_reads(1);
+    sc::bindings::bind_project({});
+}
+
 JAGE_TEST(scenes, project_edits_add_and_remove_a_cached_prefab_without_removing_its_copies) {
     const jage::test::TempDir dir("prefab-edit");
     std::string error;

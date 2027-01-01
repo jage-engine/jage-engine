@@ -329,7 +329,10 @@ void install() {
     set_project_assets(&bound_assets);
     scene::detail::set_project_reader([](std::string_view folder, std::string& error) -> std::shared_ptr<const scene::Project> {
         const auto lock = lock_services();
-        if (detail::host().project_root == nullptr || detail::host().project != platform::absolute_path(folder)) return {};
+        const auto& root = detail::host().project_root;
+        const auto full = platform::absolute_path(folder);
+        // a folder behind a link has two spellings
+        if (root == nullptr || (detail::host().project != full && (root->resolved().empty() || root->resolved() != platform::resolved_path(full)))) return {};
         return detail::run_project(error);
     });
     on_code_left(&detail::release_bind_groups);
