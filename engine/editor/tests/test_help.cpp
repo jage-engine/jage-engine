@@ -43,7 +43,11 @@ bool copy_markdown(const std::string& from, const std::string& to) {
     if (!p::list_directory(from, entries) || !p::create_directories(to)) return false;
     for (const p::FileInfo& e : entries) {
         std::string text;
-        if (!e.directory && e.name.ends_with(".md") && (!p::read_text(p::join(from, e.name), text) || !p::write_text(p::join(to, e.name), text))) return false;
+        if (e.directory) {
+            if (!copy_markdown(p::join(from, e.name), p::join(to, e.name))) return false;
+        } else if ((e.name.ends_with(".md") || e.name.ends_with(".png")) && (!p::read_text(p::join(from, e.name), text) || !p::write_text(p::join(to, e.name), text))) {
+            return false;
+        }
     }
     return true;
 }
@@ -263,7 +267,7 @@ JAGE_TEST(help, the_portal_is_deterministic_and_every_link_and_anchor_resolves) 
         if (rel.ends_with(".html")) pages[rel] = std::move(one);
     }
     const auto has_anchor = [&](const std::string& page, const std::string& id) { return pages.count(page) != 0 && pages[page].find("id=\"" + id + "\"") != std::string::npos; };
-    std::size_t checked = 0;
+    std::size_t checked = 0, pictures = 0;
     for (const auto& [name, html] : pages) {
         for (const std::string_view attr : {"href=\"", "src=\""}) {
             for (std::size_t at = html.find(attr); at != std::string::npos; at = html.find(attr, at + 1)) {
@@ -273,12 +277,14 @@ JAGE_TEST(help, the_portal_is_deterministic_and_every_link_and_anchor_resolves) 
                 const std::string file = target.substr(0, hash), page = file.empty() ? name : file;
                 const bool there = p::exists(p::join(out_a, page)) && (hash == std::string::npos || has_anchor(page, target.substr(hash + 1)));
                 if (!there) std::printf("    %s: %s does not resolve\n", name.c_str(), target.c_str());
-                JAGE_CHECK(there && file.find('/') == std::string::npos);
+                const bool picture = file.starts_with("guides/pictures/") && file.ends_with(".png");
+                JAGE_CHECK(there && (picture || file.find('/') == std::string::npos));
+                if (picture && attr == "src=\"") ++pictures;
                 ++checked;
             }
         }
     }
-    JAGE_CHECK(checked > 5000);
+    JAGE_CHECK(checked > 5000 && pictures >= 20);
     std::string text;
     j::Value learn, chapters;
     j::ParseError perr;

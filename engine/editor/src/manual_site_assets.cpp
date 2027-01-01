@@ -61,6 +61,7 @@ pre{position:relative;background:var(--bg-1);border:1px solid var(--line);border
 pre code{background:none;border:none;padding:0;font-size:13.5px}
 .copy{position:absolute;top:8px;right:8px;opacity:0;transition:opacity .15s;background:var(--bg-3);color:var(--fg);border:1px solid var(--line-strong);border-radius:6px;font:12px/1 -apple-system,"Segoe UI",sans-serif;padding:6px 9px;cursor:pointer}
 pre:hover .copy,.copy:focus{opacity:1}
+article img{max-width:100%;height:auto;vertical-align:middle;border:1px solid var(--line-strong);border-radius:8px}
 table{border-collapse:collapse;margin:16px 0 20px;display:block;overflow-x:auto;font-size:14px;line-height:1.5}
 th,td{border:1px solid var(--line-strong);padding:7px 11px;vertical-align:top;text-align:left}
 th{background:var(--bg-2);color:var(--fg-strong)}

@@ -20,6 +20,8 @@ The template's ground is solid already. It is a flat greybox, and its collider t
 2. Look at the `Collider` block in the Inspector. Its shape is `Csg`, so it follows the shape of the greybox.
 3. Look at the `CsgCombine` block. Its `collider` is `Exact`, so the collider has the greybox's triangles.
 
+![The Inspector of Ground: the Collider block with the shape Csg and the Csg Combine block with the collider Exact](pictures/06/ground.png)
+
 For a model or another object without a `Collider`, press `Cmd+K` or `Ctrl+K`, type `Add Collider` and press `Enter`. The command fits a box to what the object and its children draw. An object that draws nothing gets a box of 1 by 1 by 1 metre. You get the same box when you click **Add Component** in the Inspector and choose `Collider`. In the Inspector, change `size` and `center` of the `Collider` for another box, or `shape` for a `Sphere`, a `Capsule` or a `Cylinder`.
 
 A shape you make with **Entity > Create**, such as a Plane or a Cube, is solid from the start. Its `Collider` has the form of the shape. If everything should pass through it, remove its `Collider`.
@@ -40,6 +42,8 @@ For a squad, add a NavFormation to each follower and set its leader and local of
 4. Press `Cmd+K` or `Ctrl+K`, type `Add Rigid Body` and press `Enter`. The command adds a `RigidBody` that is `Dynamic`.
 5. Look at the `Collider` block. The crate has it from the cube, and its `size` of `1.5`, `1.5`, `1.5` fits the drawn shape. An object without a `Collider` gets a fitting one from the command in step 4.
 6. Press **Play**. The crate falls and comes to rest on the ground.
+
+![The Inspector of Crate with the position 3, 5, 0 and the trash icon in the header of each block, the Spinner block last](pictures/06/crate.png)
 
 The command `Drop to Rest` in the palette settles the selected objects under gravity inside the editor. All objects move as one edit, and `Cmd+Z` or `Ctrl+Z` takes it back.
 
@@ -143,6 +147,8 @@ The motor draws nothing. A placed model draws itself, and its parts follow the r
 
 The camera still follows the `Walker`, and `W`, `A`, `S` and `D` move both characters. To follow yours, select `Follow` and pick your object as the `target` of its `CameraRig`. If you no longer need the `Walker`, delete it.
 
+![The Camera Rig block of Follow with Walker in its Target field](pictures/06/camera-rig.png)
+
 > [!NOTE]
 > A `FollowCamera` component on a root object makes a third-person camera that trails a target and stays out of walls. The [follow camera](../manual/35-physics.md#follow-camera) section explains its fields.
 
@@ -157,6 +163,8 @@ JAGE plays WAV, FLAC, Ogg Vorbis and MP3 files.
 5. Turn `loop` on if the sound repeats. `play_on_awake` is on by default, so the sound starts when the game does.
 6. Set `spatial_blend` to `1` for a sound in the world. At `0` the sound is flat, with no position. `min_distance` and `max_distance` set how far the sound carries.
 7. Select `Camera`, add the component `AudioListener`, and press Play.
+
+![The Audio Source block of Cube with the fields Clip, Loop, Play On Awake and Spatial Blend](pictures/06/audio-source.png)
 
 The enabled `AudioListener` with the highest `priority` hears. Put it on the camera or on the player.
 
@@ -179,6 +187,8 @@ The Audio panel is not in the default layout. Open it with **Window > Audio**.
 3. Every bus has a level meter, a volume fader, a mute toggle `M`, a solo toggle `S` and a **Remove** button.
 4. **Test tone** plays a tone, and **Stop all** stops every sound.
 5. In the editor, select the object with the `AudioSource` and type the bus id in `bus`. With an empty `bus`, a sound plays on `master`.
+
+![The Audio panel with Test tone, Stop all, the bus field with Add bus, and the buses master, music and sfx](pictures/06/audio-panel.png)
 
 Your code can change the player's volume of a bus, and the project can define ducking, filters and snapshots. [Buses, ducking and snapshots](../manual/30-audio.md#buses-ducking-and-snapshots) explains each of them.
 
@@ -222,6 +232,8 @@ The name and the version of your app come from `settings.player` in `project.jso
 1. In the editor, press `Cmd+B` (**File > Build And Run**) to build and start `<Name>.app` on your Mac, or open the **Build** panel (**Window > Build**) and click **Build** or **Build & Run**.
 2. The build runs in the background so the editor stays responsive. The **Build** panel shows live progress with a **Cancel** button and streams output to the **Console**.
 3. When it finishes, click **Show in Finder** in the **Build** panel (or open `builds/macos` in your project folder). It holds `<Name>.app`.
+
+![The Build panel with the platform, the check boxes Test build and Release build and the buttons Build and Build & Run](pictures/06/build-panel.png)
 
 Or use a terminal in the project folder (add `--launch` to start the built app).
 

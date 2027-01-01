@@ -22,6 +22,8 @@ The template already shows a HUD. Three things make it:
 
 Select `Hud` in the **Hierarchy** and look at the `UiDocument` block in the Inspector.
 
+![The Ui Document block of Hud with its fields Markup, Stylesheet and Sort Order and the buttons Open Markup and Open Style Sheet](pictures/04/hud-component.png)
+
 | Field | What it does |
 |---|---|
 | `markup` | The `.xml` file to show. The list holds the project's files that end in `.xml`. |
@@ -41,6 +43,8 @@ The scene also contains **Subtitles**. Its `assets/ui/subtitles.xml` and `assets
 ## Step 2: Read the markup
 
 Double-click `assets/ui/hud.xml` in the Project panel. It opens in your code editor with your project folder beside it. In VS Code, install the extension **XML** by Red Hat when VS Code offers it. From then on it completes the names of elements and attributes, explains them when you hover over them and underlines a name that does not exist.
+
+![The Project panel showing the folder ui with hud.uss and hud.xml, and hud.xml selected](pictures/04/hud-files.png)
 
 ```xml
 <UI xmlns="urn:jage:ui">
@@ -113,6 +117,8 @@ A `font-weight` of 600 or more draws bold text.
 3. Save both files and switch to the **Game** tab.
 
 The score appears in the top right of the **Game** tab, below the **CREDITS** button, in Edit Mode without pressing Play. It says `SCORE 0` until you make it count in Step 5. Every save to `hud.xml`, `hud.uss` or the project's localisation files updates the **Game** tab live, while the Scene view stays clear for 3D editing. Press **Play** when you want to test input and C# scripts.
+
+![The Game tab in Edit Mode with SCORE 0 below the CREDITS button](pictures/04/score.png)
 
 > [!TIP]
 > A style can also live inline in the markup with the attribute `style="color: #ff0000;"`. Put shared looks in the sheet and one-off changes inline.
@@ -200,6 +206,8 @@ A menu or a pause screen is another document.
 3. Set `sort_order` to `10` in the `UiDocument` block, so the pause screen draws above the HUD.
 4. Click **Open Markup** and **Open Style Sheet** in the Inspector (or double-click `Pause.xml` and `Pause.uss` in the Project panel) to edit them.
 
+![The Ui Document block of Pause with Sort Order 10 and the buttons Open Markup and Open Style Sheet](pictures/04/pause.png)
+
 A button is an element in the markup. Style its states in the sheet.
 
 ```xml
@@ -235,6 +243,8 @@ An element takes its text from a **term** when it has a `loc` attribute. The ter
 ```
 
 7. Save `hud.xml` and switch to the **Game** tab. The label updates live in Edit Mode with the active language; press **Play** to test runtime language switching.
+
+![The Localisation panel with the languages en and de, the term hud.hint, its two texts and the button Save Term](pictures/04/localisation.png)
 
 A game picks its language from the saved player choice, then from the device language, then takes the first enabled language. Your code changes it with `LocalizationManager.Current.SetLanguage("de")`, which returns `true` when the language changed.
 

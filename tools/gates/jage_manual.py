@@ -36,6 +36,7 @@ START = "## Game guide - "
 END = "## Engine reference"
 CONTACT = "info@silentfuture.de"
 LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\n]+)\)")
+PICTURE = re.compile(r"!\[[^\]\n]*\]\((pictures/\d\d/[a-z0-9-]+\.png)\)")
 BESIDE = re.compile(r"\[([^\]\n]+)\]\(\.\./(?:guides|api)/[^)\n]+\)")
 # what no page for the public holds
 FORBIDDEN = {
@@ -207,7 +208,7 @@ def broken_links(files, more=()):
                     continue
                 file, _, anchor = target.partition("#")
                 page = posixpath.normpath(posixpath.join(posixpath.dirname(name), file)) if file else name
-                if page not in pages and page not in more:
+                if page not in pages and page not in files and page not in more:
                     found.append(f"{name}:{number}: a link to {target}, which is no public page")
                 elif anchor and page in anchors and anchor not in anchors[page]:
                     found.append(f"{name}:{number}: a link to {target}, a section the public page does not hold")
@@ -304,6 +305,10 @@ def engine_edition(docs, release=None):
             if folder == "api":
                 text = api_page(name, text)
             files[f"{folder}/{name}"] = text.encode("utf-8")
+            for picture in PICTURE.findall(text) if folder == "guides" else ():
+                if not (docs / folder / picture).is_file():
+                    raise ValueError(f"docs/{folder}/{name}: the picture {picture} does not exist")
+                files[f"{folder}/{picture}"] = (docs / folder / picture).read_bytes()
     found = broken_links(files, more=("api/csharp.md",))
     if found:
         raise ValueError("\n".join(found[:40]))
@@ -328,7 +333,7 @@ def without_sources(text):
 def shipped_texts(root, files):
     """(path, text) of what a user reads outside the manual: strings of the binary, documentation comments, templates and the other pages."""
     for name, data in files.items():
-        if not name.startswith("manual/"):
+        if not name.startswith("manual/") and not name.endswith(".png"):
             yield name, data.decode("utf-8")
     for folder in SHIPPED:  # these go to the user as they are, comments included
         for path in sorted((root / folder).rglob("*")):
@@ -416,7 +421,7 @@ def check_engine(files, directory):
         # the portal links the Markdown beside it and holds no copy
         allowed |= {portal + name for name in ("chapters.json", "learn-index.json", "manual.css", "site.js", "search-index.js", "index.html", "reference.html", "api-csharp.html")}
         for name in files:
-            folder, page = name.split("/")
+            folder, _, page = name.partition("/")
             if page.endswith(".md"):
                 stem = page[:-3]
                 if page != "00-index.md":

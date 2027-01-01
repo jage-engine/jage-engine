@@ -122,6 +122,27 @@ std::string resolve(Kind from, std::string_view file) {
     return {};
 }
 
+// a guide's picture as its Markdown names it: pictures/NN/name.png beside the guides
+bool picture_name(std::string_view file) {
+    constexpr std::string_view kFolder = "pictures/";
+    if (!file.starts_with(kFolder) || !file.ends_with(".png")) return false;
+    const std::string_view rest = file.substr(kFolder.size());
+    const auto digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
+    return rest.size() > 7 && digit(rest[0]) && digit(rest[1]) && rest[2] == '/' && slug_name(rest.substr(3, rest.size() - 7));
+}
+
+// its address from the portal and half its pixels, as the pictures are drawn with two to a point
+core::MarkdownPicture picture_in(std::string_view guides, std::string_view markdown, std::string_view file) {
+    std::string bytes;
+    if (!picture_name(file) || !platform::read_text(platform::join(guides, file), bytes) || bytes.size() < 24 || !bytes.starts_with(std::string_view("\x89PNG\r\n\x1a\n", 8))) return {};
+    const auto number = [&](std::size_t at) {
+        std::size_t v = 0;
+        for (std::size_t k = at; k < at + 4; ++k) v = v * 256 + static_cast<unsigned char>(bytes[k]);
+        return v;
+    };
+    return {std::string(markdown) + "guides/" + std::string(file), number(16) / 2, number(20) / 2};
+}
+
 // a guide's front matter between two --- lines: blanked in `text` so that lines keep their numbers
 bool front_matter(std::string& text, const std::string& file, Page& p, std::vector<std::string>& errors) {
     std::size_t at = 0, line = 1;
@@ -199,7 +220,7 @@ std::string level_title(std::string_view level) {
 }
 
 // the pages of a folder, sorted by name; a missing folder is an error only when it was named
-bool read_folder(std::string_view dir, Kind kind, std::string_view reference, std::vector<Page>& pages, std::vector<std::string>& errors, std::string_view made = {}) {
+bool read_folder(std::string_view dir, Kind kind, std::string_view reference, std::vector<Page>& pages, std::vector<std::string>& errors, std::string_view made = {}, std::string_view markdown = {}) {
     std::vector<platform::FileInfo> entries;
     if (!platform::list_directory(dir, entries)) {
         errors.push_back("cannot read the folder " + std::string(dir));
@@ -245,8 +266,16 @@ bool read_folder(std::string_view dir, Kind kind, std::string_view reference, st
         }
         core::MarkdownError err;
         const Kind from = p.kind;
-        if (!core::markdown_to_body(text, [from](std::string_view f) { return resolve(from, f); }, p.body, err)) {
-            errors.push_back(file + ":" + std::to_string(err.line) + ": " + err.what + " is outside the manual's Markdown");
+        std::string missing;
+        core::MarkdownPictureOf picture;
+        if (kind == Kind::Guide)
+            picture = [dir, markdown, &missing](std::string_view f) {
+                core::MarkdownPicture shown = picture_in(dir, markdown, f);
+                if (shown.address.empty()) missing = f;
+                return shown;
+            };
+        if (!core::markdown_to_body(text, [from](std::string_view f) { return resolve(from, f); }, p.body, err, picture)) {
+            errors.push_back(file + ":" + std::to_string(err.line) + (missing.empty() ? ": " + err.what + " is outside the manual's Markdown" : ": the picture " + missing + " is not there"));
             continue;
         }
         pages.push_back(std::move(p));
@@ -419,7 +448,8 @@ std::vector<std::string> earlier_files(const std::string& dir) {
                 const bool safe_root = slash == std::string::npos && name != ".." && name.find('\\') == std::string::npos;
                 const bool safe_md = slash != std::string::npos && name.find('/', slash + 1) == std::string::npos && name.find('\\') == std::string::npos && name.find("..") == std::string::npos &&
                                      (name.starts_with("guides/") || name.starts_with("api/") || name.starts_with("manual/"));
-                if (safe_root || safe_md) out.push_back(name);
+                const bool safe_picture = name.starts_with("guides/") && picture_name(std::string_view(name).substr(7));
+                if (safe_root || safe_md || safe_picture) out.push_back(name);
             }
         }
     }
@@ -432,7 +462,9 @@ int write(const Sources& sources, std::string_view out) {
     const std::string_view reference = sources.public_pages ? kUserManual : kEngineReference;
     std::vector<std::string> errors;
     std::vector<Page> guides, api, manual;
-    if (!sources.guides.empty()) (void)read_folder(sources.guides, Kind::Guide, reference, guides, errors);
+    // what names the Markdown's folder from the portal: empty for the copies in it
+    const std::string markdown = sources.markdown.empty() ? std::string() : sources.markdown + "/";
+    if (!sources.guides.empty()) (void)read_folder(sources.guides, Kind::Guide, reference, guides, errors, {}, markdown);
     // with --markdown the C# page of the run before lies among the API pages
     if (!sources.api.empty()) (void)read_folder(sources.api, Kind::Api, reference, api, errors, sources.csharp.empty() ? std::string_view() : kCsharpMarkdown.substr(4));
     if (!read_folder(sources.manual, Kind::Chapter, reference, manual, errors)) {
@@ -488,8 +520,6 @@ int write(const Sources& sources, std::string_view out) {
             }
         }
     }
-    // what names the Markdown's folder from the portal: empty for the copies in it
-    const std::string markdown = sources.markdown.empty() ? std::string() : sources.markdown + "/";
     std::vector<std::string> written{std::string(kChapterIndex), std::string(kLearnIndex), "manual.css", "site.js", "search-index.js"};
     if (markdown.empty()) written.insert(written.end(), {std::string(kLlmsIndex), std::string(kLlmsFull)});
     std::vector<core::LlmsPage> llms_pages;
@@ -511,6 +541,18 @@ int write(const Sources& sources, std::string_view out) {
             if (pages[i].kind == Kind::Chapter) llms_title = std::string(pages[i].number < 10 ? "0" : "") + std::to_string(pages[i].number) + " - " + pages[i].title;
             llms_pages.push_back(core::LlmsPage{pages[i].group, std::move(llms_title), pages[i].rel_md, pages[i].summary, core::strip_markdown_front_matter(pages[i].raw_md)});
         }
+    }
+    // the pictures the guides name, beside the Markdown that names them
+    std::set<std::string> pictures;
+    for (const Page& p : pages)
+        for (const core::MarkdownImage& image : p.body.images) pictures.insert(image.file);
+    for (const std::string& f : pictures) {
+        const std::string file = platform::normalize(platform::join(dir, markdown + "guides/" + f));
+        const std::string folder(platform::parent_path(file));
+        std::string bytes;
+        if (made_dirs.insert(folder).second && !platform::create_directories(folder)) errors.push_back("cannot make the folder " + folder);
+        if (!platform::read_text(platform::join(sources.guides, f), bytes) || !write_if_changed(file, bytes)) errors.push_back("cannot write " + file);
+        if (markdown.empty()) written.push_back("guides/" + f);
     }
     // the search: every page's title and its second- and third-level headings, as a script that file:// pages can load
     Array search;

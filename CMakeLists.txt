@@ -335,7 +335,7 @@ jage_write_dep_manifest()
 if(NOT CMAKE_CROSSCOMPILING)
     find_package(Python3 COMPONENTS Interpreter REQUIRED)
     set(JAGE_PUBLIC_DOCS_DIR "${JAGE_BINARY_ROOT}/install/public-docs")
-    file(GLOB _jage_public_docs CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/api/*")
+    file(GLOB _jage_public_docs CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/guides/pictures/*/*.png" "${JAGE_ROOT}/docs/api/*")
     add_custom_command(OUTPUT "${JAGE_BINARY_ROOT}/public-docs.stamp"
         COMMAND Python3::Interpreter ${JAGE_PYTHON_FLAGS} -I "${JAGE_ROOT}/tools/gates/jage_manual.py" --engine "${JAGE_PUBLIC_DOCS_DIR}"
         COMMAND ${CMAKE_COMMAND} -E touch "${JAGE_BINARY_ROOT}/public-docs.stamp"
@@ -345,7 +345,7 @@ if(NOT CMAKE_CROSSCOMPILING)
 endif()
 # the documentation portal (guides, API pages, the manual) as static HTML for the editor's Help and other readers (manual 01, "The manual's pages"); a cross build cannot run its jage
 if(NOT CMAKE_CROSSCOMPILING AND NOT JAGE_PROFILE STREQUAL "server")
-    file(GLOB _jage_manual_chapters CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/api/*.md")
+    file(GLOB _jage_manual_chapters CONFIGURE_DEPENDS "${JAGE_ROOT}/docs/manual/*.md" "${JAGE_ROOT}/docs/guides/*.md" "${JAGE_ROOT}/docs/guides/pictures/*/*.png" "${JAGE_ROOT}/docs/api/*.md")
     set(JAGE_MANUAL_HTML_DIR "${JAGE_BINARY_ROOT}/share/jage/docs/manual/html")
     # the C# API page reads the XML documentation the runtime's build writes
     set(_jage_manual_csharp)

@@ -63,6 +63,8 @@ The editor opens with its start view: **New project** on the left, **Open projec
 3. Look at the folder below the name. The default is `JAGE Projects` in your home folder. Click **Choose...** to pick another one. The line below shows the project folder that results. On Linux your desktop's own window asks for the folder. Where the desktop has none, JAGE shows a list: click a folder, press `Enter` to go into it, then click **Choose**.
 4. Click **Create project**.
 
+![The start view with the cards 3D game, 2D platformer, Online co-op game and Empty project, the fields Name and Folder, and the button Create project](pictures/01/new-project.png)
+
 JAGE writes the project and opens it. The status bar shows how your code compiles, which takes a few seconds the first time.
 
 To open the project again, start JAGE and click its row under **Recent projects**.
@@ -72,6 +74,8 @@ To open the project again, start JAGE and click its row under **Recent projects*
 The editor opens on the scene `main`. A short tour starts by itself with seven cards. Read each one, or click **Skip the tour**. Some cards wait for you to press Play, press Stop or change a value.
 
 The window has these parts.
+
+![The editor with the 3D game template: menu bar and toolbar on top, Hierarchy on the left, Scene view in the middle, Inspector on the right, Project panel below](pictures/01/editor.png)
 
 | Part | What it shows |
 |---|---|
@@ -132,6 +136,8 @@ Click the **Scene** tab. Move the mouse over the view and use these controls.
 
 Click the cube. Its row is highlighted in the Hierarchy and its components appear in the Inspector.
 
+![The cube selected: outlined in the Scene view, highlighted in the Hierarchy, its Transform, Collider and Csg Combine blocks in the Inspector](pictures/01/cube-selected.png)
+
 ## Step 6: Change a value
 
 1. Select `Cube` in the Hierarchy.
@@ -139,6 +145,8 @@ Click the cube. Its row is highlighted in the Hierarchy and its components appea
 3. Press `W` with the pointer over the Scene view. Arrows appear on the cube. Drag one to move the cube along that axis. `E` shows rotation rings and `R` shows scale handles.
 4. Press `Cmd+Z` (macOS) or `Ctrl+Z` (Windows) to undo a move. Press `Escape` while you still drag and the object goes back to where it was.
 5. Press `Cmd+S` (macOS) or `Ctrl+S` (Windows) to save the scene at once. The status bar counts your edits.
+
+![The Transform block of Cube with 1.5 in the Y field of Position](pictures/01/cube-position.png)
 
 A `*` after the scene name in the toolbar marks unsaved changes. Only a save changes the scene file. Five seconds after your last change the editor also keeps a recovery copy beside it, but never while the game runs. If the editor ends without a save, the next start offers to recover that copy. Closing with unsaved changes asks whether to save them. A version you replace or discard stays in the project for a while: `project.recover` lists and opens it.
 
@@ -152,9 +160,13 @@ Now add a lamp of your own.
 2. Click the name field at the top of the Inspector, type `Lamp` and press `Enter`.
 3. In the `Transform` block, set `position` to `2`, `2`, `2`.
 
+![The object Lamp selected: its marker and range lines in the Scene view, its Transform and Light blocks in the Inspector](pictures/01/lamp.png)
+
 Look at `intensity` in the `Light` block: 500000 candela is not a typo. The template's camera is exposed for a sunny day (`ev100` 15), and next to the sun you could not see the 60 watt bulb of a living room. The editor picks a value that shows at the exposure of your scene, so a lamp made in a night scene starts far lower.
 
 The same list is in the menu **Entity > Create**, with cubes, spheres, planes, cameras, sounds, post-processing volumes, reflection probes and decals.
+
+![The Entity menu with Create open: Empty, the shapes, the lights, the cameras and the sound source](pictures/01/create-menu.png)
 
 > [!TIP]
 > `Cmd+D` or `Ctrl+D` duplicates the selected objects and selects the copies. Duplicate `Lamp` and move the copy for a second light, or hold `Option` (`Alt` on Windows) while you drag the move gizmo to drag a copy at once. With several objects selected the Inspector changes all of them, and `Cmd+C` and `Cmd+V` (`Ctrl+C`, `Ctrl+V`) copy and paste them.
@@ -171,7 +183,7 @@ The enabled camera with the highest `priority` renders the game. To return to th
 
 ## Step 9: Press Play
 
-1. Click the **Play** triangle in the middle of the toolbar, or press `Cmd+P` (macOS) or `Ctrl+P` (Windows and Linux).
+1. Click the **Play** triangle in the middle of the toolbar, or press `Cmd+P` (macOS) or `Ctrl+P` (Windows and Linux). ![The toolbar buttons Play, Play From Scene View, Pause and Step](pictures/01/toolbar.png)
 2. The first Play compiles your game's C#. The toolbar shows `Compiling C# for Play` with a **Cancel** button. A Play with unchanged code starts at once, and the Console reads `reused` instead of `compiled`. A start after you changed a shader also prepares it. While Play starts, the toolbar and the views name the step it is in, for example `Play starts: preparing the shaders, 41 of 180`, and **Cancel** or `Escape` takes the Play back. The game does not wait for all of them: an object whose shader is still in the making stands in a plain surface and gets its real look a moment later.
 3. The **Game** view comes to the front and takes your keyboard and mouse at once: keys, clicks and typing go to your game, and the editor's single-key shortcuts wait. The cube turns, and the HUD shows the angle in degrees.
 4. Use WASD to move the walker and the arrow keys to look around. Press `Space` to jump and hold `B` to turn the cube four times faster. Press `V` to fly and again to follow the walker.
@@ -179,6 +191,8 @@ The enabled camera with the highest `priority` renders the game. To return to th
 6. In the **Game** tab click **Pause**, then **Select**. Click the cube and change **Transform** > **Position** in the Inspector. The cube moves while the clock stands still. Click **Step** for one simulation step. Choose **1/2x** and **Resume** to watch the game at half speed. Turn off **Select** to send clicks to your game again.
 7. Click the highlighted **Play** button again, or press `Cmd+P` or `Cmd+Shift+P` (macOS), `Ctrl+P` or `Ctrl+Shift+P` (Windows and Linux). These Play shortcuts work while the game has the keyboard.
 8. To test one place, move the Scene view there and click **Play From Scene View**, the button right of Play, or press `F5`: the game starts there. Or right-click a point in the Scene view and choose **Play From Here**.
+
+![The Play button lit and the Game view running: the character and the cube, the angle in degrees on top, the keys below](pictures/01/game.png)
 
 Changes you make in the editor while the game runs are discarded when you stop. Undo takes back single ones while it still runs.
 
@@ -228,6 +242,8 @@ To check the result, run `jage doctor --platform macos`, `jage doctor --platform
 1. Press `Cmd+B` (macOS) or `Ctrl+B` (Windows and Linux) for **Build And Run**, or open **Window > Build** and click **Build** or **Build & Run** (you can also press `Cmd+K` or `Ctrl+K`, type `Build Project` and press `Enter`).
 2. Watch progress in the **Build** panel. The editor stays responsive while the build runs, and you can stop it with **Cancel**. The first build takes the longest: about one minute on a Mac and one to two minutes on a small Windows PC, longer when you have changed shaders or materials. Later builds are faster.
 3. When the build finishes, **Build And Run** starts the app and streams its lines to the **Console**. In the **Build** panel, click **Show in Finder** (macOS) or **Show in Explorer** (Windows) to open the output folder.
+
+![The Build panel after a build: the buttons Build and Build & Run, the folder the build went to and the button Show in Finder](pictures/01/build.png)
 
 The build writes into the folder `builds/<platform>` of your project. On macOS you find `Glimmer.app` in `builds/macos`. On Windows you find the player `jage-player.exe` in `builds/windows`. On Linux run `./builds/linux/jage-player` from your project folder.
 

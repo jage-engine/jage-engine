@@ -52,7 +52,7 @@ class PublicManual(unittest.TestCase):
     def test_a_page_ships_only_with_its_mark(self):
         files = manual.engine_edition(self.docs)
         marks = manual.marked()
-        self.assertEqual({name for name in files if not name.startswith("manual/")}, {"guides/" + n for n in marks["guides"]} | {"api/" + n for n in marks["api"]})
+        self.assertEqual({name for name in files if not name.startswith("manual/") and not name.endswith(".png")}, {"guides/" + n for n in marks["guides"]} | {"api/" + n for n in marks["api"]})
         self.assertNotIn("api/bench.md", files)
         fewer = dict(marks, api=[n for n in marks["api"] if n != "ui.md"])
         self.assertNotIn("api/ui.md", manual.engine_edition(self.docs, fewer))
@@ -63,6 +63,14 @@ class PublicManual(unittest.TestCase):
                 (Path(tmp) / "marks.txt").write_text(bad, encoding="utf-8")
                 with self.assertRaises(ValueError):
                     manual.marked(Path(tmp) / "marks.txt")
+
+    def test_an_engine_carries_the_pictures_its_guides_name(self):
+        files = manual.engine_edition(self.docs)
+        named = {"guides/" + picture for name, data in files.items() if name.startswith("guides/") and name.endswith(".md") for picture in manual.PICTURE.findall(data.decode())}
+        self.assertTrue(named)
+        self.assertEqual(named, {name for name in files if name.endswith(".png")})
+        for name in named:
+            self.assertTrue(files[name].startswith(b"\x89PNG"), name)
 
     def test_an_engine_carries_the_public_pages_and_no_other(self):
         files = manual.engine_edition(self.docs)

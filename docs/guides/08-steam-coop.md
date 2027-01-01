@@ -29,6 +29,8 @@ Two people can play in the same network without Steam and without any setting. T
 2. The other chooses **Play together**, then **Find games**, and sees the host's game.
 3. The other types the six digits into **Join code** and selects **Join**.
 
+![The lobby of the co-op game: Host a game, Find games, the fields Address and Join code and the button Join](pictures/08/lobby.png)
+
 - The first **Host a game** or **Join** asks each player for a name. The others read it in the lobby and in the game, and the hosted game is called "Ada's game" in their list. The game keeps the name, and **Options > Game** changes it. A player who types none is Player 1 to Player 4, his game has the title of your game, and the game asks him again the next time. The name of the computer's account is never used. Over Steam each player has his Steam name.
 - The list stays empty: type the address from the host's lobby into the address field, type the code and select **Join**. Some networks keep their devices apart, guest networks for example.
 - macOS asks each player once whether the game may find devices in the local network, with the reason in `player.usage.local_network` of `project.json`. Choose **Allow** and search again. A player who chose otherwise changes it in **System Settings > Privacy & Security > Local Network**. The lobby names that way when no game answers, when the host does not answer, and to a host whose game the system keeps off the network.

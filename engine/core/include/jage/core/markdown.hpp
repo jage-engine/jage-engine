@@ -27,18 +27,34 @@ struct MarkdownHeading {
     std::string id, text;
 };
 
-// A page's body: the HTML between <main> and </main>, its links and its headings in order.
+// A picture of a page and its line: the file as written and the text that stands for it.
+struct MarkdownImage {
+    std::size_t line = 0;
+    std::string file, alt;
+};
+
+// What a page shows for a picture's file: its address and its size on the page; no address when there is no such picture.
+struct MarkdownPicture {
+    std::string address;
+    std::size_t width = 0, height = 0;
+};
+
+// A page's body: the HTML between <main> and </main>, its links, headings and pictures in order.
 struct MarkdownBody {
     std::string html;
     std::vector<MarkdownLink> links;
     std::vector<MarkdownHeading> headings;
+    std::vector<MarkdownImage> images;
 };
 
 // The page a link's file becomes, empty when it is no page of the set.
 using MarkdownPageOf = std::function<std::string(std::string_view file)>;
 
+using MarkdownPictureOf = std::function<MarkdownPicture(std::string_view file)>;
+
 // The body of one page of the subset; `page_of` names a link's page; false with the line of anything outside the subset.
-[[nodiscard]] bool markdown_to_body(std::string_view markdown, const MarkdownPageOf& page_of, MarkdownBody& out, MarkdownError& error);
+// A picture, ![text](file), is in the subset only for a caller that names pictures with `picture_of`.
+[[nodiscard]] bool markdown_to_body(std::string_view markdown, const MarkdownPageOf& page_of, MarkdownBody& out, MarkdownError& error, const MarkdownPictureOf& picture_of = {});
 
 // One page of the manual's subset (manual 02, "Manual pages"); false with the line of anything outside it; `chapter_links` collects chapter links.
 [[nodiscard]] bool markdown_to_html(std::string_view markdown, std::string_view title, std::string& html, MarkdownError& error, std::vector<MarkdownLink>* chapter_links = nullptr);

@@ -54,6 +54,8 @@ Your project name replaces `Glimmer` everywhere in this guide. The template step
 3. Type the name `Bob` in the **Name** field. The line below it shows the file that **Create** writes, `source/Bob.cs`.
 4. Keep **Open in code editor** turned on and click **Create**, or press `Enter` in the field.
 
+![The Project panel with the plus button at the right end of its top bar](pictures/03/project-panel.png)
+
 The **Script Editor** panel (`Cmd+8` or `Ctrl+8`) has the same job in its **New cs** button.
 
 A name is a valid C# identifier of at most 64 characters, not a C# keyword, and not the name of an engine type such as `Transform` or `Entity`. The line under the field tells you why a name is refused, and **Create** stays off until the name is fine.
@@ -67,6 +69,8 @@ A script opens in your code editor by itself. The editor tries VS Code, Cursor, 
 No code editor yet? On a Mac the script opens in TextEdit. Windows asks which app to use: select **Notepad**, then **Always**. That is enough to change a value and press Play. For more, install [Visual Studio Code](https://code.visualstudio.com). It is free.
 
 To choose a code editor yourself, open **Edit > Code Editor**. The **Console** names the program each script opened in.
+
+![The Edit menu with Code Editor open: Automatic, the editors JAGE knows and Other Program](pictures/03/code-editor.png)
 
 ### Use another program
 
@@ -186,6 +190,8 @@ Keep it above the check of `Screen.Width`: the lines below that check run only w
 3. Press **Play** (`Cmd+P` or `Ctrl+P`).
 4. In the game window, the cube turns and rises and falls. Hold `B` and it rises higher.
 5. Stop the game.
+
+![The Inspector of Cube with the block Bob, its field Value, and the button Add Component below](pictures/03/component.png)
 
 An empty project has a camera and a sun and nothing to lift yet. Create a `Cube` with **Entity > Create** before step 2. The cube there rises and falls without turning.
 

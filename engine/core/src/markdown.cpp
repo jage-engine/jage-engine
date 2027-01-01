@@ -199,6 +199,8 @@ public:
     const MarkdownPageOf* page_of = nullptr;
     std::vector<MarkdownLink>* links = nullptr;
     std::vector<MarkdownHeading>* headings = nullptr;
+    const MarkdownPictureOf* picture_of = nullptr;
+    std::vector<MarkdownImage>* images = nullptr;
 
     bool blocks(const std::vector<Line>& lines, bool tight, std::string& out) {
         if (depth_ > kMaxNesting) return fail(lines.empty() ? 0 : lines.front().number, "nesting deeper than " + std::to_string(kMaxNesting) + " levels of quotes and lists");
@@ -555,6 +557,29 @@ private:
         return true;
     }
 
+    // ![text](file) at `i`: a picture that links to itself, never in a link and never without a text that says what it shows
+    bool picture(std::string_view text, std::size_t first, std::size_t& i, std::string& out, bool in_link) {
+        const std::size_t number = line_at(text, first, i);
+        if (picture_of == nullptr || !*picture_of || in_link) return fail(number, "an image");
+        const std::size_t middle = text.find("](", i + 2);
+        const std::size_t close = middle == std::string_view::npos ? middle : text.find(')', middle + 2);
+        if (close == std::string_view::npos) return fail(number, "a picture that is not written ![text](file)");
+        std::string alt(text.substr(i + 2, middle - i - 2));
+        std::replace(alt.begin(), alt.end(), '\n', ' ');
+        if (trim(alt).empty()) return fail(number, "a picture without alternative text");
+        const std::string file(text.substr(middle + 2, close - middle - 2));
+        const MarkdownPicture shown = (*picture_of)(file);
+        if (shown.address.empty()) return fail(number, "a picture " + file + ", which is not there");
+        if (images != nullptr) images->push_back(MarkdownImage{number, file, alt});
+        std::string address;
+        escape_to(address, shown.address);
+        out += "<a class=\"picture\" href=\"" + address + "\"><img src=\"" + address + "\" alt=\"";
+        escape_to(out, alt);
+        out += "\" width=\"" + std::to_string(shown.width) + "\" height=\"" + std::to_string(shown.height) + "\" loading=\"lazy\"></a>";
+        i = close + 1;
+        return true;
+    }
+
     bool inline_text(std::string_view text, std::size_t first, std::string& out, bool in_link = false) {
         if (inline_depth_ > kMaxNesting) return fail(first, "emphasis and links nested deeper than " + std::to_string(kMaxNesting) + " levels");
         ++inline_depth_;
@@ -584,7 +609,10 @@ private:
                 i = end;
                 continue;
             }
-            if (c == '!' && i + 1 < text.size() && text[i + 1] == '[') return fail(line_at(text, first, i), "an image");
+            if (c == '!' && i + 1 < text.size() && text[i + 1] == '[') {
+                if (!picture(text, first, i, out, in_link)) return false;
+                continue;
+            }
             if (c == '[' && !in_link) {
                 std::size_t depth = 0, k = i;
                 for (; k < text.size(); ++k) {
@@ -699,7 +727,7 @@ std::string chapter_page_name(std::string_view file) {
     return std::string(file.substr(0, file.size() - 3)) + ".html";
 }
 
-bool markdown_to_body(std::string_view markdown, const MarkdownPageOf& page_of, MarkdownBody& out, MarkdownError& error) {
+bool markdown_to_body(std::string_view markdown, const MarkdownPageOf& page_of, MarkdownBody& out, MarkdownError& error, const MarkdownPictureOf& picture_of) {
     std::vector<Line> lines;
     std::size_t number = 1;
     for (std::size_t start = 0; start <= markdown.size(); ++number) {
@@ -714,9 +742,12 @@ bool markdown_to_body(std::string_view markdown, const MarkdownPageOf& page_of, 
     c.page_of = &page_of;
     c.links = &out.links;
     c.headings = &out.headings;
+    c.picture_of = &picture_of;
+    c.images = &out.images;
     out.html.clear();
     out.links.clear();
     out.headings.clear();
+    out.images.clear();
     if (!c.blocks(lines, false, out.html)) {
         error = c.error;
         return false;
