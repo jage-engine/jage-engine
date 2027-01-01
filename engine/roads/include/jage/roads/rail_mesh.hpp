@@ -5,7 +5,7 @@
 JAGE_FP_STRICT_BEGIN
 namespace jage::roads {
 
-enum class RailMaterial : std::uint8_t { ballast, metal, concrete, paint, glass, timber, count };
+enum class RailMaterial : std::uint8_t { ballast, metal, concrete, paint, glass, timber, road, iron, count };
 enum class RailLevel : std::uint8_t { full, strip, ribbon };
 
 struct RailCell {

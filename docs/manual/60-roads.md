@@ -536,7 +536,7 @@ Use `rail_train_mesh` for the neutral coaches, or put your own models at the bod
 
 ### Drawing a railway
 
-On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of six free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy both shared sleeper meshes when the last cell has gone.
+On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` once with the first of eight free material ids. Keep one `RailDraws` per loaded cell. When a worker delivers its new `RailChunk`, call `RailMaterials::upload` with that cell's draws. The old entities and meshes stay until replacement succeeds. Use `RailDraws::release` on leaving the view. Destroy both shared sleeper meshes when the last cell has gone.
 
 The lit materials use vertex colours and generated surface maps. Ordinary mesh renderers cast and receive shadows. Sleepers share one mesh per material. At normal gauge the cast sleeper is 2.6 m long and up to 0.30 m wide. Its 175 mm middle rises to 214 mm seats between 234 mm shoulders. Timber is level across the top. Seeded stains and pores cover the concrete. Along the timber the seed makes fibres and splits. Sleeper ends vary a few millimetres and some sleepers turn end for end. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
 
@@ -598,7 +598,7 @@ Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Sto
 
 On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the eye in world metres and the same simulation time as for `Sample`. One departure set supplies all trains for that world. The rail-view service belongs to the client renderer. It keeps only the reference number of the latest departure. Disposing that departure retires the draws on the next frame.
 
-The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
+The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use `rail_street` to keep the slotted iron and paved approach materials separate. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
 
 ### Station example
 

@@ -44,7 +44,23 @@ struct RailTile {
 struct RailSurfaces {
     RailTile ballast = rail_ballast();
     std::vector<assets::Image> concrete = rail_sleeper_tile(false), timber = rail_sleeper_tile(true);
+    std::vector<assets::Image> asphalt = street_tile(StreetMaterial::asphalt), iron = street_tile(StreetMaterial::iron);
 };
+
+inline RailChunk rail_street(const Street& surface) {
+    RailChunk street;
+    street.origin = {static_cast<double>(surface.origin_x),static_cast<double>(surface.origin_y),static_cast<double>(surface.origin_z)};
+    for (std::size_t i = 0; i < surface.batches.size(); ++i) {
+        const auto& batch = surface.batches[i];
+        const auto material = static_cast<StreetMaterial>(i);
+        const auto kind = material == StreetMaterial::iron ? RailMaterial::iron : RailMaterial::road;
+        auto& all = street.batches[static_cast<std::size_t>(kind)];
+        const auto offset = static_cast<std::uint32_t>(all.vertices.size());
+        all.vertices.insert(all.vertices.end(),batch.vertices.begin(),batch.vertices.end());
+        for (auto index : batch.indices) all.indices.push_back(index+offset);
+    }
+    return street;
+}
 
 struct RailMaterials {
     std::uint64_t first = 0, sleeper = 0, timber = 0;
@@ -66,6 +82,8 @@ struct RailMaterials {
                 m.smoothness = 1;
             } else if (kind == RailMaterial::concrete) m.base_map = renderer.textures().add_mips(name,tiles.concrete);
             else if (kind == RailMaterial::timber) m.base_map = renderer.textures().add_mips(name,tiles.timber);
+            else if (kind == RailMaterial::iron) m = street_material(StreetMaterial::iron,renderer.textures().add_mips(name,tiles.iron),false);
+            else if (kind == RailMaterial::road) m = street_material(StreetMaterial::asphalt,renderer.textures().add_mips(name,tiles.asphalt),false);
             renderer.bind_material(first+i,renderer.materials().add(name,m,"lit.slang",false,false));
         }
         timber = renderer.create_mesh("rail/timber");

@@ -136,14 +136,10 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     floor(801,190,-0.51f,640,0.16f,0.24f,0.075f);
     auto street = build_street(d,{}, {},p);
     JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
-    std::vector<RailDraws> streets;
-    for (auto& batch : street.batches) {
-        if (batch.indices.empty()) continue;
-        RailChunk chunk;
-        chunk.origin = {static_cast<double>(street.origin_x),static_cast<double>(street.origin_y),static_cast<double>(street.origin_z)};
-        chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)] = std::move(batch);
-        JAGE_CHECK(v.materials.upload(*v.renderer,v.world,chunk,streets.emplace_back()));
-    }
+    RailDraws streets;
+    const auto approach = rail_street(street);
+    JAGE_CHECK(!approach.batches[static_cast<std::size_t>(RailMaterial::iron)].indices.empty());
+    JAGE_CHECK(v.materials.upload(*v.renderer,v.world,approach,streets));
     const auto refresh = [&](RailPoint eye) {
         for (auto& draw : v.draws) draw.release(*v.renderer,v.world);
         v.draws.clear();

@@ -78,14 +78,7 @@ struct Display {
             work->ok = rail_meshes(r,view,work->cells,work->problems);
             if (first && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
                 auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
-                auto& street = work->street;
-                street.origin = {static_cast<double>(surface.origin_x),static_cast<double>(surface.origin_y),static_cast<double>(surface.origin_z)};
-                auto& all = street.batches[static_cast<std::size_t>(RailMaterial::concrete)];
-                for (auto& batch : surface.batches) {
-                    const auto offset = static_cast<std::uint32_t>(all.vertices.size());
-                    all.vertices.insert(all.vertices.end(),batch.vertices.begin(),batch.vertices.end());
-                    for (auto i : batch.indices) all.indices.push_back(i+offset);
-                }
+                work->street = rail_street(surface);
             }
             work->ready.store(true,std::memory_order_release);
         };
