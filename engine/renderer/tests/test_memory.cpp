@@ -647,7 +647,7 @@ std::vector<std::string> made_pipelines() {
     return out;
 }
 
-// A census that makes none of the pipelines it lists: a software device keeps the machine code of each, over 24 GB for a whole list.
+// A census that makes none of the pipelines it lists: a software device keeps the machine code of each, over 24 GB for a whole list on two devices.
 rn::ShaderCensus listed_alone() {
     rn::ShaderCensus census;
     census.list_only = true;
@@ -2546,7 +2546,7 @@ JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_caste
         list = list_of_build(renderer);
         r::record_pipelines(false);
     }
-    // 2. Play run on a fresh device: replay list, then draw layout-0 and layout-1 alpha-clipped casters in a shadow cascade.
+    // 2. Play run on a fresh device that knows the list: draw layout-0 and layout-1 alpha-clipped casters in a shadow cascade.
     {
         const std::unique_ptr<ListedDevice> dev = ListedDevice::create("renderer-memory-play", list);
         JAGE_CHECK(dev != nullptr);
