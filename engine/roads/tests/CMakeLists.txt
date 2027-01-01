@@ -6,7 +6,7 @@ foreach(t document broken line edits survey junction places)
     add_test(NAME roads.${t} COMMAND jage_roads_tests ${t})
 endforeach()
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
-# The push gate is a Mac, so 3000 sets of each kind run in the Linux and the Windows night.
+# Off Apple hosts a long run of 3000 sets of each kind as well.
 if(NOT APPLE)
     add_test(NAME roads.many_junctions COMMAND jage_roads_tests junction)
     set_tests_properties(roads.many_junctions PROPERTIES ENVIRONMENT "JAGE_ROADS_SETS=3000" TIMEOUT 900 LABELS no-sanitizer)

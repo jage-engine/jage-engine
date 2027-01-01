@@ -1,6 +1,6 @@
-# Whether a test may open a window (manual 01, "Test windows"): only a run that sets JAGE_GUI_TESTS=1, which the GUI job alone does.
+# Whether a test may open a window (manual 01, "Test windows"): only a run that sets JAGE_GUI_TESTS=1.
 # jage_test_window_mode(<var>): <var> is empty for a windowed run, else --offscreen; either way one line says which and names the switch.
-# the switch's name: read here only, never set (tools/ci/check_ci_coverage.py)
+# the switch's name: read here only, never set
 set(JAGE_TEST_WINDOW_VARIABLE JAGE_GUI_TESTS)
 function(jage_test_window_mode out_var)
     if("$ENV{${JAGE_TEST_WINDOW_VARIABLE}}" STREQUAL "1")

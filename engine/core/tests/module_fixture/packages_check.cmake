@@ -19,7 +19,7 @@ file(WRITE "${git_entry}/package.json" "{\"name\": \"tools-kit\", \"version\": \
 file(WRITE "${WORK}/game/packages.lock.json" "{\"format\": \"jage-package-lock\", \"version\": 1, \"roots\": \"${tree}\", \"order\": [\"sf-audio\", \"tools-kit\", \"kit\"], \"packages\": [
   {\"name\": \"kit\", \"version\": \"1.4.0\", \"source\": \"path\", \"path\": \"../kit\", \"dependencies\": [{\"name\": \"sf-audio\", \"range\": {\"from\": \"1.2.0\", \"below\": \"2.0.0\"}}]},
   {\"name\": \"sf-audio\", \"version\": \"1.2.0\", \"source\": \"feed\", \"class\": \"public\", \"location\": \"\", \"file\": \"sf-audio-1.2.0.jagepackage\", \"sha256\": \"${tree}\", \"size\": 1, \"tree\": \"${tree}\"},
-  {\"name\": \"tools-kit\", \"version\": \"0.3.0\", \"source\": \"git\", \"git\": \"https://forgejo.example/tools-kit.git\", \"rev\": \"v0.3.0\", \"commit\": \"${commit}\", \"tree\": \"${tree}\"}]}\n")
+  {\"name\": \"tools-kit\", \"version\": \"0.3.0\", \"source\": \"git\", \"git\": \"https://git.example/tools-kit.git\", \"rev\": \"v0.3.0\", \"commit\": \"${commit}\", \"tree\": \"${tree}\"}]}\n")
 file(WRITE "${WORK}/consumer/CMakeLists.txt" "cmake_minimum_required(VERSION 4.0)
 project(PackagesConsumer NONE)
 include(\"${SOURCE_DIR}/cmake/JagePackages.cmake\")

@@ -172,7 +172,7 @@ endif()
 # every tracked Python file parses on the oldest Python a machine of the tree runs (manual 01, "Python the tools run on")
 jage_python_test(NAME tools.python_grammar COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_python_grammar.py ${JAGE_ROOT})
 jage_python_test(NAME tools.python_grammar_self_test COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/check_python_grammar.py --self-test)
-# every player test but those of player/needs-device.txt passes or skips with the device hidden (manual 01, "Test presets"): alone, since it runs the player tests once more; on macOS only (the push gate), without a sanitizer
+# every player test but those of player/needs-device.txt passes or skips with the device hidden (manual 01, "Test presets"): alone, since it runs the player tests once more; on macOS only, without a sanitizer
 if(APPLE AND JAGE_SANITIZER STREQUAL "")
     jage_python_test(NAME tools.player_without_device COMMAND -I ${CMAKE_CURRENT_SOURCE_DIR}/player_without_device.py ${CMAKE_CTEST_COMMAND} ${JAGE_BINARY_ROOT}
         ${JAGE_BINARY_ROOT}/player/needs-device.txt)

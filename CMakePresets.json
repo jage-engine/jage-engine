@@ -110,7 +110,7 @@
     {
       "name": "macos-asan-ubsan",
       "inherits": "macos-clang",
-      "displayName": "macOS, Apple Clang, the address and undefined behaviour sanitizers in one build (the nightly's)",
+      "displayName": "macOS, Apple Clang, the address and undefined behaviour sanitizers in one build",
       "cacheVariables": {
         "JAGE_SANITIZER": "address,undefined",
         "CMAKE_BUILD_TYPE": "Debug"
