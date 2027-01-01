@@ -220,22 +220,43 @@ const TextureSetMap* texture_set_map(const TextureSet& set, TextureMap map) noex
     return nullptr;
 }
 
-std::vector<std::string> texture_set_claims(const TextureSet& set) {
-    std::vector<std::string> out;
+std::vector<TextureSetClaim> texture_set_rivals(const TextureSet& set) {
+    std::vector<TextureSetClaim> out;
     for (const TextureMap map : {TextureMap::Color, TextureMap::Normal, TextureMap::Metallic, TextureMap::Smoothness, TextureMap::Occlusion, TextureMap::Height, TextureMap::Emissive, TextureMap::Opacity}) {
-        std::vector<const TextureSetMap*> own, packed;
-        for (const TextureSetMap& m : set.maps) {
-            if (fits(m.map, map)) own.push_back(&m);
-            else if (m.map == TextureMap::Packed && std::ranges::any_of(m.channels, [&](TextureMap c) { return fits(c, map); })) packed.push_back(&m);
+        std::vector<std::size_t> own, packed;
+        for (std::size_t i = 0; i < set.maps.size(); ++i) {
+            const TextureSetMap& m = set.maps[i];
+            if (fits(m.map, map)) own.push_back(i);
+            else if (m.map == TextureMap::Packed && std::ranges::any_of(m.channels, [&](TextureMap c) { return fits(c, map); })) packed.push_back(i);
         }
         // a height of its own beside a mask that holds it is the same height with more steps
         if (map != TextureMap::Height || own.size() > 1 || packed.size() > 1) own.insert(own.end(), packed.begin(), packed.end());
-        if (own.size() < 2) continue;
-        std::string files;
-        for (std::size_t i = 0; i < own.size(); ++i) files += (i == 0 ? "" : i + 1 == own.size() ? " and " : ", ") + own[i]->file;
-        out.push_back(files + " claim the same map, " + std::string(texture_map_name(map)) + ": say which one it is");
+        if (own.size() > 1) out.push_back({map, std::move(own)});
     }
     return out;
+}
+std::vector<std::string> texture_set_claims(const TextureSet& set) {
+    std::vector<std::string> out;
+    for (const TextureSetClaim& claim : texture_set_rivals(set)) {
+        std::string files;
+        for (std::size_t i = 0; i < claim.maps.size(); ++i) files += (i == 0 ? "" : i + 1 == claim.maps.size() ? " and " : ", ") + set.maps[claim.maps[i]].file;
+        out.push_back(files + " claim the same map, " + std::string(texture_map_name(claim.map)) + ": say which one it is");
+    }
+    return out;
+}
+void settle_claims(TextureSet& set, std::span<const std::string> files) {
+    for (const TextureSetClaim& claim : texture_set_rivals(set)) {
+        const auto taken = std::ranges::find_if(claim.maps, [&](std::size_t i) { return std::ranges::find(files, set.maps[i].file) != files.end(); });
+        if (taken == claim.maps.end()) continue;
+        for (const std::size_t i : claim.maps) {
+            if (i == *taken) continue;
+            TextureSetMap& m = set.maps[i];
+            if (m.map != TextureMap::Packed) { m.map = TextureMap::None; continue; }
+            for (TextureMap& c : m.channels) if (fits(c, claim.map)) c = TextureMap::None;
+            if (m.channels == kNoChannels) m.map = TextureMap::None;
+        }
+    }
+    std::erase_if(set.maps, [](const TextureSetMap& m) { return m.map == TextureMap::None; });
 }
 std::vector<std::string> texture_set_questions(const TextureSet& set) {
     std::vector<std::string> out = texture_set_claims(set);

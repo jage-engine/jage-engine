@@ -29,6 +29,7 @@
 #include "jage/editor/panels.hpp"
 #include "jage/editor/renderer_features.hpp"
 #include "jage/editor/screenshot.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/desktop.hpp"
@@ -82,15 +83,16 @@ void import_picked_model(Session& s, const std::string& file) {
 }
 
 // Import Files: every extension an importer lists, then the way of files dragged in from outside, into the open folder
-void pick_files(Session& s) {
+void pick_files(Session& s, bool set = false) {
     std::string endings;
     for (const assets::Importer& i : assets::importers())
         for (const std::string& e : i.extensions) endings += (endings.empty() ? "" : ",") + e.substr(1);
     const platform::FileFilter filters[] = {{"Files the project imports", endings}};
     platform::FileDialogDesc desc;
-    desc.title = "Import Files";
+    desc.title = set ? "Bring In Texture Set" : "Import Files";
     desc.filters = filters;
     desc.multiple = true;
+    if (set) { ask_files(s, platform::FileDialogKind::Open, desc, [](Session& to, const std::vector<std::string>& chosen) { bring_in_on(to, chosen, {}, 0); }); return; }
     std::string folder = asset_view(s).folder;
     if (asset_index(s).folder(folder) == AssetIndex::kNone) folder.clear();  // All Assets, Scripts and Prefabs are no folders
     ask_files(s, platform::FileDialogKind::Open, desc, [folder](Session& to, const std::vector<std::string>& chosen) { ask_and_import(to, chosen, folder); });
@@ -1225,6 +1227,13 @@ private:
             mi.tooltip = no_import;
             menu.push_back(std::move(mi));
         }
+        if (asset) {
+            ui::DragData picked;
+            picked.type = "assets";
+            picked.items = selected_paths();
+            if (const std::vector<std::string> pictures = texture_set_drop(s, picked); !pictures.empty())
+                menu.push_back(item("texture-set", "Bring In Texture Set", "", true, [this, &s, pictures] { bring_in_on(s, pictures, {}, 0); dirty = true; }));
+        }
         menu.push_back(ui::MenuItem::line());
         menu.push_back(item("open", "Open", kMac ? "Cmd+Down" : "Enter", i != kNowhere, [this, &s, key] { if (const std::size_t now = entry_of(key); now != kNowhere) open(s, now); }));
         if (asset && (key.ends_with(".xml") || key.ends_with(".uxml") || key.ends_with(".uss"))) {
@@ -1435,7 +1444,8 @@ private:
             const auto flag = [&](const char* k) { const core::json::Value* x = rig->find(k); return x != nullptr && x->type() == core::json::Type::Bool && x->as_bool(); };
             add_child(detail, "Label", "assets-rig", !flag("ok") && flag("body") ? "jage-console--warning" : "jage-dim", rig->find("line")->as_string());
         }
-        if (r->kind == assets::Kind::Texture && r->imported && !db->package_asset(r->path)) {
+        if (assets::is_texture_set_path(r->path) && !db->package_asset(r->path)) build_texture_set_fields(s, detail, r->path, [this] { dirty = true; });
+        else if (r->kind == assets::Kind::Texture && r->imported && !db->package_asset(r->path)) {
             auto& open = add_child(detail, "Button", "slice-open", "", "Slice Sprites");
             open.on_click = [&s](ui::Element&) { (void)s.run("window.show", Value(core::json::Object{{"panel", Value("slicer")}})); };
         }
@@ -2084,6 +2094,7 @@ private:
 
 void import_model_dialog(Session& s) { pick_model(s); }
 void import_files_dialog(Session& s) { pick_files(s); }
+void texture_set_dialog(Session& s) { pick_files(s, true); }
 
 std::unique_ptr<Panel> make_assets_panel(std::string_view id) {
     if (id == "library") return std::make_unique<LibraryPanel>();

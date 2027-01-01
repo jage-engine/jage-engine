@@ -44,6 +44,11 @@ struct TextureSet {
 
 // What the set cannot decide by itself, one sentence each: two files of one map, a normal map without a direction of green. Empty: it is ready.
 [[nodiscard]] std::vector<std::string> texture_set_questions(const TextureSet& set);
+// The files of one map that exclude each other, as indices into set.maps.
+struct TextureSetClaim { TextureMap map = TextureMap::None; std::vector<std::size_t> maps; };
+[[nodiscard]] std::vector<TextureSetClaim> texture_set_rivals(const TextureSet& set);
+// Gives every claimed map to the one of `files` that claims it: a rival loses the map, and its entry when it holds no other.
+void settle_claims(TextureSet& set, std::span<const std::string> files);
 // The first kind alone: while there is one, the set has no mask and no material.
 [[nodiscard]] std::vector<std::string> texture_set_claims(const TextureSet& set);
 // The entry that holds `map`, by itself or in a channel of a packed file; a file of its own comes first, null for none.

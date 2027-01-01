@@ -1487,7 +1487,7 @@ void EditorApp::invoke(std::string_view command, const Value& params) {
         if (const std::string why = command_refusal(session_, *c); !why.empty()) { session_.log(core::Severity::Warning, "editor", std::string(c->title) + ": " + why); return; }
     switch (ask->kind) {
         case AskKind::ModelFile: import_model_dialog(session_); return;
-        case AskKind::Files: import_files_dialog(session_); return;
+        case AskKind::Files: if (ask->command == "textureset.import") texture_set_dialog(session_); else import_files_dialog(session_); return;
         case AskKind::Folder: {
             platform::FileDialogDesc desc;
             desc.title = ask->hint;

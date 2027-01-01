@@ -148,12 +148,24 @@ A material says how a surface reacts to light. The template keeps its materials 
 To put a picture of your own on a surface, bring its file into the project first. There are three ways.
 
 - In the **Project** panel, open the folder the file should go into, click **+** and choose **Import Files...**. You can also right-click in the panel. Several files can be chosen at once.
-- On macOS and Windows, drag the file from the Finder or the Explorer into the **Project** panel and let go over the folder it should go into. Do not drag it into the Scene view.
+- On macOS and Windows, drag the file from the Finder or the Explorer into the **Project** panel and let go over the folder it should go into.
 - On every system, Linux too, copy the file into the `assets` folder of your project, for example to `assets/textures/wood.png`. It shows up in the **Project** panel within a second or two.
 
 PNG, JPEG, TGA, TIFF, BMP, HDR and EXR files work. Then click your material and pick the picture for Base Map with the `...` button.
 
-The most useful properties are these.
+### Bring in the maps of a painting program
+
+A painting program writes several pictures for one surface: colour, normal, roughness, metallic, occlusion, height. You do not have to pick them one by one.
+
+1. In the **Project** panel, open the folder the pictures should go into.
+2. Select all pictures of the set in the Finder or the Explorer and drag them onto the object in the **Scene** view. On every system you can choose **Tools > Bring In Texture Set** instead and then drag the new `.material.json` onto the object.
+3. JAGE reads from the names what each picture holds, makes one material and puts it on the object. Several sets at once go on the parts of the model whose materials have their names.
+
+When two pictures claim to be the same map, or nothing says which way the green of a normal map points, JAGE asks. The second answer counts for the whole project. `Cmd+Z` or `Ctrl+Z` takes all of it back.
+
+Click the new `.textureset.json` in the **Project** panel to see or change what each picture is used for. The names JAGE understands are in the manual, chapter 10, "Names of maps".
+
+The most useful properties of a material are these.
 
 | Property | What it does |
 |---|---|

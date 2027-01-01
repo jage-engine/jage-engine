@@ -389,6 +389,8 @@ constexpr Row kRows[] = {
     {"terrain.smooth", true, "the terrain's files"},
     {"terrain.stamp", true, "the terrain's files"},
     {"terrain.stamp.import", true, "the terrain's files"},
+    {"textureset.import", true, "the files, the set, its material and the slots of the object"},
+    {"textureset.set", true, "the set, its materials and the import settings of its pictures"},
     {"tile.erase", true, {}},
     {"tile.fill", true, {}},
     {"tile.layer.new", true, {}},

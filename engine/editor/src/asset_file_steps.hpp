@@ -10,6 +10,7 @@
 #include "jage/editor/commands.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/scene/project.hpp"
 
 // What the file steps of the Project window share: moves of assets (asset_file_commands.cpp), new documents and their renames.
@@ -23,6 +24,14 @@ using Ask = std::function<bool(const Readers& readers)>;           // true goes 
 [[nodiscard]] CommandResult answer_of(const std::string& title, const std::function<void(Done)>& work);
 // Runs a plan as one undo step and tells `done` what it did: `out`, or why it was refused; beside the frame where the session has a window.
 void run_plan(Session& s, FilePlan plan, core::json::Object out, Done done, bool beside = true);
+// Files from outside copied below assets/ as one step, with the texture sets made of them and of `request.paths`, on the objects the request names.
+struct BringIn {
+    std::vector<std::string> files;  // full paths; none: what request.paths names is in the project already
+    std::string folder;
+    bool overwrite = false, rename = false, sets = true;
+    TextureSetRequest request;
+};
+[[nodiscard]] CommandResult bring_in(Session& s, BringIn what, const std::string& title);
 // The reason of a refusal in a box: the window's own gesture did nothing, and its person sees why.
 bool told(const std::string& title, const CommandResult& r);
 [[nodiscard]] bool go_on(const char* title, const char* doing, const Readers& readers);

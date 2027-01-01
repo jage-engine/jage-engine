@@ -3178,6 +3178,8 @@ CommandResult asset_settings(Session& s, const CommandArgs& a) {
         eff.emplace_back("srgb", Value(colour.srgb));
         eff.emplace_back("sprite_mode", Value(assets::sprite_mode_name(assets::sprite_mode_of(&set))));
         eff.emplace_back("alpha_source", set.find("alpha_source") ? *set.find("alpha_source") : Value("input"));
+        eff.emplace_back("alpha_map", set.find("alpha_map") ? *set.find("alpha_map") : Value(""));
+        if (colour.role == assets::TextureRole::Normal) eff.emplace_back("normal_green", set.find("normal_green") ? *set.find("normal_green") : Value("up"));
         eff.emplace_back("platforms", set.find("platforms") ? *set.find("platforms") : Value(Object{}));
         eff.emplace_back("cube_mapping", set.find("cube_mapping") != nullptr ? *set.find("cube_mapping") : Value("none"));
         eff.emplace_back("max_size", Value(static_cast<std::int64_t>(format.all.max_size)));

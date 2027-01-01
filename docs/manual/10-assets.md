@@ -223,7 +223,9 @@ A built game ships the packed mask. It leaves out the maps that only the set rea
 
 Two files that claim the same map are not guessed: the set does not import, and its error names both. A height map beside a packed file that holds a height is no such case, it is the same height with more steps.
 
-`assets::group_texture_files` makes the sets of a list of files, one for each folder, name and UV tile. `assets::green_by_height` finds the direction of green from the slopes of a height map, and `texture_set_questions` names what the set cannot decide by itself (`jage/assets/texture_set.hpp`).
+The editor makes set files and their materials (chapter 14, "Texture sets on objects"): a drop of the pictures on an object, `asset.import`, `textureset.import` and `jage textureset import` all take this way. A set file that another tool writes beside its maps makes its material the same way. Only an authoring step makes one: an import, a scan or a build never writes a set or a material.
+
+`assets::group_texture_files` makes the sets of a list of files, one for each folder, name and UV tile. `assets::green_by_height` finds the direction of green from the slopes of a height map, and `texture_set_questions` names what the set cannot decide by itself (`jage/assets/texture_set.hpp`). `texture_set_rivals` gives the files that claim one map, and `settle_claims` gives the map to one of them.
 
 ### The pixels of a texture
 

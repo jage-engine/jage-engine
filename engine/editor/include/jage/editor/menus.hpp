@@ -62,6 +62,8 @@ struct SceneChoice {
 void import_model_dialog(Session& s);
 // The chooser for every kind the project imports, then asset.import into the Project window's open folder with its question.
 void import_files_dialog(Session& s);
+// The same for the pictures of texture sets, then textureset.import with its questions.
+void texture_set_dialog(Session& s);
 // Starts listing the project's [Tool] methods for the Tools menu, off the UI thread in an editor with a frame loop (tool_editor_commands.cpp).
 [[nodiscard]] bool start_tool_listing(Session& s, std::string& error);
 

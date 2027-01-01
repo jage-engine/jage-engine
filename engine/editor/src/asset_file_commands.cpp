@@ -13,6 +13,7 @@
 #include "asset_file_steps.hpp"
 #include "asset_text.hpp"
 #include "jage/assets/assets.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/core/work.hpp"
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/asset_index.hpp"
@@ -758,7 +759,8 @@ constexpr CommandParam kImport[] = {
     {"files", "array", "files and folders on disk", true},
     {"folder", "string", "the folder they go into, relative to assets/ (default: the assets folder itself)", false},
     {"overwrite", "bool", "replace files of the same names; the old ones are kept for the undo (default false: refused with the files in clash)", false},
-    {"rename", "bool", "copy under the next free number when a name is taken (default false)", false}};
+    {"rename", "bool", "copy under the next free number when a name is taken (default false)", false},
+    {"sets", "bool", "pictures whose names say that they belong to one material become a texture set and its material (default true)", false}};
 bool model_file(const std::string& name) { const std::string n = folded(name); return n.ends_with(".fbx") || n.ends_with(".glb") || n.ends_with(".gltf") || n.ends_with(".obj"); }
 // asset.import: what the files become is found first, beside the frame of a window, then they are copied as one step.
 struct FilesImport {
@@ -769,6 +771,10 @@ struct FilesImport {
     FilePlan plan;
     std::uint64_t project = 0;
     bool client = false, planned = false, over = false;
+    bool make_sets = false;
+    TextureSetRequest request;
+    TextureSetStep sets;
+    std::string scene;  // that holds the request's objects
     CommandResult answer;
 };
 bool plan_files(Session& s, FilesImport& m) {
@@ -813,15 +819,25 @@ bool plan_files(Session& s, FilesImport& m) {
             const std::string rest = x.empty() ? std::string() : "/" + x, dest = x.empty() ? to : listed.as_listed(root, to + rest);
             if (!asset_full(s, dest, full, error)) return refuse(error);
             std::vector<std::uint8_t> now, next;
-            if (!platform::exists(full)) { m.plan.copy(f + rest, "assets/" + dest); continue; }
+            const assets::Importer* importer = m.make_sets && !is_folder ? assets::importer_for(dest) : nullptr;
+            const bool picture = importer != nullptr && importer->kind == assets::Kind::Texture, set_file = picture && assets::is_texture_set_path(dest);
+            if (picture) m.request.paths.push_back(dest);
+            if (!platform::exists(full)) {
+                if (picture) m.request.brought[dest] = {f + rest, std::nullopt};
+                if (!set_file) m.plan.copy(f + rest, "assets/" + dest);  // plan_texture_sets writes the set files
+                continue;
+            }
             if (!platform::read_file(full, now) || !platform::read_file(f + rest, next)) return refuse("cannot read " + full);
             if (now == next) continue;
             if (m.on_clash == OnClash::Refuse) m.clash.push_back("assets/" + dest);
+            if (picture) m.request.brought[dest] = {f + rest, core::content_hash(std::span<const std::uint8_t>(now))};
+            if (set_file) continue;
             m.plan.copy(f + rest, "assets/" + dest, core::content_hash(std::span<const std::uint8_t>(now)));
         }
     }
     for (std::string& path : became) if (!path.empty()) m.paths.push_back(std::move(path));
-    return true;
+    if (!m.clash.empty() || m.request.paths.empty()) return true;
+    return plan_texture_sets(s, m.request, m.plan, m.sets, error) || refuse(error);
 }
 void copy_files(Session& s, FilesImport& m, Done done) {
     for (const std::string& w : m.warnings) s.log(core::Severity::Warning, "editor", w);
@@ -832,11 +848,37 @@ void copy_files(Session& s, FilesImport& m, Done done) {
         done(s, r);
         return;
     }
-    m.plan.with(std::make_shared<ScannedState>(s, m.plan));
-    run_plan(s, std::move(m.plan), Object{{"imported", Value(names(m.paths))}}, [last = m.paths.back(), done = std::move(done)](Session& in, const CommandResult& r) {
-        if (r.ok) { in.asset_selection = last; in.touch("assets"); }
-        done(in, r);
-    });
+    Object out{{"imported", Value(names(m.paths))}};
+    // plan_texture_sets reads the parts of the objects into its own copy: the command needs their number alone
+    const auto made = std::make_shared<const TextureSetStep>(m.sets);
+    const auto objects = std::make_shared<const std::vector<TextureSetObject>>(m.request.objects);
+    if (!made->sets.empty()) out.emplace_back("sets", Value(texture_set_answer(*made, *objects)));
+    if (m.request.single && !made->left.empty()) out.emplace_back("left", Value(names(made->left)));
+    const auto answered = [out, made, green = m.request.green, last = m.paths.empty() ? std::string() : m.paths.back(), done = std::move(done)](Session& in, const scene::Result& r, bool undo) {
+        if (!r.ok) { done(in, CommandResult::fail(r.reason)); return; }
+        std::string why;
+        for (const std::string& tool : made->answered) if (!keep_green(in, tool, green, why)) in.log(core::Severity::Warning, "editor", why);
+        if (!last.empty()) in.asset_selection = last;
+        in.touch("assets");
+        Object answer(out);
+        answer.emplace_back("undo", Value(undo));
+        done(in, CommandResult::success(Value(std::move(answer))));
+    };
+    const auto ended = [answered](Session& in, const scene::Result& r, const FileResult&) { answered(in, r, true); };
+    const auto dress = [made, objects](const scene::Document& now) { return texture_set_command(now, *made, *objects); };
+    if (m.files.empty() && m.plan.weight() == 0 && made->settings.empty()) {  // the set stands: the object takes its material
+        const OpenDocument* d = s.document(m.scene);
+        const std::optional<scene::Command> command = d != nullptr ? dress(*d->doc) : std::nullopt;
+        scene::Result r;
+        r.ok = true;
+        if (command) r = s.apply(*command);
+        answered(s, r, command.has_value());
+        return;
+    }
+    if (auto settings = texture_set_settings(s, *made)) m.plan.with(std::move(settings));
+    m.plan.with(scanned_state(s, m.plan, made->entries));
+    m.plan.beside = true;
+    if (objects->empty()) s.run_files(std::move(m.plan), std::nullopt, ended); else s.run_files(std::move(m.plan), m.scene, dress, ended);
 }
 CommandResult asset_import(Session& s, const CommandArgs& a) {
     if (s.assets() == nullptr) return CommandResult::fail("no asset database");
@@ -856,13 +898,29 @@ CommandResult asset_import(Session& s, const CommandArgs& a) {
     }
     if (files.empty()) return CommandResult::fail("pass files: what to copy into the project");
     const std::string folder = a.str("folder");
-    if (a.flag("overwrite") && a.flag("rename")) return CommandResult::fail("overwrite and rename exclude each other");
-    if (asset_index(s).folder(folder) == AssetIndex::kNone) return CommandResult::fail("no folder " + folder + " below assets/");
     const std::string title = "Import " + (files.size() == 1 ? name_of(files.front()) : std::to_string(files.size()) + " items");
+    BringIn what;
+    what.files = std::move(files);
+    what.folder = folder;
+    what.overwrite = a.flag("overwrite");
+    what.rename = a.flag("rename");
+    what.sets = a.flag("sets", true);
+    return file_steps::bring_in(s, std::move(what), title);
+}
+}  // namespace
+
+CommandResult file_steps::bring_in(Session& s, BringIn what, const std::string& title) {
+    if (what.overwrite && what.rename) return CommandResult::fail("overwrite and rename exclude each other");
+    if (!what.files.empty() && asset_index(s).folder(what.folder) == AssetIndex::kNone) return CommandResult::fail("no folder " + what.folder + " below assets/");
+    std::string error;
     const auto run = std::make_shared<FilesImport>(title);
-    run->files = std::move(files);
-    run->folder = folder;
-    run->on_clash = a.flag("overwrite") ? OnClash::Replace : a.flag("rename") ? OnClash::Number : OnClash::Refuse;
+    run->files = std::move(what.files);
+    run->folder = std::move(what.folder);
+    run->on_clash = what.overwrite ? OnClash::Replace : what.rename ? OnClash::Number : OnClash::Refuse;
+    run->make_sets = what.sets;
+    run->request = std::move(what.request);
+    run->request.known_green = known_greens(s);
+    if (s.active() != nullptr) run->scene = s.active()->name;
     run->project = s.project_revision();
     run->client = s.unattended();
     if (const Session::Beside beside(s); s.beside_frame() && !s.answers_now()) {
@@ -885,13 +943,14 @@ CommandResult asset_import(Session& s, const CommandArgs& a) {
     return answer_of("Import Files", [&](Done done) { copy_files(s, *run, std::move(done)); });
 }
 
+namespace {
 JAGE_EDITOR_COMMAND("asset.move", "Move Assets", "Asset", "", "moves assets and folders into a folder; ids and import settings stay, references by path in JSON files, markup and stylesheets follow", kMove, &asset_move, true, false, true, None);
 JAGE_EDITOR_COMMAND("asset.rename", "Rename Asset", "Asset", "", "renames an asset or a folder where it is; ids stay and references follow", kRename, &asset_rename, true, false, true, None);
 JAGE_EDITOR_COMMAND("asset.folder.new", "New Folder", "Asset", "", "makes a folder below assets/", kFolder, &asset_folder_new, true, false, true, None);
 JAGE_EDITOR_COMMAND("asset.duplicate", "Duplicate Assets", "Asset", "", "copies assets and folders beside themselves under a numbered name, or into another folder, with their import settings and ids of their own", kDuplicate, &asset_duplicate, true, false, true, None);
 JAGE_EDITOR_COMMAND("asset.delete", "Delete Assets", "Asset", "", "moves assets and folders to the system's trash and keeps a copy for the undo; what scenes, prefabs, code or other assets use is refused with its users", kDelete, &asset_delete, true, false, true, None);
 JAGE_EDITOR_COMMAND("asset.export", "Export Assets", "Asset", "", "copies assets and folders whole into a folder outside the project, as a drag from the Project window into Finder or Explorer does; the project keeps its own", kExport, &asset_export, true, false, false, None);
-JAGE_EDITOR_COMMAND("asset.import", "Import Files", "Asset", "", "copies files and folders into a folder below assets/ and imports them, a model with the textures it names", kImport, &asset_import, true, false, true, None);
+JAGE_EDITOR_COMMAND("asset.import", "Import Files", "Asset", "", "copies files and folders into a folder below assets/ and imports them, a model with the textures it names; pictures that belong together by name become a texture set and its material (sets=false: no)", kImport, &asset_import, true, false, true, None);
 
 // ---- questions ----
 platform::MessageResult ask(const std::string& title, const std::string& text, platform::MessageButtons buttons) {
@@ -1203,19 +1262,31 @@ const CommandResult* HeldAnswer::now(Session& s, std::string_view command, const
     });
     return answer_ ? &*answer_ : nullptr;
 }
-void ask_and_import(Session& s, const std::vector<std::string>& files, const std::string& folder) {
-    Value args(Object{{"files", Value(names(files))}, {"folder", Value(folder)}});
-    when_answered(s, s.run("asset.import", args), [args](Session& in, const CommandResult& r) {
+namespace {
+// An import of the window: a name that is taken is asked once, then the questions of the texture sets it made.
+void import_asking(Session& s, const char* command, const char* title, Value args, Value sets_args) {
+    when_answered(s, s.run(command, args), [command, title, args, sets_args](Session& in, const CommandResult& r) {
+        const auto sets = [title, sets_args](Session& on, const CommandResult& end) { if (told(title, end)) ask_texture_sets(on, end.value, sets_args); };
         const Value* clash = r.ok ? nullptr : r.value.find("clash");
-        if (clash == nullptr) { (void)told("Import Files", r); return; }
+        if (clash == nullptr) { sets(in, r); return; }
         std::vector<std::string> lines;
         for (const Value& v : clash->as_array()) lines.push_back(v.as_string());
-        const platform::MessageResult answer = ask("Import Files", "These files exist with other content:" + listed(lines) + "\n\nYes replaces them and keeps the old ones for Undo, No keeps both, Cancel imports nothing.", platform::MessageButtons::YesNoCancel);
+        const platform::MessageResult answer = ask(title, "These files exist with other content:" + listed(lines) + "\n\nYes replaces them and keeps the old ones for Undo, No keeps both, Cancel imports nothing.", platform::MessageButtons::YesNoCancel);
         if (answer != platform::MessageResult::Yes && answer != platform::MessageResult::No) return;
         Value again = args;
         again.set(answer == platform::MessageResult::Yes ? "overwrite" : "rename", Value(true));
-        when_answered(in, in.run("asset.import", again), [](Session&, const CommandResult& end) { (void)told("Import Files", end); });
+        when_answered(in, in.run(command, again), sets);
     });
+}
+}  // namespace
+
+void ask_and_import(Session& s, const std::vector<std::string>& files, const std::string& folder) {
+    import_asking(s, "asset.import", "Import Files", Value(Object{{"files", Value(names(files))}, {"folder", Value(folder)}}), Value(Object{}));
+}
+void ask_and_bring_in(Session& s, Value args) {
+    Value later(Object{});
+    for (const char* key : {"on", "slot"}) if (const Value* v = args.find(key)) later.set(key, *v);
+    import_asking(s, "textureset.import", "Bring In Texture Set", std::move(args), std::move(later));
 }
 
 }  // namespace jage::editor

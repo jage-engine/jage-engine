@@ -26,6 +26,7 @@
 #include "jage/editor/panels.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/scene_ray.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/jobs/jobs.hpp"
@@ -804,15 +805,16 @@ std::function<std::size_t()> part_under(Session& s, const scene::Entity& e, scen
         return part;
     };
 }
-// The dropped material goes on the part under the pointer; in a window the model that says which one is read beside the frames.
-void assign_dropped(Session& s, const std::string& material, const std::string& document, scene::LocalId id, std::function<std::size_t()> find) {
+// The dropped material, or texture set, goes on the part under the pointer; in a window the model that says which one is read beside the frames.
+void assign_dropped(Session& s, const std::string& material, const std::vector<std::string>& pictures, const std::string& document, scene::LocalId id, std::function<std::size_t()> find) {
     const auto part = std::make_shared<std::size_t>(0);
-    const auto assign = [material, document, id, part](Session& to) {
+    const auto assign = [material, pictures, document, id, part](Session& to) {
         const InDocument there(to, document);
         if (to.active() == nullptr || to.active()->name != document || to.active()->doc->find(id) == nullptr) {
             to.log(core::Severity::Warning, "editor", "the material was not set: the object it was dropped on is gone");
             return;
         }
+        if (!pictures.empty()) { bring_in_on(to, pictures, id, *part); return; }
         (void)to.run("material.assign", Value(Object{{"id", Value(id.str())}, {"path", Value(material)}, {"slot", Value(static_cast<std::int64_t>(*part))}}));
     };
     static std::uint64_t drops = 0;
@@ -882,18 +884,20 @@ void SceneDrop::over(Session& s, const ui::Rect& view, ui::DragEvent& e) {
     if (s.active() == nullptr) return;
     const std::string material = material_drop(s, e.data);
     const Placeables things = material.empty() ? placeables(s, e.data, s.camera.mode_2d) : Placeables{};
-    if (material.empty() && !things.any()) return;
+    const bool pictures = material.empty() && !things.any() && !texture_set_drop(s, e.data).empty();  // sprites in the 2D view stay sprites
+    if (material.empty() && !pictures && !things.any()) return;
     if (s.playing()) { e.refused = true; e.verb = "Stop the game to drop assets"; return; }
     aim(s, view, e.x, e.y);
     shown_ = true;
-    placing_ = material.empty();
+    placing_ = material.empty() && !pictures;
     if (!placing_) {
         std::string why = "No object here";
         const OpenDocument* d = s.document(in_);
         material_on_ = d != nullptr ? material_target(*d->doc, entity_, why) : scene::LocalId{};
+        if (pictures && !material_on_.valid() && e.data.type == "files") why = "Drop the pictures on an object, or into the Project window";
         if (!material_on_.valid()) { e.refused = true; e.verb = std::move(why); return; }
         e.accepted = true;
-        e.verb = "Set the material of " + d->doc->find(material_on_)->name;
+        e.verb = (pictures ? "Put the texture set on " : "Set the material of ") + d->doc->find(material_on_)->name;
         return;
     }
     e.accepted = true;
@@ -964,9 +968,10 @@ void SceneDrop::over(Session& s, const ui::Rect& view, ui::DragEvent& e) {
 void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
     const std::string material = material_drop(s, e.data);
     const Placeables things = placeables(s, e.data, s.camera.mode_2d);
+    const std::vector<std::string> pictures = material.empty() && !things.any() ? texture_set_drop(s, e.data) : std::vector<std::string>{};
     x_ = y_ = -1;  // what stands under a resting pointer may have loaded since
     aim(s, view, e.x, e.y);
-    if (!material.empty()) {
+    if (!material.empty() || !pictures.empty()) {
         // the command works in the active document: the picked object's becomes it, or nothing is coloured
         const auto activated = [&] { const Session::AtOnce now(s); return s.run("scene.activate", Value(Object{{"name", Value(in_)}})).ok; };
         const bool there = s.active() != nullptr && entity_.valid() && (s.active()->name == in_ || activated()) && s.active()->name == in_;
@@ -975,7 +980,7 @@ void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
         if (on != nullptr) {
             float o[3], d[3];
             view_ray(effective_scene_camera(s, view.width, view.height), view.width, view.height, e.x - view.x, e.y - view.y, o, d);
-            assign_dropped(s, material, in_, entity_, part_under(s, *on, entity_, o, d));
+            assign_dropped(s, material, pictures, in_, entity_, part_under(s, *on, entity_, o, d));
         }
     } else if (things.any()) {
         Array paths, prefabs;

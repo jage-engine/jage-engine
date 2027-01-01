@@ -12,6 +12,7 @@
 #include "jage/editor/panels.hpp"
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/scene/commands.hpp"
 #include "jage/scene/mat4.hpp"
@@ -317,6 +318,12 @@ void HierarchyEdit::attach(Session& s, ui::Element& row, const Row& r) {
             else { ev.refused = true; ev.verb = std::move(why); }
             return;
         }
+        if (!texture_set_drop(s, ev.data).empty()) {
+            std::string why;
+            if (!texture_set_objects(s, on->id, why).empty()) { ev.accepted = true; ev.verb = "Put the texture set on " + on->name; }
+            else { ev.refused = true; ev.verb = std::move(why); }
+            return;
+        }
         std::string parent, before;
         const ui::DropPlace where = place(e, ev.y);
         if (!meaning(where, parent, before)) return;
@@ -340,6 +347,7 @@ void HierarchyEdit::attach(Session& s, ui::Element& row, const Row& r) {
     row.on_drop = [this, &s, r, meaning](ui::Element&, ui::DragEvent& ev) {
         activate(s, r.document);
         if (const std::string material = material_drop(s, ev.data); !material.empty()) { (void)s.run("material.assign", Value(Object{{"id", Value(r.id)}, {"path", Value(material)}})); return; }
+        if (const std::vector<std::string> pictures = texture_set_drop(s, ev.data); !pictures.empty()) { bring_in_on(s, pictures, scene::LocalId::parse(r.id), 0); return; }
         std::string parent, before;
         if (s.active() != nullptr && meaning(ev.place, parent, before)) drop(s, ev, parent, before);
     };

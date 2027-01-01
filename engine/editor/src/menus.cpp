@@ -253,6 +253,7 @@ constexpr MenuRow kRows[] = {
     {"Play", "run.record"},
 
     {"Tools", "asset.import"},
+    {"Tools", "textureset.import"},
     {"Tools", "model.import"},
     {"Tools", "blender.open"},
     {"Tools", "asset.scan"},
@@ -338,6 +339,7 @@ constexpr CommandAsk kAsks[] = {
     {"project.new", "folder", AskKind::Folder, "New Project: an empty folder"},
     {"model.import", "file", AskKind::ModelFile, "Import Model"},
     {"asset.import", "files", AskKind::Files, "Import Files"},
+    {"textureset.import", "files", AskKind::Files, "Bring In Texture Set"},
 };
 
 Value parsed(std::string_view text) {

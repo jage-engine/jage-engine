@@ -46,6 +46,7 @@
 #include "jage/editor/prefab_ops.hpp"
 #include "jage/editor/reflection_probe_captures.hpp"
 #include "jage/editor/renderer_features.hpp"
+#include "jage/editor/texture_sets.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/renderer/renderer.hpp"
 #include "jage/editor/volume_editor.hpp"
@@ -3025,6 +3026,8 @@ public:
         dirty = dirty || at_once;
         if (!scope.holds()) return;
         if (why_refresh(s)) dirty = true;
+        // a set another program or an undo wrote
+        if (const auto set = assets::is_texture_set_path(s.asset_selection) && s.assets() != nullptr ? s.assets()->find_path(s.asset_selection) : nullptr; set != nullptr && set->content_hash != shown_set_) { shown_set_ = set->content_hash; dirty = true; }
         refresh_audio_inspector(s, root);
         refresh_reflection_probe_line(s, root);
         if (auto* line = root.find("inspector-lod-choice")) refresh_lod_choice(s, *line);
@@ -3121,6 +3124,7 @@ public:
         std::string key = scene_of(s) + "|" + s.primary().str();
         for (const scene::LocalId id : s.selection()) key += "," + id.str();
         key += "|" + s.inspected_material + "|" + s.inspected_volume + "|" + s.inspected_texture;
+        if (assets::is_texture_set_path(s.asset_selection)) key += "|set " + s.asset_selection;
         if (graph_shown(s)) key += "|graph " + std::to_string(s.graph_choice.serial);
         for (const std::string& m : s.inspected_materials) key += "," + m;
         return key;
@@ -3286,6 +3290,12 @@ private:
                 if (!watched_volume_file_.empty()) (void)platform::file_identity(watched_volume_file_, watched_volume_id_);
             }
             build_volume_inspector_body(s, scroll, s.inspected_volume, false, "");
+            return;
+        }
+        if ((d == nullptr || !id.valid()) && assets::is_texture_set_path(s.asset_selection)) {
+            auto& scroll = add_child(root, "ScrollView", "inspector-scroll", "jage-grow");
+            add_child(scroll, "Label", "inspector-texture-set", "jage-title", s.asset_selection);
+            build_texture_set_fields(s, scroll, s.asset_selection, [this] { dirty = true; });
             return;
         }
         if ((d == nullptr || !id.valid()) && !s.inspected_texture.empty() && s.inspected_texture == s.asset_selection) {
@@ -3789,6 +3799,7 @@ private:
     GraphSettings graph_settings_;
     std::uint64_t built_graph_ = 0;
     MaterialInspectorCache mat_cache_;
+    core::Sha256 shown_set_;
     std::string watched_volume_file_;
     platform::FileIdentity watched_volume_id_{};
 };
