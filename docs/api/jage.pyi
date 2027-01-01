@@ -477,6 +477,9 @@ def library(*args: str) -> CliResult:
 def licences(*args: str) -> CliResult:
     "list Microsoft's licence texts of a Windows engine and say whether and when they were accepted (jage notices prints the licences of all the software in it) (CLI: jage licences [--json])"
 
+def light(*args: str) -> CliResult:
+    "how much of the sky the places of a scene see, traced without a graphics card, as a picture and as figures; `rays` measures how fast this machine traces a scene (CLI: jage light sky <project> <scene> [--out <png>] [--from x,y,z --to x,y,z] [--fov <degrees>] [--size <w>x<h>] [--rays <n>] [--reach <m>] [--all] [--report <json>] | rays [<project> <scene>|<project> --model <asset> [--copies <n>]] [--all] [--seconds <s>])"
+
 def loc(*args: str) -> CliResult:
     "localisation terms: create, set, scan, rename, export, import, validate, voices (CLI: jage loc create <folder> <base-lang> | add-language <folder> <code> [name] [--native <name in the language>] | set <folder> <term> <lang> <text> [--type t] [--desc d] [--max-length n] [--plural key=text]... | show <folder> <term> [lang] | list <folder> | scan <folder> <path>... | rename <folder> <from> <to> <path>... | export <folder> <file.csv|.tsv|.xlsx> | import <folder> <file> [--dry-run] | validate <folder> | voice <folder> report [--language code] [--json] | voice <folder> scan [--pattern voice/{language}/{term}] [--accept] | voice <folder> bind <term> <lang> [clip] | voice <folder> speaker <term> [<speaker>] | voice <folder> track <term> <lang> [--json] | resolve <folder> <term> <lang> --project <dir> [--kind font|sprite|audio|video] [--json]; voice takes [--project dir])"
 

@@ -26,7 +26,7 @@ GROUPS = {
     "Write gameplay": (22, 3, 6, 17, 35, 61, 55, 47, 43, 32, 54, 33, 45),
     "Design the interface and sound": (13, 51, 12, 46, 30, 16, 56),
     "Build a world": (34, 36, 60, 41, 42, 48, 37, 38, 18, 40),
-    "Draw a frame": (15, 21, 7, 31, 49, 9, 8),
+    "Draw a frame": (15, 62, 21, 7, 31, 49, 9, 8),
     "Connect players": (25, 27, 29, 53),
     "Test, automate and ship": (2, 4, 5, 20, 44, 28),
 }

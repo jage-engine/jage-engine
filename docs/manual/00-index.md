@@ -55,3 +55,4 @@ The manual is the "how" of the engine; the decisions behind it, the "why", are k
 - [56 - Video playback on UI elements and materials](56-video.md)
 - [60 - Road networks, lines, way kinds and surveys](60-roads.md)
 - [61 - Player controllers, starter kits and finished figures](61-controllers.md)
+- [62 - Rays on the processor and the sky a place sees](62-trace.md)

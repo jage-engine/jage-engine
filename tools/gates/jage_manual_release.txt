@@ -47,6 +47,7 @@ manual/48-vegetation.md
 manual/49-vfxgraph.md
 manual/51-framework.md
 manual/61-controllers.md
+manual/62-trace.md
 manual/53-cheat-protection.md
 manual/54-sequencer.md
 manual/55-camera-rigs.md

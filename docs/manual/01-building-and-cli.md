@@ -862,7 +862,7 @@ pages in `docs` alone goes on to Linux, a text elsewhere needs no build. For any
 the checks are green, Linux, macOS and Windows build with `linux-clang`, `macos-clang` and
 `windows-clangcl`. Linux then runs every test that neither draws nor
 builds a game (the workflow's `DRAWING` groups) nor checks our own scripts and pages (`TOOLS`). macOS
-and Windows run the parts that differ by system (`BY_SYSTEM`): core, platform, jobs, ECS, scripting,
+and Windows run the parts that differ by system (`BY_SYSTEM`): core, platform, jobs, rays, ECS, scripting,
 network, audio and saved games. When tests fail, the step `the tests that failed` names each of them
 with what it said. The same list stands on the summary page of the run.
 
@@ -1041,7 +1041,7 @@ Every method of the engine comes from a source anybody can read, or is JAGE's ow
 | Files | Where the line stands |
 |---|---|
 | `engine/shaders/library/**/*.slang`, `engine/editor/shaders/*.slang`, `engine/assets/src/textures/cube.cpp`, `Maths.cs` and `Matrices.cs` of `csharp/Jage.Runtime` | at every function and every property that computes something: in the comment above it, inside it, or once in the comment that opens the file for all of its functions |
-| `chunk_store.cpp` of `engine/core/src`, `engine/renderer/src`, `engine/shadergraph/src`, `csharp/Jage.Runtime/*.cs`, `document.cpp`, `layout.cpp` and `text_layout.cpp` of `engine/ui/src` | once for the file, above its first line of code; a line on one function is checked and covers that function alone |
+| `chunk_store.cpp` of `engine/core/src`, `engine/trace/src`, `engine/renderer/src`, `engine/shadergraph/src`, `csharp/Jage.Runtime/*.cs`, `document.cpp`, `layout.cpp` and `text_layout.cpp` of `engine/ui/src` | once for the file, above its first line of code; a line on one function is checked and covers that function alone |
 
 An entry of the registry has a `kind` and a `title`, and by its kind:
 

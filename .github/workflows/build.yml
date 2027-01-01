@@ -26,7 +26,7 @@ env:
   # the tests of our scripts and pages: full-test.yml runs them as well
   TOOLS: ^(tools\.|framework\.evidence$)
   # the parts that differ by system
-  BY_SYSTEM: ^(core|platform|jobs|ecs|scripting|net|audio|persist)\.
+  BY_SYSTEM: ^(core|platform|jobs|trace|ecs|scripting|net|audio|persist)\.
   # these machines are shared: a time bound is printed there and turns nothing red
   JAGE_TIMING_ASSERT: 0
   CCACHE_DIR: ${{ github.workspace }}/.ccache
