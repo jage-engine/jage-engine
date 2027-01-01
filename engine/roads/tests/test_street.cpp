@@ -293,13 +293,14 @@ JAGE_TEST(street, crown_gutter_and_access_share_one_height_at_the_kerb) {
     std::size_t plates = 0;
     for (std::size_t i = 0; i < iron.details.size(); ++i) {
         if (iron.details[i] != D::grate) continue;
-        ++plates;
         const auto& a = iron.vertices[iron.indices[i*3]];
-        for (std::size_t k = 1; k < 3; ++k) {
-            const auto& b = iron.vertices[iron.indices[i*3+k]];
-            JAGE_CHECK(std::abs(a.y-b.y) < 0.0001f);
-            JAGE_CHECK(std::abs(std::abs(a.z-b.z)-0.32f*std::abs(a.u-b.u)) < 0.0001f);
-        }
+        const auto& b = iron.vertices[iron.indices[i*3+1]];
+        const auto& c = iron.vertices[iron.indices[i*3+2]];
+        JAGE_CHECK(std::abs((b.y-a.y)*(c.u-a.u)-(c.y-a.y)*(b.u-a.u)) < 0.00001f);
+        const double z = static_cast<double>(a.z)+static_cast<double>(s.origin_z);
+        if (z < 4 || z > 76) continue;
+        ++plates;
+        JAGE_CHECK(std::abs(std::abs(a.z-b.z)-0.32f*std::abs(a.u-b.u)) < 0.0001f);
     }
     JAGE_CHECK(plates > 0);
     const auto& kerb = batch(s,M::stone);

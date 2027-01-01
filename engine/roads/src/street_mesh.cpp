@@ -202,9 +202,11 @@ struct Builder {
             const auto radius = [&](const Point3& p) { return dot(n,p.p-inlet.at)/dot(n,a); };
             if (grate) {
                 auto centre = split(part,[&](const Point3& p) { return radius(p)-0.86; });
+                const auto half = grate_axis*(inlet.width*0.5);
+                const double grade = (w.kerb(inlet.at+half).y-w.kerb(inlet.at-half).y)/inlet.width;
+                const double middle = w.kerb(inlet.at).y-style.depth-style.sink;
                 const auto seat = [&](Point3& p) {
-                    const auto on = inlet.at+grate_axis*dot(p.p-inlet.at,grate_axis);
-                    p.y = w.kerb(on).y-style.depth-style.sink;
+                    p.y = middle+grade*dot(p.p-inlet.at,grate_axis);
                     if (length(p.p-inlet.at) < 1e-6) inlet.height = p.y;
                 };
                 for (auto& p : centre) seat(p);
