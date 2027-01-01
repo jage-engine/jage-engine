@@ -20,6 +20,7 @@
 #include "jage/scene/document.hpp"
 #include "jage/scene/transform.hpp"
 #include "jage/schema/schema.hpp"
+#include "scene_2d_overlay.hpp"
 
 namespace jage::editor {
 namespace {
@@ -483,7 +484,7 @@ void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr,
             }
         }
     } else if (light.kind == ParsedLightKind::Directional) {
-        const float dist = s.camera.orthographic ? std::max(1.5f, s.camera.ortho_size * 2.0f) : std::max(1.5f, length(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin));
+        const float dist = pr.cam.orthographic ? std::max(1.5f, pr.cam.ortho_size * 2.0f) : std::max(1.5f, length(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin));
         const float ring_r = std::clamp(dist * 0.08f, 0.35f, 1.8f);
         const float ray_len = std::clamp(dist * 0.32f, 1.4f, 6.0f);
         draw_circle_3d(out, pr, b.origin, b.right, b.up, ring_r, 36, 1.6f, wire);
@@ -772,7 +773,7 @@ CommandResult cmd_gizmo_light_drag(Session& s, const CommandArgs& a) {
     const bool merge = a.flag("merge", false);
     std::string field;
     double value = 0.0;
-    if (!compute_light_handle_edit(s.camera, w, h, x, y, handle, light, basis, field, value)) {
+    if (!compute_light_handle_edit(effective_scene_camera(s, w, h), w, h, x, y, handle, light, basis, field, value)) {
         return CommandResult::fail("pointer ray did not intersect handle plane");
     }
     const scene::Result r = s.apply(scene::cmd_set_property(id, "Light", field, Value(value)), merge);
@@ -951,7 +952,7 @@ void paint_scene_gizmos(Session& s, ui::DrawList& out, const ui::Rect& rect) {
     const scene::Document* doc = shown_doc(s);
     if (doc == nullptr) return;
 
-    const ScreenProjector pr(rect, s.camera);
+    const ScreenProjector pr(rect, effective_scene_camera(s, rect.width, rect.height));
 
     // 1. Selected entity wireframes (lights, cameras, reflection probes, decals) and interactive handles.
     for (const scene::LocalId id : s.selection()) {
@@ -1003,7 +1004,7 @@ LightGizmoHandle pick_light_gizmo_handle(Session& s, const ui::Rect& rect, float
     FrameBasis basis;
     if (!resolve_primary_light(s, id, light, basis)) return LightGizmoHandle::None;
 
-    const ScreenProjector pr(rect, s.camera);
+    const ScreenProjector pr(rect, effective_scene_camera(s, rect.width, rect.height));
     std::vector<HandlePoint> handles;
     collect_light_handles(light, basis, handles);
     LightGizmoHandle best = LightGizmoHandle::None;
@@ -1046,7 +1047,7 @@ bool scene_gizmo_pointer_drag(Session& s, const ui::Rect& rect, float x, float y
     if (!st.drag_started || st.active == LightGizmoHandle::None || !st.drag_entity.valid()) return false;
     std::string field;
     double value = 0.0;
-    if (!compute_light_handle_edit(s.camera, rect.width, rect.height, x - rect.x, y - rect.y,
+    if (!compute_light_handle_edit(effective_scene_camera(s, rect.width, rect.height), rect.width, rect.height, x - rect.x, y - rect.y,
                                    st.active, st.start_light, st.start_basis, field, value)) {
         return true;
     }

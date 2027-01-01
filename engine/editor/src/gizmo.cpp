@@ -19,6 +19,7 @@
 #include "jage/scene/commands.hpp"
 #include "jage/scene/transform.hpp"
 #include "calm_numbers.hpp"
+#include "scene_2d_overlay.hpp"
 
 namespace jage::editor {
 namespace {
@@ -177,7 +178,7 @@ std::vector<scene::LocalId> movable(Session& s, const scene::Document& doc, cons
     return out;
 }
 
-bool project(const Session& s, float w, float h, V3 p, float& x, float& y) { const float pt[3] = {p.x, p.y, p.z}; float d = 0; return world_to_view(s.camera, w, h, pt, x, y, d); }
+bool project(Session& s, float w, float h, V3 p, float& x, float& y) { const float pt[3] = {p.x, p.y, p.z}; float d = 0; return world_to_view(effective_scene_camera(s, w, h), w, h, pt, x, y, d); }
 
 float segment_distance(float px, float py, float ax, float ay, float bx, float by) {
     const float dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy;
@@ -206,11 +207,12 @@ bool has_axis(const Session& s, const std::string& t, int axis) {
 bool has_linear_axis(const Session& s, int axis) { return !s.camera.mode_2d || axis < 2; }
 
 // A ring of the rotate gizmo about axis `a`: points in the world, and which face the camera.
-void ring(const Session& s, const GizmoFrame& f, int a, std::array<V3, kRingSamples>& pts, std::array<bool, kRingSamples>& front) {
+void ring(Session& s, const GizmoFrame& f, int a, float w, float h, std::array<V3, kRingSamples>& pts, std::array<bool, kRingSamples>& front) {
     const V3 o = v3(f.origin), b = v3(f.axes[(a + 1) % 3]), c = v3(f.axes[(a + 2) % 3]);
+    const Camera cam = effective_scene_camera(s, w, h);
     float rt[3], up[3], fw[3];
-    camera_axes(s.camera, rt, up, fw);
-    const V3 to_cam = s.camera.orthographic ? v3(fw) * -1.0f : V3{s.camera.x, s.camera.y, s.camera.z} - o;
+    camera_axes(cam, rt, up, fw);
+    const V3 to_cam = cam.orthographic ? v3(fw) * -1.0f : V3{cam.x, cam.y, cam.z} - o;
     const float thresh = -0.05f * length(to_cam);
     for (int i = 0; i < kRingSamples; ++i) {
         const float t = 2 * kPi * static_cast<float>(i) / kRingSamples;
@@ -220,10 +222,10 @@ void ring(const Session& s, const GizmoFrame& f, int a, std::array<V3, kRingSamp
     }
 }
 
-V3 grabbed_ring(const Session& s, const GizmoFrame& f, GizmoHandle handle, float w, float h, float x, float y) {
+V3 grabbed_ring(Session& s, const GizmoFrame& f, GizmoHandle handle, float w, float h, float x, float y) {
     std::array<V3, kRingSamples> pts;
     std::array<bool, kRingSamples> front;
-    ring(s, f, static_cast<int>(handle) - static_cast<int>(GizmoHandle::RotateX), pts, front);
+    ring(s, f, static_cast<int>(handle) - static_cast<int>(GizmoHandle::RotateX), w, h, pts, front);
     float best = 1e30f;
     std::size_t at = 0;
     for (std::size_t i = 0; i < pts.size(); ++i) {
@@ -295,7 +297,7 @@ namespace {
 struct ComponentHandle { GizmoHandle handle = GizmoHandle::None; V3 at, axis; float scale = 1; };
 
 // The component handles in pick order: the zone's faces x- to z+ or its radius, the portal's edges, then the audition's listener.
-std::vector<ComponentHandle> component_handles(Session& s) {
+std::vector<ComponentHandle> component_handles(Session& s, float width, float height) {
     std::vector<ComponentHandle> out;
     ZoneShape z;
     if (selected_zone(s, z)) {
@@ -308,24 +310,25 @@ std::vector<ComponentHandle> component_handles(Session& s) {
                 const V3 column{z.world.at(0, a), z.world.at(1, a), z.world.at(2, a)};
                 const float len = length(column);
                 if (!(len > 1e-8f)) continue;
-                ComponentHandle h;
-                h.handle = faces[k];
-                h.axis = column * (sign / len);
-                h.at = o + column * (sign * z.size[a] / 2);
-                h.scale = len;
-                out.push_back(h);
+                ComponentHandle ch;
+                ch.handle = faces[k];
+                ch.axis = column * (sign / len);
+                ch.at = o + column * (sign * z.size[a] / 2);
+                ch.scale = len;
+                out.push_back(ch);
             }
         } else if (z.shape == 1) {
+            const Camera cam = effective_scene_camera(s, width, height);
             float rt[3], up[3], fw[3];
-            camera_axes(s.camera, rt, up, fw);
+            camera_axes(cam, rt, up, fw);
             float scale = 0;
             for (int a = 0; a < 3; ++a) scale = std::max(scale, length(V3{z.world.at(0, a), z.world.at(1, a), z.world.at(2, a)}));
-            ComponentHandle h;
-            h.handle = GizmoHandle::ZoneRadius;
-            h.axis = normalized(v3(rt));
-            h.at = o + h.axis * (z.radius * scale);
-            h.scale = scale > 1e-8f ? scale : 1;
-            out.push_back(h);
+            ComponentHandle ch;
+            ch.handle = GizmoHandle::ZoneRadius;
+            ch.axis = normalized(v3(rt));
+            ch.at = o + ch.axis * (z.radius * scale);
+            ch.scale = scale > 1e-8f ? scale : 1;
+            out.push_back(ch);
         }
     }
     PortalShape p;
@@ -377,7 +380,7 @@ V3 clean_axis(V3 a) {
     return {static_cast<float>(v[0]), static_cast<float>(v[1]), static_cast<float>(v[2])};
 }
 
-GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<scene::LocalId>& ids, scene::LocalId want_primary, bool local, bool center, const std::string& t, float height, bool selected = false, const float* held = nullptr) {
+GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<scene::LocalId>& ids, scene::LocalId want_primary, bool local, bool center, const std::string& t, float width, float height, bool selected = false, const float* held = nullptr) {
     GizmoFrame f;
     const scene::Document* doc = &d;
     if (ids.empty()) return f;
@@ -396,11 +399,12 @@ GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<sc
         const Mat4 m = pe.valid() && s.world() != nullptr ? scene::world_of(*s.world(), pe) : document_matrix(s, *doc, primary);
         for (int a = 0; a < 3; ++a) { const V3 c = clean_axis(normalized(V3{m.at(0, a), m.at(1, a), m.at(2, a)})); f.axes[a][0] = c.x; f.axes[a][1] = c.y; f.axes[a][2] = c.z; }
     }
+    const Camera cam = effective_scene_camera(s, width, height);
     float rt[3], up[3], fw[3];
-    camera_axes(s.camera, rt, up, fw);
+    camera_axes(cam, rt, up, fw);
     if (t == "rect") {
         // the axis plane that faces the camera most, around the selection's bounds
-        if (s.camera.mode_2d) {
+        if (cam.mode_2d) {
             f.n = 2;
             f.u = 0;
             f.v = 1;
@@ -413,7 +417,18 @@ GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<sc
         float lo[3], hi[3];
         if (!scene_view(s).selection_bounds(lo, hi)) {
             for (int c = 0; c < 3; ++c) { lo[c] = 1e30f; hi[c] = -1e30f; }
-            for (const scene::LocalId id : ids) { float q[3]; entity_position(s, *doc, id, q); for (int c = 0; c < 3; ++c) { lo[c] = std::min(lo[c], q[c] - 0.5f); hi[c] = std::max(hi[c], q[c] + 0.5f); } }
+            for (const scene::LocalId id : ids) {
+                float q[3];
+                entity_position(s, *doc, id, q);
+                double slo[2], shi[2], spiv[2];
+                if (cam.mode_2d && sprite_world_bounds_2d(s, *doc, id, slo, shi, spiv)) {
+                    lo[0] = std::min(lo[0], static_cast<float>(slo[0])); hi[0] = std::max(hi[0], static_cast<float>(shi[0]));
+                    lo[1] = std::min(lo[1], static_cast<float>(slo[1])); hi[1] = std::max(hi[1], static_cast<float>(shi[1]));
+                    lo[2] = std::min(lo[2], q[2]); hi[2] = std::max(hi[2], q[2]);
+                } else {
+                    for (int c = 0; c < 3; ++c) { lo[c] = std::min(lo[c], q[c] - 0.5f); hi[c] = std::max(hi[c], q[c] + 0.5f); }
+                }
+            }
         }
         const V3 mid{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
         float r[4] = {1e30f, 1e30f, -1e30f, -1e30f};
@@ -426,9 +441,9 @@ GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<sc
         f.centre[0] = mid.x; f.centre[1] = mid.y; f.centre[2] = mid.z;
     }
     float eye[3];
-    camera_render_eye(s.camera, eye);
+    camera_render_eye(cam, eye);
     const float depth = std::max(0.05f, dot(v3(f.origin) - v3(eye), v3(fw)));
-    f.size = s.camera.orthographic ? 2.0f * s.camera.ortho_size * kGizmoPoints / std::max(1.0f, height) : depth * 2 * std::tan(s.camera.fov * kPi / 360) * kGizmoPoints / std::max(1.0f, height);
+    f.size = cam.orthographic ? 2.0f * cam.ortho_size * kGizmoPoints / std::max(1.0f, height) : depth * 2 * std::tan(cam.fov * kPi / 360) * kGizmoPoints / std::max(1.0f, height);
     f.valid = true;
     return f;
 }
@@ -437,7 +452,6 @@ GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<sc
 namespace { bool held_centre(Session& s, const scene::Document& doc, float out[3]); }
 
 GizmoFrame gizmo_frame(Session& s, float width, float height, bool dragging) {
-    (void)width;
     const std::string& t = s.tool;
     const scene::Document* doc = edited(s);
     GizmoFrame f;
@@ -445,7 +459,7 @@ GizmoFrame gizmo_frame(Session& s, float width, float height, bool dragging) {
     {
         float at[3];
         const bool held = dragging && s.pivot_center && held_centre(s, *doc, at);
-        f = make_frame(s, *doc, movable(s, *doc, s.selection()), s.primary(), s.space_local, s.pivot_center, t, height, true, held ? at : nullptr);
+        f = make_frame(s, *doc, movable(s, *doc, s.selection()), s.primary(), s.space_local, s.pivot_center, t, width, height, true, held ? at : nullptr);
     }
     ZoneShape z;
     const bool zone = doc != nullptr && selected_zone(s, z);
@@ -455,7 +469,7 @@ GizmoFrame gizmo_frame(Session& s, float width, float height, bool dragging) {
     const bool audition = audition_listener(s, listener, true);
     if (!zone && !portal && !audition) return f;
     if (!f.valid) {
-        f = zone ? make_frame(s, *doc, {z.id}, z.id, false, false, "select", height) : portal ? make_frame(s, *doc, {p.id}, p.id, false, false, "select", height) : gizmo_frame_at(s, listener, nullptr, height);
+        f = zone ? make_frame(s, *doc, {z.id}, z.id, false, false, "select", width, height) : portal ? make_frame(s, *doc, {p.id}, p.id, false, false, "select", width, height) : gizmo_frame_at(s, listener, nullptr, height);
         f.tool = false;
     }
     f.components = true;
@@ -465,10 +479,15 @@ GizmoFrame gizmo_frame(Session& s, float width, float height, bool dragging) {
 GizmoFrame gizmo_frame_at(Session& s, const float origin[3], const float axes[3][3], float height) {
     GizmoFrame f;
     for (int i = 0; i < 3; ++i) { f.origin[i] = origin[i]; for (int k = 0; k < 3; ++k) f.axes[i][k] = axes != nullptr ? axes[i][k] : (i == k ? 1.0f : 0.0f); }
+    const SceneView& v = scene_view(s);
+    const float width = v.width() > 0 ? static_cast<float>(v.width()) / std::max(0.5f, v.scale()) : height;
+    const Camera cam = effective_scene_camera(s, width, height);
     float rt[3], up[3], fw[3];
-    camera_axes(s.camera, rt, up, fw);
-    const float depth = std::max(0.05f, dot(v3(f.origin) - V3{s.camera.x, s.camera.y, s.camera.z}, v3(fw)));
-    f.size = depth * 2 * std::tan(s.camera.fov * kPi / 360) * kGizmoPoints / std::max(1.0f, height);
+    camera_axes(cam, rt, up, fw);
+    float eye[3];
+    camera_render_eye(cam, eye);
+    const float depth = std::max(0.05f, dot(v3(f.origin) - v3(eye), v3(fw)));
+    f.size = cam.orthographic ? 2.0f * cam.ortho_size * kGizmoPoints / std::max(1.0f, height) : depth * 2 * std::tan(cam.fov * kPi / 360) * kGizmoPoints / std::max(1.0f, height);
     f.valid = true;
     return f;
 }
@@ -536,7 +555,7 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
             if (!has_axis(s, t, a)) continue;
             std::array<V3, kRingSamples> pts;
             std::array<bool, kRingSamples> front;
-            ring(s, f, a, pts, front);
+            ring(s, f, a, width, height, pts, front);
             for (int i = 0; i < kRingSamples; ++i) {
                 const int j = (i + 1) % kRingSamples;
                 if (!front[static_cast<std::size_t>(i)] || !front[static_cast<std::size_t>(j)]) continue;
@@ -565,7 +584,7 @@ GizmoHandle gizmo_pick(Session& s, const GizmoFrame& f, float width, float heigh
     // the nearest component handle within the tolerance; equals keep the first in list order
     float best = tolerance;
     GizmoHandle hit = GizmoHandle::None;
-    for (const ComponentHandle& h : component_handles(s)) {
+    for (const ComponentHandle& h : component_handles(s, width, height)) {
         float hx = 0, hy = 0;
         if (!project(s, width, height, h.at, hx, hy)) continue;
         const float d = std::sqrt((x - hx) * (x - hx) + (y - hy) * (y - hy));
@@ -604,7 +623,7 @@ void paint_tool(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::Re
             if (!has_axis(s, t, a)) continue;
             std::array<V3, kRingSamples> pts;
             std::array<bool, kRingSamples> front;
-            ring(s, f, a, pts, front);
+            ring(s, f, a, w, h, pts, front);
             std::vector<float> line;
             const auto flush = [&] { if (line.size() >= 4) out.polyline(line, 2, colour(rings[a], axis_colours[a])); line.clear(); };
             for (int i = 0; i <= kRingSamples; ++i) {
@@ -667,7 +686,7 @@ void paint_gizmo(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::R
     if (f.tool) paint_tool(s, f, out, r, hot);
     if (!f.components) return;
     const ui::Color handle = theme_colour("--audio-zone-handle"), lit = theme_colour("--audio-handle-hot"), listener = theme_colour("--audio-listener");
-    for (const ComponentHandle& h : component_handles(s)) {
+    for (const ComponentHandle& h : component_handles(s, r.width, r.height)) {
         float x = 0, y = 0;
         if (!project(s, r.width, r.height, h.at, x, y)) continue;
         x += r.x;
@@ -923,7 +942,7 @@ constexpr float kRayReach = 100000;  // metres
 constexpr float kVertexPoints = 24;  // how far from the pointer a vertex is taken, in viewport points
 
 // kVertexPoints as metres off a ray per metre along it.
-float vertex_spread(const Session& s, float height) { return s.camera.orthographic ? kVertexPoints * 2.0f * s.camera.ortho_size / std::max(1.0f, height) : kVertexPoints * 2 * std::tan(s.camera.fov * kPi / 360) / std::max(1.0f, height); }
+float vertex_spread(const Camera& cam, float height) { return cam.orthographic ? kVertexPoints * 2.0f * cam.ortho_size / std::max(1.0f, height) : kVertexPoints * 2 * std::tan(cam.fov * kPi / 360) / std::max(1.0f, height); }
 
 // A drag in progress: what the entities were when it began, so every update applies the whole drag from there and merges into one step.
 struct DragState final : CommandState {
@@ -949,6 +968,11 @@ struct DragState final : CommandState {
     float scale = 1, t0 = 0, size0[3] = {0, 0, 0}, radius0 = 0;
     Value wrote;                // the field after the last update
     V3 listener0, plane0, normal;
+    bool has_bounds_2d = false;
+    double lo0_2d[2] = {0.0, 0.0}, hi0_2d[2] = {0.0, 0.0}, pivot0_2d[2] = {0.0, 0.0};
+    std::vector<Neighbour2D> neighbours_2d;
+    bool neighbours_2d_ready = false;
+    std::vector<SnapGuide2D> guides_2d;
 };
 
 DragState& drag_state(Session& s) {
@@ -962,8 +986,9 @@ DragState& drag_state(Session& s) {
 
 void warm_surface(Session& s, float width, float height, float x, float y) {
     if (s.selection().empty() || (s.tool != "move" && s.tool != "transform")) return;
+    const Camera cam = effective_scene_camera(s, width, height);
     float eye[3], dir[3];
-    view_ray(s.camera, width, height, x, y, eye, dir);
+    view_ray(cam, width, height, x, y, eye, dir);
     SurfaceHit hit;
     (void)surface_ray(s, {eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, kRayReach, {}, hit, false);
 }
@@ -974,10 +999,11 @@ VertexMarks vertex_marks(Session& s, float width, float height, float x, float y
     VertexMarks m;
     const scene::Document* doc = edited(s);
     if (doc == nullptr) return m;
+    const Camera cam = effective_scene_camera(s, width, height);
     float eye[3], dir[3];
-    view_ray(s.camera, width, height, x, y, eye, dir);
+    view_ray(cam, width, height, x, y, eye, dir);
     const schema::Vec3 from{eye[0], eye[1], eye[2]}, along{dir[0], dir[1], dir[2]};
-    const float spread = vertex_spread(s, height);
+    const float spread = vertex_spread(cam, height);
     const std::vector<scene::LocalId> ids = movable(s, *doc, s.selection());
     const std::vector<std::uint64_t> own = scene_view(s).world_entities(ids);
     VertexHit at, to;
@@ -985,11 +1011,11 @@ VertexMarks vertex_marks(Session& s, float width, float height, float x, float y
     const bool holds = dragging && d.handle == GizmoHandle::Vertex && d.doc == static_cast<const void*>(doc);
     if (holds) {
         m.held = true;
-        m.target = d.on_vertex && nearest_vertex(s, from, along, spread, own, false, to, false, s.camera.orthographic);
+        m.target = d.on_vertex && nearest_vertex(s, from, along, spread, own, false, to, false, cam.orthographic);
         // what the drag holds: where its vertex stands now
         const V3 now = m.target ? V3{to.point.x, to.point.y, to.point.z} : V3{eye[0], eye[1], eye[2]} + V3{dir[0], dir[1], dir[2]} * dot(d.grab - V3{eye[0], eye[1], eye[2]}, V3{dir[0], dir[1], dir[2]});
         m.at[0] = now.x; m.at[1] = now.y; m.at[2] = now.z;
-    } else if (!own.empty() && nearest_vertex(s, from, along, spread, own, true, at, false, s.camera.orthographic)) {
+    } else if (!own.empty() && nearest_vertex(s, from, along, spread, own, true, at, false, cam.orthographic)) {
         m.held = true;
         m.at[0] = at.point.x; m.at[1] = at.point.y; m.at[2] = at.point.z;
     }
@@ -1089,8 +1115,9 @@ bool settle_drawn(Session& s, std::string& error) {
 
 // The selection's base on the surface under the pointer, upright or along its normal.
 bool surface_edit(Session& s, DragState& d, float x, float y, Edit& e, std::string& error) {
+    const Camera cam = effective_scene_camera(s, d.width, d.height);
     float eye[3], dir[3];
-    view_ray(s.camera, d.width, d.height, x, y, eye, dir);
+    view_ray(cam, d.width, d.height, x, y, eye, dir);
     SurfaceHit hit;
     if (!surface_ray(s, {eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, kRayReach, d.moving, hit, d.wait)) { error = "no surface under the pointer"; return false; }
     d.pending = hit.pending || scene_view(s).drawn_pending();
@@ -1108,18 +1135,234 @@ V3 base_of(Session& s, const std::vector<Start>& starts, std::span<const std::ui
     return p;
 }
 
+constexpr float kNeighbourSnapPoints = 10.0f;
+
+void ensure_neighbours_2d(Session& s, DragState& d) {
+    if (d.neighbours_2d_ready || !s.camera.mode_2d || !s.snap.neighbour) return;
+    d.neighbours_2d_ready = true;
+    d.neighbours_2d.clear();
+    const scene::Document* doc = edited(s);
+    if (doc == nullptr) return;
+    const Camera cam = effective_scene_camera(s, d.width, d.height);
+    const double aspect = static_cast<double>(std::max(1.0f, d.width)) / static_cast<double>(std::max(1.0f, d.height));
+    const double half_h = static_cast<double>(cam.ortho_size);
+    const double half_w = half_h * aspect;
+    const double view_lo[2] = {static_cast<double>(cam.x) - half_w, static_cast<double>(cam.y) - half_h};
+    const double view_hi[2] = {static_cast<double>(cam.x) + half_w, static_cast<double>(cam.y) + half_h};
+    std::vector<scene::LocalId> excluded;
+    excluded.reserve(d.starts.size());
+    for (const Start& st : d.starts) excluded.push_back(st.id);
+    collect_sprite_neighbours_2d(s, *doc, excluded, view_lo, view_hi, d.neighbours_2d);
+}
+
+// Applies 2D plane snapping (neighbour edges/centres/pivots, tile cell, artwork pixel) in double precision.
+bool apply_2d_move_snap(Session& s, DragState& d, double raw_dx, double raw_dy, bool snap_x, bool snap_y, bool snap_invert, double& out_dx, double& out_dy, std::vector<SnapGuide2D>& guides) {
+    guides.clear();
+    if (!s.camera.mode_2d || snap_invert || d.starts.empty() || (!s.snap.pixel && !s.snap.cell && !s.snap.neighbour)) return false;
+    out_dx = raw_dx;
+    out_dy = raw_dy;
+
+    bool snapped_axis[2] = {false, false};
+    const bool want[2] = {snap_x, snap_y};
+    double delta[2] = {raw_dx, raw_dy};
+    const double base[2] = {d.pivot0_2d[0], d.pivot0_2d[1]};
+    const double ref[2] = {d.has_bounds_2d ? d.lo0_2d[0] : base[0], d.has_bounds_2d ? d.lo0_2d[1] : base[1]};
+
+    if (s.snap.neighbour) {
+        ensure_neighbours_2d(s, d);
+        const Camera cam = effective_scene_camera(s, d.width, d.height);
+        const double thresh = static_cast<double>(kNeighbourSnapPoints) * (2.0 * static_cast<double>(cam.ortho_size) / std::max(1.0, static_cast<double>(d.height)));
+        struct Feat { double val; const char* name; bool edge; };
+        std::vector<Feat> src[2];
+        double src_lo[2] = {base[0] + delta[0], base[1] + delta[1]}, src_hi[2] = {base[0] + delta[0], base[1] + delta[1]};
+        if (d.has_bounds_2d) {
+            for (int ax = 0; ax < 2; ++ax) {
+                src_lo[ax] = d.lo0_2d[ax] + delta[ax];
+                src_hi[ax] = d.hi0_2d[ax] + delta[ax];
+                src[ax].push_back({src_lo[ax], ax == 0 ? "left edge" : "bottom edge", true});
+                src[ax].push_back({(src_lo[ax] + src_hi[ax]) * 0.5, "centre", false});
+                src[ax].push_back({d.pivot0_2d[ax] + delta[ax], "pivot", false});
+                src[ax].push_back({src_hi[ax], ax == 0 ? "right edge" : "top edge", true});
+            }
+        } else {
+            src[0].push_back({base[0] + delta[0], "pivot", false});
+            src[1].push_back({base[1] + delta[1], "pivot", false});
+        }
+        double best_dist[2] = {thresh + 1.0, thresh + 1.0};
+        double best_shift[2] = {0.0, 0.0};
+        bool best_edge[2] = {false, false};
+        SnapGuide2D best_guide[2];
+        bool found[2] = {false, false};
+        for (const Neighbour2D& nb : d.neighbours_2d) {
+            for (int ax = 0; ax < 2; ++ax) {
+                if (!want[ax]) continue;
+                const Feat dsts[4] = {
+                    {nb.lo[ax], ax == 0 ? "left edge" : "bottom edge", true},
+                    {(nb.lo[ax] + nb.hi[ax]) * 0.5, "centre", false},
+                    {nb.pivot[ax], "pivot", false},
+                    {nb.hi[ax], ax == 0 ? "right edge" : "top edge", true},
+                };
+                const int other = 1 - ax;
+                for (const Feat& sf : src[ax]) {
+                    for (const Feat& df : dsts) {
+                        const double dist = std::fabs(df.val - sf.val);
+                        if (dist > thresh) continue;
+                        const bool edge_pair = sf.edge && df.edge;
+                        if (dist < best_dist[ax] - 1e-9 || (std::fabs(dist - best_dist[ax]) <= 1e-9 && edge_pair && !best_edge[ax])) {
+                            best_dist[ax] = dist;
+                            best_shift[ax] = df.val - sf.val;
+                            best_edge[ax] = edge_pair;
+                            found[ax] = true;
+                            best_guide[ax].axis = ax;
+                            best_guide[ax].at = static_cast<float>(df.val);
+                            best_guide[ax].lo = static_cast<float>(std::min(src_lo[other], nb.lo[other]));
+                            best_guide[ax].hi = static_cast<float>(std::max(src_hi[other], nb.hi[other]));
+                            best_guide[ax].target_name = nb.name;
+                            best_guide[ax].target_feature = df.name;
+                            best_guide[ax].source_feature = sf.name;
+                            best_guide[ax].label = nb.name + ": " + df.name;
+                        }
+                    }
+                }
+            }
+        }
+        for (int ax = 0; ax < 2; ++ax) {
+            if (!found[ax]) continue;
+            delta[ax] += best_shift[ax];
+            snapped_axis[ax] = true;
+            guides.push_back(best_guide[ax]);
+        }
+    }
+
+    if (s.snap.cell) {
+        float origin[2] = {0.0f, 0.0f};
+        float cell_size = 1.0f;
+        (void)active_tile_layer_grid(s, origin, cell_size, false);
+        const double cs = std::max(0.001, static_cast<double>(cell_size));
+        for (int ax = 0; ax < 2; ++ax) {
+            if (!want[ax] || snapped_axis[ax]) continue;
+            const double orig = static_cast<double>(origin[ax]);
+            const double snapped = orig + std::round((ref[ax] + delta[ax] - orig) / cs) * cs;
+            delta[ax] = snapped - ref[ax];
+            snapped_axis[ax] = true;
+        }
+    }
+
+    if (s.snap.pixel) {
+        const double ppu = static_cast<double>(scene_2d_camera_info(s).ppu);
+        for (int ax = 0; ax < 2; ++ax) {
+            if (!want[ax] || snapped_axis[ax]) continue;
+            const double snapped = std::round((ref[ax] + delta[ax]) * ppu) / ppu;
+            delta[ax] = snapped - ref[ax];
+            snapped_axis[ax] = true;
+        }
+    }
+
+    out_dx = delta[0];
+    out_dy = delta[1];
+    return true;
+}
+
+// Snaps movement strictly along a rotated 2D arrow axis in the XY plane.
+bool apply_2d_arrow_snap(Session& s, DragState& d, V3 axis, double raw_t, double& out_t, std::vector<SnapGuide2D>& guides) {
+    guides.clear();
+    out_t = raw_t;
+    const double dir[2] = {static_cast<double>(axis.x), static_cast<double>(axis.y)};
+    const double base[2] = {d.pivot0_2d[0], d.pivot0_2d[1]};
+    if (s.snap.neighbour) {
+        ensure_neighbours_2d(s, d);
+        const Camera cam = effective_scene_camera(s, d.width, d.height);
+        const double thresh = static_cast<double>(kNeighbourSnapPoints) * (2.0 * static_cast<double>(cam.ortho_size) / std::max(1.0, static_cast<double>(d.height)));
+        struct Feat { double val; const char* name; bool edge; };
+        std::vector<Feat> src[2];
+        double src_lo[2] = {base[0] + dir[0] * raw_t, base[1] + dir[1] * raw_t}, src_hi[2] = {src_lo[0], src_lo[1]};
+        if (d.has_bounds_2d) {
+            for (int ax = 0; ax < 2; ++ax) {
+                src_lo[ax] = d.lo0_2d[ax] + dir[ax] * raw_t;
+                src_hi[ax] = d.hi0_2d[ax] + dir[ax] * raw_t;
+                src[ax].push_back({src_lo[ax], ax == 0 ? "left edge" : "bottom edge", true});
+                src[ax].push_back({(src_lo[ax] + src_hi[ax]) * 0.5, "centre", false});
+                src[ax].push_back({d.pivot0_2d[ax] + dir[ax] * raw_t, "pivot", false});
+                src[ax].push_back({src_hi[ax], ax == 0 ? "right edge" : "top edge", true});
+            }
+        } else {
+            src[0].push_back({src_lo[0], "pivot", false});
+            src[1].push_back({src_lo[1], "pivot", false});
+        }
+        double best_dist = thresh + 1.0, best_dt = 0.0;
+        bool best_edge = false, found = false;
+        SnapGuide2D best_guide;
+        for (const Neighbour2D& nb : d.neighbours_2d) {
+            for (int ax = 0; ax < 2; ++ax) {
+                if (std::fabs(dir[ax]) < 1e-4) continue;
+                const Feat dsts[4] = {
+                    {nb.lo[ax], ax == 0 ? "left edge" : "bottom edge", true},
+                    {(nb.lo[ax] + nb.hi[ax]) * 0.5, "centre", false},
+                    {nb.pivot[ax], "pivot", false},
+                    {nb.hi[ax], ax == 0 ? "right edge" : "top edge", true},
+                };
+                const int other = 1 - ax;
+                for (const Feat& sf : src[ax]) {
+                    for (const Feat& df : dsts) {
+                        const double dt = (df.val - sf.val) / dir[ax];
+                        const double dist = std::fabs(dt);
+                        if (dist > thresh) continue;
+                        const bool edge_pair = sf.edge && df.edge;
+                        if (dist < best_dist - 1e-9 || (std::fabs(dist - best_dist) <= 1e-9 && edge_pair && !best_edge)) {
+                            best_dist = dist;
+                            best_dt = dt;
+                            best_edge = edge_pair;
+                            found = true;
+                            best_guide.axis = ax;
+                            best_guide.at = static_cast<float>(df.val);
+                            best_guide.lo = static_cast<float>(std::min(src_lo[other] + dir[other] * dt, nb.lo[other]));
+                            best_guide.hi = static_cast<float>(std::max(src_hi[other] + dir[other] * dt, nb.hi[other]));
+                            best_guide.target_name = nb.name;
+                            best_guide.target_feature = df.name;
+                            best_guide.source_feature = sf.name;
+                            best_guide.label = nb.name + ": " + df.name;
+                        }
+                    }
+                }
+            }
+        }
+        if (found) {
+            out_t = raw_t + best_dt;
+            guides.push_back(best_guide);
+            return true;
+        }
+    }
+    if (s.snap.cell) {
+        float origin[2] = {0.0f, 0.0f};
+        float cell_size = 1.0f;
+        (void)active_tile_layer_grid(s, origin, cell_size, false);
+        const double cs = std::max(0.001, static_cast<double>(cell_size));
+        out_t = std::round(raw_t / cs) * cs;
+        return true;
+    }
+    if (s.snap.pixel) {
+        const double ppu = static_cast<double>(scene_2d_camera_info(s).ppu);
+        out_t = std::round(raw_t * ppu) / ppu;
+        return true;
+    }
+    return false;
+}
+
 // The drag from (x0, y0) to (x, y), in viewport points, as an edit of the entities as they were at (x0, y0).
-bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool symmetric, Edit& e, std::string& error) {
+bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool snap_invert, bool symmetric, Edit& e, std::string& error) {
+    d.guides_2d.clear();
     if (d.handle == GizmoHandle::MoveView && s.snap.surface != symmetric) return surface_edit(s, d, x, y, e, error);
     const GizmoFrame& f = d.frame;
     const V3 o = v3(f.origin);
     V3 a[3];
     for (int i = 0; i < 3; ++i) a[i] = v3(f.axes[i]);
+    const Camera cam = effective_scene_camera(s, d.width, d.height);
     float rt[3], up[3], fw[3];
-    camera_axes(s.camera, rt, up, fw);
+    camera_axes(cam, rt, up, fw);
     float c0[3], r0[3], c1[3], r1[3];
-    view_ray(s.camera, d.width, d.height, d.x0, d.y0, c0, r0);
-    view_ray(s.camera, d.width, d.height, x, y, c1, r1);
+    view_ray(cam, d.width, d.height, d.x0, d.y0, c0, r0);
+    view_ray(cam, d.width, d.height, x, y, c1, r1);
+    const bool move_snap = snap && !(s.camera.mode_2d && snap_invert && (s.snap.pixel || s.snap.cell || s.snap.neighbour));
     // from the handle, not the world's origin: 14 km out a float holds a millimetre at best
     const V3 dir0 = v3(r0), dir1 = v3(r1), at_o{}, eye0 = v3(c0) - o, eye1 = v3(c1) - o;
     float ox = 0, oy = 0;
@@ -1133,9 +1376,14 @@ bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool symme
         V3 h0, h1;
         if (!ray_plane(eye0, dir0, at_o, normal, h0) || !ray_plane(eye1, dir1, at_o, normal, h1)) { error = "the plane is edge-on to the view"; return false; }
         V3 delta = h1 - h0;
-        if (pa >= 0 && !snap) delta = a[pa] * dot(delta, a[pa]) + a[pb] * dot(delta, a[pb]);
+        double sdx = 0.0, sdy = 0.0;
+        if (apply_2d_move_snap(s, d, static_cast<double>(delta.x), static_cast<double>(delta.y), true, true, snap_invert, sdx, sdy, d.guides_2d)) {
+            e.translate = Step{sdx, sdy, 0.0};
+            return true;
+        }
+        if (pa >= 0 && !move_snap) delta = a[pa] * dot(delta, a[pa]) + a[pb] * dot(delta, a[pb]);
         e.translate = delta;
-        if (snap) {
+        if (move_snap) {
             Step snapped;
             for (int i = 0; i < 3; ++i) if (pa < 0 || i == pa || i == pb) snapped = snapped + along(a[i], snap_move(s, dot(o, a[i]), dot(delta, a[i])));
             e.translate = on_grid(s) ? onto(d.starts, o, snapped) : snapped;
@@ -1154,8 +1402,27 @@ bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool symme
         case GizmoHandle::MoveX: case GizmoHandle::MoveY: case GizmoHandle::MoveZ: {
             const int k = static_cast<int>(d.handle) - static_cast<int>(GizmoHandle::MoveX);
             float t = ray_axis(eye1, dir1, at_o, a[k]) - ray_axis(eye0, dir0, at_o, a[k]);
+            if (s.camera.mode_2d && k < 2 && !snap_invert && !d.starts.empty() && (s.snap.pixel || s.snap.cell || s.snap.neighbour)) {
+                const bool on_x = std::fabs(a[k].y) < 1e-4f && std::fabs(a[k].z) < 1e-4f && std::fabs(a[k].x) > 0.9999f;
+                const bool on_y = std::fabs(a[k].x) < 1e-4f && std::fabs(a[k].z) < 1e-4f && std::fabs(a[k].y) > 0.9999f;
+                if (on_x || on_y) {
+                    double sdx = 0.0, sdy = 0.0;
+                    const double rdx = on_x ? static_cast<double>(a[k].x) * static_cast<double>(t) : 0.0;
+                    const double rdy = on_y ? static_cast<double>(a[k].y) * static_cast<double>(t) : 0.0;
+                    if (apply_2d_move_snap(s, d, rdx, rdy, on_x, on_y, snap_invert, sdx, sdy, d.guides_2d)) {
+                        e.translate = Step{on_x ? sdx : 0.0, on_y ? sdy : 0.0, 0.0};
+                        return true;
+                    }
+                } else if (std::fabs(a[k].z) < 1e-4f) {
+                    double snapped_t = static_cast<double>(t);
+                    if (apply_2d_arrow_snap(s, d, a[k], static_cast<double>(t), snapped_t, d.guides_2d)) {
+                        e.translate = along(a[k], snapped_t);
+                        return true;
+                    }
+                }
+            }
             e.translate = a[k] * t;
-            if (snap) { e.translate = along(a[k], snap_move(s, dot(o, a[k]), t)); if (on_grid(s)) e.translate = onto(d.starts, o, e.translate); }
+            if (move_snap) { e.translate = along(a[k], snap_move(s, dot(o, a[k]), t)); if (on_grid(s)) e.translate = onto(d.starts, o, e.translate); }
             return true;
         }
         case GizmoHandle::MoveYZ: return plane_move(a[0], 1, 2);
@@ -1208,14 +1475,115 @@ bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool symme
             V3 h0, h1;
             if (!ray_plane(eye0, dir0, c - o, n, h0) || !ray_plane(eye1, dir1, c - o, n, h1)) { error = "the rect's plane is edge-on to the view"; return false; }
             float du = dot(h1 - h0, u), dv = dot(h1 - h0, v);
-            if (snap) { du = snap_to(du, s.snap.move); dv = snap_to(dv, s.snap.move); }
-            if (d.handle == GizmoHandle::RectMove) { e.translate = u * du + v * dv; return true; }
+            if (d.handle == GizmoHandle::RectMove) {
+                const V3 world_delta = u * du + v * dv;
+                double sdx = 0.0, sdy = 0.0;
+                if (apply_2d_move_snap(s, d, static_cast<double>(world_delta.x), static_cast<double>(world_delta.y), true, true, snap_invert, sdx, sdy, d.guides_2d)) {
+                    e.translate = Step{sdx, sdy, 0.0};
+                    return true;
+                }
+                if (move_snap) { du = snap_to(du, s.snap.move); dv = snap_to(dv, s.snap.move); }
+                e.translate = u * du + v * dv;
+                return true;
+            }
             const GizmoHandle h = d.handle;
             const bool left = h == GizmoHandle::RectLeft || h == GizmoHandle::RectBottomLeft || h == GizmoHandle::RectTopLeft;
             const bool right = h == GizmoHandle::RectRight || h == GizmoHandle::RectBottomRight || h == GizmoHandle::RectTopRight;
             const bool bottom = h == GizmoHandle::RectBottom || h == GizmoHandle::RectBottomLeft || h == GizmoHandle::RectBottomRight;
             const bool top = h == GizmoHandle::RectTop || h == GizmoHandle::RectTopLeft || h == GizmoHandle::RectTopRight;
             const float u0 = f.rect[0], v0 = f.rect[1], u1 = f.rect[2], v1 = f.rect[3];
+            if (s.camera.mode_2d && !snap_invert && (s.snap.neighbour || s.snap.cell || s.snap.pixel)) {
+                const auto axis_info = [](V3 dir, int& out_ax, double& out_sgn) {
+                    if (std::fabs(dir.y) < 1e-4f && std::fabs(dir.z) < 1e-4f && std::fabs(dir.x) > 0.9999f) { out_ax = 0; out_sgn = dir.x > 0.0f ? 1.0 : -1.0; return; }
+                    if (std::fabs(dir.x) < 1e-4f && std::fabs(dir.z) < 1e-4f && std::fabs(dir.y) > 0.9999f) { out_ax = 1; out_sgn = dir.y > 0.0f ? 1.0 : -1.0; return; }
+                    out_ax = -1; out_sgn = 1.0;
+                };
+                int u_ax = -1, v_ax = -1;
+                double u_sgn = 1.0, v_sgn = 1.0;
+                axis_info(u, u_ax, u_sgn);
+                axis_info(v, v_ax, v_sgn);
+                double rect_wlo[2] = {1e30, 1e30}, rect_whi[2] = {-1e30, -1e30};
+                const float us[4] = {u0, u1, u1, u0}, vs[4] = {v0, v0, v1, v1};
+                for (int i = 0; i < 4; ++i) {
+                    const V3 pt = rect_corner(f, us[i], vs[i]);
+                    rect_wlo[0] = std::min(rect_wlo[0], static_cast<double>(pt.x)); rect_whi[0] = std::max(rect_whi[0], static_cast<double>(pt.x));
+                    rect_wlo[1] = std::min(rect_wlo[1], static_cast<double>(pt.y)); rect_whi[1] = std::max(rect_whi[1], static_cast<double>(pt.y));
+                }
+                const double thresh = static_cast<double>(kNeighbourSnapPoints) * (2.0 * static_cast<double>(cam.ortho_size) / std::max(1.0, static_cast<double>(d.height)));
+                const auto snap_edge = [&](int ax, double edge_world, double delta_world, double other_lo, double other_hi, const char* src_feat) -> double {
+                    const double cand = edge_world + delta_world;
+                    if (s.snap.neighbour) {
+                        ensure_neighbours_2d(s, d);
+                        struct Feat { double val; const char* name; bool edge; };
+                        double best_dist = thresh + 1.0, best_val = cand;
+                        bool best_edge = false, found = false;
+                        SnapGuide2D best_guide;
+                        const int other = 1 - ax;
+                        for (const Neighbour2D& nb : d.neighbours_2d) {
+                            const Feat dsts[4] = {
+                                {nb.lo[ax], ax == 0 ? "left edge" : "bottom edge", true},
+                                {(nb.lo[ax] + nb.hi[ax]) * 0.5, "centre", false},
+                                {nb.pivot[ax], "pivot", false},
+                                {nb.hi[ax], ax == 0 ? "right edge" : "top edge", true},
+                            };
+                            for (const Feat& df : dsts) {
+                                const double dist = std::fabs(df.val - cand);
+                                if (dist > thresh) continue;
+                                if (dist < best_dist - 1e-9 || (std::fabs(dist - best_dist) <= 1e-9 && df.edge && !best_edge)) {
+                                    best_dist = dist;
+                                    best_val = df.val;
+                                    best_edge = df.edge;
+                                    found = true;
+                                    best_guide.axis = ax;
+                                    best_guide.at = static_cast<float>(df.val);
+                                    best_guide.lo = static_cast<float>(std::min(other_lo, nb.lo[other]));
+                                    best_guide.hi = static_cast<float>(std::max(other_hi, nb.hi[other]));
+                                    best_guide.target_name = nb.name;
+                                    best_guide.target_feature = df.name;
+                                    best_guide.source_feature = src_feat;
+                                    best_guide.label = nb.name + ": " + df.name;
+                                }
+                            }
+                        }
+                        if (found) {
+                            d.guides_2d.push_back(best_guide);
+                            return best_val - edge_world;
+                        }
+                    }
+                    if (s.snap.cell) {
+                        float origin[2] = {0.0f, 0.0f};
+                        float cs = 1.0f;
+                        (void)active_tile_layer_grid(s, origin, cs, false);
+                        const double step = std::max(0.001, static_cast<double>(cs));
+                        const double orig = static_cast<double>(origin[ax]);
+                        const double snapped = orig + std::round((cand - orig) / step) * step;
+                        return snapped - edge_world;
+                    }
+                    if (s.snap.pixel) {
+                        const double ppu = static_cast<double>(scene_2d_camera_info(s).ppu);
+                        const double snapped = std::round(cand * ppu) / ppu;
+                        return snapped - edge_world;
+                    }
+                    return delta_world;
+                };
+                if (u_ax >= 0 && (left || right)) {
+                    const float u_edge = left ? u0 : u1;
+                    const double edge_w = static_cast<double>(u_ax == 0 ? c.x : c.y) + u_sgn * static_cast<double>(u_edge);
+                    const bool is_low = (left && u_sgn > 0.0) || (right && u_sgn < 0.0);
+                    const char* feat = u_ax == 0 ? (is_low ? "left edge" : "right edge") : (is_low ? "bottom edge" : "top edge");
+                    du = static_cast<float>(snap_edge(u_ax, edge_w, u_sgn * static_cast<double>(du), rect_wlo[1 - u_ax], rect_whi[1 - u_ax], feat) * u_sgn);
+                }
+                if (v_ax >= 0 && (bottom || top)) {
+                    const float v_edge = bottom ? v0 : v1;
+                    const double edge_w = static_cast<double>(v_ax == 0 ? c.x : c.y) + v_sgn * static_cast<double>(v_edge);
+                    const bool is_low = (bottom && v_sgn > 0.0) || (top && v_sgn < 0.0);
+                    const char* feat = v_ax == 0 ? (is_low ? "left edge" : "right edge") : (is_low ? "bottom edge" : "top edge");
+                    dv = static_cast<float>(snap_edge(v_ax, edge_w, v_sgn * static_cast<double>(dv), rect_wlo[1 - v_ax], rect_whi[1 - v_ax], feat) * v_sgn);
+                }
+            } else if (move_snap) {
+                du = snap_to(du, s.snap.move);
+                dv = snap_to(dv, s.snap.move);
+            }
             float fu = 1, fv = 1, au = 0, av = 0;
             const auto side = [&](bool low, bool high, float lo, float hi, float delta, float& factor, float& anchor) {
                 if (!low && !high) return;
@@ -1246,7 +1614,7 @@ bool drag_edit(Session& s, DragState& d, float x, float y, bool snap, bool symme
         }
         case GizmoHandle::Vertex: {
             VertexHit to;
-            d.on_vertex = nearest_vertex(s, {c1[0], c1[1], c1[2]}, {r1[0], r1[1], r1[2]}, vertex_spread(s, d.height), d.moving, false, to, d.wait, s.camera.orthographic);
+            d.on_vertex = nearest_vertex(s, {c1[0], c1[1], c1[2]}, {r1[0], r1[1], r1[2]}, vertex_spread(cam, d.height), d.moving, false, to, d.wait, cam.orthographic);
             d.pending = to.pending;
             if (d.on_vertex) { e.translate = onto(d.starts, d.grab, difference(V3{to.point.x, to.point.y, to.point.z}, d.grab)); return true; }
             V3 h0, h1;
@@ -1275,7 +1643,7 @@ bool gizmo_move(Session& s, const GizmoFrame& f, GizmoHandle handle, float width
     const bool surface = s.snap.surface;
     s.snap.surface = false;  // the centre moves in the view plane here; a caller sets points onto a surface itself
     Edit e;
-    const bool ok = drag_edit(s, d, x, y, snap, false, e, error);
+    const bool ok = drag_edit(s, d, x, y, snap, !snap, false, e, error);
     s.snap.surface = surface;
     if (!ok) return false;
     const V3 step = narrow(e.translate);
@@ -1289,7 +1657,7 @@ bool gizmo_turn(Session& s, const GizmoFrame& f, GizmoHandle handle, float width
     d.handle = handle; d.frame = f; d.x0 = x0; d.y0 = y0; d.width = width; d.height = height;
     d.grab = grabbed_ring(s, f, handle, width, height, x0, y0);
     Edit e;
-    if (!drag_edit(s, d, x, y, snap, false, e, error)) return false;
+    if (!drag_edit(s, d, x, y, snap, !snap, false, e, error)) return false;
     const V3 axis = v3(f.axes[static_cast<int>(handle) - static_cast<int>(GizmoHandle::RotateX)]);
     degrees = 2 * std::atan2(dot(V3{e.rotation.x, e.rotation.y, e.rotation.z}, axis), e.rotation.w) * 180 / kPi;
     return true;
@@ -1314,8 +1682,9 @@ bool component_continues(const DragState& d, const scene::Document& doc) {
 }
 
 CommandResult component_update(Session& s, DragState& d, float x, float y, bool merge) {
+    const Camera cam = effective_scene_camera(s, d.width, d.height);
     float eye[3], dir[3];
-    view_ray(s.camera, d.width, d.height, x, y, eye, dir);
+    view_ray(cam, d.width, d.height, x, y, eye, dir);
     Object o;
     o.emplace_back("handle", Value(handle_name(d.handle)));
     if (d.handle == GizmoHandle::AuditionListener) {
@@ -1358,13 +1727,14 @@ CommandResult start_component_drag(Session& s, DragState& d, const scene::Docume
     d.wrote = Value();
     d.starts.clear();
     ComponentHandle at;
-    for (const ComponentHandle& h : component_handles(s)) if (h.handle == handle) at = h;
+    for (const ComponentHandle& h : component_handles(s, d.width, d.height)) if (h.handle == handle) at = h;
     if (at.handle == GizmoHandle::None) { d.component = false; return CommandResult::fail("no " + std::string(handle_name(handle)) + " handle stands: select one entity with an AudioZone or an AudioPortal, or start the audition"); }
+    const Camera cam = effective_scene_camera(s, d.width, d.height);
     float eye[3], dir[3];
-    view_ray(s.camera, d.width, d.height, d.x0, d.y0, eye, dir);
+    view_ray(cam, d.width, d.height, d.x0, d.y0, eye, dir);
     if (handle == GizmoHandle::AuditionListener) {
         float rt[3], up[3], fw[3];
-        camera_axes(s.camera, rt, up, fw);
+        camera_axes(cam, rt, up, fw);
         d.listener0 = at.at;
         d.normal = v3(fw);
         if (!ray_plane(v3(eye), v3(dir), d.listener0, d.normal, d.plane0)) { d.component = false; return CommandResult::fail("the pointer's ray misses the listener's plane"); }
@@ -1433,7 +1803,9 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
         d.component = false;
         d.wrote = Value();
     }
-    const bool same = d.doc == static_cast<const void*>(doc) && continues(d, *doc) && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && (handle == GizmoHandle::None || handle == d.handle);
+    const std::vector<scene::LocalId> cur_moving = movable(s, *doc, s.selection());
+    const bool same_sel = d.starts.size() == cur_moving.size() && std::equal(d.starts.begin(), d.starts.end(), cur_moving.begin(), [](const Start& st, scene::LocalId id) { return st.id == id; });
+    const bool same = d.doc == static_cast<const void*>(doc) && same_sel && continues(d, *doc) && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && (handle == GizmoHandle::None || handle == d.handle);
     if (!same) {
         if (s.has_deferred_world_rehome()) {
             s.flush_world_rehome(true);
@@ -1456,6 +1828,22 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
         d.written.clear();
         d.fields.clear();
         d.handle = handle; d.x0 = x0; d.y0 = y0; d.width = w; d.height = h; d.doc = doc;
+        d.has_bounds_2d = false;
+        d.neighbours_2d.clear();
+        d.neighbours_2d_ready = false;
+        if (s.camera.mode_2d && !d.starts.empty()) {
+            const Start* lead = &d.starts.front();
+            for (const Start& st : d.starts) if (st.id == s.primary()) { lead = &st; break; }
+            d.pivot0_2d[0] = lead->world_d[0];
+            d.pivot0_2d[1] = lead->world_d[1];
+            double slo[2], shi[2], spiv[2];
+            if (sprite_world_bounds_2d(s, *doc, lead->id, slo, shi, spiv)) {
+                d.has_bounds_2d = true;
+                d.lo0_2d[0] = slo[0]; d.lo0_2d[1] = slo[1];
+                d.hi0_2d[0] = shi[0]; d.hi0_2d[1] = shi[1];
+            }
+            if (s.snap.neighbour) ensure_neighbours_2d(s, d);
+        }
         std::vector<scene::LocalId> ids;
         for (const Start& st : d.starts) ids.push_back(st.id);
         // the bounds and the vertices come from the last render: an edit since then draws first
@@ -1465,10 +1853,11 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
         float lo[3], hi[3];
         d.base = base_of(s, d.starts, d.moving, lo, hi);
         if (handle == GizmoHandle::Vertex) {
+            const Camera cam = effective_scene_camera(s, w, h);
             float eye[3], dir[3];
-            view_ray(s.camera, w, h, x0, y0, eye, dir);
+            view_ray(cam, w, h, x0, y0, eye, dir);
             VertexHit own;
-            if (!nearest_vertex(s, {eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, vertex_spread(s, h), d.moving, true, own, true, s.camera.orthographic)) { d.doc = nullptr; return CommandResult::fail("no vertex of the selection at the drag's start"); }
+            if (!nearest_vertex(s, {eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, vertex_spread(cam, h), d.moving, true, own, true, cam.orthographic)) { d.doc = nullptr; return CommandResult::fail("no vertex of the selection at the drag's start"); }
             d.grab = V3{own.point.x, own.point.y, own.point.z};
         }
         // a ring is grabbed at its point nearest to the pointer
@@ -1483,10 +1872,26 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
     const bool snap = s.snap.enabled != a.flag("snap");
     Edit e;
     std::string error;
-    if (!drag_edit(s, d, x, y, snap, a.flag("symmetric"), e, error)) return CommandResult::fail(error);
+    if (!drag_edit(s, d, x, y, snap, a.flag("snap"), a.flag("symmetric"), e, error)) return CommandResult::fail(error);
+    set_scene_2d_snap_guides(s, d.guides_2d);
     d.moved = narrow(e.translate);
     const DeferWorldRehomeScope defer_rehome(s, a.flag("live"));
-    CommandResult r = apply_edit(s, d.starts, e, same, Value(Object{{"handle", Value(handle_name(d.handle))}}), &d.fields);
+    Object extra{{"handle", Value(handle_name(d.handle))}};
+    if (!d.guides_2d.empty()) {
+        Array gl;
+        for (const SnapGuide2D& g : d.guides_2d) {
+            gl.emplace_back(Value(Object{
+                {"axis", Value(g.axis == 0 ? "x" : "y")},
+                {"at", Value(static_cast<double>(g.at))},
+                {"target", Value(g.target_name)},
+                {"target_feature", Value(g.target_feature)},
+                {"source_feature", Value(g.source_feature)},
+                {"label", Value(g.label)},
+            }));
+        }
+        extra.emplace_back("guides", Value(std::move(gl)));
+    }
+    CommandResult r = apply_edit(s, d.starts, e, same, Value(std::move(extra)), &d.fields);
     const scene::Document* now_in = edited(s);
     if (r.ok && now_in != nullptr && d.doc == static_cast<const void*>(now_in)) { d.written.clear(); for (const Start& st : d.starts) { std::array<float, 10> now{}; if (read_transform(*now_in, st.id, now)) d.written.push_back(now); } }
     return r;
@@ -1512,7 +1917,7 @@ bool targets(Session& s, const CommandArgs& a, std::vector<Start>& starts, Gizmo
     center = pivot.empty() ? s.pivot_center : pivot == "center";
     SceneView& view = scene_view(s);
     if (std::string late; about && center && view.available() && !view.edits_drawn() && !view.render_now(late)) s.log(core::Severity::Warning, "viewport", late);
-    f = make_frame(s, *doc, moving, s.primary(), local, about && center, "transform", 1000, a.get("ids") == nullptr);
+    f = make_frame(s, *doc, moving, s.primary(), local, about && center, "transform", 1000, 1000, a.get("ids") == nullptr);
     return f.valid;
 }
 

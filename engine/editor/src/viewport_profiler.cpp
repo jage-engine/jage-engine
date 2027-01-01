@@ -29,6 +29,7 @@
 #include "jage/editor/audio_environment.hpp"
 #include "jage/editor/csg.hpp"
 #include "jage/editor/file_questions.hpp"
+#include "jage/editor/game_view.hpp"
 #include "jage/editor/gizmo.hpp"
 #include "jage/scene/origin.hpp"
 #include <utility>
@@ -274,6 +275,126 @@ public:
         ui::Element& mode_2d = add_child(bar, "Button", "viewport-2d", s.camera.mode_2d ? "jage-seg jage-seg--on" : "jage-seg", "2D");
         mode_2d.set_attribute("tooltip", command_tooltip("view.2d"));
         mode_2d.on_click = [&s](ui::Element&) { (void)s.run("view.2d", obj({{"toggle", Value(true)}})); };
+        if (s.camera.mode_2d) {
+            ui::Element& gp_seg = add_child(bar, "VisualElement", "viewport-2d-controls", "jage-segment");
+            ui::Element& gp = add_child(gp_seg, "Button", "viewport-game-pixels", s.view_game_pixels ? "jage-seg jage-seg--on" : "jage-seg", "Game Pixels");
+            gp.set_attribute("tooltip", command_tooltip("view.game_pixels"));
+            gp.on_click = [&s](ui::Element&) {
+                const CommandResult r = s.run("view.game_pixels", obj({{"toggle", Value(true)}}));
+                if (!r.ok) s.note_in_view(r.error);
+            };
+            ui::Element& gp_preset = add_icon_text_button(gp_seg, "viewport-game-pixels-preset", Icon::ChevronDown, s.view_game_pixels_preset, "Resolution preset for Game Pixels (shared with the Game tab)", "jage-seg");
+            gp_preset.on_click = [&s](ui::Element& b) {
+                if (b.document() == nullptr) return;
+                std::vector<ui::MenuItem> items;
+                const std::vector<GamePreset> presets = game_view(s).presets();
+                for (const GamePreset& p : presets) {
+                    ui::MenuItem m;
+                    m.name = "game-pixels-preset-" + p.name;
+                    m.text = p.name;
+                    m.checked = p.name == s.view_game_pixels_preset;
+                    m.run = [&s, name = p.name] { (void)s.run("view.game_pixels", obj({{"preset", Value(name)}})); };
+                    items.push_back(std::move(m));
+                }
+                b.document()->menu().open(bar_anchor(b), std::move(items));
+            };
+            const float view_w = std::max(1.0f, static_cast<float>(scene_view(s).width()) / std::max(0.5f, scene_view(s).scale()));
+            const float view_h = std::max(1.0f, static_cast<float>(scene_view(s).height()) / std::max(0.5f, scene_view(s).scale()));
+            ui::Element& zoom = add_icon_text_button(gp_seg, "viewport-2d-zoom", Icon::ChevronDown, zoom_label_2d(s, view_w, view_h), game_pixels_active(s) ? "Whole-number enlargement while Game Pixels is on" : "2D zoom level relative to 1:1 artwork pixels", "jage-seg");
+            zoom.on_click = [&s](ui::Element& b) {
+                if (b.document() == nullptr) return;
+                const ui::Element* canvas = b.document()->root().find("viewport-canvas");
+                const float w_pts = canvas != nullptr && canvas->box().world.width > 1.0f ? canvas->box().world.width : std::max(1.0f, static_cast<float>(scene_view(s).width()) / std::max(0.5f, scene_view(s).scale()));
+                const float h_pts = canvas != nullptr && canvas->box().world.height > 1.0f ? canvas->box().world.height : std::max(1.0f, static_cast<float>(scene_view(s).height()) / std::max(0.5f, scene_view(s).scale()));
+                const float dpi = std::max(0.5f, scene_view(s).scale());
+                std::vector<ui::MenuItem> items;
+                if (game_pixels_active(s)) {
+                    const std::uint32_t px_w = std::clamp<std::uint32_t>(core::saturate_cast<std::uint32_t>(std::round(w_pts * dpi)), 8u, 8192u);
+                    const std::uint32_t px_h = std::clamp<std::uint32_t>(core::saturate_cast<std::uint32_t>(std::round(h_pts * dpi)), 8u, 8192u);
+                    const GamePixelsCamera gpc = game_pixels_camera(s, px_w, px_h);
+                    {
+                        ui::MenuItem preset_item;
+                        preset_item.name = "zoom-2d-preset";
+                        preset_item.text = "Preset (" + std::to_string(std::max(1, static_cast<int>(std::lround(gpc.base_scale)))) + "x)";
+                        preset_item.checked = s.view_game_pixels_zoom == 0;
+                        preset_item.run = [&s] { (void)s.run("view.game_pixels", obj({{"zoom", Value(0.0)}})); };
+                        items.push_back(std::move(preset_item));
+                    }
+                    for (const int mult : {1, 2, 3, 4, 6, 8}) {
+                        ui::MenuItem m;
+                        m.name = "zoom-2d-" + std::to_string(mult) + "x";
+                        m.text = mult == 1 ? "1:1" : std::to_string(mult) + "x";
+                        m.checked = s.view_game_pixels_zoom == mult;
+                        m.run = [&s, mult] { (void)s.run("view.game_pixels", obj({{"zoom", Value(static_cast<double>(mult))}})); };
+                        items.push_back(std::move(m));
+                    }
+                    b.document()->menu().open(bar_anchor(b), std::move(items));
+                    return;
+                }
+                struct Choice { const char* label; float ratio; };
+                static constexpr Choice kZooms[] = {{"1:1", 1.0f}, {"2x", 2.0f}, {"3x", 3.0f}, {"4x", 4.0f}, {"6x", 6.0f}, {"8x", 8.0f}, {"50%", 0.5f}, {"25%", 0.25f}};
+                const float cur = scene_2d_zoom_ratio(s, w_pts, h_pts, dpi);
+                for (const Choice& c : kZooms) {
+                    ui::MenuItem m;
+                    m.name = std::string("zoom-2d-") + c.label;
+                    m.text = c.label;
+                    m.checked = std::fabs(cur - c.ratio) < 0.05f * std::max(1.0f, c.ratio);
+                    m.run = [&s, h_pts, dpi, ratio = c.ratio] {
+                        const float ortho = scene_2d_ortho_for_zoom(s, h_pts, dpi, ratio);
+                        (void)s.run("view.camera", obj({{"ortho_size", Value(static_cast<double>(ortho))}}));
+                    };
+                    items.push_back(std::move(m));
+                }
+                b.document()->menu().open(bar_anchor(b), std::move(items));
+            };
+            segment_ends(gp_seg);
+            if (s.tool == "rect" && s.selection().size() == 1) {
+                float sz_m[2] = {0.0f, 0.0f}, sz_px[2] = {0.0f, 0.0f};
+                const scene::LocalId primary = s.primary();
+                if (entity_rect_size_2d(s, primary, sz_m, sz_px)) {
+                    ui::Element& rect_sz = add_child(bar, "VisualElement", "rect-2d-size", "jage-segment");
+                    struct Dim { const char* name; int axis; bool pixels; float value; const char* tip; };
+                    const Dim dims[] = {
+                        {"rect-size-w-px", 0, true, sz_px[0], "Rect local width in artwork pixels (rect.size)"},
+                        {"rect-size-h-px", 1, true, sz_px[1], "Rect local height in artwork pixels (rect.size)"},
+                        {"rect-size-w-m", 0, false, sz_m[0], "Rect local width in metres (rect.size)"},
+                        {"rect-size-h-m", 1, false, sz_m[1], "Rect local height in metres (rect.size)"},
+                    };
+                    for (const Dim& dm : dims) {
+                        const std::string shown = format_rect_dim(dm.value, dm.pixels);
+                        ui::Element& tf = add_child(rect_sz, "TextField", dm.name, "jage-snap-step", shown);
+                        tf.set_attribute("is-delayed", "true");
+                        tf.set_attribute("tooltip", dm.tip);
+                        tf.on_change = [&s, ax = dm.axis, pixels = dm.pixels](ui::Element& e) {
+                            const scene::LocalId id = s.primary();
+                            float cur_m[2] = {0.0f, 0.0f}, cur_px[2] = {0.0f, 0.0f};
+                            const bool ok_cur = entity_rect_size_2d(s, id, cur_m, cur_px);
+                            const double cur = ok_cur ? static_cast<double>(pixels ? cur_px[ax] : cur_m[ax]) : 1.0;
+                            std::string raw = e.text();
+                            if (raw.ends_with("px")) raw.resize(raw.size() - 2);
+                            else if (raw.ends_with("m")) raw.resize(raw.size() - 1);
+                            double v = 0.0;
+                            if (!ui::eval_number_expression(raw, cur, v) || !(v > 0.0)) {
+                                if (ok_cur) e.set_text(format_rect_dim(pixels ? cur_px[ax] : cur_m[ax], pixels));
+                                return;
+                            }
+                            const CommandResult r = s.run("rect.size", obj({
+                                {"id", Value(id.str())},
+                                {ax == 0 ? "width" : "height", Value(v)},
+                                {"unit", Value(pixels ? "px" : "m")},
+                            }));
+                            if (!r.ok) {
+                                s.note_in_view(r.error);
+                                if (ok_cur) e.set_text(format_rect_dim(pixels ? cur_px[ax] : cur_m[ax], pixels));
+                            } else if (entity_rect_size_2d(s, id, cur_m, cur_px)) {
+                                e.set_text(format_rect_dim(pixels ? cur_px[ax] : cur_m[ax], pixels));
+                            }
+                        };
+                    }
+                    segment_ends(rect_sz);
+                }
+            }
+        }
         ui::Element& handles = add_child(bar, "VisualElement", "scene-handles", "jage-segment");
         ui::Element& pivot = add_icon_text_button(handles, "tool-pivot", s.pivot_center ? Icon::Center : Icon::Pivot, s.pivot_center ? "Center" : "Pivot", command_tooltip("view.pivot"), "jage-seg");
         pivot.on_click = [&s](ui::Element&) { (void)s.run("view.pivot", obj({{"toggle", Value(true)}})); };
@@ -296,10 +417,22 @@ public:
                 if (!ui::eval_number_expression(e.text(), cur, v) || !s.run("view.snap", obj({{field, Value(v)}})).ok) e.set_text(before);
             };
         }
-        ui::Element& surface = add_icon_button(handles, "tool-snap-surface", Icon::Surface, "Surface snapping: the move gizmo's centre sets the selection onto what is under the pointer (hold Shift for one drag)", s.snap.surface ? "jage-seg jage-seg--on" : "jage-seg");
-        surface.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"surface", Value(!s.snap.surface)}})); };
-        ui::Element& align = add_icon_button(handles, "tool-snap-align", Icon::Align, "On a surface the selection turns along its normal", s.snap.align ? "jage-seg jage-seg--on" : "jage-seg");
-        align.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"align", Value(!s.snap.align)}})); };
+        if (s.camera.mode_2d) {
+            ui::Element& spx = add_child(handles, "Button", "tool-snap-pixel", s.snap.pixel ? "jage-seg jage-seg--on" : "jage-seg", "Px");
+            spx.set_attribute("tooltip", "Pixel snapping: 2D drags land on whole artwork pixels from the scene's 2D camera");
+            spx.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"pixel", Value(!s.snap.pixel)}})); };
+            ui::Element& scell = add_child(handles, "Button", "tool-snap-cell", s.snap.cell ? "jage-seg jage-seg--on" : "jage-seg", "Cell");
+            scell.set_attribute("tooltip", "Cell snapping: 2D drags land on the chosen tile layer's cell grid");
+            scell.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"cell", Value(!s.snap.cell)}})); };
+            ui::Element& sneigh = add_child(handles, "Button", "tool-snap-neighbour", s.snap.neighbour ? "jage-seg jage-seg--on" : "jage-seg", "Edges");
+            sneigh.set_attribute("tooltip", "Neighbour snapping: 2D drags snap to edges, centres and pivots of nearby sprites");
+            sneigh.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"neighbour", Value(!s.snap.neighbour)}})); };
+        } else {
+            ui::Element& surface = add_icon_button(handles, "tool-snap-surface", Icon::Surface, "Surface snapping: the move gizmo's centre sets the selection onto what is under the pointer (hold Shift for one drag)", s.snap.surface ? "jage-seg jage-seg--on" : "jage-seg");
+            surface.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"surface", Value(!s.snap.surface)}})); };
+            ui::Element& align = add_icon_button(handles, "tool-snap-align", Icon::Align, "On a surface the selection turns along its normal", s.snap.align ? "jage-seg jage-seg--on" : "jage-seg");
+            align.on_click = [&s](ui::Element&) { (void)s.run("view.snap", obj({{"align", Value(!s.snap.align)}})); };
+        }
         segment_ends(handles);
         ui::Element& helpers = add_icon_text_button(bar, "scene-helpers", Icon::ChevronDown, "Helpers", command_tooltip("view.helpers"), s.helpers.show == HelperShow::Selected ? "jage-helpers" : "jage-helpers jage-seg--on");  // one width in every state: a longer text would move the view
         helpers.on_click = [&s](ui::Element& b) {
@@ -661,10 +794,53 @@ public:
         }
         shown_tags_ = zone_tags_;
     }
+    static std::string format_rect_dim(float value, bool pixels) {
+        char buf[32];
+        std::snprintf(buf, sizeof buf, pixels ? "%.1fpx" : "%.3gm", static_cast<double>(value));
+        std::string shown(buf);
+        if (pixels && shown.ends_with(".0px")) shown = shown.substr(0, shown.size() - 4) + "px";
+        return shown;
+    }
+    static std::string zoom_label_2d(Session& s, float view_w_pts, float view_h_pts) {
+        const float z = scene_2d_zoom_ratio(s, view_w_pts, view_h_pts, scene_view(s).scale());
+        const float whole = std::round(z);
+        if (whole >= 1.0f && std::fabs(z - whole) < 0.04f * whole) {
+            if (static_cast<int>(whole) == 1) return "1:1";
+            return std::to_string(static_cast<int>(whole)) + "x";
+        }
+        char buf[24];
+        std::snprintf(buf, sizeof buf, "%.0f%%", static_cast<double>(z * 100.0f));
+        return buf;
+    }
     void sync_orient_label(Session& s, ui::Element& root) {
         if (ui::Element* m2d = root.find("viewport-2d")) {
             const char* want = s.camera.mode_2d ? "jage-seg jage-seg--on" : "jage-seg";
             if (m2d->has_class("jage-seg--on") != s.camera.mode_2d) m2d->set_attribute("class", want);
+        }
+        if (ui::Element* gp = root.find("viewport-game-pixels")) {
+            const bool active = game_pixels_active(s);
+            const char* want = active ? "jage-seg jage-seg--on" : "jage-seg";
+            if (gp->has_class("jage-seg--on") != active) gp->set_attribute("class", want);
+        }
+        if (ui::Element* zm = root.find("viewport-2d-zoom")) {
+            const ui::Element* canvas = root.find("viewport-canvas");
+            const float w_pts = canvas != nullptr && canvas->box().world.width > 1.0f ? canvas->box().world.width : std::max(1.0f, static_cast<float>(scene_view(s).width()) / std::max(0.5f, scene_view(s).scale()));
+            const float h_pts = canvas != nullptr && canvas->box().world.height > 1.0f ? canvas->box().world.height : std::max(1.0f, static_cast<float>(scene_view(s).height()) / std::max(0.5f, scene_view(s).scale()));
+            const std::string zl = zoom_label_2d(s, w_pts, h_pts);
+            if (zm->text() != zl) zm->set_text(zl);
+        }
+        if (s.camera.mode_2d && s.tool == "rect" && s.selection().size() == 1) {
+            float sz_m[2] = {0.0f, 0.0f}, sz_px[2] = {0.0f, 0.0f};
+            if (entity_rect_size_2d(s, s.primary(), sz_m, sz_px)) {
+                struct Ref { const char* name; float val; bool px; };
+                for (const Ref& rf : {Ref{"rect-size-w-px", sz_px[0], true}, Ref{"rect-size-h-px", sz_px[1], true}, Ref{"rect-size-w-m", sz_m[0], false}, Ref{"rect-size-h-m", sz_m[1], false}}) {
+                    if (ui::Element* tf = root.find(rf.name)) {
+                        if (tf->document() != nullptr && tf->document()->focused() == tf) continue;
+                        const std::string want = format_rect_dim(rf.val, rf.px);
+                        if (tf->text() != want) tf->set_text(want);
+                    }
+                }
+            }
         }
         ui::Element* btn = root.find("viewport-projection");
         if (btn == nullptr) return;
@@ -1196,7 +1372,8 @@ private:
         SceneView& view = scene_view(s);
         view.want(r.width, r.height);
         const bool scene = view.available();
-        Projector pr{r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, s.camera};
+        const Camera ec = effective_scene_camera(s, r.width, r.height);
+        Projector pr{r.x + r.width / 2, r.y + r.height / 2, r.width, r.height, ec};
         out.push_clip(r);
         if (scene && viewport_annotate_state(s).active && viewport_annotate_shows_picture(s)) {
             paint_annotation(s, out, r);
@@ -2298,6 +2475,7 @@ private:
             view.drag_held = false;
             s.set_pointer_drag_active(false);
             (void)scene_gizmo_pointer_up(s);
+            clear_scene_2d_snap_guides(s);
             s.take_back(drag_began_);
             drag_ = marquee_ = moved_ = gizmo_dragged_ = duplicate_on_drag_ = link_drag_ = false;
             gizmo_handle_ = GizmoHandle::None;
@@ -2312,6 +2490,7 @@ private:
             if (s.tool == "spline") (void)spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height);  // the tool's held drag ends too
             (void)scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             (void)object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
+            clear_scene_2d_snap_guides(s);
             const bool had_drag = gizmo_dragged_ || drag_entity_.valid();
             s.set_pointer_drag_active(false);
             if (had_drag) s.flush_world_rehome(true);
@@ -2442,6 +2621,7 @@ private:
                 const bool picked = s.run("viewport.pick", obj({{"x", Value(static_cast<double>(std::floor(std::max(0.0f, ev.x - r.x) * k)))}, {"y", Value(static_cast<double>(std::floor(std::max(0.0f, ev.y - r.y) * k)))}, {"mode", Value(mode)}})).ok;
                 if (picked && mode == "replace") note_click(s);
             }
+            clear_scene_2d_snap_guides(s);
             s.set_pointer_drag_active(false);
             if (gizmo_handle_ != GizmoHandle::None && gizmo_dragged_) {
                 if (drag_pending(s)) drag_gizmo(s, r, last_x_, last_y_, false);  // the release stands on the mesh, not on its bounds
@@ -2461,6 +2641,27 @@ private:
             if (s.camera.mode_2d) {
                 const float px = ev.x - r.x, py = ev.y - r.y;
                 const float h = std::max(1.0f, r.height);
+                if (game_pixels_active(s)) {
+                    const float dpi = std::max(0.5f, view.scale());
+                    const std::uint32_t px_w = std::clamp<std::uint32_t>(core::saturate_cast<std::uint32_t>(std::round(std::max(1.0f, r.width) * dpi)), 8u, 8192u);
+                    const std::uint32_t px_h = std::clamp<std::uint32_t>(core::saturate_cast<std::uint32_t>(std::round(h * dpi)), 8u, 8192u);
+                    const GamePixelsCamera gp0 = game_pixels_camera(s, px_w, px_h);
+                    if (gp0.active) {
+                        const float old_scale = (2.0f * gp0.view_camera.ortho_size) / h;
+                        const float wx = gp0.view_camera.x + (px - r.width * 0.5f) * old_scale;
+                        const float wy = gp0.view_camera.y + (h * 0.5f - py) * old_scale;
+                        const int cur_mult = std::max(1, static_cast<int>(std::lround(gp0.scale)));
+                        const int next_mult = std::clamp(cur_mult + (ev.wheel_y > 0 ? 1 : -1), 1, 16);
+                        s.view_game_pixels_zoom = next_mult;
+                        const GamePixelsCamera gp1 = game_pixels_camera(s, px_w, px_h);
+                        const float new_scale = (2.0f * gp1.view_camera.ortho_size) / h;
+                        s.camera.x = wx - (px - r.width * 0.5f) * new_scale;
+                        s.camera.y = wy - (h * 0.5f - py) * new_scale;
+                        s.camera_flew();
+                        e.mark_paint_dirty();
+                        return;
+                    }
+                }
                 const float old_scale = (2.0f * s.camera.ortho_size) / h;
                 const float wx = s.camera.x + (px - r.width * 0.5f) * old_scale;
                 const float wy = s.camera.y + (h * 0.5f - py) * old_scale;
@@ -2521,7 +2722,8 @@ private:
             }
             if (drag_entity_.valid()) { s.set_pointer_drag_active(true); drag_transform(s, dx, dy, ev.shift); return; }
             if (s.camera.mode_2d && (drag_button_ == 2 || drag_button_ == 3 || (drag_button_ == 1 && (s.tool == "hand" || down_alt_)))) {
-                const float f = 2.0f * s.camera.ortho_size / std::max(1.0f, r.height);
+                const Camera ec = effective_scene_camera(s, r.width, r.height);
+                const float f = 2.0f * ec.ortho_size / std::max(1.0f, r.height);
                 s.camera.x -= dx * f;
                 s.camera.y += dy * f;
                 s.camera_flew();

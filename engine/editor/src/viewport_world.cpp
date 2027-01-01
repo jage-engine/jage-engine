@@ -48,6 +48,7 @@
 #include "jage/editor/commands.hpp"
 #include "jage/editor/csg.hpp"
 #include "jage/editor/edit_mirror.hpp"
+#include "jage/editor/game_view.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/editor/scene_gizmos.hpp"
 #include "jage/editor/scene_ray.hpp"
@@ -74,6 +75,7 @@
 #include "jage/rendergraph/graph.hpp"
 #include "jage/rhi/shader_code.hpp"
 #include "jage/scene/asset_users.hpp"
+#include "jage/scene/camera2d.hpp"
 #include "jage/water/water.hpp"
 #include "jage/scene/ecs_bridge.hpp"
 #include "jage/scene/prefab.hpp"
@@ -83,6 +85,7 @@
 #include "jage/shaders/compiler.hpp"
 #include "placed_instances.hpp"
 #include "object_brush.hpp"
+#include "scene_2d_overlay.hpp"
 #include "scene_tool.hpp"
 #include "sequence_preview.hpp"
 #include "streamed_world.hpp"
@@ -845,6 +848,13 @@ SceneView::Key SceneView::key() const {
     k.overlay = overlay_changes_;
     k.overlays = overlays_shown();
     k.mode_2d = c.mode_2d;
+    k.game_pixels = game_pixels_active(s_);
+    k.game_pixels_preset = s_.view_game_pixels_preset;
+    k.game_pixels_zoom = s_.view_game_pixels_zoom;
+    if (k.game_pixels) {
+        const GamePixelsCamera gp = game_pixels_camera(const_cast<Session&>(s_), width_, height_);
+        if (gp.active) { k.gp_cam[0] = gp.view_camera.x; k.gp_cam[1] = gp.view_camera.y; k.gp_cam[2] = gp.view_camera.ortho_size; }
+    }
     k.clean = clean_;
     k.neutral = s_.view_neutral && mode.post && !mode.own;
     k.exposure = c.exposure; k.post = c.post; k.ev100 = c.ev100;
@@ -2645,6 +2655,39 @@ bool SceneView::draw_in_frame(std::string& error) {
     cam.world = camera_world(s_.camera);
     cam.valid = true;
     cam.entity = 0;
+    if (game_pixels_active(s_)) {
+        const std::vector<renderer::CameraEntry> cameras = renderer::cameras_in_render_order(*world);
+        const renderer::CameraEntry* chosen = nullptr;
+        const scene::Camera2D* grid = nullptr;
+        for (auto it = cameras.rbegin(); it != cameras.rend(); ++it) {
+            if (it->camera.target_texture.id != 0) continue;
+            if (const auto* g2 = world->get_read<scene::Camera2D>(it->entity); g2 != nullptr) { chosen = &(*it); grid = g2; break; }
+        }
+        if (chosen != nullptr && grid != nullptr) {
+            renderer::Camera fitted_cam = chosen->camera;
+            renderer::Mat4 fitted_world = scene::transforms_scheduled(*world) ? scene::world_of(*world, chosen->entity) : chosen->world;
+            const float live_pos[2] = {fitted_world.m[12], fitted_world.m[13]};
+            const GamePixelsCamera gp = game_pixels_camera(s_, width_, height_, live_pos);
+            if (gp.active && renderer::fit_camera_2d(*grid, gp.preset_w, gp.preset_h, fitted_cam, fitted_world)) {
+                cam.camera = fitted_cam;
+                cam.camera.viewport = {0.0f, 0.0f, 1.0f, 1.0f};
+                cam.camera.aspect = static_cast<float>(width_) / static_cast<float>(std::max(1u, height_));
+                cam.camera.ortho_size = gp.view_camera.ortho_size;
+                cam.world = fitted_world;
+                cam.world.m[12] = gp.view_camera.x;
+                cam.world.m[13] = gp.view_camera.y;
+                rs.parallax_camera_2d = chosen->entity.id();
+                rs.post = false;
+                rs.aa_method = renderer::AaMethod::None;
+                rs.render_scale = 1.0f;
+                rs.neutral_light = false;
+                rs.effects = renderer::ViewEffects{};
+                frame_width_ = width_;
+                frame_height_ = height_;
+                ground_scale_[0] = ground_scale_[1] = 1.0f;
+            }
+        }
+    }
     rs.view = &cam;
     if (!s_.playing() && cloth_playing_) rs.time_seconds = cloth_time_;
     if (s_.playing() && s_.simulation() != nullptr) {
@@ -3512,7 +3555,8 @@ bool SceneView::pick_through(std::uint32_t x, std::uint32_t y, std::vector<Under
     std::vector<scene::LocalId> front;
     std::string document;
     if (!pick(x, y, 1, 1, front, error, false, false, &document, opening)) return false;
-    pass_through(s_.camera, width_, height_, x, y, front, document, out, opening);
+    const Camera pick_cam = game_pixels_active(s_) ? game_pixels_camera(s_, width_, height_).view_camera : s_.camera;
+    pass_through(pick_cam, width_, height_, x, y, front, document, out, opening);
     return true;
 }
 
@@ -4492,6 +4536,7 @@ std::vector<Reached> reached_markers(Session& s, float width, float height, floa
     OpenDocument* d = s.active();
     if (d == nullptr) return out;
     const ShownEntities& shown = shown_entities(s, *d->doc);
+    const Camera cam = effective_scene_camera(s, width, height);
     for (const scene::LocalId id : d->doc->all()) {
         const scene::Entity* e = d->doc->find(id);
         if (e == nullptr) continue;
@@ -4499,7 +4544,7 @@ std::vector<Reached> reached_markers(Session& s, float width, float height, floa
         if ((shown.ids.contains(id.value) && !has_icon) || mark_of(s.edit_marks.hidden, *d->doc, id) != Mark::None || mark_of(s.edit_marks.locked, *d->doc, id) != Mark::None) continue;
         float p[3], sx, sy, depth;
         entity_position(s, *d->doc, id, p);
-        if (!world_to_view(s.camera, width, height, p, sx, sy, depth)) continue;
+        if (!world_to_view(cam, width, height, p, sx, sy, depth)) continue;
         const float tol = has_icon ? std::max(tolerance, 12.0f) : tolerance;
         const float dx = std::max({x - tol - sx, sx - (x + w + tol), 0.0f}), dy = std::max({y - tol - sy, sy - (y + h + tol), 0.0f});
         if (dx > 0 || dy > 0) continue;
@@ -5115,7 +5160,16 @@ CommandResult view_focus(Session& s, const CommandArgs& a) {
             hy = std::max(hy, std::fabs(dx * up[0] + dy * up[1] + dz * up[2]));
         }
         const float fit_half = std::max({hy, hx / std::max(0.1f, aspect), 0.25f}) * 1.15f;
-        s.camera.ortho_size = std::clamp(given != nullptr ? dist * std::tan(s.camera.fov * kPi / 360.0f) : fit_half, kOrthoMin, kOrthoMax);
+        const float target_ortho = std::clamp(given != nullptr ? dist * std::tan(s.camera.fov * kPi / 360.0f) : fit_half, kOrthoMin, kOrthoMax);
+        s.camera.ortho_size = target_ortho;
+        if (game_pixels_active(s)) {
+            const Scene2DCameraInfo info = scene_2d_camera_info(s);
+            if (info.has_camera) {
+                const double vh = static_cast<double>(std::max<std::uint32_t>(1, view.height()));
+                const double raw_scale = vh / std::max(1e-4, 2.0 * static_cast<double>(target_ortho) * static_cast<double>(info.ppu));
+                s.view_game_pixels_zoom = std::clamp(static_cast<int>(std::floor(raw_scale)), 1, 16);
+            }
+        }
     }
     s.camera.x = centre[0] - fw[0] * dist;
     s.camera.y = centre[1] - fw[1] * dist;
@@ -5181,6 +5235,77 @@ CommandResult view_2d(Session& s, const CommandArgs& a) {
     Value out = camera_value(s.camera);
     out.set("tool", Value(s.tool));
     return CommandResult::success(std::move(out));
+}
+
+CommandResult view_game_pixels(Session& s, const CommandArgs& a) {
+    bool target = s.view_game_pixels;
+    const bool asked_on = a.get("on") != nullptr || a.get("toggle") != nullptr;
+    if (asked_on) {
+        if (std::string error; !asked_state(a, "on", s.view_game_pixels, target, error)) return CommandResult::fail(error);
+    }
+    const std::vector<GamePreset> presets = game_view(s).presets();
+    std::string chosen = s.view_game_pixels_preset;
+    if (const Value* pv = a.get("preset")) {
+        if (pv->type() != core::json::Type::String || pv->as_string().empty()) return CommandResult::fail("preset is a name from game.presets");
+        const bool known = std::ranges::any_of(presets, [&](const GamePreset& p) { return p.name == pv->as_string(); });
+        if (!known) return CommandResult::fail("no preset named " + pv->as_string() + ": game.presets lists them");
+        chosen = pv->as_string();
+    }
+    int zoom = s.view_game_pixels_zoom;
+    const bool asked_zoom = a.get("zoom") != nullptr;
+    if (asked_zoom) {
+        const Value* zv = a.get("zoom");
+        if (!zv->is_number() || !std::isfinite(zv->as_double())) return CommandResult::fail("zoom is a whole number from 0 (preset) to 16");
+        const double zd = zv->as_double();
+        const int zi = static_cast<int>(std::llround(zd));
+        if (std::fabs(zd - static_cast<double>(zi)) > 1e-6 || zi < 0 || zi > 16) return CommandResult::fail("zoom is a whole number from 0 (preset) to 16");
+        zoom = zi;
+    }
+    const Scene2DCameraInfo info = scene_2d_camera_info(s);
+    if (asked_on && target && !info.has_camera) {
+        return CommandResult::fail("the scene has no 2D camera: create one with Entity > Create > 2D > 2D Camera");
+    }
+    const bool toggled_or_preset = target != s.view_game_pixels || chosen != s.view_game_pixels_preset;
+    const int next_zoom = asked_zoom ? zoom : (toggled_or_preset ? 0 : s.view_game_pixels_zoom);
+    const bool changed = toggled_or_preset || next_zoom != s.view_game_pixels_zoom;
+    s.view_game_pixels = target;
+    s.view_game_pixels_preset = chosen;
+    s.view_game_pixels_zoom = next_zoom;
+    SceneView& sv = scene_view(s);
+    std::uint32_t pw = std::max(8u, sv.width()), ph = std::max(8u, sv.height());
+    (void)resolve_game_pixels_preset_size(s, pw, ph, pw, ph);
+    const double fit = std::min(static_cast<double>(pw) / static_cast<double>(info.ref_w), static_cast<double>(ph) / static_cast<double>(info.ref_h));
+    const double base_scale = info.integer_scale && fit >= 1.0 ? std::floor(fit) : fit;
+    const double scale = s.view_game_pixels_zoom > 0 ? static_cast<double>(s.view_game_pixels_zoom) : base_scale;
+    if (changed) {
+        if (game_pixels_active(s) && info.has_camera) {
+            if (toggled_or_preset) {
+                s.camera.x = info.pixel_snap ? std::round(info.pos[0] * info.ppu) / info.ppu : info.pos[0];
+                s.camera.y = info.pixel_snap ? std::round(info.pos[1] * info.ppu) / info.ppu : info.pos[1];
+            }
+            const float vh = static_cast<float>(std::max(1u, sv.height()));
+            s.camera.ortho_size = std::clamp(static_cast<float>(static_cast<double>(vh) * 0.5 / (scale * static_cast<double>(info.ppu))), kOrthoMin, kOrthoMax);
+            if (OpenDocument* d = s.active()) d->camera = s.camera;
+        }
+        s.camera_moved();
+        s.touch("tool");
+    }
+    Array names;
+    for (const GamePreset& p : presets) names.emplace_back(p.name);
+    Object o;
+    o.emplace_back("on", Value(s.view_game_pixels));
+    o.emplace_back("active", Value(game_pixels_active(s) && info.has_camera));
+    o.emplace_back("preset", Value(s.view_game_pixels_preset));
+    o.emplace_back("zoom", Value(static_cast<std::int64_t>(s.view_game_pixels_zoom)));
+    o.emplace_back("has_camera", Value(info.has_camera));
+    o.emplace_back("reference_width", Value(static_cast<std::int64_t>(info.ref_w)));
+    o.emplace_back("reference_height", Value(static_cast<std::int64_t>(info.ref_h)));
+    o.emplace_back("pixels_per_unit", num(info.ppu));
+    o.emplace_back("preset_width", Value(static_cast<std::int64_t>(pw)));
+    o.emplace_back("preset_height", Value(static_cast<std::int64_t>(ph)));
+    o.emplace_back("scale", num(scale));
+    o.emplace_back("presets", Value(std::move(names)));
+    return CommandResult::success(Value(std::move(o)));
 }
 
 bool parse_view_axis(std::string_view name, ViewAxis& out) noexcept {
@@ -5379,6 +5504,7 @@ constexpr CommandParam kCamera[] = {{"x", "number", "", false}, {"y", "number", 
 constexpr CommandParam kProjection[] = {{"mode", "string", "perspective, orthographic or toggle", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false},
     {"orthographic", "bool", "set orthographic directly when present", false}};
 constexpr CommandParam kView2D[] = {{"on", "bool", "true turns the flat 2D view on, false restores the earlier 3D view", false}, {"toggle", "bool", "true flips the 2D view; a call that sets nothing only reads", false}};
+constexpr CommandParam kGamePixels[] = {{"on", "bool", "true draws the Scene view at the 2D camera's reference resolution scaled by whole numbers with parallax following that camera", false}, {"toggle", "bool", "true flips Game Pixels; a call that sets nothing only reads", false}, {"preset", "string", "resolution preset name from the Game tab's list (game.presets)", false}, {"zoom", "number", "whole-number enlargement while Game Pixels is on (0 for the preset fit, 1 to 16)", false}};
 constexpr CommandParam kAxis[] = {{"axis", "string", "front, back, right, left, top or bottom", true},
     {"orthographic", "bool", "set orthographic when present, else keep the current projection", false}};
 constexpr CommandParam kExposure[] = {{"mode", "string", "scene (the scene's frame camera), fixed or auto", false}, {"ev100", "number", "the EV100 of mode fixed (15)", false},
@@ -5419,6 +5545,7 @@ JAGE_EDITOR_COMMAND("view.fly_speed", "Fly Speed", "View", "", "sets or reads th
 JAGE_EDITOR_COMMAND("view.fly", "Fly Camera", "View", "", "moves the camera in its own frame and turns it (the right button with W A S D Q E)", kFly, &view_fly, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.projection", "Toggle Perspective / Orthographic", "View", "Numpad5", "toggles the scene view between perspective and orthographic projection, keeping the framing at the orbit pivot", kProjection, &view_projection, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.2d", "2D View", "View", "", "switches the scene view between a flat orthographic XY view (with Rect tool, sky and ground grid off) and the earlier 3D view restored to the bit", kView2D, &view_2d, true, false, false, None);
+JAGE_EDITOR_COMMAND("view.game_pixels", "Game Pixels", "View", "", "draws the Scene view at the 2D camera's reference resolution enlarged by whole numbers using the Game tab's resolution presets, with Parallax2D layers following that camera", kGamePixels, &view_game_pixels, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.axis", "Align Camera to Axis", "View", "", "orients the scene view onto front, back, right, left, top or bottom around the orbit pivot", kAxis, &view_axis, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.front", "Front View", "View", "Numpad1", "aligns the scene view to the orthographic front (+Z toward -Z) plane", kNoParams, &view_front, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.back", "Back View", "View", "Ctrl+Numpad1", "aligns the scene view to the orthographic back (-Z toward +Z) plane", kNoParams, &view_back, true, false, false, None);

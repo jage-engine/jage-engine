@@ -5428,6 +5428,11 @@ std::string Session::preferences_text() {
     tools.emplace_back("snap_world", core::json::Value(snap.world));
     tools.emplace_back("snap_surface", core::json::Value(snap.surface));
     tools.emplace_back("snap_align", core::json::Value(snap.align));
+    tools.emplace_back("snap_pixel", core::json::Value(snap.pixel));
+    tools.emplace_back("snap_cell", core::json::Value(snap.cell));
+    tools.emplace_back("snap_neighbour", core::json::Value(snap.neighbour));
+    tools.emplace_back("game_pixels", core::json::Value(view_game_pixels));
+    tools.emplace_back("game_pixels_preset", core::json::Value(view_game_pixels_preset));
     tools.emplace_back("helpers", helpers_to_json(helpers));
     tools.emplace_back("overlays", core::json::Value(overlays));
     tools.emplace_back("component_icons", core::json::Value(component_icons));
@@ -5492,6 +5497,9 @@ bool Session::load_preferences() {
     view_scale = 0;
     view_frame_time = false;
     view_animate = view_neutral = false;
+    view_game_pixels = false;
+    view_game_pixels_preset = "Project";
+    view_game_pixels_zoom = 0;
     // a window that was never set starts without effects; a session nobody looks at draws the scene as the game does
     view_look = in_window() ? first_view_look() : ViewLook{};
     view_look.kept = in_window();
@@ -5533,8 +5541,9 @@ bool Session::load_preferences() {
     if (const auto* t = v.find("scene_tools")) {
         if (const auto* x = t->find("tool")) for (const std::string_view known : {"hand", "select", "move", "rotate", "scale", "rect", "transform"}) if (x->as_string() == known) tool = std::string(known);
         if (const auto* x = t->find("snap"); x != nullptr && x->type() == core::json::Type::Bool) snap.enabled = x->as_bool();
-        for (const auto& [key, field] : {std::pair<const char*, bool*>{"snap_world", &snap.world}, {"snap_surface", &snap.surface}, {"snap_align", &snap.align}, {"component_icons", &component_icons}, {"camera_preview", &camera_preview}})
+        for (const auto& [key, field] : {std::pair<const char*, bool*>{"snap_world", &snap.world}, {"snap_surface", &snap.surface}, {"snap_align", &snap.align}, {"snap_pixel", &snap.pixel}, {"snap_cell", &snap.cell}, {"snap_neighbour", &snap.neighbour}, {"game_pixels", &view_game_pixels}, {"component_icons", &component_icons}, {"camera_preview", &camera_preview}})
             if (const auto* x = t->find(key); x != nullptr && x->type() == core::json::Type::Bool) *field = x->as_bool();
+        if (const auto* x = t->find("game_pixels_preset"); x != nullptr && x->type() == core::json::Type::String && !x->as_string().empty()) view_game_pixels_preset = x->as_string();
         if (const auto* x = t->find("helpers")) helpers_from_json(helpers, *x);
         if (const auto* x = t->find("overlays"); x != nullptr && x->type() == core::json::Type::Bool) overlays = x->as_bool();
         if (const auto* x = t->find("record_play_starts"); x && x->type() == core::json::Type::Bool) record_play_starts = x->as_bool();

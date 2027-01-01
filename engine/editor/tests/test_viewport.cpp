@@ -2861,7 +2861,7 @@ JAGE_TEST(viewport, a_switch_without_arguments_only_reads) {
     JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
     JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(f.red.str())})}})).ok);
     const auto state = [&] {
-        std::string out = std::string(s.view_animate ? "a" : "-") + (s.view_frame_time ? "f" : "-") + (s.view_neutral ? "n" : "-") + (ed::view_effects_on(s) ? "e" : "-") + (ed::view_brightness_fixed(s) ? "b" : "-") + (s.overlays ? "o" : "-") + (s.pivot_center ? "c" : "-") + (s.space_local ? "l" : "-") + (s.camera.orthographic ? "p" : "-") + (s.camera.mode_2d ? "2" : "-") + (s.inspector_lock() != nullptr ? "i" : "-");
+        std::string out = std::string(s.view_animate ? "a" : "-") + (s.view_frame_time ? "f" : "-") + (s.view_neutral ? "n" : "-") + (ed::view_effects_on(s) ? "e" : "-") + (ed::view_brightness_fixed(s) ? "b" : "-") + (s.overlays ? "o" : "-") + (s.pivot_center ? "c" : "-") + (s.space_local ? "l" : "-") + (s.camera.orthographic ? "p" : "-") + (s.camera.mode_2d ? "2" : "-") + (s.view_game_pixels ? "g" : "-") + (s.inspector_lock() != nullptr ? "i" : "-");
         for (const bool on : s.helpers.on) out += on ? '1' : '0';
         return out + ":" + std::to_string(s.edit_marks.hidden.size()) + ":" + std::to_string(s.edit_marks.locked.size());
     };
@@ -2876,11 +2876,17 @@ JAGE_TEST(viewport, a_switch_without_arguments_only_reads) {
         const j::Value person = ed::person_params(c.name, j::Value(j::Object{}));
         JAGE_CHECK(person.find("toggle") != nullptr);
         if (c.name == "nav.view") continue;  // its state is the navigation view's own
+        if (c.name == "view.game_pixels") {
+            // Without a Camera2D in the scene, turning Game Pixels on fails cleanly without changing state.
+            const ed::CommandResult r = s.run(c.name, person);
+            JAGE_CHECK(!r.ok && r.error.find("2D camera") != std::string::npos && state() == was);
+            continue;
+        }
         JAGE_CHECK(s.run(c.name, person).ok && state() != was);
         if (state() == was) std::printf("    %s turned nothing over\n", std::string(c.name).c_str());
         JAGE_CHECK(s.run(c.name, person).ok && state() == was);
     }
-    JAGE_CHECK(switches == 16);
+    JAGE_CHECK(switches == 17);
     JAGE_CHECK(ed::person_params("view.animate", obj({{"on", j::Value(false)}})).find("toggle") == nullptr && ed::person_params("view.scale", j::Value(j::Object{})).find("toggle") == nullptr);
 }
 

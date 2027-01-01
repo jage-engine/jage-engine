@@ -846,6 +846,7 @@ public:
         float move = 0.25f, rotate = 15, scale = 0.1f;  // metres, degrees, a factor's step
         bool world = false;                             // moves land on the world's grid instead of counting from where they began
         bool surface = false, align = false;            // a free move sets the selection onto the surface under the pointer, upright or along its normal
+        bool pixel = false, cell = false, neighbour = false;  // 2D plane snapping: artwork pixels, tile cells and nearby sprite edges/centres/pivots
     };
     Snap snap;                     // gizmo drags snap when enabled, or while Command (Ctrl) is held when not
     Helpers helpers;               // which helper wires the scene view draws (view.helpers)
@@ -866,6 +867,9 @@ public:
     std::vector<std::string> edit_systems_off;  // those switched off by name (view.system)
     bool view_animate = false;     // the scene view's clock runs while editing (view.animate)
     bool view_neutral = false;     // the scene view's lit draw modes show a fixed neutral light instead of the scene's (view.light)
+    bool view_game_pixels = false; // the 2D Scene view draws at the 2D camera's reference resolution scaled by whole numbers (view.game_pixels)
+    std::string view_game_pixels_preset = "Project";  // chosen resolution preset from the Game tab's list for Game Pixels
+    int view_game_pixels_zoom = 0; // whole-number enlargement override while Game Pixels is on (0 = preset's own fit multiple)
     ViewLook view_look;            // the effects the scene view draws and its brightness (view.effects, view.brightness)
     std::string draw_mode = "shaded";  // scene view shading or debug draw mode (view.draw_mode), per project
     std::vector<std::string> folded_components;  // inspector foldouts the user collapsed (inspector.fold), by component type

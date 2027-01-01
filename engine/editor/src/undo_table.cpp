@@ -268,6 +268,7 @@ constexpr Row kRows[] = {
     {"property.paste", true, {}},
     {"property.reset", true, {}},
     {"property.set", true, {}},
+    {"rect.size", true, {}},
     {"region.add", true, {}},
     {"region.set", true, {}},
     {"render_layers.rename", true, kProject},

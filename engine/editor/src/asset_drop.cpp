@@ -837,8 +837,9 @@ constexpr std::size_t kPreviewTriangles = 6000;  // the largest ones: the shape,
 
 std::array<float, 3> scene_point(Session& s, const ui::Rect& view, float x, float y, scene::LocalId* on, std::string* in) {
     const float px = x - view.x, py = y - view.y;
+    const Camera ec = effective_scene_camera(s, view.width, view.height);
     float o[3], d[3];
-    view_ray(s.camera, view.width, view.height, px, py, o, d);
+    view_ray(ec, view.width, view.height, px, py, o, d);
     SceneView& scene = scene_view(s);
     player::annotate::Pick3D hit;
     std::string error;
@@ -852,9 +853,10 @@ std::array<float, 3> scene_point(Session& s, const ui::Rect& view, float x, floa
     }
     if (s.camera.mode_2d) {
         const float along = std::fabs(d[2]) > 1e-4f ? -o[2] / d[2] : 0.0f;
-        std::array<float, 3> at{o[0] + d[0] * along, o[1] + d[1] * along, 0.0f};
-        if (s.snap.enabled && s.snap.move > 0) for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) at[i] = std::round(at[i] / s.snap.move) * s.snap.move;
-        return at;
+        double sx = static_cast<double>(o[0] + d[0] * along);
+        double sy = static_cast<double>(o[1] + d[1] * along);
+        snap_point_2d(s, sx, sy);
+        return {static_cast<float>(sx), static_cast<float>(sy), 0.0f};
     }
     if (scene.available() && scene.pick_detail(cx, cy, hit, error) && hit.hit) return hit.world_pos;
     // the picked detail knows meshes; a shape made of brushes answers the ray
@@ -972,7 +974,7 @@ void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
         if (entity_.valid() && on == nullptr) s.log(core::Severity::Warning, "editor", "the material was not set: the scene " + in_ + " that holds the object could not be made the active one");
         if (on != nullptr) {
             float o[3], d[3];
-            view_ray(s.camera, view.width, view.height, e.x - view.x, e.y - view.y, o, d);
+            view_ray(effective_scene_camera(s, view.width, view.height), view.width, view.height, e.x - view.x, e.y - view.y, o, d);
             assign_dropped(s, material, in_, entity_, part_under(s, *on, entity_, o, d));
         }
     } else if (things.any()) {
@@ -980,8 +982,18 @@ void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
         for (const std::string& p : things.models) paths.emplace_back(p);
         for (const std::string& p : things.images) paths.emplace_back(p);
         for (const std::string& p : things.prefabs) prefabs.emplace_back(p);
-        Array position;  // to the millimetre, as a person reads it in the Inspector
-        for (const float v : at_) position.emplace_back(std::round(static_cast<double>(v) * 1000) / 1000 + 0.0);
+        Array position;  // to the millimetre in 3D; exact in 2D so 1/ppu pixel steps stay exact
+        if (s.camera.mode_2d) {
+            double sx = static_cast<double>(at_[0]), sy = static_cast<double>(at_[1]);
+            const double sw = !things.images.empty() ? static_cast<double>(drop_size_[0]) : 0.0;
+            const double sh = !things.images.empty() ? static_cast<double>(drop_size_[1]) : 0.0;
+            snap_point_2d(s, sx, sy, sw, sh);
+            position.emplace_back(sx);
+            position.emplace_back(sy);
+            position.emplace_back(static_cast<double>(at_[2]));
+        } else {
+            for (const float v : at_) position.emplace_back(std::round(static_cast<double>(v) * 1000) / 1000 + 0.0);
+        }
         (void)s.run("asset.place", Value(Object{{"paths", Value(std::move(paths))}, {"prefabs", Value(std::move(prefabs))}, {"position", Value(std::move(position))}}));
     }
     leave();
@@ -993,8 +1005,9 @@ void SceneDrop::paint(Session& s, ui::DrawList& out, const ui::Rect& view) const
         paint_scene_2d_drop(s, out, view, at_, drop_size_);
         return;
     }
+    const Camera ec = effective_scene_camera(s, view.width, view.height);
     const auto screen = [&](const std::array<float, 3>& p, float& x, float& y, float& depth) {
-        if (!world_to_view(s.camera, view.width, view.height, p.data(), x, y, depth)) return false;
+        if (!world_to_view(ec, view.width, view.height, p.data(), x, y, depth)) return false;
         x += view.x;
         y += view.y;
         return true;

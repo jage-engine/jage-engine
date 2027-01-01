@@ -58,6 +58,7 @@
 #include "jage/scene/project.hpp"
 #include "jage/ui/credits.hpp"
 #include "object_brush.hpp"
+#include "scene_2d_overlay.hpp"
 #include "scene_tool.hpp"
 #include "spline_tool.hpp"
 #include "start_window.hpp"
@@ -2079,6 +2080,23 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             if (session_.tool == "spline" && !e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && spline_tool_key(session_, e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && scene_tools(session_).key(e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && !e.mods.super && !e.mods.alt && scene_keys(w) && object_brush(session_).key(e.key, e.mods.shift)) { w->dirty = true; return true; }
+            if (session_.camera.mode_2d && !session_.playing() && !session_.selection().empty() && !e.mods.control && !e.mods.super && !e.mods.alt &&
+                (w->doc == nullptr || w->doc->focused() == nullptr || !w->doc->focused()->text_field()) &&
+                (scene_keys(w) || (w->doc != nullptr && w->doc->focused() == nullptr)) &&
+                (e.key == platform::Key::Left || e.key == platform::Key::Right || e.key == platform::Key::Up || e.key == platform::Key::Down)) {
+                double step = 1.0 / static_cast<double>(scene_2d_camera_info(session_).ppu);
+                if (e.mods.shift) {
+                    float org[2] = {0.0f, 0.0f};
+                    float cs = 1.0f;
+                    (void)active_tile_layer_grid(session_, org, cs, false);
+                    step = static_cast<double>(cs);
+                }
+                const double dx = e.key == platform::Key::Right ? step : (e.key == platform::Key::Left ? -step : 0.0);
+                const double dy = e.key == platform::Key::Up ? step : (e.key == platform::Key::Down ? -step : 0.0);
+                (void)session_.run("transform.move", Value(core::json::Object{{"x", Value(dx)}, {"y", Value(dy)}, {"z", Value(0.0)}, {"space", Value("global")}}));
+                w->dirty = true;
+                return true;
+            }
             if (e.key == platform::Key::Escape && w->doc != nullptr && escape_closes_picker(*w->doc, e.repeat)) { w->dirty = true; return true; }
             if (platform::shortcut_key(e) == platform::Key::V && !e.mods.control && !e.mods.super && !e.mods.alt && !scene_view(session_).fly.active && (w->doc->focused() == nullptr || !w->doc->focused()->text_field())) {
                 scene_view(session_).vertex_snap = true;

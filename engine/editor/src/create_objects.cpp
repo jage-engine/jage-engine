@@ -10,6 +10,7 @@
 #include "jage/editor/commands.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/renderer/components.hpp"
+#include "scene_2d_overlay.hpp"
 
 namespace jage::editor {
 namespace {
@@ -106,8 +107,14 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
     const double ahead = chosen->group == "Cameras" ? 0.0 : static_cast<double>(s.camera.focus);
     double at[3];
     if (s.camera.mode_2d) {
-        at[0] = cents(eye[0]);
-        at[1] = cents(eye[1]);
+        if (s.snap.pixel || s.snap.cell) {
+            at[0] = eye[0];
+            at[1] = eye[1];
+            snap_point_2d(s, at[0], at[1]);
+        } else {
+            at[0] = cents(eye[0]);
+            at[1] = cents(eye[1]);
+        }
         at[2] = kind == "camera-2d" ? 10.0 : 0.0;
     } else {
         for (int i = 0; i < 3; ++i) at[i] = cents(eye[i] + static_cast<double>(forward[i]) * ahead);

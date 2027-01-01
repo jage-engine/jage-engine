@@ -100,11 +100,20 @@ void Renderer::gather_sprites_2d(ecs::World& world) {
 }
 
 void Renderer::place_sprites_2d(bool initial) {
-    if (poses_2d_.empty() || (!initial && pose_camera_2d_ == camera_.entity)) return;
+    const std::uint64_t cam_id = camera_.entity != 0 ? camera_.entity : parallax_camera_2d_;
+    if (poses_2d_.empty() || (!initial && pose_camera_2d_ == cam_id)) return;
     JAGE_PROFILE_ZONE("sprite-placement-2d", "renderer");
-    pose_camera_2d_ = camera_.entity;
-    const auto view = grids_2d_.find(camera_.entity);
-    const schema::Vec2 eye{camera_.world.m[12] + render_origin_.x, camera_.world.m[13] + render_origin_.y};
+    pose_camera_2d_ = cam_id;
+    const auto view = grids_2d_.find(cam_id);
+    schema::Vec2 eye{camera_.world.m[12] + render_origin_.x, camera_.world.m[13] + render_origin_.y};
+    if (camera_.entity == 0 && parallax_camera_2d_ != 0) {
+        for (const ExtractedCamera& ec : extractor_.cameras) {
+            if (ec.entity == parallax_camera_2d_) {
+                eye = {ec.world.m[12] + render_origin_.x, ec.world.m[13] + render_origin_.y};
+                break;
+            }
+        }
+    }
     for (const auto& pose : poses_2d_) {
         auto& sprite = extracted_[pose.index];
         auto position = pose.corner;

@@ -396,6 +396,7 @@ struct RenderSettings {
     bool cloud_far_deck = true;   // the volumetric clouds' far deck past the march's fade (manual 38, "Switches")
     bool cloud_shadows = true;    // the clouds' shadow map over the main light, the volumetric clouds' sky deck in the bake at Medium and High (manual 38, "Cloud shadows")
     const ExtractedCamera* view = nullptr;  // the frame's camera instead of the world's (the editor viewport's); not owned
+    std::uint64_t parallax_camera_2d = 0;   // Camera2D entity whose pixel grid and parallax apply to view (editor Game Pixels)
     bool neutral_light = false;  // a fixed key and fill and a flat ambient in place of the world's lights, ambient, reflections and probes (manual 15, "Neutral light")
     ViewEffects effects;         // the Scene view's switches; a camera's own choice joins them (settings_of_camera)
     // The world terrain (manual 15, "Terrain"): false draws none; terrain_lod false draws every chunk whole at its coarsest level
@@ -4857,6 +4858,7 @@ private:
     std::vector<SpritePose2D> poses_2d_;
     std::map<std::uint64_t, scene::Camera2D> grids_2d_;
     std::uint64_t pose_camera_2d_ = 0;
+    std::uint64_t parallax_camera_2d_ = 0;
     void fit_views_2d(ecs::World& world, const RenderSettings& settings);
     void gather_sprites_2d(ecs::World& world);
     void place_sprites_2d(bool initial);

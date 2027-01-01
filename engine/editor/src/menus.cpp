@@ -171,6 +171,7 @@ constexpr MenuRow kRows[] = {
     {"View", "view.to_selection"},
     {"View", "world.go_to"},
     {"View/Camera View", "view.2d"},
+    {"View/Camera View", "view.game_pixels"},
     {"View/Camera View", "view.projection"},
     {"View/Camera View", ""},
     {"View/Camera View", "view.front"},
@@ -348,6 +349,7 @@ bool command_checked(Session& s, std::string_view command) {
     if (command == "view.frame_time") return s.view_frame_time;
     if (command == "view.projection") return s.camera.orthographic;
     if (command == "view.2d") return s.camera.mode_2d;
+    if (command == "view.game_pixels") return s.camera.mode_2d && s.view_game_pixels;
     if (command == "view.front") return camera_axis(s.camera) == ViewAxis::Front;
     if (command == "view.back") return camera_axis(s.camera) == ViewAxis::Back;
     if (command == "view.right") return camera_axis(s.camera) == ViewAxis::Right;
@@ -453,7 +455,7 @@ struct Builder {
             case MenuList::None: {
                 if (r.command == "launcher.open" && launcher_program().empty()) return;
                 const Value params = r.command == "view.snap" ? Value(Object{{"enabled", Value(!s.snap.enabled)}})
-                                   : r.command == "view.2d" ? Value(Object{{"toggle", Value(true)}})
+                                   : (r.command == "view.2d" || r.command == "view.game_pixels") ? Value(Object{{"toggle", Value(true)}})
                                    : parsed(r.params);
                 const Value* panel_id = r.command == "window.show" ? params.find("panel") : nullptr;
                 ui::MenuItem m = item(r.command, params, std::string(r.title), panel_id != nullptr ? std::string_view(panel_id->as_string()) : r.title);

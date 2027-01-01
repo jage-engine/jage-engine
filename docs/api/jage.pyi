@@ -1645,6 +1645,8 @@ class Session:
         "Reset Property: resets a single component field to its schema default across selected entities in one undo step (editor command property.reset)"
     def property_set(self, *, id: str | None = None, ids: list[Any] | None = None, type: str, field: str, value: Any | None = None, values: list[Any] | None = None, merge: bool | None = None) -> dict[str, Any]:
         "Set Property: sets one field of a component (type checked) (editor command property.set)"
+    def rect_size(self, *, id: str | None = None, width: float | None = None, height: float | None = None, unit: str | None = None) -> dict[str, Any]:
+        "Rect Size: reads or sets the selected 2D entity's local width and height in metres or artwork pixels; one undo step (editor command rect.size)"
     def region_add(self, *, name: str | None = None, position: list[Any] | None = None, points: list[Any] | None = None, blend: float | None = None, priority: float | None = None, min_y: float | None = None, max_y: float | None = None, time_of_day: float | None = None, sun_azimuth: float | None = None, sun_peak_elevation: float | None = None, turbidity: float | None = None, rayleigh: float | None = None, ozone: float | None = None, aerosol_tint: list[Any] | None = None, cloud_coverage: float | None = None, cloud_density: float | None = None, fog_density: float | None = None, fog_layer_density: float | None = None, fog_layer_height: float | None = None, sun_light_scale: float | None = None, fog_layer_at_viewer: bool | None = None, sun_tint: list[Any] | None = None, ambient_scale: float | None = None, shadow_scale: float | None = None, exposure: float | None = None, profile: str | None = None, entity: str | None = None, stable: str | None = None) -> dict[str, Any]:
         "Add Environment Region: creates and selects a polygon with a local sky, weather, lighting and post profile (editor command region.add)"
     def region_sample(self, *, position: list[Any], seconds: float | None = None, hz: float | None = None) -> dict[str, Any]:
@@ -2233,6 +2235,8 @@ class Session:
         "Frame Time: shows in a corner of the Scene view what its last frame took on the GPU and the CPU, the frames a second while it draws and the scale of its scene; answers the same numbers (editor command view.frame_time)"
     def view_front(self) -> dict[str, Any]:
         "Front View: aligns the scene view to the orthographic front (+Z toward -Z) plane (editor command view.front)"
+    def view_game_pixels(self, *, on: bool | None = None, toggle: bool | None = None, preset: str | None = None, zoom: float | None = None) -> dict[str, Any]:
+        "Game Pixels: draws the Scene view at the 2D camera's reference resolution enlarged by whole numbers using the Game tab's resolution presets, with Parallax2D layers following that camera (editor command view.game_pixels)"
     def view_helpers(self, *, show: str | None = None, kind: str | None = None, on: bool | None = None) -> dict[str, Any]:
         "Helpers: the Scene view's helper wires: of the selected objects, of all or none, and each kind on or off; without parameters it answers what is set (editor command view.helpers)"
     def view_hidden(self, *, limit: float | None = None) -> dict[str, Any]:
@@ -2267,8 +2271,8 @@ class Session:
         "Picture Options: what a taken picture shows, its size and its folder; what is given is kept for every project of this user, and the answer names all three (editor command view.screenshot_options)"
     def view_show_all(self, *, by: str | None = None) -> dict[str, Any]:
         "Show All: shows every entity hidden while editing, or those one side hid; one undo step (editor command view.show_all)"
-    def view_snap(self, *, enabled: bool | None = None, move: float | None = None, rotate: float | None = None, world: bool | None = None, surface: bool | None = None, align: bool | None = None, scale: float | None = None) -> dict[str, Any]:
-        "Snapping: gizmo snapping: on or off and the move (m), rotate (degrees) and scale steps; Command (Ctrl) during a drag inverts it (editor command view.snap)"
+    def view_snap(self, *, enabled: bool | None = None, move: float | None = None, rotate: float | None = None, world: bool | None = None, surface: bool | None = None, align: bool | None = None, scale: float | None = None, pixel: bool | None = None, cell: bool | None = None, neighbour: bool | None = None) -> dict[str, Any]:
+        "Snapping: gizmo snapping: on or off, move (m), rotate (degrees), scale steps, and 2D pixel, cell and neighbour snapping; Command (Ctrl) during a drag inverts it (editor command view.snap)"
     def view_space(self, *, mode: str | None = None, toggle: bool | None = None) -> dict[str, Any]:
         "Toggle Tool Handle Rotation: gizmo axes and the rotate tool in world (global) or the primary's local space (editor command view.space)"
     def view_system(self, *, name: str, on: bool | None = None) -> dict[str, Any]:

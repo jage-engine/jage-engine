@@ -3932,6 +3932,7 @@ PixelRect Renderer::begin_frame(ecs::World& world, const RenderSettings& setting
     part.next("portals");
     portals_extract(world, settings);
     part.next("sprites-2d");
+    parallax_camera_2d_ = settings.parallax_camera_2d;
     gather_sprites_2d(world);
     apply_material_sampler_rule(settings);
     upload_terrain_sample(settings);
@@ -4269,7 +4270,7 @@ void Renderer::render(ecs::World& world, rg::Graph& graph, rg::TextureId target,
     present_x_ = frame_rect.x; present_y_ = frame_rect.y; present_region_ = !full;
     RenderSettings fs = settings;
     fs.width = frame_rect.width; fs.height = frame_rect.height;
-    if (const std::array<std::uint32_t, 2> scaled = render_scale_size(settings, frame_rect.width, frame_rect.height); !grids_2d_.contains(frame_camera.entity) && (scaled[0] != frame_rect.width || scaled[1] != frame_rect.height)) {
+    if (const std::array<std::uint32_t, 2> scaled = render_scale_size(settings, frame_rect.width, frame_rect.height); !grids_2d_.contains(frame_camera.entity) && parallax_camera_2d_ == 0 && (scaled[0] != frame_rect.width || scaled[1] != frame_rect.height)) {
         fs.display_width = frame_rect.width; fs.display_height = frame_rect.height;
         fs.width = scaled[0]; fs.height = scaled[1];
     }

@@ -387,7 +387,7 @@ constexpr CommandParam kDebugCode[] = {{"enabled", "bool", "true: Play compiles 
 constexpr CommandParam kPlayScene[] = {{"name", "string", "a scene of the project, or the open streamed world", true}, kPlayStart[0], kPlayStart[1]};
 constexpr CommandParam kPlayFrom[] = {kPlayStart[0], kPlayStart[1],
                                       {"position", "array", "[x, y, z] in metres in the world: a point on the ground to start at, looking the view's way (default: the Scene view's camera)", false}};
-constexpr CommandParam kSnap[] = {{"enabled", "bool", "snapping on or off", false}, {"move", "number", "metres a move snaps to (0.25)", false}, {"rotate", "number", "degrees a rotation snaps to (15)", false}, {"world", "bool", "moves land on the world grid instead of counting from the drag's start (along the world's axes)", false}, {"surface", "bool", "a drag of the move gizmo's centre sets the selection onto the surface under the pointer (Shift does it for one drag)", false}, {"align", "bool", "on a surface the selection turns along its normal", false}, {"scale", "number", "the step a scale factor snaps to (0.1)", false}};
+constexpr CommandParam kSnap[] = {{"enabled", "bool", "snapping on or off", false}, {"move", "number", "metres a move snaps to (0.25)", false}, {"rotate", "number", "degrees a rotation snaps to (15)", false}, {"world", "bool", "moves land on the world grid instead of counting from the drag's start (along the world's axes)", false}, {"surface", "bool", "a drag of the move gizmo's centre sets the selection onto the surface under the pointer (Shift does it for one drag)", false}, {"align", "bool", "on a surface the selection turns along its normal", false}, {"scale", "number", "the step a scale factor snaps to (0.1)", false}, {"pixel", "bool", "2D drags land on whole artwork pixels from the scene's 2D camera", false}, {"cell", "bool", "2D drags land on the chosen tile layer's cell grid", false}, {"neighbour", "bool", "2D drags snap to edges, centres and pivots of nearby sprites with guide lines", false}};
 constexpr CommandParam kOverlays[] = {{"enabled", "bool", "overlays on or off", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
 constexpr CommandParam kDrawMode[] = {{"mode", "string", "scene view draw mode (shaded, wireframe, shaded-wireframe, unlit, lighting, overdraw, normals, roughness, metallic, ao, motion, lod, mip); omitted queries the current mode", false}};
 constexpr CommandParam kPivot[] = {{"mode", "string", "pivot or center", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false}};
@@ -2335,6 +2335,9 @@ Value tools_state(const Session& s) {
     snap.emplace_back("world", Value(s.snap.world));
     snap.emplace_back("surface", Value(s.snap.surface));
     snap.emplace_back("align", Value(s.snap.align));
+    snap.emplace_back("pixel", Value(s.snap.pixel));
+    snap.emplace_back("cell", Value(s.snap.cell));
+    snap.emplace_back("neighbour", Value(s.snap.neighbour));
     o.emplace_back("snap", Value(std::move(snap)));
     o.emplace_back("overlays", Value(s.overlays));
     o.emplace_back("draw_mode", Value(s.draw_mode));
@@ -2361,7 +2364,7 @@ CommandResult tool_rect(Session& s, const CommandArgs&) { return set_tool(s, "re
 CommandResult tool_transform(Session& s, const CommandArgs&) { return set_tool(s, "transform"); }
 CommandResult view_snap(Session& s, const CommandArgs& a) {
     const ToolChange change(s);
-    for (const auto& [key, field] : {std::pair<const char*, bool*>{"enabled", &s.snap.enabled}, {"world", &s.snap.world}, {"surface", &s.snap.surface}, {"align", &s.snap.align}})
+    for (const auto& [key, field] : {std::pair<const char*, bool*>{"enabled", &s.snap.enabled}, {"world", &s.snap.world}, {"surface", &s.snap.surface}, {"align", &s.snap.align}, {"pixel", &s.snap.pixel}, {"cell", &s.snap.cell}, {"neighbour", &s.snap.neighbour}})
         if (const Value* v = a.get(key)) { if (v->type() != core::json::Type::Bool) return CommandResult::fail(std::string(key) + " is true or false"); *field = v->as_bool(); }
     for (const auto& [key, field] : {std::pair<const char*, float*>{"move", &s.snap.move}, {"rotate", &s.snap.rotate}, {"scale", &s.snap.scale}})
         if (const Value* v = a.get(key)) { if (!v->is_number() || !(v->as_double() > 0) || !std::isfinite(v->as_double())) return CommandResult::fail(std::string(key) + " is a positive number"); *field = static_cast<float>(v->as_double()); }
@@ -3590,6 +3593,7 @@ void link_script_editor_commands() noexcept;  // script_editor_commands.cpp: scr
 void link_tool_editor_commands() noexcept;  // tool_editor_commands.cpp: tools.list, tools.run, tools.menu
 void link_debug_editor_commands() noexcept;   // debug_editor_commands.cpp: debug.targets
 void link_helpers_commands() noexcept;       // helpers.cpp: view.helpers
+void link_scene_2d_commands() noexcept;      // scene_2d_overlay.cpp: rect.size
 void link_view_look_commands() noexcept;     // view_look.cpp: view.effects, view.brightness
 void link_edit_marks_commands() noexcept;    // edit_marks.cpp: view.hide, view.lock and their kin
 void link_game_view_commands() noexcept;     // game_view.cpp: game.*
@@ -3606,7 +3610,7 @@ void link_arrange_editor_commands() noexcept;   // arrange_commands.cpp: transfo
 void link_aa_editor_commands() noexcept;
 void link_sequence_render_commands() noexcept;
 void link_sequence_editor_commands() noexcept;
-void link_builtin_editor_commands() noexcept { link_scene_tool_commands(); link_object_brush_commands(); link_project_setting_commands(); platform::link_output_commands(); link_aa_editor_commands(); link_sequence_editor_commands(); link_sequence_render_commands(); link_helpers_commands(); link_view_look_commands(); link_annotate_editor_commands(); link_arrange_editor_commands(); link_terrain_editor_commands(); link_terrain_copy_commands(); link_terrain_tool_commands(); link_vegetation_editor_commands(); link_splash_editor_commands(); link_build_editor_commands(); link_shader_globals_commands(); link_localisation_editor_commands(); link_audio_editor_commands(); link_decal_editor_commands(); link_reflections_editor_commands(); link_sprite_editor_commands(); link_sprite_atlas_editor_commands(); link_blender_commands(); link_layout_commands(); link_csg_editor_commands(); link_physics_editor_commands(); link_navigation_editor_commands(); link_spline_editor_commands(); link_ar_editor_commands(); link_water_editor_commands(); link_world_editor_commands(); link_sim_editor_commands(); link_geo_editor_commands(); link_run_editor_commands(); link_shadergraph_editor_commands(); link_net_editor_commands(); link_vfx_editor_commands(); link_animation_editor_commands(); link_script_editor_commands(); link_tool_editor_commands(); link_debug_editor_commands(); link_game_view_commands(); link_edit_marks_commands(); link_model_editor_commands(); link_impostor_editor_commands(); link_operation_editor_commands(); link_package_editor_commands(); link_device_editor_commands(); link_engine_part_commands(); }
+void link_builtin_editor_commands() noexcept { link_scene_tool_commands(); link_object_brush_commands(); link_project_setting_commands(); platform::link_output_commands(); link_aa_editor_commands(); link_sequence_editor_commands(); link_sequence_render_commands(); link_helpers_commands(); link_scene_2d_commands(); link_view_look_commands(); link_annotate_editor_commands(); link_arrange_editor_commands(); link_terrain_editor_commands(); link_terrain_copy_commands(); link_terrain_tool_commands(); link_vegetation_editor_commands(); link_splash_editor_commands(); link_build_editor_commands(); link_shader_globals_commands(); link_localisation_editor_commands(); link_audio_editor_commands(); link_decal_editor_commands(); link_reflections_editor_commands(); link_sprite_editor_commands(); link_sprite_atlas_editor_commands(); link_blender_commands(); link_layout_commands(); link_csg_editor_commands(); link_physics_editor_commands(); link_navigation_editor_commands(); link_spline_editor_commands(); link_ar_editor_commands(); link_water_editor_commands(); link_world_editor_commands(); link_sim_editor_commands(); link_geo_editor_commands(); link_run_editor_commands(); link_shadergraph_editor_commands(); link_net_editor_commands(); link_vfx_editor_commands(); link_animation_editor_commands(); link_script_editor_commands(); link_tool_editor_commands(); link_debug_editor_commands(); link_game_view_commands(); link_edit_marks_commands(); link_model_editor_commands(); link_impostor_editor_commands(); link_operation_editor_commands(); link_package_editor_commands(); link_device_editor_commands(); link_engine_part_commands(); }
 }  // namespace jage::editor
 
 using namespace jage::editor;
@@ -3707,7 +3711,7 @@ JAGE_EDITOR_COMMAND("tool.rotate", "Rotate Tool", "View", "E", "the rotate gizmo
 JAGE_EDITOR_COMMAND("tool.scale", "Scale Tool", "View", "R", "the scale gizmo: an axis handle each and uniform scale at the centre (gizmo.drag)", kNone, &tool_scale, false, false, false, None);
 JAGE_EDITOR_COMMAND("tool.rect", "Rect Tool", "View", "T", "the rect gizmo: the selection's bounds in the axis plane facing the camera, edges and corners resize, inside moves, outside a corner rotates", kNone, &tool_rect, false, false, false, None);
 JAGE_EDITOR_COMMAND("tool.transform", "Transform Tool", "View", "Y", "move arrows and planes, rotate rings and uniform scale in one gizmo", kNone, &tool_transform, false, false, false, None);
-JAGE_EDITOR_COMMAND("view.snap", "Snapping", "View", "", "gizmo snapping: on or off and the move (m), rotate (degrees) and scale steps; Command (Ctrl) during a drag inverts it", kSnap, &view_snap, false, false, false, None);
+JAGE_EDITOR_COMMAND("view.snap", "Snapping", "View", "", "gizmo snapping: on or off, move (m), rotate (degrees), scale steps, and 2D pixel, cell and neighbour snapping; Command (Ctrl) during a drag inverts it", kSnap, &view_snap, false, false, false, None);
 JAGE_EDITOR_COMMAND("view.overlays", "Overlays", "View", "", "the scene view's grid and selection outline on or off; off, a frame shows only what the game's renderer draws", kOverlays, &view_overlays, false, false, false, None);
 JAGE_EDITOR_COMMAND("view.draw_mode", "Draw Mode", "View", "", "sets or queries the scene view draw mode (shaded, wireframe, shaded-wireframe, unlit, lighting, overdraw, normals, roughness, metallic, ao, motion, lod, mip, texel-density, shadow-cascades); does not change the game view", kDrawMode, &view_draw_mode, false, false, false, None);
 JAGE_EDITOR_COMMAND("tool.get", "Scene Tools", "View", "", "the active tool, the handle position and the handle space", kNone, &tool_get, false, false, false, None);

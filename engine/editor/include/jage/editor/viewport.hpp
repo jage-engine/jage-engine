@@ -448,7 +448,10 @@ private:
         std::uint64_t holds = 0, clock = 0, globals = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
-        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false;
+        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false;
+        int game_pixels_zoom = 0;
+        float gp_cam[3] = {};
+        std::string game_pixels_preset;
         ViewEffectSet effects{};
         bool fixed_brightness = false;
         ExposureChoice exposure = ExposureChoice::Scene;
