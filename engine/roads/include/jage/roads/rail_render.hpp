@@ -12,7 +12,7 @@ struct RailDraws {
     std::vector<std::uint64_t> meshes;
 
     void release(renderer::Renderer& renderer, ecs::World& world) {
-        for (auto e : entities) world.destroy(e);
+        for (auto e : entities) if (world.alive(e)) world.destroy(e);
         for (auto id : meshes) renderer.destroy_mesh(id);
         entities.clear();
         meshes.clear();

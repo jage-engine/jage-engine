@@ -51,7 +51,7 @@ target_link_libraries(jage_player PRIVATE jage_player_input jage::spline)
 # the renderer twins of water, weather, AR, terrain, CSG, splines and cloth draw through every renderer; the server profile has none
 set(JAGE_PLAYER_RENDER_TWINS "")
 if(NOT JAGE_PROFILE STREQUAL "server")
-    set(JAGE_PLAYER_RENDER_TWINS jage_character_camera jage_water_render jage_weather_render jage_ar_render jage_terrain_render jage_vegetation_render jage_csg_render jage_spline_render jage_tween_present jage_sequencer_present jage_cloth_render)
+    set(JAGE_PLAYER_RENDER_TWINS jage_character_camera jage_water_render jage_weather_render jage_ar_render jage_terrain_render jage_vegetation_render jage_csg_render jage_spline_render jage_roads_render jage_tween_present jage_sequencer_present jage_cloth_render)
     target_link_libraries(jage_player PUBLIC jage_video_present jage::water_render jage::weather_render jage::ar_render jage::terrain_render jage::vegetation_render jage::tween_present jage::sequencer_present)
     target_compile_definitions(jage_player PRIVATE JAGE_PLAYER_RENDER_TWINS=1)
     target_compile_definitions(jage_player PUBLIC JAGE_PLAYER_TERRAIN=1)

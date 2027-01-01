@@ -109,6 +109,20 @@ namespace Jage
             handle = 0;
         }
 
+#if JAGE_ENGINE_SERVICES
+        /// <summary>Show the departure in the presented world and stream cells around the eye. Call every frame.</summary>
+        public unsafe bool Show(World world, Vec3d eye, double seconds)
+        {
+            if (!Ok || !Engine.Attached) return false;
+            Span<byte> query = stackalloc byte[256];
+            Span<byte> reply = stackalloc byte[8];
+            if (!System.Text.Unicode.Utf8.TryWrite(query, CultureInfo.InvariantCulture,
+                $"[{handle},{eye.x:R},{eye.y:R},{eye.z:R},{seconds:R}]", out int size)) return false;
+            fixed (byte* service = "rail-view"u8, input = query, output = reply)
+                return Engine.Api->module_request(world.Checked, service, 9, input, (uint)size, output, 8) == 4 && reply[0] == 't';
+        }
+#endif
+
         private ref struct Row
         {
             private Utf8JsonReader reader;

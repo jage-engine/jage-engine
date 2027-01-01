@@ -7,10 +7,6 @@
 
 namespace jage::roads::detail {
 namespace {
-struct Departure {
-    Railway railway;
-    std::vector<RailRoute> routes;
-};
 struct Departures {
     std::mutex mutex;
     std::map<std::uint64_t,std::shared_ptr<const Departure>> entries;
@@ -79,6 +75,8 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
     Value result = Object{{"tracks",std::move(tracks)},{"switches",std::move(switches)},
                           {"trains",std::move(trains)},{"crossings",std::move(crossings)}};
     if (keep && !has_errors(problems)) {
+        state->network = d;
+        state->ground = ground;
         auto& table = departures();
         std::lock_guard guard(table.mutex);
         if (table.entries.size() >= 128) {
@@ -90,6 +88,13 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
         result.set("handle",id);
     }
     return result;
+}
+
+std::shared_ptr<const Departure> rail_departure(std::uint64_t id) {
+    auto& table = departures();
+    std::lock_guard guard(table.mutex);
+    const auto found = table.entries.find(id);
+    return found == table.entries.end() ? nullptr : found->second;
 }
 
 bool rail_release(std::uint64_t id) {
@@ -119,13 +124,7 @@ std::uint32_t rail_sample(scripting::TextOutput out, Text request) {
     double seconds = 0, before = 0;
     if (!read_field(id,',') || !read_field(train,',') || !read_field(index,',') || !read_field(seconds,',') ||
         !read_field(before,']') || p != end || !(seconds >= 0 && seconds <= 1e10 && before >= 0 && before <= seconds)) return fail();
-    std::shared_ptr<const Departure> state;
-    {
-        auto& table = departures();
-        std::lock_guard guard(table.mutex);
-        const auto found = table.entries.find(id);
-        if (found != table.entries.end()) state = found->second;
-    }
+    const auto state = rail_departure(id);
     if (!state || train >= state->routes.size()) return fail();
     const auto& route = state->routes[train];
     if (index >= route.service.cars) return fail();

@@ -1,0 +1,224 @@
+// source: own, manual 60 "Railways in Play"
+#include "rail_service.hpp"
+#include "jage/roads/rail_render.hpp"
+#include "jage/jobs/jobs.hpp"
+#include "jage/scripting/service.hpp"
+#include <atomic>
+#include <charconv>
+#include <mutex>
+
+namespace jage::roads {
+namespace {
+using detail::Departure;
+struct Request {
+    std::uint64_t id = 0;
+    RailPoint eye;
+    double seconds = 0;
+};
+std::mutex requests_mutex;
+std::map<std::uint64_t,Request> requests;
+
+std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text, std::uint32_t size) {
+    if (!world || !text || size < 2 || size > 256 || text[0] != '[') return out.copy("false");
+    const char* p = text+1;
+    const auto* end = text+size;
+    const auto field = [&](auto& value, char delimiter) {
+        const auto read = std::from_chars(p,end,value);
+        if (read.ec != std::errc{} || read.ptr == end || *read.ptr != delimiter) return false;
+        p = read.ptr+1;
+        return true;
+    };
+    Request request;
+    auto& eye = request.eye;
+    if (!field(request.id,',') || !field(eye.x,',') || !field(eye.y,',') || !field(eye.z,',') || !field(request.seconds,']') ||
+        p != end || !(request.seconds >= 0 && request.seconds <= 1e10 && std::abs(eye.x) <= 1e9 && std::abs(eye.z) <= 1e9 &&
+                      std::abs(eye.y) <= 1e9) || !detail::rail_departure(request.id)) return out.copy("false");
+    const auto id = scripting::world_of(world).id();
+    std::lock_guard lock(requests_mutex);
+    requests[id] = request;
+    return out.copy("true");
+}
+
+struct Delivery {
+    std::atomic<bool> ready{false};
+    RailMeshes cells;
+    RailChunk street;
+    Problems problems;
+    RailPoint eye;
+    bool ok = false;
+};
+
+struct Display {
+    const ecs::World* owner = nullptr;
+    std::uint64_t id = 0;
+    std::shared_ptr<Delivery> pending;
+    std::map<RailCell,RailDraws> cells;
+    RailDraws street, train;
+    RailPoint eye;
+    bool loaded = false, failed = false;
+    double shown = -1;
+
+    void release(renderer::Renderer& renderer, ecs::World* world) {
+        const auto drop = [&](RailDraws& draws) {
+            if (world) draws.release(renderer,*world);
+            else for (auto mesh : draws.meshes) renderer.destroy_mesh(mesh);
+        };
+        for (auto& [key,draws] : cells) drop(draws);
+        drop(street);
+        drop(train);
+    }
+
+    void start(std::shared_ptr<const Departure> state, RailPoint position) {
+        if (!jobs::started()) return;
+        pending = std::make_shared<Delivery>();
+        pending->eye = position;
+        jobs::JobDesc job;
+        job.name = "railway cells";
+        job.subsystem = "roads";
+        job.background = job.top_level = true;
+        job.fn = [work = pending,state = std::move(state),first = !loaded] {
+            RailView view;
+            view.eye = work->eye;
+            const auto& r = state->railway;
+            work->ok = rail_meshes(r,view,work->cells,work->problems);
+            if (first && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
+                auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
+                auto& street = work->street;
+                street.origin = {static_cast<double>(surface.origin_x),static_cast<double>(surface.origin_y),static_cast<double>(surface.origin_z)};
+                auto& all = street.batches[static_cast<std::size_t>(RailMaterial::concrete)];
+                for (auto& batch : surface.batches) {
+                    const auto offset = static_cast<std::uint32_t>(all.vertices.size());
+                    all.vertices.insert(all.vertices.end(),batch.vertices.begin(),batch.vertices.end());
+                    for (auto i : batch.indices) all.indices.push_back(i+offset);
+                }
+            }
+            work->ready.store(true,std::memory_order_release);
+        };
+        jobs::run(std::move(job));
+    }
+
+    void update(renderer::Renderer& renderer, ecs::World& world, RailMaterials& materials,
+                const std::shared_ptr<const Departure>& state, const Request& request) {
+        if (failed) return;
+        if (pending && pending->ready.load(std::memory_order_acquire)) {
+            auto result = std::move(pending);
+            for (const auto& issue : result->problems) core::emit(core::Severity::Warning,"roads",issue.sentence);
+            if (!result->ok) { failed = true; return; }
+            shown = -1;
+            for (auto it = cells.begin(); it != cells.end();) {
+                if (result->cells.contains(it->first)) { ++it; continue; }
+                it->second.release(renderer,world);
+                it = cells.erase(it);
+            }
+            for (const auto& [key,chunk] : result->cells) {
+                auto& draw = cells[key];
+                if (!materials.upload(renderer,world,chunk,draw)) return;
+            }
+            if (!loaded && !materials.upload(renderer,world,result->street,street)) return;
+            eye = result->eye;
+            loaded = true;
+        }
+        if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 64 || std::abs(eye.z-request.eye.z) >= 64))
+            start(state,request.eye);
+        if (!loaded || shown == request.seconds) return;
+        const auto& railway = state->railway;
+        RailChunk chunk;
+        chunk.origin = eye;
+        for (const auto& route : state->routes) {
+            const auto travel = route.motion(request.seconds).travel;
+            for (std::size_t n = 0; n < route.service.cars; ++n) {
+                const auto p = railway.at(route,travel+route.train_length()-10-20*static_cast<double>(n)).centre;
+                if (std::abs(p.x-eye.x) <= 5000 && std::abs(p.z-eye.z) <= 5000)
+                    rail_car_mesh(railway,route,n,travel,chunk);
+            }
+        }
+        if (train.meshes.size() != chunk.draws()) {
+            if (materials.upload(renderer,world,chunk,train)) shown = request.seconds;
+            return;
+        }
+        std::size_t next = 0;
+        for (const auto& batch : chunk.batches) {
+            if (batch.indices.empty()) continue;
+            const auto entity = train.entities[next];
+            auto* mesh = renderer.dynamic_mesh(train.meshes[next++]);
+            if (!world.alive(entity) || !mesh || !street_mesh(batch,*mesh)) {
+                train.release(renderer,world);
+                return;
+            }
+            world.get<scene::Transform>(entity)->position = rail_position(eye);
+        }
+        shown = request.seconds;
+    }
+};
+
+class RailSource final : public renderer::ProceduralSource {
+    renderer::Renderer& renderer_;
+    RailMaterials materials_;
+    std::map<std::uint64_t,Display> displays_;
+public:
+    explicit RailSource(renderer::Renderer& renderer) : renderer_(renderer) {}
+    ~RailSource() override {
+        for (auto& [key,display] : displays_) display.release(renderer_,nullptr);
+        if (materials_.sleeper) renderer_.destroy_mesh(materials_.sleeper);
+    }
+    void collect(renderer::Renderer&, const renderer::ProceduralView&, std::vector<renderer::ProceduralDraw>&) override {}
+    void record(renderer::Renderer&, const renderer::ProceduralView&, std::vector<rendergraph::ResourceUse>&) override {}
+    bool draws_nothing(ecs::World& world) const override {
+        std::lock_guard lock(requests_mutex);
+        return !requests.contains(world.id()) && !displays_.contains(world.id());
+    }
+    void begin_frame(renderer::Renderer& renderer, ecs::World& world, const renderer::RenderSettings&) override {
+        const auto id = world.id();
+        Request request;
+        {
+            std::lock_guard lock(requests_mutex);
+            const auto found = requests.find(id);
+            if (found != requests.end()) request = found->second;
+        }
+        if (!request.id && displays_.empty()) return;
+        const auto state = detail::rail_departure(request.id);
+        for (auto it = displays_.begin(); it != displays_.end();) {
+            const bool mine = it->first == id;
+            if (mine ? state && it->second.id == request.id : ecs::world_alive(it->second.owner)) { ++it; continue; }
+            it->second.release(renderer,mine ? &world : nullptr);
+            if (!mine) {
+                std::lock_guard lock(requests_mutex);
+                requests.erase(it->first);
+            }
+            it = displays_.erase(it);
+        }
+        if (!state) {
+            std::lock_guard lock(requests_mutex);
+            const auto it = requests.find(id);
+            if (it != requests.end() && it->second.id == request.id) requests.erase(it);
+            return;
+        }
+        if (!materials_.sleeper && !materials_.bind(renderer,0x71a10fbc93132c00ull)) return;
+        auto& display = displays_[id];
+        display.owner = &world;
+        display.id = request.id;
+        display.update(renderer,world,materials_,state,request);
+    }
+};
+
+std::mutex sources_mutex;
+std::map<renderer::Renderer*,std::unique_ptr<RailSource>> sources;
+
+void extension(renderer::Renderer& renderer, bool attach) {
+    std::lock_guard lock(sources_mutex);
+    if (attach) {
+        auto& entry = sources[&renderer];
+        if (entry) return;
+        entry = std::make_unique<RailSource>(renderer);
+        renderer.add_procedural_source(entry.get());
+    } else if (const auto it = sources.find(&renderer); it != sources.end()) {
+        renderer.remove_procedural_source(it->second.get());
+        sources.erase(it);
+    }
+}
+
+[[maybe_unused]] const bool installed = (renderer::register_renderer_extension(&extension),true);
+}  // namespace
+}  // namespace jage::roads
+
+JAGE_SCRIPT_SERVICE("rail-view","Display a prepared railway at the simulation time (manual 60)",&jage::roads::show);

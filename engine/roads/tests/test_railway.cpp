@@ -196,6 +196,9 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         RailChunk chunk;
         rail_train_mesh(r,route,0,chunk);
         JAGE_CHECK(chunk.triangles() > 200*service.cars);
+        RailChunk visible;
+        for (std::size_t i = 0; i < service.cars; ++i) rail_car_mesh(r,route,i,0,visible);
+        JAGE_CHECK(visible.triangles() == chunk.triangles() && visible.draws() == chunk.draws());
     }
 }
 JAGE_TEST(railway, both_routes_ride_the_drawn_heads_across_the_switch) {

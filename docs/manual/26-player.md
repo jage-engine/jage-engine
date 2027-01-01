@@ -2186,3 +2186,7 @@ that updates a world more than once keeps a `TileStreamer`, which plans as the s
 
 The generated `TileResident2D` roots belong to the engine. Edit the sources
 in chapter 11.
+
+### Railway presentation
+
+A game can present the prepared train routes of a world with [Railway.Show](60-roads.md#railways-in-play). The player and editor link the same renderer extension. It draws before extraction, including in an offscreen run.

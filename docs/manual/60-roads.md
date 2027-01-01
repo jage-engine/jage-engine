@@ -586,3 +586,9 @@ Choose **Draw** and **Railway**. With road snapping on, click a through track to
 Use **Move** to select a track. The **Railway** card controls gauge, cant limit, transition, sleeper and joint distances, wire, suspension and gates. At free ends choose a buffer. At attached ends choose whether to divert. A green stroke marks the selected route. For a platform choose **From** and **To** on the Section card and a side under **Platform**. Set its height and offset. Choose **None** to remove it.
 
 Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Stops (m)** as a list like `[120,350]` and **Dwell (s)**. Type a time in **Preview (s)** to see every car at that second. The first car uses the selection colour. This control runs `roads.train` with `seconds`. The time belongs to the view. Edits to the timetable go through `roads.edit` and undo with the network.
+
+### Railways in Play
+
+On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the eye in world metres and the same simulation time as for `Sample`. One departure set supplies all trains for that world. The rail-view service belongs to the client renderer. It keeps only the reference number of the latest departure. Disposing that departure retires the draws on the next frame.
+
+The renderer requests track cells on a background job when the eye moves 64 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.

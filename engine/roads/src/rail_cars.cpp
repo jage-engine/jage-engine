@@ -63,6 +63,14 @@ void coach(Painter paint, const RailCar& car, const RailTrack& track) {
 }
 }  // namespace
 
+void rail_car_mesh(const Railway& r, const RailRoute& route, std::size_t index, double travel, RailChunk& out) {
+    if (route.legs.empty() || index >= route.service.cars) return;
+    Painter paint{out};
+    const auto car = r.car(route,index,travel,travel);
+    if (index) paint.beam(Mat::metal,dark,r.car(route,index-1,travel,travel).rear,car.front,0.21,0.18);
+    coach(paint,car,r.tracks[route.service.start]);
+}
+
 void rail_train_mesh(const Railway& r, const RailRoute& route, double travel, RailChunk& out) {
     if (route.legs.empty()) return;
     Painter paint{out};
