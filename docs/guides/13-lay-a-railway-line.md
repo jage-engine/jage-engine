@@ -34,7 +34,7 @@ Run `jage network railway roads/station.network.json 14` from the project folder
 
 ## Run in Play
 
-For a project with a single hand file, copy its saved text to `assets/data/station.json` and run `jage assets scan --project .`. For a network with surveys use the combined `network` object from `jage network show`. Keep the authoring file in Roads.
+For a project with a single hand file, copy its saved text to `assets/data/station.json` and run `jage assets scan --project .`. For a network with surveys use the combined `network` object from `jage network show`. Keep the authoring file in Roads. For project kinds pass their way kind JSON texts after the ground height, for example `Railway.Build(text, 0, wiredKind)`.
 
 Register a presentation system with `game.Add(new Station());` in your game's `Setup`. Add this class to a file in `source/`. Put the camera beside the station facing the track. Replace the eye position below with the camera position in your scene.
 

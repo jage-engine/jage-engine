@@ -75,6 +75,14 @@ namespace ServicesFixture
             using var narrow = Railway.Build(r.Args[0].Replace("-4.5", "-1.0"));
             r.Put("narrow", !narrow.Ok && narrow.Available && narrow.Trains.Length == 1 &&
                 narrow.Report.Contains("Move loop farther from main to make room for a switch."));
+            const string kind = """
+                {"format":"jage-waykind","version":1,"name":"wired","rail":{"gauge":1.2},
+                 "strips":[{"type":"overhead","width":1},{"type":"track","use":"rail","width":3.6}]}
+                """;
+            var custom = new RailPlan(r.Args[0].Replace("railway", "wired"));
+            using var wired = custom.Dispatch(0, kind);
+            r.Put("wired", wired.Ok && wired.Report.Contains("\"overhead\":true") &&
+                wired.Sample(0, 0, 0, 0, out var car) && Math.Abs((car.First.Left-car.First.Right).Length-1.272) < 0.00001);
             var plan = new RailPlan(r.Args[0]);
             bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true)
                 && plan.SetWoodenSleepers("loop", true) && !plan.SetWoodenSleepers("missing", true);

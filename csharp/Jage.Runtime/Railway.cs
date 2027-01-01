@@ -77,7 +77,7 @@ namespace Jage
             return true;
         }
 
-        public Railway Dispatch(double ground = 0) => Railway.Build(Network, ground);
+        public Railway Dispatch(double ground = 0, params string[] kinds) => Railway.Build(Network, ground, kinds);
     }
 
     /// <summary>Routes reserved at departure. Build on a worker and dispose when the last train has cleared.</summary>
@@ -109,9 +109,12 @@ namespace Jage
         }
 
         /// <summary>Prepare all routes once, using the given ground for points without fixed heights.</summary>
-        public static Railway Build(string network, double ground = 0)
+        public static Railway Build(string network, double ground = 0, params string[] kinds)
         {
             var request = new JsonObject { ["op"] = "railway", ["network"] = network, ["ground"] = ground, ["keep"] = true };
+            var list = new JsonArray();
+            foreach (var kind in kinds) list.Add(JsonValue.Create(kind));
+            request["kinds"] = list;
             return new Railway(Roads.Request(request.ToJsonString()));
         }
 

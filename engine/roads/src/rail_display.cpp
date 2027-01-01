@@ -253,7 +253,7 @@ struct Display {
                     if (!it->second[i].prepare(parts[i])) work->ok = false;
             }
             if (!same && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
-                auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
+                auto surface = build_street(state->network,state->kinds,[&](XZ) { return state->ground; },work->problems);
                 if (!work->street.prepare(rail_street(surface))) work->ok = false;
             }
             work->ready.store(true,std::memory_order_release);

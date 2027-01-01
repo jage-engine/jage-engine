@@ -47,6 +47,7 @@ struct Departure {
     Railway railway;
     std::vector<RailRoute> routes;
     Document network;
+    std::vector<Kind> kinds;
     std::string layout;
     double ground = 0;
 };

@@ -88,6 +88,8 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
             std::erase_if(way.extra,[](const auto& pair) { return pair.first == "rail" && pair.second.as_object().empty(); });
         }
         state->layout = compact(encode(layout));
+        state->kinds.assign(kinds.begin(),kinds.end());
+        for (const auto& kind : kinds) state->layout += write_kind(kind);
         auto& table = departures();
         std::lock_guard guard(table.mutex);
         if (table.entries.size() >= 128) {

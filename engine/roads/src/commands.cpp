@@ -408,9 +408,25 @@ std::uint32_t service(scripting::TextOutput out, JageWorld*, const char* data, s
             survey_id(letter[0],str(r,"source"),get(r,"number").as_uint(),static_cast<std::uint32_t>(get(r,"part").as_uint()));
         return out.copy(write_line(Object{{"ok",!id.empty()},{"id",id}}));
     }
+    std::vector<Kind> kinds;
+    if (op == "railway" && r.find("kinds")) {
+        const auto& list = get(r,"kinds");
+        if (!array(list) || list.as_array().size() > 256)
+            Fields{r,"request",problems}.bad("kinds","an array of at most 256 way kinds");
+        else for (const auto& row : list.as_array()) {
+            Kind kind;
+            if (!read_kind(string(row) ? row.as_string() : write_line(row),kind,problems)) break;
+            if (find_kind(kind.name,kinds)) {
+                problems.push_back({kind.name,"name","Use a distinct project kind name."});
+                break;
+            }
+            kinds.push_back(std::move(kind));
+        }
+        if (has_errors(problems)) return out.copy(write_line(result(problems)));
+    }
     Document hand;
     const auto load = [&](const Value& v, Document& d) {
-        return read(string(v) ? v.as_string() : write_line(v),d,problems);
+        return read(string(v) ? v.as_string() : write_line(v),d,problems,kinds);
     };
     if (op == "import") {
         SurveyInput input;
@@ -446,12 +462,12 @@ std::uint32_t service(scripting::TextOutput out, JageWorld*, const char* data, s
     }
     if (op == "edit" && !edit(hand,get(r,"edit"),problems,{},surveys)) return out.copy(write_line(result(problems)));
     if (!one(op,{"edit","line","check","show","reconcile","street","barriers","railway"})) Fields{r,"request",problems}.bad("op","a road operation");
-    const auto d = reconcile(hand,surveys,problems);
+    const auto d = reconcile(hand,surveys,problems,kinds);
     if (op == "check") check_features(d,{},problems);
     if (op == "barriers") return out.copy(write_line(barriers(d,{},problems,&r)));
     if (op == "railway") {
         const bool keep = get(r,"keep").as_bool() && out.owned != nullptr;
-        return out.copy(write_line(railway_result(d,{},problems,get(r,"ground").as_double(),get(r,"seconds").as_double(),keep)));
+        return out.copy(write_line(railway_result(d,kinds,problems,get(r,"ground").as_double(),get(r,"seconds").as_double(),keep)));
     }
     if (op == "street") return out.copy(write_line(street_result(d,{},problems,get(r,"ground").as_double())));
     if (op == "line") return out.copy(write_line(query(r,d,problems)));
