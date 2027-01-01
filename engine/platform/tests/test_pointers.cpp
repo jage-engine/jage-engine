@@ -317,19 +317,19 @@ JAGE_TEST(pointers, pen_state_edges_sanitization_and_uncoalesced_pointer_events_
     pen.radius = -4.0f;
     pen.tilt_x = -0.4f;
     pen.tilt_y = 0.3f;
-    pen.barrel = true;
+    pen.barrel = pen.upper = true;
     p::inject_pen(0, pen);
     poll_at(400);
     ps = p::pen_snapshot();
     JAGE_CHECK(ps.contact && ps.tip && !ps.eraser && ps.barrel && std::fabs(ps.pressure - 0.7f) < 1e-5f && ps.radius == 0.0f);
-    JAGE_CHECK(p::pen_tip_pressed() && p::pen_barrel_pressed() && !p::pen_eraser_pressed());
+    JAGE_CHECK(p::pen_tip_pressed() && p::pen_barrel_pressed() && p::pen_upper_pressed() && !p::pen_eraser_pressed());
     JAGE_CHECK(p::active_device_class() == p::DeviceClass::KeyboardMouse);
 
     pen.phase = p::TouchPhase::Ended;
-    pen.barrel = false;
+    pen.barrel = pen.upper = false;
     p::inject_pen(0, pen);
     poll_at(500);
-    JAGE_CHECK(!p::pen_snapshot().contact && p::pen_tip_released() && p::pen_barrel_released());
+    JAGE_CHECK(!p::pen_snapshot().contact && p::pen_tip_released() && p::pen_barrel_released() && p::pen_upper_released());
 
     pen.phase = p::TouchPhase::Began;
     pen.eraser = true;

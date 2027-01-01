@@ -667,7 +667,8 @@ namespace Jage.UI
 
         /// <summary>input as a host or a test delivers it (screen panels also take the platform's input frame by themselves) touch: a finger or pen, which drags a scroll view's content</summary>
         public void Pointer(uint kind, Vec2 at, int button = 0, Vec2 wheel = default, bool touch = false, uint pointerId = 0,
-            float pressure = 0f, float radius = 0f, Vec2 tilt = default, Jage.Input.PointerType pointerType = Jage.Input.PointerType.Mouse, bool isEraser = false)
+            float pressure = 0f, float radius = 0f, Vec2 tilt = default, Jage.Input.PointerType pointerType = Jage.Input.PointerType.Mouse, bool isEraser = false,
+            bool isBarrel = false, bool isUpper = false, float turn = 0f)
         {
             uint ptype = (uint)pointerType;
             if (touch && pointerType == Jage.Input.PointerType.Mouse) ptype = Abi.JAGE_POINTER_TOUCH;
@@ -676,7 +677,8 @@ namespace Jage.UI
                 kind = kind, panel_x = at.x, panel_y = at.y, button = button, wheel_x = wheel.x, wheel_y = wheel.y, clicks = 1,
                 modifiers = touch ? Abi.JAGE_MOD_TOUCH : 0u,
                 pressure = pressure, radius = radius, tilt_x = tilt.x, tilt_y = tilt.y,
-                pointer_type = ptype, pointer_flags = isEraser ? Abi.JAGE_POINTER_ERASER : 0u,
+                pointer_type = ptype, pointer_flags = (isEraser ? Abi.JAGE_POINTER_ERASER : 0u) | (isBarrel ? Abi.JAGE_POINTER_BARREL : 0u) | (isUpper ? Abi.JAGE_POINTER_UPPER : 0u),
+                turn = turn,
             };
             Engine.Api->ui_document_pointer_id(Id, &e, pointerId);
         }
@@ -1290,6 +1292,9 @@ namespace Jage.UI
         public Vec2 Tilt { get; set; }
         public Jage.Input.PointerType PointerType { get; set; } = Jage.Input.PointerType.Mouse;
         public bool IsEraser { get; set; }
+        public bool IsBarrel { get; set; }
+        public bool IsUpper { get; set; }
+        public float Turn { get; set; }
     }
 
     public sealed class PointerEvent : UiEvent
@@ -1307,7 +1312,7 @@ namespace Jage.UI
                 Kind = kind, PointerId = input.PointerId, Button = input.Button,
                 Position = new Vec3(input.Position.x, input.Position.y, 0), ClickCount = input.ClickCount,
                 Pressure = input.Pressure, Radius = input.Radius, Tilt = input.Tilt,
-                PointerType = input.PointerType, IsEraser = input.IsEraser,
+                PointerType = input.PointerType, IsEraser = input.IsEraser, IsBarrel = input.IsBarrel, IsUpper = input.IsUpper, Turn = input.Turn,
             };
         public uint PointerId { get; internal set; }
         public int Button { get; internal set; }
@@ -1323,6 +1328,12 @@ namespace Jage.UI
         public Vec2 Tilt { get; internal set; }
         public Jage.Input.PointerType PointerType { get; internal set; }
         public bool IsEraser { get; internal set; }
+        /// <summary>a pen's side button</summary>
+        public bool IsBarrel { get; internal set; }
+        /// <summary>a pen's second side button</summary>
+        public bool IsUpper { get; internal set; }
+        /// <summary>a pen's, in radians around its own axis</summary>
+        public float Turn { get; internal set; }
     }
 
     public sealed class KeyEvent : UiEvent
@@ -1907,6 +1918,9 @@ namespace Jage.UI
                         Pointer.Tilt = new Vec2(ev->tilt_x, ev->tilt_y);
                         Pointer.PointerType = ev->pointer_type <= Abi.JAGE_POINTER_PEN ? (Jage.Input.PointerType)ev->pointer_type : Jage.Input.PointerType.Mouse;
                         Pointer.IsEraser = (ev->pointer_flags & Abi.JAGE_POINTER_ERASER) != 0;
+                        Pointer.IsBarrel = (ev->pointer_flags & Abi.JAGE_POINTER_BARREL) != 0;
+                        Pointer.IsUpper = (ev->pointer_flags & Abi.JAGE_POINTER_UPPER) != 0;
+                        Pointer.Turn = ev->turn;
                         e.RaisePointer(ev->kind, Pointer);
                         ev->stop = (Pointer.Stopped ? Abi.JAGE_UI_STOP_PROPAGATION : 0u) | (Pointer.Prevented ? Abi.JAGE_UI_PREVENT_DEFAULT : 0u);
                         break;
@@ -1938,7 +1952,8 @@ namespace Jage.UI
                         Pointer.Radius = 0f;
                         Pointer.Tilt = default;
                         Pointer.PointerType = Jage.Input.PointerType.Mouse;
-                        Pointer.IsEraser = false;
+                        Pointer.IsEraser = Pointer.IsBarrel = Pointer.IsUpper = false;
+                        Pointer.Turn = 0f;
                         e.RaisePointerCaptureOut(Pointer);
                         break;
                     case Abi.JAGE_UI_CLICK:
@@ -2323,7 +2338,8 @@ namespace Jage.UI
                 uint kind = p.Kind switch { PointerKind.Down => Abi.JAGE_UI_POINTER_DOWN, PointerKind.Up => Abi.JAGE_UI_POINTER_UP, PointerKind.Wheel => Abi.JAGE_UI_WHEEL, PointerKind.Cancel => Abi.JAGE_UI_POINTER_CANCEL, _ => Abi.JAGE_UI_POINTER_MOVE };
                 target.Document?.Pointer(kind, new Vec2(p.Position.x, p.Position.y), p.Button, p.Wheel,
                     touch: p.PointerType != Jage.Input.PointerType.Mouse, pointerId: p.PointerId,
-                    pressure: p.Pressure, radius: p.Radius, tilt: p.Tilt, pointerType: p.PointerType, isEraser: p.IsEraser);
+                    pressure: p.Pressure, radius: p.Radius, tilt: p.Tilt, pointerType: p.PointerType, isEraser: p.IsEraser,
+                    isBarrel: p.IsBarrel, isUpper: p.IsUpper, turn: p.Turn);
                 return;
             }
             if (e is NavigationMoveEvent m)

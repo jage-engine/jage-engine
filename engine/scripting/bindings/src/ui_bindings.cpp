@@ -865,6 +865,8 @@ struct Owner {
     platform::PointerKind kind = platform::PointerKind::Touch;
     bool eraser = false;
     bool held = false, ending = false, cancelled = false;  // ending: released this input frame, still held for the game's reads
+    bool barrel = false, upper = false;
+    float turn = 0.0f;
 };
 
 struct PanelImage {
@@ -899,7 +901,8 @@ struct Doc {
     float last_x = kNoPointer, last_y = kNoPointer;  // where the pointer was last placed, in the layout
     float last_tilt_x = 0.0f, last_tilt_y = 0.0f;
     ui::PointerType last_pointer_type = ui::PointerType::Mouse;
-    bool last_eraser = false;
+    bool last_eraser = false, last_barrel = false, last_upper = false;
+    float last_turn = 0.0f;
     bool pen_hovering = false;
     std::uint32_t mouse_buttons = 0;
     std::map<std::uint64_t, std::uint64_t> uploaded;  // image key, texture version
@@ -1158,7 +1161,7 @@ void sort_documents() {
 
 std::uint32_t modifiers_of(bool shift, bool ctrl, bool alt) { return (shift ? JAGE_MOD_SHIFT : 0u) | (ctrl ? JAGE_MOD_CONTROL : 0u) | (alt ? JAGE_MOD_ALT : 0u); }
 
-static_assert(sizeof(JageUiEvent) == 112);
+static_assert(sizeof(JageUiEvent) == 120);
 static_assert(JAGE_POINTER_MOUSE == static_cast<std::uint32_t>(ui::PointerType::Mouse));
 static_assert(JAGE_POINTER_TOUCH == static_cast<std::uint32_t>(ui::PointerType::Touch));
 static_assert(JAGE_POINTER_PEN == static_cast<std::uint32_t>(ui::PointerType::Pen));
@@ -1194,7 +1197,8 @@ void send_pointer(ui::Element& element, ui::PointerEventRef& p) {
     ev.tilt_x = p.tilt_x;
     ev.tilt_y = p.tilt_y;
     ev.pointer_type = static_cast<std::uint32_t>(p.pointer_type);
-    ev.pointer_flags = p.eraser ? JAGE_POINTER_ERASER : 0u;
+    ev.pointer_flags = (p.eraser ? JAGE_POINTER_ERASER : 0u) | (p.barrel ? JAGE_POINTER_BARREL : 0u) | (p.upper ? JAGE_POINTER_UPPER : 0u);
+    ev.turn = p.turn;
     send(encode(it->second, sl.generation), sl.user, ev);
     p.stopped = (ev.stop & JAGE_UI_STOP_PROPAGATION) != 0;
     p.prevented = (ev.stop & JAGE_UI_PREVENT_DEFAULT) != 0;
@@ -1561,7 +1565,8 @@ constexpr platform::MouseButton kButtons[] = {platform::MouseButton::Left, platf
 struct ContactMeta {
     float pressure = 0.0f, radius = 0.0f, tilt_x = 0.0f, tilt_y = 0.0f;
     platform::PointerKind kind = platform::PointerKind::Touch;
-    bool eraser = false;
+    bool eraser = false, barrel = false, upper = false;
+    float turn = 0.0f;
 };
 
 void send_touch(Doc& d, const platform::Event& e, std::uint32_t pointer, bool settle, const ContactMeta& settle_meta) {
@@ -1582,6 +1587,9 @@ void send_touch(Doc& d, const platform::Event& e, std::uint32_t pointer, bool se
     touch.tilt_y = e.tilt_y;
     touch.pointer_type = to_ui_pointer_type(e.pointer_kind);
     touch.eraser = e.eraser;
+    touch.barrel = e.barrel;
+    touch.upper = e.upper;
+    touch.turn = e.turn;
     if (e.type == platform::EventType::TouchBegan) d.doc->pointer_down(touch);
     else if (e.type == platform::EventType::TouchMoved) d.doc->pointer_move(touch);
     else if (e.type == platform::EventType::TouchEnded) {
@@ -1594,6 +1602,9 @@ void send_touch(Doc& d, const platform::Event& e, std::uint32_t pointer, bool se
             move.tilt_y = settle_meta.tilt_y;
             move.pointer_type = to_ui_pointer_type(settle_meta.kind);
             move.eraser = settle_meta.eraser;
+            move.barrel = settle_meta.barrel;
+            move.upper = settle_meta.upper;
+            move.turn = settle_meta.turn;
             d.doc->pointer_move(move);
         }
         if (Doc* live = doc(id)) live->doc->pointer_up(touch);
@@ -1607,10 +1618,12 @@ void route_touch(const platform::Event& e, std::size_t index) {
     if (!touch_pointer(e, pointer)) return;
     std::uint64_t target = 0;
     bool settle = false;
-    ContactMeta settle_meta{e.pressure, e.radius, e.tilt_x, e.tilt_y, e.pointer_kind, e.eraser};
+    ContactMeta settle_meta{e.pressure, e.radius, e.tilt_x, e.tilt_y, e.pointer_kind, e.eraser, e.barrel, e.upper, e.turn};
+    const auto keep = [&e](Owner& o) { o.barrel = e.barrel; o.upper = e.upper; o.turn = e.turn; };
     if (e.type == platform::EventType::TouchBegan) {
         target = claim_of(index);
         hold(pointer, target, e.x, e.y, e.pressure, e.radius, e.tilt_x, e.tilt_y, e.pointer_kind, e.eraser);
+        if (Owner* const o = owner(pointer)) keep(*o);
     } else if (Owner* o = owner(pointer)) {
         if (o->cancelled) {
             if (e.type == platform::EventType::TouchEnded || e.type == platform::EventType::TouchCancelled) let_go(pointer);
@@ -1618,7 +1631,7 @@ void route_touch(const platform::Event& e, std::size_t index) {
         }
         target = o->doc;
         settle = e.type == platform::EventType::TouchEnded && (o->x != e.x || o->y != e.y);
-        settle_meta = ContactMeta{o->pressure, o->radius, o->tilt_x, o->tilt_y, o->kind, o->eraser};
+        settle_meta = ContactMeta{o->pressure, o->radius, o->tilt_x, o->tilt_y, o->kind, o->eraser, o->barrel, o->upper, o->turn};
         o->x = e.x; o->y = e.y;
         if (e.type == platform::EventType::TouchMoved) {
             o->pressure = e.pressure;
@@ -1627,6 +1640,7 @@ void route_touch(const platform::Event& e, std::size_t index) {
             o->tilt_y = e.tilt_y;
             o->kind = e.pointer_kind;
             o->eraser = e.eraser;
+            keep(*o);
         }
     } else return;
     if (e.type == platform::EventType::TouchEnded || e.type == platform::EventType::TouchCancelled) let_go(pointer);
@@ -1672,8 +1686,11 @@ void route_window_event(Doc& d, const platform::Event& e, std::string_view typed
         pe.tilt_y = hover_attrs ? e.tilt_y : 0.0f;
         pe.pointer_type = hover_attrs ? to_ui_pointer_type(e.pointer_kind) : ui::PointerType::Mouse;
         pe.eraser = hover_attrs && e.eraser;
+        pe.barrel = hover_attrs && e.barrel;
+        pe.upper = hover_attrs && e.upper;
+        pe.turn = hover_attrs ? e.turn : 0.0f;
         const bool same = pe.x == d.last_x && pe.y == d.last_y &&
-                          (!hover_attrs || (pe.pointer_type == d.last_pointer_type && pe.tilt_x == d.last_tilt_x && pe.tilt_y == d.last_tilt_y && pe.eraser == d.last_eraser));
+                          (!hover_attrs || (pe.pointer_type == d.last_pointer_type && pe.tilt_x == d.last_tilt_x && pe.tilt_y == d.last_tilt_y && pe.eraser == d.last_eraser && pe.barrel == d.last_barrel && pe.upper == d.last_upper && pe.turn == d.last_turn));
         if (same) return;
         d.doc->pointer_move(pe);
         d.last_x = pe.x;
@@ -1682,6 +1699,9 @@ void route_window_event(Doc& d, const platform::Event& e, std::string_view typed
         d.last_tilt_y = pe.tilt_y;
         d.last_pointer_type = pe.pointer_type;
         d.last_eraser = pe.eraser;
+        d.last_barrel = pe.barrel;
+        d.last_upper = pe.upper;
+        d.last_turn = pe.turn;
     };
     switch (e.type) {
         case platform::EventType::MouseMove: {
@@ -2143,6 +2163,9 @@ void doc_pointer_id(std::uint64_t id, const JageUiEvent* ev, std::uint32_t point
     pe.pointer_type = ev->pointer_type <= JAGE_POINTER_PEN ? static_cast<ui::PointerType>(ev->pointer_type) : ui::PointerType::Mouse;
     if (pe.touch && pe.pointer_type == ui::PointerType::Mouse) pe.pointer_type = ui::PointerType::Touch;
     pe.eraser = (ev->pointer_flags & JAGE_POINTER_ERASER) != 0;
+    pe.barrel = (ev->pointer_flags & JAGE_POINTER_BARREL) != 0;
+    pe.upper = (ev->pointer_flags & JAGE_POINTER_UPPER) != 0;
+    pe.turn = ev->turn;
     switch (ev->kind) {
         case JAGE_UI_POINTER_DOWN: d->doc->pointer_down(pe); break;
         case JAGE_UI_POINTER_UP: d->doc->pointer_up(pe); break;

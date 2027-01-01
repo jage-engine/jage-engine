@@ -843,8 +843,19 @@ namespace Jage.Input
         public override string DisplayName => _display;
     }
 
+    /// <summary>The tablet a pen draws on. Key stays the same when it is plugged in again and at the next start, so a setting is kept under it; "pen" where the system names no tablet.</summary>
+    public readonly struct PenTablet
+    {
+        /// <summary>of this run of the program, 0 where the system names no tablet</summary>
+        public uint Id { get; }
+        public string Key { get; }
+        public string Name { get; }
+        internal PenTablet(uint id, string key, string name) { Id = id; Key = key; Name = name; }
+    }
+
     public sealed unsafe class Pen
     {
+        private PenTablet? _tablet;
         private static Pen? _current;
         private bool _virtual;
         private Pen()
@@ -859,6 +870,8 @@ namespace Jage.Input
         public PenButtonState Tip { get; } = new(Abi.JAGE_PEN_TIP, "tip", "Pen Tip");
         public PenButtonState Eraser { get; } = new(Abi.JAGE_PEN_ERASER, "eraser", "Pen Eraser");
         public PenButtonState Barrel { get; } = new(Abi.JAGE_PEN_BARREL, "barrel", "Pen Barrel");
+        /// <summary>the second side button; Windows tells of one side button alone</summary>
+        public PenButtonState Upper { get; } = new(Abi.JAGE_PEN_UPPER, "upper", "Pen Upper");
         public PenButtonState InRangeButton { get; } = new(Abi.JAGE_PEN_IN_RANGE, "inRange", "Pen In Range");
 
         internal static JagePenState Read()
@@ -878,6 +891,23 @@ namespace Jage.Input
         public float Radius => Read().radius;
         /// <summary>Planar tilt ratio in [-1, 1] (+x right, +y down, 0 upright).</summary>
         public Vec2 Tilt { get { var s = Read(); return new Vec2(s.tilt_x, s.tilt_y); } }
+        /// <summary>Radians around the pen's own axis, 0 to 2 pi; 0 for a pen that does not tell it.</summary>
+        public float Turn => Read().turn;
+        /// <summary>The tablet of the last sample.</summary>
+        public PenTablet Tablet
+        {
+            get
+            {
+                uint id = Read().tablet;
+                if (_tablet is { } known && known.Id == id) return known;
+                if (!Engine.Attached) return new PenTablet(0, "pen", "Pen");
+                string text = NativeText.Read(id, Engine.Api->input_tablet_snapshot);
+                int end = text.IndexOf('\n');
+                var tablet = end < 0 ? new PenTablet(id, "pen", "Pen") : new PenTablet(id, text.Substring(0, end), text.Substring(end + 1));
+                _tablet = tablet;
+                return tablet;
+            }
+        }
         public bool InRange => (Read().flags & Abi.JAGE_PEN_IN_RANGE) != 0;
         public bool IsEraser => (Read().flags & (Abi.JAGE_PEN_INVERTED | Abi.JAGE_PEN_ERASER)) != 0;
         public bool IsTouching => (Read().flags & (Abi.JAGE_PEN_TIP | Abi.JAGE_PEN_ERASER)) != 0;
@@ -905,6 +935,10 @@ namespace Jage.Input
         public bool InRange;
         public bool IsEraser;
         public bool IsBarrel;
+        public bool IsUpper;
+        public float Turn;
+        /// <summary>PenTablet.Id</summary>
+        public uint Tablet;
     }
 
     public readonly struct Touch
@@ -926,6 +960,9 @@ namespace Jage.Input
         public bool IsPen => PointerType == PointerType.Pen;
         public bool IsEraser => (_state.flags & Abi.JAGE_TOUCH_ERASER) != 0;
         public bool IsBarrel => (_state.flags & Abi.JAGE_TOUCH_BARREL) != 0;
+        public bool IsUpper => (_state.flags & Abi.JAGE_TOUCH_UPPER) != 0;
+        /// <summary>A pen's, in radians around its own axis.</summary>
+        public float Turn => _state.turn;
         /// <summary>The primary touch only: it lifted in this frame within 0.3 s of landing and 12 points of where it landed.</summary>
         public bool IsTap => (_state.flags & Abi.JAGE_TOUCH_TAP) != 0;
     }
@@ -994,7 +1031,8 @@ namespace Jage.Input
             if (!Engine.Attached) return;
             uint flags = (state.InRange ? Abi.JAGE_PEN_IN_RANGE : 0u)
                 | (state.IsEraser ? Abi.JAGE_PEN_INVERTED : 0u)
-                | (state.IsBarrel ? Abi.JAGE_PEN_BARREL : 0u);
+                | (state.IsBarrel ? Abi.JAGE_PEN_BARREL : 0u)
+                | (state.IsUpper ? Abi.JAGE_PEN_UPPER : 0u);
             if (state.InRange && (state.Phase == TouchPhase.Began || state.Phase == TouchPhase.Moved))
                 flags |= state.IsEraser ? Abi.JAGE_PEN_ERASER : Abi.JAGE_PEN_TIP;
             var s = new JagePenState
@@ -1007,6 +1045,8 @@ namespace Jage.Input
                 radius = state.Radius,
                 tilt_x = state.Tilt.x,
                 tilt_y = state.Tilt.y,
+                turn = state.Turn,
+                tablet = state.Tablet,
             };
             Engine.Api->input_inject_pen(&s, (uint)state.Phase);
         }

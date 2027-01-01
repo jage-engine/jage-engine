@@ -65,7 +65,7 @@ bool control(std::string_view device, std::string_view path) {
                             "leftCommand leftWindows leftApple rightCommand rightWindows rightApple altGr ");
     }
     if (device == "Mouse") return one_of(name, " leftButton rightButton middleButton backButton forwardButton delta/x delta/y scroll/x scroll/y ");
-    if (device == "Pen") return one_of(name, " tip eraser barrel inRange pressure delta/x delta/y tilt/x tilt/y ");
+    if (device == "Pen") return one_of(name, " tip eraser barrel upper inRange pressure delta/x delta/y tilt/x tilt/y ");
     if (device != "Gamepad") return false;
     if (name.starts_with("leftStick/") || name.starts_with("rightStick/"))
         return one_of(name.substr(name.find('/') + 1), " x y up down left right ");

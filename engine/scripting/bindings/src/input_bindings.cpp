@@ -9,6 +9,7 @@
 #include "internal.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/inject.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/pointer.hpp"
 #include "jage/platform/window.hpp"
 #include "jage/ui/input_glyphs.hpp"
@@ -109,7 +110,7 @@ std::uint32_t touch_count() {
 }
 
 static_assert(sizeof(JageTouchState) == 72);
-static_assert(sizeof(JagePenState) == 48);
+static_assert(sizeof(JagePenState) == 56);
 static_assert(JAGE_POINTER_MOUSE == static_cast<std::uint32_t>(platform::PointerKind::Mouse));
 static_assert(JAGE_POINTER_TOUCH == static_cast<std::uint32_t>(platform::PointerKind::Touch));
 static_assert(JAGE_POINTER_PEN == static_cast<std::uint32_t>(platform::PointerKind::Pen));
@@ -120,7 +121,8 @@ void fill_touch_state(const platform::PointerState& p, JageTouchState& out) noex
     out.phase = static_cast<std::uint32_t>(p.phase);
     out.flags = (ui_holds_contact(p.id) ? JAGE_TOUCH_HELD_BY_UI : 0u) |
                 (p.eraser ? JAGE_TOUCH_ERASER : 0u) |
-                (p.barrel ? JAGE_TOUCH_BARREL : 0u);
+                (p.barrel ? JAGE_TOUCH_BARREL : 0u) |
+                (p.upper ? JAGE_TOUCH_UPPER : 0u);
     out.x = p.x;
     out.y = p.y;
     out.normalized_x = p.normalized_x;
@@ -132,7 +134,7 @@ void fill_touch_state(const platform::PointerState& p, JageTouchState& out) noex
     out.tilt_x = p.tilt_x;
     out.tilt_y = p.tilt_y;
     out.pointer_type = static_cast<std::uint32_t>(p.pointer_kind);
-    out.reserved = 0u;
+    out.turn = p.turn;
 }
 
 // a contact in a game view's target pixels
@@ -200,15 +202,18 @@ void pen(JagePenState* out) {
                  (s.tip ? JAGE_PEN_TIP : 0u) |
                  (s.contact && s.eraser ? JAGE_PEN_ERASER : 0u) |
                  (s.eraser ? JAGE_PEN_INVERTED : 0u) |
-                 (s.barrel ? JAGE_PEN_BARREL : 0u);
+                 (s.barrel ? JAGE_PEN_BARREL : 0u) |
+                 (s.upper ? JAGE_PEN_UPPER : 0u);
     out->pressed = (platform::pen_in_range_pressed() ? JAGE_PEN_IN_RANGE : 0u) |
                    (platform::pen_tip_pressed() ? JAGE_PEN_TIP : 0u) |
                    (platform::pen_eraser_pressed() ? JAGE_PEN_ERASER : 0u) |
-                   (platform::pen_barrel_pressed() ? JAGE_PEN_BARREL : 0u);
+                   (platform::pen_barrel_pressed() ? JAGE_PEN_BARREL : 0u) |
+                   (platform::pen_upper_pressed() ? JAGE_PEN_UPPER : 0u);
     out->released = (platform::pen_in_range_released() ? JAGE_PEN_IN_RANGE : 0u) |
                     (platform::pen_tip_released() ? JAGE_PEN_TIP : 0u) |
                     (platform::pen_eraser_released() ? JAGE_PEN_ERASER : 0u) |
-                    (platform::pen_barrel_released() ? JAGE_PEN_BARREL : 0u);
+                    (platform::pen_barrel_released() ? JAGE_PEN_BARREL : 0u) |
+                    (platform::pen_upper_released() ? JAGE_PEN_UPPER : 0u);
     out->id = s.id;
     float px = s.x, py = s.y;
     view_point(px, py);
@@ -220,6 +225,12 @@ void pen(JagePenState* out) {
     out->radius = s.radius * dpi * view_scale();
     out->tilt_x = s.tilt_x;
     out->tilt_y = s.tilt_y;
+    out->turn = s.turn;
+    out->tablet = s.tablet;
+}
+std::uint32_t tablet(scripting::TextOutput out, std::uint32_t id) {
+    const platform::PenTablet t = platform::pen_tablet(id);
+    return copy_out(t.key + "\n" + t.name, out);
 }
 void inject_pen(const JagePenState* state, std::uint32_t phase) {
     if (state == nullptr || phase > static_cast<std::uint32_t>(platform::TouchPhase::Stationary)) return;
@@ -236,6 +247,9 @@ void inject_pen(const JagePenState* state, std::uint32_t phase) {
     in.tilt_y = state->tilt_y;
     in.eraser = (state->flags & (JAGE_PEN_ERASER | JAGE_PEN_INVERTED)) != 0;
     in.barrel = (state->flags & JAGE_PEN_BARREL) != 0;
+    in.upper = (state->flags & JAGE_PEN_UPPER) != 0;
+    in.turn = state->turn;
+    in.tablet = state->tablet;
     in.in_range = (state->flags & JAGE_PEN_IN_RANGE) != 0;
     platform::inject_pen(host().window, in);
 }
@@ -600,6 +614,7 @@ void fill_input(JageApi& t) {
     t.input_inject_touch = serialized<&inject_touch>();
     t.input_pen = serialized<&pen>();
     t.input_inject_pen = serialized<&inject_pen>();
+    t.input_tablet_snapshot = serialized<&scripting::TextCalls<&tablet>::snapshot>();
     t.input_touch_event_count = serialized<&touch_event_count>();
     t.input_touch_event_at = serialized<&touch_event_at>();
     t.input_inject_touch_sample = serialized<&inject_touch_sample>();

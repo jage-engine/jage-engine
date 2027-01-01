@@ -213,6 +213,7 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
 #define JAGE_TOUCH_HELD_BY_UI 1u         /* JageTouchState.flags: a screen panel claimed or captured the contact (manual 13) */
 #define JAGE_TOUCH_ERASER 2u             /* JageTouchState.flags: pen contact using the eraser end */
 #define JAGE_TOUCH_BARREL 4u             /* JageTouchState.flags: pen barrel side button held */
+#define JAGE_TOUCH_UPPER 16u             /* JageTouchState.flags: second pen side button held */
 #define JAGE_TOUCH_TAP 8u                /* JageTouchState.flags, input_primary_touch only: the primary touch lifted in this frame as a tap */
 /* JageUiEvent.pointer_type and JageTouchState.pointer_type (matches platform::PointerKind and ui::PointerType) */
 #define JAGE_POINTER_MOUSE 0u
@@ -220,12 +221,15 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
 #define JAGE_POINTER_PEN 2u
 /* JageUiEvent.pointer_flags */
 #define JAGE_POINTER_ERASER 1u           /* pen hover or contact using the eraser end */
+#define JAGE_POINTER_BARREL 2u           /* pen barrel side button is held */
+#define JAGE_POINTER_UPPER 4u            /* second pen side button is held */
 /* JagePenState.flags, pressed, released */
 #define JAGE_PEN_IN_RANGE 1u             /* pen is in hover or contact range */
 #define JAGE_PEN_TIP 2u                  /* pen primary tip is in contact */
 #define JAGE_PEN_ERASER 4u               /* pen eraser end is in contact */
 #define JAGE_PEN_INVERTED 8u             /* pen eraser end is facing the screen (hover or contact) */
 #define JAGE_PEN_BARREL 16u              /* pen barrel side button is held */
+#define JAGE_PEN_UPPER 32u               /* second pen side button is held */
 /* input_set_cursor: how the window holds the pointer */
 #define JAGE_CURSOR_NONE 0u
 #define JAGE_CURSOR_LOCKED 1u            /* hidden and pinned: the pointer's motion is relative */
@@ -637,7 +641,8 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
     F(uint32_t, kind) F(int32_t, button) F(float, x) F(float, y) F(float, panel_x) F(float, panel_y) F(float, wheel_x)       \
     F(float, wheel_y) F(uint32_t, modifiers) F(uint32_t, clicks) F(double, value) F(uint64_t, text) F(uint32_t, text_length) \
     F(uint32_t, stop) F(uint64_t, draw_list) F(float, rect_x) F(float, rect_y) F(float, rect_width) F(float, rect_height)       \
-    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y) F(uint32_t, pointer_type) F(uint32_t, pointer_flags)
+    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y) F(uint32_t, pointer_type) F(uint32_t, pointer_flags) \
+    F(float, turn) F(uint32_t, reserved)
 #define JAGE_ABI_STRUCT_UI_LAYOUT(F)                                                                                        \
     F(float, x) F(float, y) F(float, width) F(float, height) F(float, world_x) F(float, world_y) F(float, world_width)        \
     F(float, world_height) F(float, content_x) F(float, content_y) F(float, content_width) F(float, content_height)          \
@@ -661,11 +666,11 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
 #define JAGE_ABI_STRUCT_TOUCH_STATE(F) \
     F(uint64_t, id) F(int64_t, timestamp_ns) F(uint32_t, phase) F(uint32_t, flags) \
     F(float, x) F(float, y) F(float, normalized_x) F(float, normalized_y) F(float, delta_x) F(float, delta_y) \
-    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y) F(uint32_t, pointer_type) F(uint32_t, reserved)
+    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y) F(uint32_t, pointer_type) F(float, turn)
 #define JAGE_ABI_STRUCT_PEN_STATE(F) \
     F(uint32_t, flags) F(uint32_t, pressed) F(uint32_t, released) F(uint32_t, id) \
     F(float, x) F(float, y) F(float, delta_x) F(float, delta_y) \
-    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y)
+    F(float, pressure) F(float, radius) F(float, tilt_x) F(float, tilt_y) F(float, turn) F(uint32_t, tablet)
 /* sprite_info (manual 46, "Scripts"): the rect in texels from the texture's bottom-left corner, the border left, bottom, right, top;
    runtime 1 for a sprite sprite_create made, whose texture_width and texture_height are its texture's size now */
 #define JAGE_ABI_STRUCT_SPRITE_INFO(F) \
@@ -1171,7 +1176,8 @@ typedef struct JageSuspendState JageSuspendState;
     JAGE_ABI_LAN(X) \
     JAGE_ABI_WORLD_TEXT(X) \
     JAGE_ABI_LIGHTING(X) \
-    JAGE_ABI_WORLD_LABELS(X)
+    JAGE_ABI_WORLD_LABELS(X) \
+    JAGE_ABI_PEN_TABLET(X)
 
 #define JAGE_ABI_WORLD_LABELS(X) \
     X(uint64_t, ui_label_document, (JageWorld* world), "the screen document of this world's labels") \
@@ -1192,6 +1198,10 @@ typedef struct JageSuspendState JageSuspendState;
 /* Light that changed at once (manual 15, "The light changes at once"), appended at the end of JageApi. */
 #define JAGE_ABI_LIGHTING(X) \
     X(void, render_refresh_lighting, (const double* box), "presentation only: the light changed at once, in a world box (six doubles, its least corner, then its greatest) or everywhere when null: the cells of the bounced light there are lit first and their new light replaces the old")
+
+/* The tablets a pen's samples come from (manual 22), appended at the end of JageApi. */
+#define JAGE_ABI_PEN_TABLET(X) \
+    X(uint32_t, input_tablet_snapshot, (uint32_t tablet, char** text), "one owned text: the key of JagePenState.tablet, a line end and its name; the key is pen for one the system does not name; exact byte length, free text with memory_free")
 
 /* Play in the local network (manual 29), appended at the end of JageApi. */
 #define JAGE_ABI_LAN(X) \

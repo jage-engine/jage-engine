@@ -99,7 +99,7 @@ constexpr std::string_view kRefused[] = {
     "ui_world_text_set",
     "ui_font_release", "net_draw_between_steps",
     "voice_replay_pieces", "voice_replay", "net_connect_endpoint", "app_refuse_start", "net_relay_exchange",
-    "input_joystick", "input_add_joystick", "input_remove_joystick", "input_inject_joystick", "input_touch_at_slot", "input_primary_touch",
+    "input_joystick", "input_add_joystick", "input_remove_joystick", "input_inject_joystick", "input_touch_at_slot", "input_primary_touch", "input_tablet_snapshot",
     "session_capture_world", "session_hold_admission", "session_patch", "module_request", "module_request_snapshot",
     "audio_play_stream", "audio_stream_underruns",
     "audio_head_pose",

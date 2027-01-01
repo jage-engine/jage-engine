@@ -7494,6 +7494,41 @@ namespace ServicesFixture
             Jage.Input.Input.Update();
         });
 
+        // A pen the test set down on a tablet of its own: turned, both side buttons held.
+        [UnmanagedCallersOnly]
+        public static int PenTurnUpperAndTablet(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            static string F(float v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+            using var map = new InputActionMap("second");
+            var upper = map.Add("Upper", InputActionKind.Button).Bind("<Pen>/upper");
+            map.Enable();
+            Jage.Input.Input.Update();
+            var pen = Pen.Current;
+            Jage.Input.Input.TryGetTouch(8, out var touch);
+            r.Put("pen", $"{F(pen.Turn)} {pen.Upper.IsPressed} {pen.Upper.WasPressed} {pen.Barrel.IsPressed} {upper.WasPressed} {upper.DisplayBinding(InputDevice.Pen)}");
+            r.Put("tablet", $"{pen.Tablet.Key}|{pen.Tablet.Name}|{pen.Tablet.Id != 0}");
+            r.Put("touch", $"{F(touch.Turn)} {touch.IsUpper} {touch.IsBarrel}");
+            Services.EndFrame(0);
+
+            // the state of a C# test takes the same way, here from a tablet nobody names
+            Jage.Input.Input.Inject(pen, new PenState { Id = 8, Phase = TouchPhase.Moved, Position = new Vec2(60, 60), Pressure = 0.5f, InRange = true, Turn = 2f });
+            Jage.Input.Input.Update();
+            r.Put("own", $"{F(pen.Turn)} {pen.Upper.IsPressed} {upper.WasReleased} {pen.Tablet.Key}");
+            bool parsed = InputActionMap.TryParse(map.ToJson(), out var copy, out _);
+            r.Put("json", $"{parsed} {(parsed ? copy.ToJson() == map.ToJson() : false)}");
+            if (parsed) copy.Dispose();
+
+            var doc = new Document(100, 100);
+            string told = "";
+            doc.Root.OnPointerDown(e => told = $"{F(e.Turn)} {e.IsBarrel} {e.IsUpper} {e.IsEraser}");
+            doc.Update();
+            using (var sent = Jage.UI.PointerEvent.Down(new PointerInput { PointerId = 9, Position = new Vec2(50, 50), PointerType = PointerType.Pen, IsUpper = true, Turn = 1.5f })) doc.Root.Send(sent);
+            r.Put("ui", told);
+            doc.Destroy();
+            Jage.Input.Input.ResetInjected();
+            Jage.Input.Input.Update();
+        });
+
         [UnmanagedCallersOnly]
         public static int PenInputActions(byte* utf8, int length) => Call(utf8, length, r =>
         {

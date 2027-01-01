@@ -338,12 +338,13 @@ static_assert(offsetof(JageApi, ui_label_state) == offsetof(JageApi, ui_label_de
 static_assert(offsetof(JageApi, ui_label_keep) == offsetof(JageApi, ui_label_state) + sizeof(void*));
 static_assert(offsetof(JageApi, ui_label_release) == offsetof(JageApi, ui_label_keep) + sizeof(void*));
 static_assert(offsetof(JageApi, ui_label_settle) == offsetof(JageApi, ui_label_release) + sizeof(void*));
-static_assert(sizeof(JageApi) - offsetof(JageApi, ui_label_settle) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
+static_assert(offsetof(JageApi, input_tablet_snapshot) == offsetof(JageApi, ui_label_settle) + sizeof(void*));
+static_assert(sizeof(JageApi) - offsetof(JageApi, input_tablet_snapshot) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
 static_assert(sizeof(JageSpriteInfo) == 72 && sizeof(JageDrawParams) == 72 && offsetof(JageDrawParams, sorting_layer) == 64);
-static_assert(sizeof(JageUiEvent) == 112 && sizeof(JageTouchState) == 72 && sizeof(JagePenState) == 48);
+static_assert(sizeof(JageUiEvent) == 120 && sizeof(JageTouchState) == 72 && sizeof(JagePenState) == 56);
 static_assert(offsetof(JageUiEvent, text) == 48 && offsetof(JageUiEvent, draw_list) == 64 && alignof(JageUiEvent) == 8);
 static_assert(offsetof(JageUiEvent, pressure) == 88 && offsetof(JageTouchState, pressure) == 48 &&
-              offsetof(JagePenState, x) == 16 && offsetof(JagePenState, tilt_y) == 44);
+              offsetof(JagePenState, x) == 16 && offsetof(JagePenState, tilt_y) == 44 && offsetof(JagePenState, turn) == 48 && offsetof(JageUiEvent, turn) == 112 && offsetof(JageTouchState, turn) == 68);
 // Each shipped prefix keeps its return types, names and parameters in order.
 static_assert(jage::scripting::abi_prefix_hash(434) == 0x3ff3c275c99262ddULL);
 static_assert(jage::scripting::abi_prefix_hash(532) == 0xaee647348fdd8674ULL);
@@ -473,6 +474,7 @@ static_assert(jage::scripting::abi_prefix_hash(982) == 0x9e012326b334058bULL);
 static_assert(jage::scripting::abi_prefix_hash(984) == 0xf5077e7b95781998ULL);
 static_assert(jage::scripting::abi_prefix_hash(985) == 0x5416ab72d5fa26d7ULL);
 static_assert(jage::scripting::abi_prefix_hash(995) == 0x3e5347e1d82bc63bULL);
+static_assert(jage::scripting::abi_prefix_hash(996) == 0x2a3d471296faaf03ULL);
 
 namespace {
 

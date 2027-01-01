@@ -7,6 +7,7 @@ namespace Jage.Native
     {
         public const uint Version = 3;
         public const ulong Layout = 0x55d2a5d5a7f25c0bUL;
+        public const ulong Layout = 0xc34880b547f8807aUL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
@@ -157,16 +158,20 @@ namespace Jage.Native
         public const uint JAGE_TOUCH_HELD_BY_UI = 1;
         public const uint JAGE_TOUCH_ERASER = 2;
         public const uint JAGE_TOUCH_BARREL = 4;
+        public const uint JAGE_TOUCH_UPPER = 16;
         public const uint JAGE_TOUCH_TAP = 8;
         public const uint JAGE_POINTER_MOUSE = 0;
         public const uint JAGE_POINTER_TOUCH = 1;
         public const uint JAGE_POINTER_PEN = 2;
         public const uint JAGE_POINTER_ERASER = 1;
+        public const uint JAGE_POINTER_BARREL = 2;
+        public const uint JAGE_POINTER_UPPER = 4;
         public const uint JAGE_PEN_IN_RANGE = 1;
         public const uint JAGE_PEN_TIP = 2;
         public const uint JAGE_PEN_ERASER = 4;
         public const uint JAGE_PEN_INVERTED = 8;
         public const uint JAGE_PEN_BARREL = 16;
+        public const uint JAGE_PEN_UPPER = 32;
         public const uint JAGE_UI_STATE_VISIBLE = 8;
         public const uint JAGE_MOD_SHIFT = 1;
         public const uint JAGE_MOD_CONTROL = 2;
@@ -857,6 +862,8 @@ namespace Jage.Native
         public float tilt_y;
         public uint pointer_type;
         public uint pointer_flags;
+        public float turn;
+        public uint reserved;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1137,7 +1144,7 @@ namespace Jage.Native
         public float tilt_x;
         public float tilt_y;
         public uint pointer_type;
-        public uint reserved;
+        public float turn;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -1367,6 +1374,8 @@ namespace Jage.Native
         public float radius;
         public float tilt_x;
         public float tilt_y;
+        public float turn;
+        public uint tablet;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -3436,5 +3445,7 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, uint, void> ui_label_release;
         /// <summary>settle all labels at the next picture</summary>
         public delegate* unmanaged<JageWorld*, void> ui_label_settle;
+        /// <summary>one owned text: the key of JagePenState.tablet, a line end and its name; the key is pen for one the system does not name; exact byte length, free text with memory_free</summary>
+        public delegate* unmanaged<uint, byte**, uint> input_tablet_snapshot;
     }
 }

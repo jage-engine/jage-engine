@@ -1678,6 +1678,7 @@ namespace Jage.Input
                         "eraser" => (pen.Eraser, 1u),
                         "barrel" => (pen.Barrel, 2u),
                         "inRange" => (pen.InRangeButton, 3u),
+                        "upper" => (pen.Upper, 4u),
                         _ => (null, 0u),
                     };
                     if (button != null)
@@ -1802,7 +1803,7 @@ namespace Jage.Input
             ControlKeyKind.PadButton => key.Code < PadButtonNames.Length ? "<Gamepad>/" + PadButtonNames[key.Code] : "",
             ControlKeyKind.PadTrigger => key.Code == 0 ? "<Gamepad>/leftTrigger" : "<Gamepad>/rightTrigger",
             ControlKeyKind.PadStick => (key.Code == 0 ? "<Gamepad>/leftStick/" : "<Gamepad>/rightStick/") + (key.Part < Parts.Length ? Parts[key.Part] : "x"),
-            ControlKeyKind.PenButton => key.Code switch { 0 => "<Pen>/tip", 1 => "<Pen>/eraser", 2 => "<Pen>/barrel", _ => "<Pen>/inRange" },
+            ControlKeyKind.PenButton => key.Code switch { 0 => "<Pen>/tip", 1 => "<Pen>/eraser", 2 => "<Pen>/barrel", 4 => "<Pen>/upper", _ => "<Pen>/inRange" },
             ControlKeyKind.PenAxis => key.Code switch { 0 => "<Pen>/pressure", 1 => "<Pen>/delta/x", _ => "<Pen>/delta/y" },
             ControlKeyKind.PenTilt => "<Pen>/tilt/" + (key.Part < Parts.Length ? Parts[key.Part] : "x"),
             ControlKeyKind.JoyButton => key.Code == 0 ? "<Joystick>/trigger" : "<Joystick>/button" + key.Code.ToString(CultureInfo.InvariantCulture),
@@ -2028,6 +2029,7 @@ namespace Jage.Input
                         "tip" => "Pen Tip",
                         "eraser" => "Pen Eraser",
                         "barrel" => "Pen Barrel",
+                        "upper" => "Pen Upper",
                         "inRange" => "Pen In Range",
                         "pressure" => "Pen Pressure",
                         "delta/x" => "Pen Delta X",

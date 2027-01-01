@@ -399,6 +399,8 @@ struct PenState {
 [[nodiscard]] bool pen_eraser_released() noexcept;
 [[nodiscard]] bool pen_barrel_pressed() noexcept;
 [[nodiscard]] bool pen_barrel_released() noexcept;
+[[nodiscard]] bool pen_upper_pressed() noexcept;
+[[nodiscard]] bool pen_upper_released() noexcept;
 [[nodiscard]] bool pen_in_range_pressed() noexcept;
 [[nodiscard]] bool pen_in_range_released() noexcept;
 

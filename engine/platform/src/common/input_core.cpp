@@ -117,6 +117,7 @@ constexpr std::uint32_t kPenBitInRange = 1u << 0;
 constexpr std::uint32_t kPenBitTip = 1u << 1;
 constexpr std::uint32_t kPenBitEraser = 1u << 2;
 constexpr std::uint32_t kPenBitBarrel = 1u << 3;
+constexpr std::uint32_t kPenBitUpper = 1u << 4;
 
 struct Core {
     Core() {
@@ -177,6 +178,7 @@ struct Core {
     bool pen_tip_pressed = false, pen_tip_released = false;
     bool pen_eraser_pressed = false, pen_eraser_released = false;
     bool pen_barrel_pressed = false, pen_barrel_released = false;
+    bool pen_upper_pressed = false, pen_upper_released = false;
     bool pen_in_range_pressed = false, pen_in_range_released = false;
     bool pointers_enabled = false;
     PointerState pointers[kMaxPointers];
@@ -351,9 +353,9 @@ void publish_snapshot_locked(Core& c, const bool* up_keys = nullptr, const bool*
     c.published_button_pressed.store(b_pressed, std::memory_order_relaxed);
     c.published_button_released.store(b_released, std::memory_order_relaxed);
     const std::uint32_t p_pressed = (c.pen_in_range_pressed ? kPenBitInRange : 0u) | (c.pen_tip_pressed ? kPenBitTip : 0u) |
-                                    (c.pen_eraser_pressed ? kPenBitEraser : 0u) | (c.pen_barrel_pressed ? kPenBitBarrel : 0u);
+                                    (c.pen_eraser_pressed ? kPenBitEraser : 0u) | (c.pen_barrel_pressed ? kPenBitBarrel : 0u) | (c.pen_upper_pressed ? kPenBitUpper : 0u);
     const std::uint32_t p_released = (c.pen_in_range_released ? kPenBitInRange : 0u) | (c.pen_tip_released ? kPenBitTip : 0u) |
-                                     (c.pen_eraser_released ? kPenBitEraser : 0u) | (c.pen_barrel_released ? kPenBitBarrel : 0u);
+                                     (c.pen_eraser_released ? kPenBitEraser : 0u) | (c.pen_barrel_released ? kPenBitBarrel : 0u) | (c.pen_upper_released ? kPenBitUpper : 0u);
     c.published_pen_pressed.store(p_pressed, std::memory_order_relaxed);
     c.published_pen_released.store(p_released, std::memory_order_relaxed);
     for (std::uint32_t i = 0; i < kMaxGamepads; ++i) {
@@ -796,6 +798,7 @@ void apply_pen_event(Core& c, const Event& e) {
     const bool was_tip = c.pen_state.tip;
     const bool was_eraser_contact = c.pen_state.contact && c.pen_state.eraser;
     const bool was_barrel = c.pen_state.barrel;
+    const bool was_upper = c.pen_state.upper;
     const auto move_pos = [&](float x, float y) {
         if (c.pen_has_last_pos && c.pen_state.window == e.window) {
             c.pen_state.delta_x += x - c.pen_last_x;
@@ -894,6 +897,8 @@ void apply_pen_event(Core& c, const Event& e) {
     if (!now_eraser_contact && was_eraser_contact) c.pen_eraser_released = true;
     if (now_barrel && !was_barrel) c.pen_barrel_pressed = true;
     if (!now_barrel && was_barrel) c.pen_barrel_released = true;
+    if (c.pen_state.upper && !was_upper) c.pen_upper_pressed = true;
+    if (!c.pen_state.upper && was_upper) c.pen_upper_released = true;
 }
 
 // A window's pointer: the injected position, else where its events last placed it; call with the mutex held.
@@ -1104,6 +1109,7 @@ void release_held(Core& c) {
     c.pen_tip_pressed = c.pen_tip_released = false;
     c.pen_eraser_pressed = c.pen_eraser_released = false;
     c.pen_barrel_pressed = c.pen_barrel_released = false;
+    c.pen_upper_pressed = c.pen_upper_released = false;
     c.pen_in_range_pressed = c.pen_in_range_released = false;
     c.scroll_x = c.scroll_y = c.motion_x = c.motion_y = 0;
     c.text.clear();
@@ -1385,6 +1391,7 @@ std::size_t drain_events(std::vector<Event>& out) {
     c.pen_tip_pressed = c.pen_tip_released = false;
     c.pen_eraser_pressed = c.pen_eraser_released = false;
     c.pen_barrel_pressed = c.pen_barrel_released = false;
+    c.pen_upper_pressed = c.pen_upper_released = false;
     c.pen_in_range_pressed = c.pen_in_range_released = false;
     c.scroll_x = c.scroll_y = c.motion_x = c.motion_y = 0;
     c.text.clear();
@@ -2096,6 +2103,12 @@ bool pen_barrel_pressed() noexcept {
 }
 bool pen_barrel_released() noexcept {
     return read_snapshot(core(), [](const Core& c) noexcept { return (c.published_pen_released.load(std::memory_order_relaxed) & kPenBitBarrel) != 0; });
+}
+bool pen_upper_pressed() noexcept {
+    return read_snapshot(core(), [](const Core& c) noexcept { return (c.published_pen_pressed.load(std::memory_order_relaxed) & kPenBitUpper) != 0; });
+}
+bool pen_upper_released() noexcept {
+    return read_snapshot(core(), [](const Core& c) noexcept { return (c.published_pen_released.load(std::memory_order_relaxed) & kPenBitUpper) != 0; });
 }
 bool pen_in_range_pressed() noexcept {
     return read_snapshot(core(), [](const Core& c) noexcept { return (c.published_pen_pressed.load(std::memory_order_relaxed) & kPenBitInRange) != 0; });

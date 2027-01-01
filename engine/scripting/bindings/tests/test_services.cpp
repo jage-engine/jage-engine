@@ -77,6 +77,7 @@
 #include "jage/platform/file.hpp"
 #include "jage/platform/inject.hpp"
 #include "jage/platform/java.hpp"
+#include "jage/platform/pen.hpp"
 #include "java_fake.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/window.hpp"
@@ -15679,6 +15680,37 @@ JAGE_TEST(pointer, ui_pointer_events_carry_pen_touch_and_mouse_attributes_and_di
     JAGE_CHECK(r.at("trace") == expected_trace);
     JAGE_CHECK(r.at("rest") == "Mouse,0");
     JAGE_CHECK(r.at("alloc") == "64 0");
+}
+
+// Acceptance: a game reads the pen's turn, its second side button and the tablet it draws on, in the pen, the touch list, an action and a panel's event.
+JAGE_TEST(input_actions, a_pen_tells_its_turn_its_second_button_and_its_tablet) {
+    jage::ecs::World world;
+    jage::sim::Simulation simulation(world, 60);
+    sc::bindings::reset();
+    p::reset_injected_input();
+    std::vector<p::Event> events;
+    (void)p::poll_events(events);
+    (void)p::poll_events(events);
+    sc::bindings::bind_window(0, 320, 240, 1);
+    p::PenInput in;
+    in.phase = p::TouchPhase::Began;
+    in.id = 8;
+    in.x = in.y = 50;
+    in.pressure = 0.5f;
+    in.in_range = in.barrel = in.upper = true;
+    in.turn = 1.25f;
+    in.tablet = p::pen_tablet(p::usb_key(0x056a, 0x0357), "Drawn Tablet");
+    p::inject_pen(0, in);
+    const Results r = call("PenTurnUpperAndTablet", world, simulation);
+    sc::bindings::reset();
+    if (r.empty()) return;
+    for (const char* part : {"pen", "tablet", "touch", "own", "json", "ui"}) std::printf("    %s=%s\n", part, r.at(part).c_str());
+    JAGE_CHECK(r.at("pen") == "1.25 True True True True Pen Upper");
+    JAGE_CHECK(r.at("tablet") == "056a:0357|Drawn Tablet|True");
+    JAGE_CHECK(r.at("touch") == "1.25 True True");
+    JAGE_CHECK(r.at("own") == "2 False True pen");
+    JAGE_CHECK(r.at("json") == "True True");
+    JAGE_CHECK(r.at("ui") == "1.5 False True False");
 }
 
 JAGE_TEST(input_actions, pen_controls_bind_read_serialize_and_detect_tilt_conflicts) {

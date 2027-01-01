@@ -1689,6 +1689,7 @@ constexpr JageApi make_table() {
     JAGE_ABI_TERRAIN_LAYER(JAGE_SERVICE_STUB)
     JAGE_ABI_INPUT_CONTROLS(JAGE_SERVICE_STUB)
     JAGE_ABI_LAN(JAGE_SERVICE_STUB)
+    JAGE_ABI_PEN_TABLET(JAGE_SERVICE_STUB)
 #undef JAGE_SERVICE_STUB
     t.scene_streamed_world = &streamed_none;
     t.annotate_available = &stub_annotate_available;
