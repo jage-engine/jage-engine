@@ -598,7 +598,7 @@ Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Sto
 
 On a client call `railway.Show(ctx.World, eye, seconds)` each frame. Pass the eye in world metres and the same simulation time as for `Sample`. One departure set supplies all trains for that world. The rail-view service belongs to the client renderer. It keeps only the reference number of the latest departure. Disposing that departure retires the draws on the next frame.
 
-The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use `rail_street` to keep the slotted iron and paved approach materials separate. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
+The renderer requests track cells on a background job when the eye moves 8 m in either ground direction. It keeps the old cells until replacements arrive, then drops distant cells. An intersecting street is built with the first delivery. Use `rail_street` to keep the slotted iron and paved approach materials separate. The exposed approach edges continue 640 mm down to close the gap beside the track bed. Use one connected street area per network for that view. Cars within 5 km along both ground axes share dynamic meshes by material. Changing the time refreshes those meshes. A server needs only the departure and its samples.
 
 ### Station example
 

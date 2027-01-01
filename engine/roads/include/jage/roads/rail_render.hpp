@@ -49,6 +49,8 @@ struct RailSurfaces {
 
 inline RailChunk rail_street(const Street& surface) {
     RailChunk street;
+    using Point = std::array<float,3>;
+    std::map<std::pair<Point,Point>,unsigned> edges;
     street.origin = {static_cast<double>(surface.origin_x),static_cast<double>(surface.origin_y),static_cast<double>(surface.origin_z)};
     for (std::size_t i = 0; i < surface.batches.size(); ++i) {
         const auto& batch = surface.batches[i];
@@ -58,6 +60,28 @@ inline RailChunk rail_street(const Street& surface) {
         const auto offset = static_cast<std::uint32_t>(all.vertices.size());
         all.vertices.insert(all.vertices.end(),batch.vertices.begin(),batch.vertices.end());
         for (auto index : batch.indices) all.indices.push_back(index+offset);
+        const auto point = [&](std::size_t k) {
+            const auto& v = batch.vertices[batch.indices[k]];
+            return Point{v.x,v.y,v.z};
+        };
+        for (std::size_t k = 0; k < batch.indices.size(); k += 3) {
+            for (std::size_t i = 0; i < 3; ++i) {
+                const auto a = point(k+i), b = point(k+(i+1)%3);
+                if (a != b) ++edges[std::minmax(a,b)];
+            }
+        }
+    }
+    auto& apron = street.batches[static_cast<std::size_t>(RailMaterial::concrete)];
+    for (const auto& [edge,count] : edges) {
+        if (count != 1) continue;
+        const auto& [a,b] = edge;
+        if (a[0] == b[0] && a[2] == b[2]) continue;
+        const auto first = static_cast<std::uint32_t>(apron.vertices.size());
+        for (auto p : {a,b}) {
+            for (float drop : {0.f,0.64f})
+                apron.vertices.push_back({p[0],p[1]-drop,p[2],p[0]+p[2],drop,{},0xff202325});
+        }
+        apron.indices.insert(apron.indices.end(),{first,first+1,first+2,first+2,first+1,first+3});
     }
     return street;
 }

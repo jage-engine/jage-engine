@@ -139,6 +139,8 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     RailDraws streets;
     const auto approach = rail_street(street);
     JAGE_CHECK(!approach.batches[static_cast<std::size_t>(RailMaterial::iron)].indices.empty());
+    const auto& apron = approach.batches[static_cast<std::size_t>(RailMaterial::concrete)];
+    JAGE_CHECK(std::ranges::any_of(apron.vertices,[](const auto& p) { return p.y < -0.5f; }));
     JAGE_CHECK(v.materials.upload(*v.renderer,v.world,approach,streets));
     const auto refresh = [&](RailPoint eye) {
         for (auto& draw : v.draws) draw.release(*v.renderer,v.world);

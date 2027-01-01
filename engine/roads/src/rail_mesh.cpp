@@ -183,7 +183,7 @@ struct Build {
             Painter paint{*chunk};
             const double distance = length(f.centre-view.eye);
             if (deck(i,m)) {
-                paint.box(Mat::concrete,cement,shifted(f,0,-0.289),2*track.board_edge(),0.214,0.27);
+                paint.box(Mat::concrete,cement,shifted(f,0,-0.289),2*track.board_edge()-0.12,0.214,0.27);
                 continue;
             }
             if (distance > 42) {
