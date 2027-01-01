@@ -1779,7 +1779,8 @@ bool plain_byte(char c) noexcept {
     const auto u = static_cast<unsigned char>(c);
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '/' || c == '.' || c == '_' || c == '-' || c == ':' || c == '+' || c == '~' || u >= 0x80;
 }
-// bare where nothing needs quoting, in double quotes where cmd, PowerShell and a POSIX shell read them alike, else a POSIX single-quoted word
+}  // namespace
+
 std::string shell_word(std::string_view text) {
     if (text.empty()) return ".";
     if (text.front() != '~' && std::ranges::all_of(text, plain_byte)) return std::string(text);
@@ -1788,7 +1789,6 @@ std::string shell_word(std::string_view text) {
     for (const char c : text) out += c == '\'' ? std::string("'\\''") : std::string(1, c);
     return out + "'";
 }
-}  // namespace
 
 std::string listing_command(std::string_view root) { return "jage assets scan --project " + shell_word(platform::normalize(root)); }
 

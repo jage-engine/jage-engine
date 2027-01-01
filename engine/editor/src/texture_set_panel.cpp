@@ -113,7 +113,7 @@ void build_texture_set_fields(Session& s, ui::Element& parent, const std::string
             if (!r.ok) { in.log(core::Severity::Warning, "assets", "textureset.script: " + r.error); return; }
             const std::string file = r.value.find("file")->as_string(), title = r.value.find("title")->as_string();
             platform::set_clipboard_text(r.value.find("script")->as_string());
-            in.log(core::Severity::Info, "assets", "The export for " + title + " is on the clipboard: " + (file.empty() ? "paste it into a terminal" : "save it as " + file + ", its first lines say what to do with it"));
+            in.log(core::Severity::Info, "assets", "The export for " + title + " is on the clipboard: " + (file.empty() ? "paste it into a terminal and name your project's file in it" : "save it as " + file + ", its first lines say what to do with it"));
         });
     };
     ui::Element& show = add_child(out, "Button", "texture-set-folder", "", "Show Folder");

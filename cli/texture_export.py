@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The export script `jage textureset script` prints for Substance 3D Painter, run against a stand-in of the program's Python interface.
+"""What `jage textureset script` prints for a painting program: the script for Substance 3D Painter, run against a stand-in of its Python
+interface, and the command line for TextureCraft.
 
 The stand-in knows the fields, map names and values the maker's public manual names ("export module", "Full json_config dict possibilities") and
 refuses every other one. It writes a small PNG a file, and JAGE brings them in as sets.
@@ -10,6 +11,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shlex
 import struct
 import subprocess
 import sys
@@ -185,6 +187,8 @@ def main():
         folder = os.path.join(project, "assets", "props")
         os.makedirs(folder)
         script = jage("textureset", "script", "--tool", "substance-painter", "--project", project, "--folder", "props")
+        here = subprocess.run([JAGE, "edit", "textureset.script", "--project", ".", 'tool="substance-painter"', 'folder="props"'], capture_output=True, text=True, cwd=project)
+        assert here.returncode == 0 and os.path.isabs(answer(here.stdout)["folder"]), here.stdout + here.stderr
         every = list(Channel)
         plain = [Channel.BaseColor, Channel.Roughness, Channel.Normal]
         menu, written = install([TextureSet("Wood", [], only=every), TextureSet("Iron", [1001, 1002], only=plain), TextureSet("Car", [], Paint=plain)])
@@ -193,9 +197,11 @@ def main():
         assert [a.text for a in menu] == ["Export to JAGE"], menu
         with contextlib.redirect_stdout(io.StringIO()) as said:
             menu[0].trigger()
-        assert "14 files" in said.getvalue(), said.getvalue()
+        assert "17 files" in said.getvalue(), said.getvalue()
         assert written["Wood_Mask.png"] == [10, 20, 30, 40], written["Wood_Mask.png"]  # metallic, occlusion, height, smoothness
-        assert written["Iron_Mask.1002.png"] == [0, 20, 0, 40] and "Car_Paint_BaseColor.png" in written, sorted(written)
+        # a stack without a height gets no mask with a black one
+        assert written["Iron_AmbientOcclusion.1002.png"] == [20] and written["Car_Paint_Glossiness.png"] == [40] and "Car_Paint_BaseColor.png" in written, sorted(written)
+        assert not [name for name in written if "_Mask" in name and not name.startswith("Wood")] and "Iron_Metallic.1001.png" not in written, sorted(written)
         assert written["Wood_Opacity.png"] == [250] and "Iron_Emissive.1001.png" not in written, sorted(written)
         # a field the manual does not name is refused, so the run above says that the script has none
         wrong = space["settings"]()
@@ -213,6 +219,15 @@ def main():
         wood = answer(jage("textureset", "show", "--project", project, "props/Wood.textureset.json"))
         assert [(m.get("file"), m.get("channel"), m.get("inverted")) for m in wood["mask"]] == [("Wood_Mask.png", c, False) for c in "rgba"], wood
         assert not wood["packed"] and wood["materials"] == ["props/Wood.material.json"], wood
+        iron = answer(jage("textureset", "show", "--project", project, "props/Iron_1001.textureset.json"))
+        assert ["file" in channel for channel in iron["mask"]] == [False, True, False, True], iron
+
+        # TextureCraft: the arguments its manual shows for an export, and the folder as one word of the shell
+        odd = os.path.join(project, "assets", "Ted's props")
+        os.makedirs(odd)
+        words = shlex.split(jage("textureset", "script", "--tool", "texturecraft", "--project", project, "--folder", "Ted's props"))
+        assert words[:3] == ["texturecraft-cli", "export", "project.tcraft"] and os.path.samefile(words[3], odd), words
+        assert words[4:] == ["--preset", "Unreal Engine (Packed)", "--format", "png"], words
     print("texture-export-ok")
 
 

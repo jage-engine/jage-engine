@@ -1167,6 +1167,8 @@ extern core::Registry<ImportCheck> import_checks;
 [[nodiscard]] std::string unlisted_refusal(const Database& db);
 // The command the refusal names: jage assets scan --project <root>, the root quoted where a shell would split it (manual 10, "Listing").
 [[nodiscard]] std::string listing_command(std::string_view root);
+// A path as one word of a command line: bare where nothing needs quoting, in double quotes where cmd, PowerShell and a POSIX shell read them alike, else a POSIX single-quoted word.
+[[nodiscard]] std::string shell_word(std::string_view text);
 // True for a text unlisted_refusal made: the editor offers the listing step beside it.
 [[nodiscard]] bool is_unlisted_refusal(std::string_view text) noexcept;
 

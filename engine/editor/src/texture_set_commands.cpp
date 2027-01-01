@@ -259,7 +259,7 @@ void ask_next(Session& s, const std::shared_ptr<Asking>& all) {
     }
 }
 
-constexpr CommandParam kScript[] = {{"tool", "string", "the program that is to write the maps: substance-painter or blender", true},
+constexpr CommandParam kScript[] = {{"tool", "string", "the program that is to write the maps: substance-painter, blender or texturecraft", true},
                                     {"folder", "string", "the folder the maps go into, relative to assets/ (default: the assets folder itself)", false}};
 CommandResult textureset_script(Session& s, const CommandArgs& a) {
     if (s.assets() == nullptr) return CommandResult::fail("no asset database");
@@ -268,6 +268,7 @@ CommandResult textureset_script(Session& s, const CommandArgs& a) {
     std::string folder = a.str("folder"), full = s.assets()->assets_dir(), error;
     while (folder.ends_with('/')) folder.pop_back();
     if (!folder.empty() && !s.assets()->file(folder, full, error)) return CommandResult::fail(error);
+    full = platform::absolute_path(full);  // the script runs in the other program's folder
     if (!platform::is_directory(full)) return CommandResult::fail("no folder assets/" + folder);
     return CommandResult::success(Value(Object{{"tool", Value(std::string(tool->id))}, {"title", Value(std::string(tool->title))}, {"file", Value(std::string(tool->file))}, {"folder", Value(full)},
                                                {"script", Value(tool->script(full))}, {"table", Value(tool->table())}}));

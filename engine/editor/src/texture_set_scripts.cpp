@@ -4,9 +4,11 @@
 #include <string>
 #include <string_view>
 
+#include "jage/assets/assets.hpp"
 #include "jage/assets/texture_names.hpp"
 #include "jage/core/json.hpp"
 #include "jage/editor/texture_sets.hpp"
+#include "jage/platform/file.hpp"
 
 namespace jage::editor {
 namespace {
@@ -40,6 +42,10 @@ constexpr ToolMap kBlenderMaps[] = {
     {Color, "color", "Base Color", "Base Color"}, {Normal, "bake", "NORMAL", "bake type Normal, space Tangent, +X +Y +Z"}, {Metallic, "value", "Metallic", "Metallic"},
     {Occlusion, "bake", "AO", "bake type Ambient Occlusion"}, {Height, "height", "Height", "Height of the Displacement node"}, {Smoothness, "inverse", "Roughness", "1 - Roughness"},
     {Emissive, "color", "Emission Color", "Emission Color"}, {Opacity, "value", "Alpha", "Alpha"}};
+// source: the maker's public manual, page "features", sections on channels and the output template editor
+constexpr ToolMap kTextureCraftMaps[] = {
+    {Color, "", "", "Base color"}, {Normal, "", "", "Normal, OpenGL"}, {Metallic, "", "", "Metallic"}, {Occlusion, "", "", "Ambient occlusion"},
+    {Height, "", "", "Height"}, {Smoothness, "", "", "Roughness, inverted"}, {Emissive, "", "", "Emissive"}, {Opacity, "", "", "Opacity"}};
 const ToolMap& tool_map(ToolMaps maps, TextureMap map) {
     for (const ToolMap& m : maps) if (m.map == map) return m;
     return maps.front();
@@ -93,6 +99,11 @@ FOLDER = @FOLDER@
 # a file each: its ending, the channel it lives by, and for each of its channels: to, from, kind of map, name of the map
 MAPS = [
 @MAPS@]
+# a stack without a height has these in place of the mask: a black channel would be a height as well
+APART = [
+    ["_Metallic", "metallic", [["L", "L", "documentMap", "metallic"]]],
+    ["_AmbientOcclusion", "", [["L", "L", "virtualMap", "AO_Mixed"]]],
+    ["_Glossiness", "", [["L", "L", "virtualMap", "Glossiness"]]]]
 actions = []
 
 
@@ -102,7 +113,7 @@ def maps_of(texture_set, stack):
     name = "$textureSet" + ("_" + stack.name() if stack.name() else "")
     tile = ".$udim" if texture_set.has_uv_tiles() else ""
     maps = []
-    for ending, lives_by, channels in MAPS:
+    for ending, lives_by, channels in MAPS if "height" in there else [m for m in MAPS if m[0] != "_Mask"] + APART:
         if lives_by and lives_by not in there:
             continue
         rows = []
@@ -424,9 +435,14 @@ std::string painter_table() { return hand_table(kPainterMaps, "$textureSet"); }
 std::string blender_script(const std::string& folder) { return with_maps(kBlenderScript, kBlenderMaps, folder); }
 std::string blender_table() { return hand_table(kBlenderMaps, "<material>"); }
 
+// source: the maker's public manual, page "control protocol", section "CLI"; the manual names no file of this preset, so none is named here
+std::string texturecraft_script(const std::string& folder) { return "texturecraft-cli export project.tcraft " + assets::shell_word(platform::normalize(folder)) + " --preset \"Unreal Engine (Packed)\" --format png\n"; }
+std::string texturecraft_table() { return hand_table(kTextureCraftMaps, "$textureSet"); }
+
 constexpr TextureTool kTools[] = {
     {"substance-painter", "Substance 3D Painter", "jage_export.py", &painter_script, &painter_table},
     {"blender", "Blender", "jage_bake.py", &blender_script, &blender_table},
+    {"texturecraft", "TextureCraft", "", &texturecraft_script, &texturecraft_table},
 };
 }  // namespace
 

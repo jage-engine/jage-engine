@@ -1881,7 +1881,7 @@ The pictures of a painting program become one material when they are dropped (`j
 | `textureset.import` | `files` on disk or as `assets/<path>`, `folder`, `on` and `slot` for the object, `take` for the file that holds a claimed map, `green` `up` or `down`, `tool`, `overwrite`, `rename`. The answer lists the `sets` with `material`, `slots`, `repeats`, `notes` and `questions` |
 | `textureset.show` | the fields of a set, where each channel of its mask comes from, missing files, open questions and its materials |
 | `textureset.set` | one field of the set, or with `file` one of a map: `map` (`none` takes the file out), `channels`, `green`, `name` |
-| `textureset.script` | `tool` and `folder` below `assets/`: the `script` that makes that program write JAGE's maps into the folder, the `file` it is saved as, and the same as a `table` for its export window. Nothing is written |
+| `textureset.script` | `tool` and `folder` below `assets/`: the `script` that makes that program write JAGE's maps into the folder, the `file` it is saved as (empty for a command line), and the same as a `table` for its export window. Nothing is written |
 
 On the command line these are `jage textureset import`, `show`, `set` and `script` with `--project <folder>`; MCP has them under the names of the commands.
 
@@ -1890,7 +1890,7 @@ jage textureset import --project Game --scene main --on 0000000000000012 crate_B
 jage textureset set --project Game --file crate_Normal.png props/crate.textureset.json green up
 ```
 
-Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field, the script of the Inspector), `cli.texture_export` (the script runs against a stand-in of the program's interface that refuses every field the maker's manual does not name, and its files become sets), `cli.texture_export_blender` (the Blender script against a stand-in whose bake reads the node tree: the channels of every file, two materials mixed, UV tiles, a material on two objects, what cannot be baked), `tools.blender_texture_set` (Blender bakes a painted cube without a window, the set goes on the cube and colours it in a rendered picture; skipped without a Blender or a graphics device).
+Tests: `editor.texture_set_editor` (a set of six files and its packed form against the mask packed by hand, two sets and three tiles on their slots, rivals of one map, the direction of green asked once, the repeats of a set file with a tile, a changed field, the script of the Inspector), `cli.texture_export` (the script runs against a stand-in of the program's interface that refuses every field the maker's manual does not name, and its files become sets; the command line for TextureCraft has the arguments its manual shows), `cli.texture_export_blender` (the Blender script against a stand-in whose bake reads the node tree: the channels of every file, two materials mixed, UV tiles, a material on two objects, what cannot be baked), `tools.blender_texture_set` (Blender bakes a painted cube without a window, the set goes on the cube and colours it in a rendered picture; skipped without a Blender or a graphics device).
 
 ## File transactions
 
