@@ -1040,12 +1040,15 @@ JAGE_TEST(project_pin, the_question_offers_no_update_to_an_older_engine) {
     const jage::core::EnginePin older{"0.1.0-dev", "7a8b9c0d1e2f", 1800, "", "", true}, newer{"0.1.0-dev", "9999aaaabbbb", 2500, "", "", true};
     const auto check = [](const jage::core::EnginePin& pin, std::string_view folder) { return jage::core::evaluate_engine_pin(pin, "0.1.0-dev", "aaaa11112222", 2000, folder, folder.empty() ? "" : pin.commit, "editor"); };
     const auto both = ed::Session::engine_pin_question(check(older, "/engines/7a8b9c0d1e2f/engine"), true);
-    JAGE_CHECK(both.buttons == p::MessageButtons::ProjectPin && both.accept == Choice::Update && has(both.text, std::string(p::kProjectPinUpdate) + " moves the project's files"));
+    JAGE_CHECK(both.buttons == p::MessageButtons::ProjectPin && both.accept == Choice::Update && has(both.text, std::string(p::kProjectPinUpdate) + " updates the project's files") && has(both.text, std::string(p::kProjectPinOpen) + " opens it in JAGE 0.1.0-dev+7a8b9c0d1e2f and changes nothing"));
     const auto update = ed::Session::engine_pin_question(check(older, ""), true);
-    JAGE_CHECK(update.buttons == p::MessageButtons::OkCancel && update.accept == Choice::Update);
+    JAGE_CHECK(update.buttons == p::MessageButtons::OkCancel && update.accept == Choice::Update && has(update.text, "OK updates the project's files") && has(update.text, "Make a copy of the project's folder first"));
     const auto open = ed::Session::engine_pin_question(check(newer, "/engines/9999aaaabbbb/engine"), true);
-    JAGE_CHECK(open.buttons == p::MessageButtons::OkCancel && open.accept == Choice::OpenWithItsEngine && !has(open.text, "moves"));
-    JAGE_CHECK(ed::Session::engine_pin_question(check(newer, ""), true).buttons == p::MessageButtons::Ok);
+    JAGE_CHECK(open.buttons == p::MessageButtons::OkCancel && open.accept == Choice::OpenWithItsEngine && !has(open.text, "updates"));
+    const auto install = ed::Session::engine_pin_question(check(newer, ""), true);
+    JAGE_CHECK(install.buttons == p::MessageButtons::Ok && has(install.text, "Install JAGE 0.1.0-dev+9999aaaabbbb and open the project there"));
+    // a window names no command of the terminal
+    for (const auto* q : {&both, &update, &open, &install}) JAGE_CHECK(has(q->text, "This project was made with JAGE 0.1.0-dev+") && !has(q->text, "jage ") && !has(q->text, "--"));
     // an engine without a commit takes no project, so nothing sends one there
     const auto nameless = jage::core::evaluate_engine_pin(older, "0.1.0-dev", "unknown", 0, "", "", "play");
     JAGE_CHECK(has(nameless.message, "JAGE_ENGINE_PIN=ignore") && !has(nameless.message, "jage project update") && ed::Session::engine_pin_question(nameless, false).buttons == p::MessageButtons::Ok);

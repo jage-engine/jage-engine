@@ -576,7 +576,7 @@ bool EditorApp::init(std::string& error, const std::function<void(ui::HostStart)
         };
         session_.ask_engine_pin = [](const core::EnginePinCheck& check) -> Session::EnginePinChoice {
             platform::MessageBoxDesc box;
-            box.title = "This project needs another JAGE version";
+            box.title = "This project was made with another version of JAGE";
             const Session::EnginePinQuestion question = Session::engine_pin_question(check, core::current_engine_pin().present);
             box.text = question.text;
             box.kind = platform::MessageKind::Warning;

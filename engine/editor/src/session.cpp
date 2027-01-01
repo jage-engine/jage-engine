@@ -837,15 +837,35 @@ void Session::load_project_settings() {
 Session::EnginePinQuestion Session::engine_pin_question(const core::EnginePinCheck& check, bool can_update) {
     const bool update = can_update && !check.newer, open = !check.installed_folder.empty();
     EnginePinQuestion q;
-    q.text = check.message + "\n\n";
+    if (!can_update) {  // an engine no project can name: its developer reads the terminal's text
+        q.text = check.message;
+        if (open) {
+            q.buttons = platform::MessageButtons::OkCancel;
+            q.accept = EnginePinChoice::OpenWithItsEngine;
+            q.text += "\n\nOK opens the project with its engine, Cancel opens nothing.";
+        }
+        return q;
+    }
+    // a person reads the versions; the commits only where the versions alone do not tell the two engines apart
+    const core::EnginePin own = core::current_engine_pin();
+    const bool apart = check.pin.version != own.version && core::engine_version_released(check.pin.version) && core::engine_version_released(own.version);
+    const std::string its = "JAGE " + (apart ? check.pin.version : core::engine_pin_label(check.pin)), ours = "JAGE " + (apart ? own.version : core::engine_pin_label(own));
+    q.text = "This project was made with " + its + ". You are running " + ours + ".\n\n";
+    const std::string updates = " updates the project's files to " + ours + ". Make a copy of the project's folder first: " + its + " cannot open the project afterwards.\n";
     if (update && open) {
         q.buttons = platform::MessageButtons::ProjectPin;
         q.accept = EnginePinChoice::Update;
-        q.text += std::string(platform::kProjectPinUpdate) + " moves the project's files to this engine, " + std::string(platform::kProjectPinOpen) + " leaves them as they are, Cancel opens nothing.";
-    } else if (update || open) {
+        q.text += std::string(platform::kProjectPinUpdate) + updates + std::string(platform::kProjectPinOpen) + " opens it in " + its + " and changes nothing.\nCancel opens nothing.";
+    } else if (update) {
         q.buttons = platform::MessageButtons::OkCancel;
-        q.accept = update ? EnginePinChoice::Update : EnginePinChoice::OpenWithItsEngine;
-        q.text += update ? "OK moves the project's files to this engine, Cancel opens nothing." : "OK opens the project with its engine, Cancel opens nothing.";
+        q.accept = EnginePinChoice::Update;
+        q.text += "OK" + updates + "Cancel opens nothing and changes nothing.";
+    } else if (open) {
+        q.buttons = platform::MessageButtons::OkCancel;
+        q.accept = EnginePinChoice::OpenWithItsEngine;
+        q.text += "OK opens the project in " + its + ". Cancel opens nothing.";
+    } else {
+        q.text += "This version is too old for the project. Install " + its + " and open the project there.";
     }
     return q;
 }
