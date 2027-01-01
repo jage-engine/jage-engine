@@ -1,4 +1,4 @@
-// The Linux exporter: a plain folder with <Name>; its SPIR-V compiles on every host, its C# links on Linux, and on macOS with the engine's own linker (manual 28, "Hosts and targets").
+// The Linux exporter: a plain folder with <Name>, its desktop entry and its icons; its SPIR-V compiles on every host, its C# links on Linux, and on macOS with the engine's own linker (manual 28, "Hosts and targets").
 #include <algorithm>
 
 #include "../elf_needs.hpp"
@@ -6,11 +6,13 @@
 #include "builtin.hpp"
 #include "desktop_launch.hpp"
 #include "ilc.hpp"
+#include "jage/assets/app_icon.hpp"
 #include "jage/build/app.hpp"
 #include "jage/build/build.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/core/engine_part.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/integration.hpp"
 
 namespace jage::build {
 namespace {
@@ -62,18 +64,42 @@ constexpr std::string_view kLinkTarget = R"xml(  <Target Name="LinkNative" Input
   </Target>
 )xml";
 
+// The icons of a theme: the sizes a launcher and the window take (window_x11.cpp reads them beside the program).
+constexpr std::uint32_t kIconSizes[] = {16, 32, 48, 64, 128, 256, 512};
+
 class LinuxJob final : public ExportJob {
 public:
     bool check_options(std::string& error) override {
         return detail::desktop_check_launch_options(*in_.options, "linux", error);
     }
     bool open(const core::json::Value&, const AppSettings& app, std::string&) override {
+        app_ = app;
         program_ = app_program_file(app.name, "linux");
         return true;
     }
     bool runtime_file(std::string_view rel, LayoutFile& f) const override {
         if (rel.starts_with("sysroot/") || !ExportJob::runtime_file(rel, f)) return false;
         if (f.executable) f.path = program_;
+        return true;
+    }
+    bool meta_files(std::vector<LayoutFile>& files, std::string& error) override {
+        if (in_.options->server) return true;
+        platform::ApplicationEntry entry;
+        entry.id = app_.identifier;
+        entry.name = app_.name;
+        entry.beside = program_;
+        entry.window_class = platform::window_class_name(program_);
+        entry.categories.clear();
+        if (app_.category.ends_with("games")) entry.categories.emplace_back("Game");
+        std::string text;
+        if (!platform::detail::desktop_entry_text(entry, app_.identifier, text, error)) { error = "the game's desktop entry: " + error; return false; }
+        files.push_back(LayoutFile{app_.identifier + ".desktop", "meta", {}, std::vector<std::uint8_t>(text.begin(), text.end()), false});
+        std::vector<assets::IconPng> icons;
+        if (!app_icon_pngs(in_.project, app_, kIconSizes, icons, error)) return false;
+        for (assets::IconPng& icon : icons) {
+            const std::string size = std::to_string(icon.size);
+            files.push_back(LayoutFile{"icons/hicolor/" + size + "x" + size + "/apps/" + app_.identifier + ".png", "meta", {}, std::move(icon.png), false});
+        }
         return true;
     }
     // the C library the written files ask for, the file that asks for the newest, and the system libraries that are not the C library's own
@@ -109,6 +135,7 @@ public:
     }
 
 private:
+    AppSettings app_;
     std::string program_;
 };
 

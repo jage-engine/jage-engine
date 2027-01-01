@@ -635,6 +635,84 @@ JAGE_TEST(hosts, a_windows_game_has_the_games_name_its_icon_and_its_version) {
     JAGE_CHECK(p::write_file(p::join(o.runtime, "jage-player.exe"), sealed) && !listed_build(o, r, error) && has(error, "jage-player.exe: it is signed already"));
 }
 
+// A Linux game has the game's name, an entry for the applications menu that starts it from wherever the folder lies, and its icon in the sizes of a theme.
+JAGE_TEST(hosts, a_linux_game_has_the_games_name_its_desktop_entry_and_its_icons) {
+    const jage::test::TempDir dir_tmp("hosts-linux-identity", false);
+    const std::string& dir = dir_tmp.path();
+    const std::string project = make_project(p::join(dir, "project")), runtime = p::join(dir, "runtime");
+    JAGE_CHECK(p::create_directories(runtime) && p::write_text(p::join(runtime, "jage-player"), "#!/bin/sh\nset -eu\nprintf '%s' \"$0\" > \"$(dirname \"$0\")/started\"\n"));
+    JAGE_CHECK(p::write_text(p::join(runtime, "runtime.json"), "{\"platform\": \"linux\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\", \"shaders\": \"precompiled\", \"graphics\": \"none\"}\n"));
+    JAGE_CHECK(p::write_text(p::join(runtime, "runtime-notices.json"), R"({"version": 1, "platform": "linux", "entries": [{"name": "Fixture", "feature": "", "text": "fixture licence\n"}]})"));
+    jage::scene::Project pr;
+    std::string error, entry;
+    const auto named = [&](const char* name) { JAGE_CHECK(pr.open(project, error) && b::set_app_setting(pr.settings(), "product_name", j::Value(name), error) && b::set_app_setting(pr.settings(), "bundle_identifier", j::Value("com.example.tide"), error) && pr.save(error)); };
+    named("Tide's $5 `Run` 100%");
+    b::BuildOptions o;
+    o.project = project;
+    o.platform = "linux";
+    o.out = p::join(dir, "the out");
+    o.runtime = runtime;
+    b::BuildResult r;
+    const bool built = listed_build(o, r, error);
+    if (!built) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(built && r.executable == p::join(o.out, "Tide's $5 `Run` 100%") && !p::exists(p::join(o.out, "jage-player")));
+    JAGE_CHECK(p::read_text(p::join(o.out, "com.example.tide.desktop"), entry) && entry.starts_with("[Desktop Entry]\nType=Application\nVersion=1.5\nName=Tide's $5 `Run` 100%\nExec=sh -c ") &&
+               entry.ends_with(" %k\nIcon=com.example.tide\nTerminal=false\nCategories=Game;\nStartupWMClass=Tide's $5 `Run` 100%\n"));
+    for (const p::AppIconImage& image : p::app_icon_images()) {
+        const std::string size = std::to_string(image.size);
+        std::vector<std::uint8_t> png;
+        JAGE_CHECK(p::read_file(p::join(o.out, "icons/hicolor/" + size + "x" + size + "/apps/com.example.tide.png"), png) == (image.size <= 512) && (image.size > 512 || std::ranges::equal(png, image.png)));
+    }
+#if !defined(_WIN32)
+    // as a launcher reads it: the value's escapes, the field code for a link to the entry elsewhere, the doubled percent sign; its quotes are the shell's
+    const std::string link = p::join(dir, "menu.desktop");
+    const auto starts = [&](const std::string& program) {
+        std::string line = entry.substr(entry.find("Exec=") + 5), command, started;
+        line.resize(line.find('\n'));
+        for (std::size_t i = 0; i < line.size(); ++i) {
+            if (line[i] == '\\' || (line[i] == '%' && line[i + 1] == '%')) ++i;
+            else if (line[i] == '%') { command += "'" + link + "'"; ++i; continue; }
+            command += line[i];
+        }
+        p::ProcessResult ran;
+        const std::string_view args[] = {"-c", command};
+        const bool ok = p::run_process(p::ProgramClass::ProjectCode, "/bin/sh", args, ran) && ran.exit_code == 0 && p::read_text(p::join(o.out, "started"), started) && started.ends_with("/the out/" + program);
+        if (!ok) std::printf("    %s\n    %s\n", command.c_str(), ran.stderr_text.c_str());
+        return ok;
+    };
+    JAGE_CHECK(p::is_executable(r.executable) && p::create_symlink(p::join(o.out, "com.example.tide.desktop"), link) && starts("Tide's $5 `Run` 100%"));
+    // a name outside ASCII stands in Name alone, and the entry starts its program all the same
+    const std::string umlaut = "F\xC3\xA4hre's $5 100%";
+    named(umlaut.c_str());
+    JAGE_CHECK(listed_build(o, r, error) && p::read_text(p::join(o.out, "com.example.tide.desktop"), entry) && has(entry, "\nName=" + umlaut + "\n") && has(entry, "\nStartupWMClass=F%C3%A4hre's $5 100%\n"));
+    std::string rest = entry;
+    rest.erase(rest.find(umlaut), umlaut.size());
+    JAGE_CHECK(std::ranges::all_of(rest, [](char c) { return static_cast<unsigned char>(c) < 0x80; }) && starts(umlaut));
+    named("Tide's $5 `Run` 100%");
+#endif
+    // a server has the name too and neither the entry nor the icons
+    o.server = true;
+    o.out = p::join(dir, "server");
+    JAGE_CHECK(listed_build(o, r, error) && p::file_name(r.executable) == "Tide's $5 `Run` 100%" && !p::exists(p::join(o.out, "com.example.tide.desktop")) && !p::exists(p::join(o.out, "icons")));
+    o.server = false;
+    // a game named like a folder of every build, and one named like a folder of its own project
+    named("Game");
+    JAGE_CHECK(listed_build(o, r, error) && p::file_name(r.executable) == "Game.bin");
+    JAGE_CHECK(p::create_directories(p::join(project, "river")) && p::write_text(p::join(project, "river/map.txt"), "map\n"));
+    named("River");
+    JAGE_CHECK(pr.open(project, error));
+    pr.settings().set("build", j::Value(j::Object{{"loose", j::Value(j::Array{j::Value("river")})}}));
+    JAGE_CHECK(pr.save(error) && !listed_build(o, r, error) && has(error, "the game's program is River, and the build holds river/map.txt under the same name"));
+    // a file with the very name of the program, and one a file system may take for it
+    named("Tide");
+    for (const char* loose : {"Tide", "TIDE"}) {
+        JAGE_CHECK(p::write_text(p::join(project, loose), "notes\n") && pr.open(project, error));
+        pr.settings().set("build", j::Value(j::Object{{"loose", j::Value(j::Array{j::Value(loose)})}}));
+        JAGE_CHECK(pr.save(error) && !listed_build(o, r, error) && has(error, std::string("the game's program is Tide, and the build holds ") + loose + " under the same name"));
+        JAGE_CHECK(p::remove_file(p::join(project, loose)));
+    }
+}
+
 // The C library's link files lie in the engine's runtime for the build's linker: no file of them reaches a built game, on any host.
 JAGE_TEST(hosts, the_sysroot_of_a_linux_runtime_stays_out_of_the_game) {
     const jage::test::TempDir dir_tmp("hosts-sysroot", false);
