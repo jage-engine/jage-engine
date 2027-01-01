@@ -657,6 +657,7 @@ struct Host::Impl {
     std::atomic<bool> load_done{false}, load_cancel{false};
     std::int64_t load_signal_ns = 0;  // when a signal asked the load to end
     static constexpr std::int64_t kLoadEndNs = 5'000'000'000;
+    static constexpr std::int64_t kDebuggerLookNs = 20'000'000;
     // a shipped player's start on the wall clock makes its pipeline list on this thread once play began
     platform::ThreadHandle replay_thread;
     renderer::ReplaySettings replay_settings;
@@ -2947,7 +2948,7 @@ struct Host::Impl {
             join_early_assets();
             if (code_started) {
                 std::string ignored;
-                (void)join_code_beside(ignored);
+                (void)take_code_beside(ignored);  // a start given up enters none of it
             }
             if (ok && draws_ui_text()) {
                 load_fonts();
@@ -3678,7 +3679,8 @@ struct Host::Impl {
             logged_step = at;
             core::emit(core::Severity::Info, "player", "loading: " + engine_words);
         }
-        stage->feed(bar, stage->loading_status(game.status, engine_words));
+        const std::string debugger = progress.debugger_words();
+        stage->feed(bar, debugger.empty() ? stage->loading_status(game.status, engine_words) : debugger);
     }
 
     // a window whose surface comes later (Android's) gets its size before the game's code reads Screen
@@ -3745,13 +3747,10 @@ struct Host::Impl {
         }
         if (code_read) startup::mark("code_read");
     }
-    bool join_code_beside(std::string& error) {
+    bool take_code_beside(std::string& error) {
         compile_code_beside();
         if (code_started) platform::join_thread(code_thread);
         code_started = false;
-        for (const std::string& a : code_to_enter)
-            if (scripting::prepare_assembly(a, scripting::AssemblyStep::EnterModules)) (void)scripting::prepare_assembly(a, scripting::AssemblyStep::CompileBeside);
-        code_to_enter.clear();
         if (!code_ok) {
             error = code_error;
             report.code_failed = true;
@@ -3760,6 +3759,29 @@ struct Host::Impl {
         options.assemblies.insert(options.assemblies.end(), code_assemblies.begin(), code_assemblies.end());
         code_assemblies.clear();
         options.code_beside = nullptr;
+        return true;
+    }
+    bool join_code_beside(std::string& error) {
+        if (!take_code_beside(error)) return false;
+        for (const std::string& a : code_to_enter)
+            if (scripting::prepare_assembly(a, scripting::AssemblyStep::EnterModules)) (void)scripting::prepare_assembly(a, scripting::AssemblyStep::CompileBeside);
+        code_to_enter.clear();
+        return true;
+    }
+    // --wait-for-debugger, on the loader's thread: the game's code is read and none of it has run. A closed window or a signal ends the wait.
+    bool await_debugger() {
+        if (!options.wait_for_debugger || !scripting::managed_attached() || scripting::debugger_attached()) return true;  // without a runtime load_game says why
+        const std::uint32_t process = platform::current_process_id();
+        const std::int64_t start = platform::monotonic_ns();
+        progress.waits_for_debugger(process);
+        startup::mark("debugger_awaited");
+        core::emit(core::Severity::Info, "debugger", "the game waits before its first line: attach a .NET debugger to process " + std::to_string(process) + ". " +
+                                                         (window != 0 ? "Close the window or press Ctrl+C here" : "Press Ctrl+C") + " to end the run");
+        while (!load_cancel.load() && !scripting::debugger_attached()) platform::sleep_ns(kDebuggerLookNs);
+        progress.waits_for_debugger(0);
+        if (load_cancel.load()) return false;
+        startup::mark("debugger_attached");
+        core::emit(core::Severity::Info, "debugger", "a debugger is attached after " + std::to_string((platform::monotonic_ns() - start) / 1'000'000'000) + " s: the game starts");
         return true;
     }
     // What this run is among the sessions of its project's derivation cache: what it shows and on what.
@@ -3846,7 +3868,7 @@ struct Host::Impl {
         if (stage) hold_audio(true);
         startup::mark("audio_ready");
         size_window_before_load();
-        if (!join_code_beside(error)) return false;
+        if (!take_code_beside(error) || !await_debugger() || !join_code_beside(error)) return false;
         audio::engine().take_opened();  // a device that opened meanwhile mixes from the game's first call on
         renderer::DrawBindings draws;
         boot_draws = &draws;

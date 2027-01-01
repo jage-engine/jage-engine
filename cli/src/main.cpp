@@ -38,8 +38,8 @@ namespace {
 
 void cli_sink(const jage::core::Diagnostic& d, void*) {
     // an audit line is kept at Info: an operator's erase leaves its trace on the console of a server
-    // and so is a download of an engine part, which names its size before it starts
-    if (d.severity < jage::core::Severity::Warning && !((d.subsystem == "audit" || d.subsystem == "engine-part") && d.severity == jage::core::Severity::Info)) return;
+    // and so are a download of an engine part, which names its size before it starts, and a run that waits for a debugger
+    if (d.severity < jage::core::Severity::Warning && !((d.subsystem == "audit" || d.subsystem == "engine-part" || d.subsystem == "debugger") && d.severity == jage::core::Severity::Info)) return;
     std::fprintf(stderr, "%.*s: %.*s\n", static_cast<int>(d.subsystem.size()), d.subsystem.data(),
                  static_cast<int>(d.message.size()), d.message.data());
 }

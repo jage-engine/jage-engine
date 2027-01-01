@@ -175,6 +175,11 @@ JAGE_TEST(splash_thread, the_loading_words_name_the_programs_that_are_left) {
     JAGE_CHECK(p.status().empty() && p.fraction() == 1.0);
     p.programs(3, 0);
     JAGE_CHECK(p.status() == "Preparing the first frame, 3 shaders left" && p.fraction() == 1.0);
+    JAGE_CHECK(p.debugger_words().empty());
+    p.waits_for_debugger(4242);
+    JAGE_CHECK(p.debugger_words() == "Waiting for a debugger: process 4242");
+    p.waits_for_debugger(0);
+    JAGE_CHECK(p.debugger_words().empty());
 }
 
 // The steps without a count move the line with the time, within their own share; a start with programs to make has room for their objects.

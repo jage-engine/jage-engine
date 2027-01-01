@@ -50,6 +50,12 @@ public:
         programs_asked_.store(asked, std::memory_order_relaxed);
         programs_left_.store(left, std::memory_order_relaxed);
     }
+    // The process a start waits for a debugger in, 0: it waits for none.
+    void waits_for_debugger(std::uint32_t process) noexcept { debugger_.store(process, std::memory_order_relaxed); }
+    [[nodiscard]] std::string debugger_words() const {
+        const std::uint32_t process = debugger_.load(std::memory_order_relaxed);
+        return process == 0 ? std::string() : "Waiting for a debugger: process " + std::to_string(process);
+    }
     [[nodiscard]] LoadStep step() const noexcept { return static_cast<LoadStep>(state_.load(std::memory_order_relaxed) >> kStepShift); }
     // What a counted step made: 0 the renderer's start, 1 the warm-up.
     [[nodiscard]] std::uint64_t made(int counted_step) const noexcept { return made_[counted_step].load(std::memory_order_relaxed); }
@@ -117,6 +123,7 @@ private:
     std::atomic<std::uint64_t> made_[2] = {0, 0};
     std::atomic<std::uint64_t> total_[2] = {kEngineShaders, kEngineWarm};
     std::atomic<std::uint64_t> programs_left_{0}, programs_asked_{0};
+    std::atomic<std::uint32_t> debugger_{0};
 };
 
 }  // namespace jage::player

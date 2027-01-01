@@ -209,7 +209,7 @@ To reload compiled files on demand during Play, choose **Tools > Reload Scripts*
 
 If you forget to detach, **Play** and changed scripts wait. The Console says so, and both go on by themselves after the detach.
 
-From a terminal, `jage play . --code debug` does the same. After a change, `jage script build . --code debug` compiles the scripts for a game that runs with Debug code. [Debug code](../manual/22-scripting.md#debug-code) has the steps for Rider and says what `Debug.Assert` does.
+From a terminal, `jage play . --code debug` does the same. `jage play . --wait-for-debugger` also waits with the first line of your game until the debugger is attached, for a breakpoint in `Setup`. After a change, `jage script build . --code debug` compiles the scripts for a game that runs with Debug code. [Debug code](../manual/22-scripting.md#debug-code) has the steps for Rider and says what `Debug.Assert` does.
 
 ### Check that walls save work
 

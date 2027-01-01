@@ -131,6 +131,7 @@ struct Options {
     std::string frame_times;              // a CSV of every frame's wall-clock milliseconds, written at the end of the run
     std::uint32_t pacing_trace = 0;       // --pacing-trace N: iOS prints the pacing events of the run's last N frames at its end (manual 04, "Pacing trace")
     bool pacing_queue_aware = false;      // --pacing queue-aware: iOS starts a late frame on the next tick and queues no second frame (manual 04, "A late frame")
+    bool wait_for_debugger = false;       // jage play, jage serve: the loader stands before the game's first line until a debugger of managed code is attached (manual 22)
     bool prepare_jit = false;             // source play only: learn the game's JIT methods, prepare them at its next load
     bool json = false;  // write the run report as JSON on stdout
     bool long_frames = false;

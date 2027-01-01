@@ -58,9 +58,9 @@ void set_first_start_clock(std::uint64_t (*read)(std::uint64_t chips)) noexcept;
 // The first console line of a built player: "jage <engine commit> game <project> build <id> content <id> engine <the manifest's engine>",
 // "game none" without a manifest; ids at 12 digits. The manifest is read as it lies, before its signature is checked.
 [[nodiscard]] std::string identity_line(std::string_view engine_commit, const core::json::Value* manifest);
-// The lines a command's console has at Info: an operator's erase and an engine part's download.
-[[nodiscard]] inline bool always_shown(core::Severity severity, std::string_view subsystem) noexcept { return severity == core::Severity::Info && (subsystem == "audit" || subsystem == "engine-part"); }
-// Whether the console of a run shows a message; an operator's audit line and an engine part's download show at every level, and so does a Fatal.
+// The lines a command's console has at Info: an operator's erase, an engine part's download and a run that waits for a debugger.
+[[nodiscard]] inline bool always_shown(core::Severity severity, std::string_view subsystem) noexcept { return severity == core::Severity::Info && (subsystem == "audit" || subsystem == "engine-part" || subsystem == "debugger"); }
+// Whether the console of a run shows a message; an operator's audit line, an engine part's download and a wait for a debugger show at every level, and so does a Fatal.
 [[nodiscard]] bool console_shows(core::Severity severity, std::string_view subsystem, bool game_line, std::optional<core::Severity> level) noexcept;
 // Whether somebody watches the run: a window on the wall clock that neither ends by itself nor is scripted.
 [[nodiscard]] bool watched(const Options& options) noexcept;

@@ -291,7 +291,7 @@ JAGE_TEST(options, the_console_shows_the_games_info_and_takes_a_level) {
     const auto shows = pl::detail::console_shows;
     JAGE_CHECK(shows(S::Info, "game", true, {}) && !shows(S::Trace, "game", true, {}) && !shows(S::Info, "renderer", false, {}) && shows(S::Warning, "renderer", false, {}));
     for (const S level : {S::Trace, S::Info, S::Warning, S::Error}) {
-        JAGE_CHECK(shows(S::Info, "audit", false, level) && shows(S::Info, "engine-part", false, level) && shows(S::Fatal, "player", false, level));
+        JAGE_CHECK(shows(S::Info, "audit", false, level) && shows(S::Info, "engine-part", false, level) && shows(S::Info, "debugger", false, level) && shows(S::Fatal, "player", false, level));
         for (const bool game : {false, true}) JAGE_CHECK(shows(S::Info, "scene", game, level) == (level <= S::Info) && shows(S::Warning, "scene", game, level) == (level <= S::Warning));
     }
     pl::Options out;

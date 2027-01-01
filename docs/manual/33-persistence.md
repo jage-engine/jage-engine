@@ -477,7 +477,7 @@ The manifest does not grow with the change (one entry per path), the diff is a t
 ## jage serve
 
 ```sh
-jage serve (<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--code <release|debug>] [--module <lib>]... [--frames N] [--fixed-hz N] [--profile <name>] [--gc <profile>]
+jage serve (<project> | --project <dir>) [--scene <name>] [--assembly <dll>]... [--code <release|debug>] [--wait-for-debugger] [--module <lib>]... [--frames N] [--fixed-hz N] [--profile <name>] [--gc <profile>]
     [--input <script.json>] [--frame-times <csv>] [--accept-code <16 hex>]... [--accept-build <12 hex>]... [--debug] [-- <game arguments>]
 ```
 
