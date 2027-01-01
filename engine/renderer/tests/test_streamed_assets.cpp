@@ -89,14 +89,17 @@ public:
     }
     bool try_submit(jage::rhi::QueueType q, std::span<jage::rhi::CommandList* const> lists, std::uint64_t& value) override {
         const bool loads = q == jage::rhi::QueueType::Copy && std::this_thread::get_id() != owner_;
-        if (!loads || (refuse.load() == 0 && !gone.load())) return ForwardingDevice::try_submit(q, lists, value);
-        if (!gone.load()) refuse.fetch_sub(1);
+        if (!loads || (!gone.load() && !refuse_one())) return ForwardingDevice::try_submit(q, lists, value);
         value = submitted_value(q);
         return false;
     }
     jage::rhi::SubmitState submit_state(jage::rhi::QueueType q, std::uint64_t v) const noexcept override {
         if (q == jage::rhi::QueueType::Copy && gone.load()) return jage::rhi::SubmitState::Failed;
-        return q == jage::rhi::QueueType::Copy && hold.load() ? jage::rhi::SubmitState::Pending : ForwardingDevice::submit_state(q, v);
+        return q == jage::rhi::QueueType::Copy && hold.load() && v > waited_.load() ? jage::rhi::SubmitState::Pending : ForwardingDevice::submit_state(q, v);
+    }
+    void wait(jage::rhi::QueueType q, std::uint64_t v) override {
+        ForwardingDevice::wait(q, v);
+        if (q == jage::rhi::QueueType::Copy && std::this_thread::get_id() == owner_ && step) waited_.store(std::max(waited_.load(), v));
     }
     std::string lost_reason() const override { return gone.load() ? "gone" : ForwardingDevice::lost_reason(); }
     [[nodiscard]] static std::unique_ptr<jage::rhi::Device> wrap(std::unique_ptr<jage::rhi::Device> inner) {
@@ -105,10 +108,18 @@ public:
     }
     std::atomic<std::uint32_t> refuse{0};  // so many submits
     std::atomic<bool> hold{false};         // no copy ends
+    bool step = false;                     // the owner's: with `hold`, a copy ends once the owner waits for it
     std::atomic<bool> gone{false};         // the loaders find the device lost
 
 private:
+    // Takes one off with any number of loaders at once.
+    [[nodiscard]] bool refuse_one() {
+        std::uint32_t left = refuse.load();
+        while (left != 0 && !refuse.compare_exchange_weak(left, left - 1)) {}
+        return left != 0;
+    }
     const std::thread::id owner_ = std::this_thread::get_id();
+    std::atomic<std::uint64_t> waited_{0};
     jage::rhi::Capabilities caps_;
 };
 using WrapDevice = std::unique_ptr<jage::rhi::Device> (*)(std::unique_ptr<jage::rhi::Device>);
@@ -2059,10 +2070,14 @@ JAGE_TEST(streamedassets, a_picture_whose_copies_fail_is_loaded_again_and_holds_
             sa.set_texture_profile("raw");
             JAGE_CHECK(sa.start(p.error));
             device.refuse.store(refused);
+            const std::uint64_t errors = jage::core::diagnostic_counts().error;
             sa.want(1, p.env.report.materials);
             p.bind(sa, 1);
+            JAGE_CHECK(SharedPictures::until([&] { return sa.counters().copies_in_flight == 0; }));
             const rn::StreamedAssetCounters c = sa.counters();
             const std::uint32_t left = device.refuse.exchange(0);
+            // each material bound without its picture is an error, also where another one loads the picture again
+            JAGE_CHECK((jage::core::diagnostic_counts().error == errors) == (refused == 1));
             std::printf("    %u copies refused: %llu pictures read, %u materials bound\n", refused - left, static_cast<unsigned long long>(c.textures_read), c.materials);
             JAGE_CHECK(left < refused && c.bound == p.env.report.materials.size() && c.textures_read > SharedPictures::kPictures && c.copies_in_flight == 0);
             for (std::size_t i = 0; i < SharedPictures::kPictures; ++i) {
@@ -2264,6 +2279,7 @@ JAGE_TEST(streamedassets, a_device_lost_in_the_middle_of_a_load_holds_nobody_up)
         device.gone.store(true);
         if (ends) break;
         for (const jage::test::HangDeadline deadline; !sa.ready(1) && deadline.open();) { sa.upload(); jage::platform::sleep_ns(200'000); }
+        JAGE_CHECK(SharedPictures::until([&] { return sa.counters().copies_in_flight == 0; }));
         const rn::StreamedAssetCounters c = sa.counters();
         std::printf("    lost after %llu textures: %llu assets bound, %llu failed\n", static_cast<unsigned long long>(c.textures_loaded), static_cast<unsigned long long>(c.bound), static_cast<unsigned long long>(c.failed));
         JAGE_CHECK(sa.ready(1) && c.bound == env.ids().size() && c.copies_in_flight == 0);
@@ -2357,27 +2373,33 @@ JAGE_TEST(streamedassets, everything_loads_with_no_memory_free) {
 
 // Loading holds what is free when a frame's thread waits for a chunk: its mesh passes the pictures that wait for room.
 JAGE_TEST(streamedassets, a_chunk_a_frame_waits_for_passes_what_waits_for_memory) {
-    constexpr std::uint64_t kFree = std::uint64_t{64} << 20;
-    const jage::test::FreeMemory free(kFree);
-    Env env(false, {}, true, &CopyQueueDevice::wrap);
+    std::optional<jage::test::FreeMemory> none(std::in_place, 0);
+    std::mutex rest;
+    Env env(false, {}, true, &CopyQueueDevice::wrap_card);
     if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
     auto& device = static_cast<CopyQueueDevice&>(*env.device);
     rn::StreamedAssets sa(*env.renderer, env.project);
     std::string error;
     sa.set_texture_profile("raw");
     JAGE_CHECK(sa.start(error));
+    // one loader alone: the order of the queue is the order of the copies
+    rn::LoaderThreads& loaders = env.renderer->loader_threads();
+    std::unique_lock others(rest);
+    for (std::size_t i = 1, lanes = loaders.queue_width(); i < lanes; ++i) loaders.run(&rest, [&rest](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { const std::lock_guard held(rest); });
+    const bool copies = loaders.uploads() != nullptr;
     device.hold.store(true);
+    // the first picture has all the room, and its copy ends when `finish` waits for it
+    sa.want(3, std::span(env.report.materials).first(1));
+    JAGE_CHECK(SharedPictures::until([&] { const auto now = sa.counters(); return now.ready == 1 && (!copies || now.copies_in_flight != 0); }));
     sa.want(1, env.report.materials);
-    const std::uint64_t full = kFree / 4 * 3;
-    // with many loaders much of the room is what they have read and not sent yet
-    const auto held = [&sa] { const rn::StreamedAssetCounters now = sa.counters(); return now.copies_in_flight + now.prefab_prepared_bytes; };
-    for (const jage::test::HangDeadline deadline; held() < full && deadline.open();) jage::platform::sleep_ns(200'000);
-    JAGE_CHECK(held() >= full);
     sa.want(2, std::span(env.report.meshes).first(1));
-    std::thread copies([&device] { jage::platform::sleep_ns(20'000'000); device.hold.store(false); });
+    device.step = true;
     sa.finish(2);
+    device.step = false;
     const rn::StreamedAssetCounters c = sa.counters();
-    copies.join();
+    device.hold.store(false);
+    none.reset();
+    others.unlock();
     std::printf("    the chunk is there after %llu of %zu pictures\n", static_cast<unsigned long long>(c.textures_loaded), env.report.materials.size());
     JAGE_CHECK(sa.ready(2) && !sa.ready(1) && c.textures_loaded < env.report.materials.size() && env.renderer->bound_mesh(env.report.meshes.front()) != 0);
     for (const jage::test::HangDeadline deadline; !sa.ready(1) && deadline.open();) { sa.upload(); jage::platform::sleep_ns(200'000); }
@@ -2613,6 +2635,9 @@ JAGE_TEST(streamedassets, a_material_dropped_before_its_textures_arrive_leaves_n
             else { sa.release(1); sa.upload({.left_ns = 0}); }
             device.hold.store(false);
         }
+        // the store lets a texture go with the first tick after its copy
+        rn::LoadUploads* const uploads = env.renderer->loader_threads().uploads();
+        JAGE_CHECK(SharedPictures::until([&] { return uploads == nullptr || uploads->stats().in_flight == 0; }));
         env.renderer->textures().tick();
         JAGE_CHECK(!held("streaming/texture_0.png") && !held("streaming/texture_1.png") && !env.renderer->streamed_asset(env.report.materials[0]));
         JAGE_CHECK(on_device() == before && device.gpu_errors() == 0);

@@ -3721,7 +3721,10 @@ of these are on the device while no frame runs, and no step moves more than the 
 once, and with a later one, which makes none),
 `a_picture_whose_copies_fail_is_loaded_again_and_holds_nobody_up` (and holds its texels afterwards),
 `a_picture_that_changes_while_its_copies_run_ends_as_the_new_file`,
-`a_device_lost_in_the_middle_of_a_load_holds_nobody_up`, `a_chunk_a_frame_waits_for_passes_what_waits_for_memory`.
+`a_device_lost_in_the_middle_of_a_load_holds_nobody_up`, `a_chunk_a_frame_waits_for_passes_what_waits_for_memory`
+(no memory free and one loader alone, so the order of the queue is the order of the copies, and a copy ends when
+the thread that waits for the chunk waits for it: the mesh has to come before the pictures queued ahead of it,
+however slow the machine is).
 
 ### Packed vertex streams
 
