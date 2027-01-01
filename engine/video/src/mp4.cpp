@@ -126,6 +126,18 @@ TrackEdit track_edit(Bytes file, const char* type) {
 }
 TrackEdit sound_edit(Bytes file) { return track_edit(file, "soun"); }
 TrackEdit picture_edit(Bytes file) { return track_edit(file, "vide"); }
+std::vector<std::size_t> edit_lists(Bytes file) {
+    std::vector<std::size_t> names;
+    auto moov = child(file, "moov");
+    while (!moov.empty()) {
+        const auto edts = child(take(moov, "trak"), "edts");
+        if (edts.empty()) continue;
+        // the name ends the box's header, or stands before its 64 bit length
+        const auto end = static_cast<std::size_t>(edts.data() - file.data());
+        names.push_back(std::memcmp(edts.data() - 4, "edts", 4) == 0 ? end - 4 : end - 12);
+    }
+    return names;
+}
 bool TrackEdit::write_sound(jage::assets::AudioClip& pcm, double pts, Bytes packet) const {
     if (!(pts >= -1 && pts <= 601) || !(skip >= 0 && skip <= 600) || !(delay >= 0 && delay <= 600) || !(end >= 0 && end <= 601)) return false;
     const auto rate = pcm.sample_rate;

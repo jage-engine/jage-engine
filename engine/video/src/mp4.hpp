@@ -26,4 +26,6 @@ struct TrackEdit {
 };
 [[nodiscard]] TrackEdit sound_edit(Bytes file);
 [[nodiscard]] TrackEdit picture_edit(Bytes file);
+// where each track names its edit list: the four bytes `edts` in the file
+[[nodiscard]] std::vector<std::size_t> edit_lists(Bytes file);
 }  // namespace jage::video

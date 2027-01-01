@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 using namespace jage::video;
 using namespace jage;
@@ -199,6 +200,15 @@ JAGE_TEST(playback, picture_edits_recover_presentation_time) {
     const TrackEdit delayed{0.033, edit.skip, 2.033};
     JAGE_CHECK(std::abs(delayed.movie_time(2.0 / 30) - 0.033) < 1e-7);
     JAGE_CHECK(std::abs(delayed.media_time(1.533) - 47.0 / 30) < 1e-7);
+}
+// Bug: where the system applies an edit list itself it was applied twice, so its reader gets the file without them.
+JAGE_TEST(playback, each_track_s_edit_list_is_found) {
+    platform::MappedFile file;
+    if (!file.open(JAGE_VIDEO_FILES "bframes.mp4")) { JAGE_CHECK(false); return; }
+    const auto lists = edit_lists(file.bytes());
+    JAGE_CHECK(lists.size() == 2);
+    for (const auto at : lists) JAGE_CHECK(std::memcmp(file.bytes().data() + at, "edts", 4) == 0);
+    JAGE_CHECK(edit_lists(file.bytes().first(200)).empty());
 }
 // Bug: a seek behind the last picture found none and failed the movie.
 JAGE_TEST(playback, a_seek_into_the_sound_after_the_pictures) {

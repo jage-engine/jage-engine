@@ -67,7 +67,7 @@ The input contract is a local movie of up to 600 seconds, 1 to 240 fps, dimensio
 
 Sound keeps its own start. Every decoder lays the samples at their track time, with silence before a sound that begins after the first picture. On Android the first packet's time gives the start, since a codec that trims its priming stamps its first samples late. On Windows, Media Foundation timestamps decoded sound from the first packet. The MP4 reader converts the leading empty edit from the movie time scale and the media start from the sound track time scale. It trims AAC priming before placing each packet after the leading silence and clips the last packet to the edit. Without a sound edit list Windows keeps the AAC priming samples.
 
-On Windows the player subtracts the picture track's media start and adds its leading gap. This removes the two frames of delay in the example above. A seek makes the inverse conversion. Windows warns about an unsupported edit list and uses packet times for that track.
+On Windows the player subtracts the picture track's media start and adds its leading gap. This removes the two frames of delay in the example above. A seek makes the inverse conversion. Most versions of Media Foundation ignore an edit list and some apply it, so it never sees one: it reads the file through a stream that names each list free space, and the packet times are the file's own on every version. Windows warns about an unsupported edit list and uses packet times for that track.
 
 The Linux reader takes the start from the edit list, which may hold one empty edit and then the track at normal speed. It refuses any other edit list.
 

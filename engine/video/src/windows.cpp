@@ -11,6 +11,7 @@
 #include "jage/core/diagnostics.hpp"
 #include "jage/platform/file.hpp"
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <cstdlib>
 
@@ -26,6 +27,8 @@ struct Media {
     decltype(&::MFCreateAttributes) attributes = nullptr;
     decltype(&::MFCreateMediaType) media_type = nullptr;
     decltype(&::MFCreateSourceReaderFromURL) reader = nullptr;
+    decltype(&::MFCreateMFByteStreamOnStream) stream = nullptr;
+    decltype(&::MFCreateSourceReaderFromByteStream) stream_reader = nullptr;
     template <class F>
     static void find(HMODULE library, const char* name, F& out) {
         if (library != nullptr) out = reinterpret_cast<F>(reinterpret_cast<void*>(::GetProcAddress(library, name)));
@@ -38,13 +41,72 @@ struct Media {
         find(base, "MFCreateAttributes", attributes);
         find(base, "MFCreateMediaType", media_type);
         find(source, "MFCreateSourceReaderFromURL", reader);
+        find(base, "MFCreateMFByteStreamOnStream", stream);
+        find(source, "MFCreateSourceReaderFromByteStream", stream_reader);
     }
-    [[nodiscard]] bool found() const noexcept { return startup && shutdown && attributes && media_type && reader; }
+    [[nodiscard]] bool found() const noexcept { return startup && shutdown && attributes && media_type && reader && stream && stream_reader; }
 };
 const Media& media() {
     static const Media loaded;
     return loaded;
 }
+// The movie with its edit lists read as free space: some versions of Media Foundation apply them, most do not, and this decoder does.
+class Unedited final : public IStream {
+    std::atomic<ULONG> uses_{1};
+    jage::platform::MappedFile file_;
+    std::vector<std::size_t> lists_;
+    std::size_t at_ = 0;
+public:
+    Unedited(jage::platform::MappedFile&& file, std::vector<std::size_t>&& lists) : file_(std::move(file)), lists_(std::move(lists)) {}
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** out) override {
+        if (out == nullptr) return E_POINTER;
+        const bool known = id == __uuidof(IUnknown) || id == __uuidof(ISequentialStream) || id == __uuidof(IStream);
+        *out = known ? static_cast<IStream*>(this) : nullptr;
+        if (known) AddRef();
+        return known ? S_OK : E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++uses_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG left = --uses_;
+        if (left == 0) delete this;
+        return left;
+    }
+    HRESULT STDMETHODCALLTYPE Read(void* to, ULONG size, ULONG* read) override {
+        const auto bytes = file_.bytes();
+        const auto from = std::min(at_, bytes.size()), count = std::min<std::size_t>(size, bytes.size() - from);
+        auto* out = static_cast<std::uint8_t*>(to);
+        std::memcpy(out, bytes.data() + from, count);
+        for (const auto list : lists_)
+            for (std::size_t i = 0; i < 4; ++i)
+                if (list + i >= from && list + i < from + count) out[list + i - from] = static_cast<std::uint8_t>("free"[i]);
+        at_ = from + count;
+        if (read != nullptr) *read = static_cast<ULONG>(count);
+        return count == size ? S_OK : S_FALSE;
+    }
+    HRESULT STDMETHODCALLTYPE Seek(LARGE_INTEGER move, DWORD origin, ULARGE_INTEGER* now) override {
+        if (origin > STREAM_SEEK_END) return STG_E_INVALIDFUNCTION;
+        const auto base = static_cast<LONGLONG>(origin == STREAM_SEEK_SET ? 0 : origin == STREAM_SEEK_CUR ? at_ : file_.bytes().size());
+        if (move.QuadPart < -base || move.QuadPart > MAXLONGLONG - base) return STG_E_INVALIDFUNCTION;
+        at_ = static_cast<std::size_t>(base + move.QuadPart);
+        if (now != nullptr) now->QuadPart = at_;
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Stat(STATSTG* out, DWORD) override {
+        if (out == nullptr) return STG_E_INVALIDPOINTER;
+        *out = {};
+        out->type = STGTY_STREAM;
+        out->cbSize.QuadPart = file_.bytes().size();
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE Write(const void*, ULONG, ULONG*) override { return STG_E_ACCESSDENIED; }
+    HRESULT STDMETHODCALLTYPE SetSize(ULARGE_INTEGER) override { return STG_E_ACCESSDENIED; }
+    HRESULT STDMETHODCALLTYPE CopyTo(IStream*, ULARGE_INTEGER, ULARGE_INTEGER*, ULARGE_INTEGER*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE Commit(DWORD) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE Revert() override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE LockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return STG_E_INVALIDFUNCTION; }
+    HRESULT STDMETHODCALLTYPE UnlockRegion(ULARGE_INTEGER, ULARGE_INTEGER, DWORD) override { return STG_E_INVALIDFUNCTION; }
+    HRESULT STDMETHODCALLTYPE Clone(IStream**) override { return E_NOTIMPL; }
+};
 class Windows final : public Decoder {
     bool com_ = false, media_ = false;
     ComPtr<IMFSourceReader> reader_;
@@ -52,6 +114,16 @@ class Windows final : public Decoder {
     TrackEdit picture_;
     LONG stride_ = 0;
     UINT32 rows_ = 0, left_ = 0, top_ = 0;  // of the decoded buffer, whose size may exceed the picture's
+    bool read_from(jage::platform::MappedFile&& file, const wchar_t* name, IMFAttributes* attrs) {
+        auto lists = edit_lists(file.bytes());
+        if (lists.empty()) return SUCCEEDED(media().reader(name, attrs, &reader_));
+        ComPtr<IStream> stream;
+        stream.Attach(new Unedited(std::move(file), std::move(lists)));
+        ComPtr<IMFByteStream> bytes;
+        ComPtr<IMFAttributes> form;
+        return SUCCEEDED(media().stream(stream.Get(), &bytes)) && SUCCEEDED(bytes.As(&form)) &&
+            SUCCEEDED(form->SetString(MF_BYTESTREAM_CONTENT_TYPE, L"video/mp4")) && SUCCEEDED(media().stream_reader(bytes.Get(), attrs, &reader_));
+    }
     bool select(DWORD stream, const GUID& major, const GUID& sub, ComPtr<IMFMediaType>& type) {
         ComPtr<IMFMediaType> request;
         return SUCCEEDED(reader_->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE)) &&
@@ -135,8 +207,12 @@ public:
         com_ = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
         media_ = com_ && SUCCEEDED(media().startup(MF_VERSION, MFSTARTUP_FULL));
         ComPtr<IMFAttributes> attrs;
-        if (!media_ || FAILED(media().attributes(&attrs, 1)) || FAILED(attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
-            FAILED(media().reader(name.c_str(), attrs.Get(), &reader_))) return false;
+        jage::platform::MappedFile file;
+        if (!media_ || !file.open(path)) return false;
+        picture_ = picture_edit(file.bytes());
+        auto sound = sound_edit(file.bytes());
+        if (FAILED(media().attributes(&attrs, 1)) || FAILED(attrs->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE)) ||
+            !read_from(std::move(file), name.c_str(), attrs.Get())) return false;
         PROPVARIANT value{};
         if (FAILED(reader_->GetPresentationAttribute(static_cast<DWORD>(MF_SOURCE_READER_MEDIASOURCE), MF_PD_DURATION, &value))) return false;
         if (value.vt == VT_UI8) info_.duration = static_cast<double>(value.uhVal.QuadPart) / 1e7;
@@ -144,11 +220,7 @@ public:
         ComPtr<IMFMediaType> native;
         info_.sound = SUCCEEDED(reader_->GetNativeMediaType(audioStream, 0, &native));
         error.clear();
-        jage::platform::MappedFile file;
-        if (!file.open(path)) { error = "cannot read the movie's track edits"; return false; }
-        picture_ = picture_edit(file.bytes());
-        const auto sound = info_.sound ? sound_edit(file.bytes()) : TrackEdit{};
-        file.close();
+        if (!info_.sound) sound = {};
         if (!picture_.understood || !sound.understood)
             jage::core::emit(jage::core::Severity::Warning, "video", path + ": unsupported MP4 edit list, using packet times for the affected track");
         info_.duration = std::max({info_.duration, picture_.end, sound.end});
