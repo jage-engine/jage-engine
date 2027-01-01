@@ -41,7 +41,42 @@ struct RailTile {
 [[nodiscard]] RailTile rail_ballast(std::uint32_t seed = 1346789);
 
 [[nodiscard]] std::vector<assets::Image> rail_sleeper_tile(bool wooden, std::uint32_t seed = 7463);
+struct RailUpload {
+    struct Batch {
+        std::size_t material;
+        renderer::DynamicMesh mesh;
+    };
+    struct Tie {
+        schema::Vec3 position;
+        schema::Quat rotation;
+        float width;
+        bool wooden;
+    };
+    std::vector<Batch> batches;
+    std::vector<Tie> sleepers;
+    RailPoint origin;
+
+    bool prepare(const RailChunk& chunk) {
+        origin = chunk.origin;
+        batches.reserve(chunk.batches.size());
+        for (std::size_t i = 0; i < chunk.batches.size(); ++i) {
+            const auto& batch = chunk.batches[i];
+            if (batch.indices.empty()) continue;
+            auto& dst = batches.emplace_back();
+            dst.material = i;
+            if (!street_mesh(batch,dst.mesh) ||
+                (i == static_cast<unsigned>(RailMaterial::ballast) && !dst.mesh.recalculate_tangents())) return false;
+        }
+        sleepers.reserve(chunk.sleepers.size());
+        for (const auto& tie : chunk.sleepers)
+            sleepers.push_back({rail_position(tie.frame.centre),rail_rotation(tie.frame),static_cast<float>(tie.width),tie.wooden});
+        return true;
+    }
+};
+
 struct RailSurfaces {
+    renderer::DynamicMesh cast, wood;
+    bool ready = street_mesh(rail_sleeper(),cast) && street_mesh(rail_sleeper(true),wood);
     RailTile ballast = rail_ballast();
     std::vector<assets::Image> concrete = rail_sleeper_tile(false), timber = rail_sleeper_tile(true);
     std::vector<assets::Image> asphalt = street_tile(StreetMaterial::asphalt), iron = street_tile(StreetMaterial::iron);
@@ -89,7 +124,8 @@ inline RailChunk rail_street(const Street& surface) {
 struct RailMaterials {
     std::uint64_t first = 0, sleeper = 0, timber = 0;
 
-    bool bind(renderer::Renderer& renderer, std::uint64_t base, const RailSurfaces& tiles) {
+    bool bind(renderer::Renderer& renderer, std::uint64_t base, RailSurfaces&& tiles) {
+        if (!tiles.ready) return false;
         const auto& ballast = tiles.ballast;
         first = base;
         for (unsigned i = 0; i < static_cast<unsigned>(RailMaterial::count); ++i) {
@@ -115,38 +151,46 @@ struct RailMaterials {
         sleeper = renderer.create_mesh("rail/sleeper");
         auto* cast = renderer.dynamic_mesh(sleeper);
         auto* wood = renderer.dynamic_mesh(timber);
-        return cast && wood && street_mesh(rail_sleeper(),*cast) && street_mesh(rail_sleeper(true),*wood);
+        if (!cast || !wood) return false;
+        *cast = std::move(tiles.cast);
+        *wood = std::move(tiles.wood);
+        return true;
     }
 
     bool upload(renderer::Renderer& renderer, ecs::World& world, const RailChunk& chunk, RailDraws& out) const {
+        RailUpload data;
+        return data.prepare(chunk) && upload(renderer,world,std::move(data),out);
+    }
+
+    bool upload(renderer::Renderer& renderer, ecs::World& world, RailUpload&& chunk, RailDraws& out) const {
         RailDraws next;
-        const auto instance = [&](std::uint64_t id, std::uint64_t material, RailPoint origin) {
+        next.entities.reserve(chunk.batches.size()+chunk.sleepers.size());
+        next.meshes.reserve(chunk.batches.size());
+        const auto instance = [&](std::uint64_t id, std::uint64_t material, schema::Vec3 position) {
             const auto entity = world.create<scene::Transform,renderer::MeshRenderer>();
             next.entities.push_back(entity);
             auto* mr = world.get<renderer::MeshRenderer>(entity);
             mr->mesh.id = id;
             mr->material.id = material;
             auto* transform = world.get<scene::Transform>(entity);
-            transform->position = rail_position(origin);
+            transform->position = position;
             return transform;
         };
-        for (std::size_t i = 0; i < chunk.batches.size(); ++i) {
-            const auto& batch = chunk.batches[i];
-            if (batch.indices.empty()) continue;
+        for (auto& batch : chunk.batches) {
             const auto id = renderer.create_mesh("rail/batch");
             next.meshes.push_back(id);
             auto* mesh = renderer.dynamic_mesh(id);
-            if (!mesh || !street_mesh(batch,*mesh) ||
-                (i == static_cast<unsigned>(RailMaterial::ballast) && !mesh->recalculate_tangents())) {
+            if (!mesh) {
                 next.release(renderer,world);
                 return false;
             }
-            instance(id,first+i,chunk.origin);
+            *mesh = std::move(batch.mesh);
+            instance(id,first+batch.material,rail_position(chunk.origin));
         }
         for (const auto& tie : chunk.sleepers) {
             const auto kind = tie.wooden ? RailMaterial::timber : RailMaterial::concrete;
-            auto* tr = instance(tie.wooden ? timber : sleeper,first+static_cast<unsigned>(kind),tie.frame.centre);
-            tr->rotation = rail_rotation(tie.frame);
+            auto* tr = instance(tie.wooden ? timber : sleeper,first+static_cast<unsigned>(kind),tie.position);
+            tr->rotation = tie.rotation;
             tr->scale = {static_cast<float>(tie.width),1,1};
         }
         out.release(renderer,world);

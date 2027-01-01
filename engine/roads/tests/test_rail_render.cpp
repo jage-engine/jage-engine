@@ -192,6 +192,8 @@ JAGE_TEST(rail_views, two_trains_over_five_kilometres) {
                 }
             }
             const auto after = stats();
+            JAGE_CHECK(before.distant == after.distant);
+            JAGE_CHECK(after.builds-before.builds < before.cells);
             std::printf("rail frame %d km/h follow %d, %.3f us, %.3f new, %.1f bytes per tick, %zu cells built, %zu car builds, distant retained %d\n",
                         speed,follow,total/frames,static_cast<double>(count)/frames,static_cast<double>(bytes)/frames,
                         after.builds-before.builds,after.car_builds-before.car_builds,before.distant == after.distant);

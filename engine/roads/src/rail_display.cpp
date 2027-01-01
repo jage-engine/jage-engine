@@ -30,10 +30,14 @@ std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text
     return out.copy("true");
 }
 
+using Levels = std::map<RailCell,RailLevel>;
+
 struct Delivery {
     std::atomic<bool> ready{false};
-    RailMeshes cells;
-    RailChunk street;
+    std::map<RailCell,RailUpload> cells;
+    RailUpload street;
+    Levels levels;
+    bool started = false;
     std::optional<RailSurfaces> tiles;
     Problems problems;
     RailPoint eye;
@@ -44,6 +48,7 @@ struct Display {
     const ecs::World* owner = nullptr;
     std::uint64_t id = 0;
     std::shared_ptr<Delivery> pending;
+    std::shared_ptr<const Levels> levels;
     std::map<RailCell,RailDraws> cells;
     RailDraws street, train;
     RailPoint eye;
@@ -69,15 +74,24 @@ struct Display {
         job.name = "railway cells";
         job.subsystem = "roads";
         job.background = job.top_level = true;
-        job.fn = [work = pending,state = std::move(state),first = !loaded] {
+        job.fn = [work = pending,state = std::move(state),first = !loaded,previous = levels] {
             if (first) work->tiles.emplace();
             RailView view;
             view.eye = work->eye;
             const auto& r = state->railway;
-            work->ok = rail_meshes(r,view,work->cells,work->problems);
+            view.retain = [&](RailCell key, RailLevel level) {
+                work->levels.try_emplace(key,level);
+                if (!previous || level == RailLevel::full) return false;
+                const auto it = previous->find(key);
+                return it != previous->end() && it->second == level;
+            };
+            RailMeshes chunks;
+            work->ok = rail_meshes(r,view,chunks,work->problems);
+            for (const auto& [key,chunk] : chunks)
+                if (!work->cells[key].prepare(chunk)) work->ok = false;
             if (first && std::any_of(r.crossings.begin(),r.crossings.end(),[](const auto& c) { return !c.diamond; })) {
                 auto surface = build_street(state->network,{},[&](XZ) { return state->ground; },work->problems);
-                work->street = rail_street(surface);
+                if (!work->street.prepare(rail_street(surface))) work->ok = false;
             }
             work->ready.store(true,std::memory_order_release);
         };
@@ -88,27 +102,35 @@ struct Display {
                 const std::shared_ptr<const Departure>& state, const Request& request) {
         if (failed) return;
         if (pending && pending->ready.load(std::memory_order_acquire)) {
-            auto result = std::move(pending);
-            for (const auto& issue : result->problems) core::emit(core::Severity::Warning,"roads",issue.sentence);
-            if (!result->ok) { failed = true; return; }
-            if (!materials.sleeper && !materials.bind(renderer,0x71a10fbc93132c00ull,*result->tiles)) {
-                failed = true;
-                return;
+            auto& result = *pending;
+            if (!result.started) {
+                result.started = true;
+                for (const auto& issue : result.problems) core::emit(core::Severity::Warning,"roads",issue.sentence);
+                if (!result.ok || (!materials.sleeper && !materials.bind(renderer,0x71a10fbc93132c00ull,std::move(*result.tiles)))) {
+                    failed = true;
+                    pending.reset();
+                    return;
+                }
             }
-            shown = -1;
-            for (auto it = cells.begin(); it != cells.end();) {
-                if (result->cells.contains(it->first)) { ++it; continue; }
-                it->second.release(renderer,world);
-                it = cells.erase(it);
-            }
-            for (const auto& [key,chunk] : result->cells) {
+            for (int budget = 2; budget && !result.cells.empty(); --budget) {
+                auto it = result.cells.begin();
+                if (!materials.upload(renderer,world,std::move(it->second),cells[it->first])) return;
                 ++builds;
-                auto& draw = cells[key];
-                if (!materials.upload(renderer,world,chunk,draw)) return;
+                result.cells.erase(it);
             }
-            if (!loaded && !materials.upload(renderer,world,result->street,street)) return;
-            eye = result->eye;
-            loaded = true;
+            if (result.cells.empty()) {
+                if (!loaded && !materials.upload(renderer,world,std::move(result.street),street)) return;
+                for (auto it = cells.begin(); it != cells.end();) {
+                    if (result.levels.contains(it->first)) { ++it; continue; }
+                    it->second.release(renderer,world);
+                    it = cells.erase(it);
+                }
+                levels = std::make_shared<Levels>(std::move(result.levels));
+                eye = result.eye;
+                loaded = true;
+                shown = -1;
+                pending.reset();
+            }
         }
         if (!pending && (!loaded || std::abs(eye.x-request.eye.x) >= 8 || std::abs(eye.z-request.eye.z) >= 8))
             start(state,request.eye);

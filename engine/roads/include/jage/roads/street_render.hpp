@@ -32,6 +32,9 @@ namespace jage::roads {
     std::vector<schema::Vec3> positions;
     std::vector<schema::Vec2> uv;
     std::vector<schema::Color> tint;
+    positions.reserve(batch.vertices.size());
+    uv.reserve(batch.vertices.size());
+    tint.reserve(batch.vertices.size());
     for (const auto& v : batch.vertices) {
         positions.push_back({v.x,v.y,v.z});
         uv.push_back({v.u,v.v});

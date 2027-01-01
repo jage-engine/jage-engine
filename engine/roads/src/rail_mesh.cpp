@@ -77,9 +77,11 @@ struct Build {
     RailChunk* batch(RailPoint point) {
         const auto key = cell(point);
         if ((view.only && key != *view.only) || distance_to(key) > view.far) return nullptr;
+        const auto level = detail_at(key);
+        if (view.retain && view.retain(key,level)) return nullptr;
         auto& chunk = cells[key];
         chunk.origin = {key.x*cell_size,0,key.z*cell_size};
-        chunk.level = detail_at(key);
+        chunk.level = level;
         return &chunk;
     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "jage/roads/railway.hpp"
 #include "jage/roads/street.hpp"
 
@@ -34,6 +35,7 @@ struct RailView {
     RailPoint eye;
     double full = 120, strip = 600, far = 5000;
     std::optional<RailCell> only;
+    std::function<bool(RailCell,RailLevel)> retain;
 };
 
 struct RailSignal {
