@@ -305,7 +305,7 @@ bool index_folder(std::string_view path, std::uint64_t chunk, ChunkIndex& out, s
         return true;
     }
     std::map<std::string, std::string> classes, pack_files, listed_hash;
-    std::set<std::string> code_signed;  // a bundle's executable: its listed hash is its identity, its chunks are the signed file's
+    std::set<std::string> own_identity;  // a bundle's executable, a Windows game's program: its identity is a listed hash, its chunks are the file's
     std::string text;
     Value manifest;
     core::json::ParseError perr;
@@ -321,7 +321,12 @@ bool index_folder(std::string_view path, std::uint64_t chunk, ChunkIndex& out, s
             listed = walked(p, layout, listed);
             classes[listed] = cls;
             listed_hash[listed] = detail::string_or_empty(f, "hash");
-            if (const Value* s = f.find("signed"); s != nullptr && s->type() == Type::Bool && s->as_bool()) code_signed.insert(listed);
+            if (const Value* s = f.find("signed"); s != nullptr && s->type() == Type::Bool && s->as_bool()) own_identity.insert(listed);
+            // its name, icon and version are packaging, as a signature is
+            if (const std::string program = detail::string_or_empty(f, "program"); !program.empty() && program != listed_hash[listed]) {
+                listed_hash[listed] = program;
+                own_identity.insert(listed);
+            }
         }
         if (const Value* c = manifest.find("chunk"); c != nullptr && chunk == 0 && !detail::size_member(manifest, "chunk", "manifest.json", chunk, error)) return false;
         if (const Value* id = manifest.find("identity")) {
@@ -391,7 +396,7 @@ bool index_folder(std::string_view path, std::uint64_t chunk, ChunkIndex& out, s
             const auto listed = listed_hash.find(f);
             platform::FileInfo info;
             ChunkedFile cf;
-            if (it != same->end() && listed != listed_hash.end() && listed->second == it->second && !code_signed.contains(f) && parse_hash(it->second, cf.hash) && platform::stat(platform::join(p, f), info)) {
+            if (it != same->end() && listed != listed_hash.end() && listed->second == it->second && !own_identity.contains(f) && parse_hash(it->second, cf.hash) && platform::stat(platform::join(p, f), info)) {
                 cf.path = f;
                 if (const auto c = classes.find(f); c != classes.end()) cf.cls = c->second;
                 cf.size = info.size;
@@ -414,7 +419,7 @@ bool index_folder(std::string_view path, std::uint64_t chunk, ChunkIndex& out, s
         if (const auto it = classes.find(f); it != classes.end()) cf.cls = it->second;
         cf.size = bytes.size();
         // a trusted manifest's hash stands for the file's: only its chunks are hashed
-        if (const auto listed = listed_hash.find(f); (same == nullptr && !code_signed.contains(f)) || listed == listed_hash.end() || !parse_hash(listed->second, cf.hash)) cf.hash = core::sha256(bytes);
+        if (const auto listed = listed_hash.find(f); (same == nullptr && !own_identity.contains(f)) || listed == listed_hash.end() || !parse_hash(listed->second, cf.hash)) cf.hash = core::sha256(bytes);
         for (std::uint64_t at = 0; at < bytes.size(); at += out.chunk) {
             const std::span<const std::uint8_t> piece = bytes.subspan(static_cast<std::size_t>(at), static_cast<std::size_t>(std::min<std::uint64_t>(out.chunk, bytes.size() - at)));
             cf.chunks.push_back(core::sha256(piece));
@@ -619,7 +624,7 @@ bool estimate_patch(const ChunkIndex& base, const ChunkIndex& next, std::string_
             }
         }
         d.changed_chunks = changed.size();
-        // a file whose identity stayed while chunks of it changed carries a new code signature: packaging, not its class
+        // a file whose identity stayed while chunks of it changed carries a new signature, icon or version: packaging, not its class
         const bool resigned = !d.added && it->second->hash == f.hash && d.download > 0;
         if (d.added || resigned || !(it->second->hash == f.hash)) d.rewrite = f.size;
         if (d.download == 0 && d.rewrite == 0) continue;

@@ -4424,7 +4424,9 @@ std::string installed_apk(const std::string& out, const std::string& apk, const 
     for (const char* cls : {"runtime", "code", "content"}) {
         jage::core::Sha256Stream h;
         for (const j::Value& f : files)
-            if (f.find("class")->as_string() == cls) h.update(f.find("path")->as_string() + "\t" + f.find("hash")->as_string() + "\n");
+            if (f.find("class")->as_string() == cls && f.find("program") != nullptr) h.update("program\t" + f.find("program")->as_string() + "\n");
+        for (const j::Value& f : files)
+            if (f.find("class")->as_string() == cls && f.find("program") == nullptr) h.update(f.find("path")->as_string() + "\t" + f.find("hash")->as_string() + "\n");
         m.find("identity")->set(cls, j::Value(h.finish().hex()));
     }
     text = j::write(m) + "\n";

@@ -85,6 +85,7 @@ struct BuildFile {
     core::Sha256 hash;
     std::uint64_t size = 0;
     bool code_signed = false;  // a bundle's executable: hash and size are its bytes before the bundle's signature
+    std::optional<core::Sha256> program{};  // the game's program: what the runtime's identity takes of it (manual 28, "The game's identity")
 };
 
 struct PackReport {

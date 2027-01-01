@@ -77,6 +77,26 @@ template <typename Take>
     });
 }
 
+// Where a PE file's header holds its own sum; 0 for a file that is none.
+[[nodiscard]] inline std::uint64_t pe_checksum_at(FileBytes b) noexcept {
+    const std::uint64_t pe = le<std::uint32_t>(b, 0x3C);
+    return le<std::uint16_t>(b, 0) == 0x5A4D && le<std::uint32_t>(b, pe) == 0x00004550 && !slice(b, pe + 24 + 64, 4).empty() ? pe + 24 + 64 : 0;
+}
+
+// The sum Windows checks (CheckSumMappedFile): the file's 16-bit words added with their carry, the sum itself as zero, and the file's size on top.
+inline void renew_pe_checksum(std::span<std::uint8_t> program) noexcept {
+    const std::uint64_t at = pe_checksum_at(program);
+    if (at == 0) return;
+    std::uint32_t sum = 0;
+    std::memcpy(program.data() + at, &sum, sizeof sum);
+    for (std::size_t i = 0; i < program.size(); i += 2) {
+        sum += program[i] + (i + 1 < program.size() ? std::uint32_t{program[i + 1]} << 8 : 0U);
+        sum = (sum & 0xFFFF) + (sum >> 16);
+    }
+    sum += static_cast<std::uint32_t>(program.size());
+    std::memcpy(program.data() + at, &sum, sizeof sum);
+}
+
 // take(section name, its address in memory, its bytes in the file)
 template <typename Take>
 [[nodiscard]] bool pe_sections(FileBytes b, const Take& take) {

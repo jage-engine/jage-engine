@@ -25,7 +25,4 @@ struct GameInfo {
 // The mark of one file's bytes: an ELF note, a Mach-O section, a Windows version resource or an Info.plist. Untrusted bytes; false without one.
 [[nodiscard]] bool read_engine_mark(std::span<const std::uint8_t> bytes, EngineMark& out);
 
-// Writes the game's name into the FileDescription of a Windows player, which has room for 127 UTF-16 units; a longer name is cut. False without that resource.
-[[nodiscard]] bool name_program(std::span<std::uint8_t> program, std::string_view name);
-
 }  // namespace jage::build

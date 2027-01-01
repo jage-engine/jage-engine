@@ -1,8 +1,11 @@
+#include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
 #include "exporters/windows_runtime.hpp"
+#include "program_identity.hpp"
 #include "exporting_pe.hpp"
 #include "player_key_fixture.hpp"
 #include "jage/build/build.hpp"
@@ -59,47 +62,11 @@ Bytes elf(bool wide, std::string_view mark) {
     return f;
 }
 
-void wide_text(Bytes& out, std::string_view text) {
-    for (const char c : text) { out.push_back(static_cast<std::uint8_t>(c)); out.push_back(0); }
-    out.insert(out.end(), 2, 0);
-    out.resize((out.size() + 3) / 4 * 4);
-}
-
-// a string of a version resource: its length, its value's length in units, its type, the key and the value
-void version_text(Bytes& out, std::string_view key, std::string_view value) {
-    const std::size_t at = out.size();
-    out.resize(at + 6);
-    for (const char c : key) { out.push_back(static_cast<std::uint8_t>(c)); out.push_back(0); }
-    out.resize((out.size() + 2 + 3) / 4 * 4);
-    wide_text(out, value);
-    put<std::uint16_t>(out, at, static_cast<std::uint16_t>(out.size() - at)); put<std::uint16_t>(out, at + 2, static_cast<std::uint16_t>(value.size() + 1)); put<std::uint16_t>(out, at + 4, 1);
-}
-
-// a PE file of one section that holds an icon and a version resource with the strings of a player
-Bytes pe(std::string_view version) {
-    Bytes f(0x200);
-    f[0] = 'M'; f[1] = 'Z';
-    put<std::uint32_t>(f, 0x3C, 0x80);
-    put<std::uint32_t>(f, 0x80, 0x00004550);
-    put<std::uint16_t>(f, 0x86, 1);      // sections
-    put<std::uint16_t>(f, 0x94, 240);    // optional header
-    put<std::uint16_t>(f, 0x98, 0x20B);  // PE32+
-    put<std::uint32_t>(f, 0x98 + 128, 0x1000);
-    const std::size_t section = 0x98 + 240;
-    put<std::uint32_t>(f, section + 12, 0x1000); put<std::uint32_t>(f, section + 16, 0x400); put<std::uint32_t>(f, section + 20, 0x200);
-    Bytes r(0x80);
-    const auto entry = [&](std::size_t at, std::uint16_t ids, std::size_t index, std::uint32_t id, std::uint32_t to) { put<std::uint16_t>(r, at + 14, ids); put<std::uint32_t>(r, at + 16 + index * 8, id); put<std::uint32_t>(r, at + 20 + index * 8, to); };
-    entry(0x00, 2, 0, 3, 0x80000028); entry(0x00, 2, 1, 16, 0x80000028);
-    entry(0x28, 1, 0, 1, 0x80000040);
-    entry(0x40, 1, 0, 0x409, 0x58);
-    put<std::uint32_t>(r, 0x58, 0x1080);
-    Bytes strings;
-    version_text(strings, "FileDescription", "JAGE Engine     "); version_text(strings, "ProductName", "JAGE Engine"); version_text(strings, "ProductVersion", version);
-    put<std::uint32_t>(r, 0x5C, static_cast<std::uint32_t>(strings.size()));
-    r.insert(r.end(), strings.begin(), strings.end());
-    f.insert(f.end(), r.begin(), r.end());
-    f.resize(0x600);
-    return f;
+// the identity of a game with an image for two sizes of its icon
+b::detail::ProgramIdentity game_identity() {
+    b::detail::ProgramIdentity id{"F\xC3\xA4hre 2", "Mole & Co", "1.4.2-beta", "\xC2\xA9 2027 Mole & Co", "F\xC3\xA4hre 2.exe", {}};
+    id.icons = {{16, Bytes(301, 0x16)}, {256, Bytes(1207, 0x25)}};
+    return id;
 }
 
 }  // namespace
@@ -118,7 +85,7 @@ JAGE_TEST(engine_mark, the_players_of_this_build_name_the_engine) {
 JAGE_TEST(engine_mark, every_platforms_file_names_the_engine_and_a_cut_one_reads_nothing) {
     const std::string plist = "<?xml version=\"1.0\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"\">\n<plist><dict>\n\t<key>JAGEEngine</key>\n\t<string>JAGE Engine</string>\n\t"
                               "<key>JAGEEngineVersion</key>\n\t<string>1.2.3+abc</string>\n</dict></plist>\n";
-    for (const Bytes& whole : {elf(true, "JAGE Engine 1.2.3+abc"), elf(false, "JAGE Engine 1.2.3+abc"), pe("1.2.3+abc"), Bytes(plist.begin(), plist.end())}) {
+    for (const Bytes& whole : {elf(true, "JAGE Engine 1.2.3+abc"), elf(false, "JAGE Engine 1.2.3+abc"), exporting_pe::engine_program("1.2.3+abc"), Bytes(plist.begin(), plist.end())}) {
         b::EngineMark mark;
         JAGE_CHECK(b::read_engine_mark(whole, mark) && mark.engine == "JAGE Engine" && mark.version == "1.2.3+abc");
         for (std::size_t cut = 0; cut < whole.size(); ++cut) (void)b::read_engine_mark(std::span(whole).first(cut), mark);
@@ -128,24 +95,101 @@ JAGE_TEST(engine_mark, every_platforms_file_names_the_engine_and_a_cut_one_reads
     JAGE_CHECK(!b::read_engine_mark(elf(true, "Other Engine 1"), mark));
 }
 
-// The value stands behind the 40 bytes of its header and key; the strings behind it stay where they are.
-JAGE_TEST(engine_mark, a_windows_player_is_described_by_the_games_name) {
-    const Bytes engine = pe("1.2.3+abc");
-    const std::size_t text = 0x200 + 0x80 + 40;
-    const auto unit = [](const Bytes& f, std::size_t at) { return static_cast<std::uint16_t>(f[at] | f[at + 1] << 8); };
-    Bytes game = engine;
-    JAGE_CHECK(b::name_program(game, "F\xC3\xA4hre \xF0\x9F\x9A\xA2") && game.size() == engine.size());
-    const std::uint16_t want[] = {'F', 0xE4, 'h', 'r', 'e', ' ', 0xD83D, 0xDEA2, 0, 0};
-    for (std::size_t i = 0; i < std::size(want); ++i) JAGE_CHECK(unit(game, text + i * 2) == want[i]);
-    JAGE_CHECK(unit(game, text - 38) == 9);
+// The build writes the icon and the version block: read back with the test's own reader, every image byte for byte and every text.
+JAGE_TEST(engine_mark, a_windows_program_shows_the_game_and_names_its_engine) {
+    namespace pe = exporting_pe;
+    const pe::Bytes engine = pe::engine_program("1.2.3+abc");
+    const b::detail::ProgramIdentity id = game_identity();
+    std::string error;
+    pe::Bytes game = engine;
+    JAGE_CHECK(b::detail::write_program_identity(game, id, error) && error.empty());
+    const pe::Shown shown = pe::shown(game);
+    JAGE_CHECK(pe::fault(game) == "" && shown.icons == (std::map<std::uint32_t, pe::Bytes>{{16, id.icons[0].png}, {256, id.icons[1].png}}));
+    const std::map<std::string, std::string> texts = {{"Comments", "JAGE Engine 1.2.3+abc"}, {"CompanyName", id.company}, {"FileDescription", id.product}, {"FileVersion", id.version}, {"InternalName", "F\xC3\xA4hre 2"},
+                                                      {"LegalCopyright", id.copyright}, {"OriginalFilename", id.file}, {"ProductName", id.product}, {"ProductVersion", id.version}};
+    JAGE_CHECK(shown.texts == texts && shown.table == "000904B0" && shown.numbers[0] == 1 && shown.numbers[1] == 4 && shown.numbers[2] == 2 && shown.numbers[3] == 0);
+    // the manifest stays, the code before the section and the base relocations behind it too, which the header finds at their new address
+    JAGE_CHECK(shown.others == pe::shown(engine).others && shown.others.size() == 1 && shown.others.at(24) == pe::Bytes(pe::kManifest.begin(), pe::kManifest.end()));
+    const std::size_t reloc = pe::kSections + 80;
+    JAGE_CHECK(std::equal(engine.begin() + pe::kRaw, engine.begin() + pe::kRaw + 0x400, game.begin() + pe::kRaw) && pe::get<std::uint32_t>(game, pe::kDirectory + 40) == pe::get<std::uint32_t>(game, reloc + 12));
+    JAGE_CHECK(pe::get<std::uint32_t>(game, pe::kDirectory + 44) == 12 && game[pe::get<std::uint32_t>(game, reloc + 20)] == 7 && game[pe::get<std::uint32_t>(game, reloc + 20) + 12] == 0);
+    // the same bytes from the same input, and from the written game again, whose engine is read from its comment
+    pe::Bytes again = engine, twice = game;
+    JAGE_CHECK(b::detail::write_program_identity(again, id, error) && again == game && b::detail::write_program_identity(twice, id, error) && twice == game);
     b::EngineMark mark;
-    JAGE_CHECK(b::read_engine_mark(game, mark) && mark.engine == "JAGE Engine" && mark.version == "1.2.3+abc");
-    // sixteen units of room: a longer name is cut, never through a pair
-    game = engine;
-    JAGE_CHECK(b::name_program(game, "123456789012345\xF0\x9F\x9A\xA2") && unit(game, text + 28) == '5' && unit(game, text + 30) == 0 && unit(game, text - 38) == 16);
-    Bytes none = elf(true, "JAGE Engine 1.2.3+abc");
-    JAGE_CHECK(!b::name_program(none, "Tide"));
-    for (std::size_t cut = 0; cut < engine.size(); ++cut) { Bytes part(engine.begin(), engine.begin() + static_cast<std::ptrdiff_t>(cut)); (void)b::name_program(part, "Tide"); }
+    b::detail::ProgramIdentity read;
+    JAGE_CHECK(b::read_engine_mark(game, mark) && mark.engine == "JAGE Engine" && mark.version == "1.2.3+abc" && !b::detail::read_program_identity(engine, read));
+    JAGE_CHECK(b::detail::read_program_identity(game, read) && read.product == id.product && read.company == id.company && read.version == id.version && read.copyright == id.copyright && read.file == id.file);
+    JAGE_CHECK(read.icons.size() == 2 && read.icons[0].size == 16 && read.icons[0].png == id.icons[0].png && read.icons[1].size == 256 && read.icons[1].png == id.icons[1].png);
+}
+
+// Resources with more behind them than the base relocations stay where they are, which a new section at the end takes over from; the last section grows in its place.
+JAGE_TEST(engine_mark, a_programs_resources_are_written_wherever_their_section_stands) {
+    namespace pe = exporting_pe;
+    const b::detail::ProgramIdentity id = game_identity();
+    std::string error;
+    for (const pe::Behind behind : {pe::Behind::DataAndRelocations, pe::Behind::Nothing}) {
+        const pe::Bytes engine = pe::engine_program("1.2.3+abc", behind);
+        const bool added = behind == pe::Behind::DataAndRelocations;
+        pe::Bytes game = engine;
+        JAGE_CHECK(pe::fault(engine) == "sum" && b::detail::write_program_identity(game, id, error) && pe::fault(game) == "");
+        const pe::Shown shown = pe::shown(game);
+        JAGE_CHECK(shown.icons.size() == 2 && shown.icons.at(256) == id.icons[1].png && shown.texts.at("ProductName") == id.product && shown.texts.at("Comments") == "JAGE Engine 1.2.3+abc" && shown.others == pe::shown(engine).others);
+        const std::uint16_t sections = pe::get<std::uint16_t>(engine, 0x86);
+        JAGE_CHECK(pe::get<std::uint16_t>(game, 0x86) == sections + (added ? 1 : 0));
+        // every section before the written one keeps its header and its bytes, and the relocations their address
+        const std::uint32_t first = pe::get<std::uint32_t>(engine, pe::kSections + 20), kept = added ? static_cast<std::uint32_t>(engine.size()) : pe::get<std::uint32_t>(engine, pe::kSections + 40 + 20);
+        JAGE_CHECK(std::equal(engine.begin() + pe::kSections, engine.begin() + pe::kSections + 40 * (added ? sections : 1), game.begin() + pe::kSections));
+        JAGE_CHECK(std::equal(engine.begin() + first, engine.begin() + kept, game.begin() + first) && pe::get<std::uint32_t>(game, pe::kDirectory + 40) == pe::get<std::uint32_t>(engine, pe::kDirectory + 40));
+        // written again it is the same file: the second time the section stands at the end
+        pe::Bytes twice = game;
+        JAGE_CHECK(b::detail::write_program_identity(twice, id, error) && twice == game);
+    }
+}
+
+// A program without resources gets a section of its own; what stands behind its last one stays at the end.
+JAGE_TEST(engine_mark, a_program_without_resources_gets_a_section_for_them) {
+    namespace pe = exporting_pe;
+    const b::detail::ProgramIdentity id = game_identity();
+    std::string error;
+    pe::Bytes plain = pe::program({{"NvOptimusEnablement", 0}});
+    const pe::Bytes behind = {'b', 'e', 'h', 'i', 'n', 'd'};
+    plain.insert(plain.end(), behind.begin(), behind.end());
+    pe::Bytes game = plain;
+    JAGE_CHECK(b::detail::write_program_identity(game, id, error) && pe::fault(game) == "" && pe::get<std::uint16_t>(game, 0x86) == 2);
+    const pe::Shown shown = pe::shown(game);
+    JAGE_CHECK(shown.icons.size() == 2 && shown.texts.at("ProductName") == id.product && !shown.texts.contains("Comments") && pe::exported(game) == pe::exported(plain));
+    JAGE_CHECK(std::equal(behind.begin(), behind.end(), game.end() - static_cast<std::ptrdiff_t>(behind.size())));
+    // no room for one more section in the header
+    pe::Bytes full = plain;
+    full[pe::kSections + 40] = 1;
+    const pe::Bytes before = full;
+    JAGE_CHECK(!b::detail::write_program_identity(full, id, error) && full == before && error.find("no room for the section") != std::string::npos);
+}
+
+// A signed program would lose its signature and a damaged one cannot be read: both are refused in one sentence and stay as they are.
+JAGE_TEST(engine_mark, a_signed_and_a_damaged_windows_program_are_refused) {
+    namespace pe = exporting_pe;
+    const b::detail::ProgramIdentity id = game_identity();
+    const pe::Bytes whole = pe::engine_program("1.2.3+abc");
+    std::string error;
+    const auto refused = [&](const pe::Bytes& program, std::string_view why) {
+        pe::Bytes f = program;
+        error.clear();
+        return !b::detail::write_program_identity(f, id, error) && f == program && error.find(why) != std::string::npos;
+    };
+    const auto changed = [&](std::size_t at, std::uint32_t value) { pe::Bytes f = whole; pe::put(f, at, value); return f; };
+    JAGE_CHECK(refused(changed(pe::kDirectory + 36, 0x1F00), "it is signed already"));
+    for (std::size_t cut = 0; cut < whole.size(); ++cut) JAGE_CHECK(refused(pe::Bytes(whole.begin(), whole.begin() + static_cast<std::ptrdiff_t>(cut)), "the file is damaged"));
+    JAGE_CHECK(refused(changed(0x80, 0x4550 + 1), "its header") && refused(changed(pe::kSections + 40 + 12, 0x1000), "its section table") && refused(changed(pe::kSections + 40 + 20, 0x7FFFFE00), "its section table"));
+    // bytes of a section in front of the end of the headers, no section with bytes at all, and a last one that leaves no address below 4 GB
+    pe::Bytes early = pe::program({}), empty = early, high = early;
+    pe::put<std::uint32_t>(early, pe::kDirectory + 16, pe::kAddress); pe::put<std::uint32_t>(early, pe::kSections + 20, 0);
+    pe::put<std::uint32_t>(empty, pe::kSections + 16, 0);
+    pe::put<std::uint32_t>(high, pe::kSections + 8, 0xFFFFFFFFU - pe::kAddress - 0x10);
+    for (const pe::Bytes& f : {early, empty, high}) JAGE_CHECK(refused(f, "its section table does not read as that of a Windows program"));
+    const std::size_t resources = pe::get<std::uint32_t>(whole, pe::kSections + 40 + 20);
+    JAGE_CHECK(refused(changed(resources + 12, 0xFFFFFFFF), "its table of resources") && refused(changed(resources + 20, 0x80000000), "its table of resources") && refused(changed(resources + 184, 0x7FFFFFFF), "its table of resources"));
 }
 
 // A player that names no runtime of its own gets the Direct3D 12 of Windows; every other export stays where it was.
@@ -247,7 +291,7 @@ JAGE_TEST(release_key, a_slot_takes_one_key_and_a_file_without_one_none) {
         Bytes other = engine;
         JAGE_CHECK(!b::write_player_key(other, key, error) && error.find("not the development key") != std::string::npos && other == engine);
     }
-    const std::vector<Bytes> slotless = {Bytes(5000, 0x5a), elf(true, "JAGE Engine 1.2.3+abc"), player_key_fixture::elf_player(2), pe("1.2.3+abc")};
+    const std::vector<Bytes> slotless = {Bytes(5000, 0x5a), elf(true, "JAGE Engine 1.2.3+abc"), player_key_fixture::elf_player(2), exporting_pe::engine_program("1.2.3+abc")};
     for (Bytes none : slotless) {
         const Bytes before = none;
         JAGE_CHECK(!b::read_player_key(none, held) && !b::write_player_key(none, own, error) && error.find("no place for a game's own release key") != std::string::npos && none == before);

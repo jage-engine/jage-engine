@@ -33,7 +33,6 @@
 #include "jage/schema/schema.hpp"
 #include "jage/build/android.hpp"
 #include "jage/build/app.hpp"
-#include "jage/build/engine_mark.hpp"
 #include "jage/build/engine_parts.hpp"
 #include "jage/build/export_lookup.hpp"
 #include "jage/build/export_package.hpp"
@@ -43,6 +42,7 @@
 #include "jage/build/release_key.hpp"
 #include "glyph_stage.hpp"
 #include "parked_files.hpp"
+#include "program_identity.hpp"
 #include "sprite_stage.hpp"
 #include "start_reads.hpp"
 #include "load_blocks.hpp"
@@ -337,10 +337,22 @@ void strings_besides_sprites(const Value& v, std::vector<std::string>& out) {
         }
 }
 
-core::Sha256 list_hash(const std::vector<BuildFile>& files, std::string_view cls) {
+// What an identity takes of one file; `program` is the hash of the game's program without what the build writes into it.
+struct ClassFile { std::string path, hash, program; };
+
+// The program goes first and without its name: the game's name, icon and version are no part of the runtime's identity.
+core::Sha256 hash_class(std::span<const ClassFile> files) {
     core::Sha256Stream s;
-    for (const BuildFile& f : files) if (f.cls == cls) { s.update(f.path); s.update(std::string_view("\t")); s.update(f.hash.hex()); s.update(std::string_view("\n")); }
+    const auto line = [&](std::string_view path, std::string_view hash) { s.update(path); s.update(std::string_view("\t")); s.update(hash); s.update(std::string_view("\n")); };
+    for (const ClassFile& f : files) if (!f.program.empty()) line("program", f.program);
+    for (const ClassFile& f : files) if (f.program.empty()) line(f.path, f.hash);
     return s.finish();
+}
+
+core::Sha256 list_hash(const std::vector<BuildFile>& files, std::string_view cls) {
+    std::vector<ClassFile> listed;
+    for (const BuildFile& f : files) if (f.cls == cls) listed.push_back({f.path, f.hash.hex(), f.program ? f.program->hex() : std::string()});
+    return hash_class(listed);
 }
 
 // <pack>.textures-<format> and <pack>.sprites open with <pack>'s key
@@ -5683,6 +5695,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
             f.kept = state.output_unchanged(f.path, prev) && prev.hash == f.hash;
         }
         result.files.push_back(BuildFile{f.path, f.cls, f.hash, f.size, f.code_signed});
+        if (f.executable && f.cls == "runtime" && f.path == player_path) result.files.back().program = f.engine_program.value_or(f.hash);
     }
     std::sort(result.files.begin(), result.files.end(), [](const BuildFile& x, const BuildFile& y) { return x.path < y.path; });
 
@@ -5726,6 +5739,7 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
         fo.emplace_back("class", Value(f.cls));
         fo.emplace_back("size", Value(f.size));
         fo.emplace_back("hash", Value(f.hash.hex()));
+        if (f.program) fo.emplace_back("program", Value(f.program->hex()));
         if (f.code_signed) fo.emplace_back("signed", Value(true));
         file_list.emplace_back(std::move(fo));
     }
@@ -6116,15 +6130,10 @@ PackKeyProvider& provider() { static PackKeyProvider p; return p; }
 
 // The same list hash the build wrote into the identity, over the manifest's verified entries of one class.
 std::string class_hash(const Value& files, std::string_view cls) {
-    core::Sha256Stream s;
-    for (const Value& f : files.as_array()) {
-        if (detail::string_or_empty(f, "class") != cls) continue;
-        s.update(detail::string_or_empty(f, "path"));
-        s.update(std::string_view("\t"));
-        s.update(detail::string_or_empty(f, "hash"));
-        s.update(std::string_view("\n"));
-    }
-    return s.finish().hex();
+    std::vector<ClassFile> listed;
+    for (const Value& f : files.as_array())
+        if (detail::string_or_empty(f, "class") == cls) listed.push_back({detail::string_or_empty(f, "path"), detail::string_or_empty(f, "hash"), detail::string_or_empty(f, "program")});
+    return hash_class(listed).hex();
 }
 
 // What a built game's check has hashed, shared by the content and its mounted folders.
@@ -6947,6 +6956,7 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
         core::Sha256 hash;
         bool executable = false;
         bool code_signed = false;
+        std::optional<core::Sha256> engine_program{};
     };
     std::vector<StagedRuntime> staged;
     std::set<std::string, std::less<>> staged_paths;
@@ -6983,9 +6993,17 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
             if (!names.empty()) { error = "a client build holds no server code, and " + rel + " of the runtime at " + rt_root + " holds the server-only library " + names.front(); return false; }
         }
         if (plat == "macos" && bundle) sr.code_signed = sr.executable || (bundle_signed_all && macho_bytes(sr.bytes));
-        if (plat == "windows" && sr.executable && !product.empty() && !name_program(sr.bytes, product))
-            report.warnings.push_back(sr.path + " has no version resource for the game's name, so Windows shows its file name");
         if (plat == "windows" && sr.executable && !old_runtime_hashes.contains(detail::kDirect3DRuntime) && !detail::use_system_direct3d(sr.bytes, error)) { error = source + ": " + error; return false; }
+        if (plat == "windows" && sr.executable && detail::is_windows_program(sr.bytes)) {
+            // the icon and the texts of the program it replaces; one of an older engine has the name alone
+            std::vector<std::uint8_t> before;
+            detail::ProgramIdentity identity;
+            if (!platform::read_file(platform::join(src_layout, sr.path), before)) return cannot_read(platform::join(src_layout, sr.path), error);
+            sr.engine_program = core::sha256(sr.bytes);
+            if (!detail::read_program_identity(before, identity)) identity = {product, {}, detail::string_or_empty(*ident, "version"), {}, sr.path, {}};
+            if (identity.icons.empty() && !app_icon_pngs({}, AppSettings{}, detail::kProgramIconSizes, identity.icons, error)) return false;
+            if (!detail::write_program_identity(sr.bytes, identity, error)) { error = source + ": " + error; return false; }
+        }
         if (sr.executable) {
             ++players;
             if (release && baked_key.empty() && !write_player_key(sr.bytes, key.public_hex(), error)) { error = "the player " + source + " takes no release key: " + error; return false; }
@@ -7051,6 +7069,7 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
     std::erase_if(list, [&](const Value& f) { return detail::string_or_empty(f, "class") == "runtime" && !stays(detail::string_or_empty(f, "path")); });
     for (const StagedRuntime& sr : staged) {
         Object fo{{"path", Value(sr.path)}, {"class", Value("runtime")}, {"size", Value(static_cast<std::uint64_t>(sr.bytes.size()))}, {"hash", Value(sr.hash.hex())}};
+        if (sr.executable) fo.emplace_back("program", Value(sr.engine_program.value_or(sr.hash).hex()));
         if (sr.code_signed) fo.emplace_back("signed", Value(true));
         list.emplace_back(std::move(fo));
     }

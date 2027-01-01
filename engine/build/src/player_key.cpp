@@ -151,6 +151,7 @@ bool write_player_key(std::span<std::uint8_t> program, std::string_view public_h
     if (!read_player_key(program, held)) { error = "it has no place for a game's own release key"; return false; }
     if (!held.empty()) { error = "it holds the release key " + held + " already"; return false; }
     std::copy(key.begin(), key.end(), program.begin() + static_cast<std::ptrdiff_t>(slot_at(program)));
+    detail::renew_pe_checksum(program);
     return sign_ad_hoc(program, error);
 }
 

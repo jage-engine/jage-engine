@@ -38,7 +38,7 @@ if(WIN32)
     target_sources(jage_codesign PRIVATE src/codesign/windows_verify.cpp)
     target_link_libraries(jage_codesign PRIVATE wintrust crypt32)
 endif()
-add_library(jage_build STATIC src/load_blocks.cpp src/pack.cpp src/packs.cpp src/build.cpp src/package_steps.cpp src/video_encode.cpp src/engine_mark.cpp src/release_key.cpp src/notices.cpp src/shader_census.cpp src/parked_files.cpp src/shared_shaders.cpp src/material_variants.cpp src/textures_by_path.cpp src/glyph_stage.cpp src/sprite_stage.cpp src/start_reads.cpp src/patch.cpp src/steam.cpp src/publish.cpp src/native.cpp src/native_libraries.cpp src/bindiff.cpp src/app.cpp
+add_library(jage_build STATIC src/load_blocks.cpp src/pack.cpp src/packs.cpp src/build.cpp src/package_steps.cpp src/video_encode.cpp src/engine_mark.cpp src/program_identity.cpp src/release_key.cpp src/notices.cpp src/shader_census.cpp src/parked_files.cpp src/shared_shaders.cpp src/material_variants.cpp src/textures_by_path.cpp src/glyph_stage.cpp src/sprite_stage.cpp src/start_reads.cpp src/patch.cpp src/steam.cpp src/publish.cpp src/native.cpp src/native_libraries.cpp src/bindiff.cpp src/app.cpp
     src/exporter.cpp src/storage_checks.cpp src/build_commands.cpp src/build_talk.cpp src/export_lookup.cpp src/runtime_files.cpp src/exporter_plugin.cpp src/run_tool.cpp src/platform_module.cpp src/devices.cpp)
 # the linker of a Linux client's C# on macOS, built by the target jage_lld (manual 28, "Linux clients")
 set(JAGE_LLD_VERSION "23.1.8")

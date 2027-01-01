@@ -1,4 +1,4 @@
-// The version resource of the engine's Windows programs, the player of every built game among them (manual 28, "The engine mark").
+// The version resource of the engine's Windows programs; the build of a game puts the game's own into its player (manual 28, "What a Windows program shows").
 1 VERSIONINFO
 FILEVERSION @JAGE_VERSION_MAJOR@,@JAGE_VERSION_MINOR@,@JAGE_VERSION_PATCH@,0
 PRODUCTVERSION @JAGE_VERSION_MAJOR@,@JAGE_VERSION_MINOR@,@JAGE_VERSION_PATCH@,0
@@ -12,7 +12,7 @@ BEGIN
     BEGIN
         BLOCK "040904B0"
         BEGIN
-            VALUE "FileDescription", "@_description@"
+            VALUE "FileDescription", "JAGE Engine"
             VALUE "FileVersion", "@JAGE_VERSION_NAME@"
             VALUE "ProductName", "JAGE Engine"
             VALUE "ProductVersion", "@JAGE_VERSION_NAME@+@JAGE_BUILD_COMMIT@"

@@ -434,7 +434,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     return ::DefWindowProcW(hwnd, msg, wp, lp);
 }
 
-// The icon resource id of icon/jage.rc, linked into the jage executable; other executables carry none and get null.
+// The icon resource of jage.exe (icon/jage.rc) and of a built game's program (its build writes it); other executables carry none and get null.
 constexpr WORD kAppIconResource = 1;
 HICON load_app_icon(int width, int height) {
     return static_cast<HICON>(::LoadImageW(::GetModuleHandleW(nullptr), MAKEINTRESOURCEW(kAppIconResource), IMAGE_ICON, width, height, LR_DEFAULTCOLOR | LR_SHARED));
