@@ -854,6 +854,8 @@ a graphics card draws or about a window, run its tests on your machine and say s
 
 `.github/workflows/build.yml` checks pull requests. A newer push to one ends the older run. A rule of
 `main` asks for the job `ready`: GitHub refuses a commit for which it is not green, also from us.
+When GitHub has no machine for a job within 15 minutes, it ends the job and the run is red without
+a test having run. `again.yml` then starts that job again, twice at most.
 
 The `checks` job runs the five source checks below and looks at what has changed. A change to the
 pages in `docs` alone goes on to Linux, a text elsewhere needs no build. For any other change, once
