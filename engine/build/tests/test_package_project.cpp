@@ -1638,7 +1638,7 @@ JAGE_TEST(package_project, a_project_behind_a_package_of_assets_alone_is_referen
     JAGE_CHECK(package({"add", "../../app", "--from", g.feed, "--project", g.game}) == 0);
     const std::string props = text_of(p::join(g.game, "cache/code/Jage.Packages.props"));
     const std::string kit_project = "<ProjectReference Include=\"$(JagePackageStore)/kit/1.0.0+";
-    const std::string game_group = props_group(props, "== '$(_JagePackagesGame)'\"");
+    const std::string game_group = props_group(props, "'$(_JagePackagesGame)' == 'true'\"");
     JAGE_CHECK(pf::has(game_group, kit_project) && pf::has(game_group, "app/source/App.csproj\" />"));
     JAGE_CHECK(pf::has(props_group(props, "$(_JagePackagesTests)"), "<Reference Include=\"KitTools\"><HintPath>$(JagePackageStore)/kit/1.0.0+"));
     const std::size_t app_path = props.find("/app/source/App.csproj'))</");

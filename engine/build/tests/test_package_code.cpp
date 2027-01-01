@@ -175,6 +175,69 @@ JAGE_TEST(package_code, a_package_compiles_against_its_own_dependency) {
     JAGE_CHECK(ran(both, 1));
 }
 
+// A game's own assemblies beside source/ call the packages as source/ does, one of them on the server alone; the package lies in the game's own
+// folder and keeps its references to itself (manual 45, "C# of a package").
+JAGE_TEST(package_code, an_assembly_beside_source_calls_the_games_packages) {
+    const jage::test::TempDir temp("package-own", false);
+    const std::string dir = temp.path(), game = p::join(dir, "game"), kit = p::join(game, "packages/kit"), runtime = p::join(dir, "runtime");
+    std::vector<std::uint8_t> il;
+    std::string error;
+    JAGE_CHECK(closed_assembly(p::join(dir, "closed"), "namespace Sf.Closed; public static class Secret { public static int Value() => 7; }\n", il));
+    JAGE_CHECK(jage::scene::Project::create(game, "Game", error));
+    JAGE_CHECK(pf::write(p::join(kit, "package.json"), R"({"name":"kit","version":"1.0.0","licence":"MIT","project":"source/Kit.csproj","assemblies":["lib/Sf.Closed.dll"]})"));
+    JAGE_CHECK(pf::write(p::join(kit, "Directory.Build.props"), kEngineProps) && pf::write(p::join(kit, "source/Kit.csproj"), kOnSurface));
+    JAGE_CHECK(pf::write(p::join(kit, "source/Kit.cs"), "namespace Kit; public static class Values { public static int Sum() => Sf.Closed.Secret.Value() + 1; }\n"));
+    JAGE_CHECK(p::create_directories(p::join(kit, "lib")) && p::write_file(p::join(kit, "lib/Sf.Closed.dll"), il));
+    JAGE_CHECK(pf::write(p::join(game, "assemblies/Lib/Lib.csproj"), kOnSurface) && pf::write(p::join(game, "assemblies/Online/Online.csproj"), kOnSurface));
+    JAGE_CHECK(pf::write(p::join(game, "assemblies/Lib/Lib.cs"), "namespace Lib; public static class Own { public static int Value() => Kit.Values.Sum() + Sf.Closed.Secret.Value(); }\n"));
+    JAGE_CHECK(pf::write(p::join(game, "assemblies/Online/Online.cs"), "namespace Online; public static class Own { public static int Value() => Kit.Values.Sum() * 2; }\n"));
+    JAGE_CHECK(pf::write(p::join(game, "source/Game.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../assemblies/Lib/Lib.csproj\" />"
+                                                              "<ProjectReference Include=\"../assemblies/Online/Online.csproj\" JageRole=\"server\" /></ItemGroup>"
+                                                              "<Import Project=\"$(JageCSharpDir)Jage.Game.targets\" /></Project>\n"));
+    JAGE_CHECK(pf::write(p::join(game, "source/Main.cs"), "[assembly: Jage.Game(typeof(Own.Main))]\nnamespace Own;\npublic sealed class Main : Jage.IGame {\n    public void Setup(Jage.GameSetup game)\n    {\n"
+                                                          "        System.Console.Write($\"lib {Lib.Own.Value()}\\n\");\n#if JAGE_SERVER\n        System.Console.Write($\"online {Online.Own.Value()}\\n\");\n#endif\n    }\n}\n"));
+    JAGE_CHECK(pf::write(p::join(game, "tests/OwnTests.cs"), "using Jage.Testing;\nnamespace Own.Tests;\npublic class OwnTests\n{\n    [Test] public void TheLibraryCallsThePackage() => Expect.Equal(15, Lib.Own.Value());\n}\n"));
+    const std::vector<std::string_view> add = {"add", "packages/kit", "--project", game};
+    JAGE_CHECK(b::package_command(add) == 0);
+
+    const p::ProcessResult client = pf::cli({"script", "build", "--project", game}, {}), server = pf::cli({"script", "build", "--project", game, "--server"}, {});
+    JAGE_CHECK(ran(client, 0) && ran(server, 0) && member(client, "sources").size() == 64 && member(client, "sources") == member(server, "sources"));
+    const p::ProcessResult warm = pf::cli({"script", "build", "--project", game}, {});
+    JAGE_CHECK(ran(warm, 0) && member(warm, "built") == "false");
+    std::vector<std::string> dependencies;
+    b::game_dependencies(member(client, "assembly"), dependencies);
+    const auto named = [&](std::string_view name) { return std::ranges::count_if(dependencies, [&](const std::string& d) { return p::file_name(d) == name; }); };
+    JAGE_CHECK(named("Lib.dll") == 1 && named("Kit.dll") == 1 && named("Sf.Closed.dll") == 1 && named("Online.dll") == 0);
+    const p::ProcessResult play = pf::cli({"play", game, "--headless", "--frames", "1"}, {}), serve = pf::cli({"serve", game, "--frames", "1"}, {});
+    JAGE_CHECK(ran(play, 0) && pf::has(play.stdout_text, "lib 15\n") && !pf::has(play.stdout_text, "online "));
+    JAGE_CHECK(ran(serve, 0) && pf::has(serve.stdout_text, "lib 15\n") && pf::has(serve.stdout_text, "online 16\n"));
+    const p::ProcessResult tests = pf::cli({"script", "test", "--project", game}, {});
+    JAGE_CHECK(ran(tests, 0) && pf::has(tests.stdout_text, "tests: 1 passed, 0 failed"));
+
+    JAGE_CHECK(pf::write(p::join(runtime, "runtime.json"), "{\"platform\": \"" + b::host_platform() + "\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\"}\n"));
+    JAGE_CHECK(pf::write(p::join(runtime, "jage-player"), "player") && pf::write(p::join(runtime, "csharp/Jage.Runtime.dll"), "runtime assembly"));
+    for (const bool development : {true, false}) {
+        b::BuildOptions o;
+        o.project = game;
+        o.platform = b::host_platform();
+        o.out = p::join(dir, development ? "test-build" : "finished");
+        o.runtime = runtime;
+        o.server = true;
+        o.development = development;
+        b::BuildResult built;
+        JAGE_CHECK(jage::build::testing::listed_build(o, built, error));
+        for (const std::string_view name : {"csharp/Game.dll", "csharp/Lib.dll", "csharp/Online.dll", "csharp/Kit.dll", "csharp/Sf.Closed.dll"})
+            JAGE_CHECK(std::ranges::count_if(built.files, [&](const b::BuildFile& f) { return f.path == name; }) == 1);
+    }
+
+    // a project of the game named like a package's would be built into the package's folder
+    JAGE_CHECK(p::rename(p::join(game, "assemblies/Lib/Lib.csproj"), p::join(game, "assemblies/Lib/Kit.csproj")));
+    JAGE_CHECK(pf::write(p::join(game, "source/Game.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../assemblies/Lib/Kit.csproj\" /></ItemGroup>"
+                                                              "<Import Project=\"$(JageCSharpDir)Jage.Game.targets\" /></Project>\n"));
+    const p::ProcessResult twice = pf::cli({"script", "build", "--project", game}, {});
+    JAGE_CHECK(ran(twice, 1) && pf::has(twice.stdout_text + twice.stderr_text, "package kit's project and the game's project assemblies/Lib/Kit.csproj both have a project file named Kit.csproj"));
+}
+
 // `--code debug` runs the project's Debug code in play, serve and script test and opens no way in for a debugger by itself. A build takes Release code
 // although newer Debug code lies in the cache, and refuses Debug code it is named: symbols inside an assembly are no .pdb file it could leave out.
 JAGE_TEST(package_code, debug_code_runs_and_is_never_packed) {

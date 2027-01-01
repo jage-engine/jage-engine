@@ -377,6 +377,7 @@ struct Inputs {
     std::string root;
     std::vector<std::string> package_roots;
     std::vector<std::string> package_projects;     // a project with dependencies: the closure's projects, which cache/code/Jage.Packages.props references
+    assets::CodeNames package_names;               // the same project's closure: its project files and assemblies
     std::string cache;                             // the project's cache/, never walked
     std::vector<Input> files;
     std::vector<std::string> projects;             // the project files' names
@@ -647,9 +648,15 @@ void start_inputs(Inputs& in, const std::string& project) {
     if (!assets::read_packages(project, packages, error)) { in.why = error; return; }
     for (const auto& package : packages) {
         in.package_roots.push_back(platform::resolved_path(package.folder));
-        if (package.source != "legacy" && !package.project.empty()) in.package_projects.push_back(platform::normalize(package.project));
+        if (package.source != "legacy" && !package.project.empty()) {
+            in.package_projects.push_back(platform::normalize(package.project));
+            if (!in.package_names.project(package.project, package.name, "project", in.why)) return;
+        }
         take_file(in, platform::join(package.folder, "package.json"), false);
-        for (const std::string& a : package.assemblies) take_file(in, platform::join(package.folder, a), false);
+        for (const std::string& a : package.assemblies) {
+            take_file(in, platform::join(package.folder, a), false);
+            if (package.source != "legacy" && !in.package_names.assembly(platform::file_name(a), package.name, "assemblies", in.why)) return;
+        }
     }
 }
 
@@ -707,6 +714,17 @@ struct Walk {
     std::map<std::string, Digest> digests;
     std::string sources, sources_why;  // sources_why set: the sources hash is untrusted
 };
+// Every project of the game gets its packages' references, so none may share a name with them (manual 45, "C# of a package").
+bool names_apart(const Inputs& in, std::string& error) {
+    for (const std::string& name : in.projects) {
+        const std::string path = platform::normalize(platform::join(in.root, name)), real = platform::resolved_path(path);
+        const auto holds = [&](const std::string& root) { return !inside(root, in.root) && inside(root, real); };
+        if (in.package_roots.empty() || !inside(in.root, path) || std::ranges::any_of(in.package_roots, holds)) continue;
+        assets::CodeNames names = in.package_names;
+        if (!names.project(path, {}, "project " + name, error)) return false;
+    }
+    return true;
+}
 bool walk_build(const std::string& project, const std::string& game_csproj, const std::string& tests_csproj, FileDigests& known, Walk& w, std::string& error, double* walked_s = nullptr) {
     const core::Nanoseconds t0 = core::now();
     start_inputs(w.in, project);
@@ -719,6 +737,7 @@ bool walk_build(const std::string& project, const std::string& game_csproj, cons
     w.game_projects = w.in.projects.size();
     if (!tests_csproj.empty()) (void)collect_closure(w.in, tests_csproj);
     if (walked_s != nullptr) *walked_s = static_cast<double>(core::now() - t0) / 1e9;
+    if (!names_apart(w.in, error)) return false;
     if (!digest_files(w.in.files, known, w.digests, error)) return false;
     if (w.game_why.empty() && w.game_above_why.empty()) w.sources = sources_of(w.game, w.game_absent, w.digests);
     else w.sources_why = w.game_why.empty() ? w.game_above_why : w.game_why;
