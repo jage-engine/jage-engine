@@ -1391,7 +1391,8 @@ bool parse_option(std::span<const std::string_view> args, std::size_t& i, Option
 }
 
 std::string built_player_usage() {
-    return "usage: jage-player [options] [-- <game arguments>]\n"
+    const std::string path = platform::executable_path(), program(platform::file_name(path)), quote = program.find(' ') == std::string::npos ? "" : "\"";
+    return "usage: " + quote + program + quote + " [options] [-- <game arguments>]\n"
            "\n"
            "Run options:\n"
            "  -h, --help                         print this help and exit\n"
