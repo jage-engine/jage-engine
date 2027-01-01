@@ -540,3 +540,7 @@ On a client include `jage/roads/rail_render.hpp`. Call `RailMaterials::bind` onc
 The lit materials use vertex colours and the same aggregate tile as streets. Ordinary mesh renderers cast and receive shadows. All sleepers instance one mesh. For your own train models `rail_position` and `rail_rotation` give the translation and rotation for a frame with local z along the way.
 
 `roads.rail_views` draws a switch, a level crossing, a station and a suspended line. Set `JAGE_ROADS_PICTURES` to an existing folder to keep the 1920 by 1080 PNG files. The cost test compares the median GPU pass times of a 5 km line against the same view with the track hidden.
+
+### Turnout clearances
+
+The branch and through line each supply one stock rail and one tongue. At a blade the measured gap to the other alignment sets the head width. The foot tapers separately so the thin tip can close against the stock rail. The open tongue travels up to 115 mm. Give the branch enough run to clear the through line by the gauge plus 1.15 m within 500 m. For a crossover snap its two ends to the two through ways. The station test in `roads.railway` builds four parallel lines with three crossovers and checks that no two triangles have the same corners.

@@ -7,7 +7,7 @@ using namespace rail;
 namespace {
 
 struct Throat {
-    std::size_t track;
+    std::size_t other;
     double start, end, frog, gap, blade;
     int along, side;
     bool branch;
@@ -49,9 +49,9 @@ bool throats(const Railway& r, std::vector<std::vector<Throat>>& regions, Proble
         const double angle = std::max(0.02,std::abs(dot(g.left,f.forward)));
         const double gap = 0.06/angle;
         const double lead = std::max(0.4,(project(blade).metre-sw.metre)*sw.along);
-        regions[sw.main].push_back({sw.main,sw.metre,(last.metre-sw.metre)*sw.along,
+        regions[sw.main].push_back({sw.branch,sw.metre,(last.metre-sw.metre)*sw.along,
             (cross_at.metre-sw.metre)*sw.along,gap,lead,sw.along,side,false,sw.blade});
-        regions[sw.branch].push_back({sw.branch,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-sw.blade});
+        regions[sw.branch].push_back({sw.main,start,end,frog,gap,blade,outward,-side*sw.along*outward,true,1-sw.blade});
     }
     return true;
 }
@@ -113,25 +113,33 @@ struct Build {
         for (int side : {-1,1}) {
             const double h = side*track.head();
             auto p = shifted(a,h), q = shifted(b,h);
-            double start = 1, end = 1;
+            double start = 1, end = 1, toe = 1, heel = 1;
             if (t && side == t->side) {
                 const double m = ((x+y)*0.5-t->start)*t->along;
                 if (std::abs(m-t->frog) < t->gap) continue;
                 if (m < t->blade) {
-                    const auto tongue = [&](RailFrame& f, double distance) {
+                    const auto tongue = [&](RailFrame& f, double distance, double& foot) {
                         const double u = std::clamp((distance-t->start)*t->along/t->blade,0.,1.);
-                        const double width = 0.04+0.96*smooth(u);
-                        f = shifted(f,-side*((1-width)*0.04+(1-u)*0.115*t->throw_distance));
+                        const auto& line = r.tracks[t->other].line;
+                        const double separation = line.nearest({f.centre.x,f.centre.z}).distance;
+                        const double gap = std::abs(separation-track.head());
+                        const double width = std::clamp(gap/0.072,0.008,1.);
+                        const double clearance = std::max(0.,0.072*width-gap);
+                        const double shift = (1-width)*0.036+clearance+(1-smooth(u))*0.115*t->throw_distance;
+                        foot = std::clamp((gap+shift-0.075)/0.075,0.008,1.);
+                        f = shifted(f,-side*shift);
                         return width;
                     };
-                    start = tongue(p,x);
-                    end = tongue(q,y);
+                    start = tongue(p,x,toe);
+                    end = tongue(q,y,heel);
                 } else if (std::abs(m-t->frog) < 3*t->gap) {
                     const auto point = [&](double distance) {
                         return std::clamp((std::abs((distance-t->start)*t->along-t->frog)-t->gap)/(2*t->gap),0.08,1.);
                     };
                     start = point(x);
                     end = point(y);
+                    toe = start;
+                    heel = end;
                 }
             }
             bool cut = false;
@@ -141,7 +149,7 @@ struct Build {
                 const double other = std::abs(dot(centre-c->road.centre,c->road.left));
                 if (std::abs(other-r.tracks[r.find(c->other)].head()) < 0.065) cut = true;
             }
-            if (!cut) paint.section(p,q,start,end);
+            if (!cut) paint.section(p,q,start,end,toe,heel);
         }
     }
 
@@ -150,10 +158,7 @@ struct Build {
         const double shoulder = track.head()+0.69;
         const auto edge = [&](const RailFrame& f, int side) {
             if (!t || side != t->side) return shoulder;
-            const auto& sw = *std::find_if(r.switches.begin(),r.switches.end(),[&](const auto& s) {
-                return s.main == t->track && s.metre == t->start;
-            });
-            return shoulder+r.tracks[sw.branch].line.nearest({f.centre.x,f.centre.z}).distance;
+            return shoulder+r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance;
         };
         const double l = edge(a,1), left_end = edge(b,1), right = edge(a,-1), right_end = edge(b,-1);
         paint.quad(Mat::ballast,gravel,a.point(-right,-0.3),b.point(-right_end,-0.3),b.point(left_end,-0.3),a.point(l,-0.3));
@@ -171,8 +176,7 @@ struct Build {
             const auto* t = region(i,m);
             if (t && t->branch) continue;
             double offset = 0;
-            if (t) for (const auto& sw : r.switches) if (sw.main == i && sw.metre == t->start)
-                offset = 0.5*t->side*r.tracks[sw.branch].line.nearest({f.centre.x,f.centre.z}).distance;
+            if (t) offset = 0.5*t->side*r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance;
             const double width = track.gauge+1.16+2*std::abs(offset);
             chunk->sleepers.push_back({shifted(f,offset,-0.253),width});
             Painter paint{*chunk};
@@ -261,6 +265,7 @@ bool Build::draw(std::size_t i, std::size_t& work) {
                 if (cut > x+1e-6 && cut < y) y = cut;
             }
         }
+        if (end-y < 1e-6) y = end;
         if (chunk) {
             const auto b = t.at(y);
             Painter paint{*chunk};

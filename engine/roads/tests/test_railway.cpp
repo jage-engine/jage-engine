@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <iterator>
@@ -134,5 +135,53 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         rail_train_mesh(r,route,0,chunk);
         JAGE_CHECK(chunk.triangles() > 200*service.cars);
     }
+}
+JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
+    using jage::core::json::Object;
+    Document d;
+    for (int i = 0; i < 4; ++i) {
+        Way w;
+        w.id = "track"+std::to_string(i);
+        w.kind = "railway";
+        const double z = i*8.;
+        w.points = {Point{"a",{0,z},0,{},90,{}, {}, {}},Point{"b",{400,z},0,{},90,{}, {}, {}}};
+        d.ways.push_back(std::move(w));
+    }
+    for (int i = 0; i < 3; ++i) {
+        Way w;
+        w.id = "branch"+std::to_string(i);
+        w.kind = "railway";
+        const double x = 60+100*i, z = 8*i;
+        w.from = Object{{"on","track"+std::to_string(i)},{"at",write_place({"a",x})}};
+        w.to = Object{{"on","track"+std::to_string(i+1)},{"at",write_place({"a",x+80})}};
+        w.points = {Point{"p",{x,z},0,{},90,{}, {}, {}},Point{"q",{x+80,z+8},0,{},90,{}, {}, {}}};
+        d.ways.push_back(std::move(w));
+    }
+    Railway r;
+    Problems p;
+    RailMeshes meshes;
+    RailView view;
+    view.eye = {200,2,12};
+    view.full = 250;
+    if (!build_railway(d,{}, {},r,p) || !rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
+    JAGE_CHECK(r.switches.size() == 6 && r.crossings.empty());
+    using Vertex = std::array<double,3>;
+    using Face = std::array<Vertex,3>;
+    std::vector<Face> faces;
+    for (const auto& [key,chunk] : meshes) {
+        for (const auto& batch : chunk.batches) {
+            for (std::size_t n = 0; n < batch.indices.size(); n += 3) {
+                Face face;
+                for (std::size_t j = 0; j < 3; ++j) {
+                    const auto& v = batch.vertices[batch.indices[n+j]];
+                    face[j] = {chunk.origin.x+static_cast<double>(v.x),chunk.origin.y+static_cast<double>(v.y),chunk.origin.z+static_cast<double>(v.z)};
+                }
+                std::sort(face.begin(),face.end());
+                faces.push_back(face);
+            }
+        }
+    }
+    std::sort(faces.begin(),faces.end());
+    JAGE_CHECK(!faces.empty() && std::adjacent_find(faces.begin(),faces.end()) == faces.end());
 }
 }  // namespace

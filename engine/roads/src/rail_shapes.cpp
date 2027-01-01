@@ -41,7 +41,7 @@ void Painter::beam(Mat mat, Colour colour, RailPoint a, RailPoint b, double widt
     box(mat,colour,frame((a+b)*0.5,axis,cross(reference,axis)),width,height,length(axis));
 }
 
-void Painter::section(RailFrame a, RailFrame b, double start, double end) {
+void Painter::section(RailFrame a, RailFrame b, double start, double end, double toe, double heel) {
     // Flat bottom 60E1 dimensions, in metres below the running face.
     constexpr double outline[][2] = {
         {-0.036,-0.014},{-0.032,-0.004},{-0.023,0},{0.023,0},{0.032,-0.004},{0.036,-0.014},
@@ -58,8 +58,12 @@ void Painter::section(RailFrame a, RailFrame b, double start, double end) {
     for (std::size_t i = 1; i < std::size(outline); ++i) {
         const auto& p = outline[i-1];
         const auto& q = outline[i];
-        quad(Mat::metal,i < 6 ? bright : rust,a.point(p[0]*start,p[1]),b.point(p[0]*end,p[1]),
-             b.point(q[0]*end,q[1]),a.point(q[0]*start,q[1]));
+        const auto vertex = [](const RailFrame& f, const double* coord, double head, double foot) {
+            const double height = coord[1] < -0.1 ? -0.10+(coord[1]+0.10)*foot : coord[1];
+            return f.point(coord[0]*(coord[1] < -0.10 ? foot : head),height);
+        };
+        quad(Mat::metal,i < 6 ? bright : rust,vertex(a,p,start,toe),vertex(b,p,end,heel),
+             vertex(b,q,end,heel),vertex(a,q,start,toe));
     }
 }
 
