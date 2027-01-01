@@ -1072,14 +1072,20 @@ bool SceneView::stream_arrives() const {
                                 (stream_->terrain.terrain && stream_->terrain.terrain->counters().in_flight != 0));
 }
 
+bool SceneView::asset_changes() const {
+    // the index is being written, or a reader has not taken the written one
+    if (s_.writing_assets() || assets_seen_ != s_.assets_written() || (showing_stream() && (stream_->assets_seen != s_.assets_written() || stream_->replacing != 0)) || index_due()) return true;
+    if (awaits_ == nullptr) return false;
+    const renderer::StreamedAssetCounters c = awaits_->counters();
+    return c.replacing != 0 || c.replaced != replaced_drawn_;
+}
+
 bool SceneView::stale() const {
     if (preparing_ != nullptr && !prepared_) return false;  // nothing to draw with yet; the end of the batch and of the renderer's start wake the window
     if (renderer_ != nullptr && starting_ != nullptr) return true;  // the renderer after a re-import is in the making
     if (stream_arrives() || (renderer_ != nullptr && renderer_->stencil_turns())) return true;
     if (showing_stream() && stream_->work != nullptr) return true;  // only a frame ends the open's progress
-    // the index is being written, or a reader has not taken the written one
-    if (s_.writing_assets() || assets_seen_ != s_.assets_written() || (showing_stream() && stream_->assets_seen != s_.assets_written()) || index_due()) return true;
-    if (awaits_ != nullptr) if (const renderer::StreamedAssetCounters c = awaits_->counters(); c.replacing != 0 || c.replaced != replaced_drawn_) return true;
+    if (asset_changes()) return true;
     if (terrain_editing_ != nullptr && terrain_editing_->active()) return true;
     if (renderer_ != nullptr && renderer_->tool_textures_seen() != renderer::tool_textures_version()) return true;
     // a client's picture ended: the chunks around its camera go with a frame

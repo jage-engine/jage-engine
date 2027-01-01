@@ -217,6 +217,7 @@ public:
     [[nodiscard]] bool stale() const;
     // The meshes and materials the view's renderer awaits: read off the frame by its streamer, drawn from the frame they bind.
     [[nodiscard]] std::size_t assets_loading() const;
+    [[nodiscard]] bool asset_changes() const;  // a changed asset is on its way: its index is written or read, it is not bound yet, or no draw has shown it
     [[nodiscard]] std::size_t impostors_left() const;  // still to be captured or baked: a picture taken now shows their meshes, and says so
     [[nodiscard]] renderer::StreamedAssetCounters asset_reads() const;  // of the view's own reader
     [[nodiscard]] bool edits_drawn() const;  // the last render holds every edit: bounds and vertices read from it are current

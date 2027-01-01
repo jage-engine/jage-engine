@@ -2352,6 +2352,7 @@ void changes_in_place(PaintedView& v, std::uint32_t size, int from, int to) {
     {
         const HeldReads held;
         JAGE_CHECK(v.change(size, static_cast<std::size_t>(to)) && v.step() && v.colour() == from);
+        JAGE_CHECK(plays || (v.game ? v.e.view().asset_changes() : v.scene.asset_changes()));
     }
     const bool shown = v.until([&] { return v.shows(size, to); });
     JAGE_CHECK(shown);
