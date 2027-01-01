@@ -451,12 +451,12 @@ void throat(double spacing) {
             for (std::size_t i = 0; i+3 < metal.vertices.size(); i += 4) {
                 const auto& a = metal.vertices[i];
                 const auto& b = metal.vertices[i+1];
-                if (a.tint != 0xff97958e || std::abs(a.y) > 0.001) continue;
-                const double dx = chunk.origin.x+a.x-centre.x, dz = chunk.origin.z+a.z-centre.z;
+                if (a.tint != 0xff97958e || std::abs(a.y) > 0.001f) continue;
+                const double dx = chunk.origin.x+static_cast<double>(a.x)-centre.x, dz = chunk.origin.z+static_cast<double>(a.z)-centre.z;
                 const double u = dx*row.forward.x+dz*row.forward.z;
                 if (std::abs(u) > 2 || std::abs(dx*row.left.x+dz*row.left.z) > 0.025) continue;
-                const double v = (b.x-a.x)*row.forward.x+(b.z-a.z)*row.forward.z;
-                if (v <= 0 || std::abs((b.x-a.x)*row.left.x+(b.z-a.z)*row.left.z) > v*0.015) continue;
+                const double v = static_cast<double>(b.x-a.x)*row.forward.x+static_cast<double>(b.z-a.z)*row.forward.z;
+                if (v <= 0 || std::abs(static_cast<double>(b.x-a.x)*row.left.x+static_cast<double>(b.z-a.z)*row.left.z) > v*0.015) continue;
                 if (u < sw.gap-0.01 && u+v > -sw.gap+0.01) crossed = true;
                 if (std::abs(std::abs(u)-sw.gap) < 0.01 || std::abs(std::abs(u+v)-sw.gap) < 0.01) tip = true;
             }
@@ -473,8 +473,9 @@ void throat(double spacing) {
             const auto& b = batch.vertices[i+1];
             const auto& c = batch.vertices[i+2];
             if (a.tint != 0xff484e51 && a.tint != 0xff454b50) continue;
-            if (std::abs(a.y+0.182) > 0.001 || std::abs(c.y-a.y) > 0.001 || std::abs(c.z-a.z) < 1) continue;
-            ties.push_back({chunk.origin.x+(a.x+b.x)*0.5,chunk.origin.z+std::min(a.z,c.z),chunk.origin.z+std::max(a.z,c.z)});
+            if (std::abs(a.y+0.182f) > 0.001f || std::abs(c.y-a.y) > 0.001f || std::abs(c.z-a.z) < 1) continue;
+            ties.push_back({chunk.origin.x+static_cast<double>(a.x+b.x)*0.5,chunk.origin.z+static_cast<double>(std::min(a.z,c.z)),
+                            chunk.origin.z+static_cast<double>(std::max(a.z,c.z))});
         }
         for (const auto& tie : chunk.sleepers)
             ties.push_back({tie.frame.centre.x,tie.frame.centre.z-tie.width/2,tie.frame.centre.z+tie.width/2});
