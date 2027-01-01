@@ -78,7 +78,9 @@ JAGE_TEST(framework_evidence, starter_and_coop_export_deterministically) {
         JAGE_CHECK(ok2);
         JAGE_CHECK(serialize_evidence_json(m1) == serialize_evidence_json(m2));
 
-        JAGE_CHECK(m1.screens.size() == 2);
+        // main and pause, and the co-op game's question for a name; each in both languages
+        const std::size_t screens = safe == "coop" ? 3 : 2;
+        JAGE_CHECK(m1.screens.size() == screens);
         JAGE_CHECK(m1.default_locale == "en");
         JAGE_CHECK(m1.longest_locale == "de");
         JAGE_CHECK(!m1.options.empty());
@@ -86,7 +88,7 @@ JAGE_TEST(framework_evidence, starter_and_coop_export_deterministically) {
         JAGE_CHECK(std::find(m1.options.begin(), m1.options.end(), "subtitle-options") != m1.options.end());
         JAGE_CHECK(!m1.text.empty());
         JAGE_CHECK(!m1.contrast.empty());
-        JAGE_CHECK(m1.screenshots.size() == 4);
+        JAGE_CHECK(m1.screenshots.size() == screens * 2);
 
         for (const EvidenceScreen& scr : m1.screens) verify_connected_screen(scr);
         // Never fabricate a quit-confirm dialog when menus.json does not declare one.
