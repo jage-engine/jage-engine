@@ -120,6 +120,18 @@ JAGE_TEST(x11_tables, a_key_is_its_position_and_the_icon_is_its_pixels) {
     JAGE_CHECK(named == 8);
 }
 
+// A built game's window takes the icon its build lays beside the program; a folder without one gives the engine's.
+JAGE_TEST(x11_tables, a_built_games_window_takes_the_icon_beside_its_program) {
+    const jage::test::TempDir dir("x11-icon", false);
+    JAGE_CHECK(p::linux_desktop::window_icon_pngs(dir.path(), 256).size() == 6);
+    for (const char* size : {"48x48", "512x512"}) {
+        const std::string apps = p::join(dir.path(), std::string("icons/hicolor/") + size + "/apps");
+        JAGE_CHECK(p::create_directories(apps) && p::write_text(p::join(apps, "com.example.tide.png"), size) && p::write_text(p::join(apps, "readme.txt"), "text"));
+    }
+    const auto own = p::linux_desktop::window_icon_pngs(dir.path(), 256);
+    JAGE_CHECK(own.size() == 1 && std::string(own[0].begin(), own[0].end()) == "48x48");
+}
+
 // Keys are positions, text is what the layout types there, a dead key composes, and the layout's change is announced.
 JAGE_TEST(x11, keys_are_positions_and_text_follows_the_layout) {
     if (!jage::test::windows_allowed()) return;

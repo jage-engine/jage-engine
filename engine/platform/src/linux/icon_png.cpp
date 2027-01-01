@@ -2,7 +2,10 @@
 #include <array>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 
+#include "jage/platform/app_icon.hpp"
+#include "jage/platform/file.hpp"
 #include "window_system.hpp"
 
 namespace jage::platform::linux_desktop {
@@ -175,6 +178,20 @@ bool decode_icon_png(std::span<const std::uint8_t> png, std::uint32_t& width, st
         }
     }
     return true;
+}
+
+std::vector<std::vector<std::uint8_t>> window_icon_pngs(std::string_view folder, std::uint32_t largest) {
+    std::vector<std::vector<std::uint8_t>> own, engine;
+    for (const AppIconImage& image : app_icon_images()) {
+        if (image.size > largest) continue;
+        engine.emplace_back(image.png.begin(), image.png.end());
+        const std::string size = std::to_string(image.size), apps = join(folder, "icons/hicolor/" + size + "x" + size + "/apps");
+        std::vector<FileInfo> entries;
+        if (!is_directory(apps) || !list_directory(apps, entries)) continue;
+        for (const FileInfo& e : entries)
+            if (std::vector<std::uint8_t> png; e.name.ends_with(".png") && read_file(join(apps, e.name), png)) { own.push_back(std::move(png)); break; }
+    }
+    return own.empty() ? engine : own;
 }
 
 }  // namespace jage::platform::linux_desktop

@@ -277,6 +277,27 @@ JAGE_TEST(integration, the_desktop_entry_quotes_exec_and_escapes_its_values) {
     JAGE_CHECK(text == "[Desktop Entry]\nType=Application\nVersion=1.5\nName=\\sJAGE Tool\nComment=Engines\\nand projects\n"
                        R"(Exec="/opt/Si Fu/bin/jage-tool" open 100%% "a\\"b" "c\\\\d" "\\$HOME" %F)"
                        "\nIcon=io.jage.tool\nTerminal=false\nCategories=Development;\nMimeType=inode/directory;\n");
+    // a program beside the entry: the shell looks it up from where the entry lies, and the window's class leads back to it
+    p::ApplicationEntry beside;
+    beside.id = "com.example.tide";
+    beside.name = "Tide";
+    beside.beside = "Tide 100%";
+    beside.window_class = p::window_class_name(beside.beside);
+    beside.arguments = {"--fast"};
+    JAGE_CHECK(p::detail::desktop_entry_text(beside, beside.id, text, error));
+    JAGE_CHECK(text == "[Desktop Entry]\nType=Application\nVersion=1.5\nName=Tide\n"
+                       R"(Exec=sh -c "here=\\$(dirname \\"\\$(readlink -f \\"\\$1\\")\\") && shift && exec \\"\\$here/\\$0\\" \\"\\$@\\"" "Tide 100%%" %k --fast)"
+                       "\nIcon=com.example.tide\nTerminal=false\nCategories=Development;\nStartupWMClass=Tide 100%\n");
+    // Exec and StartupWMClass are ASCII and Name is UTF-8: the shell makes the name's other characters, and the class writes them out
+    beside.name = beside.beside = "F\xC3\xA4hre 5%\\";
+    beside.window_class = p::window_class_name(beside.beside);
+    JAGE_CHECK(p::detail::desktop_entry_text(beside, beside.id, text, error));
+    JAGE_CHECK(text == "[Desktop Entry]\nType=Application\nVersion=1.5\nName=F\xC3\xA4hre 5%\\\\\n"
+                       R"(Exec=sh -c "here=\\$(dirname \\"\\$(readlink -f \\"\\$1\\")\\") && shift && exec \\"\\$here/\\$(printf %%b \\"\\$0\\")\\" \\"\\$@\\"" "F\\\\0303\\\\0244hre 5%%\\\\\\\\" %k --fast)"
+                       "\nIcon=com.example.tide\nTerminal=false\nCategories=Development;\nStartupWMClass=F%C3%A4hre 5%\\\\\n");
+    JAGE_CHECK(p::window_class_name("Tide's 2.0") == "Tide's 2.0" && p::window_class_name("\xE6\xBD\xAE") == "%E6%BD%AE" && p::window_class_name("a\x7F\t") == "a%7F%09" && p::window_class_name("") == "jage");
+    beside.beside = "bin/Tide";
+    JAGE_CHECK(!p::detail::desktop_entry_text(beside, "", text, error) && has(error, "no file name"));
     p::ApplicationEntry bad = e;
     bad.target = "/opt/a=b/jage-tool";
     JAGE_CHECK(!p::detail::desktop_entry_text(bad, "", text, error) && has(error, "'='"));

@@ -30,7 +30,11 @@ struct ApplicationEntry {
     std::string icon;                       // Windows an .ico or .exe (empty: the target's); Linux a square PNG of a hicolor size; macOS the bundle's own
     std::vector<std::string> opened_types;  // Linux MIME types, which add %F to Exec; macOS the bundle declares its own; Windows none
     std::vector<std::string> categories = {"Development"};  // Linux Categories=
+    std::string beside;        // Linux, in the place of `target`: the executable's file name in the folder of the entry itself, which then works wherever it lies
+    std::string window_class;  // Linux StartupWMClass=: the class of the program's windows, window_class_name of its file name
 };
+// The WM_CLASS of a Linux program's windows: its file name, each byte outside printable ASCII as %XX. WM_CLASS is Latin-1 and StartupWMClass ASCII.
+[[nodiscard]] std::string window_class_name(std::string_view program);
 
 // Windows "Installed apps" row below Software\Microsoft\Windows\CurrentVersion\Uninstall\<id>; elsewhere no such list exists.
 struct UninstallEntry {

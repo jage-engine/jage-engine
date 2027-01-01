@@ -353,6 +353,22 @@ std::string desktop_string(std::string_view s) {
     return out;
 }
 
+// A text for printf's %b, whose \0ddd is a byte in octal digits; empty for one that is ASCII already.
+std::string printf_escaped(std::string_view s) {
+    if (std::ranges::all_of(s, [](char c) { return static_cast<unsigned char>(c) < 0x80; })) return {};
+    std::string out;
+    for (const char c : s) {
+        const unsigned byte = static_cast<unsigned char>(c);
+        if (c == '\\') out += "\\\\";
+        else if (byte < 0x80) out += c;
+        else {
+            out += "\\0";
+            for (const unsigned shift : {6U, 3U, 0U}) out += static_cast<char>('0' + ((byte >> shift) & 7U));
+        }
+    }
+    return out;
+}
+
 // One argument of Exec: % doubled, quoted when it holds a reserved character, the quote's own escapes added.
 std::string exec_argument(std::string_view a) {
     std::string plain;
@@ -770,9 +786,10 @@ bool png_size(std::string_view path, std::uint32_t& width, std::uint32_t& height
 bool desktop_entry_text(const ApplicationEntry& entry, std::string_view icon_name, std::string& out, std::string& error) {
     if (!desktop_id_valid(entry.id)) { error = "the id \"" + entry.id + "\" is no reverse-DNS name of letters, digits, '.', '_' and '-'"; return false; }
     if (entry.name.empty()) { error = "an application entry needs a name"; return false; }
-    if (entry.target.empty() || entry.target.front() != '/') { error = "the program \"" + entry.target + "\" is no absolute path"; return false; }
+    if (entry.beside.find('/') != std::string::npos) { error = "the program \"" + entry.beside + "\" is no file name"; return false; }
+    if (entry.beside.empty() && (entry.target.empty() || entry.target.front() != '/')) { error = "the program \"" + entry.target + "\" is no absolute path"; return false; }
     if (entry.target.find('=') != std::string::npos) { error = "the program's path \"" + entry.target + "\" holds '=', which Exec cannot name"; return false; }
-    for (const std::string* s : {&entry.name, &entry.comment, &entry.target})
+    for (const std::string* s : {&entry.name, &entry.comment, &entry.target, &entry.beside, &entry.window_class})
         if (!desktop_text_valid(*s)) { error = quoted(*s) + " holds a control character a desktop entry cannot write"; return false; }
     for (const std::string& a : entry.arguments)
         if (!desktop_text_valid(a)) { error = quoted(a) + " holds a control character a desktop entry cannot write"; return false; }
@@ -781,6 +798,12 @@ bool desktop_entry_text(const ApplicationEntry& entry, std::string_view icon_nam
     for (const std::string& c : entry.categories)
         if (!list_value_valid(c)) { error = "\"" + c + "\" is no category"; return false; }
     std::string exec = exec_argument(entry.target);
+    // %k is where the entry lies, or a link to it; Exec is ASCII, so printf makes the other characters of a name
+    if (!entry.beside.empty()) {
+        const std::string escaped = printf_escaped(entry.beside);
+        const std::string program = escaped.empty() ? "$0" : "$(printf %b \"$0\")";
+        exec = "sh -c " + exec_argument("here=$(dirname \"$(readlink -f \"$1\")\") && shift && exec \"$here/" + program + "\" \"$@\"") + " " + exec_argument(escaped.empty() ? entry.beside : escaped) + " %k";
+    }
     for (const std::string& a : entry.arguments) exec += " " + exec_argument(a);
     if (!entry.opened_types.empty()) exec += " %F";
     out = "[Desktop Entry]\nType=Application\nVersion=1.5\nName=" + desktop_string(entry.name) + "\n";
@@ -798,6 +821,7 @@ bool desktop_entry_text(const ApplicationEntry& entry, std::string_view icon_nam
         for (const std::string& t : entry.opened_types) out += t + ";";
         out += "\n";
     }
+    if (!entry.window_class.empty()) out += "StartupWMClass=" + desktop_string(entry.window_class) + "\n";
     return true;
 }
 
@@ -910,6 +934,17 @@ void user_database(std::string& home, std::string& shell) {
 #endif
 
 }  // namespace detail
+
+std::string window_class_name(std::string_view program) {
+    constexpr std::string_view digits = "0123456789ABCDEF";
+    std::string out;
+    for (const char c : program) {
+        const unsigned byte = static_cast<unsigned char>(c);
+        if (byte >= 0x20 && byte < 0x7F) out += c;
+        else out.append({'%', digits[byte >> 4], digits[byte & 15U]});
+    }
+    return out.empty() ? std::string("jage") : out;
+}
 
 std::string integration_record_json(const IntegrationRecord& record) {
     json::Array entries;

@@ -19,6 +19,7 @@
 #include "jage/platform/app_icon.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/file.hpp"
+#include "jage/platform/integration.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/termination.hpp"
 #include "jage/platform/time.hpp"
@@ -1054,10 +1055,10 @@ void X11System::ask_root(XWindow w, XAtom message, std::initializer_list<long> d
 bool X11System::window_manager() const { return !longs(root_, atom_.net_supporting_wm_check, kAtomWindow).empty(); }
 
 void X11System::read_icon() {
-    for (const AppIconImage& image : app_icon_images()) {
+    for (const std::vector<std::uint8_t>& png : window_icon_pngs(executable_directory(), kLargestIcon)) {
         std::uint32_t width = 0, height = 0;
         std::vector<std::uint8_t> rgba;
-        if (image.size > kLargestIcon || !decode_icon_png(image.png, width, height, rgba)) continue;
+        if (!decode_icon_png(png, width, height, rgba)) continue;
         icon_.push_back(width);
         icon_.push_back(height);
         for (std::size_t i = 0; i + 3 < rgba.size(); i += 4)
@@ -1155,8 +1156,7 @@ bool X11System::create(WindowId id, const WindowDesc& desc) {
                                 kCWBorderPixel | kCWBitGravity | kCWEventMask, &a);
     if (w.handle == 0) return false;
 
-    std::string program = "jage";
-    if (const std::string path = executable_path(); !path.empty()) program = path.substr(path.find_last_of('/') + 1);
+    std::string program = window_class_name(file_name(executable_path()));
     XWMHints wm{};
     wm.flags = kInputHint | kStateHint;
     wm.input = kTrue;
