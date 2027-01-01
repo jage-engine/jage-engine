@@ -124,6 +124,25 @@ namespace Jage.Editor
         }
     }
 
+    internal sealed class BuiltElements : IDisposable
+    {
+        private readonly List<Element>? _previous = Ui.Building;
+        private readonly List<Element> _created = new();
+
+        internal BuiltElements() => Ui.Building = _created;
+
+        public unsafe void Dispose()
+        {
+            Ui.Building = _previous;
+            foreach (var e in _created)
+            {
+                if (e.RawHandle == 0 || e.Parent != null || e.Document != null) continue;
+                Engine.Api->ui_element_release(e.Handle);
+                e.Gone();
+            }
+        }
+    }
+
     public sealed partial class EditorRegistration
     {
         private readonly Dictionary<string, string> _sheets = new(StringComparer.Ordinal);
@@ -150,6 +169,7 @@ namespace Jage.Editor
                 if (entry.Inspector == null || request.GetProperty("build").GetBoolean())
                 {
                     entry.Inspector = new InspectorBuilder(_sheets, request.GetProperty("entity").GetString()!);
+                    using var elements = new BuiltElements();
                     entry.CreateInspector().Build(entry.Inspector);
                 }
                 var values = new InspectorValues(request.GetProperty("entity").GetString()!, request.GetProperty("count").GetInt32(),

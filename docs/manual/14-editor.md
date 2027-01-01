@@ -401,7 +401,7 @@ Add `[InspectorSection(typeof(Fruit))]` to a class derived from `InspectorSectio
 - `Info(v => ...)` reads the primary entity's component as JSON. `v.Count` is the number selected and `v.Entity` is the primary entity's id. Session changes refresh the text.
 
 - `Button(title, command, args)` runs a named command. Pass a `JsonObject` with its arguments. `inspector.Entity` gives you the id at build time. A disabled command leaves its button grey with a reason.
-- `Group(title, build)` puts the rows of `build` under one heading. `Add(element)` takes a detached `Jage.UI` tree for display. It keeps names, classes, text, tooltips, enabled state and children. Put actions on command buttons.
+- `Group(title, build)` puts the rows of `build` under one heading. `Add(element)` takes a detached `Jage.UI` tree for display. It keeps names, classes, text, tooltips, enabled state and children. The editor releases detached elements left over when `Build` ends, including on failure. Put actions on command buttons.
 
 - `StyleSheet("Fruit.uss")` takes a path relative to `editor`, for example `UI/Fruit.uss`. The project folder can contain a `#`. Use the editor's [style tokens](13-ui.md#styles-for-editor-extensions). The sheet applies only within this section.
 

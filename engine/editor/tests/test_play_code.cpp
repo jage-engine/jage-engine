@@ -2057,7 +2057,15 @@ JAGE_TEST(script_extensions, editor_code_starts_and_stops_with_its_game_and_ever
     if (!code_project(root, error)) return;
     JAGE_CHECK(p::create_directories(p::join(root, "editor")));
     const std::string source = p::join(root, "editor/Tools.cs");
+    JAGE_CHECK(p::write_text(p::join(root, "source/Row.cs"), "[Jage.Component(\"RowData\")] public partial struct RowData { public int value; }"));
     JAGE_CHECK(p::write_text(source, R"(using Jage.Editor;
+[InspectorSection(typeof(RowData))]
+public sealed class Rows : InspectorSection {
+    public override void Build(InspectorBuilder b) {
+        b.Add(new Jage.UI.Label("Added row"));
+        _ = new Jage.UI.Label("Detached row");
+    }
+}
 [EditorExtension("First")]
 public sealed class Broken : EditorExtension {
     public override void Start(EditorContext context) => throw new System.Exception("not ready");
@@ -2090,9 +2098,13 @@ public sealed class Tools : EditorExtension {
         JAGE_CHECK(jage::scripting::clr_call(jage::scripting::find_script_file("Jage.Editor.dll"), "Jage.Editor.EditorRegistration, Jage.Editor", "Run", {}, count, error));
         return count;
     };
+    JAGE_CHECK(s.open_scene("main", error) && s.run("entity.create").ok && s.run("component.add", obj({{"type", j::Value("RowData")}})).ok);
+    const auto handles = jage::scripting::bindings::ui_element_handles();
     const std::size_t kept = jage::scripting::kept_code();
     for (std::size_t i = 1; i <= 50; ++i) {
+        JAGE_CHECK(j::write(s.run("inspector.read").value).contains("Added row"));
         s.unload_edit_schemas();
+        JAGE_CHECK(jage::scripting::bindings::ui_element_handles() == handles);
         JAGE_CHECK(units() == 0 && s.edit_schemas().empty() && jage::scripting::kept_code() == kept && console_count(s, "tools stopped") == i);
         JAGE_CHECK(s.refresh_edit_schemas_from_disk(&error) && s.edit_schemas().size() == 1 && units() == 1 && starts() == i + 1);
     }

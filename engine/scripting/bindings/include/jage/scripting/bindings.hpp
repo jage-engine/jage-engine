@@ -185,6 +185,7 @@ struct UiImageStats {
     [[nodiscard]] std::size_t pending() const noexcept { return images_pending; }
 };
 [[nodiscard]] UiImageStats ui_image_stats();
+[[nodiscard]] std::size_t ui_element_handles();
 struct RenderBindingStats {
     std::uint64_t gate_calls = 0;
     std::uint64_t material_registry_wait_ns = 0;

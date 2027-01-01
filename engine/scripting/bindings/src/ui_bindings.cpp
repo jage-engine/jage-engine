@@ -4231,6 +4231,11 @@ void ui_project_fonts() {
 
 namespace jage::scripting::bindings {
 
+std::size_t ui_element_handles() {
+    const std::lock_guard lock(detail::services_mutex());
+    return detail::state().index.size();
+}
+
 std::shared_ptr<UiCanvases> make_ui_canvases(rhi::Device& device, rhi::Format screen) {
     auto made = std::make_shared<UiCanvases>();
     made->device = &device;

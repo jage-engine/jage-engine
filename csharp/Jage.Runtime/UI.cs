@@ -1689,6 +1689,7 @@ namespace Jage.UI
     internal static unsafe class Ui
     {
         private static bool _attached;
+        [ThreadStatic] internal static List<Element>? Building;
         // a collected wrapper's element and its GCHandle: only the drain frees the handle, once the native side no longer holds it
         internal static readonly ConcurrentQueue<(ulong Element, nint Self)> Finalized = new();
         internal static readonly Dictionary<Button, Unit?> Repeating = new();
@@ -2124,7 +2125,11 @@ namespace Jage.UI
             using var t = new Utf8(type, stackalloc byte[32]);
             _handle = Engine.Attached ? Engine.Api->ui_element_create(t.Ptr, t.Length) : 0;
             Bind(false);
-            if (_handle != 0) new TreeGroup().Add(this);
+            if (_handle != 0)
+            {
+                new TreeGroup().Add(this);
+                Ui.Building?.Add(this);
+            }
         }
 
         internal Element(ulong handle)
