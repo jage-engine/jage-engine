@@ -87,7 +87,7 @@ Open `THIRD_PARTY_NOTICES.txt` in the output folder to see the software this bui
 
 A Windows game contains a file by Microsoft: `D3D12Core.dll` in the folder `D3D12`, which draws the picture. Microsoft lets you pass it on with your game and asks for something in return:
 
-- **Let players agree first.** Pass the game on only once its players agree to terms that protect Microsoft and this file at least as much as Microsoft's licence text. That text is in `THIRD_PARTY_NOTICES.txt` in your build.
+- **Put it into your terms.** Players agree to terms that protect Microsoft and this file at least as much as Microsoft's licence text. That belongs where players get your game: in the terms of your store or on your download page. Your game needs no window for it. Microsoft's text is in `THIRD_PARTY_NOTICES.txt` in your build.
 
 - **Do not look like Microsoft.** Do not give the impression that your game comes from Microsoft or is endorsed by Microsoft.
 
@@ -95,11 +95,11 @@ A Windows game contains a file by Microsoft: `D3D12Core.dll` in the folder `D3D1
 
 - **Leave the file as it is.** Use it on Windows only, pass it on only as a part of your game, and do not remove Microsoft's notices.
 
-If your game already asks players to agree to terms, add this sentence to them:
+Add this sentence to those terms:
 
 > This game contains the file D3D12Core.dll by Microsoft. Microsoft's licence terms for it are in THIRD_PARTY_NOTICES.txt; by accepting these terms you agree to them too, also for the benefit of Microsoft.
 
-If your game has no terms yet, show the sentence once at the first start with a button to agree, and store the answer with the game's settings.
+On Steam, a game can have a licence agreement of its own, and the sentence goes there. On a page of your own, write it beside the download button.
 
 A server and a development build with C# also contain .NET by Microsoft in the folder `dotnet`. The same applies to them: name the folder `dotnet` in the sentence too, show your own copyright notice, and answer for every claim.
 
