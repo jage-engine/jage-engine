@@ -554,7 +554,7 @@ The branch and through line each supply one stock rail and one tongue. At a blad
 
 Masts stand every 45 m where the track is clear. A mast that would stand in another track goes to the opposite side. With no room on either side that mast is omitted. Each crossing signal stands on a post extending below running height with the arm pivot on the approach side.
 
-In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 48 draws and 53094 triangles including sleepers. Median forward pass time over 32 frames after 16 warmup frames was 0.714 ms with the railway and 0.352 ms with the draws hidden, a difference of 0.362 ms.
+In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 49 draws and 22014 triangles including sleepers. Median forward pass time over 32 frames after 16 warmup frames was 0.731 ms with the railway and 0.449 ms with the draws hidden, a difference of 0.282 ms. Before indexing the sections the same view took 49 draws and 21990 triangles with a measured difference of 0.395 ms.
 
 ### Level crossings
 
