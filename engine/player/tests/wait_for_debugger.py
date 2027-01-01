@@ -4,6 +4,7 @@ display of its own (player.virtual_wait_for_debugger), the window's close ends t
 
 usage: wait_for_debugger.py <jage> [window]
 """
+import ctypes
 import json
 import os
 import re
@@ -104,6 +105,8 @@ def main():
         for command in ("play", "serve"):
             refused("--wait-for-debugger runs the project's C# as Debug code", command, game, "--wait-for-debugger", "--code", "release")
             refused("this project has no C# code", command, made(os.path.join(tmp, "empty-" + command), False), "--wait-for-debugger")
+        if os.name == "nt" and not ctypes.windll.kernel32.GetConsoleCP():
+            ctypes.windll.kernel32.AllocConsole()  # the key reaches only a process group on the caller's console
         interrupt = signal.SIGINT if os.name == "posix" else signal.CTRL_BREAK_EVENT  # a child's own process group gets no Ctrl+C on Windows
         for command in (["play", game, "--headless", "--wait-for-debugger"], ["serve", game, "--wait-for-debugger"]):
             code, said = waits(os.path.join(tmp, command[0] + ".log"), command, env, lambda process: os.kill(process, interrupt))
