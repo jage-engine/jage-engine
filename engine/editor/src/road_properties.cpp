@@ -68,7 +68,7 @@ struct Stretch {
         const auto& id = str(span,"id");
         Value changed = span;
         if (id.empty()) changed = Object{{"id",roads::hand_id('s')},{"on",way},{"from",from},{"to",to}};
-        const bool structure = key == "as";
+        const bool structure = key == "as" || key == "platform";
         Value options = field(changed,"set");
         Value style = field(options,"street");
         auto put = [](Value& obj, const std::string& name, const Value& v) {
@@ -89,7 +89,7 @@ struct Stretch {
             st.stretch.clear();
             edit(s,Object{{"op","remove"},{"on",id}});
         } else {
-            const auto* name = structure ? "as" : "set";
+            const auto* name = structure ? key.c_str() : "set";
             set(s,id,{{name,field(changed,name)}});
         }
     }
@@ -135,6 +135,101 @@ Stretch range(Session& s, Element& card, const roads::Way& w) {
     }
     if (!span.span.is_null()) take(s,card,str(span.span,"id"));
     return span;
+}
+
+void railway(Session& s, Element& list, const roads::Way& w, const roads::Kind& kind) {
+    const auto& st = state(s);
+    const auto& d = *st.drawing;
+    auto& track = section(list,"Railway");
+    for (const auto& problem : d.rail_checks)
+        add_child(track,"Label","","jage-dim",problem.sentence);
+    Value rail = field(Value(w.extra),"rail");
+    Value defaults = field(Value(kind.extra),"rail");
+    const auto update = [&s,rail,id = w.id](const char* key, Value v) {
+        Value changed = rail;
+        if (v.is_null()) changed.erase(key);
+        else changed.set(key,v);
+        set(s,id,{{"rail",changed.as_object().empty() ? Value{} : changed}});
+    };
+    const auto setting = [&](const char* key, const char* label, double base) {
+        const auto* x = rail.find(key);
+        const auto* inherited = defaults.find(key);
+        number(track,key,label,x ? x->as_double() : inherited ? inherited->as_double() : base,x != nullptr,
+               [update,key](Value v) { update(key,v); });
+    };
+    setting("gauge","Gauge (m)",1.435);
+    setting("cant","Cant limit (m)",0.15);
+    setting("ease","Transition (m)",30);
+    setting("sleeper","Sleepers (m)",0.6);
+    setting("joint","Rail joints (m)",25);
+    const auto toggle = [&](const char* key, const char* label, bool base = false) {
+        const bool on = rail.find(key) ? field(rail,key).as_bool() : defaults.find(key) ? field(defaults,key).as_bool() : base;
+        choice(track,key,label,on ? "on" : "off",rail.find(key) != nullptr,{"off","on"},
+            [update,key](Value v) { update(key,v.is_null() ? Value{} : Value(v.as_string() == "on")); },{"Off","On"});
+    };
+    toggle("overhead","Contact wire",std::any_of(kind.strips.begin(),kind.strips.end(),[](const auto& strip){ return strip.type == "overhead"; }));
+    toggle("suspended","Suspended");
+    toggle("closed","Gates down");
+    if (w.from.find("on")) toggle("divertFrom","Divert at start");
+    if (w.to.find("on")) toggle("divertTo","Divert at end");
+    if (w.from.is_null()) toggle("bufferFrom","Start buffer");
+    if (w.to.is_null()) toggle("bufferTo","End buffer");
+    auto& train = section(list,"Train");
+    const Value service = field(rail,"train");
+    const bool active = !service.is_null();
+    button(train,"road-train",active ? "Remove train" : "Add train").on_click = [update,active](Element&) {
+        update("train",active ? Value{} : Value(Object{{"cars",1},{"speed",60}}));
+    };
+    if (active) {
+        const auto change = [service,update](const char* key, Value v) {
+            Value out = service;
+            if (std::string_view(key) == "cars" && v.as_double() >= 1 && v.as_double() <= 65536 && std::floor(v.as_double()) == v.as_double())
+                v = static_cast<int>(v.as_double());
+            out.set(key,v);
+            update("train",out);
+        };
+        const auto control = [&](const char* key, const char* title, double fallback) {
+            number(train,key,title,service.find(key) ? field(service,key).as_double() : fallback,false,
+                   [change,key](Value v) { change(key,v); });
+        };
+        control("cars","Cars",1);
+        control("speed","Speed (km/h)",60);
+        control("dwell","Dwell (s)",15);
+        const auto stops = service.find("stops") ? core::json::write(field(service,"stops")) : "[]";
+        auto& r = row(train,"stops","Stops (m)",false,{});
+        auto& box = add_child(r,"TextField","road-stops","jage-grow",stops);
+        box.set_attribute("tooltip","Increasing distances from departure, for example [120,350]");
+        box.on_confirm = [change,stops,&s](Element& e) {
+            Value v;
+            core::json::ParseError error;
+            if (core::json::parse(e.text(),v,error) && v.type() == core::json::Type::Array) change("stops",v);
+            else {
+                e.set_text(stops);
+                state(s).message = "Give stops in metres, for example [120,350].";
+                s.touch("roads");
+            }
+        };
+    }
+    number(train,"preview","Preview (s)",st.rail_seconds,false,[&s](Value v) {
+        (void)s.run("roads.train",Object{{"seconds",v}});
+    });
+}
+
+void platform_controls(Session& s, Element& list, const Stretch& span) {
+    auto& card = section(list,"Platform");
+    const Value platform = field(span.span,"platform");
+    const auto change = [&s,span,platform](const char* key, Value v) {
+        Value edge = platform;
+        edge.set(key,v);
+        span.change(s,"platform",v.as_string() == "none" ? Value{} : edge);
+    };
+    choice(card,"platform","Side",platform.is_null() ? "none" : str(platform,"side"),false,
+           {"none","left","right","both"},[change](Value v){ change("side",v); },{"None","Left","Right","Both"});
+    if (platform.is_null()) return;
+    number(card,"platform-height","Height (m)",platform.find("height") ? field(platform,"height").as_double() : 0.55,
+           false,[change](Value v){ change("height",v); });
+    number(card,"platform-distance","Offset (m)",platform.find("distance") ? field(platform,"distance").as_double() : 1.7,
+           false,[change](Value v){ change("distance",v); });
 }
 
 void junction(Session& s, Element& list, const roads::Way& w) {
@@ -256,6 +351,8 @@ void properties(Session& s, Element& list, const roads::Way& w) {
                    });
         }
     }
+    const bool train = std::any_of(kind->strips.begin(),kind->strips.end(),[](const auto& strip){ return strip.use == "rail"; });
+    if (train) railway(s,list,w,*kind);
     if (w.points.size() < 2) { junction(s,list,w); return; }
     const auto span = range(s,cross,w);
     const auto& options = field(span.span,"set");
@@ -267,8 +364,11 @@ void properties(Session& s, Element& list, const roads::Way& w) {
         const double value = current ? current->as_double() : inherited ? inherited->as_double() : base;
         number(card,key,label,value,current != nullptr,[&s,span,key,style](Value v){ span.change(s,key,v,style); });
     };
-    numeric(cross,"speed","Speed (km/h)",kind->speed);
-    numeric(cross,"fall","Crossfall",kind->fall);
+    if (train) platform_controls(s,list,span);
+    else {
+        numeric(cross,"speed","Speed (km/h)",kind->speed);
+        numeric(cross,"fall","Crossfall",kind->fall);
+    }
     auto& ground = section(list,"Ground");
     numeric(ground,"cut","Open cut",kind->cut);
     numeric(ground,"fill","Slope of fill",kind->fill);
@@ -297,6 +397,7 @@ void properties(Session& s, Element& list, const roads::Way& w) {
         numeric(structure,"pierClearance","Pier clearance",1);
     }
     junction(s,list,w);
+    if (train) return;
     auto& side = section(list,"Beside the Road");
     choice(side,"railing","Bridge edge",rail,options.find("railing") != nullptr,
            {"guard-rail","railing","wall","fence","none"},[&s,span](Value v){ span.change(s,"railing",v); },

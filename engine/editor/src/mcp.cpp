@@ -509,6 +509,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"roads.photograph", ChannelClass::Checked, "", ""},
     {"roads.tool", ChannelClass::Open, "", ""},
     {"roads.top", ChannelClass::Open, "", ""},
+    {"roads.train", ChannelClass::Open, "", ""},
     {"run.finish", ChannelClass::Full, "", "writes the recording folder it is given wherever it names it"},
     {"run.input", ChannelClass::Open, "", ""},
     {"run.record", ChannelClass::Full, "", "writes the recording folder it is given wherever it names it"},

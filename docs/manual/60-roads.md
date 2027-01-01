@@ -578,3 +578,11 @@ The roads service operation `railway` accepts `seconds` and `ground`. A snapshot
 On a client create a `RailWheelSound` for each car you want to hear. Call `Play()` once and keep the returned voice for gain changes. Each simulation step call `Update(in car)` with a sample taken since the previous step. Dispose of the sound when the car leaves. Give the same time twice when seeking to skip the intervening joints.
 
 The mono generator in chapter 30 reads only the speed and accumulated joint count. Wheel speed controls the rolling level and frequency. Each contact crossing a joint adds a short decaying impact. The count survives between audio blocks. Welded rail with joint spacing zero has only rolling sound.
+
+### Edit a railway in Roads
+
+Choose **Draw** and **Railway**. With road snapping on, click a through track to attach the end of a new branch. Roads snap to other roads and tracks to other tracks. A road crossing the track at running height gets a level crossing.
+
+Use **Move** to select a track. The **Railway** card controls gauge, cant limit, transition, sleeper and joint distances, wire, suspension and gates. At free ends choose a buffer. At attached ends choose whether to divert. A green stroke marks the selected route. For a platform choose **From** and **To** on the Section card and a side under **Platform**. Set its height and offset. Choose **None** to remove it.
+
+Press **Add train** on the starting track. Set **Cars**, **Speed (km/h)**, **Stops (m)** as a list like `[120,350]` and **Dwell (s)**. Type a time in **Preview (s)** to see every car at that second. The first car uses the selection colour. This control runs `roads.train` with `seconds`. The time belongs to the view. Edits to the timetable go through `roads.edit` and undo with the network.

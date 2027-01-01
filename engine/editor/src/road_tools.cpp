@@ -54,6 +54,14 @@ Hit nearest(const State& st, XZ at, std::string_view except, double reach) {
     result.at = at;
     for (const auto& [id,line] : st.drawing->lines) {
         if (id == except) continue;
+        if (st.tool == "draw") {
+            const auto* w = st.drawing->way(id);
+            const auto rail = [&](const std::string& kind) {
+                const auto* k = roads::find_kind(kind,st.drawing->kinds);
+                return k && std::any_of(k->strips.begin(),k->strips.end(),[](const auto& strip) { return strip.use == "rail"; });
+            };
+            if (w && rail(st.kind) != rail(w->kind)) continue;
+        }
         const auto n = line.nearest(at);
         if (n.distance >= reach) continue;
         reach = n.distance;

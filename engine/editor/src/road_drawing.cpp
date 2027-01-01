@@ -21,7 +21,22 @@ void Drawing::rebuild(const roads::Ground& below) {
     JAGE_PROFILE_ZONE("editor.roads.mesh","editor");
     ground = below;
     lines = roads::build_lines(network,kinds,ground,problems);
-    if (!network.things.empty() || !objects.empty()) build_surface();
+    railway = {};
+    routes.clear();
+    rail_checks.clear();
+    for (const auto& w : network.ways) {
+        const auto* k = roads::find_kind(w.kind,kinds);
+        if (!k || std::none_of(k->strips.begin(),k->strips.end(),[](const auto& strip){ return strip.use == "rail"; })) continue;
+        if (roads::build_railway(network,kinds,ground,railway,rail_checks)) {
+            for (const auto& service : railway.services) {
+                roads::RailRoute route;
+                if (railway.route(service,route,rail_checks)) routes.push_back(std::move(route));
+            }
+        }
+        break;
+    }
+    const bool crossing = std::any_of(railway.crossings.begin(),railway.crossings.end(),[](const auto& c){ return !c.diamond; });
+    if (crossing || !network.things.empty() || !objects.empty()) build_surface();
     for (const auto& [id,road] : lines) {
         auto& path = paths[id];
         const auto n = static_cast<std::uint32_t>(std::clamp(std::ceil(road.length()*0.5),1.,4096.));
@@ -129,6 +144,48 @@ void paint_paths(const State& st, const Element& e, ui::DrawList& out, const Rec
             right = b;
         }
         out.mesh(vertices,path.triangles,0);
+        const auto index = d.railway.find(id);
+        if (index >= d.railway.tracks.size()) continue;
+        const auto& t = d.railway.tracks[index];
+        const auto at = [&](double m, double side) {
+            const auto v = t.at(m).point(side);
+            return screen({v.x,v.z});
+        };
+        const auto stroke = [&](double start, double end, double side, float width, ui::Color ink) {
+            auto a = at(start,side);
+            const double step = std::max(2.,(end-start)/4096);
+            for (double m = start; m < end; m += step) {
+                const auto b = at(std::min(m+step,end),side);
+                line(out,a,b,width,ink);
+                a = b;
+            }
+        };
+        if (!t.suspended && st.map.zoom >= 3) {
+            const double spacing = t.sleeper*std::max(1.,std::ceil(t.line.length()/(4096*t.sleeper)));
+            for (double m = 0; m < t.line.length(); m += spacing)
+                line(out,at(m,-t.head()-0.45),at(m,t.head()+0.45),1,edge);
+        }
+        stroke(0,t.line.length(),t.head(),1.5f,fg);
+        if (!t.suspended) stroke(0,t.line.length(),-t.head(),1.5f,fg);
+        for (const auto& platform : t.platforms) stroke(platform.from,platform.to,platform.side*platform.distance,4,fill);
+        for (const auto& sw : d.railway.switches) {
+            if (sw.continuation) continue;
+            if (sw.main == index && !sw.divert) {
+                const double b = std::clamp(sw.metre+sw.along*18,0.,t.line.length());
+                stroke(std::min(sw.metre,b),std::max(sw.metre,b),0,3,fill);
+            }
+            if (sw.branch == index && sw.divert)
+                stroke(sw.from ? 0 : std::max(0.,t.line.length()-18),sw.from ? std::min(18.,t.line.length()) : t.line.length(),0,3,fill);
+        }
+        for (const auto& deck : t.decks) stroke(deck.from,deck.to,0,4,t.closed ? cut : edge);
+    }
+    for (const auto& route : d.routes) {
+        const auto m = route.motion(st.rail_seconds);
+        for (std::size_t n = 0; n < route.service.cars; ++n) {
+            const auto car = d.railway.car(route,n,m.travel,m.travel);
+            line(out,screen({car.front.x,car.front.z}),screen({car.rear.x,car.rear.z}),
+                 static_cast<float>(std::max(3.,st.map.zoom*2.7)),n == 0 ? accent : fg);
+        }
     }
     for (const auto& node : d.network.nodes) if (str(node,"as") == "roundabout") {
         const auto centre = position(field(node,"at"));

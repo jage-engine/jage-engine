@@ -4,6 +4,7 @@
 #include "jage/assets/image.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/roads/street.hpp"
+#include "jage/roads/railway.hpp"
 #include "jage/scene/mat4.hpp"
 #include "jage/ui/canvas.hpp"
 
@@ -87,6 +88,9 @@ struct Drawing {
     std::vector<roads::Document> surveys;
     std::vector<roads::Kind> kinds;
     roads::Lines lines;
+    roads::Railway railway;
+    std::vector<roads::RailRoute> routes;
+    roads::Problems rail_checks;
     std::map<std::string,double,std::less<>> stations;
     roads::Problems problems;
     roads::StreetReview review;
@@ -139,7 +143,7 @@ struct State final : CommandState {
     std::string file = "roads/main.network.json", path, message, picture, corners = "0,0,100,100";
     std::shared_ptr<const Drawing> drawing;
     std::shared_ptr<Photograph> photograph;
-    double strength = 0.65;
+    double strength = 0.65, rail_seconds = 0;
     bool top = false, show = true, refresh = false;
     Map map;
     std::string corner_area, corner_pair;

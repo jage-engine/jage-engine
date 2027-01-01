@@ -1173,6 +1173,38 @@ JAGE_TEST(road_window, bridge_choices_follow_the_kind_and_the_builder_after_rese
     }
 }
 
+JAGE_TEST(road_window, railway_inspector_dispatches_and_previews_a_train) {
+    Canvas ui(false);
+    rd::Document d;
+    path(d,"line",{{0,0},{80,0},{240,0}});
+    d.ways.front().kind = "railway";
+    if (!ui.open(d) || !ui.click("road-train")) { JAGE_CHECK(false); return; }
+    const auto confirm = [&](std::string_view id, const char* text) {
+        auto* e = ui.get(id);
+        if (!e || !e->on_confirm) return false;
+        e->set_text(text);
+        e->on_confirm(*e);
+        return ui.frame() && ui.frame();
+    };
+    JAGE_CHECK(confirm("road-number-cars","3"));
+    JAGE_CHECK(confirm("road-number-speed","72"));
+    JAGE_CHECK(confirm("road-stops","[100]"));
+    JAGE_CHECK(confirm("road-number-preview","7"));
+    const auto before = ui.g.bytes();
+    auto* box = ui.get("road-choice-platform");
+    if (!box || !box->on_change) { JAGE_CHECK(false); return; }
+    box->set_selected_index(1);
+    box->on_change(*box);
+    JAGE_CHECK(ui.frame() && ui.frame());
+    const auto& st = rw::state(ui.g.session);
+    JAGE_CHECK(st.rail_seconds == 7 && st.drawing->rail_checks.empty());
+    if (st.drawing->routes.size() != 1) { JAGE_CHECK(false); return; }
+    const auto& route = st.drawing->routes.front();
+    JAGE_CHECK(route.service.cars == 3 && route.motion(7).travel == 100 && route.motion(7).speed == 0);
+    JAGE_CHECK(st.drawing->railway.tracks.front().platforms.size() == 1);
+    ui.g.round_trip(before);
+}
+
 JAGE_TEST(road_window, choose_two_stretches_in_the_inspector_then_drag_the_profile) {
     Canvas ui(false);
     rd::Document d;
