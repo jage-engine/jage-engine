@@ -752,6 +752,7 @@ JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuil
     const auto first = list();
     JAGE_CHECK(first.size() == 3);
     if (first.size() != 3) return;
+    JAGE_CHECK(first[0].find("stable") && first[0].find("stable")->as_string() == sc::stable_ref_text(f.s.active()->doc->find(lamp)->stable));
     JAGE_CHECK(first[0].find("pickable")->as_bool() && first[0].find("width")->as_double() == 3);
     JAGE_CHECK(first[1].find("kind")->as_string() == "triangle" && first[2].find("text")->as_string() == "Length");
     const auto& batches = ed::collect_gizmos(f.s, kW, kH);

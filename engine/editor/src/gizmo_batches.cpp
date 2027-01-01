@@ -12,6 +12,7 @@
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/hash.hpp"
+#include "jage/ecs/stable_id.hpp"
 #include "jage/editor/preferences.hpp"
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/scene_gizmos.hpp"
@@ -157,6 +158,7 @@ struct GizmoState final : CommandState {
     GizmoBatch fixed, wires, live;
     std::map<std::string_view, DrawerCache> caches;
     std::vector<GizmoDrawer> unit_drawers;
+    std::unordered_map<std::uint64_t, scene::LocalId> streamed_ids;
     scene::TransformSystem transforms;
     std::uint64_t serial = 0, revision = 0, marks = 0, helpers = 0, project = 0, shown = 0;
     const scene::Document* doc = nullptr;
@@ -173,8 +175,12 @@ void run_drawer(Session& s, const scene::Document& doc, ecs::World& world, Gizmo
         cache.query = std::make_unique<ecs::Query>(world, ecs::QueryDesc{{type}});
         cache.world_id = world.id();
     }
-    const EditMirror* mirror = find_edit_mirror(s);
-    const bool edit = mirror && mirror->expanded() && !s.playing() && !scene_view(s).streamed();
+    auto* mirror = find_edit_mirror(s);
+    const bool edit = mirror && mirror->world() == &world;
+    const bool streamed = !edit && !s.playing() && scene_view(s).streamed();
+    if (streamed && state.streamed_ids.empty()) {
+        for (const auto id : doc.all()) state.streamed_ids.emplace(doc.find(id)->stable, id);
+    }
     for (const auto& chunk : cache.query->chunks()) {
         auto& batch = cache.chunks[chunk.chunk_serial()];
         batch.seen = state.serial;
@@ -186,12 +192,21 @@ void run_drawer(Session& s, const scene::Document& doc, ecs::World& world, Gizmo
             batch.instances.resize(chunk.count);
             batch.flags.resize(chunk.count);
             const auto entities = chunk.entities();
+            const auto stable = chunk.get_read<ecs::StableId>();
             for (std::uint32_t i = 0; i < chunk.count; ++i) {
                 auto& row = batch.instances[i];
                 row.entity = entities[i].id();
                 row.type = drawer.component;
-                row.id = edit ? mirror->owner_of(row.entity) : scene_view(s).owner_of(row.entity);
+                row.stable = stable.empty() ? 0 : stable[i].value;
+                if (streamed) {
+                    const auto it = state.streamed_ids.find(row.stable);
+                    row.id = it == state.streamed_ids.end() ? scene::LocalId{} : it->second;
+                } else row.id = edit ? mirror->owner_of(row.entity) : scene_view(s).owner_of(row.entity);
                 row.flags = chunk.matches(i) ? flags_of(s, doc, row.id) : 0;
+                if (streamed && !row.id.valid() && row.stable) {
+                    if (s.edit_marks.hidden.contains(row.stable)) row.flags = 0;
+                    if (s.edit_marks.locked.contains(row.stable)) row.flags |= GizmoLocked;
+                }
                 rebuild |= batch.flags[i] != row.flags;
                 batch.flags[i] = row.flags;
             }
@@ -276,6 +291,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
         state.project != s.project_revision() || state.marks != s.edit_marks.revision || state.helpers != s.helpers.revision ||
         state.selection != s.selection() || state.icons != icons || state.overlays != s.overlays || (state.follows && (x != state.near_x || z != state.near_z));
     if (changed) {
+        state.streamed_ids.clear();
         state.doc = doc;
         state.revision = active->revision;
         state.project = s.project_revision();
@@ -336,11 +352,9 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
         wires.bounds();
     }
     for (auto* b : {&state.fixed, &live, &wires}) if (!b->primitives.empty()) frame.drawn.push_back(b);
-    if (s.overlays) {
-        if (auto* world = scene_view(s).shown_world()) {
-            for (const auto& d : gizmo_drawers.all()) if (d.draw) run_drawer(s, *doc, *world, state, d, changed);
-            for (const auto& d : state.unit_drawers) run_drawer(s, *doc, *world, state, d, changed);
-        }
+    if (auto* world = s.overlays ? scene_view(s).shown_world() : nullptr) {
+        for (const auto& d : gizmo_drawers.all()) if (d.draw) run_drawer(s, *doc, *world, state, d, changed);
+        for (const auto& d : state.unit_drawers) run_drawer(s, *doc, *world, state, d, changed);
     } else state.caches.clear();
     for (auto* batch : frame.drawn) batch->cull(frame.camera, width, height);
     return frame;
@@ -421,7 +435,7 @@ CommandResult list_gizmos(Session& s, const CommandArgs& args) {
     if (!entity.empty() && (!id.valid() || !s.active()->doc->find(id))) return CommandResult::fail("Give the local id of an entity in this scene.");
     auto& view = scene_view(s);
     std::string error;
-    if (!s.playing() && !view.streamed()) {
+    if (!s.playing() && (!view.streamed() || !s.in_edited_world(s.active()->name))) {
         auto& mirror = edit_mirror(s);
         if (!mirror.sync(error)) return CommandResult::fail(error);
         if (auto* world = mirror.world()) gizmo_state(s).transforms.update(*world);
@@ -436,6 +450,7 @@ CommandResult list_gizmos(Session& s, const CommandArgs& args) {
         if (!row.visible || (id.valid() && row.id != id) || (!type.empty() && row.type != type)) continue;
         Object item;
         item.emplace_back("entity", row.id.valid() ? row.id.str() : std::string());
+        if (row.stable) item.emplace_back("stable", scene::stable_ref_text(row.stable));
         item.emplace_back("type", std::string(row.type));
         item.emplace_back("drawer", std::string(batch->drawer));
         item.emplace_back("kind", names[static_cast<std::uint32_t>(p.kind)]);

@@ -17,6 +17,7 @@ struct GizmoInstance {
     bool visible = false;
     float radius = 0;
     float padding = 0;
+    std::uint64_t stable = 0;
 };
 
 struct GizmoBatch {
