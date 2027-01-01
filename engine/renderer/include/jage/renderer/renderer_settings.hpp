@@ -101,6 +101,8 @@ struct RendererLayerKeys {
 // The tier preset's keys in force for a profile: each one neither the project's nor the profile's renderer object sets, in the preset's order.
 [[nodiscard]] std::vector<std::pair<std::string, core::json::Value>> tier_defaults_applied(const core::json::Value& project_settings, const core::json::Value* profile_settings,
                                                                                          std::string_view tier);
+// Settings only, keeping features owned by the view.
+void apply_renderer_settings(Renderer& renderer, const core::json::Value& renderer_json, RenderSettings& settings, std::vector<std::string>& issues);
 // Settings and features of a renderer object: replaces the renderer's features with the listed ones.
 [[nodiscard]] bool apply_renderer_json(Renderer& renderer, const core::json::Value& renderer_json, std::string_view project_folder, RenderSettings& settings, std::vector<std::string>& issues);
 // Scans project.json renderer.stencil, all material assets and shader graphs under project_folder/assets (streamed cells included),

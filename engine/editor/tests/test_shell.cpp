@@ -54,6 +54,7 @@
 #include "jage/editor/menus.hpp"
 #include "jage/renderer/post.hpp"
 #include "jage/editor/renderer_features.hpp"
+#include "jage/renderer/quality.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/shadergraph/tools.hpp"
 #include "jage/editor/view_tool.hpp"
@@ -1281,6 +1282,140 @@ JAGE_TEST(panels, sorting_layers_commands_edit_the_table_each_as_one_undo_step) 
 }
 
 // Project Settings and the Inspector name a feature the project does not list, and their button is renderer_features.add
+JAGE_TEST(panels, rendering_lists_every_setting_and_edits_only_one_tier) {
+    const auto root = temp_project("rendering-tiers");
+    std::string error;
+    jage::scene::Project project;
+    JAGE_CHECK(project.open(root.path(), error));
+    project.settings().set("quality", obj({{"default", "evening"}, {"tiers", obj({{"evening", obj({{"base", "high"}, {"aa.method", "fxaa"}})}})}}));
+    project.settings().set("renderer", obj({{"aa_method", "none"}, {"contact_shadow_length", 0.25}}));
+    JAGE_CHECK(project.save(error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root.path(), error));
+    const auto listed = s.run("rendering.list", obj({{"tier", "evening"}}));
+    JAGE_CHECK(listed.ok);
+    if (!listed.ok) return;
+    JAGE_CHECK(listed.value.find("active")->as_string() == "evening");
+    const auto& rows = listed.value.find("rows")->as_array();
+    for (const auto& k : jage::renderer::render_feature_keys()) {
+        if (k.sw != jage::renderer::SwitchKind::Settings && k.feature_setting.empty()) continue;
+        const auto row = std::ranges::find_if(rows, [&](const j::Value& v) { return v.find("key")->as_string() == k.key; });
+        JAGE_CHECK(row != rows.end());
+        if (row == rows.end()) continue;
+        JAGE_CHECK(!row->find("label")->as_string().empty() && !row->find("description")->as_string().empty());
+        JAGE_CHECK(row->find("states")->as_string() == k.states && row->find("tiers")->as_object().size() == 5);
+        if (k.key == "aa.method") {
+            JAGE_CHECK(row->find("default")->as_string() == "none" && row->find("value")->as_string() == "fxaa");
+            JAGE_CHECK(row->find("choices")->as_array().size() == 3 && row->find("tiers")->find("low")->as_string() == "none");
+        }
+        if (k.key == "shadows.contact_length") JAGE_CHECK(row->find("range")->as_string() == "0.02..2.0 metres");
+        if (k.key == "impostors.frames") JAGE_CHECK(row->find("apply")->as_string() == "bake");
+    }
+    const auto settings = [&]() -> const j::Value& { return s.project()->settings(); };
+    const auto original = j::write(settings());
+    for (const auto& bad : {obj({{"key", "aa.method"}, {"value", "blur"}}), obj({{"key", "shadows.contact_length"}, {"value", 3}}),
+                            obj({{"key", "gi.bounce"}, {"value", "pixel"}, {"tier", "missing"}}), obj({{"key", "bad.key"}, {"value", true}}),
+                            obj({{"key", "gi.scene_clipmap"}, {"value", "off"}, {"tier", "low"}})})
+        JAGE_CHECK(!s.run("rendering.set", bad).ok && j::write(settings()) == original);
+    const auto change = obj({{"tier", "evening"}, {"key", "aa.method"}, {"value", "none"}});
+    JAGE_CHECK(s.run("rendering.set", change).ok);
+    const auto evening = [&]() { return settings().find("quality")->find("tiers")->find("evening"); };
+    JAGE_CHECK(evening()->find("aa.method")->as_string() == "none" && evening()->find("aa_method") == nullptr);
+    JAGE_CHECK(!s.run("rendering.set", change).value.find("changed")->as_bool());
+    JAGE_CHECK(s.run("edit.undo").ok && j::write(settings()) == original);
+    JAGE_CHECK(s.run("rendering.set", obj({{"tier", "evening"}, {"key", "aa.method"}, {"reset", true}})).ok);
+    JAGE_CHECK(evening()->find("aa.method") == nullptr && evening()->find("base") != nullptr);
+    JAGE_CHECK(s.run("rendering.set", obj({{"key", "quality.default"}, {"value", "auto"}})).ok && settings().find("quality")->find("default") == nullptr);
+    jage::scene::Project disk;
+    JAGE_CHECK(disk.open(root.path(), error) && j::write(disk.settings()) == j::write(settings()));
+}
+
+JAGE_TEST(panels, rendering_shows_the_source_of_each_value_on_the_row_and_in_the_list) {
+    const auto root = temp_project("rendering-sources");
+    std::string error;
+    jage::scene::Project project;
+    JAGE_CHECK(project.open(root.path(), error));
+    project.settings().set("renderer", obj({{"gi_bounce", "vertex"}, {"final_gather", "off"}}));
+    project.settings().set("quality", obj({{"default", "high"}, {"tiers", obj({{"high", obj({{"gi.bounce", "pixel"}})}})}}));
+    JAGE_CHECK(project.save(error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root.path(), error));
+    auto panel = ed::make_panel("settings");
+    jage::ui::Document doc;
+    const auto build = [&] { doc.root().clear_children(); panel->build(s, doc.root()); };
+    build();
+    auto* tab = doc.root().find("settings-rendering");
+    if (tab == nullptr || !tab->on_click) { JAGE_CHECK(false); return; }
+    tab->on_click(*tab);
+    build();
+    const auto listed = s.run("rendering.list", obj({{"tier", "high"}}));
+    auto* edit = doc.root().find("rendering-layer");
+    if (!listed.ok || edit == nullptr || !edit->on_change) { JAGE_CHECK(false); return; }
+    const auto& tiers = listed.value.find("tiers")->as_array();
+    for (std::size_t i = 0; i < tiers.size(); ++i) if (tiers[i].as_string() == "high") edit->set_selected_index(i + 1);
+    edit->on_change(*edit);
+    build();
+    const auto shows = [&](const std::string& key, std::string_view source, std::string_view label) {
+        const auto* line = doc.root().find("rendering-source-" + key);
+        if (line == nullptr || !line->text().starts_with(label)) return false;
+        for (const auto& row : listed.value.find("rows")->as_array()) if (row.find("key")->as_string() == key) {
+            const auto* origin = row.find("source");
+            const auto* caption = row.find("source_label");
+            return origin != nullptr && origin->as_string() == source && caption != nullptr && caption->as_string() == label;
+        }
+        return false;
+    };
+    JAGE_CHECK(shows("gi.scene_clipmap", "engine", "Engine default"));
+    JAGE_CHECK(shows("gi.final_gather", "project", "Set in this project"));
+    JAGE_CHECK(shows("gi.bounce", "tier", "Set for High"));
+}
+
+JAGE_TEST(panels, rendering_enables_bounced_light_and_its_requirements_in_one_step) {
+    const auto root = temp_project("rendering-light");
+    std::string error;
+    jage::scene::Project project;
+    JAGE_CHECK(project.open(root.path(), error));
+    project.settings().set("renderer", obj({{"scene_clipmap", "off"}, {"gi_bounce", "off"}, {"depth_normals_prepass", false}, {"msaa", 2}}));
+    JAGE_CHECK(project.save(error));
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(root.path(), error));
+    const auto fields = [&] { return s.project()->settings().find("renderer"); };
+    const std::string before = j::write(*fields());
+    JAGE_CHECK(s.run("rendering.set", obj({{"key", "gi.final_gather"}, {"value", "medium"}, {"enable", true}})).ok);
+    if (fields()->find("final_gather") == nullptr) return;
+    JAGE_CHECK(fields()->find("scene_clipmap")->as_string() == "medium" && fields()->find("gi_bounce")->as_string() == "pixel");
+    JAGE_CHECK(fields()->find("depth_normals_prepass")->as_bool() && fields()->find("msaa")->as_int() == 2);
+    JAGE_CHECK(s.run("edit.undo").ok && j::write(*fields()) == before);
+    auto panel = ed::make_panel("settings");
+    jage::ui::Document doc;
+    const auto build = [&] { doc.root().clear_children(); panel->build(s, doc.root()); };
+    const auto click = [&](const char* name) {
+        auto* e = doc.root().find(name);
+        if (e == nullptr || !e->on_click) return false;
+        e->on_click(*e);
+        build();
+        return true;
+    };
+    build();
+    JAGE_CHECK(click("settings-rendering"));
+    JAGE_CHECK(click("rendering-enable-ao.form") && fields()->find("features") != nullptr);
+    JAGE_CHECK(s.run("edit.undo").ok && j::write(*fields()) == before);
+    build();
+    JAGE_CHECK(click("rendering-enable-gi.bounce") && fields()->find("scene_clipmap")->as_string() != "off");
+    auto* choice = doc.root().find("rendering-field-gi.bounce");
+    JAGE_CHECK(choice != nullptr && choice->on_change);
+    if (choice == nullptr || !choice->on_change) return;
+    choice->set_selected_index(2);
+    choice->on_change(*choice);
+    build();
+    JAGE_CHECK(fields()->find("gi_bounce")->as_string() == "pixel");
+    JAGE_CHECK(click("rendering-reset-gi.bounce") && fields()->find("gi_bounce") == nullptr);
+    JAGE_CHECK(s.run("edit.undo").ok && fields()->find("gi_bounce")->as_string() == "pixel");
+}
+
 JAGE_TEST(panels, a_setting_without_its_renderer_feature_says_so_and_the_button_adds_it) {
     const jage::test::TempDir root_dir = temp_project("renderer-features");
     ed::Session s;

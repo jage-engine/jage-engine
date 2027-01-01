@@ -4769,6 +4769,14 @@ void SceneView::follow_features(bool made_with_them) {
     std::vector<std::pair<std::string, std::string>> next;
     std::vector<std::unique_ptr<renderer::RendererFeature>> made;
     const Value project = renderer::project_renderer_json(s_.project()->settings(), nullptr);
+    if (!made_with_them) {
+        std::vector<std::string> issues;
+        *settings_ = renderer::RenderSettings{};
+        renderer::apply_renderer_settings(*renderer_, project, *settings_, issues);
+        settings_->environment_amortised = false;
+        if (awaits_ != nullptr) awaits_->set_impostor_grid(*settings_);
+        for (const std::string& issue : issues) s_.log(core::Severity::Warning, "viewport", issue);
+    }
     if (const Value* list = project.find("features"); list != nullptr && list->type() == core::json::Type::Array)
         for (const Value& d : list->as_array()) {
             std::string error;

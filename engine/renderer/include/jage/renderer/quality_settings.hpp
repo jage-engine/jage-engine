@@ -20,6 +20,8 @@ public:
     // A new run starts on the project's values: the last one's game keys, locks and tier go, and the player's choices that no file holds.
     // No change starts before run_opened().
     void begin_run();
+    // Refresh the project under the current profile, game, player and command line during Play.
+    void refresh_project(const core::json::Value& settings);
     void run_opened();
     // Player keys are saved to the file at once; false when that write fails, the key kept in memory (refusal()).
     [[nodiscard]] bool set(std::string_view key, std::string_view state, QualitySource source = QualitySource::Game);

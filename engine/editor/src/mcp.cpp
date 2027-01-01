@@ -510,6 +510,8 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"render_layers.rename", ChannelClass::Checked, "", ""},
     {"renderer_features.add", ChannelClass::Checked, "", ""},
     {"renderer_features.list", ChannelClass::Open, "", ""},
+    {"rendering.list", ChannelClass::Open, "", ""},
+    {"rendering.set", ChannelClass::Checked, "", ""},
     {"roads.control", ChannelClass::Open, "", ""},
     {"roads.done", ChannelClass::Open, "", ""},
     {"roads.edit", ChannelClass::Checked, "", ""},

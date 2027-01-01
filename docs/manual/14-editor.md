@@ -41,6 +41,18 @@ If you record commands to a file in the project, closing the project stops recor
 | Understand a panel | Use the question mark on its tab bar |
 | Return to the manual | Choose **Help > Manual** |
 
+### Change the light and picture quality
+
+Open **File > Project Settings > Rendering**. **Quality tier** sets the project's starting tier. **Auto** lets the engine choose it. **Edit** chooses where a change is saved. Choose **Project** for a shared value or a tier for its own value. Changing **Edit** alone leaves the picture alone.
+
+Choose a **Group** to see related controls. Each control shows what changes in the picture, its default and what each tier uses. Beside the default, **Set for High** means High has its own value, **Set in this project** means the project supplies it, and **Engine default** means the engine supplies it.
+
+Read down a column to compare settings for one tier. The highlighted name with **(active)** marks the project's current tier. If a feature is missing, its name appears above the button that adds it. **Back to default** removes your choice. A tier then follows the project again, and the project follows the preset.
+
+For daylight, try **Light > Bounced light** in a scene with dynamic GI on its Environment. Compare **Soft (per vertex)** and **Fine (per pixel)** on a wall beside bright ground. Use **Turn on required settings** if the light grid is off. In **Shadows**, try **Contact shadows** under a chair. In **Edges**, compare **Anti-aliasing** while moving the camera. Undo takes back one change, including the settings a button turns on together.
+
+Use **Sharpness and scale** to check the upscaler that actually draws the Game view. The Scene view keeps its own scale and local preview choices. A row tells you when Play uses a different value or when you need to bake again or restart.
+
 From the project directory you can also list editor actions and inspect the saved tree.
 
 ```sh
@@ -1671,7 +1683,7 @@ Undo takes back every command that changes something a person made or set, also 
 | Animation: graphs, clip events, markers and warps, avatars, pose databases, ragdoll motors, the hand import | yes | the file; `anim.undo` and `anim.redo` keep their own history of one document: the texts of the open project's documents under the user's undo limit ("What the undo steps keep in memory"), the oldest undo text of any document dropped first and never one of a document's newest 100, another project's dropped when this one is edited |
 | Audio: buses, effects, snapshots, chains, sound groups, music tracks, surfaces, the bundled content, `audio.mixer.save` | yes | the file; a running engine takes the buses and snapshots that differ |
 | Languages: create, add, remove, set, import, rename, voice clips and speakers | yes | the language files; once `loc.rename` rewrote scene files, those are read again and `loc.rename` back is the way |
-| project.json: `app.set`, `project.set`, `splash.set`, `build.scenes`, sorting layers, rendering layer names, `renderer_features.add` | yes | the values the step changed |
+| project.json: `app.set`, `project.set`, `splash.set`, `build.scenes`, sorting layers, rendering layer names, `renderer_features.add`, `rendering.set` | yes | the values the step changed |
 | Curve and gradient presets (`keys.save`, `keys.import`, `keys.apply`, `keys.detach`) | yes | the library with the fields linked to it, the personal library too; a favourite is a mark and no step |
 | `asset.scene.new`, `prefab.new`, `prefab.variant.new`, `asset.document.rename`, `asset.document.delete` | yes | the folder and its registry entry; after a rename also what scenes, prefabs, data assets and settings say about the document, open or closed. The order of the documents and the Scenes in Build choices stay |
 | `script.new`, `ui.new`, `ui.stylesheet.new`, `ui.panel.new`, `vfx.save` | yes | the new file goes, a replaced one comes back |
@@ -2494,6 +2506,26 @@ Selecting an editable `.volume.json` asset in the Project window (command `volum
 - **Undo and live preview:** every edit (`volume.effect.add`, `volume.effect.remove`, `volume.set`) writes only changed JSON pointers up to depth 3 (`/effects/<Effect>/<param>`) through `FilePlan::change` and `Session::apply_files`, so sibling edits made outside the editor stay across undo/redo, and continuous slider drags (`merge=true`) collapse into one undo step (`join_undo`). Each edit and undo/redo bumps `Session::volumes_revision()`, which makes `SceneView` and `GameView` bind the volume profiles their scene names again (`rebind_project_volumes`; a profile that is neither bound nor named by the shown document is not read, and every profile of the project is while such a document is still read) without rebinding textures or meshes. In a window a job reads their files: a view shows the latest profile a job brought, during a drag too, and a saved picture waits for the last edit. `InspectorPanel::tick` watches the inspected file's identity so external edits reload automatically.
 - **Commands (CLI and MCP twins):** `volume.effects`, `volume.get`, `volume.inspect`, `volume.effect.add`, `volume.effect.remove`, `volume.set`.
 - **Tests:** `editor.shell` `volume_profile_inspector_edits_effects_undo_inline_and_live_rebinds`.
+
+## Project Settings > Rendering
+
+The **Project** tab keeps the other project settings, including Renderer Features. **Rendering** groups the registry's project settings and feature fields under Light, Shadows, Reflections, Edges, Sharpness and scale, Post and Limits. The page resolves the built-in and custom tiers when it opens or changes. Choosing another group reuses those values. A running game's active values and the Game view's `UpscalerStatus` follow the frames independently. The Scene view retains its picking pass, interactive scale and explicit preview overrides.
+
+The editor, `jage edit` and MCP use the same commands.
+
+```sh
+jage edit rendering.list --project .
+jage edit rendering.set --project . key=quality.default value=medium
+jage edit rendering.set --project . key=gi.bounce value=pixel enable=true
+jage edit rendering.set --project . tier=high key=shadows.contact_length value=0.4
+jage edit rendering.set --project . tier=high key=shadows.contact_length reset=true
+```
+
+- `rendering.list` takes an optional `tier`. Its `active` is the project tier. Each row gives the registry key, group, label, description, states, choices or range, apply class, value for editing, inherited default, whether an override exists, tier values and missing prerequisites. The row's `source` tells where the edited value comes from (`tier`, `project` or `engine`). Its `source_label` is the wording shown on the row. During Play, `running` gives the active state. The answer's `upscaler` is null until a Game view renderer is available. It gives the active backend, preparation state and fallback reason, including a device refusal before the frame.
+- `rendering.set` takes a registry `key` and `value`, or `reset=true` to remove that field. Omit `tier` for the project. A tier keeps its own spelling of a setting it already has. Setting `quality.default` to `auto` removes the named tier and restores the rules for projects without a tier (chapter 15). The command validates values and tier floors before saving. One edit makes one undo step. Saving, undo and redo refresh the views. During Play, game, player and profile choices keep their precedence.
+- `enable=true` supplies the prerequisites named beside the row. It works alone or with a value in the same step. A feature goes into the list that supplies it, which can belong to a tier. A missing prerequisite masked by the active tier changes there. The row names a different destination before the click. Scene components remain the scene author's choice.
+
+Tests cover the schema in `renderer.quality`, the panel and layered edits in `editor.panels`, the command and its twins in `editor.commands` and `editor.mcp`, the live views in `editor.gameview`, and offscreen clicks in `editor.screenshot` (`project_settings_rendering_opens_and_resets_a_visible_row`).
 
 ## Renderer features
 

@@ -1484,6 +1484,7 @@ JAGE_TEST(app, quality_keys_locks_persistence_and_events_cross_the_managed_surfa
         JAGE_CHECK(changed.at("alias") == "medium" && changed.at("alias_read") == "2");
         JAGE_CHECK(changed.at("unknown") == "True" && changed.at("invalid") == "True");
         JAGE_CHECK(changed.at("count") == std::to_string(quality.requested().features.size()));
+        JAGE_CHECK(changed.at("bounce_row") == "Light|Bounced light|True|off|vertex|pixel");
         JAGE_CHECK(changed.at("feature") == "3|game|2|False|game code; locked against player overrides");
         JAGE_CHECK(changed.at("tier_before") == "high" && changed.at("tiers") == "low,deck,medium,high");
         JAGE_CHECK(changed.at("pending_before") == "False" && changed.at("bad_tier") == "True" && changed.at("pending_after") == "True");

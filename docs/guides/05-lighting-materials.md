@@ -39,6 +39,17 @@ Three buttons above the Scene view decide what it draws while you work. They nev
 
 The same switches are **View > Neutral Light**, **View > Effects** and **View > Fixed Brightness**. The **Game** tab always shows the finished picture.
 
+### Compare daylight settings
+
+Open **File > Project Settings > Rendering** beside the **Game** view. Choose the **Quality tier** you want to see. In **Edit**, choose that tier to change it alone. Choose **Project** to give all tiers a shared value. The line under each control shows which tiers have a different value.
+
+1. Find a shaded wall beside sunlit ground. On the scene's **Environment**, turn on `dynamic_gi`. Under **Light**, set **Bounced light** to **Fine (per pixel)**. Use **Turn on required settings** if the light grid is off. Watch for colour reflected from the ground onto the wall.
+2. Try **Bounced light detail** on **Medium**. Look where the wall meets the ground. If **Ambient occlusion** needs a feature, click **Add AmbientOcclusion**.
+3. Under **Shadows**, set **Contact shadows** to **Medium**. Adjust **Contact shadow length** in metres until small objects look grounded. Reduce **Contact shadow thickness** if a dark rim appears.
+4. Under **Edges**, compare **FXAA** and **Temporal** while moving past a railing. If you use an upscaler, **Sharpness and scale** shows which one runs and why the camera might have chosen another.
+
+Use **Back to default** to remove a single override. If the running game chooses another value, the row shows what it uses.
+
 ## Step 2: Edit the sun
 
 1. Select `Sun` in the **Hierarchy**.

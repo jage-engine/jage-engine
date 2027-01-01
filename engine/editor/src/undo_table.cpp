@@ -273,6 +273,7 @@ constexpr Row kRows[] = {
     {"region.set", true, {}},
     {"render_layers.rename", true, kProject},
     {"renderer_features.add", true, kProject},
+    {"rendering.set", true, kProject},
     {"roads.edit", true, kFile},
     {"roads.object", true, {}},
     {"scene.activate", false, kOpens},

@@ -457,6 +457,8 @@ Read `Document.AllTextDrawn` after a paint to tell whether every visible label h
 
 ### Application
 
+Each entry in `Quality.Features` gives you the key and its current state. For a settings menu, use `Group`, `Label` and `Description` for the same words as **Project Settings > Rendering**. An empty group means the key is outside that page. `States` gives the allowed names or range. Pass the stored value to `Quality.Set`, for example `Quality.Set("gi.bounce", "pixel")` for **Fine (per pixel)**.
+
 `Quality.ShadowLodThreshold` reads and writes `shadows.lod_threshold` in shadow texels.
 At 1, the default, a shadow map draws a simpler mesh where it differs by less than one of the
 map's texels. Zero follows the camera's mesh detail. Chapter 15 describes the choice and the
@@ -1970,7 +1972,7 @@ The ABI carries `quality_get`, `quality_set`, `quality_count`, `quality_feature`
 `quality_get` and `quality_feature` return the UTF-8 byte count, or `UINT32_MAX` when absent; a null
 buffer measures it. `quality_tier` and `quality_tiers` (newline-separated) return the UTF-8 byte
 count, or 0 without a quality host. Feature fields 0 through 7 are key, state, source, reason, apply
-class, cost class, active state and restart-required text. The native services lock serializes these
+class, cost class, active state and restart-required text. Fields 8 through 11 give the group, label, description and states. The native services lock serializes these
 calls with the host. `bind_quality` binds a `renderer::QualitySettings`, a standalone host's own or the
 editor session's; `unbind_quality` releases only that binding. A build without services retains the generated missing-service stubs.
 

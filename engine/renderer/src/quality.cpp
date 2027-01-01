@@ -146,6 +146,17 @@ void quality_docs(std::string& out) {
         out += " |\n";
         if (render_feature_key_gap(k)) ++gaps;
     }
+    out += "\n## Project Settings > Rendering\n\n| Key | Group | Label | What you see |\n|---|---|---|---|\n";
+    for (const RenderFeatureKey& k : render_feature_keys()) if (!k.group.empty()) {
+        out += "| `" + std::string(k.key) + "` | ";
+        md_cell(out, k.group);
+        out += " | ";
+        md_cell(out, k.label);
+        out += " | ";
+        md_cell(out, k.description);
+        if (!k.range.empty()) { out += " "; md_cell(out, k.range); }
+        out += " |\n";
+    }
     out += "\n## Gaps\n\n" + std::to_string(gaps) + " of " + std::to_string(render_feature_keys().size()) + " keys.\n\n";
     for (const RenderFeatureKey& k : render_feature_keys())
         if (render_feature_key_gap(k)) {

@@ -203,6 +203,10 @@ std::uint32_t quality_feature(std::uint32_t index, std::uint32_t field, char* ou
         case 5: return copy_out(renderer::cost_class_name(f.key->cost), out, capacity);
         case 6: return copy_out(f.active_state, out, capacity);
         case 7: return copy_out(f.restart_required ? "true" : "false", out, capacity);
+        case 8: return copy_out(f.key->group, out, capacity);
+        case 9: return copy_out(f.key->label, out, capacity);
+        case 10: return copy_out(f.key->description, out, capacity);
+        case 11: return copy_out(f.key->states, out, capacity);
         default: return UINT32_MAX;
     }
 }

@@ -188,6 +188,182 @@ Every quality setting of JAGE in one table. `jage quality report` shows what a p
 | `weather.tier` | weather | Weather.tier over the profile's water_weather_tier | component | low\|medium\|high\|auto | low | frame | per pixel |  |  | coherent | the low tier: the cloud layer and the quarter-resolution march | weather.render.tiers, weather.render.cloud_tiers | manual 38 "Measured cost" |
 | `weather.wetness` | weather | rain_wetness | settings | false\|true | false | frame | per pixel | weather.tier,weather.overhead_map |  | coherent | every surface dry, its forward fragments the dry ones; the rain still falls and splashes | weather.render.wetness; renderer.coherent_off weather.wetness (rain-stage) | none measured (manual 38 "Wetness") |
 
+## Project Settings > Rendering
+
+| Key | Group | Label | What you see |
+|---|---|---|---|
+| `aa.fxaa` | Edges | FXAA alias | This older switch follows Anti-aliasing and only takes effect without a method in the same layer. |
+| `aa.method` | Edges | Anti-aliasing | FXAA smooths one frame while Temporal also steadies edges in motion. |
+| `aa.msaa` | Edges | Edge samples | More samples smooth polygon outlines when temporal smoothing is off. |
+| `aa.sharpness` | Edges | Temporal sharpness | Higher values bring back detail after temporal smoothing but can add halos. |
+| `aa.specular` | Edges | Highlight smoothing | Small bright highlights shimmer less when the camera moves. |
+| `aa.temporal_quality` | Edges | Temporal detail | Higher quality preserves fine lines as the camera moves. |
+| `ao.form` | Light | Ambient occlusion | Creases and places where surfaces meet look darker and more grounded. |
+| `culling.frustum` | Limits | Skip objects outside the view | Objects beyond the edge of the picture disappear from the draw list while the view stays the same. |
+| `culling.occlusion` | Limits | Skip hidden objects | Walls and other solid objects can hide the work of drawing things behind them. |
+| `culling.occlusion_depth_normals` | Limits | Skip hidden surface detail | Hidden surfaces can be left out when the scene records depth and slope. |
+| `culling.occlusion_shadows` | Limits | Skip hidden casters | The shadow view can skip objects fully hidden from the light. |
+| `culling.portals` | Limits | Use doorways | Only connected spaces visible through openings need to be drawn. |
+| `culling.stage` | Limits | Visibility calculation | Changing where visibility is calculated can smooth movement through crowded areas. |
+| `decals.technique` | Post | Decal lighting | The projection method changes how paint and marks pick up surface lighting. |
+| `display.output` | Post | Display output | An HDR display can show brighter highlights when the output matches it. |
+| `display.paper_white` | Post | Paper white | This brightness sets how white surfaces look beside bright HDR highlights. 80 to 500 nits |
+| `draws.count` | Limits | Count visible batches | Scenes with many hidden groups can scroll more smoothly without losing detail. |
+| `draws.indirect` | Limits | Draw visible batches | The picture stays the same while large groups of objects can draw more smoothly. |
+| `exposure.auto` | Post | Automatic exposure | The camera adapts to brightness as you walk between shade and sunlight. |
+| `exposure.metering` | Post | Light metering | A histogram can keep a few bright pixels from darkening the entire view. |
+| `exposure.metering_stride` | Post | Metering step | A smaller step samples more of the picture when choosing exposure. 1 to 16 pixels |
+| `fog.local_lights` | Light | Lights in fog | Nearby lamps and spotlights illuminate the mist around them. |
+| `gi.ambient_eval` | Light | Ambient light detail | Calculating ambient light at each pixel keeps shading smooth across large triangles. |
+| `gi.bounce` | Light | Bounced light | In scenes with dynamic GI, light reflected by nearby surfaces brightens shaded areas. |
+| `gi.final_gather` | Light | Bounced light detail | Nearby colours spread onto surfaces and small corners darken when bounced light and depth normals are on. |
+| `gi.final_gather_distance` | Light | Light reach | Longer rays bring colour from more distant surfaces into the shade. 0.5 to 64 metres |
+| `gi.final_gather_samples` | Light | Edge sample limit | Above this edge sample count the scene keeps the broader bounced light alone. |
+| `gi.final_gather_split` | Light | Split-screen lighting | Players in split screen can see the same fine shading as a single camera. |
+| `gi.final_gather_temporal` | Light | Smooth indirect light | Combining recent frames reduces grain in shaded areas as the camera moves. |
+| `gi.final_gather_thickness` | Light | Surface thickness | A larger thickness closes light leaks through thin walls but can darken gaps. 0.02 to 2 metres |
+| `gi.scene_clipmap` | Light | Light grid | A finer grid around the camera keeps more detail in shade and reflected light when dynamic lighting is on. |
+| `gi.sky_visibility` | Light | Sky light detail | Sampling the sky above each pixel gives covered areas sharper shade. |
+| `hlod.cell_size` | Limits | Group area | Larger cells combine more distant objects into a single model. 1 to 65536 metres |
+| `hlod.enabled` | Limits | Group distant objects | Distant groups can appear as a single simplified model. |
+| `hlod.fade_width` | Limits | Group fade | A wider transition hides the change to a grouped model. |
+| `hlod.switch_distance` | Limits | Group distance | Beyond this distance groups of objects can switch to a shared model. 1 to 1000000 metres |
+| `hlod.triangle_budget` | Limits | Group triangle budget | More triangles preserve finer silhouettes in a distant group. 12 to 4194304 triangles |
+| `impostors.blend` | Limits | Blend viewing angles | Distant objects turn smoothly as the camera moves around them. |
+| `impostors.cross_fade` | Limits | Blend into stand-ins | A gradual fade hides the switch from a solid mesh to its picture. |
+| `impostors.enabled` | Limits | Distant stand-ins | Distant models can turn into lightweight pictures of the same object. |
+| `impostors.frame_size` | Limits | Baked picture size | A larger power of two preserves fine detail in each baked view. 16 to 1024 pixels, powers of two |
+| `impostors.frames` | Limits | Baked viewing angles | More baked views keep the silhouette steadier as you walk around an object. 2 to 32 views |
+| `impostors.march_steps` | Limits | Depth search steps | More depth samples keep overlapping details aligned in distant objects. 0 to 32 steps |
+| `impostors.parallax` | Limits | Depth in stand-ins | Fine details on distant objects shift with the viewing angle. |
+| `impostors.transmission` | Limits | Light through stand-ins | Backlit leaves stay bright when trees switch to stand-ins. |
+| `impostors.wind` | Limits | Wind in stand-ins | Distant foliage sways with nearby trees. |
+| `lights.additional` | Light | Extra lights | Per-pixel lights reveal small highlights that can disappear with vertex lighting. |
+| `lights.cluster_cap` | Light | Lights per region | A higher limit keeps more individual lights visible in a crowded area. 1 to 64 lights |
+| `lights.fold` | Light | Combine excess lights | Excess lights contribute a soft glow instead of vanishing at the limit. |
+| `lod.arrival_fade` | Limits | Blend loaded models | A sharper model fades in when it finishes loading. |
+| `lod.bias` | Limits | Model detail | A higher bias keeps detailed models visible farther away. powers of two, typically -2 to 2 |
+| `lod.cross_fade` | Limits | Blend model changes | A brief overlap softens the jump between two levels of detail. |
+| `lod.cross_fade_duration` | Limits | Blend time | A longer fade makes the change between two models more gradual. 0 seconds or more |
+| `lod.dither` | Limits | Fade pattern | The pattern changes how fine the speckles look during a model change. |
+| `lod.mesh_threshold` | Limits | Model error in pixels | A larger error lets the camera use simpler models sooner. 0.0009765625 to 1024 pixels |
+| `lod.triangle_budget` | Limits | Triangle budget | A smaller budget simplifies busy views sooner and zero removes the limit. 0 to 2147483647 triangles |
+| `post.display_transform` | Post | Tone mapping | The curve determines how bright highlights roll into white. |
+| `post.effects` | Post | Camera effects | Bright areas glow and moving objects blur where a volume asks for these effects. |
+| `post.enabled` | Post | Post-processing | The final pass applies the colour grade and camera effects to the scene. |
+| `post.grading` | Post | Colour grading range | HDR grading adjusts bright highlights before they fit the display. |
+| `post.lut_size` | Post | Grade precision | A larger colour table makes fine changes in a strong grade smoother. 16 to 65 colours per side |
+| `prepass.depth_equal` | Limits | Match surface depth | Only surfaces at the recorded depth receive colour in the next pass. |
+| `prepass.depth_normals` | Limits | Depth and normals | Effects can use the distance and slope of visible surfaces to shade fine detail. |
+| `prepass.fills_depth` | Limits | Keep surface depth | Reusing the first depth image helps avoid shading hidden surfaces. |
+| `quality.low_forms` | Limits | Simpler effects | Simpler versions of effects save work but can lose detail in motion. |
+| `reflections.atlas_format` | Reflections | Probe colour precision | Higher precision preserves subtle changes in bright reflected colours. |
+| `reflections.atlas_max` | Reflections | Probe texture size | A larger shared texture leaves more room for detailed reflections. 0 to 16384 pixels, 0 uses the device limit |
+| `reflections.blending` | Reflections | Blend probes | Reflections change gradually as you walk from one probe to the next. |
+| `reflections.box_projection` | Reflections | Fit reflections to rooms | Reflected walls stay closer to their real positions as the camera moves. |
+| `reflections.distance` | Reflections | Reflection reach | Longer rays bring more distant objects into view on shiny surfaces. |
+| `reflections.every_frame` | Reflections | Refresh moving reflections | Probes set to update every frame can follow moving objects. |
+| `reflections.max_probes` | Reflections | Reflection probes | More probes let adjacent spaces keep distinct reflections. 0 to 64 probes |
+| `reflections.max_resolution` | Reflections | Probe resolution | Higher resolution keeps small highlights in captured reflections. 16 to 2048 pixels |
+| `reflections.planar` | Reflections | Flat mirrors | Raise the limit to see more live reflections in flat mirrors at once. 0 to 4 mirrors |
+| `reflections.planar_resolution` | Reflections | Mirror resolution | A larger mirror image keeps small reflected details sharp. 64 to 2048 pixels |
+| `reflections.rotation` | Reflections | Rotate probes | Rotated probes turn the reflected surroundings with the room. |
+| `reflections.roughness` | Reflections | Roughness limit | A higher limit lets duller surfaces show traced reflections. |
+| `reflections.strength` | Reflections | Reflection strength | A stronger trace shows more of the reflected scene. |
+| `reflections.thickness` | Reflections | Reflection thickness | Higher thickness hides gaps in thin objects but can stretch reflected edges. |
+| `reflections.traced` | Reflections | Traced reflections | Shiny surfaces pick up nearby objects in finer detail at full resolution. |
+| `reflections.transparent` | Reflections | Transparent surfaces | Reflections appear on transparent surfaces such as glass. |
+| `reflections.world` | Reflections | Off-screen reflections | Objects outside the picture can still appear in a reflection. |
+| `render.mip_bias` | Sharpness and scale | Texture bias | A more negative bias brings out fine textures but can cause shimmer. auto or -2 to 0 texture levels |
+| `render.scale` | Sharpness and scale | Render scale | A lower scale draws fewer pixels and softens the picture when no upscaler sets the size. 0.5 to 1 of display size |
+| `render.scale_filter` | Sharpness and scale | Scaling filter | Bicubic scaling keeps more edge detail when enlarging the picture. |
+| `render.upscaler` | Sharpness and scale | Upscaler | Reconstructing detail from earlier frames keeps a smaller image clear in motion. |
+| `render.upscaler_mode` | Sharpness and scale | Upscaler mode | Quality draws more detail while Performance draws fewer pixels per frame. |
+| `scene.depth_texture` | Limits | Camera depth copy | Soft particles can fade where they meet the ground. |
+| `scene.forward_split` | Limits | Separate surface passes | Bright and dark surfaces keep the same colours when drawn separately. |
+| `scene.forward_targets` | Limits | Surface buffers | Motion data helps effects follow moving objects more accurately. |
+| `scene.hdr` | Post | High dynamic range | Bright lamps retain more colour and detail before the final grade. |
+| `scene.linear_depth_resolve` | Edges | Depth at edges | The chosen depth sample affects where soft surfaces meet solid edges. |
+| `scene.metal_quad_guard` | Edges | Edge protection | Extra coverage along edges helps prevent small gaps in shading. |
+| `scene.opaque_downsampling` | Sharpness and scale | Background copy size | A smaller copy softens the background seen through distortion. |
+| `scene.opaque_texture` | Limits | Background copy | Transparent materials can refract the solid scene behind them. |
+| `shaders.time_period` | Limits | Animation loop length | This interval in seconds sets when repeating material animations wrap around. more than 0 seconds |
+| `shadows.atlas` | Shadows | Shadow map size | A larger shared map keeps shadows sharper when many lights compete for space. |
+| `shadows.contact` | Shadows | Contact shadows | Short shadows anchor small objects and feet to nearby surfaces. |
+| `shadows.contact_length` | Shadows | Contact shadow length | Longer rays extend fine shadows farther from the object. |
+| `shadows.contact_temporal` | Shadows | Smooth contact shadows | Blending recent frames reduces shimmer in fine shadows. |
+| `shadows.contact_thickness` | Shadows | Contact shadow thickness | A larger thickness fills gaps but can leave a dark fringe around an object. |
+| `shadows.distance` | Shadows | Shadow distance | Beyond this distance in metres the sun casts no shadows. 0 metres or more |
+| `shadows.enabled` | Shadows | Shadows | Objects cast shadows onto the ground and each other. |
+| `shadows.fade` | Shadows | Shadow fade | A wider fade makes changes in shadow detail less abrupt. |
+| `shadows.filter` | Shadows | Shadow smoothing | More filtering softens the steps along a shadow edge. |
+| `shadows.level_ends` | Shadows | Sun level boundaries | Choose where sun shadows lose detail using increasing distances or shares of the shadow range. auto or {"metres":[8,25,60]} or {"shares":[0.1,0.25]} |
+| `shadows.level_resolution` | Shadows | Sun level size | More pixels per level make sun shadow edges finer. |
+| `shadows.levels` | Shadows | Sun shadow levels | More levels preserve nearby detail as shadows stretch into the distance. |
+| `shadows.local_atlas` | Shadows | Lamp shadow space | More space lets more lamps keep their shadows at once. |
+| `shadows.local_cache` | Shadows | Reuse lamp shadows | Unchanged lamp shadows keep their last image between frames. |
+| `shadows.local_moving_interval` | Shadows | Moving lamp interval | Shorter intervals keep shadows closer to moving lamps. 1 to 8 frames |
+| `shadows.local_resolution` | Shadows | Lamp shadow size | More pixels per lamp sharpen the outlines of nearby shadows. |
+| `shadows.local_update` | Shadows | Lamp shadow updates | Updating more shadows at once helps them follow motion in a busy room. 0 to 4294967295 texels per frame |
+| `shadows.local_visibility` | Shadows | Share lamp shade | Surfaces at the same pixel can reuse nearby lamp shadows. |
+| `shadows.lod_groups` | Shadows | Shadow detail groups | Shadow casters can switch to a simpler model independently of the visible mesh. |
+| `shadows.lod_threshold` | Shadows | Shadow mesh error | Higher values let simpler silhouettes cast shadows as they shrink on screen. 0 to 64 texels |
+| `shadows.penumbra` | Shadows | Soft shadows | Shadows grow softer as the gap between the object and its shadow grows. |
+| `shadows.straight_edges` | Shadows | Straight shadow edges | Filtering along straight edges helps long shadows keep a clean outline. |
+| `shadows.sun` | Shadows | Sun shadows | Levels keep nearby shadows detailed while the floor uses a simpler sun shadow. |
+| `shadows.sun_cache` | Shadows | Reuse sun shadows | Still parts of the scene keep their sun shadows between updates. |
+| `shadows.sun_update` | Shadows | Sun update interval | Longer intervals can make moving sun shadows advance in steps. |
+| `shadows.sun_visibility` | Shadows | Share sun shade | Surfaces at the same pixel can reuse the same sun shadow. |
+| `skin.scatter` | Light | Soft skin lighting | Scattered light softens the transition from sunlight to shade on skin. |
+| `sky.gpu_tables` | Light | Sky colour tables | Sky colours can follow the moving sun more smoothly. |
+| `sky.night` | Light | Night sky | Stars and the bright band of the galaxy appear after dark. |
+| `sky.table_prefetch` | Light | Prepare sky changes | Preparing the next sky early helps the light change smoothly through dusk. |
+| `terrain.colour_distance` | Limits | Ground colour distance | Detailed terrain colours remain visible farther from the camera. |
+| `terrain.enabled` | Limits | Ground | The landscape appears beneath the scene. |
+| `terrain.layer_size` | Sharpness and scale | Ground texture size | Smaller layers soften the ground texture near the camera. 0 to 4096 pixels, 0 keeps the original size |
+| `terrain.layers` | Limits | Ground layers | Painted layers give paths and slopes their distinct colours. |
+| `terrain.lod` | Limits | Distant ground detail | Distant ground can use a simpler shape. |
+| `terrain.lod_distance` | Limits | Ground detail distance | Keep the detailed ground shape out to at least this distance. |
+| `terrain.mask_maps` | Limits | Ground material masks | Painted patches can vary in shine and surface detail. |
+| `terrain.normal_maps` | Limits | Ground bumps | Light picks out fine bumps in the ground. |
+| `terrain.relief` | Limits | Ground relief | Stones and grooves appear to rise above the painted ground. |
+| `terrain.relief_detail` | Limits | Relief samples | Extra steps refine the edges of raised ground detail. |
+| `terrain.relief_distance` | Limits | Relief distance | A longer reach keeps raised detail visible farther away. |
+| `terrain.relief_step` | Limits | Relief spacing | Shorter steps pick up narrower ridges and grooves. |
+| `terrain.sample` | Limits | Ground sampling | Objects touching the ground can pick up its colour and surface detail. |
+| `terrain.shadows` | Shadows | Ground shadows | Hills and ridges cast shadows across the landscape. |
+| `terrain.stochastic` | Limits | Break up ground patterns | Varying texture placement makes repeated tiles harder to spot. |
+| `textures.anisotropy` | Sharpness and scale | Textures at an angle | Roads and floors keep their detail farther into the distance. |
+| `textures.mip_limit` | Sharpness and scale | Texture detail limit | Skipping larger texture levels makes close surfaces look softer. 0 to 4 levels |
+| `ui.world.panel_mips` | Sharpness and scale | World panel mipmaps | Smaller copies reduce shimmer on distant panels. |
+| `ui.world.text_min_pixels` | Sharpness and scale | World text minimum size | A lower pixel limit keeps distant labels visible for longer. |
+| `vegetation.cells` | Limits | Group plants by area | Plants outside the view can be skipped a whole patch at a time. |
+| `vegetation.density` | Limits | Plant density | Higher density fills gaps between grass and small plants. |
+| `vegetation.reach` | Limits | Plant distance | A longer reach keeps small plants visible farther away. |
+| `vegetation.shadow_sway` | Shadows | Plant shadow movement | Smaller values keep shadows closer to swaying plants. 1 to 8 shadow texels |
+| `vegetation.shadows` | Shadows | Plant shadows | Grass and other plants cast shadows on the ground. |
+| `vegetation.stage` | Limits | Plant visibility | Changing how plants are culled can smooth movement through dense grass. |
+| `water.surface_detail` | Limits | Water surface | Full detail brings out smaller ripples and highlights. |
+| `water.tier` | Limits | Water quality | Higher quality preserves more detail in waves and spray. |
+| `water.wet_banks` | Light | Wet banks | The ground looks damp along the waterline. |
+| `weather.cloud_alto` | Limits | Middle clouds | A middle layer adds clouds above the low banks. |
+| `weather.cloud_cirrus` | Limits | High clouds | Thin streaks appear high in the sky. |
+| `weather.cloud_detail` | Limits | Small cloud shapes | Fine variations break up smooth cloud edges. |
+| `weather.cloud_far_deck` | Limits | Distant clouds | A distant layer fills the sky near the horizon. |
+| `weather.cloud_history_divisor` | Limits | Cloud history scale | Finer past images keep the edges of moving clouds clearer. |
+| `weather.cloud_march_divisor` | Limits | Cloud sampling scale | Smaller divisions preserve more detail in the shapes of clouds. |
+| `weather.cloud_march_steps` | Limits | Cloud depth samples | More samples smooth the layers of a cloud and zero uses the tier choice. 0 or 8 to 128 steps |
+| `weather.cloud_near` | Limits | Nearby clouds | Low clouds add depth above the camera. |
+| `weather.cloud_shadows` | Shadows | Cloud shadows | Passing clouds cast broad moving patches of shade. |
+| `weather.clouds_full_resolution` | Limits | Full-size clouds | Drawing every pixel sharpens clouds against the horizon. |
+| `weather.light_shafts` | Light | Light shafts | Shafts of sunlight appear through breaks in the clouds. |
+| `weather.overhead_map` | Limits | Rain cover | Roofs and overhangs shelter the ground from rain. |
+| `weather.rain_decals` | Limits | Rain marks | Drops leave small marks where they hit. |
+| `weather.rain_density` | Limits | Rain density | Higher density adds more visible streaks to the rain. |
+| `weather.rain_drops` | Limits | Raindrops | Falling drops streak across the view. |
+| `weather.rain_impacts` | Limits | Rain splashes | Drops splash when they strike a surface. |
+| `weather.wetness` | Limits | Wet surfaces | Rain darkens surfaces and gives them a wet shine. |
+
 ## Gaps
 
 2 of 183 keys.

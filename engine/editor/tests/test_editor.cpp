@@ -2955,6 +2955,25 @@ JAGE_TEST(commands, build_commands_refuse_a_platform_that_is_a_path) {
         }
 }
 
+JAGE_TEST(mcp, rendering_edits_through_the_cli_and_mcp_share_the_project_layer) {
+    const auto root = temp_project("rendering-twins");
+    p::ProcessResult result;
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, std::vector<std::string_view>{"edit", "rendering.set", "--project", root.path(), "key=gi.bounce", "value=vertex"}, result, 0));
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    JAGE_CHECK(s.open_project(root.path(), error));
+    const auto field = [&] {
+        const auto* renderer = s.project()->settings().find("renderer");
+        return renderer != nullptr && renderer->find("gi_bounce") != nullptr ? renderer->find("gi_bounce")->as_string() : std::string();
+    };
+    JAGE_CHECK(field() == "vertex");
+    ed::McpServer server(s);
+    const auto answer = server.handle(R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"rendering.set","arguments":{"key":"gi.bounce","value":"pixel"}}})");
+    JAGE_CHECK(answer.find("\"isError\":true") == std::string::npos && field() == "pixel");
+    JAGE_CHECK(s.run("edit.undo").ok && field() == "vertex");
+}
+
 // Every editor tool has a class on the debug channel, and every class names a tool of the jage binary.
 JAGE_TEST(mcp, every_editor_tool_has_a_channel_class) {
     for (const ed::EditorCommand& c : ed::editor_commands()) {

@@ -1130,11 +1130,15 @@ std::vector<std::pair<std::string, Value>> tier_defaults_applied(const Value& pr
     return out;
 }
 
-bool apply_renderer_json(Renderer& renderer, const Value& renderer_json, std::string_view project_folder, RenderSettings& settings, std::vector<std::string>& issues) {
+void apply_renderer_settings(Renderer& renderer, const Value& renderer_json, RenderSettings& settings, std::vector<std::string>& issues) {
     render_settings_from_json(renderer_json, settings, issues);
     renderer.textures().set_mip_limit(settings.texture_mip_limit);  // before the scene binds its textures
     settings.low_forms = renderer.low_forms(settings);  // a low shader profile's forms, for water and weather as for the renderer
     if (settings.low_forms && renderer_json.find("terrain_lod_distance") == nullptr) settings.terrain_lod_distance = kLowTerrainLodDistance;
+}
+
+bool apply_renderer_json(Renderer& renderer, const Value& renderer_json, std::string_view project_folder, RenderSettings& settings, std::vector<std::string>& issues) {
+    apply_renderer_settings(renderer, renderer_json, settings, issues);
     const Value* list = renderer_json.type() == core::json::Type::Object ? renderer_json.find("features") : nullptr;
     if (list != nullptr && list->type() != core::json::Type::Array) { issues.push_back("renderer: features takes an array of features"); return false; }
     while (!renderer.features().empty()) (void)renderer.remove_feature(renderer.features().front()->name());

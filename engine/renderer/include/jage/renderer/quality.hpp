@@ -72,6 +72,8 @@ struct RenderFeatureKey {
     bool debug = false;            // a debug key: no tier picks its off-state, a coherent key stands in for it, so its broken off-state is no gap
     std::string_view under_floor = {};  // states under the tier floor, separated by '|', or "<" for every number under `off`: debug states no tier block may pick
     std::string_view apply_note = {};   // a bake, start or restart key: why a running game cannot switch it
+    std::string_view group = {}, label = {}, description = {};  // Project Settings and Quality.Features
+    std::string_view range = {};  // units and limits where states alone does not say them
 };
 
 // The rules JAGE_RENDER_FEATURE_KEY checks at compile time.

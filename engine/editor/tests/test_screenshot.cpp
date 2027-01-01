@@ -507,6 +507,65 @@ JAGE_TEST(screenshot, the_choices_are_the_users_and_the_project_takes_no_picture
     JAGE_CHECK(before != nullptr ? p::set_env("JAGE_EDITOR_STATE", kept) : p::unset_env("JAGE_EDITOR_STATE"));
 }
 
+JAGE_TEST(screenshot, project_settings_rendering_opens_and_resets_a_visible_row) {
+    jage::test::TempDir dir{"rendering-gui"};
+    ed::Session s;
+    s.autosave_enabled = false;
+    std::string error;
+    const auto folder = dir.child("project");
+    JAGE_CHECK(sc::Project::create(folder, "Daylight", error));
+    sc::Project project;
+    JAGE_CHECK(project.open(folder, error));
+    project.settings().set("renderer", j::Value(j::Object{{"ambient_occlusion", j::Value("half")}}));
+    JAGE_CHECK(project.save(error));
+    auto app = std::make_unique<ed::EditorApp>(s, true);
+    const auto frames = [&] { for (int i = 0; i < 4; ++i) if (!app->frame(0.016f)) return false; return true; };
+    const bool started = app->init(error) && app->open_project(folder, error);
+    if (started) app->set_size(1920, 1200);
+    const bool ready = started && frames() && app->show_panel("settings") && frames();
+    JAGE_CHECK(ready);
+    if (ready) {
+        JAGE_CHECK(click_on(*app, "settings-rendering") && frames());
+        if (std::string dest; p::get_env("JAGE_RENDERING_PICTURE", dest) && !dest.empty()) {
+            a::Image image;
+            image.width = app->main_window().width;
+            image.height = app->main_window().height;
+            JAGE_CHECK(app->screenshot(image.pixels, error) && p::write_file(dest, a::encode_png(image)));
+        }
+        const auto& root = app->main_window().doc->root();
+        const auto* tiers = root.find("rendering-tiers-ao.form");
+        const auto* bounce = root.find("rendering-tiers-gi.bounce");
+        const auto* source = root.find("rendering-source-ao.form");
+        const auto* need = root.find("rendering-need-ao.form");
+        JAGE_CHECK(source && source->text() == "Set in this project. Engine default: Full");
+        JAGE_CHECK(need && need->text().contains("AmbientOcclusion"));
+        JAGE_CHECK(tiers && bounce && tiers->child_count() == 4 && bounce->child_count() == 4);
+        if (tiers && bounce && tiers->child_count() == 4 && bounce->child_count() == 4) {
+            unsigned active = 0;
+            for (std::size_t i = 0; i < 4; ++i) {
+                const auto* pair = tiers->child(i);
+                JAGE_CHECK(pair->child_count() == 2 && pair->child(1)->text() == "Half");
+                JAGE_CHECK(pair->box().world.x == bounce->child(i)->box().world.x);
+                if (i) {
+                    const auto prev = tiers->child(i - 1)->box().world;
+                    JAGE_CHECK(pair->box().world.x > prev.x + prev.width);
+                }
+                if (pair->child_count() && pair->child(0)->has_class("jage-rendering__active")) ++active;
+            }
+            JAGE_CHECK(active == 1);
+        }
+        JAGE_CHECK(root.find("rendering-enable-ao.form") != nullptr && root.find("rendering-scale-note") != nullptr);
+        JAGE_CHECK(click_on(*app, "rendering-reset-ao.form") && frames());
+        const auto* renderer = s.project()->settings().find("renderer");
+        JAGE_CHECK(renderer == nullptr || renderer->find("ambient_occlusion") == nullptr);
+        JAGE_CHECK(s.run("edit.undo").ok && frames());
+        const auto* restored = s.project()->settings().find("renderer");
+        JAGE_CHECK(restored != nullptr && restored->find("ambient_occlusion") != nullptr);
+    }
+    app.reset();
+    s.shutdown();
+}
+
 #if defined(JAGE_TEST_SEND_QUIT)
 // The person's way in a real window: the button, the picture in the clipboard as other programs read it, the note, a click on it.
 JAGE_TEST(screenshot_gui, a_click_on_the_camera_copies_the_picture_and_a_click_on_the_note_opens_finder) {

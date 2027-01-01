@@ -149,6 +149,7 @@ JAGE_TEST(commands, undo_takes_back_what_a_command_wrote_outside_the_scenes) {
         {"sorting_layers.rename", R"({"id":1,"name":"Fog"})"},
         {"render_layers.rename", R"({"bit":3,"name":"Actors"})"},
         {"renderer_features.add", R"({"type":"Decal"})"},
+        {"rendering.set", R"({"key":"shadows.contact_length","value":0.74})"},
         {"asset.settings.set", R"({"path":"sheet.png","field":"srgb","value":false})"},
         {"sprite.slice", R"({"path":"sheet.png","cell":[4,4],"skip_empty":false})"},
         {"sprite.rename", R"({"path":"sheet.png","from":"sheet_0","to":"head"})"},
@@ -325,7 +326,7 @@ JAGE_TEST(commands, a_command_asked_for_while_files_change_writes_nothing_before
     std::vector<ed::CommandResult> waiting;
     struct Case { const char* command; const char* params; };
     for (const Case& c : {Case{"app.set", R"({"field":"company_name","value":"Late"})"}, Case{"sorting_layers.add", R"({"name":"Late"})"}, Case{"build.scenes", R"({"boot":"cellar"})"},
-                          Case{"renderer_features.add", R"({"type":"Decal"})"}, Case{"asset.settings.set", R"({"path":"sheet.png","field":"srgb","value":false})"}, Case{"loc.create", R"({"base_language":"en"})"},
+                          Case{"rendering.set", R"({"key":"aa.sharpness","value":0.31})"}, Case{"renderer_features.add", R"({"type":"Decal"})"}, Case{"asset.settings.set", R"({"path":"sheet.png","field":"srgb","value":false})"}, Case{"loc.create", R"({"base_language":"en"})"},
                           Case{"script.new", R"({"kind":"cs","name":"Late"})"}, Case{"ui.stylesheet.new", R"({"name":"Late"})"}}) {
         const ed::CommandResult r = g.s.run(c.command, parse(c.params));
         const bool still = g.kept() == before && j::write(g.s.project()->settings()) == settings;

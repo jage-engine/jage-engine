@@ -131,6 +131,27 @@ JAGE_TEST(quality, lod_arrival_fade_is_one_project_value) {
     JAGE_CHECK(copy.lod_arrival_fade && issues.empty());
 }
 
+JAGE_TEST(quality, every_rendering_setting_has_a_group_label_and_visible_effect) {
+    constexpr std::string_view groups[] = {"Light", "Shadows", "Reflections", "Edges", "Sharpness and scale", "Post", "Limits"};
+    for (const rn::RenderFeatureKey& k : rn::render_feature_keys()) {
+        if (k.sw != rn::SwitchKind::Settings && k.feature_setting.empty()) continue;
+        const bool ok = std::ranges::any_of(groups, [&](std::string_view group) { return k.group == group; }) &&
+                        !k.label.empty() && k.label != k.key && k.description.size() > 12 && k.description.ends_with('.') && !k.states.empty();
+        if (!ok) std::printf("    incomplete Rendering row for %s\n", std::string(k.key).c_str());
+        JAGE_CHECK(ok);
+    }
+}
+
+JAGE_TEST(quality, refreshed_project_settings_keep_game_choices_and_follow_the_new_tier) {
+    rn::QualitySettings live;
+    live.configure({}, {}, {});
+    JAGE_CHECK(live.set("aa.sharpness", "0.4"));
+    live.refresh_project(parsed(R"({"renderer":{"aa_sharpness":0.1,"contact_shadow_length":0.75},"quality":{"default":"medium"}})"));
+    JAGE_CHECK(live.requested().settings.aa_sharpness == 0.4f && live.requested().tier == "medium");
+    JAGE_CHECK(live.requested().settings.contact_shadow_length == 0.75f && live.live_change_pending());
+    JAGE_CHECK(live.unset("aa.sharpness") && live.requested().settings.aa_sharpness == 0.1f);
+}
+
 JAGE_TEST(quality, a_tier_replaces_the_whole_list_of_sun_level_ends_and_can_restore_auto) {
     auto project = parsed(R"({"renderer":{"shadow_distance":250,"shadow_level_ends":{"metres":[8,25.25,60]}},
         "quality":{"tiers":{"medium":{"shadows.level_ends":{"shares":[0.05,0.2]}},"low":{"shadow_level_ends":"auto"}}}})");

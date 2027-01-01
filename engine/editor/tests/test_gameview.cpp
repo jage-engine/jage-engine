@@ -1959,6 +1959,53 @@ JAGE_TEST(gameview, a_play_start_keeps_the_renderer_and_its_bound_assets) {
     JAGE_CHECK(e.s.run("play.stop").ok);
 }
 
+JAGE_TEST(gameview, rendering_edits_and_undo_follow_both_views_and_show_the_running_override) {
+    if (!jage::test::require_native_backend("the Game View")) return;
+    Project pr("gameview-rendering");
+    std::string error;
+    if (!make_project(pr, true, error)) { JAGE_CHECK(false); return; }
+    Editor e(pr.dir.path());
+    JAGE_CHECK(e.ok && e.frames(2) && e.painted(1));
+    if (!e.ok) return;
+    const auto both = [&](float value) {
+        return e.frames(2) && e.painted(1) && e.s.game_quality().active().settings.aa_sharpness == value && ed::scene_view(e.s).aa_sharpness() == value;
+    };
+    const float original = ed::scene_view(e.s).aa_sharpness();
+    const auto set = [&](double value) { return e.s.run("rendering.set", obj({{"key", "aa.sharpness"}, {"value", value}})).ok; };
+    JAGE_CHECK(set(0.625) && both(0.625f));
+    JAGE_CHECK(e.s.run("edit.undo").ok && both(original));
+    JAGE_CHECK(e.s.run("edit.redo").ok && both(0.625f));
+    JAGE_CHECK(e.s.run("play.start").ok && set(0.5) && both(0.5f));
+    JAGE_CHECK(e.s.game_quality().set("aa.sharpness", "0.4") && e.frames(2));
+    const auto result = e.s.run("rendering.list");
+    JAGE_CHECK(result.ok);
+    if (!result.ok) return;
+    bool found = false;
+    for (const auto& row : result.value.find("rows")->as_array()) if (row.find("key")->as_string() == "aa.sharpness")
+        found = row.find("value")->as_string() == "0.5" && row.find("running") != nullptr && row.find("running")->as_string().starts_with("0.4");
+    JAGE_CHECK(found && e.s.run("play.stop").ok);
+}
+
+JAGE_TEST(gameview, rendering_shows_the_upscaler_that_drew_and_its_fallback_reason) {
+    if (!jage::test::require_native_backend("the Game View")) return;
+    Project pr("gameview-rendering-status");
+    std::string error;
+    if (!make_project(pr, true, error)) { JAGE_CHECK(false); return; }
+    Editor e(pr.dir.path());
+    JAGE_CHECK(e.ok && e.s.run("rendering.set", obj({{"key", "render.upscaler"}, {"value", "xess"}})).ok && e.frames(4));
+    auto* host = e.view().host();
+    if (host == nullptr || host->renderer() == nullptr) { JAGE_CHECK(false); return; }
+    const auto& status = host->renderer()->upscaler_status();
+    const auto result = e.s.run("rendering.list");
+    const auto* actual = result.value.find("upscaler");
+    JAGE_CHECK(result.ok && actual != nullptr && actual->type() == j::Type::Object);
+    if (actual == nullptr || actual->type() != j::Type::Object) return;
+    JAGE_CHECK(actual->find("active")->as_string() == jage::renderer::upscaler_name(status.active));
+    const auto& why = actual->find("reason")->as_string();
+    JAGE_CHECK(why.find(status.reason) != std::string::npos);
+    if (status.active != jage::renderer::UpscalerBackend::Xess && !status.preparing) JAGE_CHECK(!why.empty());
+}
+
 // Bug: a feature added in the editor reached the Scene view alone and stayed there after its undo; the Game View and Play drew without it until the editor started again.
 JAGE_TEST(gameview, a_renderer_feature_added_or_undone_reaches_both_views_and_the_next_play) {
     if (!jage::test::require_native_backend("the Game View")) return;

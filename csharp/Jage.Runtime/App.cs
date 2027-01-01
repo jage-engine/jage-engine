@@ -595,7 +595,15 @@ namespace Jage
     }
 
     public readonly record struct QualityFeature(string Key, string State, string Source, string Reason,
-        string ApplyClass, string CostClass, string ActiveState, bool RestartRequired);
+        string ApplyClass, string CostClass, string ActiveState, bool RestartRequired)
+    {
+        /// <summary>The Project Settings group, or empty for a key outside Rendering.</summary>
+        public string Group { get; init; } = "";
+        public string Label { get; init; } = "";
+        public string Description { get; init; } = "";
+        /// <summary>The allowed values or range from the render feature registry.</summary>
+        public string States { get; init; } = "";
+    }
 
     /// <summary>The temporal upscaler of the quality key render.upscaler (chapter 15, "Upscalers").</summary>
     public enum UpscalerBackend { None, Fsr, Xess }
@@ -720,7 +728,10 @@ namespace Jage
                 var features = new QualityFeature[count];
                 for (uint i = 0; i < count; ++i)
                     features[i] = new QualityFeature(Field(i, 0), Field(i, 1), Field(i, 2), Field(i, 3),
-                        Field(i, 4), Field(i, 5), Field(i, 6), Field(i, 7) == "true");
+                        Field(i, 4), Field(i, 5), Field(i, 6), Field(i, 7) == "true")
+                    {
+                        Group = Field(i, 8), Label = Field(i, 9), Description = Field(i, 10), States = Field(i, 11)
+                    };
                 return features;
             }
         }

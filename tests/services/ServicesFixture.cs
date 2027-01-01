@@ -1724,6 +1724,7 @@ namespace ServicesFixture
             foreach (var f in features)
             {
                 if (f.Key == "shadows.levels") r.Put("feature", $"{f.State}|{f.Source}|{f.ActiveState}|{f.RestartRequired}|{f.Reason}");
+                if (f.Key == "gi.bounce") r.Put("bounce_row", $"{f.Group}|{f.Label}|{f.Description.EndsWith('.')}|{f.States}");
                 if (f.Key == "post.enabled") r.Put("choice_source", f.Source);
                 if (f.Key == "aa.msaa") r.Put("variant_info", $"{f.State}|{f.ActiveState}|{f.RestartRequired}|{f.ApplyClass}|{f.CostClass}");
                 if (f.Key == "impostors.frames") r.Put("bake_info", $"{f.State}|{f.ActiveState}|{f.RestartRequired}|{f.ApplyClass}|{f.Reason}");

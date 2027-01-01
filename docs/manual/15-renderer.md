@@ -110,7 +110,7 @@ threshold.
 
 ### Quality
 
-A quality tier is a named set of render settings: `low` for phones and small devices, `medium`, and `high` for computers. The player picks a tier in the options. You can change single settings of a tier in `project.json`.
+A quality tier is a named set of render settings: `low` for phones and small devices, `medium`, and `high` for computers. The player picks a tier in the options. Open **File > Project Settings > Rendering** to compare tiers and change one setting at a time. Choose **Edit > Project** to share a value across tiers or select a tier to override it. The editor saves the choice in `project.json`.
 
 ```sh
 jage quality report . --tier low
@@ -18314,6 +18314,12 @@ Three features have no form on a device that lacks what they are made of, and th
 A test case that needs a refused feature skips with that line: `refusal_test::skips(device, key)` (`engine/renderer/tests/refusal.hpp`) prints it with `: skipped` and returns true, and the case returns. Cases that hold the off state run on every device: `renderer.occlusiongpu` `the_census_asks_occlusions_stages_without_a_frame` checks that the census of a refusing device asks no occlusion shader, `renderer.memory` `the_census_lists_sky_table_clipmap_and_gpu_cull_pipelines` that a frame on the CPU stage builds no compute pipeline in play, `renderer.gigpu` `every_gi_scene_builds_and_draws` that every GI scene draws (the burnt-out bound alone needs the clipmap), `renderer.clipmapgpu` `non_gi_scene_allocates_no_clipmap_and_dynamic_gi_toggle_releases_and_rebuilds` its part without dynamic GI and the three no-GI cases, `renderer.shadows` `a_lod_switch_under_a_lamp_redraws_its_static_tiles_once` its CPU stage, and `renderer.floor` the masked clipmap cases with the clipmap off. `renderer.memory` `stencil_capability_refusal_runtime_refusal_tier_invariance_and_census` counts the stencil's warnings alone, so a device class's own lines leave its count as it is.
 
 Tests: `renderer.quality` `the_gl_classes_refuse_occlusion_the_gpu_stage_and_the_scene_clipmap_with_a_named_line` (`gl31` and `gl30` refuse all three, each line naming key, state and class, the clipmap's on `gl31` naming texture slots; the three Vulkan classes refuse none); `renderer.occlusiongpu` `a_refused_feature_logs_its_line_once_and_a_device_that_runs_it_none` (three frames asking for all three: each refusal's line exactly once, no line on a device that runs them). Under `JAGE_RHI_DEVICE_CLASS=gl31` and `gl30` on llvmpipe `renderer.occlusiongpu`, `clipmapgpu`, `gigpu`, the three GPU cull cases of `renderer.shadows` and the census cases of `renderer.memory` skip or run their off state instead of failing. Measured on the Linux test server in a container (llvmpipe, `linux-clang`, `ctest -j 3` beside a second class, 2026-12-09), suite seconds under `gl31` before and after: `occlusiongpu` 527 and 17, `clipmapgpu` 469 and 136, `gigpu` 169 and 101; under `gl30` 528 and 21, 126 (a segmentation fault in the street walk) and 143, 157 and 94.
+
+### Rendering in Project Settings
+
+`RenderFeatureKey` supplies each project's setting and feature field with a `group`, `label` and `description`. The control reads `states`, `apply`, `apply_note`, `depends` and the tier floor. Use `range` for units and bounds the state names leave out. The registry feeds the editor, the generated quality reference and `Quality.Features` (chapter 22). The test `renderer.quality` checks the wording for every setting and feature field.
+
+The default alongside a project value comes from the current preset. For a tier override it includes the project layer. Each tier column comes from `resolve_quality`. The Scene view reapplies the renderer settings without removing its own passes. A running Game view takes the changed project under its existing profile and runtime choices through `QualitySettings::refresh_project`. Frame keys apply at the frame boundary and variants and resources use the live change path. Chapter 14, "Project Settings > Rendering", describes the controls and commands.
 
 ### A setting without its feature
 

@@ -12,6 +12,7 @@
 #include "asset_file_steps.hpp"
 #include "impostor_switch.hpp"
 #include "open_pickers.hpp"
+#include "rendering.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/library.hpp"
 #include "jage/build/app.hpp"
@@ -1940,12 +1941,22 @@ private:
 class SettingsPanel : public Panel {
 public:
     std::string_view id() const noexcept override { return "settings"; }
-    void tick(Session&, ui::Element&, float) override {
+    void tick(Session& s, ui::Element& root, float) override {
         if (schema::registration_revision() != built_schema_revision_) dirty = true;
+        if (show_rendering_) rendering_.tick(s, root);
     }
-    void build(Session& s, ui::Element& root) override {
+    void build(Session& s, ui::Element& container) override {
         built_schema_revision_ = schema::registration_revision();
         PickerScope pickers(*this, s, {});
+        auto& nav = add_child(container, "VisualElement", "", "jage-panelbar");
+        auto& general = add_child(nav, "Button", "settings-general", "jage-tab", "Project");
+        general.toggle_class("jage-tab--active", !show_rendering_);
+        general.on_click = [this](ui::Element&) { show_rendering_ = false; dirty = true; };
+        auto& rendering = add_child(nav, "Button", "settings-rendering", "jage-tab", "Rendering");
+        rendering.toggle_class("jage-tab--active", show_rendering_);
+        rendering.on_click = [this](ui::Element&) { show_rendering_ = true; dirty = true; };
+        if (s.has_project() && show_rendering_) { rendering_.build(s, container, *this); return; }
+        auto& root = add_child(container, "ScrollView", "settings-scroll", "jage-rendering__scroll");
         if (!s.has_project()) { add_child(root, "Label", "", "jage-hint", "No project"); return; }
         scene::Project& p = *s.project();
         add_child(root, "Label", "", "jage-title", "Project " + p.title());
@@ -2092,6 +2103,8 @@ public:
         for (const std::string& i : issues) add_child(box, "Label", "", "jage-console--warning", i);
     }
 private:
+    RenderingPage rendering_;
+    bool show_rendering_ = false;
     std::uint64_t built_schema_revision_ = 0;
 };
 }  // namespace

@@ -149,6 +149,15 @@ void QualitySettings::configure_host(const QualityRequest& q, std::string_view f
     resolve();
 }
 
+void QualitySettings::refresh_project(const Value& settings) {
+    if (requested_.features.empty()) return;
+    project_ = settings;
+    const QualityTier own = resolve_quality_tier(project_, &profile_settings_, profile_, family_);
+    project_tier_ = own.name;
+    tier_free_ = own.source != TierSource::Project && own.source != TierSource::Profile;
+    resolve();
+}
+
 void QualitySettings::begin_run() {
     run_opens_ = true;
     if (requested_.features.empty()) return;

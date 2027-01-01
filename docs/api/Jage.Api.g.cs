@@ -2546,7 +2546,7 @@ namespace Jage.Native
         public delegate* unmanaged<byte*, uint, byte*, uint, uint, int> quality_set;
         /// <summary>the feature count in sorted key order</summary>
         public delegate* unmanaged<uint> quality_count;
-        /// <summary>UTF-8 feature field: 0 key, 1 state, 2 source, 3 reason, 4 apply class, 5 cost class, 6 active state, 7 restart required (true or false); UINT32_MAX if absent</summary>
+        /// <summary>UTF-8 feature field: 0 key, 1 state, 2 source, 3 reason, 4 apply class, 5 cost class, 6 active state, 7 restart required (true or false), 8 group, 9 label, 10 description, 11 states; UINT32_MAX if absent</summary>
         public delegate* unmanaged<uint, uint, byte*, uint, uint> quality_feature;
         /// <summary>locks or unlocks a key against the player's file; command line and capabilities still win</summary>
         public delegate* unmanaged<byte*, uint, int, int> quality_lock;

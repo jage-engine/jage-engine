@@ -2032,7 +2032,7 @@ typedef struct JageSuspendState JageSuspendState;
     X(uint32_t, quality_get, (const char* key, uint32_t length, char* out, uint32_t capacity), "the resolved state as UTF-8; UINT32_MAX for an unknown key or no settings host") \
     X(int32_t, quality_set, (const char* key, uint32_t length, const char* state, uint32_t state_length, uint32_t player_choice), "sets a quality key: player_choice 0 game, 1 saved player choice, 2 remove game override with null state and zero length, 0 when refused") \
     X(uint32_t, quality_count, (void), "the feature count in sorted key order") \
-    X(uint32_t, quality_feature, (uint32_t index, uint32_t field, char* out, uint32_t capacity), "UTF-8 feature field: 0 key, 1 state, 2 source, 3 reason, 4 apply class, 5 cost class, 6 active state, 7 restart required (true or false); UINT32_MAX if absent") \
+    X(uint32_t, quality_feature, (uint32_t index, uint32_t field, char* out, uint32_t capacity), "UTF-8 feature field: 0 key, 1 state, 2 source, 3 reason, 4 apply class, 5 cost class, 6 active state, 7 restart required (true or false), 8 group, 9 label, 10 description, 11 states; UINT32_MAX if absent") \
     X(int32_t, quality_lock, (const char* key, uint32_t length, int32_t locked), "locks or unlocks a key against the player's file; command line and capabilities still win") \
     X(int32_t, quality_save, (void), "writes graphics.json, excluding command-line overrides; 0 on failure") \
     X(uint64_t, quality_generation, (void), "changes at a frame boundary when the resolved settings change")
