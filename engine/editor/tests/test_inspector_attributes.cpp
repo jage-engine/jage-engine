@@ -17,6 +17,9 @@
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/panels.hpp"
+#include "jage/editor/edit_mirror.hpp"
+#include "jage/editor/validators.hpp"
+#include "jage/test/timing.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/time.hpp"
@@ -605,4 +608,161 @@ JAGE_TEST(inspector_attributes, a_large_table_selects_and_scrolls_with_its_visib
         JAGE_CHECK(rows != nullptr && rows->child_count() < 100 && app.main_window().doc->root().find("table-row-AttrShowcase-loot." + std::to_string(n - 1)) != nullptr);
         std::printf("    %zu rows: the selecting frame %.1f ms, scroll frames %.2f ms mean, %.2f ms worst (%d jumps), %zu rows built\n", n, select_ms, total / kSteps, worst, kSteps, rows != nullptr ? rows->child_count() : 0);
     }
+}
+
+struct ValidatedLimit { std::int32_t limit = 1; };
+JAGE_COMPONENT(ValidatedLimit, 1) { JAGE_FIELD(limit); }
+
+namespace {
+void check_limit(const void* data, const ed::ValidationWriter& writer, void* context) {
+    ++*static_cast<int*>(context);
+    if (static_cast<const ValidatedLimit*>(data)->limit <= 0) writer.report("limit", "Set a positive limit.", "at least one");
+}
+}  // namespace
+
+JAGE_TEST(inspector_attributes, a_validator_names_its_field_and_source_and_runs_only_after_a_change) {
+    const jage::test::TempDir root("validate-limit", false);
+    ed::Session session;
+    session.autosave_enabled = false;
+    const auto id = entity_with(session, root.path(), "ValidatedLimit", R"({"limit":0})");
+    JAGE_CHECK(!id.empty());
+    if (id.empty()) return;
+    int calls = 0;
+    const ed::Validator table[] = {{"Limits.Positive", "ValidatedLimit", &check_limit, &calls}};
+    JAGE_CHECK(ed::set_validators(session, table));
+    JAGE_CHECK(!ed::set_validators(session, table, ed::kValidationLayout ^ 1));
+    const ed::Validator duplicate[] = {table[0], table[0]};
+    JAGE_CHECK(!ed::set_validators(session, duplicate));
+    const auto result = session.run("scene.validate");
+    const auto* details = result.value.find("details");
+    JAGE_CHECK(result.ok && details && calls == 1);
+    if (!details) return;
+    JAGE_CHECK(details->as_array().size() == result.value.find("issues")->as_array().size());
+    bool found = false;
+    for (const auto& issue : details->as_array()) if (issue.find("source")->as_string() == "Limits.Positive") {
+        found = true;
+        JAGE_CHECK(issue.find("field")->as_string() == "limit" && issue.find("component")->as_string() == "ValidatedLimit");
+        JAGE_CHECK(issue.find("entity")->as_string() == "Showcase" && !issue.find("stable")->as_string().empty());
+        JAGE_CHECK(issue.find("expected")->as_string() == "at least one");
+    }
+    JAGE_CHECK(found);
+    JAGE_CHECK(session.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(id)})}})).ok);
+    const auto invalid = [&] {
+        const auto layout = session.run("inspector.layout", obj({{"id", j::Value(id)}}));
+        JAGE_CHECK(layout.ok);
+        if (!layout.ok) return false;
+        const auto* row = row_named(*layout.value.find("components")->find("ValidatedLimit"), "limit");
+        JAGE_CHECK(row && row->find("invalid"));
+        return row && row->find("invalid") && row->find("invalid")->as_bool();
+    };
+    JAGE_CHECK(invalid());
+    auto panel = ed::make_panel("inspector");
+    jage::ui::Document doc;
+    panel->build(session, doc.root());
+    const auto* field = doc.root().find("field-ValidatedLimit-limit");
+    JAGE_CHECK(field && field->has_class("jage-field--invalid"));
+    JAGE_CHECK(session.run("scene.validate").ok && calls == 1);
+    JAGE_CHECK(session.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("ValidatedLimit")}, {"field", j::Value("limit")}, {"value", j::Value(3.0)}})).ok);
+    JAGE_CHECK(!invalid() && calls == 2);
+    JAGE_CHECK(session.run("edit.undo").ok && invalid() && calls == 3);
+    JAGE_CHECK(ed::set_validators(session, {}) && !invalid() && calls == 3);
+    JAGE_CHECK(ed::set_validators(session, table) && invalid() && calls == 4);
+    JAGE_CHECK(ed::set_validators(session, {}));
+}
+
+JAGE_TEST(inspector_attributes, ten_thousand_components_validate_on_load_and_reuse_the_results) {
+    const jage::test::TempDir root("validate-many", false);
+    ed::Session session;
+    session.autosave_enabled = false;
+    const auto id = entity_with(session, root.path(), "ValidatedLimit", R"({"limit":1})");
+    JAGE_CHECK(!id.empty());
+    if (id.empty()) return;
+    auto& doc = *session.active()->doc;
+    for (int i = 1; i < 10000; ++i)
+        doc.create("Item", {}).components["ValidatedLimit"] = obj({{"limit", j::Value(static_cast<double>(i))}});
+    ++session.active()->revision;
+    std::string error;
+    JAGE_CHECK(ed::edit_mirror(session).sync(error));
+    int calls = 0;
+    const ed::Validator table[] = {{"Limits.Positive", "ValidatedLimit", &check_limit, &calls}};
+    const auto measure = [&] {
+        std::array<double, 11> times{};
+        for (auto& time : times) {
+            JAGE_CHECK(ed::set_validators(session, table));
+            calls = 0;
+            const auto begin = jage::platform::monotonic_ns();
+            const auto results = ed::validator_issues(session);
+            time = static_cast<double>(jage::platform::monotonic_ns() - begin) / 1e6;
+            JAGE_CHECK(results.empty() && calls == 10000);
+            calls = 0;
+            JAGE_CHECK(ed::validator_issues(session).empty() && calls == 0);
+        }
+        std::sort(times.begin(), times.end());
+        return times[times.size()/2];
+    };
+    jage::test::timing_bound("10000 validators", jage::test::Bound::AtMost, 5, "ms", measure);
+    JAGE_CHECK(session.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("ValidatedLimit")}, {"field", j::Value("limit")}, {"value", j::Value(0.0)}})).ok);
+    JAGE_CHECK(ed::validator_issues(session).size() == 1 && calls == 1);
+    JAGE_CHECK(ed::validator_issues(session).size() == 1 && calls == 1);
+    JAGE_CHECK(ed::set_validators(session, {}));
+}
+
+JAGE_TEST(inspector_attributes, inherited_limits_mark_the_instance_but_child_errors_only_name_the_child) {
+    const jage::test::TempDir root("validate-prefab", false);
+    ed::Session session;
+    session.autosave_enabled = false;
+    const auto id = entity_with(session, root.path(), "ValidatedLimit", R"({"limit":0})");
+    const auto owner = jage::scene::LocalId::parse(id);
+    JAGE_CHECK(owner.valid());
+    if (!owner.valid()) return;
+    JAGE_CHECK(session.run("entity.create", obj({{"name", "LowChild"}, {"parent", id}})).ok);
+    JAGE_CHECK(session.run("component.add", obj({{"id", session.primary().str()}, {"type", "ValidatedLimit"}, {"value", parse(R"({"limit":0})")}})).ok);
+    session.select({owner}, owner);
+    JAGE_CHECK(session.run("prefab.create", obj({{"name", "Limits"}})).ok);
+    const auto instance = session.primary();
+    JAGE_CHECK(instance.valid() && !session.active()->doc->find(instance)->components.contains("ValidatedLimit"));
+    int calls = 0;
+    const ed::Validator table[] = {{"Positive", "ValidatedLimit", &check_limit, &calls}};
+    JAGE_CHECK(ed::set_validators(session, table));
+    const auto marked = [&] { return !ed::invalid_field(session, {&instance,1}, "ValidatedLimit", "limit").empty(); };
+    JAGE_CHECK(marked());
+    const auto layout = session.run("inspector.layout", obj({{"id", instance.str()}, {"type", "ValidatedLimit"}}));
+    JAGE_CHECK(layout.ok);
+    if (layout.ok) {
+        const auto* row = row_named(*layout.value.find("components")->find("ValidatedLimit"), "limit");
+        JAGE_CHECK(row && row->find("invalid") && row->find("invalid")->as_bool());
+    }
+    JAGE_CHECK(session.run("property.set", obj({{"id", instance.str()}, {"type", "ValidatedLimit"}, {"field", "limit"}, {"value", 3}})).ok);
+    const auto issues = ed::validator_issues(session);
+    JAGE_CHECK(issues.size() == 1 && issues.front().issue.message.find("LowChild") != std::string::npos);
+    JAGE_CHECK(!marked());
+}
+
+struct ValidatedList { s::Buffer<float> points; };
+JAGE_COMPONENT(ValidatedList, 1) { JAGE_FIELD(points); }
+
+JAGE_TEST(inspector_attributes, bracket_indices_mark_the_list_and_only_the_bad_element) {
+    const jage::test::TempDir root("validate-array", false);
+    ed::Session session;
+    session.autosave_enabled = false;
+    const auto id = entity_with(session, root.path(), "ValidatedList", R"({"points":[1,2,-1]})");
+    const auto owner = jage::scene::LocalId::parse(id);
+    JAGE_CHECK(owner.valid());
+    if (!owner.valid()) return;
+    session.select({owner}, owner);
+    const ed::Validator table[] = {{"Positive", "ValidatedList", [](const void*, const ed::ValidationWriter& writer, void*) {
+        writer.report("points[2]", "Choose a positive point.");
+    }}};
+    JAGE_CHECK(ed::set_validators(session, table));
+    auto panel = ed::make_panel("inspector");
+    jage::ui::Document doc;
+    panel->build(session, doc.root());
+    const auto marked = [&](const char* path) {
+        const auto* row = doc.root().find(std::string("field-ValidatedList-") + path);
+        JAGE_CHECK(row != nullptr);
+        return row && row->has_class("jage-field--invalid");
+    };
+    JAGE_CHECK(marked("points"));
+    JAGE_CHECK(!marked("points.1"));
+    JAGE_CHECK(marked("points.2"));
 }

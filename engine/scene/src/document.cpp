@@ -1,4 +1,5 @@
 #include "jage/scene/document.hpp"
+#include "jage/scene/validation.hpp"
 
 #include <memory>
 #include <algorithm>
@@ -1437,26 +1438,28 @@ bool Document::save(std::vector<Issue>& issues) const {
     return !directory_.empty() && save(directory_, issues);
 }
 
+void validate_component(const Document& doc, const Entity* owner, const std::string& type, const core::json::Value& value,
+                        std::vector<Issue>& issues) {
+    const bool singleton = owner == nullptr;
+    const std::string entity = owner != nullptr ? owner->name : std::string();
+    const auto add = [&](Issue i) { issues.push_back(owner != nullptr ? object_issue(owner->stable, std::move(i)) : std::move(i)); };
+    const schema::Type* st = schema::find_type(type);
+    if (st == nullptr || (singleton && !st->is_component)) { add(Issue{std::string(doc.directory()), entity, type, "", "a registered component type", singleton ? "unknown singleton" : "unknown component"}); return; }
+    std::vector<std::uint8_t> storage(st->size);
+    if (st->copy != nullptr) st->copy(storage.data(), st->defaults); else std::memcpy(storage.data(), st->defaults, st->size);
+    std::vector<schema::Issue> si;
+    core::json::Value v = value;
+    (void)schema::from_json(*st, v, storage.data(), si, scene_ref_codec());
+    for (const schema::Issue& s : si) issues.push_back(of_component(std::string(doc.directory()), owner, type, s));
+    if (st->destroy != nullptr) st->destroy(storage.data());
+}
+
 void Document::validate(std::vector<Issue>& issues) const {
-    // a component's values read into a default instance of its type, each schema issue named
-    auto check = [&](const Entity* owner, const std::string& type, const core::json::Value& value, bool singleton) {
-        const std::string entity = owner != nullptr ? owner->name : std::string();
-        const auto add = [&](Issue i) { issues.push_back(owner != nullptr ? object_issue(owner->stable, std::move(i)) : std::move(i)); };
-        const schema::Type* st = schema::find_type(type);
-        if (st == nullptr || (singleton && !st->is_component)) { add(Issue{std::string(directory_), entity, type, "", "a registered component type", singleton ? "unknown singleton" : "unknown component"}); return; }
-        std::vector<std::uint8_t> storage(st->size);
-        if (st->copy != nullptr) st->copy(storage.data(), st->defaults); else std::memcpy(storage.data(), st->defaults, st->size);
-        std::vector<schema::Issue> si;
-        core::json::Value v = value;
-        (void)schema::from_json(*st, v, storage.data(), si, scene_ref_codec());
-        for (const schema::Issue& s : si) issues.push_back(of_component(std::string(directory_), owner, type, s));
-        if (st->destroy != nullptr) st->destroy(storage.data());
-    };
     for (const LocalId id : all()) {
         const auto found = entities_.find(id);
         if (found == entities_.end()) continue;  // all() lists only ids the map holds; one lookup, never .at()
         const Entity& e = found->second;
-        for (const auto& [type, value] : e.components) check(&e, type, value, false);
+        for (const auto& [type, value] : e.components) validate_component(*this, &e, type, value, issues);
         if (const auto ait = e.components.find("AffineTransform"); ait != e.components.end()) {
             double m[12] = {};
             if (!read_affine_json(ait->second, m) || !affine_matrix_valid(m))
@@ -1500,7 +1503,7 @@ void Document::validate(std::vector<Issue>& issues) const {
         }
         if (e.prefab != nullptr && e.prefab->path.empty()) issues.push_back(object_issue(e.stable, Issue{std::string(directory_), e.name, "", "prefab.path", "a prefab directory", "instance without a prefab path"}));
     }
-    for (const auto& [type, value] : singletons_) check(nullptr, type, value, true);
+    for (const auto& [type, value] : singletons_) validate_component(*this, nullptr, type, value, issues);
 }
 
 std::uint64_t Document::content_hash() const {

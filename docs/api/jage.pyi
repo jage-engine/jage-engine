@@ -1718,7 +1718,7 @@ class Session:
     def scene_tree(self) -> dict[str, Any]:
         "Scene Tree: the active scene's entities with components and hierarchy (editor command scene.tree)"
     def scene_validate(self) -> dict[str, Any]:
-        "Validate Scene: validates the active scene against the schema (editor command scene.validate)"
+        "Validate Scene: checks the active scene against the schema and registered validators, returning issues and details with their source (editor command scene.validate)"
     def script_build(self, *, tests: bool | None = None, force: bool | None = None, csproj: str | None = None, server: bool | None = None, platform: str | None = None, background: bool | None = None) -> dict[str, Any]:
         "Build Scripts: compiles the project's C# (source/, with tests: tests/) or one project file with the engine's SDK and returns the assembly path (editor command script.build)"
     def script_ide(self, *, ide: str | None = None) -> dict[str, Any]:

@@ -269,6 +269,7 @@
 .jage-field { flex-direction: row; align-items: center; min-height: var(--row-h); padding-left: var(--foldout-indent); }
 .jage-field__label { width: 38%; min-width: var(--w-label-min); max-width: var(--w-label); flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-dim); font-size: var(--type-xs); }
 .jage-field--override { border-left-width: var(--edge); border-color: var(--accent); }
+.jage-field--invalid { border-left-width: var(--edge); border-color: var(--error); background-color: var(--error-bg); }
 .jage-field__label--override { color: var(--accent-fg); -unity-font-style: bold; }
 /* a value this Play changed, and one Stop keeps: the kept one is filled too, so the two differ without their colours */
 .jage-field--played, .jage-foldout--played, .jage-head--played { border-left-width: var(--edge); border-color: var(--play); }

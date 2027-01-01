@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <utility>
 
+#include "jage/editor/validators.hpp"
 #include "jage/editor/docking.hpp"
 #include "jage/editor/hierarchy.hpp"
 #include "jage/editor/hierarchy_edit.hpp"
@@ -615,8 +616,24 @@ public:
         std::vector<scene::Issue> issues;
         d->doc->validate(issues);
         for (scene::Issue& i : scene::take_unknown_fields(issues)) issues.push_back(std::move(i));
-        for (const scene::Issue& i : issues) { ui::Element& r = add_child(list, "VisualElement", "", "jage-row jage-console--warning"); add_child(r, "Label", "", "jage-grow jage-selectable", i.text()); if (!i.entity.empty()) { ui::Element& sel = add_child(r, "Button", "", "", "select"); const std::string name = i.entity; sel.on_click = [&s, name](ui::Element&) { if (const scene::Entity* e = s.active() != nullptr ? s.active()->doc->find_name(name) : nullptr) (void)s.run("selection.set", ids_json({e->id.str()})); }; } }
-        if (issues.empty()) add_child(list, "Label", "", "jage-hint", "scene valid");
+        const auto checks = validator_issues(s);
+        const auto show = [&](const scene::Issue& i, std::string_view source) {
+            auto& row = add_child(list, "VisualElement", "", "jage-row jage-console--warning");
+            add_child(row, "Label", "", "jage-grow jage-selectable", std::string(source) + " - " + i.text());
+            if (!i.stable && i.entity.empty()) return;
+            auto& select = add_child(row, "Button", "", "", "select");
+            select.on_click = [&s, name = i.entity, stable = i.stable, scene = d->name](ui::Element&) {
+                const auto* active = s.active();
+                if (!active || active->name != scene) return;
+                const auto& doc = *active->doc;
+                const auto* entity = stable ? nullptr : doc.find_name(name);
+                if (stable) for (const auto id : doc.all()) if (doc.find(id)->stable == stable) { entity = doc.find(id); break; }
+                if (entity) (void)s.run("selection.set", ids_json({entity->id.str()}));
+            };
+        };
+        for (const auto& i : issues) show(i, "schema");
+        for (const auto& item : checks) show(item.issue, item.source);
+        if (issues.empty() && checks.empty()) add_child(list, "Label", "", "jage-hint", "scene valid");
     }
 };
 

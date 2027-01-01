@@ -1,4 +1,5 @@
 // The editor's command set; each has a `jage edit <name>` CLI twin and a `jage mcp` tool.
+#include "jage/editor/validators.hpp"
 #include "jage/platform/profile_recording.hpp"
 #include "profile_memory.hpp"
 #include "profile_timeline.hpp"
@@ -669,8 +670,10 @@ CommandResult scene_validate(Session& s, const CommandArgs& a) {
         persistent.emplace();
         for (const scene::DocumentEntry& x : s.project()->documents()) if (x.kind == "scene" && x.persistent && x.name != d.name) persistent->push_back(x.name);
     }
+    const auto found = validator_issues(s);
+    std::vector<scene::SourcedIssue> checks(found.begin(), found.end());
     const auto doc = std::make_shared<const scene::Document>(d.doc->copy());
-    return answer_beside(s, a, "Validate " + d.name, [doc, name = d.name, persistent, boxes = boxes_of(s, d), root = s.resolved_root()] {
+    return answer_beside(s, a, "Validate " + d.name, [doc, checks = std::move(checks), name = d.name, persistent, boxes = boxes_of(s, d), root = s.resolved_root()] {
         const schema::ReadScope scope("editor");
         scene::Project own;
         std::vector<scene::Issue> issues;
@@ -678,11 +681,21 @@ CommandResult scene_validate(Session& s, const CommandArgs& a) {
         if (!own.open(root, error)) return CommandResult::fail(error);
         doc->validate(issues);
         for (scene::Issue& i : scene::take_unknown_fields(issues)) issues.push_back(std::move(i));
-        Array arr;
-        for (const scene::Issue& i : issues) arr.emplace_back(i.text());
-        for (std::string& line : outside_boxes(own, boxes)) arr.emplace_back(std::move(line));
-        if (persistent && !has_screen_camera(own, *doc, *persistent)) arr.emplace_back(renderer::no_screen_camera_message("boot scene " + name));
-        return CommandResult::success(Value(Object{{"issues", Value(std::move(arr))}}));
+        Array arr, details;
+        const auto add = [&](const scene::Issue& i, const std::string& source, std::string line) {
+            arr.emplace_back(std::move(line));
+            details.emplace_back(Object{{"file", Value(i.file)}, {"entity", Value(i.entity)},
+                {"stable", Value(i.stable ? scene::stable_ref_text(i.stable) : std::string())}, {"component", Value(i.component)},
+                {"field", Value(i.field)}, {"expected", Value(i.expected)}, {"message", Value(i.message)}, {"source", Value(source)}});
+        };
+        for (const scene::Issue& i : issues) add(i, "schema", i.text());
+        for (const auto& line : outside_boxes(own, boxes)) add({name, {}, {}, {}, {}, line}, "world", line);
+        if (persistent && !has_screen_camera(own, *doc, *persistent)) {
+            const auto line = renderer::no_screen_camera_message("boot scene " + name);
+            add({name, {}, "Camera", {}, {}, line}, "camera", line);
+        }
+        for (const auto& item : checks) add(item.issue, item.source, item.source + " - " + item.issue.text());
+        return CommandResult::success(Value(Object{{"issues", Value(std::move(arr))}, {"details", Value(std::move(details))}}));
     });
 }
 CommandResult scene_differences(Session& s, const OpenDocument& d, const scene::Document& other) {
@@ -3629,7 +3642,7 @@ JAGE_EDITOR_COMMAND("scene.activate", "Activate Scene", "File", "", "makes an op
 JAGE_EDITOR_COMMAND("memory.show", "Editor Memory", "View", "", "the memory the editor holds in bytes, its peak, and the parts the engine names, largest first", kNone, &memory_show, false, false, false, None);
 JAGE_EDITOR_COMMAND("scene.list", "List Scenes", "File", "", "lists the project's documents", kNone, &scene_list, true, false, false, None);
 JAGE_EDITOR_COMMAND("scene.tree", "Scene Tree", "File", "", "the active scene's entities with components and hierarchy", kNone, &scene_tree, true, true, false, None);
-JAGE_EDITOR_COMMAND("scene.validate", "Validate Scene", "File", "", "validates the active scene against the schema", kNone, &scene_validate, true, true, false, None);
+JAGE_EDITOR_COMMAND("scene.validate", "Validate Scene", "File", "", "checks the active scene against the schema and registered validators, returning issues and details with their source", kNone, &scene_validate, true, true, false, None);
 JAGE_EDITOR_COMMAND("scene.diff", "Diff Scene", "File", "", "semantic diff of the active scene against its saved file or a git ref", kDiff, &scene_diff, true, true, false, None);
 JAGE_EDITOR_COMMAND("entity.create", "Create Entity", "Entity", "", "creates a bare entity without a Transform (pass transform=true to add one, or use object.create) and selects it", kCreate, &entity_create, true, true, true, None);
 JAGE_EDITOR_COMMAND("entity.delete", "Delete", "Entity", "Delete", "deletes the given or selected entities with their subtrees; fields that named one of them are emptied in the same undo step, chunks of the open world that are not open included, and listed as emptied; not_reached lists chunks that did not open, not_whole documents that did not read whole, not_searched names a world open without its stream, whose closed chunks are left to scene.empty_dead_names, and hint says so. elsewhere lists what the project's other scenes and prefabs name of it (fields, which scene.empty_dead_names empties once the scene is saved) and what is left alone with the reason, among it each sequence with the tracks that lost their object; finished: false says that not every file was looked at", kEntities, &entity_delete, true, true, true, None);

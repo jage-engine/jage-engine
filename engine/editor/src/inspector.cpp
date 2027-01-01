@@ -19,6 +19,7 @@
 #include "collider_check.hpp"
 #include "held_prefabs.hpp"
 #include "impostor_switch.hpp"
+#include "jage/editor/validators.hpp"
 #include "jage/ecs/hierarchy.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/level_meshes.hpp"
@@ -202,6 +203,12 @@ struct FieldMenuContext {
     Session* session = nullptr;
     std::vector<scene::LocalId> ids;  // none: the scene's own values, which have a menu in Play alone
     std::function<std::vector<ui::MenuItem>(const std::string&)> custom_menu;
+    std::map<std::string, FieldDiagnostics> diagnostics{};
+    const FieldDiagnostics& errors(const std::string& component) {
+        auto [it, first] = diagnostics.try_emplace(component);
+        if (first && session && !ids.empty()) it->second = invalid_fields(*session, ids, component);
+        return it->second;
+    }
 };
 FieldMenuContext& field_menu_ctx() { static FieldMenuContext ctx; return ctx; }
 struct FieldMenuScope {
@@ -243,7 +250,7 @@ ui::Element& field_row(ui::Element& parent, const FieldRef& f) {
     // the tooltip names the identifier the CLI, MCP and docs use, then the field's doc
     const std::string tip = std::string(f.field->name) + (f.field->doc.empty() ? std::string() : ": " + std::string(f.field->doc));
     label.set_attribute("tooltip", tip);
-    const FieldMenuContext& ctx = field_menu_ctx();
+    FieldMenuContext& ctx = field_menu_ctx();
     if (ctx.session != nullptr && ctx.custom_menu && !f.component.empty() && !f.path.empty()) {
         Session* s_ptr = ctx.session;
         auto build_menu = ctx.custom_menu;
@@ -274,6 +281,16 @@ ui::Element& field_row(ui::Element& parent, const FieldRef& f) {
         row.on_context_menu = open_menu;
         label.set_picking(true);
         label.on_context_menu = open_menu;
+    }
+    if (ctx.session && !ctx.ids.empty()) {
+        const auto& errors = ctx.errors(f.component);
+        if (const auto it = errors.find(f.path); it != errors.end()) {
+            const auto& error = it->second;
+            row.toggle_class("jage-field--invalid", true);
+            row.set_attribute("invalid", "true");
+            row.set_attribute("tooltip", error);
+            label.set_attribute("tooltip", tip + "\n" + error);
+        }
     }
     return row;
 }
@@ -1732,6 +1749,11 @@ void build_table(ui::Element& target, const schema::Field& field, std::string_vi
     const bool list = field.kind == schema::Kind::Buffer;
     ui::Element& box = add_child(target, "VisualElement", "table-" + f.component + "-" + f.path, "jage-attr-table");
     ui::Element& top = add_child(box, "VisualElement", "", "jage-buffer__head");
+    const auto& errors = field_menu_ctx().errors(f.component);
+    if (const auto it = errors.find(f.path); it != errors.end()) {
+        top.add_class("jage-field--invalid");
+        top.set_attribute("tooltip", it->second);
+    }
     const std::size_t n = f.value.type() == core::json::Type::Array ? f.value.as_array().size() : 0;
     add_child(top, "Label", "", "jage-struct__title jage-grow", (label.empty() ? readable_label(field.name) : label) + " (" + std::to_string(n) + ")");
     // one copy of the value for the + button and every row's callbacks: a row holds a pointer, never the list
@@ -1740,8 +1762,9 @@ void build_table(ui::Element& target, const schema::Field& field, std::string_vi
         const schema::Type* et;
         FieldCommit commit;
         bool list;
+        FieldDiagnostics errors;
     };
-    const auto table = std::make_shared<const Table>(Table{std::move(f), et, commit, list});
+    const auto table = std::make_shared<const Table>(Table{std::move(f), et, commit, list, errors});
     if (list) {
         ui::Element& add = add_child(top, "Button", "table-add-" + table->f.component + "-" + table->f.path, "jage-list-button", "+");
         add.set_enabled(!table->f.read_only);
@@ -1763,6 +1786,9 @@ void build_table(ui::Element& target, const schema::Field& field, std::string_vi
         row.set_text("");
         row.set_name("table-row-" + tf.component + "-" + path);
         row.set_attribute("class", "jage-attr-table__row");
+        const auto error = table->errors.find(path);
+        if (error != table->errors.end()) row.add_class("jage-field--invalid");
+        row.set_attribute("tooltip", error == table->errors.end() ? "" : error->second);
         for (const schema::Field& c : table->et->fields) {
             if (c.hidden) continue;
             ui::Element& cell = add_child(row, "VisualElement", "", "jage-attr-table__cell");

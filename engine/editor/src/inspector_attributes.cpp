@@ -14,6 +14,7 @@
 #include <memory>
 #include <utility>
 
+#include "jage/editor/validators.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/editor/commands.hpp"
@@ -21,6 +22,7 @@
 #include "jage/editor/session.hpp"
 #include "jage/scene/commands.hpp"
 #include "jage/scene/prefab.hpp"
+#include "jage/editor/prefab_ops.hpp"
 #include "jage/platform/thread.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/scripting/scripting.hpp"
@@ -492,8 +494,9 @@ Value inspector_window_value(Session& s, const schema::Type& t) {
 namespace {
 
 // the rows of one type's inspector on a value: what the panel shows, as data
-Value layout_rows(Session& s, const schema::Type& t, const Value& value) {
+Value layout_rows(Session& s, const schema::Type& t, const Value& value, scene::LocalId owner = {}) {
     const InspectorLayout l = inspector_layout(t);
+    const auto errors = owner.valid() ? invalid_fields(s, {&owner, 1}, t.name) : FieldDiagnostics{};
     const std::uint64_t hash = condition_value_hash(value);
     Array rows;
     for (const InspectorEntry& e : l.entries) {
@@ -526,6 +529,11 @@ Value layout_rows(Session& s, const schema::Type& t, const Value& value) {
         o.emplace_back("pending", Value(st.pending));
         if (!st.reason.empty()) o.emplace_back("condition", Value(st.reason));
         o.emplace_back("in_view", Value(in_view));
+        if (owner.valid() && e.field) {
+            const auto it = errors.find(e.field->name);
+            o.emplace_back("invalid", Value(it != errors.end()));
+            if (it != errors.end()) o.emplace_back("diagnostic", Value(it->second));
+        }
         if (!e.title.empty()) o.emplace_back("title", Value(e.title));
         if (e.table) o.emplace_back("table", Value(true));
         Array notes;
@@ -574,13 +582,15 @@ CommandResult inspector_layout_command(Session& s, const CommandArgs& a) {
     const scene::Entity* e = entity_of(s, id, error);
     if (e == nullptr) return CommandResult::fail(error);
     Object components;
-    for (const auto& [type, value] : e->components) {
+    std::map<std::string, Value> expanded;
+    if (e->prefab) expanded = prefab_effective_root_components(s, *e);
+    for (const auto& [type, value] : e->prefab ? expanded : e->components) {
         if (!type_name.empty() && type != type_name) continue;
         const schema::Type* t = schema::find_type(type);
         if (t == nullptr) continue;
         (void)layout_rows(s, *t, value);
         run_method_conditions(s, true);
-        components.emplace_back(type, layout_rows(s, *t, value));
+        components.emplace_back(type, layout_rows(s, *t, value, e->id));
     }
     if (!type_name.empty() && components.empty()) return CommandResult::fail("entity " + id + " has no registered component " + type_name);
     o.emplace_back("id", Value(id));

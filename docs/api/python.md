@@ -6811,7 +6811,7 @@ No fields (a tag).
 | `scene_save` | `scene.save` | `name` (string), `overwrite` (bool) | saves the active (or named) scene; refused when another program changed its files |
 | `scene_save_all` | `scene.save-all` | `overwrite` (bool) | saves every dirty scene; refused when another program changed the files of one |
 | `scene_tree` | `scene.tree` |  | the active scene's entities with components and hierarchy |
-| `scene_validate` | `scene.validate` |  | validates the active scene against the schema |
+| `scene_validate` | `scene.validate` |  | checks the active scene against the schema and registered validators, returning issues and details with their source |
 | `script_build` | `script.build` | `tests` (bool), `force` (bool), `csproj` (string), `server` (bool), `platform` (string), `background` (bool) | compiles the project's C# (source/, with tests: tests/) or one project file with the engine's SDK and returns the assembly path |
 | `script_ide` | `script.ide` | `ide` (string) | the user's code editor, what it opens and the code editors installed; `ide` stores the choice |
 | `script_load` | `script.load` | `path` (string, required), `kind` (string, required), `gc` (string) | loads a C++ gameplay module or a C# game assembly into the play world; it reloads when its file changes |
