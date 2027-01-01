@@ -1792,6 +1792,37 @@ bool bind_document_renderer_assets(Renderer& renderer, const scene::Project& pro
             }
             if (const std::string m = ref_of(sit->second, "material"); !m.empty()) bind_material_ref(m, make_req(ent, type, "material"));
         }
+        // TileLayer2D tileset files (*.tileset.json): bind every sprite asset referenced by the tileset.
+        if (const auto tlit = e->components.find("TileLayer2D"); tlit != e->components.end()) {
+            if (const std::string ts_key = ref_of(tlit->second, "tileset"); !ts_key.empty() && ts_key.size() == 16) {
+                const std::uint64_t tsid = std::strtoull(ts_key.c_str(), nullptr, 16);
+                if (const auto ts_rec = db.find(assets::AssetId{tsid}); ts_rec != nullptr) {
+                    std::vector<std::uint8_t> ts_bytes;
+                    core::json::Value ts_doc;
+                    core::json::ParseError ts_pe;
+                    if (platform::read_file(platform::join(db.assets_dir(), ts_rec->path), ts_bytes) &&
+                        core::json::parse(std::string_view(reinterpret_cast<const char*>(ts_bytes.data()), ts_bytes.size()), ts_doc, ts_pe) &&
+                        ts_doc.type() == core::json::Type::Object) {
+                        if (const core::json::Value* tiles_v = ts_doc.find("tiles"); tiles_v != nullptr && tiles_v->type() == core::json::Type::Array) {
+                            std::unordered_set<std::uint64_t> bound_ts_sprites;
+                            for (const core::json::Value& tv : tiles_v->as_array()) {
+                                const std::string sp_key = ref_of(tv, "sprite");
+                                if (sp_key.empty()) continue;
+                                const std::uint64_t sid = std::strtoull(sp_key.c_str(), nullptr, 16);
+                                if (sid == 0 || !bound_ts_sprites.insert(sid).second) continue;
+                                std::string serr;
+                                if (leave_awaited) leave(sp_key, make_req(ent, "TileLayer2D", "tileset"), "sprite");
+                                else if (!bind_sprite_asset(renderer, db, sid, serr, sprite_bind_profile(db), owner)) {
+                                    if (sprite_page_of(db, sid) == 0) db.report_missing_reference(sp_key, make_req(ent, "TileLayer2D", "tileset"));
+                                    error += serr + "; ";
+                                    ok = false;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // CSG shapes (manual 34): CsgCombine slot materials, CsgBody exterior/interior materials and Mesh source primitive
         if (const auto cit = e->components.find("CsgCombine"); cit != e->components.end()) {
             if (const core::json::Value* mats = cit->second.find("materials"); mats != nullptr && mats->type() == core::json::Type::Array) {

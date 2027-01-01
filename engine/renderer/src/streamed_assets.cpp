@@ -281,6 +281,7 @@ bool collect_draws(const scene::Document& expanded, const auto& add_mesh, const 
                 add_mat(ref_of(it->second, "material"));
             }
         }
+        if (sprites) if (const auto tlit = e->components.find("TileLayer2D"); tlit != e->components.end() && !ref_of(tlit->second, "tileset").empty()) has_extra = true;
         if (e->components.contains("Camera")) {
             if (const auto cit = e->components.find("Camera"); !ref_of(cit->second, "target_texture").empty()) has_extra = true;
         }

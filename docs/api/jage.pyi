@@ -2043,6 +2043,24 @@ class Session:
         "Inspect Render Texture: show the selected render texture size, format and target bytes in the Inspector (editor command texture.inspect)"
     def texture_material_api(self) -> dict[str, Any]:
         "Material Draw API: lists the material draws into textures (Blit with a material, a mesh into a texture), the main texture names, ABI functions and C# surface (editor command texture.material.api)"
+    def tile_erase(self, *, layer: str | None = None, x: float | None = None, y: float | None = None, x0: float | None = None, y0: float | None = None, x1: float | None = None, y1: float | None = None, cells: list[Any] | None = None) -> dict[str, Any]:
+        "Erase Tiles: clears cells on a TileLayer2D in one undo step and removes empty chunks (editor command tile.erase)"
+    def tile_fill(self, *, layer: str | None = None, x: float, y: float, tile: float | None = None, turn: float | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
+        "Flood Fill Tiles: flood fills connected matching cells inside the layer's used area in one undo step (editor command tile.fill)"
+    def tile_layer_new(self, *, name: str | None = None, tileset: str | None = None, parent: str | None = None, origin: list[Any] | None = None, cell_size: float | None = None, depth: float | None = None, sorting_layer: float | None = None, order: float | None = None) -> dict[str, Any]:
+        "New Tile Layer: creates a TileLayer2D entity in the active scene in one undo step (editor command tile.layer.new)"
+    def tile_line(self, *, layer: str | None = None, x0: float, y0: float, x1: float, y1: float, tile: float | None = None, turn: float | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
+        "Draw Tile Line: draws a straight line of cells on a TileLayer2D in one undo step (editor command tile.line)"
+    def tile_move(self, *, layer: str | None = None, x0: float, y0: float, x1: float, y1: float, dx: float, dy: float) -> dict[str, Any]:
+        "Move Tiles: moves a rectangular region of cells on a TileLayer2D by (dx, dy) in one undo step (editor command tile.move)"
+    def tile_paint(self, *, layer: str | None = None, x: float | None = None, y: float | None = None, tile: float | None = None, turn: float | None = None, cells: list[Any] | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
+        "Paint Tiles: paints one or more cells on a TileLayer2D in one undo step, creating needed chunks (editor command tile.paint)"
+    def tile_pick(self, *, layer: str | None = None, x: float | None = None, y: float | None = None, x0: float | None = None, y0: float | None = None, x1: float | None = None, y1: float | None = None, select: bool | None = None) -> dict[str, Any]:
+        "Pick Tile: reads the tile id and turn (or rectangular stamp) at cell coordinates on a TileLayer2D (editor command tile.pick)"
+    def tile_rect(self, *, layer: str | None = None, x0: float, y0: float, x1: float, y1: float, tile: float | None = None, turn: float | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
+        "Fill Tile Rectangle: fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step (editor command tile.rect)"
+    def tile_set_new(self, *, name: str | None = None, path: str | None = None, from_sheet: str | None = None, tiles: list[Any] | None = None, columns: float | None = None, solid: bool | None = None, overwrite: bool | None = None) -> dict[str, Any]:
+        "New Tile Set: creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step (editor command tile.set.new)"
     def tool_get(self) -> dict[str, Any]:
         "Scene Tools: the active tool, the handle position and the handle space (editor command tool.get)"
     def tool_hand(self) -> dict[str, Any]:
@@ -11792,10 +11810,11 @@ class TileChunk2D:
     is_component: ClassVar[bool]
     internal: ClassVar[bool]
     dtype: ClassVar[numpy.dtype[Any]]
-    def __init__(self, *, x: int | None = None, y: int | None = None, cells: str | None = None) -> None: ...
+    def __init__(self, *, x: int | None = None, y: int | None = None, cells: str | None = None, rows: list[str] | None = None) -> None: ...
     x: int
     y: int
     cells: str
+    rows: list[str]
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self: ...
@@ -11826,9 +11845,10 @@ class TileLayer2D:
     is_component: ClassVar[bool]
     internal: ClassVar[bool]
     dtype: ClassVar[numpy.dtype[Any]]
-    def __init__(self, *, focus: int | None = None, tileset: int | None = None, origin: Vec2 | None = None, center: Vec2 | None = None, cell_size: float | None = None, depth: float | None = None, radius: int | None = None, sorting_layer: int | None = None, order: int | None = None) -> None: ...
+    def __init__(self, *, focus: int | None = None, tileset: int | None = None, rule_library: int | None = None, origin: Vec2 | None = None, center: Vec2 | None = None, cell_size: float | None = None, depth: float | None = None, radius: int | None = None, sorting_layer: int | None = None, order: int | None = None) -> None: ...
     focus: int
     tileset: int
+    rule_library: int
     origin: Vec2
     center: Vec2
     cell_size: float
@@ -11869,12 +11889,13 @@ class TileRule2D:
     is_component: ClassVar[bool]
     internal: ClassVar[bool]
     dtype: ClassVar[numpy.dtype[Any]]
-    def __init__(self, *, symbol: str | None = None, mask: int | None = None, sprite: int | None = None, prefab: int | None = None, solid: bool | None = None) -> None: ...
+    def __init__(self, *, symbol: str | None = None, mask: int | None = None, sprite: int | None = None, prefab: int | None = None, solid: bool | None = None, turn: int | None = None) -> None: ...
     symbol: str
     mask: int
     sprite: int
     prefab: int
     solid: bool
+    turn: int
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self: ...

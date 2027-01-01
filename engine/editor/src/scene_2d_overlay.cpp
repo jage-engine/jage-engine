@@ -1,5 +1,6 @@
 #include "scene_2d_overlay.hpp"
 #include "gizmo_batches.hpp"
+#include "tile_palette.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1298,6 +1299,66 @@ void record_scene_2d_overlays(GizmoRecorder& r) {
                 add_dashed_line(r, base, tgt, 1.3f, ocol, dash_step);
                 r.add(GizmoKind::Diamond, tgt, {5.0f, 5.0f, 1.0f}, {}, 5.0f, ocol);
             }
+        }
+    }
+}
+
+void record_tile_preview(GizmoRecorder& r) {
+    Session& s = r.s;
+    if (!s.overlays || s.playing()) return;
+    const TilePalette* tp = find_tile_palette(s);
+    if (tp == nullptr || !tp->active()) return;
+    float org[2] = {0.0f, 0.0f};
+    float cs = 1.0f, depth = 0.0f;
+    (void)tp->layer_grid(org, cs, depth);
+    const double dcs = static_cast<double>(cs);
+    const float wz = depth;
+    r.begin(scene::LocalId{}, "TilePreview");
+    if (tp->has_selection) {
+        const float wx0 = static_cast<float>(static_cast<double>(org[0]) + static_cast<double>(tp->sel_x0) * dcs);
+        const float wy0 = static_cast<float>(static_cast<double>(org[1]) + static_cast<double>(tp->sel_y0) * dcs);
+        const float wx1 = static_cast<float>(static_cast<double>(org[0]) + static_cast<double>(tp->sel_x1 + 1) * dcs);
+        const float wy1 = static_cast<float>(static_cast<double>(org[1]) + static_cast<double>(tp->sel_y1 + 1) * dcs);
+        const ui::Color scol = ui::Color::rgba(0.98f, 0.84f, 0.28f, 0.95f);
+        const double step = std::max(0.15, dcs * 0.35);
+        add_dashed_line(r, {wx0, wy1, wz}, {wx1, wy1, wz}, 1.8f, scol, step);
+        add_dashed_line(r, {wx1, wy1, wz}, {wx1, wy0, wz}, 1.8f, scol, step);
+        add_dashed_line(r, {wx1, wy0, wz}, {wx0, wy0, wz}, 1.8f, scol, step);
+        add_dashed_line(r, {wx0, wy0, wz}, {wx0, wy1, wz}, 1.8f, scol, step);
+    }
+    std::vector<TilePalette::PreviewCell> cells;
+    tp->collect_preview(cells);
+    const std::size_t max_draw = std::min<std::size_t>(cells.size(), 2048);
+    for (std::size_t i = 0; i < max_draw; ++i) {
+        const TilePalette::PreviewCell& pc = cells[i];
+        const double x0 = static_cast<double>(org[0]) + static_cast<double>(pc.x) * dcs;
+        const double y0 = static_cast<double>(org[1]) + static_cast<double>(pc.y) * dcs;
+        const double x1 = x0 + dcs;
+        const double y1 = y0 + dcs;
+        const schema::Vec3 bl{static_cast<float>(x0), static_cast<float>(y0), wz};
+        const schema::Vec3 br{static_cast<float>(x1), static_cast<float>(y0), wz};
+        const schema::Vec3 tr{static_cast<float>(x1), static_cast<float>(y1), wz};
+        const schema::Vec3 tl{static_cast<float>(x0), static_cast<float>(y1), wz};
+        const ui::Color fill = pc.erase ? ui::Color::rgba(0.95f, 0.30f, 0.25f, 0.26f) : ui::Color::rgba(0.28f, 0.78f, 1.0f, 0.24f);
+        const ui::Color edge = pc.erase ? ui::Color::rgba(0.98f, 0.38f, 0.32f, 0.94f) : ui::Color::rgba(0.35f, 0.85f, 1.0f, 0.95f);
+        r.add(GizmoKind::Triangle, bl, br, tr, 1.0f, fill);
+        r.add(GizmoKind::Triangle, bl, tr, tl, 1.0f, fill);
+        r.add(GizmoKind::Line, bl, br, {}, 1.5f, edge);
+        r.add(GizmoKind::Line, br, tr, {}, 1.5f, edge);
+        r.add(GizmoKind::Line, tr, tl, {}, 1.5f, edge);
+        r.add(GizmoKind::Line, tl, bl, {}, 1.5f, edge);
+        if (!pc.erase) {
+            const std::uint8_t turn = physics::tile_cell_turn(pc.packed);
+            const auto tip = physics::tile_turn_point(turn, 0.0f, 0.32f);
+            const auto tail = physics::tile_turn_point(turn, 0.0f, -0.22f);
+            const auto barb = physics::tile_turn_point(turn, 0.18f, 0.12f);
+            const double cx = (x0 + x1) * 0.5, cy = (y0 + y1) * 0.5;
+            const schema::Vec3 p_tail{static_cast<float>(cx + static_cast<double>(tail.x) * dcs), static_cast<float>(cy + static_cast<double>(tail.y) * dcs), wz};
+            const schema::Vec3 p_tip{static_cast<float>(cx + static_cast<double>(tip.x) * dcs), static_cast<float>(cy + static_cast<double>(tip.y) * dcs), wz};
+            const schema::Vec3 p_barb{static_cast<float>(cx + static_cast<double>(barb.x) * dcs), static_cast<float>(cy + static_cast<double>(barb.y) * dcs), wz};
+            const ui::Color acol = ui::Color::rgba(0.98f, 0.92f, 0.45f, 0.95f);
+            r.add(GizmoKind::Line, p_tail, p_tip, {}, 1.5f, acol);
+            r.add(GizmoKind::Line, p_tip, p_barb, {}, 1.5f, acol);
         }
     }
 }

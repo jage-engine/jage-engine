@@ -426,6 +426,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     live.drawer = "Preview";
     GizmoRecorder r{s, live, *doc, state.selected};
     record_brushes(r);
+    record_tile_preview(r);
     record_audio(r, frame.audio);
     live.bounds();
     auto& wires = state.wires;

@@ -66,6 +66,7 @@
 #include "scene_2d_overlay.hpp"
 #include "spline_tool.hpp"
 #include "terrain_tool.hpp"
+#include "tile_palette.hpp"
 
 namespace jage::editor {
 std::unique_ptr<Panel> make_core_panel(std::string_view id);
@@ -86,6 +87,7 @@ std::unique_ptr<Panel> make_about_panel();  // about_panel.cpp
 std::unique_ptr<Panel> make_world_audit_panel();
 std::unique_ptr<Panel> make_annotations_panel();  // annotations_panel.cpp
 std::unique_ptr<Panel> make_sprite_slicer_panel();
+std::unique_ptr<Panel> make_tile_palette_panel();
 std::unique_ptr<Panel> make_localisation_panel(); // localisation_panel.cpp
 std::unique_ptr<Panel> make_animation_panel(std::string_view id);  // animation_panels.cpp
 
@@ -579,7 +581,9 @@ public:
     void tick(Session& s, ui::Element& root, float dt) override {
         if (auto* map = root.find("road-map")) { road_window::preview(s, *map); return; }
         const bool edited = std::exchange(painted_edits_, s.edit_count()) != s.edit_count();
-        if (csg_preview_update(s, false, !scene_view(s).available()) || edited) if (ui::Element* c = root.find("viewport-canvas")) c->mark_paint_dirty();
+        const TilePalette* tp = find_tile_palette(s);
+        const bool tile_changed = tp != nullptr && std::exchange(tile_palette_rev_, tp->revision()) != tp->revision();
+        if (csg_preview_update(s, false, !scene_view(s).available()) || edited || tile_changed) if (ui::Element* c = root.find("viewport-canvas")) c->mark_paint_dirty();
         if (auto* scrub = root.find("vfx-time"); scrub && graph_preview(s).running())
             scrub->set_value(std::min(graph_preview(s).time, graph_preview(s).duration));
         show_speed(s, root, dt);
@@ -608,7 +612,8 @@ public:
         if (road_window::state(s).drag.active) return true;
         const TerrainEditing* t = scene_view(s).terrain_editing();
         const ObjectBrush* brush = find_object_brush(s);
-        return !field_drag_.empty() || scene_gizmo_dragging(s) || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking());
+        const TilePalette* tp = find_tile_palette(s);
+        return !field_drag_.empty() || scene_gizmo_dragging(s) || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking()) || (tp != nullptr && tp->dragging());
     }
     // A streamed world with nothing around the camera and nothing on its way says so, with the way back; a second of it, so loading and a fast flight show nothing.
     void show_nothing(Session& s, ui::Element& root, float dt) {
@@ -2466,6 +2471,7 @@ private:
             view.drag_held = false;
             s.set_pointer_drag_active(false);
             (void)scene_gizmo_pointer_up(s);
+            (void)tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             clear_scene_2d_snap_guides(s);
             s.take_back(drag_began_);
             drag_ = marquee_ = moved_ = gizmo_dragged_ = duplicate_on_drag_ = link_drag_ = false;
@@ -2481,6 +2487,7 @@ private:
             if (s.tool == "spline") (void)spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height);  // the tool's held drag ends too
             (void)scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             (void)object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
+            (void)tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height);
             clear_scene_2d_snap_guides(s);
             const bool had_drag = gizmo_dragged_ || drag_entity_.valid();
             s.set_pointer_drag_active(false);
@@ -2539,6 +2546,7 @@ private:
         if (s.tool == "spline" && !drag_ && ev.kind != "wheel" && spline_tool_pointer(s, ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         if (!drag_ && ev.kind != "wheel" && scene_tools(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         if (!drag_ && ev.kind != "wheel" && object_brush(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
+        if (!drag_ && ev.kind != "wheel" && tile_palette(s).pointer(ev, ev.x - r.x, ev.y - r.y, r.width, r.height)) { e.mark_paint_dirty(); return; }
         // another button changes nothing while a light's handle is held: it neither looks around nor opens the menu
         if ((ev.kind == "down" || ev.kind == "up") && ev.button != 1 && scene_gizmo_dragging(s)) return;
         if (ev.kind == "down") {
@@ -2906,6 +2914,7 @@ private:
     bool note_on_ = false;
     std::pair<bool, std::size_t> fitted_to_{false, ~std::size_t{0}};  // what the fly speed was fitted to: a streamed world, the drawn instances
     std::uint64_t painted_edits_ = 0;  // the edit count the canvas was painted for
+    std::uint64_t tile_palette_rev_ = 0;
     float last_x_ = 0, last_y_ = 0;
     float rest_ = -1;  // seconds the pointer has rested over the canvas, -1 once that was used
     scene::LocalId drag_entity_;
@@ -3343,6 +3352,7 @@ std::unique_ptr<Panel> make_panel(std::string_view id) {
     if (id == "world_audit") return make_world_audit_panel();
     if (id == "annotations") return make_annotations_panel();
     if (id == "slicer") return make_sprite_slicer_panel();
+    if (id == "tile_palette") return make_tile_palette_panel();
     if (id == "localisation") return make_localisation_panel();
     if (id == "terrain") return make_terrain_panel();
     if (id == "paint") return make_paint_panel();

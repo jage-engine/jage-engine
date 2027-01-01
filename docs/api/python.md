@@ -4771,13 +4771,14 @@ Component, version 1, 2 bytes, hash `0x75741c6b7d23c641`.
 
 ### `TileChunk2D`
 
-Component, version 1, 16 bytes, hash `0x6d0bce82861686c0`.
+Component, version 2, 160 bytes, hash `0x6d0bce82861686c0`.
 
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
 | `x` | `int` | int32 | 0 | horizontal chunk index |
 | `y` | `int` | int32 | 4 | vertical chunk index |
-| `cells` | `str` | uint64 (string hash) | 8 | 16 rows of 16 symbols from bottom left, dot means empty |
+| `cells` | `str` | uint64 (string hash) | 8 | legacy 16x16 symbol string from bottom left, dot means empty |
+| `rows` | `list[str]` | none (buffer) | 16 | 16 lines of 16 space-separated tile entries (dot empty, id or id:turn), bottom to top |
 
 ### `TileFocus2D`
 
@@ -4789,19 +4790,20 @@ Component, version 1, 8 bytes, hash `0xbfec3dac23b51f51`.
 
 ### `TileLayer2D`
 
-Component, version 1, 56 bytes, hash `0x9a1acdcb36b80c8c`.
+Component, version 2, 64 bytes, hash `0x9a1acdcb36b80c8c`.
 
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
 | `focus` | `int` | uint64 (entity id) | 0 | follow this entity's world position; empty and without a TileFocus2D uses center |
-| `tileset` | `int` | uint64 (entity id) | 8 | library of tile rule children, empty uses this entity |
-| `origin` | `Vec2` | {x, y: float32} | 16 | lower left corner of cell zero, in the scene's authored frame |
-| `center` | `Vec2` | {x, y: float32} | 24 | position to stream around without a focus, in the scene's authored frame |
-| `cell_size` | `float` | float32 | 32 | world units per square cell; min 0.001 |
-| `depth` | `float` | float32 | 36 | render depth |
-| `radius` | `int` | uint32 | 40 | resident chunks on either side of each focus; range 0 to 8 |
-| `sorting_layer` | `int` | uint32 | 44 |  |
-| `order` | `int` | int16 | 48 | sprite order within the sorting layer |
+| `tileset` | `int` | uint64 (asset id) | 8 | tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity |
+| `rule_library` | `int` | uint64 (entity id) | 16 | legacy entity holding shared TileRule2D children; empty uses this entity |
+| `origin` | `Vec2` | {x, y: float32} | 24 | lower left corner of cell zero, in the scene's authored frame |
+| `center` | `Vec2` | {x, y: float32} | 32 | position to stream around without a focus, in the scene's authored frame |
+| `cell_size` | `float` | float32 | 40 | world units per square cell; min 0.001 |
+| `depth` | `float` | float32 | 44 | render depth |
+| `radius` | `int` | uint32 | 48 | resident chunks on either side of each focus; range 0 to 8 |
+| `sorting_layer` | `int` | uint32 | 52 |  |
+| `order` | `int` | int16 | 56 | sprite order within the sorting layer |
 
 ### `TileResident2D`
 
@@ -4816,7 +4818,7 @@ Component, version 1, 24 bytes, hash `0x38895d80453091cb`.
 
 ### `TileRule2D`
 
-Component, version 1, 40 bytes, hash `0x295f1c8cee67cc99`.
+Component, version 2, 40 bytes, hash `0x295f1c8cee67cc99`.
 
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
@@ -4825,6 +4827,7 @@ Component, version 1, 40 bytes, hash `0x295f1c8cee67cc99`.
 | `sprite` | `int` | uint64 (asset id) | 16 | sprite drawn at the cell center |
 | `prefab` | `int` | uint64 (entity id) | 24 | template subtree to clone in this cell |
 | `solid` | `bool` | bool | 32 | merge this cell into the chunk's static XY body |
+| `turn` | `int` | uint8 | 33 | dihedral turn 0..7 (bits 0..1 CCW 90-deg steps, bit 2 horizontal mirror); range 0 to 7 |
 
 ### `TopDown`
 
@@ -7006,6 +7009,15 @@ No fields (a tag).
 | `texture_formats` | `texture.formats` |  | list runtime texture formats, channels and packed bytes per texel |
 | `texture_inspect` | `texture.inspect` | `path` (string) | show the selected render texture size, format and target bytes in the Inspector |
 | `texture_material_api` | `texture.material.api` |  | lists the material draws into textures (Blit with a material, a mesh into a texture), the main texture names, ABI functions and C# surface |
+| `tile_erase` | `tile.erase` | `layer` (string), `x` (number), `y` (number), `x0` (number), `y0` (number), `x1` (number), `y1` (number), `cells` (array) | clears cells on a TileLayer2D in one undo step and removes empty chunks |
+| `tile_fill` | `tile.fill` | `layer` (string), `x` (number, required), `y` (number, required), `tile` (number), `turn` (number), `stamp` (object) | flood fills connected matching cells inside the layer's used area in one undo step |
+| `tile_layer_new` | `tile.layer.new` | `name` (string), `tileset` (string), `parent` (string), `origin` (array), `cell_size` (number), `depth` (number), `sorting_layer` (number), `order` (number) | creates a TileLayer2D entity in the active scene in one undo step |
+| `tile_line` | `tile.line` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `tile` (number), `turn` (number), `stamp` (object) | draws a straight line of cells on a TileLayer2D in one undo step |
+| `tile_move` | `tile.move` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `dx` (number, required), `dy` (number, required) | moves a rectangular region of cells on a TileLayer2D by (dx, dy) in one undo step |
+| `tile_paint` | `tile.paint` | `layer` (string), `x` (number), `y` (number), `tile` (number), `turn` (number), `cells` (array), `stamp` (object) | paints one or more cells on a TileLayer2D in one undo step, creating needed chunks |
+| `tile_pick` | `tile.pick` | `layer` (string), `x` (number), `y` (number), `x0` (number), `y0` (number), `x1` (number), `y1` (number), `select` (bool) | reads the tile id and turn (or rectangular stamp) at cell coordinates on a TileLayer2D |
+| `tile_rect` | `tile.rect` | `layer` (string), `x0` (number, required), `y0` (number, required), `x1` (number, required), `y1` (number, required), `tile` (number), `turn` (number), `stamp` (object) | fills a rectangle of cells on a TileLayer2D with a tile or repeating stamp in one undo step |
+| `tile_set_new` | `tile.set.new` | `name` (string), `path` (string), `from_sheet` (string), `tiles` (array), `columns` (number), `solid` (bool), `overwrite` (bool) | creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step |
 | `tool_get` | `tool.get` |  | the active tool, the handle position and the handle space |
 | `tool_hand` | `tool.hand` |  | a left drag in the viewport pans the camera; clicks do not select |
 | `tool_move` | `tool.move` |  | the move gizmo: axis arrows, plane squares and the view-plane square at the handle position (gizmo.drag) |

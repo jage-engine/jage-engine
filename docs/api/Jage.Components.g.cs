@@ -16751,21 +16751,36 @@ namespace Jage.Components
         public static Jage.FieldRef<bool> armedField => new(0x75741c6b7d23c641UL, 1u, Jage.Native.Kind.Bool, 1);
     }
 
-    /// <summary>The TileChunk2D component. Schema version 1, 16 bytes (the engine's docs/api/components.md lists its fields).</summary>
-    [StructLayout(LayoutKind.Explicit, Size = 16)]
-    [Jage.Schema("TileChunk2D", Version = 1, Hash = 0x6d0bce82861686c0UL, Component = true)]
+    /// <summary>The TileChunk2D component. Schema version 2, 160 bytes (the engine's docs/api/components.md lists its fields).</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 160)]
+    [Jage.Schema("TileChunk2D", Version = 2, Hash = 0x6d0bce82861686c0UL, Component = true)]
     public partial struct TileChunk2D : Jage.IComponent
     {
         public static ulong TypeHash => 0x6d0bce82861686c0UL;
-        public static ulong LayoutHash => 0x40838e1daa4217fcUL;
+        public static ulong LayoutHash => 0x5ba081b6d7f4ad3bUL;
         /// <summary>horizontal chunk index</summary>
         [FieldOffset(0)] public int x;
         public static Jage.FieldRef<int> xField => new(0x6d0bce82861686c0UL, 0u, Jage.Native.Kind.I32, 1);
         /// <summary>vertical chunk index</summary>
         [FieldOffset(4)] public int y;
         public static Jage.FieldRef<int> yField => new(0x6d0bce82861686c0UL, 4u, Jage.Native.Kind.I32, 1);
-        /// <summary>16 rows of 16 symbols from bottom left, dot means empty</summary>
+        /// <summary>legacy 16x16 symbol string from bottom left, dot means empty</summary>
         [FieldOffset(8)] public Jage.StringId cells;
+        /// <summary>16 lines of 16 space-separated tile entries (dot empty, id or id:turn), bottom to top</summary>
+        [FieldOffset(16)] public Jage.DynamicBuffer<Jage.StringId> rows;
+        public static Jage.FieldRef rowsField => new(0x6d0bce82861686c0UL, 3);
+        /// <summary>Every field at its registered default; default(TileChunk2D) and the elements of a new array are all 0.</summary>
+        public TileChunk2D()
+        {
+            this = default;
+            global::System.Runtime.CompilerServices.Unsafe.Add(ref global::System.Runtime.CompilerServices.Unsafe.As<Jage.DynamicBuffer<Jage.StringId>, uint>(ref rows), 3) = 16;
+        }
+        /// <summary>The constructor System.Text.Json takes: a member the text leaves out is 0.</summary>
+        [global::System.Text.Json.Serialization.JsonConstructor, global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        public TileChunk2D(Jage.FromJson fromJson = default) { this = default; }
+        /// <summary>The property System.Text.Json matches that constructor's argument with; no text holds it.</summary>
+        [global::System.Text.Json.Serialization.JsonIgnore, global::System.Runtime.Serialization.IgnoreDataMember, global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
+        public readonly Jage.FromJson FromJson => default;
     }
 
     /// <summary>tile layers stream around this entity too: one per player of a host (manual 26, Streaming a tile layer). Schema version 1, 8 bytes (the engine's docs/api/components.md lists its fields).</summary>
@@ -16779,38 +16794,40 @@ namespace Jage.Components
         [FieldOffset(0)] public Jage.EntityRef layer;
     }
 
-    /// <summary>The TileLayer2D component. Schema version 1, 56 bytes (the engine's docs/api/components.md lists its fields).</summary>
-    [StructLayout(LayoutKind.Explicit, Size = 56)]
-    [Jage.Schema("TileLayer2D", Version = 1, Hash = 0x9a1acdcb36b80c8cUL, Component = true)]
+    /// <summary>The TileLayer2D component. Schema version 2, 64 bytes (the engine's docs/api/components.md lists its fields).</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 64)]
+    [Jage.Schema("TileLayer2D", Version = 2, Hash = 0x9a1acdcb36b80c8cUL, Component = true)]
     [Jage.NewDefaults("cell_size", "0", "1f", "radius", "0", "1")]
     public partial struct TileLayer2D : Jage.IComponent
     {
         public static ulong TypeHash => 0x9a1acdcb36b80c8cUL;
-        public static ulong LayoutHash => 0x798502c1d53aca3dUL;
+        public static ulong LayoutHash => 0x11ed8703d5f5ecc6UL;
         /// <summary>follow this entity's world position; empty and without a TileFocus2D uses center</summary>
         [FieldOffset(0)] public Jage.EntityRef focus;
-        /// <summary>library of tile rule children, empty uses this entity</summary>
-        [FieldOffset(8)] public Jage.EntityRef tileset;
+        /// <summary>tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity</summary>
+        [FieldOffset(8)] public Jage.AssetRef tileset;
+        /// <summary>legacy entity holding shared TileRule2D children; empty uses this entity</summary>
+        [FieldOffset(16)] public Jage.EntityRef rule_library;
         /// <summary>lower left corner of cell zero, in the scene's authored frame</summary>
-        [FieldOffset(16)] public Jage.Vec2 origin;
-        public static Jage.FieldRef<Jage.Vec2> originField => new(0x9a1acdcb36b80c8cUL, 16u, Jage.Native.Kind.Vec2, 2);
+        [FieldOffset(24)] public Jage.Vec2 origin;
+        public static Jage.FieldRef<Jage.Vec2> originField => new(0x9a1acdcb36b80c8cUL, 24u, Jage.Native.Kind.Vec2, 2);
         /// <summary>position to stream around without a focus, in the scene's authored frame</summary>
-        [FieldOffset(24)] public Jage.Vec2 center;
-        public static Jage.FieldRef<Jage.Vec2> centerField => new(0x9a1acdcb36b80c8cUL, 24u, Jage.Native.Kind.Vec2, 2);
+        [FieldOffset(32)] public Jage.Vec2 center;
+        public static Jage.FieldRef<Jage.Vec2> centerField => new(0x9a1acdcb36b80c8cUL, 32u, Jage.Native.Kind.Vec2, 2);
         /// <summary>world units per square cell</summary>
-        [FieldOffset(32)] [Jage.Min(0.001)] public float cell_size;
-        public static Jage.FieldRef<float> cell_sizeField => new(0x9a1acdcb36b80c8cUL, 32u, Jage.Native.Kind.F32, 1);
+        [FieldOffset(40)] [Jage.Min(0.001)] public float cell_size;
+        public static Jage.FieldRef<float> cell_sizeField => new(0x9a1acdcb36b80c8cUL, 40u, Jage.Native.Kind.F32, 1);
         /// <summary>render depth</summary>
-        [FieldOffset(36)] public float depth;
-        public static Jage.FieldRef<float> depthField => new(0x9a1acdcb36b80c8cUL, 36u, Jage.Native.Kind.F32, 1);
+        [FieldOffset(44)] public float depth;
+        public static Jage.FieldRef<float> depthField => new(0x9a1acdcb36b80c8cUL, 44u, Jage.Native.Kind.F32, 1);
         /// <summary>resident chunks on either side of each focus</summary>
-        [FieldOffset(40)] [Jage.Range(0, 8)] public uint radius;
-        public static Jage.FieldRef<uint> radiusField => new(0x9a1acdcb36b80c8cUL, 40u, Jage.Native.Kind.U32, 1);
-        [FieldOffset(44)] public uint sorting_layer;
-        public static Jage.FieldRef<uint> sorting_layerField => new(0x9a1acdcb36b80c8cUL, 44u, Jage.Native.Kind.U32, 1);
+        [FieldOffset(48)] [Jage.Range(0, 8)] public uint radius;
+        public static Jage.FieldRef<uint> radiusField => new(0x9a1acdcb36b80c8cUL, 48u, Jage.Native.Kind.U32, 1);
+        [FieldOffset(52)] public uint sorting_layer;
+        public static Jage.FieldRef<uint> sorting_layerField => new(0x9a1acdcb36b80c8cUL, 52u, Jage.Native.Kind.U32, 1);
         /// <summary>sprite order within the sorting layer</summary>
-        [FieldOffset(48)] public short order;
-        public static Jage.FieldRef<short> orderField => new(0x9a1acdcb36b80c8cUL, 48u, Jage.Native.Kind.I16, 1);
+        [FieldOffset(56)] public short order;
+        public static Jage.FieldRef<short> orderField => new(0x9a1acdcb36b80c8cUL, 56u, Jage.Native.Kind.I16, 1);
         /// <summary>Every field at its registered default; default(TileLayer2D) and the elements of a new array are all 0.</summary>
         public TileLayer2D()
         {
@@ -16841,14 +16858,14 @@ namespace Jage.Components
         [FieldOffset(16)] public ulong signature;
     }
 
-    /// <summary>The TileRule2D component. Schema version 1, 40 bytes (the engine's docs/api/components.md lists its fields).</summary>
+    /// <summary>The TileRule2D component. Schema version 2, 40 bytes (the engine's docs/api/components.md lists its fields).</summary>
     [StructLayout(LayoutKind.Explicit, Size = 40)]
-    [Jage.Schema("TileRule2D", Version = 1, Hash = 0x295f1c8cee67cc99UL, Component = true)]
+    [Jage.Schema("TileRule2D", Version = 2, Hash = 0x295f1c8cee67cc99UL, Component = true)]
     [Jage.NewDefaults("mask", "0", "256")]
     public partial struct TileRule2D : Jage.IComponent
     {
         public static ulong TypeHash => 0x295f1c8cee67cc99UL;
-        public static ulong LayoutHash => 0x9ede067fdd8422a6UL;
+        public static ulong LayoutHash => 0xd9138e0c9b42338eUL;
         /// <summary>one printable ASCII character other than dot</summary>
         [FieldOffset(0)] public Jage.StringId symbol;
         /// <summary>matching neighbours clockwise from north, 256 is the default</summary>
@@ -16861,6 +16878,9 @@ namespace Jage.Components
         /// <summary>merge this cell into the chunk's static XY body</summary>
         [FieldOffset(32)] public bool solid;
         public static Jage.FieldRef<bool> solidField => new(0x295f1c8cee67cc99UL, 32u, Jage.Native.Kind.Bool, 1);
+        /// <summary>dihedral turn 0..7 (bits 0..1 CCW 90-deg steps, bit 2 horizontal mirror)</summary>
+        [FieldOffset(33)] [Jage.Range(0, 7)] public byte turn;
+        public static Jage.FieldRef<byte> turnField => new(0x295f1c8cee67cc99UL, 33u, Jage.Native.Kind.U8, 1);
         /// <summary>Every field at its registered default; default(TileRule2D) and the elements of a new array are all 0.</summary>
         public TileRule2D()
         {
@@ -21001,11 +21021,11 @@ namespace Jage.Native
             0xe8a00bcd7c64f84cUL, 0xc8f0077452c84439UL,
             0x9062f05c02b18f83UL, 0x53d44729dc56d4d5UL,
             0x75741c6b7d23c641UL, 0xf4750078d9067ab4UL,
-            0x6d0bce82861686c0UL, 0x40838e1daa4217fcUL,
+            0x6d0bce82861686c0UL, 0x5ba081b6d7f4ad3bUL,
             0xbfec3dac23b51f51UL, 0xc25453b169566890UL,
-            0x9a1acdcb36b80c8cUL, 0x798502c1d53aca3dUL,
+            0x9a1acdcb36b80c8cUL, 0x11ed8703d5f5ecc6UL,
             0x38895d80453091cbUL, 0x3a7eb6b5be9f3a00UL,
-            0x295f1c8cee67cc99UL, 0x9ede067fdd8422a6UL,
+            0x295f1c8cee67cc99UL, 0xd9138e0c9b42338eUL,
             0xc951c995743d8208UL, 0x3cdb67043c4ba5cdUL,
             0xcd641b5f14e8f91cUL, 0x06dea06be3134befUL,
             0x2f06fb27b2a46f2bUL, 0xcf8b24107f4b9dc5UL,

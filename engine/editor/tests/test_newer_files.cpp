@@ -26,6 +26,7 @@
 #include "jage/editor/project_update.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/physics/physics.hpp"
+#include "jage/physics/tiles.hpp"
 #include "jage/platform/engine_pin.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/renderer/environment.hpp"
@@ -87,6 +88,7 @@ JAGE_TEST(newer_files, every_document_reader_refuses_a_newer_version_and_says_wh
         {"jage-part-catalog", [](const j::Value& v, const std::string&, std::string& e) { jage::animation::PartCatalog a; return jage::animation::catalog_from_json(v, a, e); }},
         {"jage-move-modifier", [](const j::Value& v, const std::string&, std::string& e) { jage::animation::MoveModifier a; std::vector<std::string> i; const bool ok = jage::animation::modifier_from_json(v, a, i); if (!i.empty()) e = i.front(); return ok; }},
         {"jage-physics-material", [](const j::Value&, const std::string& t, std::string& e) { jage::physics::MaterialValues a; std::string s; return jage::physics::parse_physics_material(t, a, s, e); }},
+        {"jage-tileset", [](const j::Value&, const std::string& t, std::string& e) { jage::physics::TileSetData a; return jage::physics::parse_tileset(t, a, e); }},
         {"jage-sound-group", [](const j::Value& v, const std::string&, std::string& e) { jage::audio::SoundGroupDesc a; return jage::audio::group_from_json(v, "", {}, a, e); }},
         {"jage-music-track", [](const j::Value& v, const std::string&, std::string& e) { jage::audio::MusicTrackDesc a; return jage::audio::track_from_json(v, "", {}, a, e); }},
         {"jage-audio-mixer", [](const j::Value& v, const std::string&, std::string& e) { return jage::audio::engine().load_mixer(v, e); }},

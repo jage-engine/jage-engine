@@ -3508,13 +3508,14 @@ held stance requests sampled alongside CharacterCommand
 
 ## TileChunk2D
 
-Version 1, 16 bytes, in the chunk packages of server and client.
+Version 2, 160 bytes, in the chunk packages of server and client.
 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
 | x | i32 | `0` |  |  | horizontal chunk index |
 | y | i32 | `0` |  |  | vertical chunk index |
-| cells | string | `""` |  |  | 16 rows of 16 symbols from bottom left, dot means empty |
+| cells | string | `""` |  |  | legacy 16x16 symbol string from bottom left, dot means empty |
+| rows | buffer of string | `[]` |  |  | 16 lines of 16 space-separated tile entries (dot empty, id or id:turn), bottom to top |
 
 ## TileFocus2D
 
@@ -3528,12 +3529,13 @@ tile layers stream around this entity too: one per player of a host (manual 26, 
 
 ## TileLayer2D
 
-Version 1, 56 bytes, in the chunk packages of server and client.
+Version 2, 64 bytes, in the chunk packages of server and client.
 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
 | focus | entityRef | `"0"` |  |  | follow this entity's world position; empty and without a TileFocus2D uses center |
-| tileset | entityRef | `"0"` |  |  | library of tile rule children, empty uses this entity |
+| tileset | assetRef | `"0"` |  |  | tile set file (*.tileset.json); empty uses TileRule2D children on rule_library or this entity |
+| rule_library | entityRef | `"0"` |  |  | legacy entity holding shared TileRule2D children; empty uses this entity |
 | origin | vec2 | `[   0.0,   0.0 ]` |  |  | lower left corner of cell zero, in the scene's authored frame |
 | center | vec2 | `[   0.0,   0.0 ]` |  |  | position to stream around without a focus, in the scene's authored frame |
 | cell_size | f32 | `1.0` | min 0.001  |  | world units per square cell |
@@ -3555,7 +3557,7 @@ Version 1, 24 bytes, in the chunk packages of server and client.
 
 ## TileRule2D
 
-Version 1, 40 bytes, in the chunk packages of server and client.
+Version 2, 40 bytes, in the chunk packages of server and client.
 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
@@ -3564,6 +3566,7 @@ Version 1, 40 bytes, in the chunk packages of server and client.
 | sprite | assetRef | `"0"` |  |  | sprite drawn at the cell center |
 | prefab | entityRef | `"0"` |  |  | template subtree to clone in this cell |
 | solid | bool | `false` |  |  | merge this cell into the chunk's static XY body |
+| turn | u8 | `0` | min 0 max 7  |  | dihedral turn 0..7 (bits 0..1 CCW 90-deg steps, bit 2 horizontal mirror) |
 
 ## TopDown
 

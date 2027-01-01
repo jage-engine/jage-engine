@@ -53,6 +53,7 @@
 #include "jage/platform/termination.hpp"
 #include "jage/platform/thread.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/assets/sprite.hpp"
 #include "jage/player/annotate.hpp"
 #include "jage/player/player.hpp"
 #include "jage/renderer/renderer.hpp"
@@ -64,6 +65,7 @@
 #include "spline_tool.hpp"
 #include "start_window.hpp"
 #include "terrain_tool.hpp"
+#include "tile_palette.hpp"
 
 namespace jage::editor {
 namespace {
@@ -120,6 +122,33 @@ void read_annotation_picture(const std::string& path, std::uint32_t& width, std:
         }
         std::uint8_t* dst = &rgba[(static_cast<std::size_t>(y) * width + x) * 4];
         for (int c = 0; c < 4; ++c) dst[c] = static_cast<std::uint8_t>(acc[c] / std::max(1u, n));
+    }
+}
+
+void read_sprite_thumbnail(const std::string& path, const assets::SpriteRect& rect, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba) {
+    constexpr std::uint32_t kThumb = 48;
+    std::vector<std::uint8_t> bytes;
+    assets::Image img;
+    std::string error;
+    if (!platform::read_file(path, bytes) || !assets::decode_image_rgba8(bytes, img, error) || img.width == 0 || img.height == 0) return;
+    const std::uint32_t rx = std::min(rect.x, img.width - 1);
+    const std::uint32_t rw = rect.width > 0 ? std::min(rect.width, img.width - rx) : (img.width - rx);
+    const std::uint32_t rh = rect.height > 0 ? std::min(rect.height, img.height) : img.height;
+    const std::uint32_t top_y = rect.y + rh <= img.height ? (img.height - rect.y - rh) : 0;
+    const std::uint32_t ch = std::min(rh, img.height - top_y);
+    if (rw == 0 || ch == 0) return;
+    const float scale = std::min(static_cast<float>(kThumb) / static_cast<float>(rw), static_cast<float>(kThumb) / static_cast<float>(ch));
+    width = std::max(1u, core::saturate_cast<std::uint32_t>(std::round(static_cast<float>(rw) * scale)));
+    height = std::max(1u, core::saturate_cast<std::uint32_t>(std::round(static_cast<float>(ch) * scale)));
+    rgba.resize(static_cast<std::size_t>(width) * height * 4);
+    for (std::uint32_t y = 0; y < height; ++y) {
+        const std::uint32_t sy = top_y + std::min(ch - 1, (y * ch) / height);
+        for (std::uint32_t x = 0; x < width; ++x) {
+            const std::uint32_t sx = rx + std::min(rw - 1, (x * rw) / width);
+            const std::uint8_t* src = &img.pixels[(static_cast<std::size_t>(sy) * img.width + sx) * 4];
+            std::uint8_t* dst = &rgba[(static_cast<std::size_t>(y) * width + x) * 4];
+            for (int c = 0; c < 4; ++c) dst[c] = src[c];
+        }
     }
 }
 }  // namespace
@@ -330,6 +359,33 @@ bool EditorImageProvider::resolve(std::string_view source, ui::TextureRef& out, 
             pending_.push_back(std::move(pend));
         }
         out = it->second;
+        return out.key != 0;
+    }
+    if (source.starts_with("sprite:")) {
+        if (session_.assets() == nullptr) return false;
+        const assets::AssetId sid = assets::AssetId::parse(source.substr(7));
+        if (!sid.valid()) return false;
+        assets::SpriteInfo info;
+        std::string full;
+        {
+            const auto lock = session_.asset_lock();
+            if (!assets::read_sprite(*session_.assets(), sid, info)) return false;
+            const auto rec = session_.assets()->find(info.texture);
+            if (!rec) return false;
+            full = platform::join(session_.assets()->assets_dir(), rec->path);
+        }
+        platform::FileInfo file;
+        if (!platform::stat(full, file) || file.directory) return false;
+        PreviewAsync::Ready picture;
+        picture.key = core::fnv1a64(source) | 1u;
+        const std::string fp_key = std::to_string(file.size) + " " + std::to_string(file.modified_ns) + " " +
+                                   std::to_string(info.def.rect.x) + " " + std::to_string(info.def.rect.y) + " " +
+                                   std::to_string(info.def.rect.width) + " " + std::to_string(info.def.rect.height);
+        picture.fingerprint = core::fnv1a64(fp_key) | 1u;
+        MaterialSlot& slot = annotation_refs_[picture.key];
+        const assets::SpriteRect rect = info.def.rect;
+        draw_beside(slot, std::move(picture), "sprite-thumb", [full, rect](PreviewPicture& p) { read_sprite_thumbnail(full, rect, p.width, p.height, p.rgba); });
+        out = slot.ref;
         return out.key != 0;
     }
     if (source.starts_with("sheet:")) return thumbs_.resolve(source.substr(6), 1024, out, true);
@@ -2085,6 +2141,15 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             if (session_.tool == "spline" && !e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && spline_tool_key(session_, e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && (!e.mods.super || e.key == platform::Key::Backspace) && !e.mods.alt && scene_keys(w) && scene_tools(session_).key(e.key)) { w->dirty = true; return true; }
             if (!e.mods.control && !e.mods.super && !e.mods.alt && scene_keys(w) && object_brush(session_).key(e.key, e.mods.shift)) { w->dirty = true; return true; }
+            if (!e.mods.alt &&
+                (w->doc == nullptr || w->doc->focused() == nullptr || !w->doc->focused()->text_field()) &&
+                (hovered_panel_ == "tile_palette" ||
+                 (session_.camera.mode_2d && (session_.tool == kTileTool || layout_.contains("tile_palette")) &&
+                  (scene_keys(w) || (w->doc != nullptr && w->doc->focused() == nullptr)))) &&
+                tile_palette(session_).key(e.key, e.mods.shift, e.mods.super || e.mods.control)) {
+                w->dirty = true;
+                return true;
+            }
             if (session_.camera.mode_2d && !session_.playing() && !session_.selection().empty() && !e.mods.control && !e.mods.super && !e.mods.alt &&
                 (w->doc == nullptr || w->doc->focused() == nullptr || !w->doc->focused()->text_field()) &&
                 (scene_keys(w) || (w->doc != nullptr && w->doc->focused() == nullptr)) &&
@@ -2198,6 +2263,7 @@ bool EditorApp::frame(float dt) {
         scripting::bindings::retry_ui_fonts();
     }
     if (!game.annotate_overlay_open()) session_.tick(session_.playing() ? std::min(dt, 0.1f) : dt);  // a frame after an idle wait that starts play mode steps the game at most 0.1 s
+    if (find_tile_palette(session_) != nullptr) tile_palette(session_).tick();
     scene_view(session_).finish_pick();
     sync_schema_panels();
     sync_game_view();
@@ -2487,6 +2553,7 @@ double EditorApp::idle_wait() const {
     }
     if (const SceneTools* tools = find_scene_tools(session_); tools != nullptr && tools->waiting()) return 0;  // also under another tab and without a window
     if (const ObjectBrush* brush = find_object_brush(session_); brush != nullptr && brush->waiting()) return 0;
+    if (const TilePalette* tp = find_tile_palette(session_); tp != nullptr && tp->fill_pending()) return 0;
     if (std::size_t done = 0, total = 0; session_.play_ready()) return session_.play_waits_for_debugger() ? 1.0 / 4 : scene_view(session_).preparing(done, total) ? 1.0 / 30 : 0;  // its line counts
     if (scene_menu_due_) return 0;
     if (session_.commands_wait() || streams_closing()) return 1.0 / 60;

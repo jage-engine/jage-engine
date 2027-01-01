@@ -450,7 +450,9 @@ private:
         std::uint64_t holds = 0, clock = 0, globals = 0, texts = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
-        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false, overlay_tiles = true;
+        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false, overlay_tiles = true, dim_other_layers = false;
+        std::uint32_t active_tile_layer = 0;
+        std::uint64_t tileset_rev = 0;
         int game_pixels_zoom = 0;
         float gp_cam[3] = {};
         std::string game_pixels_preset;

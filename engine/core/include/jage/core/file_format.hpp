@@ -27,6 +27,7 @@ inline constexpr FileFormat kFileFormats[] = {
     {"jage-diffusion-profile", 1, ""},
     {"jage-cloth", 1, ""},
     {"jage-physics-material", 1, ""},
+    {"jage-tileset", 1, ""},
     {"jage-anim-graph", 1, ""},
     {"jage-avatar", 1, ""},
     {"jage-avatar-mask", 1, ""},

@@ -763,7 +763,7 @@ PickerItems asset_items(Session& s, const FieldRef& f) {
     static constexpr TagFiles kFiles[] = {{"mesh", "", "mesh:"}, {"material", ".material.json", "material:"}, {"prefab", ".prefab", ""}, {"scene", ".scene", ""}, {"anim_graph", ".animgraph.json", ""},
         {"avatar", ".avatar.json", ""}, {"clip", ".clip.json", "clip:"}, {"particles", ".particles.json", ""}, {"vfxgraph", ".vfxgraph.json", ""}, {"point_cache", ".pointcache", ""}, {"sound_group", ".soundgroup.json", ""}, {"audio_mixer", ".mixer.json", ""}, {"surface_table", ".surfacetable.json", ""}, {"effect_chain", ".effectchain.json", ""},
         {"cloth", ".cloth.json", ""}, {"volume-profile", ".volume.json", ""}, {"render_texture", ".rendertexture.json", ""}, {"reflection_probe", ".probe", ""}, {"physics_material", ".physicsmaterial.json", ""},
-        {"pose_database", ".posedb.json", ""}, {"avatar_mask", ".avatarmask.json", ""}, {"move_modifier", ".movemod.json", ""}};
+        {"pose_database", ".posedb.json", ""}, {"avatar_mask", ".avatarmask.json", ""}, {"move_modifier", ".movemod.json", ""}, {"tileset", ".tileset.json", ""}};
     for (const TagFiles& t : kFiles) {
         if (core::fnv1a64(t.tag) != f.field->type) continue;
         for (const assets::AssetRecord& r : db->records()) {
@@ -1353,7 +1353,7 @@ std::string picker_title(const FieldRef& f) {
 }
 
 std::string asset_tag_title(std::uint64_t tag) {
-    static constexpr std::string_view kTags[] = {"mesh", "material", "sprite", "prefab", "scene", "ui_markup", "stylesheet", "panel_settings", "diffusion-profile", "cloth", "volume-profile", "render_texture", "cubemap", "reflection_probe", "anim_graph", "avatar", "clip", "part_catalog", "particles", "sound_group", "audio_mixer", "physics_material", "surface_table", "effect_chain", "impulse_response", "light_profile", "pose_database", "avatar_mask", "move_modifier"};
+    static constexpr std::string_view kTags[] = {"mesh", "material", "sprite", "prefab", "scene", "ui_markup", "stylesheet", "panel_settings", "diffusion-profile", "cloth", "volume-profile", "render_texture", "cubemap", "reflection_probe", "anim_graph", "avatar", "clip", "part_catalog", "particles", "sound_group", "audio_mixer", "physics_material", "surface_table", "effect_chain", "impulse_response", "light_profile", "pose_database", "avatar_mask", "move_modifier", "tileset"};
     std::string name;
     for (const std::string_view t : kTags) if (core::fnv1a64(t) == tag) name = t;
     for (int k = 0; name.empty() && k <= static_cast<int>(assets::Kind::Other); ++k) if (const std::string_view n = assets::kind_name(static_cast<assets::Kind>(k)); core::fnv1a64(n) == tag) name = n;

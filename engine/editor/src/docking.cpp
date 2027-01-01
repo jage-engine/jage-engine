@@ -24,6 +24,7 @@ constexpr PanelInfo kPanels[] = {
     {"road_profile", "Height Profile", "", true},
     {"roads", "Roads", "", true},
     {"slicer", "Sprite Slicer", "", true},
+    {"tile_palette", "Tile Palette", "", true},
 };
 using core::json::Array;
 using core::json::Object;

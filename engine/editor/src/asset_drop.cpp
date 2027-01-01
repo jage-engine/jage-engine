@@ -46,7 +46,7 @@ std::string file_stem(std::string_view path) { path = path.substr(path.rfind('/'
 Value triple(const std::array<float, 3>& v) { return Value(Array{Value(static_cast<double>(v[0])), Value(static_cast<double>(v[1])), Value(static_cast<double>(v[2]))}); }
 
 // the tags of schema fields that name an asset, as their types hash them; "-" and "_" left out equals the file type before ".json"
-constexpr std::string_view kTags[] = {"mesh", "material", "prefab", "scene", "diffusion-profile", "volume-profile", "cubemap", "reflection_probe", "anim_graph", "avatar", "clip", "part_catalog", "particles", "sound_group", "audio_mixer", "physics_material", "surface_table", "effect_chain", "move_modifier"};
+constexpr std::string_view kTags[] = {"mesh", "material", "prefab", "scene", "diffusion-profile", "volume-profile", "cubemap", "reflection_probe", "anim_graph", "avatar", "clip", "part_catalog", "particles", "sound_group", "audio_mixer", "physics_material", "surface_table", "effect_chain", "move_modifier", "tileset"};
 std::string plain(std::string_view name) { std::string out; for (const char c : name) if (c != '-' && c != '_') out.push_back(c); return out; }
 
 bool load_model(const assets::AssetRecord& r, assets::Model& m) {

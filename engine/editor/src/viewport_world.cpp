@@ -94,6 +94,7 @@
 #include "sequence_preview.hpp"
 #include "streamed_world.hpp"
 #include "terrain_tool.hpp"
+#include "tile_palette.hpp"
 
 namespace jage::editor {
 namespace {
@@ -862,6 +863,11 @@ SceneView::Key SceneView::key() const {
         if (gp.active) { k.gp_cam[0] = gp.view_camera.x; k.gp_cam[1] = gp.view_camera.y; k.gp_cam[2] = gp.view_camera.ortho_size; }
     }
     k.overlay_tiles = s_.view_overlays.tiles;
+    if (const TilePalette* tp = find_tile_palette(s_)) {
+        k.dim_other_layers = tp->dim_other_layers;
+        k.active_tile_layer = tp->active_layer.value;
+    }
+    k.tileset_rev = physics::tileset_revision();
     k.clean = clean_;
     k.neutral = s_.view_neutral && mode.post && !mode.own;
     k.exposure = c.exposure; k.post = c.post; k.ev100 = c.ev100;
@@ -3151,6 +3157,19 @@ bool SceneView::draw_in_frame(std::string& error) {
             edit_tile_error_.clear();
         }
         if (edit_tile_stats_.loaded > 0 || edit_tile_stats_.unloaded > 0) hold_hidden(*world);
+        const TilePalette* tp = find_tile_palette(s_);
+        const bool dim_others = tp != nullptr && tp->dim_other_layers && tp->active_layer.valid();
+        const ecs::Entity active_ent = dim_others ? edit_mirror(s_).entity(tp->active_layer) : ecs::Entity{};
+        ecs::Query rq(*world, ecs::QueryDesc{{ecs::type_id<physics::TileResident2D>()}, {}, {}, {}, false});
+        for (const ecs::ChunkView& ch : rq.chunks()) {
+            const auto res = ch.get_read<physics::TileResident2D>();
+            for (std::uint32_t i = 0; i < ch.count; ++i) {
+                const float alpha = (dim_others && active_ent.valid() && res[i].layer.id != active_ent.id()) ? 0.35f : 1.0f;
+                for (const schema::EntityRef child : ecs::children_of(*world, ch.entities()[i])) {
+                    if (auto* sr = world->get<renderer::SpriteRenderer>(ecs::Entity::from_id(child.id))) sr->color.a = alpha;
+                }
+            }
+        }
     }
     renderer_->render(*world, g, scene, rs);
     if (sampled.valid()) {

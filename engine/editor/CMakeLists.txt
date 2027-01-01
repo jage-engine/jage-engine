@@ -22,7 +22,7 @@ target_link_libraries(jage_editor PUBLIC jage::trace jage::file_transactions jag
 target_link_libraries(jage_editor PRIVATE jage::sequencer jage::roads)
 target_sources(jage_editor PRIVATE src/names_elsewhere.cpp src/terms_window.cpp src/terms_language.cpp)
 target_link_libraries(jage_editor PRIVATE jage::framework)  # the screen reader's announcements for the terms window
-target_sources(jage_editor PRIVATE src/file_questions.cpp src/about_panel.cpp src/start_picture.cpp src/start_window.cpp src/scene_2d_overlay.cpp)
+target_sources(jage_editor PRIVATE src/file_questions.cpp src/about_panel.cpp src/start_picture.cpp src/start_window.cpp src/scene_2d_overlay.cpp src/tile_palette.cpp src/tile_palette_panel.cpp)
 jage_apply_warnings(jage_editor)
 # the tour's steps and the panels' chapters where an install has them (share/jage/editor, manual 14 "The tour")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/data/tour.json" "${JAGE_BINARY_ROOT}/share/jage/editor/tour.json" COPYONLY)
