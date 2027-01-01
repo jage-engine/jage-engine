@@ -6247,7 +6247,7 @@ No fields (a tag).
 | `model_info` | `jage model-info` | print the meshes, materials, nodes and clips of a glTF, FBX, OBJ or model intermediate |
 | `nav` | `jage nav` | navigation: tile sets, bakes, paths, rays and the search bench (manual 47) |
 | `net` | `jage net` | the transport: run a host, connect a client, issue a connect token, simulate network profiles, measure a server under load, query a host's stats |
-| `network` | `jage network` | import surveyed roads, check a network, show changes, list credits, build its streets or barriers |
+| `network` | `jage network` | import surveyed roads, check a network, show changes, list credits, build streets, barriers or railway routes |
 | `new` | `jage new` | create a game project from a template: a boot scene, a C# behaviour, an input action, a UI label, a test, an agent guide; --framework adds main, options and pause menus to a template without menus of its own (coop brings its own); --check says whether it would start and writes nothing; after -- the name is read as typed |
 | `notices` | `jage notices` | print the licence texts of every third-party dependency in this build (jage build ships the ones a game contains as THIRD_PARTY_NOTICES.txt) |
 | `occlusion` | `jage occlusion` | check sealed cells and portals along a camera path against the scene sun or a range of heights and headings |
@@ -6791,6 +6791,7 @@ No fields (a tag).
 | `roads_photograph` | `roads.photograph` | `file` (string), `corners` (array), `show` (bool), `strength` (number) | Place a photograph in the road view |
 | `roads_tool` | `roads.tool` | `tool` (string), `kind` (string), `snap` (string), `cut` (bool) | Choose a road tool and snapping |
 | `roads_top` | `roads.top` | `top` (bool) | Toggle between the scene and road plan |
+| `roads_train` | `roads.train` | `seconds` (number, required) | Set the railway preview time |
 | `run_finish` | `run.finish` | `out` (string, required) | ends the play-mode recording and writes it into a recording directory |
 | `run_input` | `run.input` | `op` (string, required), `entity` (string), `component` (string), `value` (object), `components` (object) | records an external input (set, create, destroy, enable, disable, add, remove) into the play-mode world; it applies at the next step |
 | `run_record` | `run.record` | `scenario` (string), `out` (string), `steps` (number), `seed` (number), `entities` (number), `hz` (number), `epoch` (string), `params` (object), `execution` (string), `inputs` (array), `keyframe_every` (number), `hash_every` (number), `datasets` (array) | records a scenario run with its external inputs into a recording (manifest, input log, keyframes), or starts recording the play-mode clock |
