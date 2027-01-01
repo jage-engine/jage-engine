@@ -390,6 +390,7 @@ void Settings::reset(std::string_view filter) {
 
 void Settings::on_changed(std::string filter, Listener listener) { listeners_.emplace_back(std::move(filter), std::move(listener)); }
 void Settings::on_applied(Listener listener) { applied_ = std::move(listener); }
+void Settings::on_default(Listener listener) { defaulted_ = std::move(listener); }
 
 void Settings::restore_simulation(const SettingTexts* replay) {
     if (replay) replay_ = *replay;

@@ -87,6 +87,7 @@ bool load(std::string& error) {
     if (!registry->install(json, error, s.standard.get())) return false;
     registry->on_changed({}, [](std::string_view key) { report(Changed, key); });
     registry->on_applied([](std::string_view key) { report(Applied, key); });
+    registry->on_default([](std::string_view key) { report(Read, key); });
     s.registry = std::move(registry);
     return true;
 }

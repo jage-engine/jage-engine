@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <utility>
 
 namespace {
 using namespace jage;
@@ -379,6 +380,62 @@ JAGE_TEST(standard, a_tier_set_back_to_its_default_is_chosen_by_the_game_again) 
     JAGE_CHECK(game.set_back_to("medium") && game.quality.save_recommendation("low"));
     game.draw_with("low");
     JAGE_CHECK(game.pick("high") && game.set_back_to("low") && game.next() == "low, chosen by the game");
+}
+
+// Bug: a hardware test that recommended the tier it drew last left the row's old default until something else changed.
+JAGE_TEST(standard, the_row_shows_a_recommended_tier_as_its_default_in_the_next_frame) {
+    TierStarts game;
+    JAGE_CHECK(game.in_settings([&](Settings& s) {
+        const auto* row = s.find("graphics.tier");
+        const auto shows = [&](std::string_view tier) { return row != nullptr && setting_text(row->desc, row->desc.initial) == tier && setting_text(row->desc, row->value) == "low"; };
+        std::string told;
+        s.on_default([&](std::string_view key) { told += std::string(key) + " "; });
+        game.draw_with("low");
+        s.frame(0.016);
+        JAGE_CHECK(shows("high") && !told.contains("graphics.tier"));
+        told.clear();
+        JAGE_CHECK(game.quality.save_recommendation("low"));
+        s.frame(0.016);
+        std::printf("    the row shows %s as its default, told of: %s\n", row != nullptr ? setting_text(row->desc, row->desc.initial).c_str() : "nothing", told.c_str());
+        return shows("low") && told == "graphics.tier ";
+    }));
+}
+
+// Bug: a hardware test that recommended the tier a check had lowered the size of left that size as the default, so a player who picked it saved nothing.
+JAGE_TEST(standard, the_scales_row_shows_the_recommended_tiers_own_scale_in_the_next_frame) {
+    TierStarts game;
+    JAGE_CHECK(game.check_ends_at("low", 0.6));
+    JAGE_CHECK(game.in_settings([&](Settings& s) {
+        const auto* row = s.find("display.render_scale");
+        const auto by_default = [&] { const auto* v = row != nullptr ? std::get_if<double>(&row->desc.initial) : nullptr; return v != nullptr ? *v : 0.0; };
+        const double lowered = by_default(), own = game.quality.tier_scale("low");
+        JAGE_CHECK(game.quality.save_recommendation("low"));
+        s.frame(0.016);
+        std::printf("    the scale by default: %.2f, after the hardware test %.2f, the tier's own %.2f\n", lowered, by_default(), own);
+        JAGE_CHECK(std::abs(lowered - 0.6) < 1e-6 && std::abs(own - 0.6) > 0.01 && std::abs(by_default() - own) < 1e-6);
+        return s.set("display.render_scale", "0.6", game.error);
+    }));
+    renderer::QualitySettings later;
+    later.configure({}, game.file, "device", true);
+    JAGE_CHECK(later.active().tier == "low" && later.active().settings.render_scale == 0.6f);
+}
+
+// Bug: a handler that picked another tier while the rows followed a change left the tier before it as the default of the rows behind.
+JAGE_TEST(standard, a_tier_picked_in_a_change_handler_gives_every_row_its_default) {
+    TierStarts game;
+    StandardOptions options;
+    options.quality = &game.quality;
+    StandardSettings standard(options);
+    Settings s;
+    JAGE_CHECK(s.install(R"({"format":"jage-settings","version":1,"settings":[],"quality_keys":["vegetation.density"]})", game.error, &standard));
+    bool picked = false;
+    s.on_changed("display.render_scale", [&](std::string_view) { if (!std::exchange(picked, true)) JAGE_CHECK(s.set("graphics.tier", "medium", game.error)); });
+    game.draw_with("low");
+    s.frame(0.016);
+    const auto* row = s.find("graphics.vegetation.density");
+    const auto* density = row != nullptr ? std::get_if<double>(&row->desc.initial) : nullptr;
+    std::printf("    the handler %s, the density by default: %.2f\n", picked ? "picked medium" : "was not called", density != nullptr ? *density : 0.0);
+    JAGE_CHECK(picked && density != nullptr && std::abs(*density - 0.75) < 1e-6);
 }
 
 JAGE_TEST(standard, a_scale_the_first_start_lowered_installs_and_shows_its_step) {

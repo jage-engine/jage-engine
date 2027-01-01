@@ -52,9 +52,9 @@ public:
     [[nodiscard]] bool tier_is_default() const noexcept { return forced_tier_.empty() && player_tier_.empty() && tier_request_version_ == 0; }
     [[nodiscard]] const Advice& advice() const noexcept { return ended_advice_; }  // of the last check that has ended
     // Takes the advice of an ended check for the next resolve_change of its tier. `run_scale`: what this run draws at instead, 0 the tier's own.
-    void advise(Advice advice, std::optional<double> run_scale = {}) { ended_advice_ = advice; advice_ = std::move(advice); run_scale_ = run_scale; advised_ = true; }
+    void advise(Advice advice, std::optional<double> run_scale = {}) { ended_advice_ = advice; advice_ = std::move(advice); run_scale_ = run_scale; advised_ = true; ++advice_version_; }
     // The choice of a check still under way: this run draws with it, and advice() stays.
-    void advise_meanwhile(Advice advice) { advice_ = std::move(advice); run_scale_.reset(); advised_ = true; }
+    void advise_meanwhile(Advice advice) { advice_ = std::move(advice); run_scale_.reset(); advised_ = true; ++advice_version_; }
     [[nodiscard]] bool save_recommendation(std::string_view tier);
     [[nodiscard]] double tier_scale(std::string_view tier) const;  // what a tier draws at without an advice
     // Nobody chose what `tier` draws at: no key or lock of the game, the player or the command line, and no render_scale of the project's.
@@ -79,6 +79,7 @@ public:
     [[nodiscard]] const QualityResolution& active() const noexcept { return active_; }
     [[nodiscard]] const ResolvedFeature* get(std::string_view key) const;
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    [[nodiscard]] std::uint64_t advice_version() const noexcept { return advice_version_; }  // each advice taken, whether or not its tier is another
     [[nodiscard]] bool adapter_changed() const noexcept { return adapter_changed_; }
     [[nodiscard]] const std::string& refusal() const noexcept { return refusal_; }  // why the last set, lock, set_tier or save answered false
 
@@ -99,6 +100,7 @@ private:
     std::string player_tier_, project_tier_, forced_tier_, saved_profile_;
     std::string profile_, family_, tier_, platform_, file_, adapter_, refusal_;
     Advice advice_, ended_advice_;     // advice_: what this run draws with, also of a check under way
+    core::json::Value kept_advice_;    // the file's recommended_* members where no game runs: no advice of this run, save() writes them back
     std::optional<double> run_scale_;  // of this run, where the saved advice holds another size for the next start
     bool advised_ = false;  // this run follows the advice
     bool tier_free_ = true;
@@ -106,7 +108,7 @@ private:
     std::vector<std::string> locks_;
     mutable std::vector<std::string> warnings_;
     QualityResolution requested_, active_, published_;
-    std::uint64_t generation_ = 0, live_request_version_ = 0, tier_request_version_ = 0, in_flight_tier_version_ = 0;
+    std::uint64_t generation_ = 0, advice_version_ = 0, live_request_version_ = 0, tier_request_version_ = 0, in_flight_tier_version_ = 0;
 };
 
 // What `jage quality report` resolves, shared with the Python surface (manual 20, "Render settings").

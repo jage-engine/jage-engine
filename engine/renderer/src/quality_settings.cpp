@@ -61,6 +61,7 @@ void QualitySettings::configure(const QualityRequest& q, std::string_view file, 
     has_capabilities_ = q.capabilities != nullptr;
     if (has_capabilities_) capabilities_ = *q.capabilities;
     advice_ = {};
+    kept_advice_ = Value(Object{});
     run_scale_.reset();
     advised_ = false;
     player_tier_.clear();
@@ -218,7 +219,10 @@ void QualitySettings::read() {
         return;
     }
     if (adapter_.empty()) adapter_ = adapter->as_string();
-    if (profile_.empty() && !has_capabilities_) saved_profile_ = profile->as_string();
+    if (profile_.empty() && !has_capabilities_) {
+        saved_profile_ = profile->as_string();
+        for (const auto& [key, value] : doc.as_object()) if (key.starts_with("recommended_")) kept_advice_.set(key, value);
+    }
     if (const auto* selection = doc.find("tier")) {
         const auto offered = tiers();
         if (selection->type() == Type::String && std::find(offered.begin(), offered.end(), selection->as_string()) != offered.end())
@@ -374,7 +378,10 @@ bool QualitySettings::save_recommendation(std::string_view tier) {
     const std::optional<double> drawn = std::exchange(run_scale_, std::nullopt);
     const bool followed = std::exchange(advised_, true);
     ended_advice_ = advice_ = {std::string(tier)};
-    if (save()) return true;
+    if (save()) {
+        ++advice_version_;
+        return true;
+    }
     advised_ = followed;
     advice_ = std::move(previous);
     ended_advice_ = std::move(ended);
@@ -402,6 +409,8 @@ bool QualitySettings::save() {
     if (!ended.tier.empty()) {
         doc.set("recommended_tier", Value(ended.tier));
         doc.set("recommended_measure", Value(kAdviceMeasure));
+    } else if (kept_advice_.type() == Type::Object) {
+        for (const auto& [key, value] : kept_advice_.as_object()) doc.set(key, value);
     }
     if (ended.render_scale > 0) doc.set("recommended_scale", Value(ended.render_scale));
     if (ended.pixels > 0) doc.set("recommended_pixels", Value(static_cast<std::int64_t>(ended.pixels)));

@@ -32,7 +32,7 @@ class Standard(unittest.TestCase):
         settings = data["settings"]
         settings["framework"] = True
         settings["player"]["product_name"] = home.name
-        settings.setdefault("quality", {})["tiers"] = {"harbour": {"base": "low"}}
+        settings.setdefault("quality", {})["tiers"] = {"harbour": {"base": "low", "shadows.enabled": False}}
         config.write_text(json.dumps(data), encoding="utf-8")
         folder = self.project / "assets/settings"
         folder.mkdir(exist_ok=True)
@@ -57,10 +57,26 @@ class Standard(unittest.TestCase):
         self.assertIn("harbour", [v["value"] for v in tier["choices"]])
         self.settings("set", "graphics.tier", "harbour")
         self.assertEqual(self.settings("get", "graphics.tier")["value"], "harbour")
-        self.settings("set", "graphics.shadows.enabled", "false")
-        self.assertFalse(self.settings("get", "graphics.shadows.enabled")["value"])
+        self.settings("set", "graphics.shadows.enabled", "true")
+        self.assertTrue(self.settings("get", "graphics.shadows.enabled")["value"])
         self.settings("reset", "graphics.tier")
         self.assertEqual(self.settings("get", "graphics.tier")["value"], tier["default"])
+
+    def test_a_measured_tier_outlives_a_change_without_a_game(self):
+        """A setting changed or reset with no game running dropped what the first start's check had saved."""
+        self.settings("set", "graphics.tier", "harbour")
+        [file] = Path(self.env["JAGE_USER_DATA_DIR"]).rglob("graphics.json")
+        measured = dict(recommended_tier="low", recommended_measure=3, recommended_scale=0.75, recommended_size="kept",
+                        recommended_pixels=2073600, recommended_ms=21.5)
+        saved = json.loads(file.read_text(encoding="utf-8"))
+        file.write_text(json.dumps(dict(saved, profile="desktop", **measured)), encoding="utf-8")
+        for change in (("set", "graphics.shadows.enabled", "true"), ("reset", "graphics.tier")):
+            self.settings(*change)
+            left = json.loads(file.read_text(encoding="utf-8"))
+            self.assertEqual({k: v for k, v in left.items() if k.startswith("recommended_")}, measured, change)
+            self.assertEqual(left["profile"], "desktop")
+            self.assertIn("shadows.enabled", left["keys"])
+        self.assertNotIn("tier", left)
 
     def test_platform_rows(self):
         rows = {r["key"]: r for r in self.settings("list", "--profile", "phone") if r["visible"]}
@@ -95,7 +111,11 @@ class Standard(unittest.TestCase):
             path.unlink()
         (self.project / "source/Game.cs").write_bytes(Path(__file__).with_name("StandardGame.cs").read_bytes())
         self.run_cli("script", "build", self.project)
-        self.run_cli("play", self.project, "--headless", "--frames", "2", "--fixed-hz", "60", "--fail-on", "error")
+        p = subprocess.run([cli, "play", self.project, "--headless", "--frames", "2", "--fixed-hz", "60", "--fail-on", "error"],
+                           env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        # a handle fetched before the tier changed names the new tier's default
+        self.assertIn("shadows by default: True, then False", p.stdout)
 
 
 if __name__ == "__main__":

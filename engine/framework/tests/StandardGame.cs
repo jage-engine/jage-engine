@@ -25,5 +25,10 @@ public sealed class Game : IGame
 
         if (Settings.DisplaySeconds != 0 || Settings.Choice("display.mode").Value != "windowed")
             Log.Error("game", "Display was not restored");
+
+        var shadows = Settings.Bool("graphics.shadows.enabled");
+        bool before = shadows.Default;
+        shadows.Changed += _ => Log.Info("game", $"shadows by default: {before}, then {shadows.Default}");
+        if (!Settings.Choice("graphics.tier").Set("harbour")) Log.Error("game", Settings.LastError);
     }
 }

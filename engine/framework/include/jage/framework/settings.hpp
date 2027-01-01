@@ -98,6 +98,7 @@ public:
     void reset(std::string_view key_or_group = {});
     void on_changed(std::string key_or_group, Listener listener);
     void on_applied(Listener listener);
+    void on_default(Listener listener);  // a row's default changed while the game runs
 
 private:
     friend class StandardSettings;
@@ -108,7 +109,7 @@ private:
     std::string profile_, product_;
     std::map<std::string, Setting, std::less<>> entries_;
     std::vector<std::pair<std::string, Listener>> listeners_;
-    Listener applied_;
+    Listener applied_, defaulted_;
     SettingTexts simulation_;
     std::optional<SettingTexts> replay_;
     std::map<std::string, Setting, std::less<>> saved_;

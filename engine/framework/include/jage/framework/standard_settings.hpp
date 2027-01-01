@@ -62,7 +62,7 @@ private:
     Controls controls_;
     bool mono_ = false, reduced_ = false, follows_display_ = false;
     double elapsed_ = 0;
-    std::uint64_t quality_generation_ = 0, quality_request_ = 0;
+    std::uint64_t quality_generation_ = 0, quality_request_ = 0, quality_advice_ = 0;
     int preview_sync_ = 1;
     int baseline_rate_ = -1, baseline_sync_ = 1;
     DisplayChoice current_;

@@ -968,8 +968,10 @@ and derive its terms from the key and member names. A lookup with
 match a member name of `Level`, including case. The handles are
 `BoolSetting`, `RangeSetting` (double), `ChoiceSetting<T>`, `TextSetting` and
 `BindingSetting` (string). `Settings.Text("player.name", "", 24)` registers a
-line of text of up to 24 characters. Read `Valid`, `Visible`, `Default` and `Value`. Only changes cross the
-native boundary after lookup. Reading `Value` allocates zero managed bytes.
+line of text of up to 24 characters. Read `Valid`, `Visible`, `Default` and `Value`.
+The default of a graphics row follows the quality tier, and a handle names the
+new one by the next frame. Only changes cross the native boundary after lookup.
+Reading `Value` allocates zero managed bytes.
 A refused `Set` leaves the value intact and gives the reason in `LastError`.
 Subscribe to a handle's `Changed` for the value or to
 `Settings.Group("game").Changed` or `Settings.Changed` for the changed key.
@@ -983,7 +985,9 @@ Subscribe to a handle's `Changed` for the value or to
 Supply `onApply` when registering a row. `Settings.HasPending` reports
 unconfirmed edits. `Settings.Revert()` discards them. After the user confirms
 a reset, use `handle.Reset()`, `Settings.ResetGroup("game")` or
-`Settings.ResetAll()`. The same apply rules hold for resets.
+`Settings.ResetAll()`. The same apply rules hold for resets. For `graphics.tier`
+a reset lets the game choose again, while `Set(Default)` saves that tier as the
+player's choice.
 Use `Settings.Save()` when the screen closes. Apply and game shutdown also
 save. Saving leaves unconfirmed edits out.
 
@@ -1019,7 +1023,8 @@ jage settings list --session editor --json
 
 The project defaults to the current folder. The tools use the player product
 name, falling back to the project name. List includes the type, resolved
-default, current value and visibility. Set and reset validate and save.
+default, current value and visibility. Set and reset validate and save. What the
+first start's check or the hardware test saved in graphics.json stays as it was.
 To inspect code registrations and edit a running game, start the editor
 with `--attach`, enter Play Mode and pass its target name, PID or discovery
 file to `--session` (chapter 44). The MCP twin `cli.settings` accepts the same

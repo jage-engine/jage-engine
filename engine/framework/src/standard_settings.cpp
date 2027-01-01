@@ -6,6 +6,7 @@
 #include <cmath>
 #include <set>
 #include <utility>
+#include <vector>
 #include "jage/platform/display_rate.hpp"
 #include "jage/audio/audio.hpp"
 #include "jage/audio/voice.hpp"
@@ -236,7 +237,7 @@ void StandardSettings::refresh_rate() {
 
 void StandardSettings::frame(Settings& registry, double seconds) {
     if (options_.quality && (quality_generation_ != options_.quality->generation() ||
-        quality_request_ != options_.quality->live_request_version())) sync_quality(registry);
+        quality_request_ != options_.quality->live_request_version() || quality_advice_ != options_.quality->advice_version())) sync_quality(registry);
     if (!follows_display_) return;
     elapsed_ += seconds;
     if (elapsed_ >= 1) {
@@ -585,21 +586,32 @@ bool StandardSettings::write_quality(const Setting& setting, const SettingValue&
 void StandardSettings::sync_quality(Settings& registry) {
     quality_generation_ = options_.quality->generation();
     quality_request_ = options_.quality->live_request_version();
+    quality_advice_ = options_.quality->advice_version();
     const auto& resolution = options_.quality->requested();
     const auto baseline = options_.quality->player_defaults();
+    std::vector<std::string_view> defaulted;
     for (auto& [key, item] : registry.entries_) {
         auto& d = item.desc;
         if (d.quality_key.empty() || !item.visible) continue;
-        const bool tier = d.quality_key == "tier";
         if (d.quality_key == "shadows.level_ends") {
             add_level_ends(d, baseline);
             add_level_ends(d, resolution);
         }
         std::string error;
         SettingValue value;
-        if (state_value(d, tier ? options_.quality->default_tier() : state_of(baseline, d.quality_key), value, error)) d.initial = value;
-        const auto text = tier ? resolution.tier : state_of(resolution, d.quality_key);
-        if (!state_value(d, text, value, error)) continue;
+        if (!state_value(d, d.quality_key == "tier" ? options_.quality->default_tier() : state_of(baseline, d.quality_key), value, error) || d.initial == value) continue;
+        d.initial = std::move(value);
+        defaulted.push_back(key);
+    }
+    // a listener may set a row, which comes back in here: every default stands before the first one is called
+    for (const std::string_view key : defaulted)
+        if (registry.defaulted_) registry.defaulted_(key);
+    for (auto& [key, item] : registry.entries_) {
+        const auto& d = item.desc;
+        if (d.quality_key.empty() || !item.visible) continue;
+        std::string error;
+        SettingValue value;
+        if (!state_value(d, d.quality_key == "tier" ? resolution.tier : state_of(resolution, d.quality_key), value, error)) continue;
         registry.change(item, std::move(value));
         item.dirty = false;
     }
