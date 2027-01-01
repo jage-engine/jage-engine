@@ -25,7 +25,7 @@ std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text
     if (!world || !text || size < 2 || size > 256 || text[0] != '[') return out.copy("false");
     detail::RailFields fields{{text+1,size-1}};
     Request request;
-    if (text[size-1] == ']' && fields.text.find(',') == Text::npos) {
+    if (text[size-1] == ']' && fields.text.find(',') == std::string_view::npos) {
         if (!fields.take(request.id,']') || !fields.text.empty()) return out.copy("false");
         std::lock_guard lock(requests_mutex);
         const auto it = requests.find(scripting::world_of(world).id());
