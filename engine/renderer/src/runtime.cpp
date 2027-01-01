@@ -1768,6 +1768,18 @@ bool Renderer::is_entity_held(std::uint64_t world_id, std::uint64_t entity_id) c
     return it != held_by_world_.end() && it->second.contains(entity_id);
 }
 
+void Renderer::hold_parts(std::uint64_t world_id, std::vector<HeldPart> parts) {
+    std::ranges::sort(parts);
+    if (parts == held_parts_ && (parts.empty() || world_id == held_parts_world_)) return;
+    held_parts_ = std::move(parts);
+    held_parts_world_ = world_id;
+    hold_version_.fetch_add(1, std::memory_order_release);
+}
+
+bool Renderer::is_part_held(std::uint64_t world_id, std::uint64_t entity_id, std::size_t slot) const noexcept {
+    return !held_parts_.empty() && world_id == held_parts_world_ && std::ranges::binary_search(held_parts_, HeldPart{entity_id, static_cast<std::uint32_t>(slot)});
+}
+
 bool Renderer::is_group_held(std::uint64_t group_id) const noexcept {
     if (group_id == 0 || held_count_.load(std::memory_order_acquire) == 0) return false;
     const std::lock_guard lock(held_mutex_);

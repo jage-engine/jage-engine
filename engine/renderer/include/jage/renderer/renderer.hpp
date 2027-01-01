@@ -2359,6 +2359,9 @@ public:
     void bound_entity_group(std::uint64_t group_id);
     [[nodiscard]] bool is_entity_held(std::uint64_t world_id, std::uint64_t entity_id) const noexcept;
     [[nodiscard]] bool is_group_held(std::uint64_t group_id) const noexcept;
+    // Parts left out of every pass, with their shadow, while the rest of their entity draws: the whole list in place of the last one. Called on the thread that renders.
+    void hold_parts(std::uint64_t world_id, std::vector<HeldPart> parts);
+    [[nodiscard]] bool is_part_held(std::uint64_t world_id, std::uint64_t entity_id, std::size_t slot) const noexcept;
     [[nodiscard]] std::uint64_t held_group_of(std::uint64_t world_id, std::uint64_t entity_id) const noexcept;
     void on_entity_instantiated(std::uint64_t world_id, std::uint64_t source_id, std::uint64_t copy_id);
     void on_entity_destroyed(std::uint64_t world_id, std::uint64_t entity_id);
@@ -4009,6 +4012,8 @@ private:
     static std::atomic<std::size_t> global_held_entities_;
     std::atomic<std::uint64_t> hold_version_{0};
     std::atomic<std::size_t> held_count_{0};
+    std::uint64_t held_parts_world_ = 0;
+    std::vector<HeldPart> held_parts_;  // sorted
     std::unordered_map<std::uint64_t, std::unordered_set<std::uint64_t>> held_by_world_;  // world_id -> entity ids
     std::unordered_map<std::uint64_t, std::vector<std::pair<std::uint64_t, std::uint64_t>>> held_by_group_;  // group_id -> (world_id, entity_id)
     std::map<std::pair<std::uint64_t, std::uint64_t>, std::uint64_t> entity_to_group_;  // (world_id, entity_id) -> group_id

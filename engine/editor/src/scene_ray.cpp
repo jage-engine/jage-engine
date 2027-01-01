@@ -333,7 +333,7 @@ RayCache& ray_cache(Session& s, ecs::World& world) {
     return cache;
 }
 
-// The parts an entity draws: none for one that only casts a shadow, and none of a part without a material.
+// The parts an entity draws: none for one that only casts a shadow, none of a part without a material and none the view leaves out.
 std::vector<const TriangleTree*> trees_of(Session& s, RayCache& cache, const ecs::World& world, ecs::Entity e, bool wait, bool& pending, bool now = false) {
     if (const auto g = cache.greyboxes.find(e.id()); g != cache.greyboxes.end()) return {&g->second.tree};
     const auto* mr = world.get_read<renderer::MeshRenderer>(e);
@@ -346,7 +346,9 @@ std::vector<const TriangleTree*> trees_of(Session& s, RayCache& cache, const ecs
         if (reads) { pending = true; return out; }
         if (posed != nullptr) parts = posed;
     }
-    for (std::size_t i = 0; parts != nullptr && i < parts->size(); ++i) if (renderer::material_of(*mr, i) != 0) out.push_back(&(*parts)[i]);
+    const renderer::Renderer* const r = scene_view(s).renderer();
+    for (std::size_t i = 0; parts != nullptr && i < parts->size(); ++i)
+        if (renderer::material_of(*mr, i) != 0 && (r == nullptr || !r->is_part_held(world.id(), e.id(), i))) out.push_back(&(*parts)[i]);
     return out;
 }
 

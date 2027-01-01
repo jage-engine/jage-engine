@@ -2598,6 +2598,17 @@ std::vector<std::uint64_t> SceneView::marked_entities(const std::set<std::uint64
 // What the user hid is withheld from this view's renderer alone; a light keeps shining.
 void SceneView::hold_hidden(ecs::World& world) {
     constexpr std::uint64_t kGroup = core::fnv1a64("editor.hidden");
+    std::vector<renderer::HeldPart> parts;
+    if (const std::map<SlotMark, std::string>& slots = s_.edit_marks.slots; !slots.empty() && !s_.playing()) {
+        JAGE_PROFILE_ZONE("editor.hidden_slots", "editor");
+        ecs::Query q(world, ecs::QueryDesc{{ecs::type_id<ecs::StableId>(), ecs::type_id<renderer::MeshRenderer>()}, {}, {}, {}, false});
+        for (ecs::ChunkView& v : q.chunks())
+            for (std::uint32_t row = 0; row < v.count; ++row) {
+                const std::uint64_t stable = v.get_read<ecs::StableId>()[row].value;
+                for (auto at = slots.lower_bound({stable, 0}); at != slots.end() && at->first.stable == stable; ++at) parts.push_back({v.entities()[row].id(), at->first.slot});
+            }
+    }
+    renderer_->hold_parts(world.id(), std::move(parts));
     std::vector<std::uint64_t> hidden = marked_entities(s_.edit_marks.hidden);
     std::erase_if(hidden, [&world](std::uint64_t id) { return world.has<renderer::Light>(ecs::Entity::from_id(id)) || world.has<renderer::Environment>(ecs::Entity::from_id(id)) || world.has<renderer::Volume>(ecs::Entity::from_id(id)) || world.has<renderer::ReflectionProbe>(ecs::Entity::from_id(id)); });
     const bool same = hidden == held_ && held_world_ == world.id() && std::all_of(hidden.begin(), hidden.end(), [&](std::uint64_t id) { return renderer_->is_entity_held(world.id(), id); });

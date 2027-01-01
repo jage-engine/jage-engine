@@ -91,6 +91,9 @@ void enabled(WhyQuery& q) {
         if (q.view == "scene" && !s.playing() && s.edit_marks.hidden.contains(e->stable))
             q.cause("view.hidden", "Eye", "The editor hides " + e->name + " behind its closed eye in the Hierarchy.", "Show " + e->name, "view.hide",
                     Value(Object{{"id", Value(e->id.str())}, {"on", Value(false)}}));
+        if (self && q.view == "scene" && !s.playing() && all_slots_hidden(s.edit_marks, *e))
+            q.cause("view.hidden_slots", "Material Slots", "The editor hides every material slot of " + e->name + ".", "Show slot 0 of " + e->name, "view.hide",
+                    Value(Object{{"id", Value(e->id.str())}, {"slot", Value(0)}, {"on", Value(false)}}));
         const auto transform = q.component(*e, "Transform");
         const auto* scale = transform.find("scale");
         if (scale && scale->type() == Type::Array && scale->as_array().size() == 3) {

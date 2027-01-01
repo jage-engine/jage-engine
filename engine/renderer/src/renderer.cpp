@@ -3892,6 +3892,7 @@ PixelRect Renderer::begin_frame(ecs::World& world, const RenderSettings& setting
             if (const auto it = held_by_world_.find(world.id()); it != held_by_world_.end()) extract_held_snapshot_ = it->second;
         }
         extractor_.set_held_entities(extract_held_snapshot_.empty() ? nullptr : &extract_held_snapshot_, hv);
+        extractor_.set_held_parts(held_parts_world_ == world.id() ? std::span<const HeldPart>(held_parts_) : std::span<const HeldPart>());
     }
     const bool awaiting = awaits_now();
     extractor_.set_asset_gate(awaiting ? &await_gate_ : nullptr, binding_serial_ + await_version_.load(std::memory_order_acquire));

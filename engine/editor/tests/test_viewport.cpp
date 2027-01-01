@@ -3583,6 +3583,77 @@ JAGE_TEST(viewport, a_view_at_rest_shows_the_same_marks_in_every_frame_and_none_
 }
 
 // Hidden and locked while editing: the picture and the picks change, the document, its undo stack and another view of it do not.
+// Acceptance: one material slot leaves the Scene view while the rest of its object stays; a pick goes through it, undo brings it back, and only the preferences keep it.
+JAGE_TEST(viewport, a_hidden_material_slot_leaves_the_scene_view_and_a_pick_goes_through_it) {
+    if (!jage::test::require_native_backend("a hidden material slot in the scene view")) return;
+    const Fixture f = make_project("editor-viewport-slot");
+    std::string error, mesh, front, back;
+    {
+        // slot 0 a box, slot 1 a wider one behind it
+        a::Model model;
+        model.meshes = {box("Double")};
+        std::vector<a::MeshPrimitive>& parts = model.meshes[0].primitives;
+        parts.push_back(parts[0]);
+        for (auto& p : parts[1].positions) { p.x *= 3; p.y *= 3; p.z -= 1.5f; }
+        parts[0].material = 0;
+        parts[1].material = 1;
+        model.materials = {material("Front", {0.15f, 0.8f, 0.2f, 1}), material("Back", {0.15f, 0.3f, 0.9f, 1})};
+        JAGE_CHECK(p::write_file(p::join(f.dir, "assets/models/double.glb"), a::save_glb(model)));
+        a::Database db(f.dir);
+        JAGE_CHECK(db.open());
+        db.scan();
+        mesh = sub_id(db, "mesh:Double"), front = sub_id(db, "material:Front"), back = sub_id(db, "material:Back");
+        JAGE_CHECK(db.save() && !mesh.empty() && !front.empty() && !back.empty());
+    }
+    ed::Session s;
+    s.autosave_enabled = false;
+    JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
+    frame_boxes(s);
+    s.overlays = false;
+    ed::SceneView& view = ed::scene_view(s);
+    view.set_size(kW, kH);
+    JAGE_CHECK(s.run("component.add", obj({{"id", j::Value(f.green.str())}, {"type", j::Value("MeshRenderer")}, {"value", json("{\"mesh\": \"" + mesh + "\", \"material\": \"" + front + "\", \"materials\": [\"" + front + "\", \"" + back + "\"]}")}})).ok);
+    double x = 0, y = 0;
+    pixel_of(s, 0, 0.5f, 0.5f, x, y);
+    const auto frame = [&] {
+        std::vector<std::uint8_t> rgba;
+        for (int i = 0; i < 60 && (i == 0 || view.stale()); ++i) JAGE_CHECK(view.render_now(error));
+        JAGE_CHECK(view.read_display(rgba, error));
+        return rgba;
+    };
+    const auto at = [&](const std::vector<std::uint8_t>& rgba) { const std::uint8_t* c = &rgba[(static_cast<std::size_t>(y) * kW + static_cast<std::size_t>(x)) * 4]; return std::array<int, 3>{c[0], c[1], c[2]}; };
+    const auto part = [&] {
+        const j::Value hit = s.run("viewport.surface", obj({{"x", j::Value(x)}, {"y", j::Value(y)}, {"width", j::Value(static_cast<double>(kW))}, {"height", j::Value(static_cast<double>(kH))}})).value;
+        return hit.find("part") != nullptr ? hit.find("part")->as_int() : std::int64_t{-1};
+    };
+    const auto hide = [&](int slot) { return s.run("view.hide", obj({{"id", j::Value(f.green.str())}, {"slot", j::Value(slot)}, {"on", j::Value(true)}})); };
+    const std::vector<std::uint8_t> before = frame();
+    const std::uint64_t hash = s.active()->doc->content_hash();
+    JAGE_CHECK(at(before)[1] > at(before)[2] + 40 && part() == 0);
+    JAGE_CHECK(!hide(2).ok && hide(0).ok);
+    const std::vector<std::uint8_t> behind = frame();
+    JAGE_CHECK(at(behind)[2] > at(behind)[1] + 40 && part() == 1 && pick(s, x, y, "none").value.find("hits")->as_array().size() == 1);
+    // the sign and its list name the slot
+    const j::Value groups = *s.run("view.hidden").value.find("groups");
+    JAGE_CHECK(groups.as_array().size() == 1 && groups.as_array()[0].find("entities")->as_array()[0].find("slot")->as_int() == 0);
+    const std::unique_ptr<ed::Panel> panel = ed::make_panel("viewport");
+    jage::ui::Document doc;
+    panel->build(s, doc.root());
+    JAGE_CHECK(doc.root().find("viewport-hidden") != nullptr);
+    JAGE_CHECK(s.save_preferences(error));
+    {
+        ed::Session t;
+        t.autosave_enabled = false;
+        JAGE_CHECK(t.open_project(f.dir, error) && t.edit_marks.slots.size() == 1 && t.edit_marks.slots.begin()->first.slot == 0);
+    }
+    JAGE_CHECK(hide(1).ok);
+    (void)frame();
+    JAGE_CHECK(part() == -1 && pick(s, x, y, "none").value.find("hits")->as_array().empty());
+    JAGE_CHECK(s.run("edit.undo").ok && s.run("edit.undo").ok && s.edit_marks.slots.empty() && s.active()->doc->content_hash() == hash);
+    const std::array<int, 3> shown = at(frame());
+    JAGE_CHECK(shown[1] > shown[2] + 40 && part() == 0);
+}
+
 JAGE_TEST(viewport, a_hidden_object_leaves_the_scene_view_alone_and_a_locked_one_lets_a_click_through) {
     if (!jage::test::require_native_backend("hide and lock in the scene view")) return;
     const Fixture f = make_project("editor-viewport-marks");

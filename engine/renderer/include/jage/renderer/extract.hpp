@@ -17,6 +17,13 @@
 // Extraction: the transform system runs, then the world is read once per frame into flat arrays; unchanged chunks keep their cached instances.
 namespace jage::renderer {
 
+// One part of a MeshRenderer: what it draws with its material slot `slot`.
+struct HeldPart {
+    std::uint64_t entity = 0;
+    std::uint32_t slot = 0;
+    auto operator<=>(const HeldPart&) const = default;
+};
+
 struct ExtractedInstance {
     Mat4 world;
     ecs::Entity entity;
@@ -295,6 +302,8 @@ public:
         held_ = held;
         if (held_revision_ != version) { held_revision_ = version; ++hold_version_; }
     }
+    // Single parts held back while the rest of their entity draws (Renderer::hold_parts), sorted; the version above moves with them.
+    void set_held_parts(std::span<const HeldPart> sorted) noexcept { held_parts_ = sorted; }
     void set_presented_hidden(std::span<const std::uint64_t> sorted_ids);
     // The frame's presented worlds, read by lights, reflection probes and decals in the next extract; nullptr: their LocalToWorld.
     void set_presented_worlds(const std::unordered_map<std::uint64_t, Mat4>* worlds) noexcept { presented_worlds_ = worlds; }
@@ -331,6 +340,7 @@ private:
     struct ChunkCache {
         std::uint64_t local_to_world_version = 0, renderer_version = 0, enabled_version = 0, impostor_version = 0, override_version = 0, member_version = 0, user_version = 0, skin_version = 0, stable_version = 0;
         std::uint32_t rows = 0;
+        bool part_gone = false;  // a renderer's first part is held, so its others name its mesh
         std::uint64_t parts_version = 0, hold_version = 0, gate_version = 0, sprite_version = 0;
         std::vector<ExtractedInstance> instances;
         std::vector<SpriteExtract> sprites;  // a sprite chunk's rows; sprite_entry counts within it until the frame's copy
@@ -365,6 +375,8 @@ private:
     void mesh_parts_changed(std::uint64_t mesh);
     void forget_meshes(std::uint64_t serial, const ChunkCache& chunk);
     const std::unordered_set<std::uint64_t>* held_ = nullptr;
+    std::span<const HeldPart> held_parts_;
+    std::vector<std::uint64_t> part_groups_;  // the LOD groups with a member of these, sorted: no impostor stands for one
     const SpriteBindings* sprite_bindings_ = nullptr;
     std::uint64_t sprite_version_ = 0, sprite_quad_ = 0, sprite_grid_ = 0, sprite_material_ = 0, mask_material_ = 0;
     std::unordered_map<std::uint64_t, std::uint32_t> group_members_;

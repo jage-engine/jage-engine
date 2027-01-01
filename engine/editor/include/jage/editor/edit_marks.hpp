@@ -16,9 +16,16 @@ namespace jage::editor {
 class Session;
 class MarksStep;
 
+// One material slot of an object, by its stable id.
+struct SlotMark {
+    std::uint64_t stable = 0;
+    std::uint32_t slot = 0;
+    auto operator<=>(const SlotMark&) const = default;
+};
 struct EditMarks {
     std::set<std::uint64_t> hidden, locked;
     std::map<std::uint64_t, std::string> hidden_by;  // the client that hid it; no entry: the window
+    std::map<SlotMark, std::string> slots;           // material slots hidden while the rest of their object shows, with the client that hid each; empty: the window
     std::uint64_t revision = 0;                      // moves with every change
     std::weak_ptr<MarksStep> newest;                 // the last change's undo step
     std::uint64_t shown_revision = 0;                // the revision a Show All of the window made, which its line offers to undo
@@ -34,9 +41,11 @@ void set_locked(Session& s, scene::LocalId id, bool on);
 void isolate(Session& s, scene::LocalId id);
 
 // What is hidden in the open scenes, by who hid it: the window's group first.
-struct HiddenEntity { std::uint64_t stable = 0; std::string name, document; };
+struct HiddenEntity { std::uint64_t stable = 0; std::string name, document; std::optional<std::uint32_t> slot = std::nullopt; };  // slot: that material slot alone
 struct HiddenGroup { std::string by; std::vector<HiddenEntity> entities; };  // by: empty for the window
 [[nodiscard]] std::vector<HiddenGroup> hidden_groups(const Session& s);
+[[nodiscard]] std::size_t material_slots(const scene::Entity& e);               // of its mesh renderer, 0 without one
+[[nodiscard]] bool all_slots_hidden(const EditMarks& m, const scene::Entity& e);  // one after another, so nothing of it shows
 [[nodiscard]] bool shown_step_is_next(Session& s);  // the window's next undo takes back its last Show All
 
 // The Hierarchy's eye: whether it hides in the editor or switches the saved Enabled flag is this one line.

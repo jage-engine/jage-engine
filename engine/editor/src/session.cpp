@@ -5616,6 +5616,9 @@ std::string Session::preferences_text() {
         for (const std::uint64_t stable : *marks) list.emplace_back(stable_hex(stable));
         o.emplace_back(key, core::json::Value(std::move(list)));
     }
+    core::json::Array slots;
+    for (const auto& [at, side] : edit_marks.slots) slots.emplace_back(core::json::Object{{"object", core::json::Value(stable_hex(at.stable))}, {"slot", core::json::Value(static_cast<std::int64_t>(at.slot))}, {"by", core::json::Value(side)}});
+    if (!slots.empty()) o.emplace_back("hidden_slots", core::json::Value(std::move(slots)));
     std::map<std::string, core::json::Array> hidden_by;
     for (const auto& [stable, side] : edit_marks.hidden_by) hidden_by[side].emplace_back(stable_hex(stable));
     core::json::Object sides;
@@ -5676,6 +5679,12 @@ bool Session::load_preferences() {
     for (const auto& [key, marks] : {std::pair<const char*, std::set<std::uint64_t>*>{"hidden", &edit_marks.hidden}, {"locked", &edit_marks.locked}})
         if (const auto* list = v.find(key); list != nullptr && list->type() == core::json::Type::Array)
             for (const core::json::Value& n : list->as_array()) if (n.type() == core::json::Type::String) marks->insert(std::strtoull(n.as_string().c_str(), nullptr, 16));
+    if (const auto* list = v.find("hidden_slots"); list != nullptr && list->type() == core::json::Type::Array)
+        for (const core::json::Value& n : list->as_array()) {
+            const auto *object = n.find("object"), *slot = n.find("slot"), *side = n.find("by");
+            if (object == nullptr || object->type() != core::json::Type::String || slot == nullptr || !slot->is_number() || !(slot->as_double() >= 0 && slot->as_double() <= 0xFFFFFFFFu)) continue;
+            edit_marks.slots[{std::strtoull(object->as_string().c_str(), nullptr, 16), static_cast<std::uint32_t>(slot->as_double())}] = side != nullptr && side->type() == core::json::Type::String ? side->as_string() : std::string();
+        }
     if (const auto* by = v.find("hidden_by"); by != nullptr && by->type() == core::json::Type::Object)
         for (const auto& [side, list] : by->as_object())
             if (list.type() == core::json::Type::Array)

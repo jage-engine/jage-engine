@@ -2,6 +2,7 @@
 #include "jage/editor/edit_marks.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 #include <utility>
 
@@ -16,9 +17,10 @@ using core::json::Value;
 
 std::string side_of(const Session& s) { return s.seat() != nullptr ? s.seat()->name : std::string(); }
 
-struct MarkChange { std::uint64_t stable = 0; bool lock = false, on = false; std::string by; };  // by: who hid it, before or after
+struct MarkChange { std::uint64_t stable = 0; bool lock = false, on = false; std::string by; std::optional<std::uint32_t> slot = std::nullopt; };  // by: who hid it, before or after
 
 void turn(EditMarks& m, const MarkChange& c, bool on) {
+    if (c.slot) { if (on) m.slots[{c.stable, *c.slot}] = c.by; else m.slots.erase({c.stable, *c.slot}); return; }
     std::set<std::uint64_t>& marks = c.lock ? m.locked : m.hidden;
     if (on) marks.insert(c.stable); else marks.erase(c.stable);
     if (c.lock) return;
@@ -39,7 +41,7 @@ public:
         for (const MarkChange& c : changes_) n += c.by.size();
         return n;
     }
-    void touches(scene::StepTouch& touch) const override { for (const MarkChange& c : changes_) touch.view.push_back(c.lock ? ~c.stable : c.stable); }
+    void touches(scene::StepTouch& touch) const override { for (const MarkChange& c : changes_) touch.view.push_back(c.slot ? c.stable ^ (*c.slot + std::uint64_t{1}) * 0x9E3779B97F4A7C15ull : c.lock ? ~c.stable : c.stable); }
     [[nodiscard]] const std::string& side() const noexcept { return side_; }
     void join(std::vector<MarkChange> more) { put(more, true); changes_.insert(changes_.end(), std::make_move_iterator(more.begin()), std::make_move_iterator(more.end())); }
 private:
@@ -60,6 +62,11 @@ void want(const EditMarks& m, std::vector<MarkChange>& out, std::uint64_t stable
     if (stable == 0 || marked(m, stable, lock) == on) return;
     const auto by = m.hidden_by.find(stable);
     out.push_back({stable, lock, on, lock ? std::string() : on ? side : by != m.hidden_by.end() ? by->second : std::string()});
+}
+
+void want_slot(const EditMarks& m, std::vector<MarkChange>& out, const SlotMark& at, bool on, const std::string& side) {
+    const auto was = m.slots.find(at);
+    if ((was != m.slots.end()) != on) out.push_back({at.stable, false, on, on ? side : was->second, at.slot});
 }
 
 // Makes the changes one undo step of the caller; `join`: a client's call that goes on with its step before, which grows by them.
@@ -149,6 +156,7 @@ Value marks_value(const Session& s) {
     Object o;
     o.emplace_back("hidden", Value(static_cast<std::int64_t>(s.edit_marks.hidden.size())));
     o.emplace_back("locked", Value(static_cast<std::int64_t>(s.edit_marks.locked.size())));
+    o.emplace_back("slots", Value(static_cast<std::int64_t>(s.edit_marks.slots.size())));
     return Value(std::move(o));
 }
 
@@ -187,12 +195,39 @@ std::string show_only(Session& s, const std::set<std::uint64_t>& hidden) {
     std::vector<MarkChange> changes;
     for (const std::uint64_t stable : s.edit_marks.hidden) if (!hidden.contains(stable)) want(s.edit_marks, changes, stable, false, false, side);
     for (const std::uint64_t stable : hidden) want(s.edit_marks, changes, stable, false, true, side);
+    if (hidden.empty()) for (const auto& [at, by] : s.edit_marks.slots) want_slot(s.edit_marks, changes, at, false, side);
     return commit(s, hidden.empty() ? "Show All" : "Show Only This", std::move(changes));
 }
 
 constexpr std::string_view kWindow = "window";
 
-CommandResult view_hide(Session& s, const CommandArgs& a) { return mark(s, a, false); }
+// view.hide with `slot`: one material slot of each named object, as an object itself is hidden.
+CommandResult hide_slot(Session& s, const CommandArgs& a, const Value& number) {
+    const double given = number.is_number() ? number.as_double() : -1;
+    if (!(given >= 0 && given <= 0xFFFFFFFFu) || given != std::floor(given)) return CommandResult::fail("slot is the number of a material slot, from 0");
+    const auto slot = static_cast<std::uint32_t>(given);
+    std::string error;
+    Array unknown;
+    const std::vector<std::uint64_t> stables = named(s, a, unknown, error);
+    if (!error.empty()) return CommandResult::fail(error);
+    if (!switch_ok(a)) return CommandResult::fail("on is true or false");
+    const bool on = a.flag("on", !s.edit_marks.slots.contains({stables.front(), slot}));
+    const std::set<std::uint64_t> wanted(stables.begin(), stables.end());
+    for (const auto& d : s.documents())
+        for (const scene::LocalId id : d->doc->all()) {
+            const scene::Entity& e = *d->doc->find(id);
+            if (!on || !wanted.contains(e.stable) || slot < material_slots(e)) continue;
+            return CommandResult::fail(material_slots(e) == 0 ? e.name + " has no mesh renderer" : e.name + " has no material slot " + std::to_string(slot) + ": its last is " + std::to_string(material_slots(e) - 1));
+        }
+    const std::string side = side_of(s);
+    std::vector<MarkChange> changes;
+    for (const std::uint64_t stable : stables) want_slot(s.edit_marks, changes, {stable, slot}, on, side);
+    return done(s, commit(s, on ? "Hide Material Slot" : "Show Material Slot", std::move(changes), a.get("on") != nullptr), std::move(unknown));
+}
+CommandResult view_hide(Session& s, const CommandArgs& a) {
+    const Value* const slot = a.get("slot");
+    return slot != nullptr ? hide_slot(s, a, *slot) : mark(s, a, false);
+}
 CommandResult view_lock(Session& s, const CommandArgs& a) { return mark(s, a, true); }
 CommandResult view_isolate(Session& s, const CommandArgs& a) {
     if (only_reads(a)) return CommandResult::success(marks_value(s));
@@ -213,6 +248,8 @@ CommandResult view_show_all(Session& s, const CommandArgs& a) {
         const auto owner = s.edit_marks.hidden_by.find(stable);
         if (by.empty() || by == (owner != s.edit_marks.hidden_by.end() ? std::string_view(owner->second) : kWindow)) want(s.edit_marks, changes, stable, false, false, {});
     }
+    for (const auto& [at, owner] : s.edit_marks.slots)
+        if (by.empty() || by == (owner.empty() ? kWindow : std::string_view(owner))) want_slot(s.edit_marks, changes, at, false, {});
     if (!by.empty() && changes.empty()) return CommandResult::fail("nothing is hidden by " + by + ": view.hidden lists who hid what");
     const std::size_t count = changes.size();
     if (std::string refused = commit(s, by.empty() ? "Show All" : "Show Group", std::move(changes)); !refused.empty()) return CommandResult::fail(refused);
@@ -232,6 +269,7 @@ CommandResult view_hidden(Session& s, const CommandArgs& a) {
         for (const HiddenEntity& e : g.entities) {
             if (list.size() >= limit) break;
             list.emplace_back(Object{{"stable", Value(scene::stable_ref_text(e.stable))}, {"name", Value(e.name)}, {"document", Value(e.document)}});
+            if (e.slot) list.back().set("slot", Value(static_cast<std::int64_t>(*e.slot)));
         }
         groups.emplace_back(Object{{"by", Value(g.by.empty() ? std::string(kWindow) : g.by)}, {"count", Value(static_cast<std::int64_t>(g.entities.size()))}, {"entities", Value(std::move(list))}});
     }
@@ -240,6 +278,8 @@ CommandResult view_hidden(Session& s, const CommandArgs& a) {
     return CommandResult::success(std::move(v));
 }
 constexpr CommandParam kMark[] = {{"id", "string", "local id ('primary' for the selection's primary; default the selection)", false}, {"ids", "array", "local ids, one undo step; the answer names unknown ones", false}, {"parent", "string", "every object directly under this one", false}, {"stables", "array", "stable ids of any open scenes, one undo step", false}, {"on", "bool", "true or false; without it named entities turn over", false}, {"toggle", "bool", "true turns the selection over; a call without any argument only reads", false}};
+constexpr CommandParam kHide[] = {{"id", "string", "local id ('primary' for the selection's primary; default the selection)", false}, {"ids", "array", "local ids, one undo step; the answer names unknown ones", false}, {"parent", "string", "every object directly under this one", false}, {"stables", "array", "stable ids of any open scenes, one undo step", false}, {"on", "bool", "true or false; without it named entities turn over", false}, {"toggle", "bool", "true turns the selection over; a call without any argument only reads", false},
+                                  {"slot", "number", "this material slot of each of them alone, from 0; the rest of the object stays", false}};
 constexpr CommandParam kIsolate[] = {{"id", "string", "local id (default the selection)", false}, {"ids", "array", "local ids, shown together; the answer names unknown ones", false}, {"parent", "string", "every object directly under this one", false}, {"on", "bool", "true hides everything else, false shows everything; without it a named entity turns over", false}, {"toggle", "bool", "true turns the selection over; a call without any argument only reads", false}};
 constexpr CommandParam kShowAll[] = {{"by", "string", "only what this side hid: window, or a client's name as view.hidden lists it", false}};
 constexpr CommandParam kHidden[] = {{"limit", "number", "entities listed per group (default 100)", false}};
@@ -265,10 +305,11 @@ void isolate(Session& s, scene::LocalId id) { (void)s.run("view.isolate", Value(
 
 std::vector<HiddenGroup> hidden_groups(const Session& s) {
     std::map<std::string, std::vector<HiddenEntity>> by;
-    if (!s.edit_marks.hidden.empty())
+    if (!s.edit_marks.hidden.empty() || !s.edit_marks.slots.empty())
         for (const auto& d : s.documents())
             for (const scene::LocalId id : d->doc->all()) {
                 const scene::Entity* e = d->doc->find(id);
+                for (auto at = s.edit_marks.slots.lower_bound({e->stable, 0}); at != s.edit_marks.slots.end() && at->first.stable == e->stable; ++at) by[at->second].push_back({e->stable, e->name, d->name, at->first.slot});
                 if (!s.edit_marks.hidden.contains(e->stable)) continue;
                 const auto owner = s.edit_marks.hidden_by.find(e->stable);
                 by[owner != s.edit_marks.hidden_by.end() ? owner->second : std::string()].push_back({e->stable, e->name, d->name});
@@ -276,6 +317,19 @@ std::vector<HiddenGroup> hidden_groups(const Session& s) {
     std::vector<HiddenGroup> out;
     for (auto& [side, entities] : by) out.push_back({side, std::move(entities)});
     return out;
+}
+
+std::size_t material_slots(const scene::Entity& e) {
+    const auto it = e.components.find("MeshRenderer");
+    if (it == e.components.end()) return 0;
+    const Value* const list = it->second.find("materials");
+    return std::max<std::size_t>(1, list != nullptr && list->type() == core::json::Type::Array ? list->as_array().size() : 0);
+}
+
+bool all_slots_hidden(const EditMarks& m, const scene::Entity& e) {
+    const std::size_t slots = m.slots.empty() ? 0 : material_slots(e);
+    for (std::size_t i = 0; i < slots; ++i) if (!m.slots.contains({e.stable, static_cast<std::uint32_t>(i)})) return false;
+    return slots != 0;
 }
 
 bool shown_step_is_next(Session& s) {
@@ -316,7 +370,7 @@ void link_edit_marks_commands() noexcept {}
 }  // namespace jage::editor
 
 using namespace jage::editor;
-JAGE_EDITOR_COMMAND("view.hide", "Hide or Show in Scene View", "View", "", "hides entities and their children in the Scene view while editing, or shows them again; an undo step that leaves the scene unchanged", kMark, &view_hide, true, true, true, None);
+JAGE_EDITOR_COMMAND("view.hide", "Hide or Show in Scene View", "View", "", "hides entities and their children in the Scene view while editing, or shows them again, or one material slot of them with `slot`; an undo step that leaves the scene unchanged", kHide, &view_hide, true, true, true, None);
 JAGE_EDITOR_COMMAND("view.lock", "Lock or Unlock Picking", "View", "", "makes entities and their children unpickable in the Scene view, or pickable again; an undo step that leaves the scene unchanged", kMark, &view_lock, true, true, true, None);
 JAGE_EDITOR_COMMAND("view.isolate", "Show Only This", "View", "", "hides everything else in the Scene view while editing; run again it shows everything; one undo step", kIsolate, &view_isolate, true, true, true, None);
 JAGE_EDITOR_COMMAND("view.show_all", "Show All", "View", "", "shows every entity hidden while editing, or those one side hid; one undo step", kShowAll, &view_show_all, true, false, true, None);

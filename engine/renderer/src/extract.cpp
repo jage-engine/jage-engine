@@ -162,7 +162,7 @@ void Extractor::mesh_parts_changed(std::uint64_t mesh) {
 
 void Extractor::forget_meshes(std::uint64_t serial, const ChunkCache& chunk) {
     for (const auto& e : chunk.instances) {
-        if (e.part != 0) continue;
+        if (e.part != 0 && !chunk.part_gone) continue;
         const auto it = mesh_chunks_.find(e.renderer_mesh);
         if (it == mesh_chunks_.end()) continue;
         it->second.erase(serial);
@@ -467,7 +467,7 @@ void Extractor::extract_group_impostors(ecs::World& world, std::vector<Extracted
                 const std::uint64_t id = ents[row].id();
                 const auto parts = group_parts_.find(id);
                 const float height = group_impostor_height(groups[row], impostors[row].screen_fraction);
-                if (!v.enabled(row) || hidden(id) || parts == group_parts_.end() || !(height > 0)) continue;
+                if (!v.enabled(row) || hidden(id) || std::ranges::binary_search(part_groups_, id) || parts == group_parts_.end() || !(height > 0)) continue;
                 std::uint32_t level = 0;
                 for (const auto& [serial, p] : parts->second) if (p.level <= group_impostor_level(groups[row], impostors[row].screen_fraction)) level = std::max(level, p.level);
                 ExtractedInstance x;
@@ -567,6 +567,11 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
     ecs::Query standing(world, ecs::QueryDesc{{ecs::type_id<LodGroup>(), ecs::type_id<Impostor>()}, {}, {}, {}, false});
     bool groups_stand = false;
     for (const ecs::ChunkView& v : standing.chunks()) groups_stand = groups_stand || v.count != 0;
+    part_groups_.clear();
+    for (const HeldPart& p : held_parts_)
+        if (const ecs::Entity e = ecs::Entity::from_id(p.entity); world.alive(e))
+            if (const auto* member = world.get_read<LodMember>(e); member != nullptr && member->group.id != 0) part_groups_.push_back(member->group.id);
+    std::ranges::sort(part_groups_);
     std::map<std::uint64_t, ChunkCache> next;
     spans.clear();
     fade_indices.clear();
@@ -661,6 +666,8 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                     }
                 }
                 if (!shown) continue;
+                const auto gone = held_parts_.empty() ? held_parts_ : std::span<const HeldPart>(std::ranges::equal_range(held_parts_, ents[row].id(), {}, &HeldPart::entity));
+                const auto left_out = [gone](std::uint32_t slot) { return std::ranges::any_of(gone, [slot](const HeldPart& p) { return p.slot == slot; }); };
                 if (wait == Wait::Withhold) {
                     if (members != nullptr && mr.mesh.id != 0) c.waiting_levels.push_back({members[row].group.id, ents[row].id(), members[row].level});
                     c.withheld.push_back(ents[row].id());
@@ -672,6 +679,8 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                     const Mat4 at = ltws != nullptr ? ltws[row].value : scene::world_matrix(world, ents[row]);
                     for (std::uint32_t k = 0; k < before.count; ++k) {
                         ExtractedInstance x = before.chunk->instances[before.first + k];
+                        if (left_out(x.part)) { c.part_gone = c.part_gone || x.part == 0; continue; }
+                        if (!gone.empty()) { x.impostor_key = 0; x.impostor_fraction = 0; }
                         x.entity = ents[row];
                         x.world = at;
                         x.layers = mr.layers; x.sorting_layer = mr.sorting_layer; x.order_in_layer = mr.order_in_layer; x.lod_bias = mr.lod_bias; x.shadow_casting_mode = mr.shadow_casting_mode; x.weather_cover = mr.weather_cover;
@@ -709,14 +718,15 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                 inst.is_static = mrs[row].is_static;
                 inst.occluder = mrs[row].occluder;
                 inst.occludee = mrs[row].occludee;
-                if (impostors != nullptr && !whole_group) { inst.impostor_key = impostor_key(inst.mesh_key, inst.material_key, impostors[row], std::span(mr.materials.begin(), mr.materials.end())); inst.impostor_fraction = impostors[row].screen_fraction; }
+                if (impostors != nullptr && !whole_group && gone.empty()) { inst.impostor_key = impostor_key(inst.mesh_key, inst.material_key, impostors[row], std::span(mr.materials.begin(), mr.materials.end())); inst.impostor_fraction = impostors[row].screen_fraction; }
                 if (overrides != nullptr) inst.override_block = overrides[row].block;
                 if (members != nullptr) { inst.lod_group = members[row].group.id; inst.lod_level = members[row].level; }
                 if (user_values != nullptr) inst.user_value = user_values[row].value;
                 if (stables != nullptr) inst.stable = stables[row].value;
                 inst.skinned = skinned;
                 inst.cloth = cloth;
-                c.instances.push_back(inst);
+                if (left_out(0)) c.part_gone = true;
+                else c.instances.push_back(inst);
                 // slot i draws primitive i in materials[i]; a primitive past the list or with an empty entry draws nothing, a slot past
                 // the primitives the last again
                 std::uint32_t prims = 1;
@@ -732,6 +742,7 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
                     x.impostor_key = 0;
                     x.impostor_fraction = 0;
                     if (x.material_key == 0) { ++quiet.empty; if (s < prims) quiet.silent.push_back(s); continue; }
+                    if (left_out(s)) continue;
                     c.instances.push_back(x);
                 }
                 for (std::uint32_t s = slots; s < prims; ++s) quiet.silent.push_back(s);
@@ -748,7 +759,7 @@ ExtractStats Extractor::extract(ecs::World& world, std::vector<ExtractedInstance
         instances.insert(instances.end(), c.instances.begin(), c.instances.end());
         if (rebuilt) {
             if (it != cache_.end()) forget_meshes(key, it->second);
-            for (const auto& x : c.instances) if (x.part == 0) mesh_chunks_[x.renderer_mesh].insert(key);
+            for (const auto& x : c.instances) if (x.part == 0 || c.part_gone) mesh_chunks_[x.renderer_mesh].insert(key);
         }
         if (rebuilt && it != cache_.end()) { c.group_parts = std::move(it->second.group_parts); it->second.group_parts.clear(); }
         if (groups_stand && (rebuilt || !c.parts_read) && v.column_read(ecs::type_id<LodMember>()) != nullptr) {

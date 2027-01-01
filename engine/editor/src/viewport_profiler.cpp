@@ -748,7 +748,10 @@ public:
                     break;
                 }
                 const std::string stable = scene::stable_ref_text(e.stable);
-                list.items.push_back(row("show-" + stable, "Show " + e.name, "view.hide", obj({{"stables", Value(core::json::Array{Value(stable)})}, {"on", Value(false)}})));
+                Value shows = obj({{"stables", Value(core::json::Array{Value(stable)})}, {"on", Value(false)}});
+                if (e.slot) shows.set("slot", Value(static_cast<std::int64_t>(*e.slot)));
+                const std::string slot = e.slot ? std::to_string(*e.slot) : std::string();
+                list.items.push_back(row("show-" + stable + (e.slot ? "-slot-" + slot : slot), "Show " + e.name + (e.slot ? ", Material Slot " + slot : slot), "view.hide", std::move(shows)));
                 list.items.back().tooltip = e.document;
             }
             out.push_back(std::move(list));

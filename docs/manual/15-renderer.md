@@ -14691,6 +14691,15 @@ camera shows, its clouds, fog and rain, the exposure and the post-processing are
 camera and `RenderSettings::effects` have them, and the sky keeps the world's sun. The components, the probes'
 captures and the extraction stay as they are, so the frame after it shows the scene again.
 
+### Holding back a part
+
+`Renderer::hold_parts(world, parts)` leaves single parts of mesh renderers out of this renderer's every pass, each named by its
+entity and material slot, while the rest of the entity draws. The list replaces the last one; an empty one shows all. The extraction
+drops a held part before anything is made of it, so it costs nothing downstream, and while no part is held no row pays more than
+one test when its chunk is read again. A change of the list reads every chunk once, as holding an entity does. An entity with a held part draws its
+meshes in place of its impostor, and a LOD group with such a member has none. The levels of detail of an entity are picked by its
+first part: while that one is held the others draw at level 0.
+
 ### What a view leaves out
 
 `RenderSettings::effects` (`ViewEffects`) names what a view draws besides its surfaces: `clouds`, `fog`,

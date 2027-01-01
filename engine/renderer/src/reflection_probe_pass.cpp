@@ -1511,6 +1511,7 @@ bool Renderer::capture_reflection_probe(ecs::World& world, const RenderSettings&
             if (const auto it = held_by_world_.find(world.id()); it != held_by_world_.end()) extract_held_snapshot_ = it->second;
         }
         extractor_.set_held_entities(extract_held_snapshot_.empty() ? nullptr : &extract_held_snapshot_, hv);
+        extractor_.set_held_parts(held_parts_world_ == world.id() ? std::span<const HeldPart>(held_parts_) : std::span<const HeldPart>());
     }
     extractor_.set_presented_hidden({});
     stats_.extract = extractor_.extract(world, extracted_, lights_, camera_, true);
