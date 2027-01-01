@@ -783,6 +783,15 @@ core::json::Value Document::scene_json() const {
                 }
                 t.emplace_back("layer_materials", core::json::Value(std::move(materials)));
             }
+            if (terrain_.survey.set) {
+                core::json::Object sv;
+                sv.emplace_back("crs", core::json::Value(static_cast<std::int64_t>(terrain_.survey.crs)));
+                sv.emplace_back("origin", core::json::Value(core::json::Array{core::json::Value(terrain_.survey.origin_east), core::json::Value(terrain_.survey.origin_north)}));
+                sv.emplace_back("scale", core::json::Value(terrain_.survey.scale));
+                sv.emplace_back("convergence", core::json::Value(terrain_.survey.convergence));
+                if (!terrain_.survey.credit.empty()) sv.emplace_back("credit", core::json::Value(terrain_.survey.credit));
+                t.emplace_back("survey", core::json::Value(std::move(sv)));
+            }
             put("terrain", core::json::Value(std::move(t)));
         }
         if (!vegetation_table_.empty()) put("vegetation", core::json::Value(core::json::Object{{"table", core::json::Value(vegetation_table_)}}));
@@ -1189,6 +1198,24 @@ void Document::read_kind_fields(const core::json::Value& scene, const std::strin
                     const core::json::Value& m = l->as_array()[i];
                     fine = m.type() == core::json::Type::String && m.as_string().size() <= 16 && m.as_string().find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
                     if (fine) terrain.layer_materials.push_back(m.as_string().empty() ? 0 : std::strtoull(m.as_string().c_str(), nullptr, 16));
+                }
+            }
+            if (const core::json::Value* sv = fine ? t->find("survey") : nullptr; sv != nullptr) {
+                fine = sv->type() == core::json::Type::Object;
+                if (fine) {
+                    terrain.survey.set = true;
+                    const core::json::Value* crs = sv->find("crs");
+                    fine = crs != nullptr && crs->type() == core::json::Type::Int && crs->as_int() > 0 && crs->as_int() <= 0xFFFFFFFFLL;
+                    if (fine) terrain.survey.crs = static_cast<std::uint32_t>(crs->as_int());
+                    const core::json::Value* org = fine ? sv->find("origin") : nullptr;
+                    fine = fine && org != nullptr && org->type() == core::json::Type::Array && org->as_array().size() == 2 &&
+                           number(&org->as_array()[0], terrain.survey.origin_east) && number(&org->as_array()[1], terrain.survey.origin_north);
+                    if (const core::json::Value* sc = fine ? sv->find("scale") : nullptr; sc != nullptr) fine = number(sc, terrain.survey.scale);
+                    if (const core::json::Value* cv = fine ? sv->find("convergence") : nullptr; cv != nullptr) fine = number(cv, terrain.survey.convergence);
+                    if (const core::json::Value* cr = fine ? sv->find("credit") : nullptr; cr != nullptr) {
+                        fine = cr->type() == core::json::Type::String;
+                        if (fine) terrain.survey.credit = cr->as_string();
+                    }
                 }
             }
             std::string reason = "terrain {samples, base, quantum, layers, layer_materials}";

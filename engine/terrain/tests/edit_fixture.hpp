@@ -19,7 +19,7 @@ struct World {
     sc::Project project;
     sc::WorldGrid grid;
     sc::WorldTerrain terrain;
-    explicit World(std::string_view tag, std::uint32_t samples = 9, std::uint32_t count = 2) : temp(tag), folder(temp.path()) {
+    explicit World(std::string_view tag, std::uint32_t samples = 9, std::uint32_t count = 2, bool painted = true) : temp(tag), folder(temp.path()) {
         std::string error;
         JAGE_CHECK(sc::Project::create(folder, "terrain", error));
         JAGE_CHECK(project.open(folder, error));
@@ -30,7 +30,7 @@ struct World {
         grid.origin_x = -128; grid.origin_z = 256;
         grid.count_x = grid.count_z = count;
         terrain.set = true; terrain.samples = samples; terrain.quantum = 0.125;
-        terrain.layers = {"grass", "rock"};
+        if (painted) terrain.layers = {"grass", "rock"};
         sc::Document doc;
         doc.set_kind(sc::DocumentKind::World); doc.set_name("world"); doc.set_grid(grid); doc.set_terrain(terrain);
         std::vector<sc::Issue> issues;
@@ -46,6 +46,7 @@ struct World {
                 h.corner[0] = grid.origin_x + x * grid.cell; h.corner[2] = grid.origin_z + z * grid.cell;
                 h.stable = (std::uint64_t{1} << 40) + z * grid.count_x + x;
                 JAGE_CHECK(p::write_file(p::join(dir, sc::kTerrainFile), sc::heights_bytes(h, std::vector<float>(static_cast<std::size_t>(samples) * samples, 10.0f))));
+                if (!painted) continue;
                 const std::size_t quads = static_cast<std::size_t>(samples - 1) * (samples - 1);
                 JAGE_CHECK(p::write_file(p::join(dir, sc::kPaintFile), sc::paint_bytes(samples - 1, std::vector<std::uint8_t>(quads, 1))));
                 std::vector<std::uint8_t> holes(quads, 0); holes[quads / 2] = 1;

@@ -1584,6 +1584,8 @@ Test `player.first_ground`: a character on a chunk's floor finds that floor in i
 
 ### Which world is streamed
 
+Without a terrain material table the player uses the same generated meadow and rock layers as the Scene view and the build (chapter 42).
+
 A process has one residency, and its chunks stand in the presented world (section "Presented world"): the rows, the static colliders, the terrain, the far field and the layer states. A game calls nothing for it. A world made with `NetWorlds.CreateClient` gets the project's streamed world once the player presents it, by the default rule or by `Player.Present`, and when it ends the host's own world streams again from its sources. Another presented world, a preview or a menu's, moves the chunks only when it brings a `StreamingSource` of its own: without one they stay where they are and the state below is false.
 
 - **The change.** The chunks leave the old world in slices of 4 ms a frame, then enter the next one around its sources, nearest first, 8 ms a frame until its rings are in; the bodies wait for their ground alone. Frames are drawn and input is read all the time; the drawn world shows the chunks that are in. The files and decoded chunks both worlds need are kept, so nothing is read twice, and at no time do both worlds hold rows or colliders of a chunk. When the old world is destroyed, in the frame of `Player.Present` or later, its rows go with it and the chunks are taken from it at once (`Residency::drop_world`, chapter 41, "A residency changes its world").

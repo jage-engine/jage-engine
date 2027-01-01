@@ -9,6 +9,9 @@
 #include <cmath>
 
 #include "jage/jobs/jobs.hpp"
+#include "jage/platform/file.hpp"
+#include "jage/scene/project.hpp"
+#include "jage/scene/terrain.hpp"
 #include "jage/vegetation/stage.hpp"
 #include "jage/vegetation/vegetation.hpp"
 #include "jage/test/test.hpp"
@@ -60,6 +63,53 @@ JAGE_TEST(cells, a_bad_file_is_refused_by_name) {
     std::printf("    bit: %s\n", error.c_str());
     bad.assign(bytes.begin(), bytes.begin() + 12);
     JAGE_CHECK(!vg::check_cells(bad, 48, 3, back, error) && error.find("20-byte head") != std::string::npos);
+}
+
+JAGE_TEST(cells, plant_survey_trees_filters_and_writes_valid_cells) {
+    jage::test::TempDir tmp("veg-survey-trees");
+    jage::scene::Project proj;
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(tmp.path(), "veg_survey", error) && proj.open(tmp.path(), error));
+    jage::scene::Document w;
+    w.set_name("world");
+    w.set_kind(jage::scene::DocumentKind::World);
+    jage::scene::WorldGrid g;
+    g.cell = 64.0; g.count_x = 1; g.count_z = 1; g.key = "{x:03}_{z:03}";
+    w.set_grid(g);
+    jage::scene::WorldTerrain wt;
+    wt.set = true; wt.samples = 17; wt.base = 0.0; wt.quantum = 0.01;
+    w.set_terrain(wt);
+    std::vector<jage::scene::Issue> issues;
+    JAGE_CHECK(proj.add_document("world", "world", false, false, &error, "scenes/world") && proj.save(error) &&
+               proj.save_document("world", w, issues, error));
+
+    std::string trees_path;
+    JAGE_CHECK(proj.scene_path("world/000_000", jage::scene::kSurveyTreesFile, trees_path, error));
+    JAGE_CHECK(jage::platform::create_directories(jage::platform::parent_path(trees_path)));
+    // One high-confidence tall tree and one low-confidence tree filtered out by min_confidence.
+    const jage::scene::SurveyTree trees[2] = {
+        {16.0f, 20.0f, 100.0f, 15.0f, 8.0f, 0.90f},
+        {40.0f, 40.0f, 100.0f, 12.0f, 6.0f, 0.20f},
+    };
+    JAGE_CHECK(jage::platform::write_file(trees_path, jage::scene::survey_trees_bytes(trees)));
+
+    vg::SurveyPlantOptions opt;
+    opt.cover_type = 1;
+    opt.min_confidence = 0.5f;
+    opt.min_height = 3.0f;
+    opt.max_height = 30.0f;
+    vg::SurveyPlantReport rep;
+    JAGE_CHECK(vg::plant_survey_trees(proj, "world", opt, rep, error));
+    JAGE_CHECK(rep.chunks_written == 1 && rep.trees_read == 2 && rep.trees_planted == 1 && rep.cells_covered >= 1);
+
+    vg::WorldCells wc;
+    std::vector<std::uint32_t> cells;
+    bool present = false;
+    JAGE_CHECK(vg::open_world(proj, "world", wc, error) && vg::read_chunk(proj, wc, 0, 0, cells, present, error) && present);
+    // Center quad of (16, 20) over 64 m / 16 quads (= 4 m/quad) is (4, 5).
+    const vg::Cell c_hit = vg::cell_of(cells[5u * 16u + 4u]);
+    const vg::Cell c_skip = vg::cell_of(cells[10u * 16u + 10u]);
+    JAGE_CHECK(c_hit.type == 1 && c_hit.density == 255 && c_hit.growth > 100 && c_skip.type == 0);
 }
 
 #endif

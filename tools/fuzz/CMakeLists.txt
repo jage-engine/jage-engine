@@ -168,6 +168,7 @@ jage_fuzz_harness(navigation_tile_set LIBRARIES jage::navigation SEEDS "tools/fu
 jage_fuzz_harness(physics_snapshot LIBRARIES jage::physics INCLUDES ${JAGE_ROOT}/engine/physics/src ${JAGE_ROOT}/engine/physics/tests MAX_LEN 65536)
 jage_fuzz_harness(scene_document LIBRARIES jage::scene MAX_LEN 16384)
 jage_fuzz_harness(scene_prefab LIBRARIES jage::scene MAX_LEN 16384)
+jage_fuzz_harness(terrain_survey LIBRARIES jage::terrain MAX_LEN 65536)
 jage_fuzz_harness(assets_cache_request LIBRARIES jage::assets MAX_LEN 16384)
 if(TARGET jage_video)
 jage_fuzz_harness(video_mp4 LIBRARIES jage::video INCLUDES ${JAGE_ROOT}/engine/video/src SEEDS "engine/video/tests/linux.mp4" "engine/video/tests/linux-late.mp4" "engine/video/tests/bframes.mp4" MAX_LEN 65536)

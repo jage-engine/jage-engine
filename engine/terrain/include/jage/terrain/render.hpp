@@ -258,6 +258,8 @@ struct DerivedTerrainLayersResult {
 // The colour of every grid texel from the paint of `tiles` and each layer's mean colour, `texels` per chunk axis.
 class WorldTiles;
 [[nodiscard]] bool bake_colour_map(WorldTiles& tiles, const TerrainMaterial& m, std::uint32_t texels, assets::Image& out, std::string& error);
+// A project without a material table starts with meadow and rock.
+[[nodiscard]] std::vector<TerrainLayer> starting_layers(std::uint32_t count);
 // Generated layers for tests and probes: `count` distinct colours with a checker of two tones and a normal map of bumps, `size` texels.
 [[nodiscard]] std::vector<TerrainLayer> synthetic_layers(std::uint32_t count, std::uint32_t size);
 // Generated mask maps for those layers: even layers stones (round tops standing high, occlusion in the gaps), odd layers sand (low, flat).

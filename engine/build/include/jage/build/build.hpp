@@ -162,6 +162,11 @@ struct BlockReport {
     [[nodiscard]] std::string text() const;
 };
 
+struct DataCredit {
+    std::string world;
+    std::string credit;
+};
+
 struct BuildResult {
     BlockReport blocks;
     std::string build_id;
@@ -250,6 +255,7 @@ struct BuildResult {
     std::vector<std::string> extras, removed;  // files of layout-extras copied into --out; files of no build removed from it
     std::vector<NativeLibraryReport> native_libraries;  // the libraries beside the player, including a package's server libraries
     std::vector<PackageBuildStep> package_steps;
+    std::vector<DataCredit> data_credits;               // terrain.survey.credit lines of shipped worlds, sorted by world
     std::vector<std::string> notes;                     // what the build left out on purpose, said in the text output and `--json`
 };
 // The pack a client build's precompiled shaders ship in; its name has a dot, which no pack of packs.json can have.

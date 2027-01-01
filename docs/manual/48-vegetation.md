@@ -145,6 +145,10 @@ A cell is the terrain quad of its index (the large-world game: 1 m, 512 x 512 a 
 
 `Cell` and `cell_word` / `cell_of` give the word (byte 0 the low byte). A cell holds no collider, stable id or transform: trees and placed objects stay placements.
 
+### Trees from a survey
+
+`vegetation::plant_survey_trees` reads each chunk's `survey.trees` from a landscape import (chapter 42). Choose the cover and confidence threshold in `SurveyPlantOptions`. The output uses the same `vegetation.cells` as painted trees.
+
 ### The file
 
 `chunks/<key>/vegetation.cells` beside `terrain.paint` (`kCellsFile`, `scene::kVegetationCellsFile`): magic `JAGEVEGC`, u32 version 1, u32 quads per axis, u32 zero (20 bytes), then the raw deflate (RFC 1951, `assets::zlib_deflate` without its zlib frame, fixed Huffman, so equal cells give equal bytes) of `quads * quads` u32 at `z * quads + x`.

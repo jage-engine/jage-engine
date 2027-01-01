@@ -445,6 +445,9 @@ public:
     [[nodiscard]] scene::LocalId primary() const noexcept { return primary_; }
     void select(std::vector<scene::LocalId> ids, scene::LocalId primary = {});
     void clear_selection();
+    void select_terrain();
+    [[nodiscard]] bool terrain_selected() const noexcept;
+    void survey_imported(OpenDocument& world, bool unlit);
     // The window's Inspector stays on what it shows or on the named entities, null while it follows the selection. No undo step, never saved.
     [[nodiscard]] const std::shared_ptr<const InspectorSubject>& inspector_lock() const noexcept JAGE_LIFETIMEBOUND { return inspector_lock_; }
     bool lock_inspector(std::string& error);
@@ -1538,6 +1541,7 @@ private:
     std::uint64_t saved_edits_ = 0;
     std::string active_;
     std::vector<scene::LocalId> selection_;
+    std::uint64_t selected_terrain_ = 0;  // the opening of the world whose ground is selected
     scene::LocalId primary_;
     std::shared_ptr<const InspectorSubject> inspector_lock_;
     const InspectorScope* inspector_scope_ = nullptr;

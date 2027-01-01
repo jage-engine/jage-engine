@@ -159,6 +159,24 @@ std::vector<TerrainLayer> synthetic_layers(std::uint32_t count, std::uint32_t si
     return out;
 }
 
+std::vector<TerrainLayer> starting_layers(std::uint32_t count) {
+    auto layers = synthetic_layers(count, 64);
+    constexpr int colours[2][3] = {{141, 171, 83}, {175, 169, 157}};
+    for (std::uint32_t i = 0; i < std::min(count, 2u); ++i) {
+        auto& layer = layers[i];
+        auto& pixels = layer.albedo.pixels;
+        layer.normal_scale = i == 0 ? 0.12f : 0.35f;
+        layer.tile_x = layer.tile_z = i == 0 ? 3.0f : 5.0f;
+        std::uint32_t seed = i + 1;
+        for (std::size_t p = 0; p < pixels.size(); p += 4) {
+            seed = 1664525u * seed + 1013904223u;
+            const int grain = static_cast<int>(seed >> 27) - 16;
+            for (std::size_t c = 0; c < 3; ++c) pixels[p + c] = static_cast<std::uint8_t>(colours[i][c] + grain);
+        }
+    }
+    return layers;
+}
+
 void synthetic_masks(std::vector<TerrainLayer>& layers, std::uint32_t size) {
     for (std::size_t i = 0; i < layers.size(); ++i) {
         TerrainLayer& l = layers[i];
@@ -913,7 +931,7 @@ bool project_material(const scene::Project& project, std::uint32_t world_layers,
     std::string table(layers);
     if (const core::json::Value* t = client != nullptr ? client->find("terrain_layers") : nullptr; table.empty() && t != nullptr && t->type() == core::json::Type::String) table = t->as_string();
     if (table.empty()) {
-        out.layers = synthetic_layers(world_layers, 64);
+        out.layers = starting_layers(world_layers);
         return true;
     }
     std::string path;
@@ -961,7 +979,7 @@ bool terrain_layers_descriptor_hash(std::string_view layers_json_path, std::uint
     core::Sha256Stream s;
     s.update("jage-terrain-layers-desc 1");
     if (layers_json_path.empty()) {
-        s.update("synthetic:");
+        s.update("starting-layers-1:");
         s.update(std::to_string(synthetic_count));
         s.update(":64");
         out = s.finish();
@@ -996,7 +1014,7 @@ bool terrain_layers_sources_hash(std::string_view layers_json_path, std::uint32_
     core::Sha256Stream s;
     s.update("jage-terrain-layers-sources 1");
     if (layers_json_path.empty()) {
-        s.update("synthetic:");
+        s.update("starting-layers-1:");
         s.update(std::to_string(synthetic_count));
         s.update(":64");
         out = s.finish();

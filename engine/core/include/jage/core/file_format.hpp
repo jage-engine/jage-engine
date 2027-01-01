@@ -62,6 +62,7 @@ inline constexpr FileFormat kFileFormats[] = {
     {"jage-annotation", 1, ""},
     {"jage-settings", 1, ""},
     {"jage-hlod-index", 1, ""},
+    {"jage-survey-buildings", 1, ""},
     {"jage-terrain-layers", 1, "terrain.layers.json"},  // its "format" is the number itself
     {"JAGEHGHT", 1, "terrain.heights"},
     {"JAGEPANT", 1, "terrain.paint"},
@@ -69,6 +70,7 @@ inline constexpr FileFormat kFileFormats[] = {
     {"JAGEBLND", 1, "terrain.blend"},
     {"SFCG", 4, "corridors.base"},
     {"JAGEVEGC", 1, "vegetation.cells"},
+    {"JAGETREE", 1, "survey.trees"},
 };
 
 [[nodiscard]] constexpr const FileFormat* file_format(std::string_view tag) noexcept {

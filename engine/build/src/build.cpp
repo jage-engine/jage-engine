@@ -122,6 +122,7 @@
 #include "jage/streaming/package.hpp"
 #include "jage/streaming/proxy_package.hpp"
 #include "jage/streaming/residency.hpp"
+#include "jage/ui/credits.hpp"
 #include "jage/ui/markup.hpp"
 #include "jage/ui/text_layout.hpp"
 #include "jage/vegetation/vegetation.hpp"
@@ -3554,7 +3555,7 @@ bool bake_worlds(const std::string& root, const scene::Project& project, const B
                                 return false;
                             }
                         } else {
-                            tmat.layers = terrain::synthetic_layers(probe.head.layers, 64);
+                            tmat.layers = terrain::starting_layers(probe.head.layers);
                         }
                         terrain::DerivedTerrainLayersResult dres;
                         if (!terrain::derive_streamed_terrain_layers(cache, far_bytes, tmat, 512, o.profile, layers_hash, sources_hash, dres, error)) {
@@ -5745,6 +5746,67 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
         for (const ExportRuntime& ert : active_runtimes) notice_runtimes.push_back(ert.dir);
         if (!detail::game_notices(notice_runtimes, o.platform, exporter->host_notices(), features, in_layout, notices, error)) return false;
         if (!detail::road_notices(root, notices, error)) return false;
+        // Survey data credits from shipped worlds go into THIRD_PARTY_NOTICES.txt and are checked against assets/ui/credits.json.
+        result.data_credits.clear();
+        for (const scene::DocumentEntry& d : project.documents()) {
+            if (d.kind != "world" || !shipped(d, o.development)) continue;
+            scene::Document doc;
+            std::vector<scene::Issue> doc_issues;
+            std::string ignored;
+            if (!project.load_document(d.name, doc, doc_issues, ignored)) continue;
+            if (doc.kind() == scene::DocumentKind::World && doc.terrain().set && doc.terrain().survey.set && !doc.terrain().survey.credit.empty()) {
+                result.data_credits.push_back(DataCredit{d.name, doc.terrain().survey.credit});
+            }
+        }
+        std::sort(result.data_credits.begin(), result.data_credits.end(), [](const DataCredit& a, const DataCredit& b) {
+            return a.world < b.world || (a.world == b.world && a.credit < b.credit);
+        });
+        if (!result.data_credits.empty()) {
+            const std::string rule = std::string(80, '=') + "\n";
+            if (!notices.empty() && !notices.ends_with('\n')) notices.push_back('\n');
+            notices += "\n" + rule + "Data sources\n" + rule + "\n";
+            for (const DataCredit& dc : result.data_credits) {
+                std::string lf;
+                for (std::size_t i = 0; i < dc.credit.size(); ++i)
+                    if (dc.credit[i] != '\r') lf += dc.credit[i];
+                    else if (i + 1 == dc.credit.size() || dc.credit[i + 1] != '\n') lf += '\n';
+                notices += dc.world + ": " + lf + "\n";
+            }
+            const std::string credits_path = platform::join(root, "assets/ui/credits.json");
+            if (!platform::exists(credits_path)) {
+                for (const DataCredit& dc : result.data_credits) {
+                    result.warnings.push_back("world " + dc.world + " carries survey data credit \"" + dc.credit +
+                                              "\", but assets/ui/credits.json is missing: add the credit line there");
+                }
+            } else {
+                std::string credits_text, credits_err;
+                ui::CreditsFile credits_file;
+                if (!platform::read_text(credits_path, credits_text) || !ui::read_credits(credits_text, credits_file, credits_err)) {
+                    result.warnings.push_back("cannot check survey data credits in assets/ui/credits.json: " +
+                                              (credits_err.empty() ? std::string("unreadable file") : credits_err));
+                } else {
+                    std::vector<std::string> lines;
+                    lines.push_back(credits_file.title);
+                    for (const ui::CreditsSection& sec : credits_file.sections) {
+                        lines.push_back(sec.title.text);
+                        for (const std::string& n : sec.names) lines.push_back(n);
+                        for (const ui::CreditsRole& role : sec.roles) {
+                            lines.push_back(role.role.text);
+                            for (const std::string& n : role.names) lines.push_back(n);
+                        }
+                    }
+                    for (const DataCredit& dc : result.data_credits) {
+                        const bool found = std::any_of(lines.begin(), lines.end(), [&](const std::string& s) {
+                            return s.find(dc.credit) != std::string::npos;
+                        });
+                        if (!found) {
+                            result.warnings.push_back("world " + dc.world + " survey data credit \"" + dc.credit +
+                                                      "\" is missing from assets/ui/credits.json");
+                        }
+                    }
+                }
+            }
+        }
         files.push_back(OutFile{"THIRD_PARTY_NOTICES.txt", "meta", {}, std::vector<std::uint8_t>(notices.begin(), notices.end()), false});
     }
     {
@@ -7216,6 +7278,9 @@ bool update_build_runtime(std::string_view build, std::string_view runtime_dir, 
         const std::string file = platform::join(stage_layout, kNotices);
         if (!platform::read_file(file, notices_before)) return cannot_read(file, error);
         detail::keep_road_notices(notices_before, notices);
+        const std::string_view before_text(reinterpret_cast<const char*>(notices_before.data()), notices_before.size());
+        const std::string marker = "\n" + std::string(80, '=') + "\nData sources\n" + std::string(80, '=') + "\n";
+        if (const std::size_t at = before_text.find(marker); at != std::string_view::npos && notices.find(marker) == std::string::npos) notices.append(before_text.substr(at));
         notices_now.assign(notices.begin(), notices.end());
         if (!platform::write_file(file, notices_now) || (bundle && !application_folder(src_root) && !renew_beside(stage_dir))) { error = "cannot write " + std::string(kNotices) + " into " + stage_dir; return false; }
         entry->set("size", Value(static_cast<std::uint64_t>(notices_now.size())));

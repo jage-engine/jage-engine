@@ -1185,6 +1185,71 @@ JAGE_TEST(notices, a_cross_build_ships_the_target_catalogue_as_one_notice_file) 
     (void)p::remove_directory(dir);
 }
 
+JAGE_TEST(notices, survey_data_credits_reach_notices_and_check_credits_json) {
+    const jage::test::TempDir dir_tmp("build-survey-credits", false);
+    const std::string& dir = dir_tmp.path();
+    const std::string runtime = make_runtime(p::join(dir, "runtime"));
+    const std::string project = make_project(p::join(dir, "project"));
+    jage::scene::Project proj;
+    std::string error;
+    JAGE_CHECK(proj.open(project, error));
+    jage::scene::Document w;
+    w.set_name("valley");
+    w.set_kind(jage::scene::DocumentKind::World);
+    jage::scene::WorldGrid g;
+    g.cell = 64.0; g.count_x = 1; g.count_z = 1; g.key = "{x:03}_{z:03}";
+    w.set_grid(g);
+    jage::scene::WorldTerrain wt;
+    wt.set = true; wt.samples = 9; wt.base = 0.0; wt.quantum = 0.01;
+    wt.survey.set = true; wt.survey.crs = 25832; wt.survey.origin_east = 500000.0; wt.survey.origin_north = 5600000.0;
+    wt.survey.scale = 1.0; wt.survey.convergence = 0.5; wt.survey.credit = "Open Elevation Data CC-BY 4.0";
+    w.set_terrain(wt);
+    std::vector<jage::scene::Issue> issues;
+    JAGE_CHECK(proj.add_document("valley", "world", false, false, &error, "scenes/valley") && proj.save(error) &&
+               proj.save_document("valley", w, issues, error));
+    const std::string chunk_dir = p::join(p::join(project, "scenes/valley/chunks"), "000_000");
+    JAGE_CHECK(p::create_directories(chunk_dir));
+    jage::scene::Document empty_chunk;
+    empty_chunk.set_kind(jage::scene::DocumentKind::Chunk);
+    empty_chunk.set_name("000_000");
+    JAGE_CHECK(p::write_text(p::join(chunk_dir, "chunk.json"), jage::core::json::write(empty_chunk.scene_json()) + "\n"));
+    jage::scene::HeightsHead hh;
+    hh.samples = 9;
+    hh.spacing = 8.0f;
+    hh.corner[0] = 0.0; hh.corner[1] = 0.0; hh.corner[2] = 0.0;
+    hh.stable = (1ULL << 62) | 1ULL;
+    const std::vector<float> hvals(81, 0.0f);
+    JAGE_CHECK(p::write_file(p::join(chunk_dir, "terrain.heights"), jage::scene::heights_bytes(hh, hvals)));
+
+    // Without assets/ui/credits.json: Data sources lands in THIRD_PARTY_NOTICES.txt and build warns.
+    const b::BuildResult r1 = build(project, runtime, p::join(dir, "out1"));
+    JAGE_CHECK(r1.data_credits.size() == 1 && r1.data_credits[0].world == "valley" && r1.data_credits[0].credit == "Open Elevation Data CC-BY 4.0");
+    std::string notices;
+    JAGE_CHECK(p::read_text(p::join(layout(p::join(dir, "out1")), "THIRD_PARTY_NOTICES.txt"), notices));
+    JAGE_CHECK(notices.find("Data sources\n") != std::string::npos && notices.find("valley: Open Elevation Data CC-BY 4.0\n") != std::string::npos);
+    JAGE_CHECK(std::any_of(r1.warnings.begin(), r1.warnings.end(), [](const std::string& s) {
+        return s.find("assets/ui/credits.json") != std::string::npos && s.find("Open Elevation Data CC-BY 4.0") != std::string::npos;
+    }));
+
+    // With assets/ui/credits.json lacking the line: build still warns naming the credit line.
+    JAGE_CHECK(p::create_directories(p::join(project, "assets/ui")) &&
+               p::write_text(p::join(project, "assets/ui/credits.json"),
+                             R"({"format":"jage-credits","version":1,"title":"Demo","sections":[{"title":"Team","names":["Studio"]}]})"));
+    const b::BuildResult r2 = build(project, runtime, p::join(dir, "out2"));
+    JAGE_CHECK(std::any_of(r2.warnings.begin(), r2.warnings.end(), [](const std::string& s) {
+        return s.find("assets/ui/credits.json") != std::string::npos && s.find("Open Elevation Data CC-BY 4.0") != std::string::npos;
+    }));
+
+    // Once assets/ui/credits.json includes the credit line, no credits warning is emitted.
+    JAGE_CHECK(p::write_text(p::join(project, "assets/ui/credits.json"),
+                             R"({"format":"jage-credits","version":1,"title":"Demo","sections":[{"title":"Data","names":["Open Elevation Data CC-BY 4.0"]}]})"));
+    const b::BuildResult r3 = build(project, runtime, p::join(dir, "out3"));
+    JAGE_CHECK(std::none_of(r3.warnings.begin(), r3.warnings.end(), [](const std::string& s) {
+        return s.find("credits.json") != std::string::npos;
+    }));
+    (void)p::remove_directory(dir);
+}
+
 // Acceptance: a single texture change patches as its package plus the pack's table and the manifest, nothing else.
 JAGE_TEST(texture, one_changed_texture_is_its_package_the_table_and_the_manifest) {
     const jage::test::TempDir dir_tmp_10("build-texture", false);

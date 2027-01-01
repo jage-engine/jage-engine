@@ -512,6 +512,10 @@ int cmd_build(std::span<const std::string_view> args) {
             package_steps.emplace_back(Object{{"package", Value(step.package)}, {"name", Value(step.name)}, {"kind", Value(step.kind)}, {"files", Value(std::move(paths))}});
         }
         out.emplace_back("package_steps", Value(std::move(package_steps)));
+        Array data_credits;
+        for (const DataCredit& dc : r.data_credits)
+            data_credits.emplace_back(Object{{"world", Value(dc.world)}, {"credit", Value(dc.credit)}});
+        out.emplace_back("data_credits", Value(std::move(data_credits)));
         out.emplace_back("notes", Value(Array(r.notes.begin(), r.notes.end())));
         out.emplace_back("extras", Value(Array(r.extras.begin(), r.extras.end())));
         out.emplace_back("removed", Value(Array(r.removed.begin(), r.removed.end())));
@@ -663,6 +667,7 @@ int cmd_build(std::span<const std::string_view> args) {
         for (const std::string& f : r.runtime_symbols) std::printf("  player symbols %s\n", f.c_str());
         for (const std::string& line : r.report_lines) std::printf("%s\n", line.c_str());
         for (const build::NativeLibraryReport& n : r.native_libraries) std::printf("  %s\n", build::native_library_line(n).c_str());
+        for (const DataCredit& dc : r.data_credits) std::printf("  data credit (%s): %s\n", dc.world.c_str(), dc.credit.c_str());
         for (const std::string& n : r.notes) std::printf("  note: %s\n", n.c_str());
         if (!r.extras.empty()) std::printf("  %zu file%s of layout-extras copied into %s\n", r.extras.size(), r.extras.size() == 1 ? "" : "s", o.out.c_str());
         std::string stages;

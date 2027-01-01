@@ -697,7 +697,7 @@ std::string command_refusal(Session& s, const EditorCommand& command) {
     if ((command.needs_project || (name == "project.close" && s.project_opening() == nullptr)) && !s.has_project()) return "no project is open";
     const OpenDocument* d = s.active();
     if (command.needs_scene && d == nullptr) return "no scene is open";
-    if (one_of(kOnSelection, name) && s.selection().empty()) return "nothing is selected";
+    if (one_of(kOnSelection, name) && s.selection().empty() && !(name == "view.focus" && s.terrain_selected())) return "nothing is selected";
     if (name == "entity.paste" && !entities_copied(s)) return "nothing is copied";
     if (name == "transform.align" && s.selection().size() < 2) return "select at least two entities";
     if (name == "transform.distribute" && s.selection().size() < 3) return "select at least three entities";

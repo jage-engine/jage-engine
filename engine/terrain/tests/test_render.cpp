@@ -1506,6 +1506,19 @@ JAGE_TEST(twin_layers, two_by_two_tiles_painted_with_219_layers_draw_as_one_tile
     JAGE_CHECK(t.max_difference <= 1u);
 }
 
+JAGE_TEST(surface, a_project_without_a_layer_table_starts_with_meadow_and_rock) {
+    const auto layers = tr::starting_layers(2);
+    JAGE_CHECK(layers.size() == 2 && tr::starting_layers(0).empty());
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const auto& image = layers[i].albedo;
+        JAGE_CHECK(image.srgb && image.pixels.size() == 64 * 64 * 4);
+        for (std::size_t p = 0; p < image.pixels.size(); p += 4) {
+            const int red = image.pixels[p], green = image.pixels[p + 1], blue = image.pixels[p + 2];
+            JAGE_CHECK(green > 125 && (i == 0 ? green > red && red > blue : std::abs(red - blue) < 25));
+        }
+    }
+}
+
 // The layer blend at every border of 3 x 3 chunks, from both tiles, at mips 0 to 6 of the layer arrays: bit-equal
 JAGE_TEST(surface, the_layer_blend_at_every_border_column_is_bit_equal_from_both_tiles_at_mips_0_to_6) {
     auto dev = jage::test::create_native_device("terrain-surface", true, "terrain surface compute probe");

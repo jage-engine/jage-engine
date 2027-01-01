@@ -165,6 +165,21 @@ struct ValidateReport {
 // Raw cell grids `folder/<key><ext>` (quads^2 little-endian u32 at z * quads + x) into every grid chunk's vegetation.cells.
 struct ImportReport { std::uint32_t grids = 0, absent = 0; std::uint64_t bytes = 0; };
 [[nodiscard]] bool import_cells(const scene::Project& project, std::string_view world, std::string_view folder, std::string_view ext, ImportReport& out, std::string& error);
+// Plants survey.trees points from chunks/<key>/survey.trees into vegetation.cells (manual 42, 48).
+struct SurveyPlantOptions {
+    std::uint8_t cover_type = 1;
+    float min_confidence = 0.35f;
+    float min_height = 2.0f;
+    float max_height = 40.0f;
+    bool clear_existing = false;
+};
+struct SurveyPlantReport {
+    std::uint32_t chunks_written = 0;
+    std::uint64_t trees_read = 0;
+    std::uint64_t trees_planted = 0;
+    std::uint64_t cells_covered = 0;
+};
+[[nodiscard]] bool plant_survey_trees(const scene::Project& project, std::string_view world, const SurveyPlantOptions& options, SurveyPlantReport& out, std::string& error);
 
 // `jage vegetation render` and `bench` live in the renderer twin, which sets the command at static initialisation; the server has none.
 using RenderCommand = int (*)(std::span<const std::string_view> args);

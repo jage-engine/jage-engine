@@ -430,6 +430,7 @@ public:
     // A streamed world drawn around the camera through the client residency (manual 14, "Streamed worlds"); its world document is open.
     bool open_world(std::string_view world, const StreamedWorldOptions& options, std::string& error);
     void close_world();
+    void reload_terrain();
     [[nodiscard]] bool streams(std::string_view world, const StreamedWorldOptions& options) const noexcept;  // open with these options
     [[nodiscard]] bool reopens_world() const noexcept { return reopen_world_; }  // a coming frame opens it, once its files are read
     [[nodiscard]] const StreamedWorldOptions* world_options() const noexcept { return world_options_.get(); }  // the open world's; null without one

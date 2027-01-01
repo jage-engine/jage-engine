@@ -1,6 +1,7 @@
 #include "jage/scene/terrain.hpp"
 #include "jage/core/file_format.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cfloat>
 #include <cmath>
@@ -9,8 +10,19 @@
 static_assert(jage::core::format_version("JAGEPANT") == jage::scene::kQuadFileVersion, "core/file_format.hpp names the version this file reads and writes");
 
 static_assert(jage::core::format_version("JAGEHGHT") == jage::scene::kHeightsVersion, "core/file_format.hpp names the version this file reads and writes");
+static_assert(jage::core::format_version("JAGETREE") == jage::scene::kSurveyTreesVersion, "core/file_format.hpp names the version this file reads and writes");
 
 namespace jage::scene {
+
+bool WorldSurvey::valid(std::string& error) const {
+    if (!set) return true;
+    if (crs == 0) { error = "survey crs must be a positive EPSG code"; return false; }
+    if (!std::isfinite(origin_east) || !std::isfinite(origin_north)) { error = "survey origin must be finite"; return false; }
+    if (!(scale > 0.0) || !std::isfinite(scale)) { error = "survey scale must be positive and finite"; return false; }
+    if (!std::isfinite(convergence) || convergence < -180.0 || convergence > 180.0) { error = "survey convergence must be in [-180, 180] degrees"; return false; }
+    if (credit.size() > 4096) { error = "survey credit exceeds 4096 bytes"; return false; }
+    return true;
+}
 
 bool WorldTerrain::valid(std::string& error) const {
     if (samples < kMinHeightSamples || samples > kMaxHeightSamples) { error = "samples per tile " + std::to_string(samples) + ", expected " + std::to_string(kMinHeightSamples) + " to " + std::to_string(kMaxHeightSamples); return false; }
@@ -21,6 +33,7 @@ bool WorldTerrain::valid(std::string& error) const {
     if (layers.size() > kMaxTerrainLayers) { error = std::to_string(layers.size()) + " layers, at most " + std::to_string(kMaxTerrainLayers); return false; }
     for (const std::string& l : layers) if (l.empty()) { error = "a layer has no name"; return false; }
     if (layer_materials.size() > layers.size()) { error = std::to_string(layer_materials.size()) + " layer materials for " + std::to_string(layers.size()) + " layers"; return false; }
+    if (survey.set && !survey.valid(error)) return false;
     return true;
 }
 
@@ -150,6 +163,106 @@ bool check_holes(std::span<const std::uint8_t> bytes, std::uint32_t quads, std::
     for (std::size_t i = 0; i < n; ++i) cut[i] = static_cast<std::uint8_t>((bits[i / 8] >> (i % 8)) & 1u);
     for (const std::uint8_t b : bits) count += static_cast<std::uint32_t>(std::popcount(b));
     if (count == 0) { error = "a holes file without a cut quad; a tile without holes has none"; return false; }
+    return true;
+}
+
+namespace {
+constexpr std::size_t kSurveyTreesHead = 24;
+
+bool tree_before(const SurveyTree& a, const SurveyTree& b) noexcept {
+    if (a.local_z != b.local_z) return a.local_z < b.local_z;
+    if (a.local_x != b.local_x) return a.local_x < b.local_x;
+    if (a.height != b.height) return a.height < b.height;
+    if (a.crown != b.crown) return a.crown < b.crown;
+    return a.confidence < b.confidence;
+}
+
+void put_u32(std::uint8_t* p, std::uint32_t v) noexcept {
+    p[0] = static_cast<std::uint8_t>(v);
+    p[1] = static_cast<std::uint8_t>(v >> 8);
+    p[2] = static_cast<std::uint8_t>(v >> 16);
+    p[3] = static_cast<std::uint8_t>(v >> 24);
+}
+void put_f32(std::uint8_t* p, float v) noexcept {
+    std::uint32_t bits = 0;
+    std::memcpy(&bits, &v, 4);
+    put_u32(p, bits);
+}
+std::uint32_t get_u32(const std::uint8_t* p) noexcept {
+    return std::uint32_t{p[0]} | (std::uint32_t{p[1]} << 8) | (std::uint32_t{p[2]} << 16) | (std::uint32_t{p[3]} << 24);
+}
+float get_f32(const std::uint8_t* p) noexcept {
+    const std::uint32_t bits = get_u32(p);
+    float v = 0;
+    std::memcpy(&v, &bits, 4);
+    return v;
+}
+}  // namespace
+
+std::vector<std::uint8_t> survey_trees_bytes(std::span<const SurveyTree> trees) {
+    const std::uint32_t count = static_cast<std::uint32_t>(std::min<std::size_t>(trees.size(), kMaxSurveyTreesPerChunk));
+    std::vector<std::uint8_t> out(kSurveyTreesHead + std::size_t{count} * 24, 0);
+    std::memcpy(out.data(), kSurveyTreesMagic, 8);
+    put_u32(out.data() + 8, kSurveyTreesVersion);
+    put_u32(out.data() + 12, count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        std::uint8_t* dst = out.data() + kSurveyTreesHead + std::size_t{i} * 24;
+        put_f32(dst + 0, trees[i].local_x);
+        put_f32(dst + 4, trees[i].local_z);
+        put_f32(dst + 8, trees[i].ground);
+        put_f32(dst + 12, trees[i].height);
+        put_f32(dst + 16, trees[i].crown);
+        put_f32(dst + 20, trees[i].confidence);
+    }
+    return out;
+}
+
+bool check_survey_trees(std::span<const std::uint8_t> bytes, double cell, std::vector<SurveyTree>& out, std::string& error) {
+    out.clear();
+    if (bytes.size() < kSurveyTreesHead) { error = "survey.trees shorter than 24-byte header"; return false; }
+    if (std::memcmp(bytes.data(), kSurveyTreesMagic, 8) != 0) { error = "not a survey.trees file (magic JAGETREE)"; return false; }
+    const std::uint32_t version = get_u32(bytes.data() + 8);
+    if (version > kSurveyTreesVersion) { error = core::newer_format_text("survey.trees", version, kSurveyTreesVersion); return false; }
+    if (version != kSurveyTreesVersion) { error = "survey.trees version " + std::to_string(version) + ", this engine reads " + std::to_string(kSurveyTreesVersion); return false; }
+    const std::uint32_t count = get_u32(bytes.data() + 12);
+    const std::uint32_t res_lo = get_u32(bytes.data() + 16), res_hi = get_u32(bytes.data() + 20);
+    if (res_lo != 0 || res_hi != 0) { error = "survey.trees header reserved bytes are non-zero"; return false; }
+    if (count > kMaxSurveyTreesPerChunk) { error = "survey.trees count " + std::to_string(count) + " exceeds limit " + std::to_string(kMaxSurveyTreesPerChunk); return false; }
+    const std::uint64_t expected = std::uint64_t{kSurveyTreesHead} + std::uint64_t{count} * 24u;
+    if (bytes.size() != expected) { error = "survey.trees has " + std::to_string(bytes.size()) + " bytes, expected " + std::to_string(expected); return false; }
+    out.resize(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const std::uint8_t* src = bytes.data() + kSurveyTreesHead + std::size_t{i} * 24;
+        SurveyTree t;
+        t.local_x = get_f32(src + 0);
+        t.local_z = get_f32(src + 4);
+        t.ground = get_f32(src + 8);
+        t.height = get_f32(src + 12);
+        t.crown = get_f32(src + 16);
+        t.confidence = get_f32(src + 20);
+        if (!std::isfinite(t.local_x) || !std::isfinite(t.local_z) || !std::isfinite(t.ground) ||
+            !std::isfinite(t.height) || !std::isfinite(t.crown) || !std::isfinite(t.confidence)) {
+            error = "survey.trees entry " + std::to_string(i) + " holds a non-finite value";
+            out.clear();
+            return false;
+        }
+        if (t.local_x < 0.0f || t.local_z < 0.0f || (cell > 0.0 && (static_cast<double>(t.local_x) > cell + 1e-3 || static_cast<double>(t.local_z) > cell + 1e-3))) {
+            error = "survey.trees entry " + std::to_string(i) + " lies outside chunk bounds";
+            out.clear();
+            return false;
+        }
+        if (!(t.height > 0.0f) || !(t.crown > 0.0f) || t.confidence < 0.0f || t.confidence > 1.0f) {
+            error = "survey.trees entry " + std::to_string(i) + " has out-of-range height, crown or confidence";
+            out.clear();
+            return false;
+        }
+        if (i > 0 && tree_before(t, out[i - 1])) {
+            error = "survey.trees entries are not sorted at index " + std::to_string(i);
+            out.clear();
+            return false;
+        }
+        out[i] = t;
+    }
     return true;
 }
 

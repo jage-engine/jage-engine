@@ -2616,6 +2616,8 @@ Coordinates are world metres. For a starting area, use the spawn position as the
 
 ## Streamed worlds
 
+**Terrain > Real Place > Bring In** replaces the grid and the terrain of the open world (chapter 42). The Scene view reloads the stream with its current settings and looks down over the new ground. A world document with no Light or Environment gets **Neutral light** in the view so the relief is visible. This leaves the game lighting alone. The selected **Terrain** label belongs to the world row in the Hierarchy because the terrain is stored on the world. Click the label and press **F** (Frame Selected, `view.focus`) to fit the grid and height range again from the current angle.
+
 Opening, moving through and leaving a world never holds a frame (chapter 05, "Frame threads and loading"). In the window `world.open` answers at once: the pack check, the index, the terrain, the vegetation and the asset databases are prepared on a thread, the view takes them over in steps, and the status bar shows the work `Open <world>` with its step, its progress and Cancel. That work ends in a frame of the view, so the view asks for frames as long as it stands. Camera, menus, `world.close` and quitting work meanwhile. After that the view draws the far stage, the proxies and the stand-ins until the chunks are in; the status bar counts what is still missing. A second open during the first is refused by name. A command without a window (`jage edit`) waits for the finished world and reports it, as `world.open` without a frame loop does.
 
 - What runs on jobs besides the chunks: the cover table of the terrain's cells after a layer changed, the re-bake of edited chunk documents and of chunks whose prefab was edited, the scans for materials that need stencil or a flipped front face. The view shows the former state until they are done.
@@ -2877,7 +2879,9 @@ Paint writes the layer chosen in the Terrain panel, whose name stands in the bar
 
 ### Terrain panel
 
-Window, Terrain (`window.show panel=terrain`, `engine/editor/src/terrain_panel.hpp`) has three pages.
+Window, Terrain (`window.show panel=terrain`, `engine/editor/src/terrain_panel.hpp`) has four pages.
+
+- Real Place reads projected elevation sheets. Enter the ground files and optional surface files, choose **Inspect**, then drag the frame and choose **Bring In**. The map shows the coverage. After import a second map below it shows elevation from green (low) to light grey (high). Shading shows the slopes. To see the painted layers, look in the Scene view. The editor and MCP use `terrain.survey.inspect`, `terrain.survey` and `terrain.locate` (chapter 42).
 
 - Layers: the world's layer table with the texture, the name and the index of each layer. A click chooses the layer Paint uses. Without a search favourites stand first (the Fav button, kept with the panel's state in the project's preferences), then the eight layers painted last, then the rest in the table's order; the search looks in the name, the texture's file name and the index. The line above the list names the layer under the pointer while the Terrain tool is over the ground. Add, Rename, Up, Down and Remove run `terrain.layer.*` (chapter 42, "Layer palette as world data"), and a refusal stands in the panel in the command's words, such as the quads and tiles that still use a layer. The list is virtual: only the visible rows exist and only their textures load.
 - **Mask** opens the selected layer's image path, its **Depth** in metres and **Level**, the mask height on the ground itself (the layer's relief near the camera, chapter 42 "Relief") and the table's **Height blend (all layers)**. Set a path below the table folder or clear it for constants. Click the table name to cycle through profile tables. **Apply** validates the image, the depth and the blend (0 to 1 each) together, records one undo step and refreshes the streamed view. CLI and MCP use `terrain.layer.mask` (chapter 42, "Editing a layer mask").

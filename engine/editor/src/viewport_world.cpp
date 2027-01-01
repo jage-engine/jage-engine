@@ -2761,6 +2761,13 @@ bool SceneView::streams(std::string_view world, const StreamedWorldOptions& opti
     return (stream_ != nullptr || reopen_world_) && world_options_ != nullptr && world_name_ == world && *world_options_ == options;
 }
 
+void SceneView::reload_terrain() {
+    if (!world_options_) return;
+    if (terrain_editing_) terrain_editing_->lose_release();
+    drop_scene(true);
+    reopen_world_ = true;
+}
+
 void SceneView::close_world() {
     if (terrain_editing_ != nullptr) terrain_editing_->lose_release();
     world_options_.reset();
@@ -5715,10 +5722,20 @@ CommandResult view_camera(Session& s, const CommandArgs& a) {
 // Frames the selection: the bounds the last frame drew it with, else 1 m boxes at the entities; the camera keeps its angles.
 CommandResult view_focus(Session& s, const CommandArgs& a) {
     OpenDocument* d = s.active();
-    if (d == nullptr || s.selection().empty()) return CommandResult::fail("nothing selected");
+    const bool terrain = s.terrain_selected();
+    if (d == nullptr || (!terrain && s.selection().empty())) return CommandResult::fail("nothing selected");
     float lo[3], hi[3];
     SceneView& v = scene_view(s);
-    if (!v.selection_bounds(lo, hi, true) && !v.selection_bounds(lo, hi)) {  // one a system hides stands where it was placed
+    if (terrain) {
+        const auto& g = d->doc->grid();
+        const auto& t = d->doc->terrain();
+        lo[0] = static_cast<float>(g.origin_x);
+        lo[1] = static_cast<float>(t.base);
+        lo[2] = static_cast<float>(g.origin_z);
+        hi[0] = static_cast<float>(g.origin_x + g.cell * g.count_x);
+        hi[1] = static_cast<float>(t.base + t.quantum * 65535.0);
+        hi[2] = static_cast<float>(g.origin_z + g.cell * g.count_z);
+    } else if (!v.selection_bounds(lo, hi, true) && !v.selection_bounds(lo, hi)) {  // one a system hides stands where it was placed
         for (int c = 0; c < 3; ++c) { lo[c] = 1e30f; hi[c] = -1e30f; }
         for (const scene::LocalId id : s.selection()) {
             if (d->doc->find(id) == nullptr) continue;
@@ -5733,31 +5750,38 @@ CommandResult view_focus(Session& s, const CommandArgs& a) {
     const float fitted = std::max(0.5f, radius / std::sin(s.camera.fov * kPi / 360) * 1.1f);
     const Value* given = a.get("distance");
     if (given != nullptr && (!given->is_number() || !(given->as_double() > 0))) return CommandResult::fail("distance is a positive number");
-    const float dist = given != nullptr ? static_cast<float>(given->as_double()) : fitted;
+    float dist = given != nullptr ? static_cast<float>(given->as_double()) : fitted;
     float rt[3], up[3], fw[3];
     camera_axes(s.camera, rt, up, fw);
-    if (s.camera.orthographic) {
+    if (s.camera.orthographic || (terrain && !given)) {
         SceneView& view = scene_view(s);
         const float aspect = static_cast<float>(std::max<std::uint32_t>(1, view.width())) / static_cast<float>(std::max<std::uint32_t>(1, view.height()));
         float hx = 0.0f, hy = 0.0f;
+        float perspective = 0.5f;
         for (int k = 0; k < 8; ++k) {
             const float dx = ((k & 1) != 0 ? hi[0] : lo[0]) - centre[0];
             const float dy = ((k & 2) != 0 ? hi[1] : lo[1]) - centre[1];
             const float dz = ((k & 4) != 0 ? hi[2] : lo[2]) - centre[2];
-            hx = std::max(hx, std::fabs(dx * rt[0] + dy * rt[1] + dz * rt[2]));
-            hy = std::max(hy, std::fabs(dx * up[0] + dy * up[1] + dz * up[2]));
+            const float x = std::fabs(dx * rt[0] + dy * rt[1] + dz * rt[2]);
+            const float y = std::fabs(dx * up[0] + dy * up[1] + dz * up[2]);
+            hx = std::max(hx, x);
+            hy = std::max(hy, y);
+            const float z = dx * fw[0] + dy * fw[1] + dz * fw[2];
+            perspective = std::max(perspective, 1.06f * std::max(y, x / aspect) / std::tan(s.camera.fov * kPi / 360.0f) - z);
         }
         const float fit_half = std::max({hy, hx / std::max(0.1f, aspect), 0.25f}) * 1.15f;
-        const float target_ortho = std::clamp(given != nullptr ? dist * std::tan(s.camera.fov * kPi / 360.0f) : fit_half, kOrthoMin, kOrthoMax);
-        s.camera.ortho_size = target_ortho;
-        if (game_pixels_active(s)) {
-            const Scene2DCameraInfo info = scene_2d_camera_info(s);
-            if (info.has_camera) {
-                const double vh = static_cast<double>(std::max<std::uint32_t>(1, view.height()));
-                const double raw_scale = vh / std::max(1e-4, 2.0 * static_cast<double>(target_ortho) * static_cast<double>(info.ppu));
-                s.view_game_pixels_zoom = std::clamp(core::saturate_cast<int>(std::floor(raw_scale)), 1, 16);
+        if (s.camera.orthographic) {
+            const float target_ortho = std::clamp(given != nullptr ? dist * std::tan(s.camera.fov * kPi / 360.0f) : fit_half, kOrthoMin, kOrthoMax);
+            s.camera.ortho_size = target_ortho;
+            if (game_pixels_active(s)) {
+                const Scene2DCameraInfo info = scene_2d_camera_info(s);
+                if (info.has_camera) {
+                    const double vh = static_cast<double>(std::max<std::uint32_t>(1, view.height()));
+                    const double raw_scale = vh / std::max(1e-4, 2.0 * static_cast<double>(target_ortho) * static_cast<double>(info.ppu));
+                    s.view_game_pixels_zoom = std::clamp(core::saturate_cast<int>(std::floor(raw_scale)), 1, 16);
+                }
             }
-        }
+        } else dist = perspective;
     }
     s.camera.x = centre[0] - fw[0] * dist;
     s.camera.y = centre[1] - fw[1] * dist;

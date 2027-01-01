@@ -274,7 +274,7 @@ private:
         selected_.clear();
         for (const scene::LocalId id : s.selection()) selected_.insert(id.value);
         primary_ = s.primary();
-        if (!selected_.empty()) head_.clear();
+        if (!selected_.empty() || s.terrain_selected()) head_.clear();
     }
     void capture_stamps(Session& s) {
         const OpenDocument* act = s.active();
@@ -403,12 +403,21 @@ private:
     void fill_head(Session& s, ui::Element& r, const HierarchyHeadInfo& head) {
         const bool world = head.kind == HierarchyRow::Kind::World;
         r.set_attribute("class", "jage-row jage-scene-row");
-        r.toggle_class("jage-row--selected", head_ == head.document);
+        const OpenDocument* doc = s.document(head.document);
+        const bool terrain = doc && doc->doc->terrain().survey.set;
+        r.toggle_class("jage-row--selected", head_ == head.document || (terrain && doc == s.active() && s.terrain_selected()));
         r.toggle_class("jage-scene-row--active", head.active);
         r.toggle_class("jage-scene-row--play", head.active && s.playing());
         (void)add_icon(r, world ? Icon::Global : Icon::Scene, "jage-row__icon");
         add_child(r, "Label", "", "jage-row__name", head.unsaved ? head.name + " *" : head.name).set_attribute("tooltip", head.unsaved ? head.document + ": unsaved changes" : head.document);
         add_child(r, "VisualElement", "", "jage-grow").set_picking(false);
+        if (terrain) {
+            auto& ground = add_child(r, "Label", "terrain-" + head.document, "jage-meta", "Terrain");
+            ground.set_picking(true);
+            ground.toggle_class("jage-scene-row__terrain", doc == s.active() && s.terrain_selected());
+            ground.set_attribute("tooltip", "Select the surveyed ground. Press F to frame it.");
+            own_click(ground, [&s, name = head.document](ui::Element&) { s.set_active(name); s.select_terrain(); });
+        }
         if (world && head.units > 0) add_child(r, "Label", "scene-chunks", "jage-meta", chunks_text(head.loaded, head.units));
         if (head.active && s.playing()) add_child(r, "Label", "", "jage-meta jage-play-mark", "Play");
         ui::Element& more = add_icon_button(r, "scene-menu-" + head.document, Icon::More, "Scene menu", "jage-ghost jage-eye");

@@ -340,7 +340,7 @@ JAGE_TEST(document, a_copy_writes_every_header_field_of_its_document) {
     world.set_space(sc::WorldSpace::Geodetic);
     world.set_grid({-128, 64, 64, 4, 2, "g1"});
     world.set_layers({"base", "props"});
-    world.set_terrain({true, 129, -20, 0.01, {"grass", "rock"}, {0x5f1c2a7e90b3d461, 0}});
+    world.set_terrain({true, 129, -20, 0.01, {"grass", "rock"}, {0x5f1c2a7e90b3d461, 0}, {true, 25832, 500000, 5600000, 1, 0.25, "Survey credit"}});
     world.set_vegetation_table("vegetation/cover.json");
     chunk.set_kind(sc::DocumentKind::Chunk);
     chunk.set_space(sc::WorldSpace::Local);  // named in the file, unlike a space nobody set

@@ -106,7 +106,7 @@ bool prepare_world_terrain(const WorldTerrainDesc& desc, PreparedWorldTerrain& o
                 if (!terrain::read_layer_table_surface_material(layers_json_path, table_surface, error)) return false;
                 if (!table_surface.empty()) material.surface_material = table_surface;
             } else {
-                material.layers = terrain::synthetic_layers(probe.head.layers, 64);
+                material.layers = terrain::starting_layers(probe.head.layers);
             }
             if (!dcache.read_only()) {
                 terrain::DerivedTerrainLayersResult dres;

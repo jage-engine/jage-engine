@@ -2906,6 +2906,7 @@ void Session::activate(std::string_view name) {
     const bool shared = world_editing_ != nullptr && in_edited_world(active_) && in_edited_world(name);
     if (OpenDocument* old = active()) (seat_ != nullptr ? seat_->cameras[old->name] : old->camera) = camera;
     active_ = std::string(name);
+    selected_terrain_ = 0;
     if (OpenDocument* now = active(); now != nullptr && !shared) {
         const auto own = seat_ != nullptr ? seat_->cameras.find(now->name) : std::map<std::string, Camera>::iterator{};
         camera = seat_ != nullptr && own != seat_->cameras.end() ? own->second : now->camera;
@@ -2923,12 +2924,57 @@ void Session::select(std::vector<scene::LocalId> ids, scene::LocalId primary) {
     if (!kept.empty()) { inspected_material.clear(); inspected_materials.clear(); inspected_volume.clear(); inspected_texture.clear(); graph_choice.shown = false; inspected_content.clear(); }  // an entity selected takes the Inspector from an asset
     if (play_doc_) for (const auto id : kept) refresh_play_transform(id);
     const scene::LocalId next = std::find(kept.begin(), kept.end(), primary) != kept.end() ? primary : (kept.empty() ? scene::LocalId{} : kept.back());
-    if (!asset && !play_doc_ && kept == selection_ && next == primary_) return;  // the same selection: no panel is built again; Play moved it, so there it is
+    if (selected_terrain_ == 0 && !asset && !play_doc_ && kept == selection_ && next == primary_) return;  // the same selection: no panel is built again; Play moved it, so there it is
+    selected_terrain_ = 0;
     selection_ = std::move(kept);
     primary_ = next;
     touch("selection");
 }
-void Session::clear_selection() { if (selection_.empty() && !primary_.valid()) return; selection_.clear(); primary_ = {}; touch("selection"); }
+void Session::clear_selection() {
+    if (selection_.empty() && !primary_.valid() && selected_terrain_ == 0) return;
+    selected_terrain_ = 0;
+    selection_.clear();
+    primary_ = {};
+    touch("selection");
+}
+
+bool Session::terrain_selected() const noexcept {
+    const OpenDocument* d = active();
+    return selected_terrain_ != 0 && d && d->opened == selected_terrain_ && d->doc->terrain().set && selection_.empty();
+}
+
+void Session::select_terrain() {
+    const OpenDocument* d = active();
+    if (!d || !d->doc->terrain().set) return;
+    inspected_material.clear();
+    inspected_materials.clear();
+    inspected_volume.clear();
+    inspected_texture.clear();
+    graph_choice.shown = false;
+    selection_.clear();
+    primary_ = {};
+    selected_terrain_ = d->opened;
+    touch("selection");
+}
+
+void Session::survey_imported(OpenDocument& world, bool unlit) {
+    drop_scene_read(world.name);
+    ++world.revision;
+    const bool streamed = world_editing_ && world_editing_->world == world.name;
+    if (streamed || opens_world(world.name)) stop_world_check();
+    if (streamed) scene_view(*this).reload_terrain();
+    if (active() != &world && !(streamed && active() && in_edited_chunk(active()->name))) return;
+    set_active(world.name);
+    if (unlit && frame_loop) view_neutral = true;
+    select_terrain();
+    camera.yaw = 0.28f;
+    camera.pitch = -0.75f;
+    camera.orthographic = false;
+    const CommandResult focus = run("view.focus");
+    if (!focus.ok) log(core::Severity::Warning, "editor", focus.error);
+    world.camera = camera;
+    if (!streamed && frame_loop && !world_editing_) open_world_here(world.name);
+}
 
 // A selection change on the undo stack: an empty scene command carries it, so it orders with the edits and leaves the scene clean.
 class SelectionStep final : public scene::UndoEffect {
