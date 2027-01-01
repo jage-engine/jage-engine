@@ -14,6 +14,7 @@ enum class Icon : std::uint8_t {
     Play, Pause, Step, Hand, Select, Move, Rotate, Scale, Pivot, Center, Global, Local, Focus,
     Undo, Redo, Save, Layout, Plus, Close, Undock, ChevronRight, ChevronDown, Search, Eye, EyeOff,
     Entity, Prefab, Folder, Trash, Refresh, CsgCombine, CsgAdd, CsgSubtract, CsgIntersect, Rect, Transform, Snap, Help, Annotate, Terrain, Lock, Unlock, Arrow, Freehand, Surface, Align, WorldGrid, Scene, More, ChevronUp, List, Grid, Spline, Camera, PlayFromView, Brush, Trees, StepBack, ChangeBack, ChangeForward,
+    Line, Fill, Eraser, Eyedropper, TurnLeft, TurnRight, MirrorX, MirrorY,
 };
 
 [[nodiscard]] std::span<const Icon> all_icons() noexcept;

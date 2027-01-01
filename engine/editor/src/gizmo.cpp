@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "jage/core/saturate.hpp"
 #include "jage/editor/audio_environment.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/edit_marks.hpp"
@@ -1825,13 +1826,13 @@ CommandResult component_update(Session& s, DragState& d, float x, float y, bool 
             const double sgn = d.handle == GizmoHandle::Camera2DFrameRight ? 1.0 : -1.0;
             const double ppu = std::max(0.01, h2.values[2]);
             const double new_hw = std::max(0.5 / ppu, h2.extra[0] + (static_cast<double>(hit.x) - static_cast<double>(d.plane_hit0.x)) * sgn);
-            const auto rw = std::clamp<std::int64_t>(std::llround(2.0 * new_hw * ppu), 1, 16384);
+            const auto rw = std::clamp<std::int64_t>(core::saturate_cast<std::int64_t>(std::round(2.0 * new_hw * ppu)), 1, 16384);
             value = Value(rw);
         } else if (d.handle == GizmoHandle::Camera2DFrameBottom || d.handle == GizmoHandle::Camera2DFrameTop) {
             const double sgn = d.handle == GizmoHandle::Camera2DFrameTop ? 1.0 : -1.0;
             const double ppu = std::max(0.01, h2.values[2]);
             const double new_hh = std::max(0.5 / ppu, h2.extra[1] + (static_cast<double>(hit.y) - static_cast<double>(d.plane_hit0.y)) * sgn);
-            const auto rh = std::clamp<std::int64_t>(std::llround(2.0 * new_hh * ppu), 1, 16384);
+            const auto rh = std::clamp<std::int64_t>(core::saturate_cast<std::int64_t>(std::round(2.0 * new_hh * ppu)), 1, 16384);
             value = Value(rh);
         } else if (d.handle == GizmoHandle::Camera2DOffset) {
             const double off[2] = {

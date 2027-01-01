@@ -16,11 +16,13 @@ constexpr Icon kIcons[] = {
     Icon::Play, Icon::Pause, Icon::Step, Icon::Hand, Icon::Select, Icon::Move, Icon::Rotate, Icon::Scale, Icon::Pivot, Icon::Center, Icon::Global, Icon::Local, Icon::Focus,
     Icon::Undo, Icon::Redo, Icon::Save, Icon::Layout, Icon::Plus, Icon::Close, Icon::Undock, Icon::ChevronRight, Icon::ChevronDown, Icon::Search, Icon::Eye, Icon::EyeOff,
     Icon::Entity, Icon::Prefab, Icon::Folder, Icon::Trash, Icon::Refresh, Icon::CsgCombine, Icon::CsgAdd, Icon::CsgSubtract, Icon::CsgIntersect, Icon::Rect, Icon::Transform, Icon::Snap, Icon::Help, Icon::Annotate, Icon::Terrain, Icon::Lock, Icon::Unlock, Icon::Arrow, Icon::Freehand, Icon::Surface, Icon::Align, Icon::WorldGrid, Icon::Scene, Icon::More, Icon::ChevronUp, Icon::List, Icon::Grid, Icon::Spline, Icon::Camera, Icon::PlayFromView, Icon::Brush, Icon::Trees, Icon::StepBack, Icon::ChangeBack, Icon::ChangeForward,
+    Icon::Line, Icon::Fill, Icon::Eraser, Icon::Eyedropper, Icon::TurnLeft, Icon::TurnRight, Icon::MirrorX, Icon::MirrorY,
 };
 constexpr std::string_view kNames[] = {
     "play", "pause", "step", "hand", "select", "move", "rotate", "scale", "pivot", "center", "global", "local", "focus",
     "undo", "redo", "save", "layout", "plus", "close", "undock", "chevron-right", "chevron-down", "search", "eye", "eye-off",
     "entity", "prefab", "folder", "trash", "refresh", "csg-combine", "csg-add", "csg-subtract", "csg-intersect", "rect", "transform", "snap", "help", "annotate", "terrain", "lock", "unlock", "arrow", "freehand", "surface", "align", "world-grid", "scene", "more", "chevron-up", "list", "grid", "spline", "camera", "play-from-view", "brush", "trees", "step-back", "change-back", "change-forward",
+    "line", "fill", "eraser", "eyedropper", "turn-left", "turn-right", "mirror-x", "mirror-y",
 };
 static_assert(std::size(kIcons) == std::size(kNames));
 constexpr float kPi = 3.14159265f;
@@ -148,6 +150,14 @@ void draw_icon(ui::DrawList& out, Icon icon, const ui::Rect& r, const ui::Color&
         case Icon::Spline: p.path({2.5f, 12.5f, 4.5f, 6.5f, 8, 8, 11.5f, 9.5f, 13.5f, 3.5f}); p.disc(2.5f, 12.5f, 1.6f); p.disc(8, 8, 1.6f); p.disc(13.5f, 3.5f, 1.6f); break;
         case Icon::Trees: p.path({5.5f, 1.5f, 9, 7, 7.5f, 7, 10, 11.5f, 1, 11.5f, 3.5f, 7, 2, 7}, true); p.line(5.5f, 11.5f, 5.5f, 14.5f); p.path({10.5f, 5.5f, 12, 5.5f, 15, 11.5f, 12, 11.5f}); p.line(12.2f, 11.5f, 12.2f, 14.5f); break;
         case Icon::Terrain: p.line(1.5f, 13, 6, 5); p.line(6, 5, 9, 10); p.line(9, 10, 11, 7.5f); p.line(11, 7.5f, 14.5f, 13); p.line(1.5f, 13, 14.5f, 13); break;
+        case Icon::Line: p.line(3, 13, 13, 3); p.disc(3, 13, 1.6f); p.disc(13, 3, 1.6f); break;
+        case Icon::Fill: p.path({7, 2.5f, 12.5f, 8, 7.5f, 13, 2, 7.5f}, true); p.line(5, 5, 9, 1.5f); p.fill({13, 9.5f, 14.5f, 12.2f, 13, 14, 11.5f, 12.2f}); break;
+        case Icon::Eraser: p.path({8.5f, 3, 13.5f, 8, 8.5f, 13, 4.5f, 13, 2.5f, 11}, true); p.line(5.5f, 6, 10.5f, 11); p.line(2.5f, 13.5f, 13.5f, 13.5f); break;
+        case Icon::Eyedropper: p.line(2.5f, 13.5f, 9.5f, 6.5f); p.path({8, 5, 11, 8}); p.fill({10, 4.5f, 12.2f, 2.3f, 13.7f, 3.8f, 11.5f, 6}); break;
+        case Icon::TurnLeft: p.arc(8.5f, 8.5f, 4.8f, 4.8f, -135, 135); p.head(8.5f + 4.8f * std::cos(-135 * kPi / 180), 8.5f + 4.8f * std::sin(-135 * kPi / 180), 135); break;
+        case Icon::TurnRight: p.arc(7.5f, 8.5f, 4.8f, 4.8f, -45, -315); p.head(7.5f + 4.8f * std::cos(-45 * kPi / 180), 8.5f + 4.8f * std::sin(-45 * kPi / 180), 45); break;
+        case Icon::MirrorX: p.line(8, 2, 8, 14); p.fill({2.5f, 8, 6.2f, 4, 6.2f, 12}); p.path({13.5f, 8, 9.8f, 4, 9.8f, 12}, true); break;
+        case Icon::MirrorY: p.line(2, 8, 14, 8); p.fill({8, 2.5f, 4, 6.2f, 12, 6.2f}); p.path({8, 13.5f, 4, 9.8f, 12, 9.8f}, true); break;
     }
 }
 

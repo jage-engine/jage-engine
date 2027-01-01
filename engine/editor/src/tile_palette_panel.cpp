@@ -1,17 +1,21 @@
-// Tile Palette window: tool bar, turn/mirror controls, layer list (eye, lock, active, dim others), tileset sheet with multi-tile stamps and drop-to-create.
+// Tile Palette window: tool icons, turn/mirror controls, Hierarchy-style layer list (eye, lock, active, dim others, double-click rename), tileset sheet with multi-tile stamps and drop-to-create.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "jage/assets/assets.hpp"
 #include "jage/editor/icons.hpp"
 #include "jage/editor/panels.hpp"
 #include "jage/physics/tiles.hpp"
+#include "jage/platform/time.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/ui/canvas.hpp"
+#include "jage/ui/document.hpp"
 #include "jage/ui/drag.hpp"
 #include "jage/ui/element.hpp"
 #include "tile_palette.hpp"
@@ -32,11 +36,25 @@ std::string hex_id(std::uint64_t id) {
     return buf;
 }
 
-std::string turn_label(std::uint8_t turn) {
+std::string stamp_readout(std::uint32_t w, std::uint32_t h, std::uint8_t turn) {
+    const std::uint32_t sw = std::max(1u, w), sh = std::max(1u, h);
     const int deg = static_cast<int>(turn & 3u) * 90;
     const bool flip = (turn & 4u) != 0;
-    if (!flip) return std::to_string(deg) + " deg";
-    return "FlipX+" + std::to_string(deg) + " deg";
+    if (sw == 1 && sh == 1 && deg == 0 && !flip) return {};
+    std::string out = std::to_string(sw) + " x " + std::to_string(sh);
+    if (flip) out += ", mirrored";
+    if (deg != 0) out += ", turned " + std::to_string(deg) + "\xC2\xB0";
+    return out;
+}
+
+void own_click(Element& e, std::function<void(Element&)> run) {
+    e.on_click = run;
+    e.on_pointer = [run = std::move(run)](Element& at, const ui::PointerEventRef& ev) {
+        if (ev.kind == "up" && at.box().world.contains(ev.x, ev.y)) {
+            const auto chosen = run;
+            chosen(at);
+        }
+    };
 }
 
 class TilePalettePanel final : public Panel {
@@ -44,11 +62,17 @@ public:
     std::string_view id() const noexcept override { return "tile_palette"; }
     bool shows_values() const noexcept override { return false; }
 
-    void tick(Session& s, Element&, float) override {
+    void tick(Session& s, Element& root, float) override {
         TilePalette& tp = tile_palette(s);
         const std::uint64_t doc_rev = s.active() ? s.active()->revision : 0;
         if (tp.revision() != seen_rev_ || doc_rev != seen_doc_rev_ || s.edit_marks.revision != seen_marks_rev_ || s.tool != seen_tool_) {
             dirty = true;
+        }
+        if (std::exchange(focus_rename_, false) && root.document() != nullptr) {
+            if (Element* field = root.find("tile-layer-rename")) {
+                root.document()->focus(field);
+                field->set_selection(rename_text_.size(), 0);
+            }
         }
     }
 
@@ -60,47 +84,43 @@ public:
         seen_marks_rev_ = s.edit_marks.revision;
         seen_tool_ = s.tool;
 
-        // 1. Tool strip: Select S, Move M, Brush B, Rect U, Line L, Fill G, Eraser D, Picker I.
+        // 1. Tool icon strip: Select (S), Move (M), Brush (B), Rectangle (U), Line (L), Fill (G), Eraser (D), Picker (I).
         Element& tools_bar = add_child(root, "VisualElement", "tile-palette-tools", "jage-toolbar");
-        struct ToolBtn { TileTool tool; const char* id; const char* label; const char* tip; };
+        struct ToolBtn { TileTool tool; Icon icon; const char* id; const char* tip; };
         constexpr ToolBtn kBtns[] = {
-            {TileTool::Select, "tile-tool-select", "S", "Select cells (S)"},
-            {TileTool::Move, "tile-tool-move", "M", "Move selected cells (M)"},
-            {TileTool::Brush, "tile-tool-brush", "B", "Brush (B)"},
-            {TileTool::Rect, "tile-tool-rect", "U", "Rectangle fill (U)"},
-            {TileTool::Line, "tile-tool-line", "L", "Line (L)"},
-            {TileTool::Fill, "tile-tool-fill", "G", "Flood fill inside used area (G)"},
-            {TileTool::Eraser, "tile-tool-erase", "D", "Eraser (D)"},
-            {TileTool::Picker, "tile-tool-pick", "I", "Tile / stamp picker (I)"},
+            {TileTool::Select, Icon::Select, "tile-tool-select", "Select (S)"},
+            {TileTool::Move, Icon::Move, "tile-tool-move", "Move (M)"},
+            {TileTool::Brush, Icon::Brush, "tile-tool-brush", "Brush (B)"},
+            {TileTool::Rect, Icon::Rect, "tile-tool-rect", "Rectangle (U)"},
+            {TileTool::Line, Icon::Line, "tile-tool-line", "Line (L)"},
+            {TileTool::Fill, Icon::Fill, "tile-tool-fill", "Fill (G)"},
+            {TileTool::Eraser, Icon::Eraser, "tile-tool-erase", "Eraser (D)"},
+            {TileTool::Picker, Icon::Eyedropper, "tile-tool-pick", "Picker (I)"},
         };
         Element& seg = add_child(tools_bar, "VisualElement", "", "jage-segment");
         for (const ToolBtn& tb : kBtns) {
-            const bool on = tp.active() && tp.tool == tb.tool;
-            Element& b = add_child(seg, "Button", tb.id, on ? "jage-seg jage-seg--on" : "jage-seg", tb.label);
-            b.set_attribute("tooltip", tb.tip);
+            const bool on = tp.tool == tb.tool && (tp.active() || s.camera.mode_2d);
+            Element& b = add_icon_button(seg, tb.id, tb.icon, tb.tip, on ? "jage-seg jage-seg--on" : "jage-seg");
             b.on_click = [&s, t = tb.tool](Element&) { tile_palette(s).set_tool(t, true); };
         }
         segment_ends(seg);
 
-        // 2. Turn / mirror controls: [ CCW, ] CW, Flip X, Flip Y, and current turn readout.
+        // 2. Turn / mirror icon controls and plain-language stamp/turn readout (empty when plain 1x1).
         Element& xform_bar = add_child(root, "VisualElement", "tile-palette-xform", "jage-toolbar");
-        Element& ccw = add_child(xform_bar, "Button", "tile-turn-ccw", "jage-seg", "[");
-        ccw.set_attribute("tooltip", "Turn stamp 90 degrees CCW ([)");
+        Element& xseg = add_child(xform_bar, "VisualElement", "", "jage-segment");
+        Element& ccw = add_icon_button(xseg, "tile-turn-ccw", Icon::TurnLeft, "Turn left ([)", "jage-seg");
         ccw.on_click = [&s](Element&) { tile_palette(s).turn_stamp_ccw(); };
-        Element& cw = add_child(xform_bar, "Button", "tile-turn-cw", "jage-seg", "]");
-        cw.set_attribute("tooltip", "Turn stamp 90 degrees CW (])");
+        Element& cw = add_icon_button(xseg, "tile-turn-cw", Icon::TurnRight, "Turn right (])", "jage-seg");
         cw.on_click = [&s](Element&) { tile_palette(s).turn_stamp_cw(); };
-        Element& mx = add_child(xform_bar, "Button", "tile-mirror-x", "jage-seg", "FlipX");
-        mx.set_attribute("tooltip", "Mirror stamp horizontally (Shift+[)");
+        Element& mx = add_icon_button(xseg, "tile-mirror-x", Icon::MirrorX, "Mirror across (Shift+[)", "jage-seg");
         mx.on_click = [&s](Element&) { tile_palette(s).mirror_stamp_x(); };
-        Element& my = add_child(xform_bar, "Button", "tile-mirror-y", "jage-seg", "FlipY");
-        my.set_attribute("tooltip", "Mirror stamp vertically (Shift+])");
+        Element& my = add_icon_button(xseg, "tile-mirror-y", Icon::MirrorY, "Mirror down (Shift+])", "jage-seg");
         my.on_click = [&s](Element&) { tile_palette(s).mirror_stamp_y(); };
+        segment_ends(xseg);
         const std::uint8_t cur_turn = !tp.stamp_cells.empty() ? ph::tile_cell_turn(tp.stamp_cells.front()) : 0;
-        add_child(xform_bar, "Label", "tile-turn-readout", "jage-dim jage-grow",
-                  std::to_string(tp.stamp_w) + "x" + std::to_string(tp.stamp_h) + " " + turn_label(cur_turn));
+        add_child(xform_bar, "Label", "tile-turn-readout", "jage-dim jage-grow", stamp_readout(tp.stamp_w, tp.stamp_h, cur_turn));
 
-        // 3. Layers list: eye, lock, active layer, Dim Others, + Layer.
+        // 3. Layers list: left-aligned Hierarchy-style rows with active highlight, double-click rename, lock and eye.
         Element& lay_hdr = add_child(root, "VisualElement", "tile-layers-header", "jage-toolbar");
         add_child(lay_hdr, "Label", "", "jage-title jage-grow", "Layers");
         Element& dim_btn = add_child(lay_hdr, "Button", "tile-layers-dim", tp.dim_other_layers ? "jage-seg jage-seg--on" : "jage-seg", "Dim Others");
@@ -123,7 +143,7 @@ public:
 
         const auto layers = tp.scene_tile_layers();
         const sc::Document* doc = s.active() ? s.active()->doc.get() : nullptr;
-        Element& lay_list = add_child(root, "VisualElement", "tile-layers-list", "");
+        Element& lay_list = add_child(root, "VisualElement", "tile-layers-list", "jage-rows");
         if (layers.empty()) {
             add_child(lay_list, "Label", "tile-layers-empty", "jage-hint", "No TileLayer2D in scene. Click + Layer to add one.");
         } else {
@@ -135,19 +155,63 @@ public:
                 const bool hidden = doc != nullptr && mark_of(s.edit_marks.hidden, *doc, lid) != Mark::None;
                 const bool locked = doc != nullptr && mark_of(s.edit_marks.locked, *doc, lid) != Mark::None;
 
-                Element& row = add_child(lay_list, "VisualElement", "", "jage-toolbar");
-                Element& eye = add_icon_button(row, "tile-layer-eye-" + std::to_string(i), hidden ? Icon::EyeOff : Icon::Eye, hidden ? "Show layer" : "Hide layer", "jage-seg");
-                eye.on_click = [&s, lid, hidden](Element&) {
-                    (void)s.run(hidden ? "view.show" : "view.hide", Value(Object{{"id", Value(lid.str())}}));
-                    tile_palette(s).touch();
-                };
-                Element& lock = add_icon_button(row, "tile-layer-lock-" + std::to_string(i), locked ? Icon::Lock : Icon::Unlock, locked ? "Unlock layer" : "Lock layer", "jage-seg");
-                lock.on_click = [&s, lid, locked](Element&) {
+                Element& row = add_child(lay_list, "VisualElement", "tile-layer-row-" + std::to_string(i),
+                                         is_active ? "jage-row jage-row--selected" : "jage-row");
+                row.set_picking(true);
+                (void)add_icon(row, Icon::Grid, "jage-row__icon");
+                if (renaming_layer_ == lid) {
+                    Element& field = add_child(row, "TextField", "tile-layer-rename", "jage-grow jage-rename", rename_text_);
+                    field.on_text_changed = [this](Element& e) { rename_text_ = e.text(); };
+                    const auto finish = [this, &s](Element& e) {
+                        const sc::LocalId target = std::exchange(renaming_layer_, {});
+                        const std::string next = e.text();
+                        if (!target.valid()) return;
+                        const sc::Entity* cur = s.active() && s.active()->doc ? s.active()->doc->find(target) : nullptr;
+                        if (cur != nullptr && !next.empty() && next != cur->name) {
+                            (void)s.run("entity.rename", Value(Object{{"id", Value(target.str())}, {"name", Value(next)}}));
+                        }
+                        dirty = true;
+                        tile_palette(s).touch();
+                    };
+                    field.on_confirm = finish;
+                    field.on_blur = finish;
+                    field.on_key_trickle = [this](Element&, ui::KeyboardEvent& k) {
+                        if (k.key == ui::Key::Escape) { renaming_layer_ = {}; dirty = true; }
+                    };
+                } else {
+                    const char* name_cls = hidden ? "jage-grow jage-row__name jage-row__name--disabled"
+                                                  : (is_active ? "jage-grow jage-row__name jage-row--primary" : "jage-grow jage-row__name");
+                    add_child(row, "Label", "", name_cls, lname);
+                }
+
+                Element& lock = add_icon_button(row, "tile-layer-lock-" + std::to_string(i), locked ? Icon::Lock : Icon::Unlock,
+                                                locked ? "Unlock layer" : "Lock layer",
+                                                locked ? "jage-ghost jage-eye jage-eye--off" : "jage-ghost jage-eye jage-eye--idle");
+                own_click(lock, [&s, lid, locked](Element&) {
                     (void)s.run(locked ? "view.unlock" : "view.lock", Value(Object{{"id", Value(lid.str())}}));
                     tile_palette(s).touch();
+                });
+                Element& eye = add_icon_button(row, "tile-layer-eye-" + std::to_string(i), hidden ? Icon::EyeOff : Icon::Eye,
+                                               hidden ? "Show layer" : "Hide layer",
+                                               hidden ? "jage-ghost jage-eye jage-eye--off" : "jage-ghost jage-eye jage-eye--idle");
+                own_click(eye, [&s, lid, hidden](Element&) {
+                    (void)s.run(hidden ? "view.show" : "view.hide", Value(Object{{"id", Value(lid.str())}}));
+                    tile_palette(s).touch();
+                });
+
+                row.on_click = [this, &s, lid, lname](Element&) {
+                    const std::int64_t now = platform::monotonic_ns();
+                    const bool twice = clicked_layer_ == lid && clicked_at_ > 0 && (now - clicked_at_) <= 450'000'000;
+                    clicked_layer_ = lid;
+                    clicked_at_ = twice ? 0 : now;
+                    tile_palette(s).set_active_layer(lid);
+                    if (twice) {
+                        renaming_layer_ = lid;
+                        rename_text_ = lname;
+                        focus_rename_ = true;
+                        dirty = true;
+                    }
                 };
-                Element& sel = add_child(row, "Button", "tile-layer-row-" + std::to_string(i), is_active ? "jage-seg jage-seg--on jage-grow" : "jage-seg jage-grow", lname);
-                sel.on_click = [&s, lid](Element&) { tile_palette(s).set_active_layer(lid); };
             }
         }
 
@@ -222,7 +286,6 @@ public:
                                     for (int cx = c0; cx <= c1; ++cx) {
                                         const std::size_t k = static_cast<std::size_t>(ry) * cols + static_cast<std::size_t>(cx);
                                         if (k < ordered.size()) {
-                                            // Row 0 of stamp is bottom in world XY; row r1 in top-down UI sheet maps to stamp y = 0.
                                             const std::uint32_t sy = static_cast<std::uint32_t>(r1 - ry);
                                             cells[static_cast<std::size_t>(sy) * sw + static_cast<std::uint32_t>(cx - c0)] = ph::pack_tile_cell(ordered[k]->id, 0);
                                         }
@@ -288,6 +351,11 @@ private:
     std::string seen_tool_;
     bool sheet_drag_ = false;
     int sheet_c0_ = 0, sheet_r0_ = 0, sheet_c1_ = 0, sheet_r1_ = 0;
+    sc::LocalId clicked_layer_{};
+    std::int64_t clicked_at_ = 0;
+    sc::LocalId renaming_layer_{};
+    std::string rename_text_;
+    bool focus_rename_ = false;
 };
 
 }  // namespace

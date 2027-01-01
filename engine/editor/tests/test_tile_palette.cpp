@@ -18,6 +18,7 @@
 #include "jage/editor/app.hpp"
 #include "jage/editor/edit_mirror.hpp"
 #include "jage/editor/mcp.hpp"
+#include "jage/editor/panels.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
 #include "jage/physics/physics.hpp"
@@ -804,6 +805,137 @@ JAGE_TEST(tile_palette, cli_and_mcp_twins_for_all_nine_tile_commands_and_single_
     JAGE_CHECK(cli.stdout_text.find("\"tile\": 2") != std::string::npos && cli.stdout_text.find("\"turn\": 6") != std::string::npos);
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, std::vector<std::string_view>{"edit", "tile.erase", "--project", root, "--scene", "twins", "layer=L1", "x=7", "y=7"}, cli, 0));
     JAGE_CHECK(cli.stdout_text.find("\"changed\": 1") != std::string::npos);
+}
+
+// Form checks: icon tool/turn buttons, plain stamp readout, left-aligned layer rows with double-click rename,
+// readable_label splitting 2D/3D cleanly ("Light 2D", "Camera 2D", "Tile Layer 2D"), and zero dark seam between plain solid tiles.
+JAGE_TEST(tile_palette, palette_form_icons_readout_rename_2d_labels_and_seamless_plain_tiles) {
+    // 1. readable_label keeps 2D and 3D together as one word.
+    JAGE_CHECK(ed::readable_label("Light2D") == "Light 2D");
+    JAGE_CHECK(ed::readable_label("Camera2D") == "Camera 2D");
+    JAGE_CHECK(ed::readable_label("TileLayer2D") == "Tile Layer 2D");
+    JAGE_CHECK(ed::readable_label("TileChunk2D") == "Tile Chunk 2D");
+    JAGE_CHECK(ed::readable_label("Occluder2D") == "Occluder 2D");
+    JAGE_CHECK(ed::readable_label("Body2D") == "Body 2D");
+    JAGE_CHECK(ed::readable_label("Parallax2D") == "Parallax 2D");
+    JAGE_CHECK(ed::readable_label("Audio3D") == "Audio 3D");
+    JAGE_CHECK(ed::readable_label("light_2d") == "Light 2D");
+
+    const jage::test::TempDir dir("editor-tile-palette-form", false);
+    const std::string root = dir.child("proj");
+    std::string error;
+    JAGE_CHECK(sc::Project::create(root, "Form2D", error));
+
+    ed::Session s;
+    s.autosave_enabled = false;
+    ed::EditorApp app(s, true);
+    JAGE_CHECK(app.init(error) && app.open_project(root, error));
+    app.set_size(1280, 720);
+    app.set_dpi(1.0f);
+
+    // Build a plain solid-colour 32x32 sheet (2x2 tiles of 16x16, NO dark border pixels).
+    a::Image solid;
+    solid.width = 32;
+    solid.height = 32;
+    solid.pixels.resize(32u * 32u * 4u);
+    for (std::size_t i = 0; i < solid.pixels.size(); i += 4) {
+        solid.pixels[i + 0] = 64;
+        solid.pixels[i + 1] = 180;
+        solid.pixels[i + 2] = 210;
+        solid.pixels[i + 3] = 255;
+    }
+    JAGE_CHECK(p::create_directories(p::join(root, "assets/sprites")));
+    JAGE_CHECK(p::write_file(p::join(root, "assets/sprites/plain.png"), a::encode_png(solid)));
+    JAGE_CHECK(s.run("asset.scan").ok);
+    JAGE_CHECK(s.run("asset.settings.set", obj({{"path", j::Value("sprites/plain.png")}, {"field", j::Value("sprite_mode")}, {"value", j::Value("multiple")}})).ok);
+    JAGE_CHECK(s.run("asset.settings.set", obj({{"path", j::Value("sprites/plain.png")}, {"field", j::Value("pixels_per_unit")}, {"value", j::Value(16.0)}})).ok);
+    JAGE_CHECK(s.run("asset.settings.set", obj({{"path", j::Value("sprites/plain.png")}, {"field", j::Value("filter_mode")}, {"value", j::Value("point")}})).ok);
+    JAGE_CHECK(s.run("sprite.slice", obj({{"path", j::Value("sprites/plain.png")}, {"mode", j::Value("grid")},
+                                          {"cell", j::Value(j::Array{j::Value(16), j::Value(16)})}, {"preview", j::Value(false)}})).ok);
+    JAGE_CHECK(s.run("asset.scan").ok);
+
+    JAGE_CHECK(s.run("scene.new", obj({{"name", j::Value("form")}, {"camera_and_light", j::Value(false)}})).ok);
+    const ed::CommandResult ts = s.run("tile.set.new", obj({{"name", j::Value("plain")}, {"from_sheet", j::Value("sprites/plain.png")}}));
+    JAGE_CHECK(ts.ok);
+    const std::string ts_id = ts.ok && ts.value.find("id") != nullptr ? ts.value.find("id")->as_string() : std::string();
+    const ed::CommandResult lay = s.run("tile.layer.new", obj({{"name", j::Value("Ground")}, {"tileset", j::Value(ts_id)}}));
+    JAGE_CHECK(lay.ok);
+    const std::string lay_id = lay.ok ? lay.value.find("created")->as_string() : std::string();
+    JAGE_CHECK(s.run("tile.rect", obj({{"layer", j::Value(lay_id)}, {"x0", j::Value(0)}, {"y0", j::Value(0)}, {"x1", j::Value(5)}, {"y1", j::Value(3)}, {"tile", j::Value(1)}})).ok);
+
+    // 2. Open Tile Palette in 2D view and verify icon buttons, active highlight, plain readout, and Hierarchy-style layer row + double-click rename.
+    JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    JAGE_CHECK(s.run("view.camera", obj({{"x", j::Value(3.0)}, {"y", j::Value(2.0)}, {"ortho_size", j::Value(1.5)}})).ok);
+    JAGE_CHECK(s.run("window.show", obj({{"panel", j::Value("tile_palette")}})).ok);
+    JAGE_CHECK(app.frame(0.016f));
+
+    const auto find_el = [&](std::string_view name) -> jage::ui::Element* {
+        return app.main_window().doc ? app.main_window().doc->root().find(name) : nullptr;
+    };
+    jage::ui::Element* brush = find_el("tile-tool-brush");
+    jage::ui::Element* ccw = find_el("tile-turn-ccw");
+    jage::ui::Element* mx = find_el("tile-mirror-x");
+    jage::ui::Element* readout = find_el("tile-turn-readout");
+    jage::ui::Element* row0 = find_el("tile-layer-row-0");
+    JAGE_CHECK(brush != nullptr && brush->has_class("jage-icon-btn") && brush->has_class("jage-seg--on") && brush->attribute("tooltip") == "Brush (B)");
+    JAGE_CHECK(ccw != nullptr && ccw->has_class("jage-icon-btn") && ccw->attribute("icon") == "turn-left");
+    JAGE_CHECK(mx != nullptr && mx->has_class("jage-icon-btn") && mx->attribute("icon") == "mirror-x");
+    JAGE_CHECK(readout != nullptr && readout->text().empty());
+    JAGE_CHECK(row0 != nullptr && row0->has_class("jage-row") && row0->has_class("jage-row--selected"));
+
+    // Mirror X -> readout becomes "1 x 1, mirrored"; turn CCW -> "1 x 1, mirrored, turned 90°".
+    if (mx != nullptr && mx->on_click) mx->on_click(*mx);
+    JAGE_CHECK(app.frame(0.016f));
+    readout = find_el("tile-turn-readout");
+    JAGE_CHECK(readout != nullptr && readout->text() == "1 x 1, mirrored");
+    if (jage::ui::Element* turn_l = find_el("tile-turn-ccw"); turn_l != nullptr && turn_l->on_click) turn_l->on_click(*turn_l);
+    JAGE_CHECK(app.frame(0.016f));
+    readout = find_el("tile-turn-readout");
+    JAGE_CHECK(readout != nullptr && readout->text() == "1 x 1, mirrored, turned 90\xC2\xB0");
+
+    // Double-click layer row to rename inline.
+    row0 = find_el("tile-layer-row-0");
+    if (row0 != nullptr && row0->on_click) {
+        row0->on_click(*row0);
+        row0->on_click(*row0);
+    }
+    JAGE_CHECK(app.frame(0.016f));
+    jage::ui::Element* rename_field = find_el("tile-layer-rename");
+    JAGE_CHECK(rename_field != nullptr && rename_field->on_confirm);
+    if (rename_field != nullptr && rename_field->on_confirm) {
+        rename_field->set_text("Terrain");
+        rename_field->on_confirm(*rename_field);
+    }
+    JAGE_CHECK(app.frame(0.016f));
+    JAGE_CHECK(s.active()->doc->find(sc::LocalId::parse(lay_id))->name == "Terrain");
+
+    // 3. Render the plain solid-colour 6x4 tiled area in Edit Mode (overlays off) and verify ZERO dark seam across tile boundaries.
+    JAGE_CHECK(s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);
+    const ed::CommandResult vr = s.run("viewport.render", obj({{"width", j::Value(320)}, {"height", j::Value(240)}, {"out", j::Value("plain_tiles.png")}}));
+    if (vr.ok) {
+        std::vector<std::uint8_t> bytes;
+        a::Image img;
+        JAGE_CHECK(p::read_file(p::join(root, "plain_tiles.png"), bytes) && a::decode_image_rgba8(bytes, img, error));
+        const std::uint32_t w = img.width, h = img.height;
+        JAGE_CHECK(w == 320 && h == 240 && img.pixels.size() == std::size_t{w} * h * 4);
+        if (w == 320 && h == 240 && img.pixels.size() == std::size_t{w} * h * 4) {
+            const std::uint32_t cx = w / 2, cy = h / 2;
+            const std::size_t ref_off = (std::size_t{cy} * w + cx) * 4;
+            const int r0 = img.pixels[ref_off + 0], g0 = img.pixels[ref_off + 1], b0 = img.pixels[ref_off + 2];
+            int seam_diffs = 0;
+            for (std::uint32_t x = w / 4; x < (w * 3) / 4; ++x) {
+                const std::size_t off = (std::size_t{cy} * w + x) * 4;
+                if (std::abs(int{img.pixels[off + 0]} - r0) > 2 || std::abs(int{img.pixels[off + 1]} - g0) > 2 || std::abs(int{img.pixels[off + 2]} - b0) > 2) ++seam_diffs;
+            }
+            for (std::uint32_t y = h / 4; y < (h * 3) / 4; ++y) {
+                const std::size_t off = (std::size_t{y} * w + cx) * 4;
+                if (std::abs(int{img.pixels[off + 0]} - r0) > 2 || std::abs(int{img.pixels[off + 1]} - g0) > 2 || std::abs(int{img.pixels[off + 2]} - b0) > 2) ++seam_diffs;
+            }
+            std::printf("    plain solid tile seam check: ref=(%d,%d,%d) seam_diffs=%d across %ux%u\n", r0, g0, b0, seam_diffs, w, h);
+            JAGE_CHECK(r0 > 40 && g0 > 120 && b0 > 140 && seam_diffs == 0);
+        }
+    }
+    s.shutdown();
 }
 
 }  // namespace

@@ -21,6 +21,7 @@
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/profiler.hpp"
+#include "jage/core/saturate.hpp"
 #include "jage/editor/asset_files.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/gizmo.hpp"
@@ -742,8 +743,8 @@ bool TilePalette::screen_to_cell(float x, float y, float width, float height, in
     float origin[2] = {0.0f, 0.0f};
     float cs = 1.0f, depth = 0.0f;
     (void)layer_grid(origin, cs, depth);
-    cx = static_cast<int>(std::floor((wx - origin[0]) / cs));
-    cy = static_cast<int>(std::floor((wy - origin[1]) / cs));
+    cx = core::saturate_cast<int>(std::floor((wx - origin[0]) / cs));
+    cy = core::saturate_cast<int>(std::floor((wy - origin[1]) / cs));
     return true;
 }
 
@@ -1645,7 +1646,11 @@ CommandResult cmd_tile_pick(Session& s, const CommandArgs& a) {
         }
     }
     const bool select_brush = a.get("select") == nullptr || a.flag("select");
-    if (select_brush) tile_palette(s).select_stamp(w, h, cells);
+    if (select_brush) {
+        TilePalette& tp = tile_palette(s);
+        tp.select_stamp(w, h, cells);
+        if (s.camera.mode_2d) tp.set_tool(tp.tool == TileTool::Picker ? TileTool::Brush : tp.tool, true);
+    }
     const std::uint16_t first = cells.front();
     return CommandResult::success(Value(Object{
         {"layer", Value(layer_id.str())},

@@ -1544,15 +1544,21 @@ std::string readable_label(std::string_view id) {
     const auto upper = [](char c) { return c >= 'A' && c <= 'Z'; };
     const auto lower_c = [](char c) { return c >= 'a' && c <= 'z'; };
     const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    const auto dim_at = [&](std::size_t at) {
+        return at + 1 < id.size() && (id[at] == '2' || id[at] == '3') && (id[at + 1] == 'D' || id[at + 1] == 'd') &&
+               (at + 2 == id.size() || !lower_c(id[at + 2]));
+    };
     std::string out;
     bool start = true;
     for (std::size_t i = 0; i < id.size(); ++i) {
         const char c = id[i];
         if (c == '_' || c == '-' || c == ' ') { start = true; continue; }
-        // a capital after a small letter or a digit starts a word, and so does the last capital of a run before a small letter
-        const bool boundary = i > 0 && upper(c) && (lower_c(id[i - 1]) || digit(id[i - 1]) || (upper(id[i - 1]) && i + 1 < id.size() && lower_c(id[i + 1])));
+        // keep 2D/3D together as one word; otherwise a capital after a small letter or digit starts a word
+        const bool after_dim = i > 0 && dim_at(i - 1);
+        const bool start_dim = i > 0 && dim_at(i) && (lower_c(id[i - 1]) || upper(id[i - 1]));
+        const bool boundary = !after_dim && (start_dim || (i > 0 && upper(c) && (lower_c(id[i - 1]) || digit(id[i - 1]) || (upper(id[i - 1]) && i + 1 < id.size() && lower_c(id[i + 1])))));
         if ((start || boundary) && !out.empty()) out += ' ';
-        out += (start || boundary) && lower_c(c) ? static_cast<char>(c - 'a' + 'A') : c;
+        out += (after_dim || start || boundary) && lower_c(c) ? static_cast<char>(c - 'a' + 'A') : c;
         start = false;
     }
     return out.empty() ? std::string(id) : out;
