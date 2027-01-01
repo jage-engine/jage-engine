@@ -25,7 +25,7 @@ Direct writes or removals in `engine/editor/src` fail: project files go through 
 `EditStep`, `Session::apply_files`), with non-project files (cache, recovery, user state, explicit export outputs) listed with their
 reasons in `EDITOR_RAW_WRITE_ALLOW` and `EDITOR_ROOT_WRITE_ALLOW`.
 Usage: style_lint.py [--root <tree>] [<file or folder> ...] (tools/gates/gate_args.py): the engine checkout by default, another program's
-tree with --root, only the named files with paths. style_lint.py --self-test proves that a finding is found, also in the engine/build subsystem, and that a nested worktree and a build tree are left alone."""
+tree with --root, only the named files with paths. style_lint.py --self-test proves that a finding is found, also in the engine/build subsystem, and that a nested worktree, a build tree and the engine's checkout in a module's tree are left alone."""
 import bisect, os, pathlib, re, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "ci"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
@@ -116,8 +116,14 @@ def long_comment_blocks(src):
     return found
 
 
+def nested(folder, tree):
+    """Whether a code folder of the tree is a checkout of its own: a module's tree that holds its engine as engine/."""
+    return folder != tree and (folder / ".git").exists()
+
+
 def source_files(base, tree):
     """Files below base, without the skipped folders, a build tree and a git worktree or repository nested in the checkout (gate_args.walk_dirs; engine/build is source)."""
+    if nested(base, tree): return
     for folder, dirs, names in os.walk(base):
         here = pathlib.Path(folder)
         dirs[:] = gate_args.walk_dirs(tree, here, dirs)
@@ -546,6 +552,7 @@ def unsequenced_draws(text):
 
 def code_files(folder, tree):
     """Files below a code folder of the tree, as source_files."""
+    if nested(folder, tree): return
     for here, dirs, names in os.walk(folder):
         here = pathlib.Path(here)
         dirs[:] = gate_args.walk_dirs(tree, here, dirs)
@@ -957,7 +964,7 @@ def scan(base, engine):
                 if UNITY_WORD.search(line) and not IMPORT_COMMAND.search(line.strip()):
                     out.append(f"{p.relative_to(base).as_posix()}:{n}: Unity in the engine's surface docs")
     # the engine's rule covers engine/; another program's tree (--root) has its sources wherever it keeps them
-    for p in source_files(base / "engine" if (base / "engine").is_dir() else base, base):
+    for p in source_files(base / "engine" if (base / "engine").is_dir() and not nested(base / "engine", base) else base, base):
         if p.suffix not in COMMENT_BLOCK_EXTS or p.relative_to(base).as_posix() in COMMENT_BLOCK_KEPT: continue
         for first, last in long_comment_blocks(p.read_text(encoding="utf-8", errors="replace")):
             out.append(f"{p.relative_to(base).as_posix()}:{first}-{last}: comment block of {last - first + 1} lines (limit {COMMENT_BLOCK_MAX_LINES})")
@@ -1405,9 +1412,14 @@ def self_test():
             (other / rel).parent.mkdir(parents=True, exist_ok=True)
             (other / rel).write_text(text, encoding="utf-8")
         got_other = scan(other, False)
+        # the same tree with its engine's checkout as engine/: nothing of the engine is read, its own sources as before
+        for rel, text in (("engine/.git", "gitdir: elsewhere\n"), ("engine/engine/x/tests/bad.cpp", TIMING_BAD), ("engine/engine/e.cpp", "// one\n// two\n// three\nint e;\n"), ("engine/a.md", f"one {dash} two\n")):
+            (other / rel).parent.mkdir(parents=True, exist_ok=True)
+            (other / rel).write_text(text, encoding="utf-8")
+        got_module = scan(other, False)
     want_other = ["tool/src/app/data.hpp:1-3: comment block of 3 lines (limit 2)"]
-    ok = got == want and got_other == want_other
-    print("style_lint self-test " + ("passed" if ok else f"FAILED: {got} against {want}; another tree: {got_other} against {want_other}"))
+    ok = got == want and got_other == want_other and got_module == want_other
+    print("style_lint self-test " + ("passed" if ok else f"FAILED: {got} against {want}; another tree: {got_other} against {want_other}, with its engine: {got_module}"))
     return ok
 
 
