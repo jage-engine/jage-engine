@@ -59,6 +59,7 @@ struct LayoutFile {
     std::uint64_t size = 0;
     bool code_signed = false;  // signed by the platform's packaging after the build: listed with its bytes before the signature
     std::string parked{};  // where the bytes lie while a player runs; hash and size are theirs
+    std::optional<core::Sha256> engine_program{};  // the program's hash before the game's icon and version went in; none: those bytes are the file's
 };
 
 // The layout's kScreensaverMarker file, which a --screensaver build's exporter adds in finish_runtime.

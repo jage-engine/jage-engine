@@ -1,23 +1,21 @@
 #include "jage/build/engine_mark.hpp"
 
 #include <algorithm>
-#include <cstring>
 
 #include "program_file.hpp"
+#include "program_identity.hpp"
 #include "jage/build/app.hpp"
 #include "jage/build/player_key.hpp"
 #include "jage/build/zip.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/version.hpp"
 #include "jage/platform/file.hpp"
-#include "jage/text/unicode.hpp"
 
 namespace jage::build {
 namespace {
 
 using Bytes = detail::FileBytes;
 using detail::be32;
-using detail::le;
 using detail::slice;
 
 // "JAGE Engine <version>", up to its NUL
@@ -38,62 +36,13 @@ bool read_macho(Bytes b, EngineMark& out) {
     return detail::macho_sections(b, [&](std::string_view name, Bytes text) { return name == "__jage_mark" && read_text(text, out); });
 }
 
-// where the value of a string of a version resource begins: UTF-16, on the next multiple of four behind its key; the resource's size without the key
-std::size_t value_at(Bytes resource, std::string_view key) {
-    std::vector<std::uint8_t> wide;
-    for (const char c : key) { wide.push_back(static_cast<std::uint8_t>(c)); wide.push_back(0); }
-    wide.insert(wide.end(), 2, 0);
-    const auto found = std::search(resource.begin(), resource.end(), wide.begin(), wide.end());
-    return found == resource.end() ? resource.size() : std::min(resource.size(), (static_cast<std::size_t>(found - resource.begin()) + wide.size() + 3) / 4 * 4);
-}
-
-std::string version_string(Bytes resource, std::string_view key) {
-    std::string out;
-    for (std::uint64_t at = value_at(resource, key); at + 2 <= resource.size(); at += 2) {
-        const std::uint16_t c = le<std::uint16_t>(resource, at);
-        if (c == 0) break;
-        out.push_back(c < 0x80 ? static_cast<char>(c) : '?');
-    }
-    return out;
-}
-
-// the bytes of a PE file's version resource; empty without one
-Bytes version_resource(Bytes b) {
-    const std::uint64_t pe = le<std::uint32_t>(b, 0x3C), optional = pe + 24;
-    if (le<std::uint32_t>(b, pe) != 0x00004550) return {};  // "PE\0\0"
-    const bool wide = le<std::uint16_t>(b, optional) == 0x20B;
-    const std::uint32_t root = le<std::uint32_t>(b, optional + (wide ? 112 : 96) + 16);  // the resource directory of the data directories
-    // where an address in memory lies in the file; the file's end outside every section
-    const auto file_offset = [&](std::uint32_t rva) {
-        std::uint64_t at = b.size();
-        (void)detail::pe_sections(b, [&](std::string_view, std::uint32_t start, Bytes section) {
-            if (rva < start || rva - start >= section.size()) return false;
-            at = static_cast<std::uint64_t>(section.data() - b.data()) + (rva - start);
-            return true;
-        });
-        return at;
-    };
-    if (root == 0) return {};
-    const std::uint64_t base = file_offset(root);
-    // type 16 (RT_VERSION), then its first name and its first language
-    std::uint64_t directory = base;
-    for (int level = 0; level < 3; ++level) {
-        const std::uint32_t named = le<std::uint16_t>(b, directory + 12), ids = le<std::uint16_t>(b, directory + 14);
-        std::uint32_t entry = 0;
-        for (; entry < named + ids; ++entry)
-            if (level != 0 || le<std::uint32_t>(b, directory + 16 + std::uint64_t{entry} * 8) == 16) break;
-        if (entry == named + ids) return {};
-        const std::uint32_t to = le<std::uint32_t>(b, directory + 20 + std::uint64_t{entry} * 8);
-        if (((to & 0x80000000U) != 0) != (level < 2)) return {};
-        directory = base + (to & 0x7FFFFFFFU);
-    }
-    return slice(b, file_offset(le<std::uint32_t>(b, directory)), le<std::uint32_t>(b, directory + 4));
-}
-
+// A program of the engine names it as its product; a built game's names the game there and the engine in its comments.
 bool read_pe(Bytes b, EngineMark& out) {
-    const Bytes resource = version_resource(b);
-    out.engine = version_string(resource, "ProductName");
-    out.version = version_string(resource, "ProductVersion");
+    const detail::VersionStrings strings = detail::version_strings(b);
+    const std::string comments = detail::version_text(strings, "Comments");
+    if (read_text({reinterpret_cast<const std::uint8_t*>(comments.data()), comments.size()}, out)) return true;
+    out.engine = detail::version_text(strings, "ProductName");
+    out.version = detail::version_text(strings, "ProductVersion");
     return out.engine == core::kProductName && !out.version.empty();
 }
 
@@ -174,29 +123,6 @@ bool read_engine_mark(std::span<const std::uint8_t> bytes, EngineMark& out) {
     out.engine = plist_text(text, "JAGEEngine");
     out.version = plist_text(text, "JAGEEngineVersion");
     return out.engine == core::kProductName && !out.version.empty();
-}
-
-bool name_program(std::span<std::uint8_t> program, std::string_view name) {
-    constexpr std::string_view kKey = "FileDescription";
-    const Bytes resource = version_resource(program);
-    const std::size_t at = value_at(resource, kKey), header = (6 + (kKey.size() + 1) * 2 + 3) / 4 * 4;  // three 16-bit fields (its length, its value's, its type) and the key
-    if (at == resource.size() || at < header) return false;
-    std::size_t room = 0;
-    while (at + room * 2 + 2 <= resource.size() && le<std::uint16_t>(resource, at + room * 2) != 0) ++room;
-    std::vector<char32_t> points;
-    text::utf8_decode(name, points);
-    std::vector<std::uint16_t> units;
-    for (const char32_t c : points) {
-        if (units.size() + (c > 0xFFFF ? 2 : 1) > room) break;
-        if (c > 0xFFFF) units.push_back(static_cast<std::uint16_t>(0xD800 + ((c - 0x10000) >> 10)));
-        units.push_back(static_cast<std::uint16_t>(c > 0xFFFF ? 0xDC00 + ((c - 0x10000) & 0x3FF) : c));
-    }
-    if (units.empty()) return false;
-    const std::span<std::uint8_t> target = program.subspan(static_cast<std::size_t>(resource.data() - program.data()), resource.size());
-    const auto put = [&](std::size_t to, std::uint16_t v) { std::memcpy(target.data() + to, &v, sizeof v); };
-    for (std::size_t i = 0; i < room; ++i) put(at + i * 2, i < units.size() ? units[i] : std::uint16_t{0});
-    put(at - header + 2, static_cast<std::uint16_t>(units.size() + 1));
-    return true;
 }
 
 bool read_game_info(std::string_view path, GameInfo& out, std::string& error) {

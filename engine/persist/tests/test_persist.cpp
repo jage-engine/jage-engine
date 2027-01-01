@@ -17,9 +17,15 @@
 #include <span>
 #include <thread>
 
+#include "exporting_pe.hpp"
+#include "listed_build.hpp"
 #include "jage/assets/http.hpp"
+#include "jage/assets/image.hpp"
+#include "jage/build/app.hpp"
 #include "jage/build/build.hpp"
+#include "jage/build/export_package.hpp"
 #include "jage/build/pack.hpp"
+#include "jage/build/patch.hpp"
 #include "jage/build/player_key.hpp"
 #include "jage/build/publish.hpp"
 #include "jage/core/base64.hpp"
@@ -1563,6 +1569,93 @@ JAGE_TEST(updater, the_signed_platform_decides_the_store_policy_through_check_do
     error.clear();
     check(!desktop.check(other_origin, other_plan, error) && error.find("signed for an-unknown-port") != std::string::npos, "a signed base refuses an update signed for another platform: " + error);
     check(platform::remove_directory(root), "the folder is removed");
+}
+
+// The game's version, icon and texts stand in its program, and a content patch that changes them is a content patch: the games that are out take it.
+JAGE_TEST(updater, a_content_patch_takes_a_new_version_name_and_icon_and_refuses_a_new_engine_or_code) {
+    namespace b = jage::build;
+    const std::string dev = b::SigningKey::development().public_hex();
+    struct Form { const char* platform; bool server; const char* player; };
+    for (const Form& form : {Form{"windows", false, "jage-player.exe"}, Form{"windows", true, "jage-player.exe"}, Form{"linux", false, "jage-player"}, Form{"macos", true, "jage-player"}}) {
+        const std::string what = std::string(form.platform) + (form.server ? " server: " : " client: ");
+        const std::string root = fresh_dir("named-program"), project = platform::join(root, "project"), runtime = platform::join(root, "runtime"), module = platform::join(root, "rules.bin");
+        std::string error;
+        const auto player = [&](std::string_view engine) {
+            const std::vector<std::uint8_t> windows = exporting_pe::engine_program(engine), other(engine.begin(), engine.end());
+            return platform::write_file(platform::join(runtime, form.player), form.platform == std::string_view("windows") ? windows : other);
+        };
+        check(platform::create_directories(platform::join(runtime, "csharp")) && platform::write_text(platform::join(runtime, "csharp/Jage.Runtime.dll"), "runtime") && player("0.2.1+abc") && platform::write_text(module, "rules") &&
+                  platform::write_text(platform::join(runtime, "runtime.json"), "{\"platform\": \"" + std::string(form.platform) + "\", \"commit\": \"" + b::engine_commit_name() + "\", \"version\": \"" + b::engine_version_name() + "\"}\n") &&
+                  platform::write_text(platform::join(runtime, "runtime-notices.json"), R"({"version": 1, "platform": ")" + std::string(form.platform) + R"(", "entries": [{"name": "Fixture", "feature": "", "text": "fixture licence\n"}]})"),
+              what + "a runtime");
+        check(jage::scene::Project::create(project, "Tide", error) && platform::create_directories(platform::join(project, "assets")), what + error);
+        const auto set = [&](std::initializer_list<std::pair<const char*, const char*>> fields) {
+            jage::scene::Project p;
+            bool ok = p.open(project, error);
+            for (const auto& [field, value] : fields) ok = ok && b::set_app_setting(p.settings(), field, Value(value), error);
+            check(ok && p.save(error), what + "the settings: " + error);
+        };
+        const auto build = [&](const std::string& out, std::uint64_t sequence, std::string_view text) {
+            check(platform::write_text(platform::join(project, "assets/tide.txt"), text), what + "the content");
+            b::BuildOptions o;
+            o.project = project;
+            o.platform = form.platform;
+            o.server = form.server;
+            o.runtime = runtime;
+            o.modules = {module};
+            o.out = platform::join(root, out);
+            o.sequence = sequence;
+            b::BuildResult r;
+            const bool ok = b::testing::listed_build(o, r, error);
+            check(ok, what + out + ": " + error);
+            return r.executable;
+        };
+        set({{"version", "1.0"}});
+        const std::string installed = build("out", 1, "low");
+        std::vector<std::uint8_t> before, after;
+        check(platform::read_file(installed, before), what + "the installed program");
+        // the installed game checks, downloads and applies what `jage patch publish` wrote of the build
+        const auto update = [&](const std::string& name) {
+            b::PublishReport pub;
+            UpdaterOptions uo;
+            uo.base = platform::join(root, "out");
+            uo.content_root = platform::join(root, "out/content");
+            uo.trusted_key = dev;
+            uo.cache = platform::join(root, name + "-cache");
+            uo.platform = form.platform;
+            uo.mount = false;
+            const std::string origin = platform::join(root, name + "-origin");
+            check(b::publish_origin(platform::join(root, name), {}, dev, origin, pub, error), what + name + " is published: " + error);
+            Updater u(uo);
+            UpdatePlan plan;
+            std::vector<std::uint8_t> text;
+            bool from_base = false;
+            error.clear();
+            return u.check(origin, plan, error) && u.download(plan, error) && u.apply(plan, error) && u.read("assets/tide.txt", text, from_base, error) && std::string(text.begin(), text.end()) == name;
+        };
+        set({{"version", "1.0.1"}});
+        (void)build("newer", 2, "newer");
+        check(update("newer"), what + "1.0.1 over 1.0: " + error);
+        jage::assets::Image icon;
+        icon.width = icon.height = 1024;
+        icon.pixels.resize(std::size_t{1024} * 1024 * 4, 90);
+        check(platform::write_file(platform::join(project, "icon.png"), jage::assets::encode_png(icon)), what + "an icon");
+        set({{"icon", "icon.png"}, {"company_name", "Mole & Co"}, {"copyright", "2027 Mole & Co"}});
+        (void)build("renamed", 3, "renamed");
+        check(update("renamed"), what + "another icon, company and copyright: " + error);
+        // a patch is content: the installed program stays as it is
+        check(platform::read_file(installed, after) && after == before, what + "the installed program is untouched");
+        b::ChunkIndex a, c;
+        b::PatchReport estimate;
+        check(b::index_builds(platform::join(root, "out"), platform::join(root, "newer"), a, c, error) && b::estimate_patch(a, c, platform::join(root, "newer"), {}, estimate, error) && estimate.runtime == 0 && estimate.content > 0, what + "the estimate counts no runtime: " + error);
+        constexpr std::string_view kRefused = "changes the engine runtime or the game code";
+        check(platform::write_text(module, "other rules"), what + "another module");
+        (void)build("code", 4, "code");
+        check(!update("code") && error.find(kRefused) != std::string::npos, what + "other game code is refused: " + error);
+        check(platform::write_text(module, "rules") && player("0.2.2+def"), what + "another engine");
+        (void)build("engine", 5, "engine");
+        check(!update("engine") && error.find(kRefused) != std::string::npos, what + "another engine is refused: " + error);
+    }
 }
 
 // A login service in another language issues the engine's connect tokens byte for byte: golden vectors, issued here with the same inputs.

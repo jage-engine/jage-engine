@@ -1,11 +1,11 @@
-// The Windows exporter: a plain folder with jage-player.exe, or <Name>.scr for a screensaver; Microsoft's Direct3D 12 runtime only for a game that wants Windows 10; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
+// The Windows exporter: a plain folder with jage-player.exe, or <Name>.scr for a screensaver, which carries the game's icon and version; Microsoft's Direct3D 12 runtime only for a game that wants Windows 10; NativeAOT links without a timestamp and names its PDB without a path (manual 28).
 #include <algorithm>
 #include <optional>
 
+#include "../program_identity.hpp"
 #include "builtin.hpp"
 #include "desktop_launch.hpp"
 #include "jage/build/app.hpp"
-#include "jage/build/engine_mark.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/file.hpp"
 #include "windows_runtime.hpp"
@@ -34,7 +34,7 @@ public:
     }
     bool prepare_shaders(bool plays, std::string_view, BuildResult&, std::string&) override { plays_ = plays; return true; }
     bool open(const core::json::Value&, const AppSettings& app, std::string& error) override {
-        name_ = app.name;
+        app_ = app;
         windows_10_ = !in_.options->server && said_.value_or(app.windows_10);
         // the build plays the finished game once to check its shaders
         if (!plays_ || windows_10_ || detail::system_direct3d_draws(platform::os_version())) return true;
@@ -44,18 +44,25 @@ public:
     // a screensaver's program is <Name>.scr, which Windows starts with /s, /p and /c (manual 28, "Screensavers")
     bool runtime_file(std::string_view rel, LayoutFile& f) const override {
         if (!ExportJob::runtime_file(rel, f) || (rel == detail::kDirect3DRuntime && !windows_10_)) return false;
-        if (screensaver_ && rel == "jage-player.exe") f.path = saver_file();
+        if (f.executable) f.path = program_file();
         return true;
     }
-    // Windows shows a program under its description (the Task Manager, the firewall's question): the game's name
+    // the program shows the game: in Explorer, in the taskbar and, by its description, in the Task Manager and the firewall's question
     bool finish_runtime(std::vector<LayoutFile>& files, BuildResult& result, std::string& error) override {
         if (screensaver_) files.push_back(screensaver_marker());
         for (LayoutFile& f : files) {
             if (!f.executable) continue;
             std::vector<std::uint8_t> bytes;
             if (!platform::read_file(f.source, bytes)) { error = "cannot read " + f.source; return false; }
-            if (!name_program(bytes, name_)) result.warnings.push_back(f.path + " has no version resource for the game's name, so Windows shows its file name");
             if (!windows_10_ && !detail::use_system_direct3d(bytes, error)) { error = f.source + ": " + error; return false; }
+            if (!detail::is_windows_program(bytes)) {
+                result.warnings.push_back(f.path + " is no Windows program, so it carries neither the game's icon nor its version");
+            } else {
+                f.engine_program = core::sha256(bytes);
+                detail::ProgramIdentity identity{app_.name, app_.company, app_.version, app_.copyright, f.path, {}};
+                if (!app_icon_pngs(in_.project, app_, detail::kProgramIconSizes, identity.icons, error)) return false;
+                if (!detail::write_program_identity(bytes, identity, error)) { error = f.source + ": " + error; return false; }
+            }
             f.bytes = std::move(bytes);
             f.source.clear();
         }
@@ -64,17 +71,17 @@ public:
         return true;
     }
     bool finish_layout(BuildResult& result, const WriteChanged& write, std::string& error) override {
-        if (screensaver_) result.executable = platform::join(result.layout, saver_file());
+        if (screensaver_) result.executable = platform::join(result.layout, program_file());
         return ExportJob::finish_layout(result, write, error);
     }
 
 private:
-    std::string saver_file() const { return app_file_name(name_) + ".scr"; }
+    std::string program_file() const { return screensaver_ ? app_file_name(app_.name) + ".scr" : std::string("jage-player.exe"); }
     bool screensaver_ = false;
     bool plays_ = false;
     bool windows_10_ = false;
     std::optional<bool> said_;  // --windows-10, which goes before the project's setting
-    std::string name_;
+    AppSettings app_;
 };
 
 class WindowsExporter final : public Exporter {

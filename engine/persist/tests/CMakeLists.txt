@@ -3,7 +3,7 @@ add_executable(jage_persist_tests test_persist.cpp test_android_data.cpp test_ho
 target_link_libraries(jage_persist_tests PRIVATE jage::test "$<LINK_LIBRARY:WHOLE_ARCHIVE,jage::persist>" jage::build jage::water)
 # the place mappers of tween and physics and the origin's move register statically (persist.places)
 jage_link_whole_archives(jage_persist_tests jage_tween jage_physics jage_geo jage_navigation)
-target_include_directories(jage_persist_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/src/android)
+target_include_directories(jage_persist_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../platform/src/android ${CMAKE_CURRENT_SOURCE_DIR}/../../build/tests)
 jage_apply_warnings(jage_persist_tests)
 foreach(t weather_way one_step hosted kv kv_writer save_migration save_model records updater token_parity places)
     add_test(NAME persist.${t} COMMAND jage_persist_tests ${t})
