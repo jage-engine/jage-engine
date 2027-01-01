@@ -2688,6 +2688,9 @@ one in five indoors and the rest in the yard. `--lists` gives the objects that m
 that many draws and lists: one long list by default, 500 of 20 with `--per-house 250 --lists 500`. The street looks along the facades. The overhead
 camera sees into the yards. Each mesh and material has one draw entry. The default is 1920 x 1080, 96 timed
 frames per turn and three rounds at each of one sample, four samples and temporal at one sample.
+The benchmark selects GPU times by the frame drawn, including late readings for the last frames
+of each turn (chapter 09, "Frame GPU time"). The quality matrix, skin, reflections and gather
+measurements also use the frame number to keep warm-up times out of a comparison.
 The first mode rotates among off, on and auto. The light casts no shadows and the scene clipmap
 is off. For 2000, 4080, 4120 and 6200 records use 45, 97, 98 and 150 objects per house.
 

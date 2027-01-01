@@ -218,7 +218,10 @@ bool measure_reflections(Renderer& renderer, ecs::World& world, const Reflection
     constexpr std::size_t kParts = 10;
     std::vector<double> parts[kParts];
     bool ok = true;
-    for (std::uint32_t k = 0; k < frames + 40 && ok; ++k) {
+    const auto collect = [&](std::uint64_t frame, std::uint64_t ns) {
+        if (ns && frame >= 40 && frame < frames + 40) parts[9].push_back(static_cast<double>(ns) / 1e6);
+    };
+    for (std::uint32_t k = 0; k < frames + 40 + device.frames_in_flight() && ok; ++k) {
         place_reflection_camera(world, scene, 0.02f * static_cast<float>(k));
         device.begin_frame();
         graph.begin();
@@ -228,9 +231,12 @@ bool measure_reflections(Renderer& renderer, ecs::World& world, const Reflection
         ok = graph.compile();
         if (ok) graph.execute(); else error = "the render graph did not compile";
         device.end_frame();
-        if (!ok || k < 40) continue;
+        if (!ok) break;
+        const auto& data = graph.frame_data();
+        collect(data.gpu_frame, data.gpu_frame_ns);
+        if (data.timed.empty() || data.timed_frame < 40 || data.timed_frame >= frames + 40) continue;
         double sums[kParts] = {};
-        for (const rg::PassStats& p : graph.frame_data().passes) {
+        for (const rg::PassTime& p : data.timed) {
             const double ms = static_cast<double>(p.gpu_ns) / 1e6;
             sums[7] += ms;
             if (p.name == "reflections-trace") sums[0] += ms;
@@ -242,10 +248,10 @@ bool measure_reflections(Renderer& renderer, ecs::World& world, const Reflection
             else if (p.name.starts_with("forward")) sums[6] += ms;
             else if (p.name.starts_with("clipmap") || p.name.starts_with("scene-clipmap")) sums[8] += ms;
         }
-        sums[9] = static_cast<double>(graph.frame_data().gpu_frame_ns) / 1e6;  // every graph of the frame, the mirrors' too
-        for (std::size_t i = 0; i < kParts; ++i) parts[i].push_back(sums[i]);
+        for (std::size_t i = 0; i < 9; ++i) parts[i].push_back(sums[i]);
     }
     device.wait_idle();
+    for (const auto& t : graph.drain_frame_times()) collect(t.frame, t.ns);
     graph.release();
     device.destroy(target);
     const ReflectionStats& st = renderer.stats().reflections;

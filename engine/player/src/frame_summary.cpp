@@ -297,16 +297,19 @@ void PassTimeSummary::add_pass(std::string_view name, std::uint64_t gpu_ns, std:
     it->second.beside_ns += beside_ns;
 }
 
-void PassTimeSummary::add_frame_gpu(std::uint64_t gpu_ns) {
-    gpu_frame_.frame_ns = gpu_ns;
-    gpu_frame_.timed = gpu_ns != 0 ? 1 : 0;
+void PassTimeSummary::add_frame_gpu(std::uint64_t frame, std::uint64_t gpu_ns) {
+    if (gpu_ns == 0) return;
+    for (Gpu* g : {&gpu_all_, frame >= kFrameSummaryWarmup ? &gpu_after_ : nullptr}) {
+        if (g == nullptr) continue;
+        g->frame_ns += gpu_ns;
+        ++g->timed;
+    }
 }
 
 void PassTimeSummary::end_gpu_frame(std::int64_t render_ns, bool inactive) {
     if (inactive) {
         ++inactive_;
         for (auto& [name, pass] : gpu_frame_.passes) pass = {};
-        gpu_frame_.frame_ns = gpu_frame_.timed = 0;
         ++gpu_frames_;
         return;
     }
@@ -314,8 +317,6 @@ void PassTimeSummary::end_gpu_frame(std::int64_t render_ns, bool inactive) {
         if (g == nullptr) continue;
         ++g->frames;
         g->render_ns += render_ns;
-        g->frame_ns += gpu_frame_.frame_ns;
-        g->timed += gpu_frame_.timed;
         for (const auto& [name, pass] : gpu_frame_.passes) {
             Gpu::Pass& sum = g->passes[name];
             sum.ns += pass.ns;
@@ -323,7 +324,6 @@ void PassTimeSummary::end_gpu_frame(std::int64_t render_ns, bool inactive) {
         }
     }
     for (auto& [name, pass] : gpu_frame_.passes) pass = {};
-    gpu_frame_.frame_ns = gpu_frame_.timed = 0;
     ++gpu_frames_;
 }
 

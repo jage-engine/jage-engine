@@ -1038,6 +1038,8 @@ public:
     virtual void set_frame_gpu_span_enabled(bool on) noexcept { (void)on; }
     // The GPU time of device frame `frame`: its runs, less what an earlier frame still ran in (manual 08); false until it and those before it completed, or where unsupported.
     [[nodiscard]] virtual bool frame_gpu_span(std::uint64_t frame, std::uint64_t& ns) const { (void)frame; ns = 0; return false; }
+    // True when a closed frame has no timed work that could give a span. Unknown backends keep the reading pending.
+    [[nodiscard]] virtual bool frame_gpu_span_empty(std::uint64_t frame) const { (void)frame; return false; }
     // The merged runs of the timed frames before `frame` (jage/rhi/gpu_runs.hpp); false while one of them still runs, or where frame_gpu_span is unsupported.
     [[nodiscard]] virtual bool earlier_gpu_runs(std::uint64_t frame, std::vector<GpuRun>& merged) const { (void)frame; (void)merged; return false; }
     // Timestamps resolve after the submission that wrote them completed; values in nanoseconds.

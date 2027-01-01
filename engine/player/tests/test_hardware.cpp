@@ -1,5 +1,6 @@
 #include "../src/hardware_menu.hpp"
 #include "../src/hardware_test.hpp"
+#include "../../rendergraph/tests/late_spans.hpp"
 
 #include <algorithm>
 #include <array>
@@ -132,6 +133,19 @@ JAGE_TEST(hardware_stats, redaction_and_endpoint_policy) {
     JAGE_CHECK(configured("https://example.org/test") == "https://example.org/test");
 }
 
+namespace {
+jage::rendergraph::FrameData reading(std::uint64_t frame, std::uint64_t ns, std::uint64_t delay = 2) {
+    jage::rendergraph::FrameData d;
+    d.frame = frame;
+    if (frame >= delay) {
+        d.gpu_frame = frame - delay;
+        d.gpu_frame_ns = ns;
+        d.gpu_pending_from = d.gpu_frame + 1;
+    }
+    return d;
+}
+}  // namespace
+
 JAGE_TEST(hardware_stats, only_loaded_holds_contribute_even_with_delayed_gpu_readback) {
     using namespace jage;
     scene::link_builtin_components();
@@ -153,11 +167,13 @@ JAGE_TEST(hardware_stats, only_loaded_holds_contribute_even_with_delayed_gpu_rea
         return;
     }
     std::int64_t now = 1;
-    JAGE_CHECK(flight.next(now, 0, 0, 2, true, true, error));
-    for (std::uint64_t frame = 1; frame <= 5 && !flight.complete(); ++frame) {
+    JAGE_CHECK(flight.next(now, reading(0, 0), true, true, error));
+    for (std::uint64_t frame = 1; frame <= 7 && !flight.complete(); ++frame) {
         flight.submitted(now, frame == 3 ? 5'000'000 : 9'000'000);
         now += frame == 3 ? 60'000'000 : 20'000'000;
-        JAGE_CHECK(flight.next(now, frame, frame == 5 ? 23'000'000 : 1'000'000, 2, true, frame != 1, error));
+        auto data = reading(frame, frame == 7 ? 23'000'000 : 1'000'000, 4);
+        JAGE_CHECK(flight.next(now, data, true, frame != 1, error));
+        JAGE_CHECK(flight.complete() == (frame == 7));
     }
     JAGE_CHECK(flight.complete());
     if (!flight.complete()) return;
@@ -192,15 +208,15 @@ JAGE_TEST(hardware_stats, a_station_is_waited_for_while_something_is_still_made)
     const auto pause = [&](bool active) {
         flight.submitted(now, 1'000'000);
         now += 1'200'000'000'000;
-        return flight.next(now, ++frame, 0, 2, active, false, error);
+        return flight.next(now, reading(++frame, 0), active, false, error);
     };
     JAGE_CHECK(pause(false));
-    JAGE_CHECK(flight.next(now, frame, 0, 2, true, true, error));
+    JAGE_CHECK(flight.next(now, reading(frame, 0), true, true, error));
     JAGE_CHECK(pause(true));
     const auto second = [&] {
         flight.submitted(now, 1'000'000);
         now += 1'000'000'000;
-        return flight.next(now, ++frame, 1'000'000, 2, true, false, error, made);
+        return flight.next(now, reading(++frame, 1'000'000), true, false, error, made);
     };
     bool waits = true;
     for (int s = 0; s < 400 && waits; ++s) { made += s % 100 == 0 ? 1 : 0; waits = second(); }
@@ -209,6 +225,56 @@ JAGE_TEST(hardware_stats, a_station_is_waited_for_while_something_is_still_made)
     while (left < 400 && second()) ++left;
     std::printf("    given up %d s after the last step\n", left);
     JAGE_CHECK(left < 125 && error.find("timed out") != std::string::npos);
+}
+
+JAGE_TEST(hardware_stats, the_first_start_counts_every_late_frame_after_warmup) {
+    using Step = hw::FirstStart::Step;
+    jage::rendergraph::testing::LateSpans dev;
+    jage::rendergraph::Graph graph(dev);
+    graph.set_frame_timer(true);
+    hw::FirstStart start({{"low", 1}, {"high", 1}}, {"high", 1}, 16);
+    hw::FirstStart once({{"low", 1}, {"high", 1}}, {"high", 1}, 16);
+    Step step = Step::Measure, old_step = Step::Measure;
+    unsigned frames = 0, old_frames = 0;
+    while ((step == Step::Measure || old_step == Step::Measure) && old_frames < 300 && frames < 300) {
+        dev.begin_frame();
+        graph.begin();
+        jage::rendergraph::PassDesc pass;
+        pass.name = "draw";
+        pass.side_effects = true;
+        pass.execute = [](jage::rendergraph::PassContext&) {};
+        (void)graph.add_pass(std::move(pass));
+        JAGE_CHECK(graph.compile());
+        graph.execute();
+        const auto& data = graph.frame_data();
+        if (old_step == Step::Measure) {
+            std::uint64_t ns = 0;
+            if (data.frame >= dev.frames_in_flight()) (void)dev.frame_gpu_span(dev.frame_index() - dev.frames_in_flight(), ns);
+            old_step = once.next(reading(data.frame, ns), true, true);
+            ++old_frames;
+        }
+        dev.end_frame();
+        if (step == Step::Measure) {
+            ++frames;
+            step = start.next(data, true, true);
+        }
+    }
+    std::printf("    first start: %u frames with one query per frame, %u with late readings, median %.6f ms\n", old_frames, frames, start.last_ms());
+    JAGE_CHECK(old_step == Step::Done && old_frames == 135);
+    JAGE_CHECK(step == Step::Done && frames == 45 && std::llround(start.last_ms() * 1e6) == 9'000'025);
+}
+
+JAGE_TEST(hardware_stats, the_first_start_rejects_readings_from_the_previous_quality) {
+    using Step = hw::FirstStart::Step;
+    hw::FirstStart start({{"low", 1, true}, {"high", 1, true}}, {"high", 1}, 16);
+    for (std::uint64_t f = 0; f < 43; ++f)
+        JAGE_CHECK(start.next(reading(f, 80'000'000), true, true) == (f == 42 ? Step::Lower : Step::Measure));
+    JAGE_CHECK(start.next(reading(43, 80'000'000), false, true) == Step::Measure);
+    for (std::uint64_t f = 44; f <= 88; ++f) {
+        const auto d = reading(f, f < 58 ? 80'000'000 : 10'000'000, 4);
+        JAGE_CHECK(start.next(d, true, true) == (f == 88 ? Step::Done : Step::Measure));
+    }
+    JAGE_CHECK(start.choice().tier == "low" && start.last_ms() == 10);
 }
 
 // the first start draws fewer pixels, then takes the next lower tier, until the loaded frames fit; it never goes below half the size of the lowest tier
@@ -220,22 +286,23 @@ JAGE_TEST(hardware_stats, the_first_start_lowers_the_scale_then_the_tier_until_t
     JAGE_CHECK(hw::budget_ms(json::Value(json::Object{{"player", json::Value(json::Object{{"hardware_test_target_fps", json::Value(30)}})}})) == 1000.0 / 30);
     const std::vector<Start::Choice> tiers{{"low", 0.75}, {"medium", 1}, {"high", 1}};
     // the GPU's answer with the current choice; a run ends at the first answer that is not Measure
-    const auto until = [](Start& f, double ms, bool loaded = true) {
+    std::uint64_t frame = 0;
+    const auto until = [&](Start& f, double ms, bool loaded = true) {
         Step s = Step::Measure;
-        for (int i = 0; i < 100 && s == Step::Measure; ++i) s = f.next(static_cast<std::uint64_t>(ms * 1e6), 2, true, loaded);
+        for (int i = 0; i < 100 && s == Step::Measure; ++i) s = f.next(reading(frame++, static_cast<std::uint64_t>(ms * 1e6)), true, loaded);
         return s;
     };
     const auto draws = [](const Start& f, std::string_view tier, double scale) { return f.choice().tier == tier && std::abs(f.choice().scale - scale) < 1e-6; };
     Start laptop(tiers, {"high", 1}, budget);  // the measured frames of a built-in graphics chip at 1920x1080
     JAGE_CHECK(laptop.possible() && until(laptop, 80, false) == Step::Measure);  // nothing counts while the scene loads
     JAGE_CHECK(until(laptop, 29) == Step::Lower && draws(laptop, "high", 0.7) && laptop.scaled());
-    JAGE_CHECK(laptop.next(29'000'000, 2, false, true) == Step::Measure);  // the change is under way
+    JAGE_CHECK(laptop.next(reading(frame++, 29'000'000), false, true) == Step::Measure);  // the change is under way
     JAGE_CHECK(until(laptop, 17) == Step::Lower && draws(laptop, "high", 0.65));
     JAGE_CHECK(until(laptop, 15) == Step::Done && draws(laptop, "high", 0.65) && laptop.first_ms() == 29 && laptop.last_ms() == 15);
     Start slow(tiers, {"high", 1}, budget);
     JAGE_CHECK(until(slow, 90) == Step::Lower && draws(slow, "high", 0.6) && slow.scaled());
-    JAGE_CHECK(slow.next(90'000'000, 2, false, true) == Step::Measure);  // the size is under way, and cannot be enough
-    JAGE_CHECK(slow.next(80'000'000, 2, true, true) == Step::Lower && draws(slow, "medium", 0.6));
+    JAGE_CHECK(slow.next(reading(frame++, 90'000'000), false, true) == Step::Measure);  // the size is under way, and cannot be enough
+    JAGE_CHECK(slow.next(reading(frame++, 80'000'000), true, true) == Step::Lower && draws(slow, "medium", 0.6));
     JAGE_CHECK(until(slow, 40) == Step::Lower && draws(slow, "low", 0.6));
     JAGE_CHECK(until(slow, 30) == Step::Lower && draws(slow, "low", 0.5));
     JAGE_CHECK(until(slow, 20) == Step::Done && draws(slow, "low", 0.5) && slow.lowered());
@@ -256,10 +323,10 @@ JAGE_TEST(hardware_stats, the_first_start_lowers_the_scale_then_the_tier_until_t
     JAGE_CHECK(until(fast, 9) == Step::Done && draws(fast, "high", 1));
     Start blind(tiers, {"high", 1}, budget);
     Step s = Step::Measure;
-    for (int i = 0; i < 4000 && s == Step::Measure; ++i) s = blind.next(0, 2, true, true);
+    for (int i = 0; i < 4000 && s == Step::Measure; ++i) s = blind.next(reading(frame++, 0), true, true);
     JAGE_CHECK(s == Step::Unknown && blind.blind() && draws(blind, "high", 1));
     Start loading(tiers, {"high", 1}, budget);  // a first start that derives for minutes is measured once its scene stands
-    for (int i = 0; i < 20000; ++i) JAGE_CHECK(loading.next(90'000'000, 2, true, false) == Step::Measure);
+    for (int i = 0; i < 20000; ++i) JAGE_CHECK(loading.next(reading(frame++, 90'000'000), true, false) == Step::Measure);
     JAGE_CHECK(until(loading, 29) == Step::Lower && draws(loading, "high", 0.7) && until(loading, 15) == Step::Done);
     // Bug: a machine that was slow once, on battery or beside a build, stayed at the lowered quality for good.
     Start again(tiers, {"low", 0.5}, budget);
@@ -303,7 +370,7 @@ Started first_start_on(double fixed, double pixels, double early, double budget)
     Started s;
     const auto cost = [&] { return fixed + pixels * f.choice().scale * f.choice().scale; };
     for (int i = 0; i < 1000; ++i) {
-        const auto step = f.next(chip.frame(cost(), early), 2, true, true);
+        const auto step = f.next(reading(static_cast<std::uint64_t>(i), chip.frame(cost(), early)), true, true);
         if (step == hw::FirstStart::Step::Lower) ++s.lowered;
         else if (step != hw::FirstStart::Step::Measure) break;
     }
@@ -351,7 +418,7 @@ JAGE_TEST(hardware_stats, a_chip_far_over_the_budget_has_a_smaller_picture_after
     while (step != Start::Step::Done && step != Start::Step::Unknown && frames < 1000) {
         ++frames;
         played += cost();
-        step = f.next(static_cast<std::uint64_t>(cost() * 1e6), 2, true, true, true);
+        step = f.next(reading(static_cast<std::uint64_t>(frames), static_cast<std::uint64_t>(cost() * 1e6)), true, true, true);
         if (step != Start::Step::Lower) continue;
         std::printf("    after %d frames and %.0f ms: tier %s at %.2f\n", frames, played, f.choice().tier.c_str(), f.choice().scale);
         if (first == 0) first = frames;
@@ -364,7 +431,7 @@ JAGE_TEST(hardware_stats, a_chip_far_over_the_budget_has_a_smaller_picture_after
     for (const bool calm : {false, true}) {
         Start little({{"low", 0.75}, {"high", 1}}, {"high", 1}, budget);
         int waited = 0;
-        while (waited < 100 && little.next(29'000'000, 2, true, true, calm) == Start::Step::Measure) ++waited;
+        while (waited < 100 && little.next(reading(static_cast<std::uint64_t>(waited), 29'000'000), true, true, calm) == Start::Step::Measure) ++waited;
         JAGE_CHECK(waited == 12 + 30 && std::abs(little.choice().scale - 0.7) < 1e-6);
     }
 }
@@ -379,7 +446,7 @@ JAGE_TEST(hardware_stats, a_strong_chip_whose_first_frames_make_and_load_keeps_i
         Start f(tiers, {"high", 1}, budget);
         for (int i = 0; i < 400; ++i) {
             const bool early = i < 26;
-            const Start::Step s = f.next(static_cast<std::uint64_t>(early ? 40'000'000 : 9'000'000), 2, true, true, early ? calm : true);
+            const Start::Step s = f.next(reading(static_cast<std::uint64_t>(i), static_cast<std::uint64_t>(early ? 40'000'000 : 9'000'000)), true, true, early ? calm : true);
             if (s != Start::Step::Measure) return f.lowered();
         }
         return true;
@@ -388,11 +455,11 @@ JAGE_TEST(hardware_stats, a_strong_chip_whose_first_frames_make_and_load_keeps_i
     // a time arrives two frames late: a frame that made something in every third leaves no calm one, so 31 decide
     Start mixed(tiers, {"high", 1}, budget);
     int waited = 0;
-    while (waited < 100 && mixed.next(40'000'000, 2, true, true, waited % 3 != 0) == Start::Step::Measure) ++waited;
+    while (waited < 100 && mixed.next(reading(static_cast<std::uint64_t>(waited), 40'000'000), true, true, waited % 3 != 0) == Start::Step::Measure) ++waited;
     JAGE_CHECK(waited == 12 + 30);
     Start blind(tiers, {"high", 1}, budget);
     Start::Step s = Start::Step::Measure;
-    for (waited = 0; waited < 1000 && s == Start::Step::Measure; ++waited) s = blind.next(0, 2, true, true, true);
+    for (waited = 0; waited < 1000 && s == Start::Step::Measure; ++waited) s = blind.next(reading(static_cast<std::uint64_t>(waited), 0), true, true, true);
     JAGE_CHECK(s == Start::Step::Unknown && waited > 300 && blind.blind() && !blind.lowered() && blind.choice().tier == "high");
 }
 
@@ -415,7 +482,7 @@ GameStart start_game(jage::renderer::QualitySettings& quality, const jage::rende
     hw::FirstStart check(std::move(tiers), {s.tier, s.scale}, 1000.0 / 60);
     hw::FirstStart::Step step = hw::FirstStart::Step::Measure;
     for (int i = 0; i < 2000 && (step == hw::FirstStart::Step::Measure || step == hw::FirstStart::Step::Lower); ++i)
-        step = check.next(static_cast<std::uint64_t>(cost(check.choice().tier, check.choice().scale) * 1e6), 2, true, true, true);
+        step = check.next(reading(static_cast<std::uint64_t>(i), static_cast<std::uint64_t>(cost(check.choice().tier, check.choice().scale) * 1e6)), true, true, true);
     JAGE_CHECK(step == hw::FirstStart::Step::Done);
     quality.advise(hw::advice_after(check, began, quality.project_tier(), kPixels), check.scaled() ? check.choice().scale : 0.0);
     JAGE_CHECK(quality.save());
@@ -458,7 +525,7 @@ JAGE_TEST(hardware_stats, a_larger_size_is_the_next_starts_and_three_starts_in_a
     // a window that grew after the picture was lowered is judged again in that run, and the larger size stays the next start's
     hw::FirstStart grown({{"low", 0.75}, {"high", 1}}, {"high", 0.6}, 1000.0 / 60);
     hw::FirstStart::Step step = hw::FirstStart::Step::Measure;
-    for (int i = 0; i < 100 && step == hw::FirstStart::Step::Measure; ++i) step = grown.next(8'000'000, 2, true, true, true);
+    for (int i = 0; i < 100 && step == hw::FirstStart::Step::Measure; ++i) step = grown.next(reading(static_cast<std::uint64_t>(i), 8'000'000), true, true, true);
     JAGE_CHECK(step == hw::FirstStart::Step::Done && !grown.lowered());
     const auto left = hw::advice_after(grown, {}, "high", 1920 * 1080, true), alone = hw::advice_after(grown, {}, "high", 1920 * 1080);
     JAGE_CHECK(left.size == Size::Computed && std::abs(left.render_scale - 0.8) < 1e-6 && left.lowered_ms == 8);

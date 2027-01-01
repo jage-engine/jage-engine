@@ -1,4 +1,5 @@
 #include "hardware_test.hpp"
+#include "options.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -224,17 +225,15 @@ void Flight::submitted(std::int64_t start, std::int64_t cpu) {
     cpu_ = cpu;
 }
 
-void Flight::read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag, bool loaded) {
+void Flight::read_frame(std::int64_t now, const rendergraph::FrameData& frame, bool loaded) {
     const std::int64_t gap = std::max<std::int64_t>(0, now - start_);
     const double seconds = static_cast<double>(gap) / 1e9;
     const double watched = static_cast<double>(platform::StallClock::gap_ns(gap, platform::StallClock::kFramePollNs)) / 1e9;
     start_ = 0;
     samples_.peak = std::max(samples_.peak, platform::resident_bytes());
-    // Each graph slot returns its previous submission, even when a read has no timestamp.
-    if (measured_.size() != lag) measured_.assign(lag, 0);
-    auto& due = measured_[graph_frame % lag];
-    if (due != 0 && due == graph_frame + 1 - lag && gpu_ns > 0) samples_.gpu.push_back(static_cast<double>(gpu_ns) / 1e6);
-    due = 0;
+    if (frame.gpu_frame_ns && std::find(measured_.begin(), measured_.end(), frame.gpu_frame) != measured_.end())
+        samples_.gpu.push_back(static_cast<double>(frame.gpu_frame_ns) / 1e6);
+    std::erase_if(measured_, [&](auto f) { return f < frame.gpu_pending_from; });
     const auto& t = route_.stations[station_].timing;
     elapsed_ += phase_ == Phase::Change || phase_ == Phase::Settle ? watched : seconds;
     switch (phase_) {
@@ -258,7 +257,7 @@ void Flight::read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64
             break;
         case Phase::Measure:
             samples_.cpu.push_back(static_cast<double>(cpu_) / 1e6);
-            due = graph_frame + 1;
+            if (frame.frame >= frame.gpu_pending_from) measured_.push_back(frame.frame);
             if (seconds * 1000 > std::max(50.0, budget_ms_ * 2)) ++samples_.hitches;
             if (elapsed_ >= static_cast<double>(t.hold_seconds)) {
                 samples_.stops.emplace_back(Object{{"order", static_cast<std::int64_t>(t.order)}, {"load_ms", waiting_ * 1000},
@@ -267,7 +266,7 @@ void Flight::read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64
             }
             break;
         case Phase::Drain:
-            if (std::all_of(measured_.begin(), measured_.end(), [](auto f) { return f == 0; })) {
+            if (measured_.empty()) {
                 reports_.push_back(samples_.report(target(), budget_ms_));
                 costs_.push_back(samples_.cost());
                 samples_ = {};
@@ -280,7 +279,7 @@ void Flight::read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64
     }
 }
 
-bool Flight::next(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag,
+bool Flight::next(std::int64_t now, const rendergraph::FrameData& frame,
                   bool active, bool loaded, std::string& error, std::uint64_t made) {
     JAGE_PROFILE_ZONE("player.hardware_test", "player");
     if (phase_ != Phase::Change && !active) {
@@ -288,7 +287,7 @@ bool Flight::next(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu
         return false;
     }
     const auto previous = index_;
-    if (start_ != 0) read_frame(now, graph_frame, gpu_ns, std::max(1u, lag), loaded);
+    if (start_ != 0) read_frame(now, frame, loaded);
     if (std::exchange(made_, made) != made) stuck_ = 0;
     if (complete()) return true;
     if (phase_ == Phase::Change && active && previous == index_) arrive();
@@ -333,19 +332,25 @@ double median_of(std::vector<double>& ms) {
 }
 }  // namespace
 
-FirstStart::Step FirstStart::next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded, bool calm) {
+FirstStart::Step FirstStart::next(const rendergraph::FrameData& frame, bool active, bool loaded, bool calm) {
     constexpr std::uint32_t kWarm = 10, kFrames = 31, kFew = 9, kGiveUp = 3600, kBlind = 300;
     constexpr double kFar = 2;  // times the budget
+    const auto ns = detail::first_start_gpu_ns(frame.gpu_frame_ns);
     if (loaded && ++waited_ > kGiveUp) return Step::Unknown;
+    if (active && loaded && warm_ && last_frame_ == frame.frame) return Step::Measure;
+    last_frame_ = frame.frame;
     calm_ = calm ? calm_ + 1 : 0;
     if (!active || !loaded) { warm_ = 0; gpu_.clear(); few_.clear(); return Step::Measure; }
     if (misses_) return lower();
-    // the first frames of a tier build what it draws with, and their times arrive `lag` frames late
-    if (++warm_ <= kWarm + lag) return Step::Measure;
-    if (gpu_ns != 0) {
+    if (++warm_ <= kWarm) {
+        first_sample_ = frame.frame + 1;
+        return Step::Measure;
+    }
+    const auto source = frame.gpu_frame_ns ? frame.gpu_frame : frame.frame;
+    if (ns && source >= first_sample_ && source <= frame.frame) {
         timed_ = true;
-        gpu_.push_back(static_cast<double>(gpu_ns) / 1e6);
-        if (calm_ > lag) few_.push_back(gpu_.back());
+        gpu_.push_back(static_cast<double>(ns) / 1e6);
+        if (calm_ > frame.frame - source) few_.push_back(gpu_.back());
     }
     if (!timed_ && warm_ > kBlind) return Step::Unknown;
     const bool all = gpu_.size() >= kFrames;

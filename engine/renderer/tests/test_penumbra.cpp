@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
@@ -879,6 +880,7 @@ JAGE_TEST(shadows, measure_sun_cutouts_at_1080p) {
         graph.set_gpu_timing(rg::GpuTiming::On);
         graph.set_frame_timer(true);
         const auto latency = std::max(1u, gpu.device->frames_in_flight());
+        std::map<std::uint64_t, std::uint64_t> pending;
         std::vector<std::uint64_t> frame, shadow;
         for (std::uint32_t k = 0; k < 145u + latency && frame.size() < 61; ++k) {
             if (bars) bars->position.x = std::fmod(static_cast<float>(k) * 5.0f / 60.0f, 0.04f);
@@ -892,11 +894,16 @@ JAGE_TEST(shadows, measure_sun_cutouts_at_1080p) {
             graph.execute();
             gpu.device->end_frame();
             const auto& data = graph.frame_data();
-            if (k < 20u + latency || data.gpu_frame_ns == 0 || data.timed.empty() || data.timed_frame + latency != data.frame) continue;
-            std::uint64_t depth = 0;
-            for (const auto& pass : data.timed) if (pass.name == "shadows") depth += pass.gpu_ns;
+            if (data.timed_frame >= 20 && !data.timed.empty()) {
+                std::uint64_t depth = 0;
+                for (const auto& pass : data.timed) if (pass.name == "shadows") depth += pass.gpu_ns;
+                pending[data.timed_frame] = depth;
+            }
+            const auto sample = pending.extract(data.gpu_frame);
+            pending.erase(pending.begin(), pending.lower_bound(data.gpu_pending_from));
+            if (data.gpu_frame_ns == 0 || sample.empty()) continue;
             frame.push_back(data.gpu_frame_ns);
-            shadow.push_back(depth);
+            shadow.push_back(sample.mapped());
         }
         gpu.device->wait_idle();
         graph.release();

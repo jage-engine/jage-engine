@@ -9,6 +9,7 @@
 #include "jage/core/json.hpp"
 #include "jage/renderer/extract.hpp"
 #include "jage/renderer/quality_settings.hpp"
+#include "jage/rendergraph/graph.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/spline/spline.hpp"
 
@@ -54,14 +55,14 @@ public:
     [[nodiscard]] core::json::Value result(const rhi::Capabilities& caps, std::uint32_t width, std::uint32_t height,
                                             double refresh_hz, double startup_ms);
     void submitted(std::int64_t start, std::int64_t cpu);
-    bool next(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag,
+    bool next(std::int64_t now, const rendergraph::FrameData& frame,
               bool active, bool loaded, std::string& error, std::uint64_t made = 0);  // `made` grows with each step of what the station still makes
 
 private:
     enum class Phase { Change, Travel, Settle, Measure, Drain };
     void arrive();
     void advance();
-    void read_frame(std::int64_t now, std::uint64_t graph_frame, std::uint64_t gpu_ns, std::uint32_t lag, bool loaded);
+    void read_frame(std::int64_t now, const rendergraph::FrameData& frame, bool loaded);
 
     Route route_;
     renderer::ExtractedCamera camera_;
@@ -89,7 +90,7 @@ public:
     FirstStart(std::vector<Choice> tiers, const Choice& current, double budget_ms);
     // Once a frame; Lower and Done answer once each and choice() is what to draw with from there on. Unknown: nothing could be measured.
     // `calm`: nothing was made or loaded for the last frame and its window stood; a frame far over the budget is judged by a few of those.
-    [[nodiscard]] Step next(std::uint64_t gpu_ns, std::uint32_t lag, bool active, bool loaded, bool calm = false);
+    [[nodiscard]] Step next(const rendergraph::FrameData& frame, bool active, bool loaded, bool calm = false);
     [[nodiscard]] Choice choice() const { return {tiers_[index_].tier, scale_}; }
     [[nodiscard]] bool possible() const { return index_ < tiers_.size() && (index_ > 0 || (!tiers_[index_].fixed && scale_ > kLowestScale)); }
     // the tier a next lowering can come to; empty where choice() has the lowest
@@ -116,6 +117,7 @@ private:
     double scale_ = 1, budget_ms_ = 0, first_ms_ = 0, last_ms_ = 0;
     std::vector<double> gpu_, few_;  // few_: those of gpu_ whose frame was calm
     std::uint32_t warm_ = 0, waited_ = 0, calm_ = 0, lowered_ = 0;
+    std::uint64_t last_frame_ = 0, first_sample_ = 0;
     bool timed_ = false, misses_ = false;  // misses_: the size just taken cannot be enough, so the tier follows without a measure
 };
 

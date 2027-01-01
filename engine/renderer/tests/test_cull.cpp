@@ -1287,6 +1287,7 @@ void measure_windows(rn::Renderer& renderer, jage::ecs::World& world, const rn::
         rn::StoreRangeTest::limit(renderer, reach);
         settings.cull_stage = stage;
         std::vector<std::uint64_t> cpu, gpu;
+        std::uint64_t first_sample = 0;
         for (int i = 0; i < 24; ++i) {
             world.advance_tick();
             for (std::size_t n = 0; n < std::min<std::size_t>(64, scene.props.size()); ++n)
@@ -1304,10 +1305,13 @@ void measure_windows(rn::Renderer& renderer, jage::ecs::World& world, const rn::
             device.end_frame();
             if (i < 9) continue;
             cpu.push_back(static_cast<std::uint64_t>(ns));
-            if (const auto span = graph.frame_data().gpu_frame_ns; span != 0) gpu.push_back(span);
+            const auto& data = graph.frame_data();
+            if (i == 9) first_sample = data.frame;
+            if (data.gpu_frame_ns && data.gpu_frame >= first_sample) gpu.push_back(data.gpu_frame_ns);
             JAGE_CHECK(renderer.stats().store_unreachable == 0 && !renderer.stats().store_remade);
         }
         device.wait_idle();
+        for (const auto& t : graph.drain_frame_times()) if (t.frame >= first_sample) gpu.push_back(t.ns);
         const auto median = [](std::vector<std::uint64_t>& times) {
             std::sort(times.begin(), times.end());
             return times.empty() ? 0.0 : static_cast<double>(times[times.size() / 2]) / 1e6;

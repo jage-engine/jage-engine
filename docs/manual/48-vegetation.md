@@ -451,6 +451,8 @@ crossed cards grows in each view. Three rounds rotate the first turn among off, 
 forced camera pyramid with the plant mask off and the same pyramid with it on.
 When only the ground supplies depth, the control exports the pyramid so the graph
 keeps it without a reader. A missing occluder pass fails the comparison.
+The bench leaves out the four settling frames by the graph frame number of each GPU reading
+and takes the remaining times at the end of each turn (chapter 09, "Frame GPU time").
 The medians of whole GPU frames give the extra cost of filtering and the full cost
 of a probe over off. Positive deltas mean slower. The mask time alone excludes
 rebuilding lists. The count frame is outside the timer.

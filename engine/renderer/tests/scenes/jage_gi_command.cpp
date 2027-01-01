@@ -109,12 +109,16 @@ bool cost(Renderer& renderer, ecs::World& world, const Args& o, RenderSettings s
     graph.set_frame_timer(true);
     const auto tier = settings.final_gather;
     double baseline = 0;
+    std::uint64_t base = 0;
     for (bool enabled : {false, true}) {
         settings.final_gather = enabled ? tier : FinalGather::Off;
         settings.gi_bounce = !enabled && tier == FinalGather::Off ? GiBounce::Off : o.tier == SceneClipmapTier::Off ? GiBounce::Off : GiBounce::Pixel;
         std::map<std::string, std::vector<double>> samples;
-        const U warm = 32 + dev.frames_in_flight();
-        for (U k = 0; k < warm + o.frames; ++k) {
+        const auto first = base + 32, end = first + o.frames;
+        const auto collect = [&](std::uint64_t frame, std::uint64_t ns) {
+            if (ns && frame >= first && frame < end) samples["frame"].push_back(static_cast<double>(ns) * 1e-6);
+        };
+        for (; base < end + dev.frames_in_flight(); ++base) {
             world.advance_tick();
             dev.begin_frame();
             graph.begin();
@@ -124,8 +128,9 @@ bool cost(Renderer& renderer, ecs::World& world, const Args& o, RenderSettings s
             if (!graph.compile()) { dev.end_frame(); return fail("cost graph failed"); }
             graph.execute();
             dev.end_frame();
-            dev.wait_idle();
-            if (k < warm) continue;
+            const auto& data = graph.frame_data();
+            collect(data.gpu_frame, data.gpu_frame_ns);
+            if (data.timed_frame < first || data.timed_frame >= end) continue;
             if (renderer.stats().final_gather != settings.final_gather) return fail(renderer.stats().final_gather_reason);
             std::map<std::string, double> ms;
             auto add = [&](const rg::FrameData& frame) {
@@ -139,9 +144,11 @@ bool cost(Renderer& renderer, ecs::World& world, const Args& o, RenderSettings s
             add(graph.frame_data());
             for (const auto& cam : renderer.camera_graphs()) add(cam->frame_data());
             if (ms.empty() || (settings.final_gather != FinalGather::Off && ms["gather"] <= 0)) return fail("no GPU timings");
-            ms["frame"] = static_cast<double>(graph.frame_data().gpu_frame_ns) * 1e-6;
             for (const auto& [name, value] : ms) samples[name].push_back(value);
         }
+        dev.wait_idle();
+        for (const auto& t : graph.drain_frame_times()) collect(t.frame, t.ns);
+        if (samples["frame"].empty()) return fail("no GPU frame timings");
         const double span = percentile(samples["frame"], 0.5);
         if (!enabled) baseline = span;
         std::printf("%s %ux%u, %u camera(s), %ux MSAA, %u samples, median GPU ms, span delta %+.6f\n",

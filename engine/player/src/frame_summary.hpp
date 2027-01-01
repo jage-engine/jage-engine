@@ -149,16 +149,17 @@ private:
 class TimedPasses {
 public:
     template<class Frame, class Write>
-    void collect(const Frame& data, std::uint32_t flight, std::string prefix, Write write) {
+    void collect(const Frame& data, std::uint32_t flight, std::uint64_t index, std::string prefix, Write write) {
         slots_.resize(flight ? flight : 1u);
         Slot& slot = slots_[data.frame % slots_.size()];
         if (slot.frame == data.timed_frame && data.timed_frame < data.frame)
-            for (const auto& p : data.timed) write(slot.prefix + p.name, p.gpu_ns, p.beside_ns);
+            for (const auto& p : data.timed) write(slot.index, slot.prefix + p.name, p.gpu_ns, p.beside_ns);
         slot.frame = data.frame;
+        slot.index = index;
         slot.prefix = std::move(prefix);
     }
 private:
-    struct Slot { std::uint64_t frame = ~std::uint64_t{0}; std::string prefix; };
+    struct Slot { std::uint64_t frame = ~std::uint64_t{0}, index = 0; std::string prefix; };
     std::vector<Slot> slots_;
 };
 
@@ -168,7 +169,7 @@ public:
     struct Cpu { std::int64_t frame_ns = 0, drawable_ns = 0, gate_ns = 0; std::uint64_t draws = 0, triangles = 0; std::uint32_t shadow_atlas = 0; };
     // the render thread: one frame's timed passes, then end_gpu_frame with the time its recording took
     void add_pass(std::string_view name, std::uint64_t gpu_ns, std::uint64_t beside_ns = 0);  // rendergraph::PassStats
-    void add_frame_gpu(std::uint64_t gpu_ns);  // the same frame's own GPU time (FrameData::gpu_frame_ns)
+    void add_frame_gpu(std::uint64_t frame, std::uint64_t gpu_ns);  // index when drawn, excluding inactive samples at the caller
     void end_gpu_frame(std::int64_t render_ns, bool inactive = false);  // an inactive frame's passes are left out
     // the frame thread: one presented frame
     void add_cpu_frame(const Cpu& c, bool inactive = false);

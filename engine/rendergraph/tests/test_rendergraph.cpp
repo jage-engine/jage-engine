@@ -32,7 +32,7 @@
 #include "../../rhi/src/vulkan/vulkan_faults.hpp"
 #endif
 #include "../../rhi/tests/flat_shader.hpp"
-#include "../../rhi/tests/forwarding_device.hpp"
+#include "late_spans.hpp"
 
 namespace rg = jage::rendergraph;
 namespace r = jage::rhi;
@@ -290,12 +290,12 @@ JAGE_TEST(execute, the_frame_timer_times_a_frame_with_one_timestamp_pair) {
     const std::uint32_t in_flight = std::max(1u, dev->frames_in_flight());
     for (std::uint32_t f = 0; f < in_flight; ++f) { run_timer_frame(*dev, g); JAGE_CHECK(g.frame_data().gpu_frame_ns == 0); }
     run_timer_frame(*dev, g);
-    JAGE_CHECK(g.frame_data().gpu_frame_ns != 0);
+    JAGE_CHECK(g.frame_data().gpu_frame_ns != 0 && g.frame_data().gpu_frame == 0);
     for (const rg::PassStats& p : g.frame_data().passes) JAGE_CHECK(p.gpu_ns == 0);
     // every pass timed: the span comes from the passes' own timestamps, no pair is written
     g.set_gpu_timing(rg::GpuTiming::On);
     for (std::uint32_t f = 0; f <= in_flight; ++f) run_timer_frame(*dev, g);
-    JAGE_CHECK(g.frame_data().gpu_frame_ns != 0);
+    JAGE_CHECK(g.frame_data().gpu_frame_ns != 0 && g.frame_data().gpu_frame == in_flight + 1);
     g.set_gpu_timing(rg::GpuTiming::Auto);
     g.set_frame_timer(false);
     run_timer_frame(*dev, g);
@@ -377,6 +377,36 @@ JAGE_TEST(execute, frames_that_overlap_count_their_shared_time_once_and_a_pass_s
     g.release();
 }
 
+JAGE_TEST(execute, late_spans_arrive_once_in_graph_order) {
+    rg::testing::LateSpans dev;
+    rg::Graph g(dev);
+    g.set_frame_timer(true);
+    g.set_gpu_timing(rg::GpuTiming::On);
+    std::uint64_t next = 0;
+    for (unsigned i = 0; i < 36; ++i) {
+        run_timer_frame(dev, g);
+        const auto& d = g.frame_data();
+        if (d.gpu_frame_ns == 0) continue;
+        JAGE_CHECK(d.gpu_frame == next && d.gpu_frame_ns == 9'000'000 + next);
+        ++next;
+    }
+    std::printf("    one and two frames late: %llu spans in 36 frames\n", static_cast<unsigned long long>(next));
+    JAGE_CHECK(next == 32);
+}
+
+JAGE_TEST(execute, an_empty_device_frame_does_not_delay_the_next_reading) {
+    rg::testing::LateSpans dev(true);
+    rg::Graph g(dev);
+    g.set_frame_timer(true);
+    for (unsigned i = 0; i < 5; ++i) {
+        run_timer_frame(dev, g);
+        const auto& d = g.frame_data();
+        if (i == 3) JAGE_CHECK(d.gpu_frame == 0 && d.gpu_frame_ns == 9'000'000);
+        else if (i == 4) JAGE_CHECK(d.gpu_frame == 2 && d.gpu_frame_ns == 9'000'002);
+        else JAGE_CHECK(d.gpu_frame_ns == 0);
+    }
+}
+
 // Bug: on Direct3D 12 the frame timer held its own graph's passes alone. A game's further cameras were missing from the frame's time, by which the first start
 // picks the quality. Every camera is a graph of its own with the same copies; the first graph reads the time.
 JAGE_TEST(execute, the_frame_timer_counts_the_graph_of_every_camera) {
@@ -403,16 +433,17 @@ JAGE_TEST(execute, the_frame_timer_counts_the_graph_of_every_camera) {
     }
     graphs[0]->set_frame_timer(true);
     double median[kCameras + 1] = {};
+    std::uint64_t first = 0;
     for (const std::uint32_t cameras : {kCameras, 1u, 2u, kCameras}) {  // the first round brings the GPU to its clock
         std::vector<std::uint64_t> times;
+        const auto collect = [&](std::uint64_t frame, std::uint64_t ns) {
+            if (ns == 0 || frame < first + kWarm) return;
+            JAGE_CHECK(frame == first + kWarm + times.size());
+            times.push_back(ns);
+        };
         const auto start = std::chrono::steady_clock::now();
         for (std::uint32_t f = 0; f < kFrames; ++f) {
             dev->begin_frame();
-            // Metal counts a run in its buffer's completion handler, which may come after the event that let this frame begin
-            if (dev->capabilities().frame_gpu_span && f >= dev->frames_in_flight()) {
-                std::uint64_t ns = 0;
-                for (int tries = 0; tries < 10000 && !dev->frame_gpu_span(dev->frame_index() - dev->frames_in_flight(), ns); ++tries) jage::platform::sleep_ns(100'000);
-            }
             for (std::uint32_t c = 0; c < cameras; ++c) {
                 rg::Graph& g = *graphs[c];
                 g.begin();
@@ -429,9 +460,14 @@ JAGE_TEST(execute, the_frame_timer_counts_the_graph_of_every_camera) {
                 g.execute();
             }
             dev->end_frame();
-            if (f >= kWarm && graphs[0]->frame_data().gpu_frame_ns != 0) times.push_back(graphs[0]->frame_data().gpu_frame_ns);
+            const auto& data = graphs[0]->frame_data();
+            collect(data.gpu_frame, data.gpu_frame_ns);
         }
+        JAGE_CHECK(times.size() >= kFrames - kWarm - r::FrameRuns::kReadable);
         dev->wait_idle();
+        for (const auto& t : graphs[0]->drain_frame_times()) collect(t.frame, t.ns);
+        JAGE_CHECK(graphs[0]->drain_frame_times().empty());
+        first += kFrames;
         const std::uint64_t passed = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - start).count());
         JAGE_CHECK(times.size() == kFrames - kWarm);
         if (times.empty()) break;

@@ -159,6 +159,7 @@
 #include "jage/rhi/device_class.hpp"
 #include "jage/rhi/device_table.hpp"
 #include "jage/rhi/gles.hpp"
+#include "jage/rhi/gpu_runs.hpp"
 #include "jage/rhi/rhi.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/prefab.hpp"
@@ -612,6 +613,8 @@ struct Host::Impl {
     std::vector<detail::PresentRow> present_rows;
     std::array<std::uint32_t, 4> input_size{};
     std::int64_t frame_input_ns = 0;                     // when the frame being presented read its input
+    struct DrawnFrame { std::uint64_t graph = ~std::uint64_t{0}, index = 0; bool inactive = false; };
+    std::array<DrawnFrame, r::FrameRuns::kReadable + 1> drawn_frames{};
     std::uint64_t pass_frame = 0;
     detail::TimedPasses frame_passes;
     std::vector<detail::TimedPasses> camera_passes;
@@ -6331,6 +6334,20 @@ struct Host::Impl {
         buffer_size = size;
     }
 
+    void record_gpu_time(std::uint64_t frame, std::uint64_t ns) {
+        const auto& drawn = drawn_frames[frame % drawn_frames.size()];
+        if (!ns || drawn.graph != frame) return;  // captures and drain passes are outside the run
+        last_gpu_frame_ns = ns;
+        if (gpu_frame_requested || core::profiler_consumers() != 0)
+            scripting::bindings::set_frame_gpu_ns(static_cast<std::int64_t>(ns));
+        ++gpu_frame_hist[std::min<std::size_t>(gpu_frame_hist.size() - 1, static_cast<std::size_t>(ns / 50000u))];
+        if (pass_summary) {
+            if (!drawn.inactive) pass_summary->add_frame_gpu(drawn.index, ns);
+        } else if (!options.pass_times.empty()) {
+            pass_csv += std::to_string(drawn.index) + ",frame-gpu," + std::to_string(static_cast<double>(ns) / 1e3) + ",0\n";
+        }
+    }
+
     // On the render thread: compile, execute, the capture, present, the end of the device frame.
     void record(r::TextureHandle image, r::ResourceState state, bool host_capture, std::uint64_t sync_script_batch, std::uint32_t w, std::uint32_t h, std::uint32_t q, r::Format fmt, std::int64_t input_ns, const detail::InputPicture& picture, bool present_record, bool inactive) {
         const std::int64_t record_start = platform::monotonic_ns();
@@ -6354,30 +6371,27 @@ struct Host::Impl {
             }
             if (bench != nullptr) report_bench_gpu(recording_frame);
             if (wait_in_play_frame != 0 && recording_frame == wait_in_play_frame) r::inject_gpu_wait(*device);
-            const bool report_gpu = gpu_frame_requested || core::profiler_consumers() != 0 || annotate_timing_active;
-            if (const std::uint64_t span = graph->frame_data().gpu_frame_ns; span != 0 && (!picture || report_gpu)) {
-                last_gpu_frame_ns = span;
-                if (report_gpu) scripting::bindings::set_frame_gpu_ns(static_cast<std::int64_t>(span));
-                ++gpu_frame_hist[std::min<std::size_t>(gpu_frame_hist.size() - 1, static_cast<std::size_t>(span / 50000u))];
-                if (pass_summary) pass_summary->add_frame_gpu(span);
-                else if (!options.pass_times.empty()) pass_csv += std::to_string(pass_frame) + ",frame-gpu," + std::to_string(static_cast<double>(span) / 1e3) + ",0\n";
+            const auto& fd = graph->frame_data();
+            if (gpu_frame_collected) {
+                drawn_frames[fd.frame % drawn_frames.size()] = {fd.frame, pass_frame, inactive};
+                record_gpu_time(fd.gpu_frame, fd.gpu_frame_ns);
             }
             if (!options.pass_times.empty()) {
                 const std::uint32_t flight = device->frames_in_flight();
-                const auto write = [&](const std::string& name, std::uint64_t ns, std::uint64_t beside) {
+                const auto write = [&](std::uint64_t source, const std::string& name, std::uint64_t ns, std::uint64_t beside) {
                     if (pass_summary) pass_summary->add_pass(name, ns, beside);
-                    else pass_csv += std::to_string(pass_frame) + "," + name + "," + std::to_string(static_cast<double>(ns) / 1e3) + "," + std::to_string(static_cast<double>(beside) / 1e3) + "\n";
+                    else pass_csv += std::to_string(source) + "," + name + "," + std::to_string(static_cast<double>(ns) / 1e3) + "," + std::to_string(static_cast<double>(beside) / 1e3) + "\n";
                     const int k = name == "camera-background-upload" ? 0 : name.starts_with("forward") ? 1 : -1;
                     if (k >= 0) background_pass_us[k] += static_cast<double>(ns) / 1e3;
                     if (k == 0) ++background_pass_count[0];
                 };
-                frame_passes.collect(graph->frame_data(), flight, {}, write);
+                frame_passes.collect(graph->frame_data(), flight, pass_frame, {}, write);
                 if (renderer) {
                     const auto graphs = renderer->camera_graphs();
                     if (camera_passes.size() < graphs.size()) camera_passes.resize(graphs.size());
                     for (std::size_t g = 0; g < graphs.size(); ++g) {
                         const std::uint32_t place = renderer->camera_graph_place(g);
-                        camera_passes[g].collect(graphs[g]->frame_data(), flight, place ? "camera-" + std::to_string(place) + "/" : "beside/", write);
+                        camera_passes[g].collect(graphs[g]->frame_data(), flight, pass_frame, place ? "camera-" + std::to_string(place) + "/" : "beside/", write);
                     }
                 }
                 ++pass_frame;
@@ -6975,7 +6989,9 @@ struct Host::Impl {
             compiled = graph->compile();
             if (compiled) {
                 graph->execute();
-                timed_graph_frame = graph->frame_data().frame;
+                const auto& fd = graph->frame_data();
+                timed_graph_frame = fd.frame;
+                record_gpu_time(fd.gpu_frame, fd.gpu_frame_ns);
             }
             device->end_frame();
             frame_open = false;
@@ -6992,7 +7008,15 @@ struct Host::Impl {
         }
         device->destroy(cap_tex);
 
-        if (with_telemetry && compiled && (device->capabilities().timestamps || device->capabilities().frame_gpu_span)) {
+        if (compiled) {
+            for (const auto& t : graph->drain_frame_times()) {
+                if (t.frame == timed_graph_frame) {
+                    if (with_telemetry) tel_out.gpu_frame_ms = static_cast<double>(t.ns) / 1e6;
+                } else record_gpu_time(t.frame, t.ns);
+            }
+        }
+        if (with_telemetry && compiled && device->capabilities().timestamps) {
+            graph->set_frame_timer(false);
             const std::uint32_t drain = std::max(1u, device->frames_in_flight());
             for (std::uint32_t d = 0; d < drain; ++d) {
                 const auto lock = scripting::bindings::lock_services();
@@ -7013,9 +7037,6 @@ struct Host::Impl {
                             if (tel_out.pass_times_us.size() >= annotate::kMaxPassTimes) break;
                             tel_out.pass_times_us.push_back(annotate::PassTimeEntry{pt.name, static_cast<double>(pt.gpu_ns) / 1e3});
                         }
-                    }
-                    if ((fd.frame == timed_graph_frame + drain || fd.timed_frame == timed_graph_frame) && fd.gpu_frame_ns != 0) {
-                        tel_out.gpu_frame_ms = static_cast<double>(fd.gpu_frame_ns) / 1e6;
                     }
                 }
                 device->end_frame();
@@ -7485,7 +7506,7 @@ struct Host::Impl {
         const auto meanwhile = [&](const std::string& tier, double drawn_at) {
             return renderer::QualitySettings::Advice{tier, drawn_at, picture_pixels(), first_start->last_ms(), renderer::QualitySettings::Advice::Size::Computed};
         };
-        const Step step = first_start->next(detail::first_start_gpu_ns(graph->frame_data().gpu_frame_ns), device->frames_in_flight(), !quality_change.pending(), scene_loaded(), calm_frame());
+        const Step step = first_start->next(graph->frame_data(), !quality_change.pending(), scene_loaded(), calm_frame());
         if (first_start_before > 0 && step != Step::Measure) {
             if (!first_start->recovered(std::exchange(first_start_before, 0))) return end_first_start();
             // something else held this machine back then: it is measured again from the game's own quality
@@ -7544,7 +7565,7 @@ struct Host::Impl {
             std::string error;
             // a station whose impostors are still made is waited for while they get on
             const renderer::ImpostorWork impostors = impostor_work();
-            if (!hardware_flight->next(now, data.frame, data.gpu_frame_ns, device->frames_in_flight(), active, loaded, error, impostors.steps + impostors.bound + (programs.asked - programs.unfinished)))
+            if (!hardware_flight->next(now, data, active, loaded, error, impostors.steps + impostors.bound + (programs.asked - programs.unfinished)))
                 return hardware_error(std::move(error));
             if (hardware_flight->complete()) return finish_flight();
             if (previous != hardware_flight->target()) request_change(hardware_flight->target());
@@ -8364,6 +8385,11 @@ struct Host::Impl {
         if (long_frames) {
             report.long_frames = long_frames->report();
             if (bench) bench->fact("long_frames", report.long_frames);
+        }
+        if (gpu_frame_collected && graph && device && !device_lost()) {
+            if (frame_open) { device->end_frame(); frame_open = false; }
+            device->wait_idle();
+            for (const auto& t : graph->drain_frame_times()) record_gpu_time(t.frame, t.ns);
         }
         finish_bench();
         capture_memory_report();

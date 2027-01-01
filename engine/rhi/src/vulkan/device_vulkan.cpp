@@ -939,6 +939,11 @@ public:
         reclaim_uploads();
     }
     bool frame_gpu_span(std::uint64_t frame, std::uint64_t& ns) const override;
+    bool frame_gpu_span_empty(std::uint64_t frame) const override {
+        const std::lock_guard lock(span_mutex_);
+        const auto& rec = frame_spans_[frame % kSpanFrames];
+        return rec.frame != frame || rec.overflowed || rec.pairs.empty();
+    }
     bool earlier_gpu_runs(std::uint64_t frame, std::vector<GpuRun>& merged) const override;
     bool resolve_timestamps(QueryPoolHandle pool, std::span<std::uint64_t> out_ns) override;
     SwapchainHandle create_swapchain(const SwapchainDesc& desc) override;

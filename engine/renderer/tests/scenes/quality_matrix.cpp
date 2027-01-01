@@ -141,7 +141,7 @@ std::string fixed(double v, int digits) {
     return b;
 }
 
-// Frames through one graph with GPU timestamps; a frame's times arrive frames_in_flight frames later.
+// Frame spans and pass timestamps can arrive on different executions.
 bool measure(r::Device& dev, Renderer& rnd, ecs::World& w, const RenderSettings& s, std::uint32_t frames, Shot& out, std::string& error) {
     if (frames == 0) return true;
     r::TextureDesc td;
@@ -154,7 +154,6 @@ bool measure(r::Device& dev, Renderer& rnd, ecs::World& w, const RenderSettings&
     rg::Graph graph(dev);
     graph.set_gpu_timing(rg::GpuTiming::On);
     graph.set_frame_timer(true);
-    const std::uint32_t delay = std::max(1u, dev.frames_in_flight());
     constexpr std::uint32_t kSettle = 4;
     bool ok = true;
     for (std::uint32_t f = 0; f < frames + kSettle && ok; ++f) {
@@ -171,7 +170,7 @@ bool measure(r::Device& dev, Renderer& rnd, ecs::World& w, const RenderSettings&
         if (f < kSettle) continue;
         out.cpu_ms.push_back(static_cast<double>(t1 - t0) / 1e6);
         const std::uint64_t span = graph.frame_data().gpu_frame_ns;
-        if (f - kSettle >= delay && span != 0) out.gpu_frame_ms.push_back(static_cast<double>(span) / 1e6);
+        if (graph.frame_data().gpu_frame >= kSettle && span != 0) out.gpu_frame_ms.push_back(static_cast<double>(span) / 1e6);
         if (graph.frame_data().timed.empty() || graph.frame_data().timed_frame < kSettle) continue;
         std::uint64_t all = 0, sun = 0;
         for (const rg::PassStats& p : graph.frame_data().passes) {
@@ -183,6 +182,8 @@ bool measure(r::Device& dev, Renderer& rnd, ecs::World& w, const RenderSettings&
         if (all != 0) { out.gpu_ms.push_back(static_cast<double>(all) / 1e6); out.sun_shadow_us.push_back(static_cast<double>(sun) / 1e3); }
     }
     dev.wait_idle();
+    for (const auto& t : graph.drain_frame_times())
+        if (t.frame >= kSettle) out.gpu_frame_ms.push_back(static_cast<double>(t.ns) / 1e6);
     graph.release();
     dev.destroy(target);
     return ok;

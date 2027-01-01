@@ -742,7 +742,7 @@ public:
     [[nodiscard]] ReplacedAssets replaced_assets() const;
     // A tier, or "key=value" over the running tier, asked for as a game's Quality.SetTier asks: drawn from the frame after its warm-up.
     void request_quality(std::string_view spec);
-    // The newest frame GPU span the graph resolved (Options::gpu_frame_times), frames in flight back; 0 before one.
+    // The newest frame GPU span the graph resolved (Options::gpu_frame_times), 0 before one.
     [[nodiscard]] double last_gpu_frame_ms() const noexcept;
     // The wait_for value the host's present graph last encoded on `waiting` for `signaling`, 0 when none.
     [[nodiscard]] std::uint64_t last_graph_waited(rhi::QueueType waiting, rhi::QueueType signaling) const noexcept;

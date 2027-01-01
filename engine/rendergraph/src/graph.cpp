@@ -230,11 +230,29 @@ struct Graph::Impl {
     std::vector<core::Nanoseconds> slot_submit;
     std::vector<std::uint64_t> slot_frame, slot_device_frame;  // per pool the graph's and the device's frame that wrote it
     std::uint64_t passes_end = 0, timer_end = 0;  // where the device has no span: the newest end stamp the passes' and the frame timer's reading saw
-    // the frame timer: per frame in flight the device frame and the first and last graphics pass it recorded, and a pool of two timestamps
+    // The device span outlives the in-flight slot. Timestamp pairs stay with their pools.
     struct FrameSlot { std::uint64_t device_frame = 0; std::uint32_t first = 0, last = 0; bool recorded = false; };
     std::vector<FrameSlot> frame_slots;
     std::vector<rhi::QueryPoolHandle> frame_pools;
-    std::uint64_t frame_epoch = 0;
+    std::uint64_t frame_epoch = 0, next_time = 0;
+    bool read_span(FrameTime& time, bool idle) {
+        const auto now = device.frame_index();
+        const auto lag = std::max(1u, device.frames_in_flight());
+        while (next_time < frame) {
+            const FrameSlot& slot = frame_slots[next_time % frame_slots.size()];
+            if (slot.recorded) {
+                if (!idle && now < slot.device_frame + lag) return false;
+                std::uint64_t ns = 0;
+                if (device.frame_gpu_span(slot.device_frame, ns)) {
+                    time = {next_time++, ns};
+                    return true;
+                }
+                if (!idle && now < slot.device_frame + rhi::FrameRuns::kReadable && !device.frame_gpu_span_empty(slot.device_frame)) return false;
+            }
+            ++next_time;
+        }
+        return false;
+    }
     std::uint64_t submitted[3] = {};
     std::uint64_t external_wait[3] = {};  // wait_for: per signalling queue
     std::uint64_t external_encoded[3][3] = {};  // the external waits the last execute encoded: [waiting][signalling]
@@ -323,6 +341,7 @@ void Graph::release() {
     for (rhi::QueryPoolHandle& t : impl_->frame_pools) if (t.valid()) impl_->device.destroy(t);
     impl_->frame_pools.clear();
     impl_->frame_slots.clear();
+    impl_->next_time = impl_->frame;
 }
 
 std::uint64_t Graph::declaration() const noexcept { return impl_->declaration; }
@@ -935,8 +954,11 @@ bool Graph::compile_passes() {
     }
     // the frame timer: the device's span where it has one, else a timestamp pair unless every pass is timed already
     const std::size_t in_flight = std::max(1u, g.device.frames_in_flight());
-    if (!frame_timer_) g.frame_slots.clear();
-    else if (g.frame_slots.size() != in_flight) g.frame_slots.assign(in_flight, Impl::FrameSlot{});
+    const std::size_t history = !frame_timer_ ? 0 : g.device.capabilities().frame_gpu_span ? rhi::FrameRuns::kReadable : in_flight;
+    if (g.frame_slots.size() != history) {
+        g.frame_slots.assign(history, Impl::FrameSlot{});
+        g.next_time = g.frame;
+    }
     const bool pair = frame_timer_ && !timed && !g.device.capabilities().frame_gpu_span && g.device.capabilities().timestamps;
     if (!pair && !g.frame_pools.empty()) {
         for (rhi::QueryPoolHandle& t : g.frame_pools) if (t.valid()) g.device.destroy(t);
@@ -1000,6 +1022,32 @@ std::uint64_t own_time(std::uint64_t begin, std::uint64_t end, std::uint64_t& se
 }
 }  // namespace
 
+std::vector<FrameTime> Graph::drain_frame_times() {
+    Impl& g = *impl_;
+    std::vector<FrameTime> times;
+    if (g.frame_slots.empty()) return times;
+    if (g.device.capabilities().frame_gpu_span) {
+        FrameTime time{};
+        while (g.read_span(time, true)) times.push_back(time);
+    } else {
+        for (; g.next_time < g.frame; ++g.next_time) {
+            const std::size_t i = g.next_time % g.frame_slots.size();
+            Impl::FrameSlot& slot = g.frame_slots[i];
+            if (!slot.recorded) continue;
+            slot.recorded = false;
+            const bool pair = !g.frame_pools.empty();
+            if (pair ? g.next_time < g.frame_epoch : g.timestamps.empty() || g.next_time < g.timing_epoch) continue;
+            const auto pool = pair ? g.frame_pools[i] : g.timestamps[i];
+            std::vector<std::uint64_t> ns(pair ? 2u : g.timestamp_capacity);
+            const auto first = pair ? 0u : 2u * slot.first, last = pair ? 1u : 2u * slot.last + 1;
+            if (pool.valid() && last < ns.size() && g.device.resolve_timestamps(pool, ns) && ns[first] != 0 && ns[last] >= ns[first])
+                times.push_back({g.next_time, own_time(ns[first], ns[last], g.timer_end)});
+        }
+    }
+    for (const auto& t : times) core::counter("gpu-frame-span-ns", "rendergraph", static_cast<std::int64_t>(t.ns));
+    return times;
+}
+
 void Graph::execute() {
     JAGE_PROFILE_ZONE("execute", "rendergraph");
     Impl& g = *impl_;
@@ -1011,24 +1059,33 @@ void Graph::execute() {
     // the frame timer's record of the frame that wrote this slot, read before this frame writes it
     const Impl::FrameSlot timed_slot = g.frame_slots.empty() ? Impl::FrameSlot{} : g.frame_slots[frame_slot];
     bool span_from_passes = false;
-    if (timed_slot.recorded) {
-        std::uint64_t span = 0;
-        if (g.device.capabilities().frame_gpu_span) {
-            if (g.device.frame_gpu_span(timed_slot.device_frame, span)) data_.gpu_frame_ns = span;
-        } else if (frame_pool.valid() && g.frame >= g.frame_epoch + g.frame_pools.size()) {
+    const bool spans = g.device.capabilities().frame_gpu_span;
+    if (g.frame_slots.empty()) {
+        g.next_time = g.frame + 1;
+    } else if (spans) {
+        FrameTime time{};
+        if (g.read_span(time, false)) {
+            data_.gpu_frame = time.frame;
+            data_.gpu_frame_ns = time.ns;
+        }
+        if (g.frame - g.next_time == g.frame_slots.size()) ++g.next_time;
+    } else if (g.frame - g.next_time >= g.frame_slots.size()) {
+        data_.gpu_frame = g.next_time++;
+        if (timed_slot.recorded && frame_pool.valid() && g.frame >= g.frame_epoch + g.frame_pools.size()) {
             std::uint64_t pair_ns[2] = {0, 0};
             if (g.device.resolve_timestamps(frame_pool, pair_ns) && pair_ns[0] != 0 && pair_ns[1] >= pair_ns[0]) data_.gpu_frame_ns = own_time(pair_ns[0], pair_ns[1], g.timer_end);
         } else {
-            span_from_passes = true;
+            span_from_passes = timed_slot.recorded;
         }
     }
+    data_.gpu_pending_from = g.next_time;
     // the first and last graphics pass this frame records: the frame timer's ends
     std::uint32_t first_graphics = 0xFFFFFFFFu, last_graphics = 0;
     for (const Impl::Batch& b : g.batches) {
         if (b.queue == rhi::QueueType::Copy) continue;
         for (const std::uint32_t pi : b.passes) { first_graphics = std::min(first_graphics, pi); last_graphics = std::max(last_graphics, pi); }
     }
-    if (!g.frame_slots.empty()) g.frame_slots[frame_slot] = Impl::FrameSlot{g.device.frame_index(), first_graphics, last_graphics, first_graphics != 0xFFFFFFFFu};
+    if (!g.frame_slots.empty()) g.frame_slots[frame_slot] = Impl::FrameSlot{g.device.frame_index(), first_graphics, last_graphics, spans ? !g.batches.empty() : first_graphics != 0xFFFFFFFFu};
     if (pool.valid() && g.frame >= g.timing_epoch + g.timestamps.size()) {
         std::vector<std::uint64_t> ns(g.timestamp_capacity);
         const std::size_t slot = static_cast<std::size_t>(g.frame % g.timestamps.size());

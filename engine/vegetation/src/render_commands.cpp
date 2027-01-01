@@ -158,16 +158,19 @@ bool timed_frames(rhi::Device& dev, rn::Renderer& r, ecs::World& w, const rn::Re
         out.collect.push_back(cells.stats().collect_ms);
         out.grow.push_back(cells.stats().grow_ms);
         out.cull.push_back(cells.stats().cull_ms);
-        if (graph.frame_data().timed.empty() || graph.frame_data().timed_frame < kSettle) continue;
+        const auto& data = graph.frame_data();
+        if (span && data.gpu_frame >= kSettle && data.gpu_frame_ns) out.frame_gpu.push_back(static_cast<double>(data.gpu_frame_ns) / 1e6);
+        if (data.timed.empty() || data.timed_frame < kSettle) continue;
         std::uint64_t all = 0;
         std::map<std::string, std::uint64_t> per;
         for (const rendergraph::PassStats& p : graph.frame_data().passes) { all += p.gpu_ns; per[p.name] += p.gpu_ns; }
-        if (span) all = graph.frame_data().gpu_frame_ns;
         if (all == 0) continue;
-        out.frame_gpu.push_back(static_cast<double>(all) / 1e6);
+        if (!span) out.frame_gpu.push_back(static_cast<double>(all) / 1e6);
         for (const auto& [name, ns] : per) out.pass_ms[name].push_back(static_cast<double>(ns) / 1e6);
     }
     dev.wait_idle();
+    for (const auto& t : graph.drain_frame_times())
+        if (t.frame >= kSettle) out.frame_gpu.push_back(static_cast<double>(t.ns) / 1e6);
     graph.release();
     dev.destroy(target);
     return ok;

@@ -876,6 +876,7 @@ public:
         collect_spans();
         return span_runs_.time(frame, ns);
     }
+    bool frame_gpu_span_empty(std::uint64_t frame) const override { return span_runs_.empty(frame); }
     bool earlier_gpu_runs(std::uint64_t frame, std::vector<GpuRun>& merged) const override {
         std::lock_guard lock(span_mutex_);
         collect_spans();

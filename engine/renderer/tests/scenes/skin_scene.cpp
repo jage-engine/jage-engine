@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -689,6 +690,8 @@ int cmd_skin_scene(std::span<const std::string_view> args) {
             graph.set_frame_timer(true);
             constexpr std::uint32_t warmup = 20, spare = 64;
             const std::uint32_t latency = std::max(1u, dev->frames_in_flight());
+            struct Times { std::uint64_t dn = 0, op = 0, fs = 0, sc = 0; };
+            std::map<std::uint64_t, Times> pending;
             std::vector<double> dn_v, op_v, fs_v, sc_v, fr_v;
             dn_v.reserve(frames); op_v.reserve(frames); fs_v.reserve(frames); sc_v.reserve(frames); fr_v.reserve(frames);
             for (std::uint32_t k = 0; fr_v.size() < frames && k < warmup + latency + frames + spare; ++k) {
@@ -701,15 +704,20 @@ int cmd_skin_scene(std::span<const std::string_view> args) {
                 graph.execute();
                 dev->end_frame();
                 const rg::FrameData& data = graph.frame_data();
-                if (k < warmup + latency) continue;
-                if (data.gpu_frame_ns == 0 || data.timed.empty() || data.timed_frame + latency != data.frame) continue;
-                std::uint64_t dn = 0, op = 0, fs = 0, sc = 0;
-                for (const rg::PassTime& p : data.timed) {
-                    if (p.name == "depth-normals") dn += p.gpu_ns;
-                    else if (p.name == "forward-opaque" || p.name == "forward") op += p.gpu_ns;
-                    else if (p.name == "forward-skin") fs += p.gpu_ns;
-                    else if (p.name == "skin-scatter") sc += p.gpu_ns;
+                if (data.timed_frame >= warmup && !data.timed.empty()) {
+                    Times times;
+                    for (const rg::PassTime& p : data.timed) {
+                        if (p.name == "depth-normals") times.dn += p.gpu_ns;
+                        else if (p.name == "forward-opaque" || p.name == "forward") times.op += p.gpu_ns;
+                        else if (p.name == "forward-skin") times.fs += p.gpu_ns;
+                        else if (p.name == "skin-scatter") times.sc += p.gpu_ns;
+                    }
+                    pending[data.timed_frame] = times;
                 }
+                const auto sample = pending.extract(data.gpu_frame);
+                pending.erase(pending.begin(), pending.lower_bound(data.gpu_pending_from));
+                if (!data.gpu_frame_ns || sample.empty()) continue;
+                const auto& [dn, op, fs, sc] = sample.mapped();
                 dn_v.push_back(static_cast<double>(dn) / 1e6);
                 op_v.push_back(static_cast<double>(op) / 1e6);
                 fs_v.push_back(static_cast<double>(fs) / 1e6);

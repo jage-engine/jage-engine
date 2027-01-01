@@ -1106,6 +1106,7 @@ public:
         watch_command_buffer(cb, *failure_log_, watch_id_, frame, awaited, span_timed, signal_queue, signal_value, injected, std::move(held_images));
     }
     bool frame_gpu_span(std::uint64_t frame, std::uint64_t& ns) const override { return frame_runs_->time(frame, ns); }
+    bool frame_gpu_span_empty(std::uint64_t frame) const override { return frame_runs_->empty(frame); }
     bool earlier_gpu_runs(std::uint64_t frame, std::vector<GpuRun>& merged) const override { return frame_runs_->earlier(frame, merged); }
     UploadStats upload_stats() const noexcept override {
         UploadStats u = DeviceBase::upload_stats();

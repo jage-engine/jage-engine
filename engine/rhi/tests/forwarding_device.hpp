@@ -86,6 +86,7 @@ public:
     std::optional<std::uint64_t> free_upload_memory() const noexcept override { return inner_->free_upload_memory(); }
     void set_frame_gpu_span_enabled(bool on) noexcept override { inner_->set_frame_gpu_span_enabled(on); }
     bool frame_gpu_span(std::uint64_t f, std::uint64_t& ns) const override { return inner_->frame_gpu_span(f, ns); }
+    bool frame_gpu_span_empty(std::uint64_t frame) const override { return inner_->frame_gpu_span_empty(frame); }
     bool earlier_gpu_runs(std::uint64_t f, std::vector<GpuRun>& merged) const override { return inner_->earlier_gpu_runs(f, merged); }
     bool resolve_timestamps(QueryPoolHandle p, std::span<std::uint64_t> o) override { return inner_->resolve_timestamps(p, o); }
     SwapchainHandle create_swapchain(const SwapchainDesc& d) override { return inner_->create_swapchain(d); }

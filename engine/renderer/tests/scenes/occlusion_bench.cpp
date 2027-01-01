@@ -122,7 +122,7 @@ bool measure(rhi::Device& dev, Renderer& renderer, ecs::World& world, RenderSett
     const auto latency = std::max(1u, dev.frames_in_flight());
     const auto warm = 8u + latency;
     const auto end = warm + frames;
-    for (std::uint32_t f = 0; f < end + latency; ++f) {
+    for (std::uint32_t f = 0; f < end; ++f) {
         world.advance_tick();
         settings.time_seconds = static_cast<double>(f) / 60.0;
         const auto begin = platform::monotonic_ns();
@@ -136,16 +136,18 @@ bool measure(rhi::Device& dev, Renderer& renderer, ecs::World& world, RenderSett
         graph.execute();
         dev.end_frame();
         const auto finish = platform::monotonic_ns();
-        if (f >= warm && f < end) {
+        if (f >= warm) {
             run.cpu.push_back(static_cast<double>(finish - cpu) * 1e-6);
             run.wall.push_back(static_cast<double>(finish - begin) * 1e-6);
             if (renderer.stats().occlusion) ++run.active;
             if (renderer.stats().occlusion_paused) ++run.paused;
         }
         const auto ns = graph.frame_data().gpu_frame_ns;
-        if (f >= warm + latency && ns != 0) run.gpu.push_back(static_cast<double>(ns) * 1e-6);
+        if (graph.frame_data().gpu_frame >= warm && ns != 0) run.gpu.push_back(static_cast<double>(ns) * 1e-6);
     }
     dev.wait_idle();
+    for (const auto& t : graph.drain_frame_times())
+        if (t.frame >= warm) run.gpu.push_back(static_cast<double>(t.ns) * 1e-6);
     graph.release();
     dev.destroy(target);
     if (error.empty()) error = rhi::gpu_error_text(dev);

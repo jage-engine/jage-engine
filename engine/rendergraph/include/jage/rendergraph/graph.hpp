@@ -80,6 +80,7 @@ struct ResourceStats {
     bool attachment_only = false;  // an attachment of one pass, never loaded or stored: TextureUsage::Transient where the device has it (manual 09)
 };
 struct BatchStats { rhi::QueueType queue; std::uint32_t first_pass, pass_count; bool waits_other_queue; };
+struct FrameTime { std::uint64_t frame, ns; };
 struct PassTime { std::string name; std::uint64_t gpu_ns; std::uint64_t begin_ns; std::uint64_t beside_ns = 0; };  // begin: from the frame's first timestamp; passes may overlap
 // gpu_ns: the time of the pass of the same name and occurrence in frame `timed_frame`, whose passes `timed` lists (manual 09); beside_ns: the part of it an earlier frame still ran in.
 struct FrameData {
@@ -89,7 +90,8 @@ struct FrameData {
     std::vector<ResourceStats> resources;
     std::vector<BatchStats> batches;
     std::uint32_t transient_count = 0, physical_count = 0, barrier_count = 0, culled_count = 0;
-    std::uint64_t gpu_frame_ns = 0;  // the GPU time of the frame frames_in_flight back, 0 while none (manual 09, "Frame GPU time")
+    std::uint64_t gpu_frame = 0, gpu_frame_ns = 0;  // graph frame of this reading, valid when gpu_frame_ns is nonzero (manual 09, "Frame GPU time")
+    std::uint64_t gpu_pending_from = 0;  // no earlier graph frame can still report a time
     std::uint64_t gpu_own_ns = 0;    // the GPU time of `timed`: time two of its passes share counts once, and what an earlier frame still ran in not at all
     std::uint32_t folded_count = 0;  // resolve-only passes whose resolve the pass before them took (culled_count counts them too)
     std::uint32_t dropped_loads = 0;  // attachments a pass loads although the pass before them left them with StoreOp::DontCare: undefined contents
@@ -140,6 +142,8 @@ public:
     void set_gpu_timing(GpuTiming timing) noexcept;
     // The frame's GPU time without per-pass timestamps: the device's command-buffer span, else one timestamp pair (manual 09, "Frame GPU time")
     void set_frame_timer(bool on) noexcept;
+    // After the device is idle, take the remaining frame times in order. Does not wait or submit work.
+    [[nodiscard]] std::vector<FrameTime> drain_frame_times();
     [[nodiscard]] GpuTiming gpu_timing() const noexcept { return timing_; }
     // Resolve folding (PassDesc::resolve_only), on by default; off keeps every resolve-only pass (the tests' reference)
     void set_fold_resolves(bool on) noexcept { fold_resolves_ = on; }

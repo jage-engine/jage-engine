@@ -63,6 +63,11 @@ public:
         if (run.end > run.begin) s.runs.push_back(run);
         if (s.pending > 0) --s.pending;
     }
+    [[nodiscard]] bool empty(std::uint64_t frame) const {
+        const std::lock_guard lock(mutex_);
+        const Slot& s = slots_[frame % kKept];
+        return s.frame != frame || (s.pending == 0 && s.runs.empty());
+    }
     // The frame's own time, at least 1 ns; false while the frame or one before it still runs, and for a frame without runs.
     [[nodiscard]] bool time(std::uint64_t frame, std::uint64_t& ns) const {
         ns = 0;

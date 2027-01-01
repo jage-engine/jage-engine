@@ -134,6 +134,8 @@ class HardwareTest(unittest.TestCase):
                 self.assertGreater(values["p50_ms"], 0)
                 self.assertLessEqual(values["p50_ms"], values["p95_ms"])
                 self.assertLessEqual(values["p95_ms"], values["p99_ms"])
+            if sys.platform == "darwin":
+                self.assertEqual(t["gpu"]["frames"], t["cpu"]["frames"])
             self.assertGreaterEqual(t["hitches"], 0)
             self.assertGreater(t["peak_bytes"], 0)
             self.assertGreater(t["load_ms"], 0)

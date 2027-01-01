@@ -155,7 +155,7 @@ JAGE_TEST(frame_summary, a_pass_line_says_how_much_of_the_pass_ran_beside_an_ear
         passes.add_pass("filter", 6'000'000, i < 60 ? 0 : 5'500'000);
         passes.add_pass("forward", 2'000'000);
         passes.add_pass("ui", 1'000'000, 200);
-        passes.add_frame_gpu(3'500'000);
+        if (i >= 4) passes.add_frame_gpu(static_cast<std::uint64_t>(i - 4), i < 64 ? 90'000'000 : 3'500'000);
         passes.end_gpu_frame(100'000);
     }
     JAGE_CHECK(passes.lines() == "pass times: 40 frames after 60, frame GPU mean 3.500 ms\n  filter 6.000 ms, 5.500 of it beside an earlier frame\n  forward 2.000 ms\n  ui 1.000 ms\n");
@@ -224,16 +224,16 @@ JAGE_TEST(frame_summary, a_shadow_pass_keeps_its_camera_and_name_when_the_next_f
     struct Frame { std::uint64_t frame, timed_frame; std::vector<Pass> timed, passes; };
     d::TimedPasses main, other;
     std::vector<std::string> rows;
-    const auto write = [&](const std::string& name, std::uint64_t ns, std::uint64_t beside) {
-        rows.push_back(name + " " + std::to_string(ns) + " " + std::to_string(beside));
+    const auto write = [&](std::uint64_t source, const std::string& name, std::uint64_t ns, std::uint64_t beside) {
+        rows.push_back(std::to_string(source) + " " + name + " " + std::to_string(ns) + " " + std::to_string(beside));
     };
     const Frame first{0, 0, {}, {{"local-shadows", 0, 0}}};
-    main.collect(first, 1, {}, write);
-    other.collect(first, 1, "camera-1/", write);
+    main.collect(first, 1, 23, {}, write);
+    other.collect(first, 1, 23, "camera-1/", write);
     JAGE_CHECK(rows.empty());
-    main.collect(Frame{1, 0, {{"local-shadows", 17, 3}}, {{"forward", 0, 0}}}, 1, {}, write);
-    other.collect(Frame{1, 0, {{"local-shadows", 21, 4}, {"reset", 0, 0}}, {{"sky", 9, 0}}}, 1, "beside/", write);
-    other.collect(Frame{2, 1, {{"sky", 9, 0}}, {}}, 1, "camera-2/", write);
-    const std::vector<std::string> expected{"local-shadows 17 3", "camera-1/local-shadows 21 4", "camera-1/reset 0 0", "beside/sky 9 0"};
+    main.collect(Frame{1, 0, {{"local-shadows", 17, 3}}, {{"forward", 0, 0}}}, 1, 25, {}, write);
+    other.collect(Frame{1, 0, {{"local-shadows", 21, 4}, {"reset", 0, 0}}, {{"sky", 9, 0}}}, 1, 25, "beside/", write);
+    other.collect(Frame{2, 1, {{"sky", 9, 0}}, {}}, 1, 30, "camera-2/", write);
+    const std::vector<std::string> expected{"23 local-shadows 17 3", "23 camera-1/local-shadows 21 4", "23 camera-1/reset 0 0", "25 beside/sky 9 0"};
     JAGE_CHECK(rows == expected);
 }
