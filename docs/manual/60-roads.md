@@ -544,7 +544,7 @@ The lit materials use vertex colours and generated surface maps. Ordinary mesh r
 
 ### Ballast
 
-Prepare `RailSurfaces` on a worker and pass the result to `RailMaterials::bind`. Use `rail_ballast(seed)` for a different quarry. The one metre tile scatters 22 rows of angular stones. Distances to two nearby seeds give the fracture edges. Each stone has a tilted face, tint and roughness. The green channel of the mask holds height. Alpha holds one minus roughness, also packed into the colour map so the shader needs only two reads. The normal comes from wrapped height differences. All three images have mip levels down to one pixel.
+Prepare `RailSurfaces` on a worker and pass the result to `RailMaterials::bind`. Use `rail_ballast(seed)` for a different quarry. The one metre tile scatters 22 rows of angular stones. Distances to two nearby seeds give the fracture edges. Each stone has a tilted face, tint and roughness. The green channel of the mask holds height. Alpha holds one minus roughness, also packed into the colour map so Simple Lit reads just the colour and normal maps. The normal comes from wrapped height differences. All three images have mip levels down to one pixel.
 
 The crib rises to just below the sleeper tops. Rust and dirt darken the centre. The shoulder varies both in width and depth. Loose fragments thin out from 10 to 19 m and give way to the same surface without extra triangles. In Play the view moves in 8 m steps to keep the nearest fragments around the eye.
 

@@ -95,6 +95,11 @@ struct View {
         image.height = settings.height;
         if (!renderer->render_to_image(world,settings,image.pixels,error)) { JAGE_CHECK(false); return; }
         JAGE_CHECK(image.pixels.size() == 1920*1080*4);
+        std::size_t clipped = 0;
+        for (std::size_t i = 0; i+3 < image.pixels.size(); i += 4)
+            if (image.pixels[i] == 255 && image.pixels[i+1] == 255 && image.pixels[i+2] == 255) ++clipped;
+        std::printf("%s white pixels at saturation: %zu\n",name,clipped);
+        JAGE_CHECK(clipped == 0);
         std::string path;
         if (jage::platform::get_env("JAGE_ROADS_PICTURES",path) && !path.empty())
             JAGE_CHECK(jage::platform::write_file(path+"/"+name+".png",jage::assets::encode_png(image)));
