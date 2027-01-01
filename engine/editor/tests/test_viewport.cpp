@@ -47,6 +47,7 @@
 #include "jage/editor/scene_ray.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/editor/viewport.hpp"
+#include "jage/editor/scene_gizmos.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/process.hpp"
@@ -501,6 +502,7 @@ JAGE_TEST(viewport, renders_the_scene_with_selection_outline_and_redraws_only_on
     frame_boxes(s);
     s.select({f.green}, f.green);
     ed::SceneView& view = ed::scene_view(s);
+    ed::set_scene_gizmo_icons_visible(s, false);  // the scene alone, badges have their own reference
     view.set_size(kW, kH);
     std::vector<std::uint8_t> pixels;
     JAGE_CHECK(view.read_display(pixels, error) && pixels.size() == std::size_t{kW} * kH * 4);
@@ -1703,6 +1705,9 @@ JAGE_TEST(viewport, a_click_picks_the_opaque_sprite_not_a_transparent_margin) {
     r = pick(sm, x, y, "replace");
     std::printf("    the mask's marker picks %zu entities, the first %s (mask %s)\n", sm.selection().size(), sm.selection().empty() ? "nothing" : sm.selection()[0].str().c_str(), m.mask.str().c_str());
     JAGE_CHECK(r.ok && selected(sm, {m.mask, m.inside}));
+    JAGE_CHECK(sm.run("selection.clear").ok);
+    const auto marker = sm.run("gizmo.pick", obj({{"x", j::Value(x)}, {"y", j::Value(y)}}));
+    JAGE_CHECK(marker.ok && marker.value.find("entity") && marker.value.find("entity")->as_string() == m.mask.str());
     // sprite.mask_fit: the mask's one-unit sprite covers the ring's two units about (0, 1), one undo step
     const ed::CommandResult fit = sm.run("sprite.mask_fit", obj({{"id", j::Value(m.mask.str())}, {"sprites", j::Value(j::Array{j::Value(m.front.str())})}}));
     if (!fit.ok) std::printf("    %s\n", fit.error.c_str());
@@ -2822,6 +2827,7 @@ JAGE_TEST(viewport, neutral_light_draws_the_same_picture_whatever_lights_the_sce
     JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
     view_from_the_scene_camera(s);
     ed::SceneView& view = ed::scene_view(s);
+    ed::set_scene_gizmo_icons_visible(s, false);  // the scene alone, badges have their own reference
     view.set_size(kW, kH);
     JAGE_CHECK(s.run("view.effects", obj({{"on", j::Value(false)}})).ok && s.run("view.brightness", obj({{"mode", j::Value("fixed")}})).ok);
     const auto shot = [&](const char* light, const char* mode) {

@@ -1805,6 +1805,10 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
             }
         }
         if (!f.valid && !error.empty()) return CommandResult::fail(error);
+        const auto markers = pick_markers(s, w, h, x, y, 1, 1, 10);
+        if (!markers.empty() && s.active()) {
+            return CommandResult::success(Value(Object{{"handle", Value("none")}, {"entity", Value(markers.front().str())}, {"document", Value(s.active()->name)}}));
+        }
     }
     return miss();
 }

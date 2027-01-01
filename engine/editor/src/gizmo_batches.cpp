@@ -316,7 +316,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
                 float at[3];
                 entity_position(s, *doc, id, at);
                 const bool selected = (flags_of(s, *doc, id) & GizmoSelected) != 0;
-                r.begin(id, "Empty");
+                r.begin(id, e->components.contains("SpriteMask") ? "SpriteMask" : "Empty");
                 r.add(GizmoKind::Marker, {at[0],at[1],at[2]}, {3,14,0}, {}, 60, selected ? ui::Color::rgba(1,0.75f,0.2f,1) : ui::Color::rgba(0.45f,0.6f,0.95f,1));
             }
             record_components(r, false, frame.camera);

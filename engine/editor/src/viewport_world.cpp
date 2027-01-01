@@ -1871,7 +1871,8 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
         for (const auto& i : b->instances) {
             const float* m = i.world.m;
             std::uint32_t owner = 0;
-            if (!(i.flags & GizmoLocked)) {
+            // A mask marker shares the click with the stencilled sprite. Its anchor picks it without replacing the sprite's id.
+            if (!(i.flags & GizmoLocked) && !(b->drawer == "Scene" && i.type == "SpriteMask")) {
                 if (i.id.valid()) owner = 0x80000000u | i.id.value;
                 else if (i.entity) {
                     owner = 0xc0000000u | static_cast<std::uint32_t>(entities.size());
@@ -4870,8 +4871,7 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
     // the markers near the asked rect are looked for in this picture too: drawing the person's view from here would take its frame and picture
     const PixelBox asked{static_cast<std::uint32_t>(p.x), static_cast<std::uint32_t>(p.y), static_cast<std::uint32_t>(std::min(p.x + p.rect_width, p.width) - 1),
                          static_cast<std::uint32_t>(std::min(p.y + p.rect_height, p.height) - 1)};
-    std::vector<Reached> reached;
-    if (!gizmo_miss) reached = reached_markers(s, static_cast<float>(p.width), static_cast<float>(p.height), static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.rect_width),
+    std::vector<Reached> reached = reached_markers(s, static_cast<float>(p.width), static_cast<float>(p.height), static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.rect_width),
                                                    static_cast<float>(p.rect_height), 10 * scene_view(s).scale());
     PixelBox box = asked;
     for (const Reached& m : reached) box.add(pixel_in(m.at[0], picture->width), pixel_in(m.at[1], picture->height));
@@ -4900,7 +4900,16 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
             const auto from = picture->read.begin() + static_cast<std::ptrdiff_t>((y - box.y0) * row + (asked.x0 - box.x0));
             ids.insert(ids.end(), from, from + static_cast<std::ptrdiff_t>(asked.x1 - asked.x0 + 1));
         }
-        if (gizmo_miss && (ids.empty() || !(ids.front() & 0x80000000u))) { out = *gizmo_miss; return true; }
+        std::vector<bool> hidden;
+        for (const Reached& m : reached) {
+            const std::size_t at = (pixel_in(m.at[1], picture->height) - box.y0) * row + (pixel_in(m.at[0], picture->width) - box.x0);
+            hidden.push_back(behind(m.at[2], std::bit_cast<float>(picture->read_second[at])));
+        }
+        if (gizmo_miss && (ids.empty() || !(ids.front() & 0x80000000u))) {
+            const auto markers = shown_markers(to, reached, hidden);
+            out = markers.empty() ? *gizmo_miss : CommandResult::success(obj({{"handle", Value("none")}, {"entity", Value(markers.front().str())}, {"document", Value(before.document)}}));
+            return true;
+        }
         if (!v.resolve_ids(v.drawn_entities(ids, picture.get()), drawn, p.adding(), document, &opening)) return false;
         if (gizmo_miss) {
             out = drawn.empty() ? *gizmo_miss : CommandResult::success(obj({{"handle", Value("none")}, {"entity", Value(drawn.front().str())}, {"document", Value(document)}}));
@@ -4909,11 +4918,6 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
         if (p.through) v.pass_through(camera, picture->width, picture->height, asked.x0, asked.y0, drawn, document, through, &opening);
         if (!opening.empty()) return false;
         if (v.streamed() != nullptr && p.mode == "replace" && !document.empty()) to.set_active(document);
-        std::vector<bool> hidden;
-        for (const Reached& m : reached) {
-            const std::size_t at = (pixel_in(m.at[1], picture->height) - box.y0) * row + (pixel_in(m.at[0], picture->width) - box.x0);
-            hidden.push_back(behind(m.at[2], std::bit_cast<float>(picture->read_second[at])));
-        }
         out = end_pick(to, p, shown_markers(to, reached, hidden), drawn, before, std::move(document), std::move(through));
         return true;
     };
