@@ -53,9 +53,9 @@ std::string engine_pin_install_command(const EnginePin& pin) {
 }
 
 bool engine_pin_newer(const EnginePin& pin, std::string_view running_version, std::uint64_t running_revision) {
-    if (pin.revision > 0 && running_revision > 0) return pin.revision > running_revision;
     SemVer a, b;
-    return read_version(pin.version, a) && read_version(running_version, b) && compare_semver(a, b) > 0;
+    const int order = read_version(pin.version, a) && read_version(running_version, b) ? compare_semver(a, b) : 0;
+    return order > 0 || (order == 0 && running_revision > 0 && pin.revision > running_revision);
 }
 
 EnginePin current_engine_pin() {

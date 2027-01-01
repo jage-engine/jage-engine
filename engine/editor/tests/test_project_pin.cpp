@@ -264,6 +264,16 @@ JAGE_TEST(project_pin, state_table_and_validation) {
         pin.commit = "bbbb11112222";
         JAGE_CHECK(!evaluate_engine_pin(pin, "1.2.0", "aaaa11112222", 2000, "", "", "play").allowed());
     }
+    // 8. The version decides before the revision, which counts the commits of one history and orders the builds of one version alone
+    {
+        const auto newer = [](std::string_view version, std::uint64_t revision, std::string_view running, std::uint64_t running_revision) {
+            return evaluate_engine_pin({std::string(version), "bbbb11112222", revision, "", "", true}, running, "aaaa11112222", running_revision, "", "", "play").newer;
+        };
+        JAGE_CHECK(!newer("0.1.0-dev", 5474, "0.2.0", 1) && newer("0.2.0", 1, "0.1.0-dev", 5474));
+        JAGE_CHECK(newer("0.2.0", 7, "0.2.0", 3) && !newer("0.2.0", 3, "0.2.0", 7));
+        JAGE_CHECK(newer("0.2.1", 3, "0.2.0", 9) && newer("0.2.1", 3, "0.2.1-dev", 9) && !newer("0.2.0", 9, "0.2.1-dev", 3));
+        JAGE_CHECK(!newer("0.2.0", 7, "0.2.0", 0) && !newer("0.2.0", 0, "0.2.0", 7));
+    }
 
     // Invalid "engine" member refusals name the member
     const std::pair<std::string, std::string> bad_cases[] = {
@@ -517,7 +527,7 @@ JAGE_TEST(project_pin, migration_dry_run_idempotence_and_failures) {
     const std::string newer_proj = p::join(tmp.path(), "NewerProj");
     JAGE_CHECK(jage::scene::Project::create(newer_proj, "NewerProj", error));
     write_engine_pin_into(newer_proj, j::Value(j::Object{
-        {"version", j::Value("0.1.0-dev")},
+        {"version", j::Value(std::string(jage::core::version_name()))},
         {"commit", j::Value("9999aaaabbbb")},
         {"revision", j::Value(cur_rev + 100)},
     }));
@@ -525,10 +535,14 @@ JAGE_TEST(project_pin, migration_dry_run_idempotence_and_failures) {
     uo.project = newer_proj;
     JAGE_CHECK(!ed::project_update(uo, fail_report, error) && has(error, "a newer engine than this one"));
     JAGE_CHECK(snapshot_tree(newer_proj) == before_newer);
-    // without a revision the version decides
-    write_engine_pin_into(newer_proj, j::Value(j::Object{{"version", j::Value("99.0.0")}, {"commit", j::Value("9999aaaabbbb")}}));
+    // a higher version is refused whatever the revision says
+    write_engine_pin_into(newer_proj, j::Value(j::Object{{"version", j::Value("99.0.0")}, {"commit", j::Value("9999aaaabbbb")}, {"revision", j::Value(1)}}));
     const auto before_version = snapshot_tree(newer_proj);
     JAGE_CHECK(!ed::project_update(uo, fail_report, error) && has(error, "a newer engine than this one") && snapshot_tree(newer_proj) == before_version);
+
+    // a project of an older version moves, however many commits that engine's history had
+    write_engine_pin_into(newer_proj, j::Value(j::Object{{"version", j::Value("0.0.9")}, {"commit", j::Value("9999aaaabbbb")}, {"revision", j::Value(cur_rev + 100)}}));
+    JAGE_CHECK(ed::project_update(uo, fail_report, error));
 
     // 6. A dry run that compiles leaves no folder and no project file behind
     const std::string code_proj = p::join(tmp.path(), "CodeProj");
@@ -797,7 +811,7 @@ JAGE_TEST(project_pin, a_newer_engines_pin_that_comes_back_refuses_the_update) {
     const std::string proj = p::join(tmp.path(), "Newer");
     std::string error;
     JAGE_CHECK(jage::scene::Project::create(proj, "Newer", error));
-    write_engine_pin_into(proj, j::Value(j::Object{{"version", j::Value("0.1.0-dev")}, {"commit", j::Value("222233334444")}, {"revision", j::Value(static_cast<std::int64_t>(jage::core::build_revision() + 100))}}));
+    write_engine_pin_into(proj, j::Value(j::Object{{"version", j::Value(std::string(jage::core::version_name()))}, {"commit", j::Value("222233334444")}, {"revision", j::Value(static_cast<std::int64_t>(jage::core::build_revision() + 100))}}));
     const auto before = snapshot_tree(proj);
     const std::string old_text = before.at("project.json");
     write_engine_pin_into(proj, jage::core::engine_pin_json(jage::core::current_engine_pin()));

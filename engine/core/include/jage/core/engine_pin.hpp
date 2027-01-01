@@ -12,7 +12,7 @@ namespace jage::core {
 struct EnginePin {
     std::string version;           // SemVer, e.g. "0.1.0-dev" or "0.2.0"
     std::string commit;            // 7 to 40 lowercase hex digits, "<commit>-m<12 hex>" with engine modules; empty: the released version alone names the engine
-    std::uint64_t revision = 0;    // commit count reachable from commit (0 when unknown)
+    std::uint64_t revision = 0;    // commit count reachable from commit (0 when unknown); orders the builds of one version
     std::string compatible_from;   // optional inclusive SemVer lower bound
     std::string compatible_below;  // optional exclusive SemVer upper bound
     bool present = false;          // false: project.json has no "engine" member (unpinned)
@@ -35,7 +35,7 @@ struct EnginePin {
 
 // [from, below) in SemVer order; false for a text that is no version.
 [[nodiscard]] bool engine_version_in_range(std::string_view version, std::string_view from, std::string_view below);
-// Whether `pin` names a newer engine than the running one: by revision when both are known, else by version.
+// Whether `pin` names a newer engine than the running one: by version, and between two builds of one version by revision when both are known.
 [[nodiscard]] bool engine_pin_newer(const EnginePin& pin, std::string_view running_version, std::uint64_t running_revision);
 
 // Parses and validates the optional top-level "engine" member of a project.json object; the refusal names the member.
