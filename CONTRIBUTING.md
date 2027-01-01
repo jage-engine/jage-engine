@@ -39,7 +39,7 @@ You can attach a patch to an issue as a suggestion. We read it as part of the re
 
 ## How a version is made
 
-SilentFuture sets a tag such as `v0.2.0` on `main`. GitHub then builds the engine for Mac, Windows and Linux, uses each file once and makes a draft of the release. Nobody builds these files by hand. We sign the Mac file, look at the draft and publish it. [How a release is made](docs/manual/01-building-and-cli.md#how-a-release-is-made) describes the steps, and you can run them on your own machine.
+SilentFuture sets a tag such as `v0.2.0` on `main`. GitHub then builds the engine for Mac, Windows and Linux, starts each file once, signs the one for the Mac, has Apple check it and publishes the release. Nobody builds or changes these files by hand. Before the tag we let the same workflow run without a release and try its files. [How a release is made](docs/manual/01-building-and-cli.md#how-a-release-is-made) describes the steps, and you can run them on your own machine.
 
 What changed for people who make games goes into `docs/releases/<version>.md`, the text of the release.
 

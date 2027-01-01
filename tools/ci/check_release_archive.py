@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""The release workflow and the steps of release_archive.py that need no build (manual 01, "How a release is made"): which tags make a release, the public keys, the
-checksums and text of a draft, a second run on a draft and on a published release, with a stand-in for GitHub's command line tool; and of release.yml that every action
-is GitHub's own at a full commit, that one job may write and it builds nothing, and that no secret is named. Exit 1 with each finding."""
+"""The release workflow and the steps of release_archive.py that need no build (manual 01, "How a release is made"): which tags make a release and what a rehearsal
+is called, the public keys, the checksums and the text, a second run on a draft and on a published release and what has to be true before a draft is published, with
+a stand-in for GitHub's command line tool; what sign-mac.sh takes and how a repository without a signing team goes on. Of release.yml: every action is GitHub's own at a
+full commit, one job has the secrets and cannot write, another one writes and builds nothing, the order is build, sign, draft, public, and a rehearsal comes to no
+job that writes. Exit 1 with each finding."""
 import contextlib
 import io
 import json
@@ -57,11 +59,14 @@ def tags(root):
     release.ROOT = root
     with contextlib.redirect_stdout(io.StringIO()) as said:
         release.plan("v0.2.0")
-    check("the plan prints the version alone", said.getvalue() == "version=0.2.0\n")
-    for name in ("0.2.0", "v0.2", "v0.2.0-rc.1", "v0.02.0", "v0.2.0+1", "main"):
+        release.plan("refs/tags/v0.2.0")
+    check("the plan prints the version alone", said.getvalue() == "version=0.2.0\n" * 2)
+    for name in ("0.2.0", "v0.2", "v0.2.0-rc.1", "v0.02.0", "v0.2.0+1", "main", "refs/tags/main", "refs/tags/refs/heads/main", "refs/heads/side"):
         refusal(f"the tag {name}", "names no release", release.plan, name)
     refusal("a lightweight tag", "no annotated tag", release.plan, "v0.1.0")
     refusal("a tag without a text", "docs/releases/0.2.1.md", release.plan, "v0.2.1")
+    refusal("a build of a version that is none", "names no release", release.build, root / "out", "0.2")
+
     for what in ("HEAD", "refs/tags/v0.2.0"):
         os.environ["GITHUB_SHA"] = git("rev-parse", what)
         with contextlib.redirect_stdout(io.StringIO()) as said:
@@ -70,7 +75,7 @@ def tags(root):
     commit("moved")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
     git("tag", "-f", "-a", "v0.2.0", "-m", "x")
-    for name, call in (("plan", lambda: release.plan("v0.2.0")), ("build", lambda: release.build(root / "out")), ("collect", lambda: release.collect(root, "v0.2.0", "o/r"))):
+    for name, call in (("plan", lambda: release.plan("v0.2.0")), ("a rehearsal", lambda: release.plan("refs/heads/main")), ("build", lambda: release.build(root / "out")), ("collect", lambda: release.collect(root, "v0.2.0", "o/r"))):
         refusal(f"{name} after the tag was moved", "was started with commit", call)
     os.environ["GITHUB_SHA"] = "1" * 40
     refusal("a run of a commit nobody has", "was started with commit", release.plan, "v0.2.0")
@@ -84,6 +89,19 @@ def tags(root):
     git("tag", "-a", "v0.3.0", "-m", "x")
     refusal("a tag beside main", "not on main", release.plan, "v0.3.0")
     refusal("another checkout than the tag's", "is not the commit", release.plan, "v0.2.0")
+
+
+def rehearsal(work):
+    """the version of a run on main, which has no tag"""
+    texts = work / "texts/docs/releases"
+    texts.mkdir(parents=True)
+    release.ROOT = work / "texts"
+    refusal("a rehearsal of a tree without a text", "which names the version of a rehearsal", release.plan, "refs/heads/main")
+    for name in ("0.2.0", "0.10.0", "0.9.0", "notes"):
+        (texts / f"{name}.md").write_text("Text.\n")
+    with contextlib.redirect_stdout(io.StringIO()) as said:
+        release.plan("refs/heads/main")
+    check("a rehearsal on main has the version of the newest text", said.getvalue() == "version=0.10.0\n")
 
 
 def own_keys(file):
@@ -129,15 +147,21 @@ def drafts(work):
         release.collect(files, "v0.2.0", "o/r")
     check("SHA256SUMS has one row for each archive", (files / "SHA256SUMS").read_text() == "".join(f"{rows[n]}  {n}\n" for n in sorted(names)))
     notes = (work / "notes.md").read_text()
-    check("the text is the tag's, with the way to check a file and the unsigned Mac file's checksum",
-          notes.startswith("What is new.\n") and "--repo o/r --bundle attestation.json" in notes and rows[f"JAGE-{VERSION}-macos-unsigned.zip"] in notes)
+    check("the text is the tag's, with the way to check a file, and knows one Mac file", notes.startswith("What is new.\n") and "--repo o/r --bundle attestation.json" in notes
+          and "The same run signed the Mac app" in notes and "not signed" not in notes)
 
     # GitHub's command line tool: what it answers and what it is asked
     asked, there = [], [None]
 
     def said(*command, **_):
         return (1, "", "release not found") if there[0] is None else (0, json.dumps(there[0]), "")
-    release.said, release.run = said, lambda *command, **_: asked.append([str(c) for c in command])
+
+    def run(*command, **_):
+        asked.append([str(c) for c in command])
+        if "--draft=false" in asked[-1]:
+            there[0]["isDraft"] = refused[0]
+    refused = [False]
+    release.said, release.run = said, run
     (work / "bundle.json").write_text("{}")
 
     def put():
@@ -148,6 +172,31 @@ def drafts(work):
     check("the first run makes a draft of the tag that is there", put() == ["create", "upload"] and {"--draft", "--verify-tag"} <= set(asked[0]))
     check("the draft gets the archives, the list and the statement", sorted(pathlib.Path(c).name for c in asked[-1][6:]) ==
           sorted(names + ["SHA256SUMS", "attestation.json"]))
+    there[0] = None
+    refusal("a tag without a draft", "no draft to publish", release.publish, files, "v0.2.0", "o/r")
+    held = {name: f"sha256:{release.sha256(files / name)}" for name in names + ["SHA256SUMS", "attestation.json"]}
+
+    def publish(change=(), **named):
+        there[0] = {"isDraft": True, "assets": [{"name": name, "digest": digest} for name, digest in {**held, **dict(change)}.items() if digest != "gone"], **named}
+        asked.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            release.publish(files, "v0.2.0", "o/r")
+    publish()
+    check("a draft that holds what the run made is published, and its tag has to be there",
+          [c[1:3] for c in asked] == [["release", "edit"]] and {"--draft=false", "--verify-tag"} <= set(asked[0]) and asked[0][asked[0].index("--tag") + 1] == "v0.2.0")
+    for what, name, digest in (("a draft with another file under a name", names[0], "sha256:" + "0" * 64), ("a draft that lacks a file", names[1], "gone"), ("a file GitHub has no checksum of", names[2], None),
+                               ("a draft with one file more", f"JAGE-{VERSION}-macos-unsigned.zip", "sha256:" + "1" * 64), ("a draft with another list", "SHA256SUMS", "sha256:" + "2" * 64),
+                               ("a draft without the statement", "attestation.json", "gone")):
+        refusal(what, f"what GitHub holds of it is not what this run made: {name}", publish, {name: digest})
+        check(f"{what} is not published", not asked)
+    (files / "more.zip").write_text("x")
+    refusal("a file the list does not name", "stays a draft", publish)
+    (files / "more.zip").unlink()
+    refused[0] = True
+    refusal("a draft GitHub left a draft", "still a draft", publish)
+    refused[0] = False
+    refusal("a release that is public already", "no draft to publish", publish, isDraft=False)
+    check("and it was not edited", not asked)
     there[0] = {"isDraft": True, "assets": [{"name": f"JAGE-{VERSION}-macos.zip"}, {"name": "SHA256SUMS"}]}
     check("a second run replaces every file of the draft", put() == ["edit", "delete-asset", "delete-asset", "upload"] and "--draft" in asked[0])
     there[0]["isDraft"] = False
@@ -164,28 +213,55 @@ def drafts(work):
     with contextlib.redirect_stdout(io.StringIO()):
         release.collect(files, "v0.2.0", "o/r", with_mac=False)
     notes = (files.parent / "notes.md").read_text()
-    check("a draft without the Mac archive says where that one is built", "SilentFuture's own Mac" in notes and "unsigned" not in notes and len((files / "SHA256SUMS").read_text().splitlines()) == 2)
+    check("a draft without the Mac archive says where that one is built", "SilentFuture's own Mac" in notes and "not signed" not in notes and len((files / "SHA256SUMS").read_text().splitlines()) == 2)
+    (files / "SHA256SUMS").unlink()
+    unsigned = files / f"JAGE-{VERSION}-{release.UNSIGNED}"
+    unsigned.write_text("unsigned")
+    release.write_checksum(unsigned)
+    with contextlib.redirect_stdout(io.StringIO()):
+        release.collect(files, "v0.2.0", "o/r")
+    check("the release of a repository without a signing team holds the unsigned archive under that name and says so",
+          f"  {unsigned.name}\n" in (files / "SHA256SUMS").read_text() and "is not signed" in (files.parent / "notes.md").read_text())
+    (files / "SHA256SUMS").unlink()
+    (files / f"JAGE-{VERSION}-macos.zip").write_text("signed")
+    release.write_checksum(files / f"JAGE-{VERSION}-macos.zip")
+    refusal("the signed and the unsigned Mac archive side by side", "something else lies beside them", release.collect, files, "v0.2.0", "o/r")
 
 
-def workflow(text, may_write=("draft",)):
-    """what a public workflow keeps: GitHub's own actions at full commits, writing in the named job alone, no secret"""
+def jobs_of(text):
+    """{name: text} of the jobs of a workflow"""
+    return {job.split(":", 1)[0]: job for job in re.split(r"(?m)^  (?=[a-z]+:$)", text[text.index("\njobs:\n"):])[1:]}
+
+
+def steps_of(job):
+    return re.split(r"(?m)^      - ", job)[1:]
+
+
+def workflow(text, may_write=("draft",), secrets_in=None):
+    """what a public workflow keeps: GitHub's own actions at full commits, writing in the named jobs alone, no secret outside the one job named for them"""
     said = []
-    lines = text.splitlines()
-    for line in lines:
+    for line in text.splitlines():
         if (used := re.search(r"\buses:\s*(\S.*)", line)) and not re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", used[1]):
             said.append(f"an action that is not GitHub's own at a full commit with its version: {used[1]}")
-        if re.search(r"\bsecrets\b", line):
+        if secrets_in is None and re.search(r"\bsecrets\b", line):
             said.append(f"a secret: {line.strip()}")
-    jobs = re.split(r"(?m)^  (?=[a-z]+:$)", text[text.index("\njobs:\n"):])[1:]
+    jobs = jobs_of(text)
     head = text[:text.index("\njobs:\n")]
     if "permissions:\n  contents: read\n" not in head or "write" in re.sub(r"(?m)^#.*", "", head):
         said.append("the workflow's own permission is more than reading")
-    writing = [job.split(":", 1)[0] for job in jobs if ": write" in job]
+    writing = [name for name, job in jobs.items() if ": write" in job]
     if writing != list(may_write):
         said.append(f"the jobs that may write are {writing}, not {list(may_write)}")
-    for job in jobs:
-        name = job.split(":", 1)[0]
-        if name == "draft" and re.search(r"release_archive\.py (build|start|walk)|cmake", job):
+    if secrets_in is not None:
+        holders = [name for name, job in jobs.items() if "secrets." in job]
+        if holders != [secrets_in] or "secrets." in head:
+            said.append(f"another job than {secrets_in} has a secret")
+        elif sum("secrets." in step for step in steps_of(jobs[secrets_in])) != 1:
+            said.append(f"more than one step of {secrets_in} has a secret")
+        if [name for name, job in jobs.items() if "\n    environment: release-signing\n" in job] != [secrets_in]:
+            said.append(f"not {secrets_in} alone runs in the environment release-signing")
+    for name, job in jobs.items():
+        if name in may_write and re.search(r"release_archive\.py (build|start|walk)|cmake", job):
             said.append("the job that may write builds or starts something")
         if "timeout-minutes:" not in job:
             said.append(f"the job {name} has no time limit")
@@ -195,6 +271,66 @@ def workflow(text, may_write=("draft",)):
     if "persist-credentials: false" not in text:
         said.append("the checkout leaves its login behind")
     return said
+
+
+def order(text):
+    """release.yml: build, sign, draft, public, in this order, and a rehearsal writes nothing"""
+    said, jobs = [], jobs_of(text)
+    if missing := {"plan", "linux", "macos", "sign", "windows", "draft"} - set(jobs):
+        return [f"there is no job {', '.join(sorted(missing))}"]
+    needs = {name: set(re.findall(r"[a-z]+", found[1])) if (found := re.search(r"(?m)^    needs: (.*)$", job)) else set() for name, job in jobs.items()}
+    for name, before in (("linux", {"plan"}), ("macos", {"plan"}), ("windows", {"plan"}), ("sign", {"macos"}), ("draft", {"linux", "macos", "sign", "windows"})):
+        if not before <= needs.get(name, set()):
+            said.append(f"the job {name} does not wait for {', '.join(sorted(before - needs.get(name, set())))}")
+    if len(re.findall(r"""release_archive\.py build out (?:"\$RELEASE_VERSION"|%RELEASE_VERSION%)""", text)) != 3:
+        said.append("not every system builds the version of the plan")
+    runs = re.findall(r"(?m)^\s+(?:- )?run: (.*)$", jobs["sign"])
+    if runs != ['.github/sign-mac.sh "$RELEASE_VERSION" mac']:
+        said.append(f"the job with the secrets runs something else than the signature: {runs}")
+    if [name for name, job in jobs.items() if "          name: archive-" in job] != ["linux", "sign", "windows"] or "          pattern: archive-*\n" not in jobs["draft"]:
+        said.append("the release does not take the Mac archive of the job sign")
+    for name, job in jobs.items():
+        condition = re.search(r"(?m)^    if: (.*)$", job)
+        if ": write" in job and not (condition and " && startsWith(github.ref, 'refs/tags/') && " in condition[1]):
+            said.append(f"the job {name}, which may write, also runs without a tag")
+    steps = steps_of(jobs["draft"])
+    places = [[i for i, step in enumerate(steps) if part in step] for part in ("release_archive.py collect", "actions/attest@", "release_archive.py draft", "release_archive.py publish")]
+    if [len(place) for place in places] != [1] * 4 or places != sorted(places) or places[-1] != [len(steps) - 1]:
+        said.append("the last steps are not list, statement, draft and public, in this order")
+    elif "\n        if: needs.sign.result == 'success'\n" not in steps[-1]:
+        said.append("a release without the Mac archive gets public")
+    if not re.search(r"(?m)^run-name: \$\{\{ github\.ref == 'refs/heads/main' && '[^']*[Rr]ehearsal[^']*' \|\| ", text):
+        said.append("the name of the run does not say whether it is a rehearsal")
+    return said
+
+
+def signing(work, script):
+    """what sign-mac.sh takes before it asks Apple, and how it goes on without a team"""
+    if os.name == "nt":
+        return
+    unsigned = f"JAGE-{VERSION}-macos-unsigned.zip"
+    values = {name: "value" for name in ("MACOS_CERTIFICATE_P12", "MACOS_CERTIFICATE_PASSWORD", "AC_API_KEY_P8", "AC_API_KEY_ID", "AC_API_ISSUER_ID")}
+    clean = {name: value for name, value in os.environ.items() if name not in {*values, "APPLE_TEAM"}}
+
+    def step(name, version="0.2.0", change=None, **env):
+        folder = work / f"mac-{name}"
+        folder.mkdir()
+        (folder / unsigned).write_text("unsigned")
+        release.write_checksum(folder / unsigned)
+        if change:
+            change(folder)
+        return folder, subprocess.run(["bash", script, version, folder], env=dict(clean, RUNNER_TEMP=str(work), **env), capture_output=True, text=True)
+
+    folder, ended = step("fork")
+    made = {p.name: p.read_text() for p in (folder / "signed").glob("*")}
+    check(f"without a team the archive goes on under its unsigned name, and the run says so ({ended.stderr.strip()[-160:]})", ended.returncode == 0 and "::warning::" in ended.stdout
+          and made == {unsigned: "unsigned", f"{unsigned}.sha256": f"{release.sha256(folder / unsigned)}  {unsigned}\n"})
+    for what, words, named in (("a version with more in it", "the version is", {"version": "0.2.0; true"}), ("a folder without the archive", "holds no", {"change": lambda f: (f / unsigned).rename(f / "other.zip")}),
+                               ("a damaged archive", "is not the file its checksum", {"change": lambda f: (f / unsigned).write_text("x")}),
+                               ("secrets without a team", "no variable APPLE_TEAM says", values), ("a team that is none", "ten characters", {"APPLE_TEAM": "team", **values}),
+                               ("a team without a secret", "has no secret AC_API_KEY_ID", {"APPLE_TEAM": "ABCDE12345", **values, "AC_API_KEY_ID": ""})):
+        folder, ended = step(what.replace(" ", "-"), **named)
+        check(f"{what} is refused with its reason ({ended.returncode}: {ended.stderr.strip()[-160:]})", ended.returncode == 1 and words in ended.stderr and not list(folder.glob("signed/*")))
 
 
 def toolchain(work, folder):
@@ -216,22 +352,49 @@ def main():
         work = pathlib.Path(name).resolve()
         keys(work)
         root = release.ROOT
+        rehearsal(work)
         (work / "tree").mkdir()
         tags(work / "tree")
         drafts(work)
         toolchain(work, HERE / "steam-runtime")
+        signing(work, next(p for p in (root / "tools/open/public/.github/sign-mac.sh", root / ".github/sign-mac.sh") if p.is_file()))
     file = next(p for p in (root / "tools/open/public/.github/workflows/release.yml", root / ".github/workflows/release.yml") if p.is_file())
     text = file.read_text(encoding="utf-8")
-    findings.extend(f"{file.name}: {f}" for f in workflow(text))
+    findings.extend(f"{file.name}: {f}" for f in workflow(text, secrets_in="sign") + order(text))
     check("the Windows compiler comes at one version, checked by its hash", re.search(r"clang\+llvm-\d+\.\d+\.\d+-x86_64-pc-windows-msvc\n(?s:.*?)\b[0-9a-f]{64}  llvm\.tar\.zst\" \| sha256sum -c -\n", text))
     check("each system starts its engine, and no job makes a project or a game", len(re.findall(r"release_archive\.py start out", text)) == 3 and "walk" not in text)
     by_hand = file.with_name("build.yml").read_text(encoding="utf-8")
     check("the tests that build whole games run only by hand", "schedule" not in by_hand and "    if: github.event_name == 'workflow_dispatch'\n" in by_hand.split("\n  drawing:\n")[1])
     findings.extend(f"build.yml: {f}" for f in workflow(file.with_name("build.yml").read_text(encoding="utf-8"), ()))
-    for what, changed in (("a moving tag", re.sub(r"checkout@\S+ # \S+", "checkout@v7", text)), ("another owner", text.replace("actions/attest@", "somebody/attest@")),
-                          ("a job that writes", text.replace("  linux:\n", "  linux:\n    permissions:\n      contents: write\n")), ("a secret", text.replace("github.token", "secrets.TOKEN")),
-                          ("a package without its hash", text.replace(" --require-hashes", ""))):
-        check(f"the check of release.yml sees {what}", workflow(changed))
+    environment, upload = "    environment: release-signing\n", "        with:\n          name: archive-macos\n"
+    publish = "      # the last step" + text.split("      # the last step")[1]
+    tag_alone = "startsWith(github.ref, 'refs/tags/') &&"
+    for what, words, changed in (
+            ("a moving tag", "not GitHub's own", re.sub(r"checkout@\S+ # \S+", "checkout@v7", text)),
+            ("another owner", "not GitHub's own", text.replace("actions/attest@", "somebody/attest@")),
+            ("a job that writes", "may write are ['linux', 'draft']", text.replace("  linux:\n", "  linux:\n    permissions:\n      contents: write\n")),
+            ("a secret in another job", "another job than sign has a secret", text.replace("github.token", "secrets.TOKEN", 1)),
+            ("a secret in a second step", "more than one step", text.replace(upload, f"        env:\n          TOKEN: ${{{{ secrets.TOKEN }}}}\n{upload}")),
+            ("secrets outside the environment", "not sign alone", text.replace(environment, "")),
+            ("the environment of a second job", "not sign alone", text.replace("    timeout-minutes: 30\n", f"    timeout-minutes: 30\n{environment}")),
+            ("the job with the secrets that may write", "may write are ['sign', 'draft']", text.replace(environment, f"{environment}    permissions:\n      contents: write\n")),
+            ("the job that writes and builds", "builds or starts something", text.replace("release_archive.py collect", "release_archive.py build")),
+            ("a package without its hash", "without its hash", text.replace(" --require-hashes", "")),
+            ("a missing job", "there is no job sign", text.replace("\n  sign:\n", "\n  seal:\n")),
+            ("a signature before the build", "sign does not wait for macos", text.replace("needs: [plan, macos]", "needs: plan")),
+            ("a draft before the signature", "draft does not wait for sign", text.replace("macos, sign, windows]", "macos, windows]")),
+            ("a build of another version", "not every system builds", text.replace('build out "$RELEASE_VERSION"', "build out", 1)),
+            ("the job with the secrets that starts something", "something else than the signature", text.replace("run: .github/sign-mac.sh", "run: out/jage; .github/sign-mac.sh")),
+            ("the unsigned archive in the release", "the Mac archive of the job sign", text.replace("name: unsigned-macos", "name: archive-macos-unsigned")),
+            ("a rehearsal that writes", "also runs without a tag", text.replace(f"{tag_alone} ", "")),
+            ("a rehearsal that may write", "also runs without a tag", text.replace(tag_alone, f"({tag_alone[:-3]} || true) &&")),
+            ("a release that is public before its statement", "in this order", text.replace(publish, "").replace("      - name: statement", publish + "\n      - name: statement")),
+            ("a draft nobody publishes", "in this order", text.replace(publish, "")),
+            ("a step after the last one", "in this order", text + "      - run: true\n"),
+            ("a release without the Mac archive", "without the Mac archive gets public", text.replace("        if: needs.sign.result == 'success'\n", "")),
+            ("a run without a name", "the name of the run", text.replace("run-name:", "# run-name:"))):
+        said = workflow(changed, secrets_in="sign") + order(changed)
+        check(f"the check of release.yml sees {what}: {said}", any(words in finding for finding in said))
     for finding in findings:
         print(f"release archive: {finding}", file=sys.stderr)
     print(f"release archive: {len(findings)} findings")

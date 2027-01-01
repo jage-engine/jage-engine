@@ -770,24 +770,31 @@ Fetch the full history and tags when deriving a release version from Git. A vers
 
 ### How a release is made
 
-A tag makes a release. The workflow `.github/workflows/release.yml` of the public repository starts when an annotated tag `v<major>.<minor>.<patch>` is pushed:
+A tag makes a release. The workflow `.github/workflows/release.yml` of the public repository starts when an annotated tag `v<major>.<minor>.<patch>` is pushed. It builds the engine, signs the Mac app, has Apple check it and publishes the files. Nobody has to do anything after the tag.
 
 1. `plan` checks the tag. It has to be annotated and stand on main, and its tree has to hold the text of the release, `docs/releases/<version>.md`, and the four public keys the engine trusts, `tools/ci/release-keys.txt`. Otherwise the run stops with one sentence.
 2. `linux`, `macos` and `windows` each build the engine on a standard machine of GitHub's, complete it with the shaders of the project templates and pack it as described in "The engine as one zip". Each then unpacks its own archive into an empty folder and starts the application from it. The engine in it has to verify against its signed list of files and to hold every part. No project and no game is made there.
-3. `draft` checks the archives against their checksums, writes `SHA256SUMS`, has GitHub sign a statement about the files (`actions/attest`) and makes the draft of the release with the text of the tree. The draft holds the archives, `SHA256SUMS` and the statement as `attestation.json`. The `.sha256` files only travel between the jobs.
+3. `sign` takes the unsigned Mac archive of the same run. `.github/sign-mac.sh` checks that the engine in it has the version and the commit of this run, signs the app, has Apple check it and looks at the result as at a downloaded file. What it hands on is `JAGE-<version>-macos.zip`.
+4. `draft` checks the three archives against their checksums, writes `SHA256SUMS`, has GitHub sign a statement about the files (`actions/attest`) and makes the draft of the release with the text of the tree. The draft holds the archives, `SHA256SUMS` and the statement as `attestation.json`. The `.sha256` files only travel between the jobs.
+5. The last step of `draft` asks GitHub which files the draft holds. They have to be exactly the ones this run made, each with its checksum. Then it makes the release public.
 
-The Mac archive leaves that workflow as `JAGE-<version>-macos-unsigned.zip`. The owner then starts the workflow `.github/workflows/sign-mac.yml` on `main` with the tag. It takes the archive out of the draft, checks GitHub's statement about it, signs the app, has Apple check it and puts `JAGE-<version>-macos.zip` and the renewed `SHA256SUMS` in its place. Last, the owner publishes the draft.
+A run that breaks off before the last step leaves at most a draft, which only people who may write to the repository see. Choose **Re-run failed jobs** in that run, and it goes on with the archives that are there. They are kept for five days. Later, choose **Re-run all jobs** or start the workflow on the tag with **Run workflow**. A published release keeps its files: GitHub locks them and the tag (release immutability).
 
-The certificate and the key for Apple are secrets of the environment `release-signing`. A run gets them only from `main` and only after the owner has approved it. One step alone sees them. It starts nothing of the engine, and its job cannot write to the repository.
+**A rehearsal** comes before the tag. Start the workflow with **Run workflow** on `main`. It builds and signs the same three archives from the newest commit there, and ends before `draft`: no release and no draft is touched. The version is the one of the newest `docs/releases/<version>.md`. Download the archives from the page of the run, where they are the artifacts `archive-linux`, `archive-macos` and `archive-windows`, try them, and set the tag on the same commit. The list of runs calls it "Rehearsal on main, nothing is published", and the run of a tag "Release v<version>". A rehearsal does not show the statement, the draft and the publishing.
+
+**The signature.** The certificate and the key for Apple are five secrets of the environment `release-signing`. GitHub gives them only to runs on `main` and on tags `v*`, and only the owner can make such a tag. The variable `APPLE_TEAM` names the team they belong to. One step alone sees the secrets. It starts nothing of the engine, and its job cannot write to the repository.
+
+A fork has no variable `APPLE_TEAM`. There `sign` says so with a warning and hands on the archive as it is, and the release holds `JAGE-<version>-macos-unsigned.zip` and says in its text how to open it. Secrets without the variable stop the run, so a deleted variable does not publish an unsigned file.
 
 | Rule | Why |
 |---|---|
-| Every job reads the repository, and `draft` alone writes. It starts nothing that a build made. | Code of a build never runs with the right to change a release. |
+| Every job reads the repository, and `draft` alone writes. It starts nothing that a build made, and it runs for a tag alone. | Code of a build never runs with the right to change a release, and a rehearsal changes none. |
+| `sign` alone has secrets, and it cannot write. | No job has both the signature and the right to change a release. |
 | Every action is GitHub's own and named by its full commit. | A tag of an action can move. |
 | Every job builds the commit the run was started with, and stops when its tag names another one by then. | A release builds the commit its tag was pushed with. |
 | CMake and the compilers of the Linux and the Windows engine come at one version each, checked by hash or signature. | No newer file comes in unseen. |
 | No cache is read. | A release holds only what its own run downloaded and compiled. |
-| A run with a tag that has a draft replaces its files. A published release keeps its own. | A failed run is repeated with **Run workflow** on the tag. |
+| A run with a tag that has a draft replaces its files. A published release keeps its own. | A failed run can be repeated. |
 
 `tools/ci/release_archive.py` holds the steps, and each runs on your machine too. Take a clone with its whole history that stands on the tag:
 
@@ -798,16 +805,16 @@ python3 tools/ci/release_archive.py start out    # the engine starts and is comp
 python3 tools/ci/release_archive.py walk out     # the same, and a project made, played and built with it
 ```
 
-The workflow runs `start`. Run `walk` on a machine with a graphics card before you publish an archive.
+`build` takes a version as its last word (`build out 0.2.0`), which the workflow gives it. `plan refs/heads/main` prints the version of a rehearsal. The workflow runs `start`. Run `walk` with the archives of the rehearsal on machines with a graphics card before you set the tag.
 
 - The Linux engine is compiled in the image of `tools/ci/steam-runtime/Dockerfile`. `docker build --tag jage-steam-runtime tools/ci/steam-runtime` makes it with the compiler version `toolchain.sh` names and no other, and `JAGE_STEAM_RUNTIME_IMAGE=jage-steam-runtime` names it.
 - The build compiles line tables in place of the whole debug information, which takes a fraction of the space and changes no instruction. Before it starts it wants 7 GB free on Linux, 8 GB on a Mac and 10 GB on Windows. After each step it prints the seconds, the free space and the least free space of the step.
 - A Mac without a graphics device the engine draws with builds the archive too. It compiles the templates' shaders for the Mac of the engine's device table (chapter 08, "Device tables"), and the walk leaves out every picture and every built game and says so.
-- The repository variable `RELEASE_WITHOUT_MAC` with the value `true` leaves the job `macos` out. The draft then holds the other files until the owner puts in a Mac archive that `release_archive.py build` made on a Mac of ours. The text of the release says that this file has no statement of GitHub's.
-- The open tree holds no list of names, so `engine_zip.py` says there that nobody read the archive for them. The owner's command reads all three archives before it publishes.
+- The repository variable `RELEASE_WITHOUT_MAC` with the value `true` leaves the jobs `macos` and `sign` out. The run then ends with a draft of the other files and publishes nothing. The owner puts in a Mac archive that `release_archive.py build` made on a Mac of ours and publishes the draft. The text of the release says that this file has no statement of GitHub's.
+- The open tree holds no list of names, so `engine_zip.py` says there that nobody read the archive for them. The owner reads the three archives of the rehearsal for them before the tag.
 - The symbols of the Windows programs stay with the run for 90 days, as `symbols-windows`. They are no part of the release (chapter 28, "A crash report of the engine's own programs").
 
-Test: `tools.release_archive` (which tags make a release, a tag that was moved, the keys, the checksums, the text and the files of a draft, and what the workflow keeps).
+Test: `tools.release_archive` (which tags make a release, the version of a rehearsal, a tag that was moved, the keys, the checksums, the text and the files of a draft, what keeps a draft from being published, what `sign-mac.sh` refuses, and what the workflow keeps).
 
 ### A key of one build
 
@@ -986,8 +993,9 @@ Settings the public repository needs on GitHub before it is made public, which n
 3. **Settings > General > Features**: wiki and projects off, since the manual is in the tree.
 4. **Settings > Actions > General**: workflows of outside contributors wait for approval, and the workflow token only reads.
 5. **Settings > Rules > Rulesets**: a ruleset for the tags `v*` that lets only the owner create them and nobody move or delete them. A tag makes a release ("How a release is made").
-6. **Settings > General > Releases**: release immutability on, so the files and the tag of a published release never change.
-7. **Settings > Advanced Security**: secret scanning with push protection on, private vulnerability reporting off, since `SECURITY.md` names an address.
+6. **Settings > Environments**: the environment `release-signing` with the secrets `MACOS_CERTIFICATE_P12`, `MACOS_CERTIFICATE_PASSWORD`, `AC_API_KEY_P8`, `AC_API_KEY_ID` and `AC_API_ISSUER_ID`, for the branch `main` and the tags `v*` alone and without a reviewer, who would hold up each release. **Settings > Secrets and variables > Actions > Variables**: `APPLE_TEAM` with the ten characters of the team.
+7. **Settings > General > Releases**: release immutability on, so the files and the tag of a published release never change.
+8. **Settings > Advanced Security**: secret scanning with push protection on, private vulnerability reporting off, since `SECURITY.md` names an address.
 
 ### Provenance
 

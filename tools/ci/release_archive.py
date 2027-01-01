@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""A release of the engine, made on machines that hold none of our keys (manual 01, "How a release is made"). .github/workflows/release.yml calls:
+"""A release of the engine and its rehearsal (manual 01, "How a release is made"). .github/workflows/release.yml calls:
 
   release_archive.py plan <tag>                the tag has the form v<major>.<minor>.<patch>, is annotated and stands on main, and its tree holds the text of the
-                                               release (docs/releases/<version>.md) and the public keys (tools/ci/release-keys.txt). Prints version=<version>
-  release_archive.py build <folder>            this system's engine, built and installed, completed with the shaders of the templates and packed by engine_zip.py
-                                               as the archive a person gets, in <folder>/files. The Mac archive carries no signature of Apple's and says so in its
-                                               name. The engine's own package is signed with a key made here, which only this engine takes and which ends with this run
+                                               release (docs/releases/<version>.md) and the public keys (tools/ci/release-keys.txt). Prints version=<version>.
+                                               With refs/heads/main in place of a tag it is a rehearsal: the version is the one of the newest text
+  release_archive.py build <folder> [<version>]   this system's engine, built and installed, completed with the shaders of the templates and packed by
+                                               engine_zip.py as the archive a person gets, in <folder>/files. Without a version the tags name it. The Mac archive
+                                               carries no signature of Apple's yet and says so in its name: sign-mac.sh signs it. The engine's own package is
+                                               signed with a key made here, which only this engine takes and which ends with this run
   release_archive.py start <folder>            that archive unpacked into an empty folder: its application starts and the engine in it is complete
   release_archive.py walk <folder>             the same, and a project made, played and built with it as a person does (full_package_walk.py)
   release_archive.py collect <files> <tag> [--without-mac]   the archives of all systems are there and match their checksums: writes SHA256SUMS and the text of
-                                               the draft, notes.md. --without-mac: the Mac archive is built elsewhere and comes into the draft by hand
+                                               the release, notes.md. --without-mac: the Mac archive is built elsewhere and comes into the draft by hand
   release_archive.py draft <files> <tag> <attestation>   the draft of the release on GitHub, made or filled again. A published release keeps its files
+  release_archive.py publish <files> <tag>     the draft is public, once GitHub holds exactly the files of SHA256SUMS, the list and the statement, each with its checksum
 
 After each step it prints the seconds, the free space and the least free space of the step. Exit 1 with one sentence when something is wrong."""
 import hashlib
@@ -37,7 +40,10 @@ SYSTEM = "windows" if WINDOWS else "macos" if MACOS else "linux"
 PRESET = {"windows": "windows-clangcl", "macos": "macos-clang", "linux": "linux-clang"}[SYSTEM]
 # GB the disk has to have free before a build: what one took at its largest, with a reserve
 ROOM = {"linux": 7, "macos": 8, "windows": 10}
-ENDINGS = ("linux.tar.xz", "macos-unsigned.zip", "windows.zip")
+ENDINGS = ("linux.tar.xz", "macos.zip", "windows.zip")
+UNSIGNED = "macos-unsigned.zip"  # what the build makes, and what a repository without a signing team releases
+MAIN = "refs/heads/main"
+LIST, STATEMENT = "SHA256SUMS", "attestation.json"
 # line tables name every place of a stack; whole debug information needs several times the space and changes no instruction
 LINES = "/O2 /Ob2 /DNDEBUG -gline-tables-only -gcodeview" if WINDOWS else "-O2 -DNDEBUG -gline-tables-only"
 
@@ -119,8 +125,16 @@ def public_keys():
 def notes_of(version):
     file = ROOT / "docs" / "releases" / f"{version}.md"
     if not file.is_file() or not file.read_text(encoding="utf-8").strip():
-        raise Stop(f"the tree of this tag has no docs/releases/{version}.md, the text of the release")
+        raise Stop(f"this tree has no docs/releases/{version}.md, the text of the release")
     return file.read_text(encoding="utf-8").strip() + "\n"
+
+
+def newest_text():
+    """the version this tree is ready for"""
+    versions = [named[1] for file in (ROOT / "docs" / "releases").glob("*.md") if (named := TAG.fullmatch(f"v{file.stem}"))]
+    if not versions:
+        raise Stop("this tree has no docs/releases/<version>.md, which names the version of a rehearsal")
+    return max(versions, key=lambda version: [int(part) for part in version.split(".")])
 
 
 def started_with():
@@ -131,7 +145,19 @@ def started_with():
             raise Stop(f"this run was started with commit {want[:12]}, and its checkout is commit {head[:12]}: the tag was moved since")
 
 
-def plan(tag):
+def plan(ref):
+    if ref == MAIN:
+        version = newest_text()
+        started_with()
+    else:
+        version = released(ref.removeprefix("refs/tags/"))
+    public_keys()
+    notes_of(version)
+    print(f"version={version}")
+
+
+def released(tag):
+    """the version of a tag that makes a release"""
     version = version_of(tag)
     started_with()
     code, kind, _ = said("git", "cat-file", "-t", f"refs/tags/{tag}")
@@ -144,9 +170,7 @@ def plan(tag):
         raise Stop("this checkout does not know main, so nothing says that the tag stands on it")
     if said("git", "merge-base", "--is-ancestor", commit, "refs/remotes/origin/main")[0]:
         raise Stop(f"{tag} stands on commit {commit[:12]}, which is not on main: a release is made from main alone")
-    public_keys()
-    notes_of(version)
-    print(f"version={version}")
+    return version
 
 
 def sha256(file):
@@ -222,7 +246,9 @@ def room(folder):
         raise Stop(f"{free:.1f} GB are free, and building the archive takes up to {ROOM[SYSTEM]} GB on this system: make room and start it again")
 
 
-def build(folder):
+def build(folder, version=""):
+    if version:
+        version_of(f"v{version}")
     started_with()
     room(ROOT)
     keys = public_keys()
@@ -240,7 +266,7 @@ def build(folder):
     # the key of the engine's own package: this engine takes it for its own files alone, and nobody has it after this run
     seed = new_seed()
     options = [f"-D{name}={value}" for name, value in keys.items()] + [f"-DJAGE_ENGINE_BUILD_KEY={public_key(seed).hex()}"]
-    options += ["-DJAGE_COMPILER_CACHE=off", "-DJAGE_BUILD_TESTS=OFF", "-DJAGE_BUILD_TREE=OFF", "-DJAGE_PYTHON=off"]
+    options += [f"-DJAGE_VERSION={version}", "-DJAGE_COMPILER_CACHE=off", "-DJAGE_BUILD_TESTS=OFF", "-DJAGE_BUILD_TREE=OFF", "-DJAGE_PYTHON=off"]
     options += [f"-DCMAKE_{language}_FLAGS_RELWITHDEBINFO={LINES}" for language in ("C", "CXX")]
     options += ["-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT="] if WINDOWS else []  # it would add /Zi, the whole of it
     # the Linux engine is built in the Steam Runtime's image, so it and the games it builds run on older systems (manual 28, "Linux clients")
@@ -279,14 +305,14 @@ def build(folder):
     made = pathlib.Path(run(*script("engine_zip.py", *launcher, person, files), quiet=True).strip().splitlines()[-1])
     if MACOS:
         made.with_name(made.name + ".sha256").unlink()
-        made = made.rename(made.with_name(made.name.replace("-macos.zip", "-macos-unsigned.zip")))
+        made = made.rename(made.with_name(made.name.replace("macos.zip", UNSIGNED)))
         write_checksum(made)
     drop(work)
     report.step(f"{made.name} of {made.stat().st_size / 1e6:.1f} MB")
 
 
 def walk(folder, engine_only=False):
-    archives = [p for p in (folder / "files").iterdir() if p.name.endswith(ENDINGS)]
+    archives = [p for p in (folder / "files").iterdir() if p.name.endswith((*ENDINGS, UNSIGNED))]
     if len(archives) != 1:
         raise Stop(f"{folder / 'files'} holds {len(archives)} archives, not the one of this system")
     version = re.fullmatch(r"JAGE-(.+?)-(?:linux|macos|windows)\b.*", archives[0].name)[1]
@@ -311,53 +337,85 @@ def checksums(files, version, endings=ENDINGS):
     return found
 
 
-def text_of_draft(notes, repository, version, unsigned):
-    mac = f"""The Mac file changed once after that: SilentFuture signed it, and Apple checked it for malware. The file that left the build was \
-`JAGE-{version}-macos-unsigned.zip` with the SHA-256 checksum `{unsigned}`.""" if unsigned else """The Mac file was built on SilentFuture's own Mac from the \
-same tag and has no attestation of GitHub's. SilentFuture signed it, and Apple checked it for malware."""
+def text_of_release(notes, repository, version, mac):
+    """mac: the ending of the Mac archive, None when it comes into the draft by hand"""
+    of_mac = {"macos.zip": "The same run signed the Mac app, and Apple checked it for malware.",
+              UNSIGNED: "The Mac app is not signed. macOS opens it after you have chosen **Open Anyway** under **System Settings > Privacy & Security**.",
+              None: "The Mac file was built on SilentFuture's own Mac from the same tag and has no attestation of GitHub's. SilentFuture signed it, and Apple checked it "
+                    "for malware."}[mac]
     return f"""{notes}
 ## Where these files come from
 
-GitHub built {"them" if unsigned else "the files for Windows and Linux"} from the tag `v{version}` with the workflow `release.yml` of this repository. `SHA256SUMS` lists their checksums, and `attestation.json` is GitHub's signed statement about the files as they left the build. With GitHub's command line tool you can check a file against it:
+GitHub built {"them" if mac else "the files for Windows and Linux"} from the tag `v{version}` with the workflow `release.yml` of this repository. {of_mac}
+
+`{LIST}` lists the checksums, and `{STATEMENT}` is GitHub's signed statement about the files. With GitHub's command line tool you can check a file against it:
 
 ```sh
-gh attestation verify JAGE-{version}-windows.zip --repo {repository} --bundle attestation.json
+gh attestation verify JAGE-{version}-windows.zip --repo {repository} --bundle {STATEMENT}
 ```
-
-{mac}
 """
 
 
 def collect(files, tag, repository, with_mac=True):
     version = version_of(tag)
     started_with()
-    found = checksums(files, version, [e for e in ENDINGS if with_mac or "macos" not in e])
-    notes = text_of_draft(notes_of(version), repository, version, found.get(f"JAGE-{version}-macos-unsigned.zip"))
-    (files / "SHA256SUMS").write_bytes("".join(f"{digest}  {name}\n" for name, digest in sorted(found.items())).encode())
-    (files.parent / "notes.md").write_bytes(notes.encode())
-    print((files / "SHA256SUMS").read_text(encoding="utf-8"), end="")
+    mac = None if not with_mac else UNSIGNED if (files / f"JAGE-{version}-{UNSIGNED}").exists() else "macos.zip"
+    found = checksums(files, version, [e for e in ENDINGS if "macos" not in e] + ([mac] if mac else []))
+    (files / LIST).write_bytes("".join(f"{digest}  {name}\n" for name, digest in sorted(found.items())).encode())
+    (files.parent / "notes.md").write_bytes(text_of_release(notes_of(version), repository, version, mac).encode())
+    print((files / LIST).read_text(encoding="utf-8"), end="")
+
+
+def goods(files):
+    """what a release holds. The .sha256 files belong to the way between the jobs: in a release the list alone names the checksums"""
+    return sorted(p for p in files.iterdir() if p.suffix != ".sha256")
+
+
+def on_github(tag, repository):
+    """(whether it is a draft, its files and their checksums) of the release of this tag, or None when there is none"""
+    code, out, err = said("gh", "release", "view", tag, "--repo", repository, "--json", "isDraft,assets")
+    if code and "release not found" in err:
+        return None
+    if code:
+        raise Stop(f"GitHub does not say whether {tag} has a release: {err}")
+    there = json.loads(out)
+    return there["isDraft"], {asset["name"]: (asset.get("digest") or "no checksum").removeprefix("sha256:") for asset in there["assets"]}
 
 
 def draft(files, tag, attestation, repository):
     version = version_of(tag)
-    shutil.copyfile(attestation, files / "attestation.json")
-    # the .sha256 files belong to the way between the jobs: in a release SHA256SUMS alone names the checksums
-    goods = sorted(p for p in files.iterdir() if p.suffix != ".sha256")
+    shutil.copyfile(attestation, files / STATEMENT)
     title, notes = f"JAGE {version}", files.parent / "notes.md"
-    code, out, err = said("gh", "release", "view", tag, "--repo", repository, "--json", "isDraft,assets")
-    if code and "release not found" not in err:
-        raise Stop(f"GitHub does not say whether {tag} has a release: {err}")
-    if code:
+    there = on_github(tag, repository)
+    if there is None:
         run("gh", "release", "create", tag, "--repo", repository, "--draft", "--verify-tag", "--title", title, "--notes-file", notes)
     else:
-        there = json.loads(out)
-        if not there["isDraft"]:
+        is_draft, held = there
+        if not is_draft:
             raise Stop(f"{title} is published, and a published release keeps its files")
         run("gh", "release", "edit", tag, "--repo", repository, "--draft", "--title", title, "--notes-file", notes)
-        for asset in there["assets"]:  # a signed Mac file of the last try is one of them
-            run("gh", "release", "delete-asset", tag, asset["name"], "--repo", repository, "--yes")
-    run("gh", "release", "upload", tag, "--repo", repository, *goods)
-    print(f"the draft of {title} holds {len(goods)} files")
+        for name in held:  # the last try may have left a file this one does not make
+            run("gh", "release", "delete-asset", tag, name, "--repo", repository, "--yes")
+    run("gh", "release", "upload", tag, "--repo", repository, *goods(files))
+    print(f"the draft of {title} holds {len(goods(files))} files")
+
+
+def publish(files, tag, repository):
+    title = f"JAGE {version_of(tag)}"
+    made = {file.name: sha256(file) for file in goods(files)}
+    rows = dict(reversed(row.split("  ", 1)) for row in (files / LIST).read_text(encoding="utf-8").splitlines())
+    if {name: digest for name, digest in made.items() if name not in (LIST, STATEMENT)} != rows or not {LIST, STATEMENT} <= set(made):
+        raise Stop(f"{title} stays a draft: {files} does not hold the files of {LIST}, the list and the statement alone")
+    there = on_github(tag, repository)
+    if there is None or not there[0]:
+        raise Stop(f"{tag} has no draft to publish")
+    if wrong := sorted({name for name, _ in there[1].items() ^ made.items()}):
+        raise Stop(f"{title} stays a draft: what GitHub holds of it is not what this run made: {', '.join(wrong)}")
+    run("gh", "release", "edit", tag, "--repo", repository, "--draft=false", "--tag", tag, "--verify-tag")  # without --tag nothing is verified
+    there = on_github(tag, repository)
+    if there is None or there[0]:
+        raise Stop(f"GitHub took the order to publish {title}, and it is still a draft")
+    print(f"{title} is public: https://github.com/{repository}/releases/tag/{tag}")
 
 
 def main(argv):
@@ -366,14 +424,16 @@ def main(argv):
         step, given = argv[1] if len(argv) > 1 else "", argv[2:]
         if step == "plan" and len(given) == 1:
             plan(given[0])
-        elif step == "build" and len(given) == 1:
-            build(pathlib.Path(given[0]).resolve())
+        elif step == "build" and len(given) in (1, 2):
+            build(pathlib.Path(given[0]).resolve(), *given[1:])
         elif step in ("start", "walk") and len(given) == 1:
             walk(pathlib.Path(given[0]).resolve(), engine_only=step == "start")
         elif step == "collect" and (len(given) == 2 or given[2:] == ["--without-mac"]):
             collect(pathlib.Path(given[0]).resolve(), given[1], repository, with_mac=len(given) == 2)
         elif step == "draft" and len(given) == 3:
             draft(pathlib.Path(given[0]).resolve(), given[1], pathlib.Path(given[2]), repository)
+        elif step == "publish" and len(given) == 2:
+            publish(pathlib.Path(given[0]).resolve(), given[1], repository)
         else:
             print(__doc__, file=sys.stderr)
             return 2

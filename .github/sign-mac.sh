@@ -1,22 +1,21 @@
 #!/usr/bin/env bash
-# The Mac archive in the draft of a release gets SilentFuture's signature and Apple's ticket (workflows/sign-mac.yml; manual 01, "How a release is made").
-# sign-mac.sh load|sign|put <tag> <folder>. Only sign sees a secret, and it starts nothing of the engine.
+# The unsigned Mac archive of a release run gets its signature and Apple's ticket (workflows/release.yml, job sign; manual 01, "How a release is made").
+# sign-mac.sh <version> <folder> reads the archive and its checksum in <folder> and puts the signed one with its checksum into <folder>/signed.
 set +x
 set -euo pipefail
 
-STEP=${1:-} TAG=${2:-} FOLDER=${3:-}
-TEAM=N557ZQA77N
+VERSION=${1:-} FOLDER=${2:-}
+TEAM=${APPLE_TEAM:-}
 MICROSOFT=UBF8T346G9
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'sign-mac: %s\n' "$*" >&2; exit 1; }
-[[ $TAG =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || die "the tag is v<major>.<minor>.<patch>, not '$TAG'"
-VERSION=${BASH_REMATCH[1]}
-[ -n "$FOLDER" ] || die "name a folder"
-mkdir -p "$FOLDER"
+[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "the version is <major>.<minor>.<patch>, not '$VERSION'"
+[ -d "$FOLDER" ] || die "name the folder of the archive"
 FOLDER=$(cd "$FOLDER" && pwd)
 UNSIGNED=JAGE-$VERSION-macos-unsigned.zip
 SIGNED=JAGE-$VERSION-macos.zip
+SECRETS=(MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD AC_API_KEY_P8 AC_API_KEY_ID AC_API_ISSUER_ID)
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 
 WORK=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/sign-mac.XXXXXX")
@@ -25,23 +24,9 @@ leave() { [ -z "$KEYCHAIN" ] || security delete-keychain "$KEYCHAIN" > /dev/null
 trap leave EXIT
 trap 'exit 1' HUP INT TERM
 
-sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
-sum_of() { awk -v name="$2" 'NF == 2 && $2 == name { rows++; sum = $1 } END { if (rows == 1) print sum }' "$1"; }
-is_draft() { [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" = true ] || die "the release $TAG is public already: its files stay as they are"; }
-
-# the unsigned archive out of the draft, and GitHub's statement that the release run of this tag made it
-load() {
-    local commit
-    is_draft
-    gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$FOLDER" --clobber --pattern "$UNSIGNED" --pattern SHA256SUMS --pattern attestation.json ||
-        die "the draft $TAG does not hold $UNSIGNED, SHA256SUMS and attestation.json. An archive that is signed already is not signed again"
-    [ "$(sha256 "$FOLDER/$UNSIGNED")" = "$(sum_of "$FOLDER/SHA256SUMS" "$UNSIGNED")" ] || die "$UNSIGNED is not the file SHA256SUMS names"
-    commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
-    gh attestation verify "$FOLDER/$UNSIGNED" --repo "$GITHUB_REPOSITORY" --bundle "$FOLDER/attestation.json" --deny-self-hosted-runners \
-        --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" --source-digest "$commit" --source-ref "refs/tags/$TAG"
-    printf '%s\n' "$commit" > "$FOLDER/commit"
-    say "$UNSIGNED is the file the release run of $TAG made from $commit"
-}
+intact() { (cd "$FOLDER" && shasum -a 256 --check --status "$UNSIGNED.sha256") || die "$UNSIGNED is not the file its checksum was taken from"; }
+# $1 goes out with its checksum, as every archive of the run does
+out() { mv "$1" "$FOLDER/signed/"; (cd "$FOLDER/signed" && shasum -a 256 "${1##*/}" | tee "${1##*/}.sha256"); }
 
 developer_id() { printf 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "%s"' "$1"; }
 signed_by() { codesign --verify --strict -R="$(developer_id "$1")" "$2" 2> /dev/null; }
@@ -63,8 +48,8 @@ packed_programs() {
 right_engine() {
     local about=$APP/Contents/Resources/engine/share/jage/engine.json commit
     commit=$(plutil -extract commit raw "$about")
-    [[ $commit =~ ^[0-9a-f]{12} ]] && [[ $(cat "$FOLDER/commit") == "$commit"* ]] && [ "$(plutil -extract version raw "$about")" = "$VERSION" ] ||
-        die "the engine in the archive is not version $VERSION of the commit the tag names"
+    [[ $commit =~ ^[0-9a-f]{12} ]] && [[ $(git -C "$HERE" rev-parse HEAD) == "$commit"* ]] && [ "$(plutil -extract version raw "$about")" = "$VERSION" ] ||
+        die "the engine in the archive is not version $VERSION of the commit this run builds"
 }
 
 signatures_hold() {
@@ -83,7 +68,8 @@ signatures_hold() {
 # The certificate goes into a keychain of this run alone, and the values leave the environment before any other program starts.
 take_secrets() {
     local password name
-    for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD AC_API_KEY_P8 AC_API_KEY_ID AC_API_ISSUER_ID; do
+    [[ $TEAM =~ ^[A-Z0-9]{10}$ ]] || die "the variable APPLE_TEAM is not the ten characters of the signing team"
+    for name in "${SECRETS[@]}"; do
         [ -n "${!name:-}" ] || die "the environment release-signing has no secret $name"
     done
     (umask 077; printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode > "$WORK/certificate.p12"; printf '%s' "$AC_API_KEY_P8" | base64 --decode > "$WORK/notary.p8")
@@ -97,7 +83,7 @@ take_secrets() {
     rm -f "$WORK/certificate.p12"
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$KEYCHAIN" > /dev/null
     security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
-    unset MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD AC_API_KEY_P8 AC_API_KEY_ID AC_API_ISSUER_ID
+    unset "${SECRETS[@]}"
     IDENTITY=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "\"Developer ID Application: .*($TEAM)\"" | awk '{ print $2 }' | sort -u || true)
     [ "$(printf '%s' "$IDENTITY" | grep -c .)" -eq 1 ] || die "the keychain holds not exactly one valid Developer ID Application certificate of team $TEAM"
     xcrun notarytool history "${LOGIN[@]}" --output-format json > /dev/null 2> "$WORK/said" || die "Apple does not take the login: $(said)"
@@ -115,6 +101,7 @@ sign() {
     # what the hardened runtime has to allow: .NET compiles while it runs, its libraries are Microsoft's, and macOS asks the app for the microphone
     local jit=com.apple.security.cs.allow-jit libraries=com.apple.security.cs.disable-library-validation microphone=com.apple.security.device.audio-input
     take_secrets
+    intact
 
     say "Unpacking $UNSIGNED"
     ditto -x -k "$FOLDER/$UNSIGNED" "$WORK/app"
@@ -189,25 +176,19 @@ sign() {
     else
         say "Gatekeeper is off on this machine, so it was not asked"
     fi
-    mkdir -p "$FOLDER/signed"
-    mv "$WORK/$SIGNED" "$FOLDER/signed/$SIGNED"
-    say "$(sha256 "$FOLDER/signed/$SIGNED")  $SIGNED"
+    out "$WORK/$SIGNED"
 }
 
-# The signed archive and the renewed list go in before the unsigned one goes out, so a run that breaks off can be done again.
-put() {
-    local file=$FOLDER/signed/$SIGNED old new
-    [ -f "$file" ] || die "no $SIGNED"
-    is_draft
-    gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$WORK" --pattern SHA256SUMS
-    old=$(sum_of "$WORK/SHA256SUMS" "$UNSIGNED") new=$(sha256 "$file")
-    [ -n "$old" ] && [ "$old" = "$(sum_of "$FOLDER/SHA256SUMS" "$UNSIGNED")" ] || die "the draft holds another Mac archive than the one that was signed"
-    mkdir "$WORK/renewed"
-    awk -v old="$UNSIGNED" -v row="$new  $SIGNED" '$2 == old { print row; next } { print }' "$WORK/SHA256SUMS" > "$WORK/renewed/SHA256SUMS"
-    gh release upload "$TAG" "$file" --repo "$GITHUB_REPOSITORY" --clobber
-    gh release upload "$TAG" "$WORK/renewed/SHA256SUMS" --repo "$GITHUB_REPOSITORY" --clobber
-    gh release delete-asset "$TAG" "$UNSIGNED" --repo "$GITHUB_REPOSITORY" --yes
-    cat "$WORK/renewed/SHA256SUMS"
+# a repository without a signing team, such as a fork: its release holds the archive as the build made it
+leave_unsigned() {
+    local name
+    for name in "${SECRETS[@]}"; do [ -z "${!name:-}" ] || die "there is a secret $name, and no variable APPLE_TEAM says whose signature it is for"; done
+    intact
+    cp "$FOLDER/$UNSIGNED" "$WORK/$UNSIGNED"
+    say "::warning::This repository has no variable APPLE_TEAM, so the Mac archive stays unsigned: $UNSIGNED"
+    out "$WORK/$UNSIGNED"
 }
 
-case $STEP in load|sign|put) "$STEP" ;; *) die "the step is load, sign or put, not '$STEP'" ;; esac
+[ -f "$FOLDER/$UNSIGNED" ] || die "$FOLDER holds no $UNSIGNED"
+mkdir "$FOLDER/signed"
+if [ -n "$TEAM" ]; then sign; else leave_unsigned; fi
