@@ -89,7 +89,7 @@ inline constexpr std::size_t kStoredImageHead = 28;
 [[nodiscard]] bool stored_image_shape(std::span<const std::uint8_t> head, std::uint64_t file_bytes, Image& out, TextureRole& role);
 // What shows for a texture that is missing, failed to import or is still importing: a magenta and black checker for colour, a flat normal, mid grey for data.
 [[nodiscard]] Image placeholder_image(TextureRole role);
-// Role from filename tokens (_n, _normal, _rough, _metal, _mask, _height, _emissive) with an override.
+// The role a file name says, by the table in texture_names.hpp; colour for a name without an ending of it.
 [[nodiscard]] TextureRole detect_role(std::string_view filename) noexcept;
 [[nodiscard]] std::string_view role_name(TextureRole r) noexcept;
 [[nodiscard]] bool parse_role(std::string_view name, TextureRole& out) noexcept;

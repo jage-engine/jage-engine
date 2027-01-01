@@ -7,6 +7,7 @@
 #include "jage/assets/sprite.hpp"
 #include "jage/assets/sprite_atlas.hpp"
 #include "jage/assets/texture.hpp"
+#include "jage/assets/texture_names.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/platform/file.hpp"
 
@@ -248,9 +249,21 @@ bool read_texture_image(const Database& db, AssetId id, Image& out, TextureRole&
     return false;
 }
 
+namespace {
+// The settings' version, and a bit for a name that an earlier importer took for colour: its texture imports again.
+std::uint32_t named_texture_key_version(const core::json::Value* settings, std::string_view path) noexcept {
+    constexpr std::uint32_t kNamedRole = 1u << 28;
+    static_assert(kSpriteTableVersion < kNamedRole);
+    const auto* role = settings ? settings->find(texture_keys::role) : nullptr;
+    TextureRole given{};
+    const bool own_role = sprite_mode_of(settings) != SpriteMode::None || (role && role->type() == core::json::Type::String && parse_role(role->as_string(), given));
+    return texture_key_version(settings) | (!own_role && texture_name_was_color(path) ? kNamedRole : 0u);
+}
+}  // namespace
+
 void register_texture_importer() {
     Importer texture{"texture", {".png", ".jpg", ".jpeg", ".tga", ".hdr", ".exr", ".tif", ".tiff", ".bmp"}, kTextureImporterVersion, Kind::Texture, &import_texture};
-    texture.key_version = &texture_key_version;
+    texture.key_version = &named_texture_key_version;
     register_importer(std::move(texture));
 }
 

@@ -292,7 +292,7 @@ struct Importer {
     DependenciesFn dependencies = nullptr;    // the files an import of this path reads besides its source, present or not: they key the first import before it has run
     bool path_in_key = false;                 // the project-relative path is an input of the import (a name taken from the file name)
     std::vector<std::string> settings_files = {};  // file names, anywhere in the assets folder, that only configure imports: dependencies, never assets
-    std::uint32_t (*key_version)(const core::json::Value* settings) = nullptr;  // not 0: a version of what these settings make, mixed into the import key
+    std::uint32_t (*key_version)(const core::json::Value* settings, std::string_view path) = nullptr;  // not 0: a version of what these settings and the name make, mixed into the import key
     std::uint32_t (*path_key_version)(std::string_view path) = nullptr;         // the same for what the path alone decides, for an importer without key_version
 };
 // The importer's key_version for these settings and this path; 0 without a hook.

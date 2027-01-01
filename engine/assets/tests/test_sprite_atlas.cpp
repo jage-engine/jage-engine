@@ -431,7 +431,7 @@ JAGE_TEST(sprite, an_atlas_derives_from_its_project_and_a_sprite_claimed_twice_f
     if (texture != nullptr) {
         const a::Importer original = *texture;
         a::Importer stepped = original;
-        stepped.key_version = [](const j::Value* settings) -> std::uint32_t { return settings != nullptr && settings->find("sprite_mode") != nullptr ? 7u : 0u; };
+        stepped.key_version = [](const j::Value* settings, std::string_view) -> std::uint32_t { return settings != nullptr && settings->find("sprite_mode") != nullptr ? 7u : 0u; };
         a::register_importer(stepped);
         {
             a::Database stepped_db(root);

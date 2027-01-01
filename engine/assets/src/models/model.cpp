@@ -1033,7 +1033,7 @@ void resolve_images(const Model& m, const ImportInput& in, const ModelImportSett
     }
 }
 
-std::uint32_t model_key_version(const core::json::Value*) {
+std::uint32_t model_key_version(const core::json::Value*, std::string_view) {
     std::uint32_t version = 0;
     (void)registered_model_rig_check(&version);
     return version;

@@ -2457,7 +2457,7 @@ bool Database::set_issues(std::string_view path, std::string_view tool, std::spa
 std::vector<ChangeEvent> Database::take_events() { std::vector<ChangeEvent> out = std::move(events_); events_.clear(); return out; }
 
 std::uint32_t import_key_version(const Importer& importer, const core::json::Value* settings, std::string_view path) noexcept {
-    return importer.key_version != nullptr ? importer.key_version(settings) : importer.path_key_version != nullptr ? importer.path_key_version(path) : 0u;
+    return importer.key_version != nullptr ? importer.key_version(settings, path) : importer.path_key_version != nullptr ? importer.path_key_version(path) : 0u;
 }
 core::Sha256 import_key(const Importer& imp, const core::Sha256& content, const core::json::Value& settings, std::string_view path) {
     DerivationKey k;

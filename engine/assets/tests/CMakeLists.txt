@@ -1,4 +1,4 @@
-add_executable(jage_assets_tests test_assets.cpp test_astc.cpp test_etc2.cpp test_packages.cpp test_textures.cpp test_sprite.cpp test_sprite_atlas.cpp test_malformed_images.cpp test_texture_derive.cpp test_models.cpp test_vox.cpp test_light_profile.cpp test_audio.cpp test_speech.cpp test_fonts.cpp test_font_variation.cpp test_vector.cpp test_vector_mesh.cpp test_svg_real_world.cpp test_app_icon.cpp test_svg_masking.cpp test_svg_filters.cpp test_svg_css_levels.cpp test_svg_effects.cpp test_svg_stack.cpp test_mesh_derive.cpp test_level_normals.cpp test_model_export.cpp test_impostor.cpp test_library.cpp test_digests.cpp test_cache_server.cpp test_cache_use.cpp test_acceptance.cpp test_fbx_malformed.cpp test_obj.cpp main.cpp test_gltf_malformed.cpp test_font_malformed.cpp test_library_malformed.cpp test_blob_malformed.cpp test_hlod.cpp test_texture_file.cpp test_glyph_pages.cpp test_download.cpp test_impulse_response.cpp)
+add_executable(jage_assets_tests test_assets.cpp test_astc.cpp test_etc2.cpp test_packages.cpp test_textures.cpp test_texture_set.cpp test_sprite.cpp test_sprite_atlas.cpp test_malformed_images.cpp test_texture_derive.cpp test_models.cpp test_vox.cpp test_light_profile.cpp test_audio.cpp test_speech.cpp test_fonts.cpp test_font_variation.cpp test_vector.cpp test_vector_mesh.cpp test_svg_real_world.cpp test_app_icon.cpp test_svg_masking.cpp test_svg_filters.cpp test_svg_css_levels.cpp test_svg_effects.cpp test_svg_stack.cpp test_mesh_derive.cpp test_level_normals.cpp test_model_export.cpp test_impostor.cpp test_library.cpp test_digests.cpp test_cache_server.cpp test_cache_use.cpp test_acceptance.cpp test_fbx_malformed.cpp test_obj.cpp main.cpp test_gltf_malformed.cpp test_font_malformed.cpp test_library_malformed.cpp test_blob_malformed.cpp test_hlod.cpp test_texture_file.cpp test_glyph_pages.cpp test_download.cpp test_impulse_response.cpp)
 if(TARGET jage_assets_astc)
     jage_link_whole_archives(jage_assets_tests jage_assets_astc)  # the ASTC encoder registers itself
 endif()
@@ -65,6 +65,7 @@ foreach(t simplify meshlets mesh_derive impostor hlod)
     set_tests_properties(assets.mesh.${t} PROPERTIES ENVIRONMENT "JAGE_ASSETS_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 # sprite sub-assets of textures in sprite mode (manual 46)
+add_test(NAME assets.texture_names COMMAND jage_assets_tests texture_names)
 add_test(NAME assets.sprite COMMAND jage_assets_tests sprite)
 add_test(NAME assets.digest COMMAND jage_assets_tests digest)
 set_tests_properties(assets.digest PROPERTIES ENVIRONMENT "JAGE_ASSETS_FIXTURES=${CMAKE_CURRENT_SOURCE_DIR}/fixtures")

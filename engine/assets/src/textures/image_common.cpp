@@ -168,22 +168,4 @@ bool parse_role(std::string_view name, TextureRole& out) noexcept {
     return false;
 }
 
-TextureRole detect_role(std::string_view filename) noexcept {
-    std::string stem(filename);
-    const std::size_t slash = stem.find_last_of('/');
-    if (slash != std::string::npos) stem = stem.substr(slash + 1);
-    const std::size_t dot = stem.find_last_of('.');
-    if (dot != std::string::npos) stem = stem.substr(0, dot);
-    for (char& c : stem) c = static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c);
-    auto ends = [&](std::string_view t) { return stem.size() >= t.size() && stem.compare(stem.size() - t.size(), t.size(), t) == 0; };
-    if (ends("_n") || ends("_nrm") || ends("_normal") || ends("_nor") || ends("_norm")) return TextureRole::Normal;
-    if (ends("_r") || ends("_rough") || ends("_roughness")) return TextureRole::Roughness;
-    if (ends("_m") || ends("_metal") || ends("_metallic") || ends("_metalness")) return TextureRole::Metallic;
-    if (ends("_mask") || ends("_orm") || ends("_ao") || ends("_occlusion") || ends("_mra")) return TextureRole::Mask;
-    if (ends("_h") || ends("_height") || ends("_disp") || ends("_displacement")) return TextureRole::Height;
-    if (ends("_e") || ends("_emissive") || ends("_emission") || ends("_glow")) return TextureRole::Emissive;
-    if (ends("_data") || ends("_lut") || ends("_flow")) return TextureRole::Data;
-    return TextureRole::Color;
-}
-
 }  // namespace jage::assets
