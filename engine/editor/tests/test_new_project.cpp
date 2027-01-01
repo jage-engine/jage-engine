@@ -240,7 +240,7 @@ JAGE_TEST(new_project, a_title_stands_as_typed_where_a_person_reads_it_and_the_c
     JAGE_CHECK(ed::new_project(party, "", "coop", error) && ed::new_project(menus, "", "empty", error, true));
     if (!error.empty()) { std::printf("    %s\n", error.c_str()); return; }
     JAGE_CHECK(member(p::join(party, "project.json"), {"settings", "player", "usage", "microphone"}).starts_with(title + " sends your voice"));
-    JAGE_CHECK(has(text_of(p::join(party, "source/Party.cs")), "\"" + quoted + " - \"") && has(text_of(p::join(party, "assets/ui/menus/main.xml")), label(title)));
+    JAGE_CHECK(has(text_of(p::join(party, "source/Party.cs")), ": \"" + quoted + "\";") && has(text_of(p::join(party, "assets/ui/menus/main.xml")), label(title)));
     for (const char* file : {"assets/ui/menus/main.xml", "assets/ui/menus/loading.xml"}) JAGE_CHECK(has(text_of(p::join(menus, file)), label(title)));
     JAGE_CHECK(member(p::join(menus, "assets/ui/credits.json"), {"title"}) == title && has(text_of(p::join(menus, "source/Menus.cs")), "namespace PferdePonys"));
 }
