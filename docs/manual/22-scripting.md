@@ -712,6 +712,7 @@ The generator reads the attribute from the game's assembly and every assembly it
 - `JAGE_ABI_WORLD_TEXT` adds `ui_world_text_set` and `ui_world_text_measure` in rows 983 and 984. The prefix hash through row 984 is `0xf5077e7b95781998`.
 - Appended: `JAGE_ABI_LIGHTING`, row 985, `abi_prefix_hash(985)` `0x5416ab72d5fa26d7`: `render_refresh_lighting` says that the light changed at once, in a world box of six doubles or everywhere, C# `Application.RefreshLighting` (chapter 15, "The light changes at once"). Without a renderer it does nothing. Edit Mode allows it.
 - Appended: `JAGE_ABI_PEN_TABLET`, row 996, `abi_prefix_hash(996)` `0x2a3d471296faaf03`: `input_tablet_snapshot(tablet, text)` gives the key and the name of `JagePenState.tablet` as one owned text with a line end between them, C# `Pen.Tablet` ("Touch and pen input in game code" below). Edit Mode permits it.
+- `JAGE_ABI_DAYLIGHT` appends row 997 after `input_tablet_snapshot`, with `abi_prefix_hash(997)` equal to `0xe9908bde8b8da56c`. The read-only `sky_daylight` query writes sunrise, sunset and noon height to three floats. Its return is 0 without a Sky, 1 for two crossings, 2 for polar day and 3 for polar night (chapter 38).
 
 ### Player reporting
 

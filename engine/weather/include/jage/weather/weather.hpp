@@ -113,13 +113,12 @@ struct WeatherWay {
 
 struct TextureAssetTag { static constexpr std::string_view name = "texture"; };
 
-// The world's sky: one entity carries it. Time of day is derived from the step counter, never written: the sun rises at 06:00 in
-// the east (azimuth + 90 degrees), culminates at `sun_peak_elevation` and sets at 18:00 in the west; the moon lags it by its phase.
+// The step clock repeats the chosen day on a free arc or at a real place.
 struct Sky {
     float time_of_day = 10;            // hours at step 0
     float day_length_minutes = 0;      // real minutes of a 24 hour day; 0: the sky holds the authored hour
     float sun_azimuth = 0;             // degrees: turns the whole arc about +y
-    float sun_peak_elevation = 55;     // degrees at noon (the latitude in one number)
+    float sun_peak_elevation = 55;     // degrees at noon on the free arc
     float sun_illuminance = 110000;    // lux on a surface facing the sun above the atmosphere
     float sun_angular_diameter = 0.53f;  // degrees
     float moon_illuminance = 0.313f;   // lux of the full moon above the atmosphere (Schaefer 1993); the phase dims it
@@ -143,6 +142,11 @@ struct Sky {
     float moon_disc_white = 0;         // above 0: the disc's brightest point in multiples of the exposure's white, in place of moon_disc
     schema::AssetRef<TextureAssetTag> moon_face{};  // the face across the disc, north up, white its brightest; none: the built-in maria
     float moon_sky = 1;                // the moon's share of the sky's, the haze's and the fog's scattering; its light on the ground stays
+    bool sun_by_location = false;
+    float latitude = 0;               // degrees north
+    std::int32_t day_of_year = 80;    // 1 January is 1, no leap day
+    float north_degrees = 0;          // from -z towards +x
+    bool mirror_east = false;         // east is left when looking north
 };
 
 // The snow lying in the world (manual 38, "Lying snow"): one entity carries it. It lies by itself on whatever looks up and takes it.
@@ -352,6 +356,14 @@ struct WindWay {
 [[nodiscard]] double hours_at(const Sky& sky, std::uint64_t step, std::uint32_t base_hz);
 // The share of cloud_day_rise at an hour: 0 from 04:00 to 07:00, 1 at 15:00
 [[nodiscard]] float cloud_day_share(double hours);
+enum class SolarDay { Normal, PolarDay, PolarNight };
+struct Daylight {
+    double sunrise = 6, sunset = 18;  // solar hours, both -1 without a crossing
+    double noon_height = 0;           // degrees
+    SolarDay state = SolarDay::Normal;
+    [[nodiscard]] const char* name() const { return state == SolarDay::PolarDay ? "polar_day" : state == SolarDay::PolarNight ? "polar_night" : "normal"; }
+};
+[[nodiscard]] Daylight daylight(const Sky& sky);
 [[nodiscard]] Vec3 sun_direction(const Sky& sky, double hours);
 [[nodiscard]] Vec3 moon_direction(const Sky& sky, double hours);
 // The moon's phase angle (sun, moon and earth) in radians from the two directions: 0 full, pi new

@@ -4755,10 +4755,16 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     vec("_Cloud", clouds_off ? 0.0f : sh.coverage, clouds_off ? 0.0f : sh.density, static_cast<float>(sh.drift[0] - sh.flat_origin[0]), static_cast<float>(sh.drift[1] - sh.flat_origin[1]));  // _RenderOrigin holds the world's origin
     vec("_MoonDirection", f.moon.x, f.moon.y, f.moon.z, moon_angular_diameter(sky) * static_cast<float>(kPi) / 360.0f);
     // the stars turn with the day about the axis the sun's arc turns about
-    const double pk = static_cast<double>(sky.sun_peak_elevation) * kPi / 180.0, azr = static_cast<double>(sky.sun_azimuth) * kPi / 180.0;
-    const double ax = std::sin(pk) * std::sin(azr), ay = std::cos(pk), az2 = std::sin(pk) * std::cos(azr);
-    m.colors["_StarAxis"] = {static_cast<float>(ax), static_cast<float>(ay), static_cast<float>(az2), 0};
-    const Vec3 star_axis{static_cast<float>(ax), static_cast<float>(ay), static_cast<float>(az2)};
+    Vec3 star_axis;
+    if (sky.sun_by_location) {
+        const double lat = static_cast<double>(sky.latitude) * kPi / 180, north = static_cast<double>(sky.north_degrees) * kPi / 180;
+        star_axis = {static_cast<float>(dm::cos(lat) * dm::sin(north)), static_cast<float>(dm::sin(lat)), static_cast<float>(-dm::cos(lat) * dm::cos(north))};
+    } else {
+        const double pk = static_cast<double>(sky.sun_peak_elevation) * kPi / 180.0, azr = static_cast<double>(sky.sun_azimuth) * kPi / 180.0;
+        const double ax = std::sin(pk) * std::sin(azr), ay = std::cos(pk), az2 = std::sin(pk) * std::cos(azr);
+        star_axis = {static_cast<float>(ax), static_cast<float>(ay), static_cast<float>(az2)};
+    }
+    m.colors["_StarAxis"] = {star_axis.x, star_axis.y, star_axis.z, 0};
     // the Milky Way's texture lives while it draws: made when it turns on or the stars' axis turns, gone when it turns off
     if (!milky_way && milky_way_ != 0) { (void)r.destroy_texture(milky_way_); milky_way_ = 0; m.textures.erase("_MilkyWay"); }
     if (milky_way && milky_way_ == 0) {
@@ -4780,7 +4786,7 @@ void SkySource::begin_frame(rn::Renderer& r, ecs::World& world, const rn::Render
     }
     if (milky_way_ != 0) m.textures["_MilkyWay"] = rn::Renderer::texture_reference(milky_way_);
     stats_.milky_way_bytes = milky_way_ != 0 ? kMilkyWaySize * kMilkyWaySize : 0u;
-    m.floats["_StarAngle"] = static_cast<float>(std::fmod(f.hours * 15.0, 360.0));
+    m.floats["_StarAngle"] = static_cast<float>(std::fmod(f.hours * (sky.sun_by_location && !sky.mirror_east ? -15.0 : 15.0), 360.0));
     const bool under = sh.volumetric && sh.cloud_fade < 1;  // the layer under the volumetric clouds while they fade in
     const float fading = under ? std::max(sh.cloud_fade, 1e-3f) : 0.0f;
     m.floats["_CloudMode"] = sh.layer || under ? 1.0f : 0.0f;

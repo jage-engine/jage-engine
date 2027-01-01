@@ -121,14 +121,19 @@ The template already has a sky. The `Environment` in `scenes/main/scene.json` us
 |---|---|
 | `time_of_day` | The hour at the start, from 0 to 24. |
 | `day_length_minutes` | Real minutes for a whole day. `0` holds the hour you set. |
-| `sun_azimuth` | Turns the whole path of the sun about the up axis, in degrees. |
+| `sun_by_location` | **Real Place** places the sun by date and latitude. Leave it off for a free arc. |
+| `latitude`, `day_of_year` | Degrees north (negative south) and day 1 to 365. The date repeats at midnight. |
+| `north_degrees`, `mirror_east` | North turns from -Z towards +X. Use **East is Left** for a mirrored scene. |
+| `sun_azimuth` | Turns the free arc about the up axis, in degrees. |
 | `sun_peak_elevation` | The sun's height at noon, in degrees. A low value suits a place far from the equator. |
 | `turbidity` | Haze. A higher value gives more haze. |
 | `night_sky` | Stars, the Milky Way and the glow of the night sky. |
 | `moon_disc_white` | How bright the brightest point of the moon may be, compared with white on screen. `0.5` shows its dark seas at night, at every phase. `0` leaves the real brightness. |
 | `moon_sky` | How much of the moonlight the sky scatters, from `0` to `1`. A lower value darkens the sky around the moon. The light on the ground stays. |
 
-In the running game, a `Sky` sets the direction, colour and brightness of the light it aims. That light's own rotation then no longer decides where the sun is. Change `time_of_day` and `sun_azimuth` instead.
+In the running game, a `Sky` sets the direction, colour and brightness of the light it aims. That light's own rotation then no longer decides where the sun is. Change `time_of_day` and, on the free arc, `sun_azimuth`.
+
+Try **Real Place** at latitude 47.3 on day 172. Set the time to 12 and north to 0. The sun stands in the south, towards +Z. Select the Sky to check the compass. The Inspector shows sunrise and sunset in solar time.
 
 Press Play to see a day pass when you set `day_length_minutes` to a small number such as `2`.
 

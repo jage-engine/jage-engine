@@ -193,8 +193,10 @@ RegionBlend RegionBlend::quantized() const {
 void RegionBlend::apply(Sky& sky) const {
     compose(*this, [&](const EnvironmentRegion& r, double t) {
         sky.time_of_day = arc(sky.time_of_day, r.time_of_day, t, 24);
-        sky.sun_azimuth = arc(sky.sun_azimuth, r.sun_azimuth, t, 360);
-        sky.sun_peak_elevation = mix(sky.sun_peak_elevation, r.sun_peak_elevation, t);
+        if (!sky.sun_by_location) {
+            sky.sun_azimuth = arc(sky.sun_azimuth, r.sun_azimuth, t, 360);
+            sky.sun_peak_elevation = mix(sky.sun_peak_elevation, r.sun_peak_elevation, t);
+        }
         sky.turbidity = mix(sky.turbidity, r.turbidity, t);
         sky.rayleigh = mix(sky.rayleigh, r.rayleigh, t);
         sky.ozone = mix(sky.ozone, r.ozone, t);

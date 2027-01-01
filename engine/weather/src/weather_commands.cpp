@@ -424,7 +424,7 @@ RenderCommand g_render_command = nullptr;
 LandCommand g_land_command = nullptr;
 
 int cmd_weather(std::span<const std::string_view> args) {
-    if (args.empty()) { std::printf("usage: jage weather resolve [--preset p] [--target p] [--seconds s] [--at s] [--sun-light-scale s] [--place x,z] [--gust-size m] | rain [--preset p] [--cover c] [--rain r] [--type t] [--source clouds|everywhere] [--wind s] [--direction deg] [--seed n] [--at s] [--x m] [--y m] [--z m] | sky [--hour h] [--peak deg] [--ev100 ev] [--fog d] [--rain r] [--fog-layer d] [--layer-height m] [--layer-albedo a] [--altitude m] [--turbidity t] [--rayleigh r] [--ozone o] [--aerosol-height m] [--aerosol-g g] [--aerosol-albedo a] [--aerosol-tint r,g,b] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] | land <project> --world <name> [--at s] | probe | zones [--zones n] | fog-layer | capture --out dir [--hours 6,10,12,18,21] [--weather clear,overcast,rain,storm] [--width w --height h] [--tier layer|volumetric] [--zones n] [--fog-layer d] [--layer-height m] [--camera-height m,...] [--camera view|sun,...]\n"); return 2; }
+    if (args.empty()) { std::printf("usage: jage weather resolve [--preset p] [--target p] [--seconds s] [--at s] [--sun-light-scale s] [--place x,z] [--gust-size m] | rain [--preset p] [--cover c] [--rain r] [--type t] [--source clouds|everywhere] [--wind s] [--direction deg] [--seed n] [--at s] [--x m] [--y m] [--z m] | sky [--hour h] [--peak deg] [--latitude deg] [--day-of-year n] [--north-degrees deg] [--mirror-east] [--ev100 ev] [--fog d] [--rain r] [--fog-layer d] [--layer-height m] [--layer-albedo a] [--altitude m] [--turbidity t] [--rayleigh r] [--ozone o] [--aerosol-height m] [--aerosol-g g] [--aerosol-albedo a] [--aerosol-tint r,g,b] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] | land <project> --world <name> [--at s] | probe | zones [--zones n] | fog-layer | capture --out dir [--hours 6,10,12,18,21] [--weather clear,overcast,rain,storm] [--width w --height h] [--tier layer|volumetric] [--zones n] [--fog-layer d] [--layer-height m] [--camera-height m,...] [--camera view|sun,...]\n"); return 2; }
     const std::string_view sub = args[0];
     const std::span<const std::string_view> rest = args.subspan(1);
     if (sub == "resolve") {
@@ -495,6 +495,19 @@ int cmd_weather(std::span<const std::string_view> args) {
         double hour = 12, moon_phase = static_cast<double>(sky.moon_phase);
         float altitude = 2;
         const detail::NumericOptions numbers{rest};
+        const auto has = [&](std::string_view key) { return std::find(rest.begin(), rest.end(), key) != rest.end(); };
+        sky.sun_by_location = has("--latitude");
+        sky.mirror_east = has("--mirror-east");
+        if (!numbers.read("--latitude", sky.latitude) || !numbers.read("--day-of-year", sky.day_of_year) ||
+            !numbers.read("--north-degrees", sky.north_degrees)) return 2;
+        if (!sky.sun_by_location && (sky.mirror_east || has("--day-of-year") || has("--north-degrees"))) {
+            std::printf("supply --latitude for the sun at a real place\n");
+            return 2;
+        }
+        if (sky.latitude < -90 || sky.latitude > 90 || sky.day_of_year < 1 || sky.day_of_year > 365 || std::abs(sky.north_degrees) > 360) {
+            std::printf("--latitude takes -90 to 90, --day-of-year 1 to 365 and --north-degrees -360 to 360\n");
+            return 2;
+        }
         if (!numbers.read("--peak", sky.sun_peak_elevation) || !numbers.read("--ev100", sky.exposure_ev100) ||
             !numbers.read("--hour", hour) || !numbers.read("--turbidity", sky.turbidity) ||
             !numbers.read("--rayleigh", sky.rayleigh) || !numbers.read("--ozone", sky.ozone) ||
@@ -540,7 +553,9 @@ int cmd_weather(std::span<const std::string_view> args) {
         const bool lit_sun = sun.y > 0.0f && peak > 1e-12f;
         const Vec3 light_color = lit_sun ? Vec3{ts.x / peak, ts.y / peak, ts.z / peak} : Vec3{1.0f, 1.0f, 1.0f};
         const double light_intensity = lit_sun ? static_cast<double>(peak) * static_cast<double>(sky.sun_illuminance) : 0.0;
-        print(Value(Object{{"hour", Value(hour)}, {"altitude", Value(static_cast<double>(altitude))}, {"sun", vec(sun)}, {"sun_transmittance", vec(ts)},
+        const Daylight day = daylight(sky);
+        print(Value(Object{{"hour", Value(hour)}, {"daylight", Value(std::string(day.name()))}, {"sunrise", Value(day.sunrise)},
+                           {"noon_height", Value(day.noon_height)}, {"sunset", Value(day.sunset)}, {"altitude", Value(static_cast<double>(altitude))}, {"sun", vec(sun)}, {"sun_transmittance", vec(ts)},
                            {"light_intensity", Value(light_intensity)}, {"light_color", vec(light_color)},
                            {"fog_layer_transmittance", Value(std::exp(-atm.fog_layer * fog_layer_column(atm, static_cast<double>(altitude), sun)))},
                            {"ground_illuminance_lux", Value(direct)}, {"sky_illuminance_lux", Value(diffuse)}, {"illuminance_lux", Value(direct + diffuse)},
@@ -645,13 +660,13 @@ void register_land_command(LandCommand command) noexcept { g_land_command = comm
 }  // namespace jage::weather
 
 JAGE_COMMAND("weather", "weather", "the weather and the sky: a resolved weather along a transition, the sky's photometric values and directional light_intensity and light_color at an hour, whether a world's clouds reach its mountains, the deterministic probe, the weather zones' probe and cost, the fog layer's probe, the sky and weather stills of the renderer on the boxes or the world stage with named views, paths, off-states and contact sheets, and a day cycle's frame times through the player's frame loop",
-             "resolve [--preset p] [--target p] [--seconds s] [--at s] [--sun-light-scale s] [--place x,z] [--gust-size m] | rain [--preset p] [--cover c] [--rain r] [--type t] [--source clouds|everywhere] [--wind s] [--direction deg] [--seed n] [--at s] [--x m] [--y m] [--z m] | sky [--hour h] [--peak deg] [--ev100 ev] [--fog d] [--rain r] [--fog-layer d] [--layer-height m] [--layer-albedo a] [--altitude m] [--turbidity t] [--rayleigh r] [--ozone o] [--aerosol-height m] [--aerosol-g g] [--aerosol-albedo a] [--aerosol-tint r,g,b] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] | land <project> --world <name> [--at s] | probe | zones [--zones n] | fog-layer | capture --out dir [--stage boxes|world] [--seed n] [--camera stage|horizon|lookup-45|lookup-90|above-600|above-2600|above-3600|above-8000|forest|interior|sun|all,...] [--pitch deg] [--yaw deg] [--camera-height m,...] [--hours noon|low|night|h,...] [--weather clear|scattered|overcast|rain|storm,...] [--quality auto|low|medium|high,...] [--tier layer|volumetric|off] [--post on|off] [--exposure auto|ev] [--off clouds|fog|tier|night|milky-way|stars|shafts|detail|near|alto|cirrus|far-deck|cloud-shadows,...] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] [--path move|fly|walk|tilt|stand] [--sequence n] [--motion] [--sheet] [--width w --height h] [--frames n] [--seconds s] [--zones n] [--fog-layer d] [--layer-height m] [--coverage c] [--cloud-altitude m] [--cloud-thickness m] | cycle [--stage boxes|world] [--quality auto|low|medium|high] [--hours h] [--speed s] [--fps f] [--width w --height h] [--transition-at h] [--transition-hours h] [--gpu-tables on|off] [--prefetch on|off] [--profile-over ms]", &jage::weather::cmd_weather, None,
-             {.values = "preset target seconds at sun-light-scale place gust-size cover rain type source wind direction seed x y z hour peak ev100 fog fog-layer "
+             "resolve [--preset p] [--target p] [--seconds s] [--at s] [--sun-light-scale s] [--place x,z] [--gust-size m] | rain [--preset p] [--cover c] [--rain r] [--type t] [--source clouds|everywhere] [--wind s] [--direction deg] [--seed n] [--at s] [--x m] [--y m] [--z m] | sky [--hour h] [--peak deg] [--latitude deg] [--day-of-year n] [--north-degrees deg] [--mirror-east] [--ev100 ev] [--fog d] [--rain r] [--fog-layer d] [--layer-height m] [--layer-albedo a] [--altitude m] [--turbidity t] [--rayleigh r] [--ozone o] [--aerosol-height m] [--aerosol-g g] [--aerosol-albedo a] [--aerosol-tint r,g,b] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] | land <project> --world <name> [--at s] | probe | zones [--zones n] | fog-layer | capture --out dir [--stage boxes|world] [--seed n] [--camera stage|horizon|lookup-45|lookup-90|above-600|above-2600|above-3600|above-8000|forest|interior|sun|all,...] [--pitch deg] [--yaw deg] [--camera-height m,...] [--hours noon|low|night|h,...] [--weather clear|scattered|overcast|rain|storm,...] [--quality auto|low|medium|high,...] [--tier layer|volumetric|off] [--post on|off] [--exposure auto|ev] [--off clouds|fog|tier|night|milky-way|stars|shafts|detail|near|alto|cirrus|far-deck|cloud-shadows,...] [--moon-phase p] [--moon-diameter deg] [--moon-disc s] [--moon-disc-white w] [--moon-sky s] [--path move|fly|walk|tilt|stand] [--sequence n] [--motion] [--sheet] [--width w --height h] [--frames n] [--seconds s] [--zones n] [--fog-layer d] [--layer-height m] [--coverage c] [--cloud-altitude m] [--cloud-thickness m] | cycle [--stage boxes|world] [--quality auto|low|medium|high] [--hours h] [--speed s] [--fps f] [--width w --height h] [--transition-at h] [--transition-hours h] [--gpu-tables on|off] [--prefetch on|off] [--profile-over ms]", &jage::weather::cmd_weather, None,
+             {.values = "preset target seconds at sun-light-scale place gust-size cover rain type source wind direction seed x y z hour peak latitude day-of-year north-degrees ev100 fog fog-layer "
                           "layer-height layer-albedo altitude turbidity rayleigh ozone aerosol-height aerosol-g aerosol-albedo aerosol-tint moon-phase moon-diameter "
                           "moon-disc moon-disc-white moon-sky world zones stage camera pitch yaw camera-height hours weather quality tier post exposure off path sequence "
                           "width height frames coverage cloud-altitude cloud-thickness speed fps transition-at transition-hours gpu-tables prefetch profile-over",
               .paths = "out",
-              .flags = "motion sheet"});
+              .flags = "motion sheet mirror-east"});
 JAGE_TEST_SCENE_PROBE("sky", "weather", &jage::weather::probe_weather);
 JAGE_TEST_SCENE_PROBE("weather_zones", "weather", &jage::weather::probe_zones);
 JAGE_TEST_SCENE_PROBE("fog_layer", "weather", &jage::weather::probe_fog_layer);

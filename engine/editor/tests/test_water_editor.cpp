@@ -52,6 +52,52 @@ struct Open {
 
 }  // namespace
 
+JAGE_TEST(water, a_real_place_shows_the_day_and_preserves_the_free_arc) {
+    Open o("solar-day");
+    const auto initial = o.run("sky.set", R"({"time_of_day":12,"sun_peak_elevation":37,"sun_azimuth":42})");
+    JAGE_CHECK(initial.ok && o.num(initial, "sunrise") == 6 && o.num(initial, "sunset") == 18);
+    const auto id = jage::scene::LocalId::parse(o.str(initial, "id"));
+    const auto place = o.run("sky.set", R"({"sun_by_location":true,"latitude":47.3,"day_of_year":172,"north_degrees":90,"mirror_east":true})");
+    JAGE_CHECK(place.ok && o.str(place, "daylight") == "normal" && std::abs(o.num(place, "noon_height") - 66.15205) < 0.001);
+    JAGE_CHECK(o.num(place, "sunrise") < 4.14 && o.num(place, "sunset") > 19.86);
+    JAGE_CHECK(place.value.find("sun_direction")->as_array()[0].as_double() < -0.4);
+    const auto info = o.run("water.info", "{}");
+    const auto* sky = info.value.find("sky");
+    JAGE_CHECK(sky != nullptr && sky->find("mirror_east")->as_bool() && sky->find("sun_by_location")->as_bool() &&
+               sky->find("day_of_year")->as_int() == 172 && sky->find("north_degrees")->as_double() == 90);
+    jage::ui::Document doc;
+    const auto inspect = [&] {
+        doc.root().clear_children();
+        const auto& data = o.s.active()->doc->find(id)->components.at("Sky");
+        ed::build_component_widgets(doc.root(), *jage::schema::find_type("Sky"), "Sky", data, nullptr, [](const ed::FieldRef&, const j::Value&, bool) {});
+    };
+    inspect();
+    JAGE_CHECK(doc.root().find("field-Sky-sun_by_location")->child(0)->text() == "Real Place");
+    JAGE_CHECK(doc.root().find("field-Sky-north_degrees")->child(0)->text() == "North");
+    JAGE_CHECK(doc.root().find("field-Sky-mirror_east")->child(0)->text() == "East is Left");
+    JAGE_CHECK(doc.root().find("sky-date")->text() == "21 June" && doc.root().find("sky-free-arc") != nullptr);
+    const auto text = doc.root().find("sky-daylight")->text();
+    JAGE_CHECK(text.find("Sunrise 04:08") != std::string::npos && text.find("Noon 66.2") != std::string::npos && text.find("Sunset 19:52") != std::string::npos);
+    for (const char* row : {"field-Sky-sun_peak_elevation", "field-Sky-sun_azimuth"}) {
+        const auto* field = doc.root().find(row);
+        JAGE_CHECK(!field->child(1)->enabled() && !field->child(2)->enabled());
+    }
+    JAGE_CHECK(!o.run("sky.set", R"({"day_of_year":0.5})").ok);
+    JAGE_CHECK(o.str(o.run("sky.set", R"({"latitude":90,"sun_azimuth":10})"), "daylight") == "polar_day");
+    inspect();
+    JAGE_CHECK(doc.root().find("sky-daylight")->text().starts_with("Polar day"));
+    JAGE_CHECK(o.str(o.run("sky.set", R"({"day_of_year":355,"sun_peak_elevation":5})"), "daylight") == "polar_night");
+    inspect();
+    JAGE_CHECK(doc.root().find("sky-daylight")->text().starts_with("Polar night"));
+    const auto back = o.run("sky.set", R"({"sun_by_location":false})");
+    JAGE_CHECK(back.ok && j::write(*back.value.find("sun_direction")) == j::write(*initial.value.find("sun_direction")));
+    inspect();
+    JAGE_CHECK(doc.root().find("sky-free-arc") == nullptr && doc.root().find("field-Sky-sun_azimuth")->child(1)->enabled());
+    JAGE_CHECK(o.run("edit.undo", "{}").ok);
+    inspect();
+    JAGE_CHECK(doc.root().find("sky-daylight")->text().starts_with("Polar night"));
+}
+
 JAGE_TEST(water, the_lake_tool_edits_one_ring_at_water_level_and_undo_restores_the_box) {
     Open o("outline");
     ed::McpServer mcp(o.s);

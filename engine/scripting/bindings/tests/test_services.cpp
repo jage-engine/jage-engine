@@ -8395,6 +8395,11 @@ JAGE_TEST(water, csharp_water_and_weather_equal_the_cpp_api) {
     const jage::ecs::Entity sky = cw.create<wt::Sky>();
     cw.get<wt::Sky>(sky)->time_of_day = 16.5f;
     cw.get<wt::Sky>(sky)->day_length_minutes = 2;
+    cw.get<wt::Sky>(sky)->sun_by_location = true;
+    cw.get<wt::Sky>(sky)->day_of_year = 172;
+    cw.get<wt::Sky>(sky)->latitude = 47.3f;
+    cw.get<wt::Sky>(sky)->north_degrees = 73;
+    cw.get<wt::Sky>(sky)->mirror_east = true;
     const jage::ecs::Entity zone = cw.create<jage::scene::Transform, wt::WeatherZone>();
     cw.get<jage::scene::Transform>(zone)->position = {300, 0, 0};
     wt::WeatherZone& z = *cw.get<wt::WeatherZone>(zone);
@@ -8454,6 +8459,8 @@ JAGE_TEST(water, csharp_water_and_weather_equal_the_cpp_api) {
     const wt::CloudOver low = wt::cloud_over(clouds.sky(), 300, 0), high = wt::cloud_over(clouds.sky(), 300, 0, 1), over = low.cloud || !high.cloud ? low : high;
     JAGE_CHECK(r.at("cloud_over") == std::string(over.cloud ? "True " : "False ") + bits(over.base) + " " + bits(over.top) + " " + bits(over.coverage) + " False");
     JAGE_CHECK(in_zone.fog_layer_density == 0.003f && at_edge.fog_layer_density > 0 && at_edge.fog_layer_density < 0.003f && in_zone.fog_layer_height == 120 && rw.fog_layer_albedo == 0.97f);
+    const wt::Daylight sunlight = wt::daylight(*cw.get_read<wt::Sky>(sky));
+    JAGE_CHECK(r.at("daylight") == bits(static_cast<float>(sunlight.sunrise)) + " " + bits(static_cast<float>(sunlight.sunset)) + " " + bits(static_cast<float>(sunlight.noon_height)) + " Normal");
     const double hours = wt::hours_at(*cw.get_read<wt::Sky>(sky), 900, 30);
     JAGE_CHECK(r.at("sky") == bits(static_cast<float>(hours)) + " " + vec(wt::sun_direction(*cw.get_read<wt::Sky>(sky), hours)) + " " + vec(wt::moon_direction(*cw.get_read<wt::Sky>(sky), hours)));
     // the river over an edge into the sea
@@ -8546,6 +8553,17 @@ JAGE_TEST(water, the_weather_rows_keep_their_ten_floats_and_the_fog_layer_is_a_r
     type = 7;
     JAGE_CHECK(api.weather_cloud_type(h, 450, 0, nullptr, &type) == 0 && api.weather_cloud_type(h, 450, 30, nullptr, nullptr) == 0 && type == 7);
     JAGE_CHECK(index("weather_cloud_type") < fns.size() && index("weather_cloud_type") > index("capture_event"));
+    float times[4] = {0, 0, 0, 123};
+    JAGE_CHECK(api.sky_daylight(sc::handle(bare), times) == 0);
+    const auto polar = bare.create<wt::Sky>();
+    auto& sky = *bare.get<wt::Sky>(polar);
+    sky.sun_by_location = true;
+    sky.latitude = 90;
+    sky.day_of_year = 172;
+    JAGE_CHECK(api.sky_daylight(sc::handle(bare), times) == 2 && times[0] == -1 && times[1] == -1 && times[2] > 23);
+    sky.day_of_year = 355;
+    JAGE_CHECK(api.sky_daylight(sc::handle(bare), times) == 3 && times[2] < -23 && times[3] == 123);
+    JAGE_CHECK(api.sky_daylight(sc::handle(bare), nullptr) == 0);
     // the clouds' heights: the zone's inside it, over a point the CPU's clouds, the land's highest ground
     z.cloud_altitude = 700;
     we.second_coverage = 0.3f;

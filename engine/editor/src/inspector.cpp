@@ -75,6 +75,7 @@
 #include "jage/ui/menu.hpp"
 #include "jage/ui/choices.hpp"
 #include "jage/vegetation/vegetation.hpp"
+#include "jage/weather/weather.hpp"
 
 namespace jage::editor {
 namespace {
@@ -252,6 +253,10 @@ ui::Element& field_row(ui::Element& parent, const FieldRef& f) {
     // the tooltip names the identifier the CLI, MCP and docs use, then the field's doc
     const std::string tip = std::string(f.field->name) + (f.field->doc.empty() ? std::string() : ": " + std::string(f.field->doc));
     label.set_attribute("tooltip", tip);
+    if (f.read_only && f.component == "Sky" && (f.path == "sun_azimuth" || f.path == "sun_peak_elevation")) {
+        row.set_enabled(false);
+        return row;
+    }
     FieldMenuContext& ctx = field_menu_ctx();
     if (ctx.session != nullptr && ctx.custom_menu && !f.component.empty() && !f.path.empty()) {
         Session* s_ptr = ctx.session;
@@ -1993,6 +1998,32 @@ void build_attributed_widgets(ui::Element& parent, const schema::Type& type, std
 }
 }  // namespace
 
+namespace {
+std::string solar_date(int day) {
+    constexpr int lengths[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    constexpr const char* months[] = {"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"};
+    int month = 0;
+    day = std::clamp(day, 1, 365);
+    while (day > lengths[month]) day -= lengths[month++];
+    return std::to_string(day) + " " + months[month];
+}
+
+std::string daylight_text(const weather::Sky& sky) {
+    const auto day = weather::daylight(sky);
+    const auto clock = [](double hour) {
+        const int minutes = static_cast<int>(hour * 60 + 0.5);
+        char text[16];
+        std::snprintf(text, sizeof text, "%02d:%02d", minutes / 60, minutes % 60);
+        return std::string(text);
+    };
+    char noon[40];
+    std::snprintf(noon, sizeof noon, "Noon %.1f degrees", day.noon_height);
+    if (day.state == weather::SolarDay::PolarDay) return std::string("Polar day. Sun up all day. ") + noon;
+    if (day.state == weather::SolarDay::PolarNight) return std::string("Polar night. Sun down all day. ") + noon;
+    return "Sunrise " + clock(day.sunrise) + "   " + noon + "   Sunset " + clock(day.sunset);
+}
+}  // namespace
+
 void build_component_widgets(ui::Element& parent, const schema::Type& type, std::string_view component, const Value& value, const Value* prefab_value, const FieldCommit& commit, std::string_view prefix, std::span<const Value* const> others, scene::WorldSpace space) {
     ensure_registered();
     if (has_inspector_attributes(type)) {
@@ -2000,10 +2031,37 @@ void build_component_widgets(ui::Element& parent, const schema::Type& type, std:
         if (prefix.empty()) parent.visit([](ui::Element& e) { if (e.type() == "TextField" && (e.has_class("jage-field__value") || e.has_class("jage-axis__value"))) e.set_attribute("is-delayed", "true"); });
         return;
     }
+    const bool solar = type.name == "Sky" && prefix.empty();
+    weather::Sky sky;
+    const auto location_label = [](std::string_view field) -> const char* {
+        if (field == "sun_by_location") return "Real Place";
+        if (field == "latitude") return "Latitude";
+        if (field == "day_of_year") return "Day of Year";
+        if (field == "north_degrees") return "North";
+        return nullptr;
+    };
+    if (solar) {
+        std::vector<schema::Issue> issues;
+        (void)schema::from_json(type, value, &sky, issues, scene::scene_ref_codec());
+        const Value settings = schema::to_json(type, &sky, scene::scene_ref_codec());
+        for (const auto& field : type.fields) {
+            const char* label = location_label(field.name);
+            if (label == nullptr) continue;
+            build_field_row(parent, field, component, settings, prefab_value, commit, prefix, others, label, false);
+            if (field.name == "day_of_year" && others.empty()) {
+                if (ui::Element* row = parent.find("field-Sky-day_of_year"))
+                    add_child(*row, "Label", "sky-date", "jage-hint", solar_date(sky.day_of_year));
+            }
+        }
+    }
+    const bool lock_arc = solar && (sky.sun_by_location || std::ranges::any_of(others, [](const Value* other) {
+        const Value* on = other != nullptr ? other->find("sun_by_location") : nullptr;
+        return on != nullptr && on->as_bool();
+    }));
     std::string_view active_group;
     ui::Element* target = &parent;
     for (const schema::Field& field : type.fields) {
-        if (field.hidden || !shown_now(field, value)) continue;
+        if (field.hidden || !shown_now(field, value) || (solar && location_label(field.name) != nullptr)) continue;
         if (field.group != active_group) {
             active_group = field.group;
             if (active_group.empty()) {
@@ -2022,6 +2080,10 @@ void build_component_widgets(ui::Element& parent, const schema::Type& type, std:
         f.value = v != nullptr ? *v : Value();
         f.read_only = field.read_only || g_lock_depth > 0 || key_member(component, prefix, field);
         f.space = space;
+        if (solar) {
+            if (field.name == "mirror_east") f.label = "East is Left";
+            if (lock_arc && (field.name == "sun_azimuth" || field.name == "sun_peak_elevation")) f.read_only = true;
+        }
         if (prefab_value != nullptr) { const Value* pv = prefab_value->find(std::string(field.name)); f.overridden = pv == nullptr || core::json::write(*pv) != core::json::write(f.value); }
         if (!field.keyed.empty()) { build_keyed_buffer(*target, f, prefab_value, commit); continue; }
         if (field.kind == schema::Kind::Struct && field.count == 1) {
@@ -2046,6 +2108,13 @@ void build_component_widgets(ui::Element& parent, const schema::Type& type, std:
         if (const WidgetBuilder* b = widget_for(field.kind)) (*b)(*target, f, commit);
         else build_text(*target, f, commit);
         if (f.mixed != 0) show_mixed(*target, f);
+        if (!solar) continue;
+        if (field.name == "time_of_day" && others.empty())
+            add_child(*target, "Label", "sky-daylight", "jage-attr-info", daylight_text(sky));
+        if (field.name == "sun_peak_elevation" && lock_arc)
+            add_child(*target, "Label", "sky-free-arc", "jage-attr-info", "Turn off Real Place to edit the free arc. Its values are saved.");
+        if (field.name == "mirror_east")
+            add_child(*target, "Label", "sky-mirror", "jage-attr-info", std::string(field.doc));
     }
     // a typed value commits at Enter or when the field is left, one undo step per edit; Escape gives the old text back
     if (prefix.empty()) parent.visit([](ui::Element& e) { if (e.type() == "TextField" && (e.has_class("jage-field__value") || e.has_class("jage-axis__value"))) e.set_attribute("is-delayed", "true"); });

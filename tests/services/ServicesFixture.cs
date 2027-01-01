@@ -2994,6 +2994,11 @@ namespace ServicesFixture
             var sky = w.Create<Jage.Components.Sky>();
             w.Get<Jage.Components.Sky>(sky).time_of_day = 16.5f;
             w.Get<Jage.Components.Sky>(sky).day_length_minutes = 2;
+            w.Get<Jage.Components.Sky>(sky).sun_by_location = true;
+            w.Get<Jage.Components.Sky>(sky).day_of_year = 172;
+            w.Get<Jage.Components.Sky>(sky).latitude = 47.3f;
+            w.Get<Jage.Components.Sky>(sky).north_degrees = 73;
+            w.Get<Jage.Components.Sky>(sky).mirror_east = true;
             var zone = w.Create<Transform, Jage.Components.WeatherZone>();
             w.Get<Transform>(zone).position = new Vec3(300, 0, 0);
             w.Get<Jage.Components.WeatherZone>(zone).size = new Vec3(400, 200, 400);
@@ -3071,6 +3076,7 @@ namespace ServicesFixture
             var over = WeatherState.CloudsOver(w, 450, 30, new Vec3(300, 1, 0));
             r.Put("clouds", clouds.Present + " " + Bits(clouds.Altitude) + " " + Bits(clouds.Spread) + " " + Bits(clouds.SecondCoverage) + " " + Bits(WeatherState.ResolveClouds(w, 450, 30, new Vec3(300, 1, 0)).Altitude));
             r.Put("cloud_over", over.IsCloud + " " + Bits(over.Base) + " " + Bits(over.Top) + " " + Bits(over.Coverage) + " " + WeatherState.TryCloudLand(w, out _));
+            r.Put("daylight", SkyState.TryDaylight(w, out var sunlight) ? Bits(sunlight.Sunrise) + " " + Bits(sunlight.Sunset) + " " + Bits(sunlight.NoonHeight) + " " + sunlight.State : "none");
             r.Put("sky", SkyState.TryAt(w, 900, 30, out var bodies) ? Bits(bodies.Hours) + " " + V(bodies.Sun) + " " + V(bodies.Moon) : "none");
             // a river over an edge into the sea: its fall, and a span with no room for it
             var river = w.Create<Transform, Jage.Components.Spline, Jage.Components.SplineSweep, Jage.Components.Water, Jage.Components.WaterFall>();

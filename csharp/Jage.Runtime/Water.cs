@@ -260,6 +260,24 @@ namespace Jage
         /// <summary>The hour and the unit directions towards the sun and the moon (+y up).</summary>
         public readonly record struct Bodies(float Hours, Vec3 Sun, Vec3 Moon);
 
+        /// <summary>The sun crosses the horizon twice, stays up all day or stays below all day.</summary>
+        public enum SolarDay { Normal = 1, PolarDay = 2, PolarNight = 3 }
+
+        /// <summary>Solar hours at the horizon and height at noon in degrees. Both hours are -1 on a polar day or night.</summary>
+        public readonly record struct Daylight(float Sunrise, float Sunset, float NoonHeight, SolarDay State);
+
+        /// <summary>The daylight of the world's chosen day. False without a Sky.</summary>
+        public static bool TryDaylight(World world, out Daylight daylight)
+        {
+            daylight = default;
+            if (!Engine.Attached) return false;
+            float* o = stackalloc float[3];
+            int state = Engine.Api->sky_daylight(world.Checked, o);
+            if (state == 0) return false;
+            daylight = new Daylight(o[0], o[1], o[2], (SolarDay)state);
+            return true;
+        }
+
         /// <summary>The sky at a step; false when the world has no Sky.</summary>
         public static bool TryAt(World world, ulong step, uint baseHz, out Bodies bodies)
         {

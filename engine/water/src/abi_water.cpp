@@ -222,6 +222,17 @@ std::int32_t sky_state(JageWorld* world, std::uint64_t step, std::uint32_t base_
     return 1;
 }
 
+std::int32_t sky_daylight(JageWorld* world, float* out) {
+    ecs::World* w = world_of(world);
+    const weather::Sky* sky = w != nullptr ? weather::find_sky(*w) : nullptr;
+    if (sky == nullptr || out == nullptr) return 0;
+    const weather::Daylight day = weather::daylight(*sky);
+    out[0] = static_cast<float>(day.sunrise);
+    out[1] = static_cast<float>(day.sunset);
+    out[2] = static_cast<float>(day.noon_height);
+    return day.state == weather::SolarDay::PolarDay ? 2 : day.state == weather::SolarDay::PolarNight ? 3 : 1;
+}
+
 void fill(JageApi& t) {
     t.water_sample = &water_sample;
     t.water_set_flow_field = &water_set_flow_field;
@@ -236,6 +247,7 @@ void fill(JageApi& t) {
     t.weather_wind_at = &weather_wind_at;
     t.weather_gust_at = &weather_gust_at;
     t.sky_state = &sky_state;
+    t.sky_daylight = &sky_daylight;
     t.weather_fog_layer = &weather_fog_layer;
     t.weather_cloud_type = &weather_cloud_type;
     t.weather_cloud_heights = &weather_cloud_heights;

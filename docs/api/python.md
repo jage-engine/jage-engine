@@ -4261,11 +4261,11 @@ Component, version 1, 560 bytes, hash `0x1ee6cb7fbd7486d6`.
 
 ### `Sky`
 
-Component, version 1, 144 bytes, hash `0x984aae19fa9f9216`.
+Component, version 1, 160 bytes, hash `0x984aae19fa9f9216`.
 
 | Field | Python | NumPy | Offset | Notes |
 |---|---|---|---|---|
-| `time_of_day` | `float` | float32 | 0 | hours at step 0; range 0 to 24 |
+| `time_of_day` | `float` | float32 | 0 | hours at step 0, true solar time at a real place (highest at 12); range 0 to 24 |
 | `day_length_minutes` | `float` | float32 | 4 | real minutes of a 24 hour day; 0: the sky holds the authored hour; range 0 to 100000 |
 | `sun_azimuth` | `float` | float32 | 8 | degrees the sun's arc turns about +y; range -360 to 360 |
 | `sun_peak_elevation` | `float` | float32 | 12 | degrees above the horizon at noon; range 0 to 90 |
@@ -4292,6 +4292,11 @@ Component, version 1, 144 bytes, hash `0x984aae19fa9f9216`.
 | `moon_disc_white` | `float` | float32 | 124 | above 0: the disc's brightest point in multiples of the camera exposure's white at every phase, in place of moon_disc (0: off); range 0 to 64 |
 | `moon_face` | `int` | uint64 (asset id) | 128 | a texture across the disc, north up, white its brightest point; none: the built-in maria |
 | `moon_sky` | `float` | float32 | 136 | the moon's share of the sky's, the haze's and the fog's scattering: below 1 a darker sky about the moon; its light on the ground stays; range 0 to 1 |
+| `sun_by_location` | `bool` | bool | 140 | Real Place uses latitude and day of year in place of the free arc |
+| `latitude` | `float` | float32 | 144 | degrees north, negative south; range -90 to 90 |
+| `day_of_year` | `int` | int32 | 148 | 1 is 1 January in a year without a leap day. The date stays fixed at midnight.; range 1 to 365 |
+| `north_degrees` | `float` | float32 | 152 | degrees from -Z towards +X to point north; range -360 to 360 |
+| `mirror_east` | `bool` | bool | 156 | Use East is Left when your scene is mirrored and east lies to your left as you face north. |
 
 ### `Snow`
 
@@ -6948,7 +6953,7 @@ No fields (a tag).
 | `sim_speed` | `sim.speed` | `scale` (string), `pace` (string) | sets the real-time scale and the pace of the play-mode clock (jage sim scale, pace) |
 | `sim_status` | `sim.status` |  | the play-mode clock: step, simulated UTC, base rate, pace, scale, pause, stop point, systems with rates and runs |
 | `sim_step` | `sim.step` | `count` (number) | pauses and runs base steps of the play-mode clock (jage sim step) |
-| `sky_set` | `sky.set` | `time_of_day` (number), `day_length_minutes` (number), `sun_azimuth` (number), `sun_peak_elevation` (number), `exposure_ev100` (number), `turbidity` (number), `rayleigh` (number), `ozone` (number), `aerosol_height` (number), `aerosol_anisotropy` (number), `aerosol_albedo` (number), `aerosol_tint` (array), `moon_phase` (number), `night_sky` (bool), `airglow` (number), `milky_way` (number), `moon_angular_diameter` (number), `moon_disc` (number), `moon_disc_white` (number), `moon_sky` (number), `moon_face` (string), `sun` (string), `name` (string), `entity` (string), `stable` (string) | gives the world its sky or edits it: time of day, day length, the sun's arc and exposure, the air's and the aerosol's parameters, the moon's phase and the night sky, the directional light it aims (manual 38) |
+| `sky_set` | `sky.set` | `time_of_day` (number), `day_length_minutes` (number), `sun_by_location` (bool), `latitude` (number), `day_of_year` (number), `north_degrees` (number), `mirror_east` (bool), `sun_azimuth` (number), `sun_peak_elevation` (number), `exposure_ev100` (number), `turbidity` (number), `rayleigh` (number), `ozone` (number), `aerosol_height` (number), `aerosol_anisotropy` (number), `aerosol_albedo` (number), `aerosol_tint` (array), `moon_phase` (number), `night_sky` (bool), `airglow` (number), `milky_way` (number), `moon_angular_diameter` (number), `moon_disc` (number), `moon_disc_white` (number), `moon_sky` (number), `moon_face` (string), `sun` (string), `name` (string), `entity` (string), `stable` (string) | gives the world its sky or edits it: time of day, day length, the free arc or a real place, exposure, the air's and the aerosol's parameters, the moon's phase and the night sky, the directional light it aims (manual 38) |
 | `snow_set` | `snow.set` | `amount` (number), `height` (number), `height_band` (number), `slope` (number), `wind_direction` (number), `name` (string), `entity` (string), `stable` (string) | lays snow on the world or edits it: the amount, the height it lies from, the steepest face and the wind that drove it; a material's lying_snow keeps it off (manual 38) |
 | `sorting_layers_add` | `sorting_layers.add` | `name` (string, required), `index` (number) | adds a sorting layer at index, last by default, with an id no layer of the project ever had (settings.sprites.next_sorting_layer_id); one undo step |
 | `sorting_layers_list` | `sorting_layers.list` |  | the project's sorting layers in draw order: id, name and rank |

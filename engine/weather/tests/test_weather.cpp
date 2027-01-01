@@ -1,6 +1,7 @@
 // Weather and sky (manual 38): the transition and its staircase, time of day, the photometric sky; one test per acceptance line.
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -38,6 +39,7 @@
 #include "jage/test/test.hpp"
 #include "jage/weather/clouds.hpp"
 #include "jage/weather/rain.hpp"
+#include "jage/weather/regions.hpp"
 #include "jage/weather/weather.hpp"
 
 namespace w = jage::weather;
@@ -243,6 +245,134 @@ JAGE_TEST(time_of_day, the_sun_follows_the_stylised_arc_on_the_step_clock) {
     JAGE_CHECK(w::hours_at(sky, 100000, 30) == static_cast<double>(sky.time_of_day));
     sky.day_length_minutes = 24;
     JAGE_CHECK(std::fabs(w::hours_at(sky, 60 * 30, 30) - (static_cast<double>(sky.time_of_day) + 1.0)) < 1e-9);
+}
+
+JAGE_TEST(time_of_day, saved_free_arc_and_replicable_place_survive_a_round_trip) {
+    namespace j = jage::core::json;
+    const auto& type = *jage::schema::find_type("Sky");
+    j::Value old;
+    j::ParseError error;
+    std::vector<jage::schema::Issue> issues;
+    w::Sky sky;
+    JAGE_CHECK(j::parse(R"({"time_of_day":8.25,"sun_azimuth":-33,"sun_peak_elevation":49,"moon_phase":0.25})", old, error));
+    JAGE_CHECK(jage::schema::from_json(type, old, &sky, issues) && issues.empty() && !sky.sun_by_location);
+    const auto bits = [](w::Vec3 v, std::uint32_t x, std::uint32_t y, std::uint32_t z) {
+        return std::bit_cast<std::uint32_t>(v.x) == x && std::bit_cast<std::uint32_t>(v.y) == y && std::bit_cast<std::uint32_t>(v.z) == z;
+    };
+    JAGE_CHECK(bits(w::sun_direction(sky, 8.25), 0x3f6555f5u, 0x3ed6adbau, 0x3e16b2cau));
+    sky.sun_by_location = true;
+    sky.day_of_year = 172;
+    sky.latitude = 47.3f;
+    sky.mirror_east = true;
+    w::Sky again;
+    JAGE_CHECK(jage::schema::from_json(type, jage::schema::to_json(type, &sky), &again, issues) && issues.empty());
+    JAGE_CHECK(bits(w::sun_direction(again, 8.25), 0xbf4345ddu, 0x3f235c1fu, 0x3dd65f34u));
+    again.sun_by_location = false;
+    JAGE_CHECK(bits(w::sun_direction(again, 8.25), 0x3f6555f5u, 0x3ed6adbau, 0x3e16b2cau));
+    JAGE_CHECK(bits(w::moon_direction(again, 8.25), 0x3e2ce552u, 0xbf20a506u, 0x3f42943au));
+    JAGE_CHECK(w::daylight(again).sunrise == 6 && w::daylight(again).sunset == 18 && w::daylight(again).noon_height == 49);
+}
+
+JAGE_TEST(time_of_day, solar_bearings_and_heights_follow_latitude_and_season_in_either_frame) {
+    // NOAA noon declination, half day acos(-tan(lat) tan(dec)), rise bearing acos(sin(dec) / cos(lat)).
+    struct Reference { float latitude; int day; double rise, east, noon, height, set, west; };
+    constexpr Reference cases[] = {
+        {47.3f, 172, 4.1305121, 54.06585, 180, 66.15205, 19.8694879, 305.93415},
+        {47.3f, 80, 6.0047627, 90.09721, 180, 42.63408, 17.9952373, 269.90279},
+        {47.3f, 355, 7.8663618, 125.88043, 180, 19.28011, 16.1336382, 234.11957},
+        {0.0f, 172, 6.0000000, 66.54795, 0, 66.54795, 18.0000000, 293.45205},
+        {0.0f, 80, 6.0000000, 90.06592, 180, 89.93408, 18.0000000, 269.93408},
+        {0.0f, 355, 6.0000000, 113.41989, 180, 66.58011, 18.0000000, 246.58011},
+        {-33.9f, 172, 7.1299051, 61.34800, 0, 32.64795, 16.8700949, 298.65200},
+        {-33.9f, 80, 5.9970467, 90.07943, 0, 56.16592, 18.0029533, 269.92057},
+        {-33.9f, 355, 4.8718837, 118.61151, 0, 79.51989, 19.1281163, 241.38849},
+    };
+    const auto check = [](w::Vec3 v, double bearing, double height) {
+        constexpr double degrees = 180 / 3.14159265358979323846;
+        const double az = std::atan2(static_cast<double>(v.x), -static_cast<double>(v.z)) * degrees;
+        const double el = std::atan2(static_cast<double>(v.y), std::hypot(static_cast<double>(v.x), static_cast<double>(v.z))) * degrees;
+        JAGE_CHECK(std::fabs(std::remainder(az - bearing, 360.0)) < 0.001 && std::fabs(el - height) < 0.001);
+    };
+    w::Sky sky;
+    sky.sun_by_location = true;
+    for (const auto& c : cases) {
+        sky.latitude = c.latitude;
+        sky.day_of_year = c.day;
+        const w::Daylight day = w::daylight(sky);
+        JAGE_CHECK(day.state == w::SolarDay::Normal && std::fabs(day.noon_height - c.height) < 0.001);
+        JAGE_CHECK(std::fabs(day.sunrise - c.rise) < 0.00001 && std::fabs(day.sunset - c.set) < 0.00001);
+        for (const bool mirror : {false, true}) {
+            sky.mirror_east = mirror;
+            for (const float north : {0.0f, 73.0f}) {
+                sky.north_degrees = north;
+                const double turn = static_cast<double>(north), sign = mirror ? -1.0 : 1.0;
+                check(w::sun_direction(sky, day.sunrise), turn + sign * c.east, 0);
+                check(w::sun_direction(sky, 12), turn + sign * c.noon, c.height);
+                check(w::sun_direction(sky, day.sunset), turn + sign * c.west, 0);
+            }
+        }
+    }
+}
+
+JAGE_TEST(time_of_day, a_metre_at_noon_casts_its_march_shadow_north) {
+    w::Sky sky;
+    sky.sun_by_location = true;
+    sky.latitude = 47.3f;
+    sky.day_of_year = 80;
+    const w::Vec3 sun = w::sun_direction(sky, 12);
+    JAGE_CHECK(sun.y > 0 && std::abs(sun.x) < 1e-6f && std::abs(-sun.z / sun.y + 1.08f) < 0.01f);
+    JAGE_CHECK(std::abs(sun.z / sun.y - 1.086195f) < 0.00001f);
+}
+
+JAGE_TEST(time_of_day, polar_days_and_nights_have_no_crossings_and_repeat_at_midnight) {
+    w::Sky sky;
+    sky.sun_by_location = true;
+    sky.day_length_minutes = 24;
+    sky.time_of_day = 23;
+    for (const float latitude : {70.0f, 90.0f, -70.0f, -90.0f}) {
+        sky.latitude = latitude;
+        for (const int day : {172, 355}) {
+            sky.day_of_year = day;
+            const bool up = (latitude > 0) == (day == 172);
+            const auto times = w::daylight(sky);
+            JAGE_CHECK(times.state == (up ? w::SolarDay::PolarDay : w::SolarDay::PolarNight));
+            JAGE_CHECK(times.sunrise == -1 && times.sunset == -1 && std::isfinite(times.noon_height));
+            const double midnight = w::hours_at(sky, 60 * 30, 30);
+            JAGE_CHECK(midnight == 0 && w::hours_at(sky, 25 * 60 * 30, 30) == midnight);
+            for (const double hour : {midnight, 12.0}) {
+                const auto sun = w::sun_direction(sky, hour);
+                JAGE_CHECK(std::isfinite(sun.x) && std::isfinite(sun.z) && (up ? sun.y > 0 : sun.y < 0));
+            }
+        }
+    }
+}
+
+JAGE_TEST(time_of_day, a_region_moves_the_hour_on_the_same_solar_and_lunar_paths) {
+    w::Sky sky;
+    sky.sun_by_location = true;
+    sky.day_of_year = 172;
+    sky.latitude = 47.3f;
+    sky.north_degrees = 90;
+    sky.mirror_east = true;
+    sky.sun_azimuth = 17;
+    sky.sun_peak_elevation = 41;
+    w::RegionBlend regions;
+    regions.layers.push_back({{}, {}, 1});
+    regions.layers.front().look.time_of_day = 12;
+    regions.coverage = 1;
+    regions.apply(sky);
+    JAGE_CHECK(sky.time_of_day == 12 && sky.sun_azimuth == 17 && sky.sun_peak_elevation == 41);
+    const w::Vec3 sun = w::sun_direction(sky, 12), full = w::moon_direction(sky, 12);
+    JAGE_CHECK(sun.x < -0.4f && full.x == -sun.x && full.y == -sun.y && full.z == -sun.z);
+    sky.moon_phase = 0.25f;
+    const auto first = w::moon_direction(sky, 12);
+    JAGE_CHECK(first.z < -0.999f && std::fabs(first.y) < 1e-6f);
+    sky.moon_phase = 0;
+    const auto fresh = w::moon_direction(sky, 12);
+    JAGE_CHECK(fresh.x == sun.x && fresh.y == sun.y && fresh.z == sun.z);
+    sky.sun_by_location = false;
+    regions.apply(sky);
+    JAGE_CHECK(sky.sun_azimuth == 0 && sky.sun_peak_elevation == 55);
 }
 
 // Acceptance: the photometric sky: noon daylight on the ground 60 to 110 klx, a blue zenith of thousands of cd/m2, a red sunset,
@@ -1230,6 +1360,13 @@ JAGE_TEST(sky, sky_command_prints_directional_light_intensity_and_color_matching
     };
     check_height("21");
     check_height("32");
+    jage::core::json::Value place;
+    JAGE_CHECK(run_sky({"sky", "--latitude", "47.3", "--day-of-year", "172", "--north-degrees", "90", "--mirror-east", "--hour", "6"}, place));
+    JAGE_CHECK(place.find("sunrise") != nullptr && std::abs(place.find("sunrise")->as_double() - 4.130512) < 0.0001 &&
+               place.find("sun")->as_array()[2].as_double() < -0.91 && place.find("sunset")->as_double() > 19.86);
+    JAGE_CHECK(run_sky({"sky", "--latitude", "90", "--day-of-year", "355"}, place));
+    JAGE_CHECK(place.find("daylight") != nullptr && place.find("daylight")->as_string() == "polar_night" &&
+               place.find("noon_height")->as_double() < -23 && place.find("sunrise")->as_double() == -1 && place.find("sunset")->as_double() == -1);
     jage::core::json::Value night;
     JAGE_CHECK(run_sky({"sky", "--hour", "0"}, night));
     const auto* nli = night.find("light_intensity");

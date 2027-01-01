@@ -1177,7 +1177,8 @@ typedef struct JageSuspendState JageSuspendState;
     JAGE_ABI_WORLD_TEXT(X) \
     JAGE_ABI_LIGHTING(X) \
     JAGE_ABI_WORLD_LABELS(X) \
-    JAGE_ABI_PEN_TABLET(X)
+    JAGE_ABI_PEN_TABLET(X) \
+    JAGE_ABI_DAYLIGHT(X)
 
 #define JAGE_ABI_WORLD_LABELS(X) \
     X(uint64_t, ui_label_document, (JageWorld* world), "the screen document of this world's labels") \
@@ -2653,6 +2654,9 @@ typedef void (*JageRelaySendFn)(void* context, uint64_t peer, const uint8_t* byt
 #define JAGE_ABI_PROGRAMS(X) \
     X(uint32_t, material_programs, (uint64_t material), "presentation only: what the last frame drew a material with: 0 it drew none of it, 1 its own programs, 2 one of them could not be made, 3 one is in the making and a plain surface or nothing stands for it") \
     X(uint32_t, programs_in_making, (void), "presentation only: the shaders and pipelines asked for up to the last frame that are not made yet")
+
+#define JAGE_ABI_DAYLIGHT(X) \
+    X(int32_t, sky_daylight, (JageWorld* world, float* out), "sunrise, sunset in solar hours and noon height in degrees into out[3]. Both hours are -1 without a crossing. Returns 0 without a Sky, 1 for a normal day, 2 for polar day or 3 for polar night")
 
 typedef struct JageApi {
     uint32_t version;   /* JAGE_ABI_VERSION */

@@ -3094,13 +3094,13 @@ Version 1, 560 bytes, client only (no server chunk package carries it).
 
 ## Sky
 
-Version 1, 144 bytes.
+Version 1, 160 bytes.
 
 the procedural photometric sky: owns the sun, the moon and the image-based light; time of day from the step counter (manual 38)
 
 | Field | Kind | Default | Constraints | Flags | Doc |
 |---|---|---|---|---|---|
-| time_of_day | f32 | `10.0` | min 0 max 24  | replicated  | hours at step 0 |
+| time_of_day | f32 | `10.0` | min 0 max 24  | replicated  | hours at step 0, true solar time at a real place (highest at 12) |
 | day_length_minutes | f32 | `0.0` | min 0 max 100000  | replicated  | real minutes of a 24 hour day; 0: the sky holds the authored hour |
 | sun_azimuth | f32 | `0.0` | min -360 max 360  | replicated  | degrees the sun's arc turns about +y |
 | sun_peak_elevation | f32 | `55.0` | min 0 max 90  | replicated  | degrees above the horizon at noon |
@@ -3127,6 +3127,11 @@ the procedural photometric sky: owns the sun, the moon and the image-based light
 | moon_disc_white | f32 | `0.0` | min 0 max 64  | replicated  | above 0: the disc's brightest point in multiples of the camera exposure's white at every phase, in place of moon_disc (0: off) |
 | moon_face | assetRef | `"0"` |  | replicated  | a texture across the disc, north up, white its brightest point; none: the built-in maria |
 | moon_sky | f32 | `1.0` | min 0 max 1  | replicated  | the moon's share of the sky's, the haze's and the fog's scattering: below 1 a darker sky about the moon; its light on the ground stays |
+| sun_by_location | bool | `false` |  | replicated  | Real Place uses latitude and day of year in place of the free arc |
+| latitude | f32 | `0.0` | min -90 max 90  | replicated  | degrees north, negative south |
+| day_of_year | i32 | `80` | min 1 max 365 step 1 | replicated  | 1 is 1 January in a year without a leap day. The date stays fixed at midnight. |
+| north_degrees | f32 | `0.0` | min -360 max 360  | replicated  | degrees from -Z towards +X to point north |
+| mirror_east | bool | `false` |  | replicated  | Use East is Left when your scene is mirrored and east lies to your left as you face north. |
 
 ## Snow
 

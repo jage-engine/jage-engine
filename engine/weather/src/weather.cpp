@@ -175,7 +175,7 @@ JAGE_COMPONENT_IMPL(MistSource, 1) {
 }
 JAGE_COMPONENT_IMPL(Sky, 1) {
     b.doc("the procedural photometric sky: owns the sun, the moon and the image-based light; time of day from the step counter (manual 38)");
-    JAGE_FIELD(time_of_day).replicated().range(0, 24).doc("hours at step 0");
+    JAGE_FIELD(time_of_day).replicated().range(0, 24).doc("hours at step 0, true solar time at a real place (highest at 12)");
     JAGE_FIELD(day_length_minutes).replicated().range(0, 100000).doc("real minutes of a 24 hour day; 0: the sky holds the authored hour");
     JAGE_FIELD(sun_azimuth).replicated().range(-360, 360).doc("degrees the sun's arc turns about +y");
     JAGE_FIELD(sun_peak_elevation).replicated().range(0, 90).doc("degrees above the horizon at noon");
@@ -202,6 +202,11 @@ JAGE_COMPONENT_IMPL(Sky, 1) {
     JAGE_FIELD(moon_disc_white).replicated().range(0, 64).doc("above 0: the disc's brightest point in multiples of the camera exposure's white at every phase, in place of moon_disc (0: off)");
     JAGE_FIELD(moon_face).replicated().doc("a texture across the disc, north up, white its brightest point; none: the built-in maria");
     JAGE_FIELD(moon_sky).replicated().range(0, 1).doc("the moon's share of the sky's, the haze's and the fog's scattering: below 1 a darker sky about the moon; its light on the ground stays");
+    JAGE_FIELD(sun_by_location).replicated().doc("Real Place uses latitude and day of year in place of the free arc");
+    JAGE_FIELD(latitude).replicated().range(-90, 90).doc("degrees north, negative south");
+    JAGE_FIELD(day_of_year).replicated().range(1, 365).step(1).doc("1 is 1 January in a year without a leap day. The date stays fixed at midnight.");
+    JAGE_FIELD(north_degrees).replicated().range(-360, 360).doc("degrees from -Z towards +X to point north");
+    JAGE_FIELD(mirror_east).replicated().group("Advanced").doc("Use East is Left when your scene is mirrored and east lies to your left as you face north.");
 }
 JAGE_COMPONENT_IMPL(Snow, 1) {
     b.doc("the snow lying in the world: by itself on the terrain, rocks, trees and roofs that look up, with drifts along the wind; a material's lying_snow keeps it off (manual 38, \"Lying snow\")");
@@ -704,7 +709,46 @@ float cloud_day_share(double hours) {
     return static_cast<float>(t * t * (3.0 - 2.0 * t));
 }
 
+namespace {
+// NOAA General Solar Position Calculations, fractional year at solar noon.
+double solar_declination(const Sky& sky) {
+    const double g = 2 * kPi * static_cast<double>(std::clamp(sky.day_of_year, 1, 365) - 1) / 365;
+    double s1, c1, s2, c2, s3, c3;
+    dm::sincos(g, s1, c1);
+    dm::sincos(2 * g, s2, c2);
+    dm::sincos(3 * g, s3, c3);
+    return 0.006918 - 0.399912 * c1 + 0.070257 * s1 - 0.006758 * c2 + 0.000907 * s2 - 0.002697 * c3 + 0.001480 * s3;
+}
+
+double latitude_radians(const Sky& sky) {
+    return static_cast<double>(std::clamp(sky.latitude, -90.0f, 90.0f)) * kPi / 180;
+}
+
+Vec3 local_body(const Sky& sky, double hours, double declination) {
+    double sh, ch, sd, cd, sl, cl, s, c;
+    dm::sincos((hours - 12) * kPi / 12, sh, ch);
+    dm::sincos(declination, sd, cd);
+    dm::sincos(latitude_radians(sky), sl, cl);
+    dm::sincos(static_cast<double>(sky.north_degrees) * kPi / 180, s, c);
+    const double meridian = cd * ch, east = (sky.mirror_east ? cd : -cd) * sh;
+    const double up = sl * sd + cl * meridian, north = cl * sd - sl * meridian;
+    return {static_cast<float>(north * s + east * c), static_cast<float>(up), static_cast<float>(east * s - north * c)};
+}
+}  // namespace
+
+Daylight daylight(const Sky& sky) {
+    if (!sky.sun_by_location) return {6, 18, static_cast<double>(sky.sun_peak_elevation)};
+    const double lat = latitude_radians(sky), dec = solar_declination(sky);
+    const double noon = 90 - std::abs(lat - dec) * 180 / kPi;
+    const double offset = dm::sin(lat) * dm::sin(dec), swing = dm::cos(lat) * dm::cos(dec);
+    if (offset >= swing) return {-1, -1, noon, SolarDay::PolarDay};
+    if (offset <= -swing) return {-1, -1, noon, SolarDay::PolarNight};
+    const double half = dm::acos(-offset / swing) * 12 / kPi;
+    return {12 - half, 12 + half, noon};
+}
+
 Vec3 sun_direction(const Sky& sky, double hours) {
+    if (sky.sun_by_location) return local_body(sky, hours, solar_declination(sky));
     const double theta = (hours - 6.0) / 12.0 * kPi;
     const double peak = static_cast<double>(sky.sun_peak_elevation) * kPi / 180.0;
     const double c = dm::cos(theta), s = dm::sin(theta);
@@ -721,6 +765,10 @@ Vec3 moon_direction(const Sky& sky, double hours) {
     if (phase == 0.5) {
         const Vec3 s = sun_direction(sky, hours);
         return {-s.x, -s.y, -s.z};
+    }
+    if (sky.sun_by_location) {
+        if (phase == 0 || phase == 1) return sun_direction(sky, hours);
+        return local_body(sky, hours - 24 * phase, solar_declination(sky) * dm::cos(2 * kPi * phase));
     }
     return sun_direction(sky, hours - 24.0 * phase);
 }

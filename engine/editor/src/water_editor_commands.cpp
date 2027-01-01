@@ -1085,7 +1085,7 @@ CommandResult wetness_set(Session& s, const CommandArgs& a) {
 
 CommandResult sky_set(Session& s, const CommandArgs& a) {
     std::string error;
-    if (!finite_args(a, {"time_of_day", "day_length_minutes", "sun_azimuth", "sun_peak_elevation", "exposure_ev100", "turbidity", "rayleigh", "ozone", "aerosol_height", "aerosol_anisotropy", "aerosol_albedo", "moon_phase", "airglow", "milky_way", "moon_angular_diameter", "moon_disc", "moon_disc_white", "moon_sky"}, error)) return CommandResult::fail(error);
+    if (!finite_args(a, {"time_of_day", "day_length_minutes", "latitude", "day_of_year", "north_degrees", "sun_azimuth", "sun_peak_elevation", "exposure_ev100", "turbidity", "rayleigh", "ozone", "aerosol_height", "aerosol_anisotropy", "aerosol_albedo", "moon_phase", "airglow", "milky_way", "moon_angular_diameter", "moon_disc", "moon_disc_white", "moon_sky"}, error)) return CommandResult::fail(error);
     std::vector<scene::Command> batch;
     Target t;
     if (!target_of(s, a, "Sky", "Sky", t, batch, error)) return CommandResult::fail(error);
@@ -1093,8 +1093,17 @@ CommandResult sky_set(Session& s, const CommandArgs& a) {
     if (!t.created) read_component(*s.active()->doc->find(t.id), "Sky", sky);
     if (a.get("time_of_day") != nullptr) sky.time_of_day = static_cast<float>(std::fmod(std::fmod(a.num("time_of_day"), 24.0) + 24.0, 24.0));
     if (a.get("day_length_minutes") != nullptr) sky.day_length_minutes = fnum(a, "day_length_minutes", sky.day_length_minutes, 0, 100000);
-    if (a.get("sun_azimuth") != nullptr) sky.sun_azimuth = fnum(a, "sun_azimuth", sky.sun_azimuth, -360, 360);
-    if (a.get("sun_peak_elevation") != nullptr) sky.sun_peak_elevation = fnum(a, "sun_peak_elevation", sky.sun_peak_elevation, 0, 90);
+    sky.sun_by_location = a.flag("sun_by_location", sky.sun_by_location);
+    sky.mirror_east = a.flag("mirror_east", sky.mirror_east);
+    if (a.get("latitude") != nullptr) sky.latitude = fnum(a, "latitude", sky.latitude, -90, 90);
+    if (a.get("north_degrees") != nullptr) sky.north_degrees = fnum(a, "north_degrees", sky.north_degrees, -360, 360);
+    if (a.get("day_of_year") != nullptr) {
+        const double day = a.num("day_of_year");
+        if (std::trunc(day) != day) return CommandResult::fail("day_of_year takes a whole day from 1 to 365");
+        sky.day_of_year = static_cast<std::int32_t>(std::clamp(day, 1.0, 365.0));
+    }
+    if (!sky.sun_by_location && a.get("sun_azimuth") != nullptr) sky.sun_azimuth = fnum(a, "sun_azimuth", sky.sun_azimuth, -360, 360);
+    if (!sky.sun_by_location && a.get("sun_peak_elevation") != nullptr) sky.sun_peak_elevation = fnum(a, "sun_peak_elevation", sky.sun_peak_elevation, 0, 90);
     if (a.get("exposure_ev100") != nullptr) sky.exposure_ev100 = fnum(a, "exposure_ev100", sky.exposure_ev100, -10, 20);
     if (a.get("turbidity") != nullptr) sky.turbidity = fnum(a, "turbidity", sky.turbidity, 0, 20);
     if (a.get("rayleigh") != nullptr) sky.rayleigh = fnum(a, "rayleigh", sky.rayleigh, 0, 10);
@@ -1132,9 +1141,14 @@ CommandResult sky_set(Session& s, const CommandArgs& a) {
         }
     }
     if (sun.valid()) for (auto& [k, f] : v.as_object()) if (k == "sun") f = Value(sun.str());
+    const Value* aimed = v.find("sun");
+    const std::string light_id = aimed != nullptr && aimed->type() == Type::String ? aimed->as_string() : std::string();
     batch.push_back(scene::cmd_set_component(t.id, "Sky", std::move(v)));
     const wt::Vec3 dir = wt::sun_direction(sky, static_cast<double>(sky.time_of_day));
-    CommandResult r = commit(s, t.id, std::move(batch), Object{{"time_of_day", Value(static_cast<double>(sky.time_of_day))}, {"sun_direction", vec(dir)}, {"sun", Value(sun.valid() ? sun.str() : std::string())}});
+    const wt::Daylight day = wt::daylight(sky);
+    CommandResult r = commit(s, t.id, std::move(batch), Object{{"time_of_day", Value(static_cast<double>(sky.time_of_day))},
+        {"daylight", Value(std::string(day.name()))}, {"sunrise", Value(day.sunrise)}, {"noon_height", Value(day.noon_height)}, {"sunset", Value(day.sunset)},
+        {"sun_direction", vec(dir)}, {"sun", Value(light_id)}});
     record_ids(r, a, t);
     return r;
 }
@@ -2291,7 +2305,9 @@ CommandResult water_info(Session& s, const CommandArgs&) {
         wt::Sky sky;
         read_component(*d.find(sid), "Sky", sky);
         out.emplace_back("sky", Value(Object{{"id", Value(sid.str())}, {"time_of_day", Value(static_cast<double>(sky.time_of_day))}, {"day_length_minutes", Value(static_cast<double>(sky.day_length_minutes))},
-                                             {"aerosol_height", Value(static_cast<double>(sky.aerosol_height))}, {"aerosol_anisotropy", Value(static_cast<double>(sky.aerosol_anisotropy))},
+                                             {"sun_by_location", Value(sky.sun_by_location)}, {"latitude", Value(static_cast<double>(sky.latitude))},
+                                             {"day_of_year", Value(static_cast<std::int64_t>(sky.day_of_year))}, {"north_degrees", Value(static_cast<double>(sky.north_degrees))},
+                                             {"mirror_east", Value(sky.mirror_east)}, {"aerosol_height", Value(static_cast<double>(sky.aerosol_height))}, {"aerosol_anisotropy", Value(static_cast<double>(sky.aerosol_anisotropy))},
                                              {"aerosol_albedo", Value(static_cast<double>(sky.aerosol_albedo))}, {"moon_phase", Value(static_cast<double>(sky.moon_phase))},
                                              {"night_sky", Value(sky.night_sky)}, {"airglow", Value(static_cast<double>(sky.airglow))}, {"milky_way", Value(static_cast<double>(sky.milky_way))},
                                              {"moon_angular_diameter", Value(static_cast<double>(sky.moon_angular_diameter))}, {"moon_disc", Value(static_cast<double>(sky.moon_disc))},
@@ -2390,6 +2406,9 @@ constexpr CommandParam kWetness[] = {{"level", "number", "0 dry to 1 wet through
                                      {"zone", "string", "a weather zone's local id: the wetness inside it (default: the world's)", false},
                                      {"name", "string", "a new wetness entity's name", false}, {"entity", "string", "the new entity's local id (a replay passes the logged one)", false}, {"stable", "string", "the new entity's stable id, 16 hex digits (a replay passes the logged one)", false}};
 constexpr CommandParam kSky[] = {{"time_of_day", "number", "hours at step 0", false}, {"day_length_minutes", "number", "real minutes of a day; 0 holds the hour", false},
+                                 {"sun_by_location", "bool", "Real Place uses latitude and day of year with noon at 12 solar time.", false},
+                                 {"latitude", "number", "Degrees north (-90 to 90).", false}, {"day_of_year", "number", "1 to 365, no leap day.", false},
+                                 {"north_degrees", "number", "North from -Z towards +X in degrees.", false}, {"mirror_east", "bool", "East is left when facing north.", false},
                                  {"sun_azimuth", "number", "degrees", false}, {"sun_peak_elevation", "number", "degrees at noon", false}, {"exposure_ev100", "number", "EV100", false},
                                  {"turbidity", "number", "aerosol amount", false}, {"rayleigh", "number", "air density, the blue (0 to 10)", false}, {"ozone", "number", "ozone absorption (0 to 10)", false},
                                  {"aerosol_height", "number", "m, the aerosol's scale height (100 to 20000)", false}, {"aerosol_anisotropy", "number", "the aerosol's g, 0 to 0.95", false},
@@ -2512,4 +2531,4 @@ JAGE_EDITOR_COMMAND("wetness.set", "Set Wetness", "Water", "", "gives the world,
 JAGE_EDITOR_COMMAND("weather.zone.add", "Add Weather Zone", "Water", "", "a box or sphere of its own weather (wind, sea state, fog, rain, clouds) that blends into the world's at its edge; it starts as the world's weather (manual 38)", kZoneAdd, &zone_add, true, true, true, None);
 JAGE_EDITOR_COMMAND("weather.zone.set", "Set Weather Zone", "Water", "", "edits a weather zone: its shape, blend width, priority, position, preset or values and its transition (manual 38)", kZoneSet, &zone_set, true, true, true, None);
 JAGE_EDITOR_COMMAND("weather.sample", "Sample Weather", "Water", "", "the weather at a point at a simulated time as play mode resolves it, the zones over the point blended in, with their weights, and the wind there with the gust front over it", kSample, &weather_sample, true, true, false, None);
-JAGE_EDITOR_COMMAND("sky.set", "Set Sky", "Water", "", "gives the world its sky or edits it: time of day, day length, the sun's arc and exposure, the air's and the aerosol's parameters, the moon's phase and the night sky, the directional light it aims (manual 38)", kSky, &sky_set, true, true, true, None);
+JAGE_EDITOR_COMMAND("sky.set", "Set Sky", "Water", "", "gives the world its sky or edits it: time of day, day length, the free arc or a real place, exposure, the air's and the aerosol's parameters, the moon's phase and the night sky, the directional light it aims (manual 38)", kSky, &sky_set, true, true, true, None);

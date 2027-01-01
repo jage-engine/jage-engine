@@ -267,6 +267,36 @@ JAGE_TEST(table, the_zenith_pixel_is_the_cpu_table_after_exposure) {
     JAGE_CHECK(pixel[2] > pixel[0]);
 }
 
+JAGE_TEST(sun, moving_from_the_free_arc_to_a_winter_noon_moves_the_light) {
+    Rig rig;
+    if (!rig.open("weather-solar-noon")) return;
+    e::World world;
+    const auto stage = wk::build_stage(*rig.rnd, world, 12, wk::WeatherPreset::Clear, wk::CloudTier::Layer);
+    auto& sky = *world.get<wk::Sky>(stage.sky);
+    sky.latitude = 47.3f;
+    sky.day_of_year = 355;
+    sky.north_degrees = 180;
+    std::string dir;
+    namespace pf = jage::platform;
+    const bool keep = pf::get_env("JAGE_SOLAR_PICTURES", dir) && !dir.empty();
+    const auto settings = keep ? small(1920, 1080, 0) : small(160, 90, 0);
+    expose_at_sky(world);
+    for (bool located : {false, true}) {
+        world.get<wk::Sky>(stage.sky)->sun_by_location = located;
+        jage::assets::Image image;
+        image.width = settings.width;
+        image.height = settings.height;
+        std::string error;
+        for (int i = 0; i < 3; ++i) JAGE_CHECK(rig.rnd->render_to_image(world, settings, image.pixels, error));
+        JAGE_CHECK(rig.rnd->lights().size() == 1);
+        if (rig.rnd->lights().empty()) return;
+        const auto d = rig.rnd->lights().front().direction;
+        if (located) JAGE_CHECK(std::abs(d.x) < 0.001f && d.z > 0.93f && -d.y > 0.32f && -d.y < 0.34f);
+        else JAGE_CHECK(-d.y > 0.8f);
+        if (keep) JAGE_CHECK(pf::create_directories(dir) && pf::write_file(pf::join(dir, located ? "after.png" : "before.png"), jage::assets::encode_png(image)));
+    }
+}
+
 // Acceptance: the sky owns the sun's light: the directional light aims at the sun (the moon at night) and takes its colour from the
 // atmosphere, as a presentation of the frame: the entity's Light and Transform are never written.
 JAGE_TEST(sun, the_light_follows_the_time_of_day_and_no_component_is_written) {
@@ -13552,6 +13582,25 @@ JAGE_TEST(regions, moving_the_camera_drives_sky_fog_sun_and_post_without_editing
     check(10, 0.5f);
     check(0, 1);
     check(10, 0.5f);
+    const auto zone = zone_box(world, {0, 0, 0}, {40, 40, 40}, 2, *world.get<wk::Weather>(stage.weather));
+    world.get<wk::WeatherZone>(zone)->sun_light_scale = 0.5f;
+    auto& place = *world.get<wk::Sky>(stage.sky);
+    place.sun_by_location = true;
+    place.latitude = 47.3f;
+    place.day_of_year = 172;
+    world.get<Transform>(stage.camera)->position = {0, 2, 0};
+    for (const bool mirror : {false, true}) {
+        place.mirror_east = mirror;
+        std::vector<float> pixels;
+        JAGE_CHECK(draw(rig, world, settings, pixels));
+        const auto& frame = rig.rnd->frame_override();
+        const auto sun = wk::sun_direction(place, 8);
+        JAGE_CHECK(std::fabs(frame.light_direction[0] + sun.x) < 1e-5f && std::fabs(frame.light_direction[2] + sun.z) < 1e-5f);
+        const auto axis = frame.skybox.color("_StarAxis");
+        JAGE_CHECK(axis[1] > 0.73f && axis[2] < -0.67f && frame.skybox.number("_StarAngle") == (mirror ? 120.0f : -120.0f));
+    }
+    place.sun_by_location = false;
+    world.destroy(zone);
     world.set_enabled(entity, false);
     check(0, 0);
 }

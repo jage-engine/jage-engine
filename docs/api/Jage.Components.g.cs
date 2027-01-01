@@ -15179,15 +15179,15 @@ namespace Jage.Components
         public readonly Jage.FromJson FromJson => default;
     }
 
-    /// <summary>the procedural photometric sky: owns the sun, the moon and the image-based light; time of day from the step counter (manual 38). Schema version 1, 144 bytes (the engine's docs/api/components.md lists its fields).</summary>
-    [StructLayout(LayoutKind.Explicit, Size = 144)]
+    /// <summary>the procedural photometric sky: owns the sun, the moon and the image-based light; time of day from the step counter (manual 38). Schema version 1, 160 bytes (the engine's docs/api/components.md lists its fields).</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 160)]
     [Jage.Schema("Sky", Version = 1, Hash = 0x984aae19fa9f9216UL, Component = true)]
-    [Jage.NewDefaults("time_of_day", "0", "10f", "sun_peak_elevation", "0", "55f", "sun_illuminance", "0", "110000f", "sun_angular_diameter", "0", "0.53f", "moon_illuminance", "0", "0.313f", "exposure_ev100", "0", "15f", "turbidity", "0", "1f", "rayleigh", "0", "1f", "ozone", "0", "1f", "ground_albedo", "default", "new() { r = 0.3f, g = 0.3f, b = 0.3f, a = 1f }", "star_brightness", "0", "1f", "aerosol_height", "0", "1200f", "aerosol_anisotropy", "0", "0.8f", "aerosol_albedo", "0", "0.476f", "aerosol_tint", "default", "new() { r = 1f, g = 1f, b = 1f, a = 1f }", "moon_phase", "0", "0.5f", "night_sky", "false", "true", "airglow", "0", "0.000174f", "milky_way", "0", "1f", "moon_disc", "0", "1f", "moon_sky", "0", "1f")]
+    [Jage.NewDefaults("time_of_day", "0", "10f", "sun_peak_elevation", "0", "55f", "sun_illuminance", "0", "110000f", "sun_angular_diameter", "0", "0.53f", "moon_illuminance", "0", "0.313f", "exposure_ev100", "0", "15f", "turbidity", "0", "1f", "rayleigh", "0", "1f", "ozone", "0", "1f", "ground_albedo", "default", "new() { r = 0.3f, g = 0.3f, b = 0.3f, a = 1f }", "star_brightness", "0", "1f", "aerosol_height", "0", "1200f", "aerosol_anisotropy", "0", "0.8f", "aerosol_albedo", "0", "0.476f", "aerosol_tint", "default", "new() { r = 1f, g = 1f, b = 1f, a = 1f }", "moon_phase", "0", "0.5f", "night_sky", "false", "true", "airglow", "0", "0.000174f", "milky_way", "0", "1f", "moon_disc", "0", "1f", "moon_sky", "0", "1f", "day_of_year", "0", "80")]
     public partial struct Sky : Jage.IComponent
     {
         public static ulong TypeHash => 0x984aae19fa9f9216UL;
-        public static ulong LayoutHash => 0x6adcf4939ac5266aUL;
-        /// <summary>hours at step 0</summary>
+        public static ulong LayoutHash => 0x7da3f45f030b680aUL;
+        /// <summary>hours at step 0, true solar time at a real place (highest at 12)</summary>
         [FieldOffset(0)] [Jage.Replicated] [Jage.Range(0, 24)] public float time_of_day;
         public static Jage.FieldRef<float> time_of_dayField => new(0x984aae19fa9f9216UL, 0u, Jage.Native.Kind.F32, 1);
         /// <summary>real minutes of a 24 hour day; 0: the sky holds the authored hour</summary>
@@ -15266,6 +15266,21 @@ namespace Jage.Components
         /// <summary>the moon's share of the sky's, the haze's and the fog's scattering: below 1 a darker sky about the moon; its light on the ground stays</summary>
         [FieldOffset(136)] [Jage.Replicated] [Jage.Range(0, 1)] public float moon_sky;
         public static Jage.FieldRef<float> moon_skyField => new(0x984aae19fa9f9216UL, 136u, Jage.Native.Kind.F32, 1);
+        /// <summary>Real Place uses latitude and day of year in place of the free arc</summary>
+        [FieldOffset(140)] [Jage.Replicated] public bool sun_by_location;
+        public static Jage.FieldRef<bool> sun_by_locationField => new(0x984aae19fa9f9216UL, 140u, Jage.Native.Kind.Bool, 1);
+        /// <summary>degrees north, negative south</summary>
+        [FieldOffset(144)] [Jage.Replicated] [Jage.Range(-90, 90)] public float latitude;
+        public static Jage.FieldRef<float> latitudeField => new(0x984aae19fa9f9216UL, 144u, Jage.Native.Kind.F32, 1);
+        /// <summary>1 is 1 January in a year without a leap day. The date stays fixed at midnight.</summary>
+        [FieldOffset(148)] [Jage.Replicated] [Jage.Range(1, 365)] public int day_of_year;
+        public static Jage.FieldRef<int> day_of_yearField => new(0x984aae19fa9f9216UL, 148u, Jage.Native.Kind.I32, 1);
+        /// <summary>degrees from -Z towards +X to point north</summary>
+        [FieldOffset(152)] [Jage.Replicated] [Jage.Range(-360, 360)] public float north_degrees;
+        public static Jage.FieldRef<float> north_degreesField => new(0x984aae19fa9f9216UL, 152u, Jage.Native.Kind.F32, 1);
+        /// <summary>Use East is Left when your scene is mirrored and east lies to your left as you face north.</summary>
+        [FieldOffset(156)] [Jage.Replicated] public bool mirror_east;
+        public static Jage.FieldRef<bool> mirror_eastField => new(0x984aae19fa9f9216UL, 156u, Jage.Native.Kind.Bool, 1);
         /// <summary>Every field at its registered default; default(Sky) and the elements of a new array are all 0.</summary>
         public Sky()
         {
@@ -15291,6 +15306,7 @@ namespace Jage.Components
             milky_way = 1f;
             moon_disc = 1f;
             moon_sky = 1f;
+            day_of_year = 80;
         }
         /// <summary>The constructor System.Text.Json takes: a member the text leaves out is 0.</summary>
         [global::System.Text.Json.Serialization.JsonConstructor, global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]
@@ -20986,7 +21002,7 @@ namespace Jage.Native
             0xb126dc754f5586b1UL, 0xaa3d24148996a0b1UL,
             0xb2aef57241031595UL, 0x8ae42c2822bcf47dUL,
             0x1ee6cb7fbd7486d6UL, 0x6564e4c9dd8ea797UL,
-            0x984aae19fa9f9216UL, 0x6adcf4939ac5266aUL,
+            0x984aae19fa9f9216UL, 0x7da3f45f030b680aUL,
             0x8300b224ee074d12UL, 0x83fb199db836ca66UL,
             0x6c8d79f3a88079b6UL, 0xf9159f74f7c743b4UL,
             0x7b5878a018bb9149UL, 0xadd196c7846a2952UL,

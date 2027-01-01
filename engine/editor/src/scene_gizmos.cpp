@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "jage/core/detmath.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
 #include "jage/editor/commands.hpp"
@@ -20,7 +21,9 @@
 #include "jage/scene/commands.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/transform.hpp"
+#include "jage/scene/prefab.hpp"
 #include "jage/schema/schema.hpp"
+#include "jage/weather/weather.hpp"
 #include "scene_2d_overlay.hpp"
 
 namespace jage::editor {
@@ -153,6 +156,8 @@ struct IconEntity {
 
 struct SceneGizmosState final : CommandState {
     std::vector<IconEntity> icons;  // the entities of `icon_doc` with an icon at `icon_revision`; Play Mode reads them anew
+    scene::LocalId sky_id{}, sun_id{};
+    weather::Sky sky;
     const scene::Document* icon_doc = nullptr;
     std::uint64_t icon_revision = 0, icon_project = 0;
     LightGizmoHandle hot = LightGizmoHandle::None;
@@ -409,12 +414,31 @@ void collect_light_handles(const LightData& light, const FrameBasis& b, std::vec
     }
 }
 
-void paint_light_gizmo(Session& s, GizmoRecorder& out, const Camera& camera, scene::LocalId id, const scene::Document& doc, const Value& light_val) {
+void draw_sun_compass(GizmoRecorder& out, const weather::Sky& sky, V3 origin, float radius) {
+    double sn, cs;
+    core::detmath::sincos(static_cast<double>(sky.north_degrees) * 3.14159265358979323846 / 180, sn, cs);
+    const V3 north{static_cast<float>(sn), 0, -static_cast<float>(cs)};
+    const V3 east = V3{static_cast<float>(cs), 0, static_cast<float>(sn)} * (sky.mirror_east ? -1.0f : 1.0f);
+    const auto red = ui::Color::rgba(1, 0.36f, 0.24f, 1), white = ui::Color::rgba(1, 1, 1, 0.9f);
+    draw_circle_3d(out, origin, north, east, radius, 36, 1.2f, white);
+    draw_arrow_3d(out, origin, origin + north * radius, east, {0, 1, 0}, radius * 0.28f, 2, red);
+    draw_segment(out, origin + east * (radius * 0.7f), origin + east * radius, 2, white);
+    const auto letter = [&](V3 direction, char mark, ui::Color color) {
+        const auto at = origin + direction * (radius * 1.18f);
+        auto& text = out.batch.text;
+        out.add(GizmoKind::Label, {at.x, at.y, at.z}, {}, {}, 1, color, static_cast<std::uint32_t>(text.size()), 1);
+        text.push_back(mark);
+    };
+    letter(north, 'N', red);
+    letter(east, 'E', white);
+}
+
+void paint_light_gizmo(Session& s, GizmoRecorder& out, const Camera& camera, scene::LocalId id, const scene::Document& doc, const Value& light_val, const weather::Sky* sky) {
     float rt[3], up[3], fw[3], eye[3];
     camera_axes(camera, rt, up, fw);
     camera_render_eye(camera, eye);
     const LightData light = parse_light(light_val);
-    const FrameBasis b = basis_of(document_matrix(s, doc, id));
+    FrameBasis b = basis_of(document_matrix(s, doc, id));
     const ui::Color base = light_tint(light.color);
     const ui::Color wire = ui::Color::rgba(base.r, base.g, base.b, 0.88f);
     const ui::Color soft = ui::Color::rgba(base.r, base.g, base.b, 0.48f);
@@ -456,6 +480,13 @@ void paint_light_gizmo(Session& s, GizmoRecorder& out, const Camera& camera, sce
         const float dist = camera.orthographic ? std::max(1.5f, camera.ortho_size * 2.0f) : std::max(1.5f, length(V3{eye[0], eye[1], eye[2]} - b.origin));
         const float ring_r = std::clamp(dist * 0.08f, 0.35f, 1.8f);
         const float ray_len = std::clamp(dist * 0.32f, 1.4f, 6.0f);
+        if (sky != nullptr) {
+            const auto body = weather::sun_direction(*sky, static_cast<double>(sky->time_of_day));
+            b.forward = {-body.x, -body.y, -body.z};
+            b.right = normalize(cross(b.forward, {0, 1, 0}), {1, 0, 0});
+            b.up = normalize(cross(b.right, b.forward));
+            draw_sun_compass(out, *sky, b.origin, ring_r * 1.5f);
+        }
         draw_circle_3d(out, b.origin, b.right, b.up, ring_r, 36, 1.6f, wire);
         draw_arrow_3d(out, b.origin, b.origin + b.forward * (ray_len * 1.15f), b.right, b.up, ray_len * 0.14f, 1.8f, wire);
         for (int i = 0; i < 8; ++i) {
@@ -891,15 +922,45 @@ const std::vector<IconEntity>& icon_entities(Session& s, const scene::Document& 
     const bool kept = !s.playing() && d != nullptr && d->doc.get() == &doc;
     if (kept && st.icon_doc == &doc && st.icon_revision == d->revision && st.icon_project == s.project_revision()) return st.icons;
     st.icons.clear();
+    st.sky_id = {};
+    st.sun_id = {};
+    st.sky = {};
+    std::uint64_t environment_sun = 0;
     st.icon_doc = kept ? &doc : nullptr;
     st.icon_revision = kept ? d->revision : 0;
     st.icon_project = s.project_revision();
     for (const scene::LocalId id : doc.all()) {
         const scene::Entity* ent = doc.find(id);
-        const ComponentIconKind kind = ent != nullptr ? scene_gizmo_icon_kind(*ent) : ComponentIconKind::None;
+        if (ent == nullptr) continue;
+        if (!st.sky_id.valid() && ent->components.contains("Sky")) {
+            st.sky_id = id;
+            std::vector<schema::Issue> issues;
+            (void)schema::from_json(*schema::find_type("Sky"), ent->components.at("Sky"), &st.sky, issues, scene::scene_ref_codec());
+        }
+        if (const auto env = ent->components.find("Environment"); env != ent->components.end()) {
+            if (const Value* sun = env->second.find("sun"); sun != nullptr && sun->type() == Type::String && !scene::parse_stable_ref(sun->as_string(), environment_sun))
+                environment_sun = scene::LocalId::parse(sun->as_string()).value;
+        }
+        const ComponentIconKind kind = scene_gizmo_icon_kind(*ent);
         if (kind == ComponentIconKind::None) continue;
         const auto li = ent->components.find("Light");
         st.icons.push_back({id, kind, li != ent->components.end() ? light_tint(parse_light(li->second).color) : ui::Color::rgba(1.0f, 0.96f, 0.86f, 1.0f)});
+    }
+    if (st.sky.sun_by_location) {
+        float brightest = -1;
+        scene::LocalId fallback{}, strongest{};
+        for (const auto& icon : st.icons) {
+            if (icon.kind != ComponentIconKind::LightDirectional) continue;
+            const auto& light = *doc.find(icon.id);
+            if (st.sky.sun.id == icon.id.value || (light.stable != 0 && st.sky.sun.id == light.stable)) {
+                st.sun_id = icon.id;
+                break;
+            }
+            if (environment_sun == icon.id.value || (light.stable != 0 && environment_sun == light.stable)) fallback = icon.id;
+            const float lux = json_float(light.components.at("Light"), "intensity", 800);
+            if (lux > brightest) { brightest = lux; strongest = icon.id; }
+        }
+        if (!st.sun_id.valid()) st.sun_id = fallback.valid() ? fallback : strongest;
     }
     return st.icons;
 }
@@ -923,12 +984,24 @@ void record_components(GizmoRecorder& r, bool wires, const Camera& camera) {
         }
         return;
     }
+    if (s.selection().empty()) return;
+    (void)icon_entities(s, doc);
+    const auto& state = gizmos_state(s);
+    const auto* sky = state.sky.sun_by_location ? &state.sky : nullptr;
     for (const auto id : s.selection()) {
         const auto* ent = doc.find(id);
         if (!ent || concealed(s, doc, id)) continue;
         if (const auto it = ent->components.find("Light"); it != ent->components.end()) {
             r.begin(id, "Light");
-            paint_light_gizmo(s, r, camera, id, doc, it->second);
+            paint_light_gizmo(s, r, camera, id, doc, it->second, id == state.sun_id ? sky : nullptr);
+        }
+        if (sky && id == state.sky_id && !r.selection.contains(state.sun_id.value)) {
+            r.begin(id, "Sky");
+            if (const auto* sun = doc.find(state.sun_id)) {
+                if (!concealed(s, doc, sun->id)) paint_light_gizmo(s, r, camera, sun->id, doc, sun->components.at("Light"), sky);
+            } else {
+                draw_sun_compass(r, *sky, basis_of(document_matrix(s, doc, id)).origin, 1);
+            }
         }
         if (const auto it = ent->components.find("Camera"); it != ent->components.end()) {
             if (!(s.camera.mode_2d && ent->components.contains("Camera2D"))) {

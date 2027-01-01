@@ -267,6 +267,31 @@ JAGE_TEST(scene_gizmos, component_icons_classify_pick_and_toggle_cleanly) {
     JAGE_CHECK(on.ok && on.value.find("enabled")->as_bool() && ed::scene_gizmo_icons_visible(f.s));
 }
 
+JAGE_TEST(scene_gizmos, the_sky_and_its_sun_share_a_compass_only_at_a_real_place) {
+    GizmoFixture f("sun-compass");
+    const sc::LocalId sun = f.add_entity("Sun", {0.0, 0.0, 0.0});
+    f.add_comp(sun, "Light");
+    f.set_prop(sun, "Light", "kind", j::Value("Directional"));
+    const auto result = f.s.run("sky.set", obj({{"sun", j::Value(sun.str())}, {"latitude", j::Value(47.3)}}));
+    JAGE_CHECK(result.ok);
+    const auto sky = sc::LocalId::parse(result.value.find("id")->as_string());
+    JAGE_CHECK(f.s.run("gizmo.icons", obj({{"enabled", j::Value(false)}})).ok);
+    const auto compass = [&](sc::LocalId id) {
+        f.select(id);
+        const auto listed = f.s.run("gizmo.list", obj({{"entity", j::Value(id.str())}}));
+        JAGE_CHECK(listed.ok);
+        std::string marks;
+        if (listed.ok) for (const auto& item : listed.value.find("primitives")->as_array())
+            if (const auto* text = item.find("text")) marks += text->as_string();
+        return marks;
+    };
+    JAGE_CHECK(compass(sun).empty() && compass(sky).empty());
+    const auto placed = f.s.run("sky.set", obj({{"sun_by_location", j::Value(true)}, {"north_degrees", j::Value(45.0)}}));
+    JAGE_CHECK(placed.ok && placed.value.find("sun")->as_string() == sun.str());
+    JAGE_CHECK(compass(sun) == "NE" && compass(sky) == "NE");
+    JAGE_CHECK(f.s.run("sky.set", obj({{"sun_by_location", j::Value(false)}})).ok && compass(sun).empty());
+}
+
 // Point and Spot light handles pick accurately, drag range/angle/blend smoothly, and collapse into one undo step per drag.
 JAGE_TEST(scene_gizmos, light_gizmo_handles_drag_range_and_spot_cone_in_one_undo_step) {
     GizmoFixture f("light-handles");
