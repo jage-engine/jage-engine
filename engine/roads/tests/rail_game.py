@@ -22,16 +22,18 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jage", type=Path)
     parser.add_argument("folder", type=Path, nargs="?")
+    parser.add_argument("--views", type=Path)
     args = parser.parse_args()
     engine = args.jage.resolve()
+    views = args.views or engine.parents[1] / "engine/roads/tests" / ("jage_rail_render_tests" + engine.suffix)
     if args.folder:
-        station_game(engine, args.folder.resolve())
+        station_game(engine, args.folder.resolve(), views)
     else:
         with temp_dir("rail-game") as folder:
-            station_game(engine, Path(folder) / "station")
+            station_game(engine, Path(folder) / "station", views)
 
 
-def station_game(engine, root):
+def station_game(engine, root, views):
     root.mkdir(exist_ok=False, parents=True)
     game = root / "RailTrip"
 
@@ -59,7 +61,15 @@ def station_game(engine, root):
     save(root / "station.json", report)
     material = game / "assets/materials/ground.material.json"
     ground = json.loads(material.read_bytes())
-    ground["properties"]["_BaseColor"] = [0.35, 0.455, 0.208, 1.0]
+    texture = "materials/meadow.png"
+    subprocess.run([views, "meadow", game / "assets" / texture], check=True)
+    manifest = game / "assets.manifest.json"
+    assets = json.loads(manifest.read_bytes())
+    assets["entries"].append({"id": "41fcda81f6cc0015", "path": texture, "licence": "Apache-2.0"})
+    save(manifest, assets)
+    ground["textures"]["_BaseMap"] = texture
+    ground["properties"]["_BaseMap_ST"] = [0.25, 0.25, 0, 0]
+    ground["properties"]["_BaseColor"] = [0.23, 0.29, 0.137, 1.0]
     ground["properties"]["_Smoothness"] = 0.07
     save(material, ground)
     scene = game / "scenes/main"
@@ -87,6 +97,7 @@ def station_game(engine, root):
                 s * math.cos(yaw / 2), c * math.sin(yaw / 2), -s * math.sin(yaw / 2), c * math.cos(yaw / 2)]
         if obj["name"] == "Camera":
             transform = obj["components"]["Transform"]
+            obj["components"]["Camera"]["ev100"] = 15.45
             transform["position"] = [236, 7, 9]
             pitch, yaw = math.radians(-13), math.radians(-53)
             c, s = math.cos(pitch / 2), math.sin(pitch / 2)

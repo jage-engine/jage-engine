@@ -19,6 +19,21 @@ namespace rhi = jage::rhi;
 using namespace jage::roads;
 using jage::scene::Transform;
 
+jage::assets::Image meadow() {
+    auto tile = rail_sleeper_tile(false,9318).front();
+    const auto patch = rail_sleeper_tile(false,5142).front();
+    tile.srgb = true;
+    for (unsigned y = 0; y < tile.height; ++y) for (unsigned x = 0; x < tile.width; ++x) {
+        const auto i = (y*tile.width+x)*4;
+        const auto j = ((y*7%tile.height)*tile.width+x*7%tile.width)*4;
+        const auto grass = tile.pixels[i]*3+patch.pixels[j];
+        tile.pixels[i] = static_cast<std::uint8_t>(grass/6+72);
+        tile.pixels[i+1] = static_cast<std::uint8_t>(grass/6+79);
+        tile.pixels[i+2] = static_cast<std::uint8_t>(grass/6+53);
+    }
+    return tile;
+}
+
 struct View {
     std::unique_ptr<rhi::Device> device;
     std::unique_ptr<rn::Renderer> renderer;
@@ -131,6 +146,11 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     v.renderer->bind_mesh(800,v.renderer->meshes().add_primitive("ground",rn::make_cube(1)));
     const auto floor = [&](unsigned id, float x, float y, float width, float red, float green, float blue) {
         rn::GpuMaterial m;
+        const auto tile = jage::assets::build_mips(meadow(),jage::assets::TextureRole::Color,256);
+        m.base_map = v.renderer->textures().add_mips("grass",tile);
+        m.tiling_offset[0] = width/4;
+        m.tiling_offset[1] = 100;
+        m.smoothness = 0.07f;
         m.base_color[0] = red;
         m.base_color[1] = green;
         m.base_color[2] = blue;
@@ -142,7 +162,7 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
         v.world.get<rn::MeshRenderer>(entity)->mesh.id = 800;
         v.world.get<rn::MeshRenderer>(entity)->material.id = id;
     };
-    floor(801,190,-0.51f,640,0.115f,0.165f,0.051f);
+    floor(801,190,-0.51f,640,0.195f,0.238f,0.098f);
     auto street = build_street(d,{}, {},p);
     JAGE_CHECK(!has_errors(p) && street.triangles() > 0);
     RailDraws streets;
@@ -219,4 +239,8 @@ JAGE_TEST(rail_views, five_kilometres_at_1080p) {
 }
 }  // namespace
 
-int main(int argc, char** argv) { return jage::test::run(argc,argv); }
+int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[1]) == "meadow")
+        return jage::platform::write_file(argv[2],jage::assets::encode_png(meadow())) ? 0 : 1;
+    return jage::test::run(argc,argv);
+}
