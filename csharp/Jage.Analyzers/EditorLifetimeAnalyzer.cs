@@ -10,7 +10,7 @@ namespace Jage.Analyzers
     public sealed class EditorLifetimeAnalyzer : DiagnosticAnalyzer
     {
         public static readonly DiagnosticDescriptor Lifetime = new("JAGE0026", "Work outlives the editor extension",
-            "{0} can keep the editor assembly alive after reload. Run the work in the editor callback and use instance events",
+            "{0} can keep the editor assembly alive after reload. Run the work in the editor callback and use events owned by the extension",
             "Jage.Correctness", DiagnosticSeverity.Error, true);
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => ImmutableArray.Create(Lifetime);
@@ -37,6 +37,8 @@ namespace Jage.Analyzers
             string type = method.ContainingType.OriginalDefinition.ToDisplayString();
             return type switch
             {
+                "System.IO.FileSystemWatcher" => method.Name == ".ctor",
+                "System.Diagnostics.Process" => method.Name is ".ctor" or "Start",
                 "System.Threading.Thread" => method.Name is ".ctor" or "Start" or "UnsafeStart",
                 "System.Threading.ThreadPool" => method.Name.Contains("Queue") || method.Name.Contains("RegisterWait"),
                 "System.Threading.Timer" or "System.Threading.PeriodicTimer" or "System.Timers.Timer" or
@@ -58,6 +60,9 @@ namespace Jage.Analyzers
                 IInvocationOperation inv when Escapes(inv.TargetMethod) => inv.TargetMethod.ContainingType.Name + "." + inv.TargetMethod.Name,
                 IMethodReferenceOperation reference when Escapes(reference.Method) => reference.Method.Name,
                 IEventAssignmentOperation { Adds: true, EventReference: IEventReferenceOperation { Event.IsStatic: true } } => "A static event subscription",
+                IEventAssignmentOperation { Adds: true, EventReference: IEventReferenceOperation e }
+                    when e.Event.ContainingType.ToDisplayString() is "System.AppDomain" or "System.Runtime.Loader.AssemblyLoadContext"
+                    => e.Event.ContainingType.Name + "." + e.Event.Name,
                 IAnonymousFunctionOperation { Symbol.IsAsync: true } or ILocalFunctionOperation { Symbol.IsAsync: true } => "An async callback",
                 _ => null
             };

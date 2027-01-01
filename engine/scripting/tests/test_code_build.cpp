@@ -1051,13 +1051,20 @@ public static class Work {
         _ = System.Threading.Tasks.Task.Run(() => {});
         System.AppDomain.CurrentDomain.ProcessExit += Exit;
         System.Console.CancelKeyPress += Cancel;
+        System.Runtime.Loader.AssemblyLoadContext.Default.Unloading += _ => {};
+        _ = new System.IO.FileSystemWatcher();
+        _ = new System.Diagnostics.Process();
     }
     private static void Exit(object? sender, System.EventArgs args) {}
     private static void Cancel(object? sender, System.ConsoleCancelEventArgs args) {}
 }
 )"));
     CB_CHECK(timed_build(b, result, error) && !result.assembly.empty() && result.editor_error.contains("JAGE0026"));
-    for (const char* reason : {"Thread can keep", "Timer can keep", "Task.Run can keep", "static event subscription"})
+    std::size_t reports = 0;
+    for (std::size_t pos = 0; (pos = result.editor_error.find("JAGE0026", pos)) != std::string::npos; pos += 8) ++reports;
+    CB_CHECK(reports == 8);
+    for (const char* reason : {"Thread can keep", "Timer can keep", "Task.Run can keep", "static event subscription",
+                               "AppDomain.ProcessExit", "AssemblyLoadContext.Unloading", "FileSystemWatcher can keep", "Process can keep"})
         CB_CHECK(result.editor_error.contains(reason));
     CB_CHECK(p::write_text(path, R"(public sealed class Work {
     public event System.Action? Changed;
