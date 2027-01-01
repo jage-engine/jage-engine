@@ -26,6 +26,7 @@ ALLOWED: dict[tuple[str, str], str] = {
     ("Ecs.cs", "world_live_slot"): "World's constructor reads the slot Checked tests, after its own test for null",
     ("VoiceOver.cs", "audio_say"): "the speaker's Checked pointer, null for a line that stands in no world",
     ("Physics.cs", "physics_gravity"): "default (null handle) asks for the project's gravity, which belongs to no world",
+    ("Railway.cs", "module_request"): "a car is sampled from the railway its handle names, which belongs to no world; what shows one passes Checked",
     ("ModuleServices.cs", "module_request_snapshot"): "the world's Checked pointer in a local, null for a service of the process",
     ("Player.cs", "player_present_world"): "default (null handle) clears the presented-world override back to automatic selection",
 }

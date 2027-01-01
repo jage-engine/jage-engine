@@ -78,6 +78,19 @@ with temp_dir("network-tools") as folder, isolated_git():
     assert street_result["feet"][0]["answer"] == "island"
     assert street_result["contacts"] == [{"id": "tree", "on": "w", "metre": 30, "answer": "island", "inLane": True}]
     calls.append(("tools/call", {"name": "cli.network", "arguments": {"args": "street roads/street.network.json"}}))
+    rail_file = "roads/railway.network.json"
+    (root / rail_file).write_bytes(Path(__file__).with_name("railway.network.json").read_bytes())
+    for suffix in ("", " roads/changes.json"):
+        changes = [{"op": "set", "on": "branch", "set": {"rail": {"divertFrom": False, "bufferTo": True}}}]
+        (root / "roads/changes.json").write_text(json.dumps(changes), encoding="utf-8")
+        args = f"railway {rail_file} 12{suffix}"
+        terminal[len(calls)] = report = json.loads(run(engine, "network", *args.split()))
+        assert report["ok"] and len(report["crossings"]) == 1
+        assert report["trains"][1]["path"] == (["main"] if suffix else ["main", "branch"])
+        assert abs(report["trains"][1]["travel"] - 800 / 3) < 1e-8
+        assert report["switches"][0]["divert"] == (not suffix)
+        assert ("hand" in report) == bool(suffix)
+        calls.append(("tools/call", {"name": "cli.network", "arguments": {"args": args}}))
     stream = "".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) + "\n" for i, (m, p) in enumerate(calls))
     answers = {m["id"]: m["result"] for m in map(json.loads, run(engine, "mcp", "--allow", str(root), body=stream).splitlines())}
     for i in terminal:

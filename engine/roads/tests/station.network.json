@@ -1,0 +1,10 @@
+{"format":"jage-network","version":1,"ways":[
+ {"id":"main","kind":"railway","from":null,"to":null,
+  "points":[{"id":"a","at":[0,0],"y":0,"dir":90},{"id":"b","at":[600,0],"y":0,"dir":90}],
+  "rail":{"bufferTo":true,"train":{"cars":3,"speed":72,"stops":[250],"dwell":5}}},
+ {"id":"loop","kind":"railway","from":{"on":"main","at":"a+100"},"to":{"on":"main","at":"a+440"},
+  "points":[{"id":"c","at":[180,-8],"y":0,"dir":90},{"id":"d","at":[360,-8],"y":0,"dir":90}],
+  "rail":{"divertFrom":true,"divertTo":true}},
+ {"id":"road","kind":"lane","from":null,"to":null,
+  "points":[{"id":"r","at":[70,-24],"y":0},{"id":"s","at":[70,24],"y":0}]}
+],"stretches":[{"id":"station","on":"loop","from":"c+50","to":"c+150","platform":{"side":"left"}}]}

@@ -1,0 +1,33 @@
+using System;
+using System.Runtime.InteropServices;
+using Jage;
+
+namespace ServicesFixture
+{
+    public static unsafe partial class Calls
+    {
+        [UnmanagedCallersOnly]
+        public static int RailDepartures(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            var plan = new RailPlan(r.Args[0]);
+            bool set = plan.SetTrain("main", 3, 72, [250], 5) && plan.CloseCrossings("main", true);
+            using var branch = plan.Dispatch();
+            r.Put("built", set && branch.Ok && branch.Trains.Length == 1 && branch.Trains[0].Cars == 3);
+            r.Put("switch", branch.Sample(0, 0, 9, 8, out var first) && first.Body.Centre.z < -7.99);
+            r.Put("coupling", branch.Sample(0, 1, 9, 8, out var second) && (first.Rear - second.Front).Length < 1);
+            r.Put("stop", branch.Sample(0, 0, 14, 13, out var stopped) && stopped.Speed == 0 && stopped.Travel == 250);
+            r.Put("exit", branch.Sample(0, 0, 28, 27, out var end) && end.Body.Forward.x > 0.99 && end.Body.Centre.x > 490);
+            var start = ThreadAllocations.StartEmpty();
+            bool all = true;
+            for (int i = 0; i < 100; ++i) all &= branch.Sample(0, 0, i / 10.0, 0, out _);
+            long allocated = start.Bytes;
+            r.Put("noalloc", all && allocated == 0);
+            set = plan.SetSwitch("loop", true, false) && plan.SetSwitch("loop", false, false);
+            using var straight = plan.Dispatch();
+            r.Put("straight", set && straight.Sample(0, 0, 9, 8, out var main) && System.Math.Abs(main.Body.Centre.z) < 0.001 &&
+                branch.Sample(0, 0, 9, 8, out var again) && again.Body.Centre.z == first.Body.Centre.z);
+            branch.Dispose();
+            r.Put("release", !branch.Sample(0, 0, 10, 9, out _));
+        });
+    }
+}

@@ -12,5 +12,5 @@ jage_apply_warnings(jage_roads)
 # Clipper2 reports a refusal by throwing
 jage_exception_boundary(src/junction_clip.cpp)
 target_sources(jage_roads PRIVATE src/barrier.cpp src/barrier_mesh.cpp)
-target_sources(jage_roads PRIVATE src/railway.cpp src/rail_train.cpp src/rail_crossing.cpp)
+target_sources(jage_roads PRIVATE src/railway.cpp src/rail_train.cpp src/rail_crossing.cpp src/rail_service.cpp)
 target_sources(jage_roads PRIVATE src/rail_mesh.cpp src/rail_shapes.cpp src/rail_cars.cpp)

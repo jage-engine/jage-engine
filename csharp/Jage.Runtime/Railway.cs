@@ -1,0 +1,142 @@
+// source: own, manual 60 "Railway commands and scripts"
+using System;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Jage.Native;
+
+namespace Jage
+{
+    /// <summary>A world pose with the positive z axis along the line and positive x to the left.</summary>
+    public readonly record struct RailFrame(Vec3d Centre, Vec3d Forward, Vec3d Left, Vec3d Up);
+    /// <summary>Running contacts in metres, rotation in radians and joints since the previous sample.</summary>
+    public readonly record struct RailAxle(RailFrame Frame, Vec3d Left, Vec3d Right, int Track, double Metre, double Rotation, ulong Joints);
+    /// <summary>The pose of one car. Travel is in metres and speed in metres per second.</summary>
+    public readonly record struct RailCar(double Travel, double Speed, RailFrame Body, RailFrame FrontBogie,
+        RailFrame RearBogie, Vec3d Front, Vec3d Rear, RailAxle First, RailAxle Second, RailAxle Third, RailAxle Fourth);
+    /// <summary>A departure in starting way order.</summary>
+    public readonly record struct RailTrain(string Way, int Cars, double RouteLength, double Loop);
+
+    /// <summary>Prepare a timetable on a merged network. Changes affect the next departure.</summary>
+    public sealed class RailPlan
+    {
+        private readonly JsonObject file;
+        public RailPlan(string network) => file = JsonNode.Parse(network)!.AsObject();
+        public string Network => file.ToJsonString();
+
+        private JsonObject? Settings(string way)
+        {
+            if (file["ways"] is not JsonArray ways) return null;
+            foreach (var item in ways)
+            {
+                if (item is not JsonObject row || (string?)row["id"] != way) continue;
+                row["rail"] ??= new JsonObject();
+                return row["rail"] as JsonObject;
+            }
+            return null;
+        }
+
+        /// <summary>Set a train on its first track. Stops count tail travel in metres.</summary>
+        public bool SetTrain(string way, int cars, double speedKmh, ReadOnlySpan<double> stops, double dwell = 15)
+        {
+            if (cars is < 1 or > 65536 || !(speedKmh >= 0 && speedKmh <= 1e8) || !(dwell >= 0 && dwell <= 86400)) return false;
+            var list = new JsonArray();
+            double previous = 0;
+            foreach (double value in stops)
+            {
+                if (!(value > previous && value <= 1e8)) return false;
+                list.Add(JsonValue.Create(value));
+                previous = value;
+            }
+            if (Settings(way) is not { } settings) return false;
+            settings["train"] = new JsonObject { ["cars"] = cars, ["speed"] = speedKmh, ["stops"] = list, ["dwell"] = dwell };
+            return true;
+        }
+
+        /// <summary>Select a branch by its attached end. A crossover needs both ends set.</summary>
+        public bool SetSwitch(string branch, bool from, bool divert)
+        {
+            if (Settings(branch) is not { } settings) return false;
+            settings[from ? "divertFrom" : "divertTo"] = divert;
+            return true;
+        }
+
+        public bool CloseCrossings(string way, bool closed)
+        {
+            if (Settings(way) is not { } settings) return false;
+            settings["closed"] = closed;
+            return true;
+        }
+
+        public Railway Dispatch(double ground = 0) => Railway.Build(Network, ground);
+    }
+
+    /// <summary>Routes reserved at departure. Build on a worker and dispose when the last train has cleared.</summary>
+    public sealed class Railway : IDisposable
+    {
+        private ulong handle;
+        private readonly RailTrain[] trains;
+        public ReadOnlySpan<RailTrain> Trains => trains;
+        public string Report { get; }
+        public bool Ok => handle != 0;
+
+        private Railway(string report)
+        {
+            Report = report;
+            using var doc = JsonDocument.Parse(report);
+            var root = doc.RootElement;
+            if (!root.TryGetProperty("handle", out var id)) { trains = []; return; }
+            handle = id.GetUInt64();
+            var items = root.GetProperty("trains");
+            trains = new RailTrain[items.GetArrayLength()];
+            int i = 0;
+            foreach (var item in items.EnumerateArray())
+                trains[i++] = new RailTrain(item.GetProperty("way").GetString()!, item.GetProperty("cars").GetInt32(),
+                    item.GetProperty("length").GetDouble(), item.GetProperty("loop").GetDouble());
+        }
+
+        /// <summary>Prepare all routes once, using the given ground for points without fixed heights.</summary>
+        public static Railway Build(string network, double ground = 0)
+        {
+            var request = new JsonObject { ["op"] = "railway", ["network"] = network, ["ground"] = ground, ["keep"] = true };
+            return new Railway(Roads.Request(request.ToJsonString()));
+        }
+
+        public void Dispose()
+        {
+            if (handle == 0) return;
+            Roads.Request(FormattableString.Invariant($"{{\"op\":\"rail-release\",\"handle\":{handle}}}"));
+            handle = 0;
+        }
+
+        private ref struct Row
+        {
+            private Utf8JsonReader reader;
+            public Row(ReadOnlySpan<byte> bytes) { reader = new Utf8JsonReader(bytes); reader.Read(); }
+            private double Number() { reader.Read(); return reader.GetDouble(); }
+            private ulong Count() { reader.Read(); return reader.GetUInt64(); }
+            private Vec3d Point() => new(Number(), Number(), Number());
+            private RailFrame Frame() => new(Point(), Point(), Point(), Point());
+            private RailAxle Axle() => new(Frame(), Point(), Point(), (int)Count(), Number(), Number(), Count());
+            public RailCar Car() => new(Number(), Number(), Frame(), Frame(), Frame(), Point(), Point(), Axle(), Axle(), Axle(), Axle());
+        }
+
+        /// <summary>Sample one zero-based car at two simulation times in seconds without allocating.</summary>
+        public unsafe bool Sample(int train, int car, double seconds, double previous, out RailCar result)
+        {
+            result = default;
+            if (!Ok || !Engine.Attached || (uint)train >= (uint)trains.Length || (uint)car >= (uint)trains[train].Cars ||
+                !(previous >= 0 && previous <= seconds && seconds <= 1e10)) return false;
+            Span<byte> query = stackalloc byte[256];
+            Span<byte> reply = stackalloc byte[4096];
+            if (!System.Text.Unicode.Utf8.TryWrite(query, CultureInfo.InvariantCulture, $"[{handle},{train},{car},{seconds:R},{previous:R}]", out int size))
+                return false;
+            uint n;
+            fixed (byte* service = "roads"u8, input = query, output = reply)
+                n = Engine.Api->module_request(null, service, 5, input, (uint)size, output, (uint)reply.Length);
+            if (n <= 2 || n > reply.Length || reply[0] != '[') return false;
+            result = new Row(reply[..(int)n]).Car();
+            return true;
+        }
+    }
+}

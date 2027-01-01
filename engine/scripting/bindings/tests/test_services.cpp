@@ -7895,6 +7895,20 @@ JAGE_TEST(physics_query_cost, csharp_ray_against_the_cpp_api) {
     JAGE_CHECK(r.at("hits_single") == std::to_string(cpp_hits) && r.at("hits_batch") == std::to_string(cpp_hits));
 }
 
+#ifdef JAGE_RAIL_STATION
+JAGE_TEST(railway, two_switches_a_station_and_a_reserved_departure) {
+    jage::ecs::World w;
+    jage::sim::Simulation s(w,60);
+    std::string station;
+    JAGE_CHECK(p::read_text(JAGE_RAIL_STATION,station));
+    const auto r = call("RailDepartures",w,s,{},station);
+    if (r.empty()) return;
+    for (const auto* key : {"built","switch","stop","coupling","exit","noalloc","straight","release"})
+        JAGE_CHECK(r.contains(key) && r.at(key) == "True");
+}
+
+#endif
+
 JAGE_TEST(road_barriers, shots_and_an_open_gate_on_the_managed_surface) {
     jage::ecs::World w;
     jage::sim::Simulation s(w, 60);

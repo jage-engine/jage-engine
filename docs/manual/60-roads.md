@@ -556,3 +556,19 @@ Pass the same mixed network and ground to `build_street` and `build_railway`. Th
 ### Reserve a switch
 
 Pass the active routes and their tail travel as `RailRun` entries to `Railway::set_switch`. A route reserves its switches ahead and keeps each one until the tail clears the fork. A repeated circuit retains its switches. `route` refuses a departure over moving blades. For a crossover, divert both switches. The train leaves the second switch facing away from the branch. The movable frog keeps the selected running surface continuous. The railway suite measures both wheel treads against the drawn running faces at the crossing and turnout.
+
+### Railway commands and scripts
+
+Run `jage network railway roads/station.network.json 12` to see the trains after 12 simulation seconds. Omit the time to start at zero. MCP `cli.network` takes the same arguments after `network`. Look under `tracks`, `switches`, `crossings` and `trains`. Each train reports its starting way, path, distance travelled, speed in km/h and leading body pose.
+
+To change the network, supply a JSON file of up to 256 edit operations after the time. For example, to select the through line instead of the loop, save this array in `straight.json` and run `jage network railway roads/station.network.json 12 straight.json`. Check `ok` before saving the returned `hand` object as a network. The command leaves the input alone. Use the same add and set operations as `roads.edit` for ways, points, platforms and departures.
+
+```json
+[{"op":"set","on":"loop","set":{"rail":{"divertFrom":false,"divertTo":false}}}]
+```
+
+In C# pass merged network text to `new RailPlan(text)`. Use `SetTrain(way, cars, speedKmh, stops, dwell)`, `SetSwitch(branch, from, divert)` and `CloseCrossings(way, closed)`. Save `Network` for the next departure. Call `Dispatch` on a worker and check `Ok` and `Report`. The current departure keeps its recorded route. Use `Railway.Build(text)` directly to run the file's timetable.
+
+Keep the resulting `Railway` while the trains run. Each tick call `Sample(train, car, seconds, previousSeconds, out var pose)` with zero-based indices and times from the same start tick. Speed here is in metres per second. Axles are ordered from the front. `Track` indexes the tracks in the report. Release the departure with `Dispose`; up to 128 can be open at once.
+
+The roads service operation `railway` accepts `seconds` and `ground`. A snapshot with `keep` true retains the prepared departure until `rail-release` with its handle. The managed sample uses a caller buffer and a compact JSON array of handle, train, car and two times. Fixed rows let the native and managed sides exchange doubles without building a document each frame. `services.railway` runs the two switches and station in `engine/roads/tests/station.network.json`, including a new departure with the switches straight.
