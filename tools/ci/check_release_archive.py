@@ -241,7 +241,7 @@ def workflow(text, may_write=("draft",), secrets_in=None):
     """what a public workflow keeps: GitHub's own actions at full commits, writing in the named jobs alone, no secret outside the one job named for them"""
     said = []
     for line in text.splitlines():
-        if (used := re.search(r"\buses:\s*(\S.*)", line)) and not re.fullmatch(r"actions/[a-z-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+", used[1]):
+        if (used := re.search(r"\buses:\s*(\S.*)", line)) and not re.fullmatch(r"actions/[a-z-]+(/[a-z-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+", used[1]):
             said.append(f"an action that is not GitHub's own at a full commit with its version: {used[1]}")
         if secrets_in is None and re.search(r"\bsecrets\b", line):
             said.append(f"a secret: {line.strip()}")
