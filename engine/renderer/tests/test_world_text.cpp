@@ -179,7 +179,9 @@ JAGE_TEST(world_text, a_sign_on_the_street_respects_depth_and_standing_text_allo
     rn::AaSceneOptions options;
     options.mover = false;
     options.foliage = false;
+    options.wires = false;
     JAGE_CHECK(rn::build_aa_scene(renderer, world, rn::AaSceneKind::Flight, options, width, height, street, error));
+    JAGE_CHECK(street.lines.empty());
     Street stage{renderer, world};
     const ecs::Entity sign = stage.sign();
     auto& eye = *world.get<scene::Transform>(street.camera);

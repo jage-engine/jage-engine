@@ -296,7 +296,7 @@ void build_flight(Renderer& renderer, const AaSceneOptions& options, AaScene& ou
         (void)shape(cube, middle, {length, thick, thick}, iron, quat_from_euler_degrees(0, 0, static_cast<float>(core::detmath::atan2(static_cast<double>(d.y), static_cast<double>(d.x)) * 180.0 / kPi)));
         out.lines.push_back({a, b});
     };
-    for (int k = 0; k < 4; ++k) {
+    if (options.wires) for (int k = 0; k < 4; ++k) {
         const float z = -13.0f - 5.0f * static_cast<float>(k);
         line({-4, 6.0f + 0.2f * static_cast<float>(k), z}, {7, 5.1f + 0.5f * static_cast<float>(k), z}, kWire[k]);
         line({2.2f + 0.4f * static_cast<float>(k), 0, z - 1}, {2.3f + 0.5f * static_cast<float>(k), 9.5f, z - 1}, 0.024f);

@@ -23,6 +23,7 @@ struct AaSceneOptions {
     bool apart = false;        // split: the lower view turns to a figure outside the frame view
     bool mover = true;         // edge, character, particles, flight: the bar, the figure, the sprites are in the scene
     bool foliage = true;       // flight: the grass and the trees are in the scene
+    bool wires = true;         // flight: the wires and masts used to measure contrast
     bool leaves = false;       // run: cut-out leaves between the figure and the wall
     std::uint8_t pair = 0;     // the mesh pairs: 0 LOD A fading over LOD B, 1 LOD A alone, 2 LOD B alone
 };
