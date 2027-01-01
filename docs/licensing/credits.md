@@ -6,6 +6,7 @@
 
 The engine licence (Apache-2.0) covers these original drawings, sounds, meshes and generated inputs.
 
+- The Scene gizmo picture shows the editor's procedural badges and wire shapes over a courtyard of boxes and a cylinder from the editor tests.
 - The Game View badge has an orange centre and a dark rim. At each pixel centre of a 16 by 16 square the squared distance to its centre selects orange below 27, brown below 55 and transparent elsewhere. The six Game View reference frames draw this badge. The two loading test squares are solid blue and magenta.
 - The collider meshes each hold the same two unit cubes, one on either side of the gap. The paint test uses a unit cube exported by JAGE. The cutscene beacon uses seven boxes on two joints. Its chime is a 660 Hz sine at 48 kHz with a squared sine envelope over 14,400 samples and a peak scale of 14,500.
 - [The fixture generator](../../engine/assets/tests/make_fixtures.py) checks the sky strip, coast, three sprites and a small CFF font. Its drawings and height fields start from numbers alone. The world stage stores heights from the generated coast. The 2d gallery picture shows the template at frame 60.

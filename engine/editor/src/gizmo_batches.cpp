@@ -62,7 +62,6 @@ void GizmoBatch::bounds() {
         pickable |= p.pickable != 0;
         labels |= p.kind == GizmoKind::Label;
     }
-    culled = pickable = labels = false;
     for (auto& i : instances) i.radius = std::sqrt(i.radius);
 }
 

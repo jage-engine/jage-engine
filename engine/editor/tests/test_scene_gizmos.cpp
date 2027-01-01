@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "jage/core/json.hpp"
+#include "jage/core/probes.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
 #include "gizmo_batches.hpp"
@@ -753,7 +754,11 @@ JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuil
     if (first.size() != 3) return;
     JAGE_CHECK(first[0].find("pickable")->as_bool() && first[0].find("width")->as_double() == 3);
     JAGE_CHECK(first[1].find("kind")->as_string() == "triangle" && first[2].find("text")->as_string() == "Length");
-    const auto builds = ed::collect_gizmos(f.s, kW, kH).rebuilds;
+    const auto& batches = ed::collect_gizmos(f.s, kW, kH);
+    const auto builds = batches.rebuilds;
+    JAGE_CHECK(std::any_of(batches.drawn.begin(), batches.drawn.end(), [](const auto* b) {
+        return b->drawer == "Meter" && b->pickable && b->labels;
+    }));
     JAGE_CHECK(list().size() == 3 && ed::collect_gizmos(f.s, kW, kH).rebuilds == builds);
     f.set_prop(lamp, "Transform", "position", vec({2, 0, 0}));
     const auto moved = list();
@@ -878,23 +883,43 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
         };
         jage::test::timing_bound(rebuild ? "gizmo rebuild" : "unchanged gizmos", jage::test::Bound::AtMost, rebuild ? 2.0 : 0.1, "ms", measure);
     }
-    if (jage::test::require_native_backend("the gizmo pass time")) {
+    if (jage::core::timing_asserted() && jage::test::require_native_backend("the gizmo pass time")) {
         auto& view = ed::scene_view(f.s);
+        view.set_size(320, 200);
+        JAGE_CHECK(view.render_now(error));
+        if (!view.device() || view.device()->capabilities().software) {
+            JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+            return;
+        }
         view.set_size(2880, 1800);
-        std::vector<double> times;
-        for (int i = 0; i < 16; ++i) {
-            view.redraw();
-            JAGE_CHECK(view.render_now(error, i == 0));
-            if (!view.graph()) break;
-            for (const auto& pass : view.graph()->frame_data().timed)
-                if (pass.name == "editor-gizmos" && pass.gpu_ns > 0)
-                    times.push_back(static_cast<double>(pass.gpu_ns) / 1e6);
-        }
-        if (!times.empty()) {
-            const double gpu = median(times);
-            std::printf("    gizmos: %zu lines, 2880 x 1800 %.4f ms GPU (%zu frames)\n", count, gpu, times.size());
-            jage::test::timing_bound("gizmo pass", jage::test::Bound::AtMost, 0.5, "ms", [&] { return gpu; });
-        }
+        const auto measure = [&] {
+            std::vector<double> with, without, passes;
+            std::uint64_t last = UINT64_MAX;
+            for (int block = 0; block < 6; ++block) {
+                const bool on = block % 2 == 0;
+                JAGE_CHECK(ed::set_gizmo_drawers(f.s, on ? std::span<const ed::GizmoDrawer>(drawers) : std::span<const ed::GizmoDrawer>()));
+                for (int i = 0; i < 16; ++i) {
+                    view.redraw();
+                    JAGE_CHECK(view.render_now(error, i == 0));
+                    if (!view.graph()) break;
+                    const auto& data = view.graph()->frame_data();
+                    if (i < 5 || !data.gpu_own_ns || data.timed_frame == last) continue;
+                    last = data.timed_frame;
+                    const auto pass = std::find_if(data.timed.begin(), data.timed.end(), [](const auto& t) { return t.name == "editor-gizmos"; });
+                    JAGE_CHECK((pass != data.timed.end()) == on);
+                    if (pass != data.timed.end()) passes.push_back(static_cast<double>(pass->gpu_ns) / 1e6);
+                    (on ? with : without).push_back(ed::scene_gpu_ms(data));
+                }
+            }
+            if (with.empty() && without.empty() && view.device() && !view.device()->capabilities().timestamps) return 0.0;
+            JAGE_CHECK(!with.empty() && !without.empty() && !passes.empty());
+            if (with.empty() || without.empty() || passes.empty()) return 1e3;
+            const double enabled = median(with), baseline = median(without);
+            std::printf("    gizmos: %zu lines, 2880 x 1800 GPU %.4f ms with, %.4f ms without, %.4f ms added, %.4f ms pass (%zu + %zu frames)\n",
+                        count, enabled, baseline, enabled - baseline, median(passes), with.size(), without.size());
+            return enabled - baseline;
+        };
+        jage::test::timing_bound("gizmo pass", jage::test::Bound::AtMost, 0.5, "ms", measure);
     }
     JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
 }

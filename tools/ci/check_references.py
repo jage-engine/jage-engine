@@ -159,6 +159,8 @@ GROUPS = [
     {"dir": "engine/ar/tests/ref", "ext": ".rgba", "tests": ["ar.render.background"],
      "own": ["background-r0", "background-r1", "background-r2", "background-r3"],
      "no_gles": no_gles("background-r0", "background-r1", "background-r2", "background-r3")},
+    {"dir": "engine/editor/tests/ref", "ext": ".rgba", "tests": ["editor.scene_gizmos"],
+     "own": ["scene-gizmos"], "no_gles": no_gles("scene-gizmos")},
     {"dir": "engine/editor/tests/ref", "ext": ".rgba", "tests": ["editor.shell", "editor.viewport"], "own": ["shell", "viewport", "viewport-clip"],
      "no_gles": no_gles("shell", "viewport", "viewport-clip"),
      "metal_only": {"profiler": "the recorded timeline uses a fixed trace in editor.shell. Every backend checks its layout and the shell chrome has backend references"}},
