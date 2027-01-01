@@ -1540,8 +1540,18 @@ bool Session::take_opening(Opening& o, std::string& error) {
     quiet_open_ = asks_nobody();
     opened_by_ = CallerMarks::current();
     if (o.index != nullptr) adopt_asset_index(*this, std::move(*o.index), assets_->revision(), assets_->folders_revision());
+    if (opens_start_scene) open_start_scene();
     if (!frame_loop) offer_recovery();  // the editor asks once its scenes are open
     return true;
+}
+
+void Session::open_start_scene() {
+    if (project_ == nullptr || active() != nullptr || world_checking()) return;
+    for (const scene::DocumentEntry& d : project_->documents()) {
+        if (!d.boot) continue;
+        if (std::string error; open_scene(d.name, error) == nullptr && !open_when_free(d.name)) log(core::Severity::Warning, "editor", error);
+        return;
+    }
 }
 
 // The manifest and the index of the closed project: in a window a job writes them and frees the records.

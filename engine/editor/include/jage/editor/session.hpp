@@ -464,6 +464,7 @@ public:
     [[nodiscard]] std::string files_held_elsewhere() const;
     // After open_scene refused for that: the window opens `name` by itself when the step has ended, and its status bar says so. False: another reason refused.
     bool open_when_free(std::string_view name);
+    void open_start_scene();  // the project's boot document, unless a scene is active or the preferences' world is on its way
     // File transactions of this project (manual 14, "File transactions"): their host, refused in play mode.
     [[nodiscard]] FileTransactionHost file_host();
     // Runs the plan and makes it one undo step, with `command` on the active scene when one is given; a refused command takes the files
@@ -719,6 +720,7 @@ public:
     float autosave_quiet_seconds = 5;
     bool autosave_enabled = true;
     bool world_busy = false;   // the last world.open was refused because another process packs the world
+    bool opens_start_scene = false;  // a project opens with its start scene active, as in the editor (jage mcp)
     bool reopen_world = true;  // the preferences' streamed world opens with the project (the windowed editor, jage mcp; not jage edit)
     // That world's check of its files and packages runs in the background and the world opens once it ends (the windowed editor).
     bool open_world_in_background = false;
