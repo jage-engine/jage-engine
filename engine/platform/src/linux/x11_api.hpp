@@ -153,7 +153,7 @@ struct XkbDesc {
 struct XkbState { unsigned char group, locked_group; unsigned short base_group, latched_group; unsigned char mods[9]; unsigned short ptr_buttons; };
 
 // XInput 2: the pointer's motion before the cursor is placed
-constexpr int kXiAllMasterDevices = 1, kXiRawMotion = 17, kXiValuatorClass = 2, kXiModeAbsolute = 1;
+constexpr int kXiAllDevices = 0, kXiAllMasterDevices = 1, kXiButtonPress = 4, kXiButtonRelease = 5, kXiMotion = 6, kXiHierarchyChanged = 11, kXiRawMotion = 17, kXiSlavePointer = 3, kXiValuatorClass = 2, kXiModeAbsolute = 1;
 struct XiEventMask { int deviceid, mask_len; unsigned char* mask; };
 struct XiValuatorState { int mask_len; unsigned char* mask; double* values; };
 struct XiRawEvent {
@@ -161,6 +161,12 @@ struct XiRawEvent {
     XiValuatorState valuators; double* raw_values;
 };
 struct XiValuatorClass { int type, sourceid, number; XAtom label; double min, max, value; int resolution, mode; };
+struct XiState { int base, latched, locked, effective; };
+struct XiButtonState { int mask_len; unsigned char* mask; };
+struct XiDeviceEvent {
+    int type; unsigned long serial; int send_event; XDisplay* display; int extension, evtype; XTime time; int deviceid, sourceid, detail;
+    XWindow root, event, child; double root_x, root_y, event_x, event_y; int flags; XiButtonState buttons; XiValuatorState valuators; XiState mods, group;
+};
 struct XiDeviceInfo { int deviceid; char* name; int use, attachment, enabled, num_classes; XiValuatorClass** classes; };
 
 // XRandR 1.5: the monitors and their modes

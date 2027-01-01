@@ -28,6 +28,7 @@
 #include "window_system.hpp"
 #include "x11_api.hpp"
 #include "x11_keys.hpp"
+#include "x11_pen_translate.hpp"
 
 namespace jage::platform::linux_desktop {
 namespace {
@@ -277,6 +278,15 @@ private:
     std::string layout_;
 
     int xi_opcode_ = -1;
+    void read_pens();                      // the pens that are there, asked for again when a device comes or goes
+    void select_pens(XWindow window) const;
+    void pen_event(const XiDeviceEvent& e);
+    void push_pen();
+    PenTranslator pens_;
+    std::vector<int> pen_devices_;
+    std::vector<Event> pen_out_;
+    XTime pen_time_ = 0;                   // of the last pen event: the pointer's own event for it has the same
+    unsigned pointer_state_ = 0;           // the keys held, as the pointer's last event had them
     bool raw_selected_ = false;
     std::map<int, std::array<bool, 2>> absolute_;  // by device: whether its x and y valuators are positions
     std::map<int, std::array<double, 2>> absolute_last_;
@@ -387,6 +397,13 @@ bool X11System::open(std::string& why) {
         major = 2;
         minor = 2;  // from 2.1 on raw motion also arrives while the pointer is grabbed
         if (x_.XIQueryVersion(display_, &major, &minor) == kSuccess && (major > 2 || minor >= 1)) xi_opcode_ = opcode;
+        if (xi_opcode_ >= 0) {
+            unsigned char bits[(kXiHierarchyChanged >> 3) + 1] = {};
+            bits[kXiHierarchyChanged >> 3] = static_cast<unsigned char>(1u << (kXiHierarchyChanged & 7));
+            XiEventMask mask{kXiAllDevices, sizeof bits, bits};
+            (void)x_.XISelectEvents(display_, root_, &mask, 1);
+            read_pens();
+        }
     }
     if (x_.has_randr && x_.XRRQueryExtension(display_, &event, &error) != 0 && x_.XRRQueryVersion(display_, &major, &minor) != 0 && (major > 1 || minor >= 5)) {
         randr_event_ = event;
@@ -654,7 +671,64 @@ void X11System::button(Window& w, const XButtonEvent& e) {
     push_pointer(down ? EventType::MouseDown : EventType::MouseUp, w, e.x, e.y, e.state, b);
 }
 
+void X11System::read_pens() {
+    pen_devices_.clear();
+    int n = 0;
+    if (XiDeviceInfo* info = x_.XIQueryDevice(display_, kXiAllDevices, &n); info != nullptr) {
+        std::vector<PenAxis> axes;
+        for (int i = 0; i < n; ++i) {
+            const XiDeviceInfo& d = info[i];
+            if (d.use != kXiSlavePointer || d.enabled == 0) continue;
+            axes.clear();
+            for (int k = 0; k < d.num_classes; ++k) {
+                const XiValuatorClass* c = d.classes[k];
+                if (c->type != kXiValuatorClass) continue;
+                PenAxis& a = axes.emplace_back(PenAxis{c->number, {}, c->min, c->max, c->value, c->mode == kXiModeAbsolute});
+                if (c->label == 0) continue;
+                if (char* label = x_.XGetAtomName(display_, c->label); label != nullptr) { a.label = label; (void)x_.XFree(label); }
+            }
+            if (pens_.add(d.deviceid, d.name != nullptr ? d.name : "", axes)) pen_devices_.push_back(d.deviceid);
+        }
+        x_.XIFreeDeviceInfo(info);
+    }
+    pens_.keep(pen_devices_, pen_out_);
+    push_pen();
+    for (const auto& [id, w] : windows_) select_pens(w.handle);
+}
+
+// The pens' own events, beside the pointer's: a machine without a pen has the pointer's alone.
+void X11System::select_pens(XWindow window) const {
+    for (const int device : pen_devices_) {
+        unsigned char bits[1] = {static_cast<unsigned char>((1u << kXiButtonPress) | (1u << kXiButtonRelease) | (1u << kXiMotion))};
+        XiEventMask mask{device, sizeof bits, bits};
+        (void)x_.XISelectEvents(display_, window, &mask, 1);
+    }
+}
+
+void X11System::push_pen() {
+    for (const Event& e : pen_out_) backend::queue_event(e);
+    pen_out_.clear();
+}
+
+void X11System::pen_event(const XiDeviceEvent& e) {
+    const Window* w = by_handle(e.event);
+    if (w == nullptr || !pens_.knows(e.deviceid)) return;
+    pen_time_ = last_time_ = e.time;
+    std::array<PenValue, 16> values;
+    std::size_t count = 0;
+    const double* value = e.valuators.values;
+    for (int axis = 0; axis < e.valuators.mask_len * 8; ++axis) {
+        if ((e.valuators.mask[axis >> 3] & (1u << (axis & 7))) == 0) continue;
+        if (count < values.size()) values[count++] = {axis, *value};
+        ++value;
+    }
+    const PenPacket packet{e.deviceid, e.detail, static_cast<float>(e.event_x) / w->scale, static_cast<float>(e.event_y) / w->scale, {values.data(), count}, modifiers(pointer_state_)};
+    pens_.take(e.evtype == kXiButtonPress ? PenMessage::Press : e.evtype == kXiButtonRelease ? PenMessage::Release : PenMessage::Motion, packet, w->id, pen_out_);
+    push_pen();
+}
+
 void X11System::raw_motion(const XiRawEvent& e) {
+    if (pens_.knows(e.sourceid)) return;  // a pen brings its places itself
     auto it = absolute_.find(e.sourceid);
     if (it == absolute_.end()) {
         std::array<bool, 2> absolute{};
@@ -854,7 +928,12 @@ void X11System::dispatch(XEvent& e) {
     switch (e.type) {
         case kGenericEvent:
             if (e.xcookie.extension == xi_opcode_ && x_.XGetEventData(display_, &e.xcookie) != 0) {
-                if (e.xcookie.evtype == kXiRawMotion) raw_motion(*static_cast<const XiRawEvent*>(e.xcookie.data));
+                switch (e.xcookie.evtype) {
+                    case kXiRawMotion: raw_motion(*static_cast<const XiRawEvent*>(e.xcookie.data)); break;
+                    case kXiHierarchyChanged: read_pens(); break;
+                    case kXiButtonPress: case kXiButtonRelease: case kXiMotion: pen_event(*static_cast<const XiDeviceEvent*>(e.xcookie.data)); break;
+                    default: break;
+                }
                 x_.XFreeEventData(display_, &e.xcookie);
             }
             return;
@@ -878,6 +957,13 @@ void X11System::dispatch(XEvent& e) {
     Window* w = by_handle(e.xany.window);
     if (w == nullptr) return;
     if (e.type != kMotionNotify) flush_motion();
+    if (pens_.any() && (e.type == kButtonPress || e.type == kButtonRelease || e.type == kMotionNotify)) {
+        pointer_state_ = e.type == kMotionNotify ? e.xmotion.state : e.xbutton.state;
+        const XTime time = e.type == kMotionNotify ? e.xmotion.time : e.xbutton.time;
+        if (time == pen_time_) { last_time_ = time; return; }  // the pen's own event came before it
+        pens_.leave(pen_out_);
+        push_pen();
+    }
     switch (e.type) {
         case kKeyPress: last_time_ = e.xkey.time; key_press(*w, e.xkey, filtered); break;
         case kKeyRelease: last_time_ = e.xkey.time; key_release(*w, e.xkey); break;
@@ -1155,6 +1241,7 @@ bool X11System::create(WindowId id, const WindowDesc& desc) {
     w.handle = x_.XCreateWindow(display_, root_, at_x, at_y, static_cast<unsigned>(w.width), static_cast<unsigned>(w.height), 0, 0, kInputOutput, nullptr,
                                 kCWBorderPixel | kCWBitGravity | kCWEventMask, &a);
     if (w.handle == 0) return false;
+    select_pens(w.handle);
 
     std::string program = window_class_name(file_name(executable_path()));
     XWMHints wm{};

@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "jage/platform/window.hpp"
@@ -31,5 +33,10 @@ private:
     return e.pointer_kind == PointerKind::Pen && (e.type == EventType::PenHover || e.type == EventType::PenLeave || e.type == EventType::TouchBegan ||
                                                   e.type == EventType::TouchMoved || e.type == EventType::TouchEnded || e.type == EventType::TouchCancelled);
 }
+
+// A recorded stroke: a text file with one line for each event, the same on every system (manual 04, "Recorded strokes").
+struct PenSample { double ms = 0; Event event; };
+[[nodiscard]] std::string pen_line(const PenSample& sample);  // "12.5 move 103.25 88 0.5 0.1 -0.2 1.57 eraser", without the line's end
+[[nodiscard]] bool read_pen_stroke(std::string_view text, std::vector<PenSample>& out, std::string& error);
 
 }  // namespace jage::platform
