@@ -13,6 +13,7 @@
 #include "jage/assets/texture_table.hpp"
 #include "jage/build/build.hpp"
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/ids.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/platform/file.hpp"
@@ -63,7 +64,7 @@ std::shared_ptr<const assets::Manifest> resolve_manifest(std::string* missing_pa
             if (missing_path != nullptr) *missing_path = path;
             return nullptr;
         }
-        if (missing_path != nullptr && !path.empty() && !platform::exists(path)) *missing_path = path;
+        if (missing_path != nullptr && !core::on_frame_thread() && !path.empty() && !platform::exists(path)) *missing_path = path;
         return m;
     }
     const std::string folder = project_folder();

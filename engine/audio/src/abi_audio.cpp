@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -17,6 +18,7 @@
 #include "jage/audio/surfaces.hpp"
 #include "jage/physics/physics.hpp"
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/saturate.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/file.hpp"
@@ -72,6 +74,8 @@ std::uint64_t clip_load(std::uint64_t asset) {
     std::string error;
     // a clip is data: loading one starts no device
     const std::string project = project_folder();
+    if (core::on_frame_thread() && !scripting::fixed_clock())
+        return add_clip_handle(load_script_asset_async(project, asset));
     const EngineDesc desc = engine().running() ? engine().desc() : run_engine_desc(project);
     ClipRef c = find_prewarmed_clip(project, asset, desc.clips);
     if (c == nullptr) c = load_clip_asset(project, asset, desc.clips, error);
@@ -83,6 +87,8 @@ std::uint64_t clip_load(std::uint64_t asset) {
 std::uint64_t clip_load_memory(std::uint64_t asset) {
     const std::lock_guard lock(mutex());
     const std::string project = project_folder();
+    if (core::on_frame_thread() && !scripting::fixed_clock())
+        return add_clip_handle(load_script_asset_async(project, asset, true));
     ClipPolicy policy = engine().running() ? engine().desc().clips : run_engine_desc(project).clips;
     policy.keep_in_memory = true;
     ClipRef clip = load_clip_asset_async(project, asset, policy);
@@ -121,15 +127,17 @@ bool strip_root_prefix(std::string_view path, std::string_view root, bool ignore
     return true;
 }
 
-bool contain_audio_file_path(std::string_view raw, std::string& full, std::string& error) {
-    full.clear();
-    error.clear();
+bool valid_file_request(std::string_view raw, std::string& error) {
     if (raw.empty()) { error = "audio clip path is empty"; return false; }
     for (const char ch : raw) {
         const auto b = static_cast<unsigned char>(ch);
         if (b < 0x20u || b == 0x7Fu) { error = "audio clip path holds an invalid control character"; return false; }
     }
-    std::string input(raw);
+    return true;
+}
+
+bool contain_audio_file_path(std::string input, std::shared_ptr<const platform::ResolvedRoot> project, const std::string& bound,
+                             std::string& full, std::string& error) {
     std::replace(input.begin(), input.end(), '\\', '/');
     const platform::PathForm form = platform::host_path_form();
     if (!platform::is_absolute(input)) {
@@ -149,11 +157,11 @@ bool contain_audio_file_path(std::string_view raw, std::string& full, std::strin
     add_folder(platform::temporary_cache_path());
     add_folder(platform::shared_data_path());
     add_folder(platform::configured_loose_data_path());
-    if (std::shared_ptr<const platform::ResolvedRoot> pr = project_root(); pr != nullptr) {
-        const std::string key = platform::normalize(pr->as_given());
-        if (!key.empty() && seen.insert(key).second) roots.push_back(std::move(pr));
+    if (project != nullptr) {
+        const std::string key = platform::normalize(project->as_given());
+        if (!key.empty() && seen.insert(key).second) roots.push_back(std::move(project));
     } else {
-        add_folder(bound_project_folder());
+        add_folder(bound);
     }
     add_folder(platform::package_roots().layout);
 
@@ -180,31 +188,37 @@ std::uint64_t clip_load_file(const char* path, std::uint32_t length, char** erro
     if (error_out != nullptr) *error_out = nullptr;
     if (error_length != nullptr) *error_length = 0;
     const std::lock_guard lock(mutex());
-    std::string full;
+    const std::string_view raw = view(path, length);
     std::string error;
-    if (!contain_audio_file_path(view(path, length), full, error)) {
+    if (!valid_file_request(raw, error)) {
         write_abi_error(error, error_out, error_length);
         return 0;
     }
+    const std::optional<ClipPolicy> policy = engine().running() ? std::optional(engine().desc().clips) : std::nullopt;
     const std::string bound = bound_project_folder();
-    const ClipPolicy policy = engine().running() ? engine().desc().clips : (!bound.empty() ? run_engine_desc(bound).clips : ClipPolicy{});
-    ClipRef c = load_runtime_clip_file(full, policy, error);
+    auto read = [file = std::string(raw), root = project_root(), bound, policy](std::string& reason) -> ClipRef {
+        std::string full;
+        if (!contain_audio_file_path(file, root, bound, full, reason)) return nullptr;
+        ClipRef clip = load_runtime_clip_file(full, policy ? *policy : (bound.empty() ? ClipPolicy{} : run_engine_desc(bound).clips), reason);
+        if (clip && assets::recording_loads()) {
+            const bool ignore_case = platform::host_path_form() == platform::PathForm::Windows;
+            std::string_view relative;
+            const auto under_assets = [&](std::string_view folder) {
+                return !folder.empty() && strip_root_prefix(full, platform::join(folder, "assets"), ignore_case, relative);
+            };
+            if (under_assets(bound) || (root && (under_assets(root->as_given()) || under_assets(root->resolved()))))
+                assets::record_load(relative);
+        }
+        return clip;
+    };
+    if (core::on_frame_thread() && !scripting::fixed_clock())
+        return add_clip_handle(queue_clip_read(bound, raw, std::move(read)));
+    ClipRef c = read(error);
     if (c == nullptr) {
         write_abi_error(error, error_out, error_length);
         return 0;
     }
-    const auto handle = add_clip_handle(std::move(c));
-    if (handle != 0 && assets::recording_loads()) {
-        const auto root = project_root();
-        const bool ignore_case = platform::host_path_form() == platform::PathForm::Windows;
-        std::string_view relative;
-        const auto under_assets = [&](std::string_view folder) {
-            return !folder.empty() && strip_root_prefix(full, platform::join(folder, "assets"), ignore_case, relative);
-        };
-        if (under_assets(bound) || (root && (under_assets(root->as_given()) || under_assets(root->resolved()))))
-            assets::record_load(relative);
-    }
-    return handle;
+    return add_clip_handle(std::move(c));
 }
 
 std::uint64_t clip_create(const char* name, std::uint32_t length, std::uint32_t frames, std::uint32_t channels, std::uint32_t rate, std::int32_t stream) {

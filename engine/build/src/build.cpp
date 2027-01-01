@@ -1806,6 +1806,7 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
     std::map<std::string, core::Sha256, std::less<>> clip_keys;
     std::map<std::string, std::string, std::less<>> response_blobs;  // an impulse response's source to the blob it ships in its place
     std::set<std::string, std::less<>> clip_sources;
+    audio::ClipHeaders clip_headers;
     std::map<std::string, std::size_t, std::less<>> item_by_key;
     struct PendingMaterialTextures { std::size_t material_item = 0; std::vector<renderer::DerivedTexturePlan> plans; std::string path; };
     std::vector<PendingMaterialTextures> material_textures;
@@ -1980,12 +1981,13 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
                 std::string clip_error;
                 audio::ClipPolicy policy = clip_policy;
                 if (me != nullptr && !audio::clip_settings(me->settings, policy, load, clip_error)) { error = "assets/" + r.path + ": " + clip_error; return false; }
+                auto& playback = clip_headers["assets/" + r.path];
                 if (load != audio::ClipLoadType::DecompressOnLoad) {
-                    if (!audio::check_source_clip(platform::join(root, "assets/" + r.path), clip_error)) { error = "audio assets/" + r.path + ": " + clip_error; return false; }
+                    if (!audio::check_source_clip(platform::join(root, "assets/" + r.path), clip_error, &playback)) { error = "audio assets/" + r.path + ": " + clip_error; return false; }
                     clip_sources.insert("assets/" + r.path);
                 } else {
                     core::Sha256 clip_key;
-                    if (!audio::derive_clip_file(platform::join(root, "assets/" + r.path), policy, db.derivations(), clip_key, clip_error)) {
+                    if (!audio::derive_clip_file(platform::join(root, "assets/" + r.path), policy, db.derivations(), clip_key, clip_error, &playback)) {
                         error = "audio assets/" + r.path + " does not derive: " + clip_error;
                         return false;
                     }
@@ -2130,7 +2132,7 @@ bool collect(std::string_view project, Collected& c, std::vector<std::string>& w
     if (clip_keys.empty() && clip_sources.empty()) (void)platform::remove_file(platform::join(root, audio::kClipTablePath));
     if (!clip_keys.empty() || !clip_sources.empty()) {
         const std::string table = platform::join(root, audio::kClipTablePath);
-        if (!platform::create_directories(std::string(platform::parent_path(table))) || !platform::write_text(table, audio::clip_table_json(clip_policy, clip_keys, clip_sources))) {
+        if (!platform::create_directories(std::string(platform::parent_path(table))) || !platform::write_text(table, audio::clip_table_json(clip_policy, clip_keys, clip_sources, clip_headers))) {
             error = "cannot write the clip table " + table;
             return false;
         }

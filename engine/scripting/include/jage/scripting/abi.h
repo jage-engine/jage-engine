@@ -1631,7 +1631,7 @@ typedef struct JageSuspendState JageSuspendState;
 #define JAGE_AUDIO_CLIP_SECONDS 3u
 #define JAGE_AUDIO_CLIP_ASSET 4u
 #define JAGE_AUDIO_CLIP_RESIDENT 6u /* ready and played from memory */
-#define JAGE_AUDIO_CLIP_STATE 5u /* 0 ready, 1 deriving on the clip worker, 2 failed */
+#define JAGE_AUDIO_CLIP_STATE 5u /* 0 ready, 1 pending on the clip worker, 2 failed */
 #define JAGE_AUDIO_VOICE_ACTIVE 0u
 #define JAGE_AUDIO_VOICE_VIRTUAL 1u
 #define JAGE_AUDIO_VOICE_GAIN 2u
@@ -1708,10 +1708,10 @@ typedef struct JageSuspendState JageSuspendState;
 #define JAGE_ABI_AUDIO_CONSTANTS(X) X(JAGE_AUDIO_CLIP_FRAMES) X(JAGE_AUDIO_CLIP_CHANNELS) X(JAGE_AUDIO_CLIP_RATE) X(JAGE_AUDIO_CLIP_SECONDS) X(JAGE_AUDIO_CLIP_ASSET) X(JAGE_AUDIO_CLIP_STATE) X(JAGE_AUDIO_CLIP_RESIDENT) X(JAGE_AUDIO_VOICE_ACTIVE) X(JAGE_AUDIO_VOICE_VIRTUAL) X(JAGE_AUDIO_VOICE_GAIN) X(JAGE_AUDIO_VOICE_VOLUME_SCALE) X(JAGE_AUDIO_VOICE_PITCH_SCALE) X(JAGE_AUDIO_VOICE_PITCH) X(JAGE_AUDIO_VOICE_TIME) X(JAGE_AUDIO_VOICE_REAL) X(JAGE_AUDIO_VOICE_CLARITY) X(JAGE_AUDIO_VOICE_LOWPASS) X(JAGE_AUDIO_VOICE_STARTED) X(JAGE_AUDIO_VOICE_GROUP) X(JAGE_AUDIO_SET_STOP) X(JAGE_AUDIO_SET_VOLUME_SCALE) X(JAGE_AUDIO_SET_PITCH_SCALE) X(JAGE_AUDIO_SET_POSITION) X(JAGE_AUDIO_SET_SEEK) X(JAGE_AUDIO_BUS_VOLUME) X(JAGE_AUDIO_BUS_MUTE) X(JAGE_AUDIO_BUS_SOLO) X(JAGE_AUDIO_BUS_BYPASS_WINDOW) X(JAGE_AUDIO_CONTROL_STOP_ALL) X(JAGE_AUDIO_CONTROL_MAX_VOICES) X(JAGE_AUDIO_CONTROL_REAL_VOICES) X(JAGE_AUDIO_CONTROL_PAUSE) X(JAGE_AUDIO_CONTROL_TIME) X(JAGE_AUDIO_CONTROL_POOL) X(JAGE_AUDIO_CONTROL_ROLL) X(JAGE_AUDIO_CONTROL_GROUP_VOICES) X(JAGE_AUDIO_CONTROL_USER_SERIAL) X(JAGE_AUDIO_CONTROL_RESET_USER) X(JAGE_AUDIO_CONTROL_RESET) X(JAGE_AUDIO_CONTROL_FRAME) X(JAGE_AUDIO_CONTROL_DSP_TIME) X(JAGE_AUDIO_CONTROL_RATE) X(JAGE_AUDIO_CONTROL_LISTENER_VOLUME) X(JAGE_AUDIO_CONTROL_STOP_GROUP) X(JAGE_AUDIO_CONTROL_CHANNELS) X(JAGE_AUDIO_CONTROL_OBJECTS) X(JAGE_AUDIO_CONTROL_OBJECT_PLACES) X(JAGE_AUDIO_CONTROL_HEAD_TRACKED) X(JAGE_AUDIO_MUSIC_PLAY) X(JAGE_AUDIO_MUSIC_STOP) X(JAGE_AUDIO_MUSIC_STOP_NOW) X(JAGE_AUDIO_MUSIC_STEM) X(JAGE_AUDIO_MUSIC_STEM_GAIN) X(JAGE_AUDIO_MUSIC_STEM_FADE) X(JAGE_AUDIO_MUSIC_STEM_TIME) X(JAGE_AUDIO_MUSIC_STEM_PLAYING) X(JAGE_AUDIO_MUSIC_CURRENT) X(JAGE_AUDIO_MUSIC_FADING) X(JAGE_AUDIO_MUSIC_STEMS) X(JAGE_AUDIO_MUSIC_CURRENT_STEMS) X(JAGE_AUDIO_MUSIC_NEXT) X(JAGE_AUDIO_MUSIC_CANCEL) X(JAGE_AUDIO_MUSIC_BAR) X(JAGE_AUDIO_MUSIC_BEAT) X(JAGE_AUDIO_MUSIC_PHASE) X(JAGE_AUDIO_MUSIC_SECONDS) X(JAGE_AUDIO_MUSIC_TRANSITION) X(JAGE_AUDIO_MUSIC_UNTIL) X(JAGE_AUDIO_MUSIC_EVENTS) X(JAGE_AUDIO_LINE_STOP) X(JAGE_AUDIO_LINE_STOP_ALL) X(JAGE_AUDIO_LINE_STATE) X(JAGE_AUDIO_LINE_VISEMES) X(JAGE_AUDIO_LINE_EVENTS) X(JAGE_AUDIO_LINE_OF) X(JAGE_AUDIO_PARAM_VALUE) X(JAGE_AUDIO_PARAM_MIXER) X(JAGE_AUDIO_PARAM_MIN) X(JAGE_AUDIO_PARAM_MAX) X(JAGE_AUDIO_PARAM_DEFAULT)
 #define JAGE_ABI_AUDIO(X)                                                                                                   \
     X(uint32_t, audio_available, (void), "1 when the build carries audio; starts the engine on its default device")         \
-    X(uint64_t, audio_clip_load, (uint64_t asset), "a project audio asset as a clip handle; 0 when it does not load")       \
+    X(uint64_t, audio_clip_load, (uint64_t asset), "a project audio clip handle, possibly pending in a live frame, or 0 on refusal") \
     X(uint64_t, audio_clip_create, (const char* name, uint32_t length, uint32_t frames, uint32_t channels, uint32_t rate, int32_t stream), "a silent float clip to fill (AudioClip.Create)") \
     X(int32_t, audio_clip_data, (uint64_t clip, int32_t write, float* data, uint32_t offset, uint32_t frames), "writes (1) or reads (0) interleaved frames from an offset (SetData, GetData)") \
-    X(double, audio_clip_info, (uint64_t clip, uint32_t what), "frames, channels, rate, seconds, asset id or state (JAGE_AUDIO_CLIP_*; the id exact below 2^53, audio_clip_asset whole; a deriving clip has its header facts)") \
+    X(double, audio_clip_info, (uint64_t clip, uint32_t what), "frames, channels, rate and seconds (immediate for built and imported assets, zero for an unknown file until read), asset id (exact below 2^53, audio_clip_asset whole) or state (0 ready, 1 pending, 2 failed)") \
     X(void, audio_clip_release, (uint64_t clip), "drops the handle; voices playing the clip keep it")                     \
     X(uint32_t, audio_bus, (const char* id, uint32_t length, const char* parent, uint32_t parent_length, float volume), "defines or redefines a bus under a parent (empty: master); its duck rules are cleared") \
     X(int32_t, audio_bus_duck, (uint32_t bus, const char* target, uint32_t length, const float* envelope), "adds a duck rule: duck_to, attack, hold, release") \
@@ -2222,7 +2222,7 @@ typedef struct JageSuspendState JageSuspendState;
 
 /* Runtime audio loading from a file path (manual 30, "Audio files at run time"), appended at the end of JageApi. */
 #define JAGE_ABI_AUDIO_FILE(X) \
-    X(uint64_t, audio_clip_load_file, (const char* path, uint32_t length, char** error_out, uint32_t* error_length), "loads an Ogg Vorbis or WAV audio file from a contained path at run time, streaming long files; returns a clip handle or 0 with an owned UTF-8 error text freed with memory_free")
+    X(uint64_t, audio_clip_load_file, (const char* path, uint32_t length, char** error_out, uint32_t* error_length), "an Ogg Vorbis or WAV clip from a contained path, streaming long files. A live frame can get a pending handle. Immediate refusal returns 0 with owned UTF-8 error text freed with memory_free")
 
 /* Draw into a runtime or render texture on the render graph (manual 15, "Drawing into textures"), appended at the end of JageApi. */
 #define JAGE_ABI_TEXTURE_DRAW(X) \

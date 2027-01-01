@@ -679,7 +679,8 @@ bool DerivationCache::has(const core::Sha256& key) const {
     if (!platform::stat(p, fi)) { detail::note_missed(hold_dir_key_, key); return false; }
     if (fi.directory) return true;
     // who finds it there makes no other; until the list names it, its file time tells another process's eviction
-    if (detail::note_used(hold_dir_key_, key, fi.size) && platform::wall_ns() - fi.modified_ns > detail::kWriteEveryNs && !process_holds_whole(hold_dir_key_)) {
+    if (detail::note_used(hold_dir_key_, key, fi.size) && !core::on_frame_thread() &&
+        platform::wall_ns() - fi.modified_ns > detail::kWriteEveryNs && !process_holds_whole(hold_dir_key_)) {
         bool can_touch = false;
         {
             std::lock_guard<std::mutex> lock(mutex_);
@@ -699,7 +700,7 @@ bool DerivationCache::touch(const core::Sha256& key) const {
     const bool local_ok = platform::stat(p, fi) && !fi.directory;
     if (local_ok) {
         bool can_touch = false;
-        if (!read_only_ && !closed_.load(std::memory_order_acquire)) {
+        if (!core::on_frame_thread() && !read_only_ && !closed_.load(std::memory_order_acquire)) {
             std::lock_guard<std::mutex> lock(mutex_);
             can_touch = check_writable_locked();
         }
@@ -1179,7 +1180,7 @@ bool DerivationCache::read(const core::Sha256& key, std::vector<std::uint8_t>& o
         const bool unlisted = detail::note_used(hold_dir_key_, key, out.size()) && !process_holds_whole(hold_dir_key_);
         platform::FileInfo info;
         bool can_touch = false;
-        if (!read_only_ && !closed_.load(std::memory_order_acquire) && platform::stat(p, info) &&
+        if (!core::on_frame_thread() && !read_only_ && !closed_.load(std::memory_order_acquire) && platform::stat(p, info) &&
             platform::wall_ns() - info.modified_ns > (unlisted ? detail::kWriteEveryNs : kRenewAfterNs)) {
             std::lock_guard<std::mutex> lock(mutex_);
             can_touch = check_writable_locked();

@@ -21,6 +21,7 @@
 #include "jage/core/json.hpp"
 #include "jage/core/profiler.hpp"
 #include "jage/ecs/ecs.hpp"
+#include "jage/jobs/jobs.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/scene/document.hpp"
 #include "jage/scene/origin.hpp"
@@ -3076,6 +3077,52 @@ JAGE_TEST(loads, a_clip_worker_that_does_not_start_is_said_once_and_its_clips_de
     (void)p::remove_directory(project);
 }
 
+JAGE_TEST(loads, a_script_load_without_a_device_defers_the_project_policy_and_read) {
+    a::engine().stop();
+    const auto project = cold_project("clip-no-device", 1.0, 48000);
+    a::set_project_folder(project.path());
+    const auto& api = jage::scripting::api();
+    a::hold_clip_worker_for_test(true);
+    jage::core::reset_frame_load_waits();
+    std::uint64_t handle = 0;
+    {
+        const jage::core::FrameThread frame("script clip without a device");
+        handle = api.audio_clip_load(0xa1);
+        JAGE_CHECK(handle != 0 && api.audio_clip_info(handle, JAGE_AUDIO_CLIP_FRAMES) == 0);
+    }
+    a::hold_clip_worker_for_test(false);
+    a::ClipRef clip = a::clip_handle(handle);
+    std::string error;
+    JAGE_CHECK(a::wait_clip(clip, error) && api.audio_clip_info(handle, JAGE_AUDIO_CLIP_FRAMES) == 48000);
+    JAGE_CHECK(!a::engine().running() && jage::core::frame_load_waits().count == 0);
+    api.audio_clip_release(handle);
+    clip.reset();
+    a::hold_clip_worker_for_test(true);
+    {
+        const jage::core::FrameThread frame("known clip without a device");
+        handle = api.audio_clip_load(0xa1);
+        JAGE_CHECK(api.audio_clip_info(handle, JAGE_AUDIO_CLIP_STATE) == 1 && api.audio_clip_info(handle, JAGE_AUDIO_CLIP_FRAMES) == 48000);
+    }
+    a::hold_clip_worker_for_test(false);
+    clip = a::clip_handle(handle);
+    JAGE_CHECK(a::wait_clip(clip, error));
+    api.audio_clip_release(handle);
+    a::set_project_folder({});
+}
+
+JAGE_TEST(loads, a_missing_clip_worker_fails_the_request_without_reading_in_the_frame) {
+    const auto project = cold_project("clip-worker-off", 1.0, 48000);
+    a::restart_clip_worker_for_test(true);
+    jage::core::reset_frame_load_waits();
+    {
+        const jage::core::FrameThread frame("no clip worker");
+        const a::ClipRef clip = a::load_clip_asset_async(project.path(), 0xa1, {});
+        JAGE_CHECK(clip && a::clip_state(*clip) == a::ClipState::Failed);
+    }
+    a::restart_clip_worker_for_test(false);
+    JAGE_CHECK(jage::core::frame_load_waits().count == 0);
+}
+
 // GetData and SetData on a clip still deriving answer false at once, said once per clip, and never hold the caller for the derive; a streamed clip refuses SetData.
 JAGE_TEST(loads, data_calls_on_a_deriving_clip_answer_false_at_once_and_a_streamed_clip_refuses_set_data) {
     (void)offline();
@@ -3423,13 +3470,16 @@ namespace {
 // A built game's files by path, folders from their names: the mount a pack that opens adds parts to.
 struct GrowingTree final : p::MountedTree {
     std::map<std::string, std::vector<std::uint8_t>, std::less<>> files;
+    mutable std::atomic<int> frame_accesses{0};
     bool read(std::string_view r, std::vector<std::uint8_t>& out) const override {
+        if (jage::core::on_frame_thread()) ++frame_accesses;
         const auto it = files.find(r);
         if (it == files.end()) return false;
         out = it->second;
         return true;
     }
     bool stat(std::string_view r, p::FileInfo& out) const override {
+        if (jage::core::on_frame_thread()) ++frame_accesses;
         out = p::FileInfo{};
         out.name = std::string(p::file_name(r));
         if (const auto it = files.find(r); it != files.end()) { out.size = it->second.size(); return true; }
@@ -3438,6 +3488,7 @@ struct GrowingTree final : p::MountedTree {
         return false;
     }
     bool list(std::string_view r, std::vector<p::FileInfo>& out) const override {
+        if (jage::core::on_frame_thread()) ++frame_accesses;
         out.clear();
         const std::string prefix = r.empty() ? std::string() : std::string(r) + "/";
         for (const auto& f : files) {
@@ -3454,6 +3505,111 @@ struct GrowingTree final : p::MountedTree {
     void put(std::string_view path, std::string_view text) { files[std::string(path)] = std::vector<std::uint8_t>(text.begin(), text.end()); }
 };
 }  // namespace
+
+JAGE_TEST(loads, pending_clips_report_the_playback_dimensions_from_the_build) {
+    (void)offline();
+    const jage::test::TempDir dir("clip-playback");
+    const std::string root = dir.child("built");
+    auto tree = std::make_shared<GrowingTree>();
+    tree->put("project.json", "{}");
+    tree->put("assets.manifest.json", R"({"version":1,"entries":[
+        {"id":"00000000000000a1","path":"tone.wav","licence":"proprietary","settings":{}},
+        {"id":"00000000000000a2","path":"stream.ogg","licence":"proprietary","settings":{"load_type":"streaming"}}]})");
+    auto& ogg = tree->files["assets/stream.ogg"];
+    std::string error;
+    jage::assets::AudioHeader header;
+    JAGE_CHECK(p::read_file(audio_fixture_path("tone.ogg"), ogg) && jage::assets::probe_audio(ogg, header, error));
+    const auto key = jage::core::sha256("clip-table-test");
+    jage::assets::AudioBlob blob;
+    jage::assets::AudioTarget target;
+    target.format = jage::assets::AudioFormat::Pcm16;
+    JAGE_CHECK(jage::assets::encode_audio(pcm(24000, 12000, [](std::size_t) { return 0.1f; }), target, blob, error));
+    tree->files["cache/derived/" + key.hex().substr(0, 2) + "/" + key.hex()] = jage::assets::serialize_audio_blob(blob);
+    const std::string table = a::clip_table_json({}, {{"assets/tone.wav", key}}, {"assets/stream.ogg"},
+        {{"assets/tone.wav", {24000, 1, 12000}}, {"assets/stream.ogg", header}});
+    tree->put(a::kClipTablePath, table);
+    p::mount(root, tree);
+    a::set_project_folder(root);
+    a::prepare_clip_loads();
+    const auto& api = jage::scripting::api();
+    const auto matches = [&](std::uint64_t handle, const jage::assets::AudioHeader& h) {
+        return api.audio_clip_info(handle, JAGE_AUDIO_CLIP_FRAMES) == static_cast<double>(h.frames) &&
+               api.audio_clip_info(handle, JAGE_AUDIO_CLIP_CHANNELS) == h.channels &&
+               api.audio_clip_info(handle, JAGE_AUDIO_CLIP_RATE) == h.sample_rate &&
+               api.audio_clip_info(handle, JAGE_AUDIO_CLIP_SECONDS) == h.seconds();
+    };
+    a::hold_clip_worker_for_test(true);
+    std::uint64_t tone = 0, stream = 0;
+    a::ClipRef file;
+    {
+        const jage::core::FrameThread frame("packed clips");
+        tone = api.audio_clip_load(0xa1);
+        stream = api.audio_clip_load(0xa2);
+        file = a::load_clip_file_async(p::join(root, "assets/tone.wav"), {});
+        JAGE_CHECK(file && a::clip_state(*file) == a::ClipState::Pending && a::clip_facts(*file).frames == 12000);
+        JAGE_CHECK(api.audio_clip_info(tone, JAGE_AUDIO_CLIP_STATE) == 1 && api.audio_clip_info(stream, JAGE_AUDIO_CLIP_STATE) == 1);
+        std::printf("    pending build: blob %.0f frames, source %.0f frames, %d frame accesses\n",
+                    api.audio_clip_info(tone, JAGE_AUDIO_CLIP_FRAMES), api.audio_clip_info(stream, JAGE_AUDIO_CLIP_FRAMES), tree->frame_accesses.load());
+        JAGE_CHECK(matches(tone, {24000, 1, 12000}) && matches(stream, header) && tree->frame_accesses == 0);
+    }
+    a::hold_clip_worker_for_test(false);
+    JAGE_CHECK(a::wait_clip(file, error));
+    for (const auto handle : {tone, stream}) {
+        auto clip = a::clip_handle(handle);
+        JAGE_CHECK(clip && a::wait_clip(clip, error));
+    }
+    JAGE_CHECK(matches(tone, {24000, 1, 12000}) && matches(stream, header));
+    api.audio_clip_release(tone);
+    api.audio_clip_release(stream);
+    a::set_project_folder({});
+    jage::core::json::Value old;
+    jage::core::json::ParseError pe;
+    JAGE_CHECK(jage::core::json::parse(table, old, pe));
+    old.set("version", 2);
+    old.erase("playback");
+    tree->put(a::kClipTablePath, jage::core::json::write(old));
+    tree->grew();
+    auto legacy = a::load_clip_asset(root, 0xa1, {}, error);
+    JAGE_CHECK(legacy && a::clip_state(*legacy) == a::ClipState::Ready && legacy->info.frames == 12000);
+    p::unmount(root);
+}
+
+JAGE_TEST(loads, pending_clips_report_the_imported_dimensions_under_the_playback_policy) {
+    const jage::jobs::ScopedStart jobs(2);
+    const auto dir = cold_project("clip-import", 0.25, 44100);
+    auto wave = pcm(44100, 3 * 11025, [](std::size_t) { return 0.1f; });
+    wave.channels = 3;
+    JAGE_CHECK(p::write_file(dir.child("assets/tone.wav"), jage::assets::encode_wav(wave)));
+    {
+        jage::assets::Database scan(dir.path());
+        JAGE_CHECK(scan.open());
+        scan.scan();
+        JAGE_CHECK(scan.save_index());
+    }
+    jage::assets::Database db(dir.path());
+    JAGE_CHECK(db.open());
+    db.ensure_indexed();
+    a::set_project_folder(dir.path());
+    a::bind_clip_assets(&db);
+    a::ClipPolicy policy;
+    policy.stream_seconds = 0.1;
+    a::hold_clip_worker_for_test(true);
+    a::ClipRef clip;
+    {
+        const jage::core::FrameThread frame("imported clip");
+        clip = a::load_clip_asset_async(dir.path(), 0xa1, policy);
+        const auto info = clip ? a::clip_facts(*clip) : a::ClipInfo{};
+        std::printf("    pending import: %llu frames, %u channels, %u Hz, %.3f s\n",
+                    static_cast<unsigned long long>(info.frames), info.channels, info.rate, info.seconds());
+        JAGE_CHECK(clip && a::clip_state(*clip) == a::ClipState::Pending);
+        JAGE_CHECK(info.frames == 12000 && info.channels == 2 && info.rate == 48000 && info.seconds() == 0.25);
+    }
+    a::hold_clip_worker_for_test(false);
+    std::string error;
+    JAGE_CHECK(clip && a::wait_clip(clip, error) && clip->info.frames == 12000 && clip->info.channels == 2 && clip->info.rate == 48000);
+    a::bind_clip_assets(nullptr);
+    a::set_project_folder({});
+}
 
 // Acceptance (manual 30, "Clips of a built game"): a sealed part of the clip table and of the manifest reaches the loads once the mount grows; before, the clip derives at its load.
 JAGE_TEST(loads, a_sealed_part_of_the_clip_table_and_the_manifest_is_read_when_the_mount_grows) {

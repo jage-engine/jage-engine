@@ -55,6 +55,7 @@
 #include "jage/audio/audio.hpp"
 #include "jage/audio/components.hpp"
 #include "jage/audio/voice_over.hpp"
+#include "../../../audio/src/internal.hpp"
 #include "jage/csg/body.hpp"
 #include "jage/physics/document_meshes.hpp"
 #include "jage/physics/joints.hpp"
@@ -10373,6 +10374,92 @@ JAGE_TEST(audio, listener_volume_setting_multiplies_the_scene_listener_across_fr
     e.reset();
     JAGE_CHECK(a.audio_control(JAGE_AUDIO_CONTROL_LISTENER_VOLUME, -1.0) == 1.0);
     e.stop();
+}
+
+JAGE_TEST(audio, a_script_update_plays_clips_before_the_worker_reads_them) {
+    if (!jage::test::require_csharp()) return;
+    namespace a = jage::audio;
+    const jage::test::TempDir project("script-clips");
+    JAGE_CHECK(p::create_directories(project.child("assets/Resources")));
+    JAGE_CHECK(p::write_text(project.child("project.json"), "{}"));
+    std::string manifest = R"({"version":1,"default_licence":"proprietary","entries":[)";
+    jage::assets::AudioClip pcm;
+    pcm.sample_rate = 48000;
+    pcm.channels = 2;
+    pcm.samples.resize(96000);
+    for (unsigned i = 1; i <= 12; ++i) {
+        const std::string name = "Resources/tone" + std::to_string(i) + ".wav";
+        for (std::size_t j = 0; j < pcm.samples.size(); ++j)
+            pcm.samples[j] = 0.15f * std::sin(static_cast<float>(j / 2) * (0.03f + static_cast<float>(i) * 0.001f));
+        JAGE_CHECK(p::write_file(project.child("assets/" + name), jage::assets::encode_wav(pcm)));
+        if (i > 1) manifest += ',';
+        manifest += R"({"id":")" + jage::assets::AssetId{i}.str() + R"(","path":")" + name + R"(","licence":"proprietary","settings":{}})";
+    }
+    JAGE_CHECK(p::write_text(project.child("assets.manifest.json"), manifest + "]}"));
+    const jage::jobs::ScopedStart pool(2);
+    jage::assets::Database db(project.path());
+    JAGE_CHECK(db.open());
+    db.scan();
+    sc::bindings::bind_project(project.path());
+    sc::bindings::bind_assets(&db);
+    a::set_project_folder(project.path());
+    a::link_components();
+    a::Engine& e = a::engine();
+    e.stop();
+    a::EngineDesc desc;
+    desc.device = "offline";
+    std::string error;
+    JAGE_CHECK(e.start(desc, error));
+    const bool fixed = sc::fixed_clock();
+    sc::set_fixed_clock(false);
+    jage::ecs::World w;
+    jage::sim::Simulation s(w, 60);
+    const auto update = [&](const std::string& arg) { return call("AudioClipUpdates", w, s, project.child("results"), arg); };
+    JAGE_CHECK(update(std::string("setup") + '\0' + project.child("assets/Resources/tone3.wav")).contains("setup"));
+    const auto drain = [] {
+        std::binary_semaphore done(0);
+        a::post_clip_job([&] { done.release(); });
+        const jage::core::LoadWait wait("audio clip", "tone batches");
+        done.acquire();
+    };
+    jage::core::reset_frame_load_waits();
+    a::hold_clip_worker_for_test(true);
+    jage::assets::begin_load_recording();
+    Results held;
+    {
+        const jage::core::FrameThread frame("script clip update");
+        held = update("held");
+        a::host_frame(0.016);
+    }
+    const int parked = e.stats().voices - e.stats().real;
+    a::hold_clip_worker_for_test(false);
+    drain();
+    const auto recorded = jage::assets::end_load_recording();
+    JAGE_CHECK(std::ranges::find(recorded, "Resources/tone3.wav") != recorded.end());
+    JAGE_CHECK(std::ranges::find(recorded, "Resources/tone3.wav.missing") == recorded.end());
+    a::host_frame(0.016);  // the director starts the ready voices after the offline pull
+    const int playing = e.stats().real;
+    a::host_frame(0.016);
+    const float rms = e.buses()[0].meter.rms;
+    {
+        const jage::core::FrameThread frame("three cold clips per update");
+        (void)update("cold");
+    }
+    drain();
+    Results settled = update("check");
+    const auto waits = jage::core::frame_load_waits();
+    std::printf("    script clips: pending=%s parked=%d playing=%d rms=%.4f ready=%s missing_failed=%s waits=%llu\n",
+                held["pending"].c_str(), parked, playing, static_cast<double>(rms), settled["ready"].c_str(), settled["failed"].c_str(),
+                static_cast<unsigned long long>(waits.count));
+    JAGE_CHECK(held["pending"] == "True" && parked == 3 && waits.count == 0);
+    JAGE_CHECK(held["dimensions"] == "True");
+    JAGE_CHECK(playing == 3 && rms > 0.01f && settled["ready"] == "True" && settled["failed"] == "True");
+    sc::set_fixed_clock(fixed);
+    e.reset();
+    e.stop();
+    a::set_project_folder({});
+    sc::bindings::bind_assets(nullptr);
+    sc::bindings::bind_project({});
 }
 
 JAGE_TEST(audio, a_runtime_audio_file_loads_streams_plays_and_enforces_containment) {

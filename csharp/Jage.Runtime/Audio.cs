@@ -298,7 +298,7 @@ namespace Jage.Audio
         public static float IsOpen(World w, Entity e) => w.Has<AudioPortal>(e) ? w.Get<AudioPortal>(e).open : -1f;
     }
 
-    /// <summary>A playable clip: a project asset, a Resources key, an Ogg Vorbis or WAV file at a path, or samples made in code (AudioClip.Create). A loaded asset clip whose derivation is not cached yet is made on the clip worker: IsReady turns true once it is; GetData and SetData answer false until then. A clip loaded from a file path is ready at once; long files stream from disk without caching.</summary>
+    /// <summary>A live load can return a pending clip. Built and imported assets report length, samples, channels and frequency immediately, including through LoadResource. A source with no known header reports zero until the worker reads it. GetData and SetData return false until IsReady.</summary>
     public sealed unsafe class AudioClip : IFrameWait
     {
         internal ulong Handle;
@@ -331,7 +331,7 @@ namespace Jage.Audio
             ulong h = keepInMemory ? Engine.Api->audio_clip_load_memory(asset.id) : Engine.Api->audio_clip_load(asset.id);
             return h == 0 ? null : new AudioClip(h, Assets.Path(asset));
         }
-        /// <summary>Load an audio file by path. With jage play --record-loads, a file opened under the project's assets folder contributes its project path to the recording.</summary>
+        /// <summary>Load a WAV or Ogg file by path. In a live frame a file outside the project reports zero length, samples, channels and frequency until ready. Check LoadFailed if the request finishes without becoming ready. With jage play --record-loads, a file opened under the project's assets folder contributes its project path to the recording.</summary>
         public static AudioClip? Load(string path)
         {
             if (TryLoad(path, out AudioClip? clip, out string error)) return clip;
@@ -340,6 +340,7 @@ namespace Jage.Audio
             return null;
         }
         public static AudioClip? Load(string path, out string error) => TryLoad(path, out AudioClip? clip, out error) ? clip : null;
+        /// <summary>In a live frame true means the request was accepted. A file outside the project reports zero length, samples, channels and frequency while pending. Check LoadFailed once IsDone. An immediate refusal returns false with an error.</summary>
         public static bool TryLoad(string path, out AudioClip? clip, out string error)
         {
             clip = null;
@@ -386,12 +387,12 @@ namespace Jage.Audio
         }
         public bool SetData(float[] data, int offsetSamples)
         {
-            if (Handle == 0 || !Engine.Attached || data == null || data.Length == 0 || offsetSamples < 0) return false;
+            if (Handle == 0 || !Engine.Attached || data == null || data.Length == 0 || offsetSamples < 0 || !IsReady) return false;
             fixed (float* p = data) return Engine.Api->audio_clip_data(Handle, 1, p, (uint)offsetSamples, (uint)(data.Length / Math.Max(1, channels))) != 0;
         }
         public bool GetData(float[] data, int offsetSamples)
         {
-            if (Handle == 0 || !Engine.Attached || data == null || data.Length == 0 || offsetSamples < 0) return false;
+            if (Handle == 0 || !Engine.Attached || data == null || data.Length == 0 || offsetSamples < 0 || !IsReady) return false;
             fixed (float* p = data) return Engine.Api->audio_clip_data(Handle, 0, p, (uint)offsetSamples, (uint)(data.Length / Math.Max(1, channels))) != 0;
         }
         public int samples => Handle == 0 ? 0 : (int)Engine.Api->audio_clip_info(Handle, Abi.JAGE_AUDIO_CLIP_FRAMES);
@@ -402,9 +403,9 @@ namespace Jage.Audio
         private uint State => Handle == 0 ? 2u : (uint)Engine.Api->audio_clip_info(Handle, Abi.JAGE_AUDIO_CLIP_STATE);
         /// <summary>True when the ready clip plays from memory without a stream.</summary>
         public bool KeepInMemory => Handle != 0 && Engine.Attached && Engine.Api->audio_clip_info(Handle, Abi.JAGE_AUDIO_CLIP_RESIDENT) != 0;
-        /// <summary>Ready for playback. A streamed voice waits for its first decoded samples.</summary>
+        /// <summary>Ready to play. A loop or music waits for the clip. A one-shot waits up to 100 ms of unpaused playback time.</summary>
         public bool IsReady => State == 0;
-        /// <summary>the derivation failed (the reason went to the log) or the handle is gone</summary>
+        /// <summary>The load failed (the reason went to the log) or the handle is gone.</summary>
         public bool LoadFailed => State == 2;
         /// <summary>ready or failed: a coroutine yields the clip, Jage.Testing steps until it is done</summary>
         public bool IsDone => State != 1;

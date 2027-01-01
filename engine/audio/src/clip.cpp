@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <span>
 
@@ -637,7 +638,7 @@ public:
         if (!tried_) {
             tried_ = true;
             started_ = !fail_start_ && platform::start_thread_with_stack(platform::ThreadKind::Service, platform::kJobWorkerStackBytes, &ClipWorker::main, this, thread_);
-            if (!started_) core::emit(core::Severity::Warning, "audio", "the clip worker thread did not start: clips not ready at their load are derived on the thread that loads them");
+            if (!started_) core::emit(core::Severity::Warning, "audio", "the clip worker thread did not start: clip loads fail on frame threads and run on the caller elsewhere");
         }
         if (!started_ || stopping_) {
             lock.unlock();
@@ -711,10 +712,14 @@ std::shared_ptr<Clip> make_pending_shell(std::string name, const ClipInfo& facts
 
 void post_pending_make(const std::shared_ptr<Clip>& c, std::function<ClipRef(std::string& error, bool& encoded, ClipPending& pending)> make) {
     clip_worker().post([pending = c->pending, make = std::move(make), name = c->info.name] {
-        const core::LoadWait held("audio clip", name);
         std::string error;
         bool encoded = false;
-        ClipRef made = make(error, encoded, *pending);
+        ClipRef made;
+        if (core::on_frame_thread()) error = "clip worker unavailable";
+        else {
+            const core::LoadWait held("audio clip", name);
+            made = make(error, encoded, *pending);
+        }
         if (encoded) {
             g_derived_at_load.fetch_add(1, std::memory_order_relaxed);
             g_encoder_thread.store(platform::current_thread_id(), std::memory_order_relaxed);
@@ -771,7 +776,18 @@ struct ClipTable {
     std::string policy;
     std::map<std::string, core::Sha256, std::less<>> keys;
     std::set<std::string, std::less<>> sources;  // Ogg files the build shipped as they are
+    ClipHeaders playback;
 };
+
+assets::AudioHeader audio_header(const core::json::Value& fields) {
+    const auto number = [&](std::string_view key) -> std::uint64_t {
+        const auto* v = fields.find(key);
+        return v && v->type() == core::json::Type::Int && v->as_int() > 0 ? v->as_uint() : 0;
+    };
+    const auto rate = number("sample_rate"), channels = number("channels"), frames = number("frames");
+    if (!rate || !channels || !frames || rate > UINT32_MAX || channels > UINT16_MAX || frames > UINT32_MAX) return {};
+    return {static_cast<std::uint32_t>(rate), static_cast<std::uint16_t>(channels), frames};
+}
 
 // A built game's clip table and its sealed parts, read again when the mounted tree grows.
 std::shared_ptr<const ClipTable> clip_table(const std::string& root) {
@@ -811,6 +827,13 @@ std::shared_ptr<const ClipTable> clip_table(const std::string& root) {
         }
         table->policy = policy;
         any = true;
+        if (const auto* facts = doc.find("playback"); facts && facts->type() == core::json::Type::Object) {
+            for (const auto& [name, fields] : facts->as_object()) {
+                if (!keys.contains(name) && !shipped.contains(name)) continue;
+                const auto header = audio_header(fields);
+                if (header.frames && clip_channels(header.channels) == header.channels) table->playback.emplace(name, header);
+            }
+        }
         table->keys.merge(keys);
         table->sources.merge(shipped);
     }
@@ -836,17 +859,22 @@ std::string relative_to_root(std::string_view root, std::string_view path) {
 
 std::uint64_t clips_derived_at_load() noexcept { return g_derived_at_load.load(std::memory_order_relaxed); }
 
-std::string clip_table_json(const ClipPolicy& policy, const std::map<std::string, core::Sha256, std::less<>>& clips, const std::set<std::string, std::less<>>& sources) {
+std::string clip_table_json(const ClipPolicy& policy, const std::map<std::string, core::Sha256, std::less<>>& clips,
+                            const std::set<std::string, std::less<>>& sources, const ClipHeaders& playback) {
     core::json::Object keys;
     for (const auto& [file, key] : clips) keys.emplace_back(file, core::json::Value(key.hex()));
     core::json::Array shipped;
     for (const std::string& file : sources) shipped.emplace_back(core::json::Value(file));
+    core::json::Object facts;
+    for (const auto& [file, h] : playback)
+        facts.emplace_back(file, core::json::Object{{"frames", h.frames}, {"channels", static_cast<int>(h.channels)}, {"sample_rate", static_cast<std::int64_t>(h.sample_rate)}});
     core::json::Object o;
     o.emplace_back("format", core::json::Value("jage-clips"));
-    o.emplace_back("version", core::json::Value(static_cast<std::int64_t>(2)));
+    o.emplace_back("version", 3);
     o.emplace_back("policy", core::json::Value(policy_text(policy)));
     o.emplace_back("clips", core::json::Value(std::move(keys)));
     o.emplace_back("sources", core::json::Value(std::move(shipped)));
+    o.emplace_back("playback", std::move(facts));
     return core::json::write(core::json::Value(std::move(o))) + "\n";
 }
 
@@ -884,11 +912,13 @@ std::mutex& load_mutex() {
 }
 }  // namespace
 
-bool derive_clip_file(std::string_view path, const ClipPolicy& policy, assets::DerivationCache& cache, core::Sha256& key, std::string& error) {
+bool derive_clip_file(std::string_view path, const ClipPolicy& policy, assets::DerivationCache& cache, core::Sha256& key, std::string& error, assets::AudioHeader* playback) {
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(path, bytes)) { error = "cannot read " + std::string(path); return false; }
     assets::AudioBlob blob;
-    return derive_clip(bytes, core::sha256(bytes), policy, cache, key, blob, error);
+    if (!derive_clip(bytes, core::sha256(bytes), policy, cache, key, blob, error)) return false;
+    if (playback) *playback = {blob.sample_rate, blob.channels, blob.frames};
+    return true;
 }
 
 bool clip_load_type(const core::json::Value& settings, ClipLoadType& out, std::string& error) {
@@ -913,13 +943,14 @@ bool clip_settings(const core::json::Value& settings, ClipPolicy& policy, ClipLo
     return true;
 }
 
-bool check_source_clip(std::string_view path, std::string& error) {
+bool check_source_clip(std::string_view path, std::string& error, assets::AudioHeader* playback) {
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(path, bytes)) { error = "cannot read " + std::string(path); return false; }
     assets::AudioHeader header;
     if (bytes.size() < 4 || std::memcmp(bytes.data(), "OggS", 4) != 0) { error = "its load type plays an Ogg Vorbis file as it is, and this is none"; return false; }
     if (!assets::probe_audio(bytes, header, error)) return false;
     if (header.channels == 0 || header.channels > kMaxClipChannels) { error = "its load type plays an Ogg of one or two channels as it is, and this has " + std::to_string(header.channels); return false; }
+    if (playback) *playback = header;
     return true;
 }
 
@@ -1004,12 +1035,17 @@ ClipRef vorbis_stream_clip(std::shared_ptr<platform::MappedFile> mapped, std::st
     return c;
 }
 
-// What the derived clip will say: its channels as it plays, an Opus stream at 48 kHz.
-ClipInfo derived_facts(const assets::AudioHeader& h, const ClipPolicy& policy) {
+ClipInfo source_facts(const assets::AudioHeader& h) {
     ClipInfo f;
     f.channels = clip_channels(h.channels);
     f.rate = h.sample_rate;
     f.frames = h.frames;
+    return f;
+}
+
+// What the derived clip will say: its channels as it plays, an Opus stream at 48 kHz.
+ClipInfo derived_facts(const assets::AudioHeader& h, const ClipPolicy& policy) {
+    ClipInfo f = source_facts(h);
     if (clip_target(h.seconds(), policy).format == assets::AudioFormat::Opus && h.sample_rate != 48000 && h.sample_rate != 0) {
         f.frames = static_cast<std::uint64_t>(static_cast<double>(h.frames) * 48000 / h.sample_rate);
         f.rate = 48000;
@@ -1181,6 +1217,12 @@ ClipRef settled_on_fixed_clock(ClipRef clip) {
 
 struct PrewarmCache {
     std::mutex mutex;
+    const assets::Database* database = nullptr;
+    std::uint64_t generation = 0;
+    std::string project;
+    std::shared_ptr<const assets::Manifest> manifest;
+    std::shared_ptr<const ClipTable> table;
+    ClipHeaders observed;
     std::map<std::string, ClipRef, std::less<>> clips;
     std::map<std::string, ClipRef, std::less<>> files;
     std::map<std::string, SoundGroupDesc, std::less<>> groups;
@@ -1188,6 +1230,46 @@ struct PrewarmCache {
     std::map<std::string, std::weak_ptr<const Clip>, std::less<>> inflight;
 };
 PrewarmCache& prewarm_cache() { static auto* c = new PrewarmCache(); return *c; }
+
+// Only published data here. The table reader holds its own lock across pack reads.
+ClipInfo project_facts(const PrewarmCache& pc, std::string_view project, assets::AssetId id, std::string_view path,
+                       const std::optional<ClipPolicy>& policy, bool direct = false) {
+    if (project.empty()) return {};
+    const auto* db = pc.database && pc.database->root() == project ? pc.database : nullptr;
+    const auto* table = pc.project == project ? pc.table.get() : nullptr;
+    if (!table && !db) return {};
+    const auto lookup = [&](const assets::Manifest& manifest) {
+        return id.valid() ? manifest.find(id) : manifest.find_path(path);
+    };
+    if (table && pc.manifest && (!policy || table->policy == policy_text(*policy))) {
+        if (const auto* entry = lookup(*pc.manifest); entry && !entry->missing) {
+            const auto it = table->playback.find("assets/" + entry->path);
+            if (it != table->playback.end() && (!direct || table->sources.contains(it->first))) return source_facts(it->second);
+        }
+    }
+    if (!db) return {};
+    const auto manifest = db->manifest_snapshot();
+    const auto* entry = manifest ? lookup(*manifest) : nullptr;
+    if (!entry || entry->missing) return {};
+    const auto r = db->find(entry->id);
+    if (!r || !r->imported || r->kind != assets::Kind::Audio || r->metadata.find("role")) return {};
+    const auto header = audio_header(r->metadata);
+    ClipLoadType type;
+    std::string ignored;
+    if (direct) return source_facts(header);
+    ClipPolicy effective = policy.value_or(ClipPolicy{});
+    if (!clip_settings(entry->settings, effective, type, ignored)) return {};
+    if (type != ClipLoadType::DecompressOnLoad) return source_facts(header);
+    return policy ? derived_facts(header, effective) : ClipInfo{};
+}
+
+ClipInfo file_facts(const PrewarmCache& pc, std::string_view project, std::string_view path, const std::optional<ClipPolicy>& policy) {
+    if (project.empty() || !platform::is_absolute(path)) return {};
+    const std::string normalized = platform::normalize(path);
+    const std::string prefix = platform::join(project, "assets") + "/";
+    if (!normalized.starts_with(prefix)) return {};
+    return project_facts(pc, project, {}, std::string_view(normalized).substr(prefix.size()), policy, !policy);
+}
 
 std::string asset_cache_key(std::string_view project, std::uint64_t asset_id, const ClipPolicy& policy) {
     return platform::normalize(project) + "\n" + assets::AssetId{asset_id}.str() + "\n" + policy_text(policy) + (policy.keep_in_memory ? " resident" : "");
@@ -1260,8 +1342,10 @@ ClipRef load_clip_on_worker(std::string_view path, ClipPolicy policy, const asse
     if (!assets::probe_audio(bytes, header, error)) return nullptr;
     if (pending != nullptr) {
         const std::lock_guard lock(pending->mutex);
-        pending->facts = derived_facts(header, policy);
-        pending->probed = true;
+        if (header.frames != 0) {
+            pending->facts = derived_facts(header, policy);
+            pending->probed = true;
+        }
     }
     const core::Sha256 source = core::sha256(bytes);
     if (!built && header.frames != 0 && std::abs(header.seconds() - static_cast<double>(policy.stream_seconds)) > 0.1) {
@@ -1326,9 +1410,20 @@ void collect_asset_ref(const core::json::Value* val, std::vector<std::uint64_t>&
 
 }  // namespace
 
+void bind_clip_assets(const assets::Database* database) {
+    PrewarmCache& pc = prewarm_cache();
+    const std::lock_guard lock(pc.mutex);
+    pc.database = database;
+}
+
 void clear_clip_prewarm() {
     PrewarmCache& pc = prewarm_cache();
     const std::lock_guard lock(pc.mutex);
+    ++pc.generation;
+    pc.project.clear();
+    pc.table.reset();
+    pc.manifest.reset();
+    pc.observed.clear();
     pc.clips.clear();
     pc.files.clear();
     pc.groups.clear();
@@ -1367,27 +1462,39 @@ bool find_prewarmed_chain(std::string_view project, std::uint64_t asset_id, Effe
     return true;
 }
 
-ClipRef load_clip_asset_async(std::string_view project, std::uint64_t asset_id, const ClipPolicy& policy) {
+namespace {
+ClipRef request_asset(std::string_view project, std::uint64_t asset_id, std::optional<ClipPolicy> known, bool resident = false) {
     if (asset_id == 0) return nullptr;
     if (ClipRef made = runtime_clip(asset_id)) return made;
     if (project.empty()) return nullptr;
-    const std::string key = asset_cache_key(project, asset_id, policy);
+    if (known && resident) known->keep_in_memory = true;
+    const std::string key = known ? asset_cache_key(project, asset_id, *known) :
+        platform::normalize(project) + "\n" + assets::AssetId{asset_id}.str() + (resident ? "\nproject policy resident" : "\nproject policy");
     std::shared_ptr<Clip> shell;
+    std::uint64_t generation;
     {
         PrewarmCache& pc = prewarm_cache();
-        const std::lock_guard lock(pc.mutex);
+        std::unique_lock lock(pc.mutex);
         if (const auto it = pc.clips.find(key); it != pc.clips.end() && it->second != nullptr) return it->second;
         if (const auto it = pc.inflight.find(key); it != pc.inflight.end()) {
             if (ClipRef alive = it->second.lock(); alive != nullptr && clip_state(*alive) != ClipState::Failed) {
                 ClipRef ready = settled_clip(alive);
+                lock.unlock();
                 return settled_on_fixed_clock(ready != nullptr ? std::move(ready) : std::move(alive));
             }
         }
-        shell = make_pending_shell(assets::AssetId{asset_id}.str(), ClipInfo{});
+        generation = pc.generation;
+        ClipInfo facts = project_facts(pc, project, assets::AssetId{asset_id}, {}, known);
+        if (!facts.frames) {
+            if (const auto it = pc.observed.find(key); it != pc.observed.end()) facts = source_facts(it->second);
+        }
+        shell = make_pending_shell(assets::AssetId{asset_id}.str(), facts);
         shell->info.asset = asset_id;
         pc.inflight[key] = shell;
     }
-    post_pending_make(shell, [proj = std::string(project), asset_id, policy](std::string& e, bool& encoded, ClipPending& pending) -> ClipRef {
+    post_pending_make(shell, [proj = std::string(project), asset_id, known, resident, key, generation, learn = !shell->info.frames](std::string& e, bool& encoded, ClipPending& pending) -> ClipRef {
+        ClipPolicy policy = known ? *known : run_engine_desc(proj).clips;
+        policy.keep_in_memory |= resident;
         if (ClipRef ready = find_prewarmed_clip(proj, asset_id, policy)) return ready;
         const std::shared_ptr<const assets::Manifest> manifest = project_manifest(proj, e);
         if (manifest == nullptr) return nullptr;
@@ -1401,26 +1508,53 @@ ClipRef load_clip_asset_async(std::string_view project, std::uint64_t asset_id, 
         if (!project_asset_file(proj, me->path, file, e)) return nullptr;
         ClipRef made = load_clip_on_worker(file, policy, me, true, e, encoded, &pending);
         if (made != nullptr) const_cast<Clip&>(*made).info.asset = asset_id;
+        if (made && learn) {
+            PrewarmCache& pc = prewarm_cache();
+            const std::lock_guard lock(pc.mutex);
+            if (pc.generation == generation) pc.observed[key] = {made->info.rate, static_cast<std::uint16_t>(made->info.channels), made->info.frames};
+        }
         return made;
     });
     return settled_on_fixed_clock(std::move(shell));
+}
+}  // namespace
+
+ClipRef load_clip_asset_async(std::string_view project, std::uint64_t asset_id, const ClipPolicy& policy) {
+    return request_asset(project, asset_id, policy);
+}
+
+ClipRef load_script_asset_async(std::string_view project, std::uint64_t asset_id, bool resident) {
+    const auto policy = engine().running() ? std::optional(engine().desc().clips) : loaded_clip_policy(project);
+    return request_asset(project, asset_id, policy, resident);
+}
+
+ClipRef queue_clip_read(std::string_view project, std::string_view path, std::function<ClipRef(std::string&)> read) {
+    ClipInfo facts;
+    {
+        PrewarmCache& pc = prewarm_cache();
+        const std::lock_guard lock(pc.mutex);
+        facts = file_facts(pc, project, path, std::nullopt);
+    }
+    return pending_clip(std::string(platform::file_name(path)), facts, [read = std::move(read)](std::string& error, bool&, ClipPending&) { return read(error); });
 }
 
 ClipRef load_clip_file_async(std::string_view path, const ClipPolicy& policy) {
     if (path.empty()) return nullptr;
     const std::string key = file_cache_key(path, policy);
+    const std::string project = bound_project_folder();
     std::shared_ptr<Clip> shell;
     {
         PrewarmCache& pc = prewarm_cache();
-        const std::lock_guard lock(pc.mutex);
+        std::unique_lock lock(pc.mutex);
         if (const auto it = pc.files.find(key); it != pc.files.end() && it->second != nullptr) return it->second;
         if (const auto it = pc.inflight.find(key); it != pc.inflight.end()) {
             if (ClipRef alive = it->second.lock(); alive != nullptr && clip_state(*alive) != ClipState::Failed) {
                 ClipRef ready = settled_clip(alive);
+                lock.unlock();
                 return settled_on_fixed_clock(ready != nullptr ? std::move(ready) : std::move(alive));
             }
         }
-        shell = make_pending_shell(std::string(platform::file_name(path)), ClipInfo{});
+        shell = make_pending_shell(std::string(platform::file_name(path)), file_facts(pc, project, path, policy));
         pc.inflight[key] = shell;
     }
     post_pending_make(shell, [file = std::string(path), policy](std::string& e, bool& encoded, ClipPending& pending) -> ClipRef {
@@ -1573,17 +1707,31 @@ bool clip_source_file(std::string_view project, std::string_view ref, std::strin
 }
 
 void prepare_clip_loads() {
+    PrewarmCache& pc = prewarm_cache();
+    std::uint64_t generation;
+    {
+        const std::lock_guard lock(pc.mutex);
+        generation = pc.generation;
+    }
     const std::string project = project_folder();
     if (project.empty()) return;
     std::string ignored;
-    (void)project_manifest(project, ignored);
+    const auto manifest = project_manifest(project, ignored);
     // the root as a load of one of the project's assets names it
     const std::string root = project_root_of(platform::join(platform::join(project, "assets"), "a"));
     if (root.empty()) return;
     const std::string dir = platform::join(platform::join(root, "cache"), "derived");
     if (const auto mount = platform::detail::mounted(dir)) {
         const std::shared_ptr<const ClipTable> table = clip_table(root);
-        if (table == nullptr || mount.root != platform::normalize(root) || table->keys.size() + table->sources.size() > platform::MountedTree::kPrefetchLimit) return;
+        if (table == nullptr || mount.root != platform::normalize(root)) return;
+        {
+            const std::lock_guard lock(pc.mutex);
+            if (pc.generation != generation) return;
+            pc.project = project;
+            pc.manifest = manifest;
+            pc.table = table;
+        }
+        if (table->keys.size() + table->sources.size() > platform::MountedTree::kPrefetchLimit) return;
         std::vector<std::string> paths(table->sources.begin(), table->sources.end());
         const assets::DerivationCache cache(dir);
         for (const auto& [path, key] : table->keys) paths.push_back(relative_to_root(root, cache.path_of(key)));

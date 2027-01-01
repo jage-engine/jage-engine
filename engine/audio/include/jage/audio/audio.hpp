@@ -88,6 +88,8 @@ inline constexpr double kOneShotPendingLimitSeconds = 0.10;
 [[nodiscard]] ClipRef load_clip_file_async(std::string_view path, const ClipPolicy& policy);
 // Reads what the first clip load of the bound project reads once, the asset manifest and a built game's clip table, ahead of that load.
 void prepare_clip_loads();
+// The script host keeps its published asset records alive until it binds another database or null.
+void bind_clip_assets(const assets::Database* database);
 // Prewarms audio clips, sound groups and effect chains named by a streamed chunk or scene document on the clip worker.
 void prewarm_assets(std::string_view project, std::span<const std::uint64_t> ids);
 void prewarm_document(std::string_view project, const scene::Document& doc);
@@ -100,7 +102,7 @@ inline constexpr std::string_view kImpulseResponseTablePath = "cache/audio/impul
 // The blob a built game ships for an impulse response's source file (absolute, or relative to `root`); empty when none.
 [[nodiscard]] std::string impulse_response_blob(std::string_view root, std::string_view file);
 // Derives a clip file the way its load does, into `cache`; `key` is the blob's derivation key.
-[[nodiscard]] bool derive_clip_file(std::string_view path, const ClipPolicy& policy, assets::DerivationCache& cache, core::Sha256& key, std::string& error);
+[[nodiscard]] bool derive_clip_file(std::string_view path, const ClipPolicy& policy, assets::DerivationCache& cache, core::Sha256& key, std::string& error, assets::AudioHeader* playback = nullptr);
 // An audio asset's load type, "load_type" of its settings: decompress_on_load (the default) plays the form the clip policy derives,
 // in memory or as an Opus stream; compressed_in_memory and streaming play its Ogg Vorbis source from its own bytes (manual 30).
 enum class ClipLoadType : std::uint8_t { DecompressOnLoad, CompressedInMemory, Streaming };
@@ -108,16 +110,18 @@ enum class ClipLoadType : std::uint8_t { DecompressOnLoad, CompressedInMemory, S
 // Resolve an audio asset's settings into a copy of the project policy and its source load type.
 [[nodiscard]] bool clip_settings(const core::json::Value& settings, ClipPolicy& policy, ClipLoadType& load, std::string& error);
 // A file such a load type plays: Ogg Vorbis of one or two channels; else false with the reason.
-[[nodiscard]] bool check_source_clip(std::string_view path, std::string& error);
-// The table's text: each project-relative clip path with its key, the clips shipped as their sources, under the policy it was derived with.
-[[nodiscard]] std::string clip_table_json(const ClipPolicy& policy, const std::map<std::string, core::Sha256, std::less<>>& clips, const std::set<std::string, std::less<>>& sources);
+[[nodiscard]] bool check_source_clip(std::string_view path, std::string& error, assets::AudioHeader* playback = nullptr);
+// The table names each derived blob and each shipped source, with the dimensions of the clip as played.
+using ClipHeaders = std::map<std::string, assets::AudioHeader, std::less<>>;
+[[nodiscard]] std::string clip_table_json(const ClipPolicy& policy, const std::map<std::string, core::Sha256, std::less<>>& clips,
+                                          const std::set<std::string, std::less<>>& sources, const ClipHeaders& playback = {});
 // True when the cached clip table of the mounted build at `root` lists `rel_asset_path` (with or without an "assets/" prefix).
 [[nodiscard]] bool clip_table_has(std::string_view root, std::string_view rel_asset_path);
 // Clips whose load decoded and encoded them since the process started (a cache miss): 0 in a built game.
 [[nodiscard]] std::uint64_t clips_derived_at_load() noexcept;
 // The thread (platform::current_thread_id) of the latest such encode: the clip worker's, never a loading thread's; 0 before any.
 [[nodiscard]] std::uint64_t clip_encoder_thread() noexcept;
-// A load that derives (manual 30, "Clips in a built game") returns a pending clip at once: empty info, silent until a worker made it.
+// A pending clip can report its dimensions before the worker makes it playable.
 enum class ClipState : std::uint8_t { Ready, Pending, Failed };
 [[nodiscard]] ClipState clip_state(const Clip& clip) noexcept;
 // The clip to play: `clip` itself when it never was pending, the derived one once ready (with `clip`'s ids), null while pending or failed.

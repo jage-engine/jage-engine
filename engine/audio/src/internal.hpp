@@ -41,6 +41,9 @@ void clear_clip_prewarm();
 [[nodiscard]] bool find_prewarmed_group(std::string_view project, std::uint64_t asset_id, SoundGroupDesc& out);
 [[nodiscard]] bool find_prewarmed_chain(std::string_view project, std::uint64_t asset_id, EffectChainDesc& out);
 [[nodiscard]] std::string pending_clip_name(const Clip& clip);
+[[nodiscard]] ClipRef load_script_asset_async(std::string_view project, std::uint64_t asset_id, bool resident = false);
+[[nodiscard]] std::optional<ClipPolicy> loaded_clip_policy(std::string_view project);
+[[nodiscard]] ClipRef queue_clip_read(std::string_view project, std::string_view path, std::function<ClipRef(std::string&)> read);
 
 class ClipLoadBatch {
 public:

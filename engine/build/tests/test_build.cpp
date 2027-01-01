@@ -2867,6 +2867,13 @@ JAGE_TEST(packs, a_clip_ships_once_in_the_form_its_load_type_plays) {
     for (const j::Value& f : table.find("sources")->as_array()) sources.push_back(f.as_string());
     const j::Value* clips = table.find("clips");
     JAGE_CHECK((sources == std::vector<std::string>{"assets/sounds/memory.ogg", "assets/sounds/stream.ogg"}) && clips->as_object().size() == 1 && clips->find("assets/sounds/adpcm.ogg") != nullptr);
+    const auto* playback = table.find("playback");
+    JAGE_CHECK(table.find("version") && table.find("version")->as_int() == 3);
+    for (const char* name : {"assets/sounds/memory.ogg", "assets/sounds/stream.ogg", "assets/sounds/adpcm.ogg"}) {
+        const auto* h = playback ? playback->find(name) : nullptr;
+        JAGE_CHECK(h && h->find("frames") && h->find("frames")->as_int() > 0 && h->find("channels") && h->find("channels")->as_int() == 2 &&
+                   h->find("sample_rate") && h->find("sample_rate")->as_int() == 44100);
+    }
     const std::string key = clips->find("assets/sounds/adpcm.ogg")->as_string(), blob = "cache/derived/" + key.substr(0, 2) + "/" + key;
     // the content table names each clip's bytes once
     JAGE_CHECK(p::read_text(p::join(layout(out), "manifest.json"), text) && j::parse(text, m, pe));

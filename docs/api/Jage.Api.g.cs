@@ -2050,13 +2050,13 @@ namespace Jage.Native
         public delegate* unmanaged<JageCommands*, JageWorld*, ulong, ulong> cmd_instantiate;
         /// <summary>1 when the build carries audio; starts the engine on its default device</summary>
         public delegate* unmanaged<uint> audio_available;
-        /// <summary>a project audio asset as a clip handle; 0 when it does not load</summary>
+        /// <summary>a project audio clip handle, possibly pending in a live frame, or 0 on refusal</summary>
         public delegate* unmanaged<ulong, ulong> audio_clip_load;
         /// <summary>a silent float clip to fill (AudioClip.Create)</summary>
         public delegate* unmanaged<byte*, uint, uint, uint, uint, int, ulong> audio_clip_create;
         /// <summary>writes (1) or reads (0) interleaved frames from an offset (SetData, GetData)</summary>
         public delegate* unmanaged<ulong, int, float*, uint, uint, int> audio_clip_data;
-        /// <summary>frames, channels, rate, seconds, asset id or state (JAGE_AUDIO_CLIP_*; the id exact below 2^53, audio_clip_asset whole; a deriving clip has its header facts)</summary>
+        /// <summary>frames, channels, rate and seconds (immediate for built and imported assets, zero for an unknown file until read), asset id (exact below 2^53, audio_clip_asset whole) or state (0 ready, 1 pending, 2 failed)</summary>
         public delegate* unmanaged<ulong, uint, double> audio_clip_info;
         /// <summary>drops the handle; voices playing the clip keep it</summary>
         public delegate* unmanaged<ulong, void> audio_clip_release;
@@ -2818,7 +2818,7 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, uint, int> net_received_earlier;
         /// <summary>the stop count into out[3]: finished (1 when fired or never started, 0 running, paused or without a count), ticks remaining in 1/65536 base steps (-1 without a running count), the base rate it counts at; 0 without a ParticleEmitter</summary>
         public delegate* unmanaged<JageWorld*, ulong, long*, int> particles_stop;
-        /// <summary>loads an Ogg Vorbis or WAV audio file from a contained path at run time, streaming long files; returns a clip handle or 0 with an owned UTF-8 error text freed with memory_free</summary>
+        /// <summary>an Ogg Vorbis or WAV clip from a contained path, streaming long files. A live frame can get a pending handle. Immediate refusal returns 0 with owned UTF-8 error text freed with memory_free</summary>
         public delegate* unmanaged<byte*, uint, byte**, uint*, ulong> audio_clip_load_file;
         /// <summary>draws clear, brush or stamp ops into a runtime or render texture on the render graph with blend, mask and clip; 1 on success, 0 when refused</summary>
         public delegate* unmanaged<ulong, JageTextureDrawOp*, uint, int> texture_draw;

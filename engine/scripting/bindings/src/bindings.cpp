@@ -626,6 +626,7 @@ void bind_assets(assets::Database* database, std::shared_ptr<const renderer::Pro
     const std::lock_guard lock(detail::services_mutex());
     detail::host().project_shaders = std::move(shaders);
     detail::host().assets = database;
+    audio::bind_clip_assets(database);
     detail::assets_reset();
     detail::render_clear_missing_materials();
     if (database != nullptr) detail::ui_project_bound(true);
@@ -639,6 +640,7 @@ std::shared_ptr<ProjectTexts> bind_assets_beside(assets::Database* database) {
     const std::lock_guard lock(detail::services_mutex());
     detail::host().project_shaders.reset();
     detail::host().assets = database;
+    audio::bind_clip_assets(database);
     detail::assets_reset();
     detail::render_clear_missing_materials();
     detail::ui_project_bound(false);

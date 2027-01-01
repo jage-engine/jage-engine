@@ -902,6 +902,11 @@ EngineDesc run_engine_desc(std::string_view project) {
     return project_engine_desc(project);
 }
 
+std::optional<ClipPolicy> loaded_clip_policy(std::string_view project) {
+    if (const auto d = loaded_desc(project)) return d->clips;
+    return std::nullopt;
+}
+
 namespace {
 std::atomic<bool> g_without_audio{false};
 std::atomic<std::uint32_t> g_audio_run{0};

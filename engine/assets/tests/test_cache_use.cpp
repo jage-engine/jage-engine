@@ -17,6 +17,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/doctor.hpp"
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/sha256.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/file.hpp"
@@ -124,6 +125,29 @@ struct FreeDisk {
 };
 
 }  // namespace
+
+JAGE_TEST(cache_use, hits_on_an_old_entry_never_renew_its_time_on_a_frame_thread) {
+    const Project project("frame-hits");
+    a::DerivationCache cache(project.dir, std::string_view{}, 0u);
+    for (const std::string action : {"read", "has", "touch"}) {
+        const auto key = key_of(action);
+        const std::string path = cache.path_of(key);
+        JAGE_CHECK(cache.write(key, blob()));
+        JAGE_CHECK(p::set_modified_time(path, p::wall_ns() - 48ll * 3600 * 1'000'000'000));
+        p::FileInfo before, after;
+        JAGE_CHECK(p::stat(path, before));
+        Session session(cache, "play");
+        {
+            const jage::core::FrameThread frame("warm cache hit");
+            std::vector<std::uint8_t> bytes;
+            if (action == "read") JAGE_CHECK(cache.read(key, bytes) && bytes == blob());
+            else if (action == "has") JAGE_CHECK(cache.has(key));
+            else JAGE_CHECK(cache.touch(key));
+        }
+        JAGE_CHECK(p::stat(path, after) && before.modified_ns == after.modified_ns);
+        JAGE_CHECK(cache.touch(key) && p::stat(path, after) && before.modified_ns < after.modified_ns);
+    }
+}
 
 // Bug: a project whose derived data is larger than the bound lost a part of it at every end and derived that part again at every start.
 JAGE_TEST(cache_use, the_second_and_third_start_over_the_bound_derive_nothing_and_each_says_so_once) {

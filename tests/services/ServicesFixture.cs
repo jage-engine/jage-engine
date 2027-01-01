@@ -3434,6 +3434,90 @@ namespace ServicesFixture
             r.Put("lengths", statsLengths.Count > 1 && parameterLengths.Count > 1);
         });
 
+        private sealed class ClipUpdates : ISystem
+        {
+            public string Path = "";
+            public string MissingPath = "";
+            public readonly AudioClip?[] Clips = new AudioClip?[13];
+            public int Step;
+            public bool Accepted;
+            public void Declare(SystemBuilder b) => b.Name("services.clip_updates").Group(SystemGroup.Presentation);
+            public void OnUpdate(ref SystemContext ctx)
+            {
+                if (Step == 0) return;
+                if (Step == 1)
+                {
+                    Clips[0] = AudioClip.Load(new AssetRef { id = 1 });
+                    Clips[1] = AudioClip.LoadResource("tone2");
+                    Accepted = AudioClip.TryLoad(Path, out Clips[2], out string error) && error == "";
+                    Clips[3] = AudioClip.Load(MissingPath);
+                    for (int i = 0; i < 3; ++i) AudioSources.PlayClipAtPoint(Clips[i], default);
+                    return;
+                }
+                int first = 4 + (Step - 2) * 3;
+                for (int i = first; i < first + 3; ++i) Clips[i] = AudioClip.Load(new AssetRef { id = (ulong)i });
+            }
+        }
+
+        private static ClipUpdates? clipUpdates;
+        private static World clipWorld;
+
+        [UnmanagedCallersOnly]
+        public static int AudioClipUpdates(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            if (r.Args[0] == "setup")
+            {
+                clipWorld = NetBootstrap.CreateClientWorld("clip-updates");
+                clipUpdates = new ClipUpdates { Path = r.Args[1], MissingPath = r.Args[1] + ".missing" };
+                SystemGroups.Add(clipWorld, clipUpdates);
+                WorldTime.Of(clipWorld).Frame(16_666_667);
+                r.Put("setup", true);
+                return;
+            }
+            var updates = clipUpdates!;
+            var clips = updates.Clips;
+            if (r.Args[0] == "held")
+            {
+                updates.Step = 1;
+                WorldTime.Of(clipWorld).Frame(16_666_667);
+                bool pending = updates.Accepted;
+                bool dimensions = true;
+                for (int i = 0; i < 4; ++i)
+                {
+                    pending &= clips[i] is { IsDone: false, IsReady: false } c &&
+                               !c.GetData(new float[8], 0) && !c.SetData(new float[8], 0);
+                    dimensions &= i < 3
+                        ? clips[i] is { samples: 48000, channels: 2, frequency: 48000, length: 1 }
+                        : clips[i] is { samples: 0, channels: 0, frequency: 0, length: 0 };
+                }
+                r.Put("pending", pending);
+                r.Put("dimensions", dimensions);
+                return;
+            }
+            if (r.Args[0] == "cold")
+            {
+                var sim = WorldTime.Of(clipWorld);
+                for (int i = 2; i < 5; ++i)
+                {
+                    updates.Step = i;
+                    sim.Frame(16_666_667);
+                }
+                return;
+            }
+            bool ready = true;
+            for (int i = 0; i < clips.Length; ++i)
+            {
+                if (i == 3) continue;
+                ready &= clips[i] is { IsReady: true, samples: 48000, length: 1, channels: 2 } c &&
+                         c.Asset.id != 0 && c.GetData(new float[8], 0);
+            }
+            r.Put("ready", ready);
+            r.Put("failed", clips[3] is { IsDone: true, IsReady: false, LoadFailed: true });
+            foreach (var clip in clips) clip?.Release();
+            NetWorlds.Destroy(clipWorld);
+            clipUpdates = null;
+        });
+
         // a clip is data: making, filling, reading and loading one starts no audio engine
         [UnmanagedCallersOnly]
         public static int AudioClipData(byte* utf8, int length) => Call(utf8, length, r =>
