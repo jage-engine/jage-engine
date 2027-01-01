@@ -113,7 +113,11 @@ namespace Jage
         {
             var request = new JsonObject { ["op"] = "railway", ["network"] = network, ["ground"] = ground, ["keep"] = true };
             var list = new JsonArray();
-            foreach (var kind in kinds) list.Add(JsonValue.Create(kind));
+            foreach (var kind in kinds)
+            {
+                JsonNode? text = JsonValue.Create(kind);
+                list.Add(text);
+            }
             request["kinds"] = list;
             return new Railway(Roads.Request(request.ToJsonString()));
         }
