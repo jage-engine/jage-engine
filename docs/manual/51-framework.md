@@ -1810,6 +1810,9 @@ An invalidated handle returns `SignedOut`. `PlatformStorage.Users` lists
 the primary handle first and includes the local one when available.
 `Capabilities` reports cloud use, remote reads, a separate persistence
 step and the container limit. Check names with `PlatformStorage.IsValidName`.
+The save folder may be reached through a link, such as an `AppData` moved to
+another drive: the first transaction takes the folder's own name, and every
+save goes below it.
 An account key is `p-` and the
 lowercase hex of its UTF-8 bytes, or `h-` and a truncated SHA-256 digest
 when that would exceed 64 characters. Use `storage_user` and

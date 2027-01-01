@@ -264,6 +264,8 @@ struct Storage::Backend {
         if (!folders_synced) {
             const auto parent = p::parent_path(root);
             if (!p::sync_directory(root) || (!parent.empty() && !p::sync_directory(parent))) return R::IoFailure;
+            // a short name or a link above it: the writes below take the folder's own name
+            if (auto real = p::resolved_path(root); !real.empty()) root = std::move(real);
             folders_synced = true;
         }
         bool busy = false;

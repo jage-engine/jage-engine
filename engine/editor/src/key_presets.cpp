@@ -126,10 +126,14 @@ struct Store {
         if (text.size() > kLimit) { error = "Preset library exceeds 4 MiB"; return false; }
         const platform::EngineRootAccess own_folder(platform::EngineRoot::EditorState, path == kProject ? std::string() : platform::join(root, path), platform::EngineFolderOnly{});
         if (path == kProject) plan.write(path, text, hash);
-        else if (!platform::create_directories(root) || !platform::write_file_below(root, path,
-            {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, error, true)) {
-            if (error.empty()) error = "Cannot save personal library";
-            return false;
+        else {
+            const bool made = platform::create_directories(root);
+            const std::string real = made ? platform::resolved_path(root) : std::string();
+            if (!made || !platform::write_file_below(real.empty() ? root : real, path,
+                {reinterpret_cast<const std::uint8_t*>(text.data()), text.size()}, error, true)) {
+                if (error.empty()) error = "Cannot save personal library";
+                return false;
+            }
         }
         return true;
     }

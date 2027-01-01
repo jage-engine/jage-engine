@@ -179,6 +179,17 @@ JAGE_TEST(storage, a_process_killed_during_publication_leaves_a_whole_generation
 }
 #endif
 
+JAGE_TEST(storage, saves_below_a_folder_that_is_reached_through_a_link) {
+    test::TempDir dir("jage-storage-link");
+    JAGE_CHECK(jage::platform::create_directories(dir.child("moved")) && jage::platform::create_directory_link(dir.child("moved"), dir.child("profile")));
+    const auto root = dir.child("profile/game");
+    Local files(root);
+    JAGE_CHECK(files.write("local", "slot", "data", {1}) == R::Ok && files.write("local", "slot", "data", {2}) == R::Ok);
+    Bytes data;
+    JAGE_CHECK(Local(root).read("local", "slot", "data", data) == R::Ok && data == Bytes{2});
+    JAGE_CHECK(jage::platform::exists(dir.child("moved/game/local/slot.jage")));
+}
+
 JAGE_TEST(storage, desktop_atomic_changes_backups_integrity_and_names) {
     test::TempDir dir("jage-storage");
     Local files(dir.path());

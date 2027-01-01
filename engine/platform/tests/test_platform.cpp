@@ -203,6 +203,7 @@ JAGE_TEST(file, write_read_list_map_and_remove) {
     const std::string missing_to = p::join(dir, "c.txt");
     JAGE_CHECK(!p::rename(missing_from, missing_to, &rename_err) && rename_err.find(missing_from) != std::string::npos && rename_err.find(missing_to) != std::string::npos);
     JAGE_CHECK(!p::read_text(p::join(dir, "missing"), text));
+    JAGE_CHECK(p::remove_file(p::join(dir, "b.txt")) && !p::exists(p::join(dir, "b.txt")) && std::memcmp(m2.bytes().data(), "hello\n", 6) == 0);
     JAGE_CHECK(p::remove_directory(dir) && !p::exists(dir));
     JAGE_CHECK(!p::executable_path().empty() && p::exists(p::executable_path()));
     JAGE_CHECK(!p::user_cache_directory("jage-test").empty() && p::is_directory(p::user_cache_directory("jage-test")));

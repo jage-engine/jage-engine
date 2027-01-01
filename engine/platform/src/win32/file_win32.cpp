@@ -772,7 +772,16 @@ bool remove_file(std::string_view path) {
     if (const detail::MountHit m = detail::mounted(path)) return detail::refuse_write(m, path, "remove");
     if (const std::optional<bool> r = detail::route_remove(path, false)) return *r;
     detail::remove_pause(path);
-    return ::DeleteFileW(wide_path(path).c_str()) != 0;
+    const std::wstring w = wide_path(path);
+    if (::DeleteFileW(w.c_str()) != 0) return true;
+    if (::GetLastError() != ERROR_ACCESS_DENIED) return false;
+    // before Windows 11 24H2 DeleteFile refuses a mapped file; a read-only one and a folder stay refused
+    const HANDLE h = ::CreateFileW(w.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    DispositionInfoEx posix{kDispositionDelete | kDispositionPosixSemantics};
+    const bool gone_now = ::SetFileInformationByHandle(h, kFileDispositionInfoEx, &posix, sizeof posix) != 0;
+    ::CloseHandle(h);
+    return gone_now;
 }
 
 HeldFolder::~HeldFolder() { close(); }
@@ -2507,7 +2516,10 @@ bool set_current_directory(std::string_view path) {
 std::string temp_directory() {
     wchar_t buf[MAX_PATH + 1];
     const DWORD n = ::GetTempPathW(static_cast<DWORD>(std::size(buf)), buf);
-    std::string p = n == 0 ? std::string() : narrow(buf);
+    // the variable may hold a short name such as RUNNER~1, which no other answer of the system repeats
+    std::vector<wchar_t> full(32768);
+    const DWORD length = n == 0 ? 0 : ::GetLongPathNameW(buf, full.data(), static_cast<DWORD>(full.size()));
+    std::string p = n == 0 ? std::string() : narrow(length != 0 && length < full.size() ? full.data() : buf);
     while (p.size() > 1 && p.back() == '/') p.pop_back();
     return p;
 }
