@@ -71,7 +71,8 @@ struct SheetSelector { Selector selector; std::vector<std::size_t> at; };
 
 class Stylesheet {
 public:
-    [[nodiscard]] bool parse(std::string_view source, std::vector<StyleIssue>& issues, std::string_view name = {}, std::vector<SheetSelector>* selectors = nullptr);
+    // An extension sheet may only use editor tokens and applies below the given class.
+    [[nodiscard]] bool parse(std::string_view source, std::vector<StyleIssue>& issues, std::string_view name = {}, std::vector<SheetSelector>* selectors = nullptr, std::string_view extension_scope = {});
     [[nodiscard]] const std::vector<Rule>& rules() const noexcept JAGE_LIFETIMEBOUND { return rules_; }
     [[nodiscard]] const std::vector<Rule>& scopes() const noexcept JAGE_LIFETIMEBOUND { return scopes_; }  // variables-only blocks: where their variables are in scope
     [[nodiscard]] const std::map<std::string, std::string>& variables() const noexcept JAGE_LIFETIMEBOUND { return variables_; }

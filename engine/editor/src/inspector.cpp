@@ -1,4 +1,4 @@
-// The inspector: a widget registry over schema kinds; no per-component code.
+// The inspector uses the same widget registry for generated fields and project sections.
 #include <algorithm>
 #include <atomic>
 #include <bit>
@@ -246,6 +246,7 @@ void mark_played(ui::Element& e, const Session::PlayMarks& m, const std::string&
 ui::Element& field_row(ui::Element& parent, const FieldRef& f) {
     ui::Element& row = add_child(parent, "VisualElement", "field-" + f.component + "-" + f.path,
                                  f.overridden ? "jage-field jage-field--override" : "jage-field");
+    if (f.read_only) row.add_class("jage-field--readonly");
     ui::Element& label = add_child(row, "Label", "", f.overridden ? "jage-field__label jage-field__label--override" : "jage-field__label", f.label.empty() ? readable_label(f.field->name) : f.label);
     // the tooltip names the identifier the CLI, MCP and docs use, then the field's doc
     const std::string tip = std::string(f.field->name) + (f.field->doc.empty() ? std::string() : ": " + std::string(f.field->doc));
@@ -1575,7 +1576,11 @@ std::uint32_t mixed_bits(const schema::Field& field, const Value& mine, std::spa
         const Value* theirs = o != nullptr ? o->find(name) : nullptr;
         const Value none;
         const Value& t = theirs != nullptr ? *theirs : none;
-        if (shown_as_euler(field.kind) && field.count == 1) {
+        if (t.type() == core::json::Type::Int && mine.type() == core::json::Type::Int) {
+            if (t.is_unsigned_int() != mine.is_unsigned_int() || t.as_uint() != mine.as_uint()) return 1;
+        } else if (t.type() == core::json::Type::Double && mine.type() == core::json::Type::Double) {
+            if (t.as_double() != mine.as_double()) return 1;
+        } else if (shown_as_euler(field.kind) && field.count == 1) {
             if (core::json::write(t) == core::json::write(mine)) continue;
             const std::array<double, 3> a = euler_of(mine), b = euler_of(t);
             for (std::size_t i = 0; i < 3; ++i) if (std::fabs(a[i] - b[i]) > 1e-9) bits |= 1u << i;
@@ -3401,9 +3406,12 @@ private:
             return v == nullptr || v->type() != core::json::Type::Bool || v->as_bool();
         };
         on.toggle_class("jage-toggle--mixed", std::ranges::any_of(rest, [&](const scene::Entity* o) { return effective(*o) != on.checked(); }));
-        std::vector<std::map<std::string, Value>> rest_effective;
+        std::vector<std::map<std::string, Value>> prefabs;
+        std::vector<const std::map<std::string, Value>*> rest_effective;
+        prefabs.reserve(rest.size());
         rest_effective.reserve(rest.size());
-        for (const scene::Entity* oe : rest) rest_effective.push_back(oe->prefab != nullptr ? prefab_effective_root_components(s, *oe) : oe->components);
+        for (const scene::Entity* oe : rest)
+            rest_effective.push_back(oe->prefab ? &prefabs.emplace_back(prefab_effective_root_components(s, *oe)) : &oe->components);
         const std::vector<std::string> comp_order = inspector_component_order(s, *e);
         const FieldMenuScope menu_scope(s, selected_ids);
         for (const std::string& type : comp_order) {
@@ -3411,7 +3419,8 @@ private:
             if (sc_it == shown_components.end()) continue;
             const Value& value = sc_it->second;
             std::vector<const Value*> others;
-            for (const auto& re : rest_effective) if (const auto it = re.find(type); it != re.end()) others.push_back(&it->second);
+            others.reserve(rest_effective.size());
+            for (const auto* re : rest_effective) if (const auto it = re->find(type); it != re->end()) others.push_back(&it->second);
             if (others.size() != rest.size()) continue;
             // Remember each foldout per user.
             const bool folded = std::find(s.folded_components.begin(), s.folded_components.end(), type) != s.folded_components.end();
@@ -3503,6 +3512,7 @@ private:
             {
                 const InspectorTargetScope target(InspectorTarget{sid, {}, true});
                 build_component_widgets(box, *st, type, value, pv, commit, {}, others, d->doc->space());
+                build_inspector_sections(s, box, type, value, selected_ids);
                 if (type == "ParticleGraph" && others.empty()) graph_inspector(s, box, id);
             }
             if (type == "UiDocument") ui_document_extras(s, box, sid, value);
@@ -3911,3 +3921,65 @@ void build_volume_inspector_body(Session& s, ui::Element& root, const std::strin
 std::unique_ptr<Panel> make_inspector_panel() { return std::make_unique<InspectorPanel>(); }
 
 }  // namespace jage::editor
+
+namespace jage::editor {
+namespace {
+CommandResult inspector_read(Session& s, const CommandArgs& args) {
+    const auto* document = s.inspected_document();
+    if (!document) return CommandResult::fail("Open a scene to read its Inspector.");
+    const auto primary = args.get("entity") ? scene::LocalId::parse(args.str("entity")) : s.primary();
+    const auto* entity = document->find(primary);
+    if (!entity) return CommandResult::fail("Select an entity or give its local id in entity.");
+    std::vector<scene::LocalId> ids{primary};
+    if (!args.get("entity")) for (const auto id : s.selection()) if (id != primary && document->find(id)) ids.push_back(id);
+    using Components = std::map<std::string, Value>;
+    std::vector<Components> prefabs;
+    prefabs.reserve(ids.size());
+    std::vector<const Components*> inputs;
+    Components baseline;
+    for (const auto id : ids) {
+        const auto* source = document->find(id);
+        if (!source->prefab) inputs.push_back(&source->components);
+        else inputs.push_back(&prefabs.emplace_back(prefab_effective_root_components(s, *source, id == primary ? &baseline : nullptr)));
+    }
+    const InspectorTargetScope target(InspectorTarget{primary.str(), {}, true});
+    auto* previous = g_picker_session;
+    bind_pickers(&s);
+    Array cards;
+    for (const auto& type : inspector_component_order(s, *entity)) {
+        const auto first = inputs.front()->find(type);
+        if (first == inputs.front()->end()) continue;
+        const auto& value = first->second;
+        std::vector<const Value*> others;
+        others.reserve(ids.size() - 1);
+        for (std::size_t i = 1; i < inputs.size(); ++i)
+            if (const auto found = inputs[i]->find(type); found != inputs[i]->end()) others.push_back(&found->second);
+        if (others.size() + 1 != ids.size()) continue;
+        const auto prefab = baseline.find(type);
+        const auto* original = prefab == baseline.end() ? nullptr : &prefab->second;
+        Array sections, fields;
+        if (const auto* component_type = schema::find_type(type)) {
+            ui::Document page;
+            auto& box = page.root();
+            build_component_widgets(box, *component_type, type, value, original, [](const FieldRef&, const Value&, bool) {}, {}, others, document->space());
+            build_inspector_sections(s, box, type, value, ids, &sections);
+            const auto prefix = "field-" + type + "-";
+            box.visit([&](ui::Element& row) {
+                if (!row.has_class("jage-field") || !row.name().starts_with(prefix)) return;
+                const auto path = row.name().substr(prefix.size());
+                const auto* current = value_at(value, path);
+                fields.emplace_back(Object{{"path", Value(path)}, {"value", current ? *current : Value()}, {"mixed", Value(row.has_class("jage-field--mixed"))},
+                                           {"overridden", Value(row.has_class("jage-field--override"))}, {"read_only", Value(row.has_class("jage-field--readonly"))}});
+            });
+        }
+        cards.emplace_back(Object{{"type", Value(type)}, {"fields", Value(std::move(fields))}, {"sections", Value(std::move(sections))},
+                                  {"folded", Value(std::ranges::find(s.folded_components, type) != s.folded_components.end())}});
+    }
+    bind_pickers(previous);
+    return CommandResult::success(Value(Object{{"entity", Value(primary.str())}, {"count", Value(static_cast<std::int64_t>(ids.size()))}, {"components", Value(std::move(cards))}}));
+}
+constexpr CommandParam kReadInspector[] = {{"entity", "string", "local entity id, or omit to read the selection", false, true}};
+}  // namespace
+}  // namespace jage::editor
+
+JAGE_EDITOR_COMMAND("inspector.read", "Read Inspector", "Entity", "", "reads common component fields, their values and state, and project sections with command buttons", jage::editor::kReadInspector, &jage::editor::inspector_read, true, true, false, Runs);

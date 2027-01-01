@@ -351,6 +351,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"inspector.layout", ChannelClass::Open, "", ""},
     {"inspector.lock", ChannelClass::Open, "", ""},
     {"inspector.pickers", ChannelClass::Open, "", ""},
+    {"inspector.read", ChannelClass::Full, "", "builds the project's Inspector sections"},
     {"inspector.select_reference", ChannelClass::Open, "", ""},
     {"inspector.tab", ChannelClass::Open, "", ""},
     {"inspector.window", ChannelClass::Open, "", ""},

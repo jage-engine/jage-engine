@@ -334,6 +334,69 @@ for (int i = 0; i < chunk.Count; ++i)
 }
 ```
 
+### Make your first Inspector
+
+Give a plant a ripeness slider and a button that sets it to 100. Start in the project folder. Use a scene named `main`, or substitute your own scene name in the commands.
+
+Save this as `source/Fruit.cs`.
+
+```csharp
+using Jage;
+
+[Component("Fruit")]
+public partial struct Fruit
+{
+    [Range(0, 100)] public int ripe;
+    public int price;
+}
+```
+
+Save this as `editor/FruitInspector.cs`.
+
+```csharp
+using Jage.Editor;
+using System.Text.Json.Nodes;
+
+[InspectorSection(typeof(Fruit))]
+public sealed class FruitInspector : InspectorSection
+{
+    public override void Build(InspectorBuilder inspector)
+    {
+        inspector.Group("Harvest", group =>
+        {
+            group.Field("ripe");
+            group.Info(v => v.Component.GetProperty("ripe").GetInt32() + "% ripe");
+            group.Button("Ripen", "garden.ripen", new JsonObject { ["id"] = group.Entity });
+        });
+    }
+
+    [EditorCommand("garden.ripen", "Ripen Fruit")]
+    public static void Ripen(EditorContext context, string id)
+        => context.Apply(SceneEdit.SetProperty(id, "Fruit", "ripe", 100));
+}
+```
+
+In the editor, select an object and choose **Add Component > Fruit**. Price stays on the card. Under **Harvest**, drag **Ripe** to 25. Click **Ripen**. The message reads **100% ripe**. Undo brings back 25. Undo again takes back the whole drag.
+
+To try the same steps at a terminal, build the scripts and create a plant.
+
+```sh
+jage script build . --editor
+jage edit entity.create --project . --scene main name=Plant
+```
+
+Copy the value of `created` from the answer. Replace `aaaaab` with that id on each line. If you have yet to allow your tools in this project, add `--trust-extensions` to the first edit.
+
+```sh
+jage edit component.add --project . --scene main id=aaaaab type=Fruit
+jage edit property.set --project . --scene main id=aaaaab type=Fruit field=ripe value=25
+jage edit inspector.read --project . --scene main entity=aaaaab
+jage edit garden.ripen --project . --scene main id=aaaaab
+jage edit inspector.read --project . --scene main entity=aaaaab
+```
+
+Look for `25% ripe` and then `100% ripe` in the answers. See [Inspector sections](../manual/14-editor.md#inspector-sections) for grouping more fields and styling a section.
+
 ## Step 9: Run the tests
 
 The template has seven tests in `tests/SpinTests.cs`. Run them from a terminal in the project folder.

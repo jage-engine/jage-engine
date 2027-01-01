@@ -73,6 +73,10 @@ void register_widget(schema::Kind kind, WidgetBuilder builder);
 // values on the other selected entities, whose differing fields show as mixed.
 void build_component_widgets(ui::Element& parent, const schema::Type& type, std::string_view component, const core::json::Value& value, const core::json::Value* prefab_value, const FieldCommit& commit, std::string_view prefix = {}, std::span<const core::json::Value* const> others = {}, scene::WorldSpace space = scene::WorldSpace::Geodetic);
 
+// Place a project's rows below a component, moving the bound widgets that it names. The same rows serve inspector.read.
+void build_inspector_sections(Session& s, ui::Element& card, std::string_view type, const core::json::Value& value,
+                              std::span<const scene::LocalId> selection, core::json::Array* sections = nullptr);
+
 // Candidates of a reference field for its picker: asset ids of an AssetRef by name, entity ids of an EntityRef by name, term keys
 // of a LocalizedString or LocalizedAsset.
 struct PickerItem { std::string value, label, detail, kind, thumbnail; };  // `value` stored, `label` shown, `detail` tooltip, `kind` asset/entity kind, `thumbnail` optional image src

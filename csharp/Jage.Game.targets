@@ -41,6 +41,10 @@
     <CompilerVisibleProperty Include="JageEditor" />
   </ItemGroup>
   <!-- The project's editor folder (manual 14, "Editor code"): without pointers, and no game project takes it or Jage.Editor in. -->
+  <ItemGroup Condition="'$(JageEditor)' == 'true'">
+    <AdditionalFiles Include="**/*.uss" Exclude="bin/**;obj/**" />
+    <CompilerVisibleProperty Include="MSBuildProjectDirectory" />
+  </ItemGroup>
   <PropertyGroup Condition="'$(JageEditor)' == 'true'">
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
   </PropertyGroup>

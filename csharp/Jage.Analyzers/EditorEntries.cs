@@ -1,6 +1,8 @@
 // source: own, manual 14 "Editor code"
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
+using System.IO;
 using System.Linq;
 using System.Text;
 using Microsoft.CodeAnalysis;
@@ -22,7 +24,16 @@ namespace Jage.Analyzers
                 static (c, _) => (Name: c.Attributes[0].ConstructorArguments.FirstOrDefault().Value as string ?? "",
                                   Title: c.Attributes[0].ConstructorArguments.ElementAtOrDefault(1).Value as string ?? "",
                                   Method: (IMethodSymbol)c.TargetSymbol));
-            context.RegisterSourceOutput(classes.Collect().Combine(commands.Collect()).Combine(editor), static (spc, input) =>
+            var inspectors = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.InspectorSectionAttribute", static (_, _) => true,
+                static (c, _) => c.Attributes.Select(a => (Class: c.TargetSymbol, Target: a.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol)).ToImmutableArray());
+            var sheets = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".uss", StringComparison.Ordinal))
+                .Combine(context.AnalyzerConfigOptionsProvider).Select(static (item, token) =>
+                {
+                    if (!item.Right.GlobalOptions.TryGetValue("build_property.MSBuildProjectDirectory", out string? folder)) folder = Path.GetDirectoryName(item.Left.Path)!;
+                    return (Path: Path.GetRelativePath(folder, item.Left.Path).Replace('\\', '/'), Text: item.Left.GetText(token)?.ToString() ?? "");
+                });
+            var entries = classes.Collect().Combine(commands.Collect()).Combine(inspectors.Collect().Combine(sheets.Collect()));
+            context.RegisterSourceOutput(entries.Combine(editor), static (spc, input) =>
             {
                 if (!input.Right) return;
                 var code = new StringBuilder("""
@@ -37,14 +48,31 @@ namespace Jage.Analyzers
 
                     """);
                 var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var item in input.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type, StringComparer.Ordinal))
+                foreach (var item in input.Left.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type, StringComparer.Ordinal))
                 {
                     names.Add(item.Name);
                     code.Append("            entries.Add(").Append(SymbolDisplay.FormatLiteral(item.Name, true))
                         .Append(", static () => new ").Append(item.Type).AppendLine("());");
                 }
-                foreach (var item in input.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
+                foreach (var item in input.Left.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
                     Command(spc, code, names, item.Name, item.Title, item.Method);
+                foreach (var group in input.Left.Right.Left.OrderBy(g => g[0].Class.ToDisplayString(), StringComparer.Ordinal))
+                {
+                    foreach (var (type, target) in group)
+                    {
+                        if (target == null) continue;
+                        var attr = target.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() is "Jage.ComponentAttribute" or "Jage.SchemaAttribute");
+                        string component = attr?.ConstructorArguments.FirstOrDefault().Value as string ?? "";
+                        if (component.Length == 0) component = target.Name;
+                        string name = type.ToDisplayString() + (group.Length > 1 ? "." + component : "");
+                        code.Append("            entries.AddInspector(").Append(SymbolDisplay.FormatLiteral(name, true)).Append(", ")
+                            .Append(SymbolDisplay.FormatLiteral(component, true)).Append(", static () => new ")
+                            .Append(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("());");
+                    }
+                }
+                foreach (var (path, text) in input.Left.Right.Right.OrderBy(t => t.Path, StringComparer.Ordinal))
+                    code.Append("            entries.AddStyleSheet(").Append(SymbolDisplay.FormatLiteral(path, true)).Append(", ")
+                        .Append(SymbolDisplay.FormatLiteral(text, true)).AppendLine(");");
                 code.AppendLine("        }").AppendLine("    }").AppendLine("}");
                 spc.AddSource("EditorEntries.g.cs", code.ToString());
             });

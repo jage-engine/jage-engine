@@ -1262,14 +1262,14 @@ std::optional<bool> extension_choice(std::string_view folder) {
     return {};
 }
 
-void script_stamps(const std::string& dir, std::vector<std::string>& files, bool& has_code) {
+void script_stamps(const std::string& dir, std::vector<std::string>& files, bool& has_code, bool editor = false) {
     std::vector<platform::FileInfo> entries;
     if (!platform::list_directory(dir, entries)) return;
     for (const auto& f : entries) {
         if (f.link || f.name.starts_with('.') || f.name == "obj" || f.name == "bin") continue;
         if (f.directory) {
-            script_stamps(platform::join(dir, f.name), files, has_code);
-        } else if (f.name.ends_with(".cs") || f.name.ends_with(".csproj")) {
+            script_stamps(platform::join(dir, f.name), files, has_code, editor);
+        } else if (f.name.ends_with(".cs") || f.name.ends_with(".csproj") || (editor && f.name.ends_with(".uss"))) {
             has_code = has_code || f.name.ends_with(".cs");
             files.push_back(platform::join(dir, f.name) + "\n" + std::to_string(f.modified_ns) + "/" + std::to_string(f.size) + "/" + std::to_string(f.changed_ns));
         }
@@ -1278,7 +1278,7 @@ void script_stamps(const std::string& dir, std::vector<std::string>& files, bool
 
 std::vector<std::string> script_files(const std::string& folder, bool extensions, bool& has_editor, bool& has_game) {
     std::vector<std::string> files;
-    if (extensions) script_stamps(platform::join(folder, "editor"), files, has_editor);
+    if (extensions) script_stamps(platform::join(folder, "editor"), files, has_editor, true);
     script_stamps(platform::join(folder, "source"), files, has_game);
     std::sort(files.begin(), files.end());
     return files;

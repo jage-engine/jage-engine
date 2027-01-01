@@ -160,7 +160,7 @@ CommandResult EditorCode::invoke(Session& s, std::string_view action, Object arg
     response.erase("extensions");
     if (action == "start") update_commands(s);
     ++revision;
-    s.touch("profiler");
+    if (action != "inspect") s.touch("profiler");
     if (const auto& why = response.find("error")->as_string(); !why.empty()) return reported ? CommandResult::refusal(why) : CommandResult::fail(why);
     response.erase("error");
     return CommandResult::success(std::move(response));
@@ -182,6 +182,7 @@ void Session::call_extensions(bool start) {
         code.previous = std::exchange(code.active, 0);
         code.collected.reset();
         code.entries.clear();
+        code.sections.clear();
         code.update_commands(*this);
         ++code.revision;
     }
@@ -219,6 +220,7 @@ CommandResult switch_extension(Session& s, const CommandArgs& a) {
     const auto result = code.invoke(s, enable ? "enable" : "disable", {{"name", Value(name)}});
     if (!result.ok) return result;
     if (changed) code.update_commands(s);
+    code.sections.erase(name);
     std::erase_if(code.disabled, [&name](const Value& item) { return item.as_string() == name; });
     if (!enable) code.disabled.emplace_back(name);
     s.save_preferences_beside();

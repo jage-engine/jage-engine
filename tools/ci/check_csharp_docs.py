@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The C# SDK folder carries the XML documentation IDEs show on hover (manual 22, "IDE help").
 
-check_csharp_docs.py <folder> reads Jage.Runtime.xml and Jage.Testing.xml beside the assemblies in the folder (csharp/bin of a
+check_csharp_docs.py <folder> reads Jage.Runtime.xml, Jage.Editor.xml and Jage.Testing.xml beside the assemblies in the folder (csharp/bin of a
 build tree or an installed engine): each parses, names its assembly, and holds documented members; Jage.Runtime.xml has a
 summary of two words or more for each member a new script and the core API use (entities, worlds, systems, components with their
 field docs, input, physics, scenes, audio, rendering, UI, time, the log). A missing file or member, or a summary that only names
@@ -21,6 +21,13 @@ REQUIRED = [
     "T:Jage.Input.Input", "T:Jage.Physics", "T:Jage.Scene", "T:Jage.Scenes", "T:Jage.Audio.AudioClip",
     "T:Jage.Rendering.Graphics", "T:Jage.UI.Document", "T:Jage.WorldTime", "T:Jage.Log", "M:Jage.Log.Info(System.String,System.String)",
     "T:Jage.Assets",
+]
+
+EDITOR = [
+    "T:Jage.Editor.EditorExtension", "T:Jage.Editor.EditorCommandAttribute", "T:Jage.Editor.EditorContext",
+    "M:Jage.Editor.EditorContext.Apply(Jage.Editor.SceneEdit)", "T:Jage.Editor.InspectorSectionAttribute",
+    "M:Jage.Editor.InspectorSection.Build(Jage.Editor.InspectorBuilder)", "M:Jage.Editor.InspectorBuilder.Field(System.String)",
+    "M:Jage.Editor.InspectorBuilder.StyleSheet(System.String)",
 ]
 
 
@@ -54,6 +61,9 @@ def main(argv):
     problems = []
     runtime = members(folder / "Jage.Runtime.xml", "Jage.Runtime", problems)
     testing = members(folder / "Jage.Testing.xml", "Jage.Testing", problems)
+    editor = members(folder / "Jage.Editor.xml", "Jage.Editor", problems)
+    if editor:
+        problems.extend(f"Jage.Editor.xml: no summary for {m}" for m in EDITOR if m not in editor)
     if runtime:
         problems.extend(f"Jage.Runtime.xml: no summary for {m}" for m in REQUIRED if m not in runtime)
         # a summary that only repeats the member's name says nothing on hover
@@ -64,7 +74,7 @@ def main(argv):
                 problems.append(f"Jage.Runtime.xml: the summary of {m} only names it: {text!r}")
     for p in problems:
         print(p)
-    print(f"Jage.Runtime.xml: {len(runtime)} members with a summary, Jage.Testing.xml: {len(testing)}")
+    print(f"Jage.Runtime.xml: {len(runtime)} members with a summary, Jage.Testing.xml: {len(testing)}, Jage.Editor.xml: {len(editor)}")
     return 1 if problems else 0
 
 

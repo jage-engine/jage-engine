@@ -2412,3 +2412,205 @@ public static class Names {
     const std::string_view edit[] = {"edit", "garden.label", "--project", root, "--scene", "main", a, b, "start=4", "plural=true"};
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, edit, run, 0) && files() == expected);
 }
+
+JAGE_TEST(script_extensions, sections_bind_the_generated_fields_and_read_back_the_same_rows_for_a_selection) {
+    const jage::test::TempDir dir("inspector-section", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    JAGE_CHECK(p::write_text(p::join(root, "source/Harvest.cs"), R"(using Jage;
+[Component("Crop")]
+public partial struct Harvest {
+    [Range(0, 100)] public int ripe;
+    public int price;
+    public int debug;
+    public int days;
+}
+)"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Crop.uss"), ".crop-note { font-size: var(--type-xs); }"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Bad.uss"), ".bad {\n height: 7px;\n}"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Inspector.cs"), R"(using Jage.Editor;
+using Jage.UI;
+using System.Text.Json.Nodes;
+
+[InspectorSection(typeof(Harvest))]
+public sealed class CropInspector : InspectorSection {
+    public override void Build(InspectorBuilder inspector) {
+        Jage.Log.Info("crop", "built the crop rows");
+        inspector.StyleSheet("Crop.uss");
+        inspector.Hide("debug");
+        inspector.Group("Fruit", group => {
+            group.Field("ripe");
+            group.Info(v => "Selected " + v.Count + " at " + v.Component.GetProperty("ripe").GetInt32());
+            group.Button("Ripen", "garden.ripen", new JsonObject { ["id"] = inspector.Entity });
+        });
+        var label = new Label("Fresh fruit") { Name = "fresh" };
+        label.AddClass("crop-note");
+        inspector.Add(label);
+    }
+    [EditorCommand("garden.ripen")]
+    public static void Ripen(EditorContext c, string id) => c.Apply(SceneEdit.SetProperty(id, "Crop", "ripe", 100));
+}
+[InspectorSection(typeof(Harvest))]
+public sealed class BrokenInspector : InspectorSection {
+    public override void Build(InspectorBuilder b) { b.Hide("days"); throw new System.Exception("broken crop row"); }
+}
+[InspectorSection(typeof(Harvest))]
+public sealed class DuplicateField : InspectorSection {
+    public override void Build(InspectorBuilder b) { b.Hide("ripe"); }
+}
+[InspectorSection(typeof(Harvest))]
+public sealed class RawStyle : InspectorSection {
+    public override void Build(InspectorBuilder b) { b.Hide("price"); b.StyleSheet("Bad.uss"); }
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto built = s.run("script.schemas");
+    if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
+    JAGE_CHECK(built.ok && built.value.find("editor") && s.open_scene("main", error));
+    if (!s.active() || !built.value.find("editor")) return;
+    auto& doc = *s.active()->doc;
+    std::vector<jage::scene::LocalId> ids;
+    for (int i = 0; i < 1000; ++i) {
+        auto& e = doc.create("Plant", {});
+        e.components["Crop"] = obj({{"ripe", j::Value(i % 2)}, {"price", j::Value(5)}, {"debug", j::Value(9)}, {"days", j::Value(7)}});
+        ids.push_back(e.id);
+        if (i == 0) {
+            std::vector<jage::scene::Issue> issues;
+            JAGE_CHECK(doc.save(p::join(root, "scenes/main"), issues));
+        }
+    }
+    s.select({ids[0]}, ids[0]);
+    auto panel = ed::make_panel("inspector");
+    jage::ui::Document page;
+    auto& body = page.root();
+    panel->build(s, body);
+    JAGE_CHECK(console_count(s, "built the crop rows") == 1 && console_count(s, "broken crop row") == 1 && console_count(s, "editor/Bad.uss:2:") == 1);
+    auto* section = body.find("section-CropInspector");
+    JAGE_CHECK(section && section->find("fresh") && section->find("fresh")->text() == "Fresh fruit");
+    JAGE_CHECK(!body.find("field-Crop-debug") && body.find("field-Crop-price") && body.find("field-Crop-days"));
+    auto* row = section ? section->find("field-Crop-ripe") : nullptr;
+    JAGE_CHECK(row);
+    if (!row) {
+        for (const auto& entry : s.console()) std::printf("    %s\n", entry.message.c_str());
+        return;
+    }
+    const auto read = [&] {
+        auto result = s.run("inspector.read");
+        JAGE_CHECK(result.ok);
+        return result.value;
+    };
+    const auto snapshot = read();
+    const auto initial = j::write(snapshot);
+    const auto matches = [](const auto& self, const jage::ui::Element& parent, const j::Array& rows, std::size_t offset) -> bool {
+        if (parent.child_count() != offset + rows.size()) return false;
+        for (const auto& item : rows) {
+            const auto* child = parent.child(offset++);
+            const auto& kind = item.find("kind")->as_string();
+            if (kind == "group") {
+                if (!child->has_class("jage-struct") || !child->child(0) || child->child(0)->text() != item.find("text")->as_string() ||
+                    !self(self, *child, item.find("rows")->as_array(), 1)) return false;
+            } else if (kind == "field") {
+                if (!child->has_class("jage-field") || child->name() != "field-Crop-" + item.find("path")->as_string()) return false;
+            } else if (kind == "element") {
+                const auto& tree = *item.find("tree");
+                if (child->type() != tree.find("type")->as_string() || child->name() != tree.find("name")->as_string() ||
+                    child->text() != tree.find("text")->as_string()) return false;
+            } else {
+                if (kind != "info" && kind != "button" && kind != "error") return false;
+                if (child->type() != (kind == "button" ? "Button" : "Label") || child->text() != item.find("text")->as_string()) return false;
+                if (child->has_class("jage-palette-error") != (kind == "error")) return false;
+            }
+        }
+        return true;
+    };
+    std::vector<std::string> displayed, reported;
+    body.visit([&](jage::ui::Element& e) { if (e.name().starts_with("section-")) displayed.push_back(e.name()); });
+    if (const auto* cards = snapshot.find("components")) for (const auto& card : cards->as_array()) {
+        for (const auto& part : card.find("sections")->as_array()) {
+            const auto& name = reported.emplace_back("section-" + part.find("name")->as_string());
+            const auto* placed = body.find(name);
+            JAGE_CHECK(placed && matches(matches, *placed, part.find("rows")->as_array(), 0));
+        }
+    }
+    JAGE_CHECK(reported.size() == 4 && reported == displayed);
+    for (const char* text : {"Fruit", "Selected 1 at 0", "garden.ripen", "Fresh fruit", "broken crop row", "Bad.uss:2:", "Another section already uses", "price", "days", "ripe"})
+        JAGE_CHECK(initial.contains(text));
+    JAGE_CHECK(!initial.contains("\"debug\"") && console_count(s, "built the crop rows") == 1 && console_count(s, "broken crop row") == 1);
+    jage::ui::Element* field = nullptr;
+    jage::ui::Element* slider = nullptr;
+    jage::ui::Element* button = nullptr;
+    row->visit([&](jage::ui::Element& e) { if (e.type() == "TextField") field = &e; if (e.type() == "Slider") slider = &e; });
+    section->visit([&](jage::ui::Element& e) { if (e.type() == "Button" && e.text() == "Ripen") button = &e; });
+    JAGE_CHECK(field && field->on_change && slider && slider->on_change && button && button->on_click);
+    if (!field || !field->on_change || !slider || !slider->on_change || !button || !button->on_click) return;
+    const auto log = p::join(root, "edit.log");
+    const auto before = s.undo_mark();
+    JAGE_CHECK(s.set_command_log(log, error));
+    field->set_text("20");
+    field->on_change(*field);
+    JAGE_CHECK(s.set_command_log("", error));
+    std::string recorded;
+    JAGE_CHECK(p::read_text(log, recorded) && recorded.contains("property.set") && recorded.find("property.set") == recorded.rfind("property.set"));
+    JAGE_CHECK(s.undo_mark() == before + 1 && j::write(read()).contains("Selected 1 at 20"));
+    JAGE_CHECK(console_count(s, "built the crop rows") == 1);
+    JAGE_CHECK(slider->attribute("data-scale") == "log");
+    const auto position = [](double percent) { return std::log10(1.0 + percent * 99.99) / 4.0; };
+    slider->set_value(position(30));
+    slider->on_change(*slider);
+    slider->set_pseudo(jage::ui::Pseudo::Active, true);
+    for (int i = 31; i <= 50; ++i) { slider->set_value(position(i)); slider->on_change(*slider); }
+    slider->set_pseudo(jage::ui::Pseudo::Active, false);
+    JAGE_CHECK(s.undo_mark() == before + 2);
+    JAGE_CHECK(j::write(read()).contains("Selected 1 at 50"));
+    JAGE_CHECK(s.run("edit.undo").ok && j::write(read()).contains("Selected 1 at 20"));
+    button->on_click(*button);
+    JAGE_CHECK(j::write(read()).contains("Selected 1 at 100"));
+    s.select(ids, ids.front());
+    jage::test::timing_bound("Inspector section for 1000 selected entities", jage::test::Bound::AtMost, 5.0, "ms", [&] {
+        body.clear_children();
+        const auto start = p::monotonic_ns();
+        panel->build(s, body);
+        return static_cast<double>(p::monotonic_ns() - start) / 1e6;
+    });
+    JAGE_CHECK(console_count(s, "built the crop rows") == 2);
+    auto* mixed = body.find("field-Crop-ripe");
+    JAGE_CHECK(mixed && mixed->has_class("jage-field--mixed"));
+    const auto many = read();
+    JAGE_CHECK(j::write(many).contains("Selected 1000 at 100") && many.find("count") && many.find("count")->as_int() == 1000);
+    JAGE_CHECK(console_count(s, "broken crop row") == 1 && console_count(s, "editor/Bad.uss:2:") == 1);
+    field = nullptr;
+    if (mixed) mixed->visit([&](jage::ui::Element& e) { if (e.type() == "TextField") field = &e; });
+    JAGE_CHECK(field && field->on_change);
+    if (field && field->on_change) {
+        field->set_text("75");
+        field->on_change(*field);
+        const auto all = [&](int expected) {
+            return std::ranges::all_of(ids, [&](const auto id) {
+                const auto* e = doc.find(id);
+                const auto it = e->components.find("Crop");
+                return it != e->components.end() && it->second.find("ripe") && it->second.find("ripe")->as_int() == expected;
+            });
+        };
+        JAGE_CHECK(all(75) && s.run("edit.undo").ok && !all(75));
+        JAGE_CHECK(j::write(read()).contains("Selected 1000 at 100"));
+    }
+    s.select({ids[0]}, ids[0]);
+    JAGE_CHECK(j::write(read()).contains("Selected 1 at 100"));
+    const auto calls = console_count(s, "built the crop rows");
+    s.close_scene("main");
+    JAGE_CHECK(s.open_scene("main", error));
+    s.select({ids[0]}, ids[0]);
+    JAGE_CHECK(j::write(read()).contains("Selected 1 at 0") && console_count(s, "built the crop rows") == calls + 1);
+    const auto ripen = obj({{"name", j::Value("garden.ripen")}});
+    JAGE_CHECK(s.run("extension.disable", ripen).ok && j::write(read()).contains("Enable garden.ripen"));
+    JAGE_CHECK(s.run("extension.enable", ripen).ok && !j::write(read()).contains("Enable garden.ripen"));
+    JAGE_CHECK(s.run("extension.disable", obj({{"name", j::Value("CropInspector")}})).ok && j::write(read()).contains("\"debug\""));
+    s.unload_edit_schemas();
+    JAGE_CHECK(!console_count(s, "was not collected"));
+    s.shutdown();
+}

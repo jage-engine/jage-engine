@@ -233,10 +233,32 @@ std::vector<Declaration> parse_declarations(std::string_view text, const std::ma
 }
 
 // one parse of a sheet: its text, that text without comments, and where what it finds goes
+namespace {
+std::string_view raw_style_value(std::string_view value) {
+    for (std::size_t i = 0; i < value.size(); ++i) {
+        if (i && is_ident(value[i - 1])) continue;
+        const auto rest = value.substr(i);
+        if (rest.starts_with("rgb(") || rest.starts_with("rgba(")) return rest.substr(0, rest.find('(') + 1);
+        if (rest.starts_with('#')) {
+            std::size_t n = 1;
+            while (n < rest.size() && std::string_view("0123456789abcdefABCDEF").contains(rest[n])) ++n;
+            if (n >= 4) return rest.substr(0, n);
+        }
+        const auto offset = rest.starts_with('-') || rest.starts_with('+') ? 1u : 0u;
+        const auto start = rest.substr(offset);
+        const auto n = start.find_first_not_of("0123456789.");
+        if (n != 0 && n != std::string_view::npos && start.substr(n).starts_with("px") && start.substr(0, n) != "0")
+            return rest.substr(0, offset + n + 2);
+    }
+    return {};
+}
+}  // namespace
+
 struct Stylesheet::Reading {
     std::string_view given, text;
     std::vector<StyleIssue>& issues;
     std::vector<SheetSelector>* selectors = nullptr;
+    std::string_view extension_scope;
     std::size_t counted = 0;
     int line = 1;
     [[nodiscard]] std::size_t offset(const char* at) const { return static_cast<std::size_t>(at - text.data()); }
@@ -253,13 +275,13 @@ struct Stylesheet::Reading {
     }
 };
 
-bool Stylesheet::parse(std::string_view source_in, std::vector<StyleIssue>& issues, std::string_view name, std::vector<SheetSelector>* selectors) {
+bool Stylesheet::parse(std::string_view source_in, std::vector<StyleIssue>& issues, std::string_view name, std::vector<SheetSelector>* selectors, std::string_view extension_scope) {
     name_ = std::string(name);
     content_hash_ = core::content_hash(source_in);
     if (selectors != nullptr) selectors->clear();
     std::size_t open_comment = 0;
     const std::string source = strip_comments(source_in, open_comment);
-    Reading reading{source_in, source, issues, selectors};
+    Reading reading{source_in, source, issues, selectors, extension_scope};
     valid_ = parse_block(reading, source, -1, static_cast<std::uint32_t>(rules_.size()));
     if (open_comment != std::string_view::npos) {
         const TextPlace p = text_place(source_in, open_comment);
@@ -315,6 +337,11 @@ bool Stylesheet::parse_block(Reading& reading, std::string_view source, int medi
         const std::vector<DeclarationText> texts = declaration_texts(body);
         for (const DeclarationText& t : texts) {
             if (!t.property.starts_with("--") || t.value.data() == nullptr) continue;
+            if (!reading.extension_scope.empty()) {
+                reading.issue(t.property.data(), "use an editor token instead of defining " + std::string(t.property));
+                ok = false;
+                continue;
+            }
             const std::string key(t.property), value(t.value);
             rule.variables.emplace_back(key, value);
             if (media < 0) { variables_[key] = value; continue; }
@@ -335,6 +362,12 @@ bool Stylesheet::parse_block(Reading& reading, std::string_view source, int medi
                     for (std::size_t& part : at) part += reading.offset(text.data());
                     reading.selectors->push_back(SheetSelector{sel, std::move(at)});
                 }
+                if (!reading.extension_scope.empty()) {
+                    SimpleSelector scope;
+                    scope.classes.emplace_back(reading.extension_scope);
+                    sel.parts.insert(sel.parts.begin(), std::move(scope));
+                    sel.child_combinator.insert(sel.child_combinator.begin(), false);
+                }
                 rule.selectors.push_back(std::move(sel));
             }
             start = comma + 1;
@@ -343,6 +376,13 @@ bool Stylesheet::parse_block(Reading& reading, std::string_view source, int medi
         for (const DeclarationText& t : texts) {
             if (t.property.starts_with("--")) continue;
             if (t.value.data() == nullptr) { reading.issue(t.property.data(), no_colon(t.property)); continue; }
+            if (!reading.extension_scope.empty()) {
+                if (const auto raw = raw_style_value(t.value); !raw.empty()) {
+                    reading.issue(raw.data(), "replace " + std::string(raw) + " with an editor token using var(--name)", IssueKind::Value, std::string(t.property));
+                    ok = false;
+                    continue;
+                }
+            }
             Declaration d = declaration_of(t, variables_);
             CompiledDeclaration cd;
             const bool has_var = !d.source.empty();

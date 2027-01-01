@@ -51,6 +51,7 @@ namespace Jage.Editor
                 Fault = Describe(failure);
                 Report = true;
                 Instance = null;
+                Inspector = null;
                 return false;
             }
 
@@ -66,6 +67,7 @@ namespace Jage.Editor
                 {
                     if (Instance is EditorExtension tool) Enter(() => tool.Stop(context));
                     Instance = null;
+                    Inspector = null;
                     Enabled = false;
                 }
             }
@@ -126,6 +128,12 @@ namespace Jage.Editor
             string name = request.GetProperty("name").GetString()!;
             if (!_names.TryGetValue(name, out Entry? entry)) return "No editor extension named " + name + ". See extension.list.";
             if (entry.Fault.Length != 0) return name + " is faulted. Reload the scripts before using it again.";
+            if (action == "inspect") return Inspect(entry, request, json);
+            if (action == "reject")
+            {
+                entry.Enter(() => throw new InvalidOperationException(request.GetProperty("reason").GetString()));
+                return entry.Fault;
+            }
             if (action == "command") return RunCommand(entry, request, json);
             if (action is "enable" or "disable") entry.SetEnabled(_context, action == "enable");
             else return "Unknown editor extension action " + action;

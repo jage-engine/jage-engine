@@ -1,6 +1,7 @@
 #pragma once
 #include "jage/editor/session.hpp"
 #include "jage/editor/menus.hpp"
+#include "jage/ui/stylesheet.hpp"
 
 namespace jage::editor {
 
@@ -21,6 +22,17 @@ struct EditorCode final : CommandState {
     std::vector<std::unique_ptr<Command>> commands;
     std::vector<EditorCommand> table;
     void update_commands(Session& s);
+    struct Section {
+        std::string scope;
+        std::uint64_t opened = 0;
+        std::vector<std::string> paths;
+        std::vector<scene::LocalId> selection;
+        std::uint64_t version = 0;
+        bool live = false;
+        core::json::Array rows;
+        std::vector<ui::Stylesheet> styles;
+    };
+    std::map<std::string, Section> sections;
     [[nodiscard]] CommandResult invoke(Session& s, std::string_view action, core::json::Object args);
     [[nodiscard]] core::json::Value list(const Session& s) const;
     void collection(std::int32_t handle, bool done);
