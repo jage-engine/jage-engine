@@ -1339,18 +1339,22 @@ JAGE_TEST(memory, a_census_lists_the_light_forms_its_content_reaches) {
         JAGE_CHECK(listed.size() == c.features.size());
         for (const std::string_view f : c.features) JAGE_CHECK(std::ranges::find(listed, f) != listed.end());
         if (!c.effects) continue;
-        // a game with that list, in a scene with none of it
-        held.env.renderer->set_listed_forms(listed);
+        // a game with that list and the frames a census run draws before it, in a scene with none of it
         rn::Light* const sun = held.world.get<rn::Light>(held.ts.sun);
         JAGE_CHECK(sun != nullptr);
         if (sun == nullptr) return;
         sun->shadows = false;
         held.world.advance_tick();
-        std::vector<std::uint8_t> px;
-        JAGE_CHECK(held.env.renderer->render_to_image(held.world, rn::test_scene_settings(), px, error));
-        const std::ptrdiff_t leaner = std::ranges::count_if(held.env.renderer->buckets(), [](const rn::Bucket& b) { return !b.undrawn && (b.debug_group & rn::kLightStages) != 0; });
-        std::printf("    its frame: %td of %zu draws in the leaner form\n", leaner, held.env.renderer->buckets().size());
-        JAGE_CHECK((leaner > 0) == (listed.size() == 2));
+        const std::vector<std::string> other = listed.size() == 2 ? std::vector<std::string>{} : std::vector<std::string>{std::string(rn::kPlainLightsFeature)};
+        for (const bool before : {false, true}) {
+            held.env.renderer->set_listed_forms(before ? other : listed);
+            if (before) held.env.renderer->set_content_forms(census);
+            std::vector<std::uint8_t> px;
+            JAGE_CHECK(held.env.renderer->render_to_image(held.world, rn::test_scene_settings(), px, error));
+            const std::ptrdiff_t leaner = std::ranges::count_if(held.env.renderer->buckets(), [](const rn::Bucket& b) { return !b.undrawn && (b.debug_group & rn::kLightStages) != 0; });
+            std::printf("    its frame%s: %td of %zu draws in the leaner form\n", before ? " before the census" : "", leaner, held.env.renderer->buckets().size());
+            JAGE_CHECK((leaner > 0) == (listed.size() == 2));
+        }
     }
 }
 

@@ -927,6 +927,7 @@ struct Host::Impl {
     bool code_read = false;                       // the game's assemblies are read ahead of their load
     std::vector<std::string> code_to_enter;       // of them those whose module initialisers run before their methods compile
     std::vector<std::string> code_assemblies;
+    std::optional<renderer::ShaderCensus> census_read;
     std::string code_error;
     bool pre_bound_project = false;
     bool unbuilt_native_prepared = false;
@@ -3376,6 +3377,18 @@ struct Host::Impl {
         std::vector<std::string> named;
         if (!shipped_shaders() || !platform::read_file(platform::join(project_folder, built_list()), built) || !r::pipeline_list_features(built, named)) return;
         renderer->set_listed_forms(named);
+    }
+    // What the project's content asks of a census, read once: the frames before the census draw the forms it lists.
+    const renderer::ShaderCensus& read_census() {
+        if (census_read) return *census_read;
+        census_read = renderer::shader_census_from_json(project.settings());
+        std::vector<std::string> engine_code;
+        if (scripting::Toolchain tc; !options.assemblies.empty()) {
+            std::string why;
+            if (scripting::find_toolchain(tc, why) || scripting::find_csharp(tc, why)) engine_code = {tc.csharp, tc.dotnet_home};
+        }
+        renderer::scan_census_content(project, *census_read, scene::left_out_files(), options.assemblies, engine_code, options.modules);
+        return *census_read;
     }
     static bool shipped_shaders() { return !shaders::compiler_available() && !shaders::precompiled_directory().empty(); }
     // The first of `names` (comma separated components) an entity of `w` holds, disabled ones included; empty: none.
@@ -7585,6 +7598,7 @@ struct Host::Impl {
         park_while_suspended();
         if (startup_state != State::Game) return startup_frame();
         if (options.census_forms_only) return false;  // what the materials ask for needs no frame
+        if (options.shader_census && renderer && !census_read) renderer->set_content_forms(read_census());
         if (native_fault_frame != 0 && report.frames + 1 == native_fault_frame) platform::deliberate_native_fault();
         write_pending_shot();
         std::int64_t frame_start = platform::monotonic_ns();
@@ -8315,18 +8329,12 @@ struct Host::Impl {
                 if (report.exit_code == 0) report.exit_code = 1;
             }
             note_census_memory("the project's materials");
-            renderer::ShaderCensus census = renderer::shader_census_from_json(project.settings());
+            // a set of a feature the content does not hold is neither asked nor listed; a built player asks what its build's list names
+            renderer::ShaderCensus census = read_census();
             census.list_only = options.census_list_only;
             census.gives_back = true;
             census.ceiling = options.census_ceiling;
             census.forms_only = options.census_forms_only;
-            // a set of a feature the content does not hold is neither asked nor listed; a built player asks what its build's list names
-            std::vector<std::string> engine_code;
-            if (scripting::Toolchain tc; !options.assemblies.empty()) {
-                std::string why;
-                if (scripting::find_toolchain(tc, why) || scripting::find_csharp(tc, why)) engine_code = {tc.csharp, tc.dotnet_home};
-            }
-            renderer::scan_census_content(project, census, scene::left_out_files(), options.assemblies, engine_code, options.modules);
             if (shipped_shaders()) {
                 std::vector<std::uint8_t> built;
                 std::vector<std::string> named;

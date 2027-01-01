@@ -8091,7 +8091,8 @@ so Sun beside Full would have that price and no gain measured. As the only form 
 template lists 188 pipelines in the high tier and 146 in the low one, as many as without the light forms.
 
 Sun and Lean never stand side by side: one scene with a sun gives every scene Sun. A tier that traces reflections holds Full alone.
-Where the list holds Full alone every frame draws it, whatever the world holds, and asks for nothing else.
+Where the list holds Full alone every frame draws it, whatever the world holds, and asks for nothing else. The frames a
+build draws before its census take these forms too (`Renderer::set_content_forms`), so the list gets no program of a form it does not hold.
 Each tier's census packs its own forms, and the list joins them. The list therefore records what the content holds, which is the same
 for every tier (`kEveryLightFeature`, `kPlainLightsFeature`, `kSunShadowFeature`, `kPenumbraSwitchFeature`), and the build, its check
 and the game's frames take the forms from that and the tier's settings. A game whose code can switch the penumbra holds it in every tier.

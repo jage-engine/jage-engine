@@ -1844,6 +1844,7 @@ public:
     void set_wet_surfaces_packed(bool packed) noexcept { wet_packed_ = packed; }  // as set_lying_snow_packed
     // The forms the pipelines of a list were made in, by its features: from now on a frame asks for those (manual 15, "The form without a clipmap").
     void set_listed_forms(std::span<const std::string> features) noexcept;
+    void set_content_forms(const ShaderCensus& content) noexcept;  // the light forms a census of that content lists, for the frames before it
     [[nodiscard]] static constexpr std::uint32_t wet_bit(std::uint32_t program) noexcept {
         const bool ground = program == kTerrainLitProgram || program == kTerrainProgram || program == kTerrainHolesProgram || program >= kMaterialPrograms;
         return ground ? kLitGroundWet : kLitWet;

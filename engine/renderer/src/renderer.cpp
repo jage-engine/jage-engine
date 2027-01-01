@@ -564,6 +564,8 @@ void lights_of_list(std::span<const std::string> features, ShaderCensus& content
     content.sun_shadow = named(kSunShadowFeature);
     content.penumbra_switch = named(kPenumbraSwitchFeature) || (!named(kEveryLightFeature) && !content.plain_scene);
 }
+// Whether a scene without effects gets a form of its own: beside a sun's shadow it saves too little
+bool two_light_forms(bool plain_scene, bool sun_shadow) noexcept { return plain_scene && !sun_shadow; }
 // The light forms of that content, the fullest first
 std::vector<StageGroup> light_forms_of(const ShaderCensus& content) {
     if (!content.light_effects) return {content.sun_shadow ? kPlainLightStages : kLightStages};
@@ -621,7 +623,7 @@ std::size_t Renderer::census(const RenderSettings& settings, const ShaderCensus&
         const StageGroup world = world_light_stages();  // the frames before it count too
         census_content_.light_effects = census.light_effects || world == 0;
         census_content_.sun_shadow = census.sun_shadow || (world & kNoSunShadowStages) == 0;
-        census_content_.plain_scene = census.plain_scene && !census_content_.sun_shadow;  // beside a sun's shadow a second form saves too little
+        census_content_.plain_scene = two_light_forms(census.plain_scene, census_content_.sun_shadow);
         census_content_.penumbra_switch = census.penumbra_switch;
     }
     if (!census_form_held_) census_no_clipmap_ = scene_clipmap_capable(device_.capabilities()) && (settings.scene_clipmap == SceneClipmapTier::Off || !(settings.dynamic_gi || census_content_.dynamic_gi));
@@ -1079,6 +1081,15 @@ void Renderer::set_listed_forms(std::span<const std::string> features) noexcept 
     list_light_forms(forms);
     penumbra_listed_ = content.penumbra_switch;
     fuller_first_ = forms.size() > 1;
+}
+
+void Renderer::set_content_forms(const ShaderCensus& content) noexcept {
+    ShaderCensus lights;
+    lights.light_effects = content.light_effects;
+    lights.sun_shadow = content.sun_shadow;
+    lights.plain_scene = two_light_forms(content.plain_scene, content.sun_shadow);
+    list_light_forms(light_forms_of(lights));
+    penumbra_listed_ = content.penumbra_switch;
 }
 
 std::vector<std::string> Renderer::census_unlisted_groups() const {

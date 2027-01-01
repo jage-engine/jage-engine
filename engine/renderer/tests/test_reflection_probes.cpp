@@ -3154,6 +3154,7 @@ JAGE_TEST(probes, the_census_content_scan_tells_the_light_effects_its_scenes_and
         {"code that sets another key", {lamp}, {}, "", {R"(Quality.Set("aa.msaa", 4); Quality.SetTier(name);)"}, false, false, true, false},
         {"code that sets any key", {lamp}, {}, "", {"void Apply(string key, string value) => Quality.Set( key, value);"}, true, false, true, true},
     };
+    const std::vector<std::string> native{"libnative.dylib"};
     int at = 0;
     for (const Case& c : cases) {
         const std::string dir = pf::join(tmp.path(), std::to_string(at++));
@@ -3171,15 +3172,10 @@ JAGE_TEST(probes, the_census_content_scan_tells_the_light_effects_its_scenes_and
         rn::scan_census_content(project, census);
         std::printf("    %-38s effects %d, sun %d, plain scene %d, penumbra %d %s%s\n", c.name, census.light_effects, census.sun_shadow, census.plain_scene, census.penumbra_switch, census.content_unknown.c_str(), error.c_str());
         JAGE_CHECK(census.content_known && census.light_effects == c.effects && census.sun_shadow == c.sun && census.plain_scene == c.plain && census.penumbra_switch == c.penumbra);
+        // the same scenes beside code nobody can read, which can do all of it
+        rn::scan_census_content(project, census, {}, {}, {}, native);
+        JAGE_CHECK(!census.content_known && census.light_effects && census.sun_shadow && !census.plain_scene && census.penumbra_switch);
     }
-    // code nobody can read can do all of it
-    jage::scene::Project project;
-    std::string error;
-    JAGE_CHECK(project.open(pf::join(tmp.path(), "0"), error));
-    rn::ShaderCensus census;
-    const std::vector<std::string> native{"libnative.dylib"};
-    rn::scan_census_content(project, census, {}, {}, {}, native);
-    JAGE_CHECK(!census.content_known && census.light_effects && census.sun_shadow && !census.plain_scene && census.penumbra_switch);
 }
 
 // The census content scan: a package of a dependencies row, a prefab override, a C# facade call, a world's chunks, a singleton, a field
