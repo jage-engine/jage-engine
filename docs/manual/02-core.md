@@ -333,6 +333,7 @@ Results of STRICT targets are bit-identical across machines; RELAXED targets con
 | `jage_export_feed` | Export and feed: integer and text |
 | `jage_csg_render` | CSG drawing |
 | `jage_spline_render` | Spline drawing |
+| `jage_roads_render` | Railway presentation in Play and built clients |
 | `jage_terrain_render` | Terrain drawing, the render-tile bake, the colour map and the streamed layer derivations |
 | `jage_vegetation_render` | Vegetation drawing: the table bake, the blocks' boxes and the draws; the stages' decisions stay in the STRICT `jage_vegetation` |
 | `jage_water_render` | Water drawing and wakes |
@@ -359,8 +360,8 @@ Results of STRICT targets are bit-identical across machines; RELAXED targets con
 |---|---|
 | `csg/render.hpp` | `jage_csg_render` |
 | `spline/render.hpp` | `jage_spline_render` |
-| `roads/street_render.hpp` | `jage_street_render_tests`, `jage_rail_render_tests` |
-| `roads/rail_render.hpp` | `jage_rail_render_tests` |
+| `roads/street_render.hpp` | `jage_street_render_tests`, `jage_rail_render_tests`, `jage_roads_render` |
+| `roads/rail_render.hpp` | `jage_rail_render_tests`, `jage_roads_render` |
 | `terrain/render.hpp` | `jage_terrain_render` |
 | `terrain/streamed.hpp` | `jage_terrain_render` |
 | `vegetation/render.hpp` | `jage_vegetation_render` |

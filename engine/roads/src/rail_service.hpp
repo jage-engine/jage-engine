@@ -6,6 +6,7 @@
 #include <type_traits>
 #include "jage/scripting/text_output.hpp"
 
+JAGE_FP_STRICT_BEGIN
 namespace jage::roads::detail {
 struct RailFields {
     Text text;
@@ -34,3 +35,4 @@ Value rail_report(const Document& d, Kinds kinds, Problems& problems, double gro
 std::uint32_t rail_sample(scripting::TextOutput out, Text request);
 bool rail_release(std::uint64_t id);
 }  // namespace jage::roads::detail
+JAGE_FP_STRICT_END
