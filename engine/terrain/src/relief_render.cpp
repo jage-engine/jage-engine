@@ -92,6 +92,32 @@ bool TerrainRenderer::Impl::relief_asked(const rn::RenderSettings& s) const noex
     return !rnd.ground_patches().empty() || (relief != nullptr && relief->depth > 0 && s.terrain_layers && (s.terrain_relief || s.terrain_relief_detail != 0));
 }
 
+std::optional<std::size_t> TerrainRenderer::Impl::relief_form(const rn::RenderSettings& s) const noexcept {
+    if (relief == nullptr || relief->failed.load(std::memory_order_acquire) || !relief_wanted(s)) return std::nullopt;
+    const double spacing = grid.cell / static_cast<double>(samples - 1);
+    const std::uint32_t rings = s.terrain_relief ? relief_plan(spacing, s.terrain_relief_step, s.terrain_relief_distance, s.terrain_relief_distance).rings : 0u;
+    const DetailPlan fine = detail_plan(spacing, rings != 0 && s.terrain_relief_detail == 1 ? 0u : s.terrain_relief_detail, s.terrain_relief_distance);
+    if (rings == 0 && fine.steps == 0 && rnd.ground_patches().empty()) return std::nullopt;
+    return rings == 0 && fine.levels == 0 ? std::size_t{1} : std::size_t{0};
+}
+
+void TerrainRenderer::Impl::next_materials(std::uint32_t present, const rn::RenderSettings& next, std::vector<std::uint32_t>& out) const {
+    using Form = ReliefState::Form;
+    const Form ground{.solid = material, .holes = holes_material, .plain_solid = plain_material, .plain_holes = plain_holes_material, .made = true};
+    bool solid = false, holes = false;
+    const auto look = [&](const Form& f) { solid = solid || present == f.solid || present == f.plain_solid; holes = holes || present == f.holes || present == f.plain_holes; };
+    look(ground);
+    if (relief != nullptr) for (const Form& f : relief->forms) if (f.made) look(f);
+    if (present == 0 || (!solid && !holes)) return;
+    const auto of = [&](const Form& f, bool cut) { return next.terrain_stochastic ? (cut ? f.holes : f.solid) : (cut ? f.plain_holes : f.plain_solid); };
+    // the relief draws once its programs are made, until then the plain ground does
+    const auto made = [&](std::uint32_t m) { return std::ranges::find(relief->shown, m) != relief->shown.end(); };
+    const std::optional<std::size_t> form = relief_form(next);
+    const Form* f = form ? &relief->forms[*form] : nullptr;
+    const bool raised = f != nullptr && f->made && made(of(*f, false)) && (std::ranges::none_of(nodes, &TerrainNode::cut) || made(of(*f, true)));
+    out.push_back(of(raised ? *f : ground, holes));
+}
+
 bool TerrainRenderer::Impl::relief_make(bool flat, std::string& error) {
     ReliefState& s = *relief;
     if (s.mesh == 0) {

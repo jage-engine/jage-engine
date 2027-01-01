@@ -1949,6 +1949,57 @@ JAGE_TEST(memory, a_quality_change_commits_when_the_worker_made_what_is_on_scree
     JAGE_CHECK(shown.first == commit - 1 && shown.other == 0 && shown.back == 0 && px == fresh.before);
 }
 
+// Bug: a change asked ahead with the sun's read, the decals' technique and the targets of the frames before it, so the first frame of its own settings had other pipelines to ask for.
+JAGE_TEST(memory, a_change_asks_ahead_for_the_forms_its_own_settings_draw_with) {
+    for (const bool decals : {false, true}) for (const bool lowers : {true, false}) {
+        rn::RenderSettings full = rn::test_scene_settings();
+        full.msaa = 1;
+        full.depth_normals_prepass = true;
+        full.sun_visibility = !decals;
+        rn::RenderSettings low = full;
+        low.low_forms = true;
+        low.sun_visibility = low.depth_normals_prepass = false;
+        low.shadow_filter = 1;
+        const rn::RenderSettings &from = lowers ? full : low, &to = lowers ? low : full;
+        HeldScene fresh, held;
+        if (!jage::test::require_graphics_device(fresh.env.ok(), "renderer memory")) return;
+        for (HeldScene* h : {&fresh, &held}) {
+            if (!decals) continue;
+            rn::MaterialAsset red;
+            red.shader = "Decal";
+            red.surface.base_color = {0.9f, 0.1f, 0.1f, 1.0f};
+            std::vector<std::string> issues;
+            h->env.renderer->bind_decal_material(8503, rn::add_decal_material_asset(h->env.renderer->decal_materials(), h->env.renderer->textures(), "level-decal", red, {}, issues));
+            h->env.renderer->add_feature(std::make_unique<rn::DecalFeature>(rn::DecalSettings{}));
+            const auto e = h->world.create<jage::scene::Transform, rn::DecalProjector>();
+            rn::DecalProjector* d = h->world.get<rn::DecalProjector>(e);
+            d->material.id = 8503;
+            d->size = {6, 6, 6};
+            JAGE_CHECK(issues.empty());
+        }
+        JAGE_CHECK(fresh.start(to) && held.start(from));
+        rn::Renderer& r = *held.env.renderer;
+        JAGE_CHECK((r.stats().decals > 0) == decals && r.stats().dbuffer == (decals && lowers) && r.stats().sun_visibility == from.sun_visibility);
+        std::string error;
+        std::vector<std::uint8_t> px;
+        int waited = 0;
+        while (!r.settings_ready(held.world, to) && waited < 4096) {
+            JAGE_CHECK(r.render_to_image(held.world, from, px, error) && error.empty() && px == held.before);
+            (void)r.step_threaded_pipelines();
+            ++waited;
+        }
+        const std::uint64_t asked = r.threaded_jobs_asked();
+        JAGE_CHECK(r.render_to_image(held.world, to, px, error) && error.empty() && !r.stats().held_settings);
+        const auto undrawn = std::ranges::count_if(r.buckets(), [](const rn::Bucket& b) { return b.undrawn; });
+        std::printf("    %s, %s: %d frames waited, the first frame asks %llu more, keeps %u former forms, leaves %td draws out, sun pass %d, decal buffers %d\n", decals ? "decals" : "the sun", lowers ? "down" : "up", waited,
+                    static_cast<unsigned long long>(r.threaded_jobs_asked() - asked), r.stats().kept_forms, undrawn, r.stats().sun_visibility ? 1 : 0, r.stats().dbuffer ? 1 : 0);
+        JAGE_CHECK(waited > 0 && r.threaded_jobs_asked() == asked && r.stats().kept_forms == 0 && undrawn == 0 && px == fresh.before);
+        JAGE_CHECK(r.stats().sun_visibility == to.sun_visibility && r.stats().dbuffer == (decals && !lowers));
+        r.set_threaded_pipelines(false);
+        fresh.env.renderer->set_threaded_pipelines(false);
+    }
+}
+
 // The pass that takes a smaller picture to the window's size is made before the hidden frame that first draws it.
 JAGE_TEST(memory, a_change_of_the_size_alone_has_its_upscale_pass_before_the_hidden_frame) {
     std::uint64_t made[2] = {};
