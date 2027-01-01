@@ -500,7 +500,7 @@ private:
     };
     std::vector<GizmoPicture> gizmo_cameras_;
     std::vector<std::uint64_t> gizmo_entities_;
-    void record_gizmos(rendergraph::Graph& graph, rendergraph::TextureId display, const struct GizmoBatches& frame, const Camera& camera,
+    void record_gizmos(rendergraph::Graph& graph, rendergraph::TextureId display, const struct GizmoBatches& frame,
                        std::uint32_t w, std::uint32_t h, rendergraph::TextureId depth, rendergraph::TextureId ground, rendergraph::TextureId ids, const float* scale,
                        std::vector<std::uint64_t>& entities);
     void record_overlay(rendergraph::Graph& graph, rendergraph::TextureId display);
@@ -613,7 +613,10 @@ private:
     std::uint64_t overlay_hash_ = 0, overlay_changes_ = 0;
     std::uint32_t overlay_width_ = 0, overlay_height_ = 0;
     std::shared_ptr<struct ViewPrograms> programs_, starting_programs_;  // the renderer's, and the next one's
-    bool overlay_failed_ = false;
+    bool overlay_failed_ = false, gizmo_failed_ = false, surface_ids_ = false;
+    float gizmo_depth_offset_ = 0;
+    std::uint64_t live_gizmos_ = 0;
+    mutable std::uint64_t gizmo_version_ = 0;
     GreyboxBinding greybox_tried_;
     bool greybox_pending_ = false, finish_greybox_ = false;  // a combine builds on the job system; render_now waits for it, and for the chunks' components
     std::uint64_t culling_revision_ = 0;  // bumps with every change of the two above: the next frame renders

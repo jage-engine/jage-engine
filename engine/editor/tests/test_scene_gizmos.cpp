@@ -999,3 +999,186 @@ JAGE_TEST(scene_gizmos, list_names_the_built_in_owners_and_follows_helper_visibi
     ed::set_hidden(s, box, true);
     JAGE_CHECK(count(box, "Collider", "line") == 0);
 }
+
+namespace {
+std::vector<std::uint8_t> resting_frame(ed::SceneView& view) {
+    std::string error;
+    for (int i = 0; i < 60 && view.stale(); ++i) JAGE_CHECK(view.render_now(error));
+    JAGE_CHECK(!view.stale());
+    std::vector<std::uint8_t> pixels;
+    JAGE_CHECK(view.read_display(pixels, error) && !pixels.empty());
+    return pixels;
+}
+}  // namespace
+
+JAGE_TEST(scene_gizmos, audio_and_volatile_geometry_wake_a_resting_view_only_when_the_picture_changes) {
+    if (!jage::test::require_native_backend("resting Scene view")) return;
+    GizmoFixture f("rest");
+    const auto zone = f.add_entity("Room", {0, 0, 0});
+    f.add_comp(zone, "AudioZone");
+    f.s.select({}, {});
+    float height = 0;
+    const ed::GizmoDrawer table[] = {{"Live", "AudioZone", [](const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
+        const float y = *static_cast<float*>(chunk.context);
+        w.width = 3;
+        w.line({-1,y,0}, {1,y,0});
+    }, 100, true, 1, &height}};
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, table));
+    auto& view = ed::scene_view(f.s);
+    view.set_size(320, 200);
+    const auto off = resting_frame(view);
+    const auto overlay = [&](bool on) {
+        JAGE_CHECK(f.s.run("audio.environment.overlay", obj({{"on", j::Value(on)}, {"layers", j::Value(j::Array{j::Value("zones")})}})).ok);
+        JAGE_CHECK(view.stale());
+        return resting_frame(view);
+    };
+    JAGE_CHECK(overlay(true) != off);
+    JAGE_CHECK(overlay(false) == off);
+    height = 1;
+    JAGE_CHECK(view.stale());
+    JAGE_CHECK(resting_frame(view) != off);
+    JAGE_CHECK(!view.stale());
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+}
+
+JAGE_TEST(scene_gizmos, overlays_off_removes_lamps_and_empty_markers_from_the_scene_and_picks) {
+    if (!jage::test::require_native_backend("Scene overlay switch")) return;
+    GizmoFixture f("switch");
+    f.s.camera = {0,0,9,0,0,60,9};
+    const auto lamp = f.add_entity("Lamp", {0,0,0});
+    f.add_comp(lamp, "Light");
+    f.add_entity("Empty", {1,0,0});
+    f.s.select({}, {});
+    auto& view = ed::scene_view(f.s);
+    view.set_size(320, 200);
+    JAGE_CHECK(f.s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);
+    const auto list = f.s.run("gizmo.list");
+    JAGE_CHECK(list.ok && list.value.find("primitives")->as_array().empty());
+    const auto off = resting_frame(view);
+    JAGE_CHECK(ed::pick_markers(f.s, 320, 200, 160, 100, 1, 1, 1).empty());
+    std::string error;
+    std::uint32_t w = 1, h = 1;
+    std::vector<std::uint32_t> ids;
+    JAGE_CHECK(view.read_ids(160, 100, w, h, ids, error) && !ids.empty() && ids.front() == 0);
+    ed::set_scene_gizmo_icons_visible(f.s, false);
+    JAGE_CHECK(off == resting_frame(view));
+}
+
+JAGE_TEST(scene_gizmos, nearer_badges_win_the_pixel_and_the_pick_in_either_document_order) {
+    if (!jage::test::require_native_backend("Scene badge order")) return;
+    GizmoFixture f("order");
+    f.s.camera = {0,0,9,0,0,60,9};
+    const auto red = f.add_entity("Red", {0,0,1});
+    const auto blue = f.add_entity("Blue", {0,0,-1});
+    for (const auto id : {red, blue}) {
+        f.add_comp(id, "Light");
+        f.set_prop(id, "Light", "kind", j::Value("Point"));
+        f.set_prop(id, "Light", "color", id == red ? vec({1,0,0,1}) : vec({0,0,1,1}));
+    }
+    f.s.select({}, {});
+    auto& view = ed::scene_view(f.s);
+    view.set_size(320, 200);
+    const auto check = [&](sc::LocalId top) {
+        const auto image = resting_frame(view);
+        const std::size_t center = (100 * 320 + 160) * 4;
+        JAGE_CHECK(image.size() > center + 2 && (image[center] > image[center+2]) == (top == red));
+        std::string error;
+        std::uint32_t w = 1, h = 1;
+        std::vector<std::uint32_t> ids;
+        JAGE_CHECK(view.read_ids(160, 100, w, h, ids, error) && !ids.empty() && ids.front() == (0x80000000u | top.value));
+        if (!f.s.primary().valid()) {
+            const auto pick = f.s.run("gizmo.pick", obj({{"x", num(160)}, {"y", num(100)}, {"width", num(320)}, {"height", num(200)}}));
+            JAGE_CHECK(pick.ok && pick.value.find("entity") && pick.value.find("entity")->as_string() == top.str());
+            const auto select = f.s.run("viewport.pick", obj({{"x", num(160)}, {"y", num(100)}}));
+            JAGE_CHECK(select.ok && f.s.selection().size() == 1 && f.s.primary() == top);
+            f.s.select({}, {});
+        }
+    };
+    check(red);
+    f.set_prop(red, "Transform", "position", vec({0,0,-2}));
+    check(blue);
+    f.select(red);
+    check(red);
+}
+
+JAGE_TEST(scene_gizmos, game_pixels_keeps_badges_at_the_drawn_pixel_and_depth_after_a_resize) {
+    if (!jage::test::require_native_backend("Game Pixels badge picks")) return;
+    GizmoFixture f("game-pixels");
+    JAGE_CHECK(f.s.run("scene.new", obj({{"name", j::Value("flat")}, {"camera_and_light", j::Value(false)}})).ok);
+    JAGE_CHECK(f.s.run("object.create", obj({{"kind", j::Value("camera-2d")}, {"position", vec({0,0,10})}})).ok);
+    JAGE_CHECK(f.s.run("object.create", obj({{"kind", j::Value("cube")}, {"position", vec({2,1,0})}})).ok);
+    const auto box = f.s.primary();
+    const auto lamp = f.add_entity("Lamp", {2,1,2});
+    f.add_comp(lamp, "Light");
+    f.s.select({}, {});
+    auto& view = ed::scene_view(f.s);
+    view.set_scale(2);
+    view.set_size(320, 180);
+    JAGE_CHECK(f.s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+    JAGE_CHECK(f.s.run("view.game_pixels", obj({{"on", j::Value(true)}, {"zoom", num(4)}})).ok);
+    view.set_size(640, 360);
+    // At 16 artwork pixels per metre and fourfold zoom, (2,1) lies 128 pixels right and 64 up.
+    const auto check = [&](bool front) {
+        (void)resting_frame(view);
+        std::string error;
+        std::uint32_t w = 1, h = 1;
+        std::vector<std::uint32_t> ids;
+        JAGE_CHECK(view.read_ids(448, 116, w, h, ids, error) && !ids.empty() && (ids.front() == (0x80000000u | lamp.value)) == front);
+        const auto marks = ed::pick_markers(f.s, 320, 180, 224, 58, 1, 1, 10);
+        JAGE_CHECK(front ? marks.size() == 1 && marks.front() == lamp : marks.empty());
+        const auto pick = f.s.run("viewport.pick", obj({{"x", num(448)}, {"y", num(116)}}));
+        JAGE_CHECK(pick.ok && f.s.primary() == (front ? lamp : box));
+        f.s.select({}, {});
+    };
+    check(true);
+    f.set_prop(lamp, "Transform", "position", vec({2,1,-2}));
+    check(false);
+}
+
+JAGE_TEST(scene_gizmos, play_uses_live_component_values_and_stop_restores_the_edit_batch) {
+    GizmoFixture f("playing");
+    const auto lamp = f.add_entity("Lamp", {0,0,0});
+    f.add_comp(lamp, "Light");
+    f.set_prop(lamp, "Light", "range", num(12.375f));
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, meter_drawers));
+    const auto has_meter = [&] {
+        const auto list = f.s.run("gizmo.list");
+        JAGE_CHECK(list.ok);
+        if (list.ok) for (const auto& p : list.value.find("primitives")->as_array())
+            if (p.find("drawer")->as_string() == "Meter") return true;
+        return false;
+    };
+    JAGE_CHECK(has_meter());
+    JAGE_CHECK(f.s.run("play.start", obj({{"compile", j::Value(false)}})).ok);
+    if (!f.s.world()) return;
+    JAGE_CHECK(has_meter());
+    auto* light = f.s.world()->get<jage::renderer::Light>(f.s.play_entity(lamp));
+    JAGE_CHECK(light != nullptr);
+    if (light) light->range = 1;
+    JAGE_CHECK(!has_meter());
+    JAGE_CHECK(f.s.run("play.stop").ok && has_meter());
+}
+
+JAGE_TEST(scene_gizmos, a_volatile_drawer_reports_reserved_bits_once_until_it_recovers) {
+    GizmoFixture f("invalid");
+    const auto lamp = f.add_entity("Lamp", {0,0,0});
+    f.add_comp(lamp, "Light");
+    std::uint32_t flag = 2;
+    const ed::GizmoDrawer table[] = {{"Invalid", "Light", [](const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
+        w.pickable = *static_cast<std::uint32_t*>(chunk.context);
+        w.line({}, {1,0,0});
+    }, 100, true, 1, &flag}};
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, table));
+    const auto reports = [&] {
+        JAGE_CHECK(f.s.run("gizmo.list").ok);
+        std::uint32_t n = 0;
+        for (const auto& line : f.s.console()) if (line.subsystem == "gizmos") n += line.count;
+        return n;
+    };
+    JAGE_CHECK(reports() == 1 && reports() == 1);
+    flag = 1;
+    JAGE_CHECK(reports() == 1);
+    flag = 4;
+    JAGE_CHECK(reports() == 2);
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+}

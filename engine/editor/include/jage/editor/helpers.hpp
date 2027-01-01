@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string_view>
 #include <vector>
+#include <unordered_set>
 
 #include "jage/core/json.hpp"
 #include "jage/scene/document.hpp"
@@ -37,7 +38,7 @@ struct Helpers {
 
 [[nodiscard]] bool helper_kind_on(const Session& s, HelperKind kind);  // the kind is on and not everything is off
 // The kind's wires of this entity are drawn. A streamed world's chunk outlines belong to no entity: helper_kind_on.
-[[nodiscard]] bool helper_shown(const Session& s, HelperKind kind, const scene::Document& doc, scene::LocalId id);
+[[nodiscard]] bool helper_shown(const Session& s, HelperKind kind, const scene::Document& doc, scene::LocalId id, const std::unordered_set<std::uint32_t>* selection = nullptr);
 void set_helper_kind(Session& s, HelperKind kind, bool on);
 [[nodiscard]] core::json::Value helpers_to_json(const Helpers& h);
 void helpers_from_json(Helpers& h, const core::json::Value& v);

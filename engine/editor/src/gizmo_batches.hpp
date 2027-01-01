@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <vector>
+#include <unordered_set>
 
 #include "jage/editor/audio_environment.hpp"
 #include "jage/editor/gizmos.hpp"
@@ -26,8 +27,9 @@ struct GizmoBatch {
     std::vector<char> text;
     std::string_view drawer;
     float max_distance = 0;
-    bool labels = false, pickable = false;
-    bool culled = false;
+    std::uint32_t lines = 0, faces = 0;
+    bool labels = false, framed = false, pickable = false;
+    bool culled = false, transient = false;
     std::array<float, 10> view{};
     std::uint64_t revision = 0;
     void clear();
@@ -41,6 +43,7 @@ struct GizmoRecorder {
     Session& s;
     GizmoBatch& batch;
     const scene::Document& doc;
+    const std::unordered_set<std::uint32_t>& selection;
     scene::LocalId id{};
     std::string_view type{};
     std::uint32_t row = UINT32_MAX;
@@ -60,10 +63,11 @@ struct GizmoBatches {
     Camera camera;
     std::vector<GizmoBatch*> drawn;
     AudioOverlay audio;
-    std::uint64_t rebuilds = 0;
+    std::uint64_t rebuilds = 0, live_hash = 0;
     const GizmoPrimitive* outline = nullptr;
 };
 
+bool volatile_gizmos(Session& s);
 const GizmoBatches& collect_gizmos(Session& s, float width, float height, const Camera* from = nullptr);
 void record_helpers(GizmoRecorder& record, bool& follows_camera);
 void record_brushes(GizmoRecorder& record);

@@ -40,6 +40,7 @@
 #include "jage/editor/entity_menu.hpp"
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/gizmo.hpp"
+#include "jage/editor/gizmos.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/editor/panels.hpp"
@@ -627,6 +628,7 @@ JAGE_TEST(viewport, a_clients_picture_is_drawn_beside_the_persons_view) {
         for (int i = 0; i < 16 && (i == 0 || view.stale()); ++i) JAGE_CHECK(view.render_now(error));
         JAGE_CHECK(view.read_display(expected, error));
         const j::Value pixel = obj({{"x", j::Value(20.0)}, {"y", j::Value(20.0)}, {"rect_width", j::Value(120.0)}, {"rect_height", j::Value(80.0)}, {"width", j::Value(160.0)}, {"height", j::Value(120.0)}});
+        JAGE_CHECK(s.run("view.overlays", obj({{"enabled", j::Value(true)}})).ok);
         const ed::CommandResult seen = s.run("viewport.pick", pixel);
         const std::vector<jage::scene::LocalId> seen_there = s.selection();
         JAGE_CHECK(seen.ok && std::ranges::find(seen_there, front) != seen_there.end() && std::ranges::find(seen_there, behind) == seen_there.end());
@@ -3347,6 +3349,7 @@ JAGE_TEST(viewport, overlays_behind_a_mesh_draw_faint_and_a_hidden_marker_neithe
     };
     JAGE_CHECK(expect(at(near_line, x, y), 1) && expect(at(far_line, x, y), 0.15f) && expect(at(near_dot, x, y), 1) && expect(at(far_dot, x, y), 0));
     // the marker of an empty behind the box is hidden from a click, selected it answers
+    s.overlays = true;
     JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(f.empty.str())}, {"type", j::Value("Transform")}, {"field", j::Value("position")}, {"value", json("[0.0, 0.3, -2.0]")}})).ok);
     double ex = 0, ey = 0;
     pixel_of(s, 0, 0.3f, -2, ex, ey);
@@ -7340,3 +7343,49 @@ JAGE_TEST(object_why, a_fully_transparent_material) { why_box("material.transpar
 JAGE_TEST(object_why, show_draws_the_hidden_object) { why_box("view.hidden"); }
 JAGE_TEST(object_why, scale_draws_the_flat_object) { why_box("transform.scale"); }
 JAGE_TEST(object_why, enable_draws_the_object) { why_box("object.off"); }
+
+JAGE_TEST(viewport, hidden_gizmo_wires_do_not_accumulate_or_take_the_surface_pick) {
+    if (!jage::test::require_native_backend("covered Scene wires")) return;
+    const auto f = make_project("editor-gizmo-behind");
+    ed::Session session;
+    session.autosave_enabled = false;
+    std::string error;
+    JAGE_CHECK(session.open_project(f.dir, error) && session.open_scene("main", error));
+    session.camera = {0,0.5f,6,0,0,60,6};
+    auto& view = ed::scene_view(session);
+    view.set_size(kW, kH);
+    int copies = 0;
+    const ed::GizmoDrawer table[] = {{"Covered", "MeshRenderer", [](const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
+        w.width = 4;
+        w.rgba = 0xff0000ff;
+        w.pickable = 1;
+        for (std::uint32_t i = 0; i < chunk.count; ++i) {
+            w.row = i;
+            const int copies_here = *static_cast<int*>(chunk.context);
+            if (copies_here < 0) {
+                w.rgba = 0x800000ff;
+                w.line({-0.4f,0,1}, {0,0,1});
+                w.line({0,0,1}, {0.4f,0,1});
+            }
+            for (int n = 0; n < copies_here; ++n) w.line({-0.4f,0,0}, {0.4f,0,0});
+        }
+    }, 100, true, 1, &copies}};
+    JAGE_CHECK(ed::set_gizmo_drawers(session, table));
+    const auto middle = [&](int n) {
+        copies = n;
+        view.redraw();
+        for (int i = 0; i < 60 && view.stale(); ++i) JAGE_CHECK(view.render_now(error));
+        std::vector<std::uint8_t> pixels;
+        JAGE_CHECK(view.read_display(pixels, error) && pixels.size() == kW*kH*4);
+        return pixels.empty() ? 0 : static_cast<int>(pixels[(kH/2*kW+kW/2)*4]);
+    };
+    const int bare = middle(0), one = middle(1), twelve = middle(12);
+    JAGE_CHECK(std::abs(one - (bare*0.85 + 255*0.15)) <= 3 && one > bare);
+    JAGE_CHECK(std::abs(one - twelve) <= 1);
+    std::uint32_t w = 1, h = 1;
+    std::vector<std::uint32_t> ids;
+    JAGE_CHECK(view.read_ids(kW/2, kH/2, w, h, ids, error) && !ids.empty() && ids.front() && !(ids.front() & 0x80000000u));
+    const int joint = middle(-1);
+    JAGE_CHECK(std::abs(joint - (bare*0.5 + 255*0.5)) <= 3);
+    JAGE_CHECK(ed::set_gizmo_drawers(session, {}));
+}

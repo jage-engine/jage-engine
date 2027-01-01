@@ -867,6 +867,7 @@ SceneView::Key SceneView::key() const {
     k.prefs = user_preferences_revision(s_);
     k.impostors = impostor_work().bound;
     k.gizmos = core::hash_combine(k.gizmos, std::bit_cast<std::uint32_t>(scale_));
+    k.gizmos = core::hash_combine(k.gizmos, wanted() && !picture_ ? 1u : 0u);
     k.grid = s_.snap.enabled ? s_.snap.move : 1.0f;
     return k;
 }
@@ -1070,7 +1071,11 @@ bool SceneView::stale() const {
     if (showing_stream() && brings_new_) return true;
     if (const SceneTools* tools = find_scene_tools(const_cast<Session&>(s_)); tools != nullptr && tools->waiting()) return true;
     if ((showing_stream() && (stream_->terrain_material_changed() || stream_->edits_waiting())) || systems_wait()) return true;
-    return !has_rendered_ || redraw_ || s_.reads_changed_effects() || s_.particle_asset_change_serial() != particle_changes_seen_ || release_due() || shader_wait_.waiting() || mode_held_ || light_comes_ || (drag_drawn_ && !s_.pointer_drag_active()) || drawn_wanted_ || ids_partial_ || converging_ > 0 || greybox_pending_ || loading_ > 0 || documents_due() || levels_ > 0 || impostor_work().loading > 0 || !stencil_known_ || !sprite_dirty_.empty() || sprite_job_ != nullptr || !(key() == rendered_);
+    if (!has_rendered_ || redraw_ || s_.reads_changed_effects() || s_.particle_asset_change_serial() != particle_changes_seen_ || release_due() || shader_wait_.waiting() || mode_held_ || light_comes_ || (drag_drawn_ && !s_.pointer_drag_active()) || drawn_wanted_ || ids_partial_ || converging_ > 0 || greybox_pending_ || loading_ > 0 || documents_due() || levels_ > 0 || impostor_work().loading > 0 || !stencil_known_ || !sprite_dirty_.empty() || sprite_job_ != nullptr || !(key() == rendered_)) return true;
+    if (!overlays_shown() || (!live_gizmos_ && gizmo_version_ == s_.version() && !audition_running(s_) && !volatile_gizmos(s_))) return false;
+    if (live_gizmos_ != collect_gizmos(s_, static_cast<float>(width_)/scale_, static_cast<float>(height_)/scale_).live_hash) return true;
+    gizmo_version_ = s_.version();
+    return false;
 }
 
 bool SceneView::systems_wait() const {
@@ -1778,12 +1783,13 @@ bool IdPrograms::make(std::string& error) {
 ViewPrograms::~ViewPrograms() {
     for (const auto& item : gizmo_buffers) if (item.second.handle.valid()) device_->destroy(item.second.handle);
     if (gizmo_id.valid()) device_->destroy(gizmo_id);
+    if (gizmo_wire.valid()) device_->destroy(gizmo_wire);
     if (gizmo.valid()) device_->destroy(gizmo);
     if (overlay.valid()) device_->destroy(overlay);
 }
 
 bool ViewPrograms::make_gizmos(std::string& error) {
-    if (gizmo.valid() && gizmo_id.valid()) return true;
+    if (gizmo.valid() && gizmo_wire.valid() && gizmo_id.valid()) return true;
     if (gizmo_failed_) { error = "the Scene gizmo pipeline is unavailable"; return false; }
     gizmo_failed_ = true;
     auto build = [&](const char* entry, r::ShaderStage stage, std::size_t n) {
@@ -1807,12 +1813,16 @@ bool ViewPrograms::make_gizmos(std::string& error) {
     pd.blend[0].dst_color = pd.blend[0].dst_alpha = r::BlendFactor::OneMinusSrcAlpha;
     pd.name = "editor-gizmos";
     gizmo = device_->create_graphics_pipeline(pd);
+    pd.name = "editor-gizmo-wires";
+    pd.blend[0].dst_color = pd.blend[0].dst_alpha = r::BlendFactor::One;
+    pd.blend[0].color_op = pd.blend[0].alpha_op = r::BlendOp::Max;
+    gizmo_wire = device_->create_graphics_pipeline(pd);
     pd.fragment = gizmo_shaders_[2].get();
     pd.color_formats[0] = r::Format::R32Uint;
     pd.blend[0] = {};
     pd.name = "editor-gizmo-ids";
     gizmo_id = device_->create_graphics_pipeline(pd);
-    gizmo_failed_ = !gizmo.valid() || !gizmo_id.valid();
+    gizmo_failed_ = !gizmo.valid() || !gizmo_wire.valid() || !gizmo_id.valid();
     if (gizmo_failed_) error = "the Scene gizmo pipelines could not be made";
     return !gizmo_failed_;
 }
@@ -1825,13 +1835,16 @@ struct GizmoPose {
 struct GizmoPush {
     float right[4], up[4], forward[4], size[2], scale[2];
     std::uint32_t depth, ground, has, picking;
+    float depth_offset, pad[3];
 };
-static_assert(sizeof(GizmoPose) == 64 && sizeof(GizmoPush) == 80);
+static_assert(sizeof(GizmoPose) == 64 && sizeof(GizmoPush) == 96);
 struct GizmoBuffers {
     r::BufferHandle primitives, poses;
-    std::uint32_t count;
-    bool pickable;
+    std::uint32_t first, count;
+    bool pickable, wires;
 };
+
+renderer::Renderer::PostProgram* view_program(renderer::Renderer& renderer, const char* entry, std::string& error);
 
 template<class T>
 std::span<const std::uint8_t> gizmo_bytes(const std::vector<T>& data) {
@@ -1839,21 +1852,27 @@ std::span<const std::uint8_t> gizmo_bytes(const std::vector<T>& data) {
 }
 }  // namespace
 
-void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const GizmoBatches& frame, const Camera& camera,
+void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const GizmoBatches& frame,
                               std::uint32_t w, std::uint32_t h, rg::TextureId depth, rg::TextureId ground, rg::TextureId ids, const float* scale,
                               std::vector<std::uint64_t>& entities) {
     std::string error;
     if (!programs_->make_gizmos(error)) {
-        if (!overlay_failed_) s_.log(core::Severity::Error, "viewport", error);
-        overlay_failed_ = true;
+        if (!gizmo_failed_) s_.log(core::Severity::Error, "viewport", error);
+        gizmo_failed_ = true;
         return;
     }
     auto& buffers = programs_->gizmo_buffers;
     const auto turn = programs_->gizmo_turn;
     GizmoPush push{};
+    const Camera& camera = frame.camera;
     float eye[3];
     camera_axes(camera, push.right, push.up, push.forward);
     camera_render_eye(camera, eye);
+    if (display.valid()) {
+        // Game Pixels measures depth from the game camera without the editor's orthographic pullback.
+        gizmo_depth_offset_ = camera.mode_2d ? view_camera_->world.m[14] - eye[2] : 0;
+        push.depth_offset = gizmo_depth_offset_;
+    }
     push.size[0] = static_cast<float>(w);
     push.size[1] = static_cast<float>(h);
     push.right[3] = 0.5f * push.size[1] / (camera.orthographic ? camera.ortho_size : std::tan(camera.fov * kPi / 360));
@@ -1861,9 +1880,11 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
     push.forward[3] = scale_;
     push.scale[0] = scale[0];
     push.scale[1] = scale[1];
-    push.has = (depth.valid() ? 1u : 0u) | (ground.valid() ? 2u : 0u);
+    push.has = (depth.valid() ? 1u : 0u) | (ground.valid() ? 2u : 0u) | (wanted() && !picture_ ? 4u : 0u);
     std::vector<GizmoBuffers> draws;
-    std::vector<GizmoPose> poses;
+    std::vector<GizmoPose> poses, badge_poses;
+    struct Badge { const GizmoPrimitive* primitive; std::uint32_t row; float depth; };
+    std::vector<Badge> badges;
     entities.clear();
     for (const auto* b : frame.drawn) {
         if (std::none_of(b->instances.begin(), b->instances.end(), [](const auto& i) { return i.visible; })) continue;
@@ -1882,19 +1903,55 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
             poses.push_back({{m[0],m[4],m[8],m[12]-eye[0]}, {m[1],m[5],m[9],m[13]-eye[1]}, {m[2],m[6],m[10],m[14]-eye[2]},
                              i.visible ? 1u : 0u, owner, (i.flags & GizmoSelected) ? 1u : 0u, 0});
         }
-        auto& held = buffers[b->revision];
-        held.turn = turn;
-        if (!held.handle.valid()) {
-            const auto bytes = gizmo_bytes(b->primitives);
-            r::BufferDesc desc;
-            desc.name = "editor-gizmo-geometry";
-            desc.usage = r::BufferUsage::Storage;
-            desc.size = bytes.size();
-            desc.memory = r::MemoryKind::Upload;
-            held.handle = device_->create_buffer(desc, bytes);
+        const auto count = b->lines + b->faces;
+        for (std::size_t n = count; n < b->primitives.size(); ++n) {
+            const auto& p = b->primitives[n];
+            if (p.kind == GizmoKind::Outline || !poses[p.row].visible || (p.kind == GizmoKind::Label && !p.pickable)) continue;
+            const auto at = b->instances[p.row].world.transform_point(p.a);
+            const float distance = (at.x-eye[0])*push.forward[0] + (at.y-eye[1])*push.forward[1] + (at.z-eye[2])*push.forward[2];
+            badges.push_back({&p, static_cast<std::uint32_t>(badge_poses.size()), distance});
+            badge_poses.push_back(poses[p.row]);
+        }
+        if (!count) continue;
+        const auto bytes = gizmo_bytes(b->primitives).first(count * sizeof(GizmoPrimitive));
+        r::BufferHandle geometry;
+        if (b->transient) {
+            geometry = renderer_->upload_frame_buffer(bytes, r::BufferUsage::Storage, "editor-gizmo-live");
+        } else {
+            auto& held = buffers[b->revision];
+            held.turn = turn;
+            if (!held.handle.valid()) {
+                r::BufferDesc desc;
+                desc.name = "editor-gizmo-geometry";
+                desc.usage = r::BufferUsage::Storage;
+                desc.size = bytes.size();
+                desc.memory = r::MemoryKind::Upload;
+                held.handle = device_->create_buffer(desc, bytes);
+            }
+            geometry = held.handle;
         }
         const auto matrices = renderer_->upload_frame_buffer(gizmo_bytes(poses), r::BufferUsage::Storage, "editor-gizmo-poses");
-        if (held.handle.valid() && matrices.valid()) draws.push_back({held.handle, matrices, static_cast<std::uint32_t>(b->primitives.size()), b->pickable});
+        if (!geometry.valid() || !matrices.valid()) continue;
+        if (b->lines) draws.push_back({geometry, matrices, 0, b->lines, b->pickable, true});
+        if (b->faces) draws.push_back({geometry, matrices, b->lines, b->faces, b->pickable, false});
+    }
+    std::stable_partition(draws.begin(), draws.end(), [](const auto& d) { return d.wires; });
+    if (!badges.empty()) {
+        std::stable_sort(badges.begin(), badges.end(), [&](const Badge& a, const Badge& b) {
+            const auto sa = badge_poses[a.row].selected, sb = badge_poses[b.row].selected;
+            return sa != sb ? sa < sb : a.depth > b.depth;
+        });
+        std::vector<GizmoPrimitive> sorted;
+        sorted.reserve(badges.size());
+        bool pickable = false;
+        for (const auto& badge : badges) {
+            sorted.push_back(*badge.primitive);
+            sorted.back().row = badge.row;
+            pickable |= sorted.back().pickable != 0;
+        }
+        const auto geometry = renderer_->upload_frame_buffer(gizmo_bytes(sorted), r::BufferUsage::Storage, "editor-gizmo-badges");
+        const auto matrices = renderer_->upload_frame_buffer(gizmo_bytes(badge_poses), r::BufferUsage::Storage, "editor-badge-poses");
+        if (geometry.valid() && matrices.valid()) draws.push_back({geometry, matrices, 0, static_cast<std::uint32_t>(sorted.size()), pickable, false});
     }
     if (display.valid()) ++programs_->gizmo_turn;
     if (display.valid()) std::erase_if(buffers, [&](const auto& item) {
@@ -1903,29 +1960,31 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
         return true;
     });
     if (draws.empty()) return;
-    const auto pass = [&](rg::TextureId target, bool pick) {
-        if (!target.valid() || (pick && std::none_of(draws.begin(), draws.end(), [](const auto& draw) { return draw.pickable; }))) return;
+    const auto pass = [&](rg::TextureId target, bool pick, bool wires) {
+        if (!target.valid()) return;
         rg::PassDesc p;
-        p.name = pick ? "editor-gizmo-ids" : "editor-gizmos";
+        p.name = pick ? "editor-gizmo-ids" : wires ? "editor-gizmos" : "editor-gizmo-faces";
         rg::PassAttachment attachment;
         attachment.texture = target;
-        attachment.load = r::LoadOp::Load;
+        attachment.load = wires ? r::LoadOp::Clear : r::LoadOp::Load;
         attachment.store = r::StoreOp::Store;
+        attachment.clear[0] = attachment.clear[1] = attachment.clear[2] = attachment.clear[3] = 0;
         p.colors = {attachment};
         if (depth.valid()) p.reads.push_back({depth, rg::Access::ShaderRead});
         if (ground.valid()) p.reads.push_back({ground, rg::Access::ShaderRead});
         push.picking = pick ? 1u : 0u;
-        p.execute = [programs = programs_, dev = device_, w, h, depth, ground, draws, push](rg::PassContext& ctx) {
+        p.execute = [programs = programs_, dev = device_, w, h, depth, ground, draws, push, wires](rg::PassContext& ctx) {
             auto params = push;
             params.depth = depth.valid() ? dev->bindless_index(ctx.texture(depth)) : 0;
             params.ground = ground.valid() ? dev->bindless_index(ctx.texture(ground)) : params.depth;
             if (!depth.valid()) params.depth = params.ground;
             ctx.list.set_viewport(r::Viewport{0,0,static_cast<float>(w),static_cast<float>(h),0,1});
             ctx.list.set_scissor(r::Rect{0,0,w,h});
-            ctx.list.set_pipeline(params.picking ? programs->gizmo_id : programs->gizmo);
-            ctx.list.push_constants({reinterpret_cast<const std::uint8_t*>(&params), sizeof params});
+            ctx.list.set_pipeline(params.picking ? programs->gizmo_id : wires ? programs->gizmo_wire : programs->gizmo);
             for (const auto& draw : draws) {
-                if (params.picking && !draw.pickable) continue;
+                if (params.picking ? !draw.pickable : draw.wires != wires) continue;
+                params.has = push.has | (draw.first << 3);
+                ctx.list.push_constants({reinterpret_cast<const std::uint8_t*>(&params), sizeof params});
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->primitive_slot, draw.primitives, 0);
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->pose_slot, draw.poses, 0);
                 ctx.list.draw(4, draw.count, 0, 0);
@@ -1933,11 +1992,30 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
         };
         (void)graph.add_pass(std::move(p));
     };
-    pass(display, false);
-    pass(ids, true);
+    if (display.valid() && std::any_of(draws.begin(), draws.end(), [](const auto& d) { return d.wires; })) {
+        auto* program = view_program(*renderer_, "fsLayer", error);
+        if (!program) {
+            if (!gizmo_failed_) s_.log(core::Severity::Error, "viewport", error);
+            gizmo_failed_ = true;
+            return;
+        }
+        r::TextureDesc desc;
+        desc.width = w;
+        desc.height = h;
+        desc.format = r::Format::RGBA8Unorm;
+        desc.usage = r::TextureUsage::RenderTarget | r::TextureUsage::Sampled | r::TextureUsage::Bindless;
+        desc.name = "editor-gizmo-wires";
+        const auto layer = graph.create_texture(desc);
+        pass(layer, false, true);
+        renderer_->add_fullscreen_pass(graph, "editor-gizmo-layer", program, {layer}, display, w, h, [](const std::uint32_t* idx, std::uint32_t, std::uint8_t* out) {
+            const std::uint32_t data[8] = {0, 0, idx[0], 0, 0, 0, 0, 0};
+            std::memcpy(out, data, sizeof data);
+            return sizeof data;
+        }, {}, true);
+    }
+    if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return !d.wires; })) pass(display, false, false);
+    if (std::any_of(draws.begin(), draws.end(), [](const auto& d) { return d.pickable; })) pass(ids, true, false);
 }
-
-
 
 bool ViewPrograms::make_overlay(std::string& error) {
     if (overlay.valid()) return true;
@@ -1994,7 +2072,7 @@ void SceneView::set_overlay(std::vector<OverlayMark> marks, std::uint32_t width,
 
 void SceneView::drop_programs() {
     programs_.reset();
-    overlay_failed_ = false;
+    overlay_failed_ = gizmo_failed_ = false;
 }
 
 // The panel's marks over the display image, against the id pass's depth and a streamed world's terrain.
@@ -2822,6 +2900,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     if (vegetation_stage_ >= 0) rs.vegetation_stage = static_cast<renderer::VegetationStage>(vegetation_stage_);
     rs.freeze_culling = freeze_culling_;
     renderer::ExtractedCamera& cam = *view_camera_;
+    Camera scene_camera = s_.camera;
     cam.camera = viewport_camera(s_.camera);
     apply_exposure(cam.camera, *world, s_.camera, s_.view_look);
     if (!k.draw_post) { rs.post = false; cam.camera.post_processing = false; cam.camera.dithering = false; }
@@ -2846,6 +2925,7 @@ bool SceneView::draw_in_frame(std::string& error) {
             const float live_pos[2] = {fitted_world.m[12], fitted_world.m[13]};
             const GamePixelsCamera gp = game_pixels_camera(s_, width_, height_, live_pos);
             if (gp.active && renderer::fit_camera_2d(*grid, gp.preset_w, gp.preset_h, fitted_cam, fitted_world)) {
+                scene_camera = gp.view_camera;
                 cam.camera = fitted_cam;
                 cam.camera.viewport = {0.0f, 0.0f, 1.0f, 1.0f};
                 cam.camera.aspect = static_cast<float>(width_) / static_cast<float>(std::max(1u, height_));
@@ -2922,7 +3002,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     const rg::TextureId display = held ? g.create_texture(hd) : g.import_texture(display_, display_state_, "editor-viewport");
     renderer::Renderer::PostProgram* program = view_program(*renderer_, "fsDisplay", error);
     if (program == nullptr) { g.release(); return false; }
-    const auto* gizmos = clean_ ? nullptr : &collect_gizmos(s_, static_cast<float>(width_) / scale_, static_cast<float>(height_) / scale_);
+    const auto* gizmos = clean_ ? nullptr : &collect_gizmos(s_, static_cast<float>(width_) / scale_, static_cast<float>(height_) / scale_, &scene_camera);
     DisplayParams params{};
     {
         float rt[3], up[3], fw[3], eye[3];
@@ -2966,7 +3046,9 @@ bool SceneView::draw_in_frame(std::string& error) {
         return sizeof push;
     }, pb);
     if (!clean_) record_overlay(g, display);
-    if (gizmos) record_gizmos(g, display, *gizmos, gizmos->camera, width_, height_, depth_, ground_, ids_partial_ ? rg::TextureId{} : ids_id_, ground_scale_, gizmo_entities_);
+    live_gizmos_ = gizmos ? gizmos->live_hash : 0;
+    gizmo_version_ = s_.version();
+    if (gizmos) record_gizmos(g, display, *gizmos, width_, height_, depth_, ground_, ids_partial_ || surface_ids_ ? rg::TextureId{} : ids_id_, ground_scale_, gizmo_entities_);
     const rg::TextureId cover = depth_.valid() && !ids_partial_ ? id_pass_->record_cover(g, ground_, ground_scale_) : rg::TextureId{};
     record_drawn(g);
     if (!held) g.export_resource(display, r::ResourceState::ShaderRead);
@@ -3285,7 +3367,7 @@ void SceneView::record_picture_ids(renderer::FeatureFrame& f) {
     if (!picture_ids_->ids_id_.valid()) return;
     for (auto& [weak, camera, entities] : gizmo_cameras_) if (weak.lock().get() == picture) {
         const auto& frame = collect_gizmos(s_, static_cast<float>(f.width)/scale_, static_cast<float>(f.height)/scale_, &camera);
-        record_gizmos(f.graph, {}, frame, camera, f.width, f.height, picture_ids_->depth_, ground, picture_ids_->ids_id_, scale, entities);
+        record_gizmos(f.graph, {}, frame, f.width, f.height, picture_ids_->depth_, ground, picture_ids_->ids_id_, scale, entities);
         break;
     }
     f.graph.export_resource(picture_ids_->ids_id_, r::ResourceState::CopySource);
@@ -3622,7 +3704,7 @@ void SceneView::covered(std::span<const std::array<float, 3>> points, std::vecto
     if (!render_with_ids(error) || !id_pass_ || !id_pass_->read_words(cover_drawn_ ? id_pass_->cover_tex_ : id_pass_->depth_tex_, cover_drawn_ ? id_pass_->cover_state_ : id_pass_->depth_state_, box.x0, box.y0, w, h, words, error)) return;
     for (std::size_t i = 0; i < points.size(); ++i) {
         const float drawn = std::bit_cast<float>(words[static_cast<std::size_t>(pixel_in(points[i][1], height_) - box.y0) * w + (pixel_in(points[i][0], width_) - box.x0)]);
-        out[i] = behind(points[i][2], drawn);
+        out[i] = behind(points[i][2] + gizmo_depth_offset_, drawn);
     }
 }
 
@@ -3858,6 +3940,18 @@ bool SceneView::pick_detail(std::uint32_t x, std::uint32_t y, player::annotate::
     device_->destroy_command_list(cl);
     device_->destroy(rb_id);
     device_->destroy(rb_depth);
+    if (id & 0x80000000u) {
+        // Only a covered annotation fallback needs a second id pass without gizmos.
+        std::uint32_t w = 1, h = 1;
+        std::vector<std::uint32_t> surface;
+        surface_ids_ = true;
+        redraw();
+        const bool ok = read_ids(x, y, w, h, surface, error);
+        surface_ids_ = false;
+        redraw();
+        if (!ok || surface.empty()) return false;
+        id = surface.front();
+    }
     if (id == 0 || (id & 0x80000000u) != 0 || renderer_ == nullptr) return false;
     const std::uint64_t entity_id = renderer_->store_entity(id - 1);
     if (entity_id == 0) return false;
@@ -4733,11 +4827,12 @@ const ShownEntities& shown_entities(Session& s, const scene::Document& doc) {
 
 namespace {
 // The markers a rect of a picture reaches, with where each stands in it: x and y in pixels, z its distance.
-struct Reached { float from_middle = 0; scene::LocalId id; std::array<float, 3> at{}; };
-std::vector<Reached> reached_markers(Session& s, float width, float height, float x, float y, float w, float h, float tolerance) {
+struct Reached { float from_middle = 0; scene::LocalId id; std::array<float, 3> at{}; bool selected = false; };
+std::vector<Reached> reached_markers(Session& s, float width, float height, float x, float y, float w, float h, float tolerance,
+                                     float scale = 1, const Camera* from = nullptr) {
     std::vector<Reached> out;
     if (!scene_gizmo_icons_visible(s) || !s.active()) return out;
-    const auto& frame = collect_gizmos(s, width, height);
+    const auto& frame = collect_gizmos(s, width / scale, height / scale, from);
     for (const auto* batch : frame.drawn) for (const auto& primitive : batch->primitives) {
         const bool has_icon = primitive.kind == GizmoKind::Icon;
         if (!has_icon && (primitive.kind != GizmoKind::Marker || primitive.b.z != 0)) continue;
@@ -4748,20 +4843,24 @@ std::vector<Reached> reached_markers(Session& s, float width, float height, floa
         const float p[] = {position.x, position.y, position.z};
         float sx, sy, depth;
         if (!world_to_view(frame.camera, width, height, p, sx, sy, depth)) continue;
-        const float tol = has_icon ? std::max(tolerance, 12.0f) : tolerance;
+        const float tol = has_icon ? std::max(tolerance, 12.0f * scale) : tolerance;
         const float dx = std::max({x - tol - sx, sx - (x + w + tol), 0.0f}), dy = std::max({y - tol - sy, sy - (y + h + tol), 0.0f});
         if (dx > 0 || dy > 0) continue;
         const float cx = x + w / 2, cy = y + h / 2;
-        out.push_back({(sx - cx) * (sx - cx) + (sy - cy) * (sy - cy), id, {sx, sy, depth}});
+        out.push_back({(sx - cx) * (sx - cx) + (sy - cy) * (sy - cy), id, {sx, sy, depth}, (row.flags & GizmoSelected) != 0});
     }
     return out;
 }
 
 // A marker behind what the picture drew shows nothing to click, a selected one stays in front; the nearest to the middle comes first.
-std::vector<scene::LocalId> shown_markers(const Session& s, std::vector<Reached> reached, const std::vector<bool>& hidden) {
+std::vector<scene::LocalId> shown_markers(const Session&, std::vector<Reached> reached, const std::vector<bool>& hidden) {
     std::size_t i = 0;
-    std::erase_if(reached, [&](const Reached& m) { return hidden[i++] && std::find(s.selection().begin(), s.selection().end(), m.id) == s.selection().end(); });
-    std::stable_sort(reached.begin(), reached.end(), [](const Reached& a, const Reached& b) { return a.from_middle < b.from_middle; });
+    std::erase_if(reached, [&](const Reached& m) { return hidden[i++] && !m.selected; });
+    std::stable_sort(reached.begin(), reached.end(), [](const Reached& a, const Reached& b) {
+        if (a.selected != b.selected) return a.selected;
+        if (a.from_middle != b.from_middle) return a.from_middle < b.from_middle;
+        return a.at[2] < b.at[2];
+    });
     std::vector<scene::LocalId> out;
     for (const Reached& m : reached) out.push_back(m.id);
     return out;
@@ -4837,14 +4936,22 @@ bool pick_args(const CommandArgs& a, PickArgs& p, std::string& error) {
     return true;
 }
 std::vector<scene::LocalId> picked_markers(Session& s, const PickArgs& p) {
-    return pick_markers(s, static_cast<float>(p.width), static_cast<float>(p.height), static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.rect_width),
-                        static_cast<float>(p.rect_height), 10 * scene_view(s).scale());
+    const float scale = scene_view(s).scale();
+    return pick_markers(s, static_cast<float>(p.width) / scale, static_cast<float>(p.height) / scale, static_cast<float>(p.x) / scale,
+                        static_cast<float>(p.y) / scale, static_cast<float>(p.rect_width) / scale, static_cast<float>(p.rect_height) / scale, 10);
 }
 CommandResult end_pick(Session& s, const PickArgs& p, std::vector<scene::LocalId> hits, const std::vector<scene::LocalId>& drawn, const SelectionMark& before, std::string document,
                        std::vector<SceneView::Under> through) {
     // markers are the active document's: their ids name nothing in the hits' document when that is another
     if (!document.empty() && document != before.document) hits.clear();
     if (document.empty()) document = before.document;
+    if (p.rect_width == 1 && p.rect_height == 1 && !drawn.empty()) {
+        const auto top = std::find(hits.begin(), hits.end(), drawn.front());
+        if (top != hits.end()) {
+            std::rotate(hits.begin(), top, top + 1);
+            if (!p.through) hits.resize(1);
+        }
+    }
     for (const scene::LocalId id : drawn) if (std::find(hits.begin(), hits.end(), id) == hits.end()) hits.push_back(id);
     if (p.through) for (std::size_t i = hits.size(); i-- > 0;) {
         std::erase_if(through, [&](const SceneView::Under& u) { return u.id == hits[i] && u.document == document; });
@@ -4868,11 +4975,13 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
     picture->words = true;
     picture->width = static_cast<std::uint32_t>(p.width);
     picture->height = static_cast<std::uint32_t>(p.height);
+    const float scale = scene_view(s).scale();
+    const Camera camera = game_pixels_active(s) ? game_pixels_camera(s, picture->width, picture->height).view_camera : s.camera;
     // the markers near the asked rect are looked for in this picture too: drawing the person's view from here would take its frame and picture
     const PixelBox asked{static_cast<std::uint32_t>(p.x), static_cast<std::uint32_t>(p.y), static_cast<std::uint32_t>(std::min(p.x + p.rect_width, p.width) - 1),
                          static_cast<std::uint32_t>(std::min(p.y + p.rect_height, p.height) - 1)};
     std::vector<Reached> reached = reached_markers(s, static_cast<float>(p.width), static_cast<float>(p.height), static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.rect_width),
-                                                   static_cast<float>(p.rect_height), 10 * scene_view(s).scale());
+                                                   static_cast<float>(p.rect_height), 10 * scale, scale, &camera);
     PixelBox box = asked;
     for (const Reached& m : reached) box.add(pixel_in(m.at[0], picture->width), pixel_in(m.at[1], picture->height));
     picture->two = !reached.empty();
@@ -4881,7 +4990,6 @@ CommandResult pick_beside(Session& s, const PickArgs& p, std::optional<CommandRe
     picture->rect_width = box.x1 - box.x0 + 1;
     picture->rect_height = box.y1 - box.y0 + 1;
     std::string error;
-    const Camera camera = game_pixels_active(s) ? game_pixels_camera(s, picture->width, picture->height).view_camera : s.camera;
     if (!scene_view(s).queue_picture(camera, picture, error)) return CommandResult::fail(error);
     CommandResult r = CommandResult::success(Value(Object{{"picking", Value(true)}}));
     r.later = [picture, p, asked, box, gizmo_miss = std::move(gizmo_miss), reached = std::move(reached), project = s.resolved_root(), camera](Session& to, CommandResult& out) {
@@ -5064,7 +5172,7 @@ CommandResult viewport_render(Session& s, const CommandArgs& a) {
         if (!a.whole("width", w, 8, 8192, w, error) || !a.whole("height", h, 8, 8192, h, error) || !a.whole("frames", 1, 1, 100000, c->frames, error)) return CommandResult::fail(error);
         c->width = static_cast<std::uint32_t>(w);
         c->height = static_cast<std::uint32_t>(h);
-        c->camera = s.camera;
+        c->camera = game_pixels_active(s) ? game_pixels_camera(s, c->width, c->height).view_camera : s.camera;
         c->project = s.resolved_root();
         if (const std::string out = a.str("out"); !out.empty() && !(c->write = project_output_writer(s, out, error))) return CommandResult::fail(error);
         CommandResult r = CommandResult::success(Value(Object{{"rendering", Value(true)}}));

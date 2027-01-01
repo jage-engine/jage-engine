@@ -739,7 +739,7 @@ public:
     // The zone names stand as labels over the canvas where the last paint placed them; the audition's listener repaints every frame.
     void sync_zone_tags(Session& s, ui::Element& root) {
         ui::Element* canvas = root.find("viewport-canvas");
-        if (canvas != nullptr && (audition_running(s) || std::exchange(audio_seen_, s.version()) != s.version())) canvas->mark_paint_dirty();
+        if (canvas != nullptr && (audition_running(s) || volatile_gizmos(s) || std::exchange(audio_seen_, s.version()) != s.version())) canvas->mark_paint_dirty();
         ui::Element* tags = root.find("viewport-zone-tags");
         if (tags == nullptr) return;
         const bool same = zone_tags_.size() == shown_tags_.size() && std::equal(zone_tags_.begin(), zone_tags_.end(), shown_tags_.begin(), [](const PlacedLabel& a, const PlacedLabel& b) { return a.text == b.text && a.x == b.x && a.y == b.y && a.mix == b.mix && a.tint == b.tint; });
@@ -1698,12 +1698,12 @@ private:
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
             const auto ci = e->components.find("Spline");
-            if (ci == e->components.end() || !helper_shown(s, HelperKind::Splines, doc, id)) continue;
+            if (ci == e->components.end() || !helper_shown(s, HelperKind::Splines, doc, id, &aids.selection)) continue;
             const Value* pts = ci->second.find("points");
             if (pts == nullptr || pts->type() != core::json::Type::Array || pts->as_array().size() < 2 || pts->as_array().size() > kMaxPoints) continue;
             if (drawn++ >= kMaxSplines) break;
             aids.begin(id, "Spline");
-            const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
+            const bool selected = aids.selection.contains(id.value);
             const float alpha = selected ? 1.0f : 0.6f;
             const scene::Mat4 m = document_matrix(s, doc, id);
             std::vector<spline::Vec3d> world;
@@ -1796,7 +1796,7 @@ private:
             const float p[3] = {static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(a.z)}, q[3] = {static_cast<float>(b.x), static_cast<float>(b.y), static_cast<float>(b.z)};
             aids.line(p, q, width, c, false);
         };
-        auto picked = [&](scene::LocalId id) { return std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end(); };
+        auto picked = [&](scene::LocalId id) { return aids.selection.contains(id.value); };
         for (const scene::LocalId route : doc.all()) {
             if (concealed(s, doc, route)) continue;
             const scene::Entity* e = doc.find(route);
@@ -1805,7 +1805,7 @@ private:
             if (rc == e->components.end()) continue;
             // a route's stations and its track show the whole route
             const Value* on_track = rc->second.find("track");
-            bool shown = helper_shown(s, HelperKind::Ar, doc, route) || (on_track != nullptr && on_track->type() == core::json::Type::String && helper_shown(s, HelperKind::Ar, doc, scene::LocalId::parse(on_track->as_string())));
+            bool shown = helper_shown(s, HelperKind::Ar, doc, route, &aids.selection) || (on_track != nullptr && on_track->type() == core::json::Type::String && helper_shown(s, HelperKind::Ar, doc, scene::LocalId::parse(on_track->as_string()), &aids.selection));
             for (const scene::LocalId id : s.selection()) if (const scene::Entity* st = doc.find(id); st != nullptr && st->components.contains("RouteStation")) shown = shown || helper_kind_on(s, HelperKind::Ar);
             if (!shown) continue;
             aids.begin(route, "ArRoute");
@@ -2027,10 +2027,10 @@ private:
             if (concealed(s, doc, id)) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr || (!e->components.contains("Water") && !e->components.contains("Ocean") && !e->components.contains("WeatherZone") && !e->components.contains("MistSource") && !e->components.contains("Buoyant") && !e->components.contains("WaterExcluder"))) continue;
-            const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
+            const bool selected = aids.selection.contains(id.value);
             chosen = selected;
             const float alpha = selected ? 1.0f : 0.55f;
-            const bool water = helper_shown(s, HelperKind::Water, doc, id), zone = helper_shown(s, HelperKind::Zones, doc, id);
+            const bool water = helper_shown(s, HelperKind::Water, doc, id, &aids.selection), zone = helper_shown(s, HelperKind::Zones, doc, id, &aids.selection);
             if (!water && !zone) continue;
             for (const char* type : {"Water", "Ocean", "WeatherZone", "MistSource", "Buoyant", "WaterExcluder"})
                 if (e->components.contains(type)) { aids.begin(id, type); break; }
@@ -2150,14 +2150,14 @@ private:
             return v.type() == core::json::Type::Array && v.as_array().size() > i && v.as_array()[i].is_number() ? static_cast<float>(v.as_array()[i].as_double()) : fallback;
         };
         for (const scene::LocalId id : doc.all()) {
-            if (concealed(s, doc, id) || !helper_shown(s, HelperKind::Cells, doc, id)) continue;
+            if (concealed(s, doc, id) || !helper_shown(s, HelperKind::Cells, doc, id, &aids.selection)) continue;
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
             const auto cell = e->components.find("OcclusionCell");
             const auto portal = e->components.find("OcclusionPortal");
             if (cell == e->components.end() && portal == e->components.end()) continue;
             aids.begin(id, cell != e->components.end() ? "OcclusionCell" : "OcclusionPortal");
-            const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
+            const bool selected = aids.selection.contains(id.value);
             const float alpha = selected ? 1.0f : 0.55f;
             const scene::Mat4 m = document_matrix(s, doc, id);
             auto world = [&](float x, float y, float z, float* o) { for (int r = 0; r < 3; ++r) o[r] = m.at(r, 0) * x + m.at(r, 1) * y + m.at(r, 2) * z + m.at(r, 3); };
@@ -2211,12 +2211,12 @@ private:
             const scene::Entity* e = doc.find(id);
             if (e == nullptr) continue;
             const auto ci = e->components.find("Collider");
-            if (ci == e->components.end() || !helper_shown(s, HelperKind::Colliders, doc, id)) continue;
+            if (ci == e->components.end() || !helper_shown(s, HelperKind::Colliders, doc, id, &aids.selection)) continue;
             aids.begin(id, "Collider");
             const Value& c = ci->second;
             const Value* trig = c.find("trigger");
             const bool trigger = trig != nullptr && trig->type() == core::json::Type::Bool && trig->as_bool();
-            const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
+            const bool selected = aids.selection.contains(id.value);
             chosen = selected;
             const float alpha = selected ? 1.0f : 0.55f;
             const ui::Color color = trigger ? ui::Color::rgba(0.3f, 0.85f, 0.95f, alpha) : ui::Color::rgba(0.35f, 0.9f, 0.45f, alpha);
@@ -2359,7 +2359,7 @@ private:
         const scene::Document* doc = s.active() != nullptr ? s.active()->doc.get() : nullptr;
         for (const CsgPreviewBrush& b : csg_preview(s).brushes) {
             if (doc != nullptr && concealed(s, *doc, b.brush)) continue;
-            const bool selected = std::find(s.selection().begin(), s.selection().end(), b.brush) != s.selection().end();
+            const bool selected = aids.selection.contains(b.brush.value);
             if (!selected && b.operation == csg::CsgBrushOp::Add) continue;
             aids.begin(b.brush, "CsgBrush");
             const ui::Color col = selected ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : b.operation == csg::CsgBrushOp::Subtract ? ui::Color::rgba(0.95f, 0.5f, 0.35f, 0.9f) : ui::Color::rgba(0.45f, 0.8f, 1, 0.9f);

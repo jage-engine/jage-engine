@@ -12,12 +12,12 @@ using core::json::Value;
 
 bool helper_kind_on(const Session& s, HelperKind kind) { return s.helpers.show != HelperShow::None && s.helpers.on[static_cast<std::size_t>(kind)]; }
 
-bool helper_shown(const Session& s, HelperKind kind, const scene::Document& doc, scene::LocalId id) {
+bool helper_shown(const Session& s, HelperKind kind, const scene::Document& doc, scene::LocalId id, const std::unordered_set<std::uint32_t>* selection) {
     if (!helper_kind_on(s, kind)) return false;
     if (s.helpers.show == HelperShow::All) return true;
     const std::vector<scene::LocalId>& selected = s.selection();
     for (const scene::Entity* e = selected.empty() ? nullptr : doc.find(id); e != nullptr; e = e->parent.valid() ? doc.find(e->parent) : nullptr)
-        if (std::find(selected.begin(), selected.end(), e->id) != selected.end()) return true;
+        if (selection ? selection->contains(e->id.value) : std::find(selected.begin(), selected.end(), e->id) != selected.end()) return true;
     return false;
 }
 

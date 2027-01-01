@@ -14,8 +14,9 @@ struct Parameters {
     float2 scale;
     uint depth;
     uint ground;
-    uint has;
+    uint has;        // three flags below the first primitive index
     uint picking;
+    float depthOffset;
 };
 ConstantBuffer<Parameters> gPush;
 
@@ -56,13 +57,15 @@ struct Vertex {
 [shader("vertex")]
 Vertex vsGizmo(uint id : SV_VertexID, uint primitive : SV_InstanceID) {
     static const float2 corners[4] = {float2(-1,-1),float2(1,-1),float2(-1,1),float2(1,1)};
-    Primitive p = gPrimitives[primitive];
+    Primitive p = gPrimitives[(gPush.has >> 3) + primitive];
     Instance i = gPoses[asuint(p.c.w)];
     uint kind = p.meta.x;
     Vertex o = (Vertex)0;
     o.position = float4(2,2,2,1);
     if (i.flags.x == 0 || kind == 6 || (gPush.picking != 0 && (i.flags.y == 0 || p.meta.y == 0))) return o;
-    if (kind == 3 && gPush.picking == 0) return o;
+    // A selected marker sits on the panel's point grid along with the labels. Standalone pictures include it here.
+    bool framed = kind == 4 && p.b.z == 0 && i.flags.z != 0 && (gPush.has & 4u) != 0;
+    if ((kind == 3 || framed) && gPush.picking == 0) return o;
     float3 a = viewPoint(i,p.a.xyz);
     float3 b = kind == 0 || kind == 1 ? viewPoint(i,p.b.xyz) : a;
     o.info = uint4(kind, asuint(p.b.w), i.flags.y, i.flags.z);
@@ -154,7 +157,12 @@ float4 shade(Vertex v) {
         z = gPush.up.w > 0 ? lerp(v.shape.x,v.shape.y,t) : rcp(lerp(rcp(v.shape.x),rcp(v.shape.y),t));
         float dist = length(q-d*t)-v.shape.z;
         if (kind == 5) dist = abs(abs(q.x)+abs(q.y)-v.shape.z)*0.707107-0.75*points;
-        if (kind == 4 && v.shape.w != 0) dist = min(length(q)-v.shape.z*0.5,abs(max(abs(q.x),abs(q.y))-v.shape.z+points)-points);
+        if (kind == 4 && v.shape.w != 0) {
+            float dotDist = length(q)-v.shape.z*0.5;
+            float rimDist = abs(max(abs(q.x),abs(q.y))-v.shape.z+points)-points;
+            if (rimDist < dotDist) color.a *= 0.8;
+            dist = min(dotDist, rimDist);
+        }
         if (kind == 2) {
             uint icon = uint(v.shape.w);
             bool selected = v.info.w != 0;
@@ -172,7 +180,7 @@ float4 shade(Vertex v) {
     float sceneZ = (gPush.has & 1u) != 0 ? bindless_texture(gPush.depth).Load(int3(px,0)).r : 0;
     float groundZ = (gPush.has & 2u) != 0 ? bindless_texture(gPush.ground).Load(int3(int2(float2(px)*gPush.scale),0)).r : 0;
     if (groundZ > 0 && (sceneZ <= 0 || groundZ < sceneZ)) sceneZ = groundZ;
-    if (sceneZ > 0 && z > sceneZ*1.01 + 0.05) {
+    if (sceneZ > 0 && z + gPush.depthOffset > sceneZ*1.01 + 0.05) {
         bool marker = kind == 2 || kind == 4;
         if (marker && v.info.w == 0) discard;
         if (!marker && gPush.picking != 0) discard;

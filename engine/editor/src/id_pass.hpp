@@ -44,7 +44,7 @@ struct ViewPrograms {
     bool make_overlay(std::string& error);
 
     bool make_gizmos(std::string& error);
-    rhi::PipelineHandle gizmo, gizmo_id;
+    rhi::PipelineHandle gizmo, gizmo_wire, gizmo_id;
     std::uint32_t primitive_slot = 0, pose_slot = 0;
     struct Geometry { rhi::BufferHandle handle; std::uint64_t turn = 0; };
     std::unordered_map<std::uint64_t, Geometry> gizmo_buffers;
