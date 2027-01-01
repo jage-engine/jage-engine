@@ -87,6 +87,8 @@ struct PlatformModuleEntry {
 extern core::Registry<PlatformModuleEntry> platform_module_registry;
 #define JAGE_PLATFORM_MODULE(name, module) JAGE_REGISTER(::jage::build::platform_module_registry, ::jage::build::PlatformModuleEntry{name, &(module)})
 [[nodiscard]] const PlatformModule* find_platform_module(std::string_view platform) noexcept;
+// Whether the finding is about the tool that links a finished game's C#, which a test build does without: native-linker, on Linux native-compiler.
+[[nodiscard]] bool links_finished_csharp(const Finding& f) noexcept;
 // jage engine module fix: the finding (its local id, or platform.<p>.<id>) checked now, refused unless it is runnable, its fix run and the module checked again;
 // `finding` gets the full id, `after` the findings after the fix with the doctor's ids.
 [[nodiscard]] bool run_module_fix(const PlatformModule& module, const ModuleFix& with, std::string& finding, std::string& done, std::vector<Finding>& after, std::string& error);

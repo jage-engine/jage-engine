@@ -115,10 +115,10 @@ void RunCheck::look() {
         std::vector<core::Finding> findings;
         m->check(build::export_home(), project, findings);
         for (const core::Finding& f : findings) {
-            if (f.severity != core::Finding::Severity::Error || (test_build && f.id == "native-linker")) continue;
+            if (f.severity != core::Finding::Severity::Error || (test_build && build::links_finished_csharp(f))) continue;
             const bool of_system = platform == "ios" || platform == build::host_platform();
             const char* next = of_system ? "" : "; jage engine module list names what to install";
-            if (f.id == "native-linker") next = "; a test build needs none (test_build)";
+            if (build::links_finished_csharp(f)) next = "; a test build needs none (test_build)";
             refused = CommandResult::fail(f.summary + (f.fix.empty() ? std::string() : ": " + f.fix) + next);
             refused->value = Value(Object{{"finding", core::finding_json(f)}});
             return;

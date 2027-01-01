@@ -196,7 +196,7 @@ A build turns your project into a program that runs without the editor.
 
 ### Get the tools for a build
 
-Playing in the editor and making a **test build** need no extra tools. A test build lets you try the app on your own machine. On macOS and Windows the **Build** panel turns **Test build** on when the tool below is missing. On Linux without Clang, open **Window > Build**, select **Test build** and click **Build**. Start the resulting player from the project folder with `./builds/linux/jage-player`.
+Playing in the editor and making a **test build** need no extra tools. A test build lets you try the app on your own machine. The **Build** panel turns **Test build** on by itself when the tool below is missing.
 
 For a finished game, install the tools for your machine once.
 

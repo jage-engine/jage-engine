@@ -173,3 +173,45 @@ JAGE_TEST(devices, desktop_build_and_run_cancel_stops_launched_executable_and_re
     JAGE_CHECK(!alive);
     s.shutdown();
 }
+
+// Bug: Linux names its missing linker native-compiler, so Build And Run refused a test build and the switch stayed off.
+JAGE_TEST(devices, a_csharp_game_runs_as_a_test_build_where_no_linker_is_installed) {
+    const std::string host = b::host_platform();
+    if (host == "macos") return;  // a Mac without the linker has no shader compiler either and builds nothing
+    const jage::test::TempDir tmp("editor-run-without-linker");
+    const std::string root = tmp.child("project");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "nolinker", error) && p::create_directories(p::join(root, "source")) && p::write_text(p::join(root, "source/Game.cs"), "class Game {}\n"));
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = p::executable_path();
+    s.frame_loop = true;
+    JAGE_CHECK(s.open_project(root, error));
+    // each system's own place for the tool names a folder without it
+    const EnvVar away(host == "windows" ? "ProgramFiles(x86)" : "PATH", tmp.child("nothing"));
+    JAGE_CHECK(!b::native_linker_missing(host, root).empty());
+
+    const auto run = [&](const char* name, j::Object a) {
+        const std::string args_file = tmp.child(std::string(name) + ".args");
+        const EnvVar pid_env("JAGE_TEST_DESKTOP_LAUNCH_PID_FILE", tmp.child(std::string(name) + ".pid")), args_env("JAGE_TEST_BUILD_ARGS_FILE", args_file);
+        a.emplace_back("out", j::Value(tmp.child(name)));
+        const ed::CommandResult r = s.run("build.and-run", j::Value(std::move(a)));
+        if (!r.ok) return "refused: " + r.error;
+        std::string args;
+        for (int i = 0; i < 200 && args.find("--progress\n") == std::string::npos; ++i) {
+            p::sleep_ns(50'000'000);
+            (void)p::read_text(args_file, args);
+        }
+        (void)s.run("operation.cancel", j::Value(j::Object{{"id", *r.value.find("operation")}}));
+        return args;
+    };
+    const auto expect = [](const std::string& said, std::string_view part) {
+        JAGE_CHECK(said.find(part) != std::string::npos);
+        if (said.find(part) == std::string::npos) std::printf("    %s\n", said.c_str());
+    };
+    // unasked first: a choice is kept for the platform
+    expect(run("unasked", {}), "--development\n--coreclr\n");
+    expect(run("chosen", {{"test_build", j::Value(true)}}), "--development\n--coreclr\n");
+    expect(run("finished", {{"test_build", j::Value(false)}}), "a test build needs none (test_build)");
+    s.shutdown();
+}

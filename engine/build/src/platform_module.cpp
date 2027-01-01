@@ -49,12 +49,14 @@ const PlatformModule* find_platform_module(std::string_view platform) noexcept {
     return e == nullptr ? nullptr : e->module;
 }
 
+bool links_finished_csharp(const Finding& f) noexcept { return f.id == "native-linker" || f.id == "native-compiler"; }
+
 std::string native_linker_missing(std::string_view platform, std::string_view project) {
     const PlatformModule* m = platform == host_platform() ? find_platform_module(platform) : nullptr;
     if (m == nullptr) return {};
     std::vector<Finding> found;
     m->check(export_home(), project, found);
-    for (const Finding& f : found) if (f.id == "native-linker" && f.severity == Finding::Severity::Error) return f.summary + ": " + f.fix;
+    for (const Finding& f : found) if (links_finished_csharp(f) && f.severity == Finding::Severity::Error) return f.summary + ": " + f.fix;
     return {};
 }
 
