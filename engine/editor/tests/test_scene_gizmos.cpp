@@ -829,6 +829,15 @@ JAGE_TEST(scene_gizmos, a_pickable_line_writes_the_owner_at_both_pixel_scales) {
         JAGE_CHECK(near(pixels, 3*scale, 1));
         const auto pick = f.s.run("gizmo.pick", obj({{"x", num(x)}, {"y", num(y)}, {"width", num(480)}, {"height", num(300)}}));
         JAGE_CHECK(pick.ok && pick.value.find("entity") && pick.value.find("entity")->as_string() == lamp.str());
+        const auto request = ed::pick_gizmo_beside(f.s, 480, 300, x, y, ed::CommandResult::fail("missed the lamp"));
+        ed::CommandResult answer;
+        bool answered = false;
+        for (const jage::test::HangDeadline wait; request.later && wait.open() && !answered;) {
+            answered = request.later(f.s, answer);
+            if (!answered && !view.render_now(error, false)) break;
+        }
+        JAGE_CHECK(answered && answer.ok && answer.value.find("entity") && answer.value.find("entity")->as_string() == lamp.str());
+        JAGE_CHECK(!f.s.primary().valid());
         const auto select = f.s.run("viewport.pick", obj({{"x", num(std::floor(x*scale))}, {"y", num(std::floor(y*scale))}}));
         JAGE_CHECK(select.ok && f.s.primary() == lamp);
         JAGE_CHECK(f.s.run("selection.clear").ok);

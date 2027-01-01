@@ -19,6 +19,7 @@
 #include "jage/scene/commands.hpp"
 #include "jage/scene/transform.hpp"
 #include "calm_numbers.hpp"
+#include "gizmo_batches.hpp"
 #include "scene_2d_overlay.hpp"
 
 namespace jage::editor {
@@ -1776,7 +1777,19 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     const GizmoFrame f = gizmo_frame(s, w, h);
     const auto x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
     const GizmoHandle hit = f.valid ? gizmo_pick(s, f, w, h, x, y, static_cast<float>(a.num("tolerance", static_cast<double>(kGizmoTolerance)))) : GizmoHandle::None;
-    if (hit == GizmoHandle::None && !s.client_beside() && w > 0 && h > 0 && x >= 0 && x < w && y >= 0 && y < h) {
+    const auto miss = [&] {
+        if (!f.valid) return CommandResult::fail("no gizmo here: pick a visible primitive or select an entity with a handle");
+        float ox = 0, oy = 0;
+        (void)project(s, w, h, v3(f.origin), ox, oy);
+        Object o;
+        o.emplace_back("handle", Value(handle_name(hit)));
+        o.emplace_back("origin", array_of({ox, oy}));
+        o.emplace_back("size", Value(static_cast<double>(f.size)));
+        o.emplace_back("points", Value(static_cast<double>(kGizmoPoints)));
+        return CommandResult::success(Value(std::move(o)));
+    };
+    if (hit == GizmoHandle::None && w > 0 && h > 0 && x >= 0 && x < w && y >= 0 && y < h) {
+        if (s.client_beside()) return pick_gizmo_beside(s, w, h, x, y, miss());
         std::vector<std::uint32_t> words;
         std::uint32_t one = 1, high = 1;
         std::string error;
@@ -1793,15 +1806,7 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
         }
         if (!f.valid && !error.empty()) return CommandResult::fail(error);
     }
-    if (!f.valid) return CommandResult::fail("no gizmo here: pick a visible primitive or select an entity with a handle");
-    float ox = 0, oy = 0;
-    (void)project(s, w, h, v3(f.origin), ox, oy);
-    Object o;
-    o.emplace_back("handle", Value(handle_name(hit)));
-    o.emplace_back("origin", array_of({ox, oy}));
-    o.emplace_back("size", Value(static_cast<double>(f.size)));
-    o.emplace_back("points", Value(static_cast<double>(kGizmoPoints)));
-    return CommandResult::success(Value(std::move(o)));
+    return miss();
 }
 
 CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {

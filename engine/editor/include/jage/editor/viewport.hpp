@@ -257,7 +257,7 @@ public:
     // Every entity whose surface the view's ray through one target pixel meets, nearest first, as far as the ground: what `pick` finds, then what stands behind it.
     bool pick_through(std::uint32_t x, std::uint32_t y, std::vector<Under>& out, std::string& error, std::string* opening = nullptr);
     // pick() and pick_through() from the drawn words on, for a view of another camera; false while `opening` names a document that is read.
-    [[nodiscard]] std::vector<std::uint64_t> drawn_entities(std::span<const std::uint32_t> ids) const;
+    [[nodiscard]] std::vector<std::uint64_t> drawn_entities(std::span<const std::uint32_t> ids, const renderer::ViewPicture* picture = nullptr) const;
     bool resolve_ids(const std::vector<std::uint64_t>& entities, std::vector<scene::LocalId>& out, bool active_only, std::string& document, std::string* opening);
     void pass_through(const Camera& camera, std::uint32_t width, std::uint32_t height, std::uint32_t x, std::uint32_t y, std::span<const scene::LocalId> front, const std::string& document,
                       std::vector<Under>& out, std::string* opening);
@@ -493,10 +493,16 @@ private:
     void step_release();
     void enable_wanted_stencil(const scene::Document* doc);  // when a bound material or the document's sprite masks take one
     void mark_selected();
-    std::vector<std::pair<std::weak_ptr<renderer::ViewPicture>, Camera>> gizmo_cameras_;
+    struct GizmoPicture {
+        std::weak_ptr<renderer::ViewPicture> picture;
+        Camera camera;
+        std::vector<std::uint64_t> entities;
+    };
+    std::vector<GizmoPicture> gizmo_cameras_;
     std::vector<std::uint64_t> gizmo_entities_;
     void record_gizmos(rendergraph::Graph& graph, rendergraph::TextureId display, const struct GizmoBatches& frame, const Camera& camera,
-                       std::uint32_t w, std::uint32_t h, rendergraph::TextureId depth, rendergraph::TextureId ground, rendergraph::TextureId ids, const float* scale);
+                       std::uint32_t w, std::uint32_t h, rendergraph::TextureId depth, rendergraph::TextureId ground, rendergraph::TextureId ids, const float* scale,
+                       std::vector<std::uint64_t>& entities);
     void record_overlay(rendergraph::Graph& graph, rendergraph::TextureId display);
     bool hold_frame(std::string& error);
     renderer::RendererStart& next_renderer();  // starting_, made with what the view's first picture needs besides it

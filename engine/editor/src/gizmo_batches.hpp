@@ -70,6 +70,7 @@ void record_components(GizmoRecorder& record, bool wires, const Camera& camera);
 void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels);
 void paint_light_controls(Session& s, ui::DrawList& out, const ui::Rect& rect);
 void paint_component_badge(ui::DrawList& out, const GizmoPrimitive& icon, float x, float y, bool selected);
+CommandResult pick_gizmo_beside(Session& s, float width, float height, float x, float y, CommandResult miss);
 ui::Color gizmo_color(std::uint32_t rgba);
 
 }  // namespace jage::editor
