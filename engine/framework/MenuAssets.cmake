@@ -1,7 +1,7 @@
 target_sources(jage_framework PRIVATE src/menu_assets.cpp src/dialogs.cpp src/settings_screen.cpp src/feedback.cpp src/credits.cpp)
 target_link_libraries(jage_framework PRIVATE jage::audio)
 set(jage_assets "")
-foreach(asset menu.uss dialog.xml lobby.xml lobby-room.xml boot.xml saves.xml credits.xml reconnect.xml settings.xml bool.xml choice.xml range.xml binding.xml binding-key.xml loc/source.json loc/en.json loc/de.json)
+foreach(asset menu.uss dialog.xml lobby.xml lobby-room.xml boot.xml saves.xml credits.xml reconnect.xml settings.xml bool.xml choice.xml range.xml text.xml binding.xml binding-key.xml loc/source.json loc/en.json loc/de.json)
     set(file "${CMAKE_CURRENT_SOURCE_DIR}/assets/${asset}")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${file}")
     file(READ "${file}" data)

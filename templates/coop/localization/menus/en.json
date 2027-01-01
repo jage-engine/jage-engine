@@ -170,6 +170,21 @@
     },
     "input.controls.Radio": {
       "value": "Radio"
+    },
+    "menu.continue": {
+      "value": "Continue"
+    },
+    "player.name": {
+      "value": "Your name"
+    },
+    "player.name.hint": {
+      "value": "The other players see this name. Without one you are Player 1 to 4."
+    },
+    "player.name.ask": {
+      "value": "The other players see this name. Without one you are Player 1 to 4. You can change it in the options."
+    },
+    "jage.lobby.game": {
+      "value": "{name}'s game"
     }
   }
 }

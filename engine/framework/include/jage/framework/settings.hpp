@@ -18,7 +18,7 @@ JAGE_FP_STRICT_BEGIN
 namespace jage::framework {
 
 inline constexpr std::string_view settings_path = "settings/settings.json";
-enum class SettingKind { Bool, Choice, Range, Binding };
+enum class SettingKind { Bool, Choice, Range, Binding, Text };
 enum class Apply { Live, OnConfirm, AtRestart };
 using SettingValue = std::variant<bool, std::int64_t, double, std::string>;
 using SettingTexts = std::map<std::string, std::string, std::less<>>;
@@ -39,7 +39,7 @@ struct SettingDesc {
     SettingTexts descriptions, colors;
     double min = 0, max = 1, step = 1;
     std::string unit, map, action, device;
-    int slot = 0;
+    int slot = 0, max_length = 0;  // Text: the most characters its field takes, 0 for no limit
     bool affects_simulation = false, hidden = false;
     std::function<void(const SettingValue&)> on_apply;
     std::string quality_key;

@@ -9,6 +9,7 @@ using System.Text.Json;
 using Jage;
 using Jage.Collections;
 using Jage.Components;
+using Jage.Input;
 using Jage.Testing;
 
 // the game's systems run in every test's world
@@ -64,9 +65,84 @@ namespace __NAME__.Tests
                 Expect.False(screen.TryGetProperty("pauses", out var pauses) && pauses.GetBoolean(), "the screen {0} pauses", screen.GetProperty("id").GetString());
         }
 
+        // No source of the game asks the system who is logged in, and the others read a typed name or none.
+        [FrameTest]
+        public IEnumerator ANameIsAskedOnceAndNoAccountNameLeavesTheGame()
+        {
+            foreach (string file in Directory.GetFiles("source", "*.cs"))
+                Expect.False(File.ReadAllText(file).Contains("Environment." + "UserName", StringComparison.Ordinal), "{0} reads the computer's account name", file);
+            PlayerName.Keep("");
+            ushort port = UnusedPort();
+            using var host = new LanParty(port);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            double pumped = 0;
+            IEnumerator Until(Func<bool> done)
+            {
+                for (double end = clock.Elapsed.TotalSeconds + 30; !done() && clock.Elapsed.TotalSeconds < end;)
+                {
+                    double now = clock.Elapsed.TotalSeconds;
+                    host.Pump((float)(now - pumped));
+                    pumped = now;
+                    System.Threading.Thread.Sleep(1);
+                    yield return null;
+                }
+            }
+            string Listed()
+            {
+                var search = Sessions.FindLan(port);
+                while (search.Running) System.Threading.Thread.Sleep(5);
+                return search.Games.Count == 1 ? search.Games[0].Name : search.Games.Count.ToString(CultureInfo.InvariantCulture) + " games";
+            }
+            string Said() => host.Client.Read<CoopPlayer>(OwnBody(host.Client)).name.ToString();
+            bool Hosted() => Live(host.Client) && OwnSeat(host.Client) > 0 && host.Menus.Invitation.Length != 0;
+            void Choose(Jage.Framework.LobbyAction action) => host.Menus.Action!(action, 0);
+            Expect.True(host.Menus.Open(), "the lobby did not open");
+            yield return Until(() => host.Menus.Visible);
+
+            // going back from the question hosts without a name: the game's title and the seat are all the others read
+            Choose(Jage.Framework.LobbyAction.Host);
+            yield return Until(() => Jage.Framework.Menus.Current is NameMenu);
+            Expect.True(Jage.Framework.Menus.Current is NameMenu, "the first Host asks for no name");
+            Expect.False(Live(host.Client), "the game is hosted before the question was answered");
+            Jage.Framework.Menus.Back();
+            yield return Until(Hosted);
+            yield return Until(() => Said().Length != 0);
+            Expect.Equal("Player 1", Said());
+            Expect.Equal("__TITLE__", LanParty.GameName());
+            Expect.True(host.Menus.Invitation.StartsWith("__TITLE__\n", StringComparison.Ordinal), "the room shows another name than the game's title");
+            Expect.Equal("__TITLE__", Listed());
+
+            // the next time he is asked again; what he types goes out trimmed and is kept
+            host.Leave();
+            yield return Until(() => host.Menus.Visible);
+            Choose(Jage.Framework.LobbyAction.Host);
+            yield return Until(() => Jage.Framework.Menus.Current is NameMenu);
+            Expect.True(Jage.Framework.Menus.Current is NameMenu, "the next Host after a game without a name asks for none");
+            Jage.Framework.Menus.Current!.Find<Jage.UI.TextField>("player-name")!.Value = "  \u00c4nne ";
+            Jage.Framework.Menus.Current!.Button("continue").Focus();
+            Jage.Framework.Menus.TopDocument!.Key(Key.Enter);
+            yield return Until(Hosted);
+            yield return Until(() => Said() != "Player 1" && Said().Length != 0);
+            string game = LocalizationManager.Current.Localize("jage.lobby.game").Replace("{name}", "\u00c4nne", StringComparison.Ordinal);
+            Expect.Equal("\u00c4nne", Said());
+            Expect.Equal(game, LanParty.GameName());
+            Expect.Equal(game, Listed());
+            Expect.Equal("\u00c4nne", Jage.Framework.Settings.Text("player.name").Value);
+
+            host.Leave();
+            yield return Until(() => host.Menus.Visible);
+            Choose(Jage.Framework.LobbyAction.Host);
+            Expect.True(Live(host.Client), "a player with a name is asked again");
+            PlayerName.Keep(new string('\u00c4', Coop.NameLength));
+            Expect.Equal(FixedString32Bytes.MaxBytes / 2, PlayerName.Shown.Length, "a long name of wide letters is not cut");
+            PlayerName.Keep("");
+            Jage.Framework.Menus.Clear();
+        }
+
         [FrameTest]
         public IEnumerator ALostServerShowsTheMainMenuWithTheLobbyOverIt()
         {
+            PlayerName.Keep("Ada");
             PartySystem.Begin();
             var party = PartySystem.Current!;
             Expect.True(party is LanParty, "Play together without Steam is no LAN party");
@@ -89,12 +165,14 @@ namespace __NAME__.Tests
             Jage.Framework.Menus.Pop();
             Expect.True(Jage.Framework.Menus.Current is MainMenu, "back from the lobby shows no main menu");
             PartySystem.End();
+            PlayerName.Keep("");
             Jage.Framework.Menus.Clear();
         }
 
         [FrameTest]
         public IEnumerator AFriendFindsTheGameAndJoinsWithTheCode()
         {
+            PlayerName.Keep("Ada");
             ushort port = UnusedPort();
             using var host = new LanParty(port);
             using var friend = new LanParty(port);
@@ -178,6 +256,7 @@ namespace __NAME__.Tests
             using var players = host.Client.Query<CoopPlayer, NetOwner>();
             yield return Until(() => players.EntityCount == 2);
             Expect.Equal(2, players.EntityCount);
+            PlayerName.Keep("");
             Jage.Framework.Menus.Clear();
         }
 

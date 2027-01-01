@@ -55,6 +55,7 @@ bool validate(const SettingDesc& d, std::string& error) {
         error = "expected a map, action, device and non-negative slot";
         return false;
     }
+    if (d.max_length < 0) { error = "expected a max_length of zero or more"; return false; }
     for (const auto& [profile, value] : d.defaults)
         if (!settings_detail::valid(d, value, error)) return false;
     return settings_detail::valid(d, d.initial, error);
@@ -91,6 +92,10 @@ bool settings_detail::valid(const SettingDesc& d, const SettingValue& v, std::st
         if (const auto* text = std::get_if<std::string>(&v); text && control(d.device, *text)) return true;
         error = "unknown control for " + d.device;
         break;
+    case SettingKind::Text:
+        if (const auto* text = std::get_if<std::string>(&v); text && std::ranges::none_of(*text, [](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; })) return true;
+        error = "expected one line of text";
+        break;
     }
     return false;
 }
@@ -110,7 +115,7 @@ bool settings_detail::parse(const SettingDesc& d, std::string_view text, Setting
         out = n;
         break;
     }
-    case SettingKind::Binding: out = std::string(text); break;
+    case SettingKind::Binding: case SettingKind::Text: out = std::string(text); break;
     }
     return valid(d, out, error);
 }

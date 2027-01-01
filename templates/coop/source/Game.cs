@@ -90,6 +90,7 @@ namespace __NAME__
     {
         public void Setup(GameSetup game)
         {
+            PlayerName.Declare();
             NetInputs.Register<Hands>();
             NetWorlds.TickRate = Coop.TickRate;
             NetWorlds.SetInstaller(Coop.Install);

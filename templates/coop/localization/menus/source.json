@@ -191,6 +191,21 @@
     },
     "input.controls.Radio": {
       "type": "text"
+    },
+    "menu.continue": {
+      "type": "text"
+    },
+    "player.name": {
+      "type": "text"
+    },
+    "player.name.hint": {
+      "type": "text"
+    },
+    "player.name.ask": {
+      "type": "text"
+    },
+    "jage.lobby.game": {
+      "type": "text"
     }
   }
 }

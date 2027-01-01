@@ -145,7 +145,7 @@ example, `assets/ui/menus/dialog.xml` replaces the dialog page.
 |---|---|---|
 | `boot.xml` | The screens before the menu | `stage`, `logo`, `icon`, `title`, `body`, `languages`, `continue` |
 | `settings.xml` | The settings screen | `tabs`, `rows`, `hint`, `apply`, `restore-group`, `restore-all`, `back` |
-| `bool.xml`, `choice.xml`, `range.xml` | One row of the settings screen for each kind of setting | `label`, `control` |
+| `bool.xml`, `choice.xml`, `range.xml`, `text.xml` | One row of the settings screen for each kind of setting | `label`, `control` |
 | `binding-key.xml` | The row of a key or button in a C# game | `label`, a `Button` named `control` |
 | `binding.xml` | The same row in a C++ game | `label`, a `TextField` named `control` |
 | `dialog.xml` | Questions and messages | `dimmer`, `title`, `body`, `countdown`, `answers` |
@@ -182,7 +182,8 @@ colours that carry a meaning in `assets/settings/settings.json`.
      "unit": "deg", "label": "game.fov", "hint": "game.fov.hint"},
     {"key": "game.hints", "type": "bool", "default": true},
     {"key": "game.pace", "type": "choice", "default": "calm",
-     "choices": [{"value": "calm", "term": "pace.calm"}, {"value": "fast", "term": "pace.fast"}]}
+     "choices": [{"value": "calm", "term": "pace.calm"}, {"value": "fast", "term": "pace.fast"}]},
+    {"key": "player.name", "type": "text", "default": "", "max_length": 24}
   ],
   "standard": {
     "audio.volume.music": {"default": 80},
@@ -206,7 +207,8 @@ it, so `game.hints` above needs the terms `game.hints` and `game.hints.hint`.
 `group` puts a row on a tab, `game` without it.
 
 Read a value in code with `Settings.Range("game.fov").Value`,
-`Settings.Bool("game.hints").Value` or `Settings.Choice("game.pace").Value`, and
+`Settings.Bool("game.hints").Value`, `Settings.Choice("game.pace").Value` or
+`Settings.Text("player.name").Value`, and
 a colour with `Accessibility.SignalRgb("danger")`. Take the player's colour each
 time you draw it, and show a shape beside it.
 
@@ -665,6 +667,7 @@ To lay out your own screen use the same registry keys and matching types.
   <Toggle bind="settings:game.clock"/>
   <Dropdown bind="settings:game.level"/>
   <TextField bind="settings:controls.jump"/>
+  <TextField bind="settings:player.name"/>
 </UI>
 ```
 
@@ -701,7 +704,7 @@ opens without it. Keep the following element names.
 |---|---|
 | `dialog.xml` | `dimmer`, `title`, `body`, `countdown`, `answers` |
 | `settings.xml` | `tabs`, `rows`, `hint`, `apply`, `restore-group`, `restore-all`, `back` with `navigation="back"` |
-| `bool.xml`, `choice.xml`, `range.xml`, `binding.xml` | One root with `label` and `control` of the matching type. Optional `note` shows the restart message and `value` shows a toggle or slider value. |
+| `bool.xml`, `choice.xml`, `range.xml`, `text.xml`, `binding.xml` | One root with `label` and `control` of the matching type. Optional `note` shows the restart message and `value` shows a toggle or slider value. |
 | `binding-key.xml` | The binding row of a C# game: `label` and a `Button` named `control` with the class `jage-settings__binding`. A C# game does not read the project's `binding.xml`. A C++ game without a presenter gets `binding.xml` with its `TextField`. |
 
 ### Credits page
@@ -942,6 +945,7 @@ keeps its stored value intact and refuses edits.
 | `range` | Finite numbers from `min` through `max`, in increments of positive `step` from `min`. Optional `unit` is display text. |
 | `choice` | Ordered `choices` such as `[{"value":"low","term":"level.low"},{"value":"high","term":"level.high"}]`. Use the stable value for the default and edits. |
 | `binding` | `map`, `action`, zero-based `slot` and `device`, for example `"Keyboard"`. Use a control path such as `"<Keyboard>/space"` from that device. |
+| `text` | One line of text. Optional `max_length` is the most characters its field takes. The value changes when the player confirms the field or leaves it. |
 
 ### Typed handles and changes
 
@@ -962,8 +966,9 @@ Use `Jage.Framework` for `Settings`. A choice can also take an enum default
 and derive its terms from the key and member names. A lookup with
 `Settings.Choice<Level>("game.level")` requires each declared choice to
 match a member name of `Level`, including case. The handles are
-`BoolSetting`, `RangeSetting` (double), `ChoiceSetting<T>` and `BindingSetting`
-(string). Read `Valid`, `Visible`, `Default` and `Value`. Only changes cross the
+`BoolSetting`, `RangeSetting` (double), `ChoiceSetting<T>`, `TextSetting` and
+`BindingSetting` (string). `Settings.Text("player.name", "", 24)` registers a
+line of text of up to 24 characters. Read `Valid`, `Visible`, `Default` and `Value`. Only changes cross the
 native boundary after lookup. Reading `Value` allocates zero managed bytes.
 A refused `Set` leaves the value intact and gives the reason in `LastError`.
 Subscribe to a handle's `Changed` for the value or to

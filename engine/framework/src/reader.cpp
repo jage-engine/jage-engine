@@ -61,7 +61,7 @@ void collect(Document& doc, const Settings* settings, const Element& e, bool dis
         const auto hint = setting_hint(*row);
         if (hint != row->desc.key + ".hint" || (doc.localization() && doc.localization()->has_term(hint))) node.hint = local(doc, hint);
         if (row->desc.kind == SettingKind::Binding) node.role = "binding";
-        if (row->desc.kind == SettingKind::Range || row->desc.kind == SettingKind::Binding)
+        if (row->desc.kind == SettingKind::Range || row->desc.kind == SettingKind::Binding || row->desc.kind == SettingKind::Text)
             node.value = e.type() == "Button" && !e.tooltip().empty() ? e.tooltip() : setting_text(row->desc, row->value) + row->desc.unit;
         if (row->desc.key.starts_with("audio.volume.")) {
             const auto* muted = settings->get("audio.mute." + row->desc.key.substr(13));

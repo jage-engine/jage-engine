@@ -14,6 +14,13 @@
       "pauses": false
     },
     {
+      "id": "name",
+      "markup": "ui/menus/name.xml",
+      "default_focus": "player-name",
+      "modal": true,
+      "pauses": false
+    },
+    {
       "id": "pause",
       "markup": "ui/menus/pause.xml",
       "default_focus": "resume",

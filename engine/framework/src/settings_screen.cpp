@@ -15,8 +15,8 @@ namespace {
 using jage::ui::append_choice;
 using jage::ui::Document;
 using jage::ui::Element;
-constexpr std::array types{"Toggle", "Dropdown", "Slider", "TextField"};
-constexpr std::array files{"bool.xml", "choice.xml", "range.xml", "binding.xml"};
+constexpr std::array types{"Toggle", "Dropdown", "Slider", "TextField", "TextField"};
+constexpr std::array files{"bool.xml", "choice.xml", "range.xml", "binding.xml", "text.xml"};
 
 // a binding is a text field for a control path, or a button that a presenter fills and listens for
 bool fits(const Element& control, SettingKind kind) {
@@ -421,7 +421,8 @@ bool bind_controls(MenuStack& stack, Document& doc) {
             el.set_attribute("high", jage::core::json::shortest_number(d.max));
             el.set_attribute("step", jage::core::json::shortest_number(d.step));
         }
-        if (d.kind == SettingKind::Binding && el.type() != "Button") el.set_attribute("is-delayed", "true");
+        if ((d.kind == SettingKind::Binding && el.type() != "Button") || d.kind == SettingKind::Text) el.set_attribute("is-delayed", "true");
+        if (d.kind == SettingKind::Text && d.max_length > 0) el.set_attribute("max-length", std::to_string(d.max_length));
         sync(el, *row, true);
         any = true;
     });
@@ -461,6 +462,7 @@ bool edit_control(MenuStack& stack, Element& control) {
         if (control.type() == "Button") return false;
         next = control.text();
         break;
+    case SettingKind::Text: next = control.text(); break;
     }
     if (d.key.starts_with("audio.volume.")) {
         const auto mute = "audio.mute." + d.key.substr(13);

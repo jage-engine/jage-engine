@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using Jage;
 using Jage.Audio;
 using Jage.Collections;
@@ -146,6 +147,42 @@ namespace __NAME__
         public static bool IsLiveServer(this World world) => world.IsValid && world.IsServer();
     }
 
+    // The name this player typed once: kept with the game's settings, changed in the options. The computer's account name is read nowhere.
+    public static class PlayerName
+    {
+        static TextSetting? row;
+
+        public static void Declare() => _ = Typed;
+
+        // the row of the running game: a game that starts again in one program has let go of the last one
+        static TextSetting Typed
+        {
+            get
+            {
+                if (row is not { Valid: true }) row = Settings.Text("player.name");
+                if (!row.Valid) row = Settings.Text("player.name", "", Coop.NameLength);
+                return row;
+            }
+        }
+
+        // What the others see, --name before the setting; empty while none was typed, then the server names this player by its seat.
+        public static string Shown => Fit(SessionBootstrap.Arg("--name") ?? Typed.Value ?? "");
+
+        public static void Keep(string text)
+        {
+            Typed.Set(Fit(text));
+            Settings.Save();
+        }
+
+        // the game's rule for a name, as its message has it
+        static string Fit(string text)
+        {
+            string name = Coop.CleanName(text, 0);
+            while (Encoding.UTF8.GetByteCount(name) > FixedString32Bytes.MaxBytes) name = name.Substring(0, name.Length - 1).TrimEnd();
+            return name;
+        }
+    }
+
     // The party without Steam, in the local network (JAGE manual, chapter 29, "Play in the local network"): a host with a name and a join code, a search for hosts, a join by code.
     public sealed class LanParty : IParty
     {
@@ -158,7 +195,7 @@ namespace __NAME__
         static readonly Comparison<LobbyMember> ById = (a, b) => a.Id.CompareTo(b.Id);
         LanSearch? search;
         IReadOnlyList<LanGame> games = System.Array.Empty<LanGame>();
-        bool hello, joined, asks, shown;
+        bool hello, joined, asks, shown, named;
         float waiting;
         ulong room;
         uint shownCode;
@@ -172,10 +209,9 @@ namespace __NAME__
             Menus.Action = Handle;
         }
 
-        // What the others see in their list.
-        public static string GameName() => "__TITLE__ - " + PlayerName();
-
-        public static string PlayerName() => Coop.CleanName(SessionBootstrap.Arg("--name") ?? System.Environment.UserName, 0);
+        // What the others see in their list: the host's name, or the game's while the host has none.
+        public static string GameName() => PlayerName.Shown is { Length: > 0 } name
+            ? LocalizationManager.Current.Localize("jage.lobby.game").Replace("{name}", name, StringComparison.Ordinal) : "__TITLE__";
 
         public bool Open() => Menus.Open();
 
@@ -196,14 +232,21 @@ namespace __NAME__
         {
             switch (action)
             {
-                case LobbyAction.Host: Host(); break;
+                case LobbyAction.Host: Named(() => Host()); break;
                 case LobbyAction.Find: Find(); break;
-                case LobbyAction.Join: Join(id); break;
+                case LobbyAction.Join: Named(() => Join(id)); break;
                 case LobbyAction.Invite: Menus.Status(!Server.IsLiveServer() ? "invite.guest" : discovery == wanted ? "invite.lan" : "unlisted"); break;
                 case LobbyAction.Ready: Send(new ReadyChange { ready = !LocalReady() }); break;
                 case LobbyAction.Start: Send(new RoundOrder { action = Coop.StartRound }); break;
                 case LobbyAction.Leave: Leave(); break;
             }
+        }
+
+        // A player without a name is asked before he hosts or joins; a second try goes on, and after a game he is asked again.
+        void Named(Action go)
+        {
+            if (!named && PlayerName.Shown.Length == 0 && Jage.Framework.Menus.IsOpen && Jage.Framework.Menus.Push<NameMenu>(go)) named = true;
+            else go();
         }
 
         public bool Host()
@@ -292,7 +335,8 @@ namespace __NAME__
                 return;
             }
             joined = true;
-            if (!hello) hello = NetEvents.Send(Client, new Hello { name = PlayerName() });
+            named = false;
+            if (!hello) hello = NetEvents.Send(Client, new Hello { name = PlayerName.Shown });
             Playing = Started();
             if (!Playing) Room();
             if (room != 0 && Server.IsLiveServer()) Invite();

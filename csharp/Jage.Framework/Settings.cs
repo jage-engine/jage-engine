@@ -109,6 +109,13 @@ public sealed class ChoiceSetting<T> : Setting<T>
         : base(key, "choice", read, v => v?.ToString() ?? "", onApply, accepts) { }
 }
 
+/// <summary>One line of text the player types, such as a name.</summary>
+public sealed class TextSetting : Setting<string>
+{
+    internal TextSetting(string key, Action<string>? onApply)
+        : base(key, "text", v => v.GetString()!, v => v ?? "", onApply) { }
+}
+
 public sealed class BindingSetting : Setting<string>
 {
     internal BindingSetting(string key, Action<string>? onApply)
@@ -335,6 +342,7 @@ public static unsafe partial class Settings
     public static BoolSetting Bool(string key) => Bind(key, new BoolSetting(key, null));
     public static RangeSetting Range(string key) => Bind(key, new RangeSetting(key, null));
     public static BindingSetting Binding(string key) => Bind(key, new BindingSetting(key, null));
+    public static TextSetting Text(string key) => Bind(key, new TextSetting(key, null));
     public static ChoiceSetting<string> Choice(string key) => Bind(key, new ChoiceSetting<string>(key, v => v.GetString()!, null));
     public static ChoiceSetting<T> Choice<T>(string key) where T : struct, Enum =>
         Bind(key, new ChoiceSetting<T>(key, ReadEnum<T>, null, EnumChoice<T>));
@@ -361,6 +369,16 @@ public static unsafe partial class Settings
             w.WriteString("unit", unit);
         }));
     }
+
+    /// <summary>A row with a text field. maxLength is the most characters the field takes, 0 for no limit.</summary>
+    public static TextSetting Text(string key, string initial, int maxLength = 0, string group = "game", Apply apply = Framework.Apply.Live,
+        Visible? visible = null, bool affectsSimulation = false, Action<string>? onApply = null,
+        string? label = null, string? hint = null, int order = 0) =>
+        Bind(key, new TextSetting(key, onApply), Declare(key, "text", group, apply, visible, affectsSimulation, label, hint, order, w =>
+        {
+            w.WriteString("default", initial);
+            w.WriteNumber("max_length", maxLength);
+        }));
 
     private static void Choices(Utf8JsonWriter w, string key, string initial, string[] values)
     {

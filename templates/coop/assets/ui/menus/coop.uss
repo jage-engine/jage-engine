@@ -7,6 +7,7 @@
 .coop__subtitle { font-size: 16px; text-align: center; color: var(--jage-ink); margin: 0 4px 16px 4px; white-space: normal; }
 .coop .jage-menu__button { min-height: 52px; text-align: center; }
 .coop__primary { background-color: #24587b; border-color: #24587b; }
+.coop__name { width: 100%; min-height: 44px; margin: 0 0 12px 0; }
 .coop__actions { flex-direction: row; }
 .coop__actions > Button { flex-grow: 1; flex-basis: 0; }
 @media (max-height: 480px) {

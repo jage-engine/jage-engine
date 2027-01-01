@@ -295,6 +295,35 @@ JAGE_TEST(settings_screen, a_binding_row_is_a_button_for_a_presenter_and_its_mes
     }
 }
 
+JAGE_TEST(settings_screen, a_text_row_keeps_the_line_that_was_typed) {
+    Profile isolation;
+    std::string error;
+    {
+        Game g;
+        JAGE_CHECK(g.registry.declare(R"({"format":"jage-settings","version":1,"settings":[
+          {"key":"player.name","type":"text","default":"","max_length":5}]})", "test", error));
+        JAGE_CHECK(!g.registry.set("player.name", "two\nlines", error) && error == "expected one line of text");
+        g.stack.bind(&g.registry);
+        JAGE_CHECK(open_settings(g.stack, "game"));
+        if (!g.stack.depth()) return;
+        auto& doc = g.doc();
+        auto* field = doc.find("player.name");
+        JAGE_CHECK(field != nullptr && field->type() == "TextField" && field->text().empty());
+        if (field == nullptr) return;
+        doc.focus(field);
+        doc.text_input("\xC3\x84nne and more");
+        JAGE_CHECK(std::get<std::string>(*g.registry.get("player.name")).empty());
+        doc.key_down({ui::Key::Enter});
+        g.frame();
+        JAGE_CHECK(std::get<std::string>(*g.registry.get("player.name")) == "\xC3\x84nne ");
+        JAGE_CHECK(g.registry.save());
+    }
+    Settings again;
+    JAGE_CHECK(again.declare(R"({"format":"jage-settings","version":1,"settings":[{"key":"player.name","type":"text","default":""}]})", "test", error));
+    again.load();
+    JAGE_CHECK(std::get<std::string>(*again.get("player.name")) == "\xC3\x84nne ");
+}
+
 JAGE_TEST(settings_screen, the_engines_quality_tiers_have_names_and_a_projects_tier_shows_its_own) {
     Profile isolation;
     Game g;
@@ -439,7 +468,7 @@ JAGE_TEST(settings_screen, the_words_of_the_menus_are_known_to_the_check) {
     JAGE_CHECK(found.findings.size() == 1 && found.findings[0].message.find("jage-menu__buton (did you mean jage-menu__button?)") != std::string::npos);
     // a project that replaces the menus' own files gets no word about what they hold
     JAGE_CHECK(platform::write_text(dir.path() + "/assets/menu.xml", "<UI/>"));
-    for (const char* name : {"binding-key", "binding", "bool", "boot", "choice", "credits", "dialog", "lobby-room", "lobby", "range", "reconnect", "saves", "settings"}) {
+    for (const char* name : {"binding-key", "binding", "bool", "boot", "choice", "credits", "dialog", "lobby-room", "lobby", "range", "reconnect", "saves", "settings", "text"}) {
         const std::string file = std::string("ui/menus/") + name + ".xml";
         JAGE_CHECK(!menu_asset(file).empty() && platform::create_directories(dir.path() + "/assets/ui/menus") && platform::write_text(dir.path() + "/assets/" + file, menu_asset(file)));
     }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Jage;
 using Jage.Animation;
@@ -32,6 +33,44 @@ public sealed class MainMenu : GameMenu
         base.OnCreate();
         Button("play").Clicked += PartySystem.Begin;
         Button("credits").Clicked += () => Credits.Open();
+    }
+}
+
+// The question before the first Host or Join: one field. Continue, Enter and Back all go on, without a name as Player 1 to 4.
+[ScreenAttribute("name", "ui/menus/name.xml", DefaultFocus = "player-name")]
+public sealed class NameMenu : Jage.Framework.Screen
+{
+    Action? then;
+
+    protected override void OnCreate()
+    {
+        var field = Find<Jage.UI.TextField>("player-name")!;
+        field.MaxLength = Coop.NameLength;
+        field.OnSubmit(_ => Keep());
+        Button("continue").Clicked += Keep;
+    }
+
+    protected override void OnEnter(object? args) => then = (Action?)args;
+
+    protected override BackAnswer OnBack()
+    {
+        GoOn();
+        return BackAnswer.Handled;
+    }
+
+    void Keep()
+    {
+        PlayerName.Keep(Find<Jage.UI.TextField>("player-name")!.Value);
+        GoOn();
+    }
+
+    void GoOn()
+    {
+        var next = then;
+        then = null;
+        if (next == null) return;
+        Menus.Pop();
+        next();
     }
 }
 

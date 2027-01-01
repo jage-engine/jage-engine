@@ -77,11 +77,14 @@ bool decode(const Value& row, SettingDesc& d, std::string& error) {
         d.kind = SettingKind::Binding;
         if (!string_field(row, "map", d.map) || !string_field(row, "action", d.action) ||
             !string_field(row, "device", d.device) || !integer(row, "slot", d.slot)) return false;
+    } else if (type == "text") {
+        d.kind = SettingKind::Text;
+        if (!integer(row, "max_length", d.max_length)) return false;
     } else if (type != "bool") return false;
     auto read = [&](const Value& v, SettingValue& out) {
         if (d.kind == SettingKind::Bool && v.type() == Type::Bool) out = v.as_bool();
         else if (d.kind == SettingKind::Range && v.is_number()) out = v.as_double();
-        else if ((d.kind == SettingKind::Choice || d.kind == SettingKind::Binding) && v.type() == Type::String)
+        else if ((d.kind == SettingKind::Choice || d.kind == SettingKind::Binding || d.kind == SettingKind::Text) && v.type() == Type::String)
             return settings_detail::parse(d, v.as_string(), out, error);
         else { error = "wrong default type"; return false; }
         return true;
@@ -130,7 +133,7 @@ jage::core::json::Value describe(const Setting& r) {
     using namespace jage::core::json;
     const auto& d = r.desc;
     const char* type = d.kind == SettingKind::Bool ? "bool" : d.kind == SettingKind::Range ? "range" :
-                       d.kind == SettingKind::Choice ? "choice" : "binding";
+                       d.kind == SettingKind::Choice ? "choice" : d.kind == SettingKind::Text ? "text" : "binding";
     Value v(Object{{"key", d.key}, {"group", d.group}, {"type", type}, {"order", d.order}, {"label", d.label}, {"hint", std::string(setting_hint(r))},
                    {"default", typed(d, d.initial)}, {"value", typed(d, r.value)}, {"visible", r.visible},
                    {"apply", d.apply == Apply::Live ? "live" : d.apply == Apply::OnConfirm ? "confirm" : "restart"},
@@ -159,7 +162,7 @@ jage::core::json::Value describe(const Setting& r) {
         v.set("action", d.action);
         v.set("device", d.device);
         v.set("slot", d.slot);
-    }
+    } else if (d.kind == SettingKind::Text) v.set("max_length", d.max_length);
     return v;
 }
 

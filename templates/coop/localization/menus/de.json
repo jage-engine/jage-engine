@@ -170,6 +170,21 @@
     },
     "input.controls.Radio": {
       "value": "Funken"
+    },
+    "menu.continue": {
+      "value": "Weiter"
+    },
+    "player.name": {
+      "value": "Dein Name"
+    },
+    "player.name.hint": {
+      "value": "Diesen Namen sehen die anderen Spieler. Ohne einen heißt du Player 1 bis 4."
+    },
+    "player.name.ask": {
+      "value": "Diesen Namen sehen die anderen Spieler. Ohne einen heißt du Player 1 bis 4. In den Optionen kannst du ihn ändern."
+    },
+    "jage.lobby.game": {
+      "value": "Spiel von {name}"
     }
   }
 }

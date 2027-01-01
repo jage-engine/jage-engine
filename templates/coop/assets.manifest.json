@@ -328,6 +328,11 @@
       "licence": "Apache-2.0"
     },
     {
+      "id": "d4a398c227785876",
+      "path": "ui/menus/name.xml",
+      "licence": "Apache-2.0"
+    },
+    {
       "id": "414acc02f78fd4dd",
       "path": "ui/menus/pause.xml",
       "licence": "Apache-2.0"
