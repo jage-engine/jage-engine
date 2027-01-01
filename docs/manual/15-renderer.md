@@ -3686,7 +3686,8 @@ the first part. They have the job workers' stack size and an upload batch each, 
 - A loader passes a picture that waits and takes the next part. Behind it may only be finer levels, or nothing:
   then it sleeps while a document is being read, a loader is about to read one or an ask holds them, never for a
   time. A document counts until it shows a sky, a terrain or a graph, which take longer. A `Hurry` and the end of
-  the threads let every picture go, `first` lets its own.
+  the threads let every picture go, `first` lets its own: that part starts at once, or behind one ask when no
+  loader is free.
 - A picture that several chunks want goes with the first of them that asks, and one that a scene, a prefab or a
   script wants too waits for nothing. A stream that closes lets go what it gathered.
 - A mesh waits for no other file: its own is known once its model is read. With `loading.detail` `coarse` the
@@ -3704,7 +3705,8 @@ Tests `renderer.streamedassets`: `a_part_somebody_waits_for_goes_ahead_of_the_qu
 `as_many_loaders_work_as_give_the_most`, `assets_are_read_side_by_side`,
 `loader_threads_make_textures_that_hold_their_images`,
 `the_files_a_chunks_documents_name_are_asked_for_in_few_calls`, `a_chunks_files_wait_only_while_a_document_is_read`,
-`no_loader_reads_alone_what_an_ask_on_its_way_holds`, `small_files_go_in_one_ask_however_few_loaders_there_are`.
+`no_loader_reads_alone_what_an_ask_on_its_way_holds`, `small_files_go_in_one_ask_however_few_loaders_there_are`,
+`a_part_somebody_waits_for_is_held_by_no_more_than_one_ask`.
 
 #### Other kinds on the loader threads
 

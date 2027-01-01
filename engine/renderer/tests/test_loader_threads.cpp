@@ -158,32 +158,32 @@ JAGE_TEST(streamedassets, a_part_somebody_waits_for_goes_ahead_of_the_queue) {
     const std::unique_ptr<r::Device> device = jage::test::try_create_native_device("loader-threads", true);
     if (!jage::test::require_graphics_device(device, "the loader threads")) return;
     Gate gate;
-    std::mutex mutex;
-    std::vector<int> order;
-    std::vector<int> parts(40);
-    std::atomic<std::uint32_t> held{0};
-    std::size_t threads = 0;
+    std::vector<int> parts(40), order, expected{31, 7};
+    std::atomic<std::size_t> held{0}, ran{0};
+    Holders others;
     {
-        rn::LoaderThreads loaders(*device);
-        std::vector<int> holders(threads = loaders.queue_width());
-        for (int& h : holders) loaders.run(&h, [&](rn::LoadUploads::Batch* batch, rn::LoadUploads::Wait) { JAGE_CHECK(batch != nullptr); held.fetch_add(1); gate.pass(); });
+        Loaders loaders(*device);
+        JAGE_CHECK(others.hold(loaders, 1));
+        int holder = 0;
+        loaders.run(&holder, [&](rn::LoadUploads::Batch* batch, rn::LoadUploads::Wait) { JAGE_CHECK(batch != nullptr); held.fetch_add(1); gate.pass(); });
+        for (const jage::test::HangDeadline deadline; held.load() == 0 && deadline.open();) jage::platform::sleep_ns(200'000);
         for (int i = 0; i < 40; ++i) {
             parts[static_cast<std::size_t>(i)] = i;
+            if (i != 31 && i != 7) expected.push_back(i);
             loaders.run(&parts[static_cast<std::size_t>(i)], [&, i](rn::LoadUploads::Batch*, rn::LoadUploads::Wait wait) {
                 JAGE_CHECK((wait == rn::LoadUploads::Wait::First) == (i == 31 || i == 7));
-                const std::lock_guard lock(mutex);
-                order.push_back(i);
+                order.push_back(i);  // one loader runs them all
+                ran.fetch_add(1);
             });
         }
         loaders.first(&parts[31]);
         loaders.first(&parts[7]);
         loaders.first(&parts[31]);
         gate.let();
+        for (const jage::test::HangDeadline deadline; ran.load() != parts.size() && deadline.open();) jage::platform::sleep_ns(200'000);
+        others.gate.let();
     }
-    JAGE_CHECK(held.load() == threads && order.size() == 40);
-    const auto place = [&](int part) { return std::find(order.begin(), order.end(), part) - order.begin(); };
-    std::printf("    part 31 went %td., part 7 %td. of 40\n", place(31) + 1, place(7) + 1);
-    JAGE_CHECK(place(31) < static_cast<std::ptrdiff_t>(2 * threads) && place(7) < static_cast<std::ptrdiff_t>(2 * threads));
+    JAGE_CHECK(held.load() == 1 && order == expected);
 }
 
 // The width follows what comes out: a simulated disk that gives the most to three loaders, one that gives more to each, one that gives to one what it
@@ -381,6 +381,58 @@ JAGE_TEST(streamedassets, no_loader_reads_alone_what_an_ask_on_its_way_holds) {
     jage::platform::unmount(dir.path());
 }
 
+// A part somebody waits for goes at once while a loader is free, and behind the one ask that stands when none is.
+JAGE_TEST(streamedassets, a_part_somebody_waits_for_is_held_by_no_more_than_one_ask) {
+    const std::unique_ptr<r::Device> device = jage::test::try_create_native_device("loader-first", true);
+    if (!jage::test::require_graphics_device(device, "the loader threads")) return;
+    const jage::test::TempDir dir("loader-first");
+    for (const std::size_t free : {std::size_t{1}, std::size_t{2}}) {
+        const auto tree = std::make_shared<AskedTree>();
+        jage::platform::mount(dir.path(), tree);
+        Gate ask;
+        std::mutex mutex;
+        std::vector<int> order;
+        std::array<int, 5> keys{};
+        const auto ran = [&](std::size_t n) {
+            const auto count = [&] { const std::lock_guard lock(mutex); return order.size(); };
+            for (const jage::test::HangDeadline deadline; count() < n && deadline.open();) jage::platform::sleep_ns(200'000);
+            return count() == n;
+        };
+        {
+            Parts parts(*device, dir.path());
+            Loaders& loaders = parts.loaders;
+            JAGE_CHECK(parts.others.hold(loaders, free));
+            const auto chunk = std::make_shared<Loaders::Gather>();
+            std::vector<Loaders::Coming> documents(12);
+            for (Loaders::Coming& d : documents) d.join(loaders, chunk);
+            const auto add = [&](std::size_t i, const char* name) {
+                loaders.run(&keys[i], [&, i](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { const std::lock_guard lock(mutex); order.push_back(static_cast<int>(i)); },
+                            {jage::platform::join(dir.path(), name)}, {}, nullptr, {chunk});
+            };
+            documents[0].begin();
+            add(0, "first");
+            JAGE_CHECK(ran(1));
+            add(1, "second");
+            JAGE_CHECK(ran(2) && tree->reached(2));  // no loader meets the gate with an earlier ask
+            add(2, "third");
+            add(3, "fourth");
+            tree->stop_at(&ask);
+            documents[0].rest();
+            JAGE_CHECK(tree->reached(3));
+            tree->stop_at(nullptr);
+            documents[1].begin();
+            add(4, "fifth");
+            loaders.first(&keys[3]);  // the ask holds it
+            loaders.first(&keys[4]);  // it waits for more of its chunk
+            if (free == 2) JAGE_CHECK(ran(4));
+            ask.let();
+            JAGE_CHECK(ran(5));
+        }
+        jage::platform::unmount(dir.path());
+        JAGE_CHECK(order == (std::vector<int>{0, 1, 3, 4, 2}));
+    }
+}
+
 // How much one ask holds: small files as on many threads, large ones by the number and the bytes it is given, what it may hold anyway in one call.
 JAGE_TEST(streamedassets, small_files_go_in_one_ask_however_few_loaders_there_are) {
     const jage::test::TempDir dir("loader-small");
@@ -417,8 +469,9 @@ JAGE_TEST(streamedassets, a_finished_part_waits_for_no_other_parts_work) {
     std::vector<int> others(2 * loaders.queue_width());
     for (rn::MadeTexture& m : made)
         loaders.run(&m, [&](rn::LoadUploads::Batch* batch, rn::LoadUploads::Wait wait) {
+            const std::vector<jage::assets::Image> mips = checker(32, 1);
             rn::TextureStore::TextureLevels levels;
-            if (batch != nullptr && store.levels_of(checker(32, 1), levels)) m = rn::MadeTexture(store, store.load(*batch, levels, wait));
+            if (batch != nullptr && store.levels_of(mips, levels)) m = rn::MadeTexture(store, store.load(*batch, levels, wait));
             left.fetch_sub(1);
         });
     for (int& o : others) loaders.run(&o, [&](rn::LoadUploads::Batch*, rn::LoadUploads::Wait) { gate.pass(); });
@@ -430,17 +483,23 @@ JAGE_TEST(streamedassets, a_finished_part_waits_for_no_other_parts_work) {
     gate.let();
     JAGE_CHECK(unmade == 0 && kept == 0);
 
-    rn::LoadUploads::Batch batch(*loaders.uploads());
-    JAGE_CHECK(batch.reserve(64).valid());
-    const rn::LoadUploads::Ticket ticket = batch.ticket();
-    jage::core::reset_frame_load_waits();
-    std::thread other([&] { jage::platform::sleep_ns(2'000'000); (void)batch.submit(); });
-    {
-        const jage::core::FrameThread frame("a test's frame");
-        loaders.wait(ticket);
+    bool counted = false;  // a submit that comes before the wait says nothing: once more
+    for (const jage::test::HangDeadline deadline; !counted && deadline.open();) {
+        rn::LoadUploads::Batch batch(*loaders.uploads());
+        JAGE_CHECK(batch.reserve(64).valid());
+        const rn::LoadUploads::Ticket ticket = batch.ticket();
+        jage::core::reset_frame_load_waits();
+        std::thread other([&] { jage::platform::sleep_ns(2'000'000); (void)batch.submit(); });
+        {
+            const jage::core::FrameThread frame("a test's frame");
+            loaders.wait(ticket);
+        }
+        other.join();
+        JAGE_CHECK(ticket.ended());
+        const std::vector<std::string> causes = jage::core::frame_load_waits().causes;
+        counted = std::ranges::find(causes, "the work of a load") != causes.end();
     }
-    other.join();
-    JAGE_CHECK(ticket.ended() && jage::core::frame_load_waits().count > 0);
+    JAGE_CHECK(counted);
 }
 
 // Textures of more than three times the free memory are made by the loader threads while no frame passes, and hold every texel of their images.
