@@ -20,18 +20,11 @@ std::map<std::uint64_t,Request> requests;
 
 std::uint32_t show(scripting::TextOutput out, JageWorld* world, const char* text, std::uint32_t size) {
     if (!world || !text || size < 2 || size > 256 || text[0] != '[') return out.copy("false");
-    const char* p = text+1;
-    const auto* end = text+size;
-    const auto field = [&](auto& value, char delimiter) {
-        const auto read = std::from_chars(p,end,value);
-        if (read.ec != std::errc{} || read.ptr == end || *read.ptr != delimiter) return false;
-        p = read.ptr+1;
-        return true;
-    };
+    detail::RailFields fields{{text+1,size-1}};
     Request request;
     auto& eye = request.eye;
-    if (!field(request.id,',') || !field(eye.x,',') || !field(eye.y,',') || !field(eye.z,',') || !field(request.seconds,']') ||
-        p != end || !(request.seconds >= 0 && request.seconds <= 1e10 && std::abs(eye.x) <= 1e9 && std::abs(eye.z) <= 1e9 &&
+    if (!fields.take(request.id,',') || !fields.take(eye.x,',') || !fields.take(eye.y,',') || !fields.take(eye.z,',') || !fields.take(request.seconds,']') ||
+        !fields.text.empty() || !(request.seconds >= 0 && request.seconds <= 1e10 && std::abs(eye.x) <= 1e9 && std::abs(eye.z) <= 1e9 &&
                       std::abs(eye.y) <= 1e9) || !detail::rail_departure(request.id)) return out.copy("false");
     const auto id = scripting::world_of(world).id();
     std::lock_guard lock(requests_mutex);

@@ -111,19 +111,12 @@ bool rail_release(std::uint64_t id) {
 std::uint32_t rail_sample(scripting::TextOutput out, Text request) {
     const auto fail = [&] { return out.copy("[]"); };
     if (request.size() > 256 || !request.starts_with('[')) return fail();
-    auto* p = request.data()+1;
-    const auto* end = request.data()+request.size();
-    const auto read_field = [&](auto& value, char delimiter) {
-        const auto parsed = std::from_chars(p,end,value);
-        if (parsed.ec != std::errc{} || parsed.ptr == end || *parsed.ptr != delimiter) return false;
-        p = parsed.ptr+1;
-        return true;
-    };
+    RailFields fields{request.substr(1)};
     std::uint64_t id = 0;
     std::size_t train = 0, index = 0;
     double seconds = 0, before = 0;
-    if (!read_field(id,',') || !read_field(train,',') || !read_field(index,',') || !read_field(seconds,',') ||
-        !read_field(before,']') || p != end || !(seconds >= 0 && seconds <= 1e10 && before >= 0 && before <= seconds)) return fail();
+    if (!fields.take(id,',') || !fields.take(train,',') || !fields.take(index,',') || !fields.take(seconds,',') ||
+        !fields.take(before,']') || !fields.text.empty() || !(seconds >= 0 && seconds <= 1e10 && before >= 0 && before <= seconds)) return fail();
     const auto state = rail_departure(id);
     if (!state || train >= state->routes.size()) return fail();
     const auto& route = state->routes[train];

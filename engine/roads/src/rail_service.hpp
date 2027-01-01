@@ -2,9 +2,27 @@
 #include "detail.hpp"
 #include "jage/roads/railway.hpp"
 #include <memory>
+#include <charconv>
+#include <type_traits>
 #include "jage/scripting/text_output.hpp"
 
 namespace jage::roads::detail {
+struct RailFields {
+    Text text;
+    template<class T> bool take(T& value, char delimiter) {
+        const auto n = text.find(delimiter);
+        if (n == Text::npos) return false;
+        const auto token = text.substr(0,n);
+        if constexpr (std::is_same_v<T,double>) {
+            if (!core::json::read_number(token,value)) return false;
+        } else {
+            const auto result = std::from_chars(token.data(),token.data()+token.size(),value);
+            if (result.ec != std::errc{} || result.ptr != token.data()+token.size()) return false;
+        }
+        text.remove_prefix(n+1);
+        return true;
+    }
+};
 struct Departure {
     Railway railway;
     std::vector<RailRoute> routes;
