@@ -1016,6 +1016,7 @@ inline constexpr std::string_view kImpostorShader = "Impostor";
 // The far-field proxies' shared material (hlod.slang): the surface in the vertices, the LitVariant bits Lit's lighting takes
 inline constexpr std::string_view kHlodShader = "JAGE/FarFieldProxy";
 // Sprites (sprite.slang, manual 46): the built-in unlit sprite material's shader, always transparent and two-sided
+inline constexpr std::string_view kWorldTextShader = "JAGE/Text";
 inline constexpr std::string_view kSpriteShader = "JAGE/Sprite-Unlit";
 inline constexpr std::string_view kSpriteMaskShader = "JAGE/Sprite-Mask";  // the built-in material of SpriteMask (manual 46, "Sprite masks")
 // The push block of the mesh passes: DrawPush (lit.slang), WaterPush and ImpostorPush are its first 32 bytes, SGPush and TerrainPush all of it

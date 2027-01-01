@@ -295,6 +295,7 @@ constexpr EngineShader kEngineShaders[] = {
     {kSpriteShader, EngineShaderKind::Material, MaterialFamily::Surface, 9},
     {kSpriteMaskShader, EngineShaderKind::Internal, MaterialFamily::Surface, 10},
     {kWaterFallShader, EngineShaderKind::Internal, MaterialFamily::Water, 11},
+    {kWorldTextShader, EngineShaderKind::Internal, MaterialFamily::Surface, 12},
 };
 constexpr std::size_t kMaterialShaderCount = [] {
     std::size_t n = 0;

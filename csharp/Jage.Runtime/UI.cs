@@ -15,6 +15,26 @@ using Jage.Rendering;
 
 namespace Jage.UI
 {
+    /// <summary>Text on a sign in the scene. The displayed value belongs to this entity in this world.</summary>
+    public static unsafe class WorldTexts
+    {
+        public static void SetText(World world, Entity entity, ReadOnlySpan<char> text)
+        {
+            using var value = new Utf8(text, stackalloc byte[256]);
+            Engine.Api->ui_world_text_set(world.Checked, entity.Id, value.Ptr, value.Length);
+        }
+
+        /// <summary>Width and height in metres before the Transform scales the sign.</summary>
+        public static Vec2 Measure(in Components.WorldText text, ReadOnlySpan<char> value)
+        {
+            using var line = new Utf8(value, stackalloc byte[256]);
+            Components.WorldText style = text;
+            Vec2 box = default;
+            Engine.Api->ui_world_text_measure(&style, (uint)sizeof(Components.WorldText), line.Ptr, line.Length, &box.x);
+            return box;
+        }
+    }
+
     public enum Display : byte { Flex, None, Grid }
     public enum GridAutoFlow : byte { Row, Column, RowDense, ColumnDense }
     public enum Position : byte { Relative, Absolute }

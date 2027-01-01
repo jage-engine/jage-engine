@@ -10969,6 +10969,7 @@ JAGE_TEST(ui, a_font_loaded_from_csharp_is_a_languages_fallback) {
     JAGE_CHECK(p::write_file(out + ".ttf", bytes));
     const Results r = call("UiFonts", w, s, out);
     if (r.empty()) return;
+    JAGE_CHECK(r.at("sign") == "True");
     JAGE_CHECK(r.at("loaded") == "True" && r.at("refused") == "True" && r.at("same") == "True" && r.at("installed") == "1");
     JAGE_CHECK(r.at("measure") == "True True" && r.at("cleared") == "True");  // the Russian label's Cyrillic moves to the font, the English one stays
 }

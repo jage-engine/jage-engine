@@ -165,6 +165,8 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
         // yaw about the vertical, then pitch, as the view's camera turns
         const double y = -static_cast<double>(s.camera.yaw) / 2, p = static_cast<double>(s.camera.pitch) / 2;
         rotation = vec({std::cos(y) * std::sin(p), std::sin(y) * std::cos(p), -std::sin(y) * std::sin(p), std::cos(y) * std::cos(p)});
+    } else if (kind == "text") {
+        steps.push_back(component(id, "WorldText", Object{{"text", Value("Text")}}));
     } else if (kind == "audio-source") {
         steps.push_back(component(id, "AudioSource", Object{{"spatial_blend", Value(1.0)}}));
     } else if (kind == "reflection-probe") {
@@ -261,7 +263,7 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
 }
 
 constexpr CommandParam kCreate[] = {
-    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, audio-source, volume (with a new profile), reflection-probe, decal (with a new material), sprite, tile-layer, point-light-2d, spot-light-2d, directional-light-2d, shadow-outline, camera-2d, parallax-layer, sprite-mask, sorting-group, box-body-2d, circle-body-2d, capsule-body-2d or character-2d", false},
+    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, text (3D Text), audio-source, volume (with a new profile), reflection-probe, decal (with a new material), sprite, tile-layer, point-light-2d, spot-light-2d, directional-light-2d, shadow-outline, camera-2d, parallax-layer, sprite-mask, sorting-group, box-body-2d, circle-body-2d, capsule-body-2d or character-2d", false},
     {"name", "string", "entity name (the kind's, numbered when taken)", false}, {"parent", "string", "parent local id", false},
     {"position", "array", "[x, y, z] in the parent's frame (where the Scene view looks; a camera takes the view's own place)", false},
     {"asset", "string", "the id of the profile of a volume or the material of a decal (default: a new file)", false},
@@ -275,7 +277,6 @@ std::span<const CreateKind> create_kinds() noexcept { return kKinds; }
 
 std::string create_refusal(Session& s, std::string_view kind) {
     if (kind == "terrain") return "terrain is part of a streamed world: open one with File > Open Streamed World";
-    if (kind == "text") return "text is drawn by the UI: make a UI Document";
     if (s.playing() && (kind == "volume" || kind == "decal")) return "it writes a file: stop the game first";
     return {};
 }
@@ -310,4 +311,4 @@ double scene_ev100(Session& s) {
 void link_create_editor_commands() noexcept {}
 }  // namespace jage::editor
 
-JAGE_EDITOR_COMMAND("object.create", "Create Object", "Entity", "Cmd+Shift+E", "creates a shape, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it", jage::editor::kCreate, &jage::editor::object_create, true, true, true, None);
+JAGE_EDITOR_COMMAND("object.create", "Create Object", "Entity", "Cmd+Shift+E", "creates a shape, 3D text, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it", jage::editor::kCreate, &jage::editor::object_create, true, true, true, None);

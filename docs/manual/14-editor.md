@@ -614,7 +614,8 @@ Several scenes can be open at once; one is active, and the commands, the Inspect
 | `volume` | a global Volume with a new, empty profile in `assets/volumes`; it changes the picture of a camera with `post_processing` on |
 | `reflection-probe` | a ReflectionProbe that captures its surroundings by itself when the scene starts, 10 m to a side |
 | `decal` | a DecalProjector pointing down, half a metre to each side of the ground, with a new `Decal` material in `assets/materials` |
-| `terrain`, `text` | nothing: the rows are grey and the command is refused with the way there (`create_refusal`): terrain belongs to a streamed world, text to a UI document |
+| `text` | 3D Text under World places a WorldText with the word Text at the view's focus. Edit the word, size in metres and face in the Inspector (chapter 13, "World text"). |
+| `terrain` | the row is grey because terrain belongs to a streamed world |
 | `sprite`, `tile-layer`, `point-light-2d`, `spot-light-2d`, `directional-light-2d`, `shadow-outline`, `camera-2d`, `parallax-layer`, `sprite-mask`, `sorting-group`, `box-body-2d`, `circle-body-2d`, `capsule-body-2d`, `character-2d` | the **2D** group: ready-to-play 2D sprites, tile layers, 2D lights and shadow outlines (`Occluder2D`), orthographic `Camera` + `Camera2D`, parallax layers, sprite masks, sorting groups, XY physics bodies (`Body2D` + `RigidBody` + `Collider`) and `2D Character` (`Body2D` + `CharacterMotor`). In a flat 2D view they are placed at the view centre on `z = 0` (`camera-2d` at `z = 10`) |
 
 The list stands under the headings Shapes, Lights, Cameras, Sound, Look, World and 2D (with **2D** first after Empty when project setting `view` is `"2d"`). `asset` gives a volume its profile or a decal its material instead of a new file. The new file and the object are one undo step. Test: `commands.create_makes_the_objects_with_their_files_in_one_step`.

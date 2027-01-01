@@ -122,6 +122,7 @@
 #include "jage/streaming/proxy_package.hpp"
 #include "jage/streaming/residency.hpp"
 #include "jage/ui/markup.hpp"
+#include "jage/ui/text_layout.hpp"
 #include "jage/vegetation/vegetation.hpp"
 
 namespace jage::build {
@@ -5548,6 +5549,11 @@ bool build_project_once(const BuildOptions& o, BuildResult& result, std::string&
     if (!o.server) {
         detail::GlyphStageInput gin;
         gin.root = root;
+        if (const Value* settings = project.settings().find("ui")) {
+            std::vector<std::string> font_issues;
+            gin.sdf_size = ui::project_sdf_size(*settings, font_issues);
+            if (!font_issues.empty()) { error = font_issues.front(); return false; }
+        }
         gin.runtime = active_runtimes[0].dir;
         gin.fonts = font_folder;
         gin.project_fonts = c.fonts;

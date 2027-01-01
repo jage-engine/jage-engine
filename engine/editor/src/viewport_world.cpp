@@ -72,6 +72,7 @@
 #include "jage/renderer/streamed_assets.hpp"
 #include "jage/renderer/project_assets.hpp"
 #include "jage/scripting/bindings.hpp"
+#include "jage/ui/world.hpp"
 #include "jage/rendergraph/graph.hpp"
 #include "jage/rhi/shader_code.hpp"
 #include "jage/scene/asset_users.hpp"
@@ -839,6 +840,7 @@ SceneView::Key SceneView::key() const {
     k.sprites = s_.sprite_settings_revision();
     k.features = s_.renderer_features_revision();
     k.globals = s_.shader_globals_revision();
+    k.texts = s_.texts_revision();
     k.assets = s_.asset_change_serial();
     k.water_assets = water::water_asset_revision();
     k.volumes = s_.volumes_revision();
@@ -2566,6 +2568,13 @@ bool SceneView::draw_in_frame(std::string& error) {
     queue_looks();
     ecs::World* world = shown_world();
     if (world == nullptr) { error = "no world to draw"; return false; }
+    if (!s_.playing() && s_.assets() && scripting::bindings::bound_assets() != s_.assets()) {
+        ecs::Query signs(*world, ecs::QueryDesc{{ecs::type_id<ui::WorldText>()}, {}, {}, {}, false});
+        if (signs.any()) {
+            s_.bind_script_assets();
+            scripting::bindings::set_ui_glyph_clock(s_.in_window());
+        }
+    }
     bind_greybox_materials(s_, *renderer_, *world, settings_.get(), true, greybox_tried_);
     const renderer::ViewEffects effects = shown_effects(s_.view_look.on, graph_preview(s_).enabled);
     if (!s_.playing()) clock_.prepare(*world, effects.particles);

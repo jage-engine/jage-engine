@@ -42,6 +42,7 @@ struct GlyphStageInput {
     std::vector<std::string> default_faces = all_default_faces();  // the default face files the client ships
     bool subset_sc = false;                  // cut NotoSansSC-Regular.otf to Latin, Greek, Cyrillic, common punctuation and project glyphs
     std::vector<assets::GlyphUse> census;    // what the census runs drew, sorted
+    float sdf_size = 0;
     assets::GlyphPageParams params;          // the sets' sizes: the defaults in a build; a test makes small pages
     std::size_t process_budget = ui::kGlyphPageProcessBudget;  // in-memory budget for the stage's warning (0: off)
 };

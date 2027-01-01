@@ -2337,7 +2337,7 @@ const DefaultFace* default_face_of_language(std::string_view language) noexcept 
     return best;
 }
 
-bool load_default_fonts(FontSet& set, std::string& error, std::string_view directory, std::vector<std::string>* missing) {
+bool load_default_fonts(FontSet& set, std::string& error, std::string_view directory, std::vector<std::string>* missing, float pixel_size) {
     const std::string dir = directory.empty() ? engine_font_directory() : std::string(directory);
     if (!platform::is_directory(dir)) { error = "the default fonts are not in " + dir; return false; }
     bool any = false;
@@ -2350,7 +2350,7 @@ bool load_default_fonts(FontSet& set, std::string& error, std::string_view direc
             if (missing != nullptr) missing->emplace_back(e.file);
             continue;
         }
-        const std::size_t index = set.add_file(e.family, path, kDefaultFaceSdfSize, e.languages);
+        const std::size_t index = set.add_file(e.family, path, pixel_size, e.languages);
         for (const std::string_view s : e.scripts)
             if (there || (s != "Zyyy" && s != "Zinh")) set.face(index).scripts.emplace_back(s);
         set.face(index).color_hint = e.emoji;
@@ -2361,7 +2361,7 @@ bool load_default_fonts(FontSet& set, std::string& error, std::string_view direc
             if (missing != nullptr) missing->emplace_back(e.bold_file);
             continue;
         }
-        const std::size_t twin = set.add_file(e.family, bold, kDefaultFaceSdfSize);
+        const std::size_t twin = set.add_file(e.family, bold, pixel_size);
         for (const std::string_view s : e.scripts) set.face(twin).scripts.emplace_back(s);
         set.set_bold_face(index, twin);
     }
@@ -2376,6 +2376,18 @@ void add_noto_sc_latin_scripts(FontSet& set) {
         for (const char* script : {"Latn", "Grek", "Cyrl"})
             if (std::find(f.scripts.begin(), f.scripts.end(), script) == f.scripts.end()) f.scripts.emplace_back(script);
     }
+}
+
+float project_sdf_size(const core::json::Value& settings, std::vector<std::string>& issues) {
+    const auto* world = settings.find("world");
+    const auto* size = world ? world->find("sdf_pixel_size") : nullptr;
+    if (!size) return 0;
+    if (size->is_number()) {
+        const double n = size->as_double();
+        if (n == 32 || n == 48 || n == 64) return static_cast<float>(n);
+    }
+    issues.emplace_back("ui.world.sdf_pixel_size takes 32, 48 or 64 pixels per em");
+    return 0;
 }
 
 SystemFontOptions system_font_options_from_json(const core::json::Value& ui_settings, SystemFontOptions base, std::vector<std::string>& issues) {
@@ -2412,7 +2424,7 @@ bool add_system_font(FontSet& set, const SystemFontOptions& options) {
     const platform::EngineRootAccess regular_folder(platform::EngineRoot::System, platform::parent_path(system.regular), false);
     const platform::EngineRootAccess bold_folder(platform::EngineRoot::System, platform::parent_path(system.bold), false);
     if (!platform::exists(system.regular)) return false;
-    const std::size_t index = set.add_file(kSystemFamily, system.regular, kDefaultFaceSdfSize);
+    const std::size_t index = set.add_file(kSystemFamily, system.regular, options.pixel_size);
     FontFace& regular = set.face(index);
     regular.fallback = false;
     regular.optical_size = system.optical_size;
@@ -2420,7 +2432,7 @@ bool add_system_font(FontSet& set, const SystemFontOptions& options) {
     regular.variable_weight = options.real_weights;
     if (system.regular_weight > 0.0f) regular.variation = {assets::VariationCoord{assets::kAxisWeight, system.regular_weight}};
     if (!system.bold.empty() && platform::exists(system.bold)) {
-        const std::size_t twin = set.add_file(kSystemFamily, system.bold, kDefaultFaceSdfSize);
+        const std::size_t twin = set.add_file(kSystemFamily, system.bold, options.pixel_size);
         set.face(twin).optical_size = system.optical_size;
         set.face(twin).apply_tracking = system.apply_tracking;
         set.set_bold_face(index, twin);

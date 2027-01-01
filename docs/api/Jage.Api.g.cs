@@ -6,7 +6,7 @@ namespace Jage.Native
     public static class Abi
     {
         public const uint Version = 3;
-        public const ulong Layout = 0x89741c462b1e1579UL;
+        public const ulong Layout = 0x92318f127a71f083UL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
@@ -3410,5 +3410,9 @@ namespace Jage.Native
         public delegate* unmanaged<JageWorld*, byte*, uint, uint, int> net_lan_join;
         /// <summary>how that join stands: 0 none, 1 asking, 2 connecting, 3 joined, 4 wrong code, 5 no answer, 6 other version, 7 full, 8 the host takes no code now, 9 not admitted, 10 closed</summary>
         public delegate* unmanaged<JageWorld*, uint> net_lan_join_state;
+        /// <summary>sets the displayed text without changing the saved WorldText component</summary>
+        public delegate* unmanaged<JageWorld*, ulong, byte*, uint, void> ui_world_text_set;
+        /// <summary>width and height of a WorldText in metres before the Transform</summary>
+        public delegate* unmanaged<void*, uint, byte*, uint, float*, void> ui_world_text_measure;
     }
 }

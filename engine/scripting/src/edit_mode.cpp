@@ -55,6 +55,7 @@ void refuse_thread(const char* what) {
 
 // The engine's functions a system may call as they are.
 constexpr std::string_view kAllowed[] = {
+    "ui_world_text_measure",
     "abi_version", "world_entity_count", "world_tick", "world_live_slot", "entity_alive", "entity_enabled", "entity_types", "component_has", "component_read", "singleton", "buffer_data",
     "hierarchy_parent", "hierarchy_children", "hierarchy_depth", "query_create", "query_create_filtered", "query_destroy", "query_chunk_count", "query_chunk", "query_rows_changed", "query_entity_count", "query_any",
     "query_set_shared_filter", "chunk_count", "chunk_entities", "chunk_column_read", "chunk_enabled", "chunk_change_version", "chunk_component_enabled", "chunk_row_word", "chunk_shared_value",
@@ -94,6 +95,7 @@ constexpr std::string_view kReplaced[] = {
 };
 // The rows after kOlderRows no system may call: they change the world, a file or the run, play sound, or belong to a server or a module's service.
 constexpr std::string_view kRefused[] = {
+    "ui_world_text_set",
     "ui_font_release", "net_draw_between_steps",
     "voice_replay_pieces", "voice_replay", "net_connect_endpoint", "app_refuse_start", "net_relay_exchange",
     "input_joystick", "input_add_joystick", "input_remove_joystick", "input_inject_joystick", "input_touch_at_slot", "input_primary_touch",

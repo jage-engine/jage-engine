@@ -4243,6 +4243,35 @@ Version 1, 1 bytes.
 |---|---|---|---|---|---|
 | space | enum WorldSpace | `"Local"` |  |  | coordinate space of the world: Local, Flat or Geodetic |
 
+## WorldText
+
+Version 1, 120 bytes, client only (no server chunk package carries it).
+
+| Field | Kind | Default | Constraints | Flags | Doc |
+|---|---|---|---|---|---|
+| text | string | `""` |  |  | letters on the sign, or empty to show the translated term |
+| term | localizedString | `""` |  |  | localization key when text is empty |
+| font_family | string | `""` |  |  | project font family, empty for the default face |
+| size | f32 | `0.20000000298023224` | min 0.0001 max 100000  |  | metres per em before the Transform scales it |
+| align | enum WorldTextAlign | `"Center"` |  |  | alignment of lines within the block |
+| pivot | vec2 | `[   0.5,   0.5 ]` |  |  | point held at the Transform, from (0,0) top left to (1,1) bottom right |
+| wrap_width | f32 | `0.0` | min 0  |  | metres, zero for no wrapping |
+| line_height | f32 | `0.0` |  |  | line spacing in ems, zero for the default, negative for the face's own |
+| letter_spacing | f32 | `0.0` |  |  | extra space between letters in ems |
+| color | color | `[   1.0,   1.0,   1.0,   1.0 ]` | min 0 max 1  |  | sRGB, alpha linear |
+| outline | f32 | `0.0` | min 0 max 1  |  | outline width in ems, limited by the distance field |
+| outline_color | color | `[   0.0,   0.0,   0.0,   1.0 ]` | min 0 max 1  |  |  |
+| facing | enum WorldFacing | `"Fixed"` |  |  | Fixed follows the Transform, Billboard faces each camera, BillboardUp turns around world Y |
+| lighting | enum WorldLighting | `"Unlit"` |  |  | Lit takes light from the scene, Unlit still takes exposure and fog |
+| depth | enum WorldDepth | `"Tested"` |  |  | Tested hides behind solids, AlwaysOnTop draws over them |
+| double_sided | bool | `true` |  |  | also draw the back of the sign |
+| sort_bias | f32 | `0.0` |  |  | added to the distance in the transparent order |
+| max_distance | f32 | `0.0` | min 0  |  | metres, zero for the size limit alone |
+| sorting_layer | u32 | `0` |  |  | sorting layer id |
+| order_in_layer | i16 | `0` |  |  |  |
+| layers | u32 | `1` |  | mask of render_layers  | render layer mask |
+| enabled | bool | `true` |  |  |  |
+
 ## ZoneChunkObject
 
 Version 1, 1 bytes, not saved (no save record holds it).
@@ -6269,7 +6298,15 @@ Version 1, 16 bytes.
 
 - WorkflowMode: specular=0 metallic=1
 
+- WorldDepth: Tested=0 AlwaysOnTop=1
+
+- WorldFacing: Fixed=0 Billboard=1 BillboardUp=2
+
+- WorldLighting: Unlit=0 Lit=1
+
 - WorldSpace: Local=0 Flat=1 Geodetic=2
+
+- WorldTextAlign: Left=0 Center=1 Right=2 Justify=3
 
 - ZoneFalloff: Smooth=0 Linear=1
 

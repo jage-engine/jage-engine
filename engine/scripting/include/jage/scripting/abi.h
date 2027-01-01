@@ -1168,7 +1168,12 @@ typedef struct JageSuspendState JageSuspendState;
     X(uint64_t, texture_encode_file_snapshot, (uint64_t texture, void** data), "2D .texture file with native texel precision and sampler, free with memory_free") \
     JAGE_ABI_AUDIO_RESIDENT(X) \
     JAGE_ABI_WATER_WRITE(X) \
-    JAGE_ABI_LAN(X)
+    JAGE_ABI_LAN(X) \
+    JAGE_ABI_WORLD_TEXT(X)
+
+#define JAGE_ABI_WORLD_TEXT(X) \
+    X(void, ui_world_text_set, (JageWorld* world, uint64_t entity, const char* text, uint32_t length), "sets the displayed text without changing the saved WorldText component") \
+    X(void, ui_world_text_measure, (const void* component, uint32_t size, const char* text, uint32_t length, float* wh), "width and height of a WorldText in metres before the Transform")
 
 /* Play in the local network (manual 29), appended at the end of JageApi. */
 #define JAGE_ABI_LAN(X) \

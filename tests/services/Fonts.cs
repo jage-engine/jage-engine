@@ -14,6 +14,12 @@ namespace ServicesFixture
         [UnmanagedCallersOnly]
         public static int UiFonts(byte* utf8, int length) => Call(utf8, length, r =>
         {
+            var sign = r.World.Create<Jage.Components.Transform, Jage.Components.WorldText>();
+            var style = new Jage.Components.WorldText { size = 0.25f, text = EngineMemory.Intern("River Walk") };
+            r.World.Set(sign, style);
+            WorldTexts.SetText(r.World, sign, "Market".AsSpan());
+            var box = WorldTexts.Measure(style, "Market".AsSpan());
+            r.Put("sign", box.x > 0 && box.y == 0.3125f && r.World.Get<Jage.Components.WorldText>(sign).text.hash == style.text.hash);
             byte[] bytes = File.ReadAllBytes(r.Out + ".ttf");
             var font = Font.FromBytes("FixtureCyrillic", bytes);
             r.Put("loaded", font != null && font.Name == "FixtureCyrillic");

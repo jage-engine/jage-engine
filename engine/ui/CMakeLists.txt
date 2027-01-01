@@ -15,3 +15,8 @@ target_include_directories(jage_ui_canvas_requests PUBLIC include)
 target_link_libraries(jage_ui_canvas_requests PUBLIC jage::shaders jage::platform)
 jage_apply_warnings(jage_ui_canvas_requests)
 target_link_libraries(jage_ui PUBLIC jage::ui_canvas_requests)
+
+add_library(jage_ui_world STATIC src/world_text.cpp)
+add_library(jage::ui_world ALIAS jage_ui_world)
+target_link_libraries(jage_ui_world PUBLIC jage::ui jage::renderer jage::scene)
+jage_apply_warnings(jage_ui_world)

@@ -242,7 +242,10 @@ bool glyph_stage(const GlyphStageInput& in, GlyphStageOutput& out, std::string& 
         assets::GlyphPageSet set;
         std::string why;
         assets::GlyphPageParams params = in.params;
-        if (!l.face->project && params.sdf_size == assets::kGlyphSdfSize && params.radius == assets::kGlyphSdfRadius) {
+        if (in.sdf_size > 0) {
+            params.sdf_size = in.sdf_size;
+            params.radius = ui::default_sdf_radius(in.sdf_size);
+        } else if (!l.face->project && params.sdf_size == assets::kGlyphSdfSize && params.radius == assets::kGlyphSdfRadius) {
             params.sdf_size = ui::kDefaultFaceSdfSize;
             params.radius = ui::kDefaultFaceSdfRadius;
         }

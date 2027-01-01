@@ -114,6 +114,7 @@ constexpr ProgramInfo kPrograms[Renderer::kMaterialPrograms] = {
     {"sprite.slang", "vsSpriteMask", "fsSpriteMask", nullptr, nullptr, nullptr, Streams::Mesh, false, false},
     // waterfalls (manual 37, "Waterfalls"): their own record, JAGE's vertex
     {"water_fall.slang", "vsMain", "fsMain", nullptr, nullptr, nullptr, Streams::Mesh, true, true},
+    {"world_text.slang", "vsText", "fsText", nullptr, nullptr, nullptr, Streams::Mesh, false, false},
     // the stand-in surfaces (manual 15, "Stand-in surfaces") of meshes, the world terrain and the plants; stand_in_requests names the same stages
     {"plain_lit.slang", "vsPlain", "fsPlain", "fsPlainDepthNormals", nullptr, nullptr, Streams::PositionNormalUv, false, false},
     {"plain_lit_terrain.slang", "vsPlainTerrain", "fsPlainTerrain", "fsPlainTerrainDepthNormals", "vsPlainTerrainShadow", "fsPlainTerrainShadow", Streams::Position, false, false},

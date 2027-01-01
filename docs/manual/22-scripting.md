@@ -1793,6 +1793,19 @@ Callbacks run on the first cascade in a panel and only when the element's resolv
 
 `tests/services/ServicesFixture.cs::Calls.UiInteraction` touches the new members through the ABI, including independent pointer ids, both key edges, bind callbacks, scrolling and drawing text in Paint. `services.ui.interaction_members_cross_the_abi_and_dispatch_without_managed_allocations` checks its results and warmed dispatch allocation count. The native `ui.interaction` suite checks the corresponding runtime behaviors. `services.pointer.panel_sorting_order_routes_to_the_front_document_and_keeps_capture` exercises actual platform event routing rather than property values alone. Regenerate C# through the normal `jage_csharp` dependency before running `jage_services_tests`; regenerate `docs/api` with `jage docs --out docs/api` from the rebuilt binary. `scripting.generator_deterministic` checks the generator output remains deterministic.
 
+### Text in the scene
+
+A sign uses `Jage.Components.WorldText` and a Transform. Use `new WorldText()` to get its size, colour, layer and enabled defaults. `Jage.UI.WorldTexts.Measure` gives the block in metres before Transform scaling. A face still loading can give a width of zero. `SetText` overrides the displayed string for this entity in this world without changing its saved component. Edit Mode systems may measure a sign. They cannot set its runtime override.
+
+```csharp
+var sign = world.Create<Transform, WorldText>();
+world.Set(sign, new Transform { position = new Vec3(0, 1.6f, -3) });
+var style = new WorldText { size = 0.2f };
+world.Set(sign, style);
+Jage.UI.WorldTexts.SetText(world, sign, "River Walk");
+Vec2 metres = Jage.UI.WorldTexts.Measure(style, "River Walk");
+```
+
 ### UI documents
 
 A scene entity with a `UiDocument` component (chapter 13, "UI documents in a scene") has its document made by the engine, not by a unit. `EntityDocuments.Get`, `TryGet` and `Add` ask the ABI row `ui_document_of_entity(world, entity)` first, which makes the document at once when the entity carries the component and none stands, so a system's `OnCreate` and a `Jage.Testing` frame test, which run before any services frame, get it; only for an entity without the component does `Add` make a document in code as before, and `Get` answer the one `Add` made. When the entity gains the component, the scene's document replaces the one `Add` made, which is destroyed. In a build without the UI service (a server) the three keep their managed answers and ask no row.

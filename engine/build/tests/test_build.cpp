@@ -578,8 +578,9 @@ JAGE_TEST(determinism, a_mobile_runtime_builds_with_the_low_renderer_keys) {
     const jage::test::TempDir dir_tmp_2("build-family", false);
     const std::string& dir = dir_tmp_2.path();
     const std::string runtime = make_runtime(p::join(dir, "runtime")), project = make_project(p::join(dir, "project"));
+    const auto sets = [](const b::BuildResult& r, std::string_view key) { return std::ranges::any_of(r.renderer_defaults, [&](const auto& kv) { return kv.first == key; }); };
     const b::BuildResult desktop = build(project, runtime, p::join(dir, "desktop"));
-    JAGE_CHECK(desktop.family == "desktop" && desktop.quality_tier == "high" && desktop.renderer_defaults.size() == 2 && desktop.renderer_defaults[0].first == "occlusion" && desktop.renderer_defaults[1].first == "anisotropic_filtering");
+    JAGE_CHECK(desktop.family == "desktop" && desktop.quality_tier == "high" && sets(desktop, "occlusion") && sets(desktop, "anisotropic_filtering") && !sets(desktop, "shadow_filter"));
     JAGE_CHECK(p::write_text(p::join(runtime, "runtime.json"), "{\"platform\": \"" + b::host_platform() + "\", \"family\": \"mobile\", \"commit\": \"" + jage::build::engine_commit_name() + "\", \"version\": \"" + jage::build::engine_version_name() + "\"}\n"));
     const b::BuildResult mobile = build(project, runtime, p::join(dir, "mobile"));
     const auto pcf = std::find_if(mobile.renderer_defaults.begin(), mobile.renderer_defaults.end(), [](const auto& kv) { return kv.first == "shadow_filter"; });

@@ -230,6 +230,7 @@ struct RenderSettings {
     AaMethod aa_method = AaMethod::None;  // fxaa: post-process anti-aliasing after the uber pass; temporal: every screen camera at one sample, jittered
     AaTemporalQuality aa_temporal_quality = AaTemporalQuality::High;  // the resolve of the temporal method
     bool aa_temporal_floor = false;     // the resolve without its clip and rejections: the floor the scenes' ripple is judged against
+    float world_text_min_pixels = 6;  // a letter fades from 1.5 times this em height
     float aa_sharpness = 0.15f;         // 0 to 1, the temporal method's sharpening after the stack (pass aa-sharpen); 0 records no pass
     bool specular_aa = false;           // lit surfaces widen their roughness by the normal's change over a pixel (manual 15, "Specular anti-aliasing")
     bool grading_hdr = true;            // the grading LUT in HDR (LogC, the tonemapper inside); false: in LDR, after the tonemapper
@@ -2846,8 +2847,8 @@ public:
     [[nodiscard]] std::size_t lod_fade_state_count() const noexcept { return lod_fade_states_.size(); }  // animated cross-fade states of the current world
     // The material program of a shader name (0 lit, 1 particles, 2 terrain_lit, then the constants below)
     [[nodiscard]] static std::uint32_t program_of(std::string_view shader) noexcept;
-    static constexpr std::uint32_t kMaterialPrograms = 15;  // the stand-in surfaces from 12
-    static constexpr std::uint32_t kStandInProgram = 12, kStandInTerrainProgram = 13, kStandInPlantsProgram = 14;
+    static constexpr std::uint32_t kMaterialPrograms = 16;  // the stand-in surfaces from 13
+    static constexpr std::uint32_t kStandInProgram = 13, kStandInTerrainProgram = 14, kStandInPlantsProgram = 15;
     static constexpr std::uint32_t kSpriteProgram = 9;
     static constexpr std::uint32_t kSpriteMaskProgram = 10;
     static constexpr std::uint32_t kImpostorProgram = 3;
@@ -5097,6 +5098,7 @@ private:
     void reflections_view(rendergraph::Graph& graph, rendergraph::TextureId color, const RenderSettings& settings);
     void cut_reflections() noexcept;
     ecs::World* frame_world_ = nullptr;                       // the world record_frame renders
+    std::vector<ProceduralDraw> procedural_draws_;
     std::uint32_t procedural_drawn_ = 0;
     rhi::BufferHandle cluster_buffer_, instance_buffer_, light_buffer_, camera_buffer_, indirect_buffer_;
     std::uint64_t cluster_bytes_ = 0;

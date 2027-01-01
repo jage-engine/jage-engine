@@ -238,6 +238,7 @@ void ui_record_screen_uploads(rhi::CommandList& cl);
 void ui_set_unbounded_uploads(bool on);
 void ui_set_image_copy_limits(std::uint64_t copy_bytes_per_frame, std::uint64_t staging_bytes);
 void ui_set_system_font_weights(bool real);
+void ui_set_sdf_size(float size);
 void ui_set_picture_frame(bool on);
 [[nodiscard]] UiImageStats ui_image_stats();
 [[nodiscard]] std::string ui_images_pending_names();

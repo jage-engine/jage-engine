@@ -759,13 +759,16 @@ constexpr std::string_view kUi[] = {"ui"};
 void load_ui(const scene::ProjectLoad& p, std::vector<std::string>& issues) {
     ui::ImageCopyLimits limits = ui::image_copy_limits_for_family(p.family);
     ui::SystemFontOptions font;
+    float sdf = 0;
     if (const core::json::Value* v = p.find("ui")) {
+        sdf = ui::project_sdf_size(*v, issues);
         limits = ui::image_copy_limits_from_json(*v, limits, issues);
         font = ui::system_font_options_from_json(*v, font, issues);
     }
     set_ui_image_copy_limits(limits.copy_bytes_per_frame, limits.staging_bytes);
     set_ui_system_font_weights(font.real_weights);
     const std::lock_guard lock(detail::services_mutex());
+    detail::ui_set_sdf_size(sdf);
     g_image_copies = limits;
     g_font_weights = font.real_weights;
 }

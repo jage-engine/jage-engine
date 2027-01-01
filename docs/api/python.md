@@ -5868,6 +5868,35 @@ Component, version 1, 1 bytes, hash `0xed3d42995ecd90cd`.
 |---|---|---|---|---|
 | `space` | `WorldSpace` | uint8 | 0 | coordinate space of the world: Local, Flat or Geodetic |
 
+### `WorldText`
+
+Component, version 1, 120 bytes, hash `0x3100b743d4c4d594`.
+
+| Field | Python | NumPy | Offset | Notes |
+|---|---|---|---|---|
+| `text` | `str` | uint64 (string hash) | 0 | letters on the sign, or empty to show the translated term |
+| `term` | `str` | uint64 (term key hash) | 8 | localization key when text is empty |
+| `font_family` | `str` | uint64 (string hash) | 16 | project font family, empty for the default face |
+| `size` | `float` | float32 | 24 | metres per em before the Transform scales it; range 0.0001 to 100000 |
+| `align` | `WorldTextAlign` | uint8 | 28 | alignment of lines within the block |
+| `pivot` | `Vec2` | {x, y: float32} | 32 | point held at the Transform, from (0,0) top left to (1,1) bottom right |
+| `wrap_width` | `float` | float32 | 40 | metres, zero for no wrapping; min 0 |
+| `line_height` | `float` | float32 | 44 | line spacing in ems, zero for the default, negative for the face's own |
+| `letter_spacing` | `float` | float32 | 48 | extra space between letters in ems |
+| `color` | `Color` | {r, g, b, a: float32} | 52 | sRGB, alpha linear; range 0 to 1 |
+| `outline` | `float` | float32 | 68 | outline width in ems, limited by the distance field; range 0 to 1 |
+| `outline_color` | `Color` | {r, g, b, a: float32} | 72 | range 0 to 1 |
+| `facing` | `WorldFacing` | uint8 | 88 | Fixed follows the Transform, Billboard faces each camera, BillboardUp turns around world Y |
+| `lighting` | `WorldLighting` | uint8 | 89 | Lit takes light from the scene, Unlit still takes exposure and fog |
+| `depth` | `WorldDepth` | uint8 | 90 | Tested hides behind solids, AlwaysOnTop draws over them |
+| `double_sided` | `bool` | bool | 91 | also draw the back of the sign |
+| `sort_bias` | `float` | float32 | 92 | added to the distance in the transparent order |
+| `max_distance` | `float` | float32 | 96 | metres, zero for the size limit alone; min 0 |
+| `sorting_layer` | `int` | uint32 | 100 | sorting layer id |
+| `order_in_layer` | `int` | int16 | 104 |  |
+| `layers` | `int` | uint32 | 108 | render layer mask |
+| `enabled` | `bool` | bool | 112 |  |
+
 ### `ZoneChunkObject`
 
 Component, version 1, 1 bytes, hash `0xff9260cb00e1cd9b`.
@@ -6146,7 +6175,11 @@ No fields (a tag).
 | `WeatherLink` | Follow = 0, Manual = 1 |
 | `WeatherPreset` | Clear = 0, Overcast = 1, Rain = 2, Storm = 3, Custom = 4, Scattered = 5 |
 | `WorkflowMode` | specular = 0, metallic = 1 |
+| `WorldDepth` | Tested = 0, AlwaysOnTop = 1 |
+| `WorldFacing` | Fixed = 0, Billboard = 1, BillboardUp = 2 |
+| `WorldLighting` | Unlit = 0, Lit = 1 |
 | `WorldSpace` | Local = 0, Flat = 1, Geodetic = 2 |
+| `WorldTextAlign` | Left = 0, Center = 1, Right = 2, Justify = 3 |
 | `ZoneFalloff` | Smooth = 0, Linear = 1 |
 | `ZoneRefusalCode` | ContentMissing = 1, EarlierSession = 2, Backend = 3, ContentBehind = 4, ContentAhead = 5, WorldMismatch = 6, NoRelease = 7, LoggedInElsewhere = 8, RecordUnreadable = 9, StoreStalled = 10, WorldRefused = 11, MovedElsewhere = 12 |
 | `ZoneShape` | Box = 0, Sphere = 1 |
@@ -6657,7 +6690,7 @@ No fields (a tag).
 | `net_simulate` | `net.simulate` | `client` (number), `profile` (string), `latency_ms` (number), `jitter_ms` (number), `loss` (number), `bandwidth_kbps` (number) | changes the network simulator of a client while it plays: a named profile and single values on top |
 | `net_status` | `net.status` |  | the server and every client of multiplayer play: ticks, ghosts, round trip, corrections and the fields that decided most of them, bytes per ghost type, link losses, missed inputs, the client clock's skips, error, lock, placements and step pairs |
 | `net_view` | `net.view` | `world` (string) | picks the world of multiplayer play the viewport, the inspector and the play commands see |
-| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
+| `object_create` | `object.create` | `kind` (string), `name` (string), `parent` (string), `position` (array), `asset` (string), `file` (string), `intensity` (number), `id` (string), `stable` (string), `brush` (string), `brush_stable` (string) | creates a shape, 3D text, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it |
 | `object_why` | `object.why` | `id` (string), `question` (string), `other` (string), `element` (string), `view` (string), `show` (bool) | explains what stops the object and offers ordinary editor commands |
 | `ocean_add` | `ocean.add` | `preset` (string), `level` (number), `tier` (string), `seed` (number), `weather` (string), `wind_speed` (number), `wind_direction` (number), `render_distance` (number), `surf_height` (number), `surf_wavelength` (number), `surf_speed` (number), `surf_band` (number), `surf_reach` (number), `surf_foam` (number), `surf_variation` (number), `surf_breakup` (number), `surf_channels` (number), `surf_drying` (number), `caustics` (number), `shafts` (number), `underwater_distortion` (number), `name` (string), `entity` (string), `stable` (string) | gives the world its FFT ocean or edits it: preset, sea level, tier, seed and the weather link (manual 37) |
 | `operation_cancel` | `operation.cancel` | `id` (number, required) | ends a running operation's child and what it started; its install wrote beside its target, so nothing is left where a build looks; answers ok with its state, stage cancelled, once it ended; a package operation stops at its next step (with a frame loop the answer is its running state with stopping at once) and is refused past its step write |

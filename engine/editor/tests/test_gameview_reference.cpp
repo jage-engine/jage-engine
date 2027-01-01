@@ -17,6 +17,7 @@
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/viewport.hpp"
 #include "jage/jobs/jobs.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/file.hpp"
@@ -27,6 +28,7 @@
 #include "jage/renderer/streamed_assets.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/rhi/rhi.hpp"
+#include "jage/scene/project.hpp"
 #include "jage/scripting/bindings.hpp"
 #include "jage/test/project.hpp"
 #include "jage/test/reference.hpp"
@@ -208,6 +210,64 @@ void null_device_commands() {
 JAGE_TEST(gameview_reference, edit_mode_play_mode_and_the_player_draw_the_same_pixels) {
     if (!jage::test::require_native_backend("the Game View")) { null_device_commands(); return; }
     run_pass({"gameview", 640, 360, j::Value(), {"--size", "640x360"}});
+}
+
+JAGE_TEST(gameview_reference, a_sign_created_at_the_focus_shows_before_play_and_in_the_player) {
+    if (!jage::test::require_native_backend("a sign in the Scene view")) return;
+    const jage::test::TempDir dir("world-sign", false);
+    const std::string root = p::join(dir.path(), "project");
+    std::string error;
+    JAGE_CHECK(jage::scene::Project::create(root, "town", error));
+    std::string id;
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        auto app = std::make_unique<ed::EditorApp>(s, true);
+        bool ok = app->init(error) && app->open_project(root, error) && (s.active() || s.open_scene("main", error));
+        if (ok) { app->set_size(1280, 800); ok = s.run("window.show", obj({{"panel", j::Value("viewport")}})).ok && app->frame(0.016f); }
+        s.camera.focus = 2.0f;
+        s.camera.pitch = 0;
+        ok = ok && s.run("object.create", obj({{"kind", j::Value("camera")}})).ok;
+        ok = ok && s.run("object.create", obj({{"kind", j::Value("text")}})).ok;
+        id = s.primary().str();
+        ok = ok && s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("WorldText")}, {"field", j::Value("text")}, {"value", j::Value("River Walk")}})).ok;
+        ok = ok && s.run("scene.save").ok && app->frame(0.016f) && ed::scene_view(s).render_now(error);
+        if (!ok) std::printf("    could not make the sign: %s\n", error.c_str());
+        JAGE_CHECK(ok && !s.playing() && ed::scene_view(s).renderer() && ed::scene_view(s).renderer()->procedural_draws() == 1);
+        app.reset();
+        s.shutdown();
+        if (!ok) return;
+    }
+    const Pass pass{"sign", 640, 360, j::Value(), {"--size", "640x360"}};
+    Shot edit, play, player;
+    jage::rhi::Backend backend = jage::rhi::Backend::Null;
+    JAGE_CHECK(editor_shots(root, pass, edit, play, backend) && player_shot(root, pass, player));
+    if (edit.rgba.empty() || play.rgba.empty() || player.rgba.empty()) return;
+    JAGE_CHECK(same(edit, play, "a sign before and during Play") && same(edit, player, "a sign in Edit and jage play"));
+    std::string target;
+    if (p::get_env("JAGE_WORLD_TEXT_BUILD", target) && !target.empty()) {
+        const std::string out = p::join(dir.path(), "built"), file = p::join(dir.path(), "built.png");
+        const std::string_view build[] = {"build", root, "--platform", target, "--out", out, "--development", "--json"};
+        p::ProcessResult result;
+        j::Value report;
+        j::ParseError perr;
+        const bool ok = jage::test::run_process(JAGE_CLI_BINARY, build, result) && j::parse(result.stdout_text, report, perr);
+        if (!ok || !report.find("executable")) { JAGE_CHECK(false); return; }
+        const std::string frames = std::to_string(pass.frames);
+        const std::string_view args[] = {"--offscreen", "--no-splash", "--batch-mode", "--low-dpi", "--fixed-hz", "60", "--frames", frames, "--size", "640x360", "--screenshot", file};
+        Shot built;
+        JAGE_CHECK(jage::test::run_process(report.find("executable")->as_string(), args, result) && read_png(file, built) && same(player, built, "a sign in jage play and the built player"));
+    }
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error));
+        JAGE_CHECK(s.run("property.set", obj({{"id", j::Value(id)}, {"type", j::Value("WorldText")}, {"field", j::Value("enabled")}, {"value", j::Value(false)}})).ok);
+        JAGE_CHECK(s.run("scene.save").ok);
+        s.shutdown();
+    }
+    Shot without;
+    JAGE_CHECK(player_shot(root, pass, without) && without.rgba.size() == player.rgba.size() && without.rgba != player.rgba);
 }
 
 // A portrait target at two pixels per point: the screen-scaled HUD and the constant-pixel card scale as the player scales them.

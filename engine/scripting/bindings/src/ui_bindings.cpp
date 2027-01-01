@@ -60,6 +60,7 @@
 #include "jage/ui/renderer.hpp"
 #include "jage/ui/text_layout.hpp"
 #include "jage/ui/glyph_sets.hpp"
+#include "jage/ui/world.hpp"
 
 namespace jage::scripting::bindings::ui_faults {
 namespace {
@@ -91,6 +92,7 @@ struct ProjectTexts {
     std::shared_ptr<const platform::ResolvedRoot> root;
     std::shared_ptr<ui::ProjectGlyphSets> sets;
     std::vector<Font> fonts;
+    float font_size = 32;
     detail::LocSources terms;
     std::shared_ptr<const assets::Manifest> shader_manifest;
     std::shared_ptr<const renderer::ProjectShaders> shaders;
@@ -989,6 +991,8 @@ struct State {
     std::size_t texts_painted = 0, texts_waiting = 0, text_glyphs = 0;  // the screen's last paint: text elements, those waiting, glyph quads drawn
     std::unordered_map<std::uint64_t, InPlaceCopied> copied;  // in-place keys: the pixel version and size staged, over every document
     ui::ImageCopyLimits copy_limits;                          // the profile's, given to every device's UI textures
+    float font_size = 32;
+    std::map<rhi::Device*, std::weak_ptr<ui::DeviceTextures>> page_sets;
     ui::SystemFontOptions system_font;                        // the profile's, given to the set's platform font
     std::vector<std::uint64_t> painted_images;               // the image keys the frame's paints drew, one for each element that shows one
     std::unordered_map<std::uint64_t, ShownImage> shown_images;  // the image keys painted in the last frame or with a decode or upload pending
@@ -1225,7 +1229,13 @@ void send_navigation(ui::Element& x, ui::NavigationEvent& n) {
     if ((ev.stop & JAGE_UI_PREVENT_DEFAULT) != 0) n.prevented = true;
 }
 
-constexpr float kProjectFontSize = 32.0f;
+std::shared_ptr<ui::DeviceTextures> pages_for(rhi::Device& device) {
+    auto& held = state().page_sets[&device];
+    if (auto pages = held.lock()) return pages;
+    auto pages = std::make_shared<ui::DeviceTextures>(device);
+    held = pages;
+    return pages;
+}
 
 static std::atomic<std::uint64_t>& font_sets_made() {
     static std::atomic<std::uint64_t> made{0};
@@ -1257,7 +1267,7 @@ std::shared_ptr<ui::FontSet> fonts() {
         take_glyph_sets(s, s.texts != nullptr ? s.texts->sets : nullptr);
         std::string error;
         std::vector<std::string> missing;
-        if (!ui::load_default_fonts(*s.fonts, error, {}, &missing)) core::emit(core::Severity::Warning, "script-ui", "default fonts: " + error + "; text measures 0.6 em per character");
+        if (!ui::load_default_fonts(*s.fonts, error, {}, &missing, s.system_font.pixel_size)) core::emit(core::Severity::Warning, "script-ui", "default fonts: " + error + "; text measures 0.6 em per character");
         s.glyph_sets->name_default_faces(*s.fonts);  // a built client: a per-user record of a default face starts its read at load
         if (!missing.empty() && !s.glyph_sets->built()) core::emit(core::Severity::Warning, "script-ui", ui::missing_default_fonts_text({}, missing));  // a built client ships its languages' faces
         // Latin, Greek and Cyrillic from Noto Sans SC, which carries them: a game's text needs no font asset to show
@@ -3165,7 +3175,7 @@ bool ensure_device_textures() {
         s.copied.clear();
     }
     if (!s.textures || &s.textures->device() != host().device) {
-        s.textures = std::make_shared<ui::DeviceTextures>(*host().device);
+        s.textures = pages_for(*host().device);
         s.textures->set_copy_limits(s.copy_limits);
     }
     return true;
@@ -3597,6 +3607,12 @@ void ui_record_screen_uploads(rhi::CommandList& cl) {
 }
 
 void ui_set_unbounded_uploads(bool on) { state().unbounded_uploads = on; }
+void ui_set_sdf_size(float size) {
+    State& s = state();
+    s.system_font.pixel_size = size > 0 ? size : ui::kDefaultFaceSdfSize;
+    s.font_size = size > 0 ? size : 32;
+}
+
 void ui_set_system_font_weights(bool real) {
     State& s = state();
     s.system_font.real_weights = real;
@@ -3745,7 +3761,7 @@ std::uint32_t font_add(const char* family, std::uint32_t family_length, const st
     const std::string_view name = view(family, family_length);
     const std::shared_ptr<ui::FontSet> set = fonts();
     std::string error;
-    const std::size_t face = set->hold_font(name, std::span<const std::uint8_t>(bytes, size), 32, error);
+    const std::size_t face = set->hold_font(name, std::span<const std::uint8_t>(bytes, size), state().font_size, error);
     if (face == static_cast<std::size_t>(-1)) {
         core::emit(core::Severity::Warning, "script-ui", "font " + std::string(name) + ": " + error);
         return 0;
@@ -3776,7 +3792,46 @@ static ui::UiSoundLoad project_ui_sound(std::string_view ref) {
     return {[project = project_folder(), ref = std::string(ref)](std::string& error) { return audio::load_clip_ref(project, ref, audio::ClipPolicy{}, error); }, jage::scripting::fixed_clock()};
 }
 
+namespace {
+ui::WorldFonts world_fonts(renderer::Renderer& renderer, bool terms) {
+    const std::lock_guard lock(services_mutex());
+    return {fonts(), pages_for(renderer.device()), terms ? project_localization() : nullptr, terms ? project_localization_loads() : 0};
+}
+
+void world_text_extension(renderer::Renderer& r, bool attach) {
+    static std::mutex mutex;
+    static std::map<renderer::Renderer*, std::unique_ptr<renderer::ProceduralSource>> sources;
+    const std::lock_guard lock(mutex);
+    if (attach) {
+        auto& source = sources[&r];
+        source = ui::world_text_source(r, &world_fonts);
+        r.add_procedural_source(source.get());
+    } else if (auto it = sources.find(&r); it != sources.end()) {
+        r.remove_procedural_source(it->second.get());
+        sources.erase(it);
+    }
+}
+[[maybe_unused]] const bool world_text_registered = (renderer::register_renderer_extension(&world_text_extension), true);
+
+void world_text_set(JageWorld* world, std::uint64_t entity, const char* text, std::uint32_t length) {
+    if (world) ui::set_world_text(scripting::world_of(world), ecs::Entity::from_id(entity), view(text, length));
+}
+void world_text_measure(const void* component, std::uint32_t size, const char* text, std::uint32_t length, float* wh) {
+    if (!wh) return;
+    wh[0] = wh[1] = 0;
+    if (!component || size != sizeof(ui::WorldText)) return;
+    ui::WorldText style;
+    std::memcpy(&style, component, sizeof(style));
+    const auto terms = style.term.term ? project_localization() : nullptr;
+    const auto box = ui::measure_world_text(style, view(text, length), *fonts(), terms ? terms->current_language() : std::string_view{});
+    wh[0] = box.x;
+    wh[1] = box.y;
+}
+}  // namespace
+
 void fill_ui(JageApi& t) {
+    t.ui_world_text_set = serialized<&world_text_set>();
+    t.ui_world_text_measure = serialized<&world_text_measure>();
     ui::set_ui_sound_asset_resolver(&project_ui_sound);
     t.ui_attach = serialized<&ui_attach>();
     t.ui_document_create = serialized<&doc_create>();
@@ -3960,6 +4015,7 @@ std::shared_ptr<ProjectTexts> ui_texts_to_read() {
     State& s = state();
     auto t = std::make_shared<ProjectTexts>();
     t->folder = project_folder();
+    t->font_size = s.font_size;
     t->root = project_root();
     if (!host().project_shaders && host().assets) t->shader_manifest = host().assets->manifest_snapshot();
     t->sets = s.fonts ? s.glyph_sets : std::make_shared<ui::ProjectGlyphSets>(t->folder, ui::engine_font_directory());
@@ -3977,14 +4033,14 @@ bool ui_late_fonts() {
 }
 
 // A font file and its page set from the pack or the cache; any thread.
-static void read_font(ProjectTexts::Font& f, ui::ProjectGlyphSets& sets) {
+static void read_font(ProjectTexts::Font& f, ui::ProjectGlyphSets& sets, float size) {
     JAGE_PROFILE_ZONE("ui.font_read", "script-ui");
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(f.path, bytes)) { f.error = "cannot read " + f.path; return; }
     auto font = std::make_shared<assets::Font>();
     if (!font->load(bytes, f.error)) return;
     f.hash = core::sha256(bytes);
-    const assets::GlyphPageParams params{kProjectFontSize, ui::default_sdf_radius(kProjectFontSize), ui::FontFace().color_pixel_size, assets::kGlyphPageSize, {}};
+    const assets::GlyphPageParams params{size, ui::default_sdf_radius(size), ui::FontFace().color_pixel_size, assets::kGlyphPageSize, {}};
     f.has_set = sets.set_for(f.path, *font, f.hash, f.set, params);
     f.font = std::move(font);
 }
@@ -4023,9 +4079,9 @@ void ui_project_fonts() {
         ProjectTexts::Font* f = &here;
         if (read != nullptr) if (const auto it = std::ranges::find(read->fonts, path, &ProjectTexts::Font::path); it != read->fonts.end()) f = &*it;
         if (f == &here && s.texts_beside) { s.project_fonts_due = true; continue; }
-        if (f == &here) read_font(here, *s.glyph_sets);
+        if (f == &here) read_font(here, *s.glyph_sets, s.font_size);
         if (f->font == nullptr) { core::emit(core::Severity::Warning, "script-ui", "font " + path + ": " + f->error); continue; }
-        const std::size_t index = s.fonts->add_font(f->family, std::move(f->font), kProjectFontSize);
+        const std::size_t index = s.fonts->add_font(f->family, std::move(f->font), s.font_size);
         ui::FontFace& face = s.fonts->face(index);
         face.set_font_hash(f->hash);
         face.set_source_path(path);
@@ -4078,7 +4134,7 @@ void read_project_texts(ProjectTexts& t) {
         d.subsystem = "ui";
         d.background = true;
         d.signal = &fonts;
-        d.fn = [&f, sets = t.sets.get()] { detail::read_font(f, *sets); };
+        d.fn = [&f, sets = t.sets.get(), size = t.font_size] { detail::read_font(f, *sets, size); };
         jobs::run(std::move(d));
     }
     if (t.shader_manifest && t.root) {

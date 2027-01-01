@@ -325,7 +325,9 @@ static_assert(offsetof(JageApi, net_lan_search_end) == offsetof(JageApi, net_lan
 static_assert(offsetof(JageApi, net_lan_join_code) == offsetof(JageApi, net_lan_search_end) + sizeof(void*));
 static_assert(offsetof(JageApi, net_lan_join) == offsetof(JageApi, net_lan_join_code) + sizeof(void*));
 static_assert(offsetof(JageApi, net_lan_join_state) == offsetof(JageApi, net_lan_join) + sizeof(void*));
-static_assert(sizeof(JageApi) - offsetof(JageApi, net_lan_join_state) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
+static_assert(offsetof(JageApi, ui_world_text_set) == offsetof(JageApi, net_lan_join_state) + sizeof(void*));
+static_assert(offsetof(JageApi, ui_world_text_measure) == offsetof(JageApi, ui_world_text_set) + sizeof(void*));
+static_assert(sizeof(JageApi) - offsetof(JageApi, ui_world_text_measure) - sizeof(void*) < alignof(JageApi));  // 32-bit pointers may leave padding at the end
 static_assert(sizeof(JageSpriteInfo) == 72 && sizeof(JageDrawParams) == 72 && offsetof(JageDrawParams, sorting_layer) == 64);
 static_assert(sizeof(JageUiEvent) == 112 && sizeof(JageTouchState) == 72 && sizeof(JagePenState) == 48);
 static_assert(offsetof(JageUiEvent, text) == 48 && offsetof(JageUiEvent, draw_list) == 64 && alignof(JageUiEvent) == 8);
@@ -457,6 +459,7 @@ static_assert(jage::scripting::abi_prefix_hash(973) == 0x420c0f0c1b1a36fcULL);
 static_assert(jage::scripting::abi_prefix_hash(974) == 0x7e26f9030afbc3d1ULL);
 static_assert(jage::scripting::abi_prefix_hash(975) == 0xc7deaa474ae023e4ULL);
 static_assert(jage::scripting::abi_prefix_hash(982) == 0x9e012326b334058bULL);
+static_assert(jage::scripting::abi_prefix_hash(984) == 0xf5077e7b95781998ULL);
 
 namespace {
 

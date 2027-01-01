@@ -192,6 +192,8 @@ JAGE_RENDER_FEATURE_KEY(.key = "aa.method", .setting = "aa_method", .binding = "
 JAGE_RENDER_FEATURE_KEY(.key = "aa.temporal_quality", .setting = "aa_temporal_quality", .binding = "RenderSettings::aa_temporal_quality: low or high resolve", .states = "low|high",
                         .off = "low", .apply = ApplyClass::Resource, .cost = CostClass::PerPixel, .depends = "aa.method", .status = OffStatus::Coherent,
                         .off_image = "the low resolve omits the previous depth test", .evidence = "renderer.taa_history", .cost_note = "manual 15 \"Temporal anti-aliasing cost\": 0.342 ms low, 0.485 ms high resolve at 1920 x 1080 on Metal");
+JAGE_RENDER_FEATURE_KEY(.key = "ui.world.text_min_pixels", .subsystem = "ui", .setting = "world_text_min_pixels", .binding = "RenderSettings::world_text_min_pixels, em height at the end of the fade", .states = "12|8|6",
+                        .cost = CostClass::PerInstance, .status = OffStatus::NotApplicable, .evidence = "renderer.world_text", .cost_note = "manual 13 World text: each visible page run adds one transparent draw");
 JAGE_RENDER_FEATURE_KEY(.key = "aa.sharpness", .setting = "aa_sharpness", .binding = "RenderSettings::aa_sharpness after temporal resolve", .states = "0..1",
                         .off = "0", .cost = CostClass::PerPixel, .depends = "aa.method", .status = OffStatus::Coherent,
                         .off_image = "the resolved image is presented without the sharpen pass", .evidence = "renderer.taa", .cost_note = "manual 15 \"Temporal anti-aliasing cost\": 0.075 ms at 1920 x 1080 on Metal with sharpness 0.3");

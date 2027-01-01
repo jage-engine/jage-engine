@@ -14,10 +14,12 @@ namespace Jage
         public readonly byte* Ptr;
         public readonly uint Length;
 
-        public Utf8(string? text, Span<byte> scratch)
+        public Utf8(string? text, Span<byte> scratch) : this(text.AsSpan(), scratch) {}
+
+        public Utf8(ReadOnlySpan<char> text, Span<byte> scratch)
         {
             _heap = null;
-            if (string.IsNullOrEmpty(text)) { Ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(scratch)); Length = 0; return; }
+            if (text.IsEmpty) { Ptr = (byte*)Unsafe.AsPointer(ref MemoryMarshal.GetReference(scratch)); Length = 0; return; }
             int max = Encoding.UTF8.GetMaxByteCount(text.Length);
             if (max <= scratch.Length)
             {

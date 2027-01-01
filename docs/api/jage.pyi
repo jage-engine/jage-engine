@@ -1476,7 +1476,7 @@ class Session:
     def net_view(self, *, world: str | None = None) -> dict[str, Any]:
         "View Multiplayer World: picks the world of multiplayer play the viewport, the inspector and the play commands see (editor command net.view)"
     def object_create(self, *, kind: str | None = None, name: str | None = None, parent: str | None = None, position: list[Any] | None = None, asset: str | None = None, file: str | None = None, intensity: float | None = None, id: str | None = None, stable: str | None = None, brush: str | None = None, brush_stable: str | None = None) -> dict[str, Any]:
-        "Create Object: creates a shape, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it (editor command object.create)"
+        "Create Object: creates a shape, 3D text, a light, a camera, a hardware station or an empty object with a Transform where the Scene view looks, and selects it (editor command object.create)"
     def object_why(self, *, id: str | None = None, question: str | None = None, other: str | None = None, element: str | None = None, view: str | None = None, show: bool | None = None) -> dict[str, Any]:
         "Why?: explains what stops the object and offers ordinary editor commands (editor command object.why)"
     def ocean_add(self, *, preset: str | None = None, level: float | None = None, tier: str | None = None, seed: float | None = None, weather: str | None = None, wind_speed: float | None = None, wind_direction: float | None = None, render_distance: float | None = None, surf_height: float | None = None, surf_wavelength: float | None = None, surf_speed: float | None = None, surf_band: float | None = None, surf_reach: float | None = None, surf_foam: float | None = None, surf_variation: float | None = None, surf_breakup: float | None = None, surf_channels: float | None = None, surf_drying: float | None = None, caustics: float | None = None, shafts: float | None = None, underwater_distortion: float | None = None, name: str | None = None, entity: str | None = None, stable: str | None = None) -> dict[str, Any]:
@@ -3438,10 +3438,29 @@ class WorkflowMode(enum.IntEnum):
     specular = 0
     metallic = 1
 
+class WorldDepth(enum.IntEnum):
+    Tested = 0
+    AlwaysOnTop = 1
+
+class WorldFacing(enum.IntEnum):
+    Fixed = 0
+    Billboard = 1
+    BillboardUp = 2
+
+class WorldLighting(enum.IntEnum):
+    Unlit = 0
+    Lit = 1
+
 class WorldSpace(enum.IntEnum):
     Local = 0
     Flat = 1
     Geodetic = 2
+
+class WorldTextAlign(enum.IntEnum):
+    Left = 0
+    Center = 1
+    Right = 2
+    Justify = 3
 
 class ZoneFalloff(enum.IntEnum):
     Smooth = 0
@@ -13467,6 +13486,43 @@ class WorldSpaceConfig:
     dtype: ClassVar[numpy.dtype[Any]]
     def __init__(self, *, space: WorldSpace | None = None) -> None: ...
     space: WorldSpace
+    def to_dict(self) -> dict[str, Any]: ...
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Self: ...
+    def __copy__(self) -> Self: ...
+    def __eq__(self, other: object) -> bool: ...
+
+class WorldText:
+    schema_name: ClassVar[str]
+    schema_hash: ClassVar[int]
+    schema_version: ClassVar[int]
+    schema_module: ClassVar[str]
+    is_component: ClassVar[bool]
+    internal: ClassVar[bool]
+    dtype: ClassVar[numpy.dtype[Any]]
+    def __init__(self, *, text: str | None = None, term: str | None = None, font_family: str | None = None, size: float | None = None, align: WorldTextAlign | None = None, pivot: Vec2 | None = None, wrap_width: float | None = None, line_height: float | None = None, letter_spacing: float | None = None, color: Color | None = None, outline: float | None = None, outline_color: Color | None = None, facing: WorldFacing | None = None, lighting: WorldLighting | None = None, depth: WorldDepth | None = None, double_sided: bool | None = None, sort_bias: float | None = None, max_distance: float | None = None, sorting_layer: int | None = None, order_in_layer: int | None = None, layers: int | None = None, enabled: bool | None = None) -> None: ...
+    text: str
+    term: str
+    font_family: str
+    size: float
+    align: WorldTextAlign
+    pivot: Vec2
+    wrap_width: float
+    line_height: float
+    letter_spacing: float
+    color: Color
+    outline: float
+    outline_color: Color
+    facing: WorldFacing
+    lighting: WorldLighting
+    depth: WorldDepth
+    double_sided: bool
+    sort_bias: float
+    max_distance: float
+    sorting_layer: int
+    order_in_layer: int
+    layers: int
+    enabled: bool
     def to_dict(self) -> dict[str, Any]: ...
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> Self: ...

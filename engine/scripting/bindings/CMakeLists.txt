@@ -5,7 +5,7 @@ add_library(jage_script_bindings STATIC src/bindings.cpp src/ui_bindings.cpp src
     src/scene_bindings.cpp src/asset_bindings.cpp src/render_bindings.cpp src/ui_documents.cpp)
 add_library(jage::script_bindings ALIAS jage_script_bindings)
 target_include_directories(jage_script_bindings PUBLIC include)
-target_link_libraries(jage_script_bindings PUBLIC jage::scripting jage::ui jage::renderer jage::vfx jage::scene jage::assets jage::animation jage::platform jage::text jage::build PRIVATE jage::physics_assets jage::audio jage::water)
+target_link_libraries(jage_script_bindings PUBLIC jage::scripting jage::ui jage::ui_world jage::renderer jage::vfx jage::scene jage::assets jage::animation jage::platform jage::text jage::build PRIVATE jage::physics_assets jage::audio jage::water)
 # Vegetation.SetCells, GetCells and Stats reach the drawn cells (manual 48, "C#"); the server profile has no renderer twin
 if(NOT JAGE_PROFILE STREQUAL "server")
     target_link_libraries(jage_script_bindings PRIVATE jage::vegetation_render)

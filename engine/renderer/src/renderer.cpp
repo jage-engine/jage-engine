@@ -2837,7 +2837,8 @@ void Renderer::build_frame(const RenderSettings& settings) {
     frame_procedural_boxes_.clear();
     procedural_casters_.clear();
     if (procedural) {
-        std::vector<ProceduralDraw> draws;
+        auto& draws = procedural_draws_;
+        draws.clear();
         const ProceduralView pv{*frame_world_, settings, live_camera, view, raster_projection_, settings.width, settings.height, frame_, history(), nullptr, cull_projection_, false, capturing_};
         for (ProceduralSource* s : procedural_sources_) if (!capturing_ || s->in_probes()) s->collect(*this, pv, draws);
         if (!capturing_ && water_frame_.programs_pending) materials_->water_pending_ = water_unsettled_ = true;

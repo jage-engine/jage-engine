@@ -445,7 +445,7 @@ private:
         float camera[8] = {}, grid = 1;
         std::uint32_t width = 0, height = 0, debug_view = 0;
         float scale = 1;
-        std::uint64_t holds = 0, clock = 0, globals = 0, systems = 0, types = 0, tools = 0, impostors = 0;
+        std::uint64_t holds = 0, clock = 0, globals = 0, texts = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
         bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false, game_pixels = false;

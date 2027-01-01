@@ -519,13 +519,15 @@ inline constexpr float kDefaultFaceSdfSize = 48.0f, kDefaultFaceSdfRadius = defa
 static_assert(kDefaultFaceSdfRadius == 6.0f);
 // Adds every default face whose file is in the directory, in the table's order; false when none is.
 // `missing` (optional) receives the files not there: a tool that reads the full library reports them.
-[[nodiscard]] bool load_default_fonts(FontSet& set, std::string& error, std::string_view directory = {}, std::vector<std::string>* missing = nullptr);
+[[nodiscard]] bool load_default_fonts(FontSet& set, std::string& error, std::string_view directory = {}, std::vector<std::string>* missing = nullptr, float pixel_size = kDefaultFaceSdfSize);
 // Adds Latin, Greek and Cyrillic script coverage to the NotoSansSC face in `set`, as script UI uses it.
 void add_noto_sc_latin_scripts(FontSet& set);
 // The family of the platform's UI font: `font-family: system` (or `system-ui`) draws with it, else with the set's faces.
 inline constexpr std::string_view kSystemFamily = "system";
+[[nodiscard]] float project_sdf_size(const core::json::Value& settings, std::vector<std::string>& issues);
 struct SystemFontOptions {
     bool real_weights = true;  // use the platform font's wght axis when present
+    float pixel_size = kDefaultFaceSdfSize;
 };
 // `base` with the `ui.system_font_weights` of a project's or a profile's `ui` settings over it; a value that is no boolean is named in `issues`.
 [[nodiscard]] SystemFontOptions system_font_options_from_json(const core::json::Value& ui_settings, SystemFontOptions base, std::vector<std::string>& issues);
