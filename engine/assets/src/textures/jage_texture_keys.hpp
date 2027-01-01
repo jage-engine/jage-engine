@@ -9,7 +9,7 @@ namespace jage::assets::texture_keys {
 
 // The parser's field names also define the editable manifest keys.
 #define JAGE_TEXTURE_FIELDS(X) \
-    X(role) X(srgb) X(cube_mapping) X(alpha_source) X(max_size) X(compression) X(platforms) \
+    X(role) X(srgb) X(cube_mapping) X(alpha_source) X(alpha_map) X(normal_green) X(max_size) X(compression) X(platforms) \
     X(filter_mode) X(aniso_level) X(mip_bias) X(wrap_u) X(wrap_v) X(wrap_w) \
     X(mipmaps) X(mip_preserve_coverage) X(alpha_cutoff) X(coverage_channel) X(mip_border) X(mip_fade) \
     X(mip_fade_start) X(mip_fade_end) X(mip_renormalize) X(alpha_is_transparency) X(mip_pixels) \

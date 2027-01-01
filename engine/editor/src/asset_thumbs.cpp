@@ -10,6 +10,7 @@
 #include "thumb_render.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
+#include "jage/assets/texture.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/editor/session.hpp"
 #include "jage/jobs/jobs.hpp"
@@ -75,7 +76,7 @@ void magnify_pixels(std::uint32_t size, std::uint32_t& width, std::uint32_t& hei
 }
 
 // `kept`: the picture an earlier run made of this content
-void make_texture(const std::string& file, const std::string& kept, std::uint32_t size, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba) {
+void make_texture(const std::string& file, const assets::PixelSettings& settings, const std::string& kept, std::uint32_t size, std::uint32_t& width, std::uint32_t& height, std::vector<std::uint8_t>& rgba) {
     std::vector<std::uint8_t> bytes;
     assets::Image img;
     std::string error;
@@ -85,7 +86,11 @@ void make_texture(const std::string& file, const std::string& kept, std::uint32_
         rgba = std::move(img.pixels);
         return;
     }
-    if (!platform::read_file(file, bytes) || !assets::decode_image_rgba8(bytes, img, error) || img.width == 0 || img.height == 0) return;
+    if (!platform::read_file(file, bytes)) return;
+    if (!assets::pixels_composed(file, settings)) {
+        if (!assets::decode_image_rgba8(bytes, img, error)) return;
+    } else if (assets::Image whole; !assets::decode_texture_pixels(file, bytes, settings, whole, error) || whole.format == assets::PixelFormat::RGBA32F || !assets::to_rgba8(std::move(whole), img, error)) return;
+    if (img.width == 0 || img.height == 0) return;
     shrink(img, size, width, height, rgba);
     if (kept.empty() || !platform::create_directories(std::string(platform::parent_path(kept)))) return;
     assets::Image small;
@@ -170,7 +175,7 @@ bool AssetThumbs::resolve(std::string_view path, std::uint32_t size, ui::Texture
         const bool is_model = record->kind == assets::Kind::Model;
         const bool is_mat = record->path.ends_with(".material.json");
         if (!is_texture && !is_model && !is_mat) return false;
-        tex_hash = record->content_hash;
+        tex_hash = assets::pixels_hash(*record);
     }
 
     if (magnify && (!is_texture || size > 1024)) return false;
@@ -221,13 +226,16 @@ void AssetThumbs::start(const std::string& name) {
             if (file.empty()) return;
             std::string kept, error;
             if (!session_.cache_file("thumbnails/" + e.hash.hex() + "-" + std::to_string(size) + ".png", kept, error)) kept.clear();
+            assets::PixelSettings pixels;
+            const auto manifest = db->manifest_snapshot();
+            if (const assets::ManifestEntry* entry = manifest->find_path(rel)) (void)assets::parse_pixel_settings(rel, entry->settings, pixels, error);
             e.working = true;
             ++running_;
             const bool magnify = colon > 0 && name[colon - 1] == '+';
-            const auto work = [mailbox = mailbox_, name, hash = e.hash, file, kept, size, magnify] {
+            const auto work = [mailbox = mailbox_, name, hash = e.hash, file, pixels, kept, size, magnify] {
                 if (mailbox->gone.load(std::memory_order_acquire)) return;
                 Done d{name, hash, 0, 0, 0, 0, 0, {}, true, false};
-                make_texture(file, kept, size, d.width, d.height, d.rgba);
+                make_texture(file, pixels, kept, size, d.width, d.height, d.rgba);
                 if (magnify && !d.rgba.empty()) magnify_pixels(size, d.width, d.height, d.rgba);
                 { const std::lock_guard lock(mailbox->mutex); mailbox->done.push_back(std::move(d)); }
                 platform::wake_events();

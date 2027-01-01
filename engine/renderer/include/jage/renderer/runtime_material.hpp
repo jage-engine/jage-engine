@@ -27,7 +27,10 @@ class Renderer;
 
 [[nodiscard]] std::atomic<std::uint64_t>& graph_material_bytes() noexcept;  // the memory pool "graph-materials"
 // A project's asset id and legacy id to file path, for guid: sub-graphs and includes (manual chapter 21).
-using GraphGuidMap = std::map<std::string, std::string>;
+struct GraphGuidMap : std::map<std::string, std::string> {
+    using std::map<std::string, std::string>::map;
+    std::map<std::string, assets::PixelSettings, std::less<>> pixels;  // by path below assets/: the pictures whose import makes other pixels than their file holds
+};
 
 // One project's shared guid map, built again only for another manifest snapshot or folder; one thread at a time.
 class GraphGuidCache {

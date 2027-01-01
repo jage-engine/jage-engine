@@ -465,7 +465,12 @@ void register_importer(Importer importer) {
 const Importer* importer_for(std::string_view path) noexcept {
     const std::string ext = lower_ext(path);
     const Importer* found = nullptr;
-    for (const Importer& i : registry()) for (const std::string& e : i.extensions) if (e == ext) found = &i;  // the last registration wins
+    std::size_t longest = 0;
+    // an ending of two parts (.textureset.json) before its last one; of equal ones the last registration wins
+    const auto ends = [&](const std::string& e) {
+        return e == ext || (e.size() > ext.size() && path.size() > e.size() && std::ranges::equal(path.substr(path.size() - e.size()), e, [](char a, char b) { return static_cast<char>(a >= 'A' && a <= 'Z' ? a + 32 : a) == b; }));
+    };
+    for (const Importer& i : registry()) for (const std::string& e : i.extensions) if (e.size() >= longest && ends(e)) { found = &i; longest = e.size(); }
     if (found == nullptr) for (const Importer& i : registry()) if (i.name == "raw") found = &i;
     return found;
 }

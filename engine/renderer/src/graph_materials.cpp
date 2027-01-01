@@ -603,6 +603,11 @@ GraphGuidMap graph_guid_map(const assets::Manifest& manifest, std::string_view a
     std::vector<const assets::ManifestEntry*> entries;
     std::vector<std::string> files;
     for (const assets::ManifestEntry& e : manifest.entries()) {
+        if (!e.missing && e.settings.type() == Type::Object) {
+            assets::PixelSettings pixels;
+            std::string ignored;
+            if (assets::parse_pixel_settings(e.path, e.settings, pixels, ignored) && (pixels.alpha != assets::AlphaSource::Input || assets::pixels_composed(e.path, pixels))) out.pixels.emplace(e.path, std::move(pixels));
+        }
         if (e.missing || e.path.empty() || holds_no_graph(e.path)) continue;
         entries.push_back(&e);
         files.push_back(platform::normalize(platform::join(base, e.path)));
@@ -614,6 +619,16 @@ GraphGuidMap graph_guid_map(const assets::Manifest& manifest, std::string_view a
         if (!entries[i]->legacy_id.empty()) out.emplace(entries[i]->legacy_id, files[i]);
     }
     return out;
+}
+
+bool read_graph_picture(const GraphGuidMap& project, std::string_view reference, const std::string& file, assets::Image& out, std::string& error) {
+    std::vector<std::uint8_t> bytes;
+    if (!platform::read_file(file, bytes)) { error = "cannot read " + file; return false; }
+    assets::PixelSettings settings;
+    if (const auto own = project.pixels.find(reference); own != project.pixels.end()) settings = own->second;
+    // a build ships no map that only an alpha_map names: the picture keeps its own alpha there
+    if (!settings.alpha_map.empty() && !platform::exists(platform::join(platform::parent_path(file), settings.alpha_map))) settings.alpha_map.clear();
+    return assets::decode_texture_pixels(file, bytes, settings, out, error);
 }
 
 std::uint64_t project_graph_guids_read() noexcept { return g_guid_manifests_read.load(std::memory_order_relaxed); }

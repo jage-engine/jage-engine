@@ -1996,7 +1996,7 @@ struct StreamedAssets::Impl {
     static std::string source_content(const assets::Database& source, const assets::Manifest& manifest, const Texture& t, const std::string& image) {
         std::string out = "source";
         for (const std::string& path : {t.path, image})
-            if (const auto rec = path.empty() ? nullptr : source.find_path(path); rec != nullptr) out += "\n" + rec->content_hash.hex();
+            if (const auto rec = path.empty() ? nullptr : source.find_path(path); rec != nullptr) out += "\n" + assets::pixels_hash(*rec).hex();
         const assets::ManifestEntry* entry = manifest.find_path(t.path);
         if (entry != nullptr) out += "\n" + core::json::write_line(entry->settings);
         return out + "\n" + std::string(assets::role_name(t.spec.role)) + (t.spec.srgb ? " srgb" : " linear") + (t.spec.rgb_normal ? " xyz" : "") + (t.spec.narrow_height ? " narrow" : "");
@@ -2061,13 +2061,14 @@ struct StreamedAssets::Impl {
                 return;
             }
             r.missing = t.path.empty() || !platform::read_file(source.checked_file(t.path), r.file);
-            const assets::ManifestEntry* me = r.missing ? nullptr : manifest.find_path(t.path);
-            if (me == nullptr) return;
+            if (r.missing) return;
+            const assets::ManifestEntry* me = manifest.find_path(t.path);
             std::string serr, ierr;
-            assets::AlphaSource alpha = assets::AlphaSource::Input;
-            if (!assets::parse_alpha_source(me->settings, alpha, serr) || alpha == assets::AlphaSource::Input) return;
-            r.decoded = assets::decode_image(r.file, r.image, ierr);
-            if (r.decoded) assets::apply_alpha_source(r.image, alpha);
+            assets::PixelSettings pixels;
+            if (me != nullptr) (void)assets::parse_pixel_settings(t.path, me->settings, pixels, serr);
+            if (pixels.alpha == assets::AlphaSource::Input && !assets::pixels_composed(t.path, pixels)) return;
+            r.decoded = assets::decode_texture_pixels(source.checked_file(t.path), r.file, pixels, r.image, ierr);
+            if (!r.decoded) core::emit(core::Severity::Warning, "renderer", "texture assets/" + t.path + ": " + ierr);
             r.file.clear();
         };
         DerivedTexturePlan plan;

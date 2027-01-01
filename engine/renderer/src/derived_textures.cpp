@@ -19,6 +19,7 @@
 #include "jage/assets/image.hpp"
 #include "jage/assets/model_material.hpp"
 #include "jage/assets/sprite.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/assets/texture_table.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -87,7 +88,7 @@ std::string texture_plan_tag(const std::string& reference, assets::TextureRole r
 
 std::uint32_t current_texture_importer_version(std::string_view path) noexcept {
     const assets::Importer* imp = assets::importer_for(path);
-    if (imp != nullptr && imp->name == "texture") return imp->version;
+    if (imp != nullptr && (imp->name == "texture" || assets::is_texture_set_path(path))) return imp->version;
     return assets::kTextureImporterVersion;
 }
 
@@ -175,6 +176,7 @@ bool has_srgb_form(rhi::Format f) noexcept {
 }
 
 bool is_image_path(std::string_view path) noexcept {
+    if (assets::is_texture_set_path(path)) return true;
     std::string ext(platform::extension(path));
     for (char& c : ext) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
     for (const char* e : {".png", ".jpg", ".jpeg", ".tga", ".hdr", ".exr", ".tif", ".tiff", ".bmp"}) if (ext == e) return true;
@@ -190,11 +192,7 @@ bool read_plan_image(const DerivedTexturePlan& plan, assets::Image& img, std::st
     }
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(plan.image_path, bytes)) { error = "cannot read " + plan.image_path; return false; }
-    if (plan.from_source) {
-        if (!assets::decode_image(bytes, img, error)) return false;
-        assets::apply_alpha_source(img, plan.alpha);
-        return true;
-    }
+    if (plan.from_source) return assets::decode_texture_pixels(plan.image_path, bytes, plan.pixels, img, error);
     assets::TextureRole stored{};
     if (!assets::deserialize_image(bytes, img, stored)) { error = "the intermediate " + plan.image_path + " does not read"; return false; }
     return true;
@@ -493,7 +491,8 @@ TexturePlanOutcome plan_derived_texture_status(assets::Database& db, const std::
     MaterialTextureImport imp;
     assets::TextureFormatSettings format;
     std::string error;
-    if (!texture_import_from_settings(settings, imp) || !assets::parse_format_settings(settings, format, error) || !assets::parse_alpha_source(settings, out.alpha, error)) return TexturePlanOutcome::Skipped;
+    if (!texture_import_from_settings(settings, imp) || !assets::parse_format_settings(settings, format, error) || !assets::parse_pixel_settings(path, settings, out.pixels, error)) return TexturePlanOutcome::Skipped;
+    const bool composed = assets::pixels_composed(path, out.pixels);
     assets::MipSettings mips = imp.mips;
     mips.edge_u = imp.sampler.wrap_u; mips.edge_v = imp.sampler.wrap_v;
     out.reference = reference;
@@ -517,13 +516,13 @@ TexturePlanOutcome plan_derived_texture_status(assets::Database& db, const std::
     core::Sha256 content;
     std::uint32_t keyed_version = imp_ver;
     if (current) {
-        content = rec->content_hash;
+        content = assets::pixels_hash(*rec);
         out.from_source = false;
         out.image_path = platform::join(rec->intermediate_dir, rec->intermediate_files.front());
         metadata_head(*rec, head, format_name, opaque_known, is_opaque);
     } else if (db.derivations().read_only() && has_hash) {
         keyed_version = rec->importer_version != 0 ? rec->importer_version : imp_ver;
-        content = rec->content_hash;
+        content = assets::pixels_hash(*rec);
         out.from_source = true;
         out.image_path = source;
         metadata_head(*rec, head, format_name, opaque_known, is_opaque);
@@ -539,17 +538,17 @@ TexturePlanOutcome plan_derived_texture_status(assets::Database& db, const std::
         out.from_source = true;
         out.image_path = source;
         assets::ImageHeader header;
-        if (assets::read_image_header(bytes, header)) {
+        if (!composed && assets::read_image_header(bytes, header)) {
             head.width = header.width;
             head.height = header.height;
             head.format = header.format;
             head.channels = header.channels;
             const bool jpeg = assets::image_format(bytes) == assets::ImageFormat::Jpeg;
-            opaque_known = (head.format == assets::PixelFormat::RGBA8 && out.alpha == assets::AlphaSource::None) ||
-                ((head.channels < 4 || jpeg) && out.alpha != assets::AlphaSource::GrayScale);
+            opaque_known = (head.format == assets::PixelFormat::RGBA8 && out.pixels.alpha == assets::AlphaSource::None) ||
+                ((head.channels < 4 || jpeg) && out.pixels.alpha != assets::AlphaSource::GrayScale);
         } else {
-            if (assets::decode_image(bytes, head, error)) {
-                assets::apply_alpha_source(head, out.alpha);
+            if (assets::decode_texture_pixels(source, bytes, out.pixels, head, error)) {
+                if (composed) content = assets::pixels_hash(head);
                 if (needs_opacity) is_opaque = assets::image_is_opaque(head);
             } else {
                 // Keep the source in the build so derivation reports the unreadable file.
@@ -931,11 +930,7 @@ bool read_terrain_slice_source(const TerrainSlicePlan& plan, assets::Image& img,
     }
     std::vector<std::uint8_t> bytes;
     if (!platform::read_file(plan.image_path, bytes)) { error = "cannot read " + plan.image_path; return false; }
-    if (plan.from_source) {
-        if (!assets::decode_image(bytes, img, error)) return false;
-        assets::apply_alpha_source(img, plan.alpha);
-        return true;
-    }
+    if (plan.from_source) return assets::decode_texture_pixels(plan.image_path, bytes, plan.pixels, img, error);
     assets::TextureRole stored{};
     if (!assets::deserialize_image(bytes, img, stored)) { error = "the intermediate " + plan.image_path + " does not read"; return false; }
     if (plan.channels >= 1 && plan.channels <= 4) img.channels = plan.channels;
@@ -972,7 +967,7 @@ core::Sha256 terrain_slice_key(const TerrainSlicePlan& p, const core::Sha256& sr
         static_cast<std::uint8_t>(p.mips.fade_start), static_cast<std::uint8_t>(p.mips.fade_end),
         static_cast<std::uint8_t>(p.mips.renormalize), static_cast<std::uint8_t>(p.mips.alpha_transparency),
         static_cast<std::uint8_t>(p.mips.edge_u), static_cast<std::uint8_t>(p.mips.edge_v),
-        static_cast<std::uint8_t>(p.alpha)};
+        static_cast<std::uint8_t>(p.pixels.alpha)};
     s.update(std::span<const std::uint8_t>(mflags));
     s.update(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&p.mips.alpha_cutoff), sizeof(float)));
     if (p.mips.coverage_channel != assets::MipSettings{}.coverage_channel) s.update("/coverage" + std::to_string(p.mips.coverage_channel));
@@ -1063,7 +1058,7 @@ bool plan_terrain_material_arrays(assets::Database& db, std::string_view materia
         }
         {
             std::string aerr;
-            (void)assets::parse_alpha_source(settings, ps.plan.alpha, aerr);
+            (void)assets::parse_pixel_settings(path, settings, ps.plan.pixels, aerr);
         }
         const auto rec = db.find_path(path);
         const bool has_hash = rec != nullptr && rec->imported && !(rec->content_hash == core::Sha256{});
@@ -1085,7 +1080,7 @@ bool plan_terrain_material_arrays(assets::Database& db, std::string_view materia
             ps.plan.from_source = false;
             if (const core::json::Value* ch = rec->metadata.find("channels"); ch != nullptr && ch->type() == core::json::Type::Int && ch->as_int() >= 1 && ch->as_int() <= 4)
                 ps.plan.channels = static_cast<std::uint8_t>(ch->as_int());
-            ps.src_hash = rec->content_hash;
+            ps.src_hash = assets::pixels_hash(*rec);
         } else {
             if (!has_source_file) {
                 if (diagnostics != nullptr) {
@@ -1112,6 +1107,7 @@ bool plan_terrain_material_arrays(assets::Database& db, std::string_view materia
                 error = property + ": " + rerr;
                 return false;
             }
+            if (ps.plan.from_source && assets::pixels_composed(path, ps.plan.pixels)) ps.src_hash = assets::pixels_hash(ps.prepared_image);
             const assets::TextureRole eff_role = has_imp && ps.plan.import.role == assets::TextureRole::Height ? assets::TextureRole::Height : slot.role;
             std::string why;
             if (!prepare_material_image(ps.prepared_image, slot.srgb, eff_role, ps.plan.import.compression, property, it->second, why, false, slot.one_channel)) {

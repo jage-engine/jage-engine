@@ -7,6 +7,7 @@
 
 namespace jage::assets {
 void register_texture_importer();
+void register_texture_set_importer();
 void register_model_importer();
 void register_audio_importer();
 void register_font_importer();
@@ -85,6 +86,7 @@ void register_basic_importers() {
         // every other extension: the bytes a game reads whole (importer_for falls back to it)
         register_importer(Importer{"raw", {}, 1, Kind::Other, &import_buffer});
         register_texture_importer();
+        register_texture_set_importer();
         register_model_importer();
         register_audio_importer();
         register_font_importer();

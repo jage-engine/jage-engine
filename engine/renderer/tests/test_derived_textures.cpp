@@ -21,6 +21,7 @@
 #include "jage/assets/texture_file.hpp"
 #include "jage/assets/texture_table.hpp"
 #include "jage/build/build.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/build/export_package.hpp"
 #include "jage/core/diagnostics.hpp"
 #include "jage/core/json.hpp"
@@ -180,6 +181,88 @@ JAGE_TEST(derivedtextures, a_loose_jpeg_plans_its_real_size_and_budget_without_a
         JAGE_CHECK(plan.work_bytes == 48 * 24 * (2 * 4 + 32));
         JAGE_CHECK(as::images_decoded() == before);
     }
+}
+
+// A texture set's own file stays while one of its maps changes: the packed mask derives again, and every reader past the import reads the set.
+// A texture without a set keeps the key its source's hash gave it.
+JAGE_TEST(derivedtextures, a_texture_set_derives_again_when_one_of_its_maps_changes) {
+    if (!jage::jobs::started()) jage::jobs::start();
+    Project p("derived-texture-set");
+    JAGE_CHECK(p.ok);
+    if (!p.ok) { jage::jobs::stop(); return; }
+    const auto file = [&](const std::string& name) { return jage::platform::join(p.db->assets_dir(), "textures/" + name); };
+    const auto grey = [](std::uint8_t seed) {
+        as::Image img = pattern(64, seed);
+        for (std::size_t i = 0; i < img.pixels.size(); i += 4) img.pixels[i + 1] = img.pixels[i + 2] = img.pixels[i];
+        return img;
+    };
+    const as::Image tilted = pattern(64, 60);
+    const std::vector<std::string> names = {"textures/crate_Metallic.png", "textures/crate_Roughness.png", "textures/crate_AmbientOcclusion.png"};
+    for (std::size_t i = 0; i < names.size(); ++i) JAGE_CHECK(jage::platform::write_file(jage::platform::join(p.db->assets_dir(), names[i]), as::encode_png(grey(static_cast<std::uint8_t>(i * 40)))));
+    JAGE_CHECK(jage::platform::write_file(file("lid_Normal.png"), as::encode_png(tilted)) && jage::platform::write_file(file("lid_Opacity.png"), as::encode_png(grey(9))));
+    std::vector<std::string> folders, left;
+    const std::vector<as::TextureSet> sets = as::group_texture_files(names, folders, left);
+    JAGE_CHECK(sets.size() == 1 && jage::platform::write_text(file("crate.textureset.json"), as::texture_set_json(sets.at(0))) && p.reopen());
+
+    const std::string set = "textures/crate.textureset.json";
+    const auto plan_of = [&](const std::string& path, as::TextureRole role, bool srgb) {
+        rn::DerivedTexturePlan plan;
+        JAGE_CHECK(rn::plan_derived_texture(*p.db, path, role, srgb, plan));
+        return plan;
+    };
+    const auto texels = [&](const rn::DerivedTexturePlan& plan) {
+        as::TextureBlob blob;
+        std::string error;
+        JAGE_CHECK(rn::derive_planned_texture(p.db->derivations(), plan, blob, error) && !blob.mips.empty());
+        return blob.mips.empty() ? std::vector<std::uint8_t>{} : blob.mips.front().bytes;
+    };
+    const rn::DerivedTexturePlan first = plan_of(set, as::TextureRole::Mask, false), plain = plan_of("textures/base.png", as::TextureRole::Color, true);
+    JAGE_CHECK(!first.from_source && first.width == 64);
+    const std::vector<std::uint8_t> before = texels(first);
+
+    // the key of a texture without a set is made of its source's hash alone, as it always was
+    const auto rec = p.db->find_path("textures/base.png");
+    const as::ManifestEntry* entry = p.db->manifest().find_path("textures/base.png");
+    JAGE_CHECK(rec != nullptr && entry != nullptr && as::pixels_hash(*rec) == rec->content_hash && rec->metadata.find("pixels") == nullptr);
+    if (rec != nullptr && entry != nullptr) {
+        jage::core::Sha256Stream source, keyed;
+        source.update("jage-texture-source 3\n" + std::string(rn::kBindTextureProfile) + "\n" + std::to_string(as::kTextureImporterVersion) + "\nrgba8\n" + rec->content_hash.hex() + jage::core::json::write(entry->settings));
+        const jage::core::Sha256 input = source.finish();
+        keyed.update(std::span<const std::uint8_t>(input.bytes));
+        keyed.update(as::role_name(as::TextureRole::Color));
+        JAGE_CHECK(plain.input == p.db->derivations().relaxed_key(keyed.finish()));
+    }
+
+    // without its import the set packs from its maps, to the same pixels under the same key
+    const auto packed = p.db->find_path(set);
+    JAGE_CHECK(packed != nullptr && packed->imported && !(as::pixels_hash(*packed) == packed->content_hash));
+    as::Image mask, read, baked;
+    as::TextureRole role{};
+    JAGE_CHECK(packed != nullptr && as::read_texture_image(*p.db, packed->id, mask, role) && role == as::TextureRole::Mask);
+    JAGE_CHECK(rn::project_texture_loaders(*p.db).load(set, read) && read.pixels == mask.pixels && rn::bake_texture_loader(*p.db)(set, baked) && baked.pixels == mask.pixels);
+    JAGE_CHECK(packed != nullptr && jage::platform::remove_file(jage::platform::join(packed->intermediate_dir, packed->intermediate_files.front())));
+    const rn::DerivedTexturePlan loose = plan_of(set, as::TextureRole::Mask, false);
+    JAGE_CHECK(loose.from_source && loose.key == first.key);
+
+    // another roughness, the set file untouched
+    JAGE_CHECK(jage::platform::write_file(file("crate_Roughness.png"), as::encode_png(grey(200))) && p.reopen());
+    const rn::DerivedTexturePlan second = plan_of(set, as::TextureRole::Mask, false);
+    JAGE_CHECK(!(second.key == first.key) && texels(second) != before);
+    JAGE_CHECK(plan_of("textures/base.png", as::TextureRole::Color, true).key == plain.key);
+
+    // a turned green and another file's alpha reach the same readers
+    const auto lid = p.db->find_path("textures/lid_Normal.png");
+    jage::core::json::Value settings;
+    jage::core::json::ParseError why;
+    JAGE_CHECK(lid != nullptr && jage::core::json::parse(R"({"normal_green": "down", "alpha_map": "lid_Opacity.png"})", settings, why));
+    const rn::DerivedTexturePlan stored = plan_of("textures/lid_Normal.png", as::TextureRole::Normal, false);
+    const std::vector<std::uint8_t> as_stored = texels(stored);
+    JAGE_CHECK(lid != nullptr && p.db->set_entry_settings(lid->id, settings) && p.reopen());
+    JAGE_CHECK(rn::project_texture_loaders(*p.db).load("textures/lid_Normal.png", read) && rn::bake_texture_loader(*p.db)("textures/lid_Normal.png", baked) && baked.pixels == read.pixels);
+    JAGE_CHECK(read.pixels.size() == tilted.pixels.size() && read.pixels[1] == 255 - tilted.pixels[1] && read.pixels[3] == grey(9).pixels[0] && read.pixels[0] == tilted.pixels[0]);
+    const rn::DerivedTexturePlan turned = plan_of("textures/lid_Normal.png", as::TextureRole::Normal, false);
+    JAGE_CHECK(!(turned.key == stored.key) && texels(turned) != as_stored);
+    jage::jobs::stop();
 }
 
 // A cold cache derives on the jobs before the bind, a warm one binds from the cache alone, the import's intermediate unread.

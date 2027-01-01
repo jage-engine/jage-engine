@@ -383,13 +383,13 @@ bool is_model_texture(assets::Database& db, const std::string& reference) {
     const auto rec = db.find_path(model);
     return rec != nullptr && rec->kind == assets::Kind::Model;
 }
-// the alpha source (None, From Gray Scale) of a texture file's import settings
-assets::AlphaSource alpha_source_of(assets::Database& db, const std::string& path) {
+// How a texture file's import settings make its pixels.
+assets::PixelSettings pixel_settings_of(assets::Database& db, const std::string& path) {
     const auto manifest = db.manifest_snapshot();
-    assets::AlphaSource alpha = assets::AlphaSource::Input;
-    std::string aerr;
-    if (const assets::ManifestEntry* me = manifest->find_path(path); me == nullptr || !assets::parse_alpha_source(me->settings, alpha, aerr)) return assets::AlphaSource::Input;
-    return alpha;
+    assets::PixelSettings settings;
+    std::string ignored;
+    if (const assets::ManifestEntry* me = manifest->find_path(path)) (void)assets::parse_pixel_settings(path, me->settings, settings, ignored);
+    return settings;
 }
 }  // namespace
 
@@ -411,7 +411,10 @@ std::vector<std::string> bake_reference_sources(assets::Database& db, const std:
         }
         return out;
     }
-    add(resolve_reference(db, reference));
+    const std::string path = resolve_reference(db, reference);
+    add(path);
+    // the other files of a texture set or an alpha_map
+    if (const auto rec = db.find_path(path); rec != nullptr && rec->kind == assets::Kind::Texture) for (const std::string& file : rec->dependencies) add(file);
     return out;
 }
 
@@ -464,9 +467,17 @@ MaterialTextureLoader bake_texture_identities(assets::Database& db, core::Sha256
             }
         }
         core::Sha256 identity;
+        const assets::PixelSettings pixels = pixel_settings_of(db, path);
+        if (assets::pixels_composed(path, pixels)) {
+            assets::Image whole;
+            std::string why;
+            if (!assets::read_texture_pixels(db, path, whole, why)) return false;
+            hash_input(sources, path, assets::pixels_hash(whole));
+            return true;
+        }
         if (!file_identity(db, path, identity)) return false;
         hash_input(sources, path, identity);
-        if (const assets::AlphaSource alpha = alpha_source_of(db, path); alpha != assets::AlphaSource::Input) sources.update("alpha:" + path + (alpha == assets::AlphaSource::None ? "=none" : "=grayscale"));
+        if (pixels.alpha != assets::AlphaSource::Input) sources.update("alpha:" + path + (pixels.alpha == assets::AlphaSource::None ? "=none" : "=grayscale"));
         return true;
     };
 }
@@ -491,11 +502,7 @@ MaterialTextureLoader bake_texture_loader(assets::Database& db, const assets::Te
                 return false;
             }
         }
-        std::vector<std::uint8_t> bytes;
-        if (!platform::read_file(db.checked_file(path), bytes) || !assets::decode_image(bytes, img, ierr)) return false;
-        // as the texture importer applies it
-        if (const assets::AlphaSource alpha = alpha_source_of(db, path); alpha != assets::AlphaSource::Input) assets::apply_alpha_source(img, alpha);
-        return true;
+        return assets::read_texture_pixels(db, path, img, ierr);
     };
 }
 

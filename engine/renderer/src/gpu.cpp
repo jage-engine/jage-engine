@@ -4504,9 +4504,6 @@ assets::SamplerSettings imported_sampler(const std::string& reference, const Mat
 
 void apply_texture_settings(assets::Image& img, const core::json::Value& settings) {
     if (const core::json::Value* s = settings.find("srgb"); s && s->type() == core::json::Type::Bool) img.srgb = s->as_bool() && img.format != assets::PixelFormat::RGBA32F;
-    assets::AlphaSource alpha = assets::AlphaSource::Input;
-    std::string error;
-    if (assets::parse_alpha_source(settings, alpha, error)) assets::apply_alpha_source(img, alpha);
 }
 
 bool texture_import_from_settings(const core::json::Value& settings, MaterialTextureImport& out) {

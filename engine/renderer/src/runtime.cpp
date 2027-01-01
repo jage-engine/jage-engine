@@ -2343,6 +2343,7 @@ struct Renderer::GraphRead {
         };
         core::json::Value queued;
         if (!prepare_graph_material(key, graph_values(snapshot, queued), source->assets_dir, lookup, prepared, {}, source->guids, source)) return;
+        const std::shared_ptr<const GraphGuidMap> guids = source->guids ? source->guids : project_graph_guids(source->assets_dir);
         for (const auto& slot : prepared.textures) {
             const auto& ref = slot.reference;
             std::string path, error;
@@ -2354,8 +2355,7 @@ struct Renderer::GraphRead {
                 if (texture.packed() || texture.kind != assets::TextureFile::Kind::Texture2D) { files.emplace(ref, std::move(texture)); continue; }
                 image = assets::texture_file_image(texture);
             } else {
-                std::vector<std::uint8_t> bytes;
-                if (slot.type != shadergraph::PropertyType::Texture2D || !platform::read_file(path, bytes) || !assets::decode_image(bytes, image, error)) continue;
+                if (slot.type != shadergraph::PropertyType::Texture2D || !read_graph_picture(*guids, ref, path, image, error)) continue;
             }
             const auto srgb = slot.srgb_given ? std::optional<bool>(slot.srgb) : std::nullopt;
             const auto spec = resolve_material_texture_spec(MaterialFamily::Surface, slot.property, nullptr, srgb, true, slot.texture_default, slot.linear);

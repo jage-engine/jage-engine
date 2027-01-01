@@ -211,9 +211,8 @@ ProjectTextureLoaders texture_loaders(assets::Database& db, Renderer* renderer) 
             return assets::load_model_texture(db, reference, img, merr);
         }
         const std::string path = resolve(reference);
-        std::vector<std::uint8_t> bytes;
         std::string ierr;
-        if (path.empty() || path.ends_with(".texture") || !platform::read_file(platform::join(db.assets_dir(), path), bytes) || !assets::decode_image(bytes, img, ierr)) return false;
+        if (path.empty() || path.ends_with(".texture") || !assets::read_texture_pixels(db, path, img, ierr)) return false;
         const auto manifest = db.manifest_snapshot();
         if (const assets::ManifestEntry* me = manifest->find_path(path)) apply_texture_settings(img, me->settings);
         return true;

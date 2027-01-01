@@ -79,6 +79,24 @@ enum class AlphaSource : std::uint8_t { Input = 0, None = 1, GrayScale = 2 };
 void write_alpha_source(AlphaSource source, core::json::Object& import_settings);
 // applies the source to an RGBA8 image (other formats are left as they are)
 void apply_alpha_source(Image& img, AlphaSource source) noexcept;
+// How a texture's pixels come out of its file (manual 10, "The pixels of a texture"); the file stays as it is.
+struct PixelSettings {
+    AlphaSource alpha = AlphaSource::Input;
+    std::string alpha_map;    // "alpha_map": a file beside the picture or below its folder, its red becomes the alpha
+    bool green_down = false;  // "normal_green": "down" for a normal map whose green points to the lower edge
+};
+[[nodiscard]] bool parse_pixel_settings(std::string_view path, const core::json::Value& import_settings, PixelSettings& out, std::string& error);
+// The pixels are more than the file's own with its alpha source: a texture set, an alpha_map, a turned green.
+[[nodiscard]] bool pixels_composed(std::string_view path, const PixelSettings& settings) noexcept;
+// Another file the pixels come from, relative to the texture's folder. Not `content`: only whether it is there counts.
+struct PixelFile { std::string file; bool content = true, present = false; core::Sha256 hash; };
+// The pixels of the texture file `file` whose bytes are `bytes`: every reader that goes past the import takes this one.
+[[nodiscard]] bool decode_texture_pixels(const std::string& file, std::span<const std::uint8_t> bytes, const PixelSettings& settings, Image& out, std::string& error, std::vector<PixelFile>* files = nullptr);
+// The same for a texture of the project with the settings of its entry, from its files; settings that do not read count as none.
+[[nodiscard]] bool read_texture_pixels(const Database& db, std::string_view path, Image& out, std::string& error);
+// What stands for the pixels in a key: the source's hash, of composed pixels their own.
+[[nodiscard]] core::Sha256 pixels_hash(const Image& image);
+[[nodiscard]] core::Sha256 pixels_hash(const AssetRecord& record);
 [[nodiscard]] std::string_view texture_filter_name(TextureFilter f) noexcept;
 [[nodiscard]] std::string_view texture_wrap_name(TextureWrap w) noexcept;
 

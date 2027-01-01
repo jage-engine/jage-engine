@@ -191,6 +191,49 @@ The number of a UV tile (`1001` to `1999`) may stand before or behind the ending
 
 The table is `assets::texture_names()` (`jage/assets/texture_names.hpp`), and `assets::match_texture_name` gives what it says about one file. A texture that an earlier importer took for colour because it did not know the ending has an import key of its own and imports again once. Every other texture keeps its key.
 
+### Texture sets
+
+A texture set, `<name>.textureset.json`, names the files that belong to one material and says what each of them holds. JAGE reads the set and never changes the files it names.
+
+```json
+{"format": "jage-textureset", "version": 1, "name": "Crate", "tool": "", "maps": [
+  {"file": "crate_BaseColor.png", "map": "color"},
+  {"file": "crate_Normal_DirectX.png", "map": "normal", "green": "down"},
+  {"file": "crate_OcclusionRoughnessMetallic.png", "map": "packed", "channels": ["occlusion", "roughness", "metallic", "none"]},
+  {"file": "crate_Height.png", "map": "height"}]}
+```
+
+| Field | What it holds |
+|---|---|
+| `name`, `tool` | the material's name and the program that wrote the maps |
+| `maps` | one entry a file: `file` beside the set or below its folder; `map` one of `color`, `normal`, `metallic`, `roughness`, `smoothness`, `occlusion`, `height`, `emissive`, `opacity`, `packed`, `extra`; for `packed` the `channels` of red, green, blue and alpha (the same names or `none`); for `normal` the direction of `green`, `up` or `down`; for `extra` a `name` |
+| `tile` | `width` and `height` of one repeat in metres |
+| `depth` | `range` in metres for height 0 to 1, and `surface`, the height that lies on the mesh |
+| `second_reading` | `x` and `y` of a second reading in tiles |
+| `sampler` | `filter` `point` for pixel art |
+| `made_with` | the writing program's own record, kept and not read |
+
+A field JAGE does not know stays in the file and is named once in the log. A set with a newer `version` is refused, and the message names both numbers.
+
+As an asset the set is a texture: the mask in JAGE's own order (red metallic, green occlusion, blue height, alpha smoothness), packed when the set is imported. Roughness is turned into smoothness. The mask takes the size of its largest map. A channel that no map gives is metallic 0, occlusion 255, height 128 or smoothness 255.
+
+A file that is in this order already is used as it is, and the set packs nothing. A change of one of the maps packs the mask again.
+
+Two files that claim the same map are not guessed: the set does not import, and its error names both. A height map beside a packed file that holds a height is no such case, it is the same height with more steps.
+
+`assets::group_texture_files` makes the sets of a list of files, one for each folder, name and UV tile. `assets::green_by_height` finds the direction of green from the slopes of a height map, and `texture_set_questions` names what the set cannot decide by itself (`jage/assets/texture_set.hpp`).
+
+### The pixels of a texture
+
+Two import settings let a picture serve a set without a change of its file. Both work on any texture.
+
+- `alpha_map`: a file beside the picture or below its folder. Its red channel, scaled to the picture's size, becomes the picture's alpha.
+- `normal_green`: `down` for a normal map whose green points to the lower edge of the picture. The import turns it. It has no effect on a texture of another role.
+
+Every reader that goes past the import (the loaders of materials, the copies of a shader graph material, the streaming of a scene, the bakes of impostors and HLOD, the thumbnails) takes the pixels from `decode_texture_pixels` (`jage/assets/texture.hpp`), so it sees the same picture as the import.
+
+The key of a derived texture holds the hash of its source file. Where the pixels come from more than that file, which is a texture set, an `alpha_map` or a turned green, the import writes the hash of the pixels into its metadata (`pixels`), and the key holds that hash instead. Every other texture keeps its key and its bytes.
+
 ## Engine reference
 
 `Database::try_published` reads the published record for an asset or the parent of a sub-asset. A busy table or a missing entry before indexing finishes returns false. A completed lookup returns true and a null record for a missing ID. The editor's Why check uses this path without running an import or logging a miss.

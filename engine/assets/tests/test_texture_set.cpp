@@ -1,5 +1,8 @@
 // Texture sets: the table of map names, the set file, the packed mask and the textures its maps become.
+#include <algorithm>
 #include <array>
+#include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -8,13 +11,18 @@
 #include "jage/assets/assets.hpp"
 #include "jage/assets/image.hpp"
 #include "jage/assets/sprite.hpp"
+#include "jage/assets/texture.hpp"
 #include "jage/assets/texture_names.hpp"
+#include "jage/assets/texture_set.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/core/json.hpp"
+#include "jage/jobs/jobs.hpp"
+#include "jage/platform/file.hpp"
 #include "jage/test/test.hpp"
 
 namespace a = jage::assets;
 namespace j = jage::core::json;
+namespace p = jage::platform;
 
 namespace {
 j::Value parse(std::string_view text) {
@@ -36,6 +44,55 @@ a::TextureRole role_before(std::string_view name) {
         {"_data", Data}, {"_lut", Data}, {"_flow", Data}};
     for (const auto& [ending, role] : kBefore) if (stem.ends_with(ending)) return role;
     return Color;
+}
+
+constexpr std::uint32_t kSide = 32;
+using Texel = std::array<std::uint8_t, 4>;
+a::Image picture(const std::function<Texel(std::uint32_t, std::uint32_t)>& at) {
+    a::Image img;
+    img.width = img.height = kSide;
+    img.pixels.resize(std::size_t{kSide} * kSide * 4);
+    for (std::uint32_t y = 0; y < kSide; ++y) for (std::uint32_t x = 0; x < kSide; ++x) std::ranges::copy(at(x, y), img.pixels.begin() + static_cast<std::ptrdiff_t>((std::size_t{y} * kSide + x) * 4));
+    return img;
+}
+std::uint8_t metallic(std::uint32_t x, std::uint32_t) { return x < 8 ? 255 : 10; }
+std::uint8_t roughness(std::uint32_t x, std::uint32_t y) { return static_cast<std::uint8_t>(x * 5 + y); }
+std::uint8_t occlusion(std::uint32_t, std::uint32_t y) { return static_cast<std::uint8_t>(255 - y * 3); }
+// A dome: the slopes of both directions speak.
+std::uint8_t height(std::uint32_t x, std::uint32_t y) {
+    const int dx = static_cast<int>(x) - 16, dy = static_cast<int>(y) - 16;
+    return static_cast<std::uint8_t>(std::max(0, 240 - (dx * dx + dy * dy) / 2));
+}
+Texel normal(std::uint32_t x, std::uint32_t y, bool up) {
+    const auto h = [](std::uint32_t at_x, std::uint32_t at_y) { return static_cast<int>(height(std::min(at_x, kSide - 1), std::min(at_y, kSide - 1))); };
+    const int right = h(x == 0 ? 0 : x - 1, y) - h(x + 1, y), above = h(x, y + 1) - h(x, y == 0 ? 0 : y - 1);
+    return {static_cast<std::uint8_t>(128 + right * 2), static_cast<std::uint8_t>(up ? 128 + above * 2 : 127 - above * 2), 220, 255};
+}
+a::Image grey(std::uint8_t (*of)(std::uint32_t, std::uint32_t)) {
+    return picture([of](std::uint32_t x, std::uint32_t y) { const std::uint8_t v = of(x, y); return Texel{v, v, v, 255}; });
+}
+struct Project {
+    explicit Project(const char* name) : dir(name, false), root(dir.path()) { jage::jobs::start(); JAGE_CHECK(p::create_directories(p::join(root, "assets/crate"))); }
+    ~Project() { jage::jobs::stop(); }
+    void put(const std::string& file, const a::Image& img) const { JAGE_CHECK(p::write_file(p::join(root, "assets/crate/" + file), a::encode_png(img))); }
+    void put(const std::string& file, const std::string& text) const { JAGE_CHECK(p::write_text(p::join(root, "assets/crate/" + file), text)); }
+    jage::test::TempDir dir;
+    std::string root;
+};
+// The set that dropped files of these names make, its folder the crate's.
+a::TextureSet set_of(const std::vector<std::string>& files) {
+    a::register_basic_importers();
+    std::vector<std::string> paths, folders, left;
+    for (const std::string& f : files) paths.push_back("crate/" + f);
+    const std::vector<a::TextureSet> sets = a::group_texture_files(paths, folders, left);
+    JAGE_CHECK(sets.size() == 1 && left.empty() && folders.size() == 1 && folders[0] == "crate");
+    return sets.empty() ? a::TextureSet{} : sets.front();
+}
+std::vector<std::uint8_t> imported(const a::Database& db, std::string_view path, a::TextureRole& role) {
+    a::Image img;
+    const auto r = db.find_path(path);
+    JAGE_CHECK(r != nullptr && r->kind == a::Kind::Texture && a::read_texture_image(db, r->id, img, role));
+    return img.pixels;
 }
 }  // namespace
 
@@ -82,4 +139,102 @@ JAGE_TEST(texture_names, only_a_texture_whose_role_changed_gets_a_new_import_key
         ++(other ? changed : kept);
     }
     JAGE_CHECK(changed > 0 && kept > 0);
+}
+
+// Six files with the names of a painting program, the same maps in one packed file, and the mask a person packs by hand are the same mask.
+JAGE_TEST(texture_sets, maps_of_their_own_and_packed_ones_give_the_mask_packed_by_hand) {
+    const Project project("assets-set");
+    project.put("crate_BaseColor.png", grey(&occlusion));
+    project.put("crate_Normal_OpenGL.png", picture([](std::uint32_t x, std::uint32_t y) { return normal(x, y, true); }));
+    project.put("crate_Metallic.png", grey(&metallic));
+    project.put("crate_Roughness.png", grey(&roughness));
+    project.put("crate_AmbientOcclusion.png", grey(&occlusion));
+    project.put("crate_Height.png", grey(&height));
+    project.put("packed_OcclusionRoughnessMetallic.png", picture([](std::uint32_t x, std::uint32_t y) { return Texel{occlusion(x, y), roughness(x, y), metallic(x, y), 255}; }));
+    project.put("packed_Height.png", grey(&height));
+    const a::Image by_hand = picture([](std::uint32_t x, std::uint32_t y) { return Texel{metallic(x, y), occlusion(x, y), height(x, y), static_cast<std::uint8_t>(255 - roughness(x, y))}; });
+    project.put("hand_mask.png", by_hand);
+    project.put("crate.textureset.json", a::texture_set_json(set_of({"crate_BaseColor.png", "crate_Normal_OpenGL.png", "crate_Metallic.png", "crate_Roughness.png", "crate_AmbientOcclusion.png", "crate_Height.png"})));
+    project.put("packed.textureset.json", a::texture_set_json(set_of({"packed_OcclusionRoughnessMetallic.png", "packed_Height.png"})));
+    a::Database db(project.root);
+    JAGE_CHECK(db.open());
+    db.scan();
+    a::TextureRole role{};
+    JAGE_CHECK(imported(db, "crate/crate.textureset.json", role) == by_hand.pixels && role == a::TextureRole::Mask);
+    JAGE_CHECK(imported(db, "crate/packed.textureset.json", role) == by_hand.pixels);
+    // a file in the engine's own order is taken as it is
+    JAGE_CHECK(a::plan_mask(set_of({"hand_mask.png"})).ready.has_value() && !a::plan_mask(set_of({"packed_OcclusionRoughnessMetallic.png"})).ready);
+    // another picture of a source map packs the mask again
+    project.put("crate_Roughness.png", grey(&metallic));
+    db.scan(a::ScanMode::Verify);
+    JAGE_CHECK(imported(db, "crate/crate.textureset.json", role) != by_hand.pixels);
+}
+
+JAGE_TEST(texture_sets, a_normal_map_with_green_down_is_found_by_the_height_and_turned) {
+    const a::Image up = picture([](std::uint32_t x, std::uint32_t y) { return normal(x, y, true); }), down = picture([](std::uint32_t x, std::uint32_t y) { return normal(x, y, false); });
+    a::Image sunk = grey(&height);
+    for (std::uint8_t& v : sunk.pixels) v = static_cast<std::uint8_t>(255 - v);
+    const a::Image flat = picture([](std::uint32_t, std::uint32_t) { return Texel{128, 128, 255, 255}; });
+    JAGE_CHECK(a::green_by_height(up, grey(&height)) == a::NormalGreen::Up && a::green_by_height(down, grey(&height)) == a::NormalGreen::Down);
+    JAGE_CHECK(a::green_by_height(up, sunk) == a::NormalGreen::Up && a::green_by_height(down, sunk) == a::NormalGreen::Down);
+    JAGE_CHECK(a::green_by_height(flat, grey(&height)) == a::NormalGreen::Unknown);
+
+    const Project project("assets-set-green");
+    project.put("crate_Normal.png", down);
+    project.put("crate_BaseColor.png", grey(&occlusion));
+    project.put("crate_Opacity.png", grey(&metallic));
+    a::Database db(project.root);
+    JAGE_CHECK(db.open());
+    db.scan();
+    const auto colour = db.find_path("crate/crate_BaseColor.png"), turned = db.find_path("crate/crate_Normal.png");
+    JAGE_CHECK(colour != nullptr && turned != nullptr);
+    if (colour == nullptr || turned == nullptr) return;
+    JAGE_CHECK(db.set_entry_settings(turned->id, parse(R"({"normal_green": "down"})")) && db.set_entry_settings(colour->id, parse(R"({"alpha_map": "crate_Opacity.png"})")));
+    db.scan();
+    a::TextureRole role{};
+    JAGE_CHECK(imported(db, "crate/crate_Normal.png", role) == up.pixels);
+    const std::vector<std::uint8_t> cut = imported(db, "crate/crate_BaseColor.png", role);
+    JAGE_CHECK(cut.size() == std::size_t{kSide} * kSide * 4 && cut[3] == 255 && cut[20 * 4 + 3] == 10 && cut[0] == occlusion(0, 0));
+}
+
+JAGE_TEST(texture_sets, two_files_of_one_map_are_named_and_wait_for_an_answer) {
+    const Project project("assets-set-claim");
+    project.put("crate_Roughness.png", grey(&roughness));
+    project.put("crate_Rough.png", grey(&metallic));
+    a::TextureSet set = set_of({"crate_Roughness.png", "crate_Rough.png"});
+    const std::vector<std::string> questions = a::texture_set_questions(set);
+    JAGE_CHECK(questions.size() == 1 && questions[0].find("crate_Roughness.png and crate_Rough.png") != std::string::npos);
+    project.put("crate.textureset.json", a::texture_set_json(set));
+    a::Database db(project.root);
+    JAGE_CHECK(db.open());
+    db.scan();
+    const auto r = db.find_path("crate/crate.textureset.json");
+    JAGE_CHECK(r != nullptr && !r->imported && r->error.find(questions[0]) != std::string::npos);
+    // a normal map that does not say where green points asks as well, a height beside a mask that holds it does not
+    JAGE_CHECK(a::texture_set_questions(set_of({"crate_Normal.png"})).size() == 1 && a::texture_set_questions(set_of({"crate_mask.png", "crate_height.png"})).empty());
+}
+
+JAGE_TEST(texture_sets, two_sets_and_three_uv_tiles_are_five_sets) {
+    a::register_basic_importers();
+    std::vector<std::string> folders, left;
+    const std::vector<std::string> paths = {"a/Lid_BaseColor.png", "a/Lid_Normal_OpenGL.png", "a/Body_Roughness.1024.png", "a/body_BaseColor.1024.png", "a/Wall_BaseColor.1001.png", "a/Wall_1002_BaseColor.png",
+                                            "a/Wall_BaseColor.1003.png", "a/Wall_Height.1003.png", "a/Lid.png", "a/Leaf_Alpha.png", "a/photo.png", "a/notes.txt"};
+    const std::vector<a::TextureSet> sets = a::group_texture_files(paths, folders, left);
+    std::vector<std::string> names;
+    for (const a::TextureSet& s : sets) names.push_back(s.name + ":" + std::to_string(s.maps.size()));
+    JAGE_CHECK(names == std::vector<std::string>({"Lid:3", "Body:2", "Wall_1001:1", "Wall_1002:1", "Wall_1003:2"}));
+    std::ranges::sort(left);
+    JAGE_CHECK(left == std::vector<std::string>({"a/Leaf_Alpha.png", "a/notes.txt", "a/photo.png"}));
+}
+
+JAGE_TEST(texture_sets, the_file_keeps_what_it_does_not_know_and_refuses_a_newer_version) {
+    const std::string text = R"({"format": "jage-textureset", "version": 1, "name": "Bark", "tool": "jage-texturegraph", "maps": [{"file": "bark_mask.png", "map": "packed", "channels": ["metallic", "occlusion", "height", "smoothness"], "later": 3}],
+        "tile": {"width": 1.2, "height": 2.4}, "depth": {"range": 0.036, "surface": 0.7}, "second_reading": {"x": 3, "y": 5}, "sampler": {"filter": "point"}, "made_with": {"key": "k", "seed": 7}, "glow": true})";
+    a::TextureSet set, again;
+    std::string error;
+    JAGE_CHECK(a::parse_texture_set(text, set, error) && set.unknown == std::vector<std::string>({"glow", "maps.later"}));
+    JAGE_CHECK(set.tile && (*set.tile)[1] == 2.4 && set.depth && (*set.depth)[0] == 0.036 && set.second_reading && (*set.second_reading)[0] == 3 && set.point_filter && a::plan_mask(set).ready);
+    JAGE_CHECK(a::parse_texture_set(a::texture_set_json(set), again, error) && j::write(again.document) == j::write(set.document));
+    JAGE_CHECK(!a::parse_texture_set(R"({"format": "jage-textureset", "version": 2, "name": "Bark", "maps": []})", again, error) && error.find("version 2") != std::string::npos && error.find("version 1") != std::string::npos);
+    JAGE_CHECK(!a::parse_texture_set(R"({"format": "jage-textureset", "version": 1, "name": "Bark", "maps": [{"file": "../x.png", "map": "color"}]})", again, error));
 }

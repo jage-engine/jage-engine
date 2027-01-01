@@ -1533,7 +1533,7 @@ using MaterialTextureImportLoader = std::function<bool(const std::string& refere
 [[nodiscard]] assets::SamplerSettings imported_sampler(const std::string& reference, const MaterialTextureImportLoader& load_import);
 // Loads a texture file (.texture: 2D, 3D or cube texels with their sampler state); false when the reference names none.
 using MaterialTextureAssetLoader = std::function<bool(const std::string& reference, assets::TextureFile& out)>;
-// An image's import settings as a loader applies them (manual chapter 10): colour space of non-float images, alpha source.
+// The colour space of a loaded picture that is not floating point (manual chapter 10); its pixels come from assets::read_texture_pixels.
 void apply_texture_settings(assets::Image& img, const core::json::Value& settings);
 // The material-side import settings (mips, normal role, colour space, sampler, desktop Max Size); false on a malformed key.
 [[nodiscard]] bool texture_import_from_settings(const core::json::Value& settings, MaterialTextureImport& out);

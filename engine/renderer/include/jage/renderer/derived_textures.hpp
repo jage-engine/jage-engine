@@ -75,7 +75,7 @@ struct DerivedTexturePlan {
     std::string model_image;      // "<image>" or "<image>@<mq>,<rq>[,gray]"
     std::string assets_dir;       // project assets dir for thread-safe model image reads on jobs
     std::shared_ptr<const assets::Model> model;  // held model intermediate so derivation jobs never re-read it
-    assets::AlphaSource alpha = assets::AlphaSource::Input;  // the source's alpha source (an intermediate has it applied)
+    assets::PixelSettings pixels;  // how the pixels come out of the source (an intermediate has it applied)
     core::Sha256 input, key;      // the image's key (content hash, profile, importer version, settings, role) as a relaxed key, the derivation's key
     assets::TextureRole role = assets::TextureRole::Color;
     bool srgb = true;
@@ -135,7 +135,7 @@ struct TerrainSlicePlan {
     bool from_source = false;
     bool is_solid = false;
     std::uint8_t solid_rgba[4]{};
-    assets::AlphaSource alpha = assets::AlphaSource::Input;
+    assets::PixelSettings pixels;
     std::uint8_t channels = 4;
     std::uint32_t array_w = 0, array_h = 0;
     rhi::Format array_format = rhi::Format::RGBA8Unorm;

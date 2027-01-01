@@ -42,6 +42,8 @@ struct PreparedTerrainGraph {
 // Maps the id (16 hex) and legacy_id of each manifest entry to its file path under `assets_dir` for guid: graph references. Without the
 // entries whose file name says picture, model, sound, film or font: no graph and no shader text.
 [[nodiscard]] GraphGuidMap graph_guid_map(const assets::Manifest& manifest, std::string_view assets_dir);
+// The picture a graph's material names by `reference`, from `file`, with the pixels its import makes.
+[[nodiscard]] bool read_graph_picture(const GraphGuidMap& project, std::string_view reference, const std::string& file, assets::Image& out, std::string& error);
 // The map of the assets.manifest.json beside `assets_dir` (in its parent folder), empty when none exists. One for the process, any thread:
 // the manifest is read again only once its file changed, or each time where the file's times cannot show that (platform::read_holds).
 [[nodiscard]] std::shared_ptr<const GraphGuidMap> project_graph_guids(std::string_view assets_dir);

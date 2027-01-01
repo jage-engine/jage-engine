@@ -2856,6 +2856,32 @@ JAGE_TEST(runtime, a_copy_of_a_shader_graph_material_keeps_its_graph_and_takes_i
     JAGE_CHECK(renderer.graph_material_asset(kAsset)->get_float("_DepthFade", round) && round == 0.5f);
 }
 
+// Bug: a copy of a shader graph material read a normal map whose green points down as if it pointed up.
+JAGE_TEST(runtime, a_picture_of_a_shader_graph_copy_has_the_pixels_of_its_import) {
+    const jage::test::TempDir dir("runtime-graph-picture", false);
+    const std::string assets_dir = p::join(dir.path(), "assets"), file = p::join(assets_dir, "rock_normal.png");
+    jage::assets::Image bump;
+    bump.width = bump.height = 4;
+    bump.pixels.assign(std::size_t{4} * 4 * 4, 255);
+    for (std::size_t i = 0; i < bump.pixels.size(); i += 4) { bump.pixels[i] = 128; bump.pixels[i + 1] = 55; }
+    jage::assets::Manifest manifest;
+    jage::assets::ManifestEntry entry;
+    entry.id = jage::assets::AssetId::random();
+    entry.path = "rock_normal.png";
+    entry.settings = jage::core::json::Value(jage::core::json::Object{{"normal_green", jage::core::json::Value("down")}});
+    (void)manifest.add(entry);
+    JAGE_CHECK(p::create_directories(assets_dir) && p::write_file(file, jage::assets::encode_png(bump)));
+    jage::assets::Image seen;
+    std::string error;
+    JAGE_CHECK(rn::read_graph_picture(rn::graph_guid_map(manifest, assets_dir), "rock_normal.png", file, seen, error) && seen.pixels.size() == bump.pixels.size() && seen.pixels[1] == 200);
+    // the same picture as the opacity of itself, and an opacity map that did not ship
+    rn::GraphGuidMap opacity;
+    opacity.pixels["rock_normal.png"].alpha_map = "rock_normal.png";
+    JAGE_CHECK(rn::read_graph_picture(opacity, "rock_normal.png", file, seen, error) && seen.pixels[3] == 128);
+    opacity.pixels["rock_normal.png"].alpha_map = "gone.png";
+    JAGE_CHECK(rn::read_graph_picture(opacity, "rock_normal.png", file, seen, error) && seen.pixels[3] == 255);
+}
+
 // A value write on a shader graph copy goes into its property block; the queue, a keyword or a texture records it again.
 JAGE_TEST(runtime, a_value_write_on_a_shader_graph_copy_updates_its_block_without_a_new_record) {
     std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("runtime-tests", true);

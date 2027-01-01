@@ -1,6 +1,8 @@
 // The table of map names and the match of a file name against it. source: own, manual 10 "Names of maps"
 #include "jage/assets/texture_names.hpp"
 
+#include "jage/assets/texture_set.hpp"
+
 namespace jage::assets {
 namespace {
 using enum TextureMap;
@@ -119,6 +121,7 @@ bool texture_name_was_color(std::string_view path) noexcept {
 }
 
 TextureRole detect_role(std::string_view filename) noexcept {
+    if (is_texture_set_path(filename)) return TextureRole::Mask;
     const TextureNameMatch m = match_texture_name(filename);
     return m.name != nullptr ? m.name->role : TextureRole::Color;
 }
