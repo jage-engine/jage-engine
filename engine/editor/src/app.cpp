@@ -675,9 +675,7 @@ void EditorApp::project_changed() {
     // a world the preferences open is checked in the background: its open makes its document active
     {
         const CallerMarksScope as_opener(session_.opened_by());
-        if (session_.active() == nullptr && !session_.world_checking())
-            for (const scene::DocumentEntry& d : session_.project()->documents())
-                if (d.boot) { if (session_.open_scene(d.name, error) == nullptr && !session_.open_when_free(d.name)) session_.log(core::Severity::Warning, "editor", error); break; }
+        session_.open_start_scene();
         session_.stream_active_world(first);
     }
     // the template a project was created from places the camera once and stays in its preferences

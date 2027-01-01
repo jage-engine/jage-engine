@@ -443,6 +443,8 @@ jage mcp --project .
 jage mcp --project . --allow-read ../references
 ```
 
+The project opens as in the editor, with its start scene active, so the assistant can start Play at once. The folder may be relative to the one you start in.
+
 | Folder | The assistant may |
 |---|---|
 | The project | Read and write |

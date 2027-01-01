@@ -247,9 +247,10 @@ int cmd_mcp(std::span<const std::string_view> args) {
     platform::ProtocolOutput answers;  // before the project opens, whose code may print
     if (!answers.take()) core::emit(core::Severity::Warning, "editor", "jage mcp: standard output could not be kept for the answers alone, so what a tool prints may stand between them");
     if (allowance.no_code) s.project_code = false;
+    s.opens_start_scene = true;
     if (!project.empty()) {
         s.pin_command = "mcp";
-        if (!s.open_project(project, error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
+        if (!s.open_project(platform::absolute_path(project), error)) { std::fprintf(stderr, "%s\n", error.c_str()); return 1; }
     }
     return serve_mcp_stdio(s, answers, docs, std::move(allowance));
 }

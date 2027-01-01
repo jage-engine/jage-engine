@@ -1,5 +1,6 @@
 """cli.mcp_stream: `jage mcp` writes its answers to standard output and nothing else, whatever a tool prints, and a tool's text stands in its answer
-(manual 14, "The answer of a cli.* tool"). Usage: mcp_stream.py <jage>."""
+(manual 14, "The answer of a cli.* tool"). A project opens the same by a relative and an absolute path: its start scene is active, Play starts, and the
+folders of a project nobody scanned are known. Usage: mcp_stream.py <jage>."""
 import json
 import os
 import pathlib
@@ -59,6 +60,26 @@ with temp_dir("mcp-stream") as work:
         findings.append(f"cli.report refused the text: {texts[5]}")
     if texts[6].get("exit_code") != 0:
         findings.append(f"cli.quality refused the setting: {texts[6]}")
+
+with temp_dir("mcp-project") as work:
+    root = pathlib.Path(work)
+    for given in ("Relative", str(root / "Absolute")):
+        made = subprocess.run([jage, "new", pathlib.Path(given).name, "--folder", given, "--template", "empty"], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root, timeout=240)
+        if made.returncode != 0:
+            findings.append(f"jage new {given} ends with {made.returncode}: {made.stderr[-600:]}")
+            continue
+        models = root / given / "assets" / "models"
+        models.mkdir(parents=True)
+        (models / "notes.txt").write_text("a source\n", encoding="utf-8")
+        steps = [("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "cli.mcp_stream", "version": "1"}}),
+                 *(("tools/call", {"name": name, "arguments": args}) for name, args in (("asset.view", {"folder": "models"}), ("play.start", {}), ("play.stop", {})))]
+        lines = [json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": p}) for i, (m, p) in enumerate(steps)]
+        run = subprocess.run([jage, "mcp", "--project", given], input="\n".join(lines) + "\n", capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root,
+                             env=dict(os.environ, JAGE_BATCH="1"), timeout=480)
+        results = {m["id"]: m.get("result", {}) for m in map(json.loads, run.stdout.splitlines()) if "id" in m}
+        for i, (_, params) in enumerate(steps[1:], start=1):
+            if results.get(i, {"isError": True}).get("isError"):
+                findings.append(f"jage mcp --project {given}: {params['name']} fails: {results.get(i)} {run.stderr[-600:]}")
 
 for finding in findings:
     print("cli.mcp_stream: " + finding)

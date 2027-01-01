@@ -302,7 +302,19 @@ constexpr CommandParam kView[] = {
     {"thumbnails", "bool", "pictures instead of rows", false},
     {"thumb", "number", "a picture's size in points, 48 to 192", false},
     {"tree_width", "number", "the folder tree's width in points, 80 to 800", false}};
+// A session without frames has no pass that lists a project nobody scanned before.
+void list_unscanned(Session& s) {
+    if (s.frame_loop || s.assets() == nullptr || !s.assets()->records().empty()) return;
+    const auto hold = s.asset_lock();
+    const bool started = jobs::started();
+    if (!started) jobs::start();
+    s.assets()->scan();
+    if (!s.assets()->save()) s.log(core::Severity::Warning, "assets", "cannot write the asset manifest");
+    if (!started) jobs::stop();
+}
+
 CommandResult asset_view_set(Session& s, const CommandArgs& a) {
+    list_unscanned(s);
     AssetView v = asset_view(s);
     const AssetIndex& index = asset_index(s);
     if (a.get("folder") != nullptr) {
@@ -336,6 +348,7 @@ constexpr CommandParam kList[] = {
     {"descending", "bool", "the sort runs downwards", false}};
 CommandResult asset_list(Session& s, const CommandArgs& a) {
     if (s.assets() == nullptr) return CommandResult::fail("no asset database");
+    list_unscanned(s);
     AssetSort sort = AssetSort::Name;
     if (a.get("sort") != nullptr && !parse_asset_sort(a.str("sort"), sort)) return CommandResult::fail("sort is name, type, date or size");
     const AssetIndex& index = asset_index(s);
