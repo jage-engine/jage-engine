@@ -43,6 +43,9 @@ def station_game(engine, root):
         return result.stdout
 
     run("new", "RailTrip", "--folder", game)
+    project = json.loads((game / "project.json").read_bytes())
+    project["documents"] = []
+    save(game / "project.json", project)
     roads = game / "roads"
     roads.mkdir(exist_ok=True)
     network = roads / "station.network.json"
