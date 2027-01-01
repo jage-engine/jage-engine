@@ -1313,8 +1313,10 @@ class Session:
         "Drag Light Gizmo Handle: drags a selected light gizmo handle (range, spot_angle or spot_blend) in one undo step (editor command gizmo.light.drag)"
     def gizmo_light_pick(self, *, x: float, y: float, width: float | None = None, height: float | None = None) -> dict[str, Any]:
         "Pick Light Gizmo Handle: returns the selected light gizmo handle under a Scene view point in points (editor command gizmo.light.pick)"
+    def gizmo_list(self, *, entity: str | None = None, type: str | None = None, scene: str | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
+        "List Scene Gizmos: lists the Scene view primitives, owners and pickability before rasterisation (editor command gizmo.list)"
     def gizmo_pick(self, *, x: float, y: float, width: float | None = None, height: float | None = None, tolerance: float | None = None) -> dict[str, Any]:
-        "Pick Gizmo Handle: the handle under a viewport point, the active tool's first, then a selected audio zone's or audio portal's or the audition listener's, with the gizmo's origin on screen and world size (editor command gizmo.pick)"
+        "Pick Gizmo Handle: the handle under a viewport point with its origin and world size, or the entity of a pickable Scene gizmo (editor command gizmo.pick)"
     def help_about(self) -> dict[str, Any]:
         "About JAGE Engine: shows the engine's name, version and build with a button that copies them, the lines jage version prints; text in the answer holds them (editor command help.about)"
     def help_commands(self) -> dict[str, Any]:

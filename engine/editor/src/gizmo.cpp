@@ -1774,8 +1774,26 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     const float w = static_cast<float>(a.num("width", static_cast<double>(static_cast<float>(view.width()) / view.scale()))), h = static_cast<float>(a.num("height", static_cast<double>(static_cast<float>(view.height()) / view.scale())));
     if (a.get("x") == nullptr || a.get("y") == nullptr) return CommandResult::fail("x and y name the point");
     const GizmoFrame f = gizmo_frame(s, w, h);
-    if (!f.valid) return CommandResult::fail("no gizmo: select an entity with a Transform and pick the move, rotate, scale, rect or transform tool, select one AudioZone or AudioPortal, or start the audition");
-    const GizmoHandle hit = gizmo_pick(s, f, w, h, static_cast<float>(a.num("x")), static_cast<float>(a.num("y")), static_cast<float>(a.num("tolerance", static_cast<double>(kGizmoTolerance))));
+    const auto x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
+    const GizmoHandle hit = f.valid ? gizmo_pick(s, f, w, h, x, y, static_cast<float>(a.num("tolerance", static_cast<double>(kGizmoTolerance)))) : GizmoHandle::None;
+    if (hit == GizmoHandle::None && !s.client_beside() && w > 0 && h > 0 && x >= 0 && x < w && y >= 0 && y < h) {
+        std::vector<std::uint32_t> words;
+        std::uint32_t one = 1, high = 1;
+        std::string error;
+        if (!s.in_window() && w * view.scale() <= 8192 && h * view.scale() <= 8192)
+            view.set_size(static_cast<std::uint32_t>(w * view.scale()), static_cast<std::uint32_t>(h * view.scale()));
+        const auto px = static_cast<std::uint32_t>(x/w * static_cast<float>(view.width()));
+        const auto py = static_cast<std::uint32_t>(y/h * static_cast<float>(view.height()));
+        if (view.read_ids(px, py, one, high, words, error) && !words.empty() && (words[0] & 0x80000000u)) {
+            std::vector<scene::LocalId> hits;
+            std::string document, opening;
+            if (view.resolve_ids(view.drawn_entities(words), hits, false, document, &opening) && !hits.empty()) {
+                return CommandResult::success(Value(Object{{"handle", Value("none")}, {"entity", Value(hits.front().str())}, {"document", Value(document)}}));
+            }
+        }
+        if (!f.valid && !error.empty()) return CommandResult::fail(error);
+    }
+    if (!f.valid) return CommandResult::fail("no gizmo here: pick a visible primitive or select an entity with a handle");
     float ox = 0, oy = 0;
     (void)project(s, w, h, v3(f.origin), ox, oy);
     Object o;
@@ -2164,7 +2182,7 @@ constexpr CommandParam kScale[] = {{"x", "number", "factor along the frame's x (
     {"ids", "array", "entities (default: the selection)", false}, {"space", "string", "global or local (view.space)", false}, {"pivot", "string", "pivot or center (view.pivot)", false}};
 }  // namespace
 
-JAGE_EDITOR_COMMAND("gizmo.pick", "Pick Gizmo Handle", "View", "", "the handle under a viewport point, the active tool's first, then a selected audio zone's or audio portal's or the audition listener's, with the gizmo's origin on screen and world size", kGizmoPick, &gizmo_pick_command, true, true, false, None);
+JAGE_EDITOR_COMMAND("gizmo.pick", "Pick Gizmo Handle", "View", "", "the handle under a viewport point with its origin and world size, or the entity of a pickable Scene gizmo", kGizmoPick, &gizmo_pick_command, true, true, false, None);
 JAGE_EDITOR_COMMAND("gizmo.drag", "Drag Gizmo Handle", "View", "", "drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a zone handle sets the zone's size or radius, a portal edge the portal's size", kGizmoDrag, &gizmo_drag_command, true, true, false, None);
 JAGE_EDITOR_COMMAND("transform.move", "Move By", "Entity", "", "moves the entities by metres along the world or the primary's axes; one undo step", kMove, &transform_move, true, true, true, None);
 JAGE_EDITOR_COMMAND("transform.drop", "Drop to Ground", "Entity", "End", "sets the entities down onto the mesh, greybox, terrain, water or collider below them, optionally aligned to the surface normal; one undo step", kDropDown, &transform_drop, true, true, true, None);

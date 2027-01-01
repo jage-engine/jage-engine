@@ -1,0 +1,66 @@
+#pragma once
+#include <string>
+#include <vector>
+
+#include "jage/editor/audio_environment.hpp"
+#include "jage/editor/gizmos.hpp"
+#include "jage/editor/viewport.hpp"
+
+namespace jage::editor {
+
+struct GizmoInstance {
+    scene::Mat4 world;
+    scene::LocalId id;
+    std::uint64_t entity = 0;
+    std::string_view type{};
+    std::uint8_t flags = 0;
+    bool visible = false;
+    float radius = 0;
+    float padding = 0;
+};
+
+struct GizmoBatch {
+    std::vector<GizmoPrimitive> primitives;
+    std::vector<GizmoInstance> instances;
+    std::vector<char> text;
+    std::string_view drawer;
+    float max_distance = 0;
+    bool labels = false;
+    std::uint64_t revision = 0;
+    void clear();
+    void bounds();
+    void cull(const Camera& camera, float width, float height);
+    [[nodiscard]] std::string_view label(const GizmoPrimitive& p) const { return {text.data() + p.first, p.size}; }
+};
+
+// Adapts the built-in drawers that construct points in world axes.
+struct GizmoRecorder {
+    Session& s;
+    GizmoBatch& batch;
+    const scene::Document& doc;
+    scene::LocalId id{};
+    std::string_view type{};
+    std::uint32_t row = UINT32_MAX;
+    void begin(scene::LocalId owner, std::string_view component);
+    void add(GizmoKind kind, schema::Vec3 a, schema::Vec3 b, schema::Vec3 c, float width, ui::Color color,
+             std::uint32_t first = 0, std::uint32_t size = 0);
+};
+
+struct GizmoBatches {
+    Camera camera;
+    std::vector<GizmoBatch*> drawn;
+    AudioOverlay audio;
+    std::uint64_t rebuilds = 0;
+    bool outline = false;
+};
+
+const GizmoBatches& collect_gizmos(Session& s, float width, float height, const Camera* from = nullptr);
+void record_helpers(GizmoRecorder& record, bool& follows_camera);
+void record_brushes(GizmoRecorder& record);
+void record_components(GizmoRecorder& record, bool wires, const Camera& camera);
+void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels);
+void paint_light_controls(Session& s, ui::DrawList& out, const ui::Rect& rect);
+void paint_component_badge(ui::DrawList& out, const GizmoPrimitive& icon, float x, float y, bool selected);
+ui::Color gizmo_color(std::uint32_t rgba);
+
+}  // namespace jage::editor

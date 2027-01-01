@@ -8,7 +8,10 @@
 #include "jage/core/json.hpp"
 #include "jage/editor/app.hpp"
 #include "jage/editor/commands.hpp"
+#include "gizmo_batches.hpp"
 #include "jage/editor/gizmos.hpp"
+#include "jage/renderer/test_scene.hpp"
+#include "jage/test/reference.hpp"
 #include "jage/editor/mcp.hpp"
 #include "jage/editor/menus.hpp"
 #include "jage/editor/scene_gizmos.hpp"
@@ -704,5 +707,109 @@ JAGE_TEST(scene_gizmos, a_drawer_counts_overflow_and_writes_shapes_and_text_into
         JAGE_CHECK(w.fits() && count > 200 && !w.mesh(corners, std::array<std::uint32_t, 3>{0, 1, 8}, fill) && w.count == count);
         for (std::size_t i = 0; i < count; ++i)
             JAGE_CHECK(shapes[i].kind == (fill == ed::GizmoFill::Wire ? ed::GizmoKind::Line : ed::GizmoKind::Triangle));
+    }
+}
+
+namespace {
+void draw_meter(const ed::GizmoChunk& chunk, ed::GizmoWriter& w) {
+    if (chunk.stride != sizeof(jage::renderer::Light)) return;
+    const auto* lights = static_cast<const jage::renderer::Light*>(chunk.components);
+    for (std::uint32_t i = 0; i < chunk.count; ++i) {
+        if (lights[i].range != 12.375f || !(chunk.flags[i] & ed::GizmoVisible)) continue;
+        w.row = i;
+        w.pickable = 1;
+        w.width = 3;
+        w.rgba = 0xff4090ff;
+        w.line({-1, 0, 0}, {1, 0, 0});
+        w.triangle({1, -0.2f, 0}, {1.25f, 0, 0}, {1, 0.2f, 0});
+        w.label({0, 0.3f, 0}, "Length");
+    }
+}
+const jage::core::Registration<ed::GizmoDrawer> meter_drawer(ed::gizmo_drawers, {"Meter", "Light", &draw_meter, 15});
+}  // namespace
+
+JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuild_changed_chunks) {
+    GizmoFixture f("list");
+    const auto lamp = f.add_entity("Meter", {0, 0, 0});
+    f.add_comp(lamp, "Light");
+    f.set_prop(lamp, "Light", "range", num(12.375f));
+    JAGE_CHECK(f.s.run("selection.clear").ok);
+    const auto list = [&] {
+        auto result = f.s.run("gizmo.list", obj({{"entity", j::Value(lamp.str())}, {"type", j::Value("Light")}, {"scene", j::Value("main")}}));
+        JAGE_CHECK(result.ok && result.value.find("primitives"));
+        j::Array own;
+        if (result.ok) for (const auto& item : result.value.find("primitives")->as_array())
+            if (item.find("drawer")->as_string() == "Meter") own.push_back(item);
+        return own;
+    };
+    const auto first = list();
+    JAGE_CHECK(first.size() == 3);
+    if (first.size() != 3) return;
+    JAGE_CHECK(first[0].find("pickable")->as_bool() && first[0].find("width")->as_double() == 3);
+    JAGE_CHECK(first[1].find("kind")->as_string() == "triangle" && first[2].find("text")->as_string() == "Length");
+    const auto builds = ed::collect_gizmos(f.s, kW, kH).rebuilds;
+    JAGE_CHECK(list().size() == 3 && ed::collect_gizmos(f.s, kW, kH).rebuilds == builds);
+    f.set_prop(lamp, "Transform", "position", vec({2, 0, 0}));
+    const auto moved = list();
+    JAGE_CHECK(moved.size() == 3 && near(moved[0].find("a")->as_array()[0].as_double(), 1));
+    JAGE_CHECK(ed::collect_gizmos(f.s, kW, kH).rebuilds == builds);
+    f.set_prop(lamp, "Transform", "position", vec({0, 0, -50}));
+    JAGE_CHECK(list().empty());
+    f.select(lamp);
+    JAGE_CHECK(list().size() == 3 && ed::collect_gizmos(f.s, kW, kH).rebuilds > builds);
+    f.set_prop(lamp, "Light", "range", num(5));
+    JAGE_CHECK(list().empty());
+    JAGE_CHECK(!f.s.run("gizmo.list", obj({{"entity", j::Value("bad")}})).ok);
+    JAGE_CHECK(!f.s.run("gizmo.list", obj({{"scene", j::Value("not-open")}})).ok);
+}
+
+JAGE_TEST(scene_gizmos, a_pickable_line_writes_the_owner_at_both_pixel_scales) {
+    if (!jage::test::require_native_backend("the Scene gizmo id target")) return;
+    GizmoFixture f("ids");
+    const auto lamp = f.add_entity("Meter", {0, 0, 0});
+    f.add_comp(lamp, "Light");
+    f.set_prop(lamp, "Light", "range", num(12.375f));
+    JAGE_CHECK(f.s.run("selection.clear").ok);
+    ed::set_scene_gizmo_icons_visible(f.s, false);
+    auto& view = ed::scene_view(f.s);
+    for (const float scale : {1.0f, 2.0f}) {
+        view.set_scale(scale);
+        view.set_size(static_cast<std::uint32_t>(480*scale), static_cast<std::uint32_t>(300*scale));
+        float x = 0, y = 0, d = 0;
+        const float at[3] = {0,0,0};
+        JAGE_CHECK(ed::world_to_view(f.s.camera, 480, 300, at, x, y, d));
+        std::uint32_t w = 1, h = 16;
+        std::vector<std::uint32_t> ids;
+        std::string error;
+        JAGE_CHECK(view.read_ids(static_cast<std::uint32_t>(x*scale), static_cast<std::uint32_t>(y*scale)-8, w, h, ids, error));
+        const auto pixels = std::count(ids.begin(), ids.end(), 0x80000000u | lamp.value);
+        JAGE_CHECK(near(pixels, 3*scale, 1));
+        const auto pick = f.s.run("gizmo.pick", obj({{"x", num(x)}, {"y", num(y)}, {"width", num(480)}, {"height", num(300)}}));
+        JAGE_CHECK(pick.ok && pick.value.find("entity") && pick.value.find("entity")->as_string() == lamp.str());
+        const auto select = f.s.run("viewport.pick", obj({{"x", num(std::floor(x*scale))}, {"y", num(std::floor(y*scale))}}));
+        JAGE_CHECK(select.ok && f.s.primary() == lamp);
+        JAGE_CHECK(f.s.run("selection.clear").ok);
+    }
+}
+
+JAGE_TEST(scene_gizmos, built_in_badges_range_wires_and_the_selection_share_the_scene_image) {
+    if (!jage::test::require_native_backend("Scene gizmo reference")) return;
+    GizmoFixture f("reference");
+    const auto demo = build_demo_scene(f.s);
+    const auto empty = f.add_entity("Origin", {-1, 2, 1});
+    f.add_comp(empty, "Collider");
+    f.s.select({demo.point, demo.spot, empty}, demo.point);
+    auto& view = ed::scene_view(f.s);
+    view.set_size(640, 400);
+    std::string error;
+    std::vector<std::uint8_t> pixels, ref;
+    JAGE_CHECK(view.read_display(pixels, error));
+    if (pixels.empty()) return;
+    const auto backend = view.device()->capabilities().backend;
+    const std::string file = std::string(JAGE_EDITOR_REFS) + "/scene-gizmos" + std::string(jage::rhi::reference_suffix(backend)) + ".rgba";
+    if (jage::test::load_reference(file, pixels, ref, jage::renderer::owns_reference(backend))) {
+        const auto diff = jage::rhi::compare_reference(pixels, ref, 3);
+        if (diff) jage::test::keep_actual(file, pixels);
+        JAGE_CHECK(diff == 0);
     }
 }

@@ -20,6 +20,7 @@
 
 #include "terrain_panel.hpp"
 #include "ar_gizmos.hpp"
+#include "gizmo_batches.hpp"
 #include "navigation_view.hpp"
 #include "jage/core/detmath.hpp"
 #include "jage/core/profiler.hpp"
@@ -139,11 +140,6 @@ struct Projector {
 // One aid in world space: a line, or a figure at a point whose size follows its depth (reach / depth between low and high).
 struct WorldAid {
     enum class Kind : std::uint8_t { Line, Dot, Marker, Diamond };  // Marker: a dot with the selection's frame; Diamond: an outline
-    Kind kind = Kind::Line;
-    bool selected = false;
-    float a[3] = {0, 0, 0}, b[3] = {0, 0, 0};
-    float width = 1, low = 0, high = 0;  // a line's width; a figure's reach in width
-    ui::Color color;
 };
 
 // Where the panel's editing aids go: into the frame against its depth, the part behind it faint; what is selected, and everything
@@ -154,17 +150,25 @@ struct Aids {
     const Projector& pr;
     float scale = 1;                          // pixels per point
     std::vector<OverlayMark>* marks = nullptr;  // null without a graphics backend
-    std::vector<WorldAid>* tape = nullptr;      // set: the aids are kept in world space instead of drawn
+    GizmoRecorder* recorder = nullptr;
     bool* follows_camera = nullptr;             // set by an aid that stands where the camera is
+    void begin(scene::LocalId id, std::string_view type) { if (recorder) recorder->begin(id, type); }
     void line(const float a[3], const float b[3], float width, const ui::Color& c, bool selected) {
-        if (tape != nullptr) { tape->push_back(WorldAid{WorldAid::Kind::Line, selected, {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, width, 0, 0, c}); return; }
+        if (recorder) {
+            recorder->add(GizmoKind::Line, {a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {}, width, c);
+            return;
+        }
         float ax, ay, az, bx, by, bz;
         if (!pr.segment(a[0], a[1], a[2], b[0], b[1], b[2], ax, ay, az, bx, by, bz)) return;
         if (marks == nullptr || selected) out.line(ax, ay, bx, by, width, c);
         else mark(ax, ay, az, bx, by, bz, width, c, kHiddenLine);
     }
     void point(const float at[3], WorldAid::Kind figure, float reach, float low, float high, const ui::Color& c, bool selected) {
-        if (tape != nullptr) { tape->push_back(WorldAid{figure, selected, {at[0], at[1], at[2]}, {at[0], at[1], at[2]}, reach, low, high, c}); return; }
+        if (recorder) {
+            recorder->add(figure == WorldAid::Kind::Diamond ? GizmoKind::Diamond : GizmoKind::Marker,
+                          {at[0], at[1], at[2]}, {low, high, 1}, {}, reach, c);
+            return;
+        }
         float px, py, pz;
         if (!pr.project(at[0], at[1], at[2], px, py, pz)) return;
         const float denom = pr.cam.orthographic ? std::max(0.5f, pr.cam.ortho_size * 2.0f) : pz;
@@ -182,7 +186,6 @@ struct Aids {
         dot(px, py, pz, size, c, selected);
         if (figure == WorldAid::Kind::Marker && selected) { const float w[4] = {2, 2, 2, 2}; out.border(ui::Rect{px - size, py - size, size * 2, size * 2}, ui::Color::rgba(1, 0.75f, 0.2f, 0.8f), w, nullptr); }
     }
-    void play(const WorldAid& aid) { if (aid.kind == WorldAid::Kind::Line) line(aid.a, aid.b, aid.width, aid.color, aid.selected); else point(aid.a, aid.kind, aid.width, aid.low, aid.high, aid.color, aid.selected); }
     void dot(float px, float py, float depth, float size, const ui::Color& c, bool selected) {
         const float radii[4] = {size / 2, size / 2, size / 2, size / 2};
         if (marks == nullptr || selected) out.rect(ui::Rect{px - size / 2, py - size / 2, size, size}, c, radii);
@@ -1425,41 +1428,8 @@ private:
                 }
             }
         }
-        paint_csg_brushes(s, aids);
         paint_chunks(s, aids);
-
         if (doc != nullptr) {
-            // the document's aids stand in world space until its content, the selection or what they depend on changes; a frame projects them
-            const float near_x = std::round(s.camera.x / 10) * 10, near_z = std::round(s.camera.z / 10) * 10;
-            const bool icons_on = scene_gizmo_icons_visible(s);
-            const ShownEntities& shown = shown_entities(s, *doc);
-            const bool kept = !s.playing() && d != nullptr && tape_.doc == doc && tape_.revision == d->revision && tape_.shown == shown.serial && tape_.project == s.project_revision() && tape_.marks == s.edit_marks.revision && tape_.helpers == s.helpers.revision && tape_.scene == scene && tape_.icons == icons_on &&
-                              tape_.selection == s.selection() && (!tape_.follows_camera || (tape_.near_x == near_x && tape_.near_z == near_z));
-            if (!kept) {
-                tape_.aids.clear();
-                tape_.doc = doc; tape_.revision = d != nullptr ? d->revision : 0; tape_.shown = shown.serial; tape_.project = s.project_revision(); tape_.marks = s.edit_marks.revision; tape_.helpers = s.helpers.revision; tape_.scene = scene;
-                tape_.selection = s.selection(); tape_.near_x = near_x; tape_.near_z = near_z; tape_.follows_camera = false; tape_.icons = icons_on;
-                Aids record{out, pr, aids.scale, aids.marks, &tape_.aids, &tape_.follows_camera};
-                paint_colliders(s, record, *doc);
-                paint_cells(s, record, *doc);
-                paint_splines(s, record, *doc);
-                paint_ar(s, record, *doc);
-                paint_water(s, record, *doc);
-                paint_camera_rigs(s, record, *doc);
-                paint_character_volumes(s, record, *doc);
-                paint_joints(s, record, *doc);
-                if (icons_on) for (const scene::LocalId id : doc->all()) {
-                    if (concealed(s, *doc, id)) continue;
-                    const scene::Entity* ent = doc->find(id);
-                    if (ent == nullptr || scene_gizmo_icon_kind(*ent) != ComponentIconKind::None) continue;
-                    if (scene && shown.ids.contains(id.value)) continue;  // what draws shows itself and its outline
-                    float at[3];
-                    entity_position(s, *doc, id, at);
-                    const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
-                    record.point(at, WorldAid::Kind::Marker, 60.0f, 3.0f, 14.0f, selected ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : ui::Color::rgba(0.45f, 0.6f, 0.95f, 1), selected);
-                }
-            }
-            for (const WorldAid& aid : tape_.aids) aids.play(aid);
             paint_navmesh(s, aids, *doc);
             paint_traversal(s, aids);
         }
@@ -1468,10 +1438,8 @@ private:
             aids.line(a, b, l.width, l.color, true);
         }
         if (scene) view.set_overlay(std::move(marks), view.width(), view.height());
-        audio_overlay(s, audio_overlay_);
-        paint_audio_overlay(s, audio_overlay_, out, r, &zone_tags_);
         paint_scene_2d_overlay(s, out, r);
-        paint_scene_gizmos(s, out, r);
+        paint_gizmo_batches(s, out, r, scene, zone_tags_);
         paint_gizmo(s, gizmo_frame(s, r.width, r.height, gizmo_handle_ != GizmoHandle::None), out, r, gizmo_handle_ != GizmoHandle::None ? gizmo_handle_ : hot_);
         if (view.vertex_snap || gizmo_handle_ == GizmoHandle::Vertex) paint_vertices(s, out, pr, r);
         if (s.tool == "spline") paint_spline_tool(s, out, r);
@@ -1585,6 +1553,7 @@ private:
         for (const scene::LocalId id : session.selection()) {
             const scene::Entity* entity = doc.find(id);
             if (!entity) continue;
+            aids.begin(id, "CameraRig");
             float origin[3];
             entity_position(session, doc, id, origin);
             if (const auto rig = entity->components.find("CameraRig"); rig != entity->components.end()) {
@@ -1638,6 +1607,7 @@ private:
             if (!entity) continue;
             const auto found = entity->components.find("CharacterVolume");
             if (found == entity->components.end()) continue;
+            aids.begin(id, "CharacterVolume");
             float size[3] = {2, 2, 2}, center[3] = {0, 0, 0};
             const auto read = [&](const char* name, float out[3]) {
                 const Value* field = found->second.find(name);
@@ -1684,6 +1654,7 @@ private:
             if (!entity) continue;
             const auto found = entity->components.find("Joint");
             if (found == entity->components.end()) continue;
+            aids.begin(id, "Joint");
             const Value& joint = found->second;
             const auto text = [&](const char* name) { const Value* v = joint.find(name); return v && v->type() == core::json::Type::String ? v->as_string() : std::string(); };
             const auto number = [&](const char* name, float otherwise) { const Value* v = joint.find(name); return v && v->is_number() ? static_cast<float>(v->as_double()) : otherwise; };
@@ -1762,6 +1733,7 @@ private:
             const Value* pts = ci->second.find("points");
             if (pts == nullptr || pts->type() != core::json::Type::Array || pts->as_array().size() < 2 || pts->as_array().size() > kMaxPoints) continue;
             if (drawn++ >= kMaxSplines) break;
+            aids.begin(id, "Spline");
             const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
             const float alpha = selected ? 1.0f : 0.6f;
             const scene::Mat4 m = document_matrix(s, doc, id);
@@ -1867,6 +1839,7 @@ private:
             bool shown = helper_shown(s, HelperKind::Ar, doc, route) || (on_track != nullptr && on_track->type() == core::json::Type::String && helper_shown(s, HelperKind::Ar, doc, scene::LocalId::parse(on_track->as_string())));
             for (const scene::LocalId id : s.selection()) if (const scene::Entity* st = doc.find(id); st != nullptr && st->components.contains("RouteStation")) shown = shown || helper_kind_on(s, HelperKind::Ar);
             if (!shown) continue;
+            aids.begin(route, "ArRoute");
             const float alpha = picked(route) ? 1.0f : 0.6f;
             ArMarkerView markers;
             (void)ar_markers_view(s, doc, route, markers);
@@ -1891,6 +1864,7 @@ private:
                 const Value* lv = sc->second.find("length");
                 const double start = sv != nullptr && sv->is_number() && std::isfinite(sv->as_double()) ? sv->as_double() : 0,
                              length = lv != nullptr && lv->is_number() && std::isfinite(lv->as_double()) ? std::max(0.0, lv->as_double()) : 0;
+                aids.begin(id, "RouteStation");
                 const bool on = picked(id);
                 const ui::Color c = on ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : ui::Color::rgba(0.95f, 0.55f, 0.2f, alpha);
                 const spline::Vec3d p = view.point(start);
@@ -2089,6 +2063,8 @@ private:
             const float alpha = selected ? 1.0f : 0.55f;
             const bool water = helper_shown(s, HelperKind::Water, doc, id), zone = helper_shown(s, HelperKind::Zones, doc, id);
             if (!water && !zone) continue;
+            for (const char* type : {"Water", "Ocean", "WeatherZone", "MistSource", "Buoyant", "WaterExcluder"})
+                if (e->components.contains(type)) { aids.begin(id, type); break; }
             const scene::Mat4 m = document_matrix(s, doc, id);
             if (const auto wi = e->components.find("Water"); water && wi != e->components.end()) {
                 const Value* kind = wi->second.find("kind");
@@ -2211,6 +2187,7 @@ private:
             const auto cell = e->components.find("OcclusionCell");
             const auto portal = e->components.find("OcclusionPortal");
             if (cell == e->components.end() && portal == e->components.end()) continue;
+            aids.begin(id, cell != e->components.end() ? "OcclusionCell" : "OcclusionPortal");
             const bool selected = std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
             const float alpha = selected ? 1.0f : 0.55f;
             const scene::Mat4 m = document_matrix(s, doc, id);
@@ -2266,6 +2243,7 @@ private:
             if (e == nullptr) continue;
             const auto ci = e->components.find("Collider");
             if (ci == e->components.end() || !helper_shown(s, HelperKind::Colliders, doc, id)) continue;
+            aids.begin(id, "Collider");
             const Value& c = ci->second;
             const Value* trig = c.find("trigger");
             const bool trigger = trig != nullptr && trig->type() == core::json::Type::Bool && trig->as_bool();
@@ -2414,6 +2392,7 @@ private:
             if (doc != nullptr && concealed(s, *doc, b.brush)) continue;
             const bool selected = std::find(s.selection().begin(), s.selection().end(), b.brush) != s.selection().end();
             if (!selected && b.operation == csg::CsgBrushOp::Add) continue;
+            aids.begin(b.brush, "CsgBrush");
             const ui::Color col = selected ? ui::Color::rgba(1, 0.75f, 0.2f, 1) : b.operation == csg::CsgBrushOp::Subtract ? ui::Color::rgba(0.95f, 0.5f, 0.35f, 0.9f) : ui::Color::rgba(0.45f, 0.8f, 1, 0.9f);
             for (const std::array<csg::Vec3d, 2>& e : b.edges) {
                 const float a[3] = {static_cast<float>(e[0].x), static_cast<float>(e[0].y), static_cast<float>(e[0].z)}, c[3] = {static_cast<float>(e[1].x), static_cast<float>(e[1].y), static_cast<float>(e[1].z)};
@@ -2421,6 +2400,22 @@ private:
             }
         }
     }
+public:
+    static void record(GizmoRecorder& r, bool* follows) {
+        ui::DrawList unused;
+        const Projector pr{0, 0, 0, 0, r.s.camera};
+        Aids aids{unused, pr, 1, nullptr, &r, follows};
+        if (!follows) { paint_csg_brushes(r.s, aids); return; }
+        paint_colliders(r.s, aids, r.doc);
+        paint_cells(r.s, aids, r.doc);
+        paint_splines(r.s, aids, r.doc);
+        paint_ar(r.s, aids, r.doc);
+        paint_water(r.s, aids, r.doc);
+        paint_camera_rigs(r.s, aids, r.doc);
+        paint_character_volumes(r.s, aids, r.doc);
+        paint_joints(r.s, aids, r.doc);
+    }
+private:
     // The last plain click that picked: its point, the view it was made in, and what it selected.
     struct Click {
         float x = 0, y = 0;
@@ -2862,16 +2857,6 @@ private:
         }
         set_on("Transform", "position", {p[0], p[1], p[2]});
     }
-    // The document's aids in world space and what they were made from (manual 14, "Large scenes").
-    struct AidTape {
-        const scene::Document* doc = nullptr;
-        std::uint64_t revision = 0, project = 0, marks = 0, helpers = 0, shown = 0;
-        std::vector<scene::LocalId> selection;
-        bool scene = false, follows_camera = false, icons = true;
-        float near_x = 0, near_z = 0;  // the camera to 10 m, for an aid that follows it
-        std::vector<WorldAid> aids;
-    };
-    AidTape tape_;
     struct ChunkOrigin {
         bool has = false;
         scene::WorldSpace space = scene::WorldSpace::Geodetic;
@@ -2890,7 +2875,6 @@ private:
     SceneDrop drop_;
     bool duplicate_on_drag_ = false;  // an Alt press on a gizmo handle: the drag's first move duplicates the selection
     GizmoHandle gizmo_handle_ = GizmoHandle::None, hot_ = GizmoHandle::None;  // the handle dragged, the handle under the pointer
-    AudioOverlay audio_overlay_;                                  // kept between frames: its vectors keep their room
     std::vector<PlacedLabel> zone_tags_, shown_tags_;             // the zone names the last paint placed, and those the tags show
     std::uint64_t audio_seen_ = 0;
     OrientationHit orient_hot_ = OrientationHit::None, orient_pressed_ = OrientationHit::None;
@@ -3275,6 +3259,9 @@ private:
     std::vector<core::Zone> zones_;
 };
 }  // namespace
+
+void record_helpers(GizmoRecorder& r, bool& follows) { ViewportPanel::record(r, &follows); }
+void record_brushes(GizmoRecorder& r) { ViewportPanel::record(r, nullptr); }
 
 std::unique_ptr<Panel> make_panel(std::string_view id) {
     if (id == "viewport") return std::make_unique<ViewportPanel>();

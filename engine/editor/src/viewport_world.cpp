@@ -51,6 +51,7 @@
 #include "jage/editor/game_view.hpp"
 #include "jage/core/frame_thread.hpp"
 #include "jage/editor/scene_gizmos.hpp"
+#include "gizmo_batches.hpp"
 #include "jage/editor/scene_ray.hpp"
 #include "jage/editor/screenshot.hpp"
 #include "jage/editor/preferences.hpp"
@@ -848,6 +849,7 @@ SceneView::Key SceneView::key() const {
     k.sprite_pages = sprite_swaps_;
     k.greybox = greybox_changes_;
     k.overlay = overlay_changes_;
+    k.gizmos = s_.helpers.revision * 2 + (s_.component_icons ? 1u : 0u);
     k.overlays = overlays_shown();
     k.mode_2d = c.mode_2d;
     k.game_pixels = game_pixels_active(s_);
@@ -864,6 +866,7 @@ SceneView::Key SceneView::key() const {
     k.marks = s_.edit_marks.revision;
     k.prefs = user_preferences_revision(s_);
     k.impostors = impostor_work().bound;
+    k.gizmos = core::hash_combine(k.gizmos, std::bit_cast<std::uint32_t>(scale_));
     k.grid = s_.snap.enabled ? s_.snap.move : 1.0f;
     return k;
 }
@@ -1408,6 +1411,8 @@ std::vector<shaders::CompileRequest> own_requests(r::Device& device) {
     std::vector<shaders::CompileRequest> out;
     if (const std::string ids = viewport_shader("viewport_ids.slang"); !ids.empty())
         for (const char* entry : {"vsIds", "fsIds", "fsIdsGround", "vsIdsSprite", "fsIdsSprite"}) out.push_back(own_request(device, ids, entry));
+    if (const std::string gizmos = viewport_shader("viewport_gizmos.slang"); !gizmos.empty())
+        for (const char* entry : {"vsGizmo", "fsGizmo", "fsGizmoId"}) out.push_back(own_request(device, gizmos, entry));
     if (const std::string overlay = viewport_shader("viewport_overlay.slang"); !overlay.empty())
         for (const char* entry : {"vsOverlay", "fsOverlay"}) out.push_back(own_request(device, overlay, entry));
     return out;
@@ -1770,7 +1775,163 @@ bool IdPrograms::make(std::string& error) {
     return made_;
 }
 
-ViewPrograms::~ViewPrograms() { if (overlay.valid()) device_->destroy(overlay); }
+ViewPrograms::~ViewPrograms() {
+    for (const auto& item : gizmo_buffers) if (item.second.handle.valid()) device_->destroy(item.second.handle);
+    if (gizmo_id.valid()) device_->destroy(gizmo_id);
+    if (gizmo.valid()) device_->destroy(gizmo);
+    if (overlay.valid()) device_->destroy(overlay);
+}
+
+bool ViewPrograms::make_gizmos(std::string& error) {
+    if (gizmo.valid() && gizmo_id.valid()) return true;
+    if (gizmo_failed_) { error = "the Scene gizmo pipeline is unavailable"; return false; }
+    gizmo_failed_ = true;
+    auto build = [&](const char* entry, r::ShaderStage stage, std::size_t n) {
+        return compile_entry(*device_, "viewport_gizmos.slang", entry, stage, "editor-gizmos", gizmo_shaders_[n], gizmo_bindings_[n], compiled_, error);
+    };
+    if (!build("vsGizmo", r::ShaderStage::Vertex, 0) || !build("fsGizmo", r::ShaderStage::Fragment, 1) ||
+        !build("fsGizmoId", r::ShaderStage::Fragment, 2)) return false;
+    for (const auto& b : gizmo_bindings_[0]) {
+        if (b.name == "gPrimitives") primitive_slot = b.slot;
+        if (b.name == "gPoses") pose_slot = b.slot;
+    }
+    r::GraphicsPipelineDesc pd;
+    pd.vertex = gizmo_shaders_[0].get();
+    pd.fragment = gizmo_shaders_[1].get();
+    pd.raster.cull = r::CullMode::None;
+    pd.color_count = 1;
+    pd.color_formats[0] = r::Format::RGBA8Unorm;
+    pd.blend[0].enabled = true;
+    pd.blend[0].src_color = pd.blend[0].src_alpha = r::BlendFactor::One;
+    pd.blend[0].dst_color = pd.blend[0].dst_alpha = r::BlendFactor::OneMinusSrcAlpha;
+    pd.name = "editor-gizmos";
+    gizmo = device_->create_graphics_pipeline(pd);
+    pd.fragment = gizmo_shaders_[2].get();
+    pd.color_formats[0] = r::Format::R32Uint;
+    pd.blend[0] = {};
+    pd.name = "editor-gizmo-ids";
+    gizmo_id = device_->create_graphics_pipeline(pd);
+    gizmo_failed_ = !gizmo.valid() || !gizmo_id.valid();
+    if (gizmo_failed_) error = "the Scene gizmo pipelines could not be made";
+    return !gizmo_failed_;
+}
+
+namespace {
+struct GizmoPose {
+    float x[4], y[4], z[4];
+    std::uint32_t visible, owner, selected, pad;
+};
+struct GizmoPush {
+    float right[4], up[4], forward[4], size[2], scale[2];
+    std::uint32_t depth, ground, has, picking;
+};
+static_assert(sizeof(GizmoPose) == 64 && sizeof(GizmoPush) == 80);
+struct GizmoBuffers {
+    r::BufferHandle primitives, poses;
+    std::uint32_t count;
+};
+
+template<class T>
+std::span<const std::uint8_t> gizmo_bytes(const std::vector<T>& data) {
+    return {reinterpret_cast<const std::uint8_t*>(data.data()), data.size() * sizeof(T)};
+}
+}  // namespace
+
+void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const GizmoBatches& frame, const Camera& camera,
+                              std::uint32_t w, std::uint32_t h, rg::TextureId depth, rg::TextureId ground, rg::TextureId ids, const float* scale) {
+    std::string error;
+    if (!programs_->make_gizmos(error)) {
+        if (!overlay_failed_) s_.log(core::Severity::Error, "viewport", error);
+        overlay_failed_ = true;
+        return;
+    }
+    auto& buffers = programs_->gizmo_buffers;
+    const auto turn = ++programs_->gizmo_turn;
+    GizmoPush push{};
+    float eye[3];
+    camera_axes(camera, push.right, push.up, push.forward);
+    camera_render_eye(camera, eye);
+    push.size[0] = static_cast<float>(w);
+    push.size[1] = static_cast<float>(h);
+    push.right[3] = 0.5f * push.size[1] / (camera.orthographic ? camera.ortho_size : std::tan(camera.fov * kPi / 360));
+    push.up[3] = camera.orthographic ? camera.ortho_size : 0;
+    push.forward[3] = scale_;
+    push.scale[0] = scale[0];
+    push.scale[1] = scale[1];
+    push.has = (depth.valid() ? 1u : 0u) | (ground.valid() ? 2u : 0u);
+    std::vector<GizmoBuffers> draws;
+    std::vector<GizmoPose> poses;
+    if (display.valid()) gizmo_entities_.clear();
+    for (const auto* b : frame.drawn) {
+        if (std::none_of(b->instances.begin(), b->instances.end(), [](const auto& i) { return i.visible; })) continue;
+        poses.clear();
+        for (const auto& i : b->instances) {
+            const float* m = i.world.m;
+            std::uint32_t owner = 0;
+            if (!(i.flags & GizmoLocked)) {
+                if (i.id.valid()) owner = 0x80000000u | i.id.value;
+                else if (i.entity && display.valid()) {
+                    owner = 0xc0000000u | static_cast<std::uint32_t>(gizmo_entities_.size());
+                    gizmo_entities_.push_back(i.entity);
+                }
+            }
+            poses.push_back({{m[0],m[4],m[8],m[12]-eye[0]}, {m[1],m[5],m[9],m[13]-eye[1]}, {m[2],m[6],m[10],m[14]-eye[2]},
+                             i.visible ? 1u : 0u, owner, (i.flags & GizmoSelected) ? 1u : 0u, 0});
+        }
+        auto& held = buffers[b->revision];
+        held.turn = turn;
+        if (!held.handle.valid()) {
+            const auto bytes = gizmo_bytes(b->primitives);
+            r::BufferDesc desc;
+            desc.name = "editor-gizmo-geometry";
+            desc.usage = r::BufferUsage::Storage;
+            desc.size = bytes.size();
+            desc.memory = r::MemoryKind::Upload;
+            held.handle = device_->create_buffer(desc, bytes);
+        }
+        const auto matrices = renderer_->upload_frame_buffer(gizmo_bytes(poses), r::BufferUsage::Storage, "editor-gizmo-poses");
+        if (held.handle.valid() && matrices.valid()) draws.push_back({held.handle, matrices, static_cast<std::uint32_t>(b->primitives.size())});
+    }
+    std::erase_if(buffers, [&](const auto& item) {
+        if (item.second.turn == turn) return false;
+        if (item.second.handle.valid()) device_->destroy(item.second.handle);
+        return true;
+    });
+    if (draws.empty()) return;
+    const auto pass = [&](rg::TextureId target, bool pick) {
+        if (!target.valid()) return;
+        rg::PassDesc p;
+        p.name = pick ? "editor-gizmo-ids" : "editor-gizmos";
+        rg::PassAttachment attachment;
+        attachment.texture = target;
+        attachment.load = r::LoadOp::Load;
+        attachment.store = r::StoreOp::Store;
+        p.colors = {attachment};
+        if (depth.valid()) p.reads.push_back({depth, rg::Access::ShaderRead});
+        if (ground.valid()) p.reads.push_back({ground, rg::Access::ShaderRead});
+        push.picking = pick ? 1u : 0u;
+        p.execute = [programs = programs_, dev = device_, w, h, depth, ground, draws, push](rg::PassContext& ctx) {
+            auto params = push;
+            params.depth = depth.valid() ? dev->bindless_index(ctx.texture(depth)) : 0;
+            params.ground = ground.valid() ? dev->bindless_index(ctx.texture(ground)) : params.depth;
+            if (!depth.valid()) params.depth = params.ground;
+            ctx.list.set_viewport(r::Viewport{0,0,static_cast<float>(w),static_cast<float>(h),0,1});
+            ctx.list.set_scissor(r::Rect{0,0,w,h});
+            ctx.list.set_pipeline(params.picking ? programs->gizmo_id : programs->gizmo);
+            ctx.list.push_constants({reinterpret_cast<const std::uint8_t*>(&params), sizeof params});
+            for (const auto& draw : draws) {
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->primitive_slot, draw.primitives, 0);
+                ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->pose_slot, draw.poses, 0);
+                ctx.list.draw(draw.count * 6, 1, 0, 0);
+            }
+        };
+        (void)graph.add_pass(std::move(p));
+    };
+    pass(display, false);
+    pass(ids, true);
+}
+
+
 
 bool ViewPrograms::make_overlay(std::string& error) {
     if (overlay.valid()) return true;
@@ -1811,6 +1972,7 @@ void ViewPrograms::make(renderer::Renderer& renderer) {
     renderer.prepare_clear_fog();  // the sky goes at any click
     (void)ids.make(error);
     (void)make_overlay(error);
+    (void)make_gizmos(error);
     renderer.make_physical_sky();
 }
 
@@ -2754,6 +2916,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     const rg::TextureId display = held ? g.create_texture(hd) : g.import_texture(display_, display_state_, "editor-viewport");
     renderer::Renderer::PostProgram* program = view_program(*renderer_, "fsDisplay", error);
     if (program == nullptr) { g.release(); return false; }
+    const auto* gizmos = clean_ ? nullptr : &collect_gizmos(s_, static_cast<float>(width_) / scale_, static_cast<float>(height_) / scale_);
     DisplayParams params{};
     {
         float rt[3], up[3], fw[3], eye[3];
@@ -2766,7 +2929,7 @@ bool SceneView::draw_in_frame(std::string& error) {
         std::memcpy(params.inverse_view_projection, vp.inverse().m, sizeof params.inverse_view_projection);
         params.camera[0] = eye[0]; params.camera[1] = eye[1]; params.camera[2] = eye[2];
         params.camera[3] = std::max(60.0f, std::fabs(s_.camera.y) * 30.0f);
-        params.forward[0] = fw[0]; params.forward[1] = fw[1]; params.forward[2] = fw[2]; params.forward[3] = mask_.valid() && overlays_shown() ? 1.0f : 0.0f;
+        params.forward[0] = fw[0]; params.forward[1] = fw[1]; params.forward[2] = fw[2]; params.forward[3] = mask_.valid() && gizmos && (gizmos->outline || picked_) ? 1.0f : 0.0f;
         params.ground[0] = ground_scale_[0]; params.ground[1] = ground_scale_[1]; params.ground[2] = ground_.valid() && overlays_shown() ? 1.0f : 0.0f;
         const UserPreferences& prefs = user_preferences(s_);
         params.outline[0] = prefs.selection_outline[0]; params.outline[1] = prefs.selection_outline[1]; params.outline[2] = prefs.selection_outline[2]; params.outline[3] = std::max(1.0f, std::round(2.0f * scale_));
@@ -2795,6 +2958,7 @@ bool SceneView::draw_in_frame(std::string& error) {
         return sizeof push;
     }, pb);
     if (!clean_) record_overlay(g, display);
+    if (gizmos) record_gizmos(g, display, *gizmos, gizmos->camera, width_, height_, depth_, ground_, ids_partial_ ? rg::TextureId{} : ids_id_, ground_scale_);
     const rg::TextureId cover = depth_.valid() && !ids_partial_ ? id_pass_->record_cover(g, ground_, ground_scale_) : rg::TextureId{};
     record_drawn(g);
     if (!held) g.export_resource(display, r::ResourceState::ShaderRead);
@@ -3004,6 +3168,10 @@ bool SceneView::queue_picture(const Camera& camera, const std::shared_ptr<render
     picture->camera.world = camera_world(camera);
     picture->camera.valid = true;
     picture->camera.entity = kPictureCamera;
+    if (picture->words) {
+        std::erase_if(gizmo_cameras_, [](const auto& entry) { return entry.first.expired(); });
+        gizmo_cameras_.emplace_back(picture, camera);
+    }
     if (picture->words && !showing_stream()) { renderer_->queue_picture(picture); return true; }
     // the next picture from the same place takes the last one's chunks over
     const auto from_there = [&](const Look& l) { return l.picture->ended && std::fabs(l.camera.x - camera.x) < 1 && std::fabs(l.camera.y - camera.y) < 1 && std::fabs(l.camera.z - camera.z) < 1; };
@@ -3107,6 +3275,11 @@ void SceneView::record_picture_ids(renderer::FeatureFrame& f) {
     picture_ids_->record(f, {}, locked, false, false, ground, scale, own, error);
     if (!error.empty()) s_.log(core::Severity::Error, "viewport", error);
     if (!picture_ids_->ids_id_.valid()) return;
+    for (const auto& [weak, camera] : gizmo_cameras_) if (weak.lock().get() == picture) {
+        const auto& frame = collect_gizmos(s_, static_cast<float>(f.width)/scale_, static_cast<float>(f.height)/scale_, &camera);
+        record_gizmos(f.graph, {}, frame, camera, f.width, f.height, picture_ids_->depth_, ground, picture_ids_->ids_id_, scale);
+        break;
+    }
     f.graph.export_resource(picture_ids_->ids_id_, r::ResourceState::CopySource);
     f.graph.export_resource(picture_ids_->depth_, r::ResourceState::CopySource);
     picture_ids_->ids_state_ = picture_ids_->depth_state_ = r::ResourceState::CopySource;
@@ -3484,7 +3657,13 @@ bool SceneView::hits_of(const std::vector<std::uint64_t>& entities, std::vector<
     document = use_stream && active_only && s_.active() != nullptr ? s_.active()->name : std::string();
     for (const std::uint64_t entity : entities) {
         scene::LocalId hit;
-        if (use_stream) {
+        if ((entity >> 32) == UINT32_MAX) {
+            const auto* active = s_.active();
+            if (!active || (!document.empty() && active->name != document)) continue;
+            hit = scene::LocalId{static_cast<std::uint32_t>(entity)};
+            if (!active->doc->find(hit)) continue;
+            document = active->name;
+        } else if (use_stream) {
             std::string owner, waits;
             if (!stream_->resolve(*stream_world_, entity, owner, hit, document, opening != nullptr ? &waits : nullptr)) {
                 if (waits.empty()) continue;
@@ -3522,8 +3701,13 @@ std::vector<std::uint64_t> SceneView::drawn_entities(std::span<const std::uint32
     std::vector<std::uint32_t> seen;
     for (const std::uint32_t id : ids) if (id != 0 && std::find(seen.begin(), seen.end(), id) == seen.end()) seen.push_back(id);
     std::vector<std::uint64_t> entities;
-    for (const std::uint32_t id : seen)
-        if (const std::uint64_t entity = renderer_ != nullptr ? renderer_->store_entity(id - 1) : 0; entity != 0) entities.push_back(entity);
+    for (const std::uint32_t id : seen) {
+        if ((id >> 30) == 2) entities.push_back(0xffffffff00000000ull | (id & 0x3fffffffu));
+        else if ((id >> 30) == 3) {
+            const auto index = id & 0x3fffffffu;
+            if (index < gizmo_entities_.size()) entities.push_back(gizmo_entities_[index]);
+        } else if (const std::uint64_t entity = renderer_ != nullptr ? renderer_->store_entity(id - 1) : 0; entity != 0) entities.push_back(entity);
+    }
     return entities;
 }
 
@@ -3663,7 +3847,7 @@ bool SceneView::pick_detail(std::uint32_t x, std::uint32_t y, player::annotate::
     device_->destroy_command_list(cl);
     device_->destroy(rb_id);
     device_->destroy(rb_depth);
-    if (id == 0 || renderer_ == nullptr) return false;
+    if (id == 0 || (id & 0x80000000u) != 0 || renderer_ == nullptr) return false;
     const std::uint64_t entity_id = renderer_->store_entity(id - 1);
     if (entity_id == 0) return false;
     out.hit = true;

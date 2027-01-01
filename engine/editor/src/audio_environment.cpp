@@ -259,6 +259,7 @@ void sphere(AudioOverlay& out, const scene::Mat4& m, float radius, const ui::Col
 
 // One zone: its shape, the blend shell inside it, a Collider zone's collider, and its name above it.
 void draw_zone(Session& s, AudioEnvironment& st, const scene::Document& doc, const ZoneShape& z, bool selected, AudioOverlay& out) {
+    const std::size_t first_line = out.lines.size();
     ui::Color line = theme_colour("--audio-zone"), shell = theme_colour("--audio-zone-blend");
     if (!selected) { line.a *= 0.6f; shell.a *= 0.6f; }
     const float width = selected ? 2.0f : 1.0f;
@@ -313,6 +314,12 @@ void draw_zone(Session& s, AudioEnvironment& st, const scene::Document& doc, con
     label.at[0] = z.world.at(0, 3);
     label.at[1] = z.world.at(1, 3) + top;
     label.at[2] = z.world.at(2, 3);
+    label.owner = z.id;
+    label.component = "AudioZone";
+    for (std::size_t i = first_line; i < out.lines.size(); ++i) {
+        out.lines[i].owner = label.owner;
+        out.lines[i].component = label.component;
+    }
     out.labels.push_back(std::move(label));
 }
 
@@ -343,8 +350,9 @@ void draw_room(Session& s, AudioEnvironment& st, const scene::Document& doc, con
     const std::size_t before = out.lines.size();
     draw_zone(s, st, doc, z, selected, out);
     const ui::Color c = theme_colour("--audio-room");
-    for (std::size_t i = before; i < out.lines.size(); ++i) { out.lines[i].colour = c; out.lines[i].width += 0.5f; }
+    for (std::size_t i = before; i < out.lines.size(); ++i) { out.lines[i].component = "AudioRoom"; out.lines[i].colour = c; out.lines[i].width += 0.5f; }
     if (!out.labels.empty()) {
+        out.labels.back().component = "AudioRoom";
         out.labels.back().layer = "rooms";
         int slot = -1;
         const auto* mirror = find_edit_mirror(s);
@@ -357,6 +365,7 @@ void draw_room(Session& s, AudioEnvironment& st, const scene::Document& doc, con
 
 // A portal: its rectangle, an arrow to its front, a bar across it as open as it is, and its name with its openness.
 void draw_portal(const scene::Document& doc, const PortalShape& p, bool selected, AudioOverlay& out) {
+    const std::size_t first_line = out.lines.size();
     ui::Color c = theme_colour("--audio-portal");
     if (!selected) c.a *= 0.7f;
     const float w = selected ? 2.0f : 1.5f;
@@ -380,6 +389,12 @@ void draw_portal(const scene::Document& doc, const PortalShape& p, bool selected
     label.at[0] = top.x;
     label.at[1] = top.y;
     label.at[2] = top.z;
+    label.owner = p.id;
+    label.component = "AudioPortal";
+    for (std::size_t i = first_line; i < out.lines.size(); ++i) {
+        out.lines[i].owner = label.owner;
+        out.lines[i].component = label.component;
+    }
     out.labels.push_back(std::move(label));
 }
 

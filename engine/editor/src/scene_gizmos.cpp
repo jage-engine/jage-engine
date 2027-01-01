@@ -1,5 +1,6 @@
 // Scene view component icons, light/camera gizmos, draggable light handles, and live camera PiP preview.
 #include "jage/editor/scene_gizmos.hpp"
+#include "gizmo_batches.hpp"
 
 #include <algorithm>
 #include <array>
@@ -178,18 +179,9 @@ bool locked(const Session& s, const scene::Document& doc, scene::LocalId id) {
     return !s.playing() && mark_of(s.edit_marks.locked, doc, id) != Mark::None;
 }
 
-bool is_selected(const Session& s, scene::LocalId id) {
-    return std::find(s.selection().begin(), s.selection().end(), id) != s.selection().end();
-}
-
-const scene::Document* shown_doc(Session& s) {
-    if (s.playing()) return s.play_document();
-    const OpenDocument* d = s.active();
-    return d != nullptr ? d->doc.get() : nullptr;
-}
-
 // Projects world points through world_to_view so both perspective and orthographic Scene views align with picking and dragging.
 struct ScreenProjector {
+    GizmoRecorder* recorder = nullptr;
     ui::Rect r;
     Camera cam;
     float rt[3] = {1, 0, 0}, up[3] = {0, 1, 0}, fw[3] = {0, 0, -1}, eye[3] = {0, 0, 0};
@@ -227,6 +219,10 @@ struct ScreenProjector {
 
 void draw_segment(ui::DrawList& out, const ScreenProjector& pr, V3 a, V3 b, float width, ui::Color c) {
     float ax, ay, bx, by;
+    if (pr.recorder) {
+        pr.recorder->add(GizmoKind::Line, {a.x,a.y,a.z}, {b.x,b.y,b.z}, {}, width, c);
+        return;
+    }
     if (pr.segment(a, b, ax, ay, bx, by)) out.line(ax, ay, bx, by, width, c);
 }
 
@@ -443,7 +439,7 @@ void collect_light_handles(const LightData& light, const FrameBasis& b, std::vec
     }
 }
 
-void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const Value& light_val, bool primary) {
+void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const Value& light_val) {
     const LightData light = parse_light(light_val);
     const FrameBasis b = basis_of(document_matrix(s, doc, id));
     const ui::Color base = light_tint(light.color);
@@ -454,7 +450,7 @@ void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr,
         draw_circle_3d(out, pr, b.origin, b.right, b.up, light.range, 56, 1.5f, wire);
         draw_circle_3d(out, pr, b.origin, b.right, b.forward, light.range, 56, 1.5f, wire);
         draw_circle_3d(out, pr, b.origin, b.up, b.forward, light.range, 56, 1.5f, wire);
-        const V3 to_cam = s.camera.orthographic ? V3{-pr.fw[0], -pr.fw[1], -pr.fw[2]} : normalize(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin, {0, 0, 1});
+        const V3 to_cam = pr.cam.orthographic ? V3{-pr.fw[0], -pr.fw[1], -pr.fw[2]} : normalize(V3{pr.eye[0], pr.eye[1], pr.eye[2]} - b.origin, {0, 0, 1});
         const V3 ref = std::fabs(to_cam.y) < 0.9f ? V3{0, 1, 0} : V3{1, 0, 0};
         const V3 su = normalize(cross(ref, to_cam), {1, 0, 0});
         const V3 sv = normalize(cross(to_cam, su), {0, 1, 0});
@@ -500,16 +496,7 @@ void paint_light_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr,
         }
     }
 
-    if (!primary || s.playing() || locked(s, doc, id)) return;
-    SceneGizmosState& st = gizmos_state(s);
-    std::vector<HandlePoint> handles;
-    collect_light_handles(light, b, handles);
-    for (const HandlePoint& hp : handles) {
-        float sx, sy, depth;
-        if (!pr.project(hp.world, sx, sy, depth)) continue;
-        const bool lit = (st.active != LightGizmoHandle::None ? st.active : st.hot) == hp.handle;
-        draw_handle_diamond(out, sx, sy, lit, base);
-    }
+
 }
 
 void paint_camera_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr, scene::LocalId id, const scene::Document& doc, const Value& cam_val) {
@@ -561,7 +548,9 @@ void paint_camera_gizmo(Session& s, ui::DrawList& out, const ScreenProjector& pr
         const V3 t1 = top_mid + b.right * (top_w * 0.5f) + b.up * (tri_h * 0.16f);
         const V3 t2 = top_mid + b.up * (tri_h * 1.16f);
         float p0x, p0y, p1x, p1y, p2x, p2y, d0, d1, d2;
-        if (pr.project(t0, p0x, p0y, d0) && pr.project(t1, p1x, p1y, d1) && pr.project(t2, p2x, p2y, d2)) {
+        if (pr.recorder) {
+            pr.recorder->add(GizmoKind::Triangle, {t0.x,t0.y,t0.z}, {t1.x,t1.y,t1.z}, {t2.x,t2.y,t2.z}, 1, ui::Color::rgba(0.42f,0.78f,1,0.26f));
+        } else if (pr.project(t0, p0x, p0y, d0) && pr.project(t1, p1x, p1y, d1) && pr.project(t2, p2x, p2y, d2)) {
             const float tri[6] = {p0x, p0y, p1x, p1y, p2x, p2y};
             out.polygon(tri, ui::Color::rgba(0.42f, 0.78f, 1.0f, 0.26f));
         }
@@ -947,54 +936,68 @@ const std::vector<IconEntity>& icon_entities(Session& s, const scene::Document& 
 }
 }  // namespace
 
-void paint_scene_gizmos(Session& s, ui::DrawList& out, const ui::Rect& rect) {
-    if (!s.overlays || rect.width <= 1.0f || rect.height <= 1.0f) return;
-    const scene::Document* doc = shown_doc(s);
-    if (doc == nullptr) return;
+void record_components(GizmoRecorder& r, bool wires, const Camera& camera) {
+    auto& s = r.s;
+    const auto& doc = r.doc;
+    if (!wires) {
+        for (const auto& [id, kind, tint] : icon_entities(s, doc)) {
+            const auto* e = doc.find(id);
+            if (!e || concealed(s, doc, id)) continue;
+            for (const char* type : {"Light", "Camera", "AudioSource", "AudioListener", "ReflectionProbe", "DecalProjector", "ParticleSystem", "VfxEmitter", "WindZone", "WeatherZone", "MistSource"}) {
+                if (!e->components.contains(type)) continue;
+                float at[3];
+                entity_position(s, doc, id, at);
+                r.begin(id, type);
+                r.add(GizmoKind::Icon, {at[0],at[1],at[2]}, {}, {}, kIconBadgeRadius*2, tint, static_cast<std::uint32_t>(kind));
+                break;
+            }
+        }
+        return;
+    }
+    ui::DrawList unused;
+    ScreenProjector pr({}, camera);
+    pr.recorder = &r;
+    for (const auto id : s.selection()) {
+        const auto* ent = doc.find(id);
+        if (!ent || concealed(s, doc, id)) continue;
+        if (const auto it = ent->components.find("Light"); it != ent->components.end()) {
+            r.begin(id, "Light");
+            paint_light_gizmo(s, unused, pr, id, doc, it->second);
+        }
+        if (const auto it = ent->components.find("Camera"); it != ent->components.end()) {
+            r.begin(id, "Camera");
+            paint_camera_gizmo(s, unused, pr, id, doc, it->second);
+        }
+        r.begin(id, ent->components.contains("ReflectionProbe") ? "ReflectionProbe" : "DecalProjector");
+        paint_probe_or_decal_gizmo(s, unused, pr, id, doc, *ent);
+    }
+}
 
+void paint_component_badge(ui::DrawList& out, const GizmoPrimitive& icon, float x, float y, bool selected) {
+    draw_component_icon(out, static_cast<ComponentIconKind>(icon.first), x, y, selected, gizmo_color(icon.rgba));
+}
+
+void paint_light_controls(Session& s, ui::DrawList& out, const ui::Rect& rect) {
+    scene::LocalId id;
+    LightData light;
+    FrameBasis b;
+    if (!s.overlays || !resolve_primary_light(s, id, light, b)) return;
     const ScreenProjector pr(rect, effective_scene_camera(s, rect.width, rect.height));
-
-    // 1. Selected entity wireframes (lights, cameras, reflection probes, decals) and interactive handles.
-    for (const scene::LocalId id : s.selection()) {
-        if (concealed(s, *doc, id)) continue;
-        const scene::Entity* ent = doc->find(id);
-        if (ent == nullptr) continue;
-        if (const auto li = ent->components.find("Light"); li != ent->components.end()) {
-            paint_light_gizmo(s, out, pr, id, *doc, li->second, id == s.primary());
-        }
-        if (const auto ci = ent->components.find("Camera"); ci != ent->components.end()) {
-            paint_camera_gizmo(s, out, pr, id, *doc, ci->second);
-        }
-        paint_probe_or_decal_gizmo(s, out, pr, id, *doc, *ent);
-    }
-
-    // 2. Screen-pixel component icons (single switchable gate).
-    if (!scene_gizmo_icons_visible(s)) return;
-    struct IconDraw {
-        float depth = 0;
-        float sx = 0, sy = 0;
-        ComponentIconKind kind = ComponentIconKind::None;
-        bool selected = false;
-        ui::Color tint = ui::Color::rgba(1, 1, 1, 1);
-    };
-    std::vector<IconDraw> icons;
-    for (const auto& [id, kind, tint] : icon_entities(s, *doc)) {
-        if (concealed(s, *doc, id)) continue;
-        float at[3];
-        entity_position(s, *doc, id, at);
+    const auto base = light_tint(light.color);
+    SceneGizmosState& st = gizmos_state(s);
+    std::vector<HandlePoint> handles;
+    collect_light_handles(light, b, handles);
+    for (const HandlePoint& hp : handles) {
         float sx, sy, depth;
-        if (!pr.project({at[0], at[1], at[2]}, sx, sy, depth)) continue;
-        if (sx < rect.x - 24.0f || sx > rect.x + rect.width + 24.0f || sy < rect.y - 24.0f || sy > rect.y + rect.height + 24.0f) continue;
-        icons.push_back({depth, sx, sy, kind, is_selected(s, id), tint});
+        if (!pr.project(hp.world, sx, sy, depth)) continue;
+        const bool lit = (st.active != LightGizmoHandle::None ? st.active : st.hot) == hp.handle;
+        draw_handle_diamond(out, sx, sy, lit, base);
     }
-    // Paint far-to-near so nearer icons and selected entities stay readable on top.
-    std::stable_sort(icons.begin(), icons.end(), [](const IconDraw& a, const IconDraw& b) {
-        if (a.selected != b.selected) return !a.selected;
-        return a.depth > b.depth;
-    });
-    for (const IconDraw& ic : icons) {
-        draw_component_icon(out, ic.kind, ic.sx, ic.sy, ic.selected, ic.tint);
-    }
+}
+
+void paint_scene_gizmos(Session& s, ui::DrawList& out, const ui::Rect& rect) {
+    std::vector<PlacedLabel> labels;
+    paint_gizmo_batches(s, out, rect, false, labels);
 }
 
 LightGizmoHandle pick_light_gizmo_handle(Session& s, const ui::Rect& rect, float x, float y) {

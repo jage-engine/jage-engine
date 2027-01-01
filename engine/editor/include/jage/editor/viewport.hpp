@@ -441,7 +441,7 @@ private:
     struct Key {
         const void* doc = nullptr;
         double cloth_time = 0;
-        std::uint64_t sequence = 0, selection = 0, play_frames = 0, rewind = 0, graph_preview = 0, preview = 0, culling = 0, sprites = 0, features = 0, assets = 0, water_assets = 0, volumes = 0, sprite_pages = 0, imports = 0, greybox = 0, overlay = 0, marks = 0, prefs = 0;
+        std::uint64_t gizmos = 0, sequence = 0, selection = 0, play_frames = 0, rewind = 0, graph_preview = 0, preview = 0, culling = 0, sprites = 0, features = 0, assets = 0, water_assets = 0, volumes = 0, sprite_pages = 0, imports = 0, greybox = 0, overlay = 0, marks = 0, prefs = 0;
         float camera[8] = {}, grid = 1;
         std::uint32_t width = 0, height = 0, debug_view = 0;
         float scale = 1;
@@ -493,6 +493,10 @@ private:
     void step_release();
     void enable_wanted_stencil(const scene::Document* doc);  // when a bound material or the document's sprite masks take one
     void mark_selected();
+    std::vector<std::pair<std::weak_ptr<renderer::ViewPicture>, Camera>> gizmo_cameras_;
+    std::vector<std::uint64_t> gizmo_entities_;
+    void record_gizmos(rendergraph::Graph& graph, rendergraph::TextureId display, const struct GizmoBatches& frame, const Camera& camera,
+                       std::uint32_t w, std::uint32_t h, rendergraph::TextureId depth, rendergraph::TextureId ground, rendergraph::TextureId ids, const float* scale);
     void record_overlay(rendergraph::Graph& graph, rendergraph::TextureId display);
     bool hold_frame(std::string& error);
     renderer::RendererStart& next_renderer();  // starting_, made with what the view's first picture needs besides it

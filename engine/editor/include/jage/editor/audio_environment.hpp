@@ -50,8 +50,8 @@ struct PortalShape {
 
 // The overlay's layers (audio.environment.overlay); a layer it does not list is refused.
 inline constexpr std::string_view kAudioOverlayLayers[] = {"zones", "events", "rooms", "portals", "paths", "mix"};
-struct AudioOverlayLine { float a[3] = {0, 0, 0}, b[3] = {0, 0, 0}; ui::Color colour; float width = 1; };
-struct AudioOverlayLabel { std::string text, layer; float at[3] = {0, 0, 0}; };
+struct AudioOverlayLine { float a[3] = {0, 0, 0}, b[3] = {0, 0, 0}; ui::Color colour; float width = 1; scene::LocalId owner{}; std::string_view component = "Audio"; };
+struct AudioOverlayLabel { std::string text, layer; float at[3] = {0, 0, 0}; scene::LocalId owner{}; std::string_view component = "Audio"; };
 struct AudioOverlay { std::vector<AudioOverlayLine> lines; std::vector<AudioOverlayLabel> labels; std::vector<std::string> mix; };
 // The overlay's layers while it is on, and the selected zone's or portal's drawing always: shape, blend shell, a Collider zone's
 // collider, its name; rooms with their slot, portals with their front and openness, the audition sources' paths to the listener.

@@ -327,6 +327,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"gizmo.icons", ChannelClass::Open, "", ""},
     {"gizmo.light.drag", ChannelClass::Open, "", ""},
     {"gizmo.light.pick", ChannelClass::Open, "", ""},
+    {"gizmo.list", ChannelClass::Open, "", ""},
     {"gizmo.pick", ChannelClass::Open, "", ""},
     {"help.about", ChannelClass::Open, "", ""},
     {"help.commands", ChannelClass::Open, "", ""},

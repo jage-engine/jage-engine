@@ -43,6 +43,12 @@ struct ViewPrograms {
     void make(renderer::Renderer& renderer);  // all of them with their pipelines, on the thread that starts the renderer
     bool make_overlay(std::string& error);
 
+    bool make_gizmos(std::string& error);
+    rhi::PipelineHandle gizmo, gizmo_id;
+    std::uint32_t primitive_slot = 0, pose_slot = 0;
+    struct Geometry { rhi::BufferHandle handle; std::uint64_t turn = 0; };
+    std::unordered_map<std::uint64_t, Geometry> gizmo_buffers;
+    std::uint64_t gizmo_turn = 0;
     IdPrograms ids;
     rhi::PipelineHandle overlay;
     std::uint32_t overlay_slot = 0;
@@ -50,6 +56,9 @@ struct ViewPrograms {
 private:
     rhi::Device* device_;
     std::deque<shaders::CompileResult> compiled_;
+    std::array<std::unique_ptr<rhi::ShaderObject>, 3> gizmo_shaders_;
+    std::array<std::vector<rhi::ShaderBinding>, 3> gizmo_bindings_;
+    bool gizmo_failed_ = false;
     std::unique_ptr<rhi::ShaderObject> overlay_vs_, overlay_fs_;
     std::vector<rhi::ShaderBinding> overlay_vs_bindings_, overlay_fs_bindings_;
 };
