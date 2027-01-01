@@ -459,6 +459,9 @@ def image(*args: str) -> CliResult:
 def impostor(*args: str) -> CliResult:
     "bake, capture (GPU shader-graph atlases) and inspect the octahedral impostors of a scene's Impostor components, or draw a tree beside its impostor (preview) (CLI: jage impostor bake|inspect <project> <scene> [--profile <name>] [--entity <name>] [--out <dir>] [--report <file>] [--progress] | capture <project> <scene> [--profile <name>] [--entity <name>] [--write] [--report <file>] [--progress] | preview <project> <prefab|scene|tree.json> [--entity <id or name>] [--screen-fraction <0..1>] [--profile <name>] --out <png> [--report <file>] [--progress])"
 
+def input(*args: str) -> CliResult:
+    "shows what a pen sends, records it as a stroke and prints a recorded one (CLI: jage input pen --watch [--seconds <n>] [--record <file>] | pen --read <file>)"
+
 def input_overrides(*args: str) -> CliResult:
     "inspect, edit, reset and apply jage-input-overrides v1 documents through the game's action maps (CLI: jage input-overrides get (<project> | --project <dir> | --assembly <file> [--project <dir>]) [--file <overrides.json>] [--json] | set (<project> | --project <dir> | --assembly <file> [--project <dir>]) --file <overrides.json> --map <map> --action <action> --index <n> [--path <control>] [--part negative|positive] [--scale <float>] [--invert true|false] [--deadzone <float>] [--policy report|refuse|swap|unbind] [--prune] [--json] | reset (<project> | --project <dir> | --assembly <file> [--project <dir>]) --file <overrides.json> (--map <map> --action <action> [--index <n>] | --all) [--prune] [--json] | apply (<project> | --project <dir> | --assembly <file> [--project <dir>]) --file <overrides.json> --in <input.json | -> [--prune] [--json])"
 
@@ -2029,7 +2032,7 @@ class Session:
         "Rename Terrain Layer: renames a terrain palette entry in the world block, one undo step (editor command terrain.layer.rename)"
     def terrain_layer_reorder(self, *, order: list[Any]) -> dict[str, Any]:
         "Reorder Terrain Palette: remaps every tile's paint and the palette together as one undo step (editor command terrain.layer.reorder)"
-    def terrain_lower(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None) -> dict[str, Any]:
+    def terrain_lower(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None, width: float | None = None) -> dict[str, Any]:
         "Lower Terrain: subtracts sculpt metres across global samples as one undo step (editor command terrain.lower)"
     def terrain_noise(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None, seed: float | None = None, scale: float | None = None, octaves: float | None = None) -> dict[str, Any]:
         "Noise Terrain: adds deterministic integer-hashed noise in metres (editor command terrain.noise)"
@@ -2041,7 +2044,7 @@ class Session:
         "Paint Terrain: lays a world layer over the quads under the brush by its weight, soft at the edge (editor command terrain.paint)"
     def terrain_palette(self) -> dict[str, Any]:
         "Terrain Palette: lists the world's terrain layer names in index order (editor command terrain.palette)"
-    def terrain_raise(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None) -> dict[str, Any]:
+    def terrain_raise(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None, width: float | None = None) -> dict[str, Any]:
         "Raise Terrain: adds sculpt metres across global samples as one undo step (editor command terrain.raise)"
     def terrain_ramp(self, *, x: float, z: float, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, height: float, end_x: float, end_z: float, end_height: float) -> dict[str, Any]:
         "Ramp Terrain: blends terrain to the segment between two global sample positions and heights (editor command terrain.ramp)"
@@ -2049,7 +2052,7 @@ class Session:
         "Export Terrain Region: exports a rectangle of global samples to a heightmap and its sidecar (editor command terrain.region.export)"
     def terrain_region_import(self, *, path: str, format: str | None = None, x: float | None = None, z: float | None = None, width: float | None = None, depth: float | None = None) -> dict[str, Any]:
         "Import Terrain Region: imports a checked heightmap into sculpt as one undo step (editor command terrain.region.import)"
-    def terrain_restore(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None) -> dict[str, Any]:
+    def terrain_restore(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None, width: float | None = None) -> dict[str, Any]:
         "Restore Terrain: clears the sculpt layer inside the brush region (editor command terrain.restore)"
     def terrain_smooth(self, *, x: float | None = None, z: float | None = None, radius: float | None = None, region: dict[str, Any] | None = None, strength: float | None = None, falloff: str | None = None, path: list[Any] | None = None, passes: float | None = None) -> dict[str, Any]:
         "Smooth Terrain: blends towards the immutable 3 x 3 global sample mean (editor command terrain.smooth)"
@@ -2069,6 +2072,14 @@ class Session:
         "Inspect Render Texture: show the selected render texture size, format and target bytes in the Inspector (editor command texture.inspect)"
     def texture_material_api(self) -> dict[str, Any]:
         "Material Draw API: lists the material draws into textures (Blit with a material, a mesh into a texture), the main texture names, ABI functions and C# surface (editor command texture.material.api)"
+    def textureset_import(self, *, files: list[Any], folder: str | None = None, on: str | None = None, slot: float | None = None, take: list[Any] | None = None, green: str | None = None, tool: str | None = None, overwrite: bool | None = None, rename: bool | None = None) -> dict[str, Any]:
+        "Bring In Texture Set: makes one material of the pictures that belong together by name (or of a .textureset.json), packs their mask, finds the direction of green and puts the material on the slots of an object that have its name, as one undo step (editor command textureset.import)"
+    def textureset_script(self, *, tool: str, folder: str | None = None) -> dict[str, Any]:
+        "Export Script for a Painting Program: the script or command line that makes another program write its maps into a folder of the project, named and packed as JAGE reads them, and the same as a table for that program's export window (editor command textureset.script)"
+    def textureset_set(self, *, path: str, file: str | None = None, field: str, value: Any | None = None) -> dict[str, Any]:
+        "Set Texture Set Field: changes a field of a texture set or of one of its maps; its materials and the import settings of its pictures follow in the same undo step (editor command textureset.set)"
+    def textureset_show(self, *, path: str) -> dict[str, Any]:
+        "Show Texture Set: what a texture set holds: its maps, where each channel of its mask comes from, what it waits for and its materials (editor command textureset.show)"
     def tile_erase(self, *, layer: str | None = None, x: float | None = None, y: float | None = None, x0: float | None = None, y0: float | None = None, x1: float | None = None, y1: float | None = None, cells: list[Any] | None = None) -> dict[str, Any]:
         "Erase Tiles: clears cells on a TileLayer2D in one undo step and removes empty chunks (editor command tile.erase)"
     def tile_fill(self, *, layer: str | None = None, x: float, y: float, tile: float | None = None, turn: float | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -2089,15 +2100,7 @@ class Session:
         "New Tile Set: creates a .tileset.json asset from a sliced sprite sheet or explicit tile list in one undo step (editor command tile.set.new)"
     def tile_stamp_save(self, *, tileset: str | None = None, name: str | None = None, stamp: dict[str, Any] | None = None) -> dict[str, Any]:
         "Save Tile Stamp: appends a tile or multi-tile stamp to a .tileset.json asset from its current on-disk state in one undo step (editor command tile.stamp.save)"
-    def textureset_import(self, *, files: list[Any], folder: str | None = None, on: str | None = None, slot: float | None = None, take: list[Any] | None = None, green: str | None = None, tool: str | None = None, overwrite: bool | None = None, rename: bool | None = None) -> dict[str, Any]:
-        "Bring In Texture Set: makes one material of the pictures that belong together by name (or of a .textureset.json), packs their mask, finds the direction of green and puts the material on the slots of an object that have its name, as one undo step (editor command textureset.import)"
-    def textureset_script(self, *, tool: str, folder: str | None = None) -> dict[str, Any]:
-        "Export Script for a Painting Program: the script or command line that makes another program write its maps into a folder of the project, named and packed as JAGE reads them, and the same as a table for that program's export window (editor command textureset.script)"
-    def textureset_set(self, *, path: str, file: str | None = None, field: str, value: Any | None = None) -> dict[str, Any]:
-        "Set Texture Set Field: changes a field of a texture set or of one of its maps; its materials and the import settings of its pictures follow in the same undo step (editor command textureset.set)"
-    def textureset_show(self, *, path: str) -> dict[str, Any]:
-        "Show Texture Set: what a texture set holds: its maps, where each channel of its mask comes from, what it waits for and its materials (editor command textureset.show)"
-    def tool_drag(self, *, points: list[Any], shift: bool | None = None, toggle: bool | None = None, cancel: bool | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
+    def tool_drag(self, *, points: list[Any], shift: bool | None = None, ctrl: bool | None = None, button: str | None = None, cancel: bool | None = None, width: float | None = None, height: float | None = None) -> dict[str, Any]:
         "Drag with the Scene View Tool: a press, a drag and its release with the tool a library brought, as the mouse or the pen makes them; one undo step (manual 14) (editor command tool.drag)"
     def tool_get(self) -> dict[str, Any]:
         "Scene Tools: the active tool, the handle position and the handle space (editor command tool.get)"
@@ -2321,14 +2324,14 @@ class Session:
         "Helpers: the Scene view's helper wires: of the selected objects, of all or none, and each kind on or off; without parameters it answers what is set (editor command view.helpers)"
     def view_hidden(self, *, limit: float | None = None) -> dict[str, Any]:
         "List Hidden: what is hidden while editing, grouped by who hid it: the window or a client (editor command view.hidden)"
-    def view_hide(self, *, id: str | None = None, ids: list[Any] | None = None, parent: str | None = None, stables: list[Any] | None = None, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
-        "Hide or Show in Scene View: hides entities and their children in the Scene view while editing, or shows them again; an undo step that leaves the scene unchanged (editor command view.hide)"
+    def view_hide(self, *, id: str | None = None, ids: list[Any] | None = None, parent: str | None = None, stables: list[Any] | None = None, on: bool | None = None, toggle: bool | None = None, slot: float | None = None) -> dict[str, Any]:
+        "Hide or Show in Scene View: hides entities and their children in the Scene view while editing, or shows them again, or one material slot of them with `slot`; an undo step that leaves the scene unchanged (editor command view.hide)"
     def view_isolate(self, *, id: str | None = None, ids: list[Any] | None = None, parent: str | None = None, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
         "Show Only This: hides everything else in the Scene view while editing; run again it shows everything; one undo step (editor command view.isolate)"
     def view_left(self) -> dict[str, Any]:
         "Left View: aligns the scene view to the orthographic left (-X toward +X) plane (editor command view.left)"
-    def view_light(self, *, light: str | None = None, toggle: bool | None = None) -> dict[str, Any]:
-        "Neutral Light: the light of the Scene view's lit draw modes: the scene's own, or a fixed key and fill light for working; sky, effects (view.effects) and brightness (view.brightness) stay as they are set; kept per project and user, never in the scene (editor command view.light)"
+    def view_light(self, *, light: str | None = None, toggle: bool | None = None, turn: float | None = None, height: float | None = None) -> dict[str, Any]:
+        "Neutral Light: the light of the Scene view's lit draw modes: the scene's own, or a key and fill light of its own for working, which `turn` and `height` move; sky, effects (view.effects) and brightness (view.brightness) stay as they are set; kept per project and user, never in the scene (editor command view.light)"
     def view_lock(self, *, id: str | None = None, ids: list[Any] | None = None, parent: str | None = None, stables: list[Any] | None = None, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
         "Lock or Unlock Picking: makes entities and their children unpickable in the Scene view, or pickable again; an undo step that leaves the scene unchanged (editor command view.lock)"
     def view_orbit(self, *, yaw: float | None = None, pitch: float | None = None) -> dict[str, Any]:

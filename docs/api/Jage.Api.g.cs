@@ -6,8 +6,7 @@ namespace Jage.Native
     public static class Abi
     {
         public const uint Version = 3;
-        public const ulong Layout = 0x55d2a5d5a7f25c0bUL;
-        public const ulong Layout = 0xc34880b547f8807aUL;
+        public const ulong Layout = 0xdaa3e71a7010dcf9UL;
         public static unsafe int ApiSize => sizeof(JageApi);
         public static unsafe int JageBufferSize => sizeof(JageBuffer);
         public static unsafe int JageTickSize => sizeof(JageTick);
