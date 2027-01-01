@@ -85,6 +85,8 @@ struct MessageBoxDesc {
 
 // Blocks until a button is pressed; closing answers safe_answer, as does a process that can show nothing.
 [[nodiscard]] MessageResult message_box(const MessageBoxDesc& desc);
+// When the newest message box closed (monotonic_ns), 0 before the first: the focus it gives back is no return from another program.
+[[nodiscard]] std::int64_t message_box_closed_ns() noexcept;
 
 // The fatal-exit box, needs no init() or window; false when nothing could be shown (the caller writes stderr and the log).
 [[nodiscard]] bool fatal_message_box(std::string_view title, std::string_view text);

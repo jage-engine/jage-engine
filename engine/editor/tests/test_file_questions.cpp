@@ -20,6 +20,7 @@
 #include "jage/platform/dialog.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/time.hpp"
+#include "jage/scene/document.hpp"
 #include "jage/scene/project.hpp"
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
@@ -310,6 +311,50 @@ JAGE_TEST(file_questions, the_editors_own_list_opens_saves_and_picks) {
     }
     w.click("files-ok");
     JAGE_CHECK(w.until([&] { return w.s.has_project(); }) && w.s.project()->name() == "Orbit" && !w.listing());
+}
+
+// The focus a box gives back is no return from another program: Cancel brought the question back at once, without an end.
+JAGE_TEST(file_questions, cancel_puts_the_question_off_until_a_person_comes_back) {
+    namespace j = jage::core::json;
+    const jage::test::TempDir dir("put-off");
+    std::string error;
+    JAGE_CHECK(ed::new_project(dir.child("Orbit"), "Orbit", "empty", error));
+    Shown w;
+    if (!w.ok) return;
+    JAGE_CHECK(w.s.run("project.open", j::Value(j::Object{{"folder", j::Value(dir.child("Orbit"))}})).ok && w.until([&] { return w.s.has_project() && w.s.active() != nullptr && w.s.files_running().empty(); }));
+    if (w.s.active() == nullptr) return;
+    int asked = 0;
+    w.s.ask_reload = [&](const std::string& names, bool) {  // as a window's editor asks: with a box
+        ++asked;
+        p::queue_dialog_answer({true, {}, p::MessageResult::Cancel});
+        return p::message_box({"Files changed on disk", names, p::MessageKind::Question, p::MessageButtons::YesNoCancel}) == p::MessageResult::Cancel ? ed::ReloadAnswer::Later : ed::ReloadAnswer::Reload;
+    };
+    const auto focus = [&] {
+        p::Event e;
+        for (const p::EventType t : {p::EventType::WindowBlur, p::EventType::WindowFocus}) { e.type = t; w.app->handle_event(w.app->main_window(), e); }
+        w.frames(40);
+    };
+    const auto elsewhere = [&](const char* name) {
+        jage::scene::Document written;
+        std::vector<jage::scene::Issue> issues;
+        const std::string scene = dir.child("Orbit/scenes/main");
+        JAGE_CHECK(written.load(scene, issues));
+        (void)written.create(name, {});
+        JAGE_CHECK(written.save(scene, issues));
+    };
+    elsewhere("First");
+    focus();
+    JAGE_CHECK(w.until([&] { return asked == 1; }));
+    focus();  // the one the box gave back
+    JAGE_CHECK(asked == 1);
+    elsewhere("Second");
+    focus();  // a newer version is a new question
+    JAGE_CHECK(w.until([&] { return asked == 2; }));
+    focus();
+    JAGE_CHECK(asked == 2);
+    p::sleep_ns(1'100'000'000);
+    focus();  // back from another program
+    JAGE_CHECK(w.until([&] { return asked == 3; }));
 }
 
 JAGE_TEST(file_questions, nothing_is_asked_where_nobody_looks) {

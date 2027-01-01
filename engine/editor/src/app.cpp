@@ -1975,7 +1975,10 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
     if (game_view(session_).take_event(e)) { if (w != nullptr) w->dirty = true; return true; }
     if (w == nullptr) return false;
     switch (e.type) {
-        case platform::EventType::WindowFocus: check_disk_ = true; return false;
+        case platform::EventType::WindowFocus:
+            check_disk_ = true;
+            came_back_ = came_back_ || (platform::message_box_closed_ns() == box_seen_ && platform::monotonic_ns() >= box_until_);
+            return false;
         case platform::EventType::WindowBlur:
             scene_view(session_).fly = FlyKeys{};
             // the release goes to another window: the drag ends with what it painted
@@ -2231,7 +2234,15 @@ bool EditorApp::frame(float dt) {
             if (!system_menus_) rebuild_ = true;
         }
     }
-    if (check_disk_ && session_.files_running().empty() && session_.files_held_elsewhere().empty()) { check_disk_ = false; session_.check_disk(); session_.check_prefab_files(); }
+    if (check_disk_ && session_.files_running().empty() && session_.files_held_elsewhere().empty()) {
+        check_disk_ = false;
+        session_.check_disk(std::exchange(came_back_, false));
+        session_.check_prefab_files();
+    }
+    if (const std::int64_t closed = platform::message_box_closed_ns(); closed != box_seen_) {
+        box_seen_ = closed;
+        box_until_ = platform::monotonic_ns() + 1'000'000'000;
+    }
     // the tour's coach mark follows its step; a step may bring up its panel first
     if (session_.has_project()) {
         const TourView tour = tour_observe(session_);

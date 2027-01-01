@@ -159,6 +159,7 @@ struct OpenDocument {
     bool note_values(const scene::Command& applied, const scene::Command& inverse);
     scene::FileHashes known;                      // its files as this editor last read or wrote them
     std::optional<scene::FileHashes> overwrites;  // another program's version that Keep Mine allowed the next save to replace
+    std::optional<scene::FileHashes> later;       // another program's version whose question Cancel put off
     std::map<std::string, SeenFile> seen;
     void note_loaded();                           // known and seen from the load of `doc`: its first save reads none of these files again
     std::uint64_t marks = 0;                      // every edit that leaves it unsaved: a save knows by it whether the copy it wrote is still the document
@@ -931,7 +932,8 @@ public:
     using Reloaded = std::function<void(Session&, const std::vector<std::string>& tied, const std::string& error)>;
     void reload_beside(std::vector<std::string> names, Reloaded done, bool client = false);
     void reload_later(const std::string& name);  // after the file step that runs; one that is edited until then stays and says so
-    void check_disk();  // one question for every open document whose files another program changed; a window looks for them on a job
+    // One question for every open document whose files another program changed; a window looks for them on a job. `again`: also for a version Cancel put off.
+    void check_disk(bool again = true);
     // A write of one of a document's files that went past it (a palette edit): known from now on when `before` is what the editor knew.
     void note_own_write(std::string_view document, std::string_view file, std::uint64_t before, std::uint64_t after);
     void mark_unsaved(OpenDocument& d);  // its content changed without an edit of its own: a file step it did not follow alike
@@ -1456,7 +1458,7 @@ private:
     void ask_for_recovery(const std::vector<FoundWork>& found, bool quiet);
     void take_disk_check(const std::shared_ptr<DiskCheck>& check);
     void end_disk_check(DiskCheck& check);
-    void check_disk_again();
+    void check_disk_again(bool again);
     using Stables = std::unordered_set<std::uint64_t>;
     // The objects a version of a world's document had deleted: of the files `base` it was made on, and of `by`, the version that took its place.
     [[nodiscard]] std::vector<OpenNeighbour> open_world_of(std::string_view name, const std::function<std::shared_ptr<const scene::Document>(const OpenDocument&)>& held) const;  // the open documents of its streamed world, itself too; empty for any other

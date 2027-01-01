@@ -184,6 +184,8 @@ private:
     void bind_questions();       // the session's questions as native dialogs
     std::uint64_t parts_seen_ = 0;  // the session's engine_parts_revision the fonts know
     bool check_disk_ = false;    // a window got the focus: other programs may have written the open scenes
+    bool came_back_ = false;     // and not from a box of the editor's own: a question that Cancel put off comes again
+    std::int64_t box_seen_ = 0, box_until_ = 0;  // the newest box a frame knows of, and until when a focus is the one it gave back
     core::FrameBudget budget_{kWaitingWorkMs};
     bool headless_, rebuild_ = true, raised_ = false, inspector_locked_ = false;
     platform::WindowId fly_window_ = 0;  // where the right button went down last

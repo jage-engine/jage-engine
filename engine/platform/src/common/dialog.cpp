@@ -8,6 +8,7 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/dialog.hpp"
+#include "jage/platform/time.hpp"
 
 namespace jage::platform {
 namespace {
@@ -49,6 +50,7 @@ void report_unshown(std::string_view kind, std::string_view title, std::string_v
 }
 
 std::atomic<bool> g_native_dialogs{true};
+std::atomic<std::int64_t> g_box_closed{0};
 
 bool windowless() { return batch_mode() || !g_native_dialogs.load(std::memory_order_acquire); }
 
@@ -145,12 +147,14 @@ MessageResult message_box(const MessageBoxDesc& desc) {
     DialogAnswer answer;
     if (take_answer(answer)) {
         record("message", desc.title, desc.text, false, default_answer(desc));
+        g_box_closed.store(monotonic_ns(), std::memory_order_relaxed);
         return answer.accepted ? answer.result : safe_answer(desc.buttons);
     }
     if (!windowless()) {
         MessageResult result = MessageResult::Ok;
         if (backend::native_message_box(desc, false, result)) {
             record("message", desc.title, desc.text, true, default_answer(desc));
+            g_box_closed.store(monotonic_ns(), std::memory_order_relaxed);
             return result;
         }
     }
@@ -158,6 +162,8 @@ MessageResult message_box(const MessageBoxDesc& desc) {
     report_unshown("message", desc.title, desc.text, severity_of(desc.kind));
     return safe_answer(desc.buttons);
 }
+
+std::int64_t message_box_closed_ns() noexcept { return g_box_closed.load(std::memory_order_relaxed); }
 
 bool fatal_message_box(std::string_view title, std::string_view text) {
     DialogAnswer answer;

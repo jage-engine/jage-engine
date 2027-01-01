@@ -1812,7 +1812,7 @@ struct DiskCheck {
     };
     std::shared_ptr<const platform::ResolvedRoot> root;
     std::optional<KeptStore> store;  // to look for a step an earlier editor left open
-    bool open_step = false;
+    bool open_step = false, again = true;
     std::uint64_t project = 0;
     std::vector<Of> of;
 
@@ -1832,11 +1832,12 @@ struct DiskCheck {
     }
 };
 
-void Session::check_disk() {
+void Session::check_disk(bool again) {
     look_at_chunks(*this);
     if (!ask_reload || unattended() || project_ == nullptr || !files_title_.empty() || saving_ != nullptr) return;  // what a running step or save writes is no other program's
     if (!drive_away().empty() || background_running(kCheckJob)) return;  // no other program changed them
     const auto c = std::make_shared<DiskCheck>();
+    c->again = again;
     c->root = project_->resolved_root();
     c->store = kept_store();
     c->project = project_revision_;
@@ -1852,10 +1853,10 @@ void Session::check_disk() {
     if (!beside_frame() || !start_background(kCheckJob, {}, [c] { c->look(); }, end, error)) { c->look(); end(*this); }
 }
 
-void Session::check_disk_again() {
-    until([](Session& s, bool closing) {
+void Session::check_disk_again(bool again) {
+    until([again](Session& s, bool closing) {
         if (!closing && (!s.files_title_.empty() || s.saving_ != nullptr || s.background_running(kCheckJob))) return false;
-        if (!closing) s.check_disk();
+        if (!closing) s.check_disk(again);
         return true;
     });
 }
@@ -1863,14 +1864,14 @@ void Session::check_disk_again() {
 // The first look lists the files of every document, the second reads those of the changed ones.
 void Session::take_disk_check(const std::shared_ptr<DiskCheck>& c) {
     if (project_ == nullptr || c->project != project_revision_) return;
-    if (std::exchange(c->open_step, false) && settle_open_steps()) { check_disk_again(); return; }
+    if (std::exchange(c->open_step, false) && settle_open_steps()) { check_disk_again(c->again); return; }
     std::vector<DiskCheck::Of> changed;
     take_asset_events();
     for (DiskCheck::Of& o : c->of) {
         OpenDocument* const d = document(o.name);
         if (d == nullptr) continue;
         if (d->seen.empty()) d->seen = o.seen;
-        if (o.now == d->known || (d->overwrites.has_value() && *d->overwrites == o.now)) continue;
+        if (o.now == d->known || (d->overwrites.has_value() && *d->overwrites == o.now) || (!c->again && d->later == o.now)) continue;
         o.known = d->known;
         o.dirty = d->dirty;
         o.doc = std::make_shared<const scene::Document>(d->doc->copy());
@@ -1878,7 +1879,7 @@ void Session::take_disk_check(const std::shared_ptr<DiskCheck>& c) {
     }
     c->of = std::move(changed);
     if (c->of.empty()) return;
-    if (!files_title_.empty() || saving_ != nullptr) { check_disk_again(); return; }
+    if (!files_title_.empty() || saving_ != nullptr) { check_disk_again(c->again); return; }
     std::string error;
     const auto end = [c](Session& s) { s.end_disk_check(*c); };
     if (!beside_frame() || !start_background(kCheckJob, {}, [c] { c->look(); }, end, error)) { c->look(); end(*this); }
@@ -1888,7 +1889,7 @@ void Session::end_disk_check(DiskCheck& c) {
     if (project_ == nullptr || c.project != project_revision_ || !ask_reload) return;
     // a step, a save or a write of the editor's own came between: they are looked at anew
     const bool stands = files_title_.empty() && saving_ == nullptr && std::ranges::all_of(c.of, [&](const DiskCheck::Of& o) { const OpenDocument* const d = document(o.name); return d == nullptr || d->known == o.known; });
-    if (!stands) { check_disk_again(); return; }
+    if (!stands) { check_disk_again(c.again); return; }
     std::vector<std::string> names, all;
     bool unsaved = false;
     for (DiskCheck::Of& o : c.of) {
@@ -1901,7 +1902,10 @@ void Session::end_disk_check(DiskCheck& c) {
     }
     if (all.empty()) return;
     const ReloadAnswer answer = ask_reload(joined(names), unsaved);
-    if (answer == ReloadAnswer::Later) return;
+    if (answer == ReloadAnswer::Later) {
+        for (DiskCheck::Of& o : c.of) if (OpenDocument* const d = document(o.name); d != nullptr && std::ranges::find(all, o.name) != all.end()) d->later = std::move(o.now);
+        return;
+    }
     if (answer == ReloadAnswer::Reload) { reload_asked(std::move(all)); return; }
     for (DiskCheck::Of& o : c.of) {
         OpenDocument* const d = document(o.name);
