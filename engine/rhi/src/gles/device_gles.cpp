@@ -2888,6 +2888,7 @@ bool GlesDevice::swapchain_pixels(SwapchainHandle h, std::vector<std::uint8_t>& 
 }
 
 void GlesDevice::pipeline_cache_flush() { impl_->flush_binaries(); }
+std::uint32_t GlesDevice::compiles_at_once() const noexcept { return std::max(impl_->link_workers.load(std::memory_order_relaxed), 1u); }
 void GlesDevice::mark_disjoint() noexcept { impl_->force_disjoint.store(true, std::memory_order_relaxed); }
 void GlesDevice::mark_lost() { impl_->run([&] { impl_->note_lost("the GL context was marked lost (gles_mark_lost)"); }); }
 

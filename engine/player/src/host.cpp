@@ -56,6 +56,7 @@
 #include "ui_hold.hpp"
 #include "render_thread.hpp"
 #include "replay_order.hpp"
+#include "stop_at_exit.hpp"
 #include "replay_pause.hpp"
 #include "bench_host.hpp"
 #include "ride.hpp"
@@ -662,7 +663,8 @@ struct Host::Impl {
     // a shipped player's start on the wall clock makes its pipeline list on this thread once play began
     platform::ThreadHandle replay_thread;
     renderer::ReplaySettings replay_settings;
-    bool replay_started = false;
+    std::atomic<bool> replay_started{false};
+    std::optional<detail::StopAtExit> replay_exit;
     std::atomic<bool> replay_cancel{false};
     detail::ReplayPause replay_pause;
     detail::ReplayOrder replay_order;
@@ -3064,11 +3066,21 @@ struct Host::Impl {
         replay_pause.begin();
         replay_order.begin();
         tell_replay(true);
+        replay_exit.emplace([this] { end_replay(); });
         replay_started = platform::start_thread_with_stack(platform::ThreadKind::Work, platform::kJobWorkerStackBytes, [](void* self) { static_cast<Impl*>(self)->replay_beside_play(); }, this, replay_thread);
         if (!replay_started) {
+            replay_exit.reset();
             report.issues.emplace_back("loading: the pipeline list's thread did not start");
             scripting::bindings::set_pipeline_replay_state(report.replay_in_play, true);
         }
+    }
+    // What the driver compiles at once and the process has CPUs for beside the frame's own; on a phone the cores and the graphics chip share one budget of heat.
+    std::uint32_t replay_lanes_most() const {
+#if defined(__ANDROID__) || JAGE_OS_IOS
+        return 1;
+#else
+        return std::max(std::min(device->compiles_at_once(), platform::usable_threads() - 1), 1u);
+#endif
     }
     static detail::ReplayTier replay_tier_of(const renderer::QualityResolution& res, std::string name) {
         return {std::move(name), {res.settings.reflections, res.settings.reflections_transparent}};
@@ -3087,21 +3099,25 @@ struct Host::Impl {
         drawn.unfinished += quality_change.replays() ? 1u : 0u;
         replay_pause.play_asked(drawn, renderer->world_programs(), drew_world);
     }
-    // The replay thread: one pipeline after the other at low priority, none of it counted as play's, each tier's list once and then the cache stored.
+    // The replay thread and its lanes: at low priority, none of it counted as play's, each tier's list once and then the cache stored.
     void replay_beside_play() {
         platform::set_current_thread_name("jage-pipelines");
+        detail::StopAtExit::waited_for();
         (void)platform::set_current_thread_priority(platform::ThreadPriority::Low);
         const r::UncountedCompiles beside_play;
         const std::int64_t start = platform::monotonic_ns();
-        std::int64_t stored = start;
-        // the cache is stored every few seconds, so a short session keeps what was made
+        std::atomic<std::int64_t> stored{start};
+        std::atomic<bool> storing{false};
+        // the cache is stored every few seconds, so a short session keeps what was made; one lane does it, the others go on
         const auto step = [&] {
-            if (!replay_cancel.load() && platform::monotonic_ns() - stored >= kReplayStoreNs) {
+            if (!replay_cancel.load() && platform::monotonic_ns() - stored.load() >= kReplayStoreNs && !storing.exchange(true)) {
                 device->pipeline_cache_flush();
-                stored = platform::monotonic_ns();
+                stored.store(platform::monotonic_ns());
+                storing.store(false);
             }
             return !replay_cancel.load() && replay_pause.pass();
         };
+        detail::ReplayLanes lanes(replay_lanes_most());
         std::vector<std::uint8_t> built, last;
         read_lists(built, last);
         const std::vector<std::uint8_t> every = r::merge_pipeline_lists(built, last), described = own_pipelines(every);
@@ -3110,7 +3126,7 @@ struct Host::Impl {
             // the renderer's own pipelines first: play makes each at its first use, so the sooner they wait ahead the better
             const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
             made += r::replay_pipelines(*device, r::subtract_pipeline_lists(r::merge_pipeline_lists(described, recorded), recorded), &replay_cancel,
-                                        [&](std::size_t count, const std::function<void(std::size_t)>& body) { for (std::size_t i = 0; i < count && step(); ++i) body(i); }, r::ReplayPart::Pipelines);
+                                        [&](std::size_t count, const std::function<void(std::size_t)>& body) { (void)lanes.run(count, body, step); }, r::ReplayPart::Pipelines);
         }
         // what the device's start and the boot made already would be made again and kept for a create that never comes; one snapshot decides and counts it
         const std::vector<std::uint8_t> recorded = r::recorded_pipelines();
@@ -3125,7 +3141,7 @@ struct Host::Impl {
             // what play made of another tier since
             if (std::exchange(again, true)) left = r::subtract_pipeline_lists(left, r::recorded_pipelines());
             const std::size_t before = made, makeable = r::pipeline_list_size(detail::pipelines_of_tier(*device, *tier, left));
-            const bool whole = detail::replay_tier(*device, replay_order, *tier, step, left, made);
+            const bool whole = detail::replay_tier(*device, replay_order, *tier, lanes, step, left, made);
             if (told) report.other_tier_pipelines += made - before;
             else {
                 const std::vector<std::uint8_t> listed = detail::pipelines_of_tier(*device, *tier, every);
@@ -3141,7 +3157,7 @@ struct Host::Impl {
             note_indexed_failure();
             if (told && made == before) continue;
             device->pipeline_cache_flush();
-            stored = platform::monotonic_ns();
+            stored.store(platform::monotonic_ns());
             const bool first = !std::exchange(told, true);
             if (first) {
                 const r::PipelineCacheStats c = device->pipeline_cache_stats();
@@ -3152,16 +3168,20 @@ struct Host::Impl {
             if (first) note_memory_in_play();
         }
         report.replay_pauses = replay_pause.pauses();
+        report.replay_lanes = lanes.most_at_once();
         if (replay_cancel.load()) device->pipeline_cache_flush();
         note_indexed_failure();
         platform::release_free_heap();
     }
     void join_replay() {
-        if (!replay_started) return;
+        replay_exit.reset();
+        if (replay_started) end_replay();  // an exit took the stop while the thread started
+    }
+    void end_replay() {
         replay_cancel.store(true);
         replay_pause.end();
         replay_order.end();
-        platform::join_thread(replay_thread);
+        if (replay_started) platform::join_thread(replay_thread);
         replay_started = false;
     }
     // The build's pipeline list: an Android client's GL device reads its form's list of the GL pack (manual 28, "Android").

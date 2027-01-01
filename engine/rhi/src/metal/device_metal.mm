@@ -1216,6 +1216,10 @@ public:
     ExternalImageStats external_image_stats() const noexcept override;
     void prepare_external_image_draw(Format color, std::uint32_t samples) override;
     void pipeline_cache_flush() override;
+    [[nodiscard]] std::uint32_t compiles_at_once() const noexcept override {
+        if (@available(macOS 13.3, iOS 26.0, *)) return static_cast<std::uint32_t>(std::clamp<NSUInteger>(device_.maximumConcurrentCompilationTaskCount, 1, 1024));
+        return DeviceBase::compiles_at_once();
+    }
     void begin_frame() override {
         DeviceBase::begin_frame();
         [device_ sampleTimestamps:&cpu0_ gpuTimestamp:&gpu0_];

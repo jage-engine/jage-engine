@@ -11,6 +11,7 @@
 
 #include "jage/renderer/quality.hpp"
 #include "jage/rhi/rhi.hpp"
+#include "replay_lanes.hpp"
 
 namespace jage::player::detail {
 
@@ -46,7 +47,7 @@ private:
 
 // The pipelines of `left` that `tier` draws and the device takes.
 [[nodiscard]] std::vector<std::uint8_t> pipelines_of_tier(const rhi::Device& device, const ReplayTier& tier, std::span<const std::uint8_t> left);
-// Makes those and takes them out of `left`. `step` stands before each one, false ends the run. False: it ended or the order turned, and the ones it did not come to stay in `left`.
-[[nodiscard]] bool replay_tier(rhi::Device& device, const ReplayOrder& order, const ReplayTier& tier, const std::function<bool()>& step, std::vector<std::uint8_t>& left, std::size_t& made);
+// Makes those on `lanes` and takes them out of `left`. `step` stands before each one, false ends the run. False: it ended or the order turned, and the ones it did not come to stay in `left`.
+[[nodiscard]] bool replay_tier(rhi::Device& device, const ReplayOrder& order, const ReplayTier& tier, ReplayLanes& lanes, const std::function<bool()>& step, std::vector<std::uint8_t>& left, std::size_t& made);
 
 }  // namespace jage::player::detail

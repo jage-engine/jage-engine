@@ -64,17 +64,14 @@ std::vector<std::uint8_t> pipelines_of_tier(const rhi::Device& device, const Rep
     return rhi::supported_pipeline_list(tier.rays.pipelines(rhi::pipeline_list_of_tier(left, tier.name)), device.capabilities());
 }
 
-bool replay_tier(rhi::Device& device, const ReplayOrder& order, const ReplayTier& tier, const std::function<bool()>& step, std::vector<std::uint8_t>& left, std::size_t& made) {
+bool replay_tier(rhi::Device& device, const ReplayOrder& order, const ReplayTier& tier, ReplayLanes& lanes, const std::function<bool()>& step, std::vector<std::uint8_t>& left, std::size_t& made) {
     const std::vector<std::uint8_t> list = tier.rays.pipelines(rhi::pipeline_list_of_tier(left, tier.name));
     std::vector<std::uint8_t> came_to;
     std::atomic<bool> stop{false};
-    const rhi::ParallelFor one_by_one = [&](std::size_t count, const std::function<void(std::size_t)>& body) {
-        for (std::size_t i = 0; i < count; ++i) {
-            if (!step() || order.turned(tier)) { stop.store(true); return; }
-            body(i);
-        }
+    const rhi::ParallelFor side_by_side = [&](std::size_t count, const std::function<void(std::size_t)>& body) {
+        if (!stop.load() && !lanes.run(count, body, [&] { return step() && !order.turned(tier); })) stop.store(true);
     };
-    made += rhi::replay_pipelines(device, list, &stop, one_by_one, rhi::ReplayPart::Pipelines, &came_to);
+    made += rhi::replay_pipelines(device, list, &stop, side_by_side, rhi::ReplayPart::Pipelines, &came_to);
     left = rhi::subtract_pipeline_lists(left, stop.load() ? came_to : list);
     return !stop.load();
 }

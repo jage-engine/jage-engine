@@ -1050,6 +1050,8 @@ std::unique_ptr<Device> create_device(const DeviceDesc& desc) {
 
 std::uint32_t format_family_bit(std::string_view name) noexcept { return name == "astc" ? kFormatFamilyAstc : name == "etc2" ? kFormatFamilyEtc2 : 0u; }
 
+std::uint32_t Device::compiles_at_once() const noexcept { return platform::usable_threads(); }
+
 bool Device::format_family_off(Format format) const noexcept {
     return ((formats_off_ & kFormatFamilyAstc) != 0 && format_is_astc(format)) || ((formats_off_ & kFormatFamilyEtc2) != 0 && format_is_etc2(format));
 }

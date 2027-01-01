@@ -1073,6 +1073,8 @@ public:
     // clamp sampler. Every other device ignores it.
     virtual void set_table_sampler(std::uint32_t texture_index, SamplerHandle sampler) { (void)texture_index; (void)sampler; }
 
+    // The most pipelines the driver compiles side by side; more threads gain nothing. Metal names its number, elsewhere it is the usable CPUs.
+    [[nodiscard]] virtual std::uint32_t compiles_at_once() const noexcept;
     // The pipeline cache on disk; `pipeline_cache_flush` writes what this run created.
     [[nodiscard]] virtual std::string pipeline_cache_directory() const = 0;
     virtual void pipeline_cache_flush() = 0;

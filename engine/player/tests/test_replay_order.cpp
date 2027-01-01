@@ -78,6 +78,8 @@ struct Tiers {
 };
 
 d::ReplayTier tier(const char* name) { return {name, {}}; }
+// one after the other
+d::ReplayLanes one_lane() { return d::ReplayLanes(1, [] { return d::ReplayLook{}; }); }
 }  // namespace
 
 JAGE_TEST(replay_order, a_start_at_low_makes_no_pipeline_only_high_lists_and_a_change_to_high_makes_the_missing_one) {
@@ -86,22 +88,23 @@ JAGE_TEST(replay_order, a_start_at_low_makes_no_pipeline_only_high_lists_and_a_c
     if (!tiers.ok) return;
     const std::unique_ptr<r::Device> dev = null_device();
     d::ReplayOrder order;
+    d::ReplayLanes lanes = one_lane();
     order.want(tier("low"), {});
     List left = tiers.named;
     std::size_t made = 0;
     r::record_pipelines(true);
-    JAGE_CHECK(order.next() == tier("low") && d::replay_tier(*dev, order, tier("low"), [] { return true; }, left, made));
+    JAGE_CHECK(order.next() == tier("low") && d::replay_tier(*dev, order, tier("low"), lanes, [] { return true; }, left, made));
     order.done(tier("low"));
     const List at_low = r::recorded_pipelines();
     std::printf("    at low %zu made of %zu listed, %zu left\n", made, r::pipeline_list_size(tiers.all), r::pipeline_list_size(left));
     JAGE_CHECK(made == 2 && dev->kept_ahead() == 2 && same_pipelines(at_low, tiers.low) && r::pipeline_list_size(left) == 2 && !order.next());
     order.want(tier("high"), {});
-    JAGE_CHECK(order.next() == tier("high") && d::replay_tier(*dev, order, tier("high"), [] { return true; }, left, made));
+    JAGE_CHECK(order.next() == tier("high") && d::replay_tier(*dev, order, tier("high"), lanes, [] { return true; }, left, made));
     // the third tier's own one stays in the list
     JAGE_CHECK(made == 3 && dev->kept_ahead() == 3 && same_pipelines(r::recorded_pipelines(), r::merge_pipeline_lists(tiers.low, tiers.high)) && r::pipeline_list_size(left) == 1);
     order.done(tier("high"));
     order.want(tier("medium"), {});
-    JAGE_CHECK(order.next() == tier("medium") && d::replay_tier(*dev, order, tier("medium"), [] { return true; }, left, made));
+    JAGE_CHECK(order.next() == tier("medium") && d::replay_tier(*dev, order, tier("medium"), lanes, [] { return true; }, left, made));
     r::record_pipelines(false);
     JAGE_CHECK(made == 4 && dev->kept_ahead() == 4 && same_pipelines(r::recorded_pipelines(), tiers.all) && r::pipeline_list_size(left) == 0);
 }
@@ -112,17 +115,18 @@ JAGE_TEST(replay_order, a_change_of_the_tier_turns_the_list_at_its_next_pipeline
     if (!tiers.ok) return;
     const std::unique_ptr<r::Device> dev = null_device();
     d::ReplayOrder order;
+    d::ReplayLanes lanes = one_lane();
     order.want(tier("low"), {});
     List left = tiers.named;
     std::size_t made = 0;
     // the frame asks for high once one pipeline of low is there
-    const bool whole = d::replay_tier(*dev, order, tier("low"), [&] { if (dev->kept_ahead() == 1) order.want(tier("high"), {}); return true; }, left, made);
+    const bool whole = d::replay_tier(*dev, order, tier("low"), lanes, [&] { if (dev->kept_ahead() == 1) order.want(tier("high"), {}); return true; }, left, made);
     JAGE_CHECK(!whole && made == 1 && r::pipeline_list_size(left) == 3 && order.next() == tier("high"));
-    JAGE_CHECK(d::replay_tier(*dev, order, tier("high"), [] { return true; }, left, made));
+    JAGE_CHECK(d::replay_tier(*dev, order, tier("high"), lanes, [] { return true; }, left, made));
     order.done(tier("high"));
     JAGE_CHECK(!order.next());
     order.want(tier("low"), {});
-    JAGE_CHECK(order.next() == tier("low") && d::replay_tier(*dev, order, tier("low"), [] { return true; }, left, made));
+    JAGE_CHECK(order.next() == tier("low") && d::replay_tier(*dev, order, tier("low"), lanes, [] { return true; }, left, made));
     std::printf("    %zu made in three goes, %zu kept ahead, %zu left\n", made, dev->kept_ahead(), r::pipeline_list_size(left));
     JAGE_CHECK(made == 3 && dev->kept_ahead() == 3 && r::pipeline_list_size(left) == 1);
 }
@@ -139,7 +143,8 @@ JAGE_TEST(replay_order, a_start_that_changed_its_tier_gives_no_pipeline_of_the_b
     d::ReplayOrder order;
     order.want(tier("high"), {});
     std::size_t made = 0;
-    JAGE_CHECK(d::replay_tier(*dev, order, tier("high"), [] { return true; }, left, made));
+    d::ReplayLanes lanes = one_lane();
+    JAGE_CHECK(d::replay_tier(*dev, order, tier("high"), lanes, [] { return true; }, left, made));
     std::printf("    at high %zu made of %zu, %zu left\n", made, r::pipeline_list_size(tiers.all), r::pipeline_list_size(left));
     JAGE_CHECK(made == 3 && same_pipelines(left, r::subtract_pipeline_lists(tiers.low, tiers.high)));
     // a tier the build does not name keeps what the start wrote of it, and so does every tier beside a list without names
@@ -155,11 +160,12 @@ JAGE_TEST(replay_order, a_list_that_names_no_tiers_or_not_this_one_is_made_whole
     for (const List& list : {tiers.all, tiers.named}) {
         const std::unique_ptr<r::Device> dev = null_device();
         d::ReplayOrder order;
+        d::ReplayLanes lanes = one_lane();
         const d::ReplayTier asked = tier(list == tiers.all ? "low" : "ultra");
         order.want(asked, {});
         List left = list;
         std::size_t made = 0;
-        JAGE_CHECK(d::replay_tier(*dev, order, asked, [] { return true; }, left, made) && made == 4 && dev->kept_ahead() == 4 && r::pipeline_list_size(left) == 0);
+        JAGE_CHECK(d::replay_tier(*dev, order, asked, lanes, [] { return true; }, left, made) && made == 4 && dev->kept_ahead() == 4 && r::pipeline_list_size(left) == 0);
     }
 }
 

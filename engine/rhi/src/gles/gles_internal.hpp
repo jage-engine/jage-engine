@@ -293,6 +293,7 @@ public:
     bool set_present_time(SwapchainHandle sc, std::int64_t ns) override;
     void set_table_sampler(std::uint32_t texture_index, SamplerHandle sampler) override;
     void pipeline_cache_flush() override;
+    [[nodiscard]] std::uint32_t compiles_at_once() const noexcept override;  // its link workers
 
     // for the command lists and the test accessors
     Pool<GlBuffer> buffers_;
