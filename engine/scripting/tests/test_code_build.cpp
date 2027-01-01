@@ -975,7 +975,9 @@ std::int64_t written(const std::string& file) {
 }  // namespace
 
 CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_game_built, Kind::Parallel) {
-    const jage::test::TempDir dir = editor_project("editor-code");
+    const jage::test::TempDir dir = editor_project("editor-C#-code");
+    CB_CHECK(p::create_directories(p::join(dir.path(), "editor/UI")));
+    CB_CHECK(p::write_text(p::join(dir.path(), "editor/UI/Lamp.uss"), ".lamp { color: var(--text); }"));
     CodeBuild b;
     b.project = dir.path();
     CodeResult game, first, again, edited, broken, moved;
@@ -985,6 +987,13 @@ CODE_BUILD_CASE(editor_code_compiles_after_the_game_and_its_faults_leave_the_gam
     b.editor = true;
     CB_CHECK(compiled(b, first) && first.editor_error.empty() && p::exists(first.editor_assembly) && first.editor_assembly.ends_with("/Lamps.Editor.dll"));
     CB_CHECK(find_built_editor_assembly(b.project) == first.editor_assembly && written(game.assembly) == game_written);
+    std::vector<std::uint8_t> image;
+    CB_CHECK(p::read_file(first.editor_assembly, image));
+    // The string literal starts with the byte length including its final flag (ECMA-335 II.24.2.4).
+    constexpr char16_t sheet[] = u"UI/Lamp.uss";
+    const auto length = sizeof(sheet) - 2;
+    const auto literal = std::string(1, static_cast<char>(length + 1)) + std::string(reinterpret_cast<const char*>(sheet), length);
+    CB_CHECK(!image.empty() && std::string_view(reinterpret_cast<const char*>(image.data()), image.size()).contains(literal));
     CB_CHECK(timed_build(b, again, error) && !again.built && again.editor_assembly == first.editor_assembly);
     // a fault of the editor code names its file, and the game's own build stands
     const std::string tools = p::join(dir.path(), "editor/LampTools.cs");

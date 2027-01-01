@@ -26,12 +26,12 @@ namespace Jage.Analyzers
                                   Method: (IMethodSymbol)c.TargetSymbol));
             var inspectors = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.InspectorSectionAttribute", static (_, _) => true,
                 static (c, _) => c.Attributes.Select(a => (Class: c.TargetSymbol, Target: a.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol)).ToImmutableArray());
+            var folder = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+                .Select(static (t, _) => Path.GetDirectoryName(t.Path)!).Collect();
             var sheets = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".uss", StringComparison.Ordinal))
-                .Combine(context.AnalyzerConfigOptionsProvider).Select(static (item, token) =>
-                {
-                    if (!item.Right.GlobalOptions.TryGetValue("build_property.MSBuildProjectDirectory", out string? folder)) folder = Path.GetDirectoryName(item.Left.Path)!;
-                    return (Path: Path.GetRelativePath(folder, item.Left.Path).Replace('\\', '/'), Text: item.Left.GetText(token)?.ToString() ?? "");
-                });
+                .Combine(folder).Select(static (item, token) =>
+                    (Path: Path.GetRelativePath(item.Right.FirstOrDefault() ?? Path.GetDirectoryName(item.Left.Path)!, item.Left.Path).Replace('\\', '/'),
+                     Text: item.Left.GetText(token)?.ToString() ?? ""));
             var entries = classes.Collect().Combine(commands.Collect()).Combine(inspectors.Collect().Combine(sheets.Collect()));
             context.RegisterSourceOutput(entries.Combine(editor), static (spc, input) =>
             {
