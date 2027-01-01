@@ -36,6 +36,7 @@
 #include "jage/platform/backend.hpp"
 #include "jage/platform/crash.hpp"
 #include "jage/platform/log_file.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/termination.hpp"
 #include "jage/platform/display_rate.hpp"
 #include "jage/platform/window.hpp"
@@ -70,7 +71,7 @@ struct WindowRecord {
 };
 
 static_assert(static_cast<std::uint32_t>(PT_TOUCH) == win32::kPointerTouch && static_cast<std::uint32_t>(PT_PEN) == win32::kPointerPen);
-static_assert(static_cast<std::uint32_t>(POINTER_FLAG_INRANGE) == win32::kPointerFlagInRange && static_cast<std::uint32_t>(POINTER_FLAG_INCONTACT) == win32::kPointerFlagInContact);
+static_assert(static_cast<std::uint32_t>(POINTER_FLAG_INRANGE) == win32::kPointerFlagInRange && static_cast<std::uint32_t>(POINTER_FLAG_INCONTACT) == win32::kPointerFlagInContact && static_cast<std::uint32_t>(POINTER_FLAG_CANCELED) == win32::kPointerFlagCanceled);
 static_assert(static_cast<std::uint32_t>(TOUCH_MASK_CONTACTAREA) == win32::kTouchMaskContactArea && static_cast<std::uint32_t>(TOUCH_MASK_PRESSURE) == win32::kTouchMaskPressure);
 static_assert(static_cast<std::uint32_t>(PEN_FLAG_BARREL) == win32::kPenFlagBarrel && static_cast<std::uint32_t>(PEN_FLAG_INVERTED) == win32::kPenFlagInverted && static_cast<std::uint32_t>(PEN_FLAG_ERASER) == win32::kPenFlagEraser);
 static_assert(static_cast<std::uint32_t>(PEN_MASK_PRESSURE) == win32::kPenMaskPressure && static_cast<std::uint32_t>(PEN_MASK_TILT_X) == win32::kPenMaskTiltX && static_cast<std::uint32_t>(PEN_MASK_TILT_Y) == win32::kPenMaskTiltY && static_cast<std::uint32_t>(PEN_MASK_ROTATION) == win32::kPenMaskTurn);
@@ -79,6 +80,28 @@ std::unordered_map<WindowId, WindowRecord*> g_windows;
 std::unordered_map<HWND, WindowId> g_by_hwnd;
 win32::PointerTranslator g_pointer_translator;
 std::vector<Event> g_pointer_scratch;
+struct PenSource { HANDLE device = nullptr; std::uint32_t tablet = 0; };
+PenSource g_pen_source;
+
+// The tablet behind a pointer's device, asked for anew when its pen comes into range: a handle may name another device after a plug.
+std::uint32_t pen_source(HANDLE device, bool enters) {
+    if (!enters && device == g_pen_source.device) return g_pen_source.tablet;
+    g_pen_source = {device, 0};
+    if (device == nullptr) return 0;
+    RID_DEVICE_INFO raw{};
+    raw.cbSize = sizeof raw;
+    UINT size = sizeof raw;
+    std::string key, name;
+    if (::GetRawInputDeviceInfoW(device, RIDI_DEVICEINFO, &raw, &size) != static_cast<UINT>(-1) && raw.dwType == RIM_TYPEHID)
+        key = usb_key(static_cast<std::uint32_t>(raw.hid.dwVendorId), static_cast<std::uint32_t>(raw.hid.dwProductId));
+    POINTER_DEVICE_INFO shown{};
+    if (::GetPointerDevice(device, &shown) && shown.productString[0] != 0) {
+        const int n = ::WideCharToMultiByte(CP_UTF8, 0, shown.productString, -1, nullptr, 0, nullptr, nullptr);
+        if (n > 1) { name.resize(static_cast<std::size_t>(n - 1)); ::WideCharToMultiByte(CP_UTF8, 0, shown.productString, -1, name.data(), n, nullptr, nullptr); }
+    }
+    g_pen_source.tablet = pen_tablet(key.empty() ? name : key, name);
+    return g_pen_source.tablet;
+}
 std::vector<POINTER_TOUCH_INFO> g_touch_history_heap;
 std::vector<POINTER_PEN_INFO> g_pen_history_heap;
 std::vector<win32::TouchPacket> g_touch_packets_heap;
@@ -295,9 +318,9 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_SETFOCUS: { Event e; e.type = EventType::WindowFocus; e.window = id; push(e); return 0; }
         case WM_KILLFOCUS: {
             if (WindowRecord* r = record(id); r != nullptr) r->text_decoder.reset();
-            g_pointer_translator.forget();
+            g_pointer_translator.blur();
             backend::window_deactivated(id);
-            Event e; e.type = EventType::WindowBlur; e.window = id; push(e);
+            Event e; e.type = EventType::WindowBlur; e.window = id; e.pen_stays = true; push(e);
             return 0;
         }
         case WM_MOVE: {
@@ -360,14 +383,17 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         case WM_MOUSEHWHEEL: { Event e; e.type = EventType::MouseScroll; e.window = id; e.pointer_kind = PointerKind::Mouse; e.pressure = 0.0f; e.x = static_cast<float>(GET_WHEEL_DELTA_WPARAM(wp)) / WHEEL_DELTA; e.mods = current_mods(); push(e); return 0; }
         case WM_POINTERENTER: case WM_POINTERDOWN: case WM_POINTERUPDATE: case WM_POINTERUP: case WM_POINTERLEAVE: case WM_POINTERCAPTURECHANGED: {
             const UINT32 pointer = GET_POINTERID_WPARAM(wp);
-            if (msg == WM_POINTERCAPTURECHANGED) {
+            const auto lose = [&] {
                 g_pointer_scratch.clear();
-                if (!g_pointer_translator.capture_changed(pointer, id, g_pointer_scratch)) break;
+                if (!g_pointer_translator.capture_changed(pointer, id, g_pointer_scratch)) return false;
                 for (const Event& e : g_pointer_scratch) push(e);
-                return 0;
-            }
+                return true;
+            };
+            if (msg == WM_POINTERCAPTURECHANGED) { if (!lose()) break; return 0; }
+            const bool over = msg == WM_POINTERUP || msg == WM_POINTERLEAVE;  // of a device that went, the system may say no more than this
             POINTER_INPUT_TYPE type = PT_POINTER;
-            if (!::GetPointerType(pointer, &type) || (type != PT_TOUCH && type != PT_PEN)) break;
+            if (!::GetPointerType(pointer, &type)) { if (!over || !lose()) break; return 0; }
+            if (type != PT_TOUCH && type != PT_PEN) break;
             const win32::PointerMessage pmsg = msg == WM_POINTERENTER ? win32::PointerMessage::Enter
                 : msg == WM_POINTERDOWN ? win32::PointerMessage::Down
                 : msg == WM_POINTERUP ? win32::PointerMessage::Up
@@ -402,7 +428,8 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 g_pointer_translator.translate_touch(pmsg, std::span<const win32::TouchPacket>(pkts, count), scale, id, g_pointer_scratch);
             } else {
                 POINTER_PEN_INFO info{};
-                if (!::GetPointerPenInfo(pointer, &info)) return 0;
+                if (!::GetPointerPenInfo(pointer, &info)) { if (over) (void)lose(); return 0; }
+                const std::uint32_t tablet = pen_source(info.pointerInfo.sourceDevice, msg == WM_POINTERENTER);
                 UINT32 count = std::max<UINT32>(1u, info.pointerInfo.historyCount);
                 POINTER_PEN_INFO stack_hist[kStackHistory];
                 POINTER_PEN_INFO* hist = stack_hist;
@@ -420,7 +447,7 @@ LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                     POINT at = h.pointerInfo.ptPixelLocation;
                     ::ScreenToClient(hwnd, &at);
                     pkts[k] = win32::PenPacket{pointer, static_cast<float>(at.x), static_cast<float>(at.y), h.pointerInfo.pointerFlags,
-                                               h.penFlags, h.penMask, h.pressure, h.tiltX, h.tiltY, mods, h.rotation};
+                                               h.penFlags, h.penMask, h.pressure, h.tiltX, h.tiltY, mods, h.rotation, tablet};
                 }
                 g_pointer_translator.translate_pen(pmsg, std::span<const win32::PenPacket>(pkts, count), scale, id, g_pointer_scratch);
             }

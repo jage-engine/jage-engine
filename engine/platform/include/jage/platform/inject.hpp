@@ -32,6 +32,7 @@ struct PenInput {
     bool upper = false;                         // the second side button
     float turn = 0.0f;                          // radians around its own axis, 0 to 2 pi
     bool in_range = true;                       // false emits PenLeave
+    std::uint32_t tablet = 0;                   // a pen_tablet() of pen.hpp
 };
 void inject_pen(WindowId window, const PenInput& input);
 void inject_motion(const MotionState& sample);

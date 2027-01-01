@@ -84,6 +84,8 @@ struct Event {
     bool barrel = false;          // Pen*: barrel side button held
     bool upper = false;           // Pen*: the second side button held
     float turn = 0.0f;            // Pen*: radians around its own axis, clockwise from above, 0 to 2 pi; 0 for a pen that does not say
+    std::uint32_t tablet = 0;     // Pen*: the tablet it came from, a pen_tablet() of pen.hpp; 0 when the system names none
+    bool pen_stays = false;       // WindowBlur: the window system goes on telling of a pen that is down
     bool indirect = false;        // Touch*: a trackpad finger
     bool injected = false;        // queued by inject.hpp, not by the window system: it does not depend on the window's focus
     bool contained = false;       // injected under a ContainedInput: for the game alone, a host drops what the game does not take
@@ -388,6 +390,7 @@ struct PenState {
     float radius = 0.0f;
     float tilt_x = 0.0f, tilt_y = 0.0f;
     float turn = 0.0f;     // radians around its own axis, 0 to 2 pi
+    std::uint32_t tablet = 0;  // a pen_tablet() of pen.hpp
 };
 [[nodiscard]] PenState pen_snapshot() noexcept;
 [[nodiscard]] bool pen_tip_pressed() noexcept;

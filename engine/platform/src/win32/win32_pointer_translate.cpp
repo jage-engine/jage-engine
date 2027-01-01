@@ -33,7 +33,7 @@ PointerTranslator::Slot* PointerTranslator::allocate(std::uint32_t pointer_id, b
     if (Slot* existing = find(pointer_id)) return existing;
     for (Slot& s : slots_) {
         if (s.used) continue;
-        s = Slot{pointer_id, true, pen, false, 0.0f, 0.0f, false, false};
+        s = Slot{pointer_id, true, pen, false, 0.0f, 0.0f, false, false, 0};
         return &s;
     }
     return nullptr;
@@ -44,7 +44,9 @@ bool PointerTranslator::tracks(std::uint32_t pointer_id) const noexcept {
     return false;
 }
 
-void PointerTranslator::forget() noexcept { slots_.fill(Slot{}); }
+void PointerTranslator::blur() noexcept {
+    for (Slot& s : slots_) if (!s.pen || !s.in_contact) s = Slot{};
+}
 
 void PointerTranslator::translate_touch(PointerMessage msg, std::span<const TouchPacket> packets, float scale, WindowId window, std::vector<Event>& out) {
     if (packets.empty()) return;
@@ -129,6 +131,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 cancel.x = px;
                 cancel.y = py;
                 cancel.pointer_kind = PointerKind::Pen;
+                cancel.tablet = p.tablet;
                 cancel.pressure = 0.0f;
                 cancel.tilt_x = tx;
                 cancel.tilt_y = ty;
@@ -146,6 +149,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             leave.x = px;
             leave.y = py;
             leave.pointer_kind = PointerKind::Pen;
+            leave.tablet = p.tablet;
             leave.pressure = 0.0f;
             leave.mods = p.mods;
             out.push_back(leave);
@@ -154,10 +158,12 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
 
         Slot* s = allocate(p.pointer_id, true);
         if (s == nullptr) continue;
+        const Slot was = *s;
         s->x = px;
         s->y = py;
         s->eraser = eraser;
         s->barrel = barrel;
+        s->tablet = p.tablet;
 
         if (msg == PointerMessage::Down && last) {
             s->in_contact = true;
@@ -168,6 +174,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             e.x = px;
             e.y = py;
             e.pointer_kind = PointerKind::Pen;
+            e.tablet = p.tablet;
             e.pressure = pressure;
             e.tilt_x = tx;
             e.tilt_y = ty;
@@ -181,12 +188,13 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             s->in_contact = false;
             if (!was_down) continue;
             Event e;
-            e.type = EventType::TouchEnded;
+            e.type = (p.pointer_flags & kPointerFlagCanceled) != 0 ? EventType::TouchCancelled : EventType::TouchEnded;  // cancelled: the device went, or the system refused it
             e.window = window;
             e.touch = p.pointer_id;
             e.x = px;
             e.y = py;
             e.pointer_kind = PointerKind::Pen;
+            e.tablet = p.tablet;
             e.pressure = 0.0f;
             e.tilt_x = tx;
             e.tilt_y = ty;
@@ -196,8 +204,24 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
             e.mods = p.mods;
             out.push_back(e);
         } else {
-            const bool in_contact = (p.pointer_flags & kPointerFlagInContact) != 0 || s->in_contact;
-            if (in_contact && s->in_contact) {
+            if (s->in_contact && (p.pointer_flags & kPointerFlagInContact) == 0) {
+                // the lift got lost: the contact ends where it was
+                Event end;
+                end.type = EventType::TouchEnded;
+                end.window = window;
+                end.touch = p.pointer_id;
+                end.x = was.x;
+                end.y = was.y;
+                end.pointer_kind = PointerKind::Pen;
+                end.tablet = p.tablet;
+                end.pressure = 0.0f;
+                end.eraser = was.eraser;
+                end.barrel = was.barrel;
+                end.mods = p.mods;
+                out.push_back(end);
+                s->in_contact = false;
+            }
+            if (s->in_contact) {
                 Event e;
                 e.type = EventType::TouchMoved;
                 e.window = window;
@@ -205,6 +229,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 e.x = px;
                 e.y = py;
                 e.pointer_kind = PointerKind::Pen;
+                e.tablet = p.tablet;
                 e.pressure = pressure;
                 e.tilt_x = tx;
                 e.tilt_y = ty;
@@ -221,6 +246,7 @@ void PointerTranslator::translate_pen(PointerMessage msg, std::span<const PenPac
                 e.x = px;
                 e.y = py;
                 e.pointer_kind = PointerKind::Pen;
+                e.tablet = p.tablet;
                 e.pressure = 0.0f;
                 e.tilt_x = tx;
                 e.tilt_y = ty;
@@ -247,6 +273,7 @@ bool PointerTranslator::capture_changed(std::uint32_t pointer_id, WindowId windo
         cancel.x = snap.x;
         cancel.y = snap.y;
         cancel.pointer_kind = snap.pen ? PointerKind::Pen : PointerKind::Touch;
+        cancel.tablet = snap.tablet;
         cancel.pressure = 0.0f;
         cancel.eraser = snap.eraser;
         cancel.barrel = snap.barrel;
@@ -260,6 +287,7 @@ bool PointerTranslator::capture_changed(std::uint32_t pointer_id, WindowId windo
         leave.x = snap.x;
         leave.y = snap.y;
         leave.pointer_kind = PointerKind::Pen;
+        leave.tablet = snap.tablet;
         leave.pressure = 0.0f;
         out.push_back(leave);
     }

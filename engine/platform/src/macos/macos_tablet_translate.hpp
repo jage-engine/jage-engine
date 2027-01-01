@@ -25,6 +25,7 @@ struct TabletProximitySample {
     float x = 0.0f, y = 0.0f;
     bool has_position = false;
     Modifiers mods;
+    std::uint32_t tablet = 0;       // a pen_tablet() of pen.hpp
 };
 
 struct TabletPointSample {
@@ -40,6 +41,7 @@ struct TabletPointSample {
     bool barrel_hint = false;       // secondary button state from rightMouseDown/Up
     bool upper_hint = false;        // the same from otherMouseDown/Up
     Modifiers mods;
+    std::uint32_t tablet = 0;       // a pen_tablet() of pen.hpp; 0 keeps the one the pen came with
 };
 
 // Tracks active tablet proximity and eraser state per device id; pointingDeviceType is read from proximity events only.
@@ -53,6 +55,8 @@ public:
     [[nodiscard]] bool in_contact() const noexcept { return in_contact_; }
     [[nodiscard]] bool is_eraser() const noexcept { return eraser_; }
     void forget() noexcept;
+    // The window lost the focus: a pen that is down goes on, AppKit sends its drags and its lift to the window of the press.
+    void blur() noexcept { if (!in_contact_) forget(); }
 
 private:
     std::uint32_t contact_id(std::uint32_t device_id) const noexcept;
@@ -61,7 +65,7 @@ private:
     bool eraser_ = false;
     bool barrel_ = false, upper_ = false;
     float turn_ = 0.0f;
-    std::uint32_t device_id_ = 0;
+    std::uint32_t device_id_ = 0, tablet_ = 0;
     float x_ = 0.0f, y_ = 0.0f;
     float tilt_x_ = 0.0f, tilt_y_ = 0.0f;
 };

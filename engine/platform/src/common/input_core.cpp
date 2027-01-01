@@ -469,12 +469,25 @@ void clear_touch_slots(Core& c) noexcept {
     c.primary_touch = c.next_primary_touch = TouchRef{};
 }
 
+// A pen's contact the window system still tells of after this blur: nothing but the pen ends it.
+bool pen_goes_on(const Core& c, const Event& blur, PointerKind kind, std::uint32_t id) {
+    return blur.pen_stays && kind == PointerKind::Pen && c.injected_pen_ids.count(id) == 0;
+}
+
+// In a window without the focus: the rest of a contact that outlived the blur, and the pen's leave after it.
+bool pen_finishes(const Core& c, const Event& e) {
+    if (e.pointer_kind != PointerKind::Pen) return false;
+    if (e.type == EventType::PenLeave) return c.pen_state.in_range && c.pen_state.window == e.window;
+    if (e.type != EventType::TouchMoved && e.type != EventType::TouchEnded && e.type != EventType::TouchCancelled) return false;
+    return std::any_of(c.touch_list, c.touch_list + c.touch_count, [&](const TouchPoint& t) { return t.pointer_kind == PointerKind::Pen && t.id == e.touch && t.window == e.window; });
+}
+
 void pointer_event(Core& c, const Event& e, bool observing = false) {
     const bool mouse = e.type == EventType::MouseDown || e.type == EventType::MouseMove || e.type == EventType::MouseUp;
     const bool touch = e.type == EventType::TouchBegan || e.type == EventType::TouchMoved || e.type == EventType::TouchEnded || e.type == EventType::TouchCancelled;
     if (e.type == EventType::WindowBlur) {
         for (std::uint32_t i = 0; i < c.pointers_size; ++i) {
-            if (c.pointers[i].window == e.window && !finished(c.pointers[i].phase)) {
+            if (c.pointers[i].window == e.window && !finished(c.pointers[i].phase) && !pen_goes_on(c, e, c.pointers[i].pointer_kind, static_cast<std::uint32_t>(c.pointers[i].id))) {
                 c.pointers[i].phase = TouchPhase::Cancelled;
                 c.pointers[i].pressure = 0.0f;
                 c.pointers[i].radius = 0.0f;
@@ -777,7 +790,7 @@ void apply_pen_event(Core& c, const Event& e) {
     const bool pen_touch = e.pointer_kind == PointerKind::Pen &&
         (e.type == EventType::TouchBegan || e.type == EventType::TouchMoved || e.type == EventType::TouchEnded || e.type == EventType::TouchCancelled);
     const bool pen_hover = e.type == EventType::PenHover || e.type == EventType::PenLeave;
-    const bool pen_blur = e.type == EventType::WindowBlur && c.pen_state.in_range && c.pen_state.window == e.window;
+    const bool pen_blur = e.type == EventType::WindowBlur && c.pen_state.in_range && c.pen_state.window == e.window && !(c.pen_state.contact && pen_goes_on(c, e, PointerKind::Pen, c.pen_state.id));
     if (!pen_touch && !pen_hover && !pen_blur) return;
     const bool was_in_range = c.pen_state.in_range;
     const bool was_tip = c.pen_state.tip;
@@ -795,6 +808,7 @@ void apply_pen_event(Core& c, const Event& e) {
         c.pen_has_last_pos = true;
     };
     if (e.type == EventType::PenLeave && c.pen_state.contact) return;
+    if (!pen_blur) c.pen_state.tablet = e.tablet;
     if (pen_blur || e.type == EventType::PenLeave) {
         c.pen_state.in_range = false;
         c.pen_state.contact = false;
@@ -957,7 +971,7 @@ void take(Core& c, const Event& e, std::vector<Event>& out) {
     apply_pen_event(c, e);
 }
 
-// The window lost the focus: after its WindowBlur come an up for every key and button that was held and a cancel for each of its fingers,
+// The window lost the focus: after its WindowBlur come an up for every key and button that was held and a cancel for each of its contacts but a pen that goes on,
 // the frame's motion and scroll are gone, and injection holds nothing any more.
 void blur(Core& c, const Event& e, std::vector<Event>& out) {
     std::vector<Event> ups;
@@ -987,7 +1001,7 @@ void blur(Core& c, const Event& e, std::vector<Event>& out) {
         }
     std::vector<Event> cancels;
     for (std::uint32_t i = 0; i < c.touch_count; ++i)
-        if (c.touch_list[i].window == e.window) {
+        if (c.touch_list[i].window == e.window && !pen_goes_on(c, e, c.touch_list[i].pointer_kind, c.touch_list[i].id)) {
             Event u;
             u.type = EventType::TouchCancelled;
             u.window = e.window;
@@ -1392,7 +1406,7 @@ std::size_t drain_events(std::vector<Event>& out) {
     for (Event& e : c.drained) {
         if (c.suspended && !e.injected && is_input(e.type)) continue;
         // nothing the window system sends reaches a game window without the focus; one that has it again though no WindowFocus came is back
-        if (!e.injected && is_input(e.type) && c.gated.count(e.window) != 0 && c.blurred.count(e.window) != 0) {
+        if (!e.injected && is_input(e.type) && c.gated.count(e.window) != 0 && c.blurred.count(e.window) != 0 && !pen_finishes(c, e)) {
             if (e.window == 0 || !window_focused(e.window)) continue;
             c.blurred.erase(e.window);
             forget_places(c);
@@ -2484,6 +2498,7 @@ void inject_pen(WindowId window, const PenInput& input) {
     e.barrel = input.barrel;
     e.upper = input.upper;
     e.turn = sanitize_turn(input.turn);
+    e.tablet = input.tablet;
     e.tilt_x = sanitize_tilt(input.tilt_x);
     e.tilt_y = sanitize_tilt(input.tilt_y);
     e.mods = mods_of(c.injected_keys);

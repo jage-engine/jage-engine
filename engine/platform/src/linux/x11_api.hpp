@@ -293,7 +293,8 @@ using XIOErrorExitHandler = void (*)(XDisplay*, void*);
     X(int, XIQueryVersion, (XDisplay*, int*, int*))                        \
     X(int, XISelectEvents, (XDisplay*, XWindow, XiEventMask*, int))        \
     X(XiDeviceInfo*, XIQueryDevice, (XDisplay*, int, int*))                \
-    X(void, XIFreeDeviceInfo, (XiDeviceInfo*))
+    X(void, XIFreeDeviceInfo, (XiDeviceInfo*))                             \
+    X(int, XIGetProperty, (XDisplay*, int, XAtom, long, long, int, XAtom, XAtom*, int*, unsigned long*, unsigned long*, unsigned char**))
 
 #define JAGE_X11_RANDR_FUNCTIONS(X)                                        \
     X(int, XRRQueryExtension, (XDisplay*, int*, int*))                     \

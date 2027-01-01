@@ -38,6 +38,7 @@ struct HostWindow {
     std::size_t tag = static_cast<std::size_t>(-1);  // the owner's number for the window (the editor's floating group)
     bool closed = false;  // a window other than the main one that the person closed
     bool dirty = true;    // an event or a resize since the last paint
+    bool blur_waits = false;  // the focus went while a pen pressed: the document hears of it after the lift
     bool text_waits = false;  // the last paint left out a text whose letters are still being made
     std::uint64_t text_revision = 0, face_revision = 0;  // FontSet::revision() at the last paint, face_revision() at the last layout
     const Element* tip_source = nullptr;  // the element under the pointer whose tooltip is pending or shown (compared, never read)
@@ -140,6 +141,7 @@ public:
     void request_quit() noexcept { quit_ = true; }
     void withdraw_quit() noexcept { quit_ = false; }  // the person kept the program open
     [[nodiscard]] bool quit_requested() const noexcept { return quit_; }
+    [[nodiscard]] bool pen_presses() const noexcept { return pen_.presses(); }
 
     // A window's document as RGBA8 at its framebuffer's size, offscreen on the host's device.
     [[nodiscard]] bool screenshot(HostWindow& w, std::vector<std::uint8_t>& out, std::string& error);

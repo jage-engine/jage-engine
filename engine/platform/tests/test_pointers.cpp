@@ -115,6 +115,41 @@ JAGE_TEST(pointers, the_left_mouse_button_is_one_contact_and_focus_loss_cancels_
     clear_input();
 }
 
+// Acceptance: a pen the window system goes on telling of is not ended by the focus, also where a game window's input waits for the focus; a pen in the air is gone.
+JAGE_TEST(pointers, a_pen_that_is_down_outlives_the_focus_of_its_window) {
+    clear_input();
+    constexpr p::WindowId kWindow = 41;
+    p::set_input_needs_focus(kWindow, true);
+    std::vector<p::Event> out;
+    const auto sent = [&](p::EventType type, float x) {
+        p::Event e;
+        e.type = type;
+        e.window = kWindow;
+        if (type == p::EventType::WindowBlur) e.pen_stays = true;
+        else { e.touch = 700; e.x = x; e.pointer_kind = p::PointerKind::Pen; e.tablet = 3; }
+        p::backend::queue_event(e);
+        (void)p::poll_events(out);
+        return std::count_if(out.begin(), out.end(), [](const p::Event& got) { return p::pen_event(got); });
+    };
+    const auto focus = [&] {
+        p::Event e;
+        e.type = p::EventType::WindowFocus;
+        e.window = kWindow;
+        p::backend::queue_event(e);
+        (void)p::poll_events(out);
+    };
+    focus();
+    JAGE_CHECK(sent(p::EventType::TouchBegan, 10) == 1 && p::pen_snapshot().contact && p::pen_snapshot().tablet == 3);
+    JAGE_CHECK(sent(p::EventType::WindowBlur, 0) == 0 && p::pen_snapshot().contact && p::touches().size() == 1);
+    JAGE_CHECK(sent(p::EventType::TouchMoved, 20) == 1 && p::pen_snapshot().x == 20);
+    JAGE_CHECK(sent(p::EventType::TouchEnded, 30) == 1 && !p::pen_snapshot().contact && p::touches().empty());
+    JAGE_CHECK(sent(p::EventType::PenHover, 40) == 0 && sent(p::EventType::PenLeave, 40) == 1 && !p::pen_snapshot().in_range);
+    focus();
+    JAGE_CHECK(sent(p::EventType::PenHover, 50) == 1 && p::pen_snapshot().in_range && sent(p::EventType::WindowBlur, 0) == 0 && !p::pen_snapshot().in_range);
+    p::set_input_needs_focus(kWindow, false);
+    clear_input();
+}
+
 JAGE_TEST(pointers, win32_pen_and_touch_packets_translate_pressure_tilt_radius_eraser_history_and_capture) {
     namespace w = p::win32;
     w::PointerTranslator tr;

@@ -16,6 +16,7 @@ public:
     // While the tip presses, the mouse and every other pen are left out. `captured`: the window holds the cursor and takes ways, not places.
     void take(const Event& e, bool captured, std::vector<Event>& out);
     [[nodiscard]] bool presses() const noexcept { return tip_; }
+    [[nodiscard]] WindowId window() const noexcept { return window_; }  // the one the pen was last in
 
 private:
     void side(const Event& e, const Event& moved, std::vector<Event>& out);
@@ -33,6 +34,15 @@ private:
     return e.pointer_kind == PointerKind::Pen && (e.type == EventType::PenHover || e.type == EventType::PenLeave || e.type == EventType::TouchBegan ||
                                                   e.type == EventType::TouchMoved || e.type == EventType::TouchEnded || e.type == EventType::TouchCancelled);
 }
+
+// A tablet that sent something since the program began. The key is the same after it is plugged in again, and after a start of the program:
+// "056a:0357", maker and model as USB has them, or the device's name where the system tells neither. Two tablets of one model share it.
+struct PenTablet { std::uint32_t id = 0; std::string key, name; };
+inline constexpr std::string_view kPenWithoutTablet = "pen";  // the key of id 0
+[[nodiscard]] std::uint32_t pen_tablet(std::string_view key, std::string_view name);  // its id, a new one for a new key; 0 for an empty one
+[[nodiscard]] PenTablet pen_tablet(std::uint32_t id);
+[[nodiscard]] std::vector<PenTablet> pen_tablets();
+[[nodiscard]] std::string usb_key(std::uint32_t maker, std::uint32_t model);  // empty when both are 0
 
 // A recorded stroke: a text file with one line for each event, the same on every system (manual 04, "Recorded strokes").
 struct PenSample { double ms = 0; Event event; };

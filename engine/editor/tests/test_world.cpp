@@ -11116,6 +11116,66 @@ JAGE_TEST(terrain_tool, nothing_but_the_pen_ends_a_stroke) {
     s.autosave_enabled = false;
 }
 
+// Acceptance: the window loses the focus under a pen that is down; the stroke goes on to the lift and is one undo step.
+JAGE_TEST(terrain_tool, a_pen_stroke_outlives_the_focus_of_its_window) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-terrain-pen-focus", false);
+    (void)make_terrain_world(tmp.path());
+    TerrainBench bench(tmp.path());
+    if (bench.tool == nullptr || !bench.mouse) return;
+    ed::Session& s = bench.s;
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(6.0)}, {"strength", j::Value(30.0)}})).ok);
+    bench.place();
+    const auto send = [&](p::EventType type, float x, float pressure) {
+        bench.app->handle_event(pen_at(*bench.mouse, type, x, 0.5f, pressure));
+        JAGE_CHECK(bench.app->frame(0.016f));
+    };
+    float before = 0, after = 0;
+    JAGE_CHECK(bench.tool->ground_height(64.0f, 64.0f, before));
+    const std::uint64_t edits = s.edit_count();
+    send(p::EventType::TouchBegan, 0.4f, 1);
+    for (int i = 0; i <= 5; ++i) send(p::EventType::TouchMoved, 0.4f + 0.01f * static_cast<float>(i), 1);
+    p::Event lost;
+    lost.type = p::EventType::WindowBlur;
+    lost.pen_stays = true;
+    bench.app->handle_event(lost);
+    JAGE_CHECK(bench.app->frame(0.016f) && bench.tool->dragging() && s.stroke_held());
+    for (int i = 5; i <= 20; ++i) send(p::EventType::TouchMoved, 0.4f + 0.01f * static_cast<float>(i), 1);
+    JAGE_CHECK(bench.tool->dragging() && s.edit_count() == edits);
+    send(p::EventType::TouchEnded, 0.6f, 0);
+    bench.tool->settle();
+    JAGE_CHECK(!bench.tool->dragging() && !s.stroke_held() && s.edit_count() == edits + 1);
+    // the middle of the view was reached after the focus went
+    JAGE_CHECK(bench.tool->ground_height(64.0f, 64.0f, after) && after > before + 0.2f);
+}
+
+// Acceptance: a file another program puts into the assets under a stroke is read after the lift, not before.
+JAGE_TEST(terrain_tool, a_changed_file_on_disk_waits_until_the_pen_is_up) {
+    if (!jage::test::require_native_backend("editor world rendering")) return;
+    const jage::test::TempDir tmp("editor-terrain-pen-disk", false);
+    (void)make_terrain_world(tmp.path());
+    TerrainBench bench(tmp.path());
+    if (bench.tool == nullptr || !bench.mouse) return;
+    ed::Session& s = bench.s;
+    JAGE_CHECK(s.run("terrain.brush", obj({{"brush", j::Value("raise")}, {"radius", j::Value(8.0)}})).ok);
+    bench.place();
+    const auto listed = [&] { return s.assets() != nullptr && s.assets()->find_path("notes/under_the_pen.json") != nullptr; };
+    bench.app->handle_event(pen_at(*bench.mouse, p::EventType::TouchBegan, 0.45f, 0.5f, 1));
+    JAGE_CHECK(bench.app->frame(0.016f) && s.stroke_held());
+    JAGE_CHECK(p::create_directories(p::join(tmp.path(), "assets/notes")) && p::write_text(p::join(tmp.path(), "assets/notes/under_the_pen.json"), "{\"note\":1}"));
+    // four seconds of frames are four looks of the watcher
+    for (int i = 0; i < 16; ++i) {
+        bench.app->handle_event(pen_at(*bench.mouse, p::EventType::TouchMoved, 0.45f + 0.005f * static_cast<float>(i), 0.5f, 1));
+        JAGE_CHECK(bench.app->frame(0.25f));
+        p::sleep_ns(2'000'000);
+    }
+    JAGE_CHECK(s.stroke_held() && !listed());
+    bench.app->handle_event(pen_at(*bench.mouse, p::EventType::TouchEnded, 0.53f, 0.5f, 0));
+    const jage::test::HangDeadline deadline(60.0);
+    while (deadline.open() && !listed()) { JAGE_CHECK(bench.app->frame(0.25f)); p::sleep_ns(1'000'000); }
+    JAGE_CHECK(!s.stroke_held() && listed());
+}
+
 // Paint and hole drags over the corner of four chunks: the drawn layer and the ground follow the pointer, each drag is one undo step,
 // and the packages the view holds are the ones a bake of the files gives.
 JAGE_TEST(terrain_tool, mouse_drags_paint_layers_and_cut_holes_over_a_chunk_corner_and_undo_restores_the_files) {

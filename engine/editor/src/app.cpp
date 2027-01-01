@@ -2175,8 +2175,8 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
         case platform::EventType::WindowBlur:
             scene_view(session_).fly = FlyKeys{};
             scene_view(session_).pan_2d = false;
-            // the release goes to another window: the drag ends with what it painted
-            if (TerrainEditing* t = scene_view(session_).terrain_editing(); t != nullptr) t->lose_release();
+            // the mouse's release goes to another window, so its drag ends with what it painted; a pen's goes on to its lift
+            if (TerrainEditing* t = scene_view(session_).terrain_editing(); t != nullptr && !host_.pen_presses()) t->lose_release();
             scene_view(session_).vertex_snap = false;
             return false;
         case platform::EventType::MouseDown:

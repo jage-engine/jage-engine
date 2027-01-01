@@ -27,7 +27,7 @@ void TabletTranslator::forget() noexcept {
     eraser_ = false;
     barrel_ = upper_ = false;
     turn_ = 0.0f;
-    device_id_ = 0;
+    device_id_ = tablet_ = 0;
     x_ = y_ = tilt_x_ = tilt_y_ = 0.0f;
 }
 
@@ -39,6 +39,7 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
         }
         in_proximity_ = true;
         device_id_ = sample.device_id;
+        tablet_ = sample.tablet;
         eraser_ = (sample.pointing_device_type == kPointingDeviceEraser);
         if (sample.has_position) {
             x_ = sample.x;
@@ -50,6 +51,7 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
             e.x = x_;
             e.y = y_;
             e.pointer_kind = PointerKind::Pen;
+            e.tablet = tablet_;
             e.pressure = 0.0f;
             e.tilt_x = tilt_x_;
             e.tilt_y = tilt_y_;
@@ -71,6 +73,7 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
         cancel.x = sample.has_position ? sample.x : x_;
         cancel.y = sample.has_position ? sample.y : y_;
         cancel.pointer_kind = PointerKind::Pen;
+        cancel.tablet = tablet_;
         cancel.pressure = 0.0f;
         cancel.tilt_x = tilt_x_;
         cancel.tilt_y = tilt_y_;
@@ -88,6 +91,7 @@ void TabletTranslator::proximity(const TabletProximitySample& sample, WindowId w
     leave.x = sample.has_position ? sample.x : x_;
     leave.y = sample.has_position ? sample.y : y_;
     leave.pointer_kind = PointerKind::Pen;
+    leave.tablet = tablet_;
     leave.pressure = 0.0f;
     leave.mods = sample.mods;
     out.push_back(leave);
@@ -99,6 +103,7 @@ void TabletTranslator::lose(WindowId window, std::vector<Event>& out) { proximit
 void TabletTranslator::point(const TabletPointSample& sample, WindowId window, std::vector<Event>& out) {
     in_proximity_ = true;
     if (sample.device_id != 0) device_id_ = sample.device_id;
+    if (sample.tablet != 0) tablet_ = sample.tablet;
     x_ = sample.x;
     y_ = sample.y;
     tilt_x_ = clamp_tilt(sample.tilt_x);
@@ -116,6 +121,7 @@ void TabletTranslator::point(const TabletPointSample& sample, WindowId window, s
     e.x = x_;
     e.y = y_;
     e.pointer_kind = PointerKind::Pen;
+    e.tablet = tablet_;
     e.tilt_x = tilt_x_;
     e.tilt_y = tilt_y_;
     e.eraser = eraser_;

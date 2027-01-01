@@ -14,6 +14,7 @@ constexpr std::uint32_t kPointerTouch = 2u;
 constexpr std::uint32_t kPointerPen = 3u;
 constexpr std::uint32_t kPointerFlagInRange = 0x00000002u;
 constexpr std::uint32_t kPointerFlagInContact = 0x00000004u;
+constexpr std::uint32_t kPointerFlagCanceled = 0x00008000u;
 constexpr std::uint32_t kTouchMaskContactArea = 0x00000001u;
 constexpr std::uint32_t kTouchMaskPressure = 0x00000004u;
 constexpr std::uint32_t kPenFlagBarrel = 0x00000001u;
@@ -50,6 +51,7 @@ struct PenPacket {
     std::int32_t tilt_x = 0, tilt_y = 0;     // degrees -90 to +90 (+x right, +y down)
     Modifiers mods;
     std::uint32_t turn = 0;                  // degrees 0 to 359 when kPenMaskTurn is set
+    std::uint32_t tablet = 0;                // a pen_tablet() of pen.hpp
 };
 
 // Tracks held touch fingers and active pen hover/contact across WM_POINTER* packets (oldest to newest).
@@ -61,7 +63,8 @@ public:
     // Cancels held touch or pen contact, or ends pen hover, on WM_POINTERCAPTURECHANGED.
     [[nodiscard]] bool capture_changed(std::uint32_t pointer_id, WindowId window, std::vector<Event>& out);
     [[nodiscard]] bool tracks(std::uint32_t pointer_id) const noexcept;
-    void forget() noexcept;
+    // The window lost the focus: fingers and hovering pens are forgotten, a pen that is down goes on (a pointer in contact stays captured).
+    void blur() noexcept;
 
 private:
     struct Slot {
@@ -72,6 +75,7 @@ private:
         float x = 0.0f, y = 0.0f;
         bool eraser = false;
         bool barrel = false;
+        std::uint32_t tablet = 0;
     };
     Slot* find(std::uint32_t pointer_id) noexcept;
     Slot* allocate(std::uint32_t pointer_id, bool pen) noexcept;

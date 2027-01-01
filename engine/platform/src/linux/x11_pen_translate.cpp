@@ -14,14 +14,30 @@ bool names(std::string_view name, std::string_view word) {
 }
 bool ends(std::string_view name, std::string_view word) { return name.size() >= word.size() && names(name.substr(name.size() - word.size()), word); }
 
+bool drop_end(std::string_view& name, std::string_view word) {
+    if (!ends(name, word)) return false;
+    name.remove_suffix(word.size());
+    return true;
+}
+
 double share(double v, double min, double max) noexcept { return max > min && std::isfinite(v) ? std::clamp((v - min) / (max - min), 0.0, 1.0) : 0.0; }
 }  // namespace
 
-bool PenTranslator::add(int device, std::string_view name, std::span<const PenAxis> axes) {
+std::string tablet_name(std::string_view device) {
+    std::string_view name = device;
+    // the number a server under a compositor puts behind the kind, and the serial number of the pen in hexadecimal
+    if (const std::size_t colon = name.rfind(':'); colon != std::string_view::npos && colon + 1 < name.size() && name.find_first_not_of("0123456789", colon + 1) == std::string_view::npos) name = name.substr(0, colon);
+    if (const std::size_t serial = name.rfind(" (0"); serial != std::string_view::npos && name.ends_with(')')) name = name.substr(0, serial);
+    while (drop_end(name, " stylus") || drop_end(name, " eraser") || drop_end(name, " pen")) {}
+    return std::string(name.empty() ? device : name);
+}
+
+bool PenTranslator::add(int device, std::string_view name, std::span<const PenAxis> axes, std::uint32_t tablet) {
     if (knows(device)) return true;
     if (ends(name, "pad") || ends(name, "touch") || names(name, "-pad:") || names(name, "cursor") || names(name, "finger") || names(name, "touchpad")) return false;
     Pen pen;
     pen.device = device;
+    pen.tablet = tablet;
     pen.eraser = names(name, "eraser");
     const bool labelled = std::any_of(axes.begin(), axes.end(), [](const PenAxis& a) { return !a.label.empty(); });
     const auto put = [&](Axis& to, std::string_view label, int place) {
@@ -56,6 +72,7 @@ Event PenTranslator::event(const Pen& pen, EventType type) {
     e.window = pen.window;
     e.touch = kPenContactBase + static_cast<std::uint32_t>(pen.device);
     e.pointer_kind = PointerKind::Pen;
+    e.tablet = pen.tablet;
     e.x = pen.x;
     e.y = pen.y;
     e.mods = pen.mods;
@@ -92,6 +109,10 @@ void PenTranslator::leave(std::vector<Event>& out) {
     for (Pen& pen : pens_) if (!pen.contact) gone(pen, out);
 }
 
+void PenTranslator::unmapped(WindowId window, std::vector<Event>& out) {
+    for (Pen& pen : pens_) if (pen.window == window) gone(pen, out);
+}
+
 void PenTranslator::take(PenMessage message, const PenPacket& packet, WindowId window, std::vector<Event>& out) {
     const auto it = std::find_if(pens_.begin(), pens_.end(), [&](const Pen& p) { return p.device == packet.device; });
     if (it == pens_.end()) return;
@@ -99,6 +120,8 @@ void PenTranslator::take(PenMessage message, const PenPacket& packet, WindowId w
     for (const PenValue& v : packet.values)
         for (Axis* a : {&pen.pressure, &pen.tilt_x, &pen.tilt_y, &pen.turn}) if (a->number == v.number) a->value = v.value;
     for (Pen& other : pens_) if (&other != &pen && !other.contact) gone(other, out);  // the pen was turned round
+    // the lift got lost: the contact ends where it was
+    if (message == PenMessage::Motion && !packet.tip && std::exchange(pen.contact, false)) out.push_back(event(pen, EventType::TouchEnded));
     pen.window = window;
     pen.x = packet.x;
     pen.y = packet.y;

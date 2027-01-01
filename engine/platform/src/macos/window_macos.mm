@@ -3,6 +3,8 @@
 #import <CoreServices/CoreServices.h>
 #import <GameController/GameController.h>
 #import <QuartzCore/CAMetalLayer.h>
+#include <IOKit/IOKitLib.h>
+#include <IOKit/hid/IOHIDKeys.h>
 #include <IOKit/hidsystem/IOLLEvent.h>
 
 #include <algorithm>
@@ -26,6 +28,7 @@
 #include "jage/platform/application.hpp"
 #include "jage/platform/backend.hpp"
 #include "jage/platform/desktop.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/display_rate.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/platform/window.hpp"
@@ -348,6 +351,27 @@ void hosted_check(WindowRecord* r, WindowId id) {
     Event ev; ev.type = EventType::WindowClose; ev.window = id;
     push(ev);
 }
+// The tablets by the device id their events carry; maker and model come with the pen's arrival alone.
+std::unordered_map<NSUInteger, std::uint32_t> g_tablets;
+std::uint32_t tablet_of(NSUInteger device) {
+    const auto known = g_tablets.find(device);
+    return known != g_tablets.end() ? known->second : 0;
+}
+// The product's name as its USB or Bluetooth side tells it; empty when the system lists no such device.
+std::string product_name(NSUInteger maker, NSUInteger model) {
+    CFMutableDictionaryRef wanted = IOServiceMatching(kIOHIDDeviceKey);
+    if (wanted == nullptr) return {};
+    CFDictionarySetValue(wanted, CFSTR(kIOHIDVendorIDKey), (__bridge CFNumberRef)@(maker));
+    CFDictionarySetValue(wanted, CFSTR(kIOHIDProductIDKey), (__bridge CFNumberRef)@(model));
+    const io_service_t service = IOServiceGetMatchingService(kIOMainPortDefault, wanted);  // takes the dictionary
+    if (service == IO_OBJECT_NULL) return {};
+    const CFTypeRef name = IORegistryEntryCreateCFProperty(service, CFSTR(kIOHIDProductKey), kCFAllocatorDefault, 0);
+    IOObjectRelease(service);
+    std::string out;
+    if (name != nullptr && CFGetTypeID(name) == CFStringGetTypeID()) out = ((__bridge NSString*)name).UTF8String;
+    if (name != nullptr) CFRelease(name);
+    return out;
+}
 // A tablet pulled out sends no lift: a contact whose button is up for a quarter second ends where it was.
 void tablet_check(WindowRecord* r, WindowId id) {
     if (!r->tablet.in_contact() || ([NSEvent pressedMouseButtons] & 1u) != 0) { r->tablet_up_ns = 0; return; }
@@ -436,6 +460,11 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     s.device_id = static_cast<std::uint32_t>(e.deviceID);
     s.pointing_device_type = static_cast<std::uint32_t>(e.pointingDeviceType);
     s.entering = e.isEnteringProximity;
+    if (s.entering) {
+        const std::string key = usb_key(static_cast<std::uint32_t>(e.vendorID), static_cast<std::uint32_t>(e.tabletID));
+        g_tablets[e.deviceID] = pen_tablet(key, product_name(e.vendorID, e.tabletID));
+    }
+    s.tablet = tablet_of(e.deviceID);
     NSEvent.mouseCoalescingEnabled = !s.entering;  // a pen's every point arrives, not the last one of each frame
     s.mods = translate_mods(e.modifierFlags);
     if (e.window != nil) {
@@ -456,6 +485,7 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
     macos::TabletPointSample s;
     s.action = r->tablet.in_contact() ? macos::TabletAction::Drag : macos::TabletAction::Hover;
     s.device_id = static_cast<std::uint32_t>(e.deviceID);
+    s.tablet = tablet_of(e.deviceID);
     s.x = static_cast<float>(p.x);
     s.y = static_cast<float>(p.y);
     s.pressure = static_cast<float>(e.pressure);
@@ -480,6 +510,7 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
                 macos::TabletPointSample s;
                 s.action = macos::TabletAction::Down;
                 s.device_id = static_cast<std::uint32_t>(e.deviceID);
+                s.tablet = tablet_of(e.deviceID);
                 s.x = static_cast<float>(p.x);
                 s.y = static_cast<float>(p.y);
                 s.has_pressure = false;
@@ -496,6 +527,7 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
             s.y = static_cast<float>(p.y);
             s.mods = translate_mods(e.modifierFlags);
             s.device_id = static_cast<std::uint32_t>(e.deviceID);
+            s.tablet = tablet_of(e.deviceID);
             const bool has_pressure = (e.type != NSEventTypeMouseMoved);
             s.has_pressure = has_pressure;
             s.pressure = has_pressure ? static_cast<float>(e.pressure) : 0.0f;
@@ -681,10 +713,10 @@ bool keep_cursor_inside(WindowRecord* r, NSPoint& p) {
 }
 - (void)windowDidResignKey:(NSNotification*)n {
     jage::platform::g_focus.resigned(self.windowId);
-    if (jage::platform::WindowRecord* r = jage::platform::record(self.windowId); r != nullptr) r->tablet.forget();
+    if (jage::platform::WindowRecord* r = jage::platform::record(self.windowId); r != nullptr) r->tablet.blur();
     std::fill(std::begin(jage::platform::g_modifiers_held), std::end(jage::platform::g_modifiers_held), false);  // their ups go to the window that takes the keys
     jage::platform::backend::window_deactivated(self.windowId);
-    jage::platform::Event ev; ev.type = jage::platform::EventType::WindowBlur; ev.window = self.windowId; jage::platform::push(ev);
+    jage::platform::Event ev; ev.type = jage::platform::EventType::WindowBlur; ev.window = self.windowId; ev.pen_stays = true; jage::platform::push(ev);
 }
 - (void)windowDidMove:(NSNotification*)n {
     jage::platform::Event ev;

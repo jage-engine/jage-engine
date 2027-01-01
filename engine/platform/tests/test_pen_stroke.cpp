@@ -17,6 +17,7 @@ using T = p::EventType;
 
 namespace {
 constexpr float kDegree = 0.0174532925f;
+constexpr std::uint32_t kTablet = 4;  // what each system's part was told to call the tablet
 std::int32_t degrees(float tilt) { return static_cast<std::int32_t>(std::lround(tilt * 90)); }
 
 std::vector<p::PenSample> recorded() {
@@ -34,7 +35,7 @@ void mac(p::macos::TabletTranslator& to, const p::Event& e, std::vector<p::Event
     namespace m = p::macos;
     if (e.type == T::PenLeave) { if (to.in_proximity()) to.proximity({.device_id = 3, .x = e.x, .y = e.y, .has_position = true, .mods = {}}, 1, out); return; }
     if (e.type == T::TouchCancelled) { to.lose(1, out); return; }
-    if (!to.in_proximity()) to.proximity({.device_id = 3, .pointing_device_type = e.eraser ? m::kPointingDeviceEraser : m::kPointingDevicePen, .entering = true, .mods = {}}, 1, out);
+    if (!to.in_proximity()) to.proximity({.device_id = 3, .pointing_device_type = e.eraser ? m::kPointingDeviceEraser : m::kPointingDevicePen, .entering = true, .mods = {}, .tablet = kTablet}, 1, out);
     m::TabletPointSample s;
     s.action = e.type == T::TouchBegan ? m::TabletAction::Down : e.type == T::TouchEnded ? m::TabletAction::Up : e.type == T::TouchMoved ? m::TabletAction::Drag : m::TabletAction::Hover;
     s.device_id = 3;
@@ -64,6 +65,7 @@ void windows(p::win32::PointerTranslator& to, const p::Event& e, std::vector<p::
     q.tilt_x = degrees(e.tilt_x);
     q.tilt_y = degrees(e.tilt_y);
     q.turn = static_cast<std::uint32_t>(std::lround(e.turn / kDegree)) % 360u;
+    q.tablet = kTablet;
     to.translate_pen(e.type == T::TouchBegan ? w::PointerMessage::Down : e.type == T::TouchEnded ? w::PointerMessage::Up : e.type == T::PenLeave ? w::PointerMessage::Leave : w::PointerMessage::Update, {&q, 1}, 1.5f, 1, out);
 }
 
@@ -81,7 +83,7 @@ struct Server {
     bool barrel = false;
     std::array<double, 6> last{};
     explicit Server(bool labelled) {
-        JAGE_CHECK(to.add(11, "xwayland-tablet stylus:12", axes(labelled)) && to.add(12, "xwayland-tablet eraser:12", axes(labelled)));
+        JAGE_CHECK(to.add(11, "xwayland-tablet stylus:12", axes(labelled), kTablet) && to.add(12, "xwayland-tablet eraser:12", axes(labelled), kTablet));
         JAGE_CHECK(!to.add(13, "xwayland-tablet-pad:12", axes(labelled)) && !to.add(14, "Logitech Mouse", {}) && !to.add(15, "xwayland-tablet cursor:12", axes(labelled)));
     }
     void send(const p::Event& e, std::vector<p::Event>& out) {
@@ -106,7 +108,7 @@ int differences(const char* system, const std::vector<p::PenSample>& stroke, con
         const p::Event &a = stroke[i].event, &b = got[i];
         const bool lost = a.type == T::TouchCancelled || a.type == T::PenLeave;  // what is over has its place and no more
         const float turned = std::fabs(a.turn - b.turn);
-        const bool same = a.type == b.type && b.pointer_kind == p::PointerKind::Pen && (lost || (std::fabs(a.x - b.x) < 1e-3f && std::fabs(a.y - b.y) < 1e-3f)) && std::fabs(a.pressure - b.pressure) < 2e-5f &&
+        const bool same = a.type == b.type && b.pointer_kind == p::PointerKind::Pen && b.tablet == kTablet && (lost || (std::fabs(a.x - b.x) < 1e-3f && std::fabs(a.y - b.y) < 1e-3f)) && std::fabs(a.pressure - b.pressure) < 2e-5f &&
                           (lost || (a.eraser == b.eraser && a.barrel == b.barrel && a.upper == b.upper && std::fabs(a.tilt_x - b.tilt_x) < 1e-4f && std::fabs(a.tilt_y - b.tilt_y) < 1e-4f && std::min(turned, 6.2831853f - turned) < 1e-3f));
         if (!same && ++wrong <= 3) std::printf("    %s, point %zu: %s is no %s\n", system, i, p::pen_line({0, b}).c_str(), p::pen_line({0, a}).c_str());
     }
@@ -132,6 +134,58 @@ JAGE_TEST(pen_stroke, a_recorded_stroke_is_the_same_on_macos_windows_and_linux) 
     JAGE_CHECK(differences("Windows", stroke, on_windows) == 0);
     JAGE_CHECK(differences("Linux", stroke, on_x) == 0);
     JAGE_CHECK(differences("Linux, axes without names", stroke, on_bare_x) == 0);
+}
+
+// Acceptance: a tablet keeps its id and name when it is plugged in again, and both ends of its pen are one tablet.
+JAGE_TEST(pen_stroke, a_tablet_is_the_same_one_after_it_is_plugged_in_again) {
+    const std::uint32_t big = p::pen_tablet(p::usb_key(0x056a, 0x0357), "Intuos Pro M"), other = p::pen_tablet(p::usb_key(0x28bd, 0x0913), "");
+    JAGE_CHECK(big != 0 && other != 0 && big != other && p::pen_tablet("056a:0357", "another name") == big);
+    JAGE_CHECK(p::pen_tablet(big).name == "Intuos Pro M" && p::pen_tablet(big).key == "056a:0357" && p::pen_tablet(other).name == "28bd:0913");
+    JAGE_CHECK(p::pen_tablet("", "nameless") == 0 && p::usb_key(0, 0).empty() && p::pen_tablet(0u).key == p::kPenWithoutTablet);
+    for (const char* const end : {"Wacom Intuos Pro M Pen stylus", "Wacom Intuos Pro M Pen eraser", "Wacom Intuos Pro M Pen Pen (0x9c8a1f2)", "Wacom Intuos Pro M Pen Eraser (0x9c8a1f2)"})
+        JAGE_CHECK(x::tablet_name(end) == "Wacom Intuos Pro M");
+    JAGE_CHECK(x::tablet_name("xwayland-tablet stylus:12") == "xwayland-tablet" && x::tablet_name("xwayland-tablet eraser:31") == "xwayland-tablet" && x::tablet_name("stylus") == "stylus");
+}
+
+// Acceptance: where a system loses the lift, the contact ends where it was with the next thing the pen sends, or with its window.
+JAGE_TEST(pen_stroke, a_lift_that_got_lost_ends_the_contact_where_it_was) {
+    std::vector<p::Event> out;
+    Server server(true);
+    const std::vector<x::PenValue> pressed{{2, 32768}};
+    const auto at = [&](x::PenMessage m, float where, bool tip) { server.to.take(m, x::PenPacket{11, 1, where, 5, pressed, {}, tip}, 1, out); };
+    at(x::PenMessage::Press, 10, true);
+    at(x::PenMessage::Motion, 20, true);
+    at(x::PenMessage::Motion, 90, false);
+    JAGE_CHECK(out.size() == 4 && out[2].type == T::TouchEnded && out[2].x == 20 && out[3].type == T::PenHover && out[3].x == 90);
+    at(x::PenMessage::Press, 90, true);
+    out.clear();
+    server.to.unmapped(2, out);
+    JAGE_CHECK(out.empty());
+    server.to.unmapped(1, out);
+    JAGE_CHECK(out.size() == 2 && out[0].type == T::TouchCancelled && out[0].x == 90 && out[1].type == T::PenLeave);
+
+    namespace w = p::win32;
+    p::win32::PointerTranslator pointers;
+    const auto packet = [&](w::PointerMessage m, float where, std::uint32_t flags) {
+        w::PenPacket q;
+        q.pointer_id = 9;
+        q.client_x = where;
+        q.pointer_flags = flags;
+        pointers.translate_pen(m, {&q, 1}, 1, 1, out);
+    };
+    constexpr std::uint32_t kDown = w::kPointerFlagInRange | w::kPointerFlagInContact;
+    out.clear();
+    packet(w::PointerMessage::Down, 10, kDown);
+    pointers.blur();  // the focus goes, the contact stays
+    packet(w::PointerMessage::Update, 20, kDown);
+    JAGE_CHECK(out.size() == 2 && out[1].type == T::TouchMoved);
+    packet(w::PointerMessage::Update, 90, w::kPointerFlagInRange);
+    JAGE_CHECK(out.size() == 4 && out[2].type == T::TouchEnded && out[2].x == 20 && out[3].type == T::PenHover);
+    packet(w::PointerMessage::Down, 90, kDown);
+    packet(w::PointerMessage::Up, 90, w::kPointerFlagCanceled);
+    JAGE_CHECK(out.size() == 6 && out[5].type == T::TouchCancelled);
+    pointers.blur();
+    JAGE_CHECK(!pointers.tracks(9));
 }
 
 // Acceptance: the file holds a stroke to the bit, goes through this system's own input queue unchanged, and a broken line is named.

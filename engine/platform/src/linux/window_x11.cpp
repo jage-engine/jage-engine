@@ -20,6 +20,7 @@
 #include "jage/platform/backend.hpp"
 #include "jage/platform/file.hpp"
 #include "jage/platform/integration.hpp"
+#include "jage/platform/pen.hpp"
 #include "jage/platform/process.hpp"
 #include "jage/platform/termination.hpp"
 #include "jage/platform/time.hpp"
@@ -278,6 +279,7 @@ private:
     std::string layout_;
 
     int xi_opcode_ = -1;
+    [[nodiscard]] std::uint32_t tablet_of(int device, std::string_view name) const;
     void read_pens();                      // the pens that are there, asked for again when a device comes or goes
     void select_pens(XWindow window) const;
     void pen_event(const XiDeviceEvent& e);
@@ -285,8 +287,8 @@ private:
     PenTranslator pens_;
     std::vector<int> pen_devices_;
     std::vector<Event> pen_out_;
-    XTime pen_time_ = 0;                   // of the last pen event: the pointer's own event for it has the same
-    unsigned pointer_state_ = 0;           // the keys held, as the pointer's last event had them
+    XTime pen_time_ = 0;                   // of the last pen events, and the kinds of the pointer's own events for them, one bit each
+    unsigned pen_kinds_ = 0;
     bool raw_selected_ = false;
     std::map<int, std::array<bool, 2>> absolute_;  // by device: whether its x and y valuators are positions
     std::map<int, std::array<double, 2>> absolute_last_;
@@ -687,13 +689,32 @@ void X11System::read_pens() {
                 if (c->label == 0) continue;
                 if (char* label = x_.XGetAtomName(display_, c->label); label != nullptr) { a.label = label; (void)x_.XFree(label); }
             }
-            if (pens_.add(d.deviceid, d.name != nullptr ? d.name : "", axes)) pen_devices_.push_back(d.deviceid);
+            const std::string_view name = d.name != nullptr ? d.name : "";
+            if (pens_.add(d.deviceid, name, axes, tablet_of(d.deviceid, name))) pen_devices_.push_back(d.deviceid);
         }
         x_.XIFreeDeviceInfo(info);
     }
     pens_.keep(pen_devices_, pen_out_);
     push_pen();
     for (const auto& [id, w] : windows_) select_pens(w.handle);
+}
+
+// Maker and model of the device's USB side; a server under a compositor knows neither, so its tablets share their device's name.
+std::uint32_t X11System::tablet_of(int device, std::string_view name) const {
+    XAtom type = 0;
+    int format = 0;
+    unsigned long count = 0, after = 0;
+    unsigned char* data = nullptr;
+    std::string key;
+    const XAtom product = x_.XInternAtom(display_, "Device Product ID", kTrue);
+    if (product != 0 && x_.XIGetProperty(display_, device, product, 0, 2, kFalse, 0, &type, &format, &count, &after, &data) == kSuccess && data != nullptr) {
+        // unlike a window's property these items are 32 bits wide in memory
+        std::uint32_t id[2] = {0, 0};
+        if (format == 32 && count == 2) { std::memcpy(id, data, sizeof id); key = usb_key(id[0], id[1]); }
+        (void)x_.XFree(data);
+    }
+    const std::string own = tablet_name(name);
+    return pen_tablet(key.empty() ? own : key, own);
 }
 
 // The pens' own events, beside the pointer's: a machine without a pen has the pointer's alone.
@@ -713,7 +734,10 @@ void X11System::push_pen() {
 void X11System::pen_event(const XiDeviceEvent& e) {
     const Window* w = by_handle(e.event);
     if (w == nullptr || !pens_.knows(e.deviceid)) return;
-    pen_time_ = last_time_ = e.time;
+    if (std::exchange(pen_time_, e.time) != e.time) pen_kinds_ = 0;
+    last_time_ = e.time;
+    pen_kinds_ |= 1u << (e.evtype == kXiButtonPress ? kButtonPress : e.evtype == kXiButtonRelease ? kButtonRelease : kMotionNotify);
+    const bool tip = e.buttons.mask_len == 0 || (e.buttons.mask[0] & (1u << 1)) != 0;
     std::array<PenValue, 16> values;
     std::size_t count = 0;
     const double* value = e.valuators.values;
@@ -722,7 +746,7 @@ void X11System::pen_event(const XiDeviceEvent& e) {
         if (count < values.size()) values[count++] = {axis, *value};
         ++value;
     }
-    const PenPacket packet{e.deviceid, e.detail, static_cast<float>(e.event_x) / w->scale, static_cast<float>(e.event_y) / w->scale, {values.data(), count}, modifiers(pointer_state_)};
+    const PenPacket packet{e.deviceid, e.detail, static_cast<float>(e.event_x) / w->scale, static_cast<float>(e.event_y) / w->scale, {values.data(), count}, modifiers(static_cast<unsigned>(e.mods.effective)), tip};
     pens_.take(e.evtype == kXiButtonPress ? PenMessage::Press : e.evtype == kXiButtonRelease ? PenMessage::Release : PenMessage::Motion, packet, w->id, pen_out_);
     push_pen();
 }
@@ -958,9 +982,10 @@ void X11System::dispatch(XEvent& e) {
     if (w == nullptr) return;
     if (e.type != kMotionNotify) flush_motion();
     if (pens_.any() && (e.type == kButtonPress || e.type == kButtonRelease || e.type == kMotionNotify)) {
-        pointer_state_ = e.type == kMotionNotify ? e.xmotion.state : e.xbutton.state;
         const XTime time = e.type == kMotionNotify ? e.xmotion.time : e.xbutton.time;
-        if (time == pen_time_) { last_time_ = time; return; }  // the pen's own event came before it
+        // XI2proto, "Event processing for attached slave devices": the device's own event goes first, then one of the pointer, of the same time.
+        // tablet-v2 gives Xwayland a pen apart from wl_pointer, and a point once in each frame: none comes twice.
+        if (time == pen_time_ && (pen_kinds_ & (1u << e.type)) != 0) { last_time_ = time; return; }
         pens_.leave(pen_out_);
         push_pen();
     }
@@ -993,12 +1018,16 @@ void X11System::dispatch(XEvent& e) {
             w->focused = in;
             if (w->ic != nullptr && !w->secure) { if (in) x_.XSetICFocus(w->ic); else x_.XUnsetICFocus(w->ic); }
             if (!in) { key_down_.fill(false); backend::window_deactivated(w->id); }
-            push(in ? EventType::WindowFocus : EventType::WindowBlur, *w);
+            Event focus;
+            focus.type = in ? EventType::WindowFocus : EventType::WindowBlur;
+            focus.window = w->id;
+            focus.pen_stays = true;  // the press grabbed the pen for this window until its lift
+            backend::queue_event(focus);
             break;
         }
         case kExpose: w->exposed = true; break;
         case kMapNotify: w->mapped = true; w->placed = false; break;
-        case kUnmapNotify: w->mapped = w->grabbed = false; break;
+        case kUnmapNotify: w->mapped = w->grabbed = false; pens_.unmapped(w->id, pen_out_); push_pen(); break;
         case kDestroyNotify: w->mapped = w->focused = false; push(EventType::WindowClose, *w); break;  // another program destroyed it
         case kConfigureNotify: configure(*w, e.xconfigure); break;
         case kPropertyNotify: property(*w, e.xproperty); break;

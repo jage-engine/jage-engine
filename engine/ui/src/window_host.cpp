@@ -410,6 +410,7 @@ void WindowHost::handle_event(HostWindow& target, const platform::Event& e) {
     std::vector<platform::Event> events;
     pen_.take(e, platform::cursor_captured(e.window), events);
     for (const platform::Event& event : events) route(target, event);
+    if (!pen_.presses() && std::exchange(target.blur_waits, false)) target.doc->window_blur();
 }
 
 void WindowHost::route(HostWindow& target, const platform::Event& e) {
@@ -448,8 +449,13 @@ void WindowHost::route(HostWindow& target, const platform::Event& e) {
             doc.set_size(static_cast<float>(w->points_width()), static_cast<float>(w->points_height()));
             break;
         case platform::EventType::WindowDpiChanged: if (e.dpi_scale > 0 && w->window != 0) { sync_framebuffer(*w); doc.set_size(static_cast<float>(w->points_width()), static_cast<float>(w->points_height())); } break;
-        case platform::EventType::WindowBlur: doc.window_blur(); w->files_out.clear(); sync_cursor(*w); break;  // the ups that follow it click nothing
-        case platform::EventType::WindowFocus: doc.window_focus(); sync_cursor(*w); break;
+        case platform::EventType::WindowBlur:  // the ups that follow it click nothing
+            w->blur_waits = pen_.presses() && pen_.window() == e.window;  // nothing ends the drag of a pen but the pen
+            if (!w->blur_waits) doc.window_blur();
+            w->files_out.clear();
+            sync_cursor(*w);
+            break;
+        case platform::EventType::WindowFocus: w->blur_waits = false; doc.window_focus(); sync_cursor(*w); break;
         case platform::EventType::MouseLeave: doc.pointer_leave(); sync_cursor(*w); break;
         case platform::EventType::MouseEnter: sync_cursor(*w); break;
         case platform::EventType::TouchCancelled: if (e.pointer_kind == platform::PointerKind::Pen) doc.pointer_cancel(0); break;  // a pen that was lost: the drag keeps what it did

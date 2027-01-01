@@ -2846,12 +2846,12 @@ A pen draws in the Scene view with every brush: the ground, Paint Objects, the t
 - **Pressure is width.** The lightest touch paints with a tenth of the brush's radius, full pressure with all of it, and between two points the width goes from one to the other. A mouse always paints with the whole radius. A library's tool gets the pressure itself (`ToolInput::pressure`) and decides what it does.
 - **The eraser end takes away.** It is Shift on the ground (raise lowers, paint takes the layer the stroke begins on, hole closes) and in Paint Objects it erases.
 - **Every point counts.** The ground is painted along the way through all points since the last frame, so a fast circle is round at any frame rate.
-- **Only the pen ends its stroke.** While a tool of the Scene view has the pen or the button (`stroke_held`), the autosave's copy, files that changed on the disk, among them a finished bake and a new texture, and a new window layout wait for the lift. They are asked for in `EditorApp::frame` and `Session::autosave_step`. A command another program sends runs at once and leaves the stroke alone.
+- **Only the pen ends its stroke.** While a tool of the Scene view has the pen or the button (`stroke_held`), the autosave's copy, files that changed on the disk, among them a finished bake and a new texture, and a new window layout wait for the lift. They are asked for in `EditorApp::frame` and `Session::autosave_step`. A command another program sends runs at once and leaves the stroke alone. Another window that takes the focus does not end it either, for the pen's points and its lift still come to the window of the press (chapter 04, "The focus"); a drag of the mouse ends there, because its release goes elsewhere.
 - **A tablet pulled out** ends the stroke as the lift does: one undo step with all that was painted.
 
 A stroke of the ground is its `terrain.*` command: `width` is the first dab's share of the radius and a third number in `path` that of each further one. `terrain.drag` takes `[x, y, pressure]`.
 
-Tests: `editor.terrain_tool` `a_fast_circle_of_the_pen_keeps_every_point_of_a_frame`, `the_eraser_end_takes_away_and_a_lost_tablet_keeps_the_stroke` and `nothing_but_the_pen_ends_a_stroke`; `editor.view_tool` `the_eraser_end_and_the_turn_reach_the_tool`; `platform.pointers`.
+Tests: `editor.terrain_tool` `a_fast_circle_of_the_pen_keeps_every_point_of_a_frame`, `the_eraser_end_takes_away_and_a_lost_tablet_keeps_the_stroke`, `nothing_but_the_pen_ends_a_stroke`, `a_pen_stroke_outlives_the_focus_of_its_window` and `a_changed_file_on_disk_waits_until_the_pen_is_up`; `editor.view_tool` `the_eraser_end_and_the_turn_reach_the_tool`; `platform.pointers`.
 
 ### Commands of the tool
 

@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "jage/core/command.hpp"
 #include "jage/core/diagnostics.hpp"
@@ -95,6 +96,7 @@ int watch(double seconds, std::string& record) {
     const std::int64_t began = monotonic_ns();
     std::vector<Event> events;
     bool open = window != 0, pen = false;
+    std::uint32_t tablet = 0;
     while (open) {
         const double left = seconds > 0 ? seconds - static_cast<double>(monotonic_ns() - began) / 1e9 : 1.0;
         if (left <= 0) break;
@@ -104,7 +106,13 @@ int watch(double seconds, std::string& record) {
         for (const Event& e : events) {
             if (e.type == EventType::WindowClose || e.type == EventType::Quit || (e.type == EventType::KeyDown && e.key == Key::Escape)) open = false;
             if (!pen_event(e)) continue;
-            pen = true;
+            if (!std::exchange(pen, true) || e.tablet != tablet) {
+                tablet = e.tablet;
+                const PenTablet from = pen_tablet(tablet);
+                const std::string note = "# tablet " + from.key + ", " + from.name;
+                std::printf("%s\n", note.c_str());
+                record += note + "\n";
+            }
             const PenSample s{static_cast<double>(monotonic_ns() - began) / 1e6, e};
             print(s);
             record += pen_line(s) + "\n";
