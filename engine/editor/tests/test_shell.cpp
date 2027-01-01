@@ -6146,6 +6146,35 @@ JAGE_TEST(commands, a_picture_that_cannot_be_a_sprite_is_refused_and_unchanged) 
     JAGE_CHECK(f.steps() == before && f.sprite().empty() && f.settings(f.id_of("sprites/a#b.png")).as_object().empty() && f.told().empty());
 }
 
+// A field that holds an asset takes its id, its path or an empty text; any other text is refused and leaves the field.
+JAGE_TEST(commands, property_set_takes_an_asset_by_its_path_and_refuses_a_text_that_names_none) {
+    RefFixture<SessionFixture> f("set-assets");
+    JAGE_CHECK(f.ready);
+    if (!f.ready) return;
+    const auto set = [&](const char* field, j::Value value) { return f.s.run("property.set", obj({{"id", j::Value(f.hero)}, {"type", j::Value("RefLists")}, {"field", j::Value(field)}, {"value", std::move(value)}})); };
+    const auto icon = [&] { return f.refs(f.hero).find("icon")->as_string(); };
+    JAGE_CHECK(set("icon", j::Value("textures/leaf.png")).ok && icon() == f.leaf && set("icon", j::Value("assets/textures/bark.png")).ok && icon() == f.bark && set("icon", j::Value(f.leaf)).ok && icon() == f.leaf);
+    const std::size_t before = f.steps();
+    for (const char* text : {"textures/none.png", "beach", "decal", "934e6ae7a15485", "textures/slate.material.json"}) {
+        const ed::CommandResult r = set("icon", j::Value(text));
+        std::printf("    %s\n", r.error.c_str());
+        JAGE_CHECK(!r.ok && r.error.starts_with("RefLists.icon takes an asset's id or its path below assets/: ") && icon() == f.leaf);
+    }
+    JAGE_CHECK(!set("textures", j::Value(j::Array{j::Value("textures/leaf.png"), j::Value("beach")})).ok && f.steps() == before);
+    JAGE_CHECK(set("textures", j::Value(j::Array{j::Value("textures/leaf.png"), j::Value(f.bark)})).ok && f.list(f.hero, "textures") == "[\"" + f.leaf + "\",\"" + f.bark + "\"]");
+    JAGE_CHECK(set("textures.0", j::Value("textures/bark.png")).ok && !set("textures.0", j::Value("beach")).ok && f.list(f.hero, "textures") == "[\"" + f.bark + "\",\"" + f.bark + "\"]");
+    JAGE_CHECK(set("icon", j::Value("")).ok && icon().empty());
+    // several objects, a value each: one that names nothing leaves them all
+    const auto each = [&](const char* second) {
+        return f.s.run("property.set", obj({{"ids", j::Value(j::Array{j::Value(f.hero), j::Value(f.second)})}, {"type", j::Value("RefLists")}, {"field", j::Value("icon")}, {"values", j::Value(j::Array{j::Value("textures/leaf.png"), j::Value(second)})}}));
+    };
+    JAGE_CHECK(!each("beach").ok && icon().empty() && each("textures/bark.png").ok && icon() == f.leaf && f.refs(f.second).find("icon")->as_string() == f.bark);
+    // a whole component
+    const auto add = [&](const char* text) { return f.s.run("component.add", obj({{"id", j::Value(f.hero)}, {"type", j::Value("RefLists")}, {"value", obj({{"icon", j::Value(text)}})}})); };
+    const ed::CommandResult wrong = add("beach");
+    JAGE_CHECK(!wrong.ok && wrong.error.starts_with("RefLists.icon takes") && icon() == f.leaf && add("textures/bark.png").ok && icon() == f.bark);
+}
+
 // The command twin of a drop: a reference by path, a refused type with its reason, a list insert and the whole selection, each one undo step.
 JAGE_TEST(commands, property_assign_sets_references_by_path_refuses_other_types_inserts_into_lists_and_edits_every_selected_entity) {
     RefFixture<SessionFixture> f("assign-refs");

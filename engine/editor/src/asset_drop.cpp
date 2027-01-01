@@ -472,6 +472,55 @@ const Value* json_at(const Value& v, std::string_view path) {
 
 }  // namespace
 
+namespace {
+bool take_names(Session& s, const schema::Type& type, Value& value, const std::string& at, std::string& why);
+bool take_names(Session& s, const schema::Field& f, bool entry, Value& value, const std::string& at, std::string& why) {
+    const schema::Kind kind = f.kind == schema::Kind::Buffer ? f.element : f.kind;
+    if (kind != schema::Kind::AssetRef && kind != schema::Kind::Struct) return true;
+    if (!entry && (f.kind == schema::Kind::Buffer || f.count > 1)) {
+        if (value.type() != Type::Array) return true;
+        for (std::size_t i = 0; i < value.as_array().size(); ++i) if (!take_names(s, f, true, value.as_array()[i], at + "." + std::to_string(i), why)) return false;
+        return true;
+    }
+    if (kind == schema::Kind::Struct) {
+        const schema::Type* const t = schema::find_type(f.type);
+        return t == nullptr || take_names(s, *t, value, at, why);
+    }
+    if (value.type() != Type::String || value.as_string().empty()) return true;
+    const std::string text = value.as_string();
+    if (text.size() == 16 && text.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos) return true;
+    std::string said;
+    std::string id = asset_reference(s, text, f.type, said);
+    if (id.empty()) { why = at + " takes an asset's id or its path below assets/: " + said; return false; }
+    value = Value(std::move(id));
+    return true;
+}
+bool take_names(Session& s, const schema::Type& type, Value& value, const std::string& at, std::string& why) {
+    if (value.type() != Type::Object) return true;
+    for (auto& [name, v] : value.as_object())
+        for (const schema::Field& f : type.fields) if (f.name == name && !take_names(s, f, false, v, at + "." + name, why)) return false;
+    return true;
+}
+}  // namespace
+
+bool take_asset_names(Session& s, std::string_view type, std::string_view field, Value& value, std::string& why) {
+    const schema::Type* t = schema::find_type(type);
+    if (t == nullptr) return true;
+    if (field.empty()) return take_names(s, *t, value, std::string(type), why);
+    for (std::string_view path = field;;) {
+        const std::string_view name = path.substr(0, path.find('.'));
+        const schema::Field* f = nullptr;
+        for (const schema::Field& x : t->fields) if (x.name == name) f = &x;
+        if (f == nullptr) return true;  // the command names the field it does not find
+        path = path.size() == name.size() ? std::string_view{} : path.substr(name.size() + 1);
+        const bool entry = !path.empty() && (f->kind == schema::Kind::Buffer || f->count > 1);
+        if (entry) path = path.find('.') == std::string_view::npos ? std::string_view{} : path.substr(path.find('.') + 1);
+        if (path.empty()) return take_names(s, *f, entry, value, std::string(type) + "." + std::string(field), why);
+        t = schema::find_type(f->type);
+        if (t == nullptr) return true;
+    }
+}
+
 bool reference_field(std::string_view type, std::string_view path) {
     const schema::Type* st = schema::find_type(type);
     ReferencePath at;

@@ -26,6 +26,10 @@ class Session;
 // The local id an entity field takes from an entity of the active scene; `origin` is the scene the item comes from (empty: the active one).
 [[nodiscard]] std::string entity_reference(Session& s, std::string_view item, std::string_view origin, std::string& name, std::string& why);
 
+// Turns every asset the value of a field names by its path below assets/ into its id; an empty `field` takes the whole component. Ids and empty texts
+// stay; false with `why` for a text that names no asset the field takes.
+[[nodiscard]] bool take_asset_names(Session& s, std::string_view type, std::string_view field, core::json::Value& value, std::string& why);
+
 // Whether a dotted path of a component type names a reference field property.assign edits (a graph's exposed property does not).
 [[nodiscard]] bool reference_field(std::string_view type, std::string_view path);
 // Whether it is one of sprites, alone, an entry or the whole list.

@@ -214,7 +214,7 @@ constexpr CommandParam kCameraRig[] = {{"id", "string", "camera entity local id,
                                        {"CameraState", "object", "state and clear-shot fields", false},
                                        {"CameraImpulse", "object", "impact receiver fields", false}};
 constexpr CommandParam kRemoveComponent[] = {{"id", "string", "local id", false}, {"ids", "array", "local ids: each loses the component, one undo step", false}, {"type", "string", "component type", true}};
-constexpr CommandParam kProperty[] = {{"id", "string", "local id", false}, {"ids", "array", "local ids: each gets the value, one undo step", false}, {"type", "string", "component type", true}, {"field", "string", "dotted path, list[key] or list[key.member]", true}, {"value", "any", "the value or null to remove a keyed entry", false}, {"values", "array", "one value per id instead of value", false}, {"merge", "bool", "merge with the previous edit of the same field (drag)", false}};
+constexpr CommandParam kProperty[] = {{"id", "string", "local id", false}, {"ids", "array", "local ids: each gets the value, one undo step", false}, {"type", "string", "component type", true}, {"field", "string", "dotted path, list[key] or list[key.member]", true}, {"value", "any", "the value or null to remove a keyed entry; an asset by its id or its path below assets/", false}, {"values", "array", "one value per id instead of value", false}, {"merge", "bool", "merge with the previous edit of the same field (drag)", false}};
 constexpr CommandParam kMaterial[] = {{"path", "string", "material asset path relative to the assets folder (materials/<name>.material.json)", true}};
 constexpr CommandParam kAssetSettings[] = {{"path", "string", "asset path relative to the assets folder", true}};
 constexpr CommandParam kAssetSettingsSet[] = {{"path", "string", "asset path relative to the assets folder", true}, {"field", "string", "import setting key (a model: generate_lods (true by default, false keeps only the source level), faces (file, match_normals: turns a mesh wound against its normals), normals, normal_weighting, smoothing, smoothing_angle, tangents, scale_factor, unit (file, m, cm, mm, in, ft), axes (file, y_up, z_up), rig, sample_rate (0 follows the source, 1 to 240 fixes samples per second), contacts (off, find: planted feet and held grips become markers of the takes, solve: and the takes keep them still), textures (import, skip), texture_remap (object mapping recorded texture paths or names to assets-relative paths or empty/null to skip), clips (every take at once: an object of takes, each with loop auto/true/false, root_travel in_place/root_motion, loop_pose, cycle_offset, bake_rotation, bake_height, bake_xz, speed, sample_rate (absent uses the model, 0 follows the source, 1 to 240 fixes it), markers, contacts: the take's own answer) or clips.<take> (that take's keys merged into its settings, a null takes one away); a texture: role, srgb, alpha_source, cube_mapping, max_size, compression, platforms, the sampler and mip keys of chapter 10 and the sprite keys of chapter 46)", true}, {"value", "any", "the value", true}};
@@ -1652,6 +1652,9 @@ scene::Result apply_each(Session& s, std::vector<scene::Command> batch, bool mer
 std::vector<scene::LocalId> field_targets(const CommandArgs& a, Session& s) { return a.get("ids") != nullptr ? target_ids(a, s) : std::vector<scene::LocalId>{id_arg(a, "id", s)}; }
 CommandResult component_add(Session& s, const CommandArgs& a) {
     const core::json::Value* v = a.get("value");
+    Value given = v != nullptr ? *v : Value();
+    if (std::string why; v != nullptr && !take_asset_names(s, a.str("type"), {}, given, why)) return CommandResult::fail(why);
+    if (v != nullptr) v = &given;
     std::vector<scene::Command> batch;
     const std::vector<scene::LocalId> targets = field_targets(a, s);
     const scene::Document* const fit = v == nullptr && a.flag("fit") && a.str("type") == "Collider" ? s.inspected_document() : nullptr;
@@ -1843,7 +1846,11 @@ CommandResult property_set(Session& s, const CommandArgs& a) {
     const core::json::Value* v = a.get("value");
     const core::json::Value* values = a.get("values");
     if (v == nullptr && values == nullptr) return CommandResult::fail("value missing");
-    const core::json::Value& given = values != nullptr ? *values : *v;
+    Value given = values != nullptr ? *values : *v;
+    const auto take = [&](Value& one, std::string& why) { return take_asset_names(s, a.str("type"), a.str("field"), one, why); };
+    if (std::string why; values == nullptr) { if (!take(given, why)) return CommandResult::fail(why); }
+    else if (given.type() == core::json::Type::Array) { for (Value& one : given.as_array()) if (!take(one, why)) return CommandResult::fail(why); }
+    (values != nullptr ? values : v) = &given;
     const auto set = [&] { return set_fields(s, a, v, values); };
     const bool names = given.type() == core::json::Type::String || given.type() == core::json::Type::Array;
     return names && sprite_field(a.str("type"), a.str("field")) ? set_with_sprites(s, given, set) : set();
