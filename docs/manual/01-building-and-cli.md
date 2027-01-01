@@ -776,7 +776,9 @@ A tag makes a release. The workflow `.github/workflows/release.yml` of the publi
 2. `linux`, `macos` and `windows` each build the engine on a standard machine of GitHub's, complete it with the shaders of the project templates and pack it as described in "The engine as one zip". Each then unpacks its own archive into an empty folder and starts the application from it. The engine in it has to verify against its signed list of files and to hold every part. No project and no game is made there.
 3. `draft` checks the archives against their checksums, writes `SHA256SUMS`, has GitHub sign a statement about the files (`actions/attest`) and makes the draft of the release with the text of the tree. The draft holds the archives, `SHA256SUMS` and the statement as `attestation.json`. The `.sha256` files only travel between the jobs.
 
-Two steps stay with the owner. The Mac archive leaves the workflow as `JAGE-<version>-macos-unsigned.zip`: the owner signs it on a Mac, Apple checks it, and `JAGE-<version>-macos.zip` takes its place in the draft. Then the owner publishes the draft. No key for either is on GitHub.
+The Mac archive leaves that workflow as `JAGE-<version>-macos-unsigned.zip`. The owner then starts the workflow `.github/workflows/sign-mac.yml` on `main` with the tag. It takes the archive out of the draft, checks GitHub's statement about it, signs the app, has Apple check it and puts `JAGE-<version>-macos.zip` and the renewed `SHA256SUMS` in its place. Last, the owner publishes the draft.
+
+The certificate and the key for Apple are secrets of the environment `release-signing`. A run gets them only from `main` and only after the owner has approved it. One step alone sees them. It starts nothing of the engine, and its job cannot write to the repository.
 
 | Rule | Why |
 |---|---|

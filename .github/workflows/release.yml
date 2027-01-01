@@ -1,7 +1,7 @@
 name: release
 
 # A tag v<major>.<minor>.<patch> on main builds the engine's archives for Linux, Mac and Windows, uses each once as a person does and makes the draft
-# of the release. No key is needed and none is here. The Mac file is signed and the draft is published by hand (manual 01, "How a release is made").
+# of the release. No key is needed and none is here. sign-mac.yml signs the Mac file, and the owner publishes the draft (manual 01, "How a release is made").
 # Started by hand on such a tag, it does the same again: the draft gets the new files, a published release keeps its own.
 on:
   push:
