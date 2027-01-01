@@ -148,6 +148,46 @@ CliReference cli_reference(const std::string& api) {
     return r;
 }
 
+// a guide as the portal converts it: without its carriage returns and with its front matter blanked, so that lines keep their numbers
+std::string guide_body(std::string text) {
+    std::erase(text, '\r');
+    const std::size_t end = text.starts_with("---\n") ? text.find("\n---\n", 3) : std::string::npos;
+    for (std::size_t i = 0; end != std::string::npos && i < end + 4; ++i)
+        if (text[i] != '\n') text[i] = ' ';
+    return text;
+}
+
+// a picture a guide names that is not there or says nothing about itself, and a file under pictures/ that no guide names
+std::vector<std::string> picture_findings(const std::string& guides, std::size_t& named) {
+    std::set<std::string> held, used;
+    std::vector<p::FileInfo> folders, files;
+    if (p::list_directory(p::join(guides, "pictures"), folders))
+        for (const p::FileInfo& folder : folders) {
+            if (!folder.directory) held.insert("pictures/" + folder.name);
+            else if (p::list_directory(p::join(guides, "pictures/" + folder.name), files))
+                for (const p::FileInfo& f : files) held.insert("pictures/" + folder.name + "/" + f.name);
+        }
+    std::vector<std::string> out;
+    JAGE_CHECK(p::list_directory(guides, files));
+    for (const p::FileInfo& f : files) {
+        if (f.directory || !f.name.ends_with(".md")) continue;
+        c::MarkdownBody body;
+        c::MarkdownError error;
+        const c::MarkdownPageOf page_of = [](std::string_view) { return std::string("page.html"); };
+        const c::MarkdownPictureOf picture_of = [&](std::string_view file) {
+            used.emplace(file);
+            return held.count(std::string(file)) != 0 ? c::MarkdownPicture{std::string(file), 1, 1} : c::MarkdownPicture{};
+        };
+        if (!c::markdown_to_body(guide_body(text_of(p::join(guides, f.name))), page_of, body, error, picture_of)) out.push_back(f.name + ":" + std::to_string(error.line) + ": " + error.what);
+    }
+    // a guide that cannot be read names nothing, and all its pictures would seem unnamed
+    const bool read = out.empty();
+    for (const std::string& file : held)
+        if (read && used.count(file) == 0) out.push_back(file + ": no guide names this picture");
+    named = used.size();
+    return out;
+}
+
 // every `jage` command, --option, editor command and key= a guide names, and every palette title it quotes, against the reference
 std::vector<std::string> guide_findings(std::string_view name, std::string_view text, const CliReference& ref, std::size_t& checked) {
     std::vector<std::string> out;
@@ -377,6 +417,52 @@ JAGE_TEST(manual_html, every_command_option_and_palette_title_a_guide_names_is_i
     JAGE_CHECK(found.size() == 5 && found[0] == "x.md:1: jage bild is no command of the CLI (docs/api/cli.md)" && found[1] == "x.md:1: jage build has no option --plattform");
     JAGE_CHECK(found.size() == 5 && found[2] == "x.md:3: shadergraph.material has no parameter pth" && found[3] == "x.md:4: shadergraph.nope is no editor command (docs/api/python.md)");
     JAGE_CHECK(found.size() == 5 && found[4] == "x.md:6: Add Rigid Bodies is no editor command title (docs/api/jage.pyi)");
+}
+
+// A picture is part of the subset only where the caller names pictures: it links to itself and stands at the size the caller gives.
+JAGE_TEST(manual_html, a_picture_of_a_body_shows_its_text_and_size_and_links_to_itself) {
+    c::MarkdownBody body;
+    c::MarkdownError error;
+    const c::MarkdownPageOf page_of = [](std::string_view) { return std::string(); };
+    const c::MarkdownPictureOf picture_of = [](std::string_view f) { return f == "pictures/01/a.png" ? c::MarkdownPicture{"../guides/" + std::string(f), 320, 200} : c::MarkdownPicture{}; };
+    JAGE_CHECK(c::markdown_to_body("# T\n\n![The \"Cube\" row\nin the list](pictures/01/a.png)\n", page_of, body, error, picture_of));
+    JAGE_CHECK(body.html.find("<a class=\"picture\" href=\"../guides/pictures/01/a.png\"><img src=\"../guides/pictures/01/a.png\" alt=\"The &quot;Cube&quot; row in the list\" width=\"320\" height=\"200\" loading=\"lazy\"></a>") != std::string::npos);
+    JAGE_CHECK(body.images.size() == 1 && body.images[0].line == 3 && body.images[0].file == "pictures/01/a.png" && body.images[0].alt == "The \"Cube\" row in the list");
+    struct Case {
+        const char* markdown;
+        const char* what;
+    };
+    for (const Case& k : {Case{"![ ](pictures/01/a.png)\n", "a picture without alternative text"}, Case{"![x](pictures/01/b.png)\n", "a picture pictures/01/b.png, which is not there"},
+                          Case{"![x] (pictures/01/a.png)\n", "a picture that is not written ![text](file)"}, Case{"[![x](pictures/01/a.png)](https://example.com)\n", "an image"}}) {
+        const bool ok = c::markdown_to_body(k.markdown, page_of, body, error, picture_of);
+        if (ok || error.what != k.what) std::printf("    %s gives: %s\n", k.markdown, error.what.c_str());
+        JAGE_CHECK(!ok && error.line == 1 && error.what == k.what);
+    }
+}
+
+JAGE_TEST(manual_html, every_picture_a_guide_names_is_there_with_its_text_and_no_picture_lies_unnamed) {
+    std::size_t named = 0;
+    for (const std::string& finding : picture_findings(p::join(JAGE_MANUAL_DIR, "../guides"), named)) {
+        std::printf("    %s\n", finding.c_str());
+        JAGE_CHECK(false);
+    }
+    JAGE_CHECK(named >= 20);
+    // each of the three faults in a folder of its own
+    const auto planted = [](std::string_view tag, std::string_view guide) {
+        const jage::test::TempDir dir(tag);
+        JAGE_CHECK(p::create_directories(dir.child("pictures/01")));
+        JAGE_CHECK(p::write_text(dir.child("pictures/01/a.png"), "a") && p::write_text(dir.child("x.md"), guide));
+        std::size_t count = 0;
+        const std::vector<std::string> found = picture_findings(dir.path(), count);
+        for (const std::string& finding : found) std::printf("    planted: %s\n", finding.c_str());
+        return found;
+    };
+    const std::vector<std::string> missing = planted("missing", "![A](pictures/01/a.png)\n![B](pictures/01/b.png)\n");
+    JAGE_CHECK(missing.size() == 1 && missing[0] == "x.md:2: a picture pictures/01/b.png, which is not there");
+    const std::vector<std::string> silent = planted("silent", "![](pictures/01/a.png)\n");
+    JAGE_CHECK(silent.size() == 1 && silent[0] == "x.md:1: a picture without alternative text");
+    const std::vector<std::string> unnamed = planted("unnamed", "Text.\n");
+    JAGE_CHECK(unnamed.size() == 1 && unnamed[0] == "pictures/01/a.png: no guide names this picture");
 }
 
 JAGE_TEST(manual_html, llms_txt_and_llms_full_txt_cover_every_page_resolve_and_repeat_identically) {
