@@ -388,7 +388,7 @@ namespace Jage.Hosting
                 Deactivate(game.Context);
                 Jage.Input.InputGlyphSets.RaiseAfterLeave();
             }
-            game.Context.Unload();
+            LetGo(game.Context);
         }
 
         // for the next Load of the same file
@@ -439,7 +439,7 @@ namespace Jage.Hosting
                     left.AddRange(StaleGames);
                     PreparedGames.Clear();
                     StaleGames.Clear();
-                    foreach (ReadTypes t in PreparedTypes.Values) t.Context.Unload();
+                    foreach (ReadTypes t in PreparedTypes.Values) LetGo(t.Context);
                     PreparedTypes.Clear();
                 }
                 foreach (PreparedGame p in left) DropPrepared(p);
@@ -451,7 +451,7 @@ namespace Jage.Hosting
                 ReadTypes types = ReadTypeAssemblies(full);
                 lock (PreparedGames)
                 {
-                    if (PreparedTypes.Remove(full, out ReadTypes? old)) old.Context.Unload();
+                    if (PreparedTypes.Remove(full, out ReadTypes? old)) LetGo(old.Context);
                     PreparedTypes[full] = types;
                 }
                 return true;
@@ -564,46 +564,82 @@ namespace Jage.Hosting
             return EndUnload(handle, false);
         }
 
-        private enum UnloadStep { Begin = 0, Collect = 1, End = 2 }
-        private static readonly Dictionary<(bool Schemas, int Handle), WeakReference> Unloading = new();
+        private enum UnloadStep { Begin = 0, Collect = 1, End = 2, Keep = 3, LetGo = 4 }
+        private sealed class Leaving { public required WeakReference Collected; public AssemblyLoadContext? Kept; public bool WasKept; }
+        private static readonly Dictionary<(bool Schemas, int Handle), Leaving> Unloading = new();
+
+        private static readonly List<AssemblyLoadContext> KeptUnused = new();
+        // code no handle names, kept too while a debugger is attached: it goes with the next one that leaves without (manual 22, "Debug code: engine reference")
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void LetGo(AssemblyLoadContext? context)
+        {
+            lock (KeptUnused)
+            {
+                if (context != null) KeptUnused.Add(context);
+                if (Debugger.IsAttached) return;
+                foreach (AssemblyLoadContext c in KeptUnused) c.Unload();
+                KeptUnused.Clear();
+            }
+        }
 
         /// <summary>Unload and UnloadSchemas in parts, so that no window waits for a collection: Begin and End on the thread that plays, Collect between
-        /// them on any other. 1 when done, Collect and End 0 while something still holds the context, 2 while a scene tool's run does, -1 for an unknown handle.</summary>
+        /// them on any other. 1 when done, Collect and End 0 while something still holds the context, 2 while a scene tool's run does, -1 for an unknown handle.
+        /// Keep is a Begin that leaves the code loaded; LetGo, on the thread that plays, comes before its Collect.</summary>
         [UnmanagedCallersOnly]
         public static int UnloadInSteps(int handle, int schemas, int step) => (UnloadStep)step switch
         {
             UnloadStep.Begin => BeginUnload(handle, schemas != 0) ? 1 : -1,
+            UnloadStep.Keep => BeginUnload(handle, schemas != 0, true) ? 1 : -1,
+            UnloadStep.LetGo => LetKeptGo(handle, schemas != 0) ? 1 : -1,
             UnloadStep.Collect => CollectUnloaded(handle, schemas != 0),
             _ => EndUnload(handle, schemas != 0),
         };
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static bool BeginUnload(int handle, bool schemas)
+        private static bool BeginUnload(int handle, bool schemas, bool keep = false)
         {
-            WeakReference context;
+            Leaving leaving;
             if (schemas)
             {
                 if (!Schemas.Remove(handle, out var loaded)) return false;
-                ReleaseSchema(loaded);
-                context = loaded.Collected;
+                leaving = new Leaving { Collected = loaded.Collected, Kept = ReleaseSchema(loaded, keep), WasKept = keep };
             }
             else
             {
                 if (!Units.Remove(handle, out var loaded)) return false;
                 GameCompiler.End();
-                Release(loaded);
+                leaving = new Leaving { Collected = loaded.Collected, Kept = Release(loaded, keep), WasKept = keep };
                 // the last game gone: what its code made outside its load (networked worlds among them) goes too
                 if (Units.Count == 0) Fault.Guard(false, GameRunner.Exit);
-                context = loaded.Collected;
             }
-            lock (Unloading) Unloading[(schemas, handle)] = context;
+            lock (Unloading) Unloading[(schemas, handle)] = leaving;
             return true;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static bool LetKeptGo(int handle, bool schemas)
+        {
+            Leaving? leaving;
+            lock (Unloading) if (!Unloading.TryGetValue((schemas, handle), out leaving)) return false;
+            if (leaving.Kept is not AssemblyLoadContext kept) return false;
+            leaving.Kept = null;
+            if (schemas) kept.Unload();
+            else UnloadContext(kept);
+            return true;
+        }
+
+        private static void UnloadContext(AssemblyLoadContext context)
+        {
+            Log.Info("managed", $"{context.Name}: its context unloads, the host unloads the game");
+            context.Unload();
         }
 
         private static int CollectUnloaded(int handle, bool schemas)
         {
-            WeakReference? context;
-            lock (Unloading) if (!Unloading.TryGetValue((schemas, handle), out context)) return -1;
+            LetGo(null);
+            Leaving? leaving;
+            lock (Unloading) if (!Unloading.TryGetValue((schemas, handle), out leaving)) return -1;
+            WeakReference context = leaving.Collected;
             if (schemas)
             {
                 for (long until = Environment.TickCount64 + UnloadWaitMs; SceneToolHost.Runs(handle) && Environment.TickCount64 < until;) System.Threading.Thread.Sleep(5);
@@ -626,10 +662,12 @@ namespace Jage.Hosting
 
         private static int EndUnload(int handle, bool schemas)
         {
-            WeakReference? context;
-            lock (Unloading) if (!Unloading.Remove((schemas, handle), out context)) return -1;
-            // a context still alive may finalize later and a scene tool from before the play may still compute: their slots stay
-            if (!schemas && Units.Count == 0)
+            Leaving? leaving;
+            lock (Unloading) if (!Unloading.Remove((schemas, handle), out leaving)) return -1;
+            WeakReference context = leaving.Collected;
+            // a context still alive may finalize later and a scene tool from before the play may still compute: their slots stay, and Edit Mode's code
+            // loaded while a kept game was still here holds some of its own
+            if (!schemas && Units.Count == 0 && !leaving.WasKept)
             {
                 if (context.IsAlive || SceneToolHost.AnyRuns) Jage.Collections.TempArena.ReleaseBlocks();
                 else Fault.Guard(handle, static _ => GameRunner.ReleaseEngineMemory());
@@ -644,7 +682,7 @@ namespace Jage.Hosting
         [MethodImpl(MethodImplOptions.NoInlining)]
         [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Only CoreCLR can load game assemblies.")]
         [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Only CoreCLR loads game assemblies and learns a play JIT profile.")]
-        private static void Release(Loaded loaded)
+        private static AssemblyLoadContext? Release(Loaded loaded, bool keep)
         {
             Fault.Guard(loaded, static l => l.Profile?.Finish());
             loaded.Profile = null;
@@ -659,9 +697,9 @@ namespace Jage.Hosting
             var context = loaded.Context;
             loaded.Context = null;
             loaded.Enter = null;  // the delegate holds the context's code
-            if (context == null) return;
-            Log.Info("managed", $"{context.Name}: its context unloads, the host unloads the game");
-            context.Unload();
+            if (keep || context == null) return context;
+            UnloadContext(context);
+            return null;
         }
 
         /// <summary>Loads an assembly and its Jage.Runtime-referencing siblings into a collectible context and runs their generated Types.Register() without entering IGame. Returns >0 handle to keep resident, 0 when nothing needed the context, -handle on failure after loading, or int.MinValue on early failure.</summary>
@@ -693,7 +731,7 @@ namespace Jage.Hosting
                     PreparedSchemas made = Prepare(full);
                     PreparedSchemas? old;
                     lock (Prepared) { Prepared.Remove(full, out old); Prepared[full] = made; }
-                    old?.Context.Unload();
+                    LetGo(old?.Context);
                 }
             }
             catch (Exception e) { reason = SchemaReason(e); }
@@ -714,7 +752,7 @@ namespace Jage.Hosting
         {
             lock (Prepared)
             {
-                foreach (PreparedSchemas p in Prepared.Values) p.Context.Unload();
+                foreach (PreparedSchemas p in Prepared.Values) LetGo(p.Context);
                 Prepared.Clear();
             }
         }
@@ -745,7 +783,7 @@ namespace Jage.Hosting
             }
             catch
             {
-                types.Context.Unload();
+                LetGo(types.Context);
                 throw;
             }
             return made;
@@ -767,7 +805,7 @@ namespace Jage.Hosting
             ReadTypes? made;
             lock (PreparedGames) PreparedTypes.Remove(full, out made);
             if (made == null || made.Context.Unchanged()) return made;
-            made.Context.Unload();
+            LetGo(made.Context);
             return null;
         }
 
@@ -781,19 +819,19 @@ namespace Jage.Hosting
             lock (Prepared) Prepared.Remove(full, out made);
             if (made != null && !made.Context.Unchanged())
             {
-                made.Context.Unload();
+                LetGo(made.Context);
                 made = null;
             }
             made ??= Prepare(full);
             if (!Jage.Generated.Types.Register())
             {
-                made.Context.Unload();
+                LetGo(made.Context);
                 reason = "the engine refused Jage.Runtime's own types";
                 return int.MinValue;
             }
             if (made.Register.Count == 0)
             {
-                made.Context.Unload();
+                LetGo(made.Context);
                 return 0;
             }
             foreach (MethodInfo register in made.Register)
@@ -851,11 +889,13 @@ namespace Jage.Hosting
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void ReleaseSchema(SchemaLoaded loaded)
+        private static AssemblyLoadContext? ReleaseSchema(SchemaLoaded loaded, bool keep)
         {
             var context = loaded.Context;
             loaded.Context = null;
+            if (keep) return context;
             context?.Unload();
+            return null;
         }
     }
 }

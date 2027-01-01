@@ -308,6 +308,10 @@ struct LeavingCode {
 void collect_code(const LeavingCode& code);
 void end_code(LeavingCode& code);
 void hold_code_collection(bool on) noexcept;  // tests: collect_code waits while it is on
+[[nodiscard]] bool debugger_attached();  // one of managed code, to this process
+// What left while one was attached stays loaded, since its breakpoints stand in that code (manual 22, "Debug code: engine reference").
+[[nodiscard]] std::size_t kept_code() noexcept;  // contexts
+[[nodiscard]] LeavingCode let_kept_code_go();    // once none is attached any more, for collect_code and end_code
 // Any thread: starts CoreCLR when needed, reads and loads the assembly, so load_assembly_schemas on the owner thread has only the registration left.
 bool prepare_assembly_schemas(std::string_view path, std::string& error, const GcProfile* gc = nullptr);
 void forget_prepared_schemas();  // those no load took
@@ -354,7 +358,7 @@ public:
     bool load_library(std::string_view path, std::string& error);
     // Unloads and loads the unit again from its file; the world and its entities stay. A reload the schema refuses (a
     // reader held a changed definition back) keeps the old code running and is retried after 1 s, doubling to 32 s.
-    bool reload(std::uint32_t unit, std::string& error);
+    bool reload(std::uint32_t unit, std::string& error);  // false for an assembly while a debugger is attached: the poll after the detach reloads it
     // The next reload of the unit runs at once, without waiting out a refused reload's back-off.
     void retry_reload_now(std::uint32_t unit) noexcept;
     bool unload(std::uint32_t unit, std::string& error);

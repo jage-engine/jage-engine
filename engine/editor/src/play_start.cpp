@@ -411,7 +411,7 @@ bool Session::cancel_play_start() {
     if (play_build_ != 0) return operations_ != nullptr && operations_->cancel(play_build_);
     if (!play_ready_ && play_start_ == nullptr) return false;
     // without a window no start names its step: the world that fills says it
-    const std::string step = play_start_ != nullptr ? play_start_->step : std::string(play_filling_ == nullptr ? kShaders : play_filling_->waits() ? play_filling_->waits_for() : kOpens);
+    const std::string step = play_start_ != nullptr ? play_start_->step : std::string(play_waits_for_debugger() ? kDebuggerStep : play_filling_ == nullptr ? kShaders : play_filling_->waits() ? play_filling_->waits_for() : kOpens);
     play_ready_ = play_held_ = false;
     play_write_ = PlayWrite::None;
     play_save_.reset();

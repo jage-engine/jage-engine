@@ -404,6 +404,7 @@ namespace Jage
                     case Abi.JAGE_CONTROL_COLLECT: return Collect();
                     case Abi.JAGE_CONTROL_HEAP_BYTES: return GC.GetTotalMemory(false);
                     case Abi.JAGE_CONTROL_HEAP_COMMITTED: return Math.Max(GC.GetTotalMemory(false), GC.GetGCMemoryInfo().TotalCommittedBytes);
+                    case Abi.JAGE_CONTROL_DEBUGGER: return System.Diagnostics.Debugger.IsAttached ? 1 : 0;
                     case Abi.JAGE_CONTROL_GC_SERVER: return GCSettings.IsServerGC ? 1 : 0;
                     case Abi.JAGE_CONTROL_GC_LIMIT: return GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
                     default: return -1;

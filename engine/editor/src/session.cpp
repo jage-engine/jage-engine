@@ -5093,6 +5093,7 @@ void Session::tick(float dt) {
         log(core::Severity::Warning, "editor", "the graphics card was held by other work" + (waited_s >= 1 ? " for " + std::to_string(waited_s) + " s" : std::string()) + ", the view continues");
     }
     if (!tick_play_start()) return;
+    unload_kept_code();
     poll_background(false);
     if (in_window()) if (auto late = scripting::bindings::late_project_fonts()) read_view_texts(std::move(late));
     step_held_prefabs();
@@ -6003,7 +6004,7 @@ void Session::note_play_pressed() {
         core::profile_point(core::TraceKind::Heartbeat, "Play pressed", "Window");
     }
     play_pressed_ns_ = platform::monotonic_ns();
-    play_types_asked_ = false;
+    play_types_asked_ = play_debugger_ = false;
     if (console_view.clear_on_play) clear_console();
     begin_play_start(play_compiles() ? "starting the check of the game's code" : "opening the world");
 }
@@ -6107,7 +6108,7 @@ bool Session::play_written() {
 
 bool Session::start_ready_play() {
     const CallerMarksScope as_presser(play_caller_);
-    if (!play_ready_ || !fill_play_world()) return false;
+    if (!play_ready_ || debugger_holds_play() || !fill_play_world()) return false;
     play_ready_ = false;
     play_write_ = PlayWrite::None;
     const bool held = std::exchange(play_held_, false);
@@ -6471,6 +6472,35 @@ void Session::end_session() {
 }
 
 // The collections that free unloaded code go on beside a window's frames; its end runs in a tick.
+namespace { constexpr const char* kKeptLeavesJob = "kept-code-leaves"; }
+void Session::unload_kept_code() {
+    if (scripting::kept_code() == 0 || background_running(kKeptLeavesJob) || scripting::debugger_attached()) return;
+    leave_code(kKeptLeavesJob, "Unloading the code a debugger kept", std::make_shared<scripting::LeavingCode>(scripting::let_kept_code_go()));
+}
+
+// True in the frame that ends the wait too: that Play then starts as if pressed now, with the scripts and the edits as they are.
+bool Session::debugger_holds_play() {
+    if (frame_loop && scripting::debugger_attached() && (play_debugger_ || project_has_csharp())) {
+        (void)start_step(kDebuggerStep);
+        if (!std::exchange(play_debugger_, true))
+            log(core::Severity::Warning, "play", "Play waits: a debugger is attached, and it would stop at no line of the new run. Detach it in your code editor, and Play starts by itself; then attach it again");
+        return true;
+    }
+    if (!play_debugger_) return false;
+    // one that comes back at once finds no code any more that is about to go
+    if (scripting::kept_code() != 0 || background_running(kKeptLeavesJob)) return true;
+    play_debugger_ = play_types_asked_ = false;
+    play_filling_.reset();
+    play_write_ = PlayWrite::None;
+    play_pressed_ns_ = platform::monotonic_ns();
+    if (std::exchange(play_code_, std::string()).empty()) return true;
+    play_ready_ = false;
+    (void)start_step("starting the check of the game's code");
+    std::uint64_t operation = 0;
+    if (std::string error; !compile_for_play(*this, operation, error)) play_not_started(error);
+    return true;
+}
+
 void Session::leave_code(std::string_view key, std::string_view title, const std::shared_ptr<scripting::LeavingCode>& code) {
     if (code->contexts.empty()) return;
     finish_background_job(key);
@@ -6514,6 +6544,7 @@ void Session::stop() {
     play_waits_ = false;
     if (!playing()) return;
     platform::StepTimes times;
+    const std::size_t kept_before = scripting::kept_code();
     drop_play_start();
     StateMarksScope as_player(play_caller_, true);  // the game saves at its end
     close_sequence_preview(*this);
@@ -6539,6 +6570,8 @@ void Session::stop() {
     if (scripts_ != nullptr && in_window()) scripts_->leave_code_to(leaving.get());
     scripts_.reset();
     leave_code(kCodeLeavesJob, "Unloading the game's code", leaving);
+    if (scripting::kept_code() > kept_before)
+        log(core::Severity::Info, "play", "the game's code stays loaded while a debugger is attached. Detach it in your code editor: the next Play waits for that");
     times.lap("the game's code");
     // a stopped play leaves no game code behind: the next play, local or networked, starts from none
     scripting::clear_running_code();

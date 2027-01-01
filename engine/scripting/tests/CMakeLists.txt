@@ -1,4 +1,4 @@
-add_executable(jage_scripting_tests test_scripting.cpp exception_boundary.cpp test_code_build.cpp test_content_hash.cpp test_gameplay_period.cpp main.cpp)
+add_executable(jage_scripting_tests test_scripting.cpp pretended_debugger.cpp exception_boundary.cpp test_code_build.cpp test_content_hash.cpp test_gameplay_period.cpp main.cpp)
 target_link_libraries(jage_scripting_tests PRIVATE jage::test jage::scripting jage::scene)
 target_include_directories(jage_scripting_tests PRIVATE ${JAGE_ROOT}/engine/schema/src ${JAGE_ROOT}/engine/scripting/src)
 jage_apply_warnings(jage_scripting_tests)

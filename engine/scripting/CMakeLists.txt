@@ -1,6 +1,6 @@
 # jage::scripting - the language surfaces (manual chapter 22): the C ABI table, script types, the
 # script host for C++ gameplay modules, C# assemblies on CoreCLR and statically linked units, GC profiles.
-add_library(jage_scripting STATIC src/abi.cpp src/abi_speech.cpp src/abi_share.cpp src/abi_haptics.cpp src/abi_text_format.cpp src/abi_process.cpp src/abi_describe.cpp src/script_types.cpp src/host.cpp src/clr_host.cpp src/edit_mode.cpp src/scene_tool.cpp src/gc_profile.cpp
+add_library(jage_scripting STATIC src/abi.cpp src/abi_speech.cpp src/abi_share.cpp src/abi_haptics.cpp src/abi_text_format.cpp src/abi_process.cpp src/abi_describe.cpp src/script_types.cpp src/host.cpp src/clr_host.cpp src/edit_mode.cpp src/scene_tool.cpp src/gc_profile.cpp src/debugger.cpp
     src/scripting_commands.cpp src/input_overrides_command.cpp src/scripting_probes.cpp src/service.cpp src/csharp_gen.cpp src/toolchain.cpp src/code_build.cpp src/file_digests.cpp src/component_sources.cpp src/abi_java.cpp src/tools.cpp src/tool_run.cpp)
 add_library(jage::scripting ALIAS jage_scripting)
 target_include_directories(jage_scripting PUBLIC include)

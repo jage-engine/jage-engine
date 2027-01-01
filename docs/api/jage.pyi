@@ -1557,11 +1557,11 @@ class Session:
     def play_scene(self, *, name: str, compile: bool | None = None, wait: bool | None = None) -> dict[str, Any]:
         "Play Scene: opens a scene of the project, makes it the active one and starts play mode in it as play.start does; the scenes that are open stay open (editor command play.scene)"
     def play_start(self, *, compile: bool | None = None, wait: bool | None = None) -> dict[str, Any]:
-        "Play: starts play mode from the active scene; a project with C# below source/ compiles it first as an operation (unchanged code starts no compiler), and a compile error refuses Play with the compiler's lines; while the views' shaders are still compiled, and in a window until unsaved edits are written, Play waits beside the frames (editor command play.start)"
+        "Play: starts play mode from the active scene; a project with C# below source/ compiles it first as an operation (unchanged code starts no compiler), and a compile error refuses Play with the compiler's lines; while the views' shaders are still compiled, in a window until unsaved edits are written, and in a project with C# while a debugger is attached, Play waits beside the frames (editor command play.start)"
     def play_start_anyway(self) -> dict[str, Any]:
         "Start Anyway: a Play or a world shown by net.view whose ground does not load goes on without it: a character may fall (editor command play.start_anyway)"
     def play_status(self) -> dict[str, Any]:
-        "Play Status: play mode state with the code Play starts (debug or release); while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, and after a refused Play its refusal (editor command play.status)"
+        "Play Status: play mode state with the code Play starts (debug or release); while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, which also names a debugger that has to be detached first, and after a refused Play its refusal (editor command play.status)"
     def play_step(self) -> dict[str, Any]:
         "Step: pauses and advances the play-mode clock by one base step; while Play starts or ground still loads, waits_for says what the step waits for, and it is taken after that (editor command play.step)"
     def play_stop(self) -> dict[str, Any]:

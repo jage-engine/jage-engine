@@ -87,6 +87,7 @@ namespace Jage.Native
         public const uint JAGE_CONTROL_COLLECT = 6;
         public const uint JAGE_CONTROL_HEAP_BYTES = 7;
         public const uint JAGE_CONTROL_HEAP_COMMITTED = 18;
+        public const uint JAGE_CONTROL_DEBUGGER = 19;
         public const uint JAGE_CONTROL_UNLOAD = 8;
         public const uint JAGE_CONTROL_GC_SERVER = 9;
         public const uint JAGE_CONTROL_GC_LIMIT = 10;

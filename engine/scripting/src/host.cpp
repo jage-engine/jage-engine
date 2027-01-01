@@ -98,6 +98,15 @@ platform::Library* open_resident_game_library(std::string_view path, std::string
 #endif
     return keep_resident_library(std::move(lib), key);
 }
+LeavingCode g_kept;  // the thread that plays
+
+// True: a debugger is attached, and the context left but stays loaded.
+bool keep_for_debugger(std::int32_t& clr, bool schemas, std::string_view name) {
+    if (clr <= 0 || !debugger_attached() || clr_unload_in_steps(clr, schemas, ClrUnloadStep::Keep) != 1) return false;
+    g_kept.contexts.push_back({std::string(name), std::exchange(clr, 0), schemas});
+    return true;
+}
+
 // Removes owner's migration steps before closing code; when removal stays refused, abandons the steps and keeps the code resident.
 bool retire_code(std::uint64_t owner, std::string_view name, std::string_view where, platform::Library& library, std::string& copy, std::int32_t& clr, int max_tries) {
     std::string error;
@@ -120,7 +129,7 @@ bool retire_code(std::uint64_t owner, std::string_view name, std::string_view wh
     }
     library.close();
     remove_private_copy(copy);
-    if (clr > 0) {
+    if (clr > 0 && !keep_for_debugger(clr, false, name)) {
         bool collected = false;
         std::string unload_error;
         if (!clr_unload(clr, collected, unload_error)) core::emit(core::Severity::Error, "scripting", std::string(name) + ": " + unload_error);
@@ -157,6 +166,7 @@ bool retire_schema_code(std::uint64_t owner, std::string_view name, std::string_
             return false;
         }
     }
+    if (keep_for_debugger(clr, true, name)) return true;
     if (clr > 0 && beside != nullptr && clr_unload_in_steps(clr, true, ClrUnloadStep::Begin) == 1) {
         beside->contexts.push_back({std::string(name), clr, true});
         clr = 0;
@@ -260,6 +270,13 @@ void end_code(LeavingCode& code) {
         else if (left == 2) tool_holds(c.name);
     }
     code.contexts.clear();
+}
+
+std::size_t kept_code() noexcept { return g_kept.contexts.size(); }
+
+LeavingCode let_kept_code_go() {
+    for (const LeavingCode::Context& c : g_kept.contexts) (void)clr_unload_in_steps(c.clr, c.schemas, ClrUnloadStep::LetGo);
+    return std::exchange(g_kept, {});
 }
 
 void unload_assembly_schemas(SchemaUnit& unit, LeavingCode* beside) {
@@ -404,6 +421,7 @@ struct ScriptHost::Unit {
     std::uint64_t refused_size = 0;
     core::Nanoseconds retry_after = 0;
     core::Nanoseconds backoff = 0;
+    bool reload_waits = false;  // for the debugger to detach
 };
 
 namespace {
@@ -614,7 +632,9 @@ void ScriptHost::leave(Unit& u) {
     }
     if (!u.entered) return;
     u.entered = false;
-    if (u.info.kind == UnitKind::Assembly && leaving_ != nullptr && clr_unload_in_steps(u.clr, false, ClrUnloadStep::Begin) == 1) {
+    if (u.info.kind == UnitKind::Assembly && keep_for_debugger(u.clr, false, u.info.name)) {
+        u.info.last_unload_collected = true;
+    } else if (u.info.kind == UnitKind::Assembly && leaving_ != nullptr && clr_unload_in_steps(u.clr, false, ClrUnloadStep::Begin) == 1) {
         leaving_->contexts.push_back({u.info.name, std::exchange(u.clr, 0), false});
         u.info.last_unload_collected = true;
     } else if (u.info.kind == UnitKind::Assembly) {
@@ -764,6 +784,12 @@ bool ScriptHost::load_library(std::string_view path, std::string& error) {
     return true;
 }
 
+namespace {
+std::string waits_for_debugger(const UnitInfo& i) {
+    return i.name + " keeps the code it runs while a debugger is attached: detach it in your code editor, and the new code loads by itself";
+}
+}  // namespace
+
 bool ScriptHost::reload(std::uint32_t id, std::string& error) {
     const UnitLoad loading;
     const auto it = std::find_if(units_.begin(), units_.end(), [id](const auto& u) { return u->info.id == id; });
@@ -774,6 +800,11 @@ bool ScriptHost::reload(std::uint32_t id, std::string& error) {
     Unit& u = **it;
     if (u.info.kind == UnitKind::Static) {
         error = u.info.name + " is linked statically";
+        return false;
+    }
+    u.reload_waits = u.info.kind == UnitKind::Assembly && debugger_attached();
+    if (u.reload_waits) {
+        error = waits_for_debugger(u.info);
         return false;
     }
     if (world_.pending_command_count() != 0) world_.playback();
@@ -873,7 +904,7 @@ bool ScriptHost::reload(std::uint32_t id, std::string& error) {
     } else if (u.info.kind == UnitKind::Module) {
         old_library.close();
         remove_private_copy(old_copy);
-    } else if (old_clr != 0) {
+    } else if (std::int32_t left = old_clr; left != 0 && !keep_for_debugger(left, false, u.info.name)) {
         bool collected = false;
         std::string e;
         if (!clr_unload(old_clr, collected, e)) core::emit(core::Severity::Error, "scripting", u.info.name + ": " + e);
@@ -953,7 +984,11 @@ std::size_t ScriptHost::poll(std::string* error) {
                 if (stamp(w.path, dns, dsize) && (dns != w.ns || dsize != w.size)) changed = true;
             }
         }
-        if (!changed) continue;
+        if (!changed && !u.reload_waits) continue;
+        if (u.info.kind == UnitKind::Assembly && debugger_attached()) {
+            if (!std::exchange(u.reload_waits, true)) core::emit(core::Severity::Warning, "scripting", waits_for_debugger(u.info));
+            continue;
+        }
         std::string e;
         if (reload(u.info.id, e)) ++n;
         else if (error != nullptr && !e.empty()) *error = e;

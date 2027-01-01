@@ -42,6 +42,7 @@
 #include "jage/test/test.hpp"
 #include "jage/test/timing.hpp"
 #include "jage/ui/text_layout.hpp"
+#include "pretended_debugger.hpp"
 
 namespace {
 namespace ed = jage::editor;
@@ -738,6 +739,119 @@ JAGE_TEST(play_code, a_stop_leaves_the_games_code_to_a_job_and_the_next_play_wai
     }
     s.shutdown();
     JAGE_CHECK(!s.background_running("play-code-leaves") && console_count(s, "was not collected") == 0);
+}
+
+// Code that left with a breakpoint in it held the editor for good once the debugger detached, and a Play under one stopped at no line: the code of a
+// stopped game stays, the next Play waits, and both go on by themselves after the detach. The collection is held meanwhile: no frame waits for it.
+JAGE_TEST(play_code, a_stop_keeps_the_code_under_a_debugger_and_the_next_play_waits_for_the_detach) {
+    const jage::test::TempDir root_dir("play-code-debugger", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.autosave_enabled = false;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    ed::EditorApp app(s, true);
+    s.open_world_in_background = true;
+    JAGE_CHECK(app.init(error) && app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr));
+    const jage::test::HangDeadline wait(300);
+    const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+    const auto frames = [&](int n) { for (int i = 0; i < n; ++i) JAGE_CHECK(app.frame(0.016f)); };
+    const auto status = [&](const char* key) {
+        const ed::CommandResult r = s.run("play.status");
+        const j::Value* v = r.ok ? r.value.find(key) : nullptr;
+        return v != nullptr && v->type() == j::Type::String ? v->as_string() : std::string();
+    };
+    struct Held { Held() { jage::scripting::hold_code_collection(true); } ~Held() { jage::scripting::hold_code_collection(false); } };
+    JAGE_CHECK(s.run("play.start").ok);
+    until([&] { return s.play_frames() > 0; });
+    jage::scene::LocalId late;
+    {
+        const Held held;
+        const jage::test::PretendedDebugger debugger;
+        JAGE_CHECK(s.run("play.stop").ok && !s.playing() && !s.game_code_leaves() && jage::scripting::kept_code() != 0);
+        JAGE_CHECK(console_count(s, "the game's code stays loaded while a debugger is attached. Detach it in your code editor: the next Play waits for that") == 1);
+        // the editor stays usable: the script types come, a scene is edited and saved
+        until([&] { return s.schema_work() == 0 && !s.edit_schemas().empty(); });
+        JAGE_CHECK(!s.edit_schemas().empty() && s.run("entity.create", obj({{"name", j::Value("Made meanwhile")}})).ok && s.active()->dirty);
+        ed::CommandResult saved = s.run("scene.save");
+        (void)frames_until_answered(app, s, saved);
+        JAGE_CHECK(saved.ok && !s.active()->dirty);
+        JAGE_CHECK(s.run("play.start").ok);
+        until([&] { return s.playing() || s.play_waits_for_debugger(); });
+        frames(30);
+        std::printf("    %s\n", s.play_note().c_str());
+        JAGE_CHECK(!s.playing() && s.play_waits_for_debugger() && s.play_note() == "Play starts: waiting until the debugger is detached in your code editor" && status("starting") == s.play_note());
+        JAGE_CHECK(console_count(s, "Play waits: a debugger is attached") == 1 && !s.run("play.start").ok && s.run("entity.create", obj({{"name", j::Value("Made while Play waits")}})).ok);
+        // Cancel ends the wait, and a caller that waits for its Play hears what it waits for
+        JAGE_CHECK(s.run("play.stop").ok && !s.play_waits_for_debugger() && s.play_refusal() == "Play was cancelled: waiting until the debugger is detached in your code editor");
+        ed::CommandResult asked = s.run("play.start", obj({{"wait", j::Value(true)}}));
+        (void)frames_until_answered(app, s, asked);
+        const j::Value* why = asked.ok ? asked.value.find("waits_for") : nullptr;
+        JAGE_CHECK(why != nullptr && why->as_string() == "Play waits until the debugger is detached in your code editor" && !s.playing() && s.play_waits_for_debugger());
+        JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Made before the detach")}})).ok);
+        late = s.primary();
+        frames(30);
+        JAGE_CHECK(!s.playing() && jage::scripting::kept_code() != 0);
+    }
+    JAGE_CHECK(p::write_text(p::join(root, "source/Game.cs"), game_source("public Game() => Jage.Log.Info(\"playcode\", \"written while Play waited\");")));
+    until([&] { return s.playing() && s.play_frames() > 0; });
+    // the Play that comes runs the scripts and the scene as they are at the detach, and the old code is gone before
+    JAGE_CHECK(s.playing() && console_count(s, "written while Play waited") == 1 && s.world() != nullptr && s.world()->alive(s.play_entity(late)));
+    JAGE_CHECK(jage::scripting::kept_code() == 0 && !s.background_running("kept-code-leaves") && console_count(s, "was not collected") == 0);
+    // one that attached to the running game holds nothing until the next Stop
+    jage::test::pretend_debugger(true);
+    frames(10);
+    JAGE_CHECK(s.playing() && s.run("play.stop").ok);
+    jage::test::pretend_debugger(false);
+    until([&] { return s.schema_work() == 0 && jage::scripting::kept_code() == 0 && !s.background_running("kept-code-leaves"); });
+    // multiplayer play runs no C# and waits for nothing
+    {
+        const jage::test::PretendedDebugger debugger;
+        JAGE_CHECK(s.run("net.play", obj({{"clients", j::Value(1.0)}})).ok);
+        until([&] { return s.playing() || s.play_waits_for_debugger(); });
+        JAGE_CHECK(s.playing() && s.run("play.stop").ok);
+    }
+    until([&] { return jage::scripting::kept_code() == 0 && !s.background_running("kept-code-leaves"); });
+    s.shutdown();
+}
+
+// The project and the editor close under a debugger as they do without: no wait, and the unsaved scene has its recovery copy.
+JAGE_TEST(play_code, a_project_and_the_editor_close_under_a_debugger_and_an_unsaved_scene_is_kept) {
+    const jage::test::TempDir root_dir("play-code-debugger-ends", false);
+    const std::string& root = root_dir.path();
+    std::string error;
+    if (!code_project(root, error)) return;
+    ed::Session s;
+    s.jage_program = JAGE_CLI_BINARY;
+    s.install_console_sink();
+    s.autosave_quiet_seconds = 1e6f;  // the end alone writes the copy
+    {
+        ed::EditorApp app(s, true);
+        s.open_world_in_background = true;
+        JAGE_CHECK(app.init(error));
+        const jage::test::HangDeadline wait(300);
+        const auto until = [&](const auto& done) { while (!done() && wait.open()) { JAGE_CHECK(app.frame(0.016f)); p::sleep_ns(5'000'000); } };
+        const auto plays = [&] {
+            JAGE_CHECK(app.open_project(root, error) && (s.active() != nullptr || s.open_scene("main", error) != nullptr) && s.run("play.start").ok);
+            until([&] { return s.playing() && s.play_frames() > 0; });
+            return s.playing();
+        };
+        JAGE_CHECK(plays());
+        const jage::test::PretendedDebugger debugger;
+        JAGE_CHECK(s.run("project.close").ok && !s.has_project() && !s.playing() && jage::scripting::kept_code() != 0);
+        for (int i = 0; i < 10; ++i) JAGE_CHECK(app.frame(0.016f));
+        jage::test::pretend_debugger(false);
+        JAGE_CHECK(plays());
+        jage::test::pretend_debugger(true);
+        JAGE_CHECK(s.run("play.stop").ok && jage::scripting::kept_code() != 0 && s.run("entity.create", obj({{"name", j::Value("Unsaved")}})).ok && s.active()->dirty);
+        s.end_session();
+        s.shutdown();
+    }
+    std::printf("    %s\n", s.recovery_note().c_str());
+    JAGE_CHECK(console_count(s, "the session ended with unsaved edits: a recovery copy was written") == 1);
+    (void)jage::scripting::let_kept_code_go();
 }
 
 // Bug: Edit Mode systems ran again before the memory of the stopped game was freed, so an array of theirs read and wrote a freed slot.

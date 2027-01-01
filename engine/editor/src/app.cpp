@@ -2427,7 +2427,7 @@ double EditorApp::idle_wait() const {
     }
     if (const SceneTools* tools = find_scene_tools(session_); tools != nullptr && tools->waiting()) return 0;  // also under another tab and without a window
     if (const ObjectBrush* brush = find_object_brush(session_); brush != nullptr && brush->waiting()) return 0;
-    if (std::size_t done = 0, total = 0; session_.play_ready()) return scene_view(session_).preparing(done, total) ? 1.0 / 30 : 0;  // its line counts
+    if (std::size_t done = 0, total = 0; session_.play_ready()) return session_.play_waits_for_debugger() ? 1.0 / 4 : scene_view(session_).preparing(done, total) ? 1.0 / 30 : 0;  // its line counts
     if (scene_menu_due_) return 0;
     if (session_.commands_wait() || streams_closing()) return 1.0 / 60;
     if (files_asked(session_)) return 1.0 / 20;  // no event says that a desktop's chooser ended

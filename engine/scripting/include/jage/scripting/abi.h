@@ -86,6 +86,7 @@ typedef struct JageCommands JageCommands; /* an ecs::CommandBuffer */
 #define JAGE_CONTROL_FRAME_START 16u     /* runs handlers queued for the start of the frame when the last FRAME_END returned bit 0 */
 #define JAGE_CONTROL_RENDER_ADOPT 17u    /* the calling thread takes over the live render objects: after joining a loader, or before a second start in the process loads */
 #define JAGE_CONTROL_HEAP_COMMITTED 18u  /* the bytes the GC holds from the system: the last collection's commitment, at least the heap's own */
+#define JAGE_CONTROL_DEBUGGER 19u        /* 1 while a debugger of managed code is attached to the process */
 
 /* particles_emit flags and particles_control operations (manual chapter 31, "C# surface") */
 #define JAGE_EMIT_POSITION 1u

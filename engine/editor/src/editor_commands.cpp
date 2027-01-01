@@ -1989,9 +1989,13 @@ CommandResult prefab_instantiate(Session& s, const CommandArgs& a) {
 CommandResult played(Session& s) { return CommandResult::success(Value(Object{{"entities", Value(static_cast<std::int64_t>(s.world() != nullptr ? s.world()->entity_count() : 0))}})); }
 // the reader drains a pipe at most 2 s after the child ended (manual 04, "Operations")
 constexpr int kPlayCompileEndMs = 3000;
+constexpr const char* kWaitsForDebugger = "Play waits until the debugger is detached in your code editor";
+// Nobody says when the person detaches: the caller hears what Play waits for, and it starts by itself.
+CommandResult waits_for_debugger() { return CommandResult::success(Value(Object{{"starting", Value(true)}, {"waits_for", Value(kWaitsForDebugger)}})); }
 // the answer of a Play that compiled: play mode started, or the refusal
 bool play_answer(Session& s, std::uint64_t id, CommandResult& out) {
     const int outcome = s.play_build_outcome(id);
+    if (outcome == 0 && s.play_waits_for_debugger()) { out = waits_for_debugger(); return true; }
     if (outcome == 0) return false;
     out = outcome > 0 ? played(s) : CommandResult::fail(s.play_refusal());
     return true;
@@ -2002,6 +2006,7 @@ std::string play_blocked(const Session& s) {
     if (s.playing()) return "already playing";
     if (s.play_waits()) return "Play waits for the scene that opens; play.stop cancels it";
     if (!s.files_running().empty() && !s.saving()) return s.files_refusal(": play when it is done");
+    if (s.play_waits_for_debugger()) return std::string(kWaitsForDebugger) + "; play.stop cancels it";
     if (s.play_ready()) return "Play waits for the shaders of the views; play.stop cancels it";
     if (s.play_build() != 0) return "Play waits for the compile of the project's C# (operation " + std::to_string(s.play_build()) + "): operation.cancel ends it";
     return {};
@@ -2013,6 +2018,23 @@ std::string play_lacks(Session& s) {
     return s.project() != nullptr && !assets::project_has_modules(s.project()->folder(), error) ? error : std::string();
 }
 }  // namespace
+bool compile_for_play(Session& s, std::uint64_t& operation, std::string& error) {
+    std::string program;
+    if (!s.tool_program(program, error)) return false;
+    const std::string folder = s.project_folder();
+    platform::OperationDesc desc{"Compile " + std::string(platform::file_name(folder)) + "'s C# for Play", platform::ProgramClass::Engine, std::move(program), {"script", "build", folder}, "play"};
+    if (s.debug_code) { desc.args.emplace_back("--code"); desc.args.emplace_back("debug"); }
+    if (const auto& recorder = platform::play_recorder(); recorder.recording_play()) {
+        desc.args.emplace_back("--profile-child");
+        desc.args.emplace_back(recorder.token());
+    }
+    operation = s.operations().start(desc, error);
+    if (operation == 0) return false;
+    s.begin_play_build(operation);
+    s.after_operation(operation, [](Session& session, const platform::OperationState& o) { session.end_play_build(o); });
+    s.touch("operations");
+    return true;
+}
 // Play of a project with code compiles it first as an operation; with a frame loop Play starts at the frame after the compile (manual 14)
 CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<PlayStart>& from, std::unique_ptr<sim::Replay> replay) {
     if (std::string why = play_blocked(s); !why.empty()) return CommandResult::fail(std::move(why));
@@ -2039,6 +2061,7 @@ CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<P
             s.hold_play();
             CommandResult r = CommandResult::success(Value(Object{{"starting", Value(true)}}));
             if (a.flag("wait") || (client && !s.in_window())) r.later = [](Session& session, CommandResult& out) {
+                if (session.play_waits_for_debugger()) { out = waits_for_debugger(); return true; }
                 if (session.play_ready()) return false;
                 out = session.playing() ? played(session) : CommandResult::fail(session.play_refusal());
                 return true;
@@ -2049,20 +2072,8 @@ CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<P
         return played(s);
     }
     if (s.active() == nullptr) return refused("no active scene");
-    std::string program;
-    if (!s.tool_program(program, error)) return refused(error);
-    const std::string folder = s.project_folder();
-    platform::OperationDesc desc{"Compile " + std::string(platform::file_name(folder)) + "'s C# for Play", platform::ProgramClass::Engine, std::move(program), {"script", "build", folder}, "play"};
-    if (s.debug_code) { desc.args.emplace_back("--code"); desc.args.emplace_back("debug"); }
-    if (const auto& recorder = platform::play_recorder(); recorder.recording_play()) {
-        desc.args.emplace_back("--profile-child");
-        desc.args.emplace_back(recorder.token());
-    }
-    const std::uint64_t id = s.operations().start(desc, error);
-    if (id == 0) return refused(error);
-    s.begin_play_build(id);
-    s.after_operation(id, [](Session& session, const platform::OperationState& o) { session.end_play_build(o); });
-    s.touch("operations");
+    std::uint64_t id = 0;
+    if (!compile_for_play(s, id, error)) return refused(error);
     if (s.frame_loop) {
         // the frame thread never waits: wait true answers once Play started or was refused, the frames go on meanwhile
         CommandResult r = CommandResult::success(Value(Object{{"building", Value(true)}, {"operation", Value(id)}}));
@@ -2149,6 +2160,7 @@ CommandResult play_status(Session& s, const CommandArgs&) {
     if (const sim::Simulation* sim = s.simulation()) { o.emplace_back("step", Value(static_cast<std::int64_t>(sim->step()))); o.emplace_back("utc", Value(sim::format_utc(sim->now_ns()))); }
     if (s.play_starting()) o.emplace_back("starting", Value(s.play_note()));
     else if (s.play_waits()) o.emplace_back("starting", Value("Play waits for the scene that opens"));
+    else if (s.play_waits_for_debugger()) o.emplace_back("starting", Value(kWaitsForDebugger));
     // the compile a Play waits for, and why the last Play did not start
     if (s.play_build() != 0) o.emplace_back("compiling", Value(s.play_build()));
     if (std::size_t done = 0, total = 0; s.play_ready() && scene_view(s).preparing(done, total)) o.emplace_back("preparing", Value(Object{{"done", Value(static_cast<std::int64_t>(done))}, {"total", Value(static_cast<std::int64_t>(total))}}));
@@ -3671,7 +3683,7 @@ JAGE_EDITOR_COMMAND("edit.redo", "Redo", "Edit", "Cmd+Shift+Z", "redoes your las
 JAGE_EDITOR_COMMAND("edit.undo_limit", "Undo Memory", "Edit", "", "what the undo steps may keep in memory and what they hold; over the limit the oldest go and the console says how many, the newest 100 always stay", kUndoLimit, &edit_undo_limit, false, false, false, None);
 JAGE_EDITOR_COMMAND("prefab.instantiate", "Instantiate Prefab", "Entity", "", "places a prefab instance", kPrefab, &prefab_instantiate, true, true, true, None);
 JAGE_EDITOR_COMMAND("profiler.recording", "Profiler Recording", "Window", "", "control recording and select, export or compare profiler intervals", kProfileRecording, &profile_recording, true, false, false, None);
-JAGE_EDITOR_COMMAND("play.start", "Play", "Play", "Cmd+P", "starts play mode from the active scene; a project with C# below source/ compiles it first as an operation (unchanged code starts no compiler), and a compile error refuses Play with the compiler's lines; while the views' shaders are still compiled, and in a window until unsaved edits are written, Play waits beside the frames", kPlayStart, &play_start, true, true, true, Runs);
+JAGE_EDITOR_COMMAND("play.start", "Play", "Play", "Cmd+P", "starts play mode from the active scene; a project with C# below source/ compiles it first as an operation (unchanged code starts no compiler), and a compile error refuses Play with the compiler's lines; while the views' shaders are still compiled, in a window until unsaved edits are written, and in a project with C# while a debugger is attached, Play waits beside the frames", kPlayStart, &play_start, true, true, true, Runs);
 JAGE_EDITOR_COMMAND("play.from_view", "Play From Scene View", "Play", "F5", "starts play mode as play.start does, with the main camera at the Scene view's camera, or the character it belongs to on the ground below it; with a position at that point; a game that places its player itself reads Application.StartPose; Stop gives the edited world back", kPlayFrom, &play_from_view, true, true, true, Runs);
 JAGE_EDITOR_COMMAND("play.scene", "Play Scene", "Play", "", "opens a scene of the project, makes it the active one and starts play mode in it as play.start does; the scenes that are open stay open", kPlayScene, &play_scene, true, false, true, Runs);
 JAGE_EDITOR_COMMAND("play.stop", "Stop", "Play", "Cmd+Shift+P", "stops play mode: the edits made in it (discarded says how many) go, the values marked by play.keep go into the scene as one undo step (kept says how many, not_kept which not and why); a Play that has not started yet is taken back", kNone, &play_stop, true, false, true, None);
@@ -3679,7 +3691,7 @@ JAGE_EDITOR_COMMAND("play.start_anyway", "Start Anyway", "Play", "", "a Play or 
 JAGE_EDITOR_COMMAND("play.pause", "Pause", "Play", "Cmd+Shift+Space", "pauses or resumes play mode (the clock stops stepping, presentation goes on)", kPlayPause, &play_pause, true, false, true, None);
 JAGE_EDITOR_COMMAND("play.step", "Step", "Play", "Cmd+Alt+P", "pauses and advances the play-mode clock by one base step; while Play starts or ground still loads, waits_for says what the step waits for, and it is taken after that", kNone, &play_step, true, false, true, Runs);
 JAGE_EDITOR_COMMAND("play.debug_code", "Debug Code", "Play", "", "toggles or sets whether Play, and the compiles for the Inspector, make Debug code of the project's C#: a debugger's breakpoints and local variables then work, and the game runs slower; off starts Release code; kept per project for this user, and a built game never holds Debug code", kDebugCode, &play_debug_code, true, false, false, Runs);
-JAGE_EDITOR_COMMAND("play.status", "Play Status", "Play", "", "play mode state with the code Play starts (debug or release); while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, and after a refused Play its refusal", kNone, &play_status, false, false, false, None);
+JAGE_EDITOR_COMMAND("play.status", "Play Status", "Play", "", "play mode state with the code Play starts (debug or release); while a Play waits for its compile the operation as compiling, while it waits for the shaders their count as preparing, while its edits are written saving as true, in a window the step of its start as starting, which also names a debugger that has to be detached first, and after a refused Play its refusal", kNone, &play_status, false, false, false, None);
 JAGE_EDITOR_COMMAND("script.new", "New Script", "Script", "", "creates a C++ module, C# script or graph from a template", kScript, &script_new, true, false, true, None);
 JAGE_EDITOR_COMMAND("script.open", "Open in Code Editor", "Script", "", "opens a file at a line, or a component's source, with the project in the user's code editor, detached", kOpen, &script_open, false, false, false, None);
 JAGE_EDITOR_COMMAND("script.ide", "Code Editor", "Script", "", "the user's code editor, what it opens and the code editors installed; `ide` stores the choice", kIde, &script_ide, false, false, false, None);

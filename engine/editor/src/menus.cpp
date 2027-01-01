@@ -630,6 +630,7 @@ std::string command_refusal(Session& s, const EditorCommand& command) {
         if (s.play_build() == 0 && s.play_starting()) return "a Play is starting";
         if (s.play_waits()) return "Play waits for the scene that opens";
         if (s.play_build() != 0) return "the project's C# is compiling for Play";
+        if (s.play_waits_for_debugger()) return "Play waits until the debugger is detached in your code editor";
         if (s.play_ready()) return s.play_writing() ? "Play waits until the edits are saved" : "Play waits for the shaders of the views";
     }
     if ((name == "world.close" || name == "world.overlay" || name == "world.save" || name == "world.go_to" || name == "world.fit_bounds") && s.world_editing() == nullptr) return "no streamed world is open";

@@ -36,6 +36,7 @@
 #include "jage/scene/prefab.hpp"
 #include "jage/schema/schema.hpp"
 #include "jage/test/csharp.hpp"
+#include "pretended_debugger.hpp"
 #include "testing.hpp"
 #include <atomic>
 #include <span>
@@ -2222,6 +2223,83 @@ JAGE_TEST(reload, a_csharp_reload_replaces_its_migration_step) {
     JAGE_CHECK(read_dep_migrated(7, amount, scale, issue) && amount == 14 && scale == 2);
     JAGE_CHECK(h.unload(unit, error) && jage::schema::find_type("DepMigrated")->migrations.empty());
     JAGE_CHECK(!read_dep_migrated(7, amount, scale, issue) && issue == "no migration from version 1 to 2");
+}
+
+// A debugger stops in no second load of the code: a reload waits for its detach, says so once, and comes by itself.
+JAGE_TEST(reload, a_csharp_reload_waits_until_the_debugger_is_detached) {
+    if (!jage::test::require_csharp()) return;
+    const std::string game = sc::find_script_file("depgame/DepGame.dll"), lib = sc::find_script_file("depgame/DepLib.dll"), edited = sc::find_script_file("depgame-v2/DepLib.dll");
+    JAGE_CHECK(!game.empty() && !lib.empty() && !edited.empty());
+    const jage::test::TempDir dir("depgame-debugger", false);
+    JAGE_CHECK(jage::platform::create_directories(dir.path()) && copy_into(game, dir.path()) && copy_into(lib, dir.path()));
+    jage::ecs::World w;
+    jage::sim::Simulation s(w, 60);
+    sc::ScriptHost h(w, s);
+    jage::schema::set_owner_thread();
+    std::string error;
+    JAGE_CHECK(h.load_assembly(jage::platform::join(dir.path(), "DepGame.dll"), error) && h.units().size() == 1);
+    if (h.units().empty()) return;
+    const std::uint32_t unit = h.units()[0].id;
+    std::int32_t amount = 0, scale = 0;
+    std::string issue;
+    const auto runs = [&](std::int32_t read) { return read_dep_migrated(7, amount, scale, issue) && amount == read; };
+    struct Capture { int waits = 0; } cap;
+    jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void* u) {
+        if (d.message.find("detach it in your code editor") != std::string_view::npos) ++static_cast<Capture*>(u)->waits;
+    }, &cap);
+    JAGE_CHECK(h.poll(&error) == 0 && runs(7));
+    {
+        const jage::test::PretendedDebugger debugger;
+        JAGE_CHECK(copy_into(edited, dir.path()));
+        for (int i = 0; i < 20; ++i) JAGE_CHECK(h.poll(&error) == 0 && error.empty());
+        JAGE_CHECK(runs(7) && cap.waits == 1);
+        JAGE_CHECK(!h.reload(unit, error) && error == "DepGame keeps the code it runs while a debugger is attached: detach it in your code editor, and the new code loads by itself");
+        error.clear();
+        JAGE_CHECK(h.poll(&error) == 0 && runs(7) && cap.waits == 1);
+    }
+    JAGE_CHECK(h.poll(&error) == 1 && error.empty() && runs(14) && h.unit(unit)->last_unload_collected && sc::kept_code() == 0);
+    JAGE_CHECK(h.poll(&error) == 0);
+    // one asked for by hand waits as well, though no file changed
+    {
+        const jage::test::PretendedDebugger debugger;
+        JAGE_CHECK(!h.reload(unit, error) && h.poll() == 0 && cap.waits == 1);
+    }
+    JAGE_CHECK(h.poll() == 1 && h.unit(unit)->loads == 3 && h.poll() == 0);
+    jage::test::install_sink();
+    JAGE_CHECK(h.unload(unit, error));
+}
+
+// Code whose breakpoints still stand froze the process after the detach: what leaves under a debugger stays loaded until then, a game and its types.
+JAGE_TEST(reload, code_that_leaves_under_a_debugger_is_unloaded_after_the_detach) {
+    if (!jage::test::require_csharp()) return;
+    std::string error;
+    jage::ecs::World w;
+    jage::sim::Simulation s(w, 60);
+    struct Capture { int unloads = 0, held = 0; } cap;
+    jage::core::set_diagnostic_sink([](const jage::core::Diagnostic& d, void* u) {
+        if (d.message.find("its context unloads") != std::string_view::npos) ++static_cast<Capture*>(u)->unloads;
+        if (d.message.find("was not collected") != std::string_view::npos) ++static_cast<Capture*>(u)->held;
+    }, &cap);
+    sc::LeavingCode beside;
+    JAGE_CHECK(sc::kept_code() == 0);
+    {
+        auto h = std::make_unique<sc::ScriptHost>(w, s);
+        sc::SchemaUnit types;
+        JAGE_CHECK(h->load_assembly(sc::find_script_file("TestGame.dll"), error) && sc::load_assembly_schemas(sc::find_script_file("depgame/DepGame.dll"), types, error));
+        (void)s.run(2);
+        h->leave_code_to(&beside);
+        const jage::test::PretendedDebugger debugger;
+        h.reset();
+        JAGE_CHECK(beside.contexts.empty() && sc::kept_code() == 1);
+        sc::unload_assembly_schemas(types, &beside);
+        JAGE_CHECK(beside.contexts.empty() && sc::kept_code() == 2 && cap.unloads == 0);
+    }
+    sc::LeavingCode code = sc::let_kept_code_go();
+    JAGE_CHECK(code.contexts.size() == 2 && !code.contexts[0].schemas && code.contexts[1].schemas && sc::kept_code() == 0 && cap.unloads == 1);
+    std::thread([&code] { sc::collect_code(code); }).join();
+    sc::end_code(code);
+    jage::test::install_sink();
+    JAGE_CHECK(code.contexts.empty() && cap.held == 0);
 }
 
 // A C# host destroyed under a held step removal keeps its collectible context alive and its step callable; a new host replaces it.

@@ -184,7 +184,7 @@ namespace Jage.Hosting
             }
             finally
             {
-                context.Unload();
+                Host.LetGo(context);
             }
         }
 

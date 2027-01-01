@@ -204,8 +204,10 @@ To reload compiled files on demand during Play, choose **Tools > Reload Scripts*
 1. Save your scene first. Choose **Play > Debug Code** in the editor and press **Play**. The game runs slower with Debug code.
 2. Attach your code editor's .NET debugger to the process `jage`.
 3. Set a breakpoint in a script. The game stops when it reaches the line.
-4. Detach before you press **Stop** or **Play**, change a script or close the project. Otherwise the editor can freeze, and you have to force it to quit. Attach again when the game runs.
+4. Detach before you press **Play** again or want changed scripts in the running game. Attach again when the game runs.
 5. Choose **Play > Debug Code** again when you are done.
+
+If you forget to detach, **Play** and changed scripts wait. The Console says so, and both go on by themselves after the detach.
 
 From a terminal, `jage play . --code debug` does the same. After a change, `jage script build . --code debug` compiles the scripts for a game that runs with Debug code. [Debug code](../manual/22-scripting.md#debug-code) has the steps for Rider and says what `Debug.Assert` does.
 

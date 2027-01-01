@@ -21,7 +21,7 @@ void clr_forget_prepared_games();
 bool clr_unload(std::int32_t handle, bool& collected, std::string& error);
 // clr_unload and clr_unload_schemas in parts: Begin and End on the thread that plays, Collect, which waits, between them on any other.
 // 1 when done, 0 from Collect and End while something still holds the context, -1 for an unknown handle or no runtime.
-enum class ClrUnloadStep : std::int32_t { Begin = 0, Collect = 1, End = 2 };
+enum class ClrUnloadStep : std::int32_t { Begin = 0, Collect = 1, End = 2, Keep = 3, LetGo = 4 };  // Keep: a Begin whose code stays loaded until LetGo
 std::int32_t clr_unload_in_steps(std::int32_t handle, bool schemas, ClrUnloadStep step);
 // A reload's first half: the unit's systems and game state go; its context stays loaded until clr_unload.
 bool clr_leave(std::int32_t handle);

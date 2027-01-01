@@ -96,6 +96,8 @@ void place_play_start(ecs::World& world, const PlayStart& from);
 bool ground_play_start(ecs::World& world, const PlayStart& from);
 // play.start: compiles the project's C# first; with `replay` the play is that recording's playback.
 [[nodiscard]] CommandResult start_play(Session& s, const CommandArgs& a, const std::optional<PlayStart>& from, std::unique_ptr<sim::Replay> replay = nullptr);
+// Starts the compile whose end makes Play ready; false with the reason when none starts.
+bool compile_for_play(Session& s, std::uint64_t& operation, std::string& error);
 [[nodiscard]] schema::Quat camera_rotation(const Camera& camera) noexcept;  // looks along -z at yaw 0, turns to +x as the yaw grows
 
 // Per chunk and terrain layer, the file's digest at the last save and now (manual 14, "Terrain in the change overview").
@@ -1071,6 +1073,8 @@ public:
     // a ready Play starts at the next frame boundary, as a pressed one; true when one was ready
     bool start_ready_play();
     [[nodiscard]] bool play_ready() const noexcept { return play_ready_; }
+    // A start that waits until no debugger is attached: a second load of the code gets none of its breakpoints.
+    [[nodiscard]] bool play_waits_for_debugger() const noexcept { return play_debugger_ && play_ready_; }
     void hold_play();        // a press without a compile: ready, started at a frame boundary once the shaders are compiled and the edits written
     // What a press of Play in a window writes first, beside the frames: the asset index, the open world's edits, the recovery copy.
     [[nodiscard]] bool play_written();  // true once a ready Play may start; each is written once a press, play() writes what came since
@@ -1086,7 +1090,7 @@ public:
     // the toolbar, the views and the status bar. A step that keeps the thread runs once a frame has shown its name.
     [[nodiscard]] bool play_starting() const noexcept { return play_start_ != nullptr; }
     bool start_step(std::string_view step, std::uint64_t done = 0, std::uint64_t total = 0);  // enters the step; true: it may run now
-    static constexpr std::string_view kSavingEdits = "saving the edits", kShaders = "preparing the shaders";
+    static constexpr std::string_view kSavingEdits = "saving the edits", kShaders = "preparing the shaders", kDebuggerStep = "waiting until the debugger is detached in your code editor";
     static constexpr std::string_view kFirstPicture = "drawing the first picture";  // the start's last step, which the Game View ends
     static constexpr std::string_view kViewedWorld = "opening the viewed world";
     [[nodiscard]] std::string_view play_start_step() const noexcept { return play_start_ != nullptr ? std::string_view(play_start_->step) : std::string_view(); }
@@ -1638,7 +1642,7 @@ private:
     std::uint64_t play_build_ = 0, plays_ = 0, project_plays_ = 0;
     std::uint64_t play_build_ended_ = 0, play_build_started_ = 0;  // the last compile that ended, and the last whose Play started
     bool play_held_ = false;  // the ready Play had no compile
-    bool play_ready_ = false, play_built_ = false, play_first_ = false, play_types_asked_ = false;
+    bool play_ready_ = false, play_built_ = false, play_first_ = false, play_types_asked_ = false, play_debugger_ = false;
     enum class PlayWrite : std::uint8_t { None, Strokes, Index, World, Copy };
     PlayWrite play_write_ = PlayWrite::None;
     std::int64_t play_strokes_ns_ = 0;  // when a pressed Play began to wait for the scene tools' strokes
@@ -1757,6 +1761,8 @@ private:
     static constexpr std::string_view kCodeJob = "play-code", kCodeLeavesJob = "play-code-leaves";
     void leave_code(std::string_view key, std::string_view title, const std::shared_ptr<scripting::LeavingCode>& code);
     void start_waiting_code();  // what waited for the last game's code to be unloaded
+    bool debugger_holds_play();
+    void unload_kept_code();    // what a debugger kept loaded goes once it is detached
     [[nodiscard]] std::string play_job(std::string_view job) const { return std::string(job) + "-" + std::to_string(plays_); }  // of this play
     void prepare_play_code(std::vector<std::string> assemblies, bool named);
     void bind_play_colliders(std::uint64_t play, std::string_view document, std::vector<physics::ColliderMesh>& meshes, bool behind);  // finishes the jobs that ended; `wait`: every job
