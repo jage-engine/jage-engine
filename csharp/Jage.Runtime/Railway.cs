@@ -45,7 +45,8 @@ namespace Jage
             foreach (double value in stops)
             {
                 if (!(value > previous && value <= 1e8)) return false;
-                list.Add(JsonValue.Create(value));
+                JsonNode? stop = JsonValue.Create(value);
+                list.Add(stop);
                 previous = value;
             }
             if (Settings(way) is not { } settings) return false;
