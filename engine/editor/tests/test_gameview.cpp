@@ -1224,7 +1224,8 @@ void to_the_game(Editor& e, p::EventType type, float x, float y, p::Key key = p:
 void annotate_a_play(Editor& e) {
     JAGE_CHECK(e.s.run("play.start").ok && e.frames(3));
     for (const jage::test::HangDeadline wait(20); wait.open() && (!e.s.playing() || e.s.play_starting());) JAGE_CHECK(e.frames(1));
-    JAGE_CHECK(e.frames(3));
+    std::string error;
+    JAGE_CHECK(e.frames(3) && e.view().render_now(error));  // Finish the greybox before F9 freezes the picture.
     to_the_game(e, p::EventType::KeyDown, 0, 0, p::Key::F9);
     JAGE_CHECK(e.view().host() != nullptr && e.view().host()->annotate_overlay_open());
 }
@@ -2250,6 +2251,7 @@ JAGE_TEST(gameview, an_edit_mode_material_change_binds_into_the_view) {
     ed::SceneView& scene = ed::scene_view(e.s);
     scene.use_device(e.app->device());
     scene.set_size(w, h);
+    JAGE_CHECK(e.s.run("view.overlays", obj({{"enabled", j::Value(false)}})).ok);  // Sample the material on its own.
     JAGE_CHECK(e.s.run("view.camera", obj({{"x", j::Value(0.0)}, {"y", j::Value(2.2)}, {"z", j::Value(5.0)}, {"yaw", j::Value(0.0)}, {"pitch", j::Value(2 * std::asin(-0.11320321261882782))}, {"fov", j::Value(50.0)}})).ok);
     const auto scene_rests = [&](std::vector<std::uint8_t>& pixels) {
         for (const jage::test::HangDeadline deadline(60); deadline.open();) {
