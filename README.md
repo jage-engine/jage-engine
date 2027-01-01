@@ -112,11 +112,11 @@ Create your first project:
 
 JAGE is made by Daniel Schemann from SilentFuture, a game studio in Germany.
 
-JAGE Pro, which is in development, adds optional tools for making content. The engine is the same in both. The servers that run one online world across several machines are a separate module and not part of this repository.
+The Pro Add-ons, which are in development, add optional tools for making content. The engine is the same with and without them. The servers that run one online world across several machines are a separate module and not part of this repository.
 
 ## License
 
-**JAGE Indie** is the licence you get here: the whole engine under the [Apache License, version 2.0](LICENSE). You pay nothing and we take no share of your sales. Everybody may use it, a single person as well as a large studio, for free and commercial games. You may change it and pass it on. A game made with it includes the text of [NOTICE](NOTICE) and the notices of the third-party libraries. `jage build` adds them for you.
+**JAGE is free and open source**: the whole engine is under the [Apache License, version 2.0](LICENSE). You pay nothing and we take no share of your sales. Everybody may use it, a single person as well as a large studio, for free and commercial games. You may change it and pass it on. A game made with it includes the text of [NOTICE](NOTICE) and the notices of the third-party libraries. `jage build` adds them for you.
 
 Apache-2.0 excludes the JAGE and SilentFuture names and the JAGE logo files, including the icons in `engine/platform/icon` and the [logo kit](templates/logo-kit/README.md). You may say that your game is made with JAGE. Please do not name a changed engine JAGE. The pictures in `.github/images` show our games and are not under Apache-2.0 either. You may show them when you write about JAGE.
 
