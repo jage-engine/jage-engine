@@ -464,7 +464,17 @@ void throat(double spacing) {
         if (crossed || !tip) ++missing;
     }
     JAGE_CHECK(missing == 0);
-    struct Tie { double x, low, high; };
+    struct Tie {
+        XZ centre, length, depth;
+        bool overlaps(const Tie& b) const {
+            const auto dot = [](XZ a, XZ v) { return a.x*v.x+a.z*v.z; };
+            for (auto v : {length,depth,b.length,b.depth}) {
+                const double span = std::abs(dot(length,v))+std::abs(dot(depth,v))+std::abs(dot(b.length,v))+std::abs(dot(b.depth,v));
+                if (std::abs(dot({centre.x-b.centre.x,centre.z-b.centre.z},v)) >= span-1e-6) return false;
+            }
+            return true;
+        }
+    };
     std::vector<Tie> ties;
     for (const auto& [key,chunk] : meshes) {
         const auto& batch = chunk.batches[static_cast<std::size_t>(RailMaterial::concrete)];
@@ -474,17 +484,20 @@ void throat(double spacing) {
             const auto& c = batch.vertices[i+2];
             if (a.tint != 0xff484e51 && a.tint != 0xff454b50) continue;
             if (std::abs(a.y+0.182f) > 0.001f || std::abs(c.y-a.y) > 0.001f || std::abs(c.z-a.z) < 1) continue;
-            ties.push_back({chunk.origin.x+static_cast<double>(a.x+b.x)*0.5,chunk.origin.z+static_cast<double>(std::min(a.z,c.z)),
-                            chunk.origin.z+static_cast<double>(std::max(a.z,c.z))});
+            ties.push_back({{chunk.origin.x+static_cast<double>(a.x+c.x)*0.5,chunk.origin.z+static_cast<double>(a.z+c.z)*0.5},
+                            {static_cast<double>(c.x-b.x)*0.5,static_cast<double>(c.z-b.z)*0.5},
+                            {static_cast<double>(b.x-a.x)*0.5,static_cast<double>(b.z-a.z)*0.5}});
         }
-        for (const auto& tie : chunk.sleepers)
-            ties.push_back({tie.frame.centre.x,tie.frame.centre.z-tie.width/2,tie.frame.centre.z+tie.width/2});
+        for (const auto& tie : chunk.sleepers) {
+            const auto& f = tie.frame;
+            ties.push_back({{f.centre.x,f.centre.z},{f.left.x*tie.width/2,f.left.z*tie.width/2},{f.forward.x*0.15,f.forward.z*0.15}});
+        }
     }
-    std::sort(ties.begin(),ties.end(),[](auto a, auto b) { return a.x < b.x; });
+    std::sort(ties.begin(),ties.end(),[](auto a, auto b) { return a.centre.x < b.centre.x; });
     std::size_t overlaps = 0;
     for (std::size_t i = 0; i < ties.size(); ++i)
-        for (auto k = i+1; k < ties.size() && ties[k].x-ties[i].x < 0.3; ++k)
-            if (ties[k].low < ties[i].high && ties[i].low < ties[k].high) ++overlaps;
+        for (auto k = i+1; k < ties.size() && ties[k].centre.x-ties[i].centre.x < 8; ++k)
+            if (ties[i].overlaps(ties[k])) ++overlaps;
     std::printf("rail station %.1f m: %zu missing frog gaps, %zu overlapping sleepers\n",spacing,missing,overlaps);
     JAGE_CHECK(ties.size() > 2000 && overlaps == 0);
     using Vertex = std::array<double,3>;

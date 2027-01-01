@@ -152,6 +152,16 @@ struct Build {
             if (!chunk || chunk->level != RailLevel::full) continue;
             const auto* t = region(i,m);
             if (t && t->branch) continue;
+            const bool touches = std::any_of(regions[i].begin(),regions[i].end(),[&](const Throat& end_region) {
+                if (!end_region.branch) return false;
+                const double past = (m-end_region.start)*end_region.along-end_region.end;
+                if (past < 0 || past > 3) return false;
+                const auto& sw = r.switches[end_region.index];
+                const auto row = r.tracks[sw.main].at(sw.metre+sw.along*sw.through.end);
+                const double skew = std::abs(dot(f.left,row.forward))*(track.gauge+1.18)*0.5;
+                return dot(f.centre-row.centre,row.forward)*sw.along < 0.30+skew;
+            });
+            if (touches) continue;
             const double span = t ? t->side*r.tracks[t->other].line.nearest({f.centre.x,f.centre.z}).distance : 0;
             const double half = (track.gauge+1.165)*0.5;
             double left = half+std::max(0.,span), right = half+std::max(0.,-span);

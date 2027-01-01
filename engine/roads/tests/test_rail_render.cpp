@@ -332,8 +332,8 @@ JAGE_TEST(rail_views, switch_crossing_platform_and_suspended_line) {
     streets.release(*v.renderer,v.world);
     std::string crossing;
     if (!jage::platform::read_text(JAGE_RAIL_CROSSOVER,crossing) || !read(crossing,d,p)) { JAGE_CHECK(false); return; }
-    refresh({73,29,45});
-    v.picture("rail-crossover",73,29,45,-30,-32);
+    refresh({71,27,30});
+    v.picture("rail-crossover",71,27,30,-35,-32);
 }
 
 JAGE_TEST(rail_views, five_kilometres_at_1080p) {
