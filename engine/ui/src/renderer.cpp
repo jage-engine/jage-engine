@@ -95,14 +95,14 @@ PipelineHandle make_canvas_pipeline(Device& dev, const ShaderObject* vs, const S
     return dev.create_graphics_pipeline(pd);
 }
 
-PipelineHandle make_resolve_pipeline(Device& dev, const ShaderObject* full_vs, const ShaderObject* resolve_fs, Format target_format) {
+GraphicsPipelineDesc resolve_desc(const ShaderObject* full_vs, const ShaderObject* resolve_fs, Format target_format) {
     GraphicsPipelineDesc pd;
     pd.vertex = full_vs;
     pd.fragment = resolve_fs;
     pd.raster.cull = CullMode::None;
     pd.color_formats[0] = target_format;
     pd.name = "ui-canvas-resolve";
-    return dev.create_graphics_pipeline(pd);
+    return pd;
 }
 }  // namespace
 
@@ -121,7 +121,7 @@ void CanvasRenderer::census_pipelines(Device& device) {
     }
     if (build_shader(device, "vsFull", ShaderStage::Vertex, full_vs, b2, compiled, err) && build_shader(device, "fsResolve", ShaderStage::Fragment, resolve_fs, b3, compiled, err)) {
         for (const Format fmt : {Format::RGBA8Srgb, Format::BGRA8Srgb, Format::RGBA16Float}) {
-            const PipelineHandle p = make_resolve_pipeline(device, full_vs.get(), resolve_fs.get(), fmt);
+            const PipelineHandle p = device.create_graphics_pipeline(resolve_desc(full_vs.get(), resolve_fs.get(), fmt));
             if (p.valid()) device.destroy(p);
         }
     }
@@ -136,7 +136,7 @@ CanvasRenderer::~CanvasRenderer() {
     if (error_texture_.valid()) dev_.destroy(error_texture_);
     for (auto& [key, p] : pool_) dev_.destroy(p.texture);
     if (resolve_.valid()) dev_.destroy(resolve_);
-    for (const auto& [format, pipe] : target_resolves_) if (pipe.valid()) dev_.destroy(pipe);
+    for (auto& [format, pipe] : target_resolves_) pipe.release();
     if (sampler_.valid()) dev_.destroy(sampler_);
     if (pipeline_.valid()) dev_.destroy(pipeline_);
     for (BufferHandle& b : streams_) if (b.valid()) dev_.destroy(b);
@@ -173,7 +173,7 @@ bool CanvasRenderer::build() {
 bool CanvasRenderer::build_resolve() {
     if (!build_shader(dev_, "vsFull", ShaderStage::Vertex, full_vs_, full_vs_bindings_, compiled_, error_)) return false;
     if (!build_shader(dev_, "fsResolve", ShaderStage::Fragment, resolve_fs_, resolve_fs_bindings_, compiled_, error_)) return false;
-    resolve_ = make_resolve_pipeline(dev_, full_vs_.get(), resolve_fs_.get(), format_);
+    resolve_ = dev_.create_graphics_pipeline(resolve_desc(full_vs_.get(), resolve_fs_.get(), format_));
     if (!resolve_.valid()) { error_ = "ui canvas: the resolve pipeline failed"; return false; }
     return true;
 }
@@ -219,17 +219,33 @@ CanvasRenderer::Pooled* CanvasRenderer::pooled(std::uint32_t width, std::uint32_
     return nullptr;
 }
 
+PipelineHandle CanvasRenderer::resolve_pipeline(Format format) {
+    if (format == format_) return resolve_;
+    auto& pipeline = target_resolves_[format];
+    if (!pipeline.described()) pipeline.describe(dev_, resolve_desc(full_vs_.get(), resolve_fs_.get(), format));
+    return pipeline.ready_off_frame() ? pipeline.get() : PipelineHandle{};
+}
+
+void CanvasRenderer::resolve_linear(CommandList& cl, PipelineHandle resolve, TextureHandle scratch, TextureHandle behind, Color clear) const {
+    const auto desc = dev_.texture_desc(scratch);
+    cl.set_pipeline(resolve);
+    cl.set_viewport(Viewport{0, 0, static_cast<float>(desc.width), static_cast<float>(desc.height), 0, 1});
+    cl.set_scissor(rhi::Rect{0, 0, desc.width, desc.height});
+    Push push{};
+    push.texture = dev_.bindless_index(scratch);
+    push.behind = behind.valid() ? dev_.bindless_index(behind) : push.texture;
+    push.has_behind = behind.valid() ? 1u : 0u;
+    push.c0_rect[0] = clear.r; push.c0_rect[1] = clear.g; push.c0_rect[2] = clear.b; push.c0_rect[3] = clear.a;
+    cl.push_constants(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&push), sizeof push));
+    cl.draw(3, 1, 0, 0);
+}
+
 bool CanvasRenderer::render_linear(const DrawList& list, CommandList& cl, TextureHandle target, ResourceState state, std::uint32_t layout_width, std::uint32_t layout_height, const Color* clear) {
     if (!valid() || !stores_linear(format_) || !target.valid()) return false;
     const TextureDesc desc = dev_.texture_desc(target);
     if (desc.width == 0 || desc.height == 0) return false;
-    PipelineHandle resolve = resolve_;
-    if (desc.format != format_) {
-        auto& pipeline = target_resolves_[desc.format];
-        if (!pipeline.valid()) pipeline = make_resolve_pipeline(dev_, full_vs_.get(), resolve_fs_.get(), desc.format);
-        if (!pipeline.valid()) return false;
-        resolve = pipeline;
-    }
+    const auto resolve = resolve_pipeline(desc.format);
+    if (!resolve.valid()) return false;
     Pooled* scratch = pooled(desc.width, desc.height, Format::RGBA16Float, false);
     Pooled* behind = clear == nullptr ? pooled(desc.width, desc.height, desc.format, true) : nullptr;  // a copy only to draw over what the target holds
     if (scratch == nullptr || (clear == nullptr && behind == nullptr)) return false;
@@ -265,16 +281,7 @@ bool CanvasRenderer::render_linear(const DrawList& list, CommandList& cl, Textur
     out.colors[0].texture = target;
     out.colors[0].load = LoadOp::DontCare;  // the resolve writes every pixel
     cl.begin_render_pass(out);
-    cl.set_pipeline(resolve);
-    cl.set_viewport(Viewport{0, 0, static_cast<float>(desc.width), static_cast<float>(desc.height), 0, 1});
-    cl.set_scissor(rhi::Rect{0, 0, desc.width, desc.height});
-    Push push{};
-    push.texture = dev_.bindless_index(scratch->texture);
-    push.behind = behind != nullptr ? dev_.bindless_index(behind->texture) : push.texture;
-    push.has_behind = behind != nullptr ? 1u : 0u;
-    if (clear != nullptr) { push.c0_rect[0] = clear->r; push.c0_rect[1] = clear->g; push.c0_rect[2] = clear->b; push.c0_rect[3] = clear->a; }
-    cl.push_constants(std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(&push), sizeof push));
-    cl.draw(3, 1, 0, 0);
+    resolve_linear(cl, resolve, scratch->texture, behind ? behind->texture : TextureHandle{}, clear ? *clear : Color{});
     cl.end_render_pass();
     const TextureBarrier back[] = {{target, ResourceState::RenderTarget, state}};
     cl.barrier(back, {});

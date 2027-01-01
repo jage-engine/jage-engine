@@ -2531,6 +2531,60 @@ JAGE_TEST(frame_host, target_panels_wait_for_a_prior_camera_render_in_the_same_f
         }
         std::printf("    Camera.Render before draw_targets: %s\n", seen.c_str());
         JAGE_CHECK(ordered_each);
+        // Sample both producers with the same Unlit quad, including midtones where an extra sRGB conversion shows.
+        const auto from_quad = [&](std::uint64_t texture) {
+            JAGE_CHECK(api.material_set_texture(mat, "_BaseMap", 8, texture) == 1);
+            world.advance_tick();
+            JAGE_CHECK(api.camera_render(reinterpret_cast<JageWorld*>(&world), cam.id()) == 1);
+            std::array<std::uint8_t, 4> centre{};
+            JAGE_CHECK(api.texture_read_render(cam_rt, 32, 32, 1, 1, read_tex, 0, 0) == 1);
+            JAGE_CHECK(api.texture_pixels(read_tex, 0, 0, 0, 1, 1, centre.data(), 0) == 1);
+            return centre;
+        };
+        const auto colour_rt = api.render_texture_create("colour", 6, 64, 64);
+        auto& source = *world.get<jage::renderer::Camera>(cam_unbound);
+        source.target_texture.id = colour_rt;
+        source.layers = 0;
+        source.post_processing = false;
+        source.clear_flags = jage::renderer::CameraClearFlags::SolidColor;
+        source.clear_color = {0.050876f, 0.214041f, 0.522522f, 1};
+        world.advance_tick();
+        JAGE_CHECK(api.camera_render(reinterpret_cast<JageWorld*>(&world), cam_unbound.id()) == 1);
+        const auto picture = from_quad(colour_rt);
+        JageUiPanel midtones{};
+        midtones.target_texture = panel_rt;
+        midtones.clear = 1;
+        midtones.clear_r = 0.25f;
+        midtones.clear_g = 0.5f;
+        midtones.clear_b = 0.75f;
+        midtones.clear_a = midtones.scale = 1;
+        api.ui_document_set_panel(panel_doc, &midtones);
+        jage::scripting::bindings::frame(1.0f / 60.0f);
+        const auto painted = from_quad(panel_rt);
+        std::printf("    same Unlit quad: camera %u/%u/%u, panel %u/%u/%u\n", picture[0], picture[1], picture[2], painted[0], painted[1], painted[2]);
+        JAGE_CHECK(picture[0] > 40 && picture[1] > picture[0] && picture[2] > picture[1]);
+        for (std::size_t channel = 0; channel < 3; ++channel) JAGE_CHECK(std::abs(painted[channel] - picture[channel]) <= 2);
+
+        std::string stripes = "<UI>";
+        for (int x = 0; x < 64; x += 2)
+            stripes += "<VisualElement style=\"position: absolute; left: " + std::to_string(x) + "px; top: 0px; width: 1px; height: 64px; background-color: #ffffff\"/>";
+        stripes += "</UI>";
+        (void)api.ui_document_load(panel_doc, stripes.data(), static_cast<std::uint32_t>(stripes.size()));
+        midtones.clear_r = midtones.clear_g = midtones.clear_b = 0;
+        api.ui_document_set_panel(panel_doc, &midtones);
+        jage::scripting::bindings::frame(1.0f / 60.0f);
+        int darkest = 255, brightest = 0;
+        for (int step = 0; step < 12; ++step) {
+            auto& eye = *world.get<jage::scene::Transform>(cam);
+            eye.position.z = 17.0f + static_cast<float>(step) * 1.7f;
+            world.get<jage::scene::LocalToWorld>(cam)->value = jage::scene::local_matrix(eye);
+            const int red = from_quad(panel_rt)[0];
+            darkest = std::min(darkest, red);
+            brightest = std::max(brightest, red);
+        }
+        std::printf("    receding one-texel stripes, 12 distances: %d..%d\n", darkest, brightest);
+        JAGE_CHECK(darkest >= 185 && brightest <= 190 && brightest - darkest <= 2);
+        api.texture_destroy(colour_rt);
         api.ui_document_destroy(panel_doc);
         api.mesh_destroy(mesh);
         api.material_destroy(mat);

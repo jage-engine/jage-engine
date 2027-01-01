@@ -13224,8 +13224,8 @@ std::uint64_t image_doc(std::string_view markup) {
 }
 constexpr std::string_view kFullImage = "<UI><Image name=\"chart\" style=\"width: 64px; height: 32px\"/></UI>";
 bool near(std::uint8_t a, std::uint8_t b) { return (a > b ? a - b : b - a) <= 2; }
-// The red at (8, 8) of a panel's render texture in 0..255, from an 8-bit or a half-float target; NaN where the texel holds one.
-double panel_red(InPlaceRig& rig, std::uint64_t rt) {
+// A channel in 0..255 from a panel up to 64 by 32, with 8-bit or half-float texels.
+double panel_channel(InPlaceRig& rig, std::uint64_t rt, std::uint32_t mip, std::size_t x, std::size_t y, std::size_t channel) {
     namespace r = jage::rhi;
     const jage::renderer::Renderer::RenderTarget target = rig.rig.renderer->render_texture_target(rt);
     const r::Format format = rig.rig.dev->texture_desc(target.texture).format;
@@ -13240,7 +13240,7 @@ double panel_red(InPlaceRig& rig, std::uint64_t rt) {
     cl->begin();
     const r::TextureBarrier to_copy[] = {{target.texture, *target.state, r::ResourceState::CopySource}};
     cl->barrier(to_copy, {});
-    cl->copy_texture_to_buffer(target.texture, r::TextureRegion{}, readback, 0, half ? 512 : 256);
+    cl->copy_texture_to_buffer(target.texture, r::TextureRegion{mip}, readback, 0, half ? 512 : 256);
     const r::TextureBarrier back[] = {{target.texture, r::ResourceState::CopySource, *target.state}};
     cl->barrier(back, {});
     cl->end();
@@ -13249,10 +13249,10 @@ double panel_red(InPlaceRig& rig, std::uint64_t rt) {
     rig.rig.dev->destroy_command_list(cl);
     const auto* m = static_cast<const std::uint8_t*>(rig.rig.dev->map(readback));
     double red = -1.0;
-    if (m != nullptr && !half) red = m[8 * 256 + 8 * 4];
+    if (m != nullptr && !half) red = m[y * 256 + x * 4 + channel];
     if (m != nullptr && half) {
         std::uint16_t h = 0;
-        std::memcpy(&h, m + 8 * 512 + 8 * 8, 2);
+        std::memcpy(&h, m + y * 512 + x * 8 + channel * 2, 2);
         const int e = (h >> 10) & 31, f = h & 1023;
         red = e == 31 ? std::numeric_limits<double>::quiet_NaN() : 255.0 * (e == 0 ? std::ldexp(f, -24) : std::ldexp(1024 + f, e - 25));
     }
@@ -13265,6 +13265,7 @@ double linear_red(std::uint8_t v) {
     const double c = v / 255.0;
     return 255.0 * (c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
 }
+double panel_red(InPlaceRig& rig, std::uint64_t rt) { return panel_channel(rig, rt, 0, 8, 8, 0); }
 }  // namespace
 
 JAGE_TEST(ui_inplace, sixty_still_frames_paint_and_submit_a_target_once) {
@@ -13311,6 +13312,80 @@ bool submitted(InPlaceRig& rig) {
     return sc::bindings::ui_targets_submitted() != 0;
 }
 }  // namespace
+
+JAGE_TEST(ui_inplace, panel_levels_keep_odd_edges_alpha_aliases_and_the_picture_across_tiers) {
+    InPlaceRig rig("odd-panel", false);
+    if (!jage::test::require_graphics_device(rig.rig.dev, "panel levels")) return;
+    auto& renderer = *rig.rig.renderer;
+    const auto& a = sc::api();
+    const auto doc = a.ui_document_create(7, 3);
+    const std::string markup = R"(<UI><VisualElement style="position: absolute; left: 6px; top: 0px; width: 1px; height: 3px; background-color: #ffffff80"/></UI>)";
+    (void)a.ui_document_load(doc, markup.data(), static_cast<std::uint32_t>(markup.size()));
+    auto panel = target_panel(doc);
+    panel.clear = 0;
+    a.ui_document_set_panel(doc, &panel);
+    const auto rt = panel.target_texture;
+    JAGE_CHECK(a.render_texture_resize(rt, 7, 3) != 0);
+    JAGE_CHECK(renderer.alias_render_texture(rt, "odd-panel"));
+    jage::renderer::RenderSettings settings;
+    const auto check_levels = [&](bool enabled) {
+        settings.world_panel_mips = enabled;
+        sc::bindings::set_render_settings(settings);
+        JAGE_CHECK(submitted(rig) && !submitted(rig));
+        const auto target = renderer.render_texture_target(rt);
+        const auto desc = rig.rig.dev->texture_desc(target.texture);
+        JAGE_CHECK(desc.mips == (enabled ? 3u : 1u) && desc.premultiplied);
+        JAGE_CHECK(renderer.textures().find("odd-panel") == rig.rig.dev->bindless_index(target.texture));
+        JAGE_CHECK(*target.state == jage::rhi::ResourceState::ShaderRead);
+        const double edge = panel_channel(rig, rt, 0, 6, 1, 0);
+        const double alpha = panel_channel(rig, rt, 0, 6, 1, 3);
+        JAGE_CHECK(std::abs(edge - 128) < 2 && std::abs(alpha - 128) < 2);
+        if (!enabled || desc.mips != 3) return;
+        const double middle = panel_channel(rig, rt, 1, 2, 0, 0);
+        const double last = panel_channel(rig, rt, 2, 0, 0, 0);
+        std::printf("    seven columns, one half-white: %.2f -> %.2f -> %.2f\n", edge, middle, last);
+        JAGE_CHECK(std::abs(middle - 128.0 * 3 / 7) < 2 && std::abs(last - 128.0 / 7) < 2);
+        JAGE_CHECK(std::abs(panel_channel(rig, rt, 2, 0, 0, 3) - last) < 2);
+    };
+    check_levels(true);
+    check_levels(false);
+    check_levels(true);
+    const auto red = clear_op(1, 0, 0, 1, JAGE_TEXTURE_BLEND_REPLACE);
+    JAGE_CHECK(a.texture_draw(rt, &red, 1) != 0);
+    if (rig.rig.dev->texture_desc(renderer.render_texture_target(rt).texture).mips == 3)
+        JAGE_CHECK(panel_channel(rig, rt, 2, 0, 0, 0) > 250);
+    rig.rig.dev->wait_idle();
+    a.ui_document_destroy(doc);
+    a.texture_destroy(rt);
+}
+
+JAGE_TEST(ui_inplace, panel_levels_follow_the_last_layer_on_the_first_draw_and_after_a_repaint) {
+    InPlaceRig rig("panel-layers", false);
+    if (!jage::test::require_graphics_device(rig.rig.dev, "panel layers")) return;
+    const auto& a = sc::api();
+    const auto back = image_doc("<UI/>");
+    const auto front = image_doc(R"(<UI><VisualElement style="width: 64px; height: 32px; background-color: #ffffff80"/></UI>)");
+    auto panel = target_panel(back);
+    const auto rt = panel.target_texture;
+    auto layer = panel;
+    layer.clear = 0;
+    a.ui_document_set_panel(front, &layer);
+    for (float base : {0.0f, 0.5f, 1.0f}) {
+        panel.clear_r = base;
+        a.ui_document_set_panel(back, &panel);
+        JAGE_CHECK(submitted(rig) && !submitted(rig));
+        const auto texture = rig.rig.renderer->render_texture_target(rt).texture;
+        const auto levels = rig.rig.dev->texture_desc(texture).mips;
+        const double red = panel_red(rig, rt);
+        JAGE_CHECK(std::abs(red - linear_red(static_cast<std::uint8_t>(128 + 127 * base))) < 3);
+        JAGE_CHECK(levels == 7);
+        if (levels == 7) JAGE_CHECK(std::abs(panel_channel(rig, rt, 6, 0, 0, 0) - red) < 2);
+    }
+    rig.rig.dev->wait_idle();
+    a.ui_document_destroy(back);
+    a.ui_document_destroy(front);
+    a.texture_destroy(rt);
+}
 
 JAGE_TEST(ui_inplace, text_style_hover_and_a_transition_reach_the_target_in_the_frame_of_the_change) {
     InPlaceRig rig("target-changes", false);

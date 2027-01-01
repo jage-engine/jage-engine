@@ -212,6 +212,7 @@ bool Renderer::bind_render_texture(std::uint64_t id, std::uint32_t width, std::u
         s.sampler = assets::SamplerSettings{};
         s.sampler.wrap_u = s.sampler.wrap_v = s.sampler.wrap_w = assets::TextureWrap::Clamp;  // opposite edges of a rendered view do not join
     }
+    if (!s.sampler_override) s.sampler.filter = assets::TextureFilter::Bilinear;
     textures_->set_sampler_settings(key, s.sampler);
     s.key = key; s.width = width; s.height = height;
     s.texture = textures_->texture(key);
@@ -608,6 +609,7 @@ bool Renderer::render_camera_into(ecs::World& world, const ExtractedCamera& came
     const rg::TextureId id = graph.import_texture(target, state, "camera-target");
     const std::size_t uploads = store_pending_.size();
     render(world, graph, id, cs);
+    if (camera.camera.target_texture.id != 0) record_render_texture_mips(graph, id);
     graph.export_resource(id, r::ResourceState::ShaderRead);
     const bool ok = graph.compile();
     if (!ok) recover_store_uploads(uploads);  // the next camera of the frame writes what this one's upload carried
@@ -1030,6 +1032,7 @@ bool Renderer::blit(std::uint64_t source, std::uint64_t dest) {
     };
     (void)graph.add_pass(std::move(pass));
     graph.export_resource(src_id, r::ResourceState::ShaderRead);
+    record_render_texture_mips(graph, dst_id);
     graph.export_resource(dst_id, r::ResourceState::ShaderRead);
     if (!graph.compile()) return false;
     graph.execute();
@@ -1312,6 +1315,7 @@ bool Renderer::set_texture_sampler(std::uint64_t id, const assets::SamplerSettin
         RenderTextureSlot& s = it->second;
         const bool changed = !(s.sampler == sampler) || !(textures_->sampler_settings(s.key) == sampler);
         s.sampler = sampler;
+        s.sampler_override = true;
         textures_->set_sampler_settings(s.key, sampler);
         for (const std::string& alias : s.aliases) textures_->set_sampler_settings(alias, sampler);
         if (changed) {
@@ -1892,6 +1896,69 @@ std::uint64_t Renderer::drawable_texture_revision(std::uint64_t id) const noexce
     if (const auto it = render_textures_.find(id); it != render_textures_.end()) return it->second.texture.valid() ? it->second.revision : 0;
     const auto it = runtime_textures_.find(id);
     return it != runtime_textures_.end() && it->second.drawable ? it->second.draw_revision : 0;
+}
+
+bool Renderer::render_texture_mips_ready(r::Format format) {
+    std::string error;
+    const auto* program = fullscreen_program("scene_copy.slang", "fsPanelMip", format, 1, Blend::None, error);
+    return program && program_ready_off_frame(*program);
+}
+
+void Renderer::record_render_texture_mips(rg::Graph& graph, rg::TextureId target) {
+    auto desc = graph.texture_desc(target);
+    if (desc.mips <= 1) return;
+    std::string error;
+    auto* program = fullscreen_program("scene_copy.slang", "fsPanelMip", desc.format, 1, Blend::None, error);
+    if (!program || !program_ready_off_frame(*program)) return;
+    const auto count = desc.mips;
+    desc.mips = 1;
+    desc.name = "panel-level";
+    desc.usage = r::TextureUsage::RenderTarget | r::TextureUsage::Sampled | r::TextureUsage::Bindless | r::TextureUsage::CopySource;
+    rg::TextureId source = target;
+    rg::PassDesc copy;
+    copy.name = "panel-store-levels";
+    copy.writes = {{target, rg::Access::CopyDest, {1, count - 1}}};
+    for (std::uint32_t mip = 1; mip < count; ++mip) {
+        const auto w = desc.width, h = desc.height;
+        desc.width = std::max(1u, w / 2);
+        desc.height = std::max(1u, h / 2);
+        const auto level = graph.create_texture(desc);
+        add_fullscreen_pass(graph, "panel-filter", program, {source}, level, desc.width, desc.height,
+            [this, w, h](const std::uint32_t* indices, std::uint32_t, std::uint8_t* push) {
+                struct P { std::uint32_t source, sampler; float size[2], pad[4]; };
+                const P p{indices[0], sampler_index(true, false), {static_cast<float>(w), static_cast<float>(h)}, {}};
+                std::memcpy(push, &p, sizeof p);
+                return sizeof p;
+            });
+        post_pass_names_.pop_back();  // This graph runs even when no camera begins a new post stack.
+        copy.reads.push_back({level, rg::Access::CopySource});
+        source = level;
+    }
+    copy.execute = [levels = copy.reads, target](rg::PassContext& ctx) {
+        std::uint32_t mip = 1;
+        for (const auto& level : levels) ctx.list.copy_texture(ctx.texture(level.resource), {}, ctx.texture(target), r::TextureRegion{mip++});
+    };
+    (void)graph.add_pass(std::move(copy));
+}
+
+bool Renderer::replace_panel_texture(std::uint64_t id, rhi::TextureHandle texture) {
+    const auto it = render_textures_.find(id);
+    if (it == render_textures_.end() || !it->second.texture.valid() || !texture.valid()) return false;
+    auto& slot = it->second;
+    const auto desc = device_.texture_desc(texture);
+    if (desc.width != slot.width || desc.height != slot.height || desc.format != device_.texture_desc(slot.texture).format) return false;
+    const auto index = textures_->replace_with_render_target(slot.key, texture, desc);
+    if (!index) return false;
+    slot.texture = texture;
+    slot.index = index;
+    slot.state = rhi::ResourceState::ShaderRead;
+    if (!slot.sampler_override) slot.sampler.filter = desc.mips > 1 ? assets::TextureFilter::Trilinear : assets::TextureFilter::Bilinear;
+    textures_->set_sampler_settings(slot.key, slot.sampler);
+    for (const auto& alias : slot.aliases) textures_->set_sampler_settings(alias, slot.sampler);
+    rerecord_materials_of(slot);
+    refresh_texture_users(slot.key, index, true, false, slot.width, slot.height);
+    for (const auto& alias : slot.aliases) refresh_texture_users(alias, index, true, false, slot.width, slot.height);
+    return true;
 }
 
 void Renderer::render_texture_written(std::uint64_t id) noexcept {

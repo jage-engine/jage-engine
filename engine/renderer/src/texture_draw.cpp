@@ -709,6 +709,7 @@ bool Renderer::draw_texture(std::uint64_t target, std::span<const TextureDrawOp>
         }
     };
     (void)graph.add_pass(std::move(pass));
+    if (dst_rt != nullptr) record_render_texture_mips(graph, dst_id);
     graph.export_resource(dst_id, r::ResourceState::ShaderRead);
     for (const auto& [tex_id, rg_id] : ref_ids) graph.export_resource(rg_id, r::ResourceState::ShaderRead);
     if (!graph.compile()) return refuse_draw("render graph compile failed");

@@ -996,7 +996,7 @@ void Renderer::collect_material_init_shaders(std::vector<shaders::CompileRequest
         for (const StageAsk& a : stage_asks(info, info.file, 0, false, {}, false, false, false, shadow_fmt, start_group(p)))
             out.push_back(shader_request(device_, a.file, a.entry, a.stage, a.defines, a.disabled_warnings, where));
     }
-    for (const char* entry : {"fsCopy", "fsBoxDownsample", "fsCopyPremultiply"}) {
+    for (const char* entry : {"fsCopy", "fsBoxDownsample", "fsCopyPremultiply", "fsPanelMip"}) {
         out.push_back(shader_request(device_, fullscreen_vertex_file("scene_copy.slang"), "vsMain", r::ShaderStage::Vertex, {}, {}, where));
         out.push_back(shader_request(device_, "scene_copy.slang", entry, r::ShaderStage::Fragment, {}, {}, where));
     }

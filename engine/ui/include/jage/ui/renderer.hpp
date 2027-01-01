@@ -49,6 +49,9 @@ public:
     // Records the list into `target` (a texture of the canvas's linear format, in `state` and left in it) outside a render pass, over its colour or
     // over `clear` (straight, display-encoded as on the screen); the target holds linear colour premultiplied by alpha.
     bool render_linear(const DrawList& list, rhi::CommandList& cl, rhi::TextureHandle target, rhi::ResourceState state, std::uint32_t layout_width, std::uint32_t layout_height, const Color* clear = nullptr);
+    // Graph passes can draw and resolve separately. A missing background uses the given display colour.
+    [[nodiscard]] rhi::PipelineHandle resolve_pipeline(rhi::Format format);
+    void resolve_linear(rhi::CommandList& list, rhi::PipelineHandle pipeline, rhi::TextureHandle scratch, rhi::TextureHandle behind, Color clear) const;
     // Records the draw list into an open render pass of `cl` for a viewport of width x height pixels.
     void render(const DrawList& list, rhi::CommandList& cl, std::uint32_t width, std::uint32_t height) { render(list, cl, width, height, width, height); }
     // a list laid out at layout_width x layout_height stretched over a target of target_width x target_height pixels (a scaled panel)
@@ -75,7 +78,7 @@ private:
     std::unique_ptr<rhi::ShaderObject> vs_, fs_, full_vs_, resolve_fs_;
     std::vector<rhi::ShaderBinding> vs_bindings_, fs_bindings_, full_vs_bindings_, resolve_fs_bindings_;
     rhi::PipelineHandle pipeline_, resolve_;
-    std::map<rhi::Format, rhi::PipelineHandle> target_resolves_;
+    std::map<rhi::Format, rhi::LazyPipeline> target_resolves_;
     std::map<std::array<std::uint32_t, 4>, Pooled> pool_;  // width, height, format, 0 the panel in display encoding / 1 the target's copy
     std::uint64_t frames_ = 0;
     rhi::SamplerHandle sampler_;

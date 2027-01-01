@@ -3335,6 +3335,8 @@ first exists or is aliased refreshes its bindless handle, sampler and premultipl
 when `create_render_texture` or `alias_render_texture` binds the texture (`runtime.shader_graph_decal_and_late_render_textures_read_premultiplied_straight`).
 A readback returns the premultiplied values.
 
+A texture panel adds a full mip chain when `ui.world.panel_mips` is on. The default sampler then interpolates between levels. An explicit filter stays as set. Each level halves each side, rounding down to at least one texel. `fsPanelMip` averages linear premultiplied colour and alpha. With two even sides one bilinear read at the centre covers four texels. With an odd side the filter weights up to three texels per axis by their overlap with the footprint, including the last row and column. The graph draws into separate images and copies them into the smaller levels together. A camera, a blit or a drawing operation that later writes the same texture refreshes those levels too. A texture that has never been a panel keeps one level. A square power-of-two chain uses about a third more storage than its top level. See [Panels in a render texture](13-ui.md#panels-in-a-render-texture).
+
 `Renderer::read_render_texture(id, image)` reads a render texture back (linear RGBA32F, rows top
 down). `Renderer::read_pixels(render_texture, x, y, width, height, texture, dst_x, dst_y)` is Unity's
 `Texture2D.ReadPixels`: a rect of a render texture into a runtime texture at an offset; an RGBA8
@@ -4295,7 +4297,7 @@ The same Radeon and flight (D3D12, Steam stopped, 2026-12-19) gave these GPU pas
 
 The two-size zero-pixel frame GPU extrapolation is 13.328 to 12.166 ms. At 320 x 200 scene pixels with shadows off, the direct frame GPU median is 12.932 to 11.459 ms; forward opaque is 7.655 to 6.561 ms and depth normals 3.545 to 2.776 ms.
 
-`adopt_mesh`, `adopt_texture` and `adopt_material` take runtime objects made before the renderer existed (the C# bindings' CPU store) under their ids; `destroy_texture` and `destroy_material` release one (`Object.Destroy`), a material its store record `runtime-material:<id>` with it, so the next material takes that slot (`renderer.runtime` `a_destroyed_material_gives_its_store_record_back`); `mesh_bounds` answers for a runtime or an asset mesh; `render_texture_target(id)` hands a render texture to a pass outside the frame graph (the UI panels drawn into a target texture), the caller keeping its resource state.
+`adopt_mesh`, `adopt_texture` and `adopt_material` take runtime objects made before the renderer existed (the C# bindings' CPU store) under their ids; `destroy_texture` and `destroy_material` release one (`Object.Destroy`), a material its store record `runtime-material:<id>` with it, so the next material takes that slot (`renderer.runtime` `a_destroyed_material_gives_its_store_record_back`); `mesh_bounds` answers for a runtime or an asset mesh; `render_texture_target(id)` hands the texture and its state to the graph that imports it. The panel graph exports the final state back to the slot.
 
 ### LOD groups
 

@@ -1,6 +1,7 @@
 // The UI service: documents, elements, events, styles, bindings and painting over jage::ui (manual chapters 13 and 22).
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <atomic>
 #include <chrono>
@@ -1008,6 +1009,8 @@ struct State {
     // working memory of a frame's paints, kept so a frame like the last allocates nothing
     std::vector<ui::MeshVertex> mesh_vertices;
     std::vector<std::uint64_t> drawn_keys, target_keys;
+    std::unique_ptr<rendergraph::Graph> panel_graph;
+    std::vector<std::uint64_t> change_levels;
     std::vector<ui::DrawList> target_lists;
     std::vector<Doc*> target_order, target_docs;
     std::string shown_by;
@@ -3164,6 +3167,7 @@ bool ensure_device_textures() {
     if (s.canvas_device != host().device) {
         s.canvas = nullptr;
         s.screen_canvases.clear();
+        s.panel_graph.reset();
         s.canvas_hdr.reset();
         s.canvas_device = host().device;
         for (auto& [id, d] : s.docs) {
@@ -3472,10 +3476,162 @@ void order_targets(State& s) {
     }
 }
 
-// Panels with a target texture draw into it in a command list of their own, ahead of the renderer's graphs on the queue.
+namespace rg = rendergraph;
+
+struct PanelTarget {
+    rg::TextureId image;
+    rhi::TextureHandle replacement;
+    Doc* last = nullptr;
+};
+
+void copy_panel(rg::Graph& graph, rg::TextureId src, rg::TextureId dst) {
+    rg::PassDesc copy;
+    copy.name = "panel-copy";
+    copy.reads = {{src, rg::Access::CopySource, {0, 1}}};
+    copy.writes = {{dst, rg::Access::CopyDest, {0, 1}}};
+    copy.execute = [src, dst](rg::PassContext& ctx) { ctx.list.copy_texture(ctx.texture(src), {}, ctx.texture(dst), {}); };
+    (void)graph.add_pass(std::move(copy));
+}
+
+void record_panels(State& s, renderer::Renderer& renderer, bool mips) {
+    auto& device = renderer.device();
+    if (!s.panel_graph) s.panel_graph = std::make_unique<rg::Graph>(device);
+    auto& graph = *s.panel_graph;
+    graph.begin();
+    std::map<std::uint64_t, PanelTarget> targets;
+    const auto import = [&](std::uint64_t key) -> PanelTarget& {
+        auto& t = targets[key];
+        if (!t.image.valid()) {
+            const auto view = renderer.render_texture_target(key);
+            t.image = graph.import_texture(view.texture, *view.state, "panel-texture");
+            graph.export_resource(t.image, rhi::ResourceState::ShaderRead, *view.state);
+        }
+        return t;
+    };
+    for (Doc* d : s.target_docs) import(d->panel.target_texture).last = d;
+    const auto resize = [&](PanelTarget& t) {
+        auto desc = graph.texture_desc(t.image);
+        const auto levels = mips ? static_cast<std::uint32_t>(std::bit_width(std::max(desc.width, desc.height))) : 1u;
+        if (levels == desc.mips || (levels > 1 && !renderer.render_texture_mips_ready(desc.format))) return false;
+        desc.mips = levels;
+        desc.name = "panel-texture";
+        t.replacement = device.create_texture(desc);
+        if (!t.replacement.valid()) return false;
+        t.image = graph.import_texture(t.replacement, rhi::ResourceState::Common, desc.name);
+        graph.export_resource(t.image, rhi::ResourceState::ShaderRead);
+        return true;
+    };
+    // A tier change keeps level zero, including any previous layers of a panel without a clear.
+    for (const auto key : s.change_levels) {
+        auto& t = import(key);
+        const auto old = t.image;
+        if (!t.last && resize(t)) {
+            copy_panel(graph, old, t.image);
+            renderer.record_render_texture_mips(graph, t.image);
+        }
+    }
+    auto& canvas = *s.canvas_hdr;
+    rg::TextureId previous;
+    for (std::size_t i = 0; i < s.target_docs.size(); ++i) {
+        Doc& d = *s.target_docs[i];
+        const auto key = d.panel.target_texture;
+        auto& target = import(key);
+        auto desc = graph.texture_desc(target.image);
+        const auto pipeline = canvas.resolve_pipeline(desc.format);
+        if (!pipeline.valid()) { d.changed = true; continue; }
+        desc.name = "ui-linear-scratch";
+        desc.format = rhi::Format::RGBA16Float;
+        desc.mips = 1;
+        desc.usage = rhi::TextureUsage::RenderTarget | rhi::TextureUsage::Sampled | rhi::TextureUsage::Bindless;
+        const auto scratch = graph.create_texture(desc);
+        rg::PassDesc draw;
+        draw.name = "ui-linear-panel";
+        rg::PassAttachment ink;
+        ink.texture = scratch;
+        ink.clear[3] = 0;
+        draw.colors = {ink};
+        // Every draw uses the same canvas stream. Its predecessor finishes recording before this one starts.
+        if (previous.valid()) draw.reads.push_back({previous});
+        std::vector<std::pair<std::uint64_t, rg::TextureId>> images;
+        for (const auto& input : d.inputs) {
+            if (!renderer.render_texture_target(input.key).texture.valid()) continue;
+            const auto image = import(input.key).image;
+            if (image.index != previous.index) draw.reads.push_back({image});
+            images.emplace_back(input.key, image);
+        }
+        if (i == 0) draw.prologue = [&s](rg::PassContext& ctx) {
+            if (!s.target_keys.empty()) s.textures->record_copies(ctx.list, s.target_keys);
+            (void)s.textures->record(ctx.list, rhi::FrameUploads::Mode::Bounded);
+        };
+        draw.execute = [&canvas, &list = s.target_lists[i], images = std::move(images), w = desc.width, h = desc.height,
+                        lw = static_cast<std::uint32_t>(d.doc->width()), lh = static_cast<std::uint32_t>(d.doc->height())](rg::PassContext& ctx) {
+            for (const auto& [id, image] : images) canvas.set_external_image(id, ctx.texture(image));
+            canvas.render(list, ctx.list, lw, lh, w, h);
+        };
+        (void)graph.add_pass(std::move(draw));
+        const auto old = target.image;
+        if (target.last == &d) (void)resize(target);
+        const auto output = target.image;
+        const auto clear = ui::Color::rgba(d.panel.clear_r, d.panel.clear_g, d.panel.clear_b, d.panel.clear_a);
+        rg::TextureId behind;
+        rg::PassDesc resolve;
+        resolve.name = "ui-linear-resolve";
+        resolve.reads = {{scratch}};
+        if (!d.panel.clear) {
+            behind = old;
+            if (old.index == output.index) {
+                auto copy = graph.texture_desc(old);
+                copy.name = "ui-linear-behind";
+                copy.mips = 1;
+                copy.usage = rhi::TextureUsage::CopyDest | rhi::TextureUsage::Sampled | rhi::TextureUsage::Bindless;
+                behind = graph.create_texture(copy);
+                copy_panel(graph, old, behind);
+            }
+            resolve.reads.push_back({behind});
+        }
+        rg::PassAttachment attachment;
+        attachment.texture = output;
+        attachment.load = rhi::LoadOp::DontCare;
+        resolve.colors = {attachment};
+        resolve.execute = [&canvas, pipeline, scratch, behind, clear](rg::PassContext& ctx) {
+            canvas.resolve_linear(ctx.list, pipeline, ctx.texture(scratch), behind.valid() ? ctx.texture(behind) : rhi::TextureHandle{}, clear);
+        };
+        (void)graph.add_pass(std::move(resolve));
+        if (target.last == &d) renderer.record_render_texture_mips(graph, output);
+        previous = output;
+    }
+    for (int q = 0; q < static_cast<int>(rhi::QueueType::Count); ++q) {
+        const auto queue = static_cast<rhi::QueueType>(q);
+        graph.wait_for(queue, std::max({device.submitted_value(queue), renderer.camera_submitted(queue), renderer.ordered_after(queue)}));
+    }
+    if (graph.compile()) {
+        graph.execute();
+        s.targets_submitted = graph.submitted(rhi::QueueType::Graphics);
+    } else {
+        core::emit(core::Severity::Error, "script-ui", "the texture panel graph failed to compile, check the panel inputs");
+    }
+    for (const auto& [key, t] : targets) {
+        if (t.replacement.valid() && (!s.targets_submitted || !renderer.replace_panel_texture(key, t.replacement))) {
+            device.destroy(t.replacement);
+            if (t.last) t.last->changed = true;
+        }
+    }
+    if (s.targets_submitted) renderer.order_after(rhi::QueueType::Graphics, s.targets_submitted);
+    for (Doc* d : s.target_docs) {
+        if (!s.targets_submitted) { d->changed = true; continue; }
+        renderer.render_texture_written(d->panel.target_texture);
+        for (PanelImage& image : d->inputs) {
+            image.draw = renderer.drawable_texture_revision(image.key);
+            image.uploading = uploading(s, image.key);
+        }
+    }
+    for (Doc* d : s.target_docs) d->target_revision = s.targets_submitted ? renderer.drawable_texture_revision(d->panel.target_texture) : 0;
+}
+
 void draw_targets() {
     State& s = state();
     s.targets_submitted = 0;
+    if (s.panel_graph) s.panel_graph->rest();
     renderer::Renderer* r = host().renderer;
     if (r == nullptr) return;
     auto& drawn = s.target_docs;
@@ -3491,10 +3647,16 @@ void draw_targets() {
     auto& panels = s.target_lists;
     if (drawn.empty() || !ensure_hdr_canvas()) { panels.clear(); return; }
     if (r->has_staged_texture_ops()) render_apply_staged(*r);
+    const bool mips = render_settings_bound().world_panel_mips;
+    s.change_levels.clear();
     std::erase_if(drawn, [&](Doc* d) {
-        if (r->render_texture_target(d->panel.target_texture).texture.valid()) return false;
-        d->changed = true;
-        return true;
+        const auto target = r->render_texture_target(d->panel.target_texture);
+        if (!target.texture.valid()) { d->changed = true; return true; }
+        const auto desc = r->device().texture_desc(target.texture);
+        if (!s.canvas_hdr->resolve_pipeline(desc.format).valid()) { d->changed = true; return true; }
+        if (std::max(target.width, target.height) > 1 && (desc.mips > 1) != mips)
+            s.change_levels.push_back(d->panel.target_texture);
+        return false;
     });
     if (drawn.empty()) return;
     std::optional<ui::PictureScope> picture;
@@ -3503,71 +3665,42 @@ void draw_targets() {
     const bool waiting = uploads || std::ranges::any_of(drawn, &Doc::waiting);
     if (!waiting) {
         select_targets(s, *r);
-        if (drawn.empty()) return;
+        if (drawn.empty() && s.change_levels.empty()) return;
     }
     settle_fonts();
     s.canvas_hdr->sync_fonts();
     rhi::Device& dev = *host().device;
-    const auto begin = [&] {
-        auto* list = dev.create_command_list(rhi::QueueType::Graphics, "script-ui-panels");
-        if (list) list->begin();
-        return list;
-    };
-    rhi::CommandList* cl = nullptr;
-    // Record a letter's copy before the paint that tests its readiness, even when no screen panel draws.
+    // A letter's upload advances the readiness stamp the painter reads, before the graph is declared.
     if (uploads || s.textures->glyphs_pending()) {
         if (s.fonts->clock() == ui::GlyphClock::Fixed || s.unbounded_uploads || jage::scripting::host_clock() >= 0) s.textures->settle();
         else {
-            cl = begin();
+            auto* cl = dev.create_command_list(rhi::QueueType::Graphics, "ui-pending-uploads");
             if (!cl) return;
+            cl->begin();
             (void)s.textures->record(*cl, rhi::FrameUploads::Mode::Bounded);
+            cl->end();
+            for (int q = 0; q < static_cast<int>(rhi::QueueType::Count); ++q) {
+                const auto queue = static_cast<rhi::QueueType>(q);
+                const auto prior = std::max({dev.submitted_value(queue), r->camera_submitted(queue), r->ordered_after(queue)});
+                if (prior) dev.queue_wait(rhi::QueueType::Graphics, queue, prior);
+            }
+            rhi::CommandList* lists[] = {cl};
+            r->order_after(rhi::QueueType::Graphics, dev.submit(rhi::QueueType::Graphics, lists));
+            dev.destroy_command_list(cl);
         }
     }
     if (waiting) select_targets(s, *r);
-    if (!cl && drawn.empty()) return;
-    if (!cl) cl = begin();
-    if (!cl) return;
+    if (drawn.empty() && s.change_levels.empty()) return;
     s.canvas_hdr->begin_frame();
     panels.resize(drawn.size());
     for (std::size_t i = 0; i < drawn.size(); ++i) paint(*drawn[i], *s.canvas_hdr, panels[i]);
     order_targets(s);
     settle_images();
-    // the panels' repainted runtime images are copied at the head of this list: a panel shows a repaint in the frame of its sync
-    if (s.textures) {
-        std::vector<std::uint64_t>& keys = s.target_keys;
-        keys.clear();
-        for (const ui::DrawList& p : panels)
-            for (const ui::DrawBatch& b : p.batches())
-                if (b.texture != 0 && s.textures->in_place(b.texture)) keys.push_back(b.texture);
-        if (!keys.empty()) s.textures->record_copies(*cl, keys);
-    }
-    for (std::size_t i = 0; i < drawn.size(); ++i) {
-        Doc* d = drawn[i];
-        const renderer::Renderer::RenderTarget target = r->render_texture_target(d->panel.target_texture);
-        const ui::Color clear = ui::Color::rgba(d->panel.clear_r, d->panel.clear_g, d->panel.clear_b, d->panel.clear_a);
-        if (!target.texture.valid() || !s.canvas_hdr->render_linear(panels[i], *cl, target.texture, *target.state,
-                static_cast<std::uint32_t>(d->doc->width()), static_cast<std::uint32_t>(d->doc->height()), d->panel.clear != 0 ? &clear : nullptr)) {
-            d->changed = true;
-            continue;
-        }
-        r->render_texture_written(d->panel.target_texture);
-        for (PanelImage& image : d->inputs) {
-            image.draw = r->drawable_texture_revision(image.key);
-            image.uploading = uploading(s, image.key);
-        }
-    }
-    cl->end();
-    rhi::CommandList* lists[] = {cl};
-    // the list waits on the GPU for what was submitted before it and may still sample a panel's texture (manual 13, "Panels in a render texture")
-    for (int q = 0; q < static_cast<int>(rhi::QueueType::Count); ++q) {
-        const auto qt = static_cast<rhi::QueueType>(q);
-        if (const std::uint64_t prior = std::max(dev.submitted_value(qt), r->camera_submitted(qt)); prior != 0) dev.queue_wait(rhi::QueueType::Graphics, qt, prior);
-    }
-    // every graph of the frame that samples a panel's texture waits on the GPU for this list (manual 13, "Panels in a render texture")
-    s.targets_submitted = dev.submit(rhi::QueueType::Graphics, lists);
-    r->order_after(rhi::QueueType::Graphics, s.targets_submitted);
-    for (Doc* d : drawn) d->target_revision = s.targets_submitted ? r->drawable_texture_revision(d->panel.target_texture) : 0;
-    dev.destroy_command_list(cl);
+    s.target_keys.clear();
+    for (const ui::DrawList& p : panels)
+        for (const ui::DrawBatch& batch : p.batches())
+            if (batch.texture != 0 && s.textures->in_place(batch.texture)) s.target_keys.push_back(batch.texture);
+    record_panels(s, *r, mips);
 }
 
 std::uint64_t ui_targets_value() noexcept { return state().targets_submitted; }
@@ -3702,6 +3835,7 @@ void ui_release_device() {
     State& s = state();
     s.canvas = nullptr;
     s.screen_canvases.clear();
+    s.panel_graph.reset();
     s.canvas_hdr.reset();
     s.made_canvases.reset();
     s.canvas_device = nullptr;

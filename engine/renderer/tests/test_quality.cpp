@@ -510,7 +510,7 @@ JAGE_TEST(quality, the_mobile_family_resolves_to_the_low_tier_with_todays_settin
     std::string error;
     JAGE_CHECK(game.open(JAGE_SOURCE_ROOT "/tests/testgame/project", error));
     // the low keys of the mobile family
-    const json::Value today = parsed(R"({ "world_text_min_pixels": 12, "max_reflection_probes": 8, "reflection_probe_max_resolution": 64, "reflection_probe_atlas_max": 1024, "reflection_probe_atlas_format": "rg11b10",
+    const json::Value today = parsed(R"({ "world_panel_mips": false, "world_text_min_pixels": 12, "max_reflection_probes": 8, "reflection_probe_max_resolution": 64, "reflection_probe_atlas_max": 1024, "reflection_probe_atlas_format": "rg11b10",
         "reflection_probe_every_frame": false, "planar_probes": 1, "planar_probe_max_resolution": 512, "requires_depth_texture": false, "requires_opaque_texture": false, "opaque_downsampling": "2x_bilinear", "sh_evaluation": "per_vertex", "max_lights_per_cluster": 8,
         "impostor_frames": 8, "impostor_frame_size": 64, "impostor_blend": false, "impostor_parallax": false, "impostor_march_steps": 0, "hlod_triangle_budget": 2048, "hlod_switch_distance": 384.0,
         "water_weather_tier": "low", "shadow_atlas": 2048, "shadow_level_resolution": 1024, "shadow_filter": 1, "rain_density": 0.5, "vegetation_density": 0.5,

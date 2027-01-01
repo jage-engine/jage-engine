@@ -272,6 +272,7 @@ bool Renderer::draw_material_into(std::uint64_t dest, std::uint64_t source, std:
         ctx.list.draw_indexed(lod.index_count, 1, 0, 0, 0);
     };
     (void)graph.add_pass(std::move(pass));
+    if (dst_rt != nullptr) record_render_texture_mips(graph, dst_id);
     graph.export_resource(dst_id, r::ResourceState::ShaderRead);
     if (src_id.valid()) graph.export_resource(src_id, r::ResourceState::ShaderRead);
     if (!graph.compile()) return refuse("render graph compile failed");

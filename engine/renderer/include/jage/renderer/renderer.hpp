@@ -230,6 +230,7 @@ struct RenderSettings {
     AaMethod aa_method = AaMethod::None;  // fxaa: post-process anti-aliasing after the uber pass; temporal: every screen camera at one sample, jittered
     AaTemporalQuality aa_temporal_quality = AaTemporalQuality::High;  // the resolve of the temporal method
     bool aa_temporal_floor = false;     // the resolve without its clip and rejections: the floor the scenes' ripple is judged against
+    bool world_panel_mips = true;
     float world_text_min_pixels = 6;  // a letter fades from 1.5 times this em height
     float aa_sharpness = 0.15f;         // 0 to 1, the temporal method's sharpening after the stack (pass aa-sharpen); 0 records no pass
     bool specular_aa = false;           // lit surfaces widen their roughness by the normal's change over a pixel (manual 15, "Specular anti-aliasing")
@@ -2374,11 +2375,15 @@ public:
     bool destroy_material(std::uint64_t id);  // a runtime material; its instances draw with no material
     // The bounds of a runtime mesh or of an asset mesh in the store; false when neither is known.
     [[nodiscard]] bool mesh_bounds(std::uint64_t mesh, schema::Vec3& min, schema::Vec3& max) const noexcept;
-    // A render texture as a draw target outside the frame graph (UI panels): the caller writes all of it and keeps `state` right.
+    // The owner imports the texture in its current state and exports the final state back to the slot.
     struct RenderTarget { rhi::TextureHandle texture; rhi::ResourceState* state = nullptr; std::uint32_t width = 0, height = 0; };
     [[nodiscard]] RenderTarget render_texture_target(std::uint64_t id) noexcept;
     [[nodiscard]] std::uint64_t drawable_texture_revision(std::uint64_t id) const noexcept;
     void render_texture_written(std::uint64_t id) noexcept;
+    [[nodiscard]] bool render_texture_mips_ready(rhi::Format format);
+    void record_render_texture_mips(rendergraph::Graph& graph, rendergraph::TextureId target);
+    // Takes a panel's finished texture with its new level count, keeping the id, aliases and material users.
+    bool replace_panel_texture(std::uint64_t id, rhi::TextureHandle texture);
     // Property blocks for MaterialOverride: instances naming one block share one derived material.
     [[nodiscard]] std::uint64_t create_property_block();
     [[nodiscard]] PropertyBlock* property_block(std::uint64_t id) noexcept JAGE_LIFETIMEBOUND;
@@ -3804,7 +3809,7 @@ private:
     bool capture_plants_ = false;     // and its probe draws the vegetation cells (not ReflectionProbe::exclude_vegetation)
     std::uint32_t capture_x_ = 0;     // the face's column in the faces strip
     ExtractedCamera capture_camera_;
-    struct RenderTextureSlot { std::string key; TextureFormat format = TextureFormat::RGBAFloat; std::uint32_t width = 0, height = 0, index = 0; rhi::TextureHandle texture; rhi::ResourceState state = rhi::ResourceState::Common; std::vector<std::string> aliases; assets::SamplerSettings sampler{}; std::uint64_t revision = 0; };
+    struct RenderTextureSlot { std::string key; TextureFormat format = TextureFormat::RGBAFloat; std::uint32_t width = 0, height = 0, index = 0; rhi::TextureHandle texture; rhi::ResourceState state = rhi::ResourceState::Common; std::vector<std::string> aliases; assets::SamplerSettings sampler{}; std::uint64_t revision = 0; bool sampler_override = false; };
     std::uint64_t draw_revision_ = 0;
     std::map<std::uint64_t, RenderTextureSlot> render_textures_;
     struct GlobalTextureBinding { std::string key; std::uint32_t texture = 0, width = 1, height = 1; bool explicit_sampler = false; };
