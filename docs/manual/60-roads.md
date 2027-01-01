@@ -582,6 +582,8 @@ Keep the resulting `Railway` while the trains run. Each tick call `Sample(train,
 
 The roads service operation `railway` accepts `seconds` and `ground`. A snapshot with `keep` true retains the prepared departure until `rail-release` with its handle. The managed sample formats numbers directly into a caller buffer and a compact JSON array of handle, train, car and two times. The sample and view read decimal fields with the same portable number reader as the network. Fixed rows let the native and managed sides exchange doubles without building a document each frame. `services.railway` runs the two switches and station in `engine/roads/tests/station.network.json`, including a new departure with the switches straight.
 
+The same suite launches a separate headless `jage_roads_tests rail-replay` process. For both example networks it writes the scalar fields of each native car in order, without structure padding, at ticks 0 to 2700. The managed client builds the network independently and compares every double bit for bit through `Railway.Sample`. It checks contacts on both road crossings, the hanging car height, and the complete read of the temporary stream. This tests the shared simulation and the managed boundary on one host. It does not measure network latency.
+
 ### Wheel sound
 
 On a client create a `RailWheelSound` for each car you want to hear. Call `Play()` once and keep the returned voice for gain changes. Each simulation step call `Update(in car)` with a sample taken since the previous step. Dispose of the sound when the car leaves. Give the same time twice when seeking to skip the intervening joints.

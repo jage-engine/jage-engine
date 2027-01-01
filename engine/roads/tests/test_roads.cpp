@@ -505,7 +505,10 @@ JAGE_TEST(edits, one_transaction_per_add_remove_and_set) {
 }
 }  // namespace
 
+int write_rail_replay(std::string_view network, std::string_view output);
+
 int main(int argc, char** argv) {
+    if (argc == 4 && Text(argv[1]) == "rail-replay") return write_rail_replay(argv[2],argv[3]);
     if (argc == 3 && Text(argv[1]) == "fixture") {
         std::printf("%s",write(fixture(argv[2][0]-'0')).c_str());
         return 0;

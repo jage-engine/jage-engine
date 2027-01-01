@@ -1,9 +1,11 @@
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 
+#include "jage/platform/file.hpp"
 #include "jage/roads/rail_mesh.hpp"
 #include "jage/test/test.hpp"
 
@@ -403,3 +405,46 @@ JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
     JAGE_CHECK(!faces.empty() && std::adjacent_find(faces.begin(),faces.end()) == faces.end());
 }
 }  // namespace
+
+int write_rail_replay(std::string_view network, std::string_view output) {
+    using namespace jage::roads;
+    std::string text;
+    Document d;
+    Problems p;
+    Railway r;
+    if (!jage::platform::read_text(network,text) || !read(text,d,p) || !build_railway(d,{}, {},r,p)) return 1;
+    std::vector<std::uint8_t> data;
+    const auto number = [&](double value) {
+        const auto bytes = std::bit_cast<std::array<std::uint8_t,8>>(value);
+        data.insert(data.end(),bytes.begin(),bytes.end());
+    };
+    const auto point = [&](RailPoint v) { number(v.x); number(v.y); number(v.z); };
+    const auto frame = [&](const RailFrame& f) { point(f.centre); point(f.forward); point(f.left); point(f.up); };
+    for (const auto& service : r.services) {
+        RailRoute route;
+        if (!r.route(service,route,p)) return 1;
+        for (int tick = 0; tick <= 2700; ++tick) {
+            const auto time = route.motion(tick/60.);
+            const auto before = route.motion(std::max(0,tick-1)/60.);
+            for (std::size_t n = 0; n < service.cars; ++n) {
+                const auto car = r.car(route,n,time.travel,before.travel);
+                number(time.travel);
+                number(time.speed);
+                frame(car.body);
+                for (const auto& bogie : car.bogies) frame(bogie);
+                point(car.front);
+                point(car.rear);
+                for (const auto& axle : car.axles) {
+                    frame(axle.frame);
+                    point(axle.left);
+                    point(axle.right);
+                    number(static_cast<double>(axle.track));
+                    number(axle.metre);
+                    number(axle.rotation);
+                    number(static_cast<double>(axle.joints));
+                }
+            }
+        }
+    }
+    return jage::platform::write_file(output,data) ? 0 : 1;
+}

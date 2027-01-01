@@ -7,6 +7,66 @@ namespace ServicesFixture
     public static unsafe partial class Calls
     {
         [UnmanagedCallersOnly]
+        public static int RailReplay(byte* utf8, int length) => Call(utf8, length, r =>
+        {
+            using var file = new System.IO.BinaryReader(System.IO.File.OpenRead(r.Args[0]));
+            using var line = Railway.Build(r.Args[1]);
+            if (!line.Ok) { r.Put("failed", line.Report); return; }
+            int differences = 0, cars = 0, overhead = 0, deck = 0;
+            void Number(double value)
+            {
+                if (file.ReadInt64() != BitConverter.DoubleToInt64Bits(value)) ++differences;
+            }
+            void Point(Vec3d v) { Number(v.x); Number(v.y); Number(v.z); }
+            void Frame(RailFrame f) { Point(f.Centre); Point(f.Forward); Point(f.Left); Point(f.Up); }
+            void Axle(RailAxle a)
+            {
+                Frame(a.Frame);
+                Point(a.Left);
+                Point(a.Right);
+                Number(a.Track);
+                Number(a.Metre);
+                Number(a.Rotation);
+                Number(a.Joints);
+            }
+            for (int train = 0; train < line.Trains.Length; ++train)
+            {
+                var service = line.Trains[train];
+                for (int tick = 0; tick <= 2700; ++tick)
+                for (int n = 0; n < service.Cars; ++n)
+                {
+                    if (!line.Sample(train, n, tick / 60.0, System.Math.Max(tick - 1, 0) / 60.0, out var car))
+                    {
+                        r.Put("failed", tick);
+                        return;
+                    }
+                    ++cars;
+                    Number(car.Travel);
+                    Number(car.Speed);
+                    Frame(car.Body);
+                    Frame(car.FrontBogie);
+                    Frame(car.RearBogie);
+                    Point(car.Front);
+                    Point(car.Rear);
+                    Axle(car.First);
+                    Axle(car.Second);
+                    Axle(car.Third);
+                    Axle(car.Fourth);
+                    if (service.Way == "high" && (car.First.Left - car.First.Right).Length == 0 &&
+                        System.Math.Abs(car.Body.Centre.y - 7.4) < 1e-8 && car.First.Left.y == 10) ++overhead;
+                    double crossing = service.Cars == 6 ? 155 : 70;
+                    if (service.Way == "main" && System.Math.Abs(car.First.Left.x - crossing) < 1.75 &&
+                        car.First.Left.y == 0 && car.First.Right.y == 0) ++deck;
+                }
+            }
+            r.Put("cars", cars);
+            r.Put("deck", deck);
+            r.Put("suspended", overhead);
+            r.Put("differences", differences);
+            r.Put("complete", file.BaseStream.Position == file.BaseStream.Length);
+        });
+
+        [UnmanagedCallersOnly]
         public static int RailDepartures(byte* utf8, int length) => Call(utf8, length, r =>
         {
             var plan = new RailPlan(r.Args[0]);

@@ -7896,6 +7896,29 @@ JAGE_TEST(physics_query_cost, csharp_ray_against_the_cpp_api) {
 }
 
 #ifdef JAGE_RAIL_STATION
+JAGE_TEST(railway, headless_replay_matches_managed_departures) {
+    const jage::test::TempDir temp("rail-replay");
+    const auto path = temp.child("transforms.bin");
+    jage::ecs::World w;
+    jage::sim::Simulation s(w,60);
+    for (bool station : {false,true}) {
+        const std::string_view network = station ? JAGE_RAIL_STATION : JAGE_RAIL_EXAMPLE;
+        std::string text;
+        JAGE_CHECK(p::read_text(network,text));
+        const std::string_view args[] = {"rail-replay",network,path};
+        p::ProcessResult result;
+        if (!jage::test::run_process(JAGE_ROADS_BINARY,args,result,0)) { JAGE_CHECK(false); return; }
+        const auto r = call("RailReplay",w,s,{},path+'\0'+text);
+        for (const auto& [key,value] : r)
+            std::printf("rail replay %s %s = %s\n",station ? "station" : "line",key.c_str(),value.c_str());
+        JAGE_CHECK(r.contains("complete") && r.at("complete") == "True");
+        JAGE_CHECK(r.contains("differences") && r.at("differences") == "0");
+        JAGE_CHECK(r.contains("cars") && r.at("cars") == (station ? "8103" : "21608"));
+        JAGE_CHECK(r.contains("deck") && r.at("deck") != "0");
+        if (!station) JAGE_CHECK(r.contains("suspended") && r.at("suspended") == "5402");
+    }
+}
+
 JAGE_TEST(railway, two_switches_a_station_and_a_reserved_departure) {
     jage::ecs::World w;
     jage::sim::Simulation s(w,60);

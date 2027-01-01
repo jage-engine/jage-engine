@@ -28,7 +28,10 @@ if(JAGE_CSHARP)
     endforeach()
     if(NOT JAGE_PROFILE STREQUAL "server")
         add_test(NAME services.road_barriers COMMAND jage_services_tests road_barriers)
-        target_compile_definitions(jage_services_tests PRIVATE JAGE_RAIL_STATION="${JAGE_ROOT}/engine/roads/tests/station.network.json")
+        add_dependencies(jage_services_tests jage_roads_tests)
+        target_compile_definitions(jage_services_tests PRIVATE JAGE_ROADS_BINARY="$<TARGET_FILE:jage_roads_tests>"
+            JAGE_RAIL_EXAMPLE="${JAGE_ROOT}/engine/roads/tests/railway.network.json"
+            JAGE_RAIL_STATION="${JAGE_ROOT}/engine/roads/tests/station.network.json")
         add_test(NAME services.railway COMMAND jage_services_tests railway)
         jage_dotnet_tests(LEAKS_OFF TESTS services.road_barriers services.railway)
         add_test(NAME services.camera COMMAND jage_services_tests camera)
