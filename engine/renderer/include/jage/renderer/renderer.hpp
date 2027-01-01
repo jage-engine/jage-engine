@@ -445,14 +445,23 @@ inline constexpr std::uint32_t kPortalsDebugView = 41;
 inline constexpr std::uint32_t kSunVisibilityDebugView = 49;
 // Compile-time debug view groups (JAGE_DEBUG_GROUP 0..6 in lighting.slang, manual 15 "Debug views").
 inline constexpr std::uint8_t kDebugViewGroupCount = 7;
+// The forms of a surface's forward stages: the debug view's group in the low bits, the kinds below above it.
+using StageGroup = std::uint16_t;
 // Beside the debug view's group in Bucket::debug_group: a blended surface, whose forward fragments compile with JAGE_BLENDED (manual 38, "Mist")
-inline constexpr std::uint8_t kBlendedStages = 0x80;
+inline constexpr StageGroup kBlendedStages = 0x80;
 // The same for a forward pass of several samples a pixel, whose programs compile with JAGE_COVERED_INPUTS (manual 07, "Centroid inputs")
-inline constexpr std::uint8_t kCoveredStages = 0x40;
+inline constexpr StageGroup kCoveredStages = 0x40;
 // The same for a frame without a scene clipmap, whose forward fragments compile with JAGE_NO_CLIPMAP (manual 15, "The form without a clipmap")
-inline constexpr std::uint8_t kNoClipmapStages = 0x20;
+inline constexpr StageGroup kNoClipmapStages = 0x20;
+// The same for a world without traced reflections, planar probes, cookies and light profiles (JAGE_PLAIN_LIGHTS; manual 15, "The light forms")
+inline constexpr StageGroup kPlainLightStages = 0x100;
+// The same where no directional light throws a shadow either (JAGE_NO_SUN_SHADOW): only with kPlainLightStages
+inline constexpr StageGroup kNoSunShadowStages = 0x200;
+// The same for settings without variable penumbra (JAGE_NO_PENUMBRA)
+inline constexpr StageGroup kNoPenumbraStages = 0x400;
+inline constexpr StageGroup kLightStages = kPlainLightStages | kNoSunShadowStages;
 // In place of a group, for a pass that does not light: whichever of the forms' stages are there, its own are alike in all.
-inline constexpr std::uint8_t kPassStages = 0xFF;
+inline constexpr StageGroup kPassStages = 0xFFFF;
 [[nodiscard]] constexpr std::uint8_t debug_view_group(std::uint32_t debug_view) noexcept {
     if (debug_view == 10u || debug_view == 15u || debug_view == 16u || debug_view == 45u) return 1u;
     if (debug_view == 3u || debug_view == 20u || debug_view == 22u) return 2u;
@@ -884,7 +893,7 @@ struct Bucket {
     std::uint32_t stencil_state = 0; // packed stencil pipeline state (0: disabled)
     std::uint8_t stencil_ref = 0;    // dynamic stencil reference value
     std::uint32_t variant = 0;       // the material's program variant (JAGE/Water's) or Lit's specialised variant (LitVariant)
-    std::uint8_t debug_group = 0;    // JAGE_DEBUG_GROUP when kLitDebug is set, else 0; with kBlendedStages, kCoveredStages and kNoClipmapStages
+    StageGroup debug_group = 0;    // JAGE_DEBUG_GROUP when kLitDebug is set, else 0; with kBlendedStages and the forms after it
     std::uint32_t queue = 2000;      // draw order: opaques by queue, then window and depth; transparents by queue, then back to front
     std::uint32_t record = 0xFFFFFFFFu;  // a water material's record offset in the extension buffer (the push block carries it)
     bool procedural = false;         // a vegetation draw: its instances are the stage's list from first_instance
@@ -1397,6 +1406,10 @@ struct ShaderCensus {
     bool camera_sky = true, camera_post = true;  // name-only callers keep both forms
     std::uint32_t camera_msaa = 8;  // the most samples a camera of the content takes
     bool dynamic_gi = true;  // an Environment of the content can switch the scene clipmap on
+    bool light_effects = true;  // the content can hold a planar probe, a cookie or a light profile, or switch traced reflections on
+    bool sun_shadow = true;     // a directional light of the content can throw a shadow
+    bool plain_scene = false;   // known content has a scene with a light and none of it: where nothing has a sun's shadow either, a second, leaner form is packed
+    bool penumbra_switch = true;  // code of the content can switch the variable penumbra on where the tier has it off
     // A built player's census: what its build's pipeline list names is held (the feature groups, kSeveralSamplesFeature, kDynamicGiFeature), whatever the scan says.
     std::optional<std::vector<std::string>> held_groups;
     const CensusReport* report = nullptr;
@@ -1471,6 +1484,11 @@ inline constexpr std::string_view kWetnessSet = "Wetness";  // the component who
 inline constexpr std::string_view kWetBanksSet = "Ocean,Water";  // asks for the same wet forms as the rain's set
 inline constexpr std::string_view kSeveralSamplesFeature = "cameras|several samples";  // a list's feature record: a camera of the content takes more than one
 inline constexpr std::string_view kDynamicGiFeature = "environment|dynamic gi";  // the same: a scene of the content can draw with the scene clipmap
+// The same for the light forms (manual 15, "The light forms"): the content has a light effect, a scene that draws in a leaner form, a sun's shadow there. They say what the content holds, so every tier's list names the same.
+inline constexpr std::string_view kEveryLightFeature = "lights|every effect";
+inline constexpr std::string_view kPlainLightsFeature = "lights|plain";
+inline constexpr std::string_view kSunShadowFeature = "lights|sun shadow";
+inline constexpr std::string_view kPenumbraSwitchFeature = "shadows|penumbra switch";  // ShaderCensus::penumbra_switch: no form without the penumbra
 [[nodiscard]] bool lists_census_set(std::span<const std::string> features, std::string_view components) noexcept;  // whether a list's features (rhi::pipeline_list_features) name the set of these
 // What a renderer feature makes the scene's materials draw with: the forms the census asks of every material.
 struct FeatureCensus {
@@ -1820,6 +1838,7 @@ public:
     void set_wet_surfaces_packed(bool packed) noexcept { wet_packed_ = packed; }  // as set_lying_snow_packed
     // The forms the pipelines of a list were made in, by its features: from now on a frame asks for those (manual 15, "The form without a clipmap").
     void set_listed_forms(std::span<const std::string> features) noexcept;
+    void set_content_forms(const ShaderCensus& content) noexcept;  // the light forms a census of that content lists, for the frames before it
     [[nodiscard]] static constexpr std::uint32_t wet_bit(std::uint32_t program) noexcept {
         const bool ground = program == kTerrainLitProgram || program == kTerrainProgram || program == kTerrainHolesProgram || program >= kMaterialPrograms;
         return ground ? kLitGroundWet : kLitWet;
@@ -2441,7 +2460,7 @@ public:
     // Compiles any queued census shader requests in parallel before pipeline creation.
     void flush_census_shaders();
     void ask_depth_pyramid();  // the pyramid's compute stages, for a feature that returns requires_depth_pyramid and for occlusion culling
-    bool ask_material(std::string_view shader, std::uint32_t variant, bool layers = false, bool motion = false, bool depth = false, bool ldr = false, bool coverage = false, bool plane = false, std::uint8_t group = 0);  // the stages of a material shader's bucket variant, `group` a bucket's debug_group
+    bool ask_material(std::string_view shader, std::uint32_t variant, bool layers = false, bool motion = false, bool depth = false, bool ldr = false, bool coverage = false, bool plane = false, StageGroup group = 0);  // the stages of a material shader's bucket variant, `group` a bucket's debug_group
     [[nodiscard]] bool census_asks_prepass_plane() const noexcept { return census_prepass_plane_; }  // for a registered census: the settings it asks for can run the pass that resolves the sun's shadow
     // A census set's material as its subsystem makes it: the census asks it in every form a bucket of it takes, as a scene's material.
     void census_material(const RuntimeMaterial& material);
@@ -2856,9 +2875,9 @@ public:
 private:
     struct PipelineKey {
         std::uint32_t program = 0, variant = 0;
-        std::uint8_t debug_group = 0;
+        StageGroup debug_group = 0;
         // The depth alone keeps the asking form for stage lookup, outside the pipeline identity.
-        std::uint8_t source_group = 0;
+        StageGroup source_group = 0;
         std::uint32_t source_variant = 0;
         std::string shader;
         bool transparent = false;
@@ -2874,7 +2893,7 @@ private:
         std::uint8_t depth_equal = 0;  // kEqualNone, kEqualCoverage: the clips and the depth alone; kEqualDepth: the depth without a fragment stage; kEqualShade: tests Equal against that depth and writes none
         void depth_pass(bool solid) noexcept;
         std::uint32_t stage_variant() const noexcept { return depth_equal == kEqualDepth ? source_variant : variant; }
-        std::uint8_t stage_group() const noexcept { return depth_equal == kEqualDepth ? source_group : debug_group; }
+        StageGroup stage_group() const noexcept { return depth_equal == kEqualDepth ? source_group : debug_group; }
         auto identity() const noexcept { return std::tie(program, variant, debug_group, shader, transparent, render_state, stencil_state, outline, samples, aux, layout, flipped, ldr, temporal, depth_equal); }
         bool operator<(const PipelineKey& o) const noexcept { return identity() < o.identity(); }
         bool operator==(const PipelineKey& o) const noexcept { return identity() == o.identity(); }
@@ -2928,6 +2947,13 @@ private:
     bool census_asked_lookup_ = false;  // the last census took the forms with the clipmap's lookup: the frames after it draw with them
     bool census_no_clipmap_ = false, passes_no_clipmap_ = false;  // as census_covered_ and passes_covered_, for no_clipmap
     bool census_form_held_ = false;
+    std::vector<StageGroup> census_light_stages_{0};  // the light forms of the running or the last census, the fullest first
+    StageGroup passes_light_ = 0;   // the light form the world of the frame in the making asks (world_light_stages)
+    StageGroup passes_forms_ = 0;   // that frame's forms of the clipmap and the lights
+    std::vector<StageGroup> frame_forms_, kept_forms_;  // those frames drew with, the newest first; those a surface may keep while the frame's is made
+    std::uint8_t light_listed_ = 0;  // the light forms the pipelines of a list were made in, a bit each; 0: no list
+    bool penumbra_listed_ = false;  // that list holds the variable penumbra in every form
+    bool fuller_first_ = false;     // a built game with two light forms: a surface draws in the leaner one once its fuller one is made
     bool kept_no_clipmap_ = false;  // a draw of the last frame kept the form without the lookup while the other is made
     std::uint32_t screen_msaa_ = 1;  // the samples the screen's camera asks, whose form a one-sample capture and a camera beside it draw with
     std::map<std::uint32_t, std::vector<std::uint32_t>> census_material_layouts_;
@@ -2978,14 +3004,14 @@ private:
     std::map<OcclusionKey, std::shared_ptr<PipelineJob>> pending_occlusion_;
     std::map<std::tuple<std::uint32_t, std::uint8_t, bool, bool>, std::shared_ptr<PipelineJob>> pending_skybox_;
     std::map<std::tuple<std::uint32_t, std::uint8_t, bool>, std::shared_ptr<PipelineJob>> pending_background_;
-    using StageKey = std::tuple<std::uint32_t, std::uint32_t, std::uint8_t, MaterialPass>;
+    using StageKey = std::tuple<std::uint32_t, std::uint32_t, StageGroup, MaterialPass>;
     std::map<StageKey, std::shared_ptr<PipelineJob>> pending_stages_;
     void drain_occlusion_pending();
     void drain_view_mode_pending();
     void drain_decal_pending();
     void drain_skin_scatter_pending();
     [[nodiscard]] bool env_bake_pipelines_ready() const;
-    [[nodiscard]] bool stages_in_making(std::uint32_t program, std::uint32_t variant, std::uint8_t debug_group = kPassStages, MaterialPass pass = MaterialPass::Forward) const;
+    [[nodiscard]] bool stages_in_making(std::uint32_t program, std::uint32_t variant, StageGroup debug_group = kPassStages, MaterialPass pass = MaterialPass::Forward) const;
     // Through the worker while it runs and a frame warms its pipelines, else at once; an empty handle while `pending` is in the making.
     [[nodiscard]] rhi::PipelineHandle make_pipeline(const rhi::GraphicsPipelineDesc& desc, std::string_view cause, std::shared_ptr<PipelineJob>& pending, std::string_view census_group = {});
     [[nodiscard]] static bool finish_pending_job(const std::shared_ptr<PipelineJob>& job, rhi::PipelineHandle& out) noexcept;
@@ -3115,7 +3141,7 @@ private:
     struct StageSource;  // a program's row and source file, as a stage job carries them to the worker
     struct StageWork;    // one stage of a variant as a thread made it
     [[nodiscard]] StageSource stage_source(std::uint32_t program) const;
-    [[nodiscard]] static bool build_stages(rhi::Device& device, const StageSource& source, std::uint32_t variant, MaterialStagesOut& out, std::uint8_t debug_group = 0, const StageCache* hits = nullptr);
+    [[nodiscard]] static bool build_stages(rhi::Device& device, const StageSource& source, std::uint32_t variant, MaterialStagesOut& out, StageGroup debug_group = 0, const StageCache* hits = nullptr);
     [[nodiscard]] bool request_stages(const StageKey& key, const std::string& cause, MaterialStagesOut& out, MaterialPass first_pass = MaterialPass::Forward);
     void merge_made_stages(MaterialStagesOut& out);
     void install_shadow_stages(std::uint32_t program, std::uint32_t shadow_variant, MaterialStagesOut& built);
@@ -3124,15 +3150,22 @@ private:
     [[nodiscard]] bool made_in_frame(const PipelineJob& job, bool next);
     void wait_made(const PipelineJob& job);
     static constexpr std::uint8_t kEqualNone = 0, kEqualCoverage = 1, kEqualShade = 2, kEqualDepth = 3;  // PipelineKey::depth_equal
-    [[nodiscard]] std::uint8_t stage_group(std::uint32_t program, std::uint32_t variant, bool transparent, const RenderSettings& settings, std::uint32_t samples) const noexcept;  // Bucket::debug_group
-    [[nodiscard]] std::uint8_t start_group(std::uint32_t program) const noexcept;  // of the programs made before a scene is known: the one with the lookup
+    [[nodiscard]] StageGroup stage_group(std::uint32_t program, std::uint32_t variant, bool transparent, const RenderSettings& settings, std::uint32_t samples) const noexcept;  // Bucket::debug_group
+    [[nodiscard]] StageGroup start_group(std::uint32_t program) const noexcept;  // of the programs made before a scene is known: the one with the lookup
     // Whether a forward pass of these samples takes the programs with covered inputs: a game of the temporal method keeps the one form its screen draws with.
     [[nodiscard]] bool covered_inputs(const RenderSettings& settings, std::uint32_t samples) const noexcept;
     // Whether the frame has no scene clipmap: its forward programs hold no lookup then.
     [[nodiscard]] bool no_clipmap(const RenderSettings& settings) const noexcept;
+    [[nodiscard]] StageGroup world_light_stages() const noexcept;  // what the lights and planar probes of the world let a forward fragment leave out
+    [[nodiscard]] StageGroup light_stages(const RenderSettings& settings) const noexcept;  // the light form a frame or the running census asks
+    [[nodiscard]] StageGroup penumbra_stage(const RenderSettings& settings) const noexcept;
+    void list_light_forms(std::span<const StageGroup> forms) noexcept;
+    void make_fuller_first(std::uint32_t samples, bool shade_once);  // the frame's buckets, by fuller_first_
+    [[nodiscard]] StageGroup form_of(std::uint32_t program, std::uint32_t variant, StageGroup asked) const noexcept;  // what the variant has a form of
+    void settle_frame_forms(const RenderSettings& settings);
     [[nodiscard]] std::uint32_t screen_samples(const ExtractedCamera& screen) const noexcept;  // those its last frame drew with, a camera not drawn yet those it asks
     [[nodiscard]] bool program_reads_covered(std::uint32_t program) const noexcept;
-    [[nodiscard]] std::uint8_t pass_group(std::uint32_t program, std::uint32_t variant) const noexcept;  // what kPassStages stands for
+    [[nodiscard]] StageGroup pass_group(std::uint32_t program, std::uint32_t variant) const noexcept;  // what kPassStages stands for
     [[nodiscard]] static MaterialPass forward_pass_of(const PipelineKey& key) noexcept { return key.depth_equal == kEqualCoverage ? MaterialPass::ForwardCoverage : forward_pass_of(key.aux, key.ldr); }
     [[nodiscard]] bool cutouts_shade_once(const RenderSettings& settings, std::uint32_t samples) const;  // the device and the settings let cutouts test Equal against a depth written before
     [[nodiscard]] std::uint8_t equal_pass(const Bucket& b, std::uint32_t samples) const;
@@ -3153,10 +3186,10 @@ private:
     [[nodiscard]] static MaterialPass forward_pass_of(std::uint8_t form, bool ldr = false) noexcept { return ldr ? MaterialPass::ForwardLdr : form == kFormMotion ? MaterialPass::ForwardMotion : form == kFormDepth ? MaterialPass::ForwardDepth : MaterialPass::Forward; }
     void init_material_slots();
     [[nodiscard]] bool init_material_programs(std::string& error);
-    [[nodiscard]] MaterialStages* material_stages(std::uint32_t program, std::uint32_t variant, std::uint8_t debug_group = kPassStages, MaterialPass first_pass = MaterialPass::Forward) JAGE_LIFETIMEBOUND;  // compiles a variant on first use (before recording)
+    [[nodiscard]] MaterialStages* material_stages(std::uint32_t program, std::uint32_t variant, StageGroup debug_group = kPassStages, MaterialPass first_pass = MaterialPass::Forward) JAGE_LIFETIMEBOUND;  // compiles a variant on first use (before recording)
     // The stages a built variant draws with: its own, or the every-path stages it fell back to; null when it has none.
-    [[nodiscard]] const MaterialStages* drawn_stages(std::uint32_t program, std::uint32_t variant, std::uint8_t debug_group = kPassStages) const noexcept JAGE_LIFETIMEBOUND;
-    [[nodiscard]] MaterialStages* drawn_stages(std::uint32_t program, std::uint32_t variant, std::uint8_t debug_group = kPassStages) noexcept JAGE_LIFETIMEBOUND;
+    [[nodiscard]] const MaterialStages* drawn_stages(std::uint32_t program, std::uint32_t variant, StageGroup debug_group = kPassStages) const noexcept JAGE_LIFETIMEBOUND;
+    [[nodiscard]] MaterialStages* drawn_stages(std::uint32_t program, std::uint32_t variant, StageGroup debug_group = kPassStages) noexcept JAGE_LIFETIMEBOUND;
     std::size_t census_stages_ = 0;  // stages asked by the running census
     bool census_batching_ = false;
     bool census_collecting_ = false;  // view_requests: asks are taken, nothing is compiled or built
@@ -3180,9 +3213,9 @@ private:
     void collect_decal_init_shaders(std::vector<shaders::CompileRequest>& out) const;
     void ask_skinning();  // the skinning compute stage and the skinned velocity stages (skinning.cpp)
     void ensure_skinning_pipelines();
-    void bind_material_program(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, rhi::BufferHandle materials, std::uint8_t debug_group = kPassStages, std::uint64_t store_offset = 0, bool store_only = false, rhi::BufferHandle camera_override = {}) const;
+    void bind_material_program(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, rhi::BufferHandle materials, StageGroup debug_group = kPassStages, std::uint64_t store_offset = 0, bool store_only = false, rhi::BufferHandle camera_override = {}) const;
     struct MaterialBuffers { rhi::BufferHandle camera, instances, materials, lights, clusters, shadows, probes, cluster_probes, water, graph_properties, graph_globals; std::uint64_t store_offset = 0; bool store_only = false; };
-    void bind_material_buffers(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, const MaterialBuffers& buffers, std::uint8_t debug_group = kPassStages) const;
+    void bind_material_buffers(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, const MaterialBuffers& buffers, StageGroup debug_group = kPassStages) const;
     // A material draw's pipeline into an RGBA16F premultiplied texture: no depth, the material's colour factors with premultiplied alpha.
     [[nodiscard]] rhi::PipelineHandle target_pipeline(const Bucket& b, bool full_screen, rhi::Format format);
     std::map<std::pair<PipelineKey, std::pair<bool, rhi::Format>>, rhi::PipelineHandle> target_pipelines_;
@@ -3191,7 +3224,7 @@ private:
     [[nodiscard]] static const Shader* vertex_of(const MaterialStages& st, MaterialPass pass) noexcept;
     [[nodiscard]] bool fragment_ready(std::uint32_t program, MaterialStages& stages, MaterialPass pass);
     // Lit's per-draw material record in the low profile (`gMaterial`): the material's slot of the constant buffer
-    void bind_material_record(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, std::uint32_t material, std::uint8_t debug_group = kPassStages) const;
+    void bind_material_record(rhi::CommandList& list, std::uint32_t program, std::uint32_t variant, MaterialPass pass, std::uint32_t material, StageGroup debug_group = kPassStages) const;
     rhi::BufferHandle material_constants_;  // MaterialStore::constant_buffer of the frame (uploaded before recording)
     rhi::BindingKind record_kind_ = rhi::BindingKind::StorageBuffer;  // how the shaders read the light records (common.slang); the shadow-view records are a storage buffer in every profile
     // programs_: the kMaterialPrograms library programs, then one per shader graph shader name ("ShaderGraph:<hash>")
@@ -4692,7 +4725,7 @@ private:
     std::uint32_t bayer_index_ = 0, lod_blue_noise_index_ = 0;
     using DepthNormalsForm = std::tuple<std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t>;
     [[nodiscard]] DepthNormalsForm depth_normals_form_of(const DepthNormalsKey& dkey) const noexcept;
-    struct StagesOf { std::uint32_t variant = 0; std::uint8_t group = 0; };
+    struct StagesOf { std::uint32_t variant = 0; StageGroup group = 0; };
     [[nodiscard]] StagesOf depth_normals_stages(const Bucket& b, bool layers, bool plane) const noexcept;
     std::map<DepthNormalsForm, StagesOf> depth_normals_stages_;
     std::map<DepthNormalsForm, rhi::PipelineHandle> depth_normals_pipelines_;  // (program, depth_normals_variant, cull | 4 layers | 8 flipped | 16 plane, layout)

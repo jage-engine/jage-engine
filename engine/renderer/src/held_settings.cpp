@@ -319,6 +319,7 @@ void Renderer::ask_next_settings(const RenderSettings& settings, std::uint32_t c
         n.variant = (n.variant & ~(was & ~will)) | (will & ~was);
         if (reads_sun && (n.variant & kLitSunRead) == 0u) n.variant |= kLitSunRead;
         n.debug_group = stage_group(n.program, n.variant, n.transparent, next, next_samples);
+        if (fuller_first_) n.debug_group &= static_cast<StageGroup>(~kLightStages);
         if (frame_can_split_skin(next, next_samples) && bucket_skin_split_eligible(n)) { n.skin_split = skin = true; n.variant |= kLitSkinSplit; }
         const bool alone = n.transparent || material_is_after_depth_copy(n.transparent, n.queue) || (!independent_blend && form != kFormColor && bucket_needs_color_only(n));
         const PipelineKey key = pipeline_key(n, next_samples, alone && split && !temporal ? kFormColor : form, ldr, temporal);

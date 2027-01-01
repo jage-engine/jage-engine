@@ -8031,6 +8031,66 @@ derived ahead too), `a_frame_without_a_clipmap_draws_the_same_picture_with_and_w
 `a_switch_of_dynamic_gi_keeps_every_draw_while_the_other_forms_are_made`; and in `terrain.render.pack_fallback`
 `a_scene_draws_through_the_programs_with_or_without_the_clipmaps_lookup_that_the_pack_holds`.
 
+**The light forms.** A forward fragment also leaves out the light effects its world has none of. Three whole forms exist, and a frame
+draws in one of them:
+
+| Form | Left out | Drawn when the world has |
+|---|---|---|
+| Full | nothing | a planar probe, a lamp with a cookie or a light profile, or the settings trace reflections |
+| Sun | traced reflections, planar probes, cookies and profiles (`JAGE_PLAIN_LIGHTS`) | a directional light that throws a shadow, and none of the above |
+| Lean | those and the directional shadow (`JAGE_PLAIN_LIGHTS`, `JAGE_NO_SUN_SHADOW`) | none of it |
+
+`Renderer::world_light_stages` counts over the world and never over the view, so a turn of the camera changes no program. A second
+switch stands beside the three: where `shadows.penumbra` is `off`, the fragments compile with `JAGE_NO_PENUMBRA` and hold no penumbra
+search. Each form draws the picture of Full to the byte. The programs with a form are those of the clipmap's, and the bounce form.
+The gain is the size of the program. On some graphics chips it is a cliff: with the same code cut out by hand the forward pass of a
+scene of shader graphs fell from 20 to 7.5 ms on the Radeon of a Ryzen 5 7430U (Direct3D 12, 1280 x 800), and each part alone saved
+next to nothing.
+
+**What a build holds.** The census takes the leanest form the content reaches. `scan_census_content` reads the scenes, prefabs,
+overrides, animated paths and sources: a planar probe, a cookie or a profile anywhere, a directional light that can throw a shadow, code
+that names one of them, and code that sets a quality key it does not write out (`Quality.Set(key, value)`), which can be any. Content the
+scan cannot read, as a native module, can do all of it. So a build holds:
+
+| Content | Forms |
+|---|---|
+| no light effect | Sun or Lean: as many programs as one form needs |
+| a light effect, beside it a scene with a light and none of them, and nowhere a directional light that can throw a shadow | Full and Lean: twice the forward programs |
+| any other content with a light effect, and content the scan cannot read | Full: as many programs as one form needs |
+
+A second form is packed only where it is Lean, because its price is high and the gain is Lean's alone. Twice the forward programs make a
+build and a game's first start longer: with content the scan cannot read the co-op template lists 533 pipelines in the high tier, and
+two forms made them 820. On the Radeon above the same scene stayed at 21 to 22 ms where the code of the directional shadow was left in,
+so Sun beside Full would have that price and no gain measured. As the only form Sun costs nothing. Where the scan reads the content, the
+template lists 188 pipelines in the high tier and 146 in the low one, as many as without the light forms.
+
+Sun and Lean never stand side by side: one scene with a sun gives every scene Sun. A tier that traces reflections holds Full alone.
+Where the list holds Full alone every frame draws it, whatever the world holds, and asks for nothing else. The frames a
+build draws before its census take these forms too (`Renderer::set_content_forms`), so the list gets no program of a form it does not hold.
+
+A machine that compiles as it plays, as the editor, has no list: each frame asks the form of what its scene holds, and a scene whose sun
+stands in another scene and is not loaded yet asks Lean. What is derived ahead therefore holds every form from the content's fullest down
+to Lean (`renderer::census_every_scene`). Test: `derive_ahead.a_world_derived_ahead_opens_and_plays_without_a_derivation`.
+Each tier's census packs its own forms, and the list joins them. The list therefore records what the content holds, which is the same
+for every tier (`kEveryLightFeature`, `kPlainLightsFeature`, `kSunShadowFeature`, `kPenumbraSwitchFeature`), and the build, its check
+and the game's frames take the forms from that and the tier's settings. A game whose code can switch the penumbra holds it in every tier.
+
+**An effect that appears.** In a built game it is in the picture of the same frame. Where the list holds two forms, a surface first asks
+its Full form and draws in the leaner one only once Full is made (`Renderer::make_fuller_first`); so when a cookie, a mirror or the
+sun's shadow appears, every surface on the screen has the program that draws it, and no frame waits for a compile. A surface that comes
+into view later starts in Full in the same way. In the running editor no list stands behind the frames: when somebody adds the first
+such light, each surface keeps the form it had until the worker has made the fuller one, and for those frames the new effect is missing.
+A switch back to a leaner form shows the same picture throughout. A pack without the form a frame asks draws the fuller one and says
+nothing. One with a leaner form alone draws that one, and a Warning names what is missing.
+
+Checks: `compile.a_light_form_holds_no_code_of_the_effects_its_world_lacks`;
+`probes.the_census_content_scan_tells_the_light_effects_its_scenes_and_code_reach`;
+`lights.a_built_game_draws_a_cookie_and_a_mirror_in_the_frame_they_appear`; in `renderer.memory`
+`a_light_form_draws_the_picture_of_the_one_with_every_light_effect`, `a_built_game_draws_a_suns_shadow_in_the_frame_it_appears`,
+`a_light_effect_that_appears_keeps_every_draw_while_its_form_is_made`, `a_census_lists_the_light_forms_its_content_reaches`,
+`every_tier_of_a_built_game_asks_the_light_forms_its_own_census_packed` and
+`a_pack_without_the_light_form_of_a_frame_draws_the_fuller_one_or_names_the_loss`.
+
 **Direct light per cell.** `clipmap-direct` (`scene_clipmap_direct.slang` `csDirect`, RGBA16Float) holds
 the summed irradiance of the local lights in rgb and a code in alpha, bit 0 the
 sun reaching the origin and bits 1 to 10 the luminance-weighted mean direction towards those lights

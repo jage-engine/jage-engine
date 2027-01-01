@@ -654,6 +654,13 @@ rn::ShaderCensus listed_alone() {
     return census;
 }
 
+// The list as a build packs it, and what a built game tells its renderer of it: a frame draws the forms of the list alone.
+std::vector<std::uint8_t> list_of_build(const rn::Renderer& census) { return jage::rhi::pipeline_list_with_features(jage::rhi::recorded_pipelines(), census.census_listed_features()); }
+void take_forms(rn::Renderer& renderer, std::span<const std::uint8_t> list) {
+    std::vector<std::string> features;
+    if (jage::rhi::pipeline_list_features(list, features)) renderer.set_listed_forms(features);
+}
+
 // A native device that names each pipeline it makes and a census's list lacks: those a start that made the list ahead would still make in play.
 class ListedDevice final : public jage::rhi::testing::ForwardingDevice {
 public:
@@ -1229,6 +1236,298 @@ JAGE_TEST(memory, a_frame_without_a_clipmap_draws_the_same_picture_with_and_with
         std::printf("    the clipmap at %s: %zu of %zu values differ, by %d of 255 at most\n", std::string(rn::scene_clipmap_tier_name(kTiers[t])).c_str(), apart, with.size(), most);
         JAGE_CHECK(most <= 1);
     }
+}
+
+namespace {
+rn::StageGroup light_stages_of(const rn::Renderer& r) {
+    rn::StageGroup all = 0;
+    for (const rn::Bucket& b : r.buckets()) all = static_cast<rn::StageGroup>(all | (b.debug_group & (rn::kLightStages | rn::kNoPenumbraStages)));
+    return all;
+}
+}  // namespace
+
+// A light form leaves out what its world lacks: every byte of the picture is that of the form with every light effect, which a census that knows nothing of the content leaves the frames after it.
+JAGE_TEST(memory, a_light_form_draws_the_picture_of_the_one_with_every_light_effect) {
+    const jage::test::QuietDevices quiet;
+    for (const auto& [sun, penumbra] : {std::pair{true, true}, std::pair{true, false}, std::pair{false, true}, std::pair{false, false}}) {
+        std::vector<std::uint8_t> px[2];
+        for (const bool every : {false, true}) {
+            HeldScene held;
+            if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+            rn::Renderer& r = *held.env.renderer;
+            rn::RenderSettings s = rn::test_scene_settings();
+            if (!penumbra) s.shadow_penumbra = rn::ShadowPenumbraTier::Off;
+            std::string error;
+            JAGE_CHECK(rn::build_test_scene(r, held.world, held.ts, error));
+            rn::Light* const l = held.world.get<rn::Light>(held.ts.sun);
+            JAGE_CHECK(l != nullptr);
+            if (l == nullptr) return;
+            l->shadows = sun;
+            if (every) JAGE_CHECK(r.census(s, {}) > 0);
+            for (int k = 0; k < 3; ++k) JAGE_CHECK(r.render_to_image(held.world, s, px[every ? 1 : 0], error) && error.empty());
+            const rn::StageGroup asked = static_cast<rn::StageGroup>((sun ? rn::kPlainLightStages : rn::kLightStages) | (penumbra ? 0 : rn::kNoPenumbraStages));
+            JAGE_CHECK(r.stats().draws > 0 && light_stages_of(r) == (every ? 0 : asked));
+        }
+        std::size_t apart = 0;
+        JAGE_CHECK(px[0].size() == px[1].size() && !px[0].empty());
+        for (std::size_t i = 0; i < std::min(px[0].size(), px[1].size()); ++i) apart += px[0][i] != px[1][i] ? 1 : 0;
+        std::printf("    the sun %s a shadow, %s penumbra: %zu of %zu values differ\n", sun ? "throws" : "throws no", penumbra ? "with" : "without", apart, px[0].size());
+        JAGE_CHECK(apart == 0);
+    }
+}
+
+// A light effect that appears in a running game asks the fuller form: the frames until it is made draw every surface in the one they have, and none waits.
+JAGE_TEST(memory, a_light_effect_that_appears_keeps_every_draw_while_its_form_is_made) {
+    const jage::test::QuietDevices quiet;
+    HeldScene held;
+    if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+    rn::Renderer& r = *held.env.renderer;
+    const ShadowKeyErrors unlisted;
+    const rn::RenderSettings s = rn::test_scene_settings();
+    JAGE_CHECK(held.start(s));
+    rn::Light* const l = held.world.get<rn::Light>(held.ts.sun);
+    JAGE_CHECK(l != nullptr);
+    if (l == nullptr) return;
+    const std::uint32_t draws = r.stats().draws;
+    std::string error;
+    std::vector<std::uint8_t> px;
+    for (int turn = 0; turn < 3; ++turn) {
+        l->shadows = turn == 1;
+        const rn::StageGroup asked = turn == 1 ? rn::kPlainLightStages : rn::kLightStages;
+        const auto turned = [&] { return (light_stages_of(r) & rn::kLightStages) == asked; };
+        std::uint32_t least = 0xFFFFFFFFu, stand_ins = 0;
+        int frames = 0, former = 0;
+        for (bool more = true; more && error.empty(); more = r.step_threaded_pipelines(), ++frames) {
+            held.world.advance_tick();
+            if (!r.render_to_image(held.world, s, px, error)) break;
+            least = std::min(least, r.stats().draws);
+            stand_ins = std::max(stand_ins, r.stats().stand_in_draws);
+            former += turned() ? 0 : 1;
+        }
+        std::printf("    the sun's shadow %s: %d frames, %d of them with draws in the former form, at least %u of %u draws, at most %u stand-ins\n", turn == 1 ? "on" : "off", frames, former, least, draws, stand_ins);
+        JAGE_CHECK(error.empty() && least == draws && stand_ins == 0 && turned());
+        JAGE_CHECK(turn == 0 ? former > 0 : former == 0);  // both forms are there after the first switch
+    }
+    JAGE_CHECK(r.threaded_waits() == 0 && unlisted.count == 0);
+    r.set_threaded_pipelines(false);
+}
+
+// A build holds the leanest light form its content reaches, a second one only where that has no sun's shadow either, and its frames ask nothing else.
+JAGE_TEST(memory, a_census_lists_the_light_forms_its_content_reaches) {
+    const jage::test::QuietDevices quiet;
+    struct Case { const char* name; bool effects, sun, plain_scene; std::vector<std::string_view> features; };
+    const Case cases[] = {{"no effect, no sun", false, false, true, {rn::kPlainLightsFeature}},
+                          {"a sun", false, true, true, {rn::kPlainLightsFeature, rn::kSunShadowFeature}},
+                          {"effects in every scene", true, true, false, {rn::kEveryLightFeature}},
+                          {"effects in one scene of two", true, false, true, {rn::kEveryLightFeature, rn::kPlainLightsFeature}},
+                          {"effects in one scene of two and a sun", true, true, true, {rn::kEveryLightFeature}}};
+    for (const Case& c : cases) {
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        std::string error;
+        JAGE_CHECK(rn::build_test_scene(*held.env.renderer, held.world, held.ts, error));
+        rn::ShaderCensus census;
+        census.list_only = census.content_known = true;
+        census.content_components = {"Camera"};
+        census.light_effects = c.effects;
+        census.sun_shadow = c.sun;
+        census.plain_scene = c.plain_scene;
+        JAGE_CHECK(held.env.renderer->census(rn::test_scene_settings(), census) > 0);
+        std::vector<std::string> listed = held.env.renderer->census_listed_features();
+        std::erase_if(listed, [](const std::string& f) { return !f.starts_with("lights|"); });
+        std::printf("    %s: %zu light features\n", c.name, listed.size());
+        JAGE_CHECK(listed.size() == c.features.size());
+        for (const std::string_view f : c.features) JAGE_CHECK(std::ranges::find(listed, f) != listed.end());
+        if (!c.effects) continue;
+        // a game with that list and the frames a census run draws before it, in a scene with none of it
+        rn::Light* const sun = held.world.get<rn::Light>(held.ts.sun);
+        JAGE_CHECK(sun != nullptr);
+        if (sun == nullptr) return;
+        sun->shadows = false;
+        held.world.advance_tick();
+        const std::vector<std::string> other = listed.size() == 2 ? std::vector<std::string>{} : std::vector<std::string>{std::string(rn::kPlainLightsFeature)};
+        for (const bool before : {false, true}) {
+            held.env.renderer->set_listed_forms(before ? other : listed);
+            if (before) held.env.renderer->set_content_forms(census);
+            std::vector<std::uint8_t> px;
+            JAGE_CHECK(held.env.renderer->render_to_image(held.world, rn::test_scene_settings(), px, error));
+            const std::ptrdiff_t leaner = std::ranges::count_if(held.env.renderer->buckets(), [](const rn::Bucket& b) { return !b.undrawn && (b.debug_group & rn::kLightStages) != 0; });
+            std::printf("    its frame%s: %td of %zu draws in the leaner form\n", before ? " before the census" : "", leaner, held.env.renderer->buckets().size());
+            JAGE_CHECK((leaner > 0) == (listed.size() == 2));
+        }
+    }
+}
+
+namespace {
+// The keys and the texts of a request log's forward fragments of Lit
+std::map<std::string, std::string> lit_fragments(const std::string& log) {
+    std::map<std::string, std::string> out;
+    std::string text;
+    JAGE_CHECK(jage::platform::read_text(log, text));
+    for (std::size_t at = 0; at < text.size();) {
+        const std::size_t end = std::min(text.find('\n', at), text.size());
+        const std::string line = text.substr(at, end - at);
+        at = end + 1;
+        const std::size_t entry = line.find("\tfsLit<");
+        if (entry == std::string::npos || line.find("JAGE_FORWARD_COVERAGE=1") != std::string::npos || (std::strtoul(line.substr(entry + 7, 12).c_str(), nullptr, 10) & rn::kLitUnlit) != 0) continue;
+        out.emplace(line.substr(0, line.find('\t')), line);
+    }
+    return out;
+}
+}  // namespace
+
+// Bug: the list of a build joins its tiers' lists, and it named the forms a tier took: beside a tier with traced reflections the built game asked one without them for a form nobody had packed.
+JAGE_TEST(memory, every_tier_of_a_built_game_asks_the_light_forms_its_own_census_packed) {
+    const jage::test::QuietDevices quiet;
+    namespace sh = jage::shaders;
+    const jage::test::TempDir tmp("memory-light-tiers", false);
+    JAGE_CHECK(jage::platform::create_directories(tmp.path()));
+    struct Case { const char* name; bool effects, sun, switches; };
+    for (const Case& c : {Case{"no effect", false, true, false}, Case{"effects in one scene of two", true, false, false}, Case{"code that switches the penumbra", false, true, true}}) {
+        std::set<std::string> features;
+        std::map<std::string, std::string> keys[2][2];  // by the build and the built game, then by the tier
+        for (const int built : {0, 1}) for (const int tier : {0, 1}) {
+            HeldScene held;
+            if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+            rn::RenderSettings s = rn::test_scene_settings();
+            s.scene_hdr = true;
+            s.reflections = tier == 0 ? rn::ReflectionsTier::Full : rn::ReflectionsTier::Off;
+            s.shadow_penumbra = tier == 0 ? rn::ShadowPenumbraTier::High : rn::ShadowPenumbraTier::Off;
+            std::string error;
+            JAGE_CHECK(rn::build_test_scene(*held.env.renderer, held.world, held.ts, error));
+            rn::ShaderCensus census;
+            census.list_only = census.content_known = true;
+            census.content_components = {"Camera"};
+            census.light_effects = c.effects;
+            census.sun_shadow = c.sun;
+            census.plain_scene = true;
+            census.penumbra_switch = c.switches;
+            if (built != 0) census.held_groups = std::vector<std::string>(features.begin(), features.end());
+            const std::string log = jage::platform::join(tmp.path(), std::to_string(built) + std::to_string(tier) + ".txt");
+            sh::set_request_log(log);
+            JAGE_CHECK(held.env.renderer->census(s, census) > 0);
+            sh::set_request_log("");
+            for (const std::string& f : held.env.renderer->census_listed_features()) features.insert(f);
+            keys[built][tier] = lit_fragments(log);
+            (void)jage::platform::remove_file(log);
+        }
+        for (const int tier : {0, 1}) {
+            const auto with = [&](const char* define) { return std::ranges::count_if(keys[0][tier], [&](const auto& k) { return k.second.find(define) != std::string::npos; }); };
+            std::printf("    %s, %s: %zu fragments, %td with plain lights, %td without penumbra\n", c.name, tier == 0 ? "high" : "low", keys[0][tier].size(), with("JAGE_PLAIN_LIGHTS=1"), with("JAGE_NO_PENUMBRA=1"));
+            JAGE_CHECK(!keys[0][tier].empty() && keys[1][tier] == keys[0][tier]);
+            const std::ptrdiff_t all = std::ssize(keys[0][tier]);
+            JAGE_CHECK(with("JAGE_PLAIN_LIGHTS=1") == (tier == 0 ? 0 : c.effects ? all / 2 : all) && with("JAGE_NO_PENUMBRA=1") == (tier == 0 || c.switches ? 0 : all));
+        }
+    }
+}
+
+namespace {
+struct LackWarnings {
+    std::vector<std::string> lacks;
+    jage::core::DiagnosticSink previous = nullptr;
+    void* previous_user = nullptr;
+    LackWarnings() {
+        previous = jage::core::diagnostic_sink(&previous_user);
+        jage::core::set_diagnostic_sink(&LackWarnings::sink, this);
+    }
+    ~LackWarnings() { jage::core::set_diagnostic_sink(previous, previous_user); }
+    LackWarnings(const LackWarnings&) = delete;
+    LackWarnings& operator=(const LackWarnings&) = delete;
+    static void sink(const jage::core::Diagnostic& d, void* user) {
+        auto* self = static_cast<LackWarnings*>(user);
+        if (d.message.find("is not in the game's shader pack") != std::string_view::npos) self->lacks.emplace_back(d.message);
+        if (self->previous != nullptr) self->previous(d, self->previous_user);
+    }
+};
+}  // namespace
+
+// A pack without the light form of a frame draws the fuller one it holds and says nothing; one with a leaner form alone draws that one and names what is lost.
+JAGE_TEST(memory, a_pack_without_the_light_form_of_a_frame_draws_the_fuller_one_or_names_the_loss) {
+    const jage::test::QuietDevices quiet;
+    namespace sh = jage::shaders;
+    namespace p = jage::platform;
+    const std::string saved = sh::cache_directory();
+    for (const bool fuller : {true, false}) {
+        const jage::test::TempDir tmp("memory-light-pack", false);
+        const std::string pack = p::join(tmp.path(), "pack"), empty = p::join(tmp.path(), "empty");
+        JAGE_CHECK(p::create_directories(pack) && p::create_directories(empty));
+        std::vector<std::uint8_t> px[2];
+        const auto draw = [&](bool game) {
+            HeldScene held;
+            if (!held.env.ok()) return false;
+            rn::Renderer& r = *held.env.renderer;
+            const rn::RenderSettings s = rn::test_scene_settings();
+            std::string error;
+            bool ok = rn::build_test_scene(r, held.world, held.ts, error);
+            rn::Light* const sun = held.world.get<rn::Light>(held.ts.sun);
+            if (sun == nullptr) return false;
+            // the pack's frames draw the fullest form, or the one of a world without the sun's shadow
+            sun->shadows = fuller || game;
+            if (!game) r.set_listed_forms(std::vector<std::string>{std::string(fuller ? rn::kEveryLightFeature : rn::kPlainLightsFeature)});
+            for (int k = 0; k < 3; ++k) ok = r.render_to_image(held.world, s, px[game ? 1 : 0], error) && ok;
+            if (!error.empty()) std::printf("    %s\n", error.c_str());
+            return ok && r.stats().draws > 0;
+        };
+        sh::set_cache_directory(pack);
+        const bool made = draw(false);
+        sh::set_cache_directory(empty);
+        sh::set_precompiled_directory(pack);
+        sh::withhold_compiler();
+        std::size_t lacks = 0, named = 0;
+        bool drawn = false;
+        if (made) {
+            const LackWarnings warnings;
+            drawn = draw(true);
+            lacks = warnings.lacks.size();
+            named = static_cast<std::size_t>(std::ranges::count_if(warnings.lacks, [](const std::string& w) { return w.find("without the sun's shadow") != std::string::npos; }));
+        }
+        sh::withhold_compiler(false);
+        sh::set_precompiled_directory("");
+        sh::set_cache_directory(saved);
+        if (!jage::test::require_graphics_device(made, "renderer memory")) return;
+        std::printf("    the pack holds a %s form: %zu messages of lacking stages, %zu name the sun's shadow\n", fuller ? "fuller" : "leaner", lacks, named);
+        JAGE_CHECK(drawn && (fuller ? lacks == 0 && px[1] == px[0] : named > 0));
+    }
+}
+
+// Bug: where a build holds two light forms, the frames after a sun began to throw its shadow drew the surfaces without it until the worker had made their fuller form.
+JAGE_TEST(memory, a_built_game_draws_a_suns_shadow_in_the_frame_it_appears) {
+    const jage::test::QuietDevices quiet;
+    const ShadowKeyErrors unlisted;
+    for (const int steps : {2, 1000}) {  // while the scene's programs are in the making, and with every one made
+        HeldScene held;
+        if (!jage::test::require_graphics_device(held.env.ok(), "renderer memory")) return;
+        rn::Renderer& r = *held.env.renderer;
+        const rn::RenderSettings s = rn::test_scene_settings();
+        const std::string features[] = {std::string(rn::kEveryLightFeature), std::string(rn::kPlainLightsFeature)};
+        std::string error;
+        std::vector<std::uint8_t> px, shown;
+        JAGE_CHECK(rn::build_test_scene(r, held.world, held.ts, error));
+        rn::Light* const sun = held.world.get<rn::Light>(held.ts.sun);
+        JAGE_CHECK(sun != nullptr);
+        if (sun == nullptr) return;
+        for (int k = 0; k < (steps > 2 ? 3 : 0); ++k) JAGE_CHECK(r.render_to_image(held.world, s, px, error));  // the casters' programs, which no light form changes
+        r.set_listed_forms(features);
+        r.set_threaded_pipelines(true, 0, rn::Renderer::kWorkerSteps);
+        const auto drawn_leaner = [&] { return std::ranges::count_if(r.buckets(), [](const rn::Bucket& b) { return !b.undrawn && (b.debug_group & rn::kLightStages) != 0; }); };
+        sun->shadows = false;
+        int frames = 0;
+        for (bool more = true; more && frames < steps && error.empty(); more = r.step_threaded_pipelines(), ++frames) { held.world.advance_tick(); JAGE_CHECK(r.render_to_image(held.world, s, px, error)); }
+        const std::ptrdiff_t leaner = drawn_leaner();
+        sun->shadows = true;
+        std::ptrdiff_t worst = 0;
+        int after = 0;
+        for (bool more = true; more && error.empty(); more = r.step_threaded_pipelines(), ++after) {
+            held.world.advance_tick();
+            JAGE_CHECK(r.render_to_image(held.world, s, px, error));
+            worst = std::max(worst, drawn_leaner());
+            if (after == 0) shown = px;
+        }
+        std::printf("    after %d frames: %td draws in the leaner form, then %d frames with the shadow, at most %td of their draws without its code, the first %s the last\n", frames, leaner, after, worst, shown == px ? "is" : "is not");
+        JAGE_CHECK(error.empty() && worst == 0 && (steps == 2 || (leaner > 0 && shown == px)) && r.threaded_waits() == 0);
+        r.set_threaded_pipelines(false);
+    }
+    JAGE_CHECK(unlisted.count == 0);
 }
 
 // The built game's scan disagrees with the build in both directions, including a camera made in code.
@@ -2197,7 +2496,7 @@ JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_caste
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     // 2. Play run on a fresh device: replay list, then draw layout-0 and layout-1 alpha-clipped casters in a shadow cascade.
@@ -2208,6 +2507,7 @@ JAGE_TEST(memory, the_census_lists_shadow_clip_pipelines_for_alpha_clipped_caste
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         jage::ecs::World donor;
@@ -2311,7 +2611,7 @@ JAGE_TEST(memory, the_census_lists_impostor_shadow_pipelines_with_impostor_varia
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     // 2. Play run on a fresh device: replay list, then draw an impostor casting into a shadow cascade.
@@ -2322,6 +2622,7 @@ JAGE_TEST(memory, the_census_lists_impostor_shadow_pipelines_with_impostor_varia
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t replayed = r::replay_pipelines(*dev, list);
         JAGE_CHECK(replayed > 0);
         constexpr std::uint64_t kMesh = 7000, kMat = 7001;
@@ -2402,7 +2703,7 @@ JAGE_TEST(memory, the_census_lists_occlusion_prepass_pipelines_for_unseen_occlud
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2412,6 +2713,7 @@ JAGE_TEST(memory, the_census_lists_occlusion_prepass_pipelines_for_unseen_occlud
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t replayed = r::replay_pipelines(*dev, list);
         JAGE_CHECK(replayed > 0);
         const std::uint32_t mesh = renderer.meshes().add_primitive("occ-cube", rn::make_cube(1));
@@ -2481,7 +2783,7 @@ static void check_unseen_toon(float width, bool transparent) {
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2491,6 +2793,7 @@ static void check_unseen_toon(float width, bool transparent) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         const std::uint32_t mesh = renderer.meshes().add_primitive("toon-cube", rn::make_cube(1));
@@ -2558,7 +2861,7 @@ JAGE_TEST(memory, the_census_lists_motion_pipelines_for_unseen_materials_when_ve
         settings.forward_targets = rn::ForwardTargets::Motion;
         // Census directly without drawing a motion frame first; make_material_pipelines alone must list kFormMotion.
         JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2568,6 +2871,7 @@ JAGE_TEST(memory, the_census_lists_motion_pipelines_for_unseen_materials_when_ve
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t replayed = r::replay_pipelines(*dev, list);
         JAGE_CHECK(replayed > 0);
         const std::uint32_t mesh = renderer.meshes().add_primitive("mot-cube", rn::make_cube(1));
@@ -2642,7 +2946,7 @@ JAGE_TEST(memory, the_census_lists_depth_normals_layers_pipelines_for_unseen_mat
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2652,6 +2956,7 @@ JAGE_TEST(memory, the_census_lists_depth_normals_layers_pipelines_for_unseen_mat
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         rn::DecalSettings ds;
@@ -2732,7 +3037,7 @@ JAGE_TEST(memory, the_census_lists_material_pipelines_for_secondary_mesh_layouts
         std::vector<std::uint8_t> image;
         JAGE_CHECK(renderer.render_to_image(census_world, settings, image, error) && error.empty());
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2742,6 +3047,7 @@ JAGE_TEST(memory, the_census_lists_material_pipelines_for_secondary_mesh_layouts
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         const std::uint32_t lid = renderer.meshes().add_layout(make_packed_layout());
@@ -2804,7 +3110,7 @@ JAGE_TEST(memory, the_census_lists_decal_pipelines_for_dbuffer_and_screen_space)
             rn::RenderSettings settings = small_settings();
             settings.msaa = 4;
             JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-            list = r::recorded_pipelines();
+            list = list_of_build(renderer);
             r::record_pipelines(false);
         }
         {
@@ -2814,6 +3120,7 @@ JAGE_TEST(memory, the_census_lists_decal_pipelines_for_dbuffer_and_screen_space)
             rn::Renderer renderer(*dev);
             std::string error;
             JAGE_CHECK(renderer.init(error) && error.empty());
+            take_forms(renderer, list);
             const std::size_t replayed = r::replay_pipelines(*dev, list);
             JAGE_CHECK(replayed > 0);
             renderer.add_feature(std::make_unique<rn::DecalFeature>(ds));
@@ -2883,7 +3190,7 @@ JAGE_TEST(memory, the_census_lists_skinning_pipelines) {
         JAGE_CHECK(renderer.init(error) && error.empty());
         rn::RenderSettings settings = small_settings();
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -2893,6 +3200,7 @@ JAGE_TEST(memory, the_census_lists_skinning_pipelines) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         const jage::assets::MeshPrimitive cube = rn::make_cube(1);
@@ -3049,7 +3357,7 @@ JAGE_TEST(memory, the_census_lists_camera_background_and_skybox_pipelines) {
         settings.msaa = 4;
         settings.forward_targets = rn::ForwardTargets::Motion;
         JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -3059,6 +3367,7 @@ JAGE_TEST(memory, the_census_lists_camera_background_and_skybox_pipelines) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t replayed = r::replay_pipelines(*dev, list);
         JAGE_CHECK(replayed > 0);
         struct ClearBg { ~ClearBg() { rn::register_camera_background_source(nullptr); } } clear_bg;
@@ -3124,7 +3433,7 @@ JAGE_TEST(memory, the_census_lists_post_feature_and_ao_pipelines) {
         rn::RenderSettings settings = small_settings();
         settings.msaa = 4;
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -3134,6 +3443,7 @@ JAGE_TEST(memory, the_census_lists_post_feature_and_ao_pipelines) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         rn::AmbientOcclusionSettings ao;
@@ -3186,7 +3496,7 @@ JAGE_TEST(memory, the_census_lists_sky_table_clipmap_and_gpu_cull_pipelines) {
         settings.scene_clipmap = rn::SceneClipmapTier::Low;
         settings.dynamic_gi = true;
         JAGE_CHECK(renderer.census(settings, rn::ShaderCensus{}) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -3196,6 +3506,7 @@ JAGE_TEST(memory, the_census_lists_sky_table_clipmap_and_gpu_cull_pipelines) {
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t replayed = r::replay_pipelines(*dev, list);
         JAGE_CHECK(replayed > 0);
         const std::uint32_t mesh = renderer.meshes().add_primitive("cull-cube", rn::make_cube(1));
@@ -3264,7 +3575,7 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
         settings.msaa = census_msaa;
         settings.forward_targets = rn::ForwardTargets::Motion;
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
     {
@@ -3274,6 +3585,7 @@ JAGE_TEST(memory, the_census_lists_global_pipelines_for_every_supported_msaa_cou
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         const std::size_t listed = r::pipeline_list_size(list);
         JAGE_CHECK(listed > 0);
         renderer.add_feature(std::make_unique<rn::FullscreenFeature>(fsd));
@@ -3544,7 +3856,7 @@ JAGE_TEST(memory, census_texture_variant_flags_match_gpu_bind_and_fallback_textu
         const std::uint32_t want_bits = rn::kLitNormalMap | rn::kLitMaps | rn::kLitParallax | rn::kLitDetail;
         JAGE_CHECK((census_bits & want_bits) == want_bits);
         JAGE_CHECK(renderer.census(small_settings(), listed_alone()) > 0);
-        recorded = r::recorded_pipelines();
+        recorded = list_of_build(renderer);
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
@@ -3555,6 +3867,7 @@ JAGE_TEST(memory, census_texture_variant_flags_match_gpu_bind_and_fallback_textu
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, recorded);
         const std::size_t listed = r::pipeline_list_size(recorded);
         JAGE_CHECK(listed > 0);
         std::vector<std::string> issues;
@@ -3621,7 +3934,7 @@ JAGE_TEST(memory, set_census_material_layouts_governs_census_and_creation_checks
         renderer.set_census_material_layouts(mat0, only0);
         renderer.set_census_material_layouts(mat1, both);
         JAGE_CHECK(renderer.census(small_settings(), listed_alone()) > 0);
-        recorded = r::recorded_pipelines();
+        recorded = list_of_build(renderer);
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
@@ -3632,6 +3945,7 @@ JAGE_TEST(memory, set_census_material_layouts_governs_census_and_creation_checks
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, recorded);
         const std::size_t listed = r::pipeline_list_size(recorded);
         JAGE_CHECK(listed > 0);
         const std::uint32_t layout1 = renderer.meshes().add_layout(make_packed_layout());
@@ -4141,7 +4455,7 @@ JAGE_TEST(memory, skin_split_targets_memory_at_medium_and_high_across_1x_and_4x_
             cs.msaa = 4;
             cs.skin_scatter = rn::SkinScatterTier::High;
             JAGE_CHECK(cr.census(cs, listed_alone()) > 0);
-            list = r::recorded_pipelines();
+            list = list_of_build(cr);
             r::record_pipelines(false);
         }
         const std::unique_ptr<ListedDevice> pdev = ListedDevice::create("renderer-skin-play", list);
@@ -4149,6 +4463,7 @@ JAGE_TEST(memory, skin_split_targets_memory_at_medium_and_high_across_1x_and_4x_
         rn::Renderer pr(*pdev);
         JAGE_CHECK(pr.init(error) && error.empty());
         JAGE_CHECK(r::pipeline_list_size(list) > 0);
+        take_forms(pr, list);
         pr.bind_mesh(6100, pr.meshes().add_primitive("mem-skin-sphere", rn::make_sphere(0.4f, 24, 16)));
         pr.materials().bind_diffusion_profile("profiles/mem-warm.diffusion.json", first, &pr.textures());
         pr.bind_material(6102, rn::add_material_asset(pr.materials(), pr.textures(), "mem-skin-warm", skin_warm, {}, issues));
@@ -4344,7 +4659,7 @@ JAGE_TEST(memory, point_light_in_play_uses_gpu_cluster_cull_and_reuses_buffers) 
         census.content_known = true;  // of a game that has what the frame draws, no other content's pipelines
         census.content_components = {"Camera", "Light", "MeshRenderer"};
         JAGE_CHECK(renderer.census(settings, census) > 0);
-        list = r::recorded_pipelines();
+        list = list_of_build(renderer);
         r::record_pipelines(false);
     }
 
@@ -4356,6 +4671,7 @@ JAGE_TEST(memory, point_light_in_play_uses_gpu_cluster_cull_and_reuses_buffers) 
         ClusterCountDevice dev(*raw);
         rn::Renderer renderer(dev);
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, list);
         JAGE_CHECK(r::replay_pipelines(dev, list) > 0);
         jage::ecs::World world;
         JAGE_CHECK(build_sun_only_scene(renderer, world, error));
@@ -4674,7 +4990,7 @@ JAGE_TEST(memory, a_graph_materials_second_variant_reuses_stages_and_skips_shado
         (void)renderer.materials().add("mem/terrain-holes", ter_rec, std::string(rn::kTerrainHolesShader), false, true);
         JAGE_CHECK(issues.empty());
         JAGE_CHECK(renderer.census(settings, listed_alone()) > 0);
-        recorded = r::recorded_pipelines();
+        recorded = list_of_build(renderer);
         r::record_pipelines(false);
         JAGE_CHECK(!recorded.empty());
     }
@@ -4685,6 +5001,7 @@ JAGE_TEST(memory, a_graph_materials_second_variant_reuses_stages_and_skips_shado
         rn::Renderer renderer(*dev);
         std::string error;
         JAGE_CHECK(renderer.init(error) && error.empty());
+        take_forms(renderer, recorded);
         const std::size_t replayed = r::replay_pipelines(*dev, recorded);
         JAGE_CHECK(replayed > 0);
 

@@ -110,6 +110,41 @@ JAGE_TEST(lights, a_kind_word_names_its_second_record_and_stays_the_kind) {
     JAGE_CHECK(rn::kLightTableRecords / rn::kLightFunctionSteps < 0.5f);
 }
 
+// Bug: where a build holds two light forms, a new cookie or mirror was missing in the frames until the worker had made the fuller form of every surface.
+JAGE_TEST(lights, a_built_game_draws_a_cookie_and_a_mirror_in_the_frame_they_appear) {
+    if (native() == nullptr) return;
+    const std::string features[] = {std::string(rn::kEveryLightFeature), std::string(rn::kPlainLightsFeature)};
+    std::vector<float> with, without;
+    {
+        Stage s;
+        JAGE_CHECK(s.draw());
+        without = s.px;
+        s.of<rn::Light>(s.room.lamp).cookie.id = kQuadrants;
+        JAGE_CHECK(s.draw());
+        with = s.px;
+    }
+    for (const bool mirror : {false, true}) {
+        Stage s;
+        rn::Renderer& r = *s.renderer;
+        r.set_listed_forms(features);
+        r.set_threaded_pipelines(true, 0, rn::Renderer::kWorkerSteps);
+        const auto leaner = [&] { return std::ranges::count_if(r.buckets(), [](const rn::Bucket& b) { return !b.undrawn && (b.debug_group & rn::kLightStages) != 0; }); };
+        int frames = 0;
+        do { JAGE_CHECK(s.draw()); ++frames; } while (r.step_threaded_pipelines());
+        const std::ptrdiff_t before = leaner();
+        JAGE_CHECK(before > 0 && s.px == without);
+        if (mirror) (void)s.world.create<jage::scene::Transform, rn::PlanarReflectionProbe>();
+        else s.of<rn::Light>(s.room.lamp).cookie.id = kQuadrants;
+        s.world.advance_tick();
+        JAGE_CHECK(s.draw());
+        const std::ptrdiff_t after = leaner();
+        std::printf("    a %s after %d frames: %td draws in the leaner form before it, %td in its first frame\n", mirror ? "mirror" : "cookie", frames, before, after);
+        JAGE_CHECK(after == 0 && (mirror || s.px == with) && r.threaded_waits() == 0);
+        r.set_threaded_pipelines(false);
+    }
+    JAGE_CHECK(with != without);
+}
+
 JAGE_TEST(lights, a_cookie_masks_the_cone_by_its_quarters_and_turns_with_the_light) {
     if (native() == nullptr) return;
     Stage s;

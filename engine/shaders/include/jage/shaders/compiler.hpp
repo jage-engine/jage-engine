@@ -124,7 +124,7 @@ struct CompileRequest {
     Stage stage = Stage::Vertex;
     Target target = Target::Spirv;
     std::vector<std::string> defines;   // "NAME" or "NAME=VALUE"
-    std::vector<std::vector<std::string>> other_forms;  // the defines a pack may hold in place of these, eight at most: a miss that finds one is no missing shader
+    std::vector<std::vector<std::string>> other_forms;  // the defines a pack may hold in place of these, 32 at most: a miss that finds one is no missing shader
     std::vector<std::string> search_paths;
     std::string profile;                // the platform profile whose rules apply; empty: default_profile()
     bool debug_info = false;
@@ -177,7 +177,7 @@ struct CompileResult {
     std::uint64_t key = 0;              // the derivation key
     bool from_cache = false;
     bool from_shared = false;           // this request took the entry from the shared cache (jage/shaders/shared_cache.hpp); from_cache is set as well
-    std::uint8_t other_forms = 0;       // missing, and the pack holds these of CompileRequest::other_forms, a bit each
+    std::uint32_t other_forms = 0;      // missing, and the pack holds these of CompileRequest::other_forms, a bit each
     bool left_out = false;              // the batch ended before it (compile_batch's go_on)
     bool missing = false;               // a program without the compiler holds no entry for the request; reported once per key
 };
