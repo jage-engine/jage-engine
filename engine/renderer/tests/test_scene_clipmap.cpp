@@ -1099,7 +1099,7 @@ struct SphereScene {
     std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("clipmap-sphere", true);
     std::unique_ptr<rn::Renderer> renderer;
     jage::ecs::World world;
-    jage::ecs::Entity sphere, camera;
+    jage::ecs::Entity sphere, camera, environment;
     rn::RenderSettings settings = rn::test_scene_settings();
     std::string error;
     std::vector<float> pixels;
@@ -1136,7 +1136,7 @@ struct SphereScene {
         sphere = place(72000, sphere_mesh, sphere_material, {0, 0.75f, 0}, {1, 1, 1});
         place(72002, ground_mesh, material, {0, -thickness / 2, 0}, {width, thickness, width});
 
-        const jage::ecs::Entity environment = world.create<rn::Environment>();
+        environment = world.create<rn::Environment>();
         rn::Environment* env = world.get<rn::Environment>(environment);
         env->dynamic_gi = true;
         env->ambient_mode = rn::AmbientMode::Skybox;
@@ -1596,6 +1596,9 @@ JAGE_TEST(clipmapgpu, brushed_metal_under_a_roof_has_no_streaks_where_its_mirror
     for (const bool closed : {false, true}) {
         MirrorScene s({{-0.24f, 2.5f, -0.24f, 4.24f, 2.74f, 3.24f}, {-0.24f, 0, -0.24f, 0, 2.5f, 3.24f}, {4, 0, -0.24f, 4.24f, 2.5f, 3.24f}, {0, 0, -0.24f, 4, 2.5f, 0}, {0, closed ? 0.0f : 40.0f, 3, 4, closed ? 2.5f : 40.1f, 3.24f}}, {2, 1.6f, 2.7f}, -0.3f, 75);
         if (!s.ok) return;
+        // an even sky: no roughness blurs it, so what differs is the share
+        s.world.get<rn::Environment>(s.environment)->skybox.id = 0;
+        s.world.get<rn::Camera>(s.camera)->clear_color = {1, 1, 1, 1};
         const MirrorScene::V eye = {2, 1.6f, 2.7f};
         for (const rn::SceneClipmapTier tier : s.tiers()) {
             std::vector<float> rough, smooth;
@@ -1676,6 +1679,70 @@ JAGE_TEST(clipmapgpu, the_lower_half_of_a_metal_ball_mirrors_the_ground_in_the_a
             }
             std::printf("    %.0f m up, %s tier: %u points mirror the ground, %u a tenth off the map's, least %.4f\n", static_cast<double>(up), std::string(rn::scene_clipmap_tier_name(tier)).c_str(), counted, off, static_cast<double>(least));
             JAGE_CHECK(counted > 1000 && off == 0);
+        }
+    }
+}
+
+// Bug: what the light cells found in the way of a mirrored ray gave it no light, so metal under a roof mirrored a light wall as black.
+JAGE_TEST(clipmapgpu, metal_under_a_roof_shows_the_light_of_the_wall_it_mirrors) {
+    Jobs jobs;
+    constexpr MirrorScene::V kEye = {2, 1.6f, 2.7f};
+    constexpr std::array<float, 6> kPlate = {0, 0.5f, 0.1f, 0.03f, 2.2f, 1.8f};
+    std::array<float, 2> open_wall = {};
+    for (const bool closed : {false, true}) {
+        MirrorScene s({{-0.24f, 2.5f, -0.24f, 4.24f, 2.74f, 3.24f}, {-0.24f, 0, -0.24f, 0, 2.5f, 3.24f}, {4, 0, -0.24f, 4.24f, 2.5f, 3.24f}, {0, 0, -0.24f, 4, 2.5f, 0}, {0, closed ? 0.0f : 40.0f, 3, 4, closed ? 2.5f : 40.1f, 3.24f}}, kEye, 0, 110);
+        if (!s.ok) return;
+        rn::GpuMaterial metal;
+        metal.sampler = s.renderer->textures().sampler();
+        metal.metallic = 1;
+        metal.smoothness = 0.9f;
+        metal.flags = rn::kSpecularHighlightsOff;
+        s.renderer->bind_material(72005, s.renderer->materials().add("clipmap-plate/metal", metal, "Lit", false, false));
+        const jage::ecs::Entity plate = s.world.create<jage::scene::Transform, rn::MeshRenderer>();
+        jage::scene::Transform* placed = s.world.get<jage::scene::Transform>(plate);
+        placed->position = {(kPlate[0] + kPlate[3]) / 2, (kPlate[1] + kPlate[4]) / 2, (kPlate[2] + kPlate[5]) / 2};
+        placed->scale = {kPlate[3] - kPlate[0], kPlate[4] - kPlate[1], kPlate[5] - kPlate[2]};
+        rn::MeshRenderer* drawn = s.world.get<rn::MeshRenderer>(plate);
+        drawn->mesh.id = 72002;
+        drawn->material.id = 72005;
+        s.walls.push_back(kPlate);
+        const float focal = 128 / std::tan(s.world.get<rn::Camera>(s.camera)->fov * 0.0087266f);
+        for (std::size_t t = 0; t < s.tiers().size(); ++t) {
+            const rn::SceneClipmapTier tier = s.tiers()[t];
+            if (!s.settle_and_draw(tier)) return;
+            // the plate's pixels whose mirrored ray meets the back wall, and that wall's light where the picture shows the place
+            float metal_light = 0, wall_light = 0, brightest = 0;
+            std::vector<float> parts;
+            for (std::size_t i = 0; i < std::size_t{256} * 256; ++i) {
+                MirrorScene::V d = s.ray(i % 256, i / 256), at, hit;
+                int axis = 0;
+                const float away = s.meets(kEye, d, axis);
+                for (std::size_t k = 0; k < 3; ++k) at[k] = kEye[k] + d[k] * away;
+                if (axis != 0 || at[0] > 0.1f || at[1] < kPlate[1] || at[1] > kPlate[4] || at[2] < kPlate[2] || at[2] > kPlate[5]) continue;
+                d[0] *= -1;
+                const float on = s.meets(at, d, axis);
+                if (on <= 0 || axis != 2) continue;
+                for (std::size_t k = 0; k < 3; ++k) hit[k] = at[k] + d[k] * on;
+                const float ahead = focal / (kEye[2] - hit[2]), x = 127.5f + (hit[0] - kEye[0]) * ahead, y = 127.5f - (hit[1] - kEye[1]) * ahead;
+                if (hit[2] > 0.01f || x < 1 || y < 1 || x > 254 || y > 254) continue;
+                const float wall = s.value(static_cast<std::size_t>(y + 0.5f) * 256 + static_cast<std::size_t>(x + 0.5f)), plate_light = s.value(i);
+                metal_light += plate_light;
+                wall_light += wall;
+                brightest = std::max(brightest, plate_light);
+                parts.push_back(plate_light / std::max(wall, 1e-9f));
+            }
+            JAGE_CHECK(parts.size() > 2000);
+            if (parts.size() <= 2000) continue;
+            std::sort(parts.begin(), parts.end());
+            const float count = static_cast<float>(parts.size()), mean = metal_light / std::max(wall_light, 1e-9f), darkest = parts[parts.size() / 10];
+            const std::string name(rn::scene_clipmap_tier_name(tier));
+            std::printf("    %s, %s tier: the wall %.5f, the metal that mirrors it %.5f at %zu points, %.3f of it, a tenth of them under %.3f and a tenth over %.3f, brightest %.5f\n", closed ? "closed room" : "open side", name.c_str(), static_cast<double>(wall_light / count),
+                        static_cast<double>(metal_light / count), parts.size(), static_cast<double>(mean), static_cast<double>(darkest), static_cast<double>(parts[parts.size() * 9 / 10]), static_cast<double>(brightest));
+            if (closed) JAGE_CHECK(brightest < 0.01f * open_wall[t]);
+            else {
+                open_wall[t] = wall_light / count;
+                JAGE_CHECK(mean > 1.0f / 3 && mean < 1.5f && darkest > 0.2f);
+            }
         }
     }
 }

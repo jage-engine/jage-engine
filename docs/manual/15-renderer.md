@@ -6998,6 +6998,8 @@ black. Where the light of the blocker comes from depends on what a frame knows o
 | neither | half of the diffuse light at the point: a surface of reflectance 0.5 under the light the point itself gets |
 | no ambient occlusion (tier `low`) | nothing is taken: the probe or the sky answers for the whole lobe |
 
+What the light cells find blocked some metres away shows the light of the third row, whether or not the ambient occlusion is on (section "What a mirror shows of the sky map").
+
 The two in the middle are scaled by `0.5 + 0.5 V`, since a blocker close to the point is shaded by it, and by the
 fade of the section below, so nothing shines from under a surface. The weights were chosen against paths traced through
 eight arrangements of one reflectance under an even sky (a round bar 2, 3 and 5 cm before a wall, a ball on the ground and
@@ -8543,13 +8545,26 @@ terrain, graphs). It answers from the L1 alone, for a ray `r`, a normal `n` and 
    0.98 of the ray, at 0.5 0.77, at 1 it is two thirds of the normal, the cosine lobe's mean, so a fully rough surface asks what the
    diffuse term asks. The sky's part is `V = 0.282 L0 + 0.489 dot(L1, m)`. It is one value of one direction and is clamped once at the end. Two clamped values mixed by the roughness draw the
    roughness map wherever the ray is blocked: the ray gives 0 there and the rest is the diffuse share times the roughness, 11 times brighter at smoothness 0.78 than at 0.98.
-2. Under the horizon the map shows the ground, lit by a whole sky. What the place gets of the sky says how bright its ground is: `G`, the diffuse share of an upward face over
-   `0.5 + 0.5 max(n.y, 0)`, at most 1. `G^2` weighs the ground's part `D = acos(n.y) / 2 pi + 0.375 dot(n - up, m)`, which is what an L1 holds of the lune between the surface and the horizon.
+2. Under the horizon the map shows the ground, lit by a whole sky. What the place gets of the sky says how bright its ground is: `G`, the diffuse share of an upward face times
+   `2 - n.y`, at most 1. `G^2` weighs the ground's part `D = acos(n.y) / 2 pi + 0.375 dot(n - up, m)`, which is what an L1 holds of the lune between the surface and the horizon.
    The square keeps the ground of a half-dark place from shining in a mirror.
 3. An L1 of an open half space gives `F = 0.5 + 0.75 dot(n, m)` and no more, 0.5 at a grazing ray, though nothing is in the way. The share is `saturate((V + G^2 D) / min(F, 1))`.
 
 In the open `V + D` is `F`, so every surface mirrors all of the map at every angle, inside the cells and behind them, and no line crosses the ground where the
-coarsest level ends. In a closed room all parts are 0. The shader's polynomial for `acos` is within 0.006 of it for a surface that looks level or up and within 0.042 for one that looks down.
+coarsest level ends. In a closed room all parts are 0. Every glossy pixel pays for this, so the shader has no root and no division: a cubic stands for `acos(n.y) / 2 pi`
+(between 0.008 under it and 0.023 over it) and a square for `1 / min(F, 1)` (between 0.3 percent under it and 2.8 percent over it). Both lean upwards, where the clamp at 1 takes what is too much in the open.
+`V` is mixed from the diffuse share and the value along the ray: that is the value along `m` while the diffuse share lies between 0 and 1, and the ray's value is not clamped before the mix.
+
+**What stands in the way shows its light.** The rest of the share, `1 - share`, is what the cells found blocked, a wall or a ceiling some metres away. It shows the light round the point: half of the
+diffuse light there (the second number of `clipmap_reflection_visibility`, and the last lines of `glossy_environment_reflection_selected` in `lighting.slang`), the value the ambient occlusion gives a blocker a few centimetres away
+(section "Ambient occlusion"). A metal has no diffuse light of its own, so without it a plate in a carport mirrors a white wall as black.
+
+- It fills only what no reflection probe covers, and the sky map, the probes and this light share one whole. The ambient occlusion then takes its part of that sum and the traced reflections theirs, so nothing counts twice.
+- In the open the share is 1 and nothing is added: the ground's light is in the lower half of the sky map already. In a dark room the diffuse light is 0, and a mirror there stays dark.
+- Water and wet rock take it from the light on a level surface.
+- It is one light for every direction. A mirror shows how light the place is, not where the wall ends, and a wall the sun lights is brighter than its mirror image unless the cells carry bounced light. Traced reflections and probes show the wall itself.
+- Without dynamic GI nothing is added. The share there is a rule for an open place and says nothing about what stands near; under an overcast sky (the CIE's, three times as bright at the zenith as at the horizon) half of the
+  diffuse light would make level ground brighter than the sky it mirrors.
 
 Against traced rays (the mean share of the map, at roughness 0.1 on High; a ray that meets the ground counts what the ground there sees of the sky):
 
@@ -8562,16 +8577,17 @@ Against traced rays (the mean share of the map, at roughness 0.1 on High; a ray 
 | closed room | 0.00 | 0.00 | 0.00 |
 | room with an open door, blocked rays on the floor | 0.00 | 0.02 | 0.02 |
 | under a ceiling, one side open, blocked rays on the floor | 0.00 | 0.10 | 0.11 |
-| floor under a roof on posts, blocked rays | 0.01 | 0.46 | 0.46 |
+| floor under a roof on posts, blocked rays | 0.01 | 0.46 | 0.47 |
 | street, blocked rays on a wall | 0.02 | 0.30 | 0.52 |
 
 The last rows show the limit: four numbers do not know where the gap in a half-open place is, so a mirror there shows sky where the ray meets a wall. A mirror on the wall of a
 street shows more of it than before, most near the roof's edge. Traced reflections and local probes answer such rays from what is there. Where the ray is blocked, smoothness 0.78 and 0.98 lie
-within a tenth of each other (27 of 2413 points under ceilings and in rooms do not, by at most 0.011 in the share).
+within a tenth of each other (28 of 2422 points under ceilings and in rooms do not, by at most 0.013 in the share).
 
 Tests: `clipmapgpu.brushed_metal_under_a_roof_has_no_streaks_where_its_mirrored_ray_is_blocked`,
-`clipmapgpu.smooth_ground_mirrors_the_whole_open_sky_inside_the_light_cells_and_behind_them` and
-`clipmapgpu.the_lower_half_of_a_metal_ball_mirrors_the_ground_in_the_air_and_at_rest`.
+`clipmapgpu.smooth_ground_mirrors_the_whole_open_sky_inside_the_light_cells_and_behind_them`,
+`clipmapgpu.the_lower_half_of_a_metal_ball_mirrors_the_ground_in_the_air_and_at_rest` and
+`clipmapgpu.metal_under_a_roof_shows_the_light_of_the_wall_it_mirrors`.
 
 **Water.** Its surface multiplies the mirrored sky by `clipmap_mirror_visibility`: the same share on the level plane `(0, 1, 0)`, whatever the waves do to the normal,
 so a lake under the open sky mirrors all of it on both sides of the coarsest level's outer

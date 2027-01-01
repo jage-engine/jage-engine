@@ -1902,7 +1902,7 @@ float3 indirect_lit<let Coat : bool>(Surface s, float3 irradiance, float3 reflec
 // source: unity2026-probes, own, manual 15 "Reflection probes"
 public float3 glossy_environment_reflection(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float sky_visibility) {
     float3 beside = float3(0.0);
-    return glossy_environment_reflection_selected<true>(r, position, perceptual_roughness, pixel, view_depth, probe, sky_visibility, beside);
+    return glossy_environment_reflection_selected<true>(r, position, perceptual_roughness, pixel, view_depth, probe, float2(sky_visibility, 0.0), beside);
 }
 
 // Debug view 31 lights a neutral dielectric, which neither the trace nor a mirror answers for
@@ -1949,23 +1949,24 @@ float4 traced_reflection(Surface s, float2 pixel, float view_depth) {
 // source: unity2026-probes, own, manual 15 "Reflection probes"
 public void glossy_reflections<let Blending : bool, let Coat : bool>(Surface s, float3 irradiance, float3 r, float4 sky, float2 pixel, float view_depth, uint probe, bool coat, bool occluded, out float3 base, out float3 over) {
     base = float3(0.0, 0.0, 0.0);
-    over = base;
 #if JAGE_TRACED_REFLECTIONS
     float4 traced = traced_reflection(s, pixel, view_depth);
     if (occluded) traced.rgb *= s.occlusion;
 #endif
-    uint lobes = Coat && coat ? 2u : 1u;
-    for (uint k = 0u; k < lobes; ++k) {
-        float rough = !Coat || k == 0u ? s.perceptual_roughness : s.coat_perceptual_roughness;
+    const uint lobes = Coat ? 1u + uint(coat) : 1u;
+    uint k = 0u;
+    do {
+        float rough = Coat ? select(k == 0u, s.perceptual_roughness, s.coat_perceptual_roughness) : s.perceptual_roughness;
         float3 beside = irradiance * kBlockerReflectance;
-        float3 g = glossy_environment_reflection_selected<Blending>(r, s.position, rough, pixel, view_depth, probe, clipmap_reflection_visibility(sky, r, s.normal, rough), beside);
+        const float2 share = clipmap_reflection_visibility(sky, r, s.normal, rough);
+        float3 g = glossy_environment_reflection_selected<Blending>(r, s.position, rough, pixel, view_depth, probe, share, beside);
         if (occluded) g = occluded_reflection(s, g, beside);
 #if JAGE_TRACED_REFLECTIONS
-        if (traced.a > 0.0 && k + 1u == lobes) g = g * (1.0 - traced.a) + traced.rgb;
+        if (traced.a > 0.0 && (!Coat || k + 1u == lobes)) g = g * (1.0 - traced.a) + traced.rgb;
 #endif
         if (k == 0u) base = g;
         over = g;
-    }
+    } while (Coat && ++k < lobes);
 }
 
 // the uber path's indirect light: every term evaluated, then selected (manual 15, Metal's shader validation)
@@ -2460,11 +2461,11 @@ public float3 water_probe_reflection(float3 sky, float3 r, float3 position, floa
     return reflection;
 }
 
-// the glossy reflection along r from the frame's source: the cluster's probes up to kProbeCoverage and the environment for the rest,
-// else the renderer's probe (index plus one) unweighted, else the environment through the sky visibility; `Blending` false compiles the probe loop out
+// the glossy reflection along r: the cluster's probes up to kProbeCoverage, else the renderer's probe (index plus one) unweighted; the rest from the environment
+// through `share.x` and from `beside`, the light round the point, through `share.y`; `Blending` false compiles the probe loop out
 
 // source: unity2026-probes, own, manual 15 "Reflection probes"
-public float3 glossy_environment_reflection_selected<let Blending : bool>(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float sky_visibility, inout float3 beside) {
+public float3 glossy_environment_reflection_selected<let Blending : bool>(float3 r, float3 position, float perceptual_roughness, float2 pixel, float view_depth, uint probe, float2 share, inout float3 beside) {
     float mip = roughness_to_mip(perceptual_roughness);
     float3 reflection = float3(0.0, 0.0, 0.0);
     float covered = 0.0;
@@ -2495,9 +2496,11 @@ public float3 glossy_environment_reflection_selected<let Blending : bool>(float3
         covered = probe_share(probe_of(index).position);
         reflection = sample_probe_at(index, probe_lookup_at(index, r, probe_eval_point_at(index, position)), mip) * covered;
     }
-    beside = reflection + beside * (1.0 - covered);  // the light of what stands near: the probes' where they cover the point
-    if (covered < kProbeCoverage) reflection += environment_reflection(r, perceptual_roughness) * (sky_visibility * (1.0 - covered));
-    return reflection;
+    const float rest = 1.0 - covered;
+    const float3 around = beside * rest;
+    beside = reflection + around;  // the light of what stands near: the probes' where they cover the point
+    if (covered < kProbeCoverage) reflection += environment_reflection(r, perceptual_roughness) * (share.x * rest);
+    return reflection + around * share.y;
 }
 
 // the specialised variants' indirect light: `baked` the SH term they chose, the reflection only where they carry it

@@ -627,7 +627,8 @@ float4 shade<K : IWaterVariant>(VSOut i, out ShownBed bed) {
     // the reflection (manual 37): the sky over its map's ground, the nearest probe over it, the screen's where its ray hit
     float3 R = reflect(-V, N);
     float3 lifted = normalize(float3(R.x, max(abs(R.y), lowest_mirrored_sky(roughness)), R.z));
-    float3 sky = environment_reflection(lifted, roughness) * clipmap_mirror_visibility(sky_l1, lifted, N, m.p0.x, kind == 0u || gWater.water_surface.z > 1.5);
+    const float2 shares = clipmap_mirror_visibility(sky_l1, lifted, N, m.p0.x, kind == 0u || gWater.water_surface.z > 1.5);
+    float3 sky = environment_reflection(lifted, roughness) * shares.x + ambient * (kBlockerReflectance * shares.y);
     float3 reflection = water_probe_reflection(sky, normalize(float3(R.x, abs(R.y), R.z)), i.world_position, roughness, pixel, i.view_depth);
     float4 hit = float4(0.0, 0.0, 0.0, 0.0);
     if (gWater.water_reflection.z != 0u && gWater.water_reflection.x != 0u) {

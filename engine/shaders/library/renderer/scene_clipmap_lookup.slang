@@ -466,21 +466,21 @@ public float clipmap_diffuse_visibility(float4 l1, float3 n) {
     if (!clipmap_answers()) return select(clipmap_no_gi_hemisphere(), lerp(0.12, 1.0, saturate(0.5 + 0.5 * n.y)), 1.0);
     return saturate(0.2820948 * l1.x + 0.3257350 * dot(l1.yzw, n));
 }
-// The share of the sky map a mirror with the normal `n` shows along `r`: 1 in the open, and under the horizon what the ground gets of the sky (without dynamic GI an open plane's value)
+// Of a mirror with the normal `n`, x: the share of the sky map it shows along `r`, 1 in the open; y: the rest, which shows the light of what stands in the way (0 without dynamic GI, which knows of nothing there)
 // source: ramamoorthi2001, own, manual 15 "Scene clipmap"
-public float clipmap_reflection_visibility(float4 l1, float3 r, float3 n, float rough) {
-    rough = saturate(rough);
-    if (!clipmap_answers()) return select(clipmap_no_gi_hemisphere(), lerp(saturate(0.5 + 0.75 * r.y), saturate(0.5 + 0.5 * n.y), rough), 1.0);
-    rough *= rough * rough;
-    const float3 mean = lerp(r, n * (2.0 / 3.0), rough * (2.0 - rough));
-    const float front = dot(n, mean), ground = saturate((0.2820948 * l1.x + 0.3257350 * l1.z) / (0.5 + 0.5 * saturate(n.y)));
-    const float under = sqrt(max(1.0 - n.y, 0.0)) * (0.25 + n.y * (0.0390625 * n.y - 0.064453125)) + 0.375 * (front - mean.y);
-    return saturate((0.2820948 * l1.x + 0.4886025 * dot(l1.yzw, mean) + ground * ground * under) / min(0.5 + 0.75 * saturate(front), 1.0));
+public float2 clipmap_reflection_visibility(float4 l1, float3 r, float3 n, float rough) {
+    if (!clipmap_answers()) return float2(select(clipmap_no_gi_hemisphere(), lerp(saturate(0.5 + 0.75 * r.y), 0.5 + 0.5 * n.y, saturate(rough)), 1.0), 0.0);
+    const float wide = saturate(1.0 - rough * rough * rough), narrow = wide * wide, mean = 0.2820948 * l1.x, facing = dot(n, r);
+    const float over = saturate(mean + 0.3257350 * dot(l1.yzw, n)), ground = saturate((mean + 0.3257350 * l1.z) * (2.0 - n.y));
+    const float under = 0.5078125 - n.y * (0.359375 + 0.125 * n.y * n.y) + narrow * (0.375 * (facing - r.y) + 0.25 * n.y - 0.25);
+    const float graze = saturate((1.0 - 1.5 * facing) * narrow);
+    const float share = saturate((over + narrow * (mean + 0.4886025 * dot(l1.yzw, r) - over) + ground * ground * under) * (1.0 + graze * (0.4375 + 0.5625 * graze)));
+    return float2(share, 1.0 - share);
 }
 // What water mirrors of the sky along `d`, on its level plane whatever its waves do to `n`; without light cells 1 where nothing stands over it or the screen's mirror draws what does (`open`)
 // source: own, manual 37 "Reflection per tier"
-public float clipmap_mirror_visibility(float4 l1, float3 d, float3 n, float rough, bool open) {
-    if (!clipmap_answers()) return open ? 1.0 : clipmap_reflection_visibility(l1, d, n, rough);
+public float2 clipmap_mirror_visibility(float4 l1, float3 d, float3 n, float rough, bool open) {
+    if (!clipmap_answers()) return open ? float2(1.0, 0.0) : clipmap_reflection_visibility(l1, d, n, rough);
     return clipmap_reflection_visibility(l1, d, float3(0.0, 1.0, 0.0), rough);
 }
 

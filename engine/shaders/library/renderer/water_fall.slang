@@ -277,7 +277,8 @@ float4 shade_sheet<let LOW : bool>(VSOut i) {
     body += r.scatter.rgb * (l.sun * towards * 0.3 + l.ambient * 0.25 + l.punctual * 0.25);
     float3 R = reflect(-V, N);
     float fresnel = 0.02 + 0.98 * pow(1.0 - NoV, 5.0);
-    float3 mirror = environment_reflection(normalize(float3(R.x, max(R.y, -0.2), R.z)), roughness) * clipmap_reflection_visibility(l.sky, R, N, roughness);
+    const float2 shares = clipmap_reflection_visibility(l.sky, R, N, roughness);
+    float3 mirror = environment_reflection(normalize(float3(R.x, max(R.y, -0.2), R.z)), roughness) * shares.x + l.ambient * (kBlockerReflectance * shares.y);
     // falling water breaks the light's picture into many: it shines, it is no metal
     const float3 glint = lerp(l.glint, min(l.glint, 0.7 * (l.sun + l.punctual + l.ambient)), falling);
     float3 color = lerp(body * (1.0 - left), mirror, fresnel) + glint;
@@ -456,7 +457,8 @@ float4 shade_wet<let LOW : bool>(VSOut i) {
     // its grain breaks the sun's picture into sparks no wider than a finger: a soft sheen from far, never a white face
     const float grain = smoothstep(0.45, 0.95, foam_noise(float2(side, at.y) / 0.028, uint2(uint(r.pool.z), 11u)));
     const float spark = lerp(0.22, 0.10 + 0.9 * grain, saturate(1.3 - pixels / 0.02));
-    float3 shine = environment_reflection(R, roughness) * clipmap_reflection_visibility(l.sky, R, N, roughness) * fresnel + min(l.glint, 0.5 * l.sun) * spark;
+    const float2 shares = clipmap_reflection_visibility(l.sky, R, N, roughness);
+    float3 shine = (environment_reflection(R, roughness) * shares.x + l.ambient * (kBlockerReflectance * shares.y)) * fresnel + min(l.glint, 0.5 * l.sun) * spark;
 #if JAGE_WATER_DEBUG
     float3 view_color;
     if (water_view_color(N, p, r.foam.rgb, roughness, float3(0.0, 0.0, 0.0), view_color)) { discard; return float4(0.0, 0.0, 0.0, 0.0); }
