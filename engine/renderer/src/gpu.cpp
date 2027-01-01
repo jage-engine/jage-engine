@@ -1,5 +1,6 @@
 // source: unity2026-queues, own, manual 15 "GPU stores"
 #include "jage/renderer/gpu.hpp"
+#include "jage/renderer/tool_textures.hpp"
 #include "texture_texel.hpp"
 #include "jage/renderer/impostor.hpp"
 #include "jage/renderer/derived_textures.hpp"
@@ -1545,6 +1546,7 @@ std::uint32_t TextureStore::bind_upload(std::string_view key, rhi::TextureHandle
     descs_[std::string(key)] = {t, desc};
     image_bytes_by_key_[std::string(key)] = bytes;
     image_bytes_ += bytes;
+    if (cover(key) != nullptr) covered_.emplace_back(key);
     return index;
 }
 
@@ -1875,7 +1877,7 @@ bool TextureStore::own_texture(std::string_view key) {
 }
 
 void TextureStore::set_mean(std::string_view key, const TextureMean& mean) {
-    if (const std::uint32_t index = find(key); index != 0) keep_means(index, {mean});
+    if (const std::uint32_t index = own_index(key); index != 0) keep_means(index, {mean});
 }
 
 std::size_t TextureStore::acquire_region_buffer(std::uint64_t bytes) {
@@ -2209,9 +2211,10 @@ std::vector<std::string> TextureStore::set_aside(std::string_view key, std::stri
 }
 
 bool TextureStore::add_alias(std::string_view alias, std::string_view key) {
-    const std::uint32_t index = find(key);
+    const std::uint32_t index = own_index(key);
     if (index == 0 || descs_.find(key) == descs_.end()) return false;
     by_key_.set(alias, index, by_key_.channels(key));
+    if (cover(alias) != nullptr) covered_.emplace_back(alias);
     if (key_by_index_.find(index) == key_by_index_.end()) key_by_index_[index] = std::string(alias);
     sizes_[std::string(alias)] = size(key);
     mip_counts_[std::string(alias)] = mip_count(key);
@@ -2308,8 +2311,9 @@ std::uint32_t TextureStore::add_storage_texture(std::string_view key, std::uint3
 
 rhi::TextureHandle TextureStore::texture(std::string_view key) const noexcept {
     touched(key);
+    if (const Cover* c = cover(key); c != nullptr && own_index(key) != 0) return c->texture;
     if (const auto it = descs_.find(key); it != descs_.end()) return it->second.first;
-    const std::uint32_t index = find(key);
+    const std::uint32_t index = own_index(key);
     if (index == 0) return rhi::TextureHandle{};
     for (const auto& [k, d] : descs_) if (index_of(k, d.first) == index) return d.first;
     return rhi::TextureHandle{};
@@ -2836,19 +2840,29 @@ std::uint32_t TextureStore::add_volume(std::string_view key, std::uint32_t width
     return upload(key, from.full, from.levels);
 }
 
-std::array<std::uint32_t, 2> TextureStore::size(std::string_view key) const noexcept { const auto it = sizes_.find(key); return it == sizes_.end() ? std::array<std::uint32_t, 2>{0, 0} : it->second; }
+std::array<std::uint32_t, 2> TextureStore::size(std::string_view key) const noexcept {
+    if (const Cover* c = cover(key); c != nullptr && own_index(key) != 0) return {c->desc.width, c->desc.height};
+    const auto it = sizes_.find(key);
+    return it == sizes_.end() ? std::array<std::uint32_t, 2>{0, 0} : it->second;
+}
 
 rhi::Format TextureStore::format(std::string_view key) const noexcept {
+    if (const Cover* c = cover(key); c != nullptr && own_index(key) != 0) return c->desc.format;
+    return own_format(key);
+}
+
+rhi::Format TextureStore::own_format(std::string_view key) const noexcept {
     if (const auto it = descs_.find(key); it != descs_.end()) return it->second.second.format;
-    const std::uint32_t index = find(key);
+    const std::uint32_t index = own_index(key);
     if (index == 0) return rhi::Format::Unknown;
     for (const auto& [k, d] : descs_) if (index_of(k, d.first) == index) return d.second.format;
     return rhi::Format::Unknown;
 }
 
 bool TextureStore::premultiplied(std::string_view key) const noexcept {
+    if (const Cover* c = cover(key); c != nullptr && own_index(key) != 0) return c->desc.premultiplied;
     if (const auto it = descs_.find(key); it != descs_.end()) return it->second.second.premultiplied;
-    const std::uint32_t index = find(key);
+    const std::uint32_t index = own_index(key);
     if (index == 0) return false;
     for (const auto& [k, d] : descs_) if (index_of(k, d.first) == index) return d.second.premultiplied;
     return false;
@@ -2888,17 +2902,93 @@ bool TextureStore::holds(const std::string& reference, int min_channels, std::st
 }
 
 std::uint64_t TextureStore::image_bytes_of(std::string_view key) const {
-    const auto it = image_bytes_by_key_.find(key_of(find(key)));
+    const auto it = image_bytes_by_key_.find(key_of(own_index(key)));
     return it == image_bytes_by_key_.end() ? 0 : it->second;
 }
 
-std::uint32_t TextureStore::find(std::string_view key) const noexcept { touched(key); const auto it = by_key_.find(key); return it == by_key_.end() ? 0 : it->second; }
+std::uint32_t TextureStore::own_index(std::string_view key) const noexcept { const auto it = by_key_.find(key); return it == by_key_.end() ? 0 : it->second; }
+std::uint32_t TextureStore::find(std::string_view key) const noexcept {
+    touched(key);
+    const std::uint32_t own = own_index(key);
+    const Cover* const c = own == 0 ? nullptr : cover(key);
+    return c == nullptr ? own : c->index;
+}
+const TextureStore::Cover* TextureStore::cover(std::string_view key) const noexcept {
+    if (covers_.empty()) return nullptr;
+    auto it = covers_.find(key);
+    if (it == covers_.end()) it = covers_.find(key.substr(0, key.find('#')));
+    return it == covers_.end() ? nullptr : &it->second;
+}
+std::uint64_t TextureStore::stand_in_bytes() const noexcept {
+    std::uint64_t bytes = 0;
+    std::set<std::uint32_t> counted;
+    for (const auto& [name, c] : covers_) if (counted.insert(c.index).second) bytes += tool_texture_bytes(c.desc);
+    return bytes;
+}
+void TextureStore::leave_cover(std::uint32_t index) {
+    if (window_registry_ != nullptr) { removed_indices_.push_back(index); window_registry_->drop_texture(index); }
+    if (means_.erase(index)) ++mean_revision_;
+    key_by_index_.erase(index);
+}
+std::vector<std::string> TextureStore::set_stand_ins(std::span<const StandIn> now) {
+    std::map<std::string, Cover, std::less<>> covers;
+    for (const StandIn& s : now) {
+        if (!device_.alive(s.texture)) continue;
+        const Cover c{s.texture, device_.texture_desc(s.texture), device_.bindless_index(s.texture)};
+        for (const std::string& name : s.names) covers.insert_or_assign(name, c);
+    }
+    std::set<std::string, std::less<>> names;
+    std::set<std::uint32_t> before, after;
+    for (const auto& [name, c] : covers_) {
+        before.insert(c.index);
+        if (const auto it = covers.find(name); it == covers.end() || !(it->second.texture == c.texture)) names.insert(name);
+    }
+    for (const auto& [name, c] : covers) {
+        after.insert(c.index);
+        if (const auto it = covers_.find(name); it == covers_.end() || !(it->second.texture == c.texture)) names.insert(name);
+    }
+    covers_ = std::move(covers);
+    for (const std::uint32_t index : before) {
+        if (!after.contains(index)) { leave_cover(index); continue; }
+        // one that went from one place to another is named by its new one
+        const auto named = key_by_index_.find(index);
+        if (named == key_by_index_.end()) continue;
+        if (const Cover* const c = cover(named->second); c == nullptr || c->index != index) key_by_index_.erase(named);
+    }
+    // a name is a material's reference, whether or not it is a key itself
+    std::vector<std::string> keys(names.begin(), names.end());
+    for (const auto& [key, own] : by_key_) {
+        const std::string_view base = std::string_view(key).substr(0, key.find('#'));
+        const bool whole = names.contains(key);
+        if (!whole && names.contains(base)) keys.push_back(key);
+        name_cover(key, own);
+    }
+    stream_sources_.clear();
+    return keys;
+}
+// What a record's index tells of its texture: the key, and the mean of what lies under it.
+void TextureStore::name_cover(const std::string& key, std::uint32_t own) {
+    const Cover* const c = cover(key);
+    if (c == nullptr || key_by_index_.contains(c->index)) return;
+    key_by_index_[c->index] = key;
+    if (window_registry_ != nullptr && c->desc.residency == rhi::BindlessResidency::Global) window_registry_->add_drawn_global(c->index);
+    if (const auto m = means_.find(own); m != means_.end()) keep_means(c->index, std::vector<TextureMean>(m->second));
+}
+std::vector<std::string> TextureStore::take_covered() {
+    for (const std::string& key : covered_) if (const std::uint32_t own = own_index(key); own != 0) name_cover(key, own);
+    if (!covered_.empty()) stream_sources_.clear();
+    return std::exchange(covered_, {});
+}
 std::string_view TextureStore::key_of(std::uint32_t index) const noexcept {
     if (index == 0) return {};
     const auto it = key_by_index_.find(index);
     return it == key_by_index_.end() ? std::string_view{} : std::string_view(it->second);
 }
-std::uint32_t TextureStore::mip_count(std::string_view key) const noexcept { const auto it = mip_counts_.find(key); return it == mip_counts_.end() ? 0 : it->second; }
+std::uint32_t TextureStore::mip_count(std::string_view key) const noexcept {
+    if (const Cover* c = cover(key); c != nullptr && own_index(key) != 0) return c->desc.mips;
+    const auto it = mip_counts_.find(key);
+    return it == mip_counts_.end() ? 0 : it->second;
+}
 
 std::vector<rhi::TextureBarrier> TextureStore::pending_barriers() {
     std::vector<rhi::TextureBarrier> out;

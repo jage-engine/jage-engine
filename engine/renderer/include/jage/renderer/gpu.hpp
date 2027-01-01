@@ -450,6 +450,13 @@ public:
     // While set, every key looked up goes to `read` and every key added to both (what a material's binding reads); nullptr stops.
     struct TouchLog { std::vector<std::string> read, added; };
     void set_touch_log(TouchLog* log) noexcept { touch_log_ = log; }
+    // A tool's texture read in the place of what the keys of these names file (manual 15, "Tool textures"): find, size, format, mip_count, premultiplied
+    // and texture answer with it, while what the store holds under the keys loads, streams and changes as before. A name covers the keys up to their `#`.
+    struct StandIn { std::vector<std::string> names; rhi::TextureHandle texture; };
+    [[nodiscard]] std::vector<std::string> set_stand_ins(std::span<const StandIn> now);  // all of them, the later over the earlier; returns the keys that read another texture now
+    [[nodiscard]] std::vector<std::string> take_covered();  // the keys filed since under a stand-in
+    [[nodiscard]] bool covers(std::string_view key) const noexcept { return cover(key) != nullptr; }
+    [[nodiscard]] std::uint64_t stand_in_bytes() const noexcept;
     bool add_alias(std::string_view alias, std::string_view key);  // `alias` finds the texture of `key` until `key` is removed
     // Staged uploads (runtime textures): a new texture or every mip of an existing one of the same format and sizes, copied by record_uploads.
     [[nodiscard]] std::uint32_t add_staged(std::string_view key, std::span<const assets::Image> mips);
@@ -483,6 +490,7 @@ public:
     [[nodiscard]] std::string_view key_of(std::uint32_t index) const noexcept JAGE_LIFETIMEBOUND;
     [[nodiscard]] std::array<std::uint32_t, 2> size(std::string_view key) const noexcept;  // width and height of mip 0, 0 when unknown
     [[nodiscard]] rhi::Format format(std::string_view key) const noexcept;  // GPU format of `key` or its alias, Unknown when absent
+    [[nodiscard]] rhi::Format own_format(std::string_view key) const noexcept;  // of what the store holds, whatever a tool shows in its place
     [[nodiscard]] bool premultiplied(std::string_view key) const noexcept;  // the texture of `key` or of its alias holds premultiplied alpha
     [[nodiscard]] std::uint32_t white() const noexcept { return white_; }  // bindless index 0: the device's white texture, what a record's texture field 0 reads
     // The mean of a bound texture by bindless index, one a slice of an array; index 0 (no map) is white and known.
@@ -616,6 +624,13 @@ private:
     void note_origin(std::uint32_t index, const TextureOrigin& origin);
     // What a texture of the store is filed under, its copies recorded: `index` the store's own of a shared one, `fresh` while it waits for its first barrier.
     std::uint32_t bind_upload(std::string_view key, rhi::TextureHandle t, const rhi::TextureDesc& desc, std::uint64_t bytes, std::uint32_t index, bool fresh);
+    struct Cover { rhi::TextureHandle texture; rhi::TextureDesc desc; std::uint32_t index = 0; };
+    std::map<std::string, Cover, std::less<>> covers_;  // by name
+    std::vector<std::string> covered_;
+    [[nodiscard]] const Cover* cover(std::string_view key) const noexcept;
+    [[nodiscard]] std::uint32_t own_index(std::string_view key) const noexcept;  // of what the store holds under the key, whatever stands in for it
+    void leave_cover(std::uint32_t index);
+    void name_cover(const std::string& key, std::uint32_t own);
     [[nodiscard]] bool own_texture(std::string_view key);
     [[nodiscard]] std::uint32_t index_of(std::string_view key, rhi::TextureHandle t) const;  // what the store's materials read `key` under
     // The chain of a texture just bound: `left_out` holds the levels under `skip` for their files, one entry a level with every layer.

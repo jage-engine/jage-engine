@@ -56,6 +56,7 @@
 #include "jage/renderer/triangle_budget.hpp"
 #include "jage/renderer/view_work.hpp"
 #include "jage/renderer/texture_draw.hpp"
+#include "jage/renderer/tool_textures.hpp"
 
 // The forward renderer: Forward+ clustered lighting, MSAA, batched indirect draws, every pass a render graph pass.
 namespace jage::renderer {
@@ -1890,6 +1891,7 @@ public:
     [[nodiscard]] bool low_profile() const noexcept { return low_profile_; }  // the shaders compile JAGE_PROFILE_LOW: no layer normal or mask map read
     [[nodiscard]] MeshStore& meshes() noexcept JAGE_LIFETIMEBOUND { return *meshes_; }
     [[nodiscard]] TextureStore& textures() noexcept JAGE_LIFETIMEBOUND { return *textures_; }
+    [[nodiscard]] std::uint64_t tool_textures_seen() const noexcept { return tool_textures_seen_; }  // tool_textures_version at the last frame
     [[nodiscard]] std::int64_t mip_upload_ns() const noexcept { return mip_upload_ns_; }
     [[nodiscard]] std::int64_t mip_copy_job_ns() const noexcept { return mip_copy_job_ns_; }
     void submit_texture_uploads() { submit_uploads(); }  // the staged texture copies now, outside a frame's render
@@ -4011,6 +4013,11 @@ private:
     };
     struct SharedAssetRegistry;
     static SharedAssetRegistry& shared_asset_registry();
+    // manual 15, "Tool textures": at a frame's start, before its materials are recorded
+    void take_tool_textures();
+    static void dress_with_tool_slots(SharedAssetRegistry& reg, std::uint64_t id, SharedAssetMaterial& shared);  // under the registry's mutex
+    std::uint64_t tool_textures_seen_ = 0, tool_places_seen_ = 0;
+    std::map<std::string, std::vector<ToolTexturePlace::Value>, std::less<>> tool_slot_keys_;  // the store's keys of slots a tool holds, with its values there
     void forget_asset_material(std::uint64_t id);
     struct AssetMaterialSlot { std::string key; std::shared_ptr<SharedAssetMaterial> shared; std::uint64_t uploaded = 0; std::uint64_t uploaded_epoch = 0; bool values_only = false; };
     std::map<std::uint64_t, AssetMaterialSlot> asset_materials_;  // bind_material_asset: for instance copies, shared edits and re-recording

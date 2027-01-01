@@ -49,6 +49,7 @@
 #include "jage/renderer/impostors_beside.hpp"
 #include "jage/renderer/quality_settings.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "jage/renderer/tool_textures.hpp"
 #include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/project_assets.hpp"
 #include "jage/scripting/bindings.hpp"
@@ -528,6 +529,7 @@ std::uint64_t GameView::edit_key() const {
 // A changed asset is on its way: its index is being written or read, it is not bound yet, or no draw has shown it.
 bool GameView::asset_changes() const {
     if (s_.writing_assets() || assets_seen_ != s_.assets_written()) return true;
+    if (const renderer::Renderer* r = host_->renderer(); r != nullptr && r->tool_textures_seen() != renderer::tool_textures_version()) return true;
     const player::Host::ReplacedAssets a = host_->replaced_assets();
     return a.replacing != 0 || a.replaced != replaced_drawn_;
 }

@@ -239,7 +239,7 @@ std::vector<Renderer::BoundAsset> Renderer::bound_assets(std::span<const std::ui
     const auto read = [names](std::string_view key) { return store_name(names, key) != nullptr; };
     const auto by_file = [&](std::uint64_t id) { if (!caller_binds(id)) found.try_emplace(id); };
     const auto texture = [this](std::string_view key) {
-        const rhi::Format f = textures_->format(key);
+        const rhi::Format f = textures_->own_format(key);
         const bool linear = f == rhi::Format::RGBA8Unorm || (rhi::format_is_compressed(f) && !rhi::format_is_srgb(f));
         return static_cast<std::uint8_t>(linear ? kTexturePart | kLinearTexturePart : kTexturePart);
     };

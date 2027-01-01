@@ -841,6 +841,13 @@ void TextureStore::stream_views(std::span<const MipView> views) {
             source_by_index_[c.index] = static_cast<std::uint32_t>(stream_sources_.size());
             stream_sources_.push_back({&key, &c, c.total_bytes, c.tail_bytes});
         }
+        // the map under a tool's texture stays as fine as it would be drawn
+        for (std::uint32_t i = 0; i < stream_sources_.size() && !covers_.empty(); ++i) {
+            const Cover* const c = cover(*stream_sources_[i].key);
+            if (c == nullptr) continue;
+            if (c->index >= source_by_index_.size()) source_by_index_.resize(c->index + 1, UINT32_MAX);
+            source_by_index_[c->index] = i;
+        }
     }
     const auto source_at = [&](std::uint32_t index) {
         return index < source_by_index_.size() && source_by_index_[index] != UINT32_MAX ? &stream_sources_[source_by_index_[index]] : nullptr;

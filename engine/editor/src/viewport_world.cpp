@@ -67,6 +67,7 @@
 #include "jage/renderer/impostors_beside.hpp"
 #include "jage/renderer/light_functions.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "jage/renderer/tool_textures.hpp"
 #include "jage/renderer/renderer_settings.hpp"
 #include "jage/renderer/flipbook.hpp"
 #include "jage/renderer/sprite_assets.hpp"
@@ -1076,6 +1077,7 @@ bool SceneView::stale() const {
     if (s_.writing_assets() || assets_seen_ != s_.assets_written() || (showing_stream() && stream_->assets_seen != s_.assets_written()) || index_due()) return true;
     if (awaits_ != nullptr) if (const renderer::StreamedAssetCounters c = awaits_->counters(); c.replacing != 0 || c.replaced != replaced_drawn_) return true;
     if (terrain_editing_ != nullptr && terrain_editing_->active()) return true;
+    if (renderer_ != nullptr && renderer_->tool_textures_seen() != renderer::tool_textures_version()) return true;
     // a client's picture ended: the chunks around its camera go with a frame
     if (!looks_.empty()) for (const Look& l : looks_) if (l.picture->ended && platform::monotonic_ns() >= l.until_ns) return true;
     if (showing_stream() && brings_new_) return true;

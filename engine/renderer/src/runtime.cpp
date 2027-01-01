@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -33,6 +34,7 @@
 #include "jage/renderer/derived_textures.hpp"
 #include "jage/renderer/graph_materials.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "jage/renderer/tool_textures.hpp"
 #include "jage/scene/components.hpp"
 #include "jage/shadergraph/material.hpp"
 #include "jage/shadergraph/tools.hpp"
@@ -1418,6 +1420,8 @@ const SkyboxMaterial* Renderer::skybox_material(std::uint64_t id) const noexcept
 struct Renderer::SharedAssetRegistry {
     std::mutex mutex;
     std::map<std::uint64_t, std::weak_ptr<Renderer::SharedAssetMaterial>> entries;
+    std::map<std::uint64_t, std::map<std::string, ToolTexturesNow::Slot>> tool_slots;  // ToolTexturesNow::slots as the materials carry them
+    std::uint64_t tool_places = 0;  // of the board these slots were read from
     std::unique_lock<std::mutex> read_lock(std::uint64_t* wait_ns) {
         std::unique_lock lock(mutex, std::try_to_lock);
         if (!lock.owns_lock()) {
@@ -1489,6 +1493,105 @@ Renderer::AssetMaterialRead Renderer::read_asset_material(std::uint64_t id, std:
     return {shared->snapshot, shared->snapshot.get()};
 }
 
+namespace {
+bool read_value(const RuntimeMaterial& m, const std::string& name, std::array<float, 4>& out) {
+    schema::Color c;
+    schema::Vec4 v;
+    out = {};
+    if (m.get_float(name, out[0])) return true;
+    if (m.get_color(name, c)) { out = {c.r, c.g, c.b, c.a}; return true; }
+    if (m.get_vector(name, v)) { out = {v.x, v.y, v.z, v.w}; return true; }
+    return false;
+}
+void write_value(RuntimeMaterial& m, const std::string& name, const std::array<float, 4>& is) {
+    float f = 0;
+    schema::Color c;
+    if (m.get_float(name, f)) (void)m.set_float(name, is[0]);
+    else if (m.get_color(name, c)) (void)m.set_color(name, {is[0], is[1], is[2], is[3]});
+    else (void)m.set_vector(name, {is[0], is[1], is[2], is[3]});
+}
+// What a tool set goes back to `own`'s; a value somebody else wrote since stays.
+void take_back(RuntimeMaterial& m, const RuntimeMaterial& own, const std::vector<ToolTexturePlace::Value>& values) {
+    std::array<float, 4> now, was;
+    for (const ToolTexturePlace::Value& v : values) if (read_value(m, v.name, now) && now == v.is && read_value(own, v.name, was)) write_value(m, v.name, was);
+}
+}  // namespace
+
+void Renderer::dress_with_tool_slots(SharedAssetRegistry& reg, std::uint64_t id, SharedAssetMaterial& shared) {
+    const auto it = reg.tool_slots.find(id);
+    if (it == reg.tool_slots.end()) return;
+    for (const auto& [slot, shown] : it->second) {
+        if (!shared.material.set_texture(slot, shown.key)) { core::emit(core::Severity::Warning, "renderer", "material " + std::to_string(id) + " has no texture slot \"" + slot + "\" for a tool's texture"); continue; }
+        std::array<float, 4> own;
+        for (const ToolTexturePlace::Value& v : shown.values) if (read_value(shared.material, v.name, own)) write_value(shared.material, v.name, v.is);  // a shader without it needs none
+    }
+}
+
+void Renderer::take_tool_textures() {
+    const std::uint64_t version = tool_textures_version();
+    if (version == 0) return;
+    for (const std::string& key : textures_->take_covered()) texture_replaced(key);
+    if (version == tool_textures_seen_) return;
+    ToolTexturesNow now = tool_textures_now(device_);
+    tool_textures_seen_ = now.version;
+    if (std::exchange(tool_places_seen_, now.places) == now.places) return;  // a tool drew into what it shows: the picture changes, no place does
+    std::vector<TextureStore::StandIn> stand_ins;
+    std::map<std::string, std::vector<ToolTexturePlace::Value>, std::less<>> slots;
+    constexpr std::array<std::uint8_t, 4> white{255, 255, 255, 255};
+    for (const ToolTextures::Shown& s : now.shown) {
+        if (s.place.material == 0) { stand_ins.push_back({s.place.names, s.texture}); continue; }
+        const std::string key = tool_slot_key(s.place);
+        slots.insert_or_assign(key, s.place.values);
+        // the slot's own key files one texel, so a record finds it
+        if (textures_->find(key) == 0) (void)textures_->add_rgba8(key, 1, 1, white, false);
+        stand_ins.push_back({{key}, s.texture});
+    }
+    const std::vector<std::string> changed = textures_->set_stand_ins(stand_ins);
+    for (const auto& held : tool_slot_keys_) if (!slots.contains(held.first)) (void)textures_->remove(held.first);
+    std::map<std::string, std::vector<ToolTexturePlace::Value>, std::less<>> gone = std::exchange(tool_slot_keys_, slots);
+    std::erase_if(gone, [&slots](const auto& was) { return slots.contains(was.first); });
+    {
+        SharedAssetRegistry& reg = shared_asset_registry();
+        const std::lock_guard lock(reg.mutex);
+        // a copy made of a dressed material wears the tool's texture while it is shown, then what the original has there
+        for (const auto& [key, values] : gone) {
+            const ToolTexturePlace place = tool_slot_place(key);
+            const auto entry = reg.entries.find(place.material);
+            const std::shared_ptr<SharedAssetMaterial> of = entry != reg.entries.end() ? entry->second.lock() : nullptr;
+            const std::string had = of ? std::string(of->original.texture(place.slot)) : std::string();
+            for (auto& [id, copy] : runtime_materials_) {
+                if (copy.material.texture(place.slot) != key) continue;
+                (void)copy.material.set_texture(place.slot, had);
+                if (of) take_back(copy.material, of->original, values);
+            }
+        }
+        // whichever renderer comes first changes the materials, and each records them again by their epoch; one that looked earlier changes nothing
+        if (now.places >= reg.tool_places && now.slots != reg.tool_slots) {
+            reg.tool_places = now.places;
+            const auto before = std::exchange(reg.tool_slots, std::move(now.slots));
+            for (auto& [id, entry] : reg.entries) {
+                const auto was = before.find(id);
+                const auto is = reg.tool_slots.find(id);
+                if (was == before.end() && is == reg.tool_slots.end()) continue;
+                if (was != before.end() && is != reg.tool_slots.end() && was->second == is->second) continue;
+                const std::shared_ptr<SharedAssetMaterial> shared = entry.lock();
+                if (!shared) continue;
+                const bool edited = shared->material.version() != shared->initial_version;
+                if (!edited) shared->material = shared->original;
+                else if (was != before.end())
+                    for (const auto& [slot, shown] : was->second) {
+                        if (shared->material.texture(slot) == shown.key) (void)shared->material.set_texture(slot, std::string(shared->original.texture(slot)));
+                        take_back(shared->material, shared->original, shown.values);
+                    }
+                dress_with_tool_slots(reg, id, *shared);
+                if (!edited) shared->initial_version = shared->material.version();
+                ++shared->epoch;
+            }
+        }
+    }
+    for (const std::string& key : changed) texture_replaced(key);
+}
+
 void Renderer::forget_asset_material(std::uint64_t id) {
     const std::lock_guard lock(shared_asset_registry().mutex);
     asset_materials_.erase(id);
@@ -1509,12 +1612,15 @@ void Renderer::bind_material_asset(std::uint64_t asset_id, std::string_view key,
         if (!same) { shared->original = RuntimeMaterial(asset); shared->content = content; }
         if (!edited && !same) {
             shared->material = shared->original;
+            dress_with_tool_slots(reg, asset_id, *shared);
             shared->initial_version = shared->material.version();
             ++shared->epoch;
         }
     } else {
         RuntimeMaterial rm(asset);
         shared = std::make_shared<SharedAssetMaterial>(SharedAssetMaterial{rm, rm, rm.version(), 1, false});
+        dress_with_tool_slots(reg, asset_id, *shared);
+        shared->initial_version = shared->material.version();
         shared->content = content;
         reg.entries[asset_id] = shared;
     }
@@ -1528,7 +1634,8 @@ void Renderer::bind_material_asset(std::uint64_t asset_id, std::string_view key,
         slot.values_only = false;
         return;
     }
-    const std::uint64_t v = shared->material.version(), ep = shared->epoch;
+    // the caller's record has the file's slots alone
+    const std::uint64_t v = reg.tool_slots.contains(asset_id) ? 0 : shared->material.version(), ep = shared->epoch;
     asset_materials_.insert_or_assign(asset_id, AssetMaterialSlot{std::string(key), std::move(shared), v, ep});
 }
 
@@ -1745,11 +1852,14 @@ void Renderer::bind_graph_material_asset(std::uint64_t asset_id, std::shared_ptr
         if (!same) { shared->original = std::move(fresh); shared->content = content; }
         if (!edited && !same) {
             shared->material = shared->original;
+            dress_with_tool_slots(reg, asset_id, *shared);
             shared->initial_version = shared->material.version();
             ++shared->epoch;
         }
     } else {
         shared = std::make_shared<SharedAssetMaterial>(SharedAssetMaterial{fresh, fresh, fresh.version(), 1, true});
+        dress_with_tool_slots(reg, asset_id, *shared);
+        shared->initial_version = shared->material.version();
         shared->content = content;
         reg.entries[asset_id] = shared;
     }
@@ -1765,7 +1875,8 @@ void Renderer::bind_graph_material_asset(std::uint64_t asset_id, std::shared_ptr
         slot.values_only = false;
         return;
     }
-    const std::uint64_t v = shared->material.version(), ep = shared->epoch, r = shared->material.record_version();
+    const bool dressed = reg.tool_slots.contains(asset_id);
+    const std::uint64_t v = dressed ? 0 : shared->material.version(), ep = shared->epoch, r = dressed ? 0 : shared->material.record_version();
     graph_asset_materials_.insert_or_assign(asset_id, GraphAssetMaterialSlot{std::move(store_key), std::move(shared), v, ep, index, r, std::move(layout)});
 }
 
@@ -1788,6 +1899,7 @@ void Renderer::restore_all_asset_materials() {
         if (!shared) { it = reg.entries.erase(it); continue; }
         if (shared->material.version() != shared->initial_version) {
             shared->material = shared->original;
+            dress_with_tool_slots(reg, it->first, *shared);
             shared->initial_version = shared->material.version();
             ++shared->epoch;
         }
@@ -2417,6 +2529,7 @@ struct Renderer::GraphRead {
 
 void Renderer::sync_runtime_assets() {
     JAGE_PROFILE_ZONE("runtime-assets-sync", "renderer");
+    take_tool_textures();
     for (auto& [id, s] : runtime_meshes_) {
         DynamicMesh& m = s.mesh;
         const bool indices_changed = s.uploaded_indices != m.index_version();

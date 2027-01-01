@@ -51,6 +51,7 @@
 #include "jage/renderer/renderer.hpp"
 #include "jage/renderer/runtime_texture.hpp"
 #include "jage/renderer/streamed_assets.hpp"
+#include "jage/renderer/tool_textures.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/streaming/builder.hpp"
 #include "jage/streaming/client_package.hpp"
@@ -5721,4 +5722,184 @@ JAGE_TEST(streamedassets, incoming_levels_reserve_only_the_space_that_has_alread
     JAGE_CHECK(!store.streaming_stats().pending && store.streaming_stats().resident_bytes == budget);
     JAGE_CHECK(source.reads->load() == 5 && store.mip_limit_stats().spilled_bytes == 0);
     device->wait_idle();
+}
+
+namespace {
+// The place of a map, the materials that wear it, and textures as a tool's own passes make them.
+struct ToolPlace {
+    Env& env;
+    rn::ToolTexturePlace place;
+    std::vector<std::uint64_t> wearers;
+    ToolPlace(Env& e, const std::string& picture) : env(e) {
+        jage::assets::Database db(std::string(e.project.folder()));
+        JAGE_CHECK(db.open());
+        place = rn::ToolTexturePlace::map(*db.manifest_snapshot(), picture);
+        for (const std::uint64_t id : e.report.materials) {
+            const rn::MaterialAsset* const m = e.renderer->material_asset(id);
+            if (m != nullptr && std::ranges::any_of(m->textures, [&](const auto& t) { return t.second == picture; })) wearers.push_back(id);
+        }
+    }
+    [[nodiscard]] jage::rhi::TextureHandle texture(std::uint32_t side) const {
+        jage::rhi::TextureDesc d;
+        d.width = d.height = side;
+        d.mips = 3;
+        d.format = jage::rhi::Format::RGBA8Srgb;
+        d.usage = jage::rhi::TextureUsage::Sampled | jage::rhi::TextureUsage::Bindless | jage::rhi::TextureUsage::Storage;
+        if (!env.device->supports_format(d.format, d.usage)) d.format = jage::rhi::Format::RGBA8Unorm;
+        d.residency = jage::rhi::BindlessResidency::Global;
+        d.name = "tool-map";
+        return env.device->create_texture(d);
+    }
+    // every wearer's record reads the index, or one of its aliases
+    [[nodiscard]] bool worn(std::uint32_t index) const {
+        env.renderer->sync_runtime_assets();
+        return !wearers.empty() && std::ranges::all_of(wearers, [&](std::uint64_t id) {
+            const rn::GpuMaterial* const r = env.renderer->materials().record(env.renderer->bound_material(id));
+            return r != nullptr && r->base_map == index;
+        });
+    }
+};
+}  // namespace
+
+// A tool's finished texture, and the next one, are read by every material of the map from the next frame on; the map is back once the tool ends.
+JAGE_TEST(streamedassets, a_tools_texture_takes_the_place_of_a_map_until_the_tool_ends) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    const std::string picture = "streaming/texture_0.png";
+    auto& store = env.renderer->textures();
+    const ToolPlace at(env, picture);
+    const std::uint32_t own = store.find(picture);
+    const auto size = store.size(picture);
+    JAGE_CHECK(own != 0 && at.worn(own));
+    const jage::rhi::TextureHandle first = at.texture(128), second = at.texture(256);
+    {
+        rn::ToolTextures tool(*env.device);
+        const rn::ToolTextures::Shown one[] = {{at.place, first}};
+        JAGE_CHECK(tool.show(one, f.error) && at.worn(env.device->bindless_index(first)) && store.size(picture)[0] == 128 && store.mip_count(picture) == 3);
+        const rn::ToolTextures::Shown next[] = {{at.place, second}};
+        JAGE_CHECK(tool.show(next, f.error) && at.worn(env.device->bindless_index(second)) && store.size(picture)[0] == 256);
+        env.device->destroy(first);
+        // the tool ends here, as after an error of its own
+    }
+    JAGE_CHECK(at.worn(own) && store.size(picture) == size && env.device->gpu_errors() == 0);
+    env.device->destroy(second);
+}
+
+// The project's file changes under a tool's texture: the tool's stays, and its end shows the new file.
+JAGE_TEST(streamedassets, a_map_that_changes_under_a_tools_texture_is_the_new_one_afterwards) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    const std::string picture = "streaming/texture_0.png";
+    auto& store = env.renderer->textures();
+    const ToolPlace at(env, picture);
+    const jage::rhi::TextureHandle made = at.texture(128);
+    rn::ToolTextures tool(*env.device);
+    const rn::ToolTextures::Shown one[] = {{at.place, made}};
+    JAGE_CHECK(tool.show(one, f.error) && at.worn(env.device->bindless_index(made)));
+    JAGE_CHECK(write_grey(f.file("texture_0.png"), 32, 90));
+    f.take();
+    JAGE_CHECK(at.worn(env.device->bindless_index(made)) && store.size(picture)[0] == 128);
+    tool.let_go();
+    env.renderer->sync_runtime_assets();  // the file's own index stands from here on
+    JAGE_CHECK(at.worn(store.find(picture)) && store.size(picture)[0] == 32 && !store.covers(picture) && env.device->gpu_errors() == 0);
+    env.device->destroy(made);
+}
+
+// Bug: a copy made while a tool showed its texture kept the tool's key, so its own map was gone once the tool let go.
+JAGE_TEST(streamedassets, a_copy_of_a_material_gets_its_map_back_when_the_tool_lets_go) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    const ToolPlace at(env, "streaming/texture_0.png");
+    JAGE_CHECK(!at.wearers.empty());
+    if (at.wearers.empty()) return;
+    const std::uint64_t material = at.wearers.front();
+    const jage::rhi::TextureHandle base = at.texture(64);
+    std::uint64_t copy = 0;
+    {
+        rn::ToolTextures tool(*env.device);
+        const rn::ToolTextures::Shown set[] = {{rn::ToolTexturePlace::slot_of(material, "_BaseMap"), base}};
+        JAGE_CHECK(tool.show(set, f.error));
+        env.renderer->sync_runtime_assets();
+        copy = env.renderer->create_material("copy", rn::RuntimeMaterial(*env.renderer->material_asset(material)));
+        JAGE_CHECK(env.renderer->runtime_material(copy)->texture("_BaseMap") != "streaming/texture_0.png");
+        // what is drawn into a shown texture asks for a picture and changes no place
+        const rn::ToolTexturesNow before = rn::tool_textures_now(*env.device);
+        tool.drawn();
+        const rn::ToolTexturesNow after = rn::tool_textures_now(*env.device);
+        JAGE_CHECK(after.version != before.version && after.places == before.places && after.slots == before.slots && after.slots.at(material).contains("_BaseMap"));
+        env.renderer->sync_runtime_assets();
+        JAGE_CHECK(env.renderer->tool_textures_seen() == after.version);
+    }
+    env.renderer->sync_runtime_assets();
+    JAGE_CHECK(env.renderer->runtime_material(copy)->texture("_BaseMap") == "streaming/texture_0.png" && env.device->gpu_errors() == 0);
+    env.device->destroy(base);
+}
+
+// Bug: a map painted for a material whose numbers scale maps to nothing showed nothing: a glTF material without a roughness is at smoothness 0.
+JAGE_TEST(streamedassets, a_tools_texture_brings_the_numbers_it_is_read_with_and_gives_them_back) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    const ToolPlace at(env, "streaming/texture_0.png");
+    JAGE_CHECK(!at.wearers.empty());
+    if (at.wearers.empty()) return;
+    const std::uint64_t material = at.wearers.front();
+    const auto record = [&](std::uint64_t id) { env.renderer->sync_runtime_assets(); return *env.renderer->materials().record(env.renderer->bound_material(id)); };
+    const rn::GpuMaterial before = record(material);
+    const jage::rhi::TextureHandle mask = at.texture(64);
+    const auto with = [&](float smoothness) {
+        return rn::ToolTexturePlace::slot_of(material, "_MetallicGlossMap", {{"_Smoothness", {smoothness}}, {"_EmissionColor", {1, 0.5f, 0.25f, 1}}, {"_BaseMap_ST", {3, 2, 0, 0}}, {"_NoSuchNumber", {1}}});
+    };
+    std::uint64_t copy = 0;
+    {
+        rn::ToolTextures tool(*env.device);
+        const rn::ToolTextures::Shown one[] = {{with(0.125f), mask}}, other[] = {{with(0.75f), mask}};
+        JAGE_CHECK(before.smoothness != 0.125f && before.smoothness != 0.75f && tool.show(one, f.error));
+        const rn::GpuMaterial first = record(material);
+        JAGE_CHECK(first.metallic_gloss_map == env.device->bindless_index(mask) && first.smoothness == 0.125f && first.emission_color[1] == 0.5f && first.tiling_offset[0] == 3 && first.tiling_offset[1] == 2);
+        // the same place and texture with another number
+        JAGE_CHECK(tool.show(other, f.error) && record(material).smoothness == 0.75f);
+        for (const std::uint64_t id : env.report.materials) if (id != material && env.renderer->material_asset(id) != nullptr) JAGE_CHECK(record(id).smoothness != 0.75f);
+        copy = env.renderer->create_material("copy", rn::RuntimeMaterial(*env.renderer->material_asset(material)));
+        // a game's own write while the tool shows its map stays
+        JAGE_CHECK(env.renderer->asset_material_editable(material)->set_color("_EmissionColor", {0, 0, 1, 1}));
+    }
+    const rn::GpuMaterial after = record(material);
+    JAGE_CHECK(after.smoothness == before.smoothness && after.metallic_gloss_map == before.metallic_gloss_map && after.tiling_offset[0] == before.tiling_offset[0]);
+    JAGE_CHECK(after.emission_color[0] == 0 && after.emission_color[2] == 1);
+    float smoothness = 0;
+    JAGE_CHECK(env.renderer->runtime_material(copy)->get_float("_Smoothness", smoothness) && smoothness == before.smoothness && env.device->gpu_errors() == 0);
+    env.device->destroy(mask);
+}
+
+// A slot without a map: the one material reads the tool's texture there, its other maps and other materials stay, and the slot is empty afterwards.
+JAGE_TEST(streamedassets, a_tools_texture_fills_the_empty_slot_of_one_material) {
+    Env env;
+    if (!jage::test::require_graphics_device(env.ok(), "streamed assets")) return;
+    ChangedFiles f(env);
+    const ToolPlace at(env, "streaming/texture_0.png");
+    JAGE_CHECK(!at.wearers.empty());
+    if (at.wearers.empty()) return;
+    const std::uint64_t material = at.wearers.front();
+    const auto record = [&](std::uint64_t id) { env.renderer->sync_runtime_assets(); return *env.renderer->materials().record(env.renderer->bound_material(id)); };
+    const rn::GpuMaterial before = record(material);
+    const jage::rhi::TextureHandle normal = at.texture(64), base = at.texture(128);
+    const std::size_t textures = env.renderer->textures().count();
+    {
+        rn::ToolTextures tool(*env.device);
+        const rn::ToolTextures::Shown set[] = {{rn::ToolTexturePlace::slot_of(material, "_EmissionMap"), normal}, {at.place, base}};
+        JAGE_CHECK(before.emission_map == 0 && tool.show(set, f.error));
+        JAGE_CHECK(record(material).smoothness == before.smoothness);
+        const rn::GpuMaterial now = record(material);
+        JAGE_CHECK(now.emission_map == env.device->bindless_index(normal) && now.base_map == env.device->bindless_index(base));
+        for (const std::uint64_t id : env.report.materials)
+            if (id != material && env.renderer->material_asset(id) != nullptr) JAGE_CHECK(record(id).emission_map != env.device->bindless_index(normal));
+    }
+    const rn::GpuMaterial after = record(material);
+    JAGE_CHECK(after.emission_map == 0 && after.base_map == before.base_map && env.renderer->textures().count() == textures && env.device->gpu_errors() == 0);
+    env.device->destroy(normal);
+    env.device->destroy(base);
 }
