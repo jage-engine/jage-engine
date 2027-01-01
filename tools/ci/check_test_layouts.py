@@ -328,6 +328,8 @@ WINDOW_LAUNCHES = {
     ("engine/player/tests/test_frame_host.cpp", "pl::Options refused;"): "the game's start gate refuses before the player makes a window; the cases check that window_created is absent and that the run ended refused",
     ("engine/platform/tests/test_hosted.cpp", "JAGE_CHECK(p::create_window(d) == 0);"): "the system has no hosted windows: create_window opens nothing and returns 0",
     ("engine/platform/tests/test_platform.cpp", "JAGE_CHECK(p::create_window(window) == 0);"): "in batch mode, set just before: create_window opens nothing and returns 0",
+    ("engine/player/tests/window_fit.py", "[jage, 'play', copy, *more]"): "runs under tools/ci/virtual_display.py alone: an X server of its own on Linux, nobody's screen",
+    ("tools/ci/full_package_walk.py", "[str(start), 'editor']"): "every step that starts with it passes --headless",
     ("cli/template_pair.py", "[jage, 'play', str(project), mode,"): "template_two_players() of cli/templates.cmake passes _mode of cli/template_steps.cmake: --offscreen or --headless",
     ("cli/template_pair.py", "[jage, 'play', str(join), mode,"): "template_two_players() of cli/templates.cmake passes _mode of cli/template_steps.cmake: --offscreen or --headless",
     ("engine/scripting/tests/csharp_other_build.py", "[player, '--game', 'cs', '--steps', '1']"): "jage_testgame_player, the test game's simulation runner: it has no window code",
