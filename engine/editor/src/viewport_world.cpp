@@ -1796,6 +1796,7 @@ bool ViewPrograms::make_gizmos(std::string& error) {
         if (b.name == "gPoses") pose_slot = b.slot;
     }
     r::GraphicsPipelineDesc pd;
+    pd.topology = r::PrimitiveTopology::TriangleStrip;
     pd.vertex = gizmo_shaders_[0].get();
     pd.fragment = gizmo_shaders_[1].get();
     pd.raster.cull = r::CullMode::None;
@@ -1924,7 +1925,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
                 if (params.picking && !draw.pickable) continue;
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->primitive_slot, draw.primitives, 0);
                 ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, programs->pose_slot, draw.poses, 0);
-                ctx.list.draw(draw.count * 6, 1, 0, 0);
+                ctx.list.draw(4, draw.count, 0, 0);
             }
         };
         (void)graph.add_pass(std::move(p));

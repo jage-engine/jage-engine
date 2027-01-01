@@ -27,6 +27,24 @@ float3 viewPoint(Instance i, float3 local) {
 float2 pixel(float3 p) {
     return gPush.size * 0.5 + float2(p.x,-p.y) * (gPush.right.w / (gPush.up.w > 0 ? 1 : p.z));
 }
+// Signed side distances stay in view space until both endpoints fit the expanded viewport.
+bool clipSide(inout float3 a, inout float3 b, float da, float db) {
+    if (da < 0 && db < 0) return false;
+    if (da < 0) a = lerp(a,b,da/(da-db));
+    else if (db < 0) b = lerp(b,a,db/(db-da));
+    return true;
+}
+bool clipLine(inout float3 a, inout float3 b, float margin) {
+    float2 limit = (gPush.size * 0.5 + margin) / gPush.right.w;
+    float2 aw = limit * (gPush.up.w > 0 ? 1 : a.z);
+    float2 bw = limit * (gPush.up.w > 0 ? 1 : b.z);
+    if (all(abs(a.xy) <= aw) && all(abs(b.xy) <= bw)) return true;
+    if (!clipSide(a,b,aw.x+a.x,bw.x+b.x)) return false;
+    if (!clipSide(a,b,limit.x*(gPush.up.w > 0 ? 1 : a.z)-a.x,limit.x*(gPush.up.w > 0 ? 1 : b.z)-b.x)) return false;
+    if (!clipSide(a,b,limit.y*(gPush.up.w > 0 ? 1 : a.z)+a.y,limit.y*(gPush.up.w > 0 ? 1 : b.z)+b.y)) return false;
+    return clipSide(a,b,limit.y*(gPush.up.w > 0 ? 1 : a.z)-a.y,limit.y*(gPush.up.w > 0 ? 1 : b.z)-b.y);
+}
+
 struct Vertex {
     float4 position : SV_Position;
     nointerpolation float4 ends : TEXCOORD0;
@@ -36,9 +54,9 @@ struct Vertex {
 };
 
 [shader("vertex")]
-Vertex vsGizmo(uint id : SV_VertexID) {
-    static const float2 corners[6] = {float2(-1,-1),float2(1,-1),float2(1,1),float2(-1,-1),float2(1,1),float2(-1,1)};
-    Primitive p = gPrimitives[id / 6];
+Vertex vsGizmo(uint id : SV_VertexID, uint primitive : SV_InstanceID) {
+    static const float2 corners[4] = {float2(-1,-1),float2(1,-1),float2(-1,1),float2(1,1)};
+    Primitive p = gPrimitives[primitive];
     Instance i = gPoses[asuint(p.c.w)];
     uint kind = p.meta.x;
     Vertex o = (Vertex)0;
@@ -50,7 +68,7 @@ Vertex vsGizmo(uint id : SV_VertexID) {
     o.info = uint4(kind, asuint(p.b.w), i.flags.y, i.flags.z);
     const float near = 0.05;
     if (kind == 1) {
-        float3 v = id%6 == 0 ? a : id%6 == 1 ? b : viewPoint(i,p.c.xyz);
+        float3 v = id == 0 ? a : id == 1 ? b : viewPoint(i,p.c.xyz);
         float w = gPush.up.w > 0 ? 1 : v.z;
         o.position = float4(2*v.xy*gPush.right.w/gPush.size, (v.z-near)*(gPush.up.w > 0 ? 0.0002 : 1), w);
         o.z = v.z;
@@ -59,6 +77,7 @@ Vertex vsGizmo(uint id : SV_VertexID) {
     if (max(a.z,b.z) < near) return o;
     if (a.z < near) a = lerp(a,b,(near-a.z)/(b.z-a.z));
     if (b.z < near) b = lerp(b,a,(near-b.z)/(a.z-b.z));
+    if (kind == 0 && !clipLine(a,b,p.a.w*gPush.forward.w*0.5 + 1)) return o;
     float2 x = pixel(a), y = pixel(b);
     float points = gPush.forward.w;
     float radius = p.a.w * 0.5;
@@ -74,8 +93,8 @@ Vertex vsGizmo(uint id : SV_VertexID) {
     float2 dir = y-x;
     dir *= rsqrt(max(dot(dir,dir),1e-8));
     if (dot(dir,dir) < 0.5) dir = float2(1,0);
-    float2 corner = corners[id%6];
-    float reach = (radius + (kind == 5 ? 1 : 0))*points + 1;
+    float2 corner = corners[id];
+    float reach = (radius + (kind == 5 ? 1 : 0))*points + 0.5;
     float2 pos = (corner.x < 0 ? x : y) + (dir*corner.x + float2(-dir.y,dir.x)*corner.y)*reach;
     o.position = float4(pos / gPush.size * float2(2,-2) + float2(-1,1),0.5,1);
     o.ends = float4(x,y);

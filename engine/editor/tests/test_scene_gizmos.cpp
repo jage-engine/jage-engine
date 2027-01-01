@@ -778,6 +778,33 @@ JAGE_TEST(scene_gizmos, list_and_native_drawers_share_the_mirror_and_only_rebuil
     JAGE_CHECK(!f.s.run("gizmo.list", obj({{"scene", j::Value("not-open")}})).ok);
 }
 
+JAGE_TEST(scene_gizmos, orthographic_lines_cross_the_near_plane_and_keep_their_owner) {
+    if (!jage::test::require_native_backend("orthographic wire picks")) return;
+    GizmoFixture f("ortho");
+    f.s.camera = {0,0,9,0,0,60,9};
+    const auto lamp = f.add_entity("Lamp", {0,0,0});
+    f.add_comp(lamp, "Light");
+    f.s.select({}, {});
+    ed::set_scene_gizmo_icons_visible(f.s, false);
+    const ed::GizmoDrawer table[] = {{"Long", "Light", [](const ed::GizmoChunk&, ed::GizmoWriter& w) {
+        w.width = 2;
+        w.pickable = 1;
+        w.line({-5000,0,10}, {5000,0,0});
+    }}};
+    JAGE_CHECK(ed::set_gizmo_drawers(f.s, table));
+    auto& view = ed::scene_view(f.s);
+    view.set_size(320, 200);
+    for (const bool ortho : {false,true}) {
+        f.s.camera.orthographic = ortho;
+        f.s.camera.ortho_size = 3;
+        std::uint32_t w = 320, h = 1;
+        std::string error;
+        std::vector<std::uint32_t> ids;
+        JAGE_CHECK(view.read_ids(0, 100, w, h, ids, error));
+        JAGE_CHECK(std::count(ids.begin(), ids.end(), 0x80000000u | lamp.value) == 320);
+    }
+}
+
 JAGE_TEST(scene_gizmos, a_pickable_line_writes_the_owner_at_both_pixel_scales) {
     if (!jage::test::require_native_backend("the Scene gizmo id target")) return;
     GizmoFixture f("ids");
