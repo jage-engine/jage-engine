@@ -76,8 +76,11 @@ float4 fsMain(FullscreenOut i) : SV_Target0 {
     c *= gParams.lut.w;
     float3 scene = c;
     if (gParams.flags.w > 0.5) {
-        c = apply_lut_2d(gPush.lut, gPush.sampler, saturate(linear_to_logc(c)), gParams.lut.xyz);
-        if (abs(gParams.flags.z - 1.0) < 0.5) c = neutral_tonemap(logc_to_linear(c));
+        bool neutral = abs(gParams.flags.z - 1.0) < 0.5;
+        // the strip ends at 58.86 times white: light above it goes in as a whole at that end and gets its brightness back for Neutral, which takes it on to white
+        float over = neutral ? clamp(max3(c) / 58.8566, 1.0, 65504.0) : 1.0;
+        c = apply_lut_2d(gPush.lut, gPush.sampler, saturate(linear_to_logc(c / over)), gParams.lut.xyz);
+        if (neutral) c = neutral_tonemap(logc_to_linear(c) * over);
         c = user_lut(c);
     } else {
         c = user_lut(tonemap_ldr(c));

@@ -178,7 +178,7 @@ float4 particle_output(VSOut i, Material m, float3 color, float alpha, float fad
     float coverage = alpha * fade;
     if ((m.flags & kFlagAlphaModulate) != 0u) shown = lerp(float3(1.0), shown, coverage);
     else if ((m.render_state & 15u) == 1u) shown *= fade;  // BlendFactor::One takes the source at full weight.
-    return float4(shown, coverage);
+    return float4(additive ? light_within(shown, kMostLight) : shown, coverage);
 }
 
 // source: own, manual 15 "Particles"

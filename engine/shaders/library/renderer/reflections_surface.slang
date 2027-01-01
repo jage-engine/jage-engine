@@ -36,6 +36,6 @@ void csTraceGlass(uint3 id : SV_DispatchThreadID) {
         if (sky) result += float4(held.rgb, -held.a) * (1.0 - result.a);
         else result = held + result * (1.0 - saturate(held.a));
     }
-    gOut.Store(id.xy, float4(clamp(result.rgb, 0.0, 65504.0), result.a));
+    gOut.Store(id.xy, float4(clamp(light_within(result.rgb, kMostLight), 0.0, kMostLight), result.a));
     gShape.Store(id.xy, float2(seen ? z / gScreen.eye.w : 1.0, 0.0));
 }

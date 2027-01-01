@@ -557,11 +557,14 @@ struct Lookup {
     bool hdr, aces_ldr, user_on;
     double contribution;
     bool neutral = false;
+    // how far light lies over the strip's end; Neutral takes it off as a whole and gets it back behind the strip (manual 15, "The most light a target holds")
+    double over(const C3& colour) const { return hdr && neutral ? std::max(1.0, std::max({colour[0], colour[1], colour[2]}) / from_logc(1.0)) : 1.0; }
     // shift moves the in-plane positions of the user strip (0, 1) and the grading strip (2, 3) in texels
     C3 operator()(C3 colour, std::array<double, 4> shift) const {
         if (hdr) {
-            const C3 graded = grading->read_at(grading->position(each(colour, [](double v) { return clamp01(to_logc(v)); })) + C3{shift[2], shift[3], 0});
-            return neutral ? neutral_display(each(graded, from_logc)) : graded;
+            const double beyond = over(colour);
+            const C3 graded = grading->read_at(grading->position(each(colour * (1 / beyond), [](double v) { return clamp01(to_logc(v)); })) + C3{shift[2], shift[3], 0});
+            return neutral ? neutral_display(each(graded, from_logc) * beyond) : graded;
         }
         if (aces_ldr) colour = aces_display(mul3(spaces().rec709_ap0, colour));
         colour = each(colour, clamp01);
@@ -574,8 +577,9 @@ struct Lookup {
     // Neutral's LogC strip in RGBA16Float: half a step of its 11 significant bits on each texel, through the decode and the curve
     C3 storage_slack(C3 colour) const {
         if (!hdr || !neutral) return {};
-        const C3 graded = grading->read_at(grading->position(each(colour, [](double v) { return clamp01(to_logc(v)); })));
-        const C3 centre = neutral_display(each(graded, from_logc));
+        const double beyond = over(colour);
+        const C3 graded = grading->read_at(grading->position(each(colour * (1 / beyond), [](double v) { return clamp01(to_logc(v)); })));
+        const C3 centre = neutral_display(each(graded, from_logc) * beyond);
         C3 out{};
         for (std::size_t m = 0; m < 8; ++m) {
             C3 g = graded;
@@ -584,7 +588,7 @@ struct Lookup {
                 (void)std::frexp(g[k], &e);
                 g[k] += ((m >> k & 1) != 0 ? 1.0 : -1.0) * std::ldexp(1.0, e - 12);
             }
-            const C3 d = neutral_display(each(g, from_logc)) - centre;
+            const C3 d = neutral_display(each(g, from_logc) * beyond) - centre;
             for (std::size_t k = 0; k < 3; ++k) out[k] = std::max(out[k], std::fabs(d[k]));
         }
         return out;

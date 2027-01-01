@@ -197,16 +197,16 @@ void csFogLights(uint3 id : SV_DispatchThreadID) {
             float3 light_in = light.color_intensity.rgb * (light.color_intensity.w * strength * phase * fog.x * lamp_lit(light, p, l));
             if (still) rest += light_in; else moving += light_in;
         }
-        rest = min(rest * gCamera.position.w, 65504.0);
+        rest = min(light_within(rest * gCamera.position.w, kMostLight), kMostLight);
         if (reached && gParams.prev_eye.w > 0.0) {
             float4 then = last_rest(eye + dir * middle);
-            rest = lerp(rest, min(then.rgb * gParams.range.z, 65504.0), then.w * gParams.prev_eye.w);
+            rest = lerp(rest, min(light_within(then.rgb * gParams.range.z, kMostLight), kMostLight), then.w * gParams.prev_eye.w);
         }
         uint2 at = uint2(k % kTiles, k / kTiles) * size + id.xy;
         if (gParams.history.z != 0u) gRestOut[at] = float4(rest, 1.0);
         // the last quarter of the reach fades the lamps out
         sum += (rest + moving * gCamera.position.w) * (lost * saturate(4.0 - 4.0 * middle / gParams.range.y));
-        gFogOut[at] = float4(min(sum, 65504.0), 1.0);
+        gFogOut[at] = float4(min(light_within(sum, kMostLight), kMostLight), 1.0);
         before = after;
         t0 = t1;
     }

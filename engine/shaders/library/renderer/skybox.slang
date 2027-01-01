@@ -104,5 +104,5 @@ float4 fsSkyMap(MapIn i) : SV_Target0 {
     float zone = camera_zone_fog_sky(dir);
     PhysicalParts parts = physical_parts(gSky, dir, false, zones, camera_zone_sky_keep(dir, zone));
     float3 radiance = sky_through_zones(parts.col * parts.clouds.w + parts.clouds.rgb, dir, zone);
-    return float4(min(radiance * gPush.scale, float3(65504.0, 65504.0, 65504.0)), parts.reach * exp(-max(zone, 0.0)));
+    return float4(min(light_within(radiance * gPush.scale, kMostLight), float3(kMostLight)), parts.reach * exp(-max(zone, 0.0)));
 }

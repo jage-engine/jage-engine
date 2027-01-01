@@ -2,6 +2,7 @@
 module post_common;
 import bindless;
 __exported import cell_hash;
+__exported import light_limit;
 
 public struct FullscreenOut { public float4 position : SV_Position; public float2 uv : TEXCOORD0; };
 

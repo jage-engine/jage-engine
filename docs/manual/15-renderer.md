@@ -4772,6 +4772,30 @@ its brightness and its highlights roll off as before. `RenderSettings::post` fal
 `post.enabled`) takes the whole stack with the LUT and its tonemapper away and the present pass
 clamps the HDR frame: a debug key, which the quality report lists as such and no tier sets.
 
+#### The most light a target holds
+
+Raising exposure can take the red channel of a low sun past the largest finite half
+float, 65504, while green and blue still fit. Cutting red alone turns the orange glow
+yellow. The renderer instead scales all three channels by the same factor. The brightest
+channel reaches the limit and the ratios between the channels stay the same.
+
+For finite light with peak `p` above a limit `m`, `light_within` in `light_limit.slang`
+multiplies RGB by `m * 1.0000005 / p`. The small margin covers rounding in the division.
+The target rounds to half precision or the caller clamps to the exact limit. Below or at
+the limit every bit passes through. The caller still handles infinite samples.
+
+This rule applies to forward shading, rain, additive particles, fog lights, the sky map,
+reflections, temporal history at a new exposure, bloom and lens flare. The sun and moon
+discs use 60000 scene units before exposure. Planar copies, environment blends and the
+half-resolution depth of field pass leave room for filtering at 65000. Blending in the
+target can still overflow when adding two lights. Display white, material factors and
+neighbourhood bounds keep their separate limits on each channel.
+
+`renderer.postgpu` checks the bits below the limit and the ratios above it. It measures
+the glow over a dark green wall at one and four samples per pixel, including a low bloom
+clamp. `renderer.environment` measures the glow of a sun seven degrees up on both High
+and Low. In each case the hue must stay within two degrees as exposure rises.
+
 #### Bloom threshold and spread
 
 The [Bloom control reference](https://docs.unity.com/en-us/engine/6000.6/manual/post-processing-and-full-screen-effects/urp/effect-list/bloom)
@@ -4787,7 +4811,8 @@ give 13 bilinear taps. In source texels the four diagonals at one step each weig
 the centre. At two steps, each axis tap weighs 2/32 and each corner weighs 1/32. The sum is one.
 The wider footprint shares a moving highlight across neighbouring output pixels before the threshold acts.
 
-Clamp each filtered channel to the interval from zero to the bloom clamp. Write `b` for the
+Scale the filtered colour to the bloom clamp by its brightest channel, then set any negative
+channels to zero (see "The most light a target holds"). Write `b` for the
 largest and `t` for the linear threshold. At zero threshold keep the filtered colour, including
 black. Otherwise multiply the colour by a gain that starts at zero at `3t/4` and joins
 `1 - t/b` at `3t/2`. These bounds are a stop apart. Their harmonic mean is `t`, so the
@@ -5207,6 +5232,10 @@ specified white. For the change between sRGB and [ACES AP0](https://docs.acescen
 adapt the whites by the same cone ratio construction with the [linear Bradford matrix](https://www.color.org/chadtag/).
 The ACES display transform takes AP0 again after grading. Filmic, AgX and ACES run in the HDR
 strip, while Neutral reads graded Log C and runs after interpolation (section "Tonemapping").
+For Neutral the last grid point, `L(v) = 1`, represents 58.8566 times white. If a colour
+exceeds it, divide all three channels by the ratio of the peak to that value before lookup,
+then multiply the decoded result by the same ratio before the tone curve. This keeps the
+orange rim of a bright sun while its centre approaches white.
 Without a display transform HDR stores linear values up to the binary16 maximum 65504.
 The user lookup follows HDR grading.
 

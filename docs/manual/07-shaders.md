@@ -1381,8 +1381,10 @@ commits that grew it). `shaders.compile` `the_low_profile_lit_fragments_stay_wit
 compiles the nine Lit fragments the low tier draws most (the frame bits `kLitReduced | kLitShVertex |
 kLitPcf1 | kLitProbeBlend` with Lit, Lit with normal and mask maps, with alpha clip, with emission, Simple Lit, Unlit,
 skin Lit, Lit with maps while the camera has a shore field, and Lit with maps while `gi.bounce` is on) in the profile `low` for SPIR-V, Metal and HLSL and fails when one exceeds its row:
-SPIR-V instructions counted from the module's words, Metal and HLSL as text bytes. The rows are
-the sizes of 2026-12-31 without room, but for Unlit's. Lit held 7,605 instructions before the light of the
+SPIR-V instructions counted from the module's words, Metal and HLSL as text bytes. The rows give
+the measured sizes with the hue-preserving light limit (chapter 15, "The most light a target holds").
+A bound from 2026-12-31 stays where the new size fits. The highest increase over a bound
+is 251 bytes of Metal text and 195 bytes of HLSL. Every SPIR-V form fits its old bound. Lit held 7,605 instructions before the light of the
 clipmap's cells and 7,821 with it; the lookup's rule for room edges (chapter 15, "Scene clipmap") adds 162,
 the covered receiver's flatter plane (chapter 15, "Receiver bias") 288, placed mirrors with blended probes (chapter 15,
 "Planar reflection probes") 1,103 on the library it came to,
@@ -1393,15 +1395,15 @@ constants alone make the Metal and HLSL text of each row longer, as the gusts' d
 
 | Entry | SPIR-V instructions (bound) | Metal bytes (bound) | HLSL bytes (bound) | Before (SPIR-V, Metal, HLSL) |
 |---|---|---|---|---|
-| `fsLit<36974720>` Lit | 9,896 (9,896) | 158,682 (158,682) | 133,202 (133,202) | 16,905, 171,495, 144,518 |
-| `fsLit<36976769>` with maps | 10,155 (10,155) | 160,161 (160,161) | 134,204 (134,204) | 17,151, 172,995, 145,524 |
-| `fsLit<36976801>` with alpha clip | 10,266 (10,266) | 162,103 (162,103) | 135,918 (135,918) | 17,171, 173,195, 145,709 |
-| `fsLit<36976785>` with emission | 10,223 (10,223) | 160,409 (160,409) | 134,388 (134,388) | 17,215, 173,241, 145,708 |
-| `fsLit<36974848>` Simple Lit | 8,259 (8,259) | 158,459 (158,459) | 132,978 (132,978) | 15,851, 171,330, 144,352 |
-| `fsLit<36701184>` Unlit | 2,321 (2,336) | 39,485 (39,528) | 34,198 (34,247) | 2,440, 39,407, 32,962 |
-| `fsLit<37007488>` skin Lit | 12,244 (12,244) | 176,938 (176,938) | 149,555 (149,555) | 19,104, 188,279, 159,643 |
-| `fsLit<305412225>` with maps and the shore surf | 12,347 (12,347) | 196,018 (196,018) | 166,047 (166,047) | - |
-| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,584 (10,584) | 166,673 (166,673) | 140,092 (140,092) | - |
+| `fsLit<36974720>` Lit | 9,824 (9,896) | 158,833 (158,833) | 133,314 (133,314) | 16,905, 171,495, 144,518 |
+| `fsLit<36976769>` with maps | 10,083 (10,155) | 160,312 (160,312) | 134,316 (134,316) | 17,151, 172,995, 145,524 |
+| `fsLit<36976801>` with alpha clip | 10,194 (10,266) | 162,257 (162,257) | 136,033 (136,033) | 17,171, 173,195, 145,709 |
+| `fsLit<36976785>` with emission | 10,151 (10,223) | 160,560 (160,560) | 134,500 (134,500) | 17,215, 173,241, 145,708 |
+| `fsLit<36974848>` Simple Lit | 8,200 (8,259) | 158,610 (158,610) | 133,090 (133,090) | 15,851, 171,330, 144,352 |
+| `fsLit<36701184>` Unlit | 2,336 (2,336) | 39,748 (39,748) | 34,439 (34,439) | 2,440, 39,407, 32,962 |
+| `fsLit<37007488>` skin Lit | 12,190 (12,244) | 177,189 (177,189) | 149,750 (149,750) | 19,104, 188,279, 159,643 |
+| `fsLit<305412225>` with maps and the shore surf | 12,275 (12,347) | 196,172 (196,172) | 166,162 (166,162) | - |
+| `fsLit<36976769>` with maps and `JAGE_GI_BOUNCE` | 10,512 (10,584) | 166,699 (166,699) | 140,079 (140,092) | - |
 
 The shore surf's swash is a form of its own (`kLitShore`, chapter 37): it adds 2,111 SPIR-V instructions,
 34,873 Metal bytes and 30,542 HLSL bytes to Lit with maps, and only its own row holds it: the other forms hold no text of it.

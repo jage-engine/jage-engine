@@ -2,6 +2,7 @@
 import bindless;
 import sky;
 import octahedral;
+import light_limit;
 #include "bindless_ops.slang"
 
 struct BakePush {
@@ -92,7 +93,7 @@ float4 fsSky(FullOut i) : SV_Target0 {
             sum += raster.Load(int3(q, 0)).rgb;
         }
     float scale = gPush.scale != 0u ? bindless_load(gPush.scale, int3(int(gPush.scale_at), 0, 0)).x : 1.0;
-    return float4(min(sum / float(n * n) * scale, float3(65504.0, 65504.0, 65504.0)), 1.0);
+    return float4(min(light_within(sum / float(n * n) * scale, kMostLight), float3(kMostLight)), 1.0);
 }
 
 // source: guy2026, own, manual 15 "Probe roughness"
@@ -157,7 +158,7 @@ float4 fsConvolve(FullOut i) : SV_Target0 {
 [shader("fragment")]
 float4 fsFade(FullOut i) : SV_Target0 {
     float scale = bindless_load(gPush.scale, int3(7, 0, 0)).w / max(bindless_load(gPush.scale_at, int3(7, 0, 0)).w, 1e-20);
-    return float4(min(bindless_load(gPush.source, int3(int2(i.position.xy), 0)).rgb * scale, float3(65000.0, 65000.0, 65000.0)), gPush.intensity);
+    return float4(min(light_within(bindless_load(gPush.source, int3(int2(i.position.xy), 0)).rgb * scale, 65000.0), float3(65000.0)), gPush.intensity);
 }
 
 // 4. the ambient probe after Ramamoorthi and Hanrahan 2001: nine SH bands of the sky times the clamped cosine, in seven RGBA32F texels, the scale in the eighth

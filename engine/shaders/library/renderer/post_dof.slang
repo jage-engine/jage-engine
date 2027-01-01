@@ -66,10 +66,12 @@ float4 fsHalf(FullscreenOut i) : SV_Target0 {
     float4 share = saturate(coc * coc * (gPush.texel.w * gPush.texel.w));
     float all = dot(share, float4(1.0));
     if (all <= 0.0) return float4(0.0);
-    const float brightest = 65000.0;  // colour over radius, each rounded to sixteen bits, stays below their end
-    float4 red = clamp(bindless_gather_red(gPush.source, gPush.sampler, i.uv), 0.0, brightest);
-    float4 green = clamp(bindless_gather_green(gPush.source, gPush.sampler, i.uv), 0.0, brightest);
-    float4 blue = clamp(bindless_gather_blue(gPush.source, gPush.sampler, i.uv), 0.0, brightest);
+    const float brightest = 65000.0;  // colour over radius, each rounded to sixteen bits, stays below their end; a texel over it keeps its hue
+    float4 red = clamp(bindless_gather_red(gPush.source, gPush.sampler, i.uv), 0.0, kMostLight);
+    float4 green = clamp(bindless_gather_green(gPush.source, gPush.sampler, i.uv), 0.0, kMostLight);
+    float4 blue = clamp(bindless_gather_blue(gPush.source, gPush.sampler, i.uv), 0.0, kMostLight);
+    float4 top = max(red, max(green, blue)), held = select(top > brightest, brightest / top, float4(1.0));
+    red *= held; green *= held; blue *= held;
     float radius = dot(coc, share) / all;
     return float4(float3(dot(red, share), dot(green, share), dot(blue, share)) / all * radius, radius);
 }

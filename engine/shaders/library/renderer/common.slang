@@ -14,6 +14,7 @@ import bindless_array;
 #ifdef JAGE_SCENE_LDR
 import post_common;
 #endif
+__exported import light_limit;
 __exported import aerial;
 __exported import jage_shafts;
 __exported import cloud_shadow;
@@ -1324,9 +1325,9 @@ public float3 ldr_display_transform(float3 c) {
     else if (mode == 4u) c = agx_tonemap(c);
     return saturate(c);
 #elif defined(JAGE_COVERED_INPUTS)
-    return finite_sample(c);
+    return finite_sample(light_within(c, kMostLight));
 #else
-    return c;
+    return light_within(c, kMostLight);
 #endif
 }
 

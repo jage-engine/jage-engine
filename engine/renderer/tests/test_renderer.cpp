@@ -7358,6 +7358,242 @@ JAGE_TEST(postgpu, transparent_keeps_opaque_depth_and_velocity_without_independe
 }
 
 // HDR emission (3.5 linear) and bloom pass through the Volume tonemapper (manual 15, "Tonemapping")
+namespace {
+constexpr float kLowSun[3] = {1.0f, 0.467f, 0.112f};  // a sun a few degrees up
+// degrees on the colour circle, the same for a light at every brightness
+double hue_of(const std::array<double, 3>& c) {
+    const double top = std::max({c[0], c[1], c[2]}), span = top - std::min({c[0], c[1], c[2]});
+    if (!(span > 0)) return -1000;
+    return 60 * (top == c[0] ? (c[1] - c[2]) / span : top == c[1] ? 2 + (c[2] - c[0]) / span : 4 + (c[0] - c[1]) / span);
+}
+// what bloom adds around a light in the frame's middle: the frame with it less the one without, over the pixels from `clear` pixels off the middle on
+std::array<double, 3> glow_of(rn::Renderer& renderer, jage::ecs::World& world, const rn::RenderSettings& s, std::uint64_t profile, float bloom_most, float intensity, double clear) {
+    std::array<std::vector<float>, 2> img;
+    std::string error;
+    for (std::size_t on = 0; on < 2; ++on) {
+        rn::VolumeProfile vp;
+        vp.settings.tonemapping.mode = {rn::TonemappingMode::None, true};
+        vp.settings.bloom.intensity = {on != 0 ? intensity : 0.0f, true};
+        vp.settings.bloom.clamp = {bloom_most, true};
+        renderer.volumes().bind_profile(profile, vp);
+        world.advance_tick();
+        JAGE_CHECK(renderer.render_to_float(world, s, img[on], error));
+    }
+    std::array<double, 3> glow{};
+    float brightest = 0;
+    if (img[0].size() != img[1].size() || img[0].size() != static_cast<std::size_t>(s.width) * s.height * 4) { JAGE_CHECK(false); return glow; }
+    for (std::uint32_t y = 0; y < s.height; ++y)
+        for (std::uint32_t x = 0; x < s.width; ++x) {
+            if (std::hypot(x + 0.5 - s.width * 0.5, y + 0.5 - s.height * 0.5) < clear) continue;
+            const std::size_t at = (static_cast<std::size_t>(y) * s.width + x) * 4;
+            for (std::size_t c = 0; c < 3; ++c) { glow[c] += static_cast<double>(img[1][at + c]) - static_cast<double>(img[0][at + c]); brightest = std::max(brightest, img[1][at + c]); }
+        }
+    std::printf("      the glow 1 : %.4f : %.4f, %.3f over the frame, its brightest pixel %.3f\n", glow[1] / glow[0], glow[2] / glow[0], glow[0], static_cast<double>(brightest));
+    JAGE_CHECK(glow[0] > 0 && brightest < 0.99f);  // the display's own end takes nothing off it
+    return glow;
+}
+// a camera before a dark green wall with a small light patch in the frame's middle
+struct PatchRig {
+    std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("renderer-tests", true);
+    std::unique_ptr<rn::Renderer> renderer;
+    jage::ecs::World world;
+    jage::ecs::Entity camera{};
+    rn::RenderSettings settings = rn::test_scene_settings();
+    std::string error;
+    int materials = 0;
+    bool open() {
+        if (!jage::test::require_graphics_device(dev, "renderer")) return false;
+        if (!jage::jobs::started()) jage::jobs::start();
+        renderer = std::make_unique<rn::Renderer>(*dev);
+        const bool inited = init_renderer(*renderer, error);
+        JAGE_CHECK(inited);
+        if (!inited) return false;
+        const jage::ecs::TypeId ct[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Camera>()};
+        camera = world.create(ct);
+        world.get<jage::scene::Transform>(camera)->position = {0, 0, 5};
+        rn::Camera* cam = world.get<rn::Camera>(camera);
+        cam->fov = 45; cam->post_processing = true; cam->dithering = false; cam->exposure_mode = rn::ExposureMode::Fixed;
+        const jage::ecs::TypeId et[] = {jage::ecs::type_id<rn::Environment>()};
+        rn::Environment* env = world.get<rn::Environment>(world.create(et));
+        env->ambient_mode = rn::AmbientMode::Flat; env->ambient_sky_color = {0, 0, 0, 1}; env->ambient_intensity = 0; env->reflection_intensity = 0;
+        const jage::ecs::TypeId vt[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Volume>()};
+        world.get<rn::Volume>(world.create(vt))->profile.id = 9013;
+        place(9010, 6.0f, -3.0f);  // wider than the frame: its background reaches the display's white four stops up
+        place(9011, 0.3f, 0.15f);
+        glow(9010, 0.001f, 0.005f, 0.0015f);
+        settings.width = 96; settings.height = 96;
+        settings.auto_exposure = false;
+        settings.grading_hdr = false;
+        return true;
+    }
+    void place(std::uint64_t id, float size, float z) {
+        const jage::ecs::TypeId mt[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::MeshRenderer>()};
+        const jage::ecs::Entity e = world.create(mt);
+        world.get<jage::scene::Transform>(e)->position = {0, 0, z};
+        world.get<rn::MeshRenderer>(e)->mesh.id = id;
+        world.get<rn::MeshRenderer>(e)->material.id = id;
+        renderer->bind_mesh(id, renderer->meshes().add_primitive("test/light-patch-" + std::to_string(id), rn::make_cube(size)));
+    }
+    void glow(std::uint64_t id, float r, float g, float b) {
+        rn::GpuMaterial mat;
+        mat.sampler = renderer->textures().sampler();
+        mat.base_color[0] = mat.base_color[1] = mat.base_color[2] = 0;
+        mat.metallic = mat.smoothness = 0;
+        mat.emission_color[0] = r; mat.emission_color[1] = g; mat.emission_color[2] = b; mat.emission_color[3] = 1;
+        renderer->bind_material(id, renderer->materials().add("test/light-patch-" + std::to_string(++materials), mat, "Lit", false, false));
+    }
+};
+}  // namespace
+
+// Bug: light over the largest half float was cut channel by channel, so an orange light's glow turned yellow at a brighter exposure.
+JAGE_TEST(postgpu, a_lights_glow_keeps_its_hue_over_the_most_a_target_holds) {
+    PatchRig rig;
+    if (!rig.open()) return;
+    rig.glow(9011, 20000 * kLowSun[0], 20000 * kLowSun[1], 20000 * kLowSun[2]);
+    struct Case { const char* name; float ev100, bloom_most, intensity; };
+    // the last case's glow is made as bright as the first's: a dimmer one shows the steps of the grading table's filter, 1/7936
+    constexpr Case kCases[] = {{"below the limit", 15, 65472, 1e-4f}, {"four stops brighter", 11, 65472, 1e-4f}, {"bloom's own limit", 15, 3000, 6.7e-4f}};
+    for (const std::uint32_t samples : {1u, 4u}) {
+        rig.settings.msaa = samples;
+        double below = 0;
+        for (const Case& c : kCases) {
+            rig.world.get<rn::Camera>(rig.camera)->ev100 = c.ev100;
+            const double hue = hue_of(glow_of(*rig.renderer, rig.world, rig.settings, 9013, c.bloom_most, c.intensity, 8));
+            if (&c == kCases) below = hue;
+            std::printf("    %u samples, %s: hue %.2f degrees\n", samples, c.name, hue);
+            JAGE_CHECK(std::abs(hue - below) <= 2 && std::abs(hue - hue_of({static_cast<double>(kLowSun[0]), static_cast<double>(kLowSun[1]), static_cast<double>(kLowSun[2])})) <= 2);
+        }
+    }
+}
+
+// Bug: the grading table ends at 59 times white, where it cut an orange light's channels one by one to yellow. Above it the light keeps its hue and goes on to white.
+JAGE_TEST(postgpu, graded_light_keeps_its_hue_over_the_tables_end_and_goes_on_to_white) {
+    PatchRig rig;
+    if (!rig.open()) return;
+    rig.settings.grading_hdr = true;
+    rig.glow(9011, 40 * kLowSun[0], 40 * kLowSun[1], 40 * kLowSun[2]);
+    rn::VolumeProfile vp;
+    vp.settings.tonemapping.mode = {rn::TonemappingMode::Neutral, true};
+    rig.renderer->volumes().bind_profile(9013, vp);
+    double below = 0, colour_before = 1;
+    for (const float ev100 : {15.0f, 13.0f, 9.0f}) {
+        rig.world.get<rn::Camera>(rig.camera)->ev100 = ev100;
+        rig.world.advance_tick();
+        std::vector<float> img;
+        JAGE_CHECK(rig.renderer->render_to_float(rig.world, rig.settings, img, rig.error));
+        const std::size_t middle = (static_cast<std::size_t>(rig.settings.height / 2) * rig.settings.width + rig.settings.width / 2) * 4;
+        if (img.size() < middle + 4) { JAGE_CHECK(false); return; }
+        const double top = static_cast<double>(img[middle]), colour = top - static_cast<double>(img[middle + 2]);
+        const double hue = hue_of({top, static_cast<double>(img[middle + 1]), static_cast<double>(img[middle + 2])});
+        if (ev100 == 15.0f) below = hue;
+        std::printf("    EV100 %.0f: %.4f %.4f %.4f, hue %.2f degrees\n", static_cast<double>(ev100), static_cast<double>(img[middle]), static_cast<double>(img[middle + 1]), static_cast<double>(img[middle + 2]), hue);
+        JAGE_CHECK(top > 0.99 && colour < colour_before);
+        JAGE_CHECK(ev100 == 9.0f ? colour < 0.01 : std::abs(hue - below) <= 2);
+        colour_before = colour;
+    }
+}
+
+// The shaders' limit on light: every bit below it stays, above it the channels keep their ratio, and infinite light passes for the guard behind it.
+JAGE_TEST(postgpu, a_limit_on_light_passes_what_is_below_it_and_scales_the_whole_colour_above) {
+    namespace r = jage::rhi;
+    namespace sh = jage::shaders;
+    auto dev = jage::test::try_create_native_device("light-limit", true);
+    if (!jage::test::require_graphics_device(dev, "the limit on light")) return;
+    if (!dev->capabilities().compute) { std::printf("    the device has no compute\n"); return; }
+    const jage::test::TempDir dir("light-limit", false);
+    JAGE_CHECK(p::create_directories(dir.path()));
+    const std::string source = p::join(dir.path(), "limit_check.slang"), lib = sh::engine_library_path();
+    JAGE_CHECK(p::write_text(source, "import light_limit;\nStructuredBuffer<uint4> gAsked;\nRWStructuredBuffer<uint4> gAnswers;\n[shader(\"compute\")] [numthreads(64, 1, 1)] void csMain(uint3 id : SV_DispatchThreadID) {\n"
+                                     "    gAnswers[id.x] = uint4(asuint(light_within(asfloat(gAsked[id.x].xyz), asfloat(gAsked[id.x].w))), 0u);\n}\n"));
+    sh::CompileRequest req;
+    req.source_path = source;
+    req.search_paths = {dir.path(), p::join(lib, "rhi"), p::join(lib, "renderer")};
+    req.entry = "csMain";
+    req.stage = sh::Stage::Compute;
+    req.target = r::shader_target(*dev);
+    const sh::CompileResult built = sh::compile(req);
+    if (!built.ok) std::printf("    %s\n", built.diagnostics.c_str());
+    JAGE_CHECK(built.ok);
+    if (!built.ok) return;
+    std::vector<r::ShaderBinding> bindings;
+    std::array<std::uint32_t, 2> slot{};
+    for (const sh::Binding& b : built.bindings) {
+        bindings.push_back(r::ShaderBinding{b.name, r::BindingKind::StorageBuffer, b.set, b.slot, b.size, b.writable, b.texture});
+        slot[b.name == "gAsked" ? 0 : 1] = b.slot;
+    }
+    r::ShaderDesc sd;
+    sd.stage = r::ShaderStage::Compute;
+    sd.code = built.code;
+    sd.entry = sh::entry_function_name("csMain");
+    sd.bindings = bindings;
+    sd.threadgroup[0] = 64; sd.threadgroup[1] = sd.threadgroup[2] = 1;
+    sd.code_hash = built.key;
+    sd.name = "light-limit";
+    const std::unique_ptr<r::ShaderObject> shader = dev->create_shader(sd);
+    JAGE_CHECK(shader != nullptr);
+    if (!shader) return;
+    r::ComputePipelineDesc cd;
+    cd.compute = shader.get();
+    cd.name = "light-limit";
+    const r::PipelineHandle pipe = dev->create_compute_pipeline(cd);
+    JAGE_CHECK(pipe.valid());
+    if (!pipe.valid()) return;
+    std::vector<std::array<float, 4>> asked;
+    for (const float most : {65504.0f, 60000.0f, 3000.0f, 58.8566f})
+        for (const float part : {0.0f, 1e-6f, 0.1f, 0.33333334f, 0.9999999f, 1.0f, 1.0000001f, 1.7f, 16.0f, 1e6f})
+            for (const std::array<float, 3> c : {std::array<float, 3>{1, 0.467f, 0.112f}, std::array<float, 3>{0.2f, 1, 0.7f}, std::array<float, 3>{-0.001f, 0.03f, 1}, std::array<float, 3>{1, 1, 1}})
+                asked.push_back({c[0] * most * part, c[1] * most * part, c[2] * most * part, most});
+    const std::size_t finite = asked.size();
+    asked.push_back({std::numeric_limits<float>::infinity(), 3, 0.5f, 65504});
+    asked.resize((asked.size() + 63) / 64 * 64, {0, 0, 0, 1});
+    const std::uint64_t bytes = asked.size() * sizeof asked[0];
+    const auto buffer = [&](r::MemoryKind memory, std::uint32_t usage) {
+        r::BufferDesc d;
+        d.size = bytes; d.memory = memory; d.usage = usage; d.name = "light-limit";
+        const r::BufferHandle b = dev->create_buffer(d);
+        JAGE_CHECK(b.valid());
+        return b;
+    };
+    const r::BufferHandle in = buffer(r::MemoryKind::Upload, r::BufferUsage::Storage), out = buffer(r::MemoryKind::Device, r::BufferUsage::Storage | r::BufferUsage::CopySource), back = buffer(r::MemoryKind::Readback, r::BufferUsage::CopyDest);
+    std::memcpy(dev->map(in), asked.data(), bytes);
+    dev->unmap(in);
+    r::CommandList* cl = dev->create_command_list(r::QueueType::Graphics, "light-limit");
+    cl->begin();
+    const r::BufferBarrier to_write[] = {{out, r::ResourceState::Common, r::ResourceState::ShaderWrite}};
+    cl->barrier({}, to_write);
+    r::ComputePassDesc pass;
+    pass.name = "light-limit";
+    cl->begin_compute_pass(pass);
+    cl->set_pipeline(pipe);
+    cl->set_parameter_buffer(r::BindingKind::StorageBuffer, slot[0], in, 0);
+    cl->set_parameter_buffer(r::BindingKind::StorageBuffer, slot[1], out, 0);
+    cl->dispatch(static_cast<std::uint32_t>(asked.size() / 64), 1, 1);
+    cl->end_compute_pass();
+    const r::BufferBarrier to_back[] = {{out, r::ResourceState::ShaderWrite, r::ResourceState::CopySource}};
+    cl->barrier({}, to_back);
+    cl->copy_buffer(out, 0, back, 0, bytes);
+    cl->end();
+    r::CommandList* lists[] = {cl};
+    dev->wait(r::QueueType::Graphics, dev->submit(r::QueueType::Graphics, lists));
+    std::vector<std::array<float, 4>> answers(asked.size());
+    std::memcpy(answers.data(), dev->map(back), bytes);
+    dev->unmap(back);
+    std::size_t held = 0, moved = 0, bent = 0;
+    for (std::size_t i = 0; i < finite; ++i) {
+        const std::array<float, 4>& a = asked[i], &b = answers[i];
+        const float top = std::max({a[0], a[1], a[2]});
+        if (top <= a[3]) { moved += std::memcmp(a.data(), b.data(), 12) != 0 ? 1u : 0u; continue; }
+        ++held;
+        for (std::size_t c = 0; c < 3; ++c) bent += std::abs(b[c] - a[c] * (a[3] / top)) > 2e-6f * a[3] || (a[c] == top && b[c] < a[3]) ? 1u : 0u;
+    }
+    std::printf("    %zu colours, %zu over their limit: %zu below it changed, %zu channels above it off their ratio\n", finite, held, moved, bent);
+    JAGE_CHECK(held > 0 && held < finite && moved == 0 && bent == 0);
+    JAGE_CHECK(std::isinf(answers[finite][0]) && answers[finite][1] == 3 && answers[finite][2] == 0.5f);
+    for (const r::BufferHandle b : {in, out, back}) dev->destroy(b);
+    dev->destroy_command_list(cl);
+    dev->destroy(pipe);
+}
+
 JAGE_TEST(postgpu, hdr_emission_passes_through_every_tonemapper) {
     auto dev = jage::test::create_native_device();
     if (!dev) return;
@@ -9991,6 +10227,46 @@ JAGE_TEST(environment, the_low_tier_draws_the_physical_sky_from_its_map) {
     JAGE_CHECK(frame(94, high, per_pixel) && frame(94, low, mapped) && close("towards the sun"));
     const std::size_t centre = (static_cast<std::size_t>(high.height / 2) * high.width + high.width / 2) * 4;
     JAGE_CHECK(centre + 2 < mapped.size() && per_pixel[centre] > 250 && mapped[centre] > 250);
+}
+
+// Bug: a low sun's disc lost red alone at its own limit and at the target's, so its glow turned from orange to yellow at a brighter exposure.
+JAGE_TEST(environment, a_low_suns_glow_keeps_its_hue_at_every_exposure) {
+    SkyRig rig(true);
+    if (!jage::test::require_graphics_device(rig.dev, "renderer")) return;
+    if (!rig.renderer) { std::printf("    %s\n", rig.error.c_str()); JAGE_CHECK(false); return; }
+    rn::SkyboxMaterial dim = rn::default_sky();
+    dim.floats["exposure"] = 1e-4f;  // the air's light stays far below the disc's glow
+    rig.renderer->bind_skybox(98, dim);
+    rig.world.get<rn::Environment>(rig.environment)->skybox.id = 98;
+    const jage::ecs::TypeId vt[] = {jage::ecs::type_id<jage::scene::Transform>(), jage::ecs::type_id<rn::Volume>()};
+    rig.world.get<rn::Volume>(rig.world.create(vt))->profile.id = 9014;
+    const float up = std::sin(7 * 3.14159265f / 180), along = std::cos(7 * 3.14159265f / 180);
+    rig.world.get<jage::scene::Transform>(rig.sun)->rotation = rotation_to({0, -up, along});
+    rig.world.get<jage::scene::Transform>(rig.camera)->rotation = rotation_to({0, up, -along});
+    rig.world.get<rn::Light>(rig.sun)->color = {kLowSun[0], kLowSun[1], kLowSun[2], 1};
+    rn::Camera* camera = rig.world.get<rn::Camera>(rig.camera);
+    camera->fov = 10; camera->post_processing = true; camera->dithering = false;
+    struct Case { const char* name; float sun, ev100; };
+    constexpr Case kCases[] = {{"below both limits", 0.4f, 15}, {"three stops brighter", 0.4f, 12}, {"ten times the sun", 4, 15}};
+    for (const rn::WaterWeatherTier tier : {rn::WaterWeatherTier::High, rn::WaterWeatherTier::Low}) {
+        const bool low = tier == rn::WaterWeatherTier::Low;
+        rn::RenderSettings s = rn::test_scene_settings();
+        s.width = 96; s.height = 96;
+        s.water_weather_tier = tier;
+        s.auto_exposure = false;
+        s.grading_hdr = false;
+        double below = 0;
+        for (const Case& c : kCases) {
+            rn::set_reference_intensity(*rig.world.get<rn::Light>(rig.sun), c.sun);
+            rig.world.get<rn::Camera>(rig.camera)->ev100 = c.ev100;
+            rig.world.advance_tick();
+            JAGE_CHECK(rig.renderer->render_to_image(rig.world, s, rig.img, rig.error) && rig.renderer->stats().skybox && (&c != kCases || rig.renderer->stats().sky_map_baked == low));
+            const double hue = hue_of(glow_of(*rig.renderer, rig.world, s, 9014, 65472, 1e-4f, 8));
+            if (&c == kCases) below = hue;
+            std::printf("    %s tier, %s: hue %.2f degrees\n", low ? "low" : "high", c.name, hue);
+            JAGE_CHECK(std::abs(hue - below) <= 2);
+        }
+    }
 }
 
 // The low tier's map keeps a night sky: it holds the sky times the pre-exposure's power of two, so 1e-7 of a day sky is not lost.

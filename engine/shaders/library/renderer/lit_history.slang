@@ -32,7 +32,7 @@ void csCapture(uint3 id : SV_DispatchThreadID) {
         if (z > nearest * 1.02 || fog == kMarkOwnFog) continue;
         float3 c = gSource.Load(int3(px, 0)).rgb;
         if (fog == kMarkFogged && !without_fog(c, z, screen_point(px, z))) continue;
-        sum += clamp(c, 0.0, 65504.0);
+        sum += clamp(light_within(c, kMostLight), 0.0, kMostLight);
         count += 1.0;
     }
     gOut.Store(id.xy, float4(sum / max(1.0, count), count > 0.0 ? nearest / gScreen.eye.w : 0.0));

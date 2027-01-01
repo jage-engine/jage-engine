@@ -1,5 +1,6 @@
 // A planar probe's picture into the probe atlas (manual 15, "Planar reflection probes").
 import bindless;
+import light_limit;
 #include "bindless_ops.slang"
 
 struct PlanarPush {
@@ -25,7 +26,7 @@ FullOut vsMain(uint id : SV_VertexID) {
 [shader("fragment")]
 float4 fsPlanarCopy(FullOut i) : SV_Target0 {
     float2 uv = (i.position.xy - gPush.origin - 1.0) / (gPush.side - 2.0);
-    return float4(min(sample_bindless_level(gPush.source, gPush.sampler, uv, 0.0).rgb * gPush.gain, 65000.0), 1.0);
+    return float4(min(light_within(sample_bindless_level(gPush.source, gPush.sampler, uv, 0.0).rgb * gPush.gain, 65000.0), 65000.0), 1.0);
 }
 
 // half the side, a Gaussian of 24 taps over ten texels of the level before

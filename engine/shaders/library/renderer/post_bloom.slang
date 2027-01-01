@@ -31,7 +31,7 @@ float3 thirteen_tap(float2 uv) {
 [shader("fragment")]
 float4 fsPrefilter(FullscreenOut i) : SV_Target0 {
     float3 c = gPush.hq != 0u ? thirteen_tap(i.uv) : tap(i.uv);
-    c = max(min(gPush.params.z, c), 0.0);
+    c = max(min(gPush.params.z, light_within(c, gPush.params.z)), 0.0);
     float t = gPush.params.x;
     if (t > 0.0) {
         float b = max3(c);

@@ -193,7 +193,7 @@ void trace_texel<let SHARED : bool>(uint3 id) {
     }
     Traced t = trace(s, dir, cone, float2(px) + 0.5, true, 0.0, march);
     if (gReflect.steps.w == 47u) t.light = float4(t.source / exposure, 1.0);
-    gOut.Store(at, float4(clamp(t.light.rgb, 0.0, 65504.0), t.light.a));
+    gOut.Store(at, float4(clamp(light_within(t.light.rgb, kMostLight), 0.0, kMostLight), t.light.a));
     gRay.Store(at, float4(dir * clamp(t.metres, 1e-3, 1000.0), density));
 }
 

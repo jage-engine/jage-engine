@@ -399,7 +399,7 @@ float4 fsMain(RainOut i) : SV_Target0 {
     float across = saturate(1.0 - i.shape.x * i.shape.x);
     float along = smoothstep(0.0, 0.08, min(i.shape.y, 1.0 - i.shape.y));
     float share = i.view_depth > scene_depth(i.position.xy) ? 0.0 : i.alpha * across * along;
-    return float4(i.light * share, share * kDropHides);
+    return float4(light_within(i.light * share, kMostLight), share * kDropHides);
 }
 
 // source: own, manual 38 "Rain"
@@ -541,7 +541,7 @@ float4 sheet_color<let Local : bool, let Lines : bool, let Patches : bool>(Sheet
                                 : Lines ? saturate(drawn * 1e6) / gRain.density.y : saturate(thick * 1e6);
     float3 light = i.light + i.sun * sun;
     if (Local) light += fog_glow(i.place);
-    return float4(light * share, share * kDropHides);
+    return float4(light_within(light * share, kMostLight), share * kDropHides);
 }
 
 [shader("fragment")]

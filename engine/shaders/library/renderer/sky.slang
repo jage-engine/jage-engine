@@ -6,6 +6,7 @@ import aerial;
 import weather_zone;
 import cloud_ground;
 import rain_clouds;
+import light_limit;
 #include "bindless_ops.slang"
 
 public struct SkyParams {
@@ -216,6 +217,9 @@ float versine(float angle) { float s = sin(0.5 * angle); return 2.0 * s * s; }
 // Half angle and squared chord identities (source: own, manual 38 "The physical sky")
 float versine_between(float3 a, float3 b) { float3 d = a - b; return 0.5 * dot(d, d); }
 
+// source: own, manual 15 "The most light a target holds"
+float3 body_light(float3 c) { return min(light_within(c, kPhysicalMaxRadiance), float3(kPhysicalMaxRadiance)); }
+
 // a sun or moon disc: its irradiance spread over the solid angle, with the limb darkened and a pixel of soft edge
 // source: howarth2011, own, manual 38 "The physical sky"
 float3 sky_disc(float3 dir, float3 axis, float angular_radius, float3 irradiance) {
@@ -227,7 +231,7 @@ float3 sky_disc(float3 dir, float3 axis, float angular_radius, float3 irradiance
     float mu = sqrt(saturate(1.0 - x2));
     float limb = (1.0 - 0.6 * (1.0 - mu)) / 0.8;
     float omega = 2.0 * kPi * max(v_r, 1e-12);
-    return min(irradiance * (kPi / omega) * limb * soft, float3(kPhysicalMaxRadiance, kPhysicalMaxRadiance, kPhysicalMaxRadiance));
+    return body_light(irradiance * (kPi / omega) * limb * soft);
 }
 
 // value noise of the moon's maria
@@ -277,7 +281,7 @@ float3 moon_disc(SkyParams p, float3 dir, float3 axis, float angular_radius, flo
     if (soft <= 0.0) return float3(0.0, 0.0, 0.0);
     float x2 = saturate(v / max(v_r, 1e-12));
     float omega = 2.0 * kPi * max(v_r, 1e-12);
-    return min(irradiance * (kPi / omega) * moon_shape(p, dir, axis, x2, pixel / max(2.0 * angular_radius, 1e-6)) * soft, float3(kPhysicalMaxRadiance, kPhysicalMaxRadiance, kPhysicalMaxRadiance));
+    return body_light(irradiance * (kPi / omega) * moon_shape(p, dir, axis, x2, pixel / max(2.0 * angular_radius, 1e-6)) * soft);
 }
 
 // the stars (manual 38): the catalogue's count to magnitude 6.5 in cells of six cube faces of 180 x 180, each its
@@ -858,7 +862,7 @@ float3 mapped_disc(float3 dir, float4 axis, float4 scale, float inv) {
     if (v >= axis.w) return float3(0.0, 0.0, 0.0);
     float soft = 1.0 - smoothstep(scale.w, axis.w, v);
     float mu = sqrt(saturate(1.0 - saturate(v * inv)));
-    return min(scale.rgb * ((1.0 - 0.6 * (1.0 - mu)) * soft), float3(kPhysicalMaxRadiance, kPhysicalMaxRadiance, kPhysicalMaxRadiance));
+    return body_light(scale.rgb * ((1.0 - 0.6 * (1.0 - mu)) * soft));
 }
 // the moon from its terms of the frame: the phase's shape in place of the limb darkening
 // source: own, manual 15 "The low tier's sky map"
@@ -866,7 +870,7 @@ float3 mapped_moon(SkyParams p, float3 dir, float4 axis, float4 scale, float inv
     float v = versine_between(dir, axis.xyz);
     if (v >= axis.w) return float3(0.0, 0.0, 0.0);
     float soft = 1.0 - smoothstep(scale.w, axis.w, v);
-    return min(scale.rgb * (0.8 * moon_shape(p, dir, axis.xyz, saturate(v * inv), pixel * sqrt(0.125 * inv)) * soft), float3(kPhysicalMaxRadiance, kPhysicalMaxRadiance, kPhysicalMaxRadiance));
+    return body_light(scale.rgb * (0.8 * moon_shape(p, dir, axis.xyz, saturate(v * inv), pixel * sqrt(0.125 * inv)) * soft));
 }
 // the map towards dir: rgb the sky without its bodies, a what of a body reaches through
 // source: own, manual 15 "The low tier's sky map"

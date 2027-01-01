@@ -91,12 +91,12 @@ float4 fsComposition(FullscreenOut i) : SV_Target0 {
     float3 light = ghosts * mask;
     if (gParams.streak.x > 0.0)
         light += gParams.streak.x * read_flare(gPush.streak, i.uv, 2.0 * p * gParams.tint.w / gParams.grid.xy);
-    return float4(min(light * gParams.tint.rgb * gParams.strength.x, 65504.0), 1.0);
+    return float4(min(light_within(light * gParams.tint.rgb * gParams.strength.x, kMostLight), kMostLight), 1.0);
 }
 
 [shader("fragment")]
 float4 fsWrite(FullscreenOut i) : SV_Target0 {
     float3 bloom = sample_level(gPush.streak, gPush.sampler, i.uv, 0.0).rgb;
     float3 flare = sample_level(gPush.result, gPush.sampler, i.uv, 0.0).rgb;
-    return float4(min(bloom + flare, 65504.0), 1.0);
+    return float4(min(light_within(bloom + flare, kMostLight), kMostLight), 1.0);
 }

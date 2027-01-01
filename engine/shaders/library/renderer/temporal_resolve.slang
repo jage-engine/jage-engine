@@ -63,7 +63,7 @@ float3 from_ycocg(float3 y) { float t = y.x - y.z; return float3(t + y.y, y.x + 
 // source: reinhard2002, own, manual 15 "The resolve"
 float4 compress(float4 c) { return float4(c.rgb / (1.0 + luminance(c.rgb) * gParams.jitter.w), c.a); }
 // source: reinhard2002, own, manual 15 "The resolve"
-float4 expand(float4 c) { return float4(c.rgb / max(1.0 - luminance(c.rgb) * gParams.jitter.w, 1.0 / kLargestHalf), c.a); }
+float4 expand(float4 c) { return float4(light_within(c.rgb / max(1.0 - luminance(c.rgb) * gParams.jitter.w, 1.0 / kLargestHalf), kLargestHalf), c.a); }
 // by the bits, which no float rule of a target touches: negative or not a number is 0, from `most` on (infinity too) it is `most`
 // source: own, manual 15 "The resolve"
 float3 guarded_to(float3 c, float most) { uint3 b = asuint(c); return select(b > 0x7F800000u, float3(0.0), select(b >= asuint(most), float3(most), c)); }
@@ -107,7 +107,7 @@ float4 history_catmull_rom(float2 uv) {
 // source: own, manual 15 "The resolve"
 float4 history_at(float2 uv) {
     float4 h = history_catmull_rom(uv);
-    return compress(guarded(float4(h.rgb * gParams.state.x, h.a)));
+    return compress(guarded(float4(light_within(h.rgb * gParams.state.x, kLargestHalf), h.a)));
 }
 // source: own, manual 15 "The resolve"
 float pace_weight(float apart, float larger) {
