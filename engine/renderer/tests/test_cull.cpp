@@ -2799,10 +2799,12 @@ JAGE_TEST(cullgpu, the_census_asks_the_kernels_only_for_the_gpu_stage) {
     const std::string log = log_tmp_1.child("file.txt");
     rn::RenderSettings settings;
     settings.width = settings.height = 32;
+    rn::ShaderCensus census;
+    census.list_only = true;  // the kernels are asked, no driver makes a pipeline
     for (const rn::CullStage stage : {rn::CullStage::Gpu, rn::CullStage::Auto}) {
         settings.cull_stage = stage;
         jage::shaders::set_request_log(log);
-        JAGE_CHECK(r.census(settings, rn::ShaderCensus{}) > 0);
+        JAGE_CHECK(r.census(settings, census) > 0);
         jage::shaders::set_request_log("");
         std::string text;
         (void)p::read_text(log, text);
