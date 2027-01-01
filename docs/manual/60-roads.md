@@ -552,3 +552,7 @@ In one offscreen Metal run at 1920 by 1080 the 5 km view had 41 cells, 48 draws 
 ### Level crossings
 
 Pass the same mixed network and ground to `build_street` and `build_railway`. The crossing follows the running height. The street builder cuts the road, paint, kerbs and walks at the outer boards and eases their vertices to that height over 4 m. The two boards outside the rails reach 1.18 m beyond the head centres. The middle board leaves a 64 mm groove inside each head with a floor 40 mm below rail level. A crossing needs enough clear track for the deck on both sides. Draw grade-separated roads more than 0.25 m away in height.
+
+### Reserve a switch
+
+Pass the active routes and their tail travel as `RailRun` entries to `Railway::set_switch`. A route reserves its switches ahead and keeps each one until the tail clears the fork. A repeated circuit retains its switches. `route` refuses a departure over moving blades. For a crossover, divert both switches. The train leaves the second switch facing away from the branch. The movable frog keeps the selected running surface continuous. The railway suite measures both wheel treads against the drawn running faces at the crossing and turnout.

@@ -96,12 +96,18 @@ struct RailRoute {
     [[nodiscard]] double train_length() const noexcept { return 20.0 * static_cast<double>(service.cars); }
 };
 
+struct RailRun {
+    const RailRoute& route;
+    double travel;
+};
+
 struct Railway {
     std::vector<RailTrack> tracks;
     std::vector<RailSwitch> switches;
     std::vector<RailCrossing> crossings;
     std::vector<RailService> services;
     [[nodiscard]] std::size_t find(std::string_view way) const noexcept;
+    bool set_switch(std::size_t index, bool divert, std::span<const RailRun> running, Problems& problems);
     bool route(const RailService& service, RailRoute& out, Problems& problems) const;
     [[nodiscard]] RailFrame at(const RailRoute& route, double distance) const noexcept;
     [[nodiscard]] RailCar car(const RailRoute& route, std::size_t car, double travel, double previous) const noexcept;

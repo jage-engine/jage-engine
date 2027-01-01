@@ -45,6 +45,34 @@ RailFrame sample(const Railway& r, Position p) {
 }
 }  // namespace
 
+bool Railway::set_switch(std::size_t index, bool divert, std::span<const RailRun> running, Problems& problems) {
+    if (index >= switches.size() || switches[index].continuation) {
+        problems.push_back({"network","rail","Choose the attached end of a branch at a switch."});
+        return false;
+    }
+    auto& sw = switches[index];
+    if (sw.divert == divert) return true;
+    const auto& branch = tracks[sw.branch];
+    const auto& main = tracks[sw.main];
+    double clear = 0;
+    while (clear < std::min(500.,branch.line.length())) {
+        const auto p = branch.at(sw.from ? clear : branch.line.length()-clear).centre;
+        if (main.line.nearest({p.x,p.z}).distance >= main.gauge+2.18) break;
+        clear += 0.5;
+    }
+    for (const auto& run : running) for (const auto& leg : run.route.legs) {
+        if (leg.track != sw.main && leg.track != sw.branch) continue;
+        const double at = leg.track == sw.main ? sw.metre : sw.from ? 0 : branch.line.length();
+        if (at < std::min(leg.from,leg.to)-1e-6 || at > std::max(leg.from,leg.to)+1e-6) continue;
+        const double last = leg.begin+std::abs(at-leg.from)+clear;
+        if (run.travel > last && (run.route.loop == 0 || last < run.route.length-run.route.loop)) continue;
+        problems.push_back({branch.id,sw.from ? "divertFrom" : "divertTo","Wait until the rear of the train clears the switch."});
+        return false;
+    }
+    sw.divert = divert;
+    return true;
+}
+
 bool Railway::route(const RailService& s, RailRoute& out, Problems& problems) const {
     const auto fail = [&](Text why) {
         problems.push_back({s.start < tracks.size() ? tracks[s.start].id : "network","rail.train",std::string(why)});
@@ -82,6 +110,14 @@ bool Railway::route(const RailService& s, RailRoute& out, Problems& problems) co
                 turn = &sw;
             }
         }
+        for (const auto& sw : switches) {
+            if (sw.continuation) continue;
+            const bool through = sw.main == track && (sw.metre-m)*direction > 1e-8 && (end-sw.metre)*direction >= 0;
+            if (!through && turn != &sw) continue;
+            if (sw.blade != (sw.divert ? 1. : 0.)) return fail("Wait for the switch blades to finish moving before departure.");
+            if (turn == &sw && !branch && !sw.divert) return fail("Set the exit switch for the branch before departure.");
+            if (through && sw.along != direction && sw.divert) return fail("Set the trailing switch straight for the through train.");
+        }
         if (!turn && (direction > 0 ? t.buffer_to : t.buffer_from)) end -= direction*1.25;
         if ((end-m)*direction < 1e-6) return fail("Leave room to run between a switch and the end stop.");
         route.legs.push_back({track,route.length,m,end,joints});
@@ -95,7 +131,7 @@ bool Railway::route(const RailService& s, RailRoute& out, Problems& problems) co
         } else {
             track = turn->main;
             m = turn->metre;
-            direction = turn->along;
+            direction = -turn->along;
         }
     }
     if (route.length < route.train_length() || (route.loop > 0 && route.loop < route.train_length()))

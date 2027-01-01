@@ -126,7 +126,14 @@ JAGE_TEST(railway, switch_selects_the_line_and_a_hanging_car_rides_below) {
     if (r.services.size() != 2 || r.switches.empty()) { JAGE_CHECK(false); return; }
     RailRoute route;
     Problems p;
-    r.switches[0].divert = false;
+    JAGE_CHECK(r.route(r.services.back(),route,p));
+    const std::array occupied{RailRun{route,190}};
+    JAGE_CHECK(!r.set_switch(0,false,occupied,p) && r.switches[0].divert);
+    const std::array clear{RailRun{route,260}};
+    JAGE_CHECK(r.set_switch(0,false,clear,p));
+    move_blades(r,0.2);
+    JAGE_CHECK(!r.route(r.services.back(),route,p) && route.legs.size() == 2);
+    move_blades(r,0.6);
     JAGE_CHECK(r.route(r.services.back(),route,p) && route.legs.size() == 1);
     JAGE_CHECK(std::abs(r.at(route,300).centre.z) < 1e-8);
     JAGE_CHECK(r.route(r.services.front(),route,p));
@@ -182,6 +189,7 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
     JAGE_CHECK(mast_across && lamp_seated);
     JAGE_CHECK(levels[0] && levels[1] && levels[2] && widest > 5);
     JAGE_CHECK(rail_sleeper().indices.size() == 36);
+    move_blades(r,0.4);
     for (const auto& service : r.services) {
         RailRoute route;
         JAGE_CHECK(r.route(service,route,p));
@@ -190,6 +198,55 @@ JAGE_TEST(railway, chunks_sleepers_signals_and_car_meshes) {
         JAGE_CHECK(chunk.triangles() > 200*service.cars);
     }
 }
+JAGE_TEST(railway, both_routes_ride_the_drawn_heads_across_the_switch) {
+    auto r = example();
+    if (r.switches.empty() || r.services.empty()) { JAGE_CHECK(false); return; }
+    Problems p;
+    for (bool divert : {false,true}) {
+        JAGE_CHECK(r.set_switch(0,divert,{},p));
+        move_blades(r,1);
+        RailRoute route;
+        RailMeshes meshes;
+        RailView view;
+        view.eye = {195,2,0};
+        view.full = 160;
+        view.far = 160;
+        if (!r.route(r.services.back(),route,p) || !rail_meshes(r,view,meshes,p)) { JAGE_CHECK(false); return; }
+        std::vector<std::pair<RailPoint,RailPoint>> heads;
+        for (const auto& [key,chunk] : meshes) {
+            const auto& batch = chunk.batches[static_cast<std::size_t>(RailMaterial::metal)];
+            for (std::size_t i = 0; i+3 < batch.vertices.size(); i += 4) {
+                const auto point = [&](std::size_t j) {
+                    const auto& v = batch.vertices[i+j];
+                    return RailPoint{chunk.origin.x+static_cast<double>(v.x),chunk.origin.y+static_cast<double>(v.y),
+                                     chunk.origin.z+static_cast<double>(v.z)};
+                };
+                const auto a = point(0), b = point(1), c = point(2);
+                if (a.x < 148 || a.x > 250 || std::abs(a.y) > 0.15 || batch.vertices[i].tint != 0xffcbc7bf) continue;
+                if (distance(b,c) > 0.047 || std::abs(b.x-a.x) < 1e-6) continue;
+                const auto middle = [](RailPoint l, RailPoint h) { return RailPoint{(l.x+h.x)/2,(l.y+h.y)/2,(l.z+h.z)/2}; };
+                heads.emplace_back(middle(a,point(3)),middle(b,c));
+            }
+        }
+        double worst = 0;
+        for (double m = 150; m < 245; m += 0.035) {
+            const auto car = r.car(route,0,m-117.75,m-117.76);
+            for (auto wheel : {car.axles[0].left,car.axles[0].right}) {
+                double best = 1;
+                for (auto [a,b] : heads) {
+                    if (std::abs(a.x-wheel.x) > 1) continue;
+                    const double u = std::clamp((wheel.x-a.x)/(b.x-a.x),0.,1.);
+                    const RailPoint at{a.x+(b.x-a.x)*u,a.y+(b.y-a.y)*u,a.z+(b.z-a.z)*u};
+                    // The running face can transfer to the stock rail within the wheel tread.
+                    if (distance(at,wheel) < 0.062) best = std::min(best,std::abs(at.y-wheel.y));
+                }
+                worst = std::max(worst,best);
+            }
+        }
+        JAGE_CHECK(worst < 0.002);
+    }
+}
+
 JAGE_TEST(railway, station_throat_has_six_turnouts_without_repeated_faces) {
     using jage::core::json::Object;
     Document d;

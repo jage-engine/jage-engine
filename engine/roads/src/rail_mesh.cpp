@@ -113,7 +113,9 @@ struct Build {
             double start = 1, end = 1, toe = 1, heel = 1;
             if (t && side == t->side) {
                 const double m = ((x+y)*0.5-t->start)*t->along;
-                if (std::abs(m-t->frog) < t->gap) continue;
+                // A movable frog carries the selected tread across the interruption.
+                const bool open = t->throw_distance > 0;
+                if (open && std::abs(m-t->frog) < t->gap) continue;
                 if (m < t->blade) {
                     const auto tongue = [&](RailFrame& f, double distance, double& foot) {
                         const double u = std::clamp((distance-t->start)*t->along/t->blade,0.,1.);
@@ -129,7 +131,7 @@ struct Build {
                     };
                     start = tongue(p,x,toe);
                     end = tongue(q,y,heel);
-                } else if (std::abs(m-t->frog) < 3*t->gap) {
+                } else if (open && std::abs(m-t->frog) < 3*t->gap) {
                     const auto point = [&](double distance) {
                         return std::clamp((std::abs((distance-t->start)*t->along-t->frog)-t->gap)/(2*t->gap),0.08,1.);
                     };
@@ -372,6 +374,8 @@ void move_blades(Railway& r, double seconds) noexcept {
     for (auto& sw : r.switches) {
         const double change = std::max(0.,seconds)/0.8;
         sw.blade = std::clamp(sw.blade+(sw.divert ? change : -change),0.,1.);
+        if (sw.blade < 1e-12) sw.blade = 0;
+        if (sw.blade > 1-1e-12) sw.blade = 1;
     }
 }
 }  // namespace jage::roads
