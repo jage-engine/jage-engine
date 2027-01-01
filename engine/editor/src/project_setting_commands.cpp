@@ -10,6 +10,7 @@
 #include "jage/editor/game_view.hpp"
 #include "jage/editor/renderer_features.hpp"
 #include "jage/editor/session.hpp"
+#include "jage/editor/viewport.hpp"
 #include "jage/scene/project_loader.hpp"
 #include "jage/sim/sim.hpp"
 
@@ -25,15 +26,31 @@ constexpr Setting kSettings[] = {{"base_rate_hz", "time", sim::kMaxBaseHz}, {"de
 CommandResult project_settings(Session& s, const CommandArgs&) {
     std::uint32_t width = 0, height = 0;
     project_size(s, width, height);
-    return CommandResult::success(Value(Object{{"triangle_budget", Value(static_cast<std::int64_t>(project_triangle_budget(s)))},
+    return CommandResult::success(Value(Object{{"view", Value(project_view_is_2d(s) ? "2d" : "3d")},
+                                               {"triangle_budget", Value(static_cast<std::int64_t>(project_triangle_budget(s)))},
                                                {"base_rate_hz", Value(static_cast<std::int64_t>(scene::project_base_rate(*s.project(), sim::kDefaultBaseHz)))},
                                                {"default_width", Value(static_cast<std::int64_t>(width))}, {"default_height", Value(static_cast<std::int64_t>(height))}}));
 }
 CommandResult project_set(Session& s, const CommandArgs& a) {
     const std::string field = a.str("field");
+    if (field == "view") {
+        const std::string view = a.str("value");
+        if (view != "2d" && view != "3d") return CommandResult::fail("view takes 2d or 3d");
+        EditStep step(s, "Set view", "project view");
+        Value& settings = step.project();
+        if (settings.type() != Type::Object) settings = Value(Object{});
+        settings.set("view", Value(view));
+        std::string error;
+        if (!step.done(error)) return CommandResult::fail(error);
+        s.touch("project");
+        s.touch("tool");
+        CommandResult r = project_settings(s, a);
+        r.value.set("save", s.project_save_result());
+        return r;
+    }
     const Setting* is = nullptr;
     for (const Setting& x : kSettings) if (x.name == field) is = &x;
-    if (is == nullptr) return CommandResult::fail("no setting " + field + ": the fields are base_rate_hz, default_width and default_height, and triangle_budget; app.set sets the game's name, version and icon");
+    if (is == nullptr) return CommandResult::fail("no setting " + field + ": the fields are view, base_rate_hz, default_width and default_height, and triangle_budget; app.set sets the game's name, version and icon");
     const double given = a.num("value", std::nan(""));
     const int least = is->section == "renderer" ? 0 : 1;
     if (!(given >= least && given <= is->most) || given != std::floor(given)) return CommandResult::fail(field + " takes a whole number from " + std::to_string(least) + " to " + std::to_string(static_cast<std::int64_t>(is->most)));
@@ -60,8 +77,8 @@ CommandResult project_set(Session& s, const CommandArgs& a) {
 
 constexpr CommandParam kNothing[] = {{"", "", "", false}};
 constexpr CommandParam kSet[] = {
-    {"field", "string", "triangle_budget (0 turns it off), base_rate_hz (steps a second), default_width or default_height (the game's window in points)", true},
-    {"value", "number", "a whole number: a triangle budget from 0 to 2147483647, a rate from 1 to 1000000, a size from 1 to 16384", true},
+    {"field", "string", "view (2d or 3d), triangle_budget (0 turns it off), base_rate_hz (steps a second), default_width or default_height (the game's window in points)", true},
+    {"value", "any", "2d or 3d for view; otherwise a whole number: triangle budget 0 to 2147483647, rate 1 to 1000000, size 1 to 16384", true},
 };
 }  // namespace
 

@@ -81,9 +81,18 @@ inline constexpr std::string_view kPostChoiceNames[] = {"scene", "on", "off"};
 enum class ViewAxis : std::uint8_t { Free, Front, Back, Right, Left, Top, Bottom };
 inline constexpr std::string_view kViewAxisNames[] = {"free", "front", "back", "right", "left", "top", "bottom"};
 
+struct Saved3DView {
+    bool valid = false;
+    float x = 0, y = 2, z = 6, yaw = 0, pitch = -0.3f, fov = 60, focus = 6, ortho_size = 5;
+    bool orthographic = false;
+    std::string tool;
+};
+
 struct Camera {
     float x = 0, y = 2, z = 6; float yaw = 0, pitch = -0.3f; float fov = 60; float focus = 6;
     bool orthographic = false; float ortho_size = 5;  // half-height in metres when orthographic
+    bool mode_2d = false;
+    Saved3DView saved_3d;
     ExposureChoice exposure = ExposureChoice::Scene; float ev100 = 15; PostChoice post = PostChoice::Scene;
 };
 

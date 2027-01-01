@@ -199,7 +199,11 @@ bool moves(const std::string& t) { return t == "move" || t == "transform" || t =
 bool rotates(const std::string& t) { return t == "rotate" || t == "transform" || t == "ground"; }
 float arrow_length(const std::string& t) { return t == "transform" || t == "ground" ? 0.75f : 1.0f; }
 std::string handles_of(const Session& s, const GizmoFrame& f) { return f.ground ? "ground" : s.tool; }
-bool has_axis(const std::string& t, int axis) { return t != "ground" || axis == 1; }  // of its planes and rings
+bool has_axis(const Session& s, const std::string& t, int axis) {
+    if (s.camera.mode_2d) return axis == 2;  // XY plane and Z rotation only in 2D
+    return t != "ground" || axis == 1;
+}
+bool has_linear_axis(const Session& s, int axis) { return !s.camera.mode_2d || axis < 2; }
 
 // A ring of the rotate gizmo about axis `a`: points in the world, and which face the camera.
 void ring(const Session& s, const GizmoFrame& f, int a, std::array<V3, kRingSamples>& pts, std::array<bool, kRingSamples>& front) {
@@ -396,10 +400,16 @@ GizmoFrame make_frame(Session& s, const scene::Document& d, const std::vector<sc
     camera_axes(s.camera, rt, up, fw);
     if (t == "rect") {
         // the axis plane that faces the camera most, around the selection's bounds
-        float best = -1;
-        for (int a = 0; a < 3; ++a) { const float facing = std::fabs(dot(v3(f.axes[a]), v3(fw))); if (facing > best) { best = facing; f.n = a; } }
-        f.u = f.n == 0 ? 2 : 0;
-        f.v = f.n == 1 ? 2 : 1;
+        if (s.camera.mode_2d) {
+            f.n = 2;
+            f.u = 0;
+            f.v = 1;
+        } else {
+            float best = -1;
+            for (int a = 0; a < 3; ++a) { const float facing = std::fabs(dot(v3(f.axes[a]), v3(fw))); if (facing > best) { best = facing; f.n = a; } }
+            f.u = f.n == 0 ? 2 : 0;
+            f.v = f.n == 1 ? 2 : 1;
+        }
         float lo[3], hi[3];
         if (!scene_view(s).selection_bounds(lo, hi)) {
             for (int c = 0; c < 3; ++c) { lo[c] = 1e30f; hi[c] = -1e30f; }
@@ -490,13 +500,13 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
     // the centre: uniform scale (scale, transform) or the view plane (move)
     if (centre_dist <= tolerance) {
         if (t == "scale" || t == "transform") return GizmoHandle::ScaleUniform;
-        if (t == "move" || t == "spline") return GizmoHandle::MoveView;
-        if (t == "rotate") return GizmoHandle::RotateFree;  // an edge-on ring crosses the centre: the centre turns freely
+        if (t == "move" || t == "spline") return s.camera.mode_2d ? GizmoHandle::MoveXY : GizmoHandle::MoveView;
+        if (t == "rotate" && !s.camera.mode_2d) return GizmoHandle::RotateFree;  // an edge-on ring crosses the centre: the centre turns freely
     }
     if (moves(t)) {
         const GizmoHandle planes[3] = {GizmoHandle::MoveYZ, GizmoHandle::MoveXZ, GizmoHandle::MoveXY};
         for (int n = 0; n < 3; ++n) {
-            if (!has_axis(t, n)) continue;
+            if (!has_axis(s, t, n)) continue;
             const V3 a = v3(f.axes[(n + 1) % 3]) * f.size, b = v3(f.axes[(n + 2) % 3]) * f.size, o = v3(f.origin);
             std::array<float, 8> quad{};
             const V3 corners[4] = {o + a * 0.2f + b * 0.2f, o + a * 0.45f + b * 0.2f, o + a * 0.45f + b * 0.45f, o + a * 0.2f + b * 0.45f};
@@ -510,6 +520,7 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
         float best = tolerance;
         GizmoHandle hit = GizmoHandle::None;
         for (int a = 0; a < 3; ++a) {
+            if (!has_linear_axis(s, a)) continue;
             float ex = 0, ey = 0;
             if (!project(s, width, height, v3(f.origin) + v3(f.axes[a]) * (f.size * arrow_length(t)), ex, ey)) continue;
             const float d = segment_distance(x, y, ox, oy, ex, ey);
@@ -522,7 +533,7 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
         float best = tolerance;
         GizmoHandle hit = GizmoHandle::None;
         for (int a = 0; a < 3; ++a) {
-            if (!has_axis(t, a)) continue;
+            if (!has_axis(s, t, a)) continue;
             std::array<V3, kRingSamples> pts;
             std::array<bool, kRingSamples> front;
             ring(s, f, a, pts, front);
@@ -537,8 +548,8 @@ GizmoHandle pick_tool(Session& s, const GizmoFrame& f, float width, float height
         }
         if (hit != GizmoHandle::None) return hit;
         const float view_ring = kGizmoPoints * 1.15f;
-        if (t != "ground" && std::fabs(centre_dist - view_ring) <= tolerance) return GizmoHandle::RotateView;
-        if (t == "rotate" && centre_dist < kGizmoPoints) return GizmoHandle::RotateFree;
+        if (t != "ground" && !s.camera.mode_2d && std::fabs(centre_dist - view_ring) <= tolerance) return GizmoHandle::RotateView;
+        if (t == "rotate" && !s.camera.mode_2d && centre_dist < kGizmoPoints) return GizmoHandle::RotateFree;
     }
     return GizmoHandle::None;
 }
@@ -590,7 +601,7 @@ void paint_tool(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::Re
     if (rotates(t)) {
         const GizmoHandle rings[3] = {GizmoHandle::RotateX, GizmoHandle::RotateY, GizmoHandle::RotateZ};
         for (int a = 0; a < 3; ++a) {
-            if (!has_axis(t, a)) continue;
+            if (!has_axis(s, t, a)) continue;
             std::array<V3, kRingSamples> pts;
             std::array<bool, kRingSamples> front;
             ring(s, f, a, pts, front);
@@ -606,8 +617,8 @@ void paint_tool(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::Re
         }
         std::vector<float> view;
         for (int i = 0; i <= kRingSamples; ++i) { const float a = 2 * kPi * static_cast<float>(i) / kRingSamples; view.push_back(ox + std::cos(a) * kGizmoPoints * 1.15f); view.push_back(oy + std::sin(a) * kGizmoPoints * 1.15f); }
-        if (t != "ground") out.polyline(view, 1.5f, colour(GizmoHandle::RotateView, neutral));
-        if (t == "rotate" && hot == GizmoHandle::RotateFree) {
+        if (t != "ground" && !s.camera.mode_2d) out.polyline(view, 1.5f, colour(GizmoHandle::RotateView, neutral));
+        if (t == "rotate" && !s.camera.mode_2d && hot == GizmoHandle::RotateFree) {
             std::vector<float> disc;
             for (int i = 0; i < kRingSamples; ++i) { const float a = 2 * kPi * static_cast<float>(i) / kRingSamples; disc.push_back(ox + std::cos(a) * kGizmoPoints); disc.push_back(oy + std::sin(a) * kGizmoPoints); }
             out.polygon(disc, ui::Color::rgba(1, 1, 1, 0.08f));
@@ -616,7 +627,7 @@ void paint_tool(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::Re
     if (moves(t)) {
         const GizmoHandle planes[3] = {GizmoHandle::MoveYZ, GizmoHandle::MoveXZ, GizmoHandle::MoveXY};
         for (int n = 0; n < 3; ++n) {
-            if (!has_axis(t, n)) continue;
+            if (!has_axis(s, t, n)) continue;
             const V3 a = v3(f.axes[(n + 1) % 3]) * f.size, b = v3(f.axes[(n + 2) % 3]) * f.size, o = v3(f.origin);
             const V3 corners[4] = {o + a * 0.2f + b * 0.2f, o + a * 0.45f + b * 0.2f, o + a * 0.45f + b * 0.45f, o + a * 0.2f + b * 0.45f};
             float poly[8];
@@ -631,6 +642,7 @@ void paint_tool(Session& s, const GizmoFrame& f, ui::DrawList& out, const ui::Re
     if (moves(t) || t == "scale") {
         const GizmoHandle move_axes[3] = {GizmoHandle::MoveX, GizmoHandle::MoveY, GizmoHandle::MoveZ}, scale_axes[3] = {GizmoHandle::ScaleX, GizmoHandle::ScaleY, GizmoHandle::ScaleZ};
         for (int a = 0; a < 3; ++a) {
+            if (!has_linear_axis(s, a)) continue;
             float ex = 0, ey = 0;
             if (!at(v3(f.origin) + v3(f.axes[a]) * (f.size * arrow_length(t)), ex, ey)) continue;
             const GizmoHandle handle = t == "scale" ? scale_axes[a] : move_axes[a];

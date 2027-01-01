@@ -15,6 +15,7 @@
 #include "jage/assets/assets.hpp"
 #include "jage/audio/audio.hpp"
 #include "jage/editor/asset_files.hpp"
+#include "jage/editor/viewport.hpp"
 #include "jage/editor/commands.hpp"
 #include "jage/editor/file_transaction.hpp"
 #include "jage/editor/panels.hpp"
@@ -616,7 +617,10 @@ CommandResult asset_scene_new(Session& s, const CommandArgs& a) {
     doc.set_name(doc_name);
     doc.set_kind(scene::DocumentKind::Scene);
     const bool camera_and_light = a.get("camera_and_light") == nullptr || a.flag("camera_and_light");
-    if (camera_and_light) populate_default_scene(doc);
+    if (camera_and_light) {
+        if (project_view_is_2d(s)) populate_default_2d_scene(doc);
+        else populate_default_scene(doc);
+    }
 
     FilePlan plan("New Scene " + doc_name);
     plan.make_new_folder(target_path);
@@ -763,6 +767,39 @@ void populate_default_scene(scene::Document& doc) {
     (void)scene::apply(doc, scene::cmd_set_component(sun, "Transform", Value(Object{
         {"position", Value(core::json::Array{Value(0.0), Value(10.0), Value(0.0)})},
         {"rotation", Value(core::json::Array{Value(-0.3535534), Value(0.3535534), Value(0.1464466), Value(0.8535534)})},
+    })));
+}
+
+void populate_default_2d_scene(scene::Document& doc) {
+    const scene::LocalId cam = doc.next_id();
+    (void)scene::apply(doc, scene::cmd_create("Camera", {}, 0xFFFFFFFFu, cam));
+    (void)scene::apply(doc, scene::cmd_set_component(cam, "Camera", Value(Object{
+        {"orthographic", Value(true)},
+        {"ortho_size", Value(5.0)},
+        {"near_plane", Value(0.1)},
+        {"far_plane", Value(100.0)},
+        {"main", Value(true)},
+        {"clear_flags", Value("SolidColor")},
+        {"clear_color", Value(core::json::Array{Value(0.015), Value(0.026), Value(0.055), Value(1.0)})},
+        {"exposure_mode", Value("Fixed")},
+        {"ev100", Value(15.0)},
+        {"post_processing", Value(false)},
+        {"occlusion_culling", Value(false)},
+    })));
+    (void)scene::apply(doc, scene::cmd_set_component(cam, "Camera2D", Value(Object{
+        {"reference_width", Value(640)},
+        {"reference_height", Value(360)},
+        {"pixels_per_unit", Value(16.0)},
+        {"integer_scale", Value(true)},
+        {"pixel_snap", Value(true)},
+    })));
+    (void)scene::apply(doc, scene::cmd_set_component(cam, "Transform", Value(Object{
+        {"position", Value(core::json::Array{Value(0.0), Value(0.0), Value(10.0)})},
+        {"rotation", Value(core::json::Array{Value(0.0), Value(0.0), Value(0.0), Value(1.0)})},
+    })));
+    (void)scene::apply(doc, scene::cmd_set_component(cam, "AudioListener", Value(Object{
+        {"volume", Value(1.0)},
+        {"priority", Value(0)},
     })));
 }
 

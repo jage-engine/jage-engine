@@ -29,6 +29,7 @@
 #include "jage/editor/panels.hpp"
 #include "jage/editor/renderer_features.hpp"
 #include "jage/editor/screenshot.hpp"
+#include "jage/editor/viewport.hpp"
 #include "jage/platform/application.hpp"
 #include "jage/platform/desktop.hpp"
 #include "jage/platform/dialog.hpp"
@@ -1958,6 +1959,18 @@ public:
         // What every run starts with; each field is a project.set
         ui::Element& game_box = add_child(root, "VisualElement", "settings-game", "jage-component");
         add_child(add_child(game_box, "VisualElement", "", "jage-component__title"), "Label", "", "jage-grow jage-title", "Game");
+        {
+            ui::Element& row = add_child(game_box, "VisualElement", "", "jage-row");
+            add_child(row, "Label", "", "jage-dim", "Default View");
+            ui::Element& view = add_child(row, "Dropdown", "settings-game-view", "jage-grow");
+            view.set_attribute("choices", "3D,2D");
+            view.set_attribute("tooltip", "Whether new scenes open in 2D with a 2D camera and put 2D first under Create");
+            view.set_selected_index(project_view_is_2d(s) ? 1 : 0);
+            view.on_change = [&s, this](ui::Element& e) {
+                (void)s.run("project.set", Value(core::json::Object{{"field", Value("view")}, {"value", Value(e.selected_index() == 1 ? "2d" : "3d")}}));
+                dirty = true;
+            };
+        }
         std::uint32_t width = 0, height = 0;
         project_size(s, width, height);
         const std::tuple<const char*, const char*, const char*, std::uint32_t> numbers[] = {

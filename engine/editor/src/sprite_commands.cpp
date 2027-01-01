@@ -169,6 +169,7 @@ struct NewSprite { assets::AssetId id; std::string path; Value before, after; bo
 struct NewSprites {
     std::vector<NewSprite> pictures;
     std::string document;               // where the field is, as asset.users names it
+    std::string undo_companion = "the field";
     std::size_t mark = 0, newest = 0;   // the undo steps before and after the assignment
     std::uint64_t project = 0;
     bool playing = false;
@@ -232,7 +233,7 @@ void finish_sprites(Session& s, const NewSprites& made, const AssetUsers& found)
         for (const AssetUser& u : found.users)
             if (u.asset == p.path && (u.user != made.document || p.named) && !assets::is_sprite_atlas_path(u.user) && std::ranges::find(users, u.user) == users.end()) users.push_back(u.user);
         std::string line = p.path + " is a sprite now: its import setting sprite_mode went from none to single.";
-        if (!made.playing) line += " Undo takes it back together with the field.";
+        if (!made.playing) line += " Undo takes it back together with " + made.undo_companion + ".";
         const std::string look = "the mipmaps, the filter and the repeating edges of an ordinary texture";
         if (unknown) line += " JAGE could not look where else it is used, so it keeps " + look + ".";
         else if (!users.empty()) line += " " + users.front() + (users.size() == 1 ? " uses it too" : " and " + std::to_string(users.size() - 1) + " more use it too") + ", so it keeps " + look + ".";
@@ -258,10 +259,11 @@ bool becomes_sprite(const assets::AssetRecord& r, const assets::Manifest* manife
     return assets::sprite_mode_of(&me->settings) == assets::SpriteMode::None && (cube == nullptr || (cube->type() == Type::String && cube->as_string() == "none"));
 }
 
-CommandResult set_with_sprites(Session& s, const Value& given, const std::function<CommandResult()>& set) {
+CommandResult set_with_sprites(Session& s, const Value& given, const std::function<CommandResult()>& set, std::string_view undo_companion) {
     assets::Database* db = s.assets();
     if (db == nullptr || s.project() == nullptr || s.active() == nullptr) return set();
     const auto made = std::make_shared<NewSprites>();
+    made->undo_companion = undo_companion.empty() ? std::string("the field") : std::string(undo_companion);
     std::string error;
     {
         const auto hold = s.asset_lock();

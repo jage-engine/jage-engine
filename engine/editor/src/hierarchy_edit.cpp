@@ -224,12 +224,13 @@ void HierarchyEdit::drop(Session& s, const ui::DragEvent& e, const std::string& 
         (void)s.run("entity.move", Value(Object{{"ids", Value(std::move(ids))}, {"parent", Value(parent)}, {"before", Value(before)}}));
         return;
     }
-    const Placeables things = placeables(s, e.data);
+    const Placeables things = placeables(s, e.data, true);
     if (!things.any()) return;
-    Array models, prefabs;
-    for (const std::string& p : things.models) models.emplace_back(p);
+    Array paths, prefabs;
+    for (const std::string& p : things.models) paths.emplace_back(p);
+    for (const std::string& p : things.images) paths.emplace_back(p);
     for (const std::string& p : things.prefabs) prefabs.emplace_back(p);
-    Value args(Object{{"paths", Value(std::move(models))}, {"prefabs", Value(std::move(prefabs))}, {"parent", Value(parent)}});
+    Value args(Object{{"paths", Value(std::move(paths))}, {"prefabs", Value(std::move(prefabs))}, {"parent", Value(parent)}});
     if (!before.empty()) {
         const std::vector<scene::LocalId> there = siblings(*s.active()->doc, parent.empty() ? scene::LocalId{} : scene::LocalId::parse(parent));
         args.set("index", Value(static_cast<std::int64_t>(std::find(there.begin(), there.end(), scene::LocalId::parse(before)) - there.begin())));
@@ -330,7 +331,7 @@ void HierarchyEdit::attach(Session& s, ui::Element& row, const Row& r) {
             }
             for (const std::string& id : ev.data.items) if (id == parent || (!parent.empty() && od->doc->is_ancestor(scene::LocalId::parse(id), scene::LocalId::parse(parent)))) return;
             if (ev.data.items.size() == 1 && ev.data.items.front() == r.id) return;
-        } else if (!placeables(s, ev.data).any()) return;
+        } else if (!placeables(s, ev.data, true).any()) return;
         ev.accepted = true;
         ev.place = where;
         ev.indent = r.indent + (where == ui::DropPlace::After && r.open && r.children ? 12.0f : 0.0f);
@@ -353,7 +354,7 @@ void HierarchyEdit::attach_list(Session& s, ui::Element& list) {
     list.on_click = [&s](ui::Element& e) { if (e.document() == nullptr || (!e.document()->last_pointer().shift && !e.document()->last_pointer().ctrl)) (void)s.run("selection.clear"); };
     list.on_context_menu = [this, &s](ui::Element& e, const ui::PointerEvent& at) { if (e.document() != nullptr && s.active() != nullptr) e.document()->menu().open_at(at.x, at.y, menu(s, {})); };
     list.on_drag_over = [&s](ui::Element&, ui::DragEvent& ev) {
-        if (s.active() == nullptr || (ev.data.type != "entities" && !placeables(s, ev.data).any())) return;
+        if (s.active() == nullptr || (ev.data.type != "entities" && !placeables(s, ev.data, true).any())) return;
         if (ev.data.type == "entities" && ev.data.origin != s.active()->name) {
             std::string why = scene_move_refusal(s, ev.data.origin, s.active()->name);
             ev.accepted = why.empty();

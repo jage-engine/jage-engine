@@ -44,9 +44,9 @@ struct FieldReferences {
 };
 [[nodiscard]] FieldReferences field_references(Session& s, const ui::DragData& data, schema::Kind kind, std::uint64_t tag);
 
-// What a payload would add to the scene: models and prefabs; empty when it holds anything else.
-struct Placeables { std::vector<std::string> models, prefabs; [[nodiscard]] bool any() const { return !models.empty() || !prefabs.empty(); } };
-[[nodiscard]] Placeables placeables(Session& s, const ui::DragData& data);
+// What a payload would add to the scene: models, prefabs and (in 2D or Hierarchy) images; empty when it holds anything else.
+struct Placeables { std::vector<std::string> models, prefabs, images; [[nodiscard]] bool any() const { return !models.empty() || !prefabs.empty() || !images.empty(); } };
+[[nodiscard]] Placeables placeables(Session& s, const ui::DragData& data, bool accept_images = false);
 // The one material of a payload; empty when it holds anything else.
 // What takes a material dropped on an entity: itself, or a greybox's outermost combine; invalid with the reason.
 [[nodiscard]] scene::LocalId material_target(const scene::Document& doc, scene::LocalId id, std::string& why);
@@ -70,6 +70,8 @@ private:
     void aim(Session& s, const ui::Rect& view, float x, float y);
     std::shared_ptr<Preview> preview_;   // the triangles of the first model, read on a job
     std::string model_;
+    std::vector<std::string> images_;
+    std::array<float, 2> drop_size_{1.0f, 1.0f};
     float x_ = -1, y_ = -1;
     std::array<float, 3> at_{0, 0, 0};
     scene::LocalId entity_;              // what the pointer is on

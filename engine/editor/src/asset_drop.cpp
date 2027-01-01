@@ -14,6 +14,7 @@
 
 #include "held_prefabs.hpp"
 #include "in_document.hpp"
+#include "scene_2d_overlay.hpp"
 #include "jage/assets/assets.hpp"
 #include "jage/assets/light_profile.hpp"
 #include "jage/assets/model.hpp"
@@ -196,15 +197,19 @@ FieldReferences field_references(Session& s, const ui::DragData& data, schema::K
     return out;
 }
 
-Placeables placeables(Session& s, const ui::DragData& data) {
+Placeables placeables(Session& s, const ui::DragData& data, bool accept_images) {
     Placeables out;
     if (data.type == "prefabs") { out.prefabs = data.items; s.read_prefabs_ahead(data.items); return out; }
     if (data.type != "assets") return out;
     const AssetIndex& index = asset_index_shown(s);
+    const std::uint64_t sprite_tag = core::fnv1a64("sprite");
     for (const std::string& path : data.items) {
         const std::uint32_t at = index.item(path);
-        if (at == AssetIndex::kNone || index.items()[at].kind != assets::Kind::Model) return {};
-        out.models.push_back(path);
+        if (at == AssetIndex::kNone) return {};
+        const assets::Kind kind = index.items()[at].kind;
+        if (kind == assets::Kind::Model) { out.models.push_back(path); continue; }
+        if (accept_images && kind == assets::Kind::Texture && !field_asset(s, path, sprite_tag).empty()) { out.images.push_back(path); continue; }
+        return {};
     }
     return out;
 }
@@ -252,17 +257,37 @@ float width_of(const assets::Model& m) {
             }
     return hi > lo ? hi - lo : 1.0f;
 }
+// World width of an image asset when placed as a sprite; falls back to 1 m.
+float image_world_width(const assets::AssetRecord& r, const assets::Manifest* manifest, float default_ppu) {
+    if (r.path.empty()) return 1.0f;
+    float ppu = default_ppu > 0.0f ? default_ppu : 100.0f;
+    if (manifest != nullptr) {
+        if (const assets::ManifestEntry* me = manifest->find(r.id); me != nullptr && me->settings.type() == Type::Object) {
+            if (const Value* v = me->settings.find("pixels_per_unit"); v != nullptr && v->is_number() && v->as_double() > 0.0)
+                ppu = static_cast<float>(v->as_double());
+        }
+    }
+    if (r.metadata.type() == Type::Object) {
+        if (const Value* w = r.metadata.find("width"); w != nullptr && w->is_number() && w->as_double() > 0.0)
+            return std::max(0.1f, static_cast<float>(w->as_double()) / ppu);
+    }
+    return 1.0f;
+}
+
 // Places one after the other, each at the side of the one before; between two of them the frames go on.
 struct PlaceRun {
-    std::vector<std::string> models, prefabs;
-    std::vector<float> widths;  // of the models, along +x
+    std::vector<std::string> models, prefabs, images;
+    std::vector<float> widths;        // of the models, along +x
+    std::vector<float> image_widths;  // of the images, along +x
     std::array<float, 3> at{0, 0, 0};
     std::string parent, home;
     std::optional<std::uint32_t> index;
     bool given = false;         // a position was given
+    bool images_placed = false;
     std::size_t mark = 0, newest = 0, next = 0;
     bool alone = true;          // nobody else edited since it began
     std::vector<LandedEntity> made;  // a streamed world puts each into the chunk it stands in
+    Array made_sprites;              // ordinary pictures converted to sprites
     CommandPart part;
     std::shared_ptr<std::atomic<bool>> measured;
 
@@ -280,21 +305,46 @@ struct PlaceRun {
         if (alone) { s.join_undo(mark); if (!made.empty()) (void)s.undo(); }
         return r;
     }
-    // how wide each model stands, read on a job beside the frames
+    // how wide each model or image stands, read on a job beside the frames
     bool measure(Session& s) {
-        if (models.empty() || models.size() + prefabs.size() < 2) return true;
+        const std::size_t total = models.size() + prefabs.size() + images.size();
+        if ((models.empty() && images.empty()) || total < 2) return true;
         if (measured != nullptr) return measured->load(std::memory_order_acquire);
-        struct Look { std::vector<assets::AssetRecord> records; std::vector<float> widths; };
+        struct Look {
+            std::vector<assets::AssetRecord> records;
+            std::vector<assets::AssetRecord> image_records;
+            std::shared_ptr<const assets::Manifest> manifest;
+            float default_ppu = 100.0f;
+            std::vector<float> widths;
+            std::vector<float> image_widths;
+        };
         const auto look = std::make_shared<Look>();
         for (const std::string& path : models) { const auto r = s.assets()->find_path(path); look->records.push_back(r != nullptr ? *r : assets::AssetRecord()); }
+        for (const std::string& path : images) { const auto r = s.assets()->find_path(path); look->image_records.push_back(r != nullptr ? *r : assets::AssetRecord()); }
+        if (!images.empty() && s.assets() != nullptr) {
+            look->manifest = s.assets()->manifest_snapshot();
+            if (s.project() != nullptr) {
+                std::string unread;
+                const Value np = assets::new_picture_settings(s.project()->settings(), unread);
+                if (const Value* ppu = np.type() == Type::Object ? np.find("pixels_per_unit") : nullptr; ppu != nullptr && ppu->is_number() && ppu->as_double() > 0.0)
+                    look->default_ppu = static_cast<float>(ppu->as_double());
+            }
+        }
         measured = std::make_shared<std::atomic<bool>>(false);
         const auto work = [look] {
             for (const assets::AssetRecord& r : look->records) {
                 assets::Model m;
                 look->widths.push_back(!r.path.empty() && load_model(r, m) ? width_of(m) : 1.0f);
             }
+            for (const assets::AssetRecord& r : look->image_records) {
+                look->image_widths.push_back(image_world_width(r, look->manifest.get(), look->default_ppu));
+            }
         };
-        const auto ended = [this, look, over = measured](Session&) { widths = look->widths; over->store(true, std::memory_order_release); };
+        const auto ended = [this, look, over = measured](Session&) {
+            widths = look->widths;
+            image_widths = look->image_widths;
+            over->store(true, std::memory_order_release);
+        };
         std::string busy;
         if (!s.saves_beside() || !s.start_background("asset.place", {}, work, ended, busy)) { work(); ended(s); }
         return measured->load(std::memory_order_acquire);
@@ -305,6 +355,60 @@ std::optional<CommandResult> PlaceRun::place(Session& s) {
     if (!measure(s)) return std::nullopt;
     const auto where = [this](Session& on) { return on.active() != nullptr && (on.active()->name == home || std::ranges::any_of(made, [&](const LandedEntity& e) { return e.document == on.active()->name; })); };
     if (s.undo_mark() != newest) alone = false;
+    if (!images.empty() && !images_placed) {
+        if (!where(s)) return back_out(s, CommandResult::fail(home + " is no longer the active scene"));
+        const std::uint64_t sprite_tag = core::fnv1a64("sprite");
+        std::vector<std::string> sprite_ids;
+        sprite_ids.reserve(images.size());
+        Array given_ids;
+        for (const std::string& path : images) {
+            std::string why;
+            const std::string id = asset_reference(s, path, sprite_tag, why);
+            if (id.empty()) return back_out(s, CommandResult::fail(why));
+            sprite_ids.push_back(id);
+            given_ids.emplace_back(id);
+        }
+        const scene::LocalId parent_id = parent.empty() ? scene::LocalId{} : scene::LocalId::parse(parent);
+        if (parent_id.valid() && s.active()->doc->find(parent_id) == nullptr)
+            return back_out(s, CommandResult::fail("no parent " + parent + " in " + s.active()->name));
+        std::vector<LandedEntity> landed;
+        const CommandResult r = set_with_sprites(s, Value(std::move(given_ids)), [&]() -> CommandResult {
+            const scene::Document& doc = *s.active()->doc;
+            std::vector<scene::Command> batch;
+            scene::LocalId next_id = doc.next_id();
+            for (std::size_t i = 0; i < images.size(); ++i) {
+                const scene::LocalId eid = next_id;
+                next_id = scene::LocalId{next_id.value + 1};
+                scene::Command create = scene::cmd_create(file_stem(images[i]), parent_id, 0xFFFFFFFFu, eid);
+                create.stable = scene::random_stable_id();
+                batch.push_back(std::move(create));
+                batch.push_back(scene::cmd_set_component(eid, "Transform", Value(Object{
+                    {"position", triple(at)},
+                    {"rotation", Value(Array{Value(0.0), Value(0.0), Value(0.0), Value(1.0)})},
+                    {"scale", Value(Array{Value(1.0), Value(1.0), Value(1.0)})},
+                })));
+                batch.push_back(scene::cmd_set_component(eid, "SpriteRenderer", Value(Object{
+                    {"sprite", Value(sprite_ids[i])},
+                })));
+                const float w = i < image_widths.size() ? image_widths[i] : 1.0f;
+                if (i + 1 < images.size()) {
+                    const float next_w = (i + 1) < image_widths.size() ? image_widths[i + 1] : 1.0f;
+                    at[0] += 0.5f * w + 0.5f * next_w + 0.25f;
+                } else {
+                    at[0] += w + 0.25f;
+                }
+            }
+            const scene::Result applied = s.apply_selecting(scene::cmd_batch(std::move(batch)), &landed);
+            if (!applied.ok) return CommandResult::fail(applied.reason);
+            return CommandResult::success(Value(Object{}));
+        }, "the new objects");
+        newest = s.undo_mark();
+        if (!r.ok) return back_out(s, r);
+        if (const Value* converted = r.value.find("made_sprites"); converted != nullptr && converted->type() == Type::Array)
+            for (const Value& p : converted->as_array()) made_sprites.push_back(p);
+        for (const LandedEntity& le : landed) made.push_back(le);
+        images_placed = true;
+    }
     while (next < models.size() + prefabs.size()) {
         if (!where(s)) return back_out(s, CommandResult::fail(home + " is no longer the active scene"));
         const bool model = next < models.size();
@@ -341,18 +445,25 @@ std::optional<CommandResult> PlaceRun::place(Session& s) {
     s.select(ids, ids.back());
     Array out, scenes;
     for (const LandedEntity& e : made) { out.emplace_back(e.id.str()); scenes.emplace_back(e.document); }
-    return CommandResult::success(Value(Object{{"created", Value(std::move(out))}, {"scenes", Value(std::move(scenes))}}));  // an id counts in its scene alone
+    Object result{{"created", Value(std::move(out))}, {"scenes", Value(std::move(scenes))}};
+    if (!made_sprites.empty()) result.emplace_back("made_sprites", Value(std::move(made_sprites)));
+    return CommandResult::success(Value(std::move(result)));  // an id counts in its scene alone
 }
 
 constexpr CommandParam kPlace[] = {
-    {"paths", "array", "models below assets/", false},
+    {"paths", "array", "models or images below assets/", false},
     {"prefabs", "array", "prefabs as prefabs/<name>", false},
     {"position", "array", "where the first one stands [x, y, z] in metres in the parent's frame (default [0, 0, 0]); the others follow along +x", false},
     {"parent", "string", "parent local id (default: roots of the scene)", false},
     {"index", "number", "position among the siblings (default: after them)", false}};
 CommandResult asset_place(Session& s, const CommandArgs& a) {
-    std::vector<std::string> models, prefabs;
-    if (!read_list(a, "paths", models) || !read_list(a, "prefabs", prefabs) || (models.empty() && prefabs.empty())) return CommandResult::fail("pass paths: models below assets/, or prefabs: prefabs/<name>");
+    std::vector<std::string> raw_paths, models, images, prefabs;
+    if (!read_list(a, "paths", raw_paths) || !read_list(a, "prefabs", prefabs) || (raw_paths.empty() && prefabs.empty())) return CommandResult::fail("pass paths: models or images below assets/, or prefabs: prefabs/<name>");
+    for (std::string& path : raw_paths) {
+        const auto record = s.assets() != nullptr ? s.assets()->find_path(path) : nullptr;
+        if (record != nullptr && record->kind == assets::Kind::Texture) images.push_back(std::move(path));
+        else models.push_back(std::move(path));
+    }
     if (std::optional<CommandResult> reads = prefabs_first(s, "asset.place", a, prefabs)) return std::move(*reads);
     std::array<float, 3> at{0, 0, 0};
     if (const Value* p = a.get("position")) {
@@ -367,8 +478,10 @@ CommandResult asset_place(Session& s, const CommandArgs& a) {
     p->mark = p->newest = s.undo_mark();
     p->at = at;
     p->models = std::move(models);
+    p->images = std::move(images);
     p->prefabs = std::move(prefabs);
     p->widths.assign(p->models.size(), 1.0f);
+    p->image_widths.assign(p->images.size(), 1.0f);
     return in_steps(s, a, [p](Session& to) { return p->step(to); });
 }
 
@@ -411,7 +524,7 @@ CommandResult material_assign(Session& s, const CommandArgs& a) {
     if (!r.ok) return CommandResult::fail(r.reason);
     return CommandResult::success(Value(Object{{"id", Value(id.str())}, {"material", Value(material)}, {"slot", Value(static_cast<std::int64_t>(slot))}}));
 }
-JAGE_EDITOR_COMMAND("asset.place", "Place Assets", "Entity", "", "places models and prefabs in the active scene as one undo step, beside each other from a position (a drop into the Scene view or the Hierarchy)", kPlace, &asset_place, true, true, false, None);  // the commands it runs are recorded
+JAGE_EDITOR_COMMAND("asset.place", "Place Assets", "Entity", "", "places models, images (as sprites) and prefabs in the active scene as one undo step, beside each other from a position (a drop into the Scene view or the Hierarchy)", kPlace, &asset_place, true, true, false, None);  // the commands it runs are recorded
 JAGE_EDITOR_COMMAND("material.assign", "Assign Material", "Entity", "", "gives a mesh part of an entity another material (a material dropped on it)", kAssign, &material_assign, true, true, true, None);
 
 // a path part that is a whole number and nothing else
@@ -737,6 +850,12 @@ std::array<float, 3> scene_point(Session& s, const ui::Rect& view, float x, floa
         if (scene.pick(cx, cy, 1, 1, ids, error, false, false, in) && !ids.empty()) *on = ids.front();
         else if (scene.pick_through(cx, cy, under, error) && !under.empty()) { *on = under.front().id; if (in != nullptr) *in = under.front().document; }
     }
+    if (s.camera.mode_2d) {
+        const float along = std::fabs(d[2]) > 1e-4f ? -o[2] / d[2] : 0.0f;
+        std::array<float, 3> at{o[0] + d[0] * along, o[1] + d[1] * along, 0.0f};
+        if (s.snap.enabled && s.snap.move > 0) for (const std::size_t i : {std::size_t{0}, std::size_t{1}}) at[i] = std::round(at[i] / s.snap.move) * s.snap.move;
+        return at;
+    }
     if (scene.available() && scene.pick_detail(cx, cy, hit, error) && hit.hit) return hit.world_pos;
     // the picked detail knows meshes; a shape made of brushes answers the ray
     if (SurfaceHit surface; scene.available() && surface_ray(s, {o[0], o[1], o[2]}, {d[0], d[1], d[2]}, 100000, {}, surface, false)) return {surface.point.x, surface.point.y, surface.point.z};
@@ -760,7 +879,7 @@ void SceneDrop::aim(Session& s, const ui::Rect& view, float x, float y) {
 void SceneDrop::over(Session& s, const ui::Rect& view, ui::DragEvent& e) {
     if (s.active() == nullptr) return;
     const std::string material = material_drop(s, e.data);
-    const Placeables things = material.empty() ? placeables(s, e.data) : Placeables{};
+    const Placeables things = material.empty() ? placeables(s, e.data, s.camera.mode_2d) : Placeables{};
     if (material.empty() && !things.any()) return;
     if (s.playing()) { e.refused = true; e.verb = "Stop the game to drop assets"; return; }
     aim(s, view, e.x, e.y);
@@ -777,6 +896,34 @@ void SceneDrop::over(Session& s, const ui::Rect& view, ui::DragEvent& e) {
     }
     e.accepted = true;
     e.verb = "Place here";
+    images_ = things.images;
+    if (!images_.empty() && things.models.empty()) {
+        model_.clear();
+        preview_.reset();
+        drop_size_ = {1.0f, 1.0f};
+        if (s.assets() != nullptr) {
+            if (const auto rec = s.assets()->find_path(images_.front()); rec != nullptr && rec->metadata.type() == Type::Object) {
+                const auto manifest = s.assets()->manifest_snapshot();
+                float ppu = 100.0f;
+                if (s.project() != nullptr) {
+                    std::string unread;
+                    const Value np = assets::new_picture_settings(s.project()->settings(), unread);
+                    if (const Value* p = np.type() == Type::Object ? np.find("pixels_per_unit") : nullptr; p != nullptr && p->is_number() && p->as_double() > 0.0)
+                        ppu = static_cast<float>(p->as_double());
+                }
+                if (const assets::ManifestEntry* me = manifest != nullptr ? manifest->find(rec->id) : nullptr; me != nullptr && me->settings.type() == Type::Object) {
+                    if (const Value* p = me->settings.find("pixels_per_unit"); p != nullptr && p->is_number() && p->as_double() > 0.0)
+                        ppu = static_cast<float>(p->as_double());
+                }
+                const Value* w = rec->metadata.find("width");
+                const Value* h = rec->metadata.find("height");
+                if (w != nullptr && w->is_number() && w->as_double() > 0.0 && h != nullptr && h->is_number() && h->as_double() > 0.0) {
+                    drop_size_ = {std::max(0.1f, static_cast<float>(w->as_double()) / ppu), std::max(0.1f, static_cast<float>(h->as_double()) / ppu)};
+                }
+            }
+        }
+        return;
+    }
     const std::string first = things.models.empty() ? std::string() : things.models.front();
     if (first == model_) return;
     model_ = first;
@@ -814,7 +961,7 @@ void SceneDrop::over(Session& s, const ui::Rect& view, ui::DragEvent& e) {
 
 void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
     const std::string material = material_drop(s, e.data);
-    const Placeables things = placeables(s, e.data);
+    const Placeables things = placeables(s, e.data, s.camera.mode_2d);
     x_ = y_ = -1;  // what stands under a resting pointer may have loaded since
     aim(s, view, e.x, e.y);
     if (!material.empty()) {
@@ -829,18 +976,23 @@ void SceneDrop::drop(Session& s, const ui::Rect& view, const ui::DragEvent& e) {
             assign_dropped(s, material, in_, entity_, part_under(s, *on, entity_, o, d));
         }
     } else if (things.any()) {
-        Array models, prefabs;
-        for (const std::string& p : things.models) models.emplace_back(p);
+        Array paths, prefabs;
+        for (const std::string& p : things.models) paths.emplace_back(p);
+        for (const std::string& p : things.images) paths.emplace_back(p);
         for (const std::string& p : things.prefabs) prefabs.emplace_back(p);
         Array position;  // to the millimetre, as a person reads it in the Inspector
         for (const float v : at_) position.emplace_back(std::round(static_cast<double>(v) * 1000) / 1000 + 0.0);
-        (void)s.run("asset.place", Value(Object{{"paths", Value(std::move(models))}, {"prefabs", Value(std::move(prefabs))}, {"position", Value(std::move(position))}}));
+        (void)s.run("asset.place", Value(Object{{"paths", Value(std::move(paths))}, {"prefabs", Value(std::move(prefabs))}, {"position", Value(std::move(position))}}));
     }
     leave();
 }
 
 void SceneDrop::paint(Session& s, ui::DrawList& out, const ui::Rect& view) const {
     if (!shown_) return;
+    if (s.camera.mode_2d && placing_ && !images_.empty() && preview_ == nullptr) {
+        paint_scene_2d_drop(s, out, view, at_, drop_size_);
+        return;
+    }
     const auto screen = [&](const std::array<float, 3>& p, float& x, float& y, float& depth) {
         if (!world_to_view(s.camera, view.width, view.height, p.data(), x, y, depth)) return false;
         x += view.x;

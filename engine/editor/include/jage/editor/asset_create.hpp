@@ -50,6 +50,8 @@ private:
 
 // Populates a new scene document with the template Camera and directional Sun.
 void populate_default_scene(scene::Document& doc);
+// Populates a new scene document for a 2D project with an orthographic 2D Camera.
+void populate_default_2d_scene(scene::Document& doc);
 
 // Builds starter source text and extension for a cpp, cs or graph script.
 [[nodiscard]] std::string build_script_source(std::string_view kind, std::string_view name, std::string& ext, std::string& error);

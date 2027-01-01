@@ -584,12 +584,13 @@ CommandResult view_to_selection(Session& s, const CommandArgs& a) {
     const double horiz = std::hypot(fw.x, fw.z);
     const double yaw = horiz > 1e-6 ? std::atan2(fw.x, -fw.z) : std::atan2(rt.z, rt.x);
 
+    if (s.camera.mode_2d && (std::fabs(yaw) > 1e-4 || std::fabs(pitch) > 1e-4)) set_camera_2d(s, false);
     Camera& c = s.camera;
     c.x = static_cast<float>(w.m[9]);
     c.y = static_cast<float>(w.m[10]);
     c.z = static_cast<float>(w.m[11]);
-    c.yaw = static_cast<float>(yaw);
-    c.pitch = static_cast<float>(pitch);
+    c.yaw = s.camera.mode_2d ? 0.0f : static_cast<float>(yaw);
+    c.pitch = s.camera.mode_2d ? 0.0f : static_cast<float>(pitch);
 
     bool matched_camera = false;
     if (a.flag("fov", true)) {

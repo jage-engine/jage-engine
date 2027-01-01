@@ -93,6 +93,7 @@ void project_file_changed(std::string_view folder) {
 
 JAGE_SETTINGS_SECTION_ANY("default_licence");
 JAGE_SETTINGS_SECTION_ANY("localization");
+JAGE_SETTINGS_SECTION_ANY("view");
 
 // A document name folds to itself under the host's rules (so aux or a\b refuse on Windows only); a world's is one folder name.
 bool document_name_ok(std::string_view name, std::string_view kind, std::string& why) {

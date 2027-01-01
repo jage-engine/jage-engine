@@ -12,6 +12,7 @@
     }
   ],
   "settings": {
+    "view": "2d",
     "build": {
       "include_shaders": []
     },

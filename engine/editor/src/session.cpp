@@ -2357,6 +2357,10 @@ OpenDocument* Session::open_scene(std::string_view name, std::string& error) JAG
     d->unread = d->doc->unread();
     check_material_migration();
     load_scene_into(*d);
+    if (!d->doc->is_prefab() && project_view_is_2d(*this)) {
+        d->camera = default_2d_camera(d->doc.get());
+        if (first_open_) tool = "rect";
+    }
     documents_.push_back(std::move(d));
     activate(name);
     touch("scene");
@@ -2379,7 +2383,11 @@ OpenDocument* Session::create_scene(std::string_view name, bool prefab, std::str
     d->doc = std::make_unique<scene::Document>();
     d->doc->set_name(name);
     d->doc->set_prefab(prefab);
-    if (!prefab && camera_and_light) populate_default_scene(*d->doc);
+    const bool is_2d = !prefab && project_view_is_2d(*this);
+    if (!prefab && camera_and_light) {
+        if (is_2d) populate_default_2d_scene(*d->doc);
+        else populate_default_scene(*d->doc);
+    }
     std::vector<scene::FileChange> changes;
     std::vector<scene::Issue> issues;
     if (!d->doc->changed_files(dir, {}, {}, changes, issues)) {
@@ -2411,9 +2419,14 @@ OpenDocument* Session::create_scene(std::string_view name, bool prefab, std::str
         return nullptr;
     }
     load_scene_into(*d);
+    if (is_2d) {
+        d->camera = default_2d_camera(d->doc.get());
+        tool = "rect";
+    }
     documents_.push_back(std::move(d));
     activate(name);
     touch("scene");
+    if (is_2d) touch("tool");
     return documents_.back().get();
 }
 
@@ -5378,6 +5391,14 @@ std::string Session::preferences_text() {
         for (const auto& [k, v] : {std::pair<const char*, float>{"x", c.x}, {"y", c.y}, {"z", c.z}, {"yaw", c.yaw}, {"pitch", c.pitch}, {"fov", c.fov}, {"focus", c.focus}, {"ev100", c.ev100}}) cam.emplace_back(k, core::json::Value(static_cast<double>(v)));
         cam.emplace_back("orthographic", core::json::Value(c.orthographic));
         cam.emplace_back("ortho_size", core::json::Value(static_cast<double>(c.ortho_size)));
+        cam.emplace_back("mode_2d", core::json::Value(c.mode_2d));
+        if (c.saved_3d.valid) {
+            core::json::Object saved;
+            for (const auto& [k, v] : {std::pair<const char*, float>{"x", c.saved_3d.x}, {"y", c.saved_3d.y}, {"z", c.saved_3d.z}, {"yaw", c.saved_3d.yaw}, {"pitch", c.saved_3d.pitch}, {"fov", c.saved_3d.fov}, {"focus", c.saved_3d.focus}, {"ortho_size", c.saved_3d.ortho_size}}) saved.emplace_back(k, core::json::Value(static_cast<double>(v)));
+            saved.emplace_back("orthographic", core::json::Value(c.saved_3d.orthographic));
+            if (!c.saved_3d.tool.empty()) saved.emplace_back("tool", core::json::Value(c.saved_3d.tool));
+            cam.emplace_back("saved_3d", core::json::Value(std::move(saved)));
+        }
         cam.emplace_back("exposure", core::json::Value(std::string(kExposureChoiceNames[static_cast<std::size_t>(c.exposure)])));
         cam.emplace_back("post", core::json::Value(std::string(kPostChoiceNames[static_cast<std::size_t>(c.post)])));
         return core::json::Value(std::move(cam));
@@ -5559,6 +5580,16 @@ bool Session::load_preferences() {
     }
     const auto read_camera = [old_neutral](const core::json::Value& c, Camera& out) { auto f = [&](const char* k, float& to) { if (const auto* x = c.find(k); x != nullptr && x->is_number()) to = static_cast<float>(x->as_double()); }; f("x", out.x); f("y", out.y); f("z", out.z); f("yaw", out.yaw); f("pitch", out.pitch); f("fov", out.fov); f("focus", out.focus); f("ortho_size", out.ortho_size); f("ev100", out.ev100);
         if (const auto* x = c.find("orthographic"); x != nullptr && x->type() == core::json::Type::Bool) out.orthographic = x->as_bool();
+        if (const auto* x = c.find("mode_2d"); x != nullptr && x->type() == core::json::Type::Bool) out.mode_2d = x->as_bool();
+        else out.mode_2d = false;
+        out.saved_3d = Saved3DView{};
+        if (const auto* sv = c.find("saved_3d"); sv != nullptr && sv->type() == core::json::Type::Object) {
+            auto sf = [&](const char* k, float& to) { if (const auto* x = sv->find(k); x != nullptr && x->is_number()) to = static_cast<float>(x->as_double()); };
+            out.saved_3d.valid = true;
+            sf("x", out.saved_3d.x); sf("y", out.saved_3d.y); sf("z", out.saved_3d.z); sf("yaw", out.saved_3d.yaw); sf("pitch", out.saved_3d.pitch); sf("fov", out.saved_3d.fov); sf("focus", out.saved_3d.focus); sf("ortho_size", out.saved_3d.ortho_size);
+            if (const auto* x = sv->find("orthographic"); x != nullptr && x->type() == core::json::Type::Bool) out.saved_3d.orthographic = x->as_bool();
+            if (const auto* x = sv->find("tool"); x != nullptr && x->type() == core::json::Type::String) out.saved_3d.tool = x->as_string();
+        }
         out.ortho_size = std::clamp(out.ortho_size, 0.05f, 5000.0f);
         if (old_neutral) { out.exposure = ExposureChoice::Scene; out.post = PostChoice::Scene; return; }
         if (const auto* x = c.find("exposure"); x != nullptr && x->type() == core::json::Type::String) for (std::size_t i = 0; i < std::size(kExposureChoiceNames); ++i) if (x->as_string() == kExposureChoiceNames[i]) out.exposure = static_cast<ExposureChoice>(i);

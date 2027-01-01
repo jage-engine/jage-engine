@@ -131,7 +131,7 @@ JAGE_TEST(commands, project_set_writes_the_rate_and_the_window_and_the_next_play
         JAGE_CHECK(!g.s.run("project.set", parse(no)).ok);
     JAGE_CHECK(g.s.run("project.set", parse(R"({"field":"name","value":3})")).error.find("base_rate_hz, default_width and default_height") != std::string::npos);
     std::string help;
-    JAGE_CHECK(jage::core::run_command(*jage::core::find_command("edit"), std::vector<std::string_view>{"project.set", "--help"}, &help) == 0 && help.find("  value (number, required): ") != std::string::npos);
+    JAGE_CHECK(jage::core::run_command(*jage::core::find_command("edit"), std::vector<std::string_view>{"project.set", "--help"}, &help) == 0 && help.find("  value (any, required): ") != std::string::npos);
     JAGE_CHECK(g.run("edit.undo") && g.run("edit.undo") && number("base_rate_hz") == rate && static_cast<std::int64_t>(g.s.sim_base_hz) == rate);
 }
 

@@ -90,6 +90,15 @@ jage manual list
 
 This lists the chapters and guides available in the selected installation. Use the same engine version as your project when looking up an editor command.
 
+### Working in 2D
+
+Press **2D** in the Scene view toolbar (`view.2d`) to switch the view onto the flat XY plane.
+
+1. While **2D** is on, the camera looks straight at XY without sky or ground grid, the **Rect** tool is selected, transform handles stay in XY (and rotate about Z), right drag and middle drag pan, and the scroll wheel zooms toward the pointer.
+2. Press **2D** again to return to your previous 3D camera pose and tool.
+3. In **Project Settings**, set **Default View** to **2D** (`settings.view: "2d"` in `project.json`, enabled by the `2d` template) so new scenes open flat with a 2D camera and **Entity > Create** lists the **2D** group first.
+4. Drag one or more images from the Project window into the flat Scene view or onto the Hierarchy to place them as sprites. Any image imported without sprite mode switches to `single` automatically with a line in the Console, and one undo reverts all placed sprites and settings together.
+
 ### Placing a model
 
 If the source still needs importing, `model.place` starts the import and keeps the selected path. Its command resumes in the original scene and makes a single undo step. Closing the project or changing scenes cancels the placement.
@@ -603,8 +612,9 @@ Several scenes can be open at once; one is active, and the commands, the Inspect
 | `reflection-probe` | a ReflectionProbe that captures its surroundings by itself when the scene starts, 10 m to a side |
 | `decal` | a DecalProjector pointing down, half a metre to each side of the ground, with a new `Decal` material in `assets/materials` |
 | `terrain`, `text` | nothing: the rows are grey and the command is refused with the way there (`create_refusal`): terrain belongs to a streamed world, text to a UI document |
+| `sprite`, `tile-layer`, `point-light-2d`, `spot-light-2d`, `directional-light-2d`, `shadow-outline`, `camera-2d`, `parallax-layer`, `sprite-mask`, `sorting-group`, `box-body-2d`, `circle-body-2d`, `capsule-body-2d`, `character-2d` | the **2D** group: ready-to-play 2D sprites, tile layers, 2D lights and shadow outlines (`Occluder2D`), orthographic `Camera` + `Camera2D`, parallax layers, sprite masks, sorting groups, XY physics bodies (`Body2D` + `RigidBody` + `Collider`) and `2D Character` (`Body2D` + `CharacterMotor`). In a flat 2D view they are placed at the view centre on `z = 0` (`camera-2d` at `z = 10`) |
 
-The list stands under the headings Shapes, Lights, Cameras, Sound, Look and World. `asset` gives a volume its profile or a decal its material instead of a new file. The new file and the object are one undo step. Test: `commands.create_makes_the_objects_with_their_files_in_one_step`.
+The list stands under the headings Shapes, Lights, Cameras, Sound, Look, World and 2D (with **2D** first after Empty when project setting `view` is `"2d"`). `asset` gives a volume its profile or a decal its material instead of a new file. The new file and the object are one undo step. Test: `commands.create_makes_the_objects_with_their_files_in_one_step`.
 
 For a benchmark route, create a Hardware Station at each view and edit its timing in
 the Inspector (chapter 26, "Hardware test"). The commands below create a station and
@@ -1370,9 +1380,10 @@ The Scene view binds its documents as scene assets (`AssetOwner::Scenes`, chapte
 The Scene view supports both perspective and orthographic (`Camera::orthographic`, `Camera::ortho_size`) projection, persisted per scene in the project preferences alongside the camera pose.
 
 - **Orientation gizmo**: drawn in the top-right corner of the Scene view canvas (`jage/editor/orientation_gizmo.hpp`) when overlays are on. Clicking any of the six axis handles (`+X`/`-X`, `+Y`/`-Y`, `+Z`/`-Z`) aligns the camera around its orbit pivot to Right, Left, Top, Bottom, Front or Back while keeping the current projection; clicking the rotating centre cube or the projection pill directly beneath it (`viewport-projection`, showing `Persp`, `Iso`, `Front Iso`, `Right Iso`, `Top Iso`, etc.) toggles between perspective and orthographic while preserving framing at the orbit pivot.
-- **Numpad shortcuts and commands**: `view.projection` (`Numpad 5`, a call with `toggle`) turns perspective and orthographic over; `view.front` (`Numpad 1`), `view.back` (`Ctrl+Numpad 1`), `view.right` (`Numpad 3`), `view.left` (`Ctrl+Numpad 3`), `view.top` (`Numpad 7`) and `view.bottom` (`Ctrl+Numpad 7`) align the camera to the six orthographic axis planes; `view.axis` (`axis`, optional `orthographic`) aligns from CLI, MCP or the orientation gizmo. All eight commands live under `View/Camera View`, in the Command Palette, on `jage edit` and on the MCP server.
+- **Numpad shortcuts and commands**: `view.projection` (`Numpad 5`, a call with `toggle`) turns perspective and orthographic over; `view.2d` (the **2D** button `viewport-2d` in the Scene view toolbar and **View > Camera View > 2D View**) switches to a flat orthographic XY view with sky and ground grid off, the Rect tool active, XY/Z-only gizmo handles, right/middle-drag panning, wheel-to-pointer zooming, and the 3D orientation gizmo hidden; pressing it again restores the saved 3D camera pose bit-for-bit and the previous tool (both `mode_2d` and `saved_3d` persist per scene in the project preferences). Project setting `"view": "2d"` (`project.set field=view value=2d`, **Default View** in Project Settings, set by the `2d` template) opens new scenes flat with a 2D camera and places the **2D** group first under Create. `view.front` (`Numpad 1`), `view.back` (`Ctrl+Numpad 1`), `view.right` (`Numpad 3`), `view.left` (`Ctrl+Numpad 3`), `view.top` (`Numpad 7`) and `view.bottom` (`Ctrl+Numpad 7`) align the camera to the six orthographic axis planes; `view.axis` (`axis`, optional `orthographic`) aligns from CLI, MCP or the orientation gizmo. All nine commands live under `View/Camera View`, in the Command Palette, on `jage edit` and on the MCP server.
+- **2D overlays**: `engine/editor/src/scene_2d_overlay.cpp` holds the 2D Scene view overlay drawing (including the 2D image-drop footprint) in one unit.
 - **Navigation, grid and tools in orthographic**: scrolling the wheel scales `ortho_size` (`0.05` to `5000` m), middle-drag and the Hand tool pan 1:1 in world metres per pixel, and `view.focus` (`F`) fits `ortho_size` tightly to the selection bounds. The grid follows the active plane (`XY` in Front/Back ortho, `YZ` in Right/Left ortho, `XZ` elsewhere), the id pass and depth-tested editing aids write linear orthographic depth, and picking, gizmo drags, world/step grid snapping, surface snapping, cylindrical vertex snapping (`V`) and `transform.drop` (`End`) work in orthographic views.
-- Tests (`editor.ortho_views`): `projection_axis_commands_and_preferences`, `numpad_shortcuts_orientation_gizmo_zoom_pan_and_focus`, `gpu_grid_planes_picking_snapping_drop_and_twins`, and `retina_stills_capture` (enabled by `JAGE_EDITOR_VIEWS_STILLS`).
+- Tests (`editor.ortho_views`, `editor.view_2d`): `projection_axis_commands_and_preferences`, `numpad_shortcuts_orientation_gizmo_zoom_pan_and_focus`, `gpu_grid_planes_picking_snapping_drop_and_twins`, `retina_stills_capture` (enabled by `JAGE_EDITOR_VIEWS_STILLS`), `template_2d_opens_flat_and_image_drop_becomes_sprite`, `toggle_keeps_view_flat_across_navigation_and_restart_and_restores_3d_to_the_bit`, `project_setting_and_all_fourteen_create_2d_kinds_play_and_undo`, `twenty_dropped_images_become_sprites_in_one_undo_step`, and `xy_handles_and_cli_mcp_twins`.
 
 ### Scene gizmos and camera preview
 

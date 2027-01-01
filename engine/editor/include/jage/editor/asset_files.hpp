@@ -72,7 +72,7 @@ enum class OnClash : std::uint8_t { Refuse, Replace, Number };
 // Whether a sprite field takes this ordinary picture, which makes it a sprite (manual 46, "Own pictures on a sprite field").
 [[nodiscard]] bool becomes_sprite(const assets::AssetRecord& record, const assets::Manifest* manifest);
 // Runs `set`, which writes `given` (asset ids, in lists of any depth) into sprite fields; the ordinary pictures among them become sprites in its undo step.
-[[nodiscard]] CommandResult set_with_sprites(Session& s, const core::json::Value& given, const std::function<CommandResult()>& set);
+[[nodiscard]] CommandResult set_with_sprites(Session& s, const core::json::Value& given, const std::function<CommandResult()>& set, std::string_view undo_companion = "the field");
 
 // The database follows files a step brings, for FilePlan::with, once the plan holds all its steps: an undo takes their entries along, a redo gives them back.
 [[nodiscard]] std::shared_ptr<FileParticipant> scanned_state(Session& s, const FilePlan& plan);

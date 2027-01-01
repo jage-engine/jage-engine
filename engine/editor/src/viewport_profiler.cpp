@@ -60,6 +60,7 @@
 #include "object_brush_panel.hpp"
 #include "scene_tool.hpp"
 #include "scene_tool_presets.hpp"
+#include "scene_2d_overlay.hpp"
 #include "spline_tool.hpp"
 #include "terrain_tool.hpp"
 
@@ -270,6 +271,9 @@ public:
             }
         }
         segment_ends(tools);
+        ui::Element& mode_2d = add_child(bar, "Button", "viewport-2d", s.camera.mode_2d ? "jage-seg jage-seg--on" : "jage-seg", "2D");
+        mode_2d.set_attribute("tooltip", command_tooltip("view.2d"));
+        mode_2d.on_click = [&s](ui::Element&) { (void)s.run("view.2d", obj({{"toggle", Value(true)}})); };
         ui::Element& handles = add_child(bar, "VisualElement", "scene-handles", "jage-segment");
         ui::Element& pivot = add_icon_text_button(handles, "tool-pivot", s.pivot_center ? Icon::Center : Icon::Pivot, s.pivot_center ? "Center" : "Pivot", command_tooltip("view.pivot"), "jage-seg");
         pivot.on_click = [&s](ui::Element&) { (void)s.run("view.pivot", obj({{"toggle", Value(true)}})); };
@@ -451,8 +455,8 @@ public:
         drop_.leave();
         shown_orient_label_ = orientation_gizmo_label(s.camera);
         shown_orient_ortho_ = s.camera.orthographic;
-        shown_orient_on_ = s.overlays;
-        ui::Element& proj = add_child(stage, "Button", "viewport-projection", orient_label_class(s.overlays, s.camera.orthographic), shown_orient_label_);
+        shown_orient_on_ = s.overlays && !s.camera.mode_2d;
+        ui::Element& proj = add_child(stage, "Button", "viewport-projection", orient_label_class(shown_orient_on_, s.camera.orthographic), shown_orient_label_);
         proj.set_attribute("tooltip", command_tooltip("view.projection"));
         proj.on_click = [&s](ui::Element&) { (void)s.run("view.projection", obj({{"toggle", Value(true)}})); };
         build_camera_preview_overlay(s, stage);
@@ -658,6 +662,10 @@ public:
         shown_tags_ = zone_tags_;
     }
     void sync_orient_label(Session& s, ui::Element& root) {
+        if (ui::Element* m2d = root.find("viewport-2d")) {
+            const char* want = s.camera.mode_2d ? "jage-seg jage-seg--on" : "jage-seg";
+            if (m2d->has_class("jage-seg--on") != s.camera.mode_2d) m2d->set_attribute("class", want);
+        }
         ui::Element* btn = root.find("viewport-projection");
         if (btn == nullptr) return;
         const std::string label = orientation_gizmo_label(s.camera);
@@ -665,10 +673,11 @@ public:
             shown_orient_label_ = label;
             btn->set_text(label);
         }
-        if (s.overlays != shown_orient_on_ || s.camera.orthographic != shown_orient_ortho_) {
-            shown_orient_on_ = s.overlays;
+        const bool orient_on = s.overlays && !s.camera.mode_2d;
+        if (orient_on != shown_orient_on_ || s.camera.orthographic != shown_orient_ortho_) {
+            shown_orient_on_ = orient_on;
             shown_orient_ortho_ = s.camera.orthographic;
-            btn->set_attribute("class", orient_label_class(s.overlays, s.camera.orthographic));
+            btn->set_attribute("class", orient_label_class(orient_on, s.camera.orthographic));
         }
     }
     // The clip preview of the primary's model (manual 14, "Clip preview"): the clip, play or pause, loop, the time, stop.
@@ -1196,7 +1205,7 @@ private:
         }
         if (scene) {
             out.image(r, ui::TextureRef{kViewportImageKey, view.width(), view.height()}, ui::Color::rgba(1, 1, 1, 1));
-        } else {
+        } else if (!s.camera.mode_2d) {
             // without a graphics backend: the grid follows the active view plane (XZ, XY or YZ)
             const int plane = camera_grid_plane(s.camera);
             const std::array<float, 3> gcol = user_preferences(s).grid;
@@ -1284,6 +1293,7 @@ private:
         if (scene) view.set_overlay(std::move(marks), view.width(), view.height());
         audio_overlay(s, audio_overlay_);
         paint_audio_overlay(s, audio_overlay_, out, r, &zone_tags_);
+        paint_scene_2d_overlay(s, out, r);
         paint_scene_gizmos(s, out, r);
         paint_gizmo(s, gizmo_frame(s, r.width, r.height, gizmo_handle_ != GizmoHandle::None), out, r, gizmo_handle_ != GizmoHandle::None ? gizmo_handle_ : hot_);
         if (view.vertex_snap || gizmo_handle_ == GizmoHandle::Vertex) paint_vertices(s, out, pr, r);
@@ -1299,7 +1309,7 @@ private:
         paint_terrain_cursor(s, out, pr);
         paint_outline(s, out, pr, r);
         drop_.paint(s, out, r);
-        if (s.overlays) paint_orientation_gizmo(s.camera, r, out, orient_hot_);
+        if (s.overlays && !s.camera.mode_2d) paint_orientation_gizmo(s.camera, r, out, orient_hot_);
         if (viewport_annotate_state(s).active) paint_annotation(s, out, r);
         out.pop_clip();
     }
@@ -2305,7 +2315,7 @@ private:
             const bool had_drag = gizmo_dragged_ || drag_entity_.valid();
             s.set_pointer_drag_active(false);
             if (had_drag) s.flush_world_rehome(true);
-            if (drag_button_ == 2) view.fly = FlyKeys{};
+            if (drag_button_ == 2) { view.fly = FlyKeys{}; view.pan_2d = false; }
             drag_ = marquee_ = gizmo_dragged_ = false;
             gizmo_handle_ = GizmoHandle::None;
             orient_pressed_ = OrientationHit::None;
@@ -2316,7 +2326,7 @@ private:
             return;
         }
         if (viewport_annotate_state(s).active) { annotate_pointer(s, e, ev); return; }
-        if (orient_pressed_ != OrientationHit::None) {
+        if (orient_pressed_ != OrientationHit::None && !s.camera.mode_2d) {
             const OrientationHit oh = s.overlays ? orientation_gizmo_hit(s.camera, r, ev.x, ev.y) : OrientationHit::None;
             if (ev.kind == "move") {
                 if (oh != orient_hot_) { orient_hot_ = oh; e.mark_paint_dirty(); }
@@ -2340,7 +2350,7 @@ private:
                 return;
             }
         }
-        if (s.overlays && !drag_) {
+        if (s.overlays && !s.camera.mode_2d && !drag_) {
             const OrientationHit oh = orientation_gizmo_hit(s.camera, r, ev.x, ev.y);
             if (ev.kind == "move") {
                 if (oh != orient_hot_) { orient_hot_ = oh; e.mark_paint_dirty(); }
@@ -2367,7 +2377,10 @@ private:
             down_shift_ = ev.shift; down_toggle_ = ev.ctrl; down_alt_ = ev.alt;
             drag_entity_ = {};
             marquee_ = false;
-            if (ev.button == 2) view.fly.active = true;
+            if (ev.button == 2) {
+                if (s.camera.mode_2d) view.pan_2d = true;
+                else view.fly.active = true;
+            }
             gizmo_handle_ = GizmoHandle::None;
             gizmo_dragged_ = false;
             duplicate_on_drag_ = false;
@@ -2435,7 +2448,7 @@ private:
                 s.flush_world_rehome(true);
             }
             if (drag_entity_.valid()) s.flush_world_rehome(true);
-            if (drag_button_ == 2) view.fly = FlyKeys{};
+            if (drag_button_ == 2) { view.fly = FlyKeys{}; view.pan_2d = false; }
             gizmo_handle_ = GizmoHandle::None;
             gizmo_dragged_ = false;
             drag_ = false;
@@ -2445,6 +2458,21 @@ private:
             return;
         }
         if (ev.kind == "wheel") {
+            if (s.camera.mode_2d) {
+                const float px = ev.x - r.x, py = ev.y - r.y;
+                const float h = std::max(1.0f, r.height);
+                const float old_scale = (2.0f * s.camera.ortho_size) / h;
+                const float wx = s.camera.x + (px - r.width * 0.5f) * old_scale;
+                const float wy = s.camera.y + (h * 0.5f - py) * old_scale;
+                const float factor = ev.wheel_y > 0 ? (1.0f / 1.15f) : 1.15f;
+                s.camera.ortho_size = std::clamp(s.camera.ortho_size * factor, 0.05f, 5000.0f);
+                const float new_scale = (2.0f * s.camera.ortho_size) / h;
+                s.camera.x = wx - (px - r.width * 0.5f) * new_scale;
+                s.camera.y = wy - (h * 0.5f - py) * new_scale;
+                s.camera_flew();
+                e.mark_paint_dirty();
+                return;
+            }
             if (s.camera.orthographic) {
                 const float factor = ev.wheel_y > 0 ? (1.0f / 1.15f) : 1.15f;
                 s.camera.ortho_size = std::clamp(s.camera.ortho_size * factor, 0.05f, 5000.0f);
@@ -2492,7 +2520,12 @@ private:
                 return;
             }
             if (drag_entity_.valid()) { s.set_pointer_drag_active(true); drag_transform(s, dx, dy, ev.shift); return; }
-            if (drag_button_ == 1 && down_alt_) {
+            if (s.camera.mode_2d && (drag_button_ == 2 || drag_button_ == 3 || (drag_button_ == 1 && (s.tool == "hand" || down_alt_)))) {
+                const float f = 2.0f * s.camera.ortho_size / std::max(1.0f, r.height);
+                s.camera.x -= dx * f;
+                s.camera.y += dy * f;
+                s.camera_flew();
+            } else if (drag_button_ == 1 && down_alt_) {
                 (void)s.run("view.orbit", obj({{"yaw", Value(static_cast<double>(dx) * 0.01)}, {"pitch", Value(static_cast<double>(-dy) * 0.01)}}));
             } else if (drag_button_ == 2) {
                 (void)s.run("view.fly", obj({{"yaw", Value(static_cast<double>(dx) * 0.005)}, {"pitch", Value(static_cast<double>(-dy) * 0.005)}}));

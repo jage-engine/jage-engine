@@ -170,6 +170,7 @@ constexpr MenuRow kRows[] = {
     {"View", "view.focus"},
     {"View", "view.to_selection"},
     {"View", "world.go_to"},
+    {"View/Camera View", "view.2d"},
     {"View/Camera View", "view.projection"},
     {"View/Camera View", ""},
     {"View/Camera View", "view.front"},
@@ -346,6 +347,7 @@ bool command_checked(Session& s, std::string_view command) {
     if (command == "view.brightness") return view_brightness_fixed(s);
     if (command == "view.frame_time") return s.view_frame_time;
     if (command == "view.projection") return s.camera.orthographic;
+    if (command == "view.2d") return s.camera.mode_2d;
     if (command == "view.front") return camera_axis(s.camera) == ViewAxis::Front;
     if (command == "view.back") return camera_axis(s.camera) == ViewAxis::Back;
     if (command == "view.right") return camera_axis(s.camera) == ViewAxis::Right;
@@ -450,7 +452,9 @@ struct Builder {
         switch (r.list) {
             case MenuList::None: {
                 if (r.command == "launcher.open" && launcher_program().empty()) return;
-                const Value params = r.command == "view.snap" ? Value(Object{{"enabled", Value(!s.snap.enabled)}}) : parsed(r.params);
+                const Value params = r.command == "view.snap" ? Value(Object{{"enabled", Value(!s.snap.enabled)}})
+                                   : r.command == "view.2d" ? Value(Object{{"toggle", Value(true)}})
+                                   : parsed(r.params);
                 const Value* panel_id = r.command == "window.show" ? params.find("panel") : nullptr;
                 ui::MenuItem m = item(r.command, params, std::string(r.title), panel_id != nullptr ? std::string_view(panel_id->as_string()) : r.title);
                 if (r.command == "view.helpers") {
@@ -479,8 +483,26 @@ struct Builder {
                     out.push_back(item("help.manual", e.guide.empty() ? Value(Object{{"chapter", Value(e.chapter)}}) : Value(Object{{"guide", Value(std::string(e.guide))}}), std::string(e.title), e.title));
                 break;
             case MenuList::Objects: {
+                const bool prefer_2d = project_view_is_2d(s);
+                const auto make_entry = [&](const CreateKind& k) {
+                    ui::MenuItem m = item(r.command, Value(Object{{"kind", Value(std::string(k.id))}}), std::string(k.title), k.id);
+                    if (std::string why = create_refusal(s, k.id); !why.empty() && m.enabled) { m.enabled = false; m.tooltip = std::move(why); }
+                    if (k.id == "empty") if (const EditorCommand* c = find_editor_command(r.command)) m.shortcut = shortcut_label(command_shortcut(s, c->name));
+                    return m;
+                };
+                const auto add_2d_group = [&] {
+                    out.push_back(ui::MenuItem::line());
+                    ui::MenuItem sub;
+                    sub.name = "create-group-2D";
+                    sub.text = "2D";
+                    for (const CreateKind& k : create_kinds()) if (k.group == "2D") sub.items.push_back(make_entry(k));
+                    out.push_back(std::move(sub));
+                };
                 std::string_view group;
+                for (const CreateKind& k : create_kinds()) if (k.group.empty()) out.push_back(make_entry(k));
+                if (prefer_2d) add_2d_group();
                 for (const CreateKind& k : create_kinds()) {
+                    if (k.group.empty() || k.group == "2D") continue;
                     if (k.group != group) {
                         out.push_back(ui::MenuItem::line());
                         ui::MenuItem heading;
@@ -490,10 +512,9 @@ struct Builder {
                         out.push_back(std::move(heading));
                     }
                     group = k.group;
-                    out.push_back(item(r.command, Value(Object{{"kind", Value(std::string(k.id))}}), std::string(k.title), k.id));
-                    if (std::string why = create_refusal(s, k.id); !why.empty() && out.back().enabled) { out.back().enabled = false; out.back().tooltip = std::move(why); }
-                    if (k.id == "empty") if (const EditorCommand* c = find_editor_command(r.command)) out.back().shortcut = shortcut_label(command_shortcut(s, c->name));
+                    out.push_back(make_entry(k));
                 }
+                if (!prefer_2d) add_2d_group();
                 break;
             }
             case MenuList::ScriptKinds:

@@ -310,6 +310,85 @@ void set_camera_axis(Camera& c, ViewAxis axis, bool force_ortho) noexcept {
     c.x = pivot[0] - fw[0] * c.focus; c.y = pivot[1] - fw[1] * c.focus; c.z = pivot[2] - fw[2] * c.focus;
 }
 
+bool project_view_is_2d(const Session& s) noexcept {
+    if (s.project() == nullptr) return false;
+    const core::json::Value& settings = s.project()->settings();
+    if (settings.type() != core::json::Type::Object) return false;
+    const core::json::Value* view = settings.find("view");
+    return view != nullptr && view->type() == core::json::Type::String && view->as_string() == "2d";
+}
+
+Camera default_2d_camera(const scene::Document* doc) noexcept {
+    Camera c;
+    c.x = 0.0f; c.y = 0.0f; c.z = 10.0f;
+    c.yaw = 0.0f; c.pitch = 0.0f;
+    c.fov = 50.0f; c.focus = 10.0f;
+    c.orthographic = true;
+    c.ortho_size = 5.0f;
+    c.mode_2d = true;
+    if (doc == nullptr) return c;
+    bool found_main = false;
+    for (const scene::LocalId id : doc->all()) {
+        const scene::Entity* e = doc->find(id);
+        if (e == nullptr) continue;
+        const auto cam_it = e->components.find("Camera");
+        if (cam_it == e->components.end()) continue;
+        const Value* ortho = cam_it->second.find("orthographic");
+        if (ortho == nullptr || ortho->type() != core::json::Type::Bool || !ortho->as_bool()) continue;
+        const Value* main = cam_it->second.find("main");
+        const bool is_main = main != nullptr && main->type() == core::json::Type::Bool && main->as_bool();
+        if (found_main && !is_main) continue;
+        found_main = is_main;
+        if (const Value* sz = cam_it->second.find("ortho_size"); sz != nullptr && sz->is_number())
+            c.ortho_size = std::clamp(static_cast<float>(sz->as_double()), kOrthoMin, kOrthoMax);
+        if (const auto tr = e->components.find("Transform"); tr != e->components.end()) {
+            if (const Value* pos = tr->second.find("position"); pos != nullptr && pos->type() == core::json::Type::Array && pos->as_array().size() >= 2) {
+                if (pos->as_array()[0].is_number()) c.x = static_cast<float>(pos->as_array()[0].as_double());
+                if (pos->as_array()[1].is_number()) c.y = static_cast<float>(pos->as_array()[1].as_double());
+            }
+        }
+        if (found_main) break;
+    }
+    return c;
+}
+
+void set_camera_2d(Session& s, bool on) {
+    Camera& c = s.camera;
+    if (c.mode_2d == on) return;
+    if (on) {
+        c.saved_3d = Saved3DView{true, c.x, c.y, c.z, c.yaw, c.pitch, c.fov, c.focus, c.ortho_size, c.orthographic, s.tool};
+        float rt[3], up[3], fw[3];
+        camera_axes(c, rt, up, fw);
+        const float px = c.x + fw[0] * c.focus;
+        const float py = c.y + fw[1] * c.focus;
+        const float pz = c.z + fw[2] * c.focus;
+        if (!c.orthographic) c.ortho_size = std::clamp(c.focus * std::tan(c.fov * kPi / 360.0f), kOrthoMin, kOrthoMax);
+        c.orthographic = true;
+        c.yaw = 0.0f;
+        c.pitch = 0.0f;
+        c.x = px;
+        c.y = py;
+        c.z = pz + c.focus;
+        c.mode_2d = true;
+        s.tool = "rect";
+    } else {
+        c.mode_2d = false;
+        if (c.saved_3d.valid) {
+            const Saved3DView sv = c.saved_3d;
+            c.x = sv.x; c.y = sv.y; c.z = sv.z;
+            c.yaw = sv.yaw; c.pitch = sv.pitch; c.fov = sv.fov; c.focus = sv.focus;
+            c.orthographic = sv.orthographic; c.ortho_size = sv.ortho_size;
+            c.saved_3d = Saved3DView{};
+            if (!sv.tool.empty()) s.tool = sv.tool;
+        } else {
+            set_camera_orthographic(c, false);
+        }
+    }
+    if (OpenDocument* d = s.active()) d->camera = c;
+    s.camera_moved();
+    s.touch("tool");
+}
+
 scene::Mat4 camera_world(const Camera& c) noexcept {
     float rt[3], up[3], fw[3], eye[3];
     camera_axes(c, rt, up, fw);
@@ -765,6 +844,7 @@ SceneView::Key SceneView::key() const {
     k.greybox = greybox_changes_;
     k.overlay = overlay_changes_;
     k.overlays = overlays_shown();
+    k.mode_2d = c.mode_2d;
     k.clean = clean_;
     k.neutral = s_.view_neutral && mode.post && !mode.own;
     k.exposure = c.exposure; k.post = c.post; k.ev100 = c.ev100;
@@ -1116,7 +1196,7 @@ void apply_exposure(renderer::Camera& out, ecs::World& world, const Camera& choi
     if (choice.post != PostChoice::Scene) out.post_processing = choice.post == PostChoice::On;
     else if (!look.draws(ViewEffect::Post)) out.post_processing = false;
     if (!out.post_processing && (choice.post != PostChoice::Scene || !look.draws(ViewEffect::Post))) out.dithering = false;
-    if (look.draws(ViewEffect::Sky)) return;
+    if (!choice.mode_2d && look.draws(ViewEffect::Sky)) return;
     // without its sky the view stands on a grey of 12 percent at any exposure
     const double shown = renderer::pre_exposure(renderer::camera_ev100(out));
     const float grey = std::isfinite(shown) && shown > 0 ? static_cast<float>(0.12 / shown) : 0.12f;
@@ -2560,6 +2640,7 @@ bool SceneView::draw_in_frame(std::string& error) {
     if (!k.draw_post) { rs.post = false; cam.camera.post_processing = false; cam.camera.dithering = false; }
     rs.neutral_light = k.neutral;
     rs.effects = effects;
+    if (s_.camera.mode_2d) rs.effects.clouds = rs.effects.fog = rs.effects.precipitation = false;
     expose(rs, k, start);
     cam.world = camera_world(s_.camera);
     cam.valid = true;
@@ -2637,7 +2718,7 @@ bool SceneView::draw_in_frame(std::string& error) {
         params.ground[0] = ground_scale_[0]; params.ground[1] = ground_scale_[1]; params.ground[2] = ground_.valid() && overlays_shown() ? 1.0f : 0.0f;
         const UserPreferences& prefs = user_preferences(s_);
         params.outline[0] = prefs.selection_outline[0]; params.outline[1] = prefs.selection_outline[1]; params.outline[2] = prefs.selection_outline[2]; params.outline[3] = std::max(1.0f, std::round(2.0f * scale_));
-        params.grid[0] = 0.22f; params.grid[1] = 0.45f; params.grid[2] = overlays_shown() ? 1.0f : 0.0f; params.grid[3] = scale_;  // lines a point wide at any scale
+        params.grid[0] = 0.22f; params.grid[1] = 0.45f; params.grid[2] = (overlays_shown() && !s_.camera.mode_2d) ? 1.0f : 0.0f; params.grid[3] = scale_;  // lines a point wide at any scale
         params.grid_color[0] = prefs.grid[0]; params.grid_color[1] = prefs.grid[1]; params.grid_color[2] = prefs.grid[2]; params.grid_color[3] = 1.0f;
         // with snapping on the grid is the move step's, its coarse lines ten of them; a metre without
         float fine = s_.snap.enabled ? s_.snap.move : 1.0f;
@@ -4456,7 +4537,8 @@ namespace {
 Value camera_value(const Camera& c) {
     static constexpr const char* kPlanes[] = {"xz", "xy", "yz"};
     return obj({{"x", num(c.x)}, {"y", num(c.y)}, {"z", num(c.z)}, {"yaw", num(c.yaw)}, {"pitch", num(c.pitch)}, {"fov", num(c.fov)}, {"focus", num(c.focus)},
-                {"orthographic", Value(c.orthographic)}, {"ortho_size", num(c.ortho_size)}, {"axis", Value(std::string(kViewAxisNames[static_cast<std::size_t>(camera_axis(c))]))},
+                {"orthographic", Value(c.orthographic)}, {"ortho_size", num(c.ortho_size)}, {"mode_2d", Value(c.mode_2d)},
+                {"axis", Value(std::string(kViewAxisNames[static_cast<std::size_t>(camera_axis(c))]))},
                 {"grid_plane", Value(std::string(kPlanes[camera_grid_plane(c)]))}});
 }
 Value ids_value(const std::vector<scene::LocalId>& ids) { Array a; for (const scene::LocalId id : ids) a.emplace_back(id.str()); return Value(std::move(a)); }
@@ -4968,8 +5050,18 @@ CommandResult view_exposure(Session& s, const CommandArgs& a) {
     return CommandResult::success(Value(std::move(o)));
 }
 
+constexpr std::string_view kFlatViewRefusal = "the Scene view is flat: turn 2D off first (view.2d)";
+
 CommandResult view_camera(Session& s, const CommandArgs& a) {
     Camera& c = s.camera;
+    if (c.mode_2d) {
+        if (const Value* v = a.get("yaw"); v != nullptr && (!v->is_number() || !std::isfinite(v->as_double()) || std::fabs(v->as_double()) > 1e-6))
+            return CommandResult::fail(std::string(kFlatViewRefusal));
+        if (const Value* v = a.get("pitch"); v != nullptr && (!v->is_number() || !std::isfinite(v->as_double()) || std::fabs(v->as_double()) > 1e-6))
+            return CommandResult::fail(std::string(kFlatViewRefusal));
+        if (const Value* o = a.get("orthographic"); o != nullptr && (o->type() != core::json::Type::Bool || !o->as_bool()))
+            return CommandResult::fail(std::string(kFlatViewRefusal));
+    }
     const std::string was = core::json::write(camera_value(c));
     for (const auto& [key, field] : {std::pair<const char*, float*>{"x", &c.x}, {"y", &c.y}, {"z", &c.z}, {"yaw", &c.yaw}, {"pitch", &c.pitch}, {"fov", &c.fov}, {"focus", &c.focus}, {"ortho_size", &c.ortho_size}})
         if (const Value* v = a.get(key)) { if (!v->is_number() || !std::isfinite(v->as_double())) return CommandResult::fail(std::string(key) + " is a number"); *field = static_cast<float>(v->as_double()); }
@@ -4978,6 +5070,7 @@ CommandResult view_camera(Session& s, const CommandArgs& a) {
         if (a.get("ortho_size") == nullptr) set_camera_orthographic(c, o->as_bool());
         else c.orthographic = o->as_bool();
     }
+    if (c.mode_2d) { c.yaw = 0.0f; c.pitch = 0.0f; c.orthographic = true; }
     c.pitch = std::clamp(c.pitch, -kHalfPi, kHalfPi);
     c.fov = std::clamp(c.fov, 5.0f, 150.0f);
     c.focus = std::max(0.05f, c.focus);
@@ -5034,6 +5127,7 @@ CommandResult view_focus(Session& s, const CommandArgs& a) {
 
 CommandResult view_orbit(Session& s, const CommandArgs& a) {
     Camera& c = s.camera;
+    if (c.mode_2d) return CommandResult::fail(std::string(kFlatViewRefusal));
     float rt[3], up[3], fw[3];
     camera_axes(c, rt, up, fw);
     const float pivot[3] = {c.x + fw[0] * c.focus, c.y + fw[1] * c.focus, c.z + fw[2] * c.focus};
@@ -5061,11 +5155,32 @@ CommandResult view_fly(Session& s, const CommandArgs& a) {
     camera_axes(c, rt, up, fw);
     const float f = static_cast<float>(a.num("forward")), r = static_cast<float>(a.num("right")), u = static_cast<float>(a.num("up"));
     if (!std::isfinite(f) || !std::isfinite(r) || !std::isfinite(u)) return CommandResult::fail("forward, right and up are numbers");
+    if (c.mode_2d) {
+        if (const Value* look = a.get("yaw"); look != nullptr && look->is_number() && std::fabs(look->as_double()) > 1e-6)
+            return CommandResult::fail(std::string(kFlatViewRefusal));
+        if (const Value* look = a.get("pitch"); look != nullptr && look->is_number() && std::fabs(look->as_double()) > 1e-6)
+            return CommandResult::fail(std::string(kFlatViewRefusal));
+        c.x += r;
+        c.y += u;
+        s.camera_flew();
+        return CommandResult::success(camera_value(c));
+    }
     c.x += fw[0] * f + rt[0] * r; c.y += fw[1] * f + rt[1] * r + u; c.z += fw[2] * f + rt[2] * r;
     if (const Value* look = a.get("yaw")) c.yaw += static_cast<float>(look->as_double());
     if (const Value* look = a.get("pitch")) c.pitch = std::clamp(c.pitch + static_cast<float>(look->as_double()), -1.55f, 1.55f);
     s.camera_flew();
     return CommandResult::success(camera_value(c));
+}
+
+CommandResult view_2d(Session& s, const CommandArgs& a) {
+    bool target = s.camera.mode_2d;
+    if (a.get("on") != nullptr || a.get("toggle") != nullptr) {
+        if (std::string error; !asked_state(a, "on", s.camera.mode_2d, target, error)) return CommandResult::fail(error);
+    }
+    set_camera_2d(s, target);
+    Value out = camera_value(s.camera);
+    out.set("tool", Value(s.tool));
+    return CommandResult::success(std::move(out));
 }
 
 bool parse_view_axis(std::string_view name, ViewAxis& out) noexcept {
@@ -5079,6 +5194,11 @@ bool parse_view_axis(std::string_view name, ViewAxis& out) noexcept {
 }
 
 CommandResult view_projection(Session& s, const CommandArgs& a) {
+    if (s.camera.mode_2d) {
+        if (a.get("orthographic") == nullptr && a.get("mode") == nullptr && !a.flag("toggle"))
+            return CommandResult::success(camera_value(s.camera));
+        return CommandResult::fail(std::string(kFlatViewRefusal));
+    }
     bool target = s.camera.orthographic != a.flag("toggle");
     if (const Value* v = a.get("orthographic"); v != nullptr && v->type() == core::json::Type::Bool) {
         target = v->as_bool();
@@ -5096,6 +5216,7 @@ CommandResult view_projection(Session& s, const CommandArgs& a) {
 }
 
 CommandResult view_axis(Session& s, const CommandArgs& a) {
+    if (s.camera.mode_2d) return CommandResult::fail(std::string(kFlatViewRefusal));
     const std::string name = a.str("axis");
     ViewAxis axis = ViewAxis::Free;
     if (!parse_view_axis(name, axis)) return CommandResult::fail("axis must be front, back, right, left, top or bottom");
@@ -5108,6 +5229,7 @@ CommandResult view_axis(Session& s, const CommandArgs& a) {
 }
 
 CommandResult view_axis_ortho(Session& s, ViewAxis axis) {
+    if (s.camera.mode_2d) return CommandResult::fail(std::string(kFlatViewRefusal));
     set_camera_axis(s.camera, axis, true);
     s.camera_moved();
     return CommandResult::success(camera_value(s.camera));
@@ -5256,6 +5378,7 @@ constexpr CommandParam kCamera[] = {{"x", "number", "", false}, {"y", "number", 
     {"orthographic", "bool", "orthographic projection when true, perspective when false", false}, {"ortho_size", "number", "orthographic half-height in metres (0.05 to 5000)", false}};
 constexpr CommandParam kProjection[] = {{"mode", "string", "perspective, orthographic or toggle", false}, {"toggle", "bool", "true turns the state over; a call that sets nothing only reads", false},
     {"orthographic", "bool", "set orthographic directly when present", false}};
+constexpr CommandParam kView2D[] = {{"on", "bool", "true turns the flat 2D view on, false restores the earlier 3D view", false}, {"toggle", "bool", "true flips the 2D view; a call that sets nothing only reads", false}};
 constexpr CommandParam kAxis[] = {{"axis", "string", "front, back, right, left, top or bottom", true},
     {"orthographic", "bool", "set orthographic when present, else keep the current projection", false}};
 constexpr CommandParam kExposure[] = {{"mode", "string", "scene (the scene's frame camera), fixed or auto", false}, {"ev100", "number", "the EV100 of mode fixed (15)", false},
@@ -5295,6 +5418,7 @@ JAGE_EDITOR_COMMAND("view.scale", "Render Scale", "View", "", "the share of its 
 JAGE_EDITOR_COMMAND("view.fly_speed", "Fly Speed", "View", "", "sets or reads the fly camera's speed in metres per second (the wheel while the right button is held; Shift uses the fast multiplier in Preferences, three by default)", kFlySpeed, &view_fly_speed, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.fly", "Fly Camera", "View", "", "moves the camera in its own frame and turns it (the right button with W A S D Q E)", kFly, &view_fly, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.projection", "Toggle Perspective / Orthographic", "View", "Numpad5", "toggles the scene view between perspective and orthographic projection, keeping the framing at the orbit pivot", kProjection, &view_projection, true, false, false, None);
+JAGE_EDITOR_COMMAND("view.2d", "2D View", "View", "", "switches the scene view between a flat orthographic XY view (with Rect tool, sky and ground grid off) and the earlier 3D view restored to the bit", kView2D, &view_2d, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.axis", "Align Camera to Axis", "View", "", "orients the scene view onto front, back, right, left, top or bottom around the orbit pivot", kAxis, &view_axis, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.front", "Front View", "View", "Numpad1", "aligns the scene view to the orthographic front (+Z toward -Z) plane", kNoParams, &view_front, true, false, false, None);
 JAGE_EDITOR_COMMAND("view.back", "Back View", "View", "Ctrl+Numpad1", "aligns the scene view to the orthographic back (-Z toward +Z) plane", kNoParams, &view_back, true, false, false, None);

@@ -26,6 +26,11 @@ constexpr CreateKind kKinds[] = {
     {"audio-source", "Audio Source", "Sound"},
     {"volume", "Post-Processing Volume", "Look"}, {"reflection-probe", "Reflection Probe", "Look"}, {"decal", "Decal", "Look"},
     {"terrain", "Terrain", "World"}, {"text", "3D Text", "World"},
+    {"sprite", "Sprite", "2D"}, {"tile-layer", "Tile Layer", "2D"},
+    {"point-light-2d", "2D Point Light", "2D"}, {"spot-light-2d", "2D Spot Light", "2D"}, {"directional-light-2d", "2D Directional Light", "2D"},
+    {"shadow-outline", "Shadow Outline", "2D"}, {"camera-2d", "2D Camera", "2D"}, {"parallax-layer", "Parallax Layer", "2D"},
+    {"sprite-mask", "Sprite Mask", "2D"}, {"sorting-group", "Sorting Group", "2D"},
+    {"box-body-2d", "Box Body", "2D"}, {"circle-body-2d", "Circle Body", "2D"}, {"capsule-body-2d", "Capsule Body", "2D"}, {"character-2d", "2D Character", "2D"},
 };
 
 struct Shape { std::string_view kind, brush; double size[3]; double y; };  // y: the brush's height in its combine
@@ -94,13 +99,19 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
     const std::size_t mark = s.undo_mark();
     const scene::Document& d = *s.active()->doc;
     const std::string name = a.str("name").empty() ? free_name(d, chosen->title == "Empty" ? "Entity" : chosen->title) : a.str("name");
-    // where the view looks: the point its camera orbits; a camera takes the view's own place
+    // where the view looks: the point its camera orbits; in 2D mode, the middle of the flat view at z = 0
     float right[3], up[3], forward[3];
     camera_axes(s.camera, right, up, forward);
     const double eye[3] = {static_cast<double>(s.camera.x), static_cast<double>(s.camera.y), static_cast<double>(s.camera.z)};
     const double ahead = chosen->group == "Cameras" ? 0.0 : static_cast<double>(s.camera.focus);
     double at[3];
-    for (int i = 0; i < 3; ++i) at[i] = cents(eye[i] + static_cast<double>(forward[i]) * ahead);
+    if (s.camera.mode_2d) {
+        at[0] = cents(eye[0]);
+        at[1] = cents(eye[1]);
+        at[2] = kind == "camera-2d" ? 10.0 : 0.0;
+    } else {
+        for (int i = 0; i < 3; ++i) at[i] = cents(eye[i] + static_cast<double>(forward[i]) * ahead);
+    }
     if (const Value* p = a.get("position"); p != nullptr) {
         if (p->type() != core::json::Type::Array || p->as_array().size() != 3) return CommandResult::fail("position is [x, y, z]");
         for (std::size_t i = 0; i < 3; ++i) { if (!p->as_array()[i].is_number()) return CommandResult::fail("position is [x, y, z]"); at[i] = p->as_array()[i].as_double(); }
@@ -162,6 +173,59 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
         } else {
             steps.push_back(component(id, "Volume", Object{{"profile", Value(asset)}}));
         }
+    } else if (chosen->group == "2D") {
+        if (kind == "sprite") {
+            steps.push_back(component(id, "SpriteRenderer", Object{}));
+        } else if (kind == "tile-layer") {
+            steps.push_back(component(id, "TileLayer2D", Object{{"cell_size", Value(1.0)}, {"radius", Value(2)}}));
+        } else if (kind == "point-light-2d" || kind == "spot-light-2d" || kind == "directional-light-2d") {
+            const bool spot = kind == "spot-light-2d", dir = kind == "directional-light-2d";
+            Object light{{"kind", Value(spot ? "Spot" : dir ? "Directional" : "Point")},
+                         {"color", vec({1, 1, 1, 1})},
+                         {"intensity", Value(1.0)},
+                         {"range", Value(dir ? 20.0 : 6.0)},
+                         {"height", Value(1.0)},
+                         {"shadows", Value(true)}};
+            if (spot) {
+                light.emplace_back("direction", vec({0, -1}));
+                light.emplace_back("cone", Value(60.0));
+            } else if (dir) {
+                light.emplace_back("direction", vec({0.5, -0.8660254}));
+            }
+            if (const Value* i = a.get("intensity"); i != nullptr && i->is_number()) light[2].second = *i;
+            resolved.emplace_back("intensity", light[2].second);
+            steps.push_back(component(id, "Light2D", std::move(light)));
+        } else if (kind == "shadow-outline") {
+            steps.push_back(component(id, "Occluder2D", Object{{"a", vec({-0.5, 0.0})}, {"b", vec({0.5, 0.0})}}));
+        } else if (kind == "camera-2d") {
+            bool main = true;
+            for (const scene::LocalId e : d.all())
+                if (const auto& c = d.find(e)->components; c.contains("Camera")) if (const Value* m = c.find("Camera")->second.find("main"); m != nullptr && m->as_bool()) main = false;
+            steps.push_back(component(id, "Camera", Object{
+                {"orthographic", Value(true)}, {"ortho_size", Value(5.0)}, {"near_plane", Value(0.1)}, {"far_plane", Value(100.0)},
+                {"main", Value(main)}, {"clear_flags", Value("SolidColor")}, {"clear_color", vec({0.015, 0.026, 0.055, 1.0})},
+                {"exposure_mode", Value("Fixed")}, {"ev100", Value(15.0)}, {"post_processing", Value(false)}, {"occlusion_culling", Value(false)},
+            }));
+            steps.push_back(component(id, "Camera2D", Object{
+                {"reference_width", Value(640)}, {"reference_height", Value(360)}, {"pixels_per_unit", Value(16.0)},
+                {"integer_scale", Value(true)}, {"pixel_snap", Value(true)},
+            }));
+        } else if (kind == "parallax-layer") {
+            steps.push_back(component(id, "Parallax2D", Object{{"factor", vec({0.5, 0.5})}, {"origin", vec({0.0, 0.0})}}));
+        } else if (kind == "sprite-mask") {
+            steps.push_back(component(id, "SpriteMask", Object{{"alpha_cutoff", Value(0.5)}}));
+        } else if (kind == "sorting-group") {
+            steps.push_back(component(id, "SortingGroup", Object{{"sorting_layer", Value(0)}, {"order_in_layer", Value(0)}}));
+        } else if (kind == "box-body-2d" || kind == "circle-body-2d" || kind == "capsule-body-2d") {
+            steps.push_back(component(id, "Body2D", Object{}));
+            steps.push_back(component(id, "RigidBody", Object{{"motion", Value("Dynamic")}}));
+            const char* shape = kind == "circle-body-2d" ? "Sphere" : kind == "capsule-body-2d" ? "Capsule" : "Box";
+            Value size = kind == "capsule-body-2d" ? vec({0.5, 1.0, 0.5}) : vec({1.0, 1.0, 1.0});
+            steps.push_back(component(id, "Collider", Object{{"shape", Value(shape)}, {"size", std::move(size)}}));
+        } else if (kind == "character-2d") {
+            steps.push_back(component(id, "Body2D", Object{}));
+            steps.push_back(component(id, "CharacterMotor", Object{}));
+        }
     } else if (chosen->group == "Shapes") {
         for (const Shape& shape : kShapes) {
             if (shape.kind != kind) continue;
@@ -190,7 +254,7 @@ CommandResult object_create(Session& s, const CommandArgs& a) {
 }
 
 constexpr CommandParam kCreate[] = {
-    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, audio-source, volume (with a new profile), reflection-probe or decal (with a new material)", false},
+    {"kind", "string", "empty (the default), cube, sphere, cylinder, cone, wedge, stairs, plane, point-light, spot-light, directional-light, camera, hardware-station, audio-source, volume (with a new profile), reflection-probe, decal (with a new material), sprite, tile-layer, point-light-2d, spot-light-2d, directional-light-2d, shadow-outline, camera-2d, parallax-layer, sprite-mask, sorting-group, box-body-2d, circle-body-2d, capsule-body-2d or character-2d", false},
     {"name", "string", "entity name (the kind's, numbered when taken)", false}, {"parent", "string", "parent local id", false},
     {"position", "array", "[x, y, z] in the parent's frame (where the Scene view looks; a camera takes the view's own place)", false},
     {"asset", "string", "the id of the profile of a volume or the material of a decal (default: a new file)", false},

@@ -771,6 +771,7 @@ constexpr ChannelEntry kChannelClasses[] = {
     {"vfxgraph.set_setting", ChannelClass::Checked, "", ""},
     {"vfxgraph.set_tier", ChannelClass::Checked, "", ""},
     {"vfxgraph.undo", ChannelClass::Checked, "", ""},
+    {"view.2d", ChannelClass::Open, "", ""},
     {"view.animate", ChannelClass::Open, "", ""},
     {"view.axis", ChannelClass::Open, "", ""},
     {"view.back", ChannelClass::Open, "", ""},

@@ -685,6 +685,13 @@ void EditorApp::project_changed() {
         Camera camera = session_.camera;
         if (!template_camera(created_from, camera, error)) session_.log(core::Severity::Warning, "editor", "--created-from " + created_from + " is ignored: " + error);
         else {
+            if (project_view_is_2d(session_)) {
+                camera.mode_2d = true;
+                camera.orthographic = true;
+                camera.yaw = 0.0f;
+                camera.pitch = 0.0f;
+                session_.tool = "rect";
+            }
             session_.camera = camera;
             if (OpenDocument* d = session_.active()) d->camera = camera;
             session_.camera_moved();
@@ -1996,6 +2003,7 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             return false;
         case platform::EventType::WindowBlur:
             scene_view(session_).fly = FlyKeys{};
+            scene_view(session_).pan_2d = false;
             // the release goes to another window: the drag ends with what it painted
             if (TerrainEditing* t = scene_view(session_).terrain_editing(); t != nullptr) t->lose_release();
             scene_view(session_).vertex_snap = false;
@@ -2004,14 +2012,14 @@ bool EditorApp::host_event(ui::HostWindow* w, const platform::Event& e) {
             if (e.button == platform::MouseButton::Left) finish_pending_release();
             if (host_.pressed_button(e) == platform::MouseButton::Right) fly_window_ = e.window;
             scene_menu_due_ = false;
-            right_click_ = RightClick{e.window, e.button, e.x, e.y, 0, 0, 0, !scene_view(session_).fly.active && !platform::cursor_captured(e.window)};
+            right_click_ = RightClick{e.window, e.button, e.x, e.y, 0, 0, 0, !scene_view(session_).fly.active && !scene_view(session_).pan_2d && !platform::cursor_captured(e.window)};
             return false;
         // the fly ends with its button, also when a rebuilt panel no longer holds the element the press went to
         case platform::EventType::MouseUp:
             // the canvas took the press as its look around, and it stayed a click
-            if (right_click_.open && e.button == right_click_.button && scene_view(session_).fly.active) scene_menu_due_ = true;
+            if (right_click_.open && e.button == right_click_.button && (scene_view(session_).fly.active || scene_view(session_).pan_2d)) scene_menu_due_ = true;
             right_click_.open = false;
-            if (host_.pressed_button(e) == platform::MouseButton::Right) scene_view(session_).fly = FlyKeys{};
+            if (host_.pressed_button(e) == platform::MouseButton::Right) { scene_view(session_).fly = FlyKeys{}; scene_view(session_).pan_2d = false; }
             if (e.button == platform::MouseButton::Left) release_pending_ = true;
             return false;
         case platform::EventType::WindowMoved:

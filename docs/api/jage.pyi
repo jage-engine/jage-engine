@@ -1002,7 +1002,7 @@ class Session:
     def asset_new_id(self, *, path: str | None = None, documents: list[Any] | None = None, look: bool | None = None) -> dict[str, Any]:
         "New Id: gives one of two files that share an id a new one, its sub-assets with it, and moves the chosen documents to it in one undo step; the others mean the file that keeps the old id (a merge of two renames of one file leaves two such files) (editor command asset.new_id)"
     def asset_place(self, *, paths: list[Any] | None = None, prefabs: list[Any] | None = None, position: list[Any] | None = None, parent: str | None = None, index: float | None = None) -> dict[str, Any]:
-        "Place Assets: places models and prefabs in the active scene as one undo step, beside each other from a position (a drop into the Scene view or the Hierarchy) (editor command asset.place)"
+        "Place Assets: places models, images (as sprites) and prefabs in the active scene as one undo step, beside each other from a position (a drop into the Scene view or the Hierarchy) (editor command asset.place)"
     def asset_rename(self, *, path: str, name: str, force: bool | None = None, paths: list[Any] | None = None) -> dict[str, Any]:
         "Rename Asset: renames an asset or a folder where it is; ids stay and references follow (editor command asset.rename)"
     def asset_report(self, *, path: str | None = None) -> dict[str, Any]:
@@ -1627,7 +1627,7 @@ class Session:
         "Recent Projects: the projects this user opened last, newest first, and the folder new projects are made in (editor command project.recent)"
     def project_recover(self, *, choice: str | None = None, kind: str | None = None, from_: str | None = None, also: list[Any] | None = None, overwrite: bool | None = None, give_up: str | None = None) -> dict[str, Any]:
         "Recover Unsaved Work: lists, brings back or sets aside the unsaved work of sessions that ended without saving, and opens a version that was kept when another replaced it (editor command project.recover)"
-    def project_set(self, *, field: str, value: float) -> dict[str, Any]:
+    def project_set(self, *, field: str, value: Any) -> dict[str, Any]:
         "Set Project Setting: sets the frame triangle budget, base rate or the size of the game's window in project.json and saves it; the next Play runs with it (editor command project.set)"
     def project_settings(self) -> dict[str, Any]:
         "Project Settings: the frame triangle budget, the base rate and the window's size in points a game runs with, from project.json or as they are without an entry there (editor command project.settings)"
@@ -2201,6 +2201,8 @@ class Session:
         "Set Tier in VFX Graph: a budget row's override of a system or an output, null removes it (editor command vfxgraph.set_tier)"
     def vfxgraph_undo(self, *, path: str) -> dict[str, Any]:
         "Undo VFX Graph Edit: Restores the previous version of this effect (editor command vfxgraph.undo)"
+    def view_2d(self, *, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
+        "2D View: switches the scene view between a flat orthographic XY view (with Rect tool, sky and ground grid off) and the earlier 3D view restored to the bit (editor command view.2d)"
     def view_animate(self, *, on: bool | None = None, toggle: bool | None = None) -> dict[str, Any]:
         "Animate Scene View: lets the Scene view's clock run while editing: water, waterfalls, wind, particles and materials that read the time move; off, the view stands at time 0 and draws only on a change (editor command view.animate)"
     def view_axis(self, *, axis: str, orthographic: bool | None = None) -> dict[str, Any]:

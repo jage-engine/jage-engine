@@ -54,6 +54,12 @@ void camera_render_eye(const Camera& c, float eye[3]) noexcept;
 [[nodiscard]] int camera_grid_plane(const Camera& c) noexcept;  // 0: XZ (y=0), 1: XY (z=0), 2: YZ (x=0)
 void set_camera_orthographic(Camera& c, bool ortho) noexcept;
 void set_camera_axis(Camera& c, ViewAxis axis, bool force_ortho = false) noexcept;
+// Whether the open project has settings.view set to "2d".
+[[nodiscard]] bool project_view_is_2d(const Session& s) noexcept;
+// Flat XY orthographic camera for a 2D scene, framing its orthographic Camera when present.
+[[nodiscard]] Camera default_2d_camera(const scene::Document* doc = nullptr) noexcept;
+// Switches the active Scene view into or out of 2D mode, saving and restoring the prior 3D view.
+void set_camera_2d(Session& s, bool on);
 
 // Where the viewport draws an entity: its play-world LocalToWorld while playing, else the document's Transform chain composed.
 void entity_position(Session& s, const scene::Document& doc, scene::LocalId id, float out[3]);
@@ -373,6 +379,7 @@ public:
     [[nodiscard]] PlacedInstances placed(bool as_drawn = false);        // of an existing renderer
     [[nodiscard]] bool drawn_elsewhere(std::uint64_t entity);           // the last frame drew it at another place or not at all
     FlyKeys fly;
+    bool pan_2d = false;       // right button held to pan in 2D mode
     bool drag_held = false;    // a left drag in the view that Escape takes back
     bool vertex_snap = false;  // V is held: a left drag takes the selection by a vertex
 
@@ -441,7 +448,7 @@ private:
         std::uint64_t holds = 0, clock = 0, globals = 0, systems = 0, types = 0, tools = 0, impostors = 0;
         int clipmap_tier = -1, reflections_tier = -1;
         int gi_tier = -1;
-        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false;
+        bool playing = false, whole_clock = false, wireframe_barycentric = false, draw_post = true, overlays = true, clean = false, neutral = false, camera_preview = false, mode_2d = false;
         ViewEffectSet effects{};
         bool fixed_brightness = false;
         ExposureChoice exposure = ExposureChoice::Scene;

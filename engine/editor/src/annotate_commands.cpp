@@ -179,11 +179,12 @@ void apply_camera_to_editor_session(Session& s, const ann::CameraPose& pose, con
         }
     }
 
+    if (s.camera.mode_2d && (std::fabs(yaw) > 1e-4 || std::fabs(pitch) > 1e-4)) set_camera_2d(s, false);
     s.camera.x = pose.eye[0];
     s.camera.y = pose.eye[1];
     s.camera.z = pose.eye[2];
-    s.camera.yaw = static_cast<float>(yaw);
-    s.camera.pitch = static_cast<float>(pitch);
+    s.camera.yaw = s.camera.mode_2d ? 0.0f : static_cast<float>(yaw);
+    s.camera.pitch = s.camera.mode_2d ? 0.0f : static_cast<float>(pitch);
     if (pose.vfov > 1.0f) s.camera.fov = pose.vfov;
     s.camera.focus = focus;
     s.camera_moved();

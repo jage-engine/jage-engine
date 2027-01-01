@@ -2861,7 +2861,7 @@ JAGE_TEST(viewport, a_switch_without_arguments_only_reads) {
     JAGE_CHECK(s.open_project(f.dir, error) && s.open_scene("main", error) != nullptr);
     JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Value(j::Array{j::Value(f.red.str())})}})).ok);
     const auto state = [&] {
-        std::string out = std::string(s.view_animate ? "a" : "-") + (s.view_frame_time ? "f" : "-") + (s.view_neutral ? "n" : "-") + (ed::view_effects_on(s) ? "e" : "-") + (ed::view_brightness_fixed(s) ? "b" : "-") + (s.overlays ? "o" : "-") + (s.pivot_center ? "c" : "-") + (s.space_local ? "l" : "-") + (s.camera.orthographic ? "p" : "-") + (s.inspector_lock() != nullptr ? "i" : "-");
+        std::string out = std::string(s.view_animate ? "a" : "-") + (s.view_frame_time ? "f" : "-") + (s.view_neutral ? "n" : "-") + (ed::view_effects_on(s) ? "e" : "-") + (ed::view_brightness_fixed(s) ? "b" : "-") + (s.overlays ? "o" : "-") + (s.pivot_center ? "c" : "-") + (s.space_local ? "l" : "-") + (s.camera.orthographic ? "p" : "-") + (s.camera.mode_2d ? "2" : "-") + (s.inspector_lock() != nullptr ? "i" : "-");
         for (const bool on : s.helpers.on) out += on ? '1' : '0';
         return out + ":" + std::to_string(s.edit_marks.hidden.size()) + ":" + std::to_string(s.edit_marks.locked.size());
     };
@@ -2880,7 +2880,7 @@ JAGE_TEST(viewport, a_switch_without_arguments_only_reads) {
         if (state() == was) std::printf("    %s turned nothing over\n", std::string(c.name).c_str());
         JAGE_CHECK(s.run(c.name, person).ok && state() == was);
     }
-    JAGE_CHECK(switches == 15);
+    JAGE_CHECK(switches == 16);
     JAGE_CHECK(ed::person_params("view.animate", obj({{"on", j::Value(false)}})).find("toggle") == nullptr && ed::person_params("view.scale", j::Value(j::Object{})).find("toggle") == nullptr);
 }
 
