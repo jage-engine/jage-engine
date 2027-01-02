@@ -75,6 +75,7 @@ LOW_HARDWARE = "renderer.scene the_low_profile_renders_the_references_through_th
 # one GL file serves both classes: gl31 wrote it and reads it byte for byte, gl30 reads it within the tests' four levels (3 or 4 bytes apart)
 GL_JOB = "the nightly job linux-gl compares it under JAGE_RHI_DEVICE_CLASS gl31 and gl30 in renderer.scene and renderer.postgpu, within the tests' four levels"
 SPRITES_GL = "the nightly job linux-gl compares it under JAGE_RHI_DEVICE_CLASS gl31 (byte for byte) and gl30 (within the test's four levels) in renderer.spritesgpu"
+RUNTIME_GL = "full-test runs renderer.runtime on Mesa under JAGE_RHI_DEVICE_CLASS gl31 and gl30"
 STOCHASTIC_GL = "renderer.urpshadersgpu compares it under JAGE_RHI_DEVICE_CLASS gl31 (byte for byte) and gl30 (within the test's four levels)"
 RHI_GL = "rhi.reference compares it under JAGE_RHI_DEVICE_CLASS gl31 (it wrote the file) and gl30, within one level"
 # an own stem without a GL file; its case skips under a forced GL class with this reason (jage::test::kNoGlesReason)
@@ -117,7 +118,7 @@ GROUPS = [
     {"dir": "engine/renderer/tests/ref", "ext": ".rgba", "tests": ["renderer.runtime"],
     # The unit morph uses the static runtime-material-override target. renderer.floor checks sparse deltas through GL capture.
      "own": ["runtime-dynamic-mesh", "runtime-dynamic-mesh-updated", "runtime-material-override", "runtime-readback", "runtime-render-texture"],
-     "no_gles": no_gles("runtime-dynamic-mesh", "runtime-dynamic-mesh-updated", "runtime-material-override", "runtime-readback", "runtime-render-texture")},
+     "gles": {name: RUNTIME_GL for name in ("runtime-dynamic-mesh", "runtime-dynamic-mesh-updated", "runtime-material-override", "runtime-readback", "runtime-render-texture")}},
     {"dir": "engine/renderer/tests/ref", "ext": ".rgba", "tests": ["services.video"],
      "shared": {name: "services.video compares the decoded luma bands with Metal within eight levels on each backend"
                 for name in ("video-image", "video-material")}},

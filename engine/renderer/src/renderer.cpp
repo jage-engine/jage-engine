@@ -2536,6 +2536,14 @@ void Renderer::write_global_texture(std::string_view name, std::uint32_t texture
     materials_->set_global(name, words);
     materials_->mark_global_texture(name);
 }
+bool Renderer::reads_global_texture(std::uint32_t material, r::TextureHandle texture) const {
+    if (!texture.valid()) return false;
+    for (const std::string& name : materials_->material_global_names(material)) {
+        const auto it = global_texture_bindings_.find(name);
+        if (it != global_texture_bindings_.end() && !it->second.key.empty() && textures_->texture(it->second.key) == texture) return true;
+    }
+    return false;
+}
 void Renderer::set_global_texture(std::string_view name, std::uint32_t texture, std::uint32_t width, std::uint32_t height, std::uint32_t sampler) {
     const std::string_view key = textures_->key_of(texture);
     const bool explicit_sampler = sampler != 0xFFFFFFFFu;

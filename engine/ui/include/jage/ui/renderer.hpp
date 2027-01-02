@@ -5,6 +5,7 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "jage/core/lifetime.hpp"
@@ -68,6 +69,7 @@ private:
     bool build();
     bool build_resolve();
     rhi::TextureHandle unknown_texture(std::uint64_t key);  // the error texture, reported once per key
+    std::uint32_t external_index(std::uint64_t key, rhi::TextureHandle texture);
     struct Pooled { rhi::TextureHandle texture; rhi::ResourceState state = rhi::ResourceState::Common; std::uint64_t used = 0; };
     Pooled* pooled(std::uint32_t width, std::uint32_t height, rhi::Format format, bool behind);
     bool reserve(std::uint64_t bytes);
@@ -86,6 +88,7 @@ private:
     std::set<std::uint64_t> warned_keys_;       // the unknown keys already reported
     std::map<std::uint64_t, rhi::TextureHandle> externals_;  // others' textures
     std::map<std::uint64_t, Pooled> gradient_ramps_;  // cached 256x1 RGBA8 gradient ramps
+    std::map<std::uint64_t, std::pair<rhi::TextureHandle, std::uint32_t>> external_aliases_;  // texture slots: an external's texture and its global alias
     std::shared_ptr<DeviceTextures> images_;
     std::size_t skipped_images_ = 0;
     std::vector<rhi::TextureHandle> used_;  // the images one render declares, kept between frames

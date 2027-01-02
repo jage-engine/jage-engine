@@ -16179,6 +16179,14 @@ a no-op elsewhere):
   white on `gl31` and `gl30` (`renderer.grading` `urp_modes_colour_lookup_and_lens_dirt`).
 - On texture slots the forward pass selects window 0 before drawing the sky. Otherwise the previous
   material can use the one cube unit that the sky needs, and the device refuses the draw.
+- Full-screen passes such as `Renderer::blit` put inputs from the texture pool in one window
+  through the texture draw registry. They select it for the draw and pass the new indices to
+  the shader. Global inputs remain pass reads.
+- A material blit or `draw_mesh_into` refuses to sample the destination, including through a
+  window alias or a shader global. `WindowRegistry::source` resolves the alias. Each material
+  keeps the names of the global textures its program reads on every backend. An unrelated global
+  can still hold the destination (`renderer.runtime`
+  `a_render_texture_bound_as_a_shader_global_takes_a_material_blit_and_refuses_its_reader`).
 
 `renderer.floor a_checker_texture_keeps_its_point_linear_and_repeat_samplers_in_unlit_and_lit`
 draws an 8 x 8 checker on a plane, tiled twice, sampled point and bilinear with repeat, in Unlit
@@ -18009,11 +18017,11 @@ a shared file is left alone (`a_shared_file_is_not_overwritten_by_the_switch`), 
 keeps no frames and is written by the switch (`a_missing_gl_reference_skips_with_no_gles_and_the_switch_writes_it`), and `JAGE_EXACT_REFERENCES` fails a file one level off that passes without it (`the_exact_switch_fails_a_reference_one_level_off`).
 
 Which backend has which file is one table, `GROUPS` in `tools/ci/check_references.py` (ctest `tools.references`, without a GPU, so every job
-runs it; `tools.references_self_test` pins its findings). CI runs reference tests on four backends: Metal in the macOS jobs, D3D12 in the
-Windows jobs, Vulkan on Mesa's lavapipe in the Linux job `linux (linux-clang)`, where the Vulkan device is the native one (chapter 08,
-"Vulkan"), and the OpenGL ES device on Mesa's llvmpipe in the night's job `linux-gl`, which runs `renderer.scene`, `renderer.postgpu` and `renderer.spritesgpu` with
-`JAGE_RHI_DEVICE_CLASS` set to `gl31` and then to `gl30` (chapter 08, "OpenGL ES device"). The other Linux runs (`linux-noexcept`, the sanitizer presets) install no Vulkan driver, fall back to the null device and skip
-every image comparison. For each reference the table says one of:
+runs it; `tools.references_self_test` pins its findings). The Linux drawing jobs use Mesa's lavapipe for Vulkan. The runtime tests also run on llvmpipe with
+`JAGE_RHI_DEVICE_CLASS` set to `gl31` and then `gl30` (chapter 01, "CI"). The five runtime GL images
+come from a `gl31` run on 2026-12-13. Both classes use the same files. Metal and D3D12 comparisons
+need their native devices.
+For each reference the table says one of:
 
 - `own`: `<name>.rgba`, `<name>.d3d12.rgba` and `<name>.vulkan.rgba` exist (the test scene, the decal scene, the
   post effects, the directional fill shadow scene `shadow-directional-fill`, the runtime scenes, the shader graph scene, the shader graph `fog_max` scene `shadergraph-fog-max`, the material layers scene, the stencil-queue scene, the editor's
@@ -18037,7 +18045,7 @@ every image comparison. For each reference the table says one of:
   reads `legacy-meadow.vulkan.rgba`. Both files show the same old table. The two rasterisers differ by one level in eight bytes of seven
   pixels at 128 by 72. Each comparison is exact. The write switch selects the same file as the comparison.
 - `gles`: the own stems with a GL file, each with the job or suite that compares it and its tests: the GL job's four test-scene stems (`test-scene`, `test-scene-low`,
-  `test-scene-evening`, `test-scene-evening-low`), `post-effects` and the sprite stems `sprites-10k` and `sprite-masks` of `renderer.spritesgpu`, and the RHI's `alpha-to-coverage` edge, which `rhi.reference`
+  `test-scene-evening`, `test-scene-evening-low`), `post-effects`, the five runtime stems and the sprite stems `sprites-10k` and `sprite-masks` of `renderer.spritesgpu`, and the RHI's `alpha-to-coverage` edge, which `rhi.reference`
   compares under a forced `gl31` or `gl30` (chapter 08, "OpenGL ES device"; `gl31` wrote it on Linux on 2026-12-16, byte for byte
   lavapipe's Vulkan file, and `gl30` reads it within one level). One file serves both GL classes. `gl31` wrote them on Linux in
   a container (llvmpipe, `linux-clang`, 2026-12-09) with `JAGE_WRITE_REFERENCES=1`, and two more `gl31` processes read them byte
@@ -18046,10 +18054,10 @@ every image comparison. For each reference the table says one of:
   test scene and its low frame are the same bytes on both classes. A file per class would add five files to tell apart frames that one
   level of tolerance already holds. A GL file of a stem `gles` does not name, a `gles` stem without its file and a GL file beside a
   shared or Metal-only stem are findings;
-- `no_gles`: every other own stem, with the reason"the suite runs on the heap class only; `renderer.floor` covers the
-  GL forms" (`NO_GLES`): the decal, runtime, shader graph, material layers, stencil-queue and directional fill
+- `no_gles`: every other own stem, with the reason "the suite runs on the heap class only; `renderer.floor` covers the
+  GL forms" (`NO_GLES`): the decal, shader graph, material layers, stencil-queue and directional fill
   shadow scenes, the AR background, the editor's shell and viewports, the UI's `cjk`, `number-pad` and `vector`, and `multi-emitter`. Under a forced GL class (`JAGE_RHI_DEVICE_CLASS=gl31` or `gl30`) their cases skip the comparison with the line above
-  instead of failing on the missing file (`renderer.decalsgpu`, `runtime`, `shadergraphgpu`, `shadergraphrender`,
+  instead of failing on the missing file (`renderer.decalsgpu`, `shadergraphgpu`, `shadergraphrender`,
   `shadows`, `urpshadersgpu` failed that check); their suites stay out of the job `linux-gl` until they pass under both
   classes (chapter 08, "OpenGL ES device"). A suite that moves onto GL gets its `.gles` files written with `JAGE_WRITE_REFERENCES=1`
   within the twin bound and its stems move from `no_gles` to `gles`. An own stem in neither, a stem in both, a `no_gles`

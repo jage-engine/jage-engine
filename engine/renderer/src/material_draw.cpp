@@ -44,9 +44,9 @@ bool finite_matrix(const Mat4& m) noexcept {
 constexpr std::string_view kMainTextures[] = {"_BlitTexture", "_MainTex", "_BaseMap"};
 
 // The texture slots of a library record, for the self-hazard check.
-bool record_reads(const GpuMaterial& m, std::uint32_t index) noexcept {
+bool record_reads(const GpuMaterial& m, std::uint32_t index, const WindowRegistry& windows) {
     if (index == 0) return false;
-    for (const MaterialTextureSlot& s : kMaterialTextureSlots) if (s.map != nullptr && m.*(s.map) == index) return true;
+    for (const MaterialTextureSlot& s : kMaterialTextureSlots) if (s.map != nullptr && windows.source(m.*(s.map)) == index) return true;
     return false;
 }
 
@@ -173,11 +173,15 @@ bool Renderer::draw_material_into(std::uint64_t dest, std::uint64_t source, std:
     const GpuMaterial* rec = materials_->record(index);
     if (rec == nullptr) return refuse("material " + std::to_string(material) + " has no record");
     const std::uint32_t dst_index = textures_->find(texture_reference(dest));
-    bool reads_dest = record_reads(*rec, dst_index);
+    // a record on texture slots names a window alias of the texture (manual 15, "Texture windows")
+    const WindowRegistry& windows = *materials_->window_registry();
+    bool reads_dest = record_reads(*rec, dst_index, windows);
     if (materials_->graph_layout(base) != nullptr) {
         const std::span<const std::uint32_t> words = materials_->graph_block_words(index);
-        for (const std::uint32_t w : materials_->graph_texture_words(index)) if (w < words.size() && dst_index != 0 && words[w] == dst_index) reads_dest = true;
+        for (const std::uint32_t w : materials_->graph_texture_words(index)) if (w < words.size() && dst_index != 0 && windows.source(words[w]) == dst_index) reads_dest = true;
     }
+    // a shader global the material's program reads may hold the destination as well
+    if (reads_global_texture(base, dst_handle) || reads_global_texture(index, dst_handle)) reads_dest = true;
     if (reads_dest) return refuse("material " + std::to_string(material) + " samples the destination texture");
 
     RenderSettings settings;

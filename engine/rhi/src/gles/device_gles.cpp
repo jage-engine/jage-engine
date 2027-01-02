@@ -10,6 +10,7 @@
 #include <tuple>
 #include <unordered_set>
 
+#include "gles_faults.hpp"
 #include "gles_internal.hpp"
 #include "jage/core/hash.hpp"
 #include "jage/platform/confine.hpp"
@@ -83,6 +84,11 @@ std::atomic<std::uint32_t> g_gl_devices{0};
 // the live GL devices: a device that forwards to one reports the GL backend without being one
 std::mutex g_live_mutex;
 std::unordered_set<const Device*> g_live;
+// a test's hold of the next graphics submit (gles_faults.hpp): g_hold_mutex guards the request's taking and g_held
+std::atomic<bool> g_hold_next{false};
+std::mutex g_hold_mutex;
+std::condition_variable g_hold_cv;
+bool g_held = false;
 
 struct AttribFormat { GLint size; GLenum type; bool normalized, integer; };
 AttribFormat attrib_format(VertexFormat f) noexcept {
@@ -517,6 +523,10 @@ struct GlesDevice::Impl {
     void stamp(GlQueryPool* p, std::uint32_t index);
     void draw_shadowed(ReplayState& r, const Cmd& c, bool indexed);
     void copy_texture_to_buffer(ReplayState& r, const Cmd& c);
+    // clear_at_creation: the textures the next flush clears as one batch, taken on any thread
+    std::mutex clears_mutex;
+    std::vector<TextureHandle> clears;
+    void clear_new(const std::vector<TextureHandle>& taken);
 
     // ---- the thread ----
     bool on_thread() const noexcept { return std::this_thread::get_id() == thread_id; }
@@ -2647,8 +2657,35 @@ std::uint64_t GlesDevice::submitted_value(QueueType queue) const noexcept {
     return submitted_[static_cast<int>(queue)];
 }
 
+bool GlesDevice::clear_at_creation(TextureHandle texture, ResourceState after) {
+    if (impl_->dead.load(std::memory_order_acquire)) return false;
+    const GlTexture* t = textures_.get(texture);
+    if (!check_clear_at_creation(t != nullptr ? &t->desc : nullptr, after)) return false;
+    std::lock_guard lock(impl_->clears_mutex);
+    impl_->clears.push_back(texture);
+    return true;
+}
+
+void GlesDevice::flush_uploads() {
+    // held until the batch is posted: a submit on another thread posts its lists behind it
+    std::lock_guard lock(impl_->clears_mutex);
+    if (impl_->clears.empty()) return;
+    std::vector<TextureHandle> taken;
+    taken.swap(impl_->clears);
+    uploads_.batches.fetch_add(1, std::memory_order_relaxed);
+    uploads_.clears.fetch_add(taken.size(), std::memory_order_relaxed);
+    impl_->post([this, taken = std::move(taken)] { impl_->clear_new(taken); });
+}
+
 std::uint64_t GlesDevice::submit(QueueType queue, std::span<CommandList* const> lists) {
     JAGE_PROFILE_ZONE("submit", "rhi");
+    flush_uploads();
+    bool hold = false;
+    if (queue == QueueType::Graphics && g_hold_next.load(std::memory_order_acquire)) {
+        std::lock_guard held(g_hold_mutex);
+        hold = g_hold_next.exchange(false, std::memory_order_acq_rel);
+        if (hold) g_held = true;
+    }
     std::vector<std::shared_ptr<const GlesRecording>> run;
     for (CommandList* l : lists) {
         auto* gl = static_cast<GlesCommandList*>(l);
@@ -2674,7 +2711,13 @@ std::uint64_t GlesDevice::submit(QueueType queue, std::span<CommandList* const> 
             if (impl_->frame_submits.size() > 64) std::erase_if(impl_->frame_submits, [&](const auto& e) { return e.first + 32 < frame; });
         }
         // the post is inside the lock: values reach jage-gl in the order they were handed out
-        impl_->post([this, run = std::move(run), queue, value, frame] { impl_->replay_submit(run, static_cast<int>(queue), value, frame); });
+        impl_->post([this, run = std::move(run), queue, value, frame, hold] {
+            if (hold) {
+                std::unique_lock held(g_hold_mutex);
+                g_hold_cv.wait(held, [] { return !g_held; });
+            }
+            impl_->replay_submit(run, static_cast<int>(queue), value, frame);
+        });
     }
     return value;
 }
@@ -2694,6 +2737,7 @@ void GlesDevice::wait(QueueType queue, std::uint64_t value) {
 
 void GlesDevice::wait_idle() {
     Impl& im = *impl_;
+    flush_uploads();
     im.run([&] {
         while (!im.pending.empty()) im.poll(true);
         im.gl.glFinish();
@@ -3040,6 +3084,24 @@ void GlesDevice::Impl::replay_submit(const std::vector<std::shared_ptr<const Gle
     gl.glFlush();
     if (p.fence == nullptr) { complete(p); return; }
     pending.push_back(std::move(p));
+}
+
+void GlesDevice::Impl::clear_new(const std::vector<TextureHandle>& taken) {
+    if (dead.load(std::memory_order_acquire)) return;
+    for (const TextureHandle h : taken) {
+        if (dev.textures_.get_held(h) == nullptr) continue;
+        RenderPassDesc desc;
+        desc.name = "clear-at-creation";
+        desc.color_count = 1;
+        desc.colors[0].texture = h;
+        desc.colors[0].load = LoadOp::Clear;
+        for (float& c : desc.colors[0].clear) c = 0.0f;
+        ReplayState r;
+        begin_pass(r, desc);
+        end_pass(r);
+    }
+    counting = Counted{};
+    counting_pass = -1;
 }
 
 GLuint GlesDevice::Impl::sampler_for(const GlTexture& t, std::uint32_t index) {
@@ -3910,6 +3972,18 @@ std::unique_ptr<Device> create_gles_device(const DeviceDesc& desc) {
     }
     return d;
 }
+
+namespace gles_faults {
+void hold_next_graphics_submit() noexcept { gles::g_hold_next.store(true, std::memory_order_release); }
+void release_held_queue() noexcept {
+    {
+        std::lock_guard held(gles::g_hold_mutex);
+        gles::g_hold_next.store(false, std::memory_order_release);
+        gles::g_held = false;
+    }
+    gles::g_hold_cv.notify_all();
+}
+}  // namespace gles_faults
 
 ValidationCount gles_validation_count() noexcept { return {gles::g_gl_devices.load(std::memory_order_relaxed), gles::g_gl_messages.load(std::memory_order_relaxed), 0}; }
 

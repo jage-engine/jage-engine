@@ -3,6 +3,7 @@
 // Renderer features: URP's injection points, Copy Color, full-screen programs and the Full Screen Pass feature.
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 #include "jage/core/diagnostics.hpp"
 #include "jage/platform/file.hpp"
@@ -189,10 +190,20 @@ void Renderer::add_fullscreen_pass_to(rg::Graph& graph, std::string name, PostPr
         if (storage.valid()) ctx.list.set_parameter_buffer(r::BindingKind::StorageBuffer, prog->slot_curves, ctx.buffer(storage), 0);
         std::uint32_t indices[kFullscreenInputs] = {};
         for (std::size_t i = 0; i < inputs.size() && i < kFullscreenInputs; ++i) if (inputs[i].valid()) indices[i] = device_.bindless_index(ctx.texture(inputs[i]));
+        // texture slots: an input of a pool window (a store texture) is read through its alias in the draw's window
+        WindowRegistry* windows = materials_ != nullptr ? materials_->window_registry().get() : nullptr;
+        const std::uint32_t global = device_.capabilities().bindless_global;
+        const bool placed = windows != nullptr && windows->per_set() && std::any_of(std::begin(indices), std::end(indices), [&](std::uint32_t i) { return i != r::kInvalidBindless && i >= global; });
+        if (placed) {
+            std::uint32_t* fields[kFullscreenInputs];
+            for (std::size_t i = 0; i < kFullscreenInputs; ++i) fields[i] = &indices[i];
+            ctx.list.set_bindless_window(windows->place(fields, WindowRegistry::Holder::TextureDraw), 0);
+        }
         std::uint8_t push[r::kMaxPushConstantBytes] = {};
         const std::size_t size = fullscreen_push_bytes(build(indices, post_sampler_index_, push));
         ctx.list.push_constants(std::span<const std::uint8_t>(push, size));
         ctx.list.draw(3, 1, 0, 0);
+        if (placed) ctx.list.set_bindless_window(0, 0);
     };
     (void)graph.add_pass(std::move(p));
 }

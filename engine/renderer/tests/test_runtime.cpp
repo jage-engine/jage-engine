@@ -76,6 +76,9 @@
 #include "../../rhi/src/vulkan/vulkan_faults.hpp"
 
 #endif
+#if defined(JAGE_RHI_GLES)
+#include "../../rhi/src/gles/gles_faults.hpp"
+#endif
 
 namespace {
 // The checked folder of a project document, empty when the name leaves the project.
@@ -2330,7 +2333,8 @@ JAGE_TEST(runtime, a_resized_render_texture_reaches_the_asset_material_that_samp
     JAGE_CHECK(renderer.bind_render_texture(cs.render_texture, 128, 128));
     JAGE_CHECK(renderer.render_to_image(world, settings, after, error));
     const std::uint32_t index = renderer.textures().find(rn::Renderer::texture_reference(cs.render_texture));
-    JAGE_CHECK(index != 0 && renderer.textures().find(path) == index && renderer.materials().record(renderer.bound_material(kAsset))->base_map == index);
+    // the record names the texture, on texture slots by its alias in the material's window
+    JAGE_CHECK(index != 0 && renderer.textures().find(path) == index && renderer.materials().window_registry()->source(renderer.materials().record(renderer.bound_material(kAsset))->base_map) == index);
     JAGE_CHECK(old_index != 0 && renderer.textures().size(path)[0] == 128);
     // the quad still shows the cube: the centre within a few levels of the 64-texel frame's
     const std::uint8_t* a = pixel(before, settings.width, settings.width / 2, settings.height / 2);
@@ -5737,6 +5741,9 @@ bool hold_graphics_queue(const jage::rhi::Device& d) {
 #if defined(JAGE_RHI_VULKAN)
         case jage::rhi::Backend::Vulkan: jage::rhi::vulkan_faults::hold_next_graphics_submit(); return true;
 #endif
+#if defined(JAGE_RHI_GLES)
+        case jage::rhi::Backend::Gles: jage::rhi::gles_faults::hold_next_graphics_submit(); return true;
+#endif
         default: return false;
     }
 }
@@ -5750,6 +5757,9 @@ void release_graphics_queue(const jage::rhi::Device& d) {
 #endif
 #if defined(JAGE_RHI_VULKAN)
         case jage::rhi::Backend::Vulkan: jage::rhi::vulkan_faults::release_held_queue(); break;
+#endif
+#if defined(JAGE_RHI_GLES)
+        case jage::rhi::Backend::Gles: jage::rhi::gles_faults::release_held_queue(); break;
 #endif
         default: break;
     }
@@ -7422,6 +7432,100 @@ JAGE_TEST(runtime, material_blit_copies_the_source_upright_and_refuses_hazards) 
     }
     JAGE_CHECK(renderer.material_draws() == draws);
     JAGE_CHECK(dev->gpu_errors() == 0u);
+    jage::jobs::stop();
+}
+
+namespace {
+// The rhi errors emitted on any thread while it lives: a draw a device refuses is one.
+struct RhiErrorCount {
+    std::atomic<std::uint64_t> count{0};
+    jage::core::DiagnosticSink prev = nullptr;
+    void* prev_user = nullptr;
+    RhiErrorCount() { prev = jage::core::diagnostic_sink(&prev_user); jage::core::replace_diagnostic_sink(&sink, this); }
+    ~RhiErrorCount() { jage::core::replace_diagnostic_sink(prev, prev_user); }
+    RhiErrorCount(const RhiErrorCount&) = delete;
+    RhiErrorCount& operator=(const RhiErrorCount&) = delete;
+    static void sink(const jage::core::Diagnostic& d, void* u) {
+        auto* self = static_cast<RhiErrorCount*>(u);
+        if (d.severity >= jage::core::Severity::Error && d.subsystem == "rhi") self->count.fetch_add(1, std::memory_order_relaxed);
+        if (self->prev != nullptr) self->prev(d, self->prev_user);
+    }
+};
+}  // namespace
+
+// A render texture bound as a shader global is still a material draw's destination; only a material whose graph reads that global is refused.
+JAGE_TEST(runtime, a_render_texture_bound_as_a_shader_global_takes_a_material_blit_and_refuses_its_reader) {
+    std::unique_ptr<jage::rhi::Device> dev = jage::test::try_create_native_device("runtime-material-blit", true);
+    if (!jage::test::require_graphics_device(dev, "runtime renderer")) return;
+    if (!jage::jobs::started()) jage::jobs::start();
+    {
+        rn::Renderer renderer(*dev);
+        std::string error;
+        JAGE_CHECK(renderer.init(error));
+        const std::uint64_t src = renderer.create_texture("global-blit-src", 8, 8, rn::TextureFormat::RGBAFloat, true, false);
+        for (std::uint32_t y = 0; y < 8; ++y) for (std::uint32_t x = 0; x < 8; ++x) renderer.runtime_texture(src)->set_pixel(x, y, {(static_cast<float>(x) + 0.5f) / 8.0f, (static_cast<float>(y) + 0.5f) / 8.0f, 0.25f, 1.0f});
+        JAGE_CHECK(renderer.apply_texture(src));
+        const std::uint64_t rt = renderer.create_render_texture("global-blit-rt", 8, 8), rt2 = renderer.create_render_texture("global-blit-rt2", 8, 8);
+        const std::uint64_t white = renderer.create_material("global-blit-white", rn::RuntimeMaterial("Unlit"));
+        JAGE_CHECK(src != 0 && rt != 0 && rt2 != 0 && white != 0);
+        // an Unlit graph whose colour is the global texture _BlitMask
+        constexpr std::uint64_t kReader = 7101;
+        {
+            namespace sg = jage::shadergraph;
+            sg::Graph g = sg::new_graph("global-reader", sg::TargetMaterial::Unlit);
+            std::string pt, nt, ns, gerr, base_block;
+            JAGE_CHECK(sg::add_property(g, "texture2d", "Mask", "_BlitMask", pt, gerr));
+            JAGE_CHECK(sg::set_property(g, pt, "declaration", jage::core::json::Value("global"), gerr));
+            jage::core::json::Object of;
+            of.emplace_back("property", jage::core::json::Value(pt));
+            JAGE_CHECK(sg::add_node(g, "Property", 0, 0, jage::core::json::Value(std::move(of)), nt, gerr));
+            JAGE_CHECK(sg::add_node(g, "SampleTexture2D", 0, 0, jage::core::json::Value(jage::core::json::Object{}), ns, gerr));
+            JAGE_CHECK(sg::connect(g, nt, 0, ns, 1, gerr));
+            for (const std::string& b : g.fragment_blocks) if (g.find_node(b)->setting("descriptor") == "SurfaceDescription.BaseColor") base_block = b;
+            JAGE_CHECK(!base_block.empty() && sg::connect(g, ns, 0, base_block, 0, gerr));
+            std::vector<std::string> issues;
+            const std::uint32_t gm = rn::add_graph_material(renderer.materials(), renderer.textures(), "test/global-reader", g, "global-reader", jage::core::json::Value(jage::core::json::Object{}), {}, {}, issues);
+            const std::span<const std::string> read = renderer.materials().material_global_names(gm);
+            JAGE_CHECK(issues.empty() && read.size() == 1 && read[0] == "_BlitMask");
+            renderer.bind_material(kReader, gm);
+        }
+        renderer.set_global_texture("_BlitMask", renderer.textures().find(rn::Renderer::texture_reference(rt)), 8, 8);
+        // the largest difference of a render texture from the source's ramp
+        auto worst_of = [&](std::uint64_t id) {
+            jage::assets::Image img;
+            float worst = 9.0f;
+            if (renderer.read_render_texture(id, img) && img.pixels.size() == 8u * 8u * 16u) {
+                const auto* f = reinterpret_cast<const float*>(img.pixels.data());
+                worst = 0.0f;
+                for (std::uint32_t y = 0; y < 8; ++y)
+                    for (std::uint32_t x = 0; x < 8; ++x) {
+                        const float* px = f + (y * 8 + x) * 4;
+                        worst = std::max({worst, std::fabs(px[0] - (static_cast<float>(x) + 0.5f) / 8.0f), std::fabs(px[1] - (static_cast<float>(y) + 0.5f) / 8.0f), std::fabs(px[2] - 0.25f), std::fabs(px[3] - 1.0f)});
+                    }
+            }
+            return worst;
+        };
+        const RhiErrorCount refused;
+        // 1. a material that does not read the global draws into its texture
+        JAGE_CHECK(renderer.blit(src, rt, white, 0));
+        const float held = worst_of(rt);
+        // 2. the reader draws the global's texture into another one
+        JAGE_CHECK(renderer.blit(0, rt2, kReader, 0));
+        const float read = worst_of(rt2);
+        std::printf("    the global's texture differs from its blit's source by %g, the reader's copy of it by %g; %llu rhi errors\n", static_cast<double>(held), static_cast<double>(read),
+                    static_cast<unsigned long long>(refused.count.load()));
+        JAGE_CHECK(held < 0.002f && read < 0.01f && refused.count.load() == 0);
+        // 3. the reader into the global's own texture is refused before any draw
+        const std::uint64_t draws = renderer.material_draws();
+        {
+            jage::core::ThreadErrorScope errors;
+            JAGE_CHECK(!renderer.blit(src, rt, kReader, 0));
+            std::printf("    the reader into its global's texture: %s\n", std::string(errors.first_error()).c_str());
+            JAGE_CHECK(errors.errors() == 1 && errors.first_error().find("samples the destination texture") != std::string_view::npos);
+        }
+        JAGE_CHECK(renderer.material_draws() == draws && worst_of(rt) < 0.002f);
+        JAGE_CHECK(dev->gpu_errors() == 0u);
+    }
     jage::jobs::stop();
 }
 

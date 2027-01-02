@@ -48,7 +48,7 @@ jobs:
           - { preset: linux-noexcept, part: the rest, only: '.', not: *both }
           - { preset: linux-clang, part: renderer a to l, only: '^renderer\.[a-l]|^animation\.crowdgpu$', not: '^renderer\.gistart$' }
           - { preset: linux-clang, part: 'renderer m, render graph and devices', only: '^(renderer\.m|(rendergraph|rhi|vegetation|roads|ar)\.)', not: '^renderer\.memory_[45]$' }
-          - { preset: linux-clang, part: renderer n to r and builds of games, only: '^(renderer\.[n-r]|(build|services)\.)', not: *none }
+          - { preset: linux-clang, part: renderer n to r and builds of games, runtime_gl: true, only: '^(renderer\.[n-r]|(build|services)\.)', not: *none }
           - { preset: linux-clang, part: renderer s to z, only: '^renderer\.[s-z]', not: *none }
           - { preset: linux-clang, part: shaders and player, only: '^((shaders|player)\.|renderer\.gistart$)', not: *none }
           - { preset: linux-clang, part: water, only: '^(water\.|renderer\.memory_[45]$)', not: *none }
@@ -93,6 +93,16 @@ jobs:
         env:
           GL: ${{ matrix.gl }}
         run: bash .github/linux.sh gl "$GL"
+      - name: Runtime textures on OpenGL ES
+        if: ${{ !cancelled() && matrix.runtime_gl && steps.build.outcome == 'success' }}
+        env:
+          JAGE_REQUIRE_VULKAN: '0'
+        run: |
+          rc=0
+          for level in gl31 gl30; do
+            JAGE_RHI_DEVICE_CLASS=$level bash .github/linux.sh gl '^renderer\.runtime$' || rc=$?
+          done
+          exit "$rc"
       - &page
         name: hand their names to the summary
         if: failure()

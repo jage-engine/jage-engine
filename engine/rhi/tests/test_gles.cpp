@@ -3553,6 +3553,90 @@ JAGE_TEST(gles, the_egl_library_stays_loaded_after_the_last_device) {
 #endif
 }
 
+// The clears of one frame run as one batch ahead of the list submitted after them, also while another thread submits beside the caller.
+JAGE_TEST(gles, clears_at_creation_run_as_one_batch_ahead_of_the_submit_after_them) {
+#if defined(JAGE_RHI_GLES)
+    for (const r::DeviceClass cls : kClasses) {
+        std::unique_ptr<r::Device> dev = make_device(cls);
+        if (dev == nullptr) return;
+        constexpr std::size_t kCount = 48;
+        constexpr std::uint32_t kSize = 8;
+        r::TextureDesc td;
+        td.width = td.height = kSize;
+        td.usage = r::TextureUsage::RenderTarget | r::TextureUsage::CopySource;
+        td.name = "gles-cleared";
+        // a second thread waits for the idle device all the while: each wait posts the batch it finds
+        std::atomic<bool> stop{false};
+        std::thread beside([&] { while (!stop.load(std::memory_order_acquire)) dev->wait_idle(); });
+        const r::UploadStats u0 = dev->upload_stats();
+        std::vector<r::TextureHandle> made(kCount);
+        std::vector<r::CommandList*> fills(kCount);
+        std::uint64_t last = 0;
+        for (std::size_t i = 0; i < kCount; ++i) {
+            made[i] = dev->create_texture(td);
+            // white over the whole texture, recorded before the clear is asked for and submitted right after it
+            fills[i] = dev->create_command_list(r::QueueType::Graphics, "gles-fill");
+            fills[i]->begin();
+            r::RenderPassDesc rp = pass_into(made[i], 0, "gles-fill");
+            for (float& c : rp.colors[0].clear) c = 1.0f;
+            fills[i]->begin_render_pass(rp);
+            fills[i]->end_render_pass();
+            fills[i]->end();
+            JAGE_CHECK(dev->clear_at_creation(made[i], r::ResourceState::RenderTarget));
+            r::CommandList* lists[] = {fills[i]};
+            last = dev->submit(r::QueueType::Graphics, lists);
+        }
+        stop.store(true, std::memory_order_release);
+        beside.join();
+        dev->wait(r::QueueType::Graphics, last);
+        const r::UploadStats u1 = dev->upload_stats();
+        JAGE_CHECK(u1.clears_at_creation - u0.clears_at_creation == kCount && u1.batches - u0.batches >= 1 && u1.batches - u0.batches <= kCount);
+        // every texture holds its fill: no clear ran behind the list submitted after it
+        const std::uint32_t pitch = r::texture_copy_pitch(kSize * 4);
+        r::BufferDesc bd;
+        bd.size = std::uint64_t{pitch} * kSize;
+        bd.memory = r::MemoryKind::Readback;
+        bd.usage = r::BufferUsage::CopyDest;
+        bd.name = "gles-cleared-readback";
+        const r::BufferHandle readback = dev->create_buffer(bd);
+        std::size_t filled = 0;
+        for (std::size_t i = 0; i < kCount; ++i) {
+            run(*dev, [&](r::CommandList& cl) {
+                const r::TextureBarrier tb{made[i], r::ResourceState::RenderTarget, r::ResourceState::CopySource};
+                cl.barrier({&tb, 1}, {});
+                cl.copy_texture_to_buffer(made[i], r::TextureRegion{}, readback, 0, pitch);
+            });
+            const auto* px = static_cast<const std::uint8_t*>(dev->map(readback));
+            if (px != nullptr && near(px + std::size_t{kSize / 2} * pitch + std::size_t{kSize / 2} * 4, 255, 255, 255, 255)) ++filled;
+            else if (px != nullptr) print_px("a texture cleared behind its fill", px);
+            dev->unmap(readback);
+        }
+        std::printf("    %s: %zu of %zu textures hold the fill submitted after their clear, %llu batches\n", class_name(cls), filled, kCount, static_cast<unsigned long long>(u1.batches - u0.batches));
+        JAGE_CHECK(filled == kCount);
+        // a batch of its own: three clears wait for one submit and read zero
+        r::TextureHandle zero[3];
+        const r::UploadStats b0 = dev->upload_stats();
+        for (r::TextureHandle& t : zero) { t = dev->create_texture(td); JAGE_CHECK(dev->clear_at_creation(t, r::ResourceState::RenderTarget)); }
+        JAGE_CHECK(dev->upload_stats().batches == b0.batches);
+        run(*dev, [&](r::CommandList& cl) {
+            const r::TextureBarrier tb{zero[2], r::ResourceState::RenderTarget, r::ResourceState::CopySource};
+            cl.barrier({&tb, 1}, {});
+            cl.copy_texture_to_buffer(zero[2], r::TextureRegion{}, readback, 0, pitch);
+        });
+        const r::UploadStats b1 = dev->upload_stats();
+        JAGE_CHECK(b1.batches - b0.batches == 1 && b1.clears_at_creation - b0.clears_at_creation == 3);
+        if (const auto* px = static_cast<const std::uint8_t*>(dev->map(readback)); px != nullptr) JAGE_CHECK(near(px, 0, 0, 0, 0, 0));
+        dev->unmap(readback);
+        dev->wait_idle();
+        for (const r::TextureHandle t : zero) dev->destroy(t);
+        for (std::size_t i = 0; i < kCount; ++i) { dev->destroy_command_list(fills[i]); dev->destroy(made[i]); }
+        dev->destroy(readback);
+    }
+#else
+    std::printf("    no OpenGL ES backend in this build: skipped\n");
+#endif
+}
+
 #if defined(JAGE_RHI_GLES)
 namespace {
 

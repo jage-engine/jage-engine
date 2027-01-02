@@ -64,6 +64,10 @@ get_target_property(_jage_rhi_vulkan jage_rhi JAGE_RHI_VULKAN)
 if(_jage_rhi_vulkan)
     target_compile_definitions(jage_renderer_tests PRIVATE JAGE_RHI_VULKAN=1)  # the Vulkan backend's fault hooks
 endif()
+get_target_property(_jage_rhi_gles jage_rhi JAGE_RHI_GLES)
+if(_jage_rhi_gles)
+    target_compile_definitions(jage_renderer_tests PRIVATE JAGE_RHI_GLES=1)  # the GL backend's fault hooks
+endif()
 jage_copy_shader_runtime(jage_renderer_tests)
 jage_apply_warnings(jage_renderer_tests)
 get_filename_component(_clipmap_preset "${JAGE_BINARY_ROOT}" NAME)

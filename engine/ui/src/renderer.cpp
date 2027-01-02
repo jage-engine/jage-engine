@@ -280,6 +280,9 @@ bool CanvasRenderer::render_linear(const DrawList& list, CommandList& cl, Textur
     out.color_count = 1;
     out.colors[0].texture = target;
     out.colors[0].load = LoadOp::DontCare;  // the resolve writes every pixel
+    // the panel and the copy are read through the table: a texture slots device binds only what the pass declares
+    const TextureHandle resolved[] = {scratch->texture, behind != nullptr ? behind->texture : scratch->texture};
+    cl.use_resources(std::span<const TextureHandle>(resolved, behind != nullptr ? 2u : 1u), {});
     cl.begin_render_pass(out);
     resolve_linear(cl, resolve, scratch->texture, behind ? behind->texture : TextureHandle{}, clear ? *clear : Color{});
     cl.end_render_pass();
@@ -320,7 +323,22 @@ void CanvasRenderer::update_image(std::uint64_t key, std::uint32_t width, std::u
 }
 
 void CanvasRenderer::set_external_image(std::uint64_t key, TextureHandle texture) {
+    // the alias stays the texture's: shader globals and other canvases read the same one, and the texture's release frees it
+    if (const auto it = external_aliases_.find(key); it != external_aliases_.end() && it->second.first != texture) external_aliases_.erase(it);
     if (texture.valid()) externals_[key] = texture; else externals_.erase(key);
+}
+
+// The index a draw reads an external texture under: on texture slots a declared texture of a pool window is read through a global alias.
+std::uint32_t CanvasRenderer::external_index(std::uint64_t key, TextureHandle texture) {
+    const std::uint32_t index = dev_.bindless_index(texture);
+    const rhi::Capabilities& caps = dev_.capabilities();
+    if (caps.binding != rhi::BindingModel::TextureSlots || index == rhi::kInvalidBindless || index < caps.bindless_global) return index;
+    if (const auto it = external_aliases_.find(key); it != external_aliases_.end() && it->second.first == texture) return it->second.second;
+    const std::uint32_t alias = dev_.bindless_alias(index, rhi::kBindlessGlobalWindow);
+    if (alias == rhi::kInvalidBindless) return index;
+    external_aliases_[key] = {texture, alias};
+    dev_.set_table_sampler(alias, sampler_);
+    return alias;
 }
 
 // The frame slot holds `bytes` more (the vertices and the indices of one list): a larger buffer replaces it before the first write, so a handle returned for this list stays alive.
@@ -391,7 +409,7 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         if (b.texture == 0) continue;
         TextureHandle t = images_->image(b.texture);
         if (!t.valid()) t = images_->glyph_page(b.texture);
-        if (!t.valid()) {
+        if (!t.valid() && !images_->pending(b.texture)) {
             if (const auto it = gradient_ramps_.find(b.texture); it != gradient_ramps_.end()) t = it->second.texture;
             else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && dev_.alive(ex->second)) t = ex->second;
         }
@@ -416,7 +434,7 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         if (sc.width == 0 || sc.height == 0) continue;
         cl.set_scissor(sc);
         TextureHandle tex = white_;
-        std::uint32_t flags = 0;
+        std::uint32_t flags = 0, external = rhi::kInvalidBindless;
         if (b.texture != 0) {
             if (const TextureHandle image = images_->image(b.texture); image.valid()) tex = image;
             else if (images_->pending(b.texture)) { ++skipped_images_; if (!b.untextured) continue; tex = clear_; }
@@ -425,6 +443,7 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
             else if (const auto ex = externals_.find(b.texture); ex != externals_.end() && !ex->second.valid()) { ++skipped_images_; if (!b.untextured) continue; tex = clear_; }
             else if (ex != externals_.end() && dev_.alive(ex->second)) {
                 tex = ex->second;
+                external = external_index(b.texture, tex);
                 const TextureDesc d = dev_.texture_desc(tex);
                 const bool painted = d.premultiplied && (d.format == Format::R8Unorm || d.format == Format::RG8Unorm || d.format == Format::R16Unorm);
                 flags = (stores_linear(d.format) || painted ? 1u : 0u) | (d.premultiplied ? 2u : 0u);
@@ -434,7 +453,7 @@ void CanvasRenderer::render(const DrawList& list, CommandList& cl, std::uint32_t
         Push push{};
         push.viewport[0] = static_cast<float>(width);
         push.viewport[1] = static_cast<float>(height);
-        push.texture = dev_.bindless_index(tex);
+        push.texture = external != rhi::kInvalidBindless ? external : dev_.bindless_index(tex);
         push.sampler = sampler_index;
         push.flags = flags;
         push.clip_count = b.rounded_clip_count;

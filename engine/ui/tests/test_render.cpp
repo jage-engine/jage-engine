@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <set>
@@ -5759,4 +5760,93 @@ JAGE_TEST(render, layout_depth_matches_reference) {
         JAGE_CHECK(diff == 0);
     }
     dev->wait_idle();
+}
+
+JAGE_TEST(render, a_canvas_leaves_the_global_alias_of_an_external_texture_to_its_other_holders) {
+    rhi::DeviceDesc dd;
+    dd.name = "ui-tests";
+    dd.backend = rhi::Backend::Null;
+    dd.prefer_native = false;
+    dd.device_class = rhi::DeviceClass::Gl31;
+    std::unique_ptr<rhi::Device> dev = rhi::create_device(dd);
+    JAGE_CHECK(dev != nullptr && dev->capabilities().binding == rhi::BindingModel::TextureSlots);
+    if (dev == nullptr) return;
+    constexpr std::uint64_t kKey = 0x5157;
+    constexpr std::uint32_t kOut = 32;
+    rhi::TextureDesc td;
+    td.width = td.height = 4;
+    td.usage = rhi::TextureUsage::Sampled | rhi::TextureUsage::Bindless | rhi::TextureUsage::CopyDest;
+    td.residency = rhi::BindlessResidency::Window;
+    td.upload_state = rhi::ResourceState::ShaderRead;
+    td.name = "alias-shared";
+    const std::vector<std::uint8_t> texels(std::size_t{4} * 4 * 4, 255);
+    const rhi::TextureHandle shared = dev->create_texture(td, texels);
+    td.name = "alias-other";
+    const rhi::TextureHandle other = dev->create_texture(td, texels);
+    td.name = "alias-replacement";
+    const rhi::TextureHandle replacement = dev->create_texture(td, texels);
+    const std::uint32_t index = dev->bindless_index(shared), global = dev->capabilities().bindless_global;
+    JAGE_CHECK(index != rhi::kInvalidBindless && index >= global);
+    // the shader global's holder takes the alias first
+    const std::uint32_t alias = dev->bindless_alias(index, rhi::kBindlessGlobalWindow);
+    JAGE_CHECK(alias != rhi::kInvalidBindless && alias < global);
+    rhi::TextureDesc cd;
+    cd.width = cd.height = kOut;
+    cd.usage = rhi::TextureUsage::RenderTarget;
+    cd.name = "alias-target";
+    const rhi::TextureHandle color = dev->create_texture(cd);
+    ui::DrawList list;
+    list.image(ui::Rect{0, 0, static_cast<float>(kOut), static_cast<float>(kOut)}, ui::TextureRef{kKey, 4, 4}, ui::Color::rgba(1, 1, 1, 1));
+    rhi::CommandList* cl = dev->create_command_list(rhi::QueueType::Graphics, "alias-canvas");
+    auto frame = [&](std::initializer_list<ui::CanvasRenderer*> canvases) {
+        std::size_t draws = 0;
+        dev->begin_frame();
+        cl->begin();
+        for (ui::CanvasRenderer* c : canvases) {
+            c->begin_frame();
+            rhi::RenderPassDesc rp;
+            rp.name = "alias-canvas";
+            rp.color_count = 1;
+            rp.colors[0].texture = color;
+            cl->begin_render_pass(rp);
+            c->render(list, *cl, kOut, kOut, kOut, kOut);
+            cl->end_render_pass();
+            draws += c->draws();
+        }
+        cl->end();
+        rhi::CommandList* lists[] = {cl};
+        dev->wait(rhi::QueueType::Graphics, dev->submit(rhi::QueueType::Graphics, lists));
+        dev->end_frame();
+        return draws;
+    };
+    // whether the alias is still the shared texture's: a freed entry goes to the next texture that asks, or the texture gets another
+    auto held = [&] {
+        const std::uint32_t next = dev->bindless_alias(dev->bindless_index(other), rhi::kBindlessGlobalWindow), again = dev->bindless_alias(index, rhi::kBindlessGlobalWindow);
+        if (next == alias || again != alias) std::printf("    the shared texture's alias %u: the next texture took %u, the shared texture now reads through %u\n", alias, next, again);
+        return next != alias && again == alias;
+    };
+    {
+        ui::CanvasRenderer first(*dev), second(*dev);
+        JAGE_CHECK(first.valid() && second.valid());
+        first.set_external_image(kKey, shared);
+        second.set_external_image(kKey, shared);
+        JAGE_CHECK(frame({&first, &second}) == 2);
+        first.set_external_image(kKey, replacement);
+        const auto free = dev->bindless_free(rhi::kBindlessGlobalWindow);
+        JAGE_CHECK(frame({&first}) == 1 && dev->bindless_free(rhi::kBindlessGlobalWindow) + 1 == free);
+        first.set_external_image(kKey, shared);
+        JAGE_CHECK(frame({&first, &second}) == 2);
+        // one canvas drops the texture; the frames in flight pass, so a deferred return would have run
+        first.set_external_image(kKey, {});
+        for (int i = 0; i < 4; ++i) (void)frame({&second});
+        JAGE_CHECK(held());
+    }
+    for (int i = 0; i < 4; ++i) (void)frame({});
+    JAGE_CHECK(held());
+    dev->wait_idle();
+    dev->destroy_command_list(cl);
+    dev->destroy(color);
+    dev->destroy(replacement);
+    dev->destroy(other);
+    dev->destroy(shared);
 }

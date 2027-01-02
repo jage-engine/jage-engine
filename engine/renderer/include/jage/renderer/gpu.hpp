@@ -1317,7 +1317,7 @@ public:
     void refresh_texture(std::string_view key, TextureStore& textures);
     void set_graph_layout(std::uint32_t index, std::shared_ptr<const GraphMaterialLayout> layout);
     struct GlobalTextureRead { std::string name; std::uint32_t word = 0, slots = 1; };  // a global texture property, its block word
-    // texture slots: the global textures a graph reads enter its window (manual 15)
+    // the global textures a graph reads: their names on every device, on texture slots also in its window (manual 15)
     void set_global_texture_reads(std::uint32_t index, std::vector<GlobalTextureRead> reads);
     [[nodiscard]] const GraphMaterialLayout* graph_layout(std::uint32_t index) const noexcept JAGE_LIFETIMEBOUND;
     void copy_graph_variants(std::uint32_t from, std::uint32_t to);
@@ -1357,6 +1357,8 @@ public:
     void set_global(std::string_view name, std::span<const std::uint32_t> words);  // words rounded up to whole slots
     void clear_global(std::string_view name);  // back to the default the graph that reads it gives, 0 without one
     void mark_global_texture(std::string_view name);  // marks word 1 of the named global slot as a bindless sampler index
+    // The global textures the program of material `index` reads (a graph's global texture properties, the ground splat form's maps).
+    [[nodiscard]] std::span<const std::string> material_global_names(std::uint32_t handle) const noexcept JAGE_LIFETIMEBOUND;
     [[nodiscard]] std::span<const std::uint32_t> global_words(std::string_view name) const noexcept JAGE_LIFETIMEBOUND;
     [[nodiscard]] std::optional<std::uint32_t> find_global_slot(std::string_view name, std::uint32_t min_slots = 1) const noexcept;
     // Storage, float4 per slot: slot 0 the distance to the last frame's table behind this one as a number (0: no value changed), then the values.
@@ -1425,6 +1427,7 @@ private:
     std::map<std::string, std::pair<std::uint32_t, std::uint32_t>, std::less<>> globals_;  // name -> first slot, slots
     std::map<std::string, std::vector<std::uint32_t>, std::less<>> global_initials_;  // the defaults of the globals a graph reads
     std::set<std::string, std::less<>> global_texture_names_;
+    std::map<std::uint32_t, std::vector<std::string>> material_global_names_;  // material index -> the global textures its program reads
     std::vector<std::uint32_t> global_words_ = std::vector<std::uint32_t>(4, 0u);  // slot 0 heads the table
     struct GlobalTable {
         std::vector<std::uint32_t> words;
@@ -1493,6 +1496,7 @@ private:
     std::set<std::uint32_t> free_;  // removed slots, the lowest taken first
     std::uint32_t take_free_slot(std::string_view key);  // a removed slot for a new key, else records_.size()
     void drop_extension(std::uint32_t index);
+    void set_material_global_names(std::uint32_t handle, std::vector<std::string> names);
     void drop_graph(std::uint32_t index);
     rhi::BufferHandle buffer_, layer_buffer_, extension_buffer_, constant_buffer_;
     std::size_t uploaded_ = 0;

@@ -3357,6 +3357,8 @@ std::uint32_t MaterialStore::add(std::string_view key, const GpuMaterial& record
     // texture slots: the ground splat form reads its maps through a block of its own and its window
     if (ground) record.form_globals = global_slot("$material/" + std::string(key) + "/" + std::string(kGroundSplatBlock), kGroundSplatSlots);
     const auto adopt_ground = [&](std::uint32_t at) {
+        if (shader == kGroundSplatShader) material_global_names_[at].assign(kGroundSplatGlobals, kGroundSplatGlobals + 4);
+        else material_global_names_.erase(at);
         if (!ground) { global_reads_.erase(at); return; }
         GlobalReads g;
         g.ground = true;
@@ -3613,6 +3615,7 @@ void MaterialStore::drop_extension(std::uint32_t index) {
 }
 
 void MaterialStore::drop_graph(std::uint32_t index) {
+    material_global_names_.erase(index);
     if (graph_blocks_.erase(index) != 0) {
         graph_dirty_ = true;
         ++graph_version_;
@@ -3827,6 +3830,18 @@ void MaterialStore::clear_global(std::string_view name) {
 void MaterialStore::mark_global_texture(std::string_view name) {
     global_texture_names_.emplace(name);
     pair_global_sampler(name);
+}
+
+void MaterialStore::set_material_global_names(std::uint32_t handle, std::vector<std::string> names) {
+    const std::uint32_t index = slot_of(handle);
+    if (index >= records_.size()) return;
+    if (names.empty()) material_global_names_.erase(index);
+    else material_global_names_[index] = std::move(names);
+}
+
+std::span<const std::string> MaterialStore::material_global_names(std::uint32_t handle) const noexcept JAGE_LIFETIMEBOUND {
+    const auto it = material_global_names_.find(slot_of(handle));
+    return it == material_global_names_.end() ? std::span<const std::string>{} : std::span<const std::string>(it->second);
 }
 
 // A texture slots device binds a sampler object with each texture unit: every texture field of the record names its sampler field's.
@@ -4304,6 +4319,9 @@ void MaterialStore::set_graph_layout(std::uint32_t handle, std::shared_ptr<const
 void MaterialStore::set_global_texture_reads(std::uint32_t handle, std::vector<GlobalTextureRead> reads) {
     const std::uint32_t index = slot_of(handle);
     if (index >= records_.size()) return;
+    std::vector<std::string> names;
+    for (const GlobalTextureRead& r : reads) names.push_back(r.name);
+    set_material_global_names(handle, std::move(names));
     const auto block = graph_blocks_.find(index);
     if (reads.empty() || index >= keys_.size() || block == graph_blocks_.end() || !registry_->per_set() || device_.capabilities().binding != rhi::BindingModel::TextureSlots) {
         global_reads_.erase(index);
@@ -4397,10 +4415,12 @@ const GraphMaterialLayout* MaterialStore::graph_layout(std::uint32_t handle) con
 
 void MaterialStore::copy_graph_variants(std::uint32_t from_handle, std::uint32_t to_handle) {
     const std::uint32_t from = slot_of(from_handle), to = slot_of(to_handle);
-    if (from >= records_.size() || to >= records_.size()) return;
+    if (from >= records_.size() || to >= records_.size() || from == to) return;
     if (const auto layout = graph_layouts_.find(from); layout != graph_layouts_.end()) graph_layouts_[to] = layout->second;
     const auto reads = global_reads_.find(from);
     set_global_texture_reads(to_handle, reads != global_reads_.end() && !reads->second.ground ? reads->second.reads : std::vector<GlobalTextureRead>{});
+    const auto names = material_global_names(from_handle);
+    set_material_global_names(to_handle, std::vector<std::string>(names.begin(), names.end()));
     const auto v = graph_variants_.find(from);
     ++shader_departures_;
     if (const auto n = graph_variant_names_.find(from); n != graph_variant_names_.end() && v != graph_variants_.end()) graph_variant_names_[to] = n->second;

@@ -279,6 +279,7 @@ public:
     void wait(QueueType queue, std::uint64_t value) override;
     void queue_wait(QueueType, QueueType, std::uint64_t) override {}
     void wait_idle() override;
+    bool clear_at_creation(TextureHandle texture, ResourceState after) override;
     std::string lost_reason() const override;
     bool memory_bytes_computed() const noexcept override { return true; }
     std::uint64_t allocated_bytes() const noexcept override { return allocated_.load(std::memory_order_relaxed); }
@@ -329,6 +330,7 @@ protected:
     DeviceClass native_class() const noexcept override { return indexed_ ? DeviceClass::Gl32 : es31_ ? DeviceClass::Gl31 : DeviceClass::Gl30; }
     void each_memory_resource(MemoryVisitFn visit, void* ctx) const override;
     void release_deferred(const Deferred& d) override;
+    void flush_uploads() override;
     std::uint64_t made_key(PipelineHandle h) const noexcept override { const GlPipeline* p = pipelines_.get(h); return p != nullptr ? p->key : 0; }
     void submitted_values(std::uint64_t (&out)[static_cast<int>(QueueType::Count)]) override;
 

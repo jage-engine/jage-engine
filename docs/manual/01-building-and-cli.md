@@ -898,6 +898,10 @@ change to something only it tests.
 | `macos` | `macos-noexcept` without the `DRAWING` groups |
 | `windows-msvc` and `windows-clangcl-asan`, the second in two parts | the tests of the preset without the `DRAWING` groups |
 
+The Linux renderer part from n to r also runs `renderer.runtime` on Mesa twice. It sets
+`JAGE_RHI_DEVICE_CLASS` to `gl31` and then `gl30` and requires an OpenGL ES device. Both
+runs compare the five runtime pictures against the same GL references (chapter 15).
+
 The sanitizer parts and `linux-noexcept` run without a graphics device. Only the OpenGL ES tests named in a
 row's `gl` draw there, once Mesa is installed after the other tests. No machine of it has a screen or
 a graphics card, so tests that need one run on a machine of your own.

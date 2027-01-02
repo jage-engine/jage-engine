@@ -3857,6 +3857,7 @@ private:
     std::map<std::uint64_t, RenderTextureSlot> render_textures_;
     struct GlobalTextureBinding { std::string key; std::uint32_t texture = 0, width = 1, height = 1; bool explicit_sampler = false; };
     std::map<std::string, GlobalTextureBinding, std::less<>> global_texture_bindings_;
+    [[nodiscard]] bool reads_global_texture(std::uint32_t material, rhi::TextureHandle texture) const;  // the material's program reads `texture` through a shader global
     void write_global_texture(std::string_view name, std::uint32_t texture, std::uint32_t sampler, std::uint32_t width, std::uint32_t height, bool premultiplied = false);
     void refresh_texture_users(std::string_view key, std::uint32_t index, bool replaced, bool sampler_changed, std::uint32_t width, std::uint32_t height);
     struct StorageTextureSlot { std::string key; std::uint32_t width = 0, height = 0; rhi::TextureHandle texture; rhi::ResourceState state = rhi::ResourceState::Common; };
