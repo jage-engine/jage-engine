@@ -1235,11 +1235,12 @@ constexpr std::int64_t kBetweenTurns = 250'000'000;      // between two looks at
 const assets::Database::WalkShare kPassShare{.stop = nullptr, .bytes = kPassBytes, .sources = kPassSources};
 
 // The assemblies whose types the Inspector shows: those project.json names, else the built one.
-std::vector<std::string> type_assemblies(const std::string& folder, bool debug, std::string* editor) {
+std::vector<std::string> type_assemblies(const std::string& folder, bool debug, std::string* editor, bool* source = nullptr) {
     std::vector<std::string> paths;
     if (const player::GameCode code = player::project_game_code(folder); !code.assemblies.empty()) {
         for (const std::string& a : code.assemblies) if (platform::exists(a)) paths.push_back(a);
     } else if (scripting::project_has_code(folder)) {
+        if (source) *source = true;
         std::string built = scripting::find_built_project_assembly(folder, debug);
         // the other kind when it is newer: a terminal or an agent compiled it since, and a session without a window compiles nothing by itself
         const std::string other = scripting::find_built_project_assembly(folder, !debug);
@@ -1346,7 +1347,7 @@ void Session::Opening::read(bool batch, bool beside) {
     }
     if (watches) scripts = script_files(root, extensions, editor_present, source_present);
     else if (extensions) editor_present = scripting::project_has_editor_code(root);
-    if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr);
+    if (types && !gone()) games = type_assemblies(root, debug_code, trust == true && editor_present ? &editor : nullptr, watches ? nullptr : &source_present);
     if (!beside) return;
     step.next("editor.open.first-pass");
     if (assets != nullptr) {
@@ -1586,6 +1587,7 @@ bool Session::take_opening(Opening& o, std::string& error) {
         if (!p.error.empty()) log(core::Severity::Error, "extension", p.name + ": " + p.error);
     watch_code_ = o.watches;
     source_present_ = o.source_present;
+    first_build_pending_ = !watch_code_ && source_present_ && o.games.empty();
     scripts_saved_ = false;
     script_files_ = std::move(o.scripts);
     scripts_changed_ = false;
@@ -5970,6 +5972,7 @@ bool Session::load_edit_schemas(std::span<const std::string> assemblies, std::st
         error = kTypesWaitForGame;
         return false;
     }
+    struct Settle { Session& s; ~Settle() { s.settle_issues(!s.schema_error_.empty()); } } settle{*this};
     std::vector<std::string> existing;
     for (const std::string& path : assemblies) {
         if (path.empty()) continue;
@@ -6171,6 +6174,8 @@ bool Session::refresh_edit_schemas_from_disk(std::string* error) {
     const std::vector<std::string> paths = project_code ? built_assemblies(editor) : std::vector<std::string>{};
     if (paths.empty()) {
         forget_edit_schemas();
+        // A lookup started by Stop may still bring back the assembly that just disappeared.
+        if (in_window() && project_code_open() && background_running(kSchemasJob)) refresh_next_ = CallerMarks::current();
         return true;
     }
     std::string local;
@@ -6362,7 +6367,7 @@ void Session::cancel_schema_build() {
 }
 
 void Session::report_issues(std::string_view document, const std::vector<scene::Issue>& issues) {
-    const bool code_comes = schema_work() != 0 || (opening_project_ && project_has_csharp());
+    const bool code_comes = first_build_pending_ || schema_work() != 0 || opening_project_;
     const bool packed = in_edited_world(document);  // the pack of an open world names each type with its count over all chunks
     std::vector<scene::Issue> unknown, fields;
     for (const scene::Issue& i : issues) {
@@ -6381,6 +6386,8 @@ void Session::report_unknown(std::vector<scene::Issue> issues) {
 }
 
 void Session::settle_issues(bool code_failed) {
+    if (code_failed || !edit_schemas_.empty()) first_build_pending_ = false;
+    if (first_build_pending_) return;
     if (schema_work() != 0) return;  // their types may still come
     std::vector<scene::Issue> issues = std::exchange(waiting_issues_, {});
     std::erase_if(issues, [](const scene::Issue& i) { return schema::find_type(i.component) != nullptr; });

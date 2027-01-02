@@ -66,6 +66,7 @@ The editor opens with its start view: **New project** on the left, **Open projec
 ![The start view with the cards 3D game, 2D platformer, Online co-op game and Empty project, the fields Name and Folder, and the button Create project](pictures/01/new-project.png)
 
 JAGE writes the project and opens it. The status bar shows how your code compiles, which takes a few seconds the first time.
+Until then, the Inspector keeps the cube's **Spinner** settings as data. If you opened the project without an automatic build, choose **Tools > Sync Script Components** to see its fields. The Console lists any component the code still does not declare.
 
 To open the project again, start JAGE and click its row under **Recent projects**.
 

@@ -1752,6 +1752,7 @@ private:
     std::string schema_error_;
     std::vector<scene::Issue> waiting_issues_;  // components no type is known for while the project's C# still loads or compiles
     bool opening_project_ = false;
+    bool first_build_pending_ = false;  // a session without an automatic compile can open a scene before the first build
     void report_issues(std::string_view document, const std::vector<scene::Issue>& issues);
     void report_unknown(std::vector<scene::Issue> issues);
     void settle_issues(bool code_failed = false);

@@ -399,6 +399,8 @@ JAGE_TEST(start_view, enter_creates_the_chosen_project_without_a_focused_control
             img.height = app.main_window().height;
             JAGE_CHECK(app.screenshot(img.pixels, error) && p::write_file(still, jage::assets::encode_png(img)));
         }
+        JAGE_CHECK(s.schema_work() == 0 && s.edit_schemas().empty());
+        JAGE_CHECK(std::ranges::none_of(s.console(), [](const ed::ConsoleEntry& e) { return e.message.find("unknown component") != std::string::npos; }));
     }
     JAGE_CHECK(had ? p::set_env("JAGE_EDITOR_STATE", before) : p::unset_env("JAGE_EDITOR_STATE"));
 }

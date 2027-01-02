@@ -1097,7 +1097,7 @@ JAGE_TEST(play_code, the_script_types_load_once_the_last_games_code_is_unloaded)
         JAGE_CHECK(p::remove_file(jage::scripting::find_built_project_assembly(root)));
         JAGE_CHECK(s.run("script.schemas", obj({{"compile", j::Value(false)}})).ok);
         until([&] { return !s.script_types_loading(); });
-        JAGE_CHECK(s.game_code_leaves());
+        JAGE_CHECK(!s.script_types_loading() && s.game_code_leaves());
         until([&] { return !s.world_checking(); });
         JAGE_CHECK(console_count(s, "world absent is not open") == 1);
     }
@@ -1596,8 +1596,13 @@ JAGE_TEST(play_code, csharp_components_are_editable_in_edit_mode_before_first_pl
             std::string(R"({"id":"aaaaab","stable":"0000000000000001","name":")") + std::string(name) +
             R"(","components":{)" + std::string(comp_json) + R"(},"children":[]})"));
     };
-    seed_entity(root, "Spinner", R"("EditSpin":{"speed":5.0,"level":2,"mode":"Idle","boost":1.5})");
+    seed_entity(root, "Spinner", R"("EditSpin":{"speed":5.0,"level":2,"mode":"Idle","boost":1.5},"UndeclaredSpin":{})");
     const std::string id = "aaaaab";
+    {
+        ed::Session first;
+        JAGE_CHECK(first.open_project(root, error) && first.open_scene("main", error) && first.save_preferences(error));
+        JAGE_CHECK(console_count(first, "unknown component") == 0);
+    }
 
     ed::Session s;
     s.autosave_enabled = false;
@@ -1610,6 +1615,7 @@ JAGE_TEST(play_code, csharp_components_are_editable_in_edit_mode_before_first_pl
 
     // Uncompiled project with a C# component shows the Load Script Types action beside the unknown-type hint.
     JAGE_CHECK(app.main_window().doc->root().find("inspector-load-scripts-EditSpin") != nullptr);
+    JAGE_CHECK(console_count(s, "unknown component") == 0);
 
     // MCP classification: script.schemas is Full.
     JAGE_CHECK(ed::channel_class("script.schemas") == ed::ChannelClass::Full);
@@ -1622,6 +1628,7 @@ JAGE_TEST(play_code, csharp_components_are_editable_in_edit_mode_before_first_pl
     JAGE_CHECK(!s.playing() && console_count(s, "editschema setup ran") == 0);
     JAGE_CHECK(jage::schema::find_type("EditSpin") != nullptr);
     JAGE_CHECK(jage::schema::find_type("EditSpinTool") != nullptr);
+    JAGE_CHECK(console_count(s, "unknown component") == 1 && console_count(s, "unknown component UndeclaredSpin") == 1);
     JAGE_CHECK(app.frame(0.016f));
     JAGE_CHECK(app.main_window().doc->root().find("inspector-load-scripts-EditSpin") == nullptr);
     JAGE_CHECK(app.main_window().doc->root().find("field-EditSpin-speed") != nullptr);
@@ -1707,6 +1714,15 @@ JAGE_TEST(play_code, csharp_components_are_editable_in_edit_mode_before_first_pl
     const ed::CommandResult after_stop = s2.run("inspector.invoke", obj({{"id", j::Value(id)}, {"type", j::Value("EditSpin")}, {"method", j::Value("Boost")}}));
     JAGE_CHECK(after_stop.ok);
     s2.shutdown();
+
+    const jage::test::TempDir bare("play-code-no-schemas", false);
+    JAGE_CHECK(jage::scene::Project::create(bare.path(), "NoScripts", error));
+    seed_entity(bare.path(), "Spinner", R"("UndeclaredSpin":{})");
+    {
+        ed::Session plain;
+        JAGE_CHECK(plain.open_project(bare.path(), error) && plain.open_scene("main", error));
+        JAGE_CHECK(console_count(plain, "unknown component UndeclaredSpin") == 1);
+    }
 
     // Interactive auto_compile_schemas compiles an uncompiled project off-thread on open and transitions the Inspector live.
     const jage::test::TempDir auto_dir("play-code-auto-schemas", false);
