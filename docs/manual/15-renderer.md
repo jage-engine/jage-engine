@@ -17462,6 +17462,12 @@ by a sun the deck hides. Without a map the factor is 1. The slots form of the li
 split leaves no 2D unit for it (chapter 07, "Texture slots"); `Renderer::cloud_shadow_capable` says so to the feature. The weather's
 clouds are the one feature that sets a map (chapter 38, "Cloud shadows").
 
+The volumetric cloud map also supplies the light shafts. With `weather.cloud_shadows` off it can
+still shade the air through a gap while surfaces take the mean light. When the sun or moon turns,
+the weather draws all rows along the frame's direction before either pass reads them. The lookup
+projects each point along that same direction onto the base of the clouds. A small change of
+elevation near the horizon can move the lookup hundreds of metres (chapter 38, "Cloud shadows").
+
 `Renderer::set_sky_deck` names the clouds above the horizon for the bake of a presented sky: a texture of radiance and transmittance,
 azimuth across, rows up by the square root of the height, and the scale to the presented units. `prepare_environment` hands it to the
 sky as `texture[6]` (scale in `physical[7]`'s y); only the bake reads it (`sky_radiance_baked`), above the horizon in place of the

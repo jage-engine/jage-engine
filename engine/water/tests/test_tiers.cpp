@@ -1404,6 +1404,41 @@ JAGE_TEST(cloud_deck, measure_the_sun_over_the_sea) {
     for (const auto& run : runs->as_array()) JAGE_CHECK(sun_series(run, hours->as_array()));
 }
 
+// A low sun turns 0.0375 degrees per frame across the gaps between clouds.
+JAGE_TEST(cloud_deck, the_sun_in_the_air_and_on_the_water_moves_with_the_disc) {
+    Rig rig;
+    if (!rig.open("sea-sunset") || !rn::Renderer::cloud_shadow_capable(*rig.dev)) return;
+    for (const bool surfaces : {true, false}) {
+        if (!surfaces && !rn::light_shafts_capable(*rig.dev)) continue;
+        e::World world;
+        const auto sky = sunset(world, true);
+        auto s = settings(144, 256, Tier::High);
+        s.cloud_shadows = surfaces;
+        s.light_shafts = true;
+        s.clouds_full_resolution = true;
+        s.fixed_frames = true;
+        s.sim_base_hz = 60;
+        std::vector<float> pixels;
+        std::size_t stale = 0;
+        double worst = 0;
+        for (std::uint32_t i = 0; i < 48; ++i) {
+            s.sim_step = i + 1;
+            s.time_seconds = static_cast<double>(s.sim_step) / 60;
+            world.get<wk::Sky>(sky)->time_of_day = 17.48f + static_cast<float>(i) * 0.0025f;
+            if (!draw(rig, world, s, pixels)) { JAGE_CHECK(false); return; }
+            if (i < 4) continue;
+            const auto* map = rig.rnd->cloud_shadow();
+            if (!map) { JAGE_CHECK(false); return; }
+            const auto w = wk::render_stats(*rig.rnd);
+            const double miss = std::hypot(static_cast<double>(map->sun[0] - w.sun_direction[0]), static_cast<double>(map->sun[1] - w.sun_direction[1]), static_cast<double>(map->sun[2] - w.sun_direction[2]));
+            worst = std::max(worst, miss);
+            if (miss > 1e-6) ++stale;
+        }
+        std::printf("cloud shadow on %s: %zu stale frames in 44, worst error %.4f degrees\n", surfaces ? "air and sea" : "air", stale, 360 * std::asin(worst / 2) / kPi);
+        JAGE_CHECK(stale == 0);
+    }
+}
+
 JAGE_TEST(cloud_deck, the_deck_over_the_sea_follows_the_frame_exposure) {
     Rig rig;
     if (!rig.open("water-cloud-exposure-test")) return;

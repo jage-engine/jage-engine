@@ -1605,7 +1605,9 @@ void CloudFeature::plan_shadow(rn::Renderer& r) {
     if (moves && !cut) shadow_fade_ = keep_last_shadow(r.device()) ? std::min(1.0, fades) : 1.0;
     if (moves) std::copy(std::begin(centre), std::end(centre), shadow_centre_);
     if (shadow_layer_) { plan_layer_shadow(moves, static_cast<float>(r.world_origin_double().y + static_cast<double>(eye.m[13]))); return; }
-    const bool whole = moves || turn < kShadowTurn || jump > kShadowDrift;
+    // Both the depth along the ray and its projection onto the cloud base depend on this direction.
+    const bool turned = !std::equal(std::begin(s.sun_direction), std::end(s.sun_direction), shadow_sun_);
+    const bool whole = moves || turned || jump > kShadowDrift;
     shadow_drift_[0] = s.drift[0];
     shadow_drift_[1] = s.drift[1];
     if (whole) {
