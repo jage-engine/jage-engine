@@ -63,18 +63,39 @@ struct ClipPlan {
     std::vector<std::map<int, std::vector<const AnimationChannel*>>> weights;  // per clip and node, one per target, null where none moves it
 };
 
-// The shapes of a mesh in the order of its targets: each channel once, by its last frame.
-std::vector<const ShapeFrame*> mesh_targets(const MeshData& mesh) {
-    std::vector<const ShapeFrame*> out;
+// glTF 2.0 section 3.7.2.2: every primitive uses the same target order.
+using Targets = std::vector<const ShapeFrame*>;
+Targets mesh_targets(const MeshData& mesh) {
+    std::map<std::string, std::size_t> channels;
+    std::vector<std::map<float, const ShapeFrame*>> frames;
     for (const MeshPrimitive& p : mesh.primitives) {
         if (detail::triangle_count(p) == 0) continue;
         for (const ShapeFrame& s : p.shapes) {
-            const auto it = std::find_if(out.begin(), out.end(), [&](const ShapeFrame* t) { return t->name == s.name; });
-            if (it == out.end()) out.push_back(&s);
-            else if ((*it)->threshold < s.threshold) *it = &s;
+            auto [it, fresh] = channels.try_emplace(s.name, frames.size());
+            if (fresh) frames.emplace_back();
+            frames[it->second].try_emplace(s.threshold, &s);
         }
     }
+    Targets out;
+    for (const auto& channel : frames) for (const auto& frame : channel) out.push_back(frame.second);
     return out;
+}
+
+std::size_t frame_end(const Targets& targets, std::size_t first) {
+    std::size_t end = first + 1;
+    while (end < targets.size() && targets[end]->name == targets[first]->name) ++end;
+    return end;
+}
+
+// The coefficients on the surrounding frames, or their derivatives on the requested side of a key.
+void frame_weights(const Targets& targets, std::size_t first, std::size_t end, float weight, float value, int side, std::vector<float>& out) {
+    if (end == first + 1 && targets[first]->threshold == 1) { out.push_back(value); return; }
+    std::size_t high = first;
+    while (high + 1 < end && (weight > targets[high]->threshold || (weight == targets[high]->threshold && static_cast<float>(side) * value > 0))) ++high;
+    const float lower = high == first ? 0 : targets[high - 1]->threshold;
+    const float sum = side == 0 ? 1.0f : 0.0f;
+    const float t = (value - lower * sum) / (targets[high]->threshold - lower);
+    for (std::size_t i = first; i < end; ++i) out.push_back(i == high ? t : i + 1 == high ? sum - t : 0);
 }
 
 const char* path_name(AnimationChannel::Path p) {
@@ -171,7 +192,7 @@ Array targets_json(const MeshPrimitive& p, const std::vector<const ShapeFrame*>&
     const bool normals = moves(&ShapeDelta::normal), tangents = moves(&ShapeDelta::tangent);
     for (const ShapeFrame* target : targets) {
         const ShapeFrame* own = nullptr;
-        for (const ShapeFrame& s : p.shapes) if (s.name == target->name && (own == nullptr || own->threshold < s.threshold)) own = &s;
+        for (const ShapeFrame& s : p.shapes) if (s.name == target->name && target->threshold == s.threshold) own = &s;
         Object o{{"POSITION", Value(target_accessor(own, &ShapeDelta::position, p.positions.size(), true, bin))}};
         if (normals) o.emplace_back("NORMAL", Value(target_accessor(own, &ShapeDelta::normal, p.positions.size(), false, bin)));
         if (tangents) o.emplace_back("TANGENT", Value(target_accessor(own, &ShapeDelta::tangent, p.positions.size(), false, bin)));
@@ -238,17 +259,23 @@ AnimationChannel joined_weights(int node, const std::vector<const AnimationChann
     }
     const bool cubic = out.interpolation == Mode::CubicSpline;
     for (std::size_t row = 0; row < out.times.size(); ++row) {
-        const auto put = [&](float CurveKey::*part, bool value) {
-            for (std::size_t j = 0; j < curves.size(); ++j) {
+        const auto put = [&](int side) {
+            for (std::size_t j = 0; j < curves.size();) {
+                const std::size_t end = frame_end(targets, j);
                 const AnimationChannel* c = curves[j];
-                if (c == nullptr) out.values.push_back(value ? targets[j]->initial : 0);
-                else if (!mixed && same_keys) out.values.push_back(c->values[cubic ? row * 3 + (value ? 1u : part == &CurveKey::in ? 0u : 2u) : row]);
-                else out.values.push_back(curve_key(*c, out.times[row]).*part);
+                CurveKey key{0, targets[j]->initial, 0};
+                if (c != nullptr) {
+                    if (mixed || !same_keys) key = curve_key(*c, out.times[row]);
+                    else if (cubic) key = {c->values[row * 3], c->values[row * 3 + 1], c->values[row * 3 + 2]};
+                    else key.value = c->values[row];
+                }
+                frame_weights(targets, j, end, key.value, side == 0 ? key.value : side < 0 ? key.in : key.out, side, out.values);
+                j = end;
             }
         };
-        if (cubic) put(&CurveKey::in, false);
-        put(&CurveKey::value, true);
-        if (cubic) put(&CurveKey::out, false);
+        if (cubic) put(-1);
+        put(0);
+        if (cubic) put(1);
     }
     return out;
 }
@@ -492,15 +519,27 @@ std::vector<std::uint8_t> save_glb(const Model& m, const ExportOptions& opt) {
         if (!m.meshes[i].name.empty()) mo.emplace_back("name", Value(m.meshes[i].name));
         mo.emplace_back("primitives", Value(std::move(prims)));
         if (!targets[i].empty()) {
-            Array names, weights;
-            for (const ShapeFrame* t : targets[i]) { names.emplace_back(Value(t->name)); weights.push_back(jf(t->initial)); }
-            if (std::any_of(targets[i].begin(), targets[i].end(), [](const ShapeFrame* t) { return t->initial != 0; })) mo.emplace_back("weights", Value(std::move(weights)));
-            mo.emplace_back("extras", Value(Object{{"targetNames", Value(std::move(names))}}));
-            const auto& prims_in = m.meshes[i].primitives;
-            if (std::any_of(prims_in.begin(), prims_in.end(), [&](const MeshPrimitive& p) { return p.shapes.size() > targets[i].size(); })) {
-                if (opt.lost_shapes != nullptr) opt.lost_shapes->push_back(m.meshes[i].name);
-                warn("mesh '" + m.meshes[i].name + "': glTF has no in-between shapes, each channel keeps its last frame");
+            const auto& frames = targets[i];
+            Array names, weights, layout;
+            std::vector<float> initial;
+            const bool grouped = std::any_of(frames.begin(), frames.end(), [](const auto* f) { return f->threshold != 1; });
+            for (std::size_t j = 0; j < frames.size();) {
+                const auto end = frame_end(frames, j);
+                frame_weights(frames, j, end, frames[j]->initial, frames[j]->initial, 0, initial);
+                for (std::size_t k = j; k < end; ++k) {
+                    const auto& frame = *frames[k];
+                    names.emplace_back(end == j + 1 ? frame.name : frame.name + "_" + std::to_string(k - j + 1));
+                    if (grouped) layout.emplace_back(Object{{"channel", Value(frame.name)}, {"threshold", jf(frame.threshold)}});
+                }
+                j = end;
             }
+            if (std::any_of(initial.begin(), initial.end(), [](float w) { return w != 0; })) {
+                for (const float w : initial) weights.push_back(jf(w));
+                mo.emplace_back("weights", Value(std::move(weights)));
+            }
+            Object extras{{"targetNames", Value(std::move(names))}};
+            if (grouped) extras.emplace_back("jageShapeFrames", Value(std::move(layout)));
+            mo.emplace_back("extras", Value(std::move(extras)));
         }
         meshes.emplace_back(Value(std::move(mo)));
     }

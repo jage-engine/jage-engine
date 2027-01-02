@@ -40,6 +40,7 @@
 #include "jage/renderer/graph_materials.hpp"
 #include "jage/renderer/project_assets.hpp"
 #include "jage/renderer/renderer.hpp"
+#include "jage/assets/model.hpp"
 #include "jage/renderer/skin.hpp"
 #include "jage/renderer/streamed_assets.hpp"
 #include "jage/renderer/ambient_occlusion.hpp"
@@ -8011,6 +8012,43 @@ JAGE_TEST(runtime, a_morph_only_user_does_not_prevent_a_later_skin_bind) {
     const auto stats = renderer.skin_stats();
     std::printf("    joints %u, dispatches %u\n", stats.joints, stats.dispatches);
     JAGE_CHECK(stats.joints == 1 && stats.dispatches == 1);
+}
+
+JAGE_TEST(runtime, a_three_frame_shape_plays_the_same_after_glb_export) {
+    namespace asset = jage::assets;
+    asset::Model source;
+    auto& prim = source.meshes.emplace_back().primitives.emplace_back();
+    prim.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    prim.indices = {0, 1, 2};
+    prim.shapes = {{"Arc", 0.25f, 0, {{0, {0.01f, 0.02f, 0}, {}, {}}}},
+                   {"Arc", 0.5f, 0, {{0, {0.03f, 0.03f, 0}, {}, {}}}},
+                   {"Arc", 1, 0, {{0, {0.06f, 0, 0}, {}, {}}}}};
+    source.nodes.emplace_back().mesh = 0;
+    source.roots.push_back(0);
+    asset::Model back;
+    std::string error;
+    JAGE_CHECK(asset::load_gltf(asset::save_glb(source), "", back, error));
+    if (back.meshes.empty() || back.meshes.front().primitives.empty()) return;
+    const auto at = [](const asset::MeshPrimitive& mesh, float weight) {
+        const std::size_t ends[] = {mesh.shapes.size()};
+        const float weights[] = {weight};
+        asset::Vec3 p = mesh.positions.front();
+        rn::each_shape_frame(ends, weights, [&](std::size_t i) { return mesh.shapes[i].threshold; }, [&](std::size_t i, float factor) {
+            for (const auto& d : mesh.shapes[i].deltas) if (d.vertex == 0) {
+                p.x += d.position.x * factor;
+                p.y += d.position.y * factor;
+            }
+        });
+        return p;
+    };
+    const auto& loaded = back.meshes.front().primitives.front();
+    JAGE_CHECK(loaded.shapes.size() == 3);
+    if (loaded.shapes.empty()) return;
+    for (const float w : {0.0f, 0.25f, 0.5f, 0.75f, 1.0f}) {
+        const auto a = at(prim, w), b = at(loaded, w);
+        std::printf("    Arc %.2f at %.6f %.6f m\n", static_cast<double>(w), static_cast<double>(b.x), static_cast<double>(b.y));
+        JAGE_CHECK(std::hypot(a.x - b.x, a.y - b.y) <= 1e-5f);
+    }
 }
 
 JAGE_TEST(runtime, in_between_palette_interpolates_and_extends_the_last_segment) {

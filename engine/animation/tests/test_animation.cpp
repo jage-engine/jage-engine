@@ -2159,3 +2159,30 @@ JAGE_TEST(rigs, a_skinned_model_imports_with_its_rig_check_and_a_rig_without_a_h
     }
     jage::jobs::stop();
 }
+
+JAGE_TEST(clips, a_glb_weight_track_still_drives_the_channel_by_name_between_frames) {
+    namespace asset = jage::assets;
+    asset::Model model;
+    auto& p = model.meshes.emplace_back().primitives.emplace_back();
+    p.positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}};
+    p.indices = {0, 1, 2};
+    p.shapes = {{"Fold", 0.5f, 0, {{0, {0, 0.1f, 0}, {}, {}}}}, {"Fold", 1, 0, {{0, {0.1f, 0.1f, 0}, {}, {}}}}};
+    model.nodes.emplace_back().mesh = 0;
+    model.roots.push_back(0);
+    auto& take = model.clips.emplace_back();
+    take.name = "Turn";
+    take.duration = 1;
+    auto& c = take.channels.emplace_back();
+    c.path = asset::AnimationChannel::Path::Weights;
+    c.node = 0;
+    c.shape = "Fold";
+    c.times = {0, 1};
+    c.values = {0, 1};
+    asset::Model back;
+    std::string error;
+    an::ClipSource source;
+    JAGE_CHECK(asset::load_gltf(asset::save_glb(model), "", back, error) && an::clip_from_model(back, 0, source, error));
+    JAGE_CHECK(source.properties.size() == 1 && source.properties[0].path == ":BlendShapes.Fold");
+    if (source.properties.empty()) return;
+    JAGE_CHECK(std::fabs(source.properties[0].curve.evaluate(0.75f) - 0.75f) < 1e-5f);
+}

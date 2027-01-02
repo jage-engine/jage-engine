@@ -341,6 +341,59 @@ struct Loader {
         switch (a.component_type) { case 5121: return p[0]; case 5123: { std::uint16_t v; std::memcpy(&v, p, 2); return v; } default: { std::uint32_t v; std::memcpy(&v, p, 4); return v; } }
     }
 
+    static std::size_t channel_end(const std::vector<ShapeFrame>& frames, std::size_t first) {
+        std::size_t end = first + 1;
+        while (end < frames.size() && frames[end].name == frames[first].name) ++end;
+        return end;
+    }
+
+    // The threshold-weighted sum recovers a channel value and, by linearity, both cubic slopes.
+    float channel_value(const std::vector<ShapeFrame>& frames, std::size_t first, std::size_t end, const float* weights) {
+        if (end == first + 1 && frames[first].threshold == 1) return weights[first];
+        double sum = 0;
+        for (std::size_t i = first; i < end; ++i) sum += static_cast<double>(weights[i]) * static_cast<double>(frames[i].threshold);
+        if (std::abs(sum) <= static_cast<double>(std::numeric_limits<float>::max())) return static_cast<float>(sum);
+        issue("shape " + frames[first].name + ": weight out of range, using 0");
+        return 0;
+    }
+
+    void channel_defaults(const std::vector<ShapeFrame>& frames, std::vector<float>& weights) {
+        for (std::size_t first = 0; first < frames.size();) {
+            const auto end = channel_end(frames, first);
+            const float value = channel_value(frames, first, end, weights.data());
+            for (std::size_t i = first; i < end; ++i) weights[i] = value;
+            first = end;
+        }
+    }
+
+    bool group_frames(MeshData& md, const Value& layout) {
+        if (md.primitives.empty() || layout.type() != core::json::Type::Array || layout.as_array().size() != md.primitives.front().shapes.size()) return false;
+        std::map<std::string, float> seen;
+        std::vector<std::pair<std::string, float>> frames;
+        for (const auto& entry : layout.as_array()) {
+            const auto* name = entry.find("channel");
+            const auto* t = entry.find("threshold");
+            if (!name || name->as_string().empty() || !t || !t->is_number() || !(t->as_double() > 0 && t->as_double() <= static_cast<double>(std::numeric_limits<float>::max()))) return false;
+            const auto threshold = static_cast<float>(t->as_double());
+            const auto& channel = name->as_string();
+            auto [it, fresh] = seen.try_emplace(channel, 0.0f);
+            if ((!fresh && frames.back().first != channel) || threshold <= it->second) return false;
+            it->second = threshold;
+            frames.emplace_back(channel, threshold);
+        }
+        for (auto& prim : md.primitives) {
+            std::vector<float> weights;
+            for (std::size_t i = 0; i < frames.size(); ++i) {
+                prim.shapes[i].name = frames[i].first;
+                prim.shapes[i].threshold = frames[i].second;
+                weights.push_back(prim.shapes[i].initial);
+            }
+            channel_defaults(prim.shapes, weights);
+            for (std::size_t i = 0; i < frames.size(); ++i) prim.shapes[i].initial = weights[i];
+        }
+        return true;
+    }
+
     bool load_meshes(Model& m) {
         const Value* ms = arr(doc, "meshes");
         if (ms == nullptr) return true;
@@ -450,6 +503,9 @@ struct Loader {
                 if (p.tangents.size() != p.positions.size()) generate_tangents(p);
                 md.primitives.push_back(std::move(p));
             }
+            const Value* extra = mesh.find("extras");
+            if (const Value* layout = extra ? extra->find("jageShapeFrames") : nullptr; layout && !group_frames(md, *layout))
+                issue("mesh " + md.name + ": invalid jageShapeFrames, keeping independent targets");
             m.meshes.push_back(std::move(md));
         }
         return true;
@@ -535,6 +591,7 @@ struct Loader {
                 const auto& base = m.meshes[static_cast<std::size_t>(nd.mesh)];
                 std::vector<float> own;
                 for (const Value& w : weights->as_array()) own.push_back(fval(&w, 0, "node weight"));
+                if (!base.primitives.empty() && own.size() == base.primitives.front().shapes.size()) channel_defaults(base.primitives.front().shapes, own);
                 bool fits = true, differs = false;
                 std::size_t copied = 0;
                 for (const auto& prim : base.primitives) {
@@ -688,14 +745,16 @@ struct Loader {
                     const auto& shapes = m.meshes[static_cast<std::size_t>(mesh)].primitives.front().shapes;
                     const std::size_t rows = in.count * (c.interpolation == AnimationChannel::Interpolation::CubicSpline ? 3u : 1u);
                     if (out.components != 1 || shapes.empty() || rows * shapes.size() != out.count) { issue("clip " + cd.name + ": a weights channel whose values do not fit its keys and targets, left out"); continue; }
-                    for (std::size_t j = 0; j < shapes.size(); ++j) {
+                    for (std::size_t j = 0; j < shapes.size();) {
+                        const auto end = channel_end(shapes, j);
                         AnimationChannel weight;
                         weight.node = c.node;
                         weight.shape = shapes[j].name;
                         weight.times = c.times;
                         weight.interpolation = c.interpolation;
                         weight.path = c.path;
-                        for (std::size_t row = 0; row < rows; ++row) weight.values.push_back(c.values[row * shapes.size() + j]);
+                        for (std::size_t row = 0; row < rows; ++row) weight.values.push_back(channel_value(shapes, j, end, c.values.data() + row * shapes.size()));
+                        j = end;
                         cd.channels.push_back(std::move(weight));
                     }
                     continue;

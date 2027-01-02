@@ -183,7 +183,7 @@ struct Model {
 
 inline constexpr std::size_t kMaxGltfElements = std::size_t{1} << 28;  // accessor elements load_gltf reads from one file, all uses
 // The version of what load_gltf, load_fbx and apply_model_import_settings make of a file; the import and the clip derivation key it.
-inline constexpr std::uint32_t kModelImporterVersion = 28;
+inline constexpr std::uint32_t kModelImporterVersion = 29;
 inline constexpr std::uint32_t kModelRebaseVersion = 18;  // a cache below it moves placed copies along with the rebased roots
 
 // `base_dir` resolves external buffers and images of .gltf files; a GLB carries its own. A file that requires an extension
@@ -297,7 +297,7 @@ struct ExportOptions {
     bool tangents = true;  // glTF: write TANGENT where a primitive has tangents; FBX consumers derive tangents themselves
     std::string_view generator = "JAGE";  // glTF: the asset's generator
     std::vector<std::string>* lost_clips = nullptr;  // glTF: gets the name of each clip that has a channel the file cannot carry
-    std::vector<std::string>* lost_shapes = nullptr;  // glTF: gets the name of each mesh with in-between shapes, of which the file carries the last
+    std::vector<std::string>* lost_shapes = nullptr;  // meshes whose shapes could not be exported
 };
 [[nodiscard]] std::vector<std::uint8_t> save_glb(const Model& m, const ExportOptions& o = {});
 [[nodiscard]] std::vector<std::uint8_t> save_fbx(const Model& m, const ExportOptions& o = {});

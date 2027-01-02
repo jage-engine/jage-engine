@@ -1433,6 +1433,11 @@ target frames. Zero gives the base, one gives the full target when its threshold
 is one. A channel with thresholds 0.5 and 1 at weight 0.75 mixes the two frames
 equally. Values outside the range extend the nearest segment.
 
+- Save a model with `jage model-export model.fbx --out model.glb` to keep its
+  in-between frames. JAGE writes one target per frame. The channel name and
+  thresholds travel in the mesh extras (chapter 10). On import the inspector
+  shows one slider per original channel and clips still drive it by name.
+  Without the frame table each target has its own slider.
 - Import a glTF or FBX model with shapes (chapter 10). Select its mesh or
   the character root. The inspector lists all channels below the selection.
   Drag a slider or click an in-between threshold to preview that weight in

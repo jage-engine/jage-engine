@@ -4745,6 +4745,12 @@ Tests (`renderer.runtime`): `a_mesh_and_material_code_names_unbound_bind_off_the
 
 ## Blend shapes before skinning
 
+A GLB saved by JAGE keeps each in-between frame as a target. Import groups
+the frames again by channel and threshold (chapter 10). The renderer uses
+the same interpolation before and after the round trip. The `renderer.runtime`
+test follows a vertex on a three-frame arc at weights 0, 0.25, 0.5, 0.75
+and 1, with a position tolerance of 0.00001 m.
+
 A mesh with targets binds through Renderer::bind_skin even without a skeleton.
 A morph-only binding leaves has_skin false. The first SkinnedMesh user
 loads the inverse binds, while static copies continue to ignore the pose.

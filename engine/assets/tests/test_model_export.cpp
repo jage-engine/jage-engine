@@ -658,7 +658,7 @@ JAGE_TEST(export_glb_clips, weight_curves_of_other_keys_and_interpolations_share
     a::Model back;
     std::string error;
     JAGE_CHECK(a::load_gltf(a::save_glb(src, {.lost_clips = &lost, .lost_shapes = &lost_shapes}), "", back, error) && back.issues.empty() && lost.empty());
-    JAGE_CHECK(lost_shapes == std::vector<std::string>{src.meshes[static_cast<std::size_t>(src.nodes[1].mesh)].name});
+    JAGE_CHECK(lost_shapes.empty());
     JAGE_CHECK(back.clips.size() == 1 && back.clips[0].channels.size() == 4);
     if (back.clips.size() != 1 || back.clips[0].channels.size() != 4) return;
     const auto at = [](const Channel& c, float t) {
@@ -685,4 +685,75 @@ JAGE_TEST(export_glb_clips, weight_curves_of_other_keys_and_interpolations_share
     }
     std::printf("    worst weight difference %.7f\n", static_cast<double>(worst));
     JAGE_CHECK(worst < 1e-5f);
+}
+
+JAGE_TEST(export_glb_clips, a_weight_track_finds_its_channel_after_a_three_frame_round_trip) {
+    auto src = greybox(true);
+    const auto mesh = static_cast<std::size_t>(src.nodes[1].mesh);
+    auto& frames = src.meshes[mesh].primitives[0].shapes;
+    frames = {{"Arc", 0.25f, 0.4f, {{0, {0.01f, 0.02f, 0}, {}, {}}}},
+              {"Arc", 0.5f, 0.4f, {{0, {0.03f, 0.03f, 0}, {}, {}}}},
+              {"Arc", 1, 0.4f, {{0, {0.06f, 0, 0}, {}, {}}}}};
+    a::AnimationChannel c;
+    c.node = 1;
+    c.path = a::AnimationChannel::Path::Weights;
+    c.shape = "Arc";
+    c.times = {0, 0.25f, 0.5f, 0.75f, 1};
+    c.values = c.times;
+    a::ClipData clip;
+    clip.name = "Sweep";
+    clip.duration = 1;
+    clip.channels.push_back(c);
+    src.clips.push_back(clip);
+    std::vector<std::string> lost;
+    auto bytes = a::save_glb(src, {.lost_shapes = &lost});
+    JAGE_CHECK(!bytes.empty() && bytes == a::save_glb(src) && lost.empty());
+    std::string error;
+    a::Model back;
+    JAGE_CHECK(a::load_gltf(bytes, "", back, error));
+    if (back.meshes.size() <= mesh || back.meshes[mesh].primitives.empty()) return;
+    const auto& got = back.meshes[mesh].primitives[0].shapes;
+    JAGE_CHECK(got.size() == frames.size());
+    for (std::size_t i = 0; i < std::min(got.size(), frames.size()); ++i) {
+        JAGE_CHECK(got[i].name == c.shape && got[i].threshold == frames[i].threshold && std::fabs(got[i].initial - 0.4f) < 1e-6f);
+        JAGE_CHECK(got[i].deltas.size() == 1 && dist3(got[i].deltas[0].position, frames[i].deltas[0].position) < 1e-6f);
+    }
+    JAGE_CHECK(back.clips.size() == 1 && back.clips[0].channels.size() == 1 && back.clips[0].channels[0].shape == c.shape && back.clips[0].channels[0].values == c.values);
+    const std::string tag = "jageShapeFrames";
+    auto key = std::search(bytes.begin(), bytes.end(), tag.begin(), tag.end());
+    JAGE_CHECK(key != bytes.end());
+    if (key == bytes.end()) return;
+    auto malformed = bytes;
+    const std::string field = "threshold";
+    auto where = std::search(malformed.begin(), malformed.end(), field.begin(), field.end());
+    JAGE_CHECK(where != malformed.end());
+    if (where == malformed.end()) return;
+    *where = 'x';
+    a::Model fallback;
+    JAGE_CHECK(a::load_gltf(malformed, "", fallback, error) && !fallback.issues.empty());
+    JAGE_CHECK(fallback.clips.size() == 1 && fallback.clips[0].channels.size() == 3);
+    *key = 'x';
+    a::Model plain;
+    JAGE_CHECK(a::load_gltf(bytes, "", plain, error) && plain.issues.empty());
+    JAGE_CHECK(plain.clips.size() == 1 && plain.clips[0].channels.size() == 3);
+    if (plain.clips.empty() || plain.clips[0].channels.size() != 3) return;
+    const auto& independent = plain.clips[0].channels;
+    JAGE_CHECK(independent[0].shape != independent[1].shape && independent[1].shape != independent[2].shape);
+    JAGE_CHECK(independent[0].values == std::vector<float>({0, 1, 0, 0, 0}));
+    JAGE_CHECK(independent[1].values == std::vector<float>({0, 0, 1, 0.5f, 0}));
+    JAGE_CHECK(independent[2].values == std::vector<float>({0, 0, 0, 0.5f, 1}));
+}
+
+JAGE_TEST(export_glb_round_trip, independent_targets_keep_their_import_bytes) {
+    auto src = greybox(true);
+    auto& frames = src.meshes[static_cast<std::size_t>(src.nodes[1].mesh)].primitives[0].shapes;
+    frames = {{"Up", 1, 0.25f, {{0, {0, 0.2f, 0}, {}, {}}}}, {"Down", 1, 0, {{0, {0, -0.3f, 0}, {}, {}}}}};
+    std::string error;
+    a::Model back;
+    JAGE_CHECK(a::load_gltf(a::save_glb(src), "", back, error));
+    const auto bytes = a::serialize_model(back);
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (const auto b : bytes) hash = (hash ^ b) * 1099511628211ULL;
+    JAGE_CHECK(bytes.size() == 9408 && hash == 0x2915ed31b3c847b5ULL);
+    std::printf("    independent targets %zu bytes, hash %016llx\n", bytes.size(), static_cast<unsigned long long>(hash));
 }
