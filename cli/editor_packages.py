@@ -89,11 +89,21 @@ with temp_dir("editor-packages") as work:
     fingerprint = json.loads(invoke("edit", "extension.keygen", "author=Garden Tools"))["fingerprint"]
     assert len(fingerprint) == 64
     native = root / "native.jageexport"
-    if len(sys.argv) == 4:
+    classes = dict(item.split("=", 1) for item in sys.argv[4:])
+    env.pop("JAGE_EXPORT_SIGNING_KEY", None)
+    if not any(classes.values()):
         invoke(*pack[:-1], "out=" + str(native))
         development = invoke("edit", "extension.install", *package, "archive=" + str(native))
         assert "development key" in development, development
         invoke("edit", "extension.remove", "name=beds")
+    else:
+        for access, configured in classes.items():
+            dest = root / (access + ".jageexport")
+            if configured:
+                invoke(*pack[:-1], "out=" + str(dest), "class=" + access, refusal="extension.keygen")
+            else:
+                invoke(*pack[:-1], "out=" + str(dest), "class=" + access)
+                invoke("edit", "extension.install", *package, "archive=" + str(dest), refusal="release or author key")
     pack.append("key=" + fingerprint)
     archive = Path(json.loads(invoke(*pack))["file"])
     other = root / "extra.dll"

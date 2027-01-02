@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "package_fixture.hpp"
+#include "../src/editor_code.hpp"
 #include "jage/assets/http.hpp"
 #include "jage/build/feed.hpp"
 #include "jage/core/json.hpp"
@@ -202,6 +203,13 @@ JAGE_TEST(panels, the_packages_page_offers_missing_editor_tools_by_name_and_purp
     JAGE_CHECK(click(view, "extension-install-beds") && s.background_running("editor-package"));
     s.finish_background();
     JAGE_CHECK(!s.extensions_allowed() && s.run("extension.required").value.find("missing")->as_string().contains("beds"));
+    auto& tool = ed::editor_code(s).installed.packages.emplace_back();
+    tool.name = "garden";
+    tool.version = "1.0.0";
+    tool.signing = "development";
+    JAGE_CHECK(text_at(page.rebuild(), "extension-version-garden").contains("development key"));
+    tool.signing = "author";
+    JAGE_CHECK(!text_at(page.rebuild(), "extension-version-garden").contains("development key"));
     s.frame_loop = false;
 }
 

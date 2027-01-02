@@ -531,7 +531,7 @@ public:
         for (const auto& tool : tools.packages) {
             if (tool.version.empty()) continue;
             auto& row = add_child(page, "VisualElement", "", "jage-row");
-            add_child(row, "Label", "", "jage-grow", tool.name + " " + tool.version +
+            add_child(row, "Label", "extension-version-" + tool.name, "jage-grow", tool.name + " " + tool.version +
                       (tool.signing == "development" ? " - signed with the development key" : "") + (tool.bytes.empty() ? " - reopen to use" : ""));
             auto& remove = add_child(row, "Button", "extension-remove-" + tool.name, "", "Remove");
             remove.on_click = [this, &s, name = tool.name](ui::Element&) {

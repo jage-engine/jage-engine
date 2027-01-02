@@ -312,6 +312,11 @@ bool read_signed_manifest(std::string_view text, std::string_view signature, std
         error = "the package's manifest of class " + m.access + " does not verify with the key of class " + m.access + ": it is signed with the key of class " + key.access;
         return false;
     }
+    if (m.kind == kKindEditor && key.development &&
+        (!std::string_view(JAGE_EXPORT_PUBLIC_KEY).empty() || !std::string_view(JAGE_EXPORT_LICENSED_KEY).empty())) {
+        error = "This engine requires an editor package signed with a release or author key.";
+        return false;
+    }
     if (author) {
         if (m.kind != kKindEditor || m.editor_author.empty()) { error = "expected a named editor package author"; return false; }
         m.editor_key = key.public_key;
