@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "jage/core/frame_thread.hpp"
 #include "jage/core/json.hpp"
 #include "jage/core/mcp_caller.hpp"
 #include "jage/core/profiler.hpp"
@@ -48,6 +49,7 @@
 #include "jage/test/timing.hpp"
 #include "jage/ui/text_layout.hpp"
 #include "pretended_debugger.hpp"
+#include "view_sources.hpp"
 
 namespace {
 namespace ed = jage::editor;
@@ -2893,6 +2895,44 @@ public sealed class Failed : EditorPanel {
     s.shutdown();
 }
 
+namespace {
+void live_model(ed::Session& s, ed::EditorApp& app, const std::string& source) {
+    auto& device = *app.host().device();
+    if (device.capabilities().backend == jage::rhi::Backend::Null) return;
+    auto& canvas = *app.host().renderer();
+    ed::EditorImageProvider images(s);
+    auto& views = images.views();
+    views.use_device(&device);
+    jage::ui::TextureRef ref;
+    JAGE_CHECK(images.resolve(source, ref, nullptr));
+    jage::ui::DrawList visible;
+    visible.image({0, 0, 320, 240}, ref, {1, 1, 1, 1});
+    const auto draw = [&] {
+        const jage::core::FrameThread thread("model preview");
+        views.begin_frame();
+        views.painted(app.main_window(), visible);
+        device.begin_frame();
+        canvas.begin_frame();
+        views.draw(canvas);
+        device.end_frame();
+    };
+    jage::core::reset_frame_load_waits();
+    const jage::test::HangDeadline deadline;
+    do {
+        draw();
+        if (views.texture(source).valid() && !views.stale(app.main_window())) break;
+        p::sleep_ns(1'000'000);
+    } while (deadline.open());
+    const auto texture = views.texture(source);
+    JAGE_CHECK(texture.valid() && !views.stale(app.main_window()) && images.take_pending().empty());
+    views.retain({}, &canvas);
+    JAGE_CHECK(!device.alive(texture));
+    const auto waits = jage::core::frame_load_waits();
+    if (waits.count) std::printf("    preview waited for %s\n", waits.longest.c_str());
+    JAGE_CHECK(waits.count == 0);
+}
+}  // namespace
+
 JAGE_TEST(script_extensions, a_drag_orbits_the_model_in_a_project_window_and_leaves_the_scene_alone) {
     if (!jage::test::require_csharp()) return;
     const jage::test::TempDir dir("model-preview", false);
@@ -2937,6 +2977,7 @@ public sealed class ModelStudio : EditorPanel {
     const auto* picture = doc.root().find("figure");
     JAGE_CHECK(picture && picture->attribute("src") == "panel:studio.model:figure");
     if (!picture) { std::printf("%s\n", j::write(read()).c_str()); return; }
+    live_model(s, app, picture->attribute("src"));
     const auto box = picture->box().world;
     JAGE_CHECK(box.width > 100 && std::abs(box.width * 0.75f - box.height) < 1);
     const auto mark = s.undo_mark();
@@ -2980,6 +3021,13 @@ public sealed class ModelStudio : EditorPanel {
     }
     JAGE_CHECK(turn(360, 100).ok && angle().find("yaw")->as_double() == 0 && angle().find("pitch")->as_double() == 85);
     JAGE_CHECK(!s.run("panel.orbit", args).ok);
+    ed::McpServer mcp(s);
+    const auto call = R"({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"panel.orbit","arguments":{"panel":"studio.model","preview":"figure","yaw":90,"pitch":12}}})";
+    JAGE_CHECK(mcp.handle(call).contains("\"isError\":false") && angle().find("yaw")->as_double() == 90);
+    doc.pointer_down({x, y, jage::ui::PointerButton::Left});
+    doc.pointer_cancel(0);
+    doc.pointer_move({x + 25, y + 10});
+    JAGE_CHECK(!doc.explicit_capture(0) && angle().find("yaw")->as_double() == 90);
     JAGE_CHECK(s.undo_mark() == mark && s.camera.yaw == camera.yaw && s.camera.pitch == camera.pitch);
     JAGE_CHECK(s.run("selection.set", obj({{"ids", j::Array{"aaaaab"}}})).ok && app.frame(0.016f));
     JAGE_CHECK(angle().find("message") && !turn(0, 0).ok);

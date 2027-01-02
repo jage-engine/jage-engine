@@ -57,7 +57,7 @@ bool ViewFrame::load(Session& session, std::span<const std::uint64_t> ids) const
         assets.ids.assign(ids.begin(), ids.end());
     }
     stream->register_graph_schemas();
-    stream->upload();
+    stream->upload(wait ? renderer::FrameTime{} : renderer::FrameTime{.left_ns = 2'000'000});
     assets.pending = stream->index_under_way() || stream->counters().replacing || !stream->ready(assets.group, renderer::LoadDetail::Whole);
     return !assets.pending;
 }

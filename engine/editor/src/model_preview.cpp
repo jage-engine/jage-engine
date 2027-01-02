@@ -2,6 +2,7 @@
 #include "model_preview.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 
@@ -16,12 +17,8 @@ namespace jage::editor {
 using core::json::Value;
 
 void ModelPreview::orbit(double horizontal, double elevation) {
-    horizontal = std::remainder(horizontal, 360.0);
-    elevation = std::clamp(elevation, 0.0, 85.0);
-    if (yaw == horizontal && pitch == elevation) return;
-    yaw = horizontal;
-    pitch = elevation;
-    ++info.revision;
+    yaw = std::remainder(horizontal, 360.0);
+    pitch = std::clamp(elevation, 0.0, 85.0);
 }
 
 void ModelPreview::describe(Value& out) const {
@@ -55,14 +52,11 @@ void bind(Session& s, EditorCode::Window& window, EditorCode::Window::Previews& 
             spec->set("message", "Choose an object with a MeshRenderer in the active scene.");
             model = {};
         }
-        const auto& before = view->model;
-        bool changed = model.mesh.id != before.mesh.id || renderer::material_count(model) != renderer::material_count(before);
-        for (std::size_t i = 0; !changed && i < renderer::material_count(model); ++i)
-            changed = renderer::material_of(model, i) != renderer::material_of(before, i);
-        if (changed) {
-            view->model = std::move(model);
-            ++view->info.revision;
-        }
+        auto revision = model.mesh.id;
+        for (std::size_t i = 0; i < renderer::material_count(model); ++i)
+            revision = core::hash_combine(revision, renderer::material_of(model, i));
+        view->info.revision = revision;
+        view->model = std::move(model);
     }
     for (auto& child : node.find("children")->as_array()) bind(s, window, old, child, enabled);
 }
@@ -83,11 +77,13 @@ ViewInfo describe(Session& s, std::string_view source, bool) {
     const auto* view = lookup(s, source);
     if (!view || !view->model.mesh.id) return {};
     auto info = view->info;
-    info.revision = core::hash_combine(info.revision, s.assets_written());
+    const auto angles = core::hash_combine(std::bit_cast<std::uint64_t>(view->yaw), std::bit_cast<std::uint64_t>(view->pitch));
+    info.revision = core::hash_combine(core::hash_combine(info.revision, angles), s.assets_written());
     return info;
 }
 
 struct Studio final : CommandState {
+    static constexpr float kFov = 34;
     ecs::World world;
     ecs::Entity object = world.create<Transform, MeshRenderer>();
     ecs::Entity camera = world.create<Transform, renderer::Camera>();
@@ -115,7 +111,7 @@ struct Studio final : CommandState {
         environment.ambient_equator_color = {0.13f, 0.15f, 0.21f, 1};
         environment.ambient_ground_color = {0.08f, 0.07f, 0.07f, 1};
         auto& eye = *world.get<renderer::Camera>(camera);
-        eye.fov = 34;
+        eye.fov = kFov;
         eye.clear_flags = renderer::CameraClearFlags::SolidColor;
         eye.clear_color = {0.15f, 0.20f, 0.27f, 1};
     }
@@ -147,7 +143,9 @@ struct Studio final : CommandState {
         constexpr float degrees = std::numbers::pi_v<float> / 180;
         const float pitch = static_cast<float>(view.pitch), yaw = static_cast<float>(view.yaw);
         const float up = std::sin(pitch * degrees), out = std::cos(pitch * degrees);
-        const float distance = std::max(centre * out + radius * up, radius / aspect) * 3.8f + radius * out + centre * up;
+        // Fit the bounding sphere at every angle so the orbit never zooms.
+        const float half_angle = std::atan(std::tan(kFov * degrees * 0.5f) * std::min(aspect, 1.0f));
+        const float distance = std::max(0.25f, 1.1f * std::hypot(centre, radius) / std::sin(half_angle));
         auto& eye = *world.get<Transform>(camera);
         eye.position = {std::sin(yaw * degrees) * out * distance, centre + up * distance, std::cos(yaw * degrees) * out * distance};
         eye.rotation = renderer::quat_from_euler_degrees(-pitch, yaw, 0);

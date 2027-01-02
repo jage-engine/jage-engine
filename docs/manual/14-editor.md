@@ -487,7 +487,7 @@ public override void Refresh()
     => preview.Entity = Selection.Count > 0 ? Selection[0] : "";
 ```
 
-Choose the object with the MeshRenderer in the active scene. The preview shows its mesh at rest with its material slots, centred on a ground plane with its own sun and ambient light. The scene's transforms, animation and scripts stay in the scene. An empty selection or an object without a mesh shows a hint.
+Choose the object with the MeshRenderer in the active scene. The preview shows its mesh at rest with its material slots, centred on a ground plane with its own sun and ambient light. The camera fits a sphere around the mesh so its distance stays constant during a drag. The scene's transforms, animation and scripts stay in the scene. An empty selection or an object without a mesh shows a hint.
 
 Drag with the left button to orbit. In a command button, the terminal or MCP, use `panel.orbit panel=studio.model preview=figure yaw=25 pitch=12` to set the starting view again. Yaw turns around the model in degrees from the positive Z axis. Pitch is the angle above the ground, limited to 0 through 85 degrees. The command returns both angles.
 
@@ -780,7 +780,7 @@ For a screenshot `frame.wait` asks for the finished model.
 A C# ModelPreview uses the same source mechanism with an Image named `panel:<panel id>:<preview name>`.
 A module can keep a `CommandState` of its own in `frame.state` for the lifetime of the view.
 For project meshes and materials, call `frame.load(s, ids)` with the complete span of asset ids on each
-prepare. Return null if it returns false. The editor tries again while the assets load beside the frames
+prepare. Return null if it returns false. The editor budgets two milliseconds per live upload step, tries again while the assets load beside the frames
 and releases the old set when the ids change. Include `s.assets_written()` in the revision to follow imports.
 After loading, check the mesh bounds before fitting the camera. A failed import also ends the wait.
 
