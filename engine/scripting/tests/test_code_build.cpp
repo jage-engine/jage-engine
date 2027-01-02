@@ -1024,6 +1024,7 @@ CODE_BUILD_CASE(editor_classes_report_the_constructor_rule_at_the_declaration, K
 [EditorExtension("Arg")] public class WithArg : EditorExtension { public WithArg(int n) {} }
 [InspectorSection(typeof(int))] public class PlainClass {}
 public class Container {
+    [GizmoDrawer(typeof(int))] public static void BadDrawer() {}
     [InspectorSection(typeof(int))] private class Hidden : InspectorSection {
         public override void Build(InspectorBuilder b) {}
     }
@@ -1032,6 +1033,7 @@ public class Container {
     CB_CHECK(timed_build(b, result, error) && result.editor_error.contains("Classes.cs(") && result.editor_error.contains("JAGE0028"));
     for (const char* name : {"AbstractTool", "WithArg", "PlainClass", "Hidden"}) CB_CHECK(result.editor_error.contains(name));
     CB_CHECK(result.editor_error.contains("JAGE0029") && result.editor_error.contains("nodot"));
+    CB_CHECK(result.editor_error.contains("JAGE0030") && result.editor_error.contains("BadDrawer"));
     CB_CHECK(!result.editor_error.contains("EditorEntries.g.cs"));
 }
 

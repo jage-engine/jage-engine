@@ -65,7 +65,7 @@ Vertex vsGizmo(uint id : SV_VertexID, uint primitive : SV_InstanceID) {
     if (i.flags.x == 0 || kind == 6 || (gPush.picking != 0 && (i.flags.y == 0 || p.meta.y == 0))) return o;
     // A selected marker sits on the panel's point grid along with the labels. Standalone pictures include it here.
     bool framed = kind == 4 && p.b.z == 0 && i.flags.z != 0 && (gPush.has & 4u) != 0;
-    if ((kind == 3 || framed) && gPush.picking == 0) return o;
+    if ((kind == 3 || kind >= 7 || framed) && gPush.picking == 0) return o;
     float3 a = viewPoint(i,p.a.xyz);
     float3 b = kind == 0 || kind == 1 ? viewPoint(i,p.b.xyz) : a;
     o.info = uint4(kind, asuint(p.b.w), i.flags.y, i.flags.z);
@@ -85,6 +85,7 @@ Vertex vsGizmo(uint id : SV_VertexID, uint primitive : SV_InstanceID) {
     float points = gPush.forward.w;
     float radius = p.a.w * 0.5;
     float extra = 0;
+    if (kind >= 7) radius = 7;
     if (kind == 2) { radius = 11; extra = float(p.meta.z); }
     if (kind == 3) { x += float2(6,-16)*points; y = x + float2(min(float(p.meta.w)*7,512),0)*points; radius = 8; }
     if (kind == 4 || kind == 5) {
@@ -181,7 +182,7 @@ float4 shade(Vertex v) {
     float groundZ = (gPush.has & 2u) != 0 ? bindless_texture(gPush.ground).Load(int3(int2(float2(px)*gPush.scale),0)).r : 0;
     if (groundZ > 0 && (sceneZ <= 0 || groundZ < sceneZ)) sceneZ = groundZ;
     if (sceneZ > 0 && z + gPush.depthOffset > sceneZ*1.01 + 0.05) {
-        bool marker = kind == 2 || kind == 4;
+        bool marker = kind == 2 || kind == 4 || kind >= 7;
         if (marker && v.info.w == 0) discard;
         if (!marker && gPush.picking != 0) discard;
         if (!marker) color.a *= 0.15;

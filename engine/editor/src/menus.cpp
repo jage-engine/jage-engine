@@ -1,5 +1,6 @@
 // The menu bar's rows, the refusals of their commands and the parameters a command asks for.
 #include "object_brush.hpp"
+#include "editor_code.hpp"
 #include "scene_tool.hpp"
 #include "jage/editor/edit_systems.hpp"
 #include "jage/editor/extensions.hpp"
@@ -189,7 +190,7 @@ constexpr MenuRow kRows[] = {
     {"View", "view.unlock_all"},
     {"View", ""},
     {"View/Draw Mode", "view.draw_mode", MenuList::DrawModes},
-    {"View", "view.overlays"},
+    {"View/Overlays", "view.overlays", MenuList::Gizmos},
     {"View", "view.light"},
     {"View", "view.brightness"},
     {"View/Effects", "view.effects", MenuList::None, "", "All Effects"},
@@ -546,6 +547,23 @@ struct Builder {
                 out.push_back(item("prefs.open", Value(Object{{"page", Value("tools")}}), s.ide == kOwnEditor ? "Other Program (" + editor_form(s.ide_search.own.program).name + ")..." : "Other Program...", kOwnEditor));
                 out.back().checked = s.ide == kOwnEditor;
                 break;
+            case MenuList::Gizmos: {
+                out.push_back(item("view.overlays", Value(Object{}), "Show Overlays"));
+                out.back().checked = s.overlays;
+                out.back().check = true;
+                for (const auto& row : editor_code(s).entries) {
+                    if (row.find("kind")->as_string() != "gizmo") continue;
+                    const auto& name = row.find("name")->as_string();
+                    const auto& state = row.find("state")->as_string();
+                    const bool on = state == "enabled";
+                    out.push_back(item(on ? "extension.disable" : "extension.enable", Value(Object{{"name", Value(name)}}), name, name));
+                    auto& m = out.back();
+                    m.check = true;
+                    m.checked = on;
+                    if (state == "faulted") { m.enabled = false; m.tooltip = "Fix the drawer and reload the scripts."; }
+                }
+                break;
+            }
             case MenuList::Systems: {
                 out.push_back(item("view.systems", Value(Object{{"on", Value(!s.edit_systems_on)}}), "Run the Project's Systems", "on"));
                 out.back().checked = s.edit_systems_on;

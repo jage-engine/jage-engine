@@ -16,7 +16,7 @@ namespace jage::editor {
 struct EditorCommand;
 
 // What a row stands for beside one command: a list of them, one per scene, panel, tool and so on.
-enum class MenuList : std::uint8_t { None, Scenes, Worlds, Panels, Tools, Guides, ScriptKinds, CodeEditors, Effects, Objects, Layouts, DrawModes, Systems, SceneTools };
+enum class MenuList : std::uint8_t { None, Scenes, Worlds, Panels, Tools, Guides, ScriptKinds, CodeEditors, Effects, Objects, Layouts, DrawModes, Systems, SceneTools, Gizmos };
 
 struct MenuRow {
     std::string_view menu;     // "File", a submenu as "File/Open Scene"

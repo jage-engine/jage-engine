@@ -2788,3 +2788,310 @@ public sealed class Failed : EditorPanel {
     }
     s.shutdown();
 }
+
+namespace {
+bool patrol_project(const std::string& root, std::string& error) {
+    if (!code_project(root, error)) return false;
+    JAGE_CHECK(p::create_directories(p::join(root, "editor")));
+    for (const auto* file : {"source/Patrol.cs", "editor/Guard.cs"}) {
+        std::string code;
+        JAGE_CHECK(p::read_text(p::join(JAGE_REPO_ROOT "/tests/testgame/gizmos", file), code) && p::write_text(p::join(root, file), code));
+    }
+    return true;
+}
+
+}  // namespace
+
+JAGE_TEST(gizmo_extensions, a_game_draws_its_patrol_in_the_scene_stream) {
+    const jage::test::TempDir dir("guard-gizmos", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!patrol_project(root, error)) return;
+    JAGE_CHECK(p::write_text(p::join(root, "source/Post.cs"), R"(using Jage;
+[Component("GuardPost")]
+public partial struct Post { public Vec3 half; public float offset; }
+)"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/Failures.cs"), R"(using Jage;
+using Jage.Editor;
+
+public static class Failures {
+    [GizmoDrawer(typeof(Post))]
+    public static void Bounds(GizmoChunk<Post> posts, GizmoWriter w) {
+        for (int i = 0; i < posts.Count; i++) if (w.Begin(i)) {
+            w.Box(nameof(Post.half), default, posts[i].half);
+            w.Axis(nameof(Post.offset), Vec3.Up, Vec3.Right, posts[i].offset);
+        }
+    }
+
+    [GizmoDrawer(typeof(Patrol), Volatile = true)]
+    public static void Broken(GizmoChunk<Patrol> guards, GizmoWriter w) {
+        if (w.Begin(0)) w.Line(Vec3.Zero, Vec3.Up);
+        throw new System.Exception("patrol drawer failed");
+    }
+
+    [GizmoDrawer(typeof(Patrol))]
+    public static void Slow(GizmoChunk<Patrol> guards, GizmoWriter w) {
+        if (w.Begin(0)) w.Line(Vec3.Zero, Vec3.Up);
+        System.Threading.Thread.Sleep(125);
+    }
+
+    [GizmoDrawer(typeof(Patrol), MaxDistance = 1)]
+    public static void Near(GizmoChunk<Patrol> guards, GizmoWriter w) {
+        if (!w.Begin(0)) return;
+        w.Icon(Vec3.Up, GizmoIcon.Camera);
+        w.Label(Vec3.Up, "Wächter");
+        w.Triangle(Vec3.Zero, Vec3.Up, Vec3.Right);
+        w.Arc(default, Vec3.Right, Vec3.Up, 0, 1, GizmoFill.Solid);
+        w.Box(default, Vec3.One, GizmoFill.Solid);
+        w.Cylinder(default, Vec3.Up, 1);
+        w.Capsule(default, Vec3.Up, 1);
+        w.Sphere(default, 1, GizmoFill.Solid);
+        if (!w.Mesh(stackalloc Vec3[] { default, Vec3.Up, Vec3.Right }, stackalloc int[] {0, 1, 2}) ||
+            w.Mesh(default, stackalloc int[] {0, 1, 2})) throw new System.Exception("bad triangle list");
+    }
+}
+)"));
+    ed::Session s;
+    s.install_console_sink();
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error));
+    const auto built = s.run("script.schemas");
+    if (!built.ok || !built.value.find("editor")) std::printf("%s %s\n", built.error.c_str(), j::write(built.value).c_str());
+    JAGE_CHECK(built.ok && built.value.find("editor") && s.open_scene("main", error));
+    if (!s.active() || !built.value.find("editor")) return;
+    auto& e = s.active()->doc->create("Lookout", {});
+    e.components["GuardPatrol"] = obj({{"range", j::Value(3)}, {"next", j::Value(j::Array{j::Value(2), j::Value(1), j::Value(0)})}});
+    e.components["GuardPost"] = obj({{"half", j::Value(j::Array{j::Value(1), j::Value(1), j::Value(1)})}, {"offset", j::Value(-2)}});
+    const auto id = e.id;
+    s.camera = {0, 0, 10, 0, 0, 10, 60};
+    const auto list = [&] {
+        auto result = s.run("gizmo.list", obj({{"type", j::Value("GuardPatrol")}, {"width", j::Value(800)}, {"height", j::Value(600)}}));
+        JAGE_CHECK(result.ok);
+        return j::write_line(result.value);
+    };
+    const auto path = list();
+    if (!path.contains("Guard.Path")) std::printf("    %s %s\n", path.c_str(), j::write(s.run("extension.list").value).c_str());
+    JAGE_CHECK(!path.contains("Failures.") && !list().contains("Failures."));
+    const auto report = j::write(s.run("extension.list").value);
+    JAGE_CHECK(report.contains("patrol drawer failed") && report.contains("exceeded 100 ms"));
+    JAGE_CHECK(console_count(s, "Failures.Slow stopped") == 1 && console_count(s, "Failures.Broken stopped") == 1);
+    JAGE_CHECK(path.contains("Guard.Path") && path.contains("\"pickable\":true") && !path.contains("Guard.Sight"));
+    s.select({id}, id);
+    const auto selected = list();
+    JAGE_CHECK(selected.contains("Lookout") && selected.contains("Wächter") && selected.contains("triangle") && selected.contains("icon"));
+    JAGE_CHECK(selected.contains("Guard.Sight:range") && selected.contains("Guard.Sight:next"));
+    ed::DockLayout layout;
+    const auto menu = ed::menu_items(s, layout, "View/Overlays", {});
+    JAGE_CHECK(std::ranges::any_of(menu, [](const auto& item) { return item.text == "Guard.Sight" && item.checked; }));
+    JAGE_CHECK(s.run("extension.disable", obj({{"name", j::Value("Guard.Sight")}})).ok);
+    JAGE_CHECK(!list().contains("Guard.Sight") && list().contains("Guard.Path"));
+    JAGE_CHECK(s.run("extension.enable", obj({{"name", j::Value("Guard.Sight")}})).ok && list().contains("Guard.Sight"));
+    s.snap.enabled = true;
+    s.snap.move = 0.5f;
+    const auto drag = [&](const char* binding, float from, float to, float y) {
+        auto screen = [&](float x) {
+            float px, py, depth;
+            const float at[3] = {x, y, 0};
+            JAGE_CHECK(ed::world_to_view(s.camera, 800, 600, at, px, py, depth));
+            return std::pair{j::Value(static_cast<double>(px)), j::Value(static_cast<double>(py))};
+        };
+        const auto press = screen(from), end = screen(to);
+        const auto handle = "field:" + id.str() + ":Failures.Bounds:" + binding;
+        const auto result = s.run("gizmo.drag", obj({{"handle", j::Value(handle)}, {"width", j::Value(800)}, {"height", j::Value(600)},
+                                      {"x0", press.first}, {"y0", press.second}, {"x", end.first}, {"y", end.second}}));
+        JAGE_CHECK(result.ok);
+        return result.value;
+    };
+    const auto box = drag("half:x-", -1, -1.6f, 0);
+    JAGE_CHECK(box.find("value") && box.find("value")->as_array()[0].as_double() == 1.5);
+    const auto axis = drag("offset", -2, -1.4f, 1);
+    JAGE_CHECK(axis.find("value") && axis.find("value")->as_double() == -1.5);
+    JAGE_CHECK(s.run("extension.trust", obj({{"allow", j::Value(false)}})).ok);
+    JAGE_CHECK(!s.extensions_allowed() && !list().contains("Guard."));
+}
+
+namespace {
+auto scene_files(const std::string& root) {
+    std::vector<std::pair<std::string, std::string>> files;
+    const auto scene = p::join(root, "scenes/main");
+    std::string text;
+    JAGE_CHECK(p::read_text(p::join(scene, "scene.json"), text));
+    files.emplace_back("scene.json", text);
+    std::vector<p::FileInfo> entries;
+    const auto objects = p::join(scene, "objects");
+    JAGE_CHECK(p::list_directory(objects, entries));
+    for (const auto& file : entries) if (file.name.ends_with(".json")) {
+        JAGE_CHECK(p::read_text(p::join(objects, file.name), text));
+        files.emplace_back(file.name, text);
+    }
+    std::ranges::sort(files);
+    return files;
+}
+
+void patrol_drag(bool flat) {
+    const jage::test::TempDir dir(flat ? "patrol-flat" : "patrol-space", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!patrol_project(root, error)) return;
+    std::vector<std::string> arguments;
+    decltype(scene_files(root)) expected;
+    {
+        ed::Session s;
+        s.autosave_enabled = false;
+        s.trust_on_open = true;
+        ed::EditorApp app(s, true);
+        if (!app.init(error) || !app.open_project(root, error)) { std::printf("    %s\n", error.c_str()); JAGE_CHECK(false); return; }
+        app.set_size(1280, 800);
+        s.jage_program = JAGE_CLI_BINARY;
+        auto built = s.run("script.schemas");
+        (void)frames_until_answered(app, s, built);
+        if (!built.ok || !jage::schema::find_type("GuardPatrol")) {
+            std::printf("    schemas %s %s\n", built.error.c_str(), j::write(built.value).c_str());
+            JAGE_CHECK(false);
+            return;
+        }
+        JAGE_CHECK(s.run("entity.create", obj({{"name", j::Value("Guard")}})).ok);
+        const auto id = s.primary();
+        const j::Value target(id.str());
+        if (!s.active()->doc->find(id)->components.contains("Transform"))
+            JAGE_CHECK(s.run("component.add", obj({{"id", target}, {"type", j::Value("Transform")}})).ok);
+        JAGE_CHECK(s.run("component.add", obj({{"id", target}, {"type", j::Value("GuardPatrol")}})).ok);
+        const auto set = [&](const char* name, const j::Value& v) {
+            JAGE_CHECK(s.run("property.set", obj({{"id", target}, {"type", j::Value("GuardPatrol")}, {"field", j::Value(name)}, {"value", v}})).ok);
+        };
+        set("range", j::Value(3));
+        set("next", j::Value(j::Array{j::Value(2), j::Value(1), j::Value(0)}));
+        s.select({id}, id);
+        s.tool = "select";
+        if (flat) JAGE_CHECK(s.run("view.2d", obj({{"on", j::Value(true)}})).ok);
+        s.camera.x = s.camera.y = 0;
+        s.camera.z = 10;
+        s.camera.pitch = s.camera.yaw = 0;
+        s.camera.fov = 60;
+        s.camera.ortho_size = 5;
+        s.snap.enabled = !flat;
+        s.snap.move = 0.5f;
+        s.snap.world = true;
+        s.snap.cell = flat;
+        s.snap.neighbour = s.snap.pixel = false;
+        JAGE_CHECK(s.save_all(error) && s.save_preferences(error));
+        JAGE_CHECK(app.frame(0.016f) && app.frame(0.016f));
+        const auto canvas = [&] { return app.main_window().doc->root().find("viewport-canvas"); };
+        JAGE_CHECK(canvas());
+        if (!canvas()) return;
+        const auto r = canvas()->box().world;
+        const auto project = [&](float x, float& px, float& py) {
+            const float world[3] = {x, flat ? 1.0f : 1.6f, 0};
+            float depth = 0;
+            JAGE_CHECK(ed::world_to_view(s.camera, r.width, r.height, world, px, py, depth));
+            px = std::round(px);
+            py = std::round(py);
+        };
+        float x0, y0, x, y;
+        project(flat ? 2 : 3, x0, y0);
+        project(flat ? 3.3f : 4.1f, x, y);
+        const auto num = [](float f) { return j::Value(static_cast<double>(f)); };
+        const auto pick = s.run("gizmo.pick", obj({{"x", num(x0)}, {"y", num(y0)}, {"width", num(r.width)}, {"height", num(r.height)}}));
+        if (!pick.ok || !pick.value.find("field")) {
+            std::printf("    pick at %.0f %.0f: %s %s\n", static_cast<double>(x0), static_cast<double>(y0), pick.error.c_str(), j::write(pick.value).c_str());
+            JAGE_CHECK(false);
+            return;
+        }
+        if (jage::test::require_native_backend("field handle ids")) {
+            auto& view = ed::scene_view(s);
+            const auto scale = view.scale();
+            view.set_size(static_cast<std::uint32_t>(r.width * scale), static_cast<std::uint32_t>(r.height * scale));
+            std::uint32_t width = 1, height = 1;
+            std::vector<std::uint32_t> ids;
+            JAGE_CHECK(view.read_ids(static_cast<std::uint32_t>(x0 * scale), static_cast<std::uint32_t>(y0 * scale), width, height, ids, error));
+            if (ids.empty() || (ids.front() >> 29) != 7)
+                std::printf("    pick at %d %d in %u x %u gave %x\n", static_cast<int>(x0), static_cast<int>(y0), view.width(), view.height(), ids.empty() ? 0u : ids.front());
+            JAGE_CHECK(!ids.empty() && (ids.front() >> 29) == 7 && !view.drawn_entities(ids).empty());
+        }
+        const auto field = flat ? "next" : "range";
+        JAGE_CHECK(pick.value.find("field")->as_string() == field);
+        const auto args = obj({{"handle", *pick.value.find("handle")}, {"x0", num(x0)}, {"y0", num(y0)},
+                               {"x", num(x)}, {"y", num(y)}, {"width", num(r.width)}, {"height", num(r.height)}});
+        for (const auto& [key, value] : args.as_object())
+            arguments.push_back(key + "=" + (value.type() == j::Type::String ? value.as_string() : std::to_string(value.as_double())));
+        const auto before = scene_files(root);
+        const auto mark = s.undo_mark();
+        const auto send = [&](const char* kind, float px) {
+            auto* c = canvas();
+            c->on_pointer(*c, jage::ui::PointerEventRef{kind, r.x + px, r.y + y0, 1, 0, 0, false, false, false});
+        };
+        send("move", x0);
+        send("down", x0);
+        send("move", (x0 + x) * 0.5f);
+        send("move", x);
+        send("up", x);
+        const auto* value = s.active()->doc->find(id)->components.at("GuardPatrol").find(field);
+        JAGE_CHECK(value && (flat ? value->as_array()[0].as_double() == 3 : value->as_double() == 4));
+        JAGE_CHECK(s.undo_mark() == mark + 1 && s.save_all(error));
+        expected = scene_files(root);
+        JAGE_CHECK(expected != before);
+        const auto undo = [&] {
+            JAGE_CHECK(s.run("edit.undo").ok && s.undo_mark() == mark && s.save_all(error));
+            JAGE_CHECK(scene_files(root) == before);
+        };
+        undo();
+        ed::McpServer mcp(s);
+        const auto call = R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"gizmo.drag","arguments":)" + j::write(args) + "}}";
+        const auto reply = mcp.handle(call);
+        if (!reply.contains(field)) std::printf("    MCP %s\n", reply.c_str());
+        JAGE_CHECK(reply.contains(field) && s.save_all(error) && scene_files(root) == expected);
+        undo();
+        JAGE_CHECK(s.save_preferences(error));
+    }
+    p::ProcessResult run;
+    std::vector<std::string_view> edit{"edit", "gizmo.drag", "--project", root, "--trust-extensions", "--scene", "main"};
+    for (const auto& arg : arguments) edit.push_back(arg);
+    const bool success = jage::test::run_process(JAGE_CLI_BINARY, edit, run, 0);
+    if (!success || scene_files(root) != expected) std::printf("    CLI %s %s\n", run.stdout_text.c_str(), run.stderr_text.c_str());
+    JAGE_CHECK(success && scene_files(root) == expected);
+}
+}  // namespace
+
+JAGE_TEST(scene_gizmos, bound_field_drags_save_the_same_scene_from_canvas_cli_and_mcp) {
+    patrol_drag(false);
+    patrol_drag(true);
+}
+
+JAGE_TEST(gizmo_extensions, a_patrol_remains_visible_on_every_frame_of_a_project_reload) {
+    const jage::test::TempDir dir("guard-reload", false);
+    const auto& root = dir.path();
+    std::string error;
+    if (!patrol_project(root, error)) return;
+    ed::Session s;
+    s.install_console_sink();
+    s.jage_program = JAGE_CLI_BINARY;
+    s.frame_loop = s.auto_compile_schemas = s.open_world_in_background = true;
+    s.trust_on_open = true;
+    JAGE_CHECK(s.open_project(root, error) && s.open_scene("main", error));
+    const auto loads = [&] {
+        const auto report = s.run("extension.list");
+        const auto& units = report.value.find("units")->as_array();
+        return units.empty() ? std::int64_t{} : units.front().find("loads")->as_int();
+    };
+    const auto until = [&](std::int64_t count) {
+        const jage::test::HangDeadline wait(90);
+        int frames = 0, missing = 0;
+        while (loads() < count && wait.open()) {
+            s.tick(0.016f);
+            if (count > 1 && !j::write(s.run("gizmo.list").value).contains("Guard.Path")) ++missing;
+            ++frames;
+            p::sleep_ns(5'000'000);
+        }
+        std::printf("    load %lld: %d frames, %d missing\n", static_cast<long long>(count), frames, missing);
+        return frames > 1 && missing == 0 && loads() == count;
+    };
+    JAGE_CHECK(until(1));
+    if (loads() != 1 || !s.active()) return;
+    auto& e = s.active()->doc->create("Lookout", {});
+    e.components["GuardPatrol"] = obj({{"range", j::Value(3)}, {"next", j::Value(j::Array{j::Value(2), j::Value(1), j::Value(0)})}});
+    s.select({e.id}, e.id);
+    JAGE_CHECK(j::write(s.run("gizmo.list").value).contains("Guard.Path"));
+    JAGE_CHECK(p::write_text(p::join(root, "editor/New.cs"), "public static class Another { public const int Value = 9; }"));
+    JAGE_CHECK(until(2));
+    s.wait_script_types();
+}

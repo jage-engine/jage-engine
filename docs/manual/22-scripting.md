@@ -1538,6 +1538,7 @@ The `scripting.diagnostic_ids` test matches every descriptor in `Jage.Analyzers`
 | JAGE0027 | error | invalid editor command name or signature. See [Editor commands in C#](14-editor.md#editor-commands-in-c) | `scripting.code_build` |
 | JAGE0028 | error | the editor cannot construct an extension, Inspector section or window (chapter 14, "Editor code") | `scripting.code_build` |
 | JAGE0029 | error | invalid project window id or corner. See [Project windows](14-editor.md#project-windows) | `scripting.code_build` |
+| JAGE0030 | error | invalid gizmo drawer signature, component, name or distance. See [Gizmos in C#](14-editor.md#gizmos-in-c) | `scripting.code_build` |
 
 #### Members that started at 0 before
 

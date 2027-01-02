@@ -947,6 +947,8 @@ float vertex_spread(const Camera& cam, float height) { return cam.orthographic ?
 
 // A drag in progress: what the entities were when it began, so every update applies the whole drag from there and merges into one step.
 struct DragState final : CommandState {
+    std::optional<FieldHandle> bound;
+    std::uint64_t opened = 0, revision = 0;
     GizmoHandle handle = GizmoHandle::None;
     float x0 = 0, y0 = 0, width = 0, height = 0;
     std::vector<std::array<float, 10>> written;  // each entity's Transform after this drag's last update
@@ -992,6 +994,11 @@ void warm_surface(Session& s, float width, float height, float x, float y) {
     view_ray(cam, width, height, x, y, eye, dir);
     SurfaceHit hit;
     (void)surface_ray(s, {eye[0], eye[1], eye[2]}, {dir[0], dir[1], dir[2]}, kRayReach, {}, hit, false);
+}
+
+void finish_field_drag(Session& s) {
+    auto& d = drag_state(s);
+    if (d.bound) d = DragState{};
 }
 
 bool drag_pending(Session& s) { return drag_state(s).pending; }
@@ -1770,6 +1777,68 @@ CommandResult start_component_drag(Session& s, DragState& d, const scene::Docume
     return component_update(s, d, x, y, false);
 }
 
+CommandResult drag_field(Session& s, DragState& d, const FieldHandle& bound, float w, float h,
+                         float x0, float y0, float x, float y, bool invert) {
+    const auto& p = bound.control;
+    const bool point = p.kind == GizmoKind::Point;
+    const bool merge = d.bound && d.bound->name == bound.name && d.opened == s.active()->opened && d.revision == s.active()->revision &&
+        d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h;
+    if (!merge) {
+        d = DragState{};
+        d.x0 = x0; d.y0 = y0; d.width = w; d.height = h;
+        d.bound = bound;
+        d.opened = s.active()->opened;
+        d.handle = point ? GizmoHandle::MoveView : GizmoHandle::MoveX;
+        const auto origin = bound.world.transform_point(p.a);
+        d.frame.origin[0] = origin.x; d.frame.origin[1] = origin.y; d.frame.origin[2] = origin.z;
+        d.frame.valid = true;
+        auto& start = d.starts.emplace_back();
+        start.id = bound.id;
+        start.world = v3(d.frame.origin);
+        for (int i = 0; i < 3; ++i) start.world_d[i] = static_cast<double>(d.frame.origin[i]);
+        d.pivot0_2d[0] = start.world_d[0];
+        d.pivot0_2d[1] = start.world_d[1];
+        if (!point) {
+            const auto v = bound.world.transform({p.c.x, p.c.y, p.c.z, 0});
+            const V3 axis = normalized(V3{v.x, v.y, v.z});
+            float eye[3], dir[3];
+            view_ray(effective_scene_camera(s, w, h), w, h, x0, y0, eye, dir);
+            if (length(cross(axis, v3(dir))) < 0.001f) {
+                d.bound.reset();
+                return CommandResult::fail("Turn the view to see the handle axis and check the object's scale.");
+            }
+            d.frame.axes[0][0] = axis.x; d.frame.axes[0][1] = axis.y; d.frame.axes[0][2] = axis.z;
+        }
+    }
+    Edit move;
+    std::string error;
+    if (!drag_edit(s, d, x, y, s.snap.enabled != invert, invert, s.snap.surface, move, error)) return CommandResult::fail(error);
+    if (s.camera.mode_2d) set_scene_2d_snap_guides(s, d.guides_2d);
+    const auto& initial = d.bound->control;
+    const auto world_delta = narrow(move.translate);
+    const auto delta = d.bound->world.inverse().transform({world_delta.x, world_delta.y, world_delta.z, 0});
+    const auto b = initial.b;
+    Value value;
+    if (point) {
+        value = array_of({b.x + delta.x, b.y + delta.y, b.z + delta.z});
+    } else {
+        const auto axis = initial.c;
+        const float amount = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
+        if (p.kind == GizmoKind::Box) {
+            float half[] = {b.x, b.y, b.z};
+            const int i = axis.x != 0 ? 0 : axis.y != 0 ? 1 : 2;
+            half[i] = std::max(0.0f, half[i] + amount);
+            value = array_of({half[0], half[1], half[2]});
+        } else value = Value(static_cast<double>(p.kind == GizmoKind::Radius ? std::max(0.0f, b.x + amount) : b.x + amount));
+    }
+    const DeferWorldRehomeScope defer_rehome(s, true);
+    const auto result = s.run("property.set", Value(Object{{"id", Value(bound.id.str())}, {"type", Value(bound.type)},
+                                  {"field", Value(bound.field)}, {"value", value}, {"merge", Value(merge)}}));
+    if (!result.ok) { d.bound.reset(); return result; }
+    d.revision = s.active()->revision;
+    return CommandResult::success(Value(Object{{"handle", Value(bound.name)}, {"field", Value(bound.field)}, {"value", std::move(value)}}));
+}
+
 CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     SceneView& view = scene_view(s);
     const float w = static_cast<float>(a.num("width", static_cast<double>(static_cast<float>(view.width()) / view.scale()))), h = static_cast<float>(a.num("height", static_cast<double>(static_cast<float>(view.height()) / view.scale())));
@@ -1777,6 +1846,12 @@ CommandResult gizmo_pick_command(Session& s, const CommandArgs& a) {
     const GizmoFrame f = gizmo_frame(s, w, h);
     const auto x = static_cast<float>(a.num("x")), y = static_cast<float>(a.num("y"));
     const GizmoHandle hit = f.valid ? gizmo_pick(s, f, w, h, x, y, static_cast<float>(a.num("tolerance", static_cast<double>(kGizmoTolerance)))) : GizmoHandle::None;
+    if (hit == GizmoHandle::None) {
+        if (const auto bound = field_handle_at(s, w, h, x, y)) {
+            return CommandResult::success(Value(Object{{"handle", Value(bound->name)}, {"entity", Value(bound->id.str())},
+                {"type", Value(bound->type)}, {"field", Value(bound->field)}, {"origin", array_of({bound->x, bound->y})}}));
+        }
+    }
     const auto miss = [&] {
         if (!f.valid) return CommandResult::fail("no gizmo here: pick a visible primitive or select an entity with a handle");
         float ox = 0, oy = 0;
@@ -1823,6 +1898,26 @@ CommandResult gizmo_drag_command(Session& s, const CommandArgs& a) {
     DragState& d = drag_state(s);
     GizmoHandle handle = GizmoHandle::None;
     const std::string name = a.str("handle");
+    if (name.starts_with("field:") || a.get("entity")) {
+        const auto id = scene::LocalId::parse(a.get("entity") ? a.str("entity") : name.substr(6, name.find(':', 6) - 6));
+        if (!id.valid() || !doc->find(id) || s.playing()) return CommandResult::fail("Select a field handle in the active scene.");
+        if (std::ranges::find(s.selection(), id) == s.selection().end()) s.select({id}, id);
+        const auto bound = field_handle_at(s, w, h, x0, y0, name);
+        if (!bound || bound->id != id) return CommandResult::fail("No editable field handle here. Check gizmo.list and View > Overlays.");
+        return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+    }
+    if (name.empty()) {
+        if (d.bound && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && s.active() &&
+            d.opened == s.active()->opened && d.revision == s.active()->revision) {
+            if (const auto bound = field_handle_at(s, w, h, x0, y0, d.bound->name))
+                return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+        }
+        if (const auto bound = field_handle_at(s, w, h, x0, y0)) {
+            if (gizmo_pick(s, gizmo_frame(s, w, h), w, h, x0, y0) == GizmoHandle::None)
+                return drag_field(s, d, *bound, w, h, x0, y0, x, y, a.flag("snap"));
+        }
+    }
+    finish_field_drag(s);
     if (!name.empty() && !parse_handle(name, handle)) return CommandResult::fail("unknown handle " + name);
     if (d.component) {
         if (d.doc == static_cast<const void*>(doc) && d.x0 == x0 && d.y0 == y0 && d.width == w && d.height == h && (handle == GizmoHandle::None || handle == d.handle) && component_continues(d, *doc))
@@ -2173,6 +2268,7 @@ constexpr CommandParam kGizmoPick[] = {{"x", "number", "viewport point from the 
 constexpr CommandParam kGizmoDrag[] = {{"x0", "number", "where the drag began, viewport points from the left", true}, {"y0", "number", "from the top", true},
     {"x", "number", "where the pointer is now", true}, {"y", "number", "", true}, {"handle", "string", "the handle (gizmo.pick's name); empty: the one at x0 y0", false},
     {"width", "number", "the viewport's width in points (the panel's)", false}, {"height", "number", "the viewport's height in points", false},
+    {"entity", "string", "select this entity to drag a bound field handle at x0 y0", false},
     {"snap", "bool", "inverts view.snap for this drag (Command or Ctrl held)", false}, {"symmetric", "bool", "rect handles resize about the centre (Alt held)", false},
     {"live", "bool", "a pointer still moving: meshes not read yet stand in by their bounds", false}};
 constexpr CommandParam kMove[] = {{"x", "number", "metres along the frame's x", false}, {"y", "number", "metres along y", false}, {"z", "number", "metres along z", false},
@@ -2192,7 +2288,7 @@ constexpr CommandParam kScale[] = {{"x", "number", "factor along the frame's x (
 }  // namespace
 
 JAGE_EDITOR_COMMAND("gizmo.pick", "Pick Gizmo Handle", "View", "", "the handle under a viewport point with its origin and world size, or the entity of a pickable Scene gizmo", kGizmoPick, &gizmo_pick_command, true, true, false, None);
-JAGE_EDITOR_COMMAND("gizmo.drag", "Drag Gizmo Handle", "View", "", "drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a zone handle sets the zone's size or radius, a portal edge the portal's size", kGizmoDrag, &gizmo_drag_command, true, true, false, None);
+JAGE_EDITOR_COMMAND("gizmo.drag", "Drag Gizmo Handle", "View", "", "drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a field handle sets its bound component property", kGizmoDrag, &gizmo_drag_command, true, true, false, None);
 JAGE_EDITOR_COMMAND("transform.move", "Move By", "Entity", "", "moves the entities by metres along the world or the primary's axes; one undo step", kMove, &transform_move, true, true, true, None);
 JAGE_EDITOR_COMMAND("transform.drop", "Drop to Ground", "Entity", "End", "sets the entities down onto the mesh, greybox, terrain, water or collider below them, optionally aligned to the surface normal; one undo step", kDropDown, &transform_drop, true, true, true, None);
 JAGE_EDITOR_COMMAND("transform.snap", "Snap to Grid", "Entity", "", "moves each entity to the nearest point of the world grid of the move step (view.snap); one undo step", kSnapToGrid, &transform_snap, true, true, true, None);

@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <limits>
 #include "jage/core/profiler.hpp"
+#include "jage/editor/gizmos.hpp"
 #include "jage/editor/prefab_ops.hpp"
+#include "jage/scripting/managed_call.hpp"
 #include "jage/platform/time.hpp"
 
 namespace jage::editor {
@@ -176,6 +178,73 @@ CommandResult EditorCode::invoke(Session& s, std::string_view action, Object arg
     return CommandResult::success(std::move(response));
 }
 
+struct EditorCode::Drawer {
+    struct Call {
+        const GizmoChunk* input;
+        GizmoWriter* output;
+        std::int32_t unit, slot;
+        std::int64_t calls = 0, ns = 0, bytes = 0;
+    };
+    static_assert(sizeof(Call) == 48 && offsetof(Call, calls) == 24);
+    using Draw = std::int32_t (*)(Call*);
+    Session& session;
+    std::string name, component;
+    Draw draw;
+    std::int32_t unit, slot;
+    bool failed = false;
+
+    static void run(const GizmoChunk& input, GizmoWriter& output) {
+        auto& self = *static_cast<Drawer*>(input.context);
+        auto& s = self.session;
+        auto& code = editor_code(s);
+        if (code.active != self.unit || !s.extensions_allowed() || s.edit_schemas().empty()) {
+            self.failed = true;
+            return;
+        }
+        const auto& unit = s.edit_schemas().front();
+        const scripting::UnitScope scope(0, platform::file_name(unit.path), unit.steps_owner);
+        Call call{&input, &output, self.unit, self.slot};
+        if (!scripting::managed_call(self.draw, &call)) {
+            self.failed = true;
+            (void)code.invoke(s, "reject", {{"name", Value(self.name)}, {"reason", Value("Drawer unavailable. Rebuild the editor project.")}});
+            return;
+        }
+        auto& row = code.entries[static_cast<std::size_t>(self.slot)];
+        *row.find("calls") = Value(call.calls);
+        *row.find("time_ns") = Value(call.ns);
+        *row.find("bytes") = Value(call.bytes);
+        count(row);
+    }
+};
+
+void EditorCode::update_drawers(Session& s) {
+    std::vector<std::shared_ptr<Drawer>> next;
+    std::vector<GizmoDrawer> registrations;
+    Drawer::Draw draw = nullptr;
+    auto layout = kGizmoLayout;
+    for (std::size_t i = 0; i < entries.size(); ++i) {
+        const auto& row = entries[i];
+        if (row.find("kind")->as_string() != "gizmo" || row.find("state")->as_string() != "enabled") continue;
+        layout = row.find("layout")->as_uint();
+        if (layout != kGizmoLayout) break;
+        if (!draw) {
+            std::int32_t result = 0;
+            std::string error;
+            const std::string_view bytes(reinterpret_cast<const char*>(&draw), sizeof(draw));
+            if (!scripting::clr_call(editor_assembly(), kHost, "ConnectGizmos", bytes, result, error) || !draw || result != 1) {
+                s.log(core::Severity::Error, "extension", "Cannot connect gizmo drawers. Rebuild the editor project. " + error);
+                return;
+            }
+        }
+        auto& d = *next.emplace_back(std::make_shared<Drawer>(s, row.find("name")->as_string(), row.find("target")->as_string(), draw, active, static_cast<std::int32_t>(i)));
+        registrations.push_back({d.name, d.component, Drawer::run, static_cast<float>(row.find("distance")->as_double()),
+                                 row.find("volatile")->as_bool(), loads, &d, &d.failed});
+    }
+    if (drawers.empty() && next.empty() && layout == kGizmoLayout) return;
+    if (set_gizmo_drawers(s, registrations, layout)) drawers = std::move(next);
+    else s.log(core::Severity::Error, "extension", "Cannot install the gizmo drawers. Check their names and rebuild with this editor.");
+}
+
 void Session::call_extensions(bool start) {
     if (editor_game_.empty() || edit_schemas_.empty() || edit_schemas_.front().clr <= 0) return;
     auto& code = editor_code(*this);
@@ -186,12 +255,14 @@ void Session::call_extensions(bool start) {
         ++code.loads;
         const auto result = code.invoke(*this, "start", {{"folder", Value(platform::absolute_path(project_folder()))}, {"disabled", Value(code.disabled)}});
         if (!result.ok) log(core::Severity::Error, "extension", result.error);
+        else code.update_drawers(*this);
     } else {
         const auto result = code.invoke(*this, "stop", {});
         if (!result.ok) log(core::Severity::Error, "extension", result.error);
         code.previous = std::exchange(code.active, 0);
         code.collected.reset();
         code.entries.clear();
+        code.update_drawers(*this);
         code.sections.clear();
         code.update_windows(*this);
         code.update_commands(*this);
@@ -232,6 +303,8 @@ CommandResult switch_extension(Session& s, const CommandArgs& a) {
     const auto result = code.invoke(s, enable ? "enable" : "disable", {{"name", Value(name)}});
     if (!result.ok) return result;
     if (changed) code.update_commands(s);
+    for (const auto& row : code.entries)
+        if (row.find("kind")->as_string() == "gizmo" && row.find("name")->as_string() == name) code.update_drawers(s);
     code.sections.erase(name);
     code.update_windows(s);
     std::erase_if(code.disabled, [&name](const Value& item) { return item.as_string() == name; });

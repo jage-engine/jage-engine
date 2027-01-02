@@ -24,6 +24,9 @@ struct EditorCode final : CommandState {
     std::vector<std::unique_ptr<Command>> commands;
     std::vector<EditorCommand> table;
     void update_commands(Session& s);
+    void update_drawers(Session& s);
+    struct Drawer;
+    std::vector<std::shared_ptr<Drawer>> drawers;
     struct Section {
         std::string scope;
         std::uint64_t opened = 0;

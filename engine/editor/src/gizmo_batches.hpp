@@ -59,9 +59,18 @@ struct GizmoRecorder {
              std::uint32_t first = 0, std::uint32_t size = 0);
 };
 
+struct FieldHandle {
+    std::string name, type, field;
+    scene::LocalId id;
+    scene::Mat4 world;
+    GizmoPrimitive control;
+    float x = 0, y = 0;
+};
+
 struct GizmoBatches {
     Camera camera;
     std::vector<GizmoBatch*> drawn;
+    std::vector<FieldHandle> handles;
     AudioOverlay audio;
     std::uint64_t rebuilds = 0, live_hash = 0;
     const GizmoPrimitive* outline = nullptr;
@@ -69,10 +78,12 @@ struct GizmoBatches {
 
 bool volatile_gizmos(Session& s);
 const GizmoBatches& collect_gizmos(Session& s, float width, float height, const Camera* from = nullptr);
+std::optional<FieldHandle> field_handle_at(Session& s, float width, float height, float x, float y, std::string_view name = {});
+void finish_field_drag(Session& s);
 void record_helpers(GizmoRecorder& record, bool& follows_camera);
 void record_brushes(GizmoRecorder& record);
 void record_components(GizmoRecorder& record, bool wires, const Camera& camera);
-void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels);
+void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels, std::string_view hot = {});
 void paint_light_controls(Session& s, ui::DrawList& out, const ui::Rect& rect);
 void paint_component_badge(ui::DrawList& out, const GizmoPrimitive& icon, float x, float y, bool selected);
 CommandResult pick_gizmo_beside(Session& s, float width, float height, float x, float y, CommandResult miss);

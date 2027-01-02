@@ -1,6 +1,7 @@
 #include "gizmo_batches.hpp"
 #include "in_document.hpp"
 #include "scene_2d_overlay.hpp"
+#include "scene_handles.hpp"
 #include "jage/editor/commands.hpp"
 
 #include <algorithm>
@@ -144,10 +145,11 @@ struct ChunkBatch : GizmoBatch {
             text.resize(w.used);
             if (!w.fits()) continue;
             for (const auto& p : primitives) {
-                if (p.row >= input.count || p.pickable > 1 || p.kind > GizmoKind::Diamond || !std::isfinite(p.width) || p.width <= 0 ||
+                if (p.row >= input.count || p.pickable > 1 || (p.kind == GizmoKind::Outline || p.kind > GizmoKind::Box) || !std::isfinite(p.width) || p.width <= 0 ||
                     !std::isfinite(squared(p.a) + squared(p.b) + squared(p.c)) ||
-                    (p.kind == GizmoKind::Label && (p.first > w.used || p.size > w.used - p.first || p.size == 0)) ||
-                    (p.kind == GizmoKind::Label && !core::valid_utf8(label(p))) ||
+                    ((p.kind == GizmoKind::Label || p.kind >= GizmoKind::Point) && (p.first > w.used || p.size > w.used - p.first || p.size == 0)) ||
+                    ((p.kind == GizmoKind::Label || p.kind >= GizmoKind::Point) && !core::valid_utf8(label(p))) ||
+                    (p.kind >= GizmoKind::Axis && std::abs(squared(p.c) - 1) > 0.001f) ||
                     ((p.kind == GizmoKind::Diamond || p.kind == GizmoKind::Marker) && (p.b.x < 0 || p.b.y < p.b.x)) ||
                     (p.kind == GizmoKind::Icon && (p.first == 0 || p.first > static_cast<std::uint32_t>(GizmoIcon::Effect)))) return false;
             }
@@ -180,6 +182,8 @@ struct GizmoState final : CommandState {
 };
 
 void run_drawer(Session& s, const scene::Document& doc, ecs::World& world, GizmoState& state, const GizmoDrawer& drawer, bool changed) {
+    if (drawer.failed && *drawer.failed) return;
+    const auto first = state.frame.drawn.size();
     auto& cache = state.caches[drawer.name];
     const auto type = core::fnv1a64(drawer.component);
     if (cache.world_id != world.id()) {
@@ -227,6 +231,11 @@ void run_drawer(Session& s, const scene::Document& doc, ecs::World& world, Gizmo
         if (rebuild) {
             const auto column = static_cast<std::size_t>(chunk.archetype->column_index(type));
             batch.invalid = !batch.build(drawer, {chunk.column_read(type), batch.flags.data(), chunk.count, chunk.archetype->columns()[column].size, drawer.context});
+            if (drawer.failed && *drawer.failed) {
+                state.frame.drawn.resize(first);
+                cache.chunks.clear();
+                return;
+            }
             if (batch.invalid) {
                 batch.primitives.clear();
                 batch.text.clear();
@@ -294,9 +303,48 @@ bool set_gizmo_drawers(Session& s, std::span<const GizmoDrawer> drawers, std::ui
 
 bool volatile_gizmos(Session& s) {
     if (!s.overlays) return false;
-    for (const auto& d : gizmo_drawers.all()) if (d.volatile_inputs) return true;
-    for (const auto& d : gizmo_state(s).unit_drawers) if (d.volatile_inputs) return true;
+    for (const auto& d : gizmo_drawers.all()) if (d.volatile_inputs && !(d.failed && *d.failed)) return true;
+    for (const auto& d : gizmo_state(s).unit_drawers) if (d.volatile_inputs && !(d.failed && *d.failed)) return true;
     return false;
+}
+
+namespace {
+std::string field_name(const GizmoBatch& batch, const GizmoPrimitive& p) {
+    std::string name = "field:" + batch.instances[p.row].id.str() + ":" + std::string(batch.drawer) + ":" + std::string(batch.label(p));
+    if (p.kind == GizmoKind::Box) {
+        name += p.c.x != 0 ? ":x" : p.c.y != 0 ? ":y" : ":z";
+        name += p.c.x + p.c.y + p.c.z > 0 ? "+" : "-";
+    }
+    return name;
+}
+
+bool sync_gizmos(Session& s, std::string& error) {
+    if (s.playing() || (scene_view(s).streamed() && s.in_edited_world(s.active()->name))) return true;
+    auto& mirror = edit_mirror(s);
+    if (!mirror.sync(error)) return false;
+    if (auto* world = mirror.world()) gizmo_state(s).transforms.update(*world);
+    return true;
+}
+}  // namespace
+
+std::optional<FieldHandle> field_handle_at(Session& s, float width, float height, float x, float y, std::string_view name) {
+    if (!s.overlays || !s.active() || s.playing() || s.selection().empty() || width <= 0 || height <= 0) return {};
+    auto& state = gizmo_state(s);
+    if (state.unit_drawers.empty() && gizmo_drawers.all().empty()) return {};
+    std::string error;
+    if (!s.in_window() && !sync_gizmos(s, error)) return {};
+    const auto& frame = collect_gizmos(s, width, height);
+    const FieldHandle* best = nullptr;
+    float distance = kSceneHandlePoints;
+    for (const auto& handle : frame.handles) {
+        if (!name.empty()) {
+            if (name == handle.name) return handle;
+            continue;
+        }
+        const float d = std::hypot(handle.x - x, handle.y - y);
+        if (d < distance || (!best && d == distance)) { best = &handle; distance = d; }
+    }
+    return best ? std::optional(*best) : std::nullopt;
 }
 
 const GizmoBatches& collect_gizmos(Session& s, float width, float height, const Camera* from) {
@@ -304,6 +352,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     auto& frame = state.frame;
     frame.camera = from ? *from : effective_scene_camera(s, width, height);
     frame.drawn.clear();
+    frame.handles.clear();
     frame.outline = nullptr;
     frame.live_hash = 0;
     ++state.serial;
@@ -391,6 +440,19 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     } else state.caches.clear();
     for (auto* batch : frame.drawn) {
         batch->cull(frame.camera, width, height);
+        if (!s.playing() && !s.selection().empty()) {
+            for (std::size_t n = batch->lines + batch->faces; n < batch->primitives.size(); ++n) {
+                const auto& p = batch->primitives[n];
+                if (p.kind < GizmoKind::Point) continue;
+                const auto& row = batch->instances[p.row];
+                if (!row.id.valid() || !row.visible || (row.flags & (GizmoSelected | GizmoLocked)) != GizmoSelected) continue;
+                const auto at = row.world.transform_point(p.a);
+                const float world[3] = {at.x, at.y, at.z};
+                float px, py, depth;
+                if (!world_to_view(frame.camera, width, height, world, px, py, depth)) continue;
+                frame.handles.push_back({field_name(*batch, p), std::string(row.type), std::string(batch->label(p)), row.id, row.world, p, px, py});
+            }
+        }
         if (!batch->transient || batch == &wires) continue;
         auto& hash = frame.live_hash;
         hash = core::xxh64(batch->primitives.data(), batch->primitives.size() * sizeof(GizmoPrimitive), hash);
@@ -405,7 +467,7 @@ const GizmoBatches& collect_gizmos(Session& s, float width, float height, const 
     return frame;
 }
 
-void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels) {
+void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bool gpu, std::vector<PlacedLabel>& labels, std::string_view hot) {
     if (rect.width <= 1 || rect.height <= 1) return;
     const auto& frame = collect_gizmos(s, rect.width, rect.height);
     AudioOverlay mix;
@@ -418,7 +480,7 @@ void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bo
         for (const auto& p : batch->primitives) {
             const auto& row = batch->instances[p.row];
             if (gpu && p.kind != GizmoKind::Label && !(p.kind == GizmoKind::Marker && p.b.z == 0 && (row.flags & GizmoSelected))) continue;
-            if (!row.visible || p.kind == GizmoKind::Outline) continue;
+            if (!row.visible || p.kind >= GizmoKind::Outline) continue;
             const auto project = [&](Point v, float& x, float& y, float& depth) {
                 const Point at = row.world.transform_point(v);
                 const float world[3] = {at.x, at.y, at.z};
@@ -461,6 +523,14 @@ void paint_gizmo_batches(Session& s, ui::DrawList& out, const ui::Rect& rect, bo
         return a.depth > b.depth;
     });
     for (const auto& b : badges) paint_component_badge(out, *b.icon, b.x, b.y, b.selected);
+    for (const auto& handle : frame.handles) {
+        const float x = rect.x + handle.x, y = rect.y + handle.y;
+        const bool lit = hot == handle.name;
+        const float r = lit ? 7 : 5;
+        const float diamond[] = {x-r,y, x,y-r, x+r,y, x,y+r};
+        out.polygon(diamond, lit ? ui::Color::rgba(1,0.9f,0.45f,1) : gizmo_color(handle.control.rgba));
+        out.polyline(diamond, 1.5f, ui::Color::rgba(0.08f,0.09f,0.12f,1), true);
+    }
     paint_light_controls(s, out, rect);
 }
 
@@ -480,15 +550,11 @@ CommandResult list_gizmos(Session& s, const CommandArgs& args) {
     if (!entity.empty() && (!id.valid() || !s.active()->doc->find(id))) return CommandResult::fail("Give the local id of an entity in this scene.");
     auto& view = scene_view(s);
     std::string error;
-    if (!s.playing() && (!view.streamed() || !s.in_edited_world(s.active()->name))) {
-        auto& mirror = edit_mirror(s);
-        if (!mirror.sync(error)) return CommandResult::fail(error);
-        if (auto* world = mirror.world()) gizmo_state(s).transforms.update(*world);
-    }
+    if (!sync_gizmos(s, error)) return CommandResult::fail(error);
     std::uint64_t w = 0, h = 0;
     if (!args.whole("width", view.width(), 8, 8192, w, error) || !args.whole("height", view.height(), 8, 8192, h, error)) return CommandResult::fail(error);
     const auto& frame = collect_gizmos(s, static_cast<float>(w)/view.scale(), static_cast<float>(h)/view.scale());
-    constexpr const char* names[] = {"line", "triangle", "icon", "label", "marker", "diamond", "outline"};
+    constexpr const char* names[] = {"line", "triangle", "icon", "label", "marker", "diamond", "outline", "point", "axis", "radius", "box"};
     Array rows;
     for (const auto* batch : frame.drawn) for (const auto& p : batch->primitives) {
         const auto& row = batch->instances[p.row];
@@ -500,7 +566,13 @@ CommandResult list_gizmos(Session& s, const CommandArgs& args) {
         item.emplace_back("drawer", std::string(batch->drawer));
         item.emplace_back("kind", names[static_cast<std::uint32_t>(p.kind)]);
         item.emplace_back("selected", (row.flags & GizmoSelected) != 0);
-        item.emplace_back("pickable", p.pickable != 0 && (row.flags & GizmoLocked) == 0);
+        if (p.kind >= GizmoKind::Point) {
+            if (s.playing() || !row.id.valid() || (row.flags & (GizmoSelected | GizmoLocked)) != GizmoSelected) continue;
+            item.emplace_back("handle", field_name(*batch, p));
+            item.emplace_back("field", std::string(batch->label(p)));
+            item.emplace_back("axis", point_value(p.c));
+        }
+        item.emplace_back("pickable", (p.kind >= GizmoKind::Point || p.pickable != 0) && (row.flags & GizmoLocked) == 0);
         item.emplace_back("rgba", static_cast<double>(p.rgba));
         item.emplace_back("width", static_cast<double>(p.width));
         if (p.kind != GizmoKind::Outline) item.emplace_back("a", point_value(row.world.transform_point(p.a)));

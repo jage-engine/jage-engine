@@ -600,7 +600,7 @@ public:
         if (road_window::state(s).drag.active) return true;
         const TerrainEditing* t = scene_view(s).terrain_editing();
         const ObjectBrush* brush = find_object_brush(s);
-        return scene_gizmo_dragging(s) || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking());
+        return !field_drag_.empty() || scene_gizmo_dragging(s) || (t != nullptr && (t->dragging() || terrain_brush(s).outline.pressed || terrain_brush(s).copy.handle != GizmoHandle::None)) || spline_tool_dragging(s) || scene_tools(s).stroking() || (brush != nullptr && brush->stroking());
     }
     // A streamed world with nothing around the camera and nothing on its way says so, with the way back; a second of it, so loading and a fast flight show nothing.
     void show_nothing(Session& s, ui::Element& root, float dt) {
@@ -1412,7 +1412,7 @@ private:
         }
         if (scene) view.set_overlay(std::move(marks), view.width(), view.height());
         paint_scene_2d_overlay(s, out, r);
-        paint_gizmo_batches(s, out, r, scene, zone_tags_);
+        paint_gizmo_batches(s, out, r, scene, zone_tags_, field_drag_.empty() ? field_hot_ : field_drag_);
         paint_gizmo(s, gizmo_frame(s, r.width, r.height, gizmo_handle_ != GizmoHandle::None), out, r, gizmo_handle_ != GizmoHandle::None ? gizmo_handle_ : hot_);
         if (view.vertex_snap || gizmo_handle_ == GizmoHandle::Vertex) paint_vertices(s, out, pr, r);
         if (s.tool == "spline") paint_spline_tool(s, out, r);
@@ -2437,6 +2437,22 @@ private:
         const ui::Rect r = e.box().world;
         SceneView& view = scene_view(s);
         // a press that ends without its release (the canvas left the window, the window lost focus): the drag ends and picks nothing
+        if (!field_drag_.empty()) {
+            if (ev.kind == "up" && ev.button != 1) return;
+            if (ev.kind == "down") return;
+            if (ev.kind == "escape" || ev.kind == "cancel" || ev.kind == "up") {
+                field_drag_.clear();
+                finish_field_drag(s);
+                if (ev.kind == "up") {
+                    view.drag_held = drag_ = gizmo_dragged_ = false;
+                    s.set_pointer_drag_active(false);
+                    clear_scene_2d_snap_guides(s);
+                    s.flush_world_rehome(true);
+                    e.mark_paint_dirty();
+                    return;
+                }
+            }
+        }
         if (ev.kind == "escape") {
             view.drag_held = false;
             s.set_pointer_drag_active(false);
@@ -2543,6 +2559,15 @@ private:
             if (ev.button == 1) {
                 // a gizmo handle first (Alt on a handle drags copies); a CSG brush's body drags with the grid snapping of chapter 34
                 gizmo_handle_ = view.vertex_snap && !s.selection().empty() ? GizmoHandle::Vertex : gizmo_pick(s, gizmo_frame(s, r.width, r.height), r.width, r.height, ev.x - r.x, ev.y - r.y);
+                if (gizmo_handle_ == GizmoHandle::None && !ev.alt && s.tool != "hand") {
+                    if (const auto bound = field_handle_at(s, r.width, r.height, ev.x - r.x, ev.y - r.y)) {
+                        finish_field_drag(s);
+                        field_drag_ = bound->name;
+                        view.drag_held = true;
+                        e.mark_paint_dirty();
+                        return;
+                    }
+                }
                 if (gizmo_handle_ == GizmoHandle::None && !ev.alt && s.tool != "hand" && scene_gizmo_pointer_down(s, r, ev.x, ev.y)) { view.drag_held = true; e.mark_paint_dirty(); return; }
                 duplicate_on_drag_ = ev.alt && gizmo_handle_ != GizmoHandle::None && !component_handle(gizmo_handle_);
                 if (gizmo_handle_ == GizmoHandle::None && !ev.alt && (s.tool == "move" || s.tool == "scale")) {
@@ -2663,7 +2688,11 @@ private:
             if (view.vertex_snap) e.mark_paint_dirty();
             // the handle under the pointer lights up
             const GizmoHandle hot = gizmo_pick(s, gizmo_frame(s, r.width, r.height), r.width, r.height, ev.x - r.x, ev.y - r.y);
-            const bool light_hot_changed = scene_gizmo_hover(s, r, ev.x, ev.y, hot == GizmoHandle::None && s.tool != "hand");
+            std::string field;
+            if (hot == GizmoHandle::None && s.tool != "hand")
+                if (const auto bound = field_handle_at(s, r.width, r.height, ev.x - r.x, ev.y - r.y)) field = bound->name;
+            if (field_hot_ != field) { field_hot_ = std::move(field); e.mark_paint_dirty(); }
+            const bool light_hot_changed = scene_gizmo_hover(s, r, ev.x, ev.y, field_hot_.empty() && hot == GizmoHandle::None && s.tool != "hand");
             if (hot != hot_ || light_hot_changed) { hot_ = hot; e.mark_paint_dirty(); }
             return;
         }
@@ -2677,7 +2706,8 @@ private:
                 return;
             }
             if (scene_gizmo_dragging(s)) { if (moved_) (void)scene_gizmo_pointer_drag(s, r, ev.x, ev.y); e.mark_paint_dirty(); return; }
-            if (gizmo_handle_ != GizmoHandle::None) {
+            if (!field_drag_.empty() && !moved_) return;
+            if (gizmo_handle_ != GizmoHandle::None || !field_drag_.empty()) {
                 if (duplicate_on_drag_ && !moved_) return;
                 if (duplicate_on_drag_) { duplicate_on_drag_ = false; if (!s.run("entity.duplicate").ok) { gizmo_handle_ = GizmoHandle::None; return; } }
                 gizmo_dragged_ = true;
@@ -2771,7 +2801,7 @@ private:
     TerrainPoint outline_from_;
     // The gizmo's drag from where the press began to a window point; `live` while the pointer may still move.
     void drag_gizmo(Session& s, const ui::Rect& r, float x, float y, bool live) {
-        (void)s.run("gizmo.drag", obj({{"handle", Value(handle_name(gizmo_handle_))}, {"x0", Value(static_cast<double>(down_x_ - r.x))}, {"y0", Value(static_cast<double>(down_y_ - r.y))},
+        (void)s.run("gizmo.drag", obj({{"handle", Value(field_drag_.empty() ? handle_name(gizmo_handle_) : std::string_view(field_drag_))}, {"x0", Value(static_cast<double>(down_x_ - r.x))}, {"y0", Value(static_cast<double>(down_y_ - r.y))},
             {"x", Value(static_cast<double>(x - r.x))}, {"y", Value(static_cast<double>(y - r.y))}, {"width", Value(static_cast<double>(r.width))}, {"height", Value(static_cast<double>(r.height))},
             {"snap", Value(down_toggle_)}, {"symmetric", Value(down_shift_)}, {"live", Value(live)}}));
     }
@@ -2845,6 +2875,7 @@ private:
     bool down_shift_ = false, down_toggle_ = false, down_alt_ = false;
     SceneDrop drop_;
     bool duplicate_on_drag_ = false;  // an Alt press on a gizmo handle: the drag's first move duplicates the selection
+    std::string field_hot_, field_drag_;
     GizmoHandle gizmo_handle_ = GizmoHandle::None, hot_ = GizmoHandle::None;  // the handle dragged, the handle under the pointer
     std::vector<PlacedLabel> zone_tags_, shown_tags_;             // the zone names the last paint placed, and those the tags show
     std::uint64_t audio_seen_ = 0;

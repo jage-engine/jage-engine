@@ -26,6 +26,8 @@ namespace Jage.Analyzers
                                   Method: (IMethodSymbol)c.TargetSymbol));
             var panels = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.EditorPanelAttribute", static (_, _) => true,
                 static (c, _) => (Type: (INamedTypeSymbol)c.TargetSymbol, Args: c.Attributes[0].ConstructorArguments));
+            var drawers = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.GizmoDrawerAttribute", static (_, _) => true,
+                static (c, _) => (Method: (IMethodSymbol)c.TargetSymbol, Attribute: c.Attributes[0]));
             var inspectors = context.SyntaxProvider.ForAttributeWithMetadataName("Jage.Editor.InspectorSectionAttribute", static (_, _) => true,
                 static (c, _) => c.Attributes.Select(a => (Class: (INamedTypeSymbol)c.TargetSymbol, Target: a.ConstructorArguments.FirstOrDefault().Value as INamedTypeSymbol)).ToImmutableArray());
             var folder = context.AdditionalTextsProvider.Where(static t => t.Path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
@@ -35,7 +37,7 @@ namespace Jage.Analyzers
                     (Path: Path.GetRelativePath(item.Right.FirstOrDefault() ?? Path.GetDirectoryName(item.Left.Path)!, item.Left.Path).Replace('\\', '/'),
                      Text: item.Left.GetText(token)?.ToString() ?? ""));
             var entries = classes.Collect().Combine(commands.Collect()).Combine(inspectors.Collect().Combine(sheets.Collect()));
-            context.RegisterSourceOutput(entries.Combine(editor).Combine(panels.Collect()), static (spc, all) =>
+            context.RegisterSourceOutput(entries.Combine(drawers.Collect()).Combine(editor).Combine(panels.Collect()), static (spc, all) =>
             {
                 var input = all.Left;
                 if (!input.Right) return;
@@ -50,15 +52,16 @@ namespace Jage.Analyzers
                                 var entries = (global::Jage.Editor.EditorRegistration)table;
 
                     """);
+                var (registered, gizmos) = input.Left;
                 var names = new HashSet<string>(StringComparer.Ordinal);
-                foreach (var item in input.Left.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type.ToDisplayString(), StringComparer.Ordinal))
+                foreach (var item in registered.Left.Left.OrderBy(e => e.Name, StringComparer.Ordinal).ThenBy(e => e.Type.ToDisplayString(), StringComparer.Ordinal))
                 {
                     if (!Constructible(spc, item.Type, "EditorExtension")) continue;
                     names.Add(item.Name);
                     code.Append("            entries.Add(").Append(SymbolDisplay.FormatLiteral(item.Name, true))
                         .Append(", static () => new ").Append(item.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("());");
                 }
-                foreach (var item in input.Left.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
+                foreach (var item in registered.Left.Right.OrderBy(e => e.Name, StringComparer.Ordinal))
                     Command(spc, code, names, item.Name, item.Title, item.Method);
                 foreach (var (type, args) in all.Right.OrderBy(p => p.Type.ToDisplayString(), StringComparer.Ordinal))
                 {
@@ -76,7 +79,9 @@ namespace Jage.Analyzers
                         .Append(", (global::Jage.Editor.PanelCorner)").Append(corner).Append(", static () => new ")
                         .Append(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("());");
                 }
-                foreach (var group in input.Left.Right.Left.OrderBy(g => g[0].Class.ToDisplayString(), StringComparer.Ordinal))
+                foreach (var (method, attr) in gizmos.OrderBy(g => g.Method.ToDisplayString(), StringComparer.Ordinal))
+                    Drawer(spc, code, names, method, attr);
+                foreach (var group in registered.Right.Left.OrderBy(g => g[0].Class.ToDisplayString(), StringComparer.Ordinal))
                 {
                     if (!Constructible(spc, group[0].Class, "InspectorSection")) continue;
                     foreach (var (type, target) in group)
@@ -91,7 +96,7 @@ namespace Jage.Analyzers
                             .Append(type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).AppendLine("());");
                     }
                 }
-                foreach (var (path, text) in input.Left.Right.Right.OrderBy(t => t.Path, StringComparer.Ordinal))
+                foreach (var (path, text) in registered.Right.Right.OrderBy(t => t.Path, StringComparer.Ordinal))
                     code.Append("            entries.AddStyleSheet(").Append(SymbolDisplay.FormatLiteral(path, true)).Append(", ")
                         .Append(SymbolDisplay.FormatLiteral(text, true)).AppendLine(");");
                 code.AppendLine("        }").AppendLine("    }").AppendLine("}");
@@ -121,6 +126,36 @@ namespace Jage.Analyzers
         private static bool ValidName(string name) =>
             name.Length <= 128 && name.Contains('.') && !name.StartsWith("cli.", StringComparison.Ordinal) &&
             name.Split('.').All(p => p.Length != 0 && p.All(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '-'));
+
+        private static readonly DiagnosticDescriptor GizmoSignature = new("JAGE0030", "Invalid gizmo drawer",
+            "Gizmo drawer '{0}': {1}", "Jage.Correctness", DiagnosticSeverity.Error, true);
+
+        private static void Drawer(SourceProductionContext spc, StringBuilder code, HashSet<string> names, IMethodSymbol method, AttributeData attr)
+        {
+            string name = method.ContainingType.ToDisplayString() + "." + method.Name;
+            void Error(string why) => spc.ReportDiagnostic(Diagnostic.Create(GizmoSignature, method.Locations[0], name, why));
+            if (attr.ConstructorArguments.FirstOrDefault().Value is not INamedTypeSymbol target || !target.IsUnmanagedType ||
+                !method.IsStatic || !method.ReturnsVoid || method.IsGenericMethod || method.IsAsync || method.MethodKind != MethodKind.Ordinary ||
+                method.DeclaredAccessibility is not (Accessibility.Public or Accessibility.Internal) || method.Parameters.Length != 2 ||
+                method.Parameters[0].Type is not INamedTypeSymbol column || column.OriginalDefinition.ToDisplayString() != "Jage.Editor.GizmoChunk<T>" ||
+                !SymbolEqualityComparer.Default.Equals(column.TypeArguments[0], target) || method.Parameters[1].Type.ToDisplayString() != "Jage.Editor.GizmoWriter" ||
+                method.Parameters.Any(p => p.RefKind != RefKind.None || p.IsOptional))
+            {
+                Error("use public static void Draw(GizmoChunk<T> rows, GizmoWriter writer) with the component T of the attribute");
+                return;
+            }
+            var schema = target.GetAttributes().FirstOrDefault(a => a.AttributeClass?.ToDisplayString() is "Jage.ComponentAttribute" or "Jage.SchemaAttribute");
+            if (schema == null || !names.Add(name)) { Error("choose a component and a unique method name"); return; }
+            string component = schema.ConstructorArguments.FirstOrDefault().Value as string ?? "";
+            object? Option(string key) => attr.NamedArguments.FirstOrDefault(a => a.Key == key).Value.Value;
+            float distance = Option("MaxDistance") is float value ? value : 100;
+            if (!float.IsFinite(distance) || distance < 0) { Error("MaxDistance must be finite and at least zero"); return; }
+            code.Append("            entries.AddGizmo<").Append(target.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">(")
+                .Append(SymbolDisplay.FormatLiteral(name, true)).Append(", ").Append(SymbolDisplay.FormatLiteral(component.Length == 0 ? target.Name : component, true))
+                .Append(Option("SelectedOnly") is true ? ", true, " : ", false, ").Append(distance.ToString("R", System.Globalization.CultureInfo.InvariantCulture))
+                .Append(Option("Volatile") is true ? "f, true, " : "f, false, ").Append("0xdcb597f0886b9dccUL, ")
+                .Append(method.ContainingType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(".@").Append(method.Name).AppendLine(");");
+        }
 
         private static readonly DiagnosticDescriptor Signature = new("JAGE0027", "Invalid editor command",
             "Editor command '{0}': {1}", "Jage.Correctness", DiagnosticSeverity.Error, true);

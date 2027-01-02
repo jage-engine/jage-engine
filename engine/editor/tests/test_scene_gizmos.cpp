@@ -14,6 +14,7 @@
 #include "jage/editor/edit_marks.hpp"
 #include "jage/platform/time.hpp"
 #include "jage/test/timing.hpp"
+#include "jage/test/csharp.hpp"
 #include "jage/editor/gizmos.hpp"
 #include "jage/renderer/test_scene.hpp"
 #include "jage/test/reference.hpp"
@@ -59,8 +60,9 @@ struct GizmoFixture {
     std::string dir;
     ed::Session s;
 
-    explicit GizmoFixture(const char* tag) : dir_owner(std::string("scene-gizmos-") + tag, false), dir(dir_owner.path()) {
+    explicit GizmoFixture(const char* tag, bool trust = false) : dir_owner(std::string("scene-gizmos-") + tag, false), dir(dir_owner.path()) {
         std::string error;
+        s.trust_on_open = trust;
         JAGE_CHECK(sc::Project::create(dir, "Gizmos", error) && s.open_project(dir, error) && s.open_scene("main", error) != nullptr);
         s.autosave_enabled = false;
         JAGE_CHECK(s.run("view.camera", obj({
@@ -867,8 +869,34 @@ JAGE_TEST(scene_gizmos, built_in_badges_range_wires_and_the_selection_share_the_
     }
 }
 
-JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
-    GizmoFixture f("many");
+namespace {
+void measure_boxes(bool managed) {
+    if (managed && !jage::test::require_csharp()) return;
+    GizmoFixture f(managed ? "many-csharp" : "many", managed);
+    if (managed) {
+        JAGE_CHECK(p::create_directories(p::join(f.dir, "source")) && p::create_directories(p::join(f.dir, "editor")));
+        JAGE_CHECK(p::write_text(p::join(f.dir, "source/Game.cs"), R"(using Jage;
+[assembly: Game(typeof(GameCode))]
+public sealed class GameCode : IGame { public void Setup(GameSetup game) {} }
+)"));
+        JAGE_CHECK(p::write_text(p::join(f.dir, "editor/Boxes.cs"), R"(using Jage;
+using Jage.Editor;
+using Jage.Components;
+public static class Boxes {
+    [GizmoDrawer(typeof(Enabled))]
+    public static void Wire(GizmoChunk<Enabled> rows, GizmoWriter w) {
+        for (int i = 0; i < rows.Count; ++i)
+            if (w.Begin(i)) w.Box(Vec3.Zero, new Vec3(0.17f, 0.17f, 0.17f));
+    }
+}
+)"));
+        const auto built = f.s.run("script.schemas");
+        if (!built.ok || !built.value.find("editor")) {
+            std::printf("    %s %s\n", built.error.c_str(), j::write(built.value).c_str());
+            JAGE_CHECK(false);
+            return;
+        }
+    }
     ed::set_scene_gizmo_icons_visible(f.s, false);
     f.s.camera = {0, 0, 60, 0, 0, 60, 60};
     auto& mirror = ed::edit_mirror(f.s);
@@ -891,18 +919,31 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
             w.box({}, {0.17f, 0.17f, 0.17f});
         }
     }, 100, false, 1, &calls}};
-    JAGE_CHECK(ed::set_gizmo_drawers(f.s, drawers));
+    const auto toggle = [&](bool on) {
+        if (managed) return f.s.run(on ? "extension.enable" : "extension.disable", obj({{"name", j::Value("Boxes.Wire")}})).ok;
+        return ed::set_gizmo_drawers(f.s, on ? std::span<const ed::GizmoDrawer>(drawers) : std::span<const ed::GizmoDrawer>());
+    };
+    if (!managed) JAGE_CHECK(toggle(true));
+    const auto stats = [&] {
+        const auto report = f.s.run("extension.list");
+        for (const auto& row : report.value.find("extensions")->as_array())
+            if (row.find("name")->as_string() == "Boxes.Wire") return row;
+        return j::Value{};
+    };
     const auto collect = [&]() -> const ed::GizmoBatches& { return ed::collect_gizmos(f.s, 2880, 1800); };
     std::size_t count = 0;
     const auto& frame = collect();
-    for (const auto* b : frame.drawn) if (b->drawer == "Wire") count += b->primitives.size();
-    JAGE_CHECK(count >= 120000 && calls > 0);
+    for (const auto* b : frame.drawn) if (b->drawer == (managed ? "Boxes.Wire" : "Wire")) count += b->primitives.size();
+    JAGE_CHECK(count >= 120000 && (managed || calls > 0));
+    if (count < 120000) return;
     const auto expected = calls;
     jage::ecs::Query query(world, jage::ecs::QueryDesc{{jage::ecs::type_id<sc::Enabled>()}});
     const auto median = [](auto& readings) {
         std::sort(readings.begin(), readings.end());
         return readings[readings.size()/2];
     };
+    const auto before = managed ? stats() : j::Value{};
+    if (managed) std::printf("    C# boxes from the generated drawer\n");
     for (const bool rebuild : {false, true}) {
         const auto measure = [&] {
             std::array<double, 21> readings{};
@@ -920,12 +961,20 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
         };
         jage::test::timing_bound(rebuild ? "gizmo rebuild" : "unchanged gizmos", jage::test::Bound::AtMost, rebuild ? 2.0 : 0.1, "ms", measure);
     }
+    if (managed) {
+        const auto after = stats();
+        JAGE_CHECK(before.find("calls") && after.find("calls"));
+        if (!before.find("calls") || !after.find("calls")) return;
+        const auto delta = [&](const char* key) { return after.find(key)->as_int() - before.find(key)->as_int(); };
+        std::printf("    C# drawer: %lld calls, %lld managed bytes\n", static_cast<long long>(delta("calls")), static_cast<long long>(delta("bytes")));
+        JAGE_CHECK(delta("calls") >= 21 && delta("bytes") == 0);
+    }
     if (jage::core::timing_asserted() && jage::test::require_native_backend("the gizmo pass time")) {
         auto& view = ed::scene_view(f.s);
         view.set_size(320, 200);
         JAGE_CHECK(view.render_now(error));
         if (!view.device() || view.device()->capabilities().software) {
-            JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+            JAGE_CHECK(toggle(false));
             return;
         }
         view.set_size(2880, 1800);
@@ -934,7 +983,7 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
             std::uint64_t last = UINT64_MAX;
             for (int block = 0; block < 6; ++block) {
                 const bool on = block % 2 == 0;
-                JAGE_CHECK(ed::set_gizmo_drawers(f.s, on ? std::span<const ed::GizmoDrawer>(drawers) : std::span<const ed::GizmoDrawer>()));
+                JAGE_CHECK(toggle(on));
                 for (int i = 0; i < 16; ++i) {
                     view.redraw();
                     JAGE_CHECK(view.render_now(error, i == 0));
@@ -958,8 +1007,13 @@ JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) {
         };
         jage::test::timing_bound("gizmo pass", jage::test::Bound::AtMost, 0.5, "ms", measure);
     }
-    JAGE_CHECK(ed::set_gizmo_drawers(f.s, {}));
+    JAGE_CHECK(toggle(false));
 }
+
+}  // namespace
+
+JAGE_TEST(scene_gizmos, ten_thousand_local_wire_boxes_keep_their_geometry) { measure_boxes(false); }
+JAGE_TEST(scene_gizmos, ten_thousand_boxes_from_csharp_keep_the_budget_without_allocations) { measure_boxes(true); }
 
 JAGE_TEST(scene_gizmos, list_names_the_built_in_owners_and_follows_helper_visibility_and_locks) {
     GizmoFixture f("owners");

@@ -12,12 +12,13 @@
 namespace jage::editor {
 
 // The Scene view and gizmo.list consume this same stream (manual 14, "Scene gizmos and camera preview").
-enum class GizmoKind : std::uint32_t { Line = 0, Triangle = 1, Icon = 2, Label = 3, Marker = 4, Diamond = 5, Outline = 6 };
+enum class GizmoKind : std::uint32_t { Line = 0, Triangle = 1, Icon = 2, Label = 3, Marker = 4, Diamond = 5, Outline = 6, Point = 7, Axis = 8, Radius = 9, Box = 10 };
 enum class GizmoIcon : std::uint32_t { Directional = 1, Point = 2, Spot = 3, Camera = 4, Audio = 5, Probe = 6, Decal = 7, Effect = 8 };
 enum class GizmoFill : std::uint32_t { Wire = 0, Solid = 1 };
 enum GizmoRow : std::uint8_t { GizmoVisible = 1, GizmoSelected = 2, GizmoLocked = 4 };
 
 // Distance is view depth in metres, or max(0.5, 2 * ortho_size) in an orthographic view.
+// A field handle carries its local position, original value and unit axis in a, b and c, with a UTF-8 field path.
 struct GizmoPrimitive {
     schema::Vec3 a{};                 // local centre of a marker or diamond
     float width = 1;                   // line points or marker/diamond reach in point-metres
@@ -125,11 +126,13 @@ inline constexpr std::uint64_t kGizmoLayout = [] {
         static_cast<std::uint64_t>(GizmoIcon::Probe), static_cast<std::uint64_t>(GizmoIcon::Decal), static_cast<std::uint64_t>(GizmoIcon::Effect),
         static_cast<std::uint64_t>(GizmoFill::Wire), static_cast<std::uint64_t>(GizmoFill::Solid), static_cast<std::uint64_t>(GizmoVisible),
         static_cast<std::uint64_t>(GizmoSelected), static_cast<std::uint64_t>(GizmoLocked),
+        static_cast<std::uint64_t>(GizmoKind::Point), static_cast<std::uint64_t>(GizmoKind::Axis),
+        static_cast<std::uint64_t>(GizmoKind::Radius), static_cast<std::uint64_t>(GizmoKind::Box),
     };
     for (auto number : layout) hash = core::hash_combine(hash, number);
     return hash;
 }();
-static_assert(kGizmoLayout == 0x0c3ae1447f99bc22ULL);
+static_assert(kGizmoLayout == 0xdcb597f0886b9dccULL);
 
 struct GizmoDrawer {
     std::string_view name, component;
@@ -138,6 +141,7 @@ struct GizmoDrawer {
     bool volatile_inputs = false;
     std::uint64_t unit = 0;
     void* context = nullptr;
+    const bool* failed = nullptr;  // drop every chunk of a stopped drawer
 };
 inline constinit core::Registry<GizmoDrawer> gizmo_drawers("gizmo drawers", "editor", [](const GizmoDrawer& d) noexcept { return d.name; });
 

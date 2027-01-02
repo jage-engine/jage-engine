@@ -415,10 +415,10 @@ def ecs_bench(*args: str) -> CliResult:
     "touch one million entities over the job system and print the time; --filters: the costs of enable bits, shared values and query operations (CLI: jage ecs-bench [--filters])"
 
 def edit(*args: str) -> CliResult:
-    "run an editor command headless against a project, or replay a command log (CLI: jage edit <command> [--project <folder>] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> | list)"
+    "run an editor command headless against a project, or replay a command log (CLI: jage edit <command> [--project <folder>] [--trust-extensions | --no-extensions] [--scene <name>] [--log <file>] [key=value]... | replay <log> --project <folder> [--scene <name>] | help <command> [--project <folder>] | list [--project <folder>])"
 
 def editor(*args: str) -> CliResult:
-    "open the editor on a project (windowed), or run it headless for frames, a layout dump or a screenshot; without a project opens the start view; --mcp-no-code closes the tools declared to run project code for its MCP clients, a list and no sandbox (CLI: jage editor [project] [--headless] [--frames N] [--screenshot <png>] [--size WxH] [--scale N] [--layout-dump] [--show <panel>]... [--run <command> <json>]... [--play [--assembly <dll>]... [--play-screenshot <png>]] [--log <file>] [--log-stdout] [--attach] [--attach-file <json>] [--mcp-allow <folder>]... [--mcp-allow-read <folder>]... [--mcp-no-code] [--created-from <template id>] [--started-at <unix milliseconds>])"
+    "open the editor on a project (windowed), or run it headless for frames, a layout dump or a screenshot; without a project opens the start view; --mcp-no-code closes the tools declared to run project code for its MCP clients, a list and no sandbox (CLI: jage editor [project] [--trust-extensions | --no-extensions] [--headless] [--frames N] [--screenshot <png>] [--size WxH] [--scale N] [--layout-dump] [--show <panel>]... [--run <command> <json>]... [--play [--assembly <dll>]... [--play-screenshot <png>]] [--log <file>] [--log-stdout] [--attach] [--attach-file <json>] [--mcp-allow <folder>]... [--mcp-allow-read <folder>]... [--mcp-no-code] [--created-from <template id>] [--started-at <unix milliseconds>])"
 
 def editor_restart(*args: str) -> CliResult:
     "restart the open editor as it is, or with another engine (CLI: jage editor-restart [--attach <pid> | <name> | <discovery json>] [--engine <jage or folder>] [--save | --discard] [--overwrite] [--wait])"
@@ -493,7 +493,7 @@ def material_draw(*args: str) -> CliResult:
     "list the material-draw API (CLI: jage material-draw api [--json])"
 
 def mcp(*args: str) -> CliResult:
-    "serve the editor commands and the CLI as MCP tools on stdio, or bridge stdio to an open editor; --no-code closes the tools declared to run project code, a list and no sandbox (CLI: jage mcp [--project <folder>] [--allow <folder>]... [--allow-read <folder>]... [--no-code] [--docs <root>] [--attach [<pid> | <name> | <discovery json>]])"
+    "serve the editor commands and the CLI as MCP tools on stdio, or bridge stdio to an open editor; --no-code closes the tools declared to run project code, a list and no sandbox (CLI: jage mcp [--project <folder>] [--trust-extensions | --no-extensions] [--allow <folder>]... [--allow-read <folder>]... [--no-code] [--docs <root>] [--attach [<pid> | <name> | <discovery json>]])"
 
 def memory(*args: str) -> CliResult:
     "print the engine-owned memory table of this process, an offscreen project run or a --memory report, and check it against the tier's budget (CLI: jage memory [<project> | --report <json>] [--tier low|deck|medium|high|<one of the project's>] [--size WxH] [--frames N] [--backend <b>] [--check] [--json])"
@@ -1265,6 +1265,14 @@ class Session:
         "Platforms and Export Packages: every platform with its export package's state for this user: installed, available, needs-licence, needs-key or not-offered, read from the configured feeds (jage export available) (editor command export.platforms)"
     def export_remove(self, *, platform: str | None = None, key: str | None = None) -> dict[str, Any]:
         "Remove Export Package: removes a platform's installed export package (jage export remove <platform>) (editor command export.remove)"
+    def extension_disable(self, *, name: str) -> dict[str, Any]:
+        "Disable Editor Extension: stops an editor extension, keeping it off across reloads (editor command extension.disable)"
+    def extension_enable(self, *, name: str) -> dict[str, Any]:
+        "Enable Editor Extension: starts a disabled editor extension, keeping the choice for this project (editor command extension.enable)"
+    def extension_list(self) -> dict[str, Any]:
+        "List Editor Extensions: editor tools with state, fault, calls, time and managed bytes, and the unit's load and collection record (editor command extension.list)"
+    def extension_trust(self, *, allow: bool | None = None) -> dict[str, Any]:
+        "Trust Editor Extensions: remembers whether to compile and run this folder's editor extensions (editor command extension.trust)"
     def game_configure(self, *, preset: str | None = None, zoom: str | None = None, source: str | None = None, statistics: bool | None = None, select: bool | None = None, interact: bool | None = None, profile: str | None = None, tier: str | None = None, show_on_play: bool | None = None, focus_on_play: bool | None = None, pan_x: float | None = None, pan_y: float | None = None) -> dict[str, Any]:
         "Configure Game View: sets the Game View's preset, zoom, source, statistics, Select, Interact (Edit Mode: keys, text and the pointer in the image reach the UI documents; Escape ends it), profile, tier and whether Play shows it and gives it play focus; returns game.status (editor command game.configure)"
     def game_cut_camera(self) -> dict[str, Any]:
@@ -1305,8 +1313,8 @@ class Session:
         "Place on the Earth: sets an entity's WorldPosition from latitude, longitude, height and heading: one undoable component.add, which the command log records (editor command geo.place)"
     def geo_tile(self, *, lat: float, lon: float, rows: float | None = None) -> dict[str, Any]:
         "Tile of a Point: the streaming tile of a point, its bounds, centre and the point in the tile's frame (jage geo tile) (editor command geo.tile)"
-    def gizmo_drag(self, *, x0: float, y0: float, x: float, y: float, handle: str | None = None, width: float | None = None, height: float | None = None, snap: bool | None = None, symmetric: bool | None = None, live: bool | None = None) -> dict[str, Any]:
-        "Drag Gizmo Handle: drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a zone handle sets the zone's size or radius, a portal edge the portal's size (editor command gizmo.drag)"
+    def gizmo_drag(self, *, x0: float, y0: float, x: float, y: float, handle: str | None = None, width: float | None = None, height: float | None = None, entity: str | None = None, snap: bool | None = None, symmetric: bool | None = None, live: bool | None = None) -> dict[str, Any]:
+        "Drag Gizmo Handle: drags a gizmo handle from x0 y0 to x y; updates of one drag apply from its start and merge into one undo step; a field handle sets its bound component property (editor command gizmo.drag)"
     def gizmo_icons(self, *, enabled: bool | None = None) -> dict[str, Any]:
         "Scene Component Icons: toggles or sets the Scene view component icons for lights, cameras, audio sources, probes and decals (editor command gizmo.icons)"
     def gizmo_light_drag(self, *, handle: str | None = None, x0: float | None = None, y0: float | None = None, x: float, y: float, width: float | None = None, height: float | None = None, merge: bool | None = None) -> dict[str, Any]:
@@ -1351,6 +1359,8 @@ class Session:
         "Lock Inspector: the window's Inspector stays on the object it shows, or on the named entities, while the selection moves; edits in it change that object. It ends when the object is deleted or its scene closes (editor command inspector.lock)"
     def inspector_pickers(self, *, type: str, field: str, query: str | None = None) -> dict[str, Any]:
         "List Field Picker Candidates: lists the valid typed picker candidates for an Inspector reference field (editor command inspector.pickers)"
+    def inspector_read(self, *, entity: str | None = None) -> dict[str, Any]:
+        "Read Inspector: reads common component fields, their values and state, and project sections with command buttons (editor command inspector.read)"
     def inspector_select_reference(self, *, id: str | None = None, type: str, field: str) -> dict[str, Any]:
         "Select Referenced Object: selects the entity or reveals the asset referenced by an entity's field (editor command inspector.select_reference)"
     def inspector_tab(self, *, type: str, strip: str, tab: str) -> dict[str, Any]:

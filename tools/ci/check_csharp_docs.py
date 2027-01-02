@@ -28,6 +28,8 @@ EDITOR = [
     "M:Jage.Editor.EditorContext.Apply(Jage.Editor.SceneEdit)", "T:Jage.Editor.InspectorSectionAttribute",
     "M:Jage.Editor.InspectorSection.Build(Jage.Editor.InspectorBuilder)", "M:Jage.Editor.InspectorBuilder.Field(System.String)",
     "M:Jage.Editor.InspectorBuilder.StyleSheet(System.String)",
+    "T:Jage.Editor.GizmoDrawerAttribute", "T:Jage.Editor.GizmoChunk`1", "T:Jage.Editor.GizmoWriter",
+    "M:Jage.Editor.GizmoWriter.Begin(System.Int32)", "M:Jage.Editor.GizmoWriter.Line(Jage.Vec3,Jage.Vec3)",
 ]
 
 

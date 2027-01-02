@@ -1907,10 +1907,16 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
         for (std::size_t n = count; n < b->primitives.size(); ++n) {
             const auto& p = b->primitives[n];
             if (p.kind == GizmoKind::Outline || !poses[p.row].visible || (p.kind == GizmoKind::Label && !p.pickable)) continue;
+            const bool field = p.kind >= GizmoKind::Point;
+            if (field && (!poses[p.row].selected || !poses[p.row].owner || !b->instances[p.row].id.valid() || s_.playing())) continue;
             const auto at = b->instances[p.row].world.transform_point(p.a);
             const float distance = (at.x-eye[0])*push.forward[0] + (at.y-eye[1])*push.forward[1] + (at.z-eye[2])*push.forward[2];
             badges.push_back({&p, static_cast<std::uint32_t>(badge_poses.size()), distance});
             badge_poses.push_back(poses[p.row]);
+            if (field) {
+                badge_poses.back().owner = 0xe0000000u | static_cast<std::uint32_t>(entities.size());
+                entities.push_back(0xffffffff00000000ull | b->instances[p.row].id.value);
+            }
         }
         if (!count) continue;
         const auto bytes = gizmo_bytes(b->primitives).first(count * sizeof(GizmoPrimitive));
@@ -1938,6 +1944,8 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
     std::stable_partition(draws.begin(), draws.end(), [](const auto& d) { return d.wires; });
     if (!badges.empty()) {
         std::stable_sort(badges.begin(), badges.end(), [&](const Badge& a, const Badge& b) {
+            const bool ha = a.primitive->kind >= GizmoKind::Point, hb = b.primitive->kind >= GizmoKind::Point;
+            if (ha != hb) return hb;
             const auto sa = badge_poses[a.row].selected, sb = badge_poses[b.row].selected;
             return sa != sb ? sa < sb : a.depth > b.depth;
         });
@@ -1947,6 +1955,7 @@ void SceneView::record_gizmos(rg::Graph& graph, rg::TextureId display, const Giz
         for (const auto& badge : badges) {
             sorted.push_back(*badge.primitive);
             sorted.back().row = badge.row;
+            if (sorted.back().kind >= GizmoKind::Point) sorted.back().pickable = 1;
             pickable |= sorted.back().pickable != 0;
         }
         const auto geometry = renderer_->upload_frame_buffer(gizmo_bytes(sorted), r::BufferUsage::Storage, "editor-gizmo-badges");
@@ -3797,7 +3806,7 @@ std::vector<std::uint64_t> SceneView::drawn_entities(std::span<const std::uint32
     for (const std::uint32_t id : seen) {
         if ((id >> 30) == 2) entities.push_back(0xffffffff00000000ull | (id & 0x3fffffffu));
         else if ((id >> 30) == 3) {
-            const auto index = id & 0x3fffffffu;
+            const auto index = id & 0x1fffffffu;
             if (index < owners.size()) entities.push_back(owners[index]);
         } else if (const std::uint64_t entity = renderer_ != nullptr ? renderer_->store_entity(id - 1) : 0; entity != 0) entities.push_back(entity);
     }

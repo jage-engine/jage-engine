@@ -82,6 +82,7 @@ namespace Jage.Editor
                 json.WriteString("target", Target);
                 WriteCommand(json);
                 if (CreatePanel != null) json.WriteString("corner", Corner.ToString());
+                WriteGizmo(json);
                 json.WriteString("state", Fault.Length != 0 ? "faulted" : Enabled ? "enabled" : "disabled");
                 json.WriteString("fault", Fault);
                 json.WriteBoolean("report", Report);
