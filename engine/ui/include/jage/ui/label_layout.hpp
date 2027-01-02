@@ -38,6 +38,7 @@ struct LabelMotion {
 
 class LabelScratch {
 public:
+    [[nodiscard]] std::size_t storage_bytes() const noexcept;
     void reset(LabelRect bounds);
     void occupy(LabelRect rect, std::uint64_t owner = 0);
     [[nodiscard]] bool free(LabelRect rect, float margin, std::uint64_t owner) const;

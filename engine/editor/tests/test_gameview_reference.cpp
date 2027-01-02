@@ -355,6 +355,9 @@ JAGE_TEST(gameview_reference, a_name_plate_shows_in_the_scene_view_game_view_and
     const std::string_view args[] = {"ui", "world", "labels", root, "main", "--camera", "Station", "--size", "640x360", "--frames", "2", "--json"};
     p::ProcessResult result;
     JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, args, result) && result.stdout_text.find("\"shown\":true") != std::string::npos);
+    const auto image = p::join(dir.path(), "plate.png");
+    const std::string_view render[] = {"ui", "world", "render", root, "main", "--camera", "Station", "--size", "640x360", "--out", image};
+    JAGE_CHECK(jage::test::run_process(JAGE_CLI_BINARY, render, result) && result.stdout_text.contains("\"shown\":1"));
     const Pass pass{"plate", 640, 360, j::Value(), {"--size", "640x360"}};
     Shot edit, play, player;
     jage::rhi::Backend backend = jage::rhi::Backend::Null;

@@ -23,6 +23,10 @@ bool overlaps(LabelRect a, LabelRect b) noexcept {
 
 std::unique_ptr<LabelScratch> make_label_scratch() { return std::make_unique<LabelScratch>(); }
 
+std::size_t LabelScratch::storage_bytes() const noexcept {
+    return (order.capacity() + heads_.capacity()) * sizeof(std::size_t) + entries_.capacity() * sizeof(Entry);
+}
+
 void LabelScratch::reset(LabelRect bounds) {
     bounds_ = valid(bounds) ? bounds : LabelRect{};
     const auto count = [](float size) { return static_cast<int>(std::clamp(std::ceil(size / kCell), 1.0f, 512.0f)); };

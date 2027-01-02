@@ -367,6 +367,8 @@ std::uint32_t TextSource::material(const WorldText& t, std::uint32_t page) {
 }
 
 void TextSource::collect(rn::Renderer&, const rn::ProceduralView& view, std::vector<rn::ProceduralDraw>& out) {
+    if (signs_.empty()) return;
+    JAGE_PROFILE_ZONE("ui.world.text.collect", "ui");
     for (auto& [id, sign] : signs_) {
         const WorldText& t = sign.value;
         if (renderer_.extractor().presented_hidden(id)) continue;

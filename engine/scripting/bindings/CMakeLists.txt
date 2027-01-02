@@ -1,7 +1,7 @@
 # jage::script_bindings - the engine services of the script ABI (manual chapter 22, "Engine services"): the UI runtime, input,
 # the application, the scene flow, assets and the renderer's runtime API behind the table's service functions. Not in the
 # server profile, which has no UI, renderer, scenes or assets: there the process answers for itself (abi_process.cpp) and every other row is absent.
-add_library(jage_script_bindings STATIC src/bindings.cpp src/ui_bindings.cpp src/world_commands.cpp src/input_bindings.cpp src/app_bindings.cpp
+add_library(jage_script_bindings STATIC src/bindings.cpp src/ui_bindings.cpp src/world_commands.cpp src/world_bench.cpp src/input_bindings.cpp src/app_bindings.cpp
     src/scene_bindings.cpp src/asset_bindings.cpp src/render_bindings.cpp src/ui_documents.cpp)
 add_library(jage::script_bindings ALIAS jage_script_bindings)
 target_include_directories(jage_script_bindings PUBLIC include)

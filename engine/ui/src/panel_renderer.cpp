@@ -5,6 +5,7 @@
 #include <map>
 
 #include "jage/core/diagnostics.hpp"
+#include "jage/core/profiler.hpp"
 #include "jage/scene/transform.hpp"
 
 namespace jage::ui {
@@ -143,6 +144,7 @@ bool Surfaces::material(Panel& p, const WorldPanel& v, float alpha) {
 
 void Surfaces::collect(rn::Renderer&, const rn::ProceduralView& view, std::vector<rn::ProceduralDraw>& out) {
     if (!mesh_ || view.world.id() != world_) return;
+    JAGE_PROFILE_ZONE("ui.world.panels.collect", "ui");
     const auto origin = renderer_.render_origin();
     for (auto& [id, p] : panels_) {
         const auto e = ecs::Entity::from_id(id);

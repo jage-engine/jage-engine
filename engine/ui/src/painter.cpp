@@ -331,7 +331,7 @@ Document::CaretLocator Painter::caret_locator() const {
 bool Painter::text_became_ready() {
     if (face_revision_ != fonts_->face_revision()) return true;
     for (auto& [id, c] : text_cache_) {
-        if (!c.waiting || c.text.empty() || c.latest.face_pending) continue;
+        if (c.used != frame_ || !c.waiting || c.text.empty() || c.latest.face_pending) continue;
         if (c.revision != fonts_->revision()) {
             c.revision = fonts_->revision();
             (void)fill_pending(c.latest, *fonts_);
@@ -350,6 +350,12 @@ void Painter::take_complete(CacheEntry& c, const Element& e) {
     c.grid = pixel_grid_;
 }
 
+bool Painter::CacheEntry::hidden_plate(const Document& doc) const noexcept {
+    if (!placed_text || life.expired() || placed_text->document() != &doc) return false;
+    for (const auto* p = placed_text; p; p = p->parent()) if (!p->placement_visible()) return true;
+    return false;
+}
+
 const Painter::CacheEntry& Painter::block_for(const Element& e, float max_width) JAGE_LIFETIMEBOUND {
     settle_mask(e, *fonts_);
     TextStyle& st = block_style_;
@@ -357,6 +363,14 @@ const Painter::CacheEntry& Painter::block_for(const Element& e, float max_width)
     check_faces();
     invalidate_text_blocks();
     CacheEntry& c = text_cache_[e.id()];
+    if (c.width == -1) {
+        for (const Element* p = &e; p; p = p->parent()) {
+            if (!p->placement()) continue;
+            c.placed_text = &e;
+            c.life = e.lifetime();
+            break;
+        }
+    }
     c.used = frame_;
     const std::string& text = e.display_text();
     if (c.text != text || !same_style(c.style, st) || c.width != max_width) {
@@ -485,8 +499,8 @@ void Painter::paint(const Document& doc, DrawList& out) {
     out.set_pixels_per_unit(pixel_grid_ > 0 ? pixel_grid_ : 1.0f);
     paint_element(doc.root(), out, false);
     count_vector_paths(out.vector_stats());
-    // drop cache entries not used this frame
-    for (auto it = text_cache_.begin(); it != text_cache_.end();) { if (it->second.used != frame_) it = text_cache_.erase(it); else ++it; }
+    // A collision can take a plate out of the paint for just a few frames.
+    std::erase_if(text_cache_, [&](const auto& pair) { return pair.second.used != frame_ && !pair.second.hidden_plate(doc); });
     // measures and shaped runs not asked for in the last two frames go (a layout runs before the paint of its frame);
     // a measure goes free and keeps its memory while its element still has one in use
     for (auto it = measure_cache_.begin(); it != measure_cache_.end();) {

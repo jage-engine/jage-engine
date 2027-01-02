@@ -23,7 +23,7 @@
 JAGE_FP_STRICT_BEGIN
 
 namespace jage::text { class LocalizationManager; }
-namespace jage::ui { struct LabelOptions; struct WorldFonts; class FontSet; struct GlyphStats; class Document; }
+namespace jage::ui { class LabelLayer; struct LabelOptions; struct WorldFonts; class FontSet; struct GlyphStats; class Document; }
 
 namespace jage::rhi {
 class Device;
@@ -206,7 +206,7 @@ void ui_scene_panels(renderer::Renderer& renderer, ecs::World& world, const rend
 void ui_release_scene_canvases(rhi::Device& device);
 [[nodiscard]] core::json::Value ui_world_pick(ecs::World& world, const renderer::ExtractedCamera& camera,
                                                std::uint32_t width, std::uint32_t height, schema::Vec2 point);
-[[nodiscard]] core::json::Value ui_world_stats(ecs::World* world);
+[[nodiscard]] core::json::Value ui_world_stats(ecs::World* world, const ui::LabelLayer* preview = nullptr);
 // A default face whose file came after its first use (an engine part) is read on its next one.
 void retry_ui_fonts();
 // The wall-clock player's: a glyph or a fallback face the set lacks is made on a background job; otherwise at once.

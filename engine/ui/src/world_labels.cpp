@@ -488,6 +488,13 @@ std::uint32_t LabelLayer::keep_out(const Element& e) {
 void LabelLayer::remove_keep_out(std::uint32_t id) noexcept { impl_->reserved.erase(id); }
 void LabelLayer::set_timing(const LabelTiming& t) noexcept { impl_->options.timing = t; }
 void LabelLayer::settle() noexcept { impl_->cut = true; }
+std::size_t LabelLayer::storage_bytes() const noexcept {
+    const auto& l = *impl_;
+    const auto bytes = [](const auto& items) { return items.capacity() * sizeof(items.front()); };
+    return l.scratch.storage_bytes() + l.components.size() * sizeof(decltype(l.components)::value_type) +
+           bytes(l.attached) + l.attached.size() * sizeof(Item) + l.reserved.size() * sizeof(decltype(l.reserved)::value_type) +
+           bytes(l.active) + bytes(l.candidates) + bytes(l.rays) + bytes(l.boxes) + bytes(l.motion) + bytes(l.places) + bytes(l.keep);
+}
 const LabelLayer::Stats& LabelLayer::stats() const noexcept { return impl_->stats; }
 
 void LabelLayer::update_labels(const renderer::ExtractedCamera& camera, const renderer::RenderSettings& settings, float dt) {

@@ -316,6 +316,101 @@ notice's remaining time. For an existing framework project, call
 `Hud.Open()` when play begins. The [gameplay HUD](../manual/51-framework.md#gameplay-hud)
 also supports actor labels, captions and damage numbers.
 
+## Put text and controls in the scene
+
+Try these in the **main** scene of a new 3D game. [Chapter 13](../manual/13-ui.md#put-a-sign-beside-a-path) gives the same steps as commands.
+
+### Put a sign on the Cube
+
+1. Choose **Create > World > 3D Text**. Drag the new object onto **Cube** in the Hierarchy.
+2. Set its local **Position** to (0, 0, 0.756) and its local rotation to zero. Set **Text** to River Walk and **Size** to 0.2.
+3. Press **Play**. The words turn with the Cube. If they disappear into its face, check that the local Z is just over 0.75.
+
+### Give Walker a name plate
+
+1. Select **Walker** and add the **WorldLabel** component. Set **Text** to Rowan and **Offset** to (0, 2, 0).
+2. In Play, move with **WASD**. The name follows Walker. For several nearby figures, raise **Moves** so each name can try another line. Give the player the lowest **Priority** number.
+
+### Make a screen you can press
+
+1. Save this file as `assets/ui/monitor.xml` in your project.
+
+```xml
+<UI xmlns="urn:jage:ui">
+  <Image name="feed" style="width: 512px; height: 184px; background-color: #163144"/>
+  <Toggle name="closeup" text="Close view" style="height: 72px; font-size: 32px; color: white; background-color: #245c76"/>
+</UI>
+```
+
+2. Choose **Create > World > World Panel**. Name it Monitor, set its **Position** to (1.6, 1.2, 1) and set **Markup** to `ui/monitor.xml`. Set **Layers** to 2. Leave **Interactive** and **Line Of Sight** on.
+3. Press **Play** and click **Close view**. The checkbox changes. The space above it is for the camera picture. If the box stays still, check for a collider between you and the screen.
+
+### Show a live camera
+
+To use that checkbox as a zoom control, save the following as `source/MonitorSystem.cs`. The camera looks at the Cube. It sees layer 1 so the screen on layer 2 stays out of its own picture.
+
+```csharp
+using Jage;
+using Jage.Components;
+using Jage.Rendering;
+using Jage.UI;
+
+public sealed class MonitorSystem : ISystem
+{
+    private World world;
+    private Query panels;
+    private Entity feed;
+    private RenderTexture? picture;
+    private Toggle? zoom;
+    private System.Action<ValueChange<bool>> changed = null!;
+
+    public void Declare(SystemBuilder b) => b.Name("Monitor").Group(SystemGroup.Presentation).Doc("Shows a second camera on the monitor");
+
+    public void OnCreate(World w)
+    {
+        world = w;
+        changed = ChangeView;
+        panels = w.Query<WorldPanel>();
+        feed = w.Create<Transform, Camera>();
+        w.Set(feed, new Transform { position = new Vec3(0, 0.8f, 4) });
+        w.Set(feed, new Camera { layers = 1, fov = 52 });
+        picture = new RenderTexture(1024, 368);
+        Cameras.SetTarget(w, feed, picture);
+    }
+
+    public void OnUpdate(ref SystemContext ctx)
+    {
+        if (zoom is { IsAlive: true }) return;
+        foreach (var chunk in panels.Chunks)
+        foreach (var e in chunk.Entities)
+        {
+            var root = WorldPanels.Document(world, e).Root;
+            if (root.Find("feed") is not Image image || root.Find("closeup") is not Toggle toggle) continue;
+            if (!Cameras.Render(world, feed)) return;
+            image.Texture = picture;
+            zoom = toggle;
+            zoom.OnValueChanged(changed);
+            return;
+        }
+    }
+
+    private void ChangeView(ValueChange<bool> change)
+    {
+        world.Get<Camera>(feed).fov = change.Value ? 25 : 52;
+    }
+
+    public void OnDestroy()
+    {
+        panels.Dispose();
+        picture?.Release();
+    }
+}
+```
+
+In `source/Game.cs`, add `game.Add(new MonitorSystem());` just below `game.Add(new HudSystem());`. The system renders once before connecting the image. From then on the panel shows the previous camera picture. Press **Play** and click **Close view** to zoom in and out.
+
+See [Cost of world UI](../manual/13-ui.md#cost-of-world-ui) to compare a still screen with one that changes every frame.
+
 ## Where to go next
 
 - [Physics, audio and shipping](06-physics-audio-build.md) builds your game for players.

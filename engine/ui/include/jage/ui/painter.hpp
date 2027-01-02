@@ -79,6 +79,9 @@ private:
         float grid = 0;
         mutable float align_shift = 0;  // the block's x in the content box at the last paint (alignment)
         bool has_block = false, waiting = false, reported = false;
+        const Element* placed_text = nullptr;
+        std::weak_ptr<const void> life;
+        [[nodiscard]] bool hidden_plate(const Document& doc) const noexcept;
     };
     void paint_element(const Element& e, DrawList& out, bool focused, bool sorted = false);  // sorted: the context around it needs no order by z-index
     void paint_self(const Element& e, DrawList& out, bool with_clip, float box_opacity);

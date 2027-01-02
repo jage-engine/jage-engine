@@ -87,9 +87,10 @@ The server offers the commands of the editor and of `jage` as tools. You do not 
 | You want | What the agent uses |
 |---|---|
 | Look at the scene | `scene.open`, `scene.tree` |
-| Change it | `object.create` (use `kind=text` for 3D Text or `kind=label` for World Label), `property.set`, `material.set`, `scene.save` |
+| Change it | `object.create` (use `kind=text` for 3D Text, `kind=label` for World Label or `kind=panel` for World Panel), `property.set`, `material.set`, `scene.save` |
 | Write C# | its own file tools in `source/`, then `script.build` |
 | Play | `play.start`, `sim.run`, `play.stop` |
+| Measure signs, labels and screens | `cli.ui` with `world bench --texts 100 --tier high --json` |
 | Take a picture of the game | `game.render` |
 | Run your tests | `cli.script` with `test --project .` |
 | Build the app | `build.run` |

@@ -7,6 +7,7 @@
 #include "jage/renderer/world_street.hpp"
 #include "jage/scripting/bindings.hpp"
 #include "jage/scripting/scripting.hpp"
+#include "jage/scripting/world_bench.hpp"
 #include "jage/test/rhi.hpp"
 #include "jage/test/test.hpp"
 #include "jage/ui/document.hpp"
@@ -137,5 +138,30 @@ JAGE_TEST(world_panel, a_riverside_monitor_shows_the_first_and_the_next_camera_p
     JAGE_CHECK(changed > width * height / 30 && lit > changed / 3);
     b::bind_renderer(nullptr, nullptr);
     b::reset();
+}
+
+JAGE_TEST(world_panel, the_world_bench_counts_the_draws_and_only_the_changed_panels) {
+    core::json::Value report;
+    std::string error;
+    const std::string_view bad[]{"--panels", "1", "--animated", "2"};
+    JAGE_CHECK(ui::world_bench(bad, report, error) == 2 && error.find("animate") != error.npos);
+    auto device = test::try_create_native_device("world-bench", true);
+    if (!test::require_graphics_device(device, "world bench")) return;
+    device.reset();
+    const std::string_view args[]{"--labels", "10", "--texts", "10", "--panels", "2", "--animated", "1", "--platform-family", "mobile", "--frames", "4", "--json"};
+    const int rc = ui::world_bench(args, report, error);
+    if (rc) std::printf("    %s\n", error.c_str());
+    JAGE_CHECK(rc == 0);
+    if (rc) return;
+    std::puts(core::json::write_line(report).c_str());
+    const auto median = [&](const char* key) { return report.find(key)->find("median")->as_double(); };
+    JAGE_CHECK(report.find("tier")->as_string() == "low" && report.find("frames")->as_int() == 4);
+    JAGE_CHECK(median("panel_paints") == 1 && report.find("panel_paints")->find("max")->as_int() == 1);
+    JAGE_CHECK(median("scene_draws") == 12 && median("label_draws") == 1 && median("label_glyphs") >= 120);
+    JAGE_CHECK(median("shown") > 0 && median("rays") == 4);
+    JAGE_CHECK(report.find("label_bytes")->as_int() > 0 && report.find("label_text_bytes")->as_int() > 0);
+    JAGE_CHECK(report.find("panel_bytes")->as_int() == 2 * 256 * 128 * 8 && report.find("glyph_bytes")->as_int() > 0);
+    for (const auto* key : {"ui.world.labels.sync", "ui.world.labels.paint", "ui.world.text", "ui.world.text.collect", "ui.world.panels", "ui.world.panels.collect"})
+        JAGE_CHECK(report.find("zones_ms")->find(key));
 }
 }  // namespace

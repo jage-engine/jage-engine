@@ -4769,11 +4769,12 @@ void ui_scene_panels(renderer::Renderer& renderer, ecs::World& world, const rend
     host.renderer = previous;
 }
 
-core::json::Value ui_world_stats(ecs::World* world) {
+core::json::Value ui_world_stats(ecs::World* world, const ui::LabelLayer* preview) {
     const std::lock_guard lock(detail::services_mutex());
     const auto& all = detail::state().labels;
     auto it = world ? all.find(world->id()) : all.end();
-    const auto s = it != all.end() && it->second.layer ? it->second.layer->stats() : ui::LabelLayer::Stats{};
+    const auto* layer = preview ? preview : it != all.end() ? it->second.layer.get() : nullptr;
+    const auto s = layer ? layer->stats() : ui::LabelLayer::Stats{};
     using core::json::Value;
     const auto count = [](std::uint32_t n) { return Value(static_cast<std::int64_t>(n)); };
     const auto* source = detail::panel_source(detail::host().renderer);
@@ -4788,7 +4789,8 @@ core::json::Value ui_world_stats(ecs::World* world) {
     const auto& views = world && detail::state().panel_world == world->id() ? detail::state().surfaces : detail::state().previews;
     const auto panels = world ? views.find(world->id()) : views.end();
     const auto visible = panels == views.end() ? 0u : static_cast<std::uint32_t>(panels->second.view->surfaces().size());
-    return Value(core::json::Object{{"texts", count(texts)}, {"panels", count(visible)}, {"panel_bytes", Value(static_cast<std::int64_t>(source ? source->bytes() : 0))}, {"labels", count(s.labels)}, {"candidates", count(s.candidates)}, {"shown", count(s.shown)},
+    return Value(core::json::Object{{"texts", count(texts)}, {"panels", count(visible)}, {"panel_bytes", Value(static_cast<std::int64_t>(source ? source->bytes() : 0))},
+                                    {"label_bytes", Value(static_cast<std::uint64_t>(layer ? layer->storage_bytes() : 0))}, {"labels", count(s.labels)}, {"candidates", count(s.candidates)}, {"shown", count(s.shown)},
                                     {"blocked", count(s.blocked)}, {"occluded", count(s.occluded)}, {"rays", count(s.rays)}, {"moved", count(s.moved)}});
 }
 

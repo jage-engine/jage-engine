@@ -1,4 +1,5 @@
 #include "jage/ui/world.hpp"
+#include "jage/scripting/world_bench.hpp"
 
 #include <charconv>
 #include <cstdio>
@@ -142,12 +143,19 @@ bool render_world_picture(const Options& o, const scene::Project& project, const
     painter.paint(doc, overlay);
     const auto result = Value(Object{{"batches", Value(static_cast<std::int64_t>(overlay.draw_count()))},
                                      {"draws", Value(static_cast<std::int64_t>(renderer.stats().draws))},
-                                     {"labels", Value(static_cast<std::int64_t>(layer.stats().shown))}, {"world", b::ui_world_stats(&world)}});
+                                     {"labels", Value(static_cast<std::int64_t>(layer.stats().shown))}, {"world", b::ui_world_stats(&world, &layer)}});
     std::puts(core::json::write_line(result).c_str());
     return true;
 }
 
 int world_ui_command(std::span<const std::string_view> args) {
+    if (args.size() >= 2 && args[1] == "bench") {
+        Value report;
+        std::string error;
+        const int result = world_bench(args.subspan(2), report, error);
+        std::puts(result ? error.c_str() : core::json::write_line(report).c_str());
+        return result;
+    }
     Options o;
     if (args.size() < 4 || (args[1] != "list" && args[1] != "labels" && args[1] != "pick" && args[1] != "render") ||
         !parse_world_ui_options(args.subspan(4), o) || (args[1] == "pick" && !o.point) || (args[1] == "render" && o.out.empty())) {
@@ -267,5 +275,5 @@ bool probe_world() {
 }  // namespace
 }  // namespace jage::ui
 
-JAGE_REGISTER(::jage::core::command_parts, ::jage::core::CommandPart{"ui", "world", "list|labels|pick|render <project> <scene> [--at X,Y] [--out file.png] [--camera <name>] [--size WxH] [--scale s] [--frames n] [--json]", &jage::ui::world_ui_command, {.values = "camera scale at"}});
+JAGE_REGISTER(::jage::core::command_parts, ::jage::core::CommandPart{"ui", "world", "list|labels|pick|render <project> <scene> [--at X,Y] [--out file.png] [--camera <name>] [--size WxH] [--scale s] [--frames n] [--json] | world bench [--labels n] [--texts n] [--panels n] [--animated n] [--tier high|medium|low] [--platform-family desktop|mobile] [--frames n] [--json]", &jage::ui::world_ui_command, {.values = "camera scale at labels texts panels animated tier platform-family"}});
 JAGE_TEST_SCENE_PROBE("world", "ui", &jage::ui::probe_world);

@@ -1,5 +1,6 @@
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <vector>
 
 #include "jage/test/alloc.hpp"
@@ -7,6 +8,7 @@
 #include "jage/ui/document.hpp"
 #include "jage/ui/label_layout.hpp"
 #include "jage/ui/layout.hpp"
+#include "jage/ui/painter.hpp"
 
 namespace {
 using namespace jage::ui;
@@ -184,5 +186,39 @@ JAGE_TEST(world, painting_and_picking_follow_placement_without_layout) {
     JAGE_CHECK(pick(doc.root(), 184, 112) != button);
     e.clear_placement();
     JAGE_CHECK(pick(doc.root(), 40, 12) == button);
+}
+
+JAGE_TEST(world, moving_plates_reuse_their_letters_after_a_collision_hides_them) {
+    auto fonts = std::make_shared<FontSet>();
+    std::string error;
+    JAGE_CHECK(load_default_fonts(*fonts, error));
+    Painter painter(fonts);
+    Document doc;
+    doc.set_size(400, 300);
+    doc.set_measure(painter.measure());
+    JAGE_CHECK(doc.load_markup(R"(<UI><VisualElement name="plate" style="position: absolute"><Label text="River patrol 12"/></VisualElement></UI>)"));
+    auto* plate = doc.find("plate");
+    JAGE_CHECK(plate);
+    if (!plate) return;
+    DrawList list;
+    const auto paint = [&](bool visible) {
+        plate->set_placement({150, 100, visible ? 1.0f : 0.0f, visible});
+        doc.update();
+        if (fonts->pending()) fonts->settle();
+        painter.paint(doc, list);
+    };
+    for (int i = 0; i < 10; ++i) paint(true);
+    JAGE_CHECK(painter.glyphs_drawn() > 0);
+    jage::test_alloc::start();
+    for (int i = 0; i < 300; ++i) paint(i % 10 >= 5);
+    const auto cost = jage::test_alloc::stop();
+    std::printf("    300 frames with a crossing: %llu allocations\n", static_cast<unsigned long long>(cost.thread_count));
+    JAGE_CHECK(!jage::test_alloc::counts() || cost.thread_count == 0);
+    paint(false);
+    JAGE_CHECK(!painter.glyphs_drawn() && painter.text_blocks_cached() == 1);
+    doc.root().clear_children();
+    doc.update();
+    painter.paint(doc, list);
+    JAGE_CHECK(painter.text_blocks_cached() == 0);
 }
 }  // namespace

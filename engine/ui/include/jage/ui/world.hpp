@@ -98,6 +98,7 @@ public:
     void remove_keep_out(std::uint32_t id) noexcept;
     void set_timing(const LabelTiming& t) noexcept;
     void settle() noexcept;
+    [[nodiscard]] std::size_t storage_bytes() const noexcept;
     [[nodiscard]] const Stats& stats() const noexcept;
     void update_labels(const renderer::ExtractedCamera& camera, const renderer::RenderSettings& settings, float dt);
 
