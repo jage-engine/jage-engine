@@ -60,7 +60,9 @@ Give paths relative to the project for inputs and to `baked/` for outputs. Keep 
 
 Each read gives a fresh copy. Write each declared output once. A missing input, an undeclared read or write, a missing output or two steps writing the same file stops the build and names the file. The steps are independent. No step reads another step's results.
 
-Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix epoch), `context.Random` for an engine random stream seeded with 1 and explicit encodings and byte order for portable output. The worker checks direct calls in the step and its compiled helpers for common sources of variation, including the host clock and file system. This check cannot predict calls made through reflection or every library. Run code only from authors you trust.
+Read files through the context. Use `context.UtcNow` for a fixed clock (the Unix epoch), `context.Random` for an engine random stream seeded with 1 and explicit encodings and byte order for portable output. The worker checks direct calls in the step and its compiled helpers for common sources of variation, including the host clock and file system.
+
+The check follows methods in the loaded unit, including generated iterator and async bodies. It reads every method on a type the step constructs, including overrides and methods the step might never call. Keep unrelated work on separate types. The check cannot see through reflection, native code, external libraries or every object supplied at run time. Run code only from authors you trust.
 
 Each step has 300 seconds per run. Set `"bake_timeouts": {"garden.count": 900}` beside `bake_steps` to allow fifteen minutes. Use the complete name from the list, including any package pin, and 1 to 86400 whole seconds. A timeout stops the build and names the step. The worker keeps the last 4 KiB of each output stream.
 

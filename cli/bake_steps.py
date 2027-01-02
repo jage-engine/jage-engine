@@ -92,6 +92,7 @@ with temp_dir("bake-steps") as work:
         assert not (baked / "one").exists() and not (game / "started").exists()
 
     for name, why in [("read", "hidden.txt"), ("wrong", "Undeclared output 'wrong'"), ("fail", "The garden needs water"), ("missing", "did not write 'two'"),
+                      ("iterator", "get_UtcNow"), ("async", "get_UtcNow"), ("virtual", "get_UtcNow"), ("null", "Bakers.Null: Inputs"),
                       ("clock", "get_UtcNow"), ("disk", "private.txt"), ("unknown", "No [BakeStep"), ("escape", "../outside"),
                       ("unstable", "different bytes"), ("conflict", "two bake outputs"), ("count", "distinct command names")]:
         choose("count", name)

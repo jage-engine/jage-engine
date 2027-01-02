@@ -6,6 +6,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 using System.Text;
@@ -54,6 +55,11 @@ namespace Jage.Editor
                     if (call == null) throw new InvalidOperationException($"No [BakeStep(\"{name}\")] in editor/. Check settings.build.bake_steps.");
                     var step = call.Method.GetCustomAttribute<BakeStepAttribute>()!;
                     string inputs = request.GetProperty("inputs").GetString()!;
+                    if (step.Inputs == null || step.Outputs == null)
+                    {
+                        string property = step.Inputs == null ? nameof(step.Inputs) : nameof(step.Outputs);
+                        throw new InvalidOperationException($"{call.Method.DeclaringType}.{call.Method.Name}: {property} must be a list of file names.");
+                    }
                     var context = new BakeContext(step, inputs);
                     if (inputs.Length != 0)
                     {
@@ -122,10 +128,23 @@ namespace Jage.Editor
         {
             var pending = new Stack<MethodBase>();
             var seen = new HashSet<(Module, int)>();
+            var constructed = new HashSet<Type>();
+            void Inspect(Type? type)
+            {
+                const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+                while (type != null && AssemblyLoadContext.GetLoadContext(type.Assembly) == unit && constructed.Add(type))
+                {
+                    foreach (var member in type.GetMethods(flags)) pending.Push(member);
+                    if (type.TypeInitializer is { } start) pending.Push(start);
+                    type = type.BaseType;
+                }
+            }
+
             pending.Push(entry);
             while (pending.TryPop(out var method))
             {
                 if (!seen.Add((method.Module, method.MetadataToken))) continue;
+                if (method.GetCustomAttribute<StateMachineAttribute>() is { } state) Inspect(state.StateMachineType);
                 if (method.DeclaringType?.TypeInitializer is { } init) pending.Push(init);
                 if (method.GetMethodBody()?.GetILAsByteArray() is not byte[] body) continue;
                 string literal = "";
@@ -145,14 +164,22 @@ namespace Jage.Editor
                         _ => 4
                     };
                     if (kind == OperandType.InlineString) literal = method.Module.ResolveString(BinaryPrimitives.ReadInt32LittleEndian(code));
+                    if (opcode == OpCodes.Initobj.Value)
+                        Inspect(method.Module.ResolveType(BinaryPrimitives.ReadInt32LittleEndian(code),
+                            method.DeclaringType?.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : null));
                     if (kind is OperandType.InlineMethod or OperandType.InlineField)
                     {
                         var member = method.Module.ResolveMember(BinaryPrimitives.ReadInt32LittleEndian(code),
                             method.DeclaringType?.GetGenericArguments(), method.IsGenericMethod ? method.GetGenericArguments() : null)!;
-                        if (Refusal(member, literal) is string why)
+                        // Iterator bookkeeping records the creating thread so GetEnumerator can reuse the object.
+                        bool iteratorThread = member.DeclaringType == typeof(Environment) && member.Name == "get_CurrentManagedThreadId" &&
+                            method.DeclaringType is { } owner && owner.IsDefined(typeof(CompilerGeneratedAttribute), false) &&
+                            typeof(System.Collections.IEnumerator).IsAssignableFrom(owner);
+                        if (!iteratorThread && Refusal(member, literal) is string why)
                             throw new InvalidOperationException($"{method.Name} uses {member.DeclaringType}.{member.Name}. {why}");
                         if (AssemblyLoadContext.GetLoadContext(member.Module.Assembly) == unit)
                         {
+                            if (member is ConstructorInfo) Inspect(member.DeclaringType);
                             if (member is MethodBase target) pending.Push(target);
                             else if (member.DeclaringType?.TypeInitializer is { } start) pending.Push(start);
                         }

@@ -32,6 +32,41 @@ public static class Bakers
         context.Write("empty", Array.Empty<byte>());
     }
 
+    private static System.Collections.Generic.IEnumerable<long> Times()
+    {
+        yield return DateTime.UtcNow.Ticks;
+    }
+
+    [BakeStep("garden.iterator", Outputs = new[] { "clock" })]
+    public static void Iterator(BakeContext context)
+    {
+        foreach (long time in Times()) context.Write("clock", BitConverter.GetBytes(time));
+    }
+
+#pragma warning disable JAGE0026
+    private static async System.Threading.Tasks.Task<long> TimeAsync()
+    {
+        await System.Threading.Tasks.Task.CompletedTask;
+        return DateTime.UtcNow.Ticks;
+    }
+#pragma warning restore JAGE0026
+
+    [BakeStep("garden.async", Outputs = new[] { "clock" })]
+    public static void Async(BakeContext context) => context.Write("clock", BitConverter.GetBytes(TimeAsync().Result));
+
+    private interface IClock { long Time(); }
+    private sealed class Wall : IClock { public long Time() => DateTime.UtcNow.Ticks; }
+
+    [BakeStep("garden.virtual", Outputs = new[] { "clock" })]
+    public static void Virtual(BakeContext context)
+    {
+        IClock clock = new Wall();
+        context.Write("clock", BitConverter.GetBytes(clock.Time()));
+    }
+
+    [BakeStep("garden.null", Inputs = null!, Outputs = new[] { "clock" })]
+    public static void Null(BakeContext context) { }
+
     [BakeStep("garden.clock", Outputs = new[] { "clock" })]
     public static void Clock(BakeContext context) => context.Write("clock", BitConverter.GetBytes(TimeOfDay()));
     private static long TimeOfDay() => DateTime.UtcNow.Date.Ticks;
